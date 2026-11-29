@@ -295,8 +295,16 @@ without faking timers.
   starts on a real clock, with an empty queue, and that the stray never fires.
 
 **CI (GitHub Actions), every PR:** `build` job = lint + typecheck + unit +
-build + check:pty + check:fake-stream on Windows/Linux (macOS dropped 2026-11-29, #1676); `e2e` job =
-Playwright on Windows + Linux (xvfb). Red CI blocks merge.
+build + check:fake-stream + check:bus on Windows/Linux (macOS dropped 2026-11-29, #1676); e2e =
+Playwright on Windows + Linux (xvfb), as **two shards per OS** (#1675):
+`e2e shard N/2 <os>` runs `playwright test --shard=N/2` (Playwright cuts the
+files, in order and kept whole, into ranges of roughly equal test count), and
+the required `e2e <os>` check is a gate that passes only when both of that OS's
+shards succeeded. A red gate means: open the red shard check for the failure;
+its failure artifact is named `playwright-report-<os>-shard-<n>`. To reproduce
+one shard locally: `npm run build && npx playwright test --shard=1/2`.
+Non-code PRs skip the heavy steps (see `changes` in `ci.yml`). Red CI blocks
+merge.
 
 **Opt-in REAL-claude e2e lane (local only, 2026-07-22):**
 `npm run build && SWITCHBOARD_REAL_E2E=1 npx playwright test e2e/real-claude.spec.ts`

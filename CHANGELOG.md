@@ -153,6 +153,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   sessions, one that asked whether a session could move), the code that
   handled that unsent hook, and a guard against a dependency the app no
   longer has. Nothing you can see changes.
+- **The end-to-end tests run in two halves at once on each system**, so a pull
+  request's checks finish sooner (the Windows run took about 35 minutes as one
+  job). A failure in either half still blocks the merge, and the checks the
+  merge rule looks for keep their names.
 
 ## 0.8.144 — 2026-11-22
 
