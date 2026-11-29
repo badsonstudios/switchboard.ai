@@ -295,7 +295,7 @@ without faking timers.
   starts on a real clock, with an empty queue, and that the stray never fires.
 
 **CI (GitHub Actions), every PR:** `build` job = lint + typecheck + unit +
-build + check:pty + check:fake-stream on Windows/macOS/Linux; `e2e` job =
+build + check:pty + check:fake-stream on Windows/Linux (macOS dropped 2026-11-29, #1676); `e2e` job =
 Playwright on Windows + Linux (xvfb). Red CI blocks merge.
 
 **Opt-in REAL-claude e2e lane (local only, 2026-07-22):**

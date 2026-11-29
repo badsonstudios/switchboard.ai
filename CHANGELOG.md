@@ -140,6 +140,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.145 — unreleased
 
+### Internal
+
+- **The macOS build check is gone from CI for now.** It ran after every merge to
+  main and had failed every time for a month (the lint step ran out of memory),
+  so it told us nothing. It returns with the Mac build work.
+
 ## 0.8.144 — 2026-11-22
 
 ### Added
