@@ -969,3 +969,113 @@ describe('a conversation filed under another folder (conversationFolders)', () =
     expect(reported.filter((r) => r.includes('resume.canResume'))).toHaveLength(1);
   });
 });
+
+// #1664: after a `/clear` the card's head is the NEW conversation and the one
+// before it sits in the chain. If the new one is filed under a folder the card
+// does not know (the CLI moved it with its agent into a worktree), the walk
+// used to resume the OLD one, silently: the session reopened on the ticket
+// before the `/clear`, with the new work missing.
+describe('the newest conversation, filed somewhere the card does not know (resume.locate)', () => {
+  const NEW = 'new-ticket';
+  const OLD = 'old-ticket';
+  /** NEW is filed under `/moved`; OLD under the run folder. */
+  const filed = (locate?: (id: string) => string | null) =>
+    fullCaps({
+      resume: {
+        canResume: (q) =>
+          (q.nativeSessionId === NEW && q.folder === '/moved') ||
+          (q.nativeSessionId === OLD && q.folder === '/work/app'),
+        ...(locate ? { locate: (q) => locate(q.nativeSessionId) } : {}),
+      },
+    });
+  const afterClear = { nativeSessionId: NEW, nativeSessionLineage: [OLD] };
+
+  it('without it, the walk lands on the older conversation (the reproduced defect)', () => {
+    const p = plan({ capabilitiesOf: () => filed(), prior: afterClear });
+    expect(p.resumeSessionId).toBe(OLD);
+    expect(p.resumedVia).toBe('lineage');
+    // ...and the log can now say what it passed over
+    expect(p.passedOver).toEqual([NEW]);
+  });
+
+  it('with it, the newest conversation is resumed from where it is filed', () => {
+    const p = plan({ capabilitiesOf: () => filed((id) => (id === NEW ? '/moved' : null)), prior: afterClear });
+    expect(p.resumeSessionId).toBe(NEW);
+    expect(p.resumedVia).toBe('stored');
+    expect(p.resumeFolder).toBe('/moved');
+    expect(p.locatedElsewhere).toBe(true);
+    expect(p.passedOver).toEqual([]);
+  });
+
+  it('is asked only after the folders the card knows said no', () => {
+    const asked: string[] = [];
+    const p = plan({
+      capabilitiesOf: () =>
+        fullCaps({
+          resume: {
+            canResume: () => true,
+            locate: (q) => {
+              asked.push(q.nativeSessionId);
+              return '/moved';
+            },
+          },
+        }),
+      prior: afterClear,
+    });
+    expect(asked).toEqual([]);
+    expect(p.resumeFolder).toBe('/work/app');
+    expect(p.locatedElsewhere).toBeUndefined();
+  });
+
+  it('a head that never got a turn still falls back to the conversation before it (#484)', () => {
+    const p = plan({ capabilitiesOf: () => filed(() => null), prior: afterClear });
+    expect(p.resumeSessionId).toBe(OLD);
+    expect(p.resumedVia).toBe('lineage');
+    expect(p.passedOver).toEqual([NEW]);
+  });
+
+  it('an answer canResume does not confirm is not used', () => {
+    const p = plan({ capabilitiesOf: () => filed(() => '/somewhere-else'), prior: afterClear });
+    expect(p.resumeSessionId).toBe(OLD);
+    expect(p.locatedElsewhere).toBeUndefined();
+  });
+
+  it('a folder the card already asked about is not asked again', () => {
+    const asked: string[] = [];
+    plan({
+      capabilitiesOf: () =>
+        fullCaps({
+          resume: {
+            canResume: (q) => {
+              asked.push(q.folder);
+              return false;
+            },
+            locate: () => '/work/app',
+          },
+        }),
+      prior: { nativeSessionId: NEW },
+    });
+    expect(asked).toEqual(['/work/app']);
+  });
+
+  it('a locate that throws is reported once, and the walk goes on as before', () => {
+    const { plan: p, reported } = planWithSink({
+      capabilitiesOf: () =>
+        filed(() => {
+          throw new Error('boom');
+        }),
+      prior: afterClear,
+    });
+    expect(p.resumeSessionId).toBe(OLD);
+    expect(reported.filter((r) => r.includes('resume.locate'))).toHaveLength(1);
+  });
+
+  it('nothing anywhere: no resume, and every id is listed as passed over', () => {
+    const p = plan({
+      capabilitiesOf: () => fullCaps({ resume: { canResume: () => false, locate: () => null } }),
+      prior: afterClear,
+    });
+    expect(p.resumeSessionId).toBeUndefined();
+    expect(p.passedOver).toEqual([NEW, OLD]);
+  });
+});

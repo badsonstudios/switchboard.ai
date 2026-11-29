@@ -166,6 +166,22 @@ export interface StartPlan {
    */
   resumeFolder?: string;
   /**
+   * The card's own ids the resume walk asked about and could NOT find, newest
+   * first, before it settled on `resumeSessionId` (or gave up) (#1664).
+   *
+   * For the log. A `lineage` resume is the card coming back in an OLDER
+   * conversation than its newest, which after a `/clear` is the older ticket;
+   * the ids it passed over are what says whether that was a head that never
+   * got a turn (fine) or a conversation that went missing (the bug). Empty
+   * for an ordinary resume of the head.
+   */
+  passedOver: string[];
+  /**
+   * The id was found by asking the provider where it is filed (`resume.locate`,
+   * #1664), not under any folder the card knew about.
+   */
+  locatedElsewhere?: boolean;
+  /**
    * This start FORKS `resumeSessionId` instead of continuing it (§5.5 Level 3).
    *
    * ⚠️ WHEN THIS IS SET, `resumeSessionId` IS SOMEBODY ELSE'S CONVERSATION and
@@ -391,10 +407,10 @@ export function planSessionStart(input: StartPlanInput, host: HookSettingsHost):
   // Where to look for a conversation (#1616, #1643): the run folder first,
   // then the folders it may be filed under instead. Bounded by the caller.
   const lookIn = [input.folder, ...(input.conversationFolders ?? []).filter((f) => f && f !== input.folder)];
-  // `canResume` across those folders: the first that says yes, or `false`
+  // `canResume` across some folders: the first that says yes, or `false`
   // (nowhere), or `undefined` when the capability threw (degraded once).
-  const resumableIn = (nativeSessionId: string, first?: string): string | false | undefined => {
-    for (const folder of first ? [first, ...lookIn.filter((f) => f !== first)] : lookIn) {
+  const askIn = (nativeSessionId: string, folders: readonly string[]): string | false | undefined => {
+    for (const folder of folders) {
       const before = warnings.length;
       const yes = safely('resume.canResume', () =>
         caps?.resume?.canResume({
@@ -410,6 +426,34 @@ export function planSessionStart(input: StartPlanInput, host: HookSettingsHost):
     }
     return false;
   };
+  // …across the folders this card knows, `first` first when given
+  const resumableIn = (nativeSessionId: string, first?: string): string | false | undefined =>
+    askIn(nativeSessionId, first ? [first, ...lookIn.filter((f) => f !== first)] : lookIn);
+  // WHERE ELSE IT IS FILED (#1664). The card's own id, not under any folder it
+  // knows: ask the provider where it filed it, and check that answer with
+  // `canResume` like every other. `false` = not found anywhere (or the
+  // provider cannot say), `undefined` = a capability threw. Asked BEFORE the
+  // walk moves on to an older id, because moving on is how a card reopens on
+  // the ticket before its `/clear`: the newest conversation is filed somewhere
+  // the check did not look, the CLI itself would have found it, and the walk
+  // took the one before it instead, silently (reproduced for #1664).
+  let locateBroken = false;
+  const filedElsewhere = (nativeSessionId: string): string | false | undefined => {
+    if (!caps?.resume?.locate || locateBroken) return false;
+    const before = warnings.length;
+    const where = safely('resume.locate', () =>
+      caps.resume!.locate!({ projectsRoot: transcriptsRoot ?? '', nativeSessionId })
+    );
+    if (where === undefined && warnings.length > before) {
+      // reported once; the walk goes on without it, as before it existed
+      locateBroken = true;
+      return false;
+    }
+    if (!where || lookIn.includes(where)) return false;
+    return askIn(nativeSessionId, [where]);
+  };
+  let locatedElsewhere = false;
+  const passedOver: string[] = [];
   let requestedUnavailable = false;
   // A capability that throws is degraded ONCE and then not asked again, the
   // same ruling `titles` gets below: `safely` reports on every call, and a
@@ -507,7 +551,12 @@ export function planSessionStart(input: StartPlanInput, host: HookSettingsHost):
   // for.
   for (const nativeSessionId of caps?.resume ? candidates : []) {
     if (resumeBroken) break;
-    const found = resumableIn(nativeSessionId);
+    let found = resumableIn(nativeSessionId);
+    // not where the card expected it: where else is it filed? (#1664)
+    if (found === false) {
+      found = filedElsewhere(nativeSessionId);
+      if (found) locatedElsewhere = true;
+    }
     if (found === undefined) resumeBroken = true;
     if (found) {
       resumeSessionId = nativeSessionId;
@@ -515,6 +564,7 @@ export function planSessionStart(input: StartPlanInput, host: HookSettingsHost):
       resumeFolder = found;
       break;
     }
+    passedOver.push(nativeSessionId);
   }
 
   // Nothing in the chain is on disk — but this card HELD a conversation once,
@@ -638,6 +688,8 @@ export function planSessionStart(input: StartPlanInput, host: HookSettingsHost):
     resumeSessionId,
     resumedVia,
     ...(resumeFolder !== undefined ? { resumeFolder } : {}),
+    passedOver,
+    ...(locatedElsewhere ? { locatedElsewhere } : {}),
     openingContext,
     requestedUnavailable,
     // §5.5 Level 3. All three are absent on every ordinary start, so nothing

@@ -140,6 +140,24 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.145 — unreleased
 
+### Fixed
+
+- **A session reopens on the conversation you were last in.** After a `/clear`
+  and new work, a restart could bring a session back on the conversation from
+  before the clear, with the new work missing from view. One way this
+  happened, reproduced: Claude had moved the newer conversation's file somewhere
+  the app did not look, for example into a worktree it went into by itself. The
+  app now finds the conversation wherever Claude filed it, as Claude itself
+  does.
+
+### Internal
+
+- The log now records, at every quit, which conversation each card was on and
+  whether the last save reached the disk. It also records which conversation
+  each card reopened, and any newer ones it could not find. This applies to a
+  window close, a quit, and a Windows shutdown or restart. If a card ever comes
+  back on the wrong conversation, the log can show why.
+
 ## 0.8.144 — 2026-11-22
 
 ### Added

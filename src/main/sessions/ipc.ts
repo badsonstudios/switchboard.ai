@@ -3120,6 +3120,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         // recoveries, and which one it was is the difference between "came back
         // in the right conversation" and "came back in a plausible one" (#484)
         resumedVia: plan.resumedVia,
+        // #1664: which conversation, and which newer ones it could not find.
+        // A `lineage` resume with a non-empty `passedOver` is the card coming
+        // back in an OLDER conversation than its newest; these say which.
+        ...(plan.resumeSessionId ? { conversation: plan.resumeSessionId } : {}),
+        ...(plan.passedOver.length > 0 ? { passedOver: plan.passedOver } : {}),
+        ...(plan.locatedElsewhere ? { filedUnder: plan.resumeFolder } : {}),
       });
       // ADOPTION IS SAID ON SCREEN, not only here (#539). It is the one resume
       // outcome the code itself expects the user to want to check, and a card

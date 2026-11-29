@@ -1612,6 +1612,17 @@ describe('saving that keeps failing is said on screen (#207)', () => {
     return { st, said, pushed };
   }
 
+  it('save() says whether the write landed (#1664: the quit logs it)', () => {
+    const { st } = failingStore();
+    expect(st.save()).toBe(true);
+    const spy = failSaves();
+    try {
+      expect(st.save()).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('one failure is not news — nothing is pushed and no notice is raised', () => {
     // A backup agent or an indexer touching workspace.json for a moment is an
     // ordinary event; a banner for it is noise, and noise is how a warning

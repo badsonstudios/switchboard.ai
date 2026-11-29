@@ -1912,6 +1912,8 @@ export interface PersistedWorkspaceFile {
   sessions?: Array<{
     id?: string;
     nativeSessionId?: string;
+    /** the ids before it, newest first (#484; #1664 pins it after a `/clear`) */
+    nativeSessionLineage?: string[];
     transport?: string;
     taskLabel?: string;
     /** the AI the card is on, and the conversations it parked with others (#1294) */

@@ -2191,12 +2191,18 @@ export class WorkspaceStore {
     return { failing: this.saveFailing, file: this.file };
   }
 
-  save(): void {
+  /**
+   * Write the workspace now. Returns whether the write LANDED (#1664): false
+   * for a read-only store, a deferred save, and a write that threw. The quit
+   * path logs it, so a restart that comes back stale can say whether the last
+   * save before it ever reached the disk.
+   */
+  save(): boolean {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    if (this.readOnly) return; // never downgrade a future-version file to ours
+    if (this.readOnly) return false; // never downgrade a future-version file to ours
     // A damaged file that a failed set-aside left behind is still sitting at
     // `this.file`, and the rename below is what destroys it (#352). Nothing
     // pending is the normal case, and it answers instantly.
@@ -2209,7 +2215,7 @@ export class WorkspaceStore {
     // broken, the write below fails on its own and IS counted — which is how
     // #352's give-up reaches the screen, in the only case where it means
     // something to the person looking at it.
-    if (!this.rescuePostMortem()) return;
+    if (!this.rescuePostMortem()) return false;
     const tmp = `${this.file}.tmp`;
     const body = JSON.stringify(this.state, null, 2);
     try {
@@ -2219,10 +2225,11 @@ export class WorkspaceStore {
       writeFileDurable(this.file, tmp, body);
     } catch (err) {
       this.saveFailed(err);
-      return;
+      return false;
     }
     this.saveSucceeded();
     this.keepBackup(body);
+    return true;
   }
 
   /**

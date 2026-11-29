@@ -10,6 +10,7 @@ import path from 'path';
 import { ProviderAdapter, SpawnOptions, SpawnRecipe } from '../extensibility/contributions';
 import { SlashCommand } from '../../shared/slash-commands';
 import { conversationExists } from '../transcripts/paths';
+import { locateFiledConversation } from '../transcripts/locate';
 import { ensureFolderTrusted } from '../sessions/trust';
 import { claudeProjectsRoot, readAiTitle, writeSessionSettings } from './claude';
 import { claudeEvents } from './claude-events';
@@ -74,6 +75,9 @@ export const fakeStreamAdapter: ProviderAdapter = {
       // the host's root, like the real adapter (#432)
       canResume: ({ projectsRoot, folder, nativeSessionId }) =>
         conversationExists(projectsRoot, folder, nativeSessionId),
+      // the real adapter's by-id lookup (#1664), so the e2e drives it
+      locate: ({ projectsRoot, nativeSessionId }) =>
+        locateFiledConversation(projectsRoot, nativeSessionId)?.folder ?? null,
     },
     trust: { ensureTrusted: (folder) => ensureFolderTrusted(folder) },
     // ⚠️ `fork` IS DELIBERATELY ABSENT — the same single exception the PTY fake
