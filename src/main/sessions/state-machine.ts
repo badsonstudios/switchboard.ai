@@ -6,7 +6,6 @@
 //   - no event fires on prompt acceptance: any working-ish event clears
 //     needs-* states
 //   - unknown events: log, don't transition (§5.26 posture)
-import { INTERACTIVE_TOOLS } from '../../shared/tool-taxonomy';
 import type { SessionStatus } from '../../shared/sessions';
 
 // The status VOCABULARY moved to `shared/sessions.ts` in #590 — the renderer
@@ -267,10 +266,11 @@ export function transition(
   // Real observed bug (ClaudeMon): after Stop->done, an idle Notification and
   // then a stray keystroke walked done -> needs-input -> working, so a session
   // that had finished showed "working" forever. A new turn always opens with
-  // UserPromptSubmit (or a tool starting); idle notifications, subagent stops,
-  // and keystrokes are not new turns.
+  // UserPromptSubmit (`PreToolUse` once counted too; it is no longer sent, see
+  // the hook arm below); idle notifications, subagent stops, and keystrokes are
+  // not new turns.
   if (current === 'done') {
-    if (ev.kind === 'hook' && (ev.event === 'UserPromptSubmit' || ev.event === 'PreToolUse')) {
+    if (ev.kind === 'hook' && ev.event === 'UserPromptSubmit') {
       return to('working');
     }
     if (ev.kind === 'permission-held') return to('needs-permission');
@@ -403,14 +403,12 @@ export function transition(
           return to('idle');
         case 'UserPromptSubmit':
           return to('working');
-        case 'PreToolUse':
-          // The ONE tool family where "a tool started" does not mean working:
-          // an interactive question BLOCKS mid-turn on a human answering the
-          // CLI's own dialog (#92). No Stop fires — the turn never ends — so
-          // without this a session sits on 'working' while it waits for you,
-          // which is exactly what Dan hit: "nothing seemed to have happened".
-          if (ev.tool && INTERACTIVE_TOOLS.includes(ev.tool)) return to('needs-input');
-          return to('working');
+        // NO `PreToolUse` ARM (issue 1674). It sent an `AskUserQuestion` to
+        // needs-input and every other tool to working (#92), but since #952 the
+        // CLI is not registered to send `PreToolUse` (`buildHookSettings`), and
+        // the hook listener is the only producer of `hook` events. A question
+        // reaches needs-input as a `can_use_tool` request now. One arriving
+        // anyway falls to `default` and changes nothing.
         case 'PostToolUse':
           return to('working');
         case 'Notification': {

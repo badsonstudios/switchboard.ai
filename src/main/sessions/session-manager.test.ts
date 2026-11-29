@@ -160,23 +160,10 @@ describe('state machine vs the recorded real cycle (S-06 artifact)', () => {
 
 describe('interactive question tools block on a human (#92)', () => {
   // Probed against real claude 2.1.220 in a PTY (-p mode never offers the
-  // tool): PreToolUse fires with tool_name AskUserQuestion, and ~6s later the
-  // CLI's debounced nudge arrives as notification_type 'permission_prompt'.
-  const askQ = { kind: 'hook', event: 'PreToolUse', tool: 'AskUserQuestion' } as const;
-
-  it('flips to needs-input, NOT working — the turn never ends, so no Stop rescues it', () => {
-    const r = transition('working', askQ);
-    expect(r.status).toBe('needs-input');
-    expect(r.changed).toBe(true);
-  });
-
-  it('every OTHER tool still means working', () => {
-    for (const tool of ['Bash', 'PowerShell', 'Edit', 'Read', undefined]) {
-      expect(transition('working', { kind: 'hook', event: 'PreToolUse', tool }).status).toBe(
-        'working'
-      );
-    }
-  });
+  // tool): the question arrives, and ~6s later the CLI's debounced nudge
+  // arrives as notification_type 'permission_prompt'. (The two tests that drove
+  // the question in as a `PreToolUse` hook went with that arm, issue 1674: the
+  // CLI is no longer registered to send it.)
 
   it("the CLI's late permission_prompt does not relabel a pending question", () => {
     // it calls every on-screen dialog a permission prompt; demoting here would
