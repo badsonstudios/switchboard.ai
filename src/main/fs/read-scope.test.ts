@@ -20,6 +20,8 @@ import {
   HOST_STYLE,
   MAX_DANGLING_HOPS,
   MAX_MISSING_LOOKUPS,
+  MAX_ROUTE_LINKS,
+  MAX_ROUTE_STEPS,
   MAX_SCOPE_PATH_CHARS,
   isWithinRoot,
   POSIX_STYLE,
@@ -138,13 +140,19 @@ function scopeWith(opts: {
     sessionFolders: () => opts.folders ?? [ROOT],
     log,
     realpath: fakeRealpath(opts.links, opts.missing),
-    // This fake models a link as a re-pointed prefix, so nothing it is asked
-    // to DESCRIBE is one. (Without this the default would be the real disk,
-    // asked about paths that exist only in this file.) Links that lead
+    // This fake models a link as a re-pointed prefix: the prefix is the link,
+    // its target is the link's (absolute) text, and nothing else it is asked
+    // to DESCRIBE is one. (Without these the default would be the real disk,
+    // asked about paths that exist only in this file.) Since #1261 a path
+    // that resolved through a link has its route walked on Linux and macOS,
+    // so the description has to agree with the resolver. Links that lead
     // nowhere have a fuller fake of their own, further down.
-    lstat: (q: string) => {
-      const err: NodeJS.ErrnoException = new Error(`ENOENT: ${q}`);
-      err.code = 'ENOENT';
+    lstat: (q: string) => ({ isSymbolicLink: () => opts.links?.[path.resolve(q)] !== undefined }),
+    readlink: (q: string) => {
+      const text = opts.links?.[path.resolve(q)];
+      if (text !== undefined) return text;
+      const err: NodeJS.ErrnoException = new Error(`EINVAL: ${q}`);
+      err.code = 'EINVAL';
       throw err;
     },
   });
@@ -485,6 +493,9 @@ function scopeOn(fsys: MemFs, folders: string[] = [ROOT]): ReadScope {
     realpath: fsys.realpath,
     lstat: fsys.lstat,
     readlink: fsys.readlink,
+    // the fake resolves a `..` in a link's text the way a POSIX kernel does,
+    // so the scope must be told to expect that, on whichever host runs this
+    physicalDotDot: true,
   });
 }
 
@@ -638,8 +649,10 @@ describe('a path that does not resolve: the answer is where it LEADS, never whet
     expect(scope.resolve(inRoot('odd'))).toEqual({ ok: false, reason: 'unreadable' });
   });
 
-  it('a path the walk finds whole, though the OS said no, is not called "not found"', () => {
-    // the OS and the on-paper walk disagreeing: something IS there
+  it('a path the OS failed on for a reason that is not a miss is not called "not found"', () => {
+    // something IS there (it describes as a plain file), and the OS said EIO.
+    // Since #1261 the miss search never asks about the whole path again, so
+    // it is the OS's own reason that keeps this from reading as "gone"
     let calls = 0;
     const scope = new ReadScope({
       sessionFolders: () => [ROOT],
@@ -918,5 +931,361 @@ describe('a real link that leads nowhere (#1028)', () => {
     expect(counted.resolve(deep)).toEqual(NOT_FOUND);
     // the walk this replaced made 400 of them
     expect(lookups).toBeLessThan(20);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #1261. A link that goes OUT of the scope and comes back.
+//
+// `root/viaX` with the text `/outside/X/../../project/README.md`. A POSIX
+// kernel works out the `..` from wherever `X` REALLY is, so the path resolves
+// (into the scope) exactly when `X` is a folder, and fails when it is a file or
+// absent. Before #1261 that was `ok` against a refusal: an existence check for
+// any folder on the machine, spelled from inside a session folder. This is the
+// SUCCESS path, which is why #1028's rule for misses never saw it.
+//
+// A link's text is built here by joining strings, never with `path.join`,
+// which would collapse the `..` and test nothing.
+// ---------------------------------------------------------------------------
+const OK_AT = (p: string): { ok: true; path: string } => ({ ok: true, path: p });
+
+describe('a link that goes out of the scope and back (#1261), on the rule', () => {
+  const S = path.sep;
+  const back = (...names: string[]): string => [OUTSIDE, ...names].join(S);
+  // the climb from inside OUTSIDE back up to where ROOT lives, by name
+  const climb = OUTSIDE.slice(path.parse(OUTSIDE).root.length).split(S).map(() => '..');
+  const home = ROOT.slice(path.parse(ROOT).root.length).split(S);
+  const outAndBack = (x: string, ...tail: string[]): string => back(x, '..', ...climb, ...home, ...tail);
+
+  it('answers the same whether the outside folder is there, a file, or absent', () => {
+    const text = outAndBack('X', 'README.md');
+    const spec = { files: [inRoot('README.md')], links: { [inRoot('viaX')]: text } };
+    const present = memFs({ ...spec, dirs: [ROOT, outside('X')] });
+    const file = memFs({ ...spec, dirs: [ROOT, OUTSIDE], files: [...spec.files, outside('X')] });
+    const absent = memFs({ ...spec, dirs: [ROOT, OUTSIDE] });
+    // the fake really does resolve it when X is a folder: the test is not vacuous
+    expect(present.realpath(inRoot('viaX'))).toBe(inRoot('README.md'));
+    expect(scopeOn(present).resolve(inRoot('viaX'))).toEqual(OUT);
+    expect(scopeOn(file).resolve(inRoot('viaX'))).toEqual(OUT);
+    expect(scopeOn(absent).resolve(inRoot('viaX'))).toEqual(OUT);
+  });
+
+  it('...and a miss BENEATH such a link is not "not found" only when X is there', () => {
+    // the deepest folder that resolves is reached through the out-and-back
+    // link, so the miss search has to look at the route too
+    const text = outAndBack('X', 'docs');
+    const spec = { links: { [inRoot('d')]: text } };
+    const present = memFs({ ...spec, dirs: [inRoot('docs'), outside('X')] });
+    const absent = memFs({ ...spec, dirs: [inRoot('docs'), OUTSIDE] });
+    expect(scopeOn(present).resolve(inRoot('d', 'missing.md'))).toEqual(OUT);
+    expect(scopeOn(absent).resolve(inRoot('d', 'missing.md'))).toEqual(OUT);
+  });
+
+  it('...nor when the out-and-back link is reached through another link', () => {
+    const spec = { files: [inRoot('README.md')], links: { [inRoot('a')]: ['b', 'README.md'].join(S), [inRoot('b')]: outAndBack('X') } };
+    const present = memFs({ ...spec, dirs: [ROOT, outside('X')] });
+    const absent = memFs({ ...spec, dirs: [ROOT, OUTSIDE] });
+    expect(present.realpath(inRoot('a'))).toBe(inRoot('README.md'));
+    expect(scopeOn(present).resolve(inRoot('a'))).toEqual(OUT);
+    expect(scopeOn(absent).resolve(inRoot('a'))).toEqual(OUT);
+  });
+
+  it('...nor when the name before the `..` is a link INSIDE the scope that leads out', () => {
+    // `sub` is in the root and points at X; `sub/..` is then X's parent
+    const text = ['sub', '..', ...climb, ...home, 'README.md'].join(S);
+    const spec = { files: [inRoot('README.md')], links: { [inRoot('v')]: text, [inRoot('sub')]: outside('X') } };
+    const present = memFs({ ...spec, dirs: [ROOT, outside('X')] });
+    const absent = memFs({ ...spec, dirs: [ROOT, OUTSIDE] });
+    expect(present.realpath(inRoot('v'))).toBe(inRoot('README.md'));
+    expect(scopeOn(present).resolve(inRoot('v'))).toEqual(OUT);
+    expect(scopeOn(absent).resolve(inRoot('v'))).toEqual(OUT);
+  });
+
+  it('...nor a relative link that climbs out, steps into a name, and climbs back', () => {
+    const sibling = path.join(path.dirname(ROOT), 'sibling');
+    const text = ['..', 'sibling', '..', path.basename(ROOT), 'README.md'].join(S);
+    const spec = { files: [inRoot('README.md')], links: { [inRoot('v')]: text } };
+    const present = memFs({ ...spec, dirs: [ROOT, sibling] });
+    const absent = memFs({ ...spec, dirs: [ROOT] });
+    expect(present.realpath(inRoot('v'))).toBe(inRoot('README.md'));
+    expect(scopeOn(present).resolve(inRoot('v'))).toEqual(OUT);
+    expect(scopeOn(absent).resolve(inRoot('v'))).toEqual(OUT);
+  });
+
+  // ── what must still work ────────────────────────────────────────────────
+  it('a link inside the scope to a file inside it, relative, absolute, or with a `..` that never leaves', () => {
+    const fsys = memFs({
+      dirs: [inRoot('docs', 'deep')],
+      files: [inRoot('README.md'), inRoot('docs', 'b.md')],
+      links: {
+        [inRoot('rel.md')]: 'README.md',
+        [inRoot('abs.md')]: inRoot('README.md'),
+        [inRoot('there-and-back.md')]: ['docs', 'deep', '..', '..', 'README.md'].join(S),
+        [inRoot('docs', 'up.md')]: ['..', 'README.md'].join(S),
+        [inRoot('docs', 'deep', 'side.md')]: ['..', 'deep', '..', 'b.md'].join(S),
+      },
+    });
+    const scope = scopeOn(fsys);
+    expect(scope.resolve(inRoot('rel.md'))).toEqual(OK_AT(inRoot('README.md')));
+    expect(scope.resolve(inRoot('abs.md'))).toEqual(OK_AT(inRoot('README.md')));
+    expect(scope.resolve(inRoot('there-and-back.md'))).toEqual(OK_AT(inRoot('README.md')));
+    expect(scope.resolve(inRoot('docs', 'up.md'))).toEqual(OK_AT(inRoot('README.md')));
+    expect(scope.resolve(inRoot('docs', 'deep', 'side.md'))).toEqual(OK_AT(inRoot('docs', 'b.md')));
+  });
+
+  it('a link that climbs to the folder above the root and back in BY NAME, with nothing between', () => {
+    // `../../app/README.md` from `root/docs`: string and kernel agree, because
+    // nothing outside is stepped INTO before the next `..`
+    const text = ['..', '..', path.basename(ROOT), 'README.md'].join(S);
+    const fsys = memFs({ dirs: [inRoot('docs')], files: [inRoot('README.md')], links: { [inRoot('docs', 'climb.md')]: text } });
+    expect(scopeOn(fsys).resolve(inRoot('docs', 'climb.md'))).toEqual(OK_AT(inRoot('README.md')));
+  });
+
+  it('a chain of links that stays inside', () => {
+    const fsys = memFs({
+      dirs: [inRoot('docs')],
+      files: [inRoot('README.md')],
+      links: { [inRoot('c1')]: 'c2', [inRoot('c2')]: ['docs', 'c3'].join(S), [inRoot('docs', 'c3')]: ['..', 'README.md'].join(S) },
+    });
+    expect(scopeOn(fsys).resolve(inRoot('c1'))).toEqual(OK_AT(inRoot('README.md')));
+  });
+
+  it('a session folder reached through a symlinked prefix, including one whose own text has a `..`', () => {
+    // `/mnt/data/app` is the real folder; the card's folder is spelled through
+    // a link ABOVE it. That link sits outside the scope, so its `..` is not
+    // the caller's text, and the walk to the root must not be refused for it.
+    const real = path.resolve(path.sep === '\\' ? 'D:\\data\\app' : '/mnt/data/app');
+    const absLink = path.resolve(path.sep === '\\' ? 'C:\\links\\abs' : '/links/abs');
+    const relLink = path.resolve(path.sep === '\\' ? 'C:\\links\\rel' : '/links/rel');
+    const relText = path.sep === '\\' ? path.dirname(real) : ['..', 'mnt', 'data'].join(S);
+    const fsys = memFs({
+      dirs: [real],
+      files: [path.join(real, 'README.md')],
+      links: {
+        [absLink]: path.dirname(real),
+        [relLink]: relText,
+        // and links inside the real folder that spell their way back in through the prefix
+        [path.join(real, 'via-abs.md')]: [absLink, 'app', 'README.md'].join(S),
+        [path.join(real, 'via-rel.md')]: [relLink, 'app', 'README.md'].join(S),
+      },
+    });
+    for (const folder of [path.join(absLink, 'app'), path.join(relLink, 'app')]) {
+      const scope = scopeOn(fsys, [folder]);
+      expect(scope.resolve(path.join(folder, 'README.md'))).toEqual(OK_AT(path.join(real, 'README.md')));
+      expect(scope.resolve(path.join(real, 'via-abs.md'))).toEqual(OK_AT(path.join(real, 'README.md')));
+      expect(scope.resolve(path.join(real, 'via-rel.md'))).toEqual(OK_AT(path.join(real, 'README.md')));
+      expect(scope.resolve(path.join(folder, 'gone.md'))).toEqual(GONE);
+    }
+  });
+
+  it('a route through procfs is refused, whether or not the process is there (#1261 review)', () => {
+    // `/proc/<pid>/root` is a link the system makes for every process, and it
+    // leads back to `/`: aimed through it, a link in the root read exactly
+    // when the process was alive
+    const proc = path.resolve('/proc');
+    const alive = path.join(proc, '4242');
+    const text = [path.join(alive, 'root'), ROOT.slice(path.parse(ROOT).root.length), 'README.md'].join(S);
+    const spec = { files: [inRoot('README.md')], links: { [inRoot('v')]: text } };
+    const live = memFs({ ...spec, dirs: [ROOT, alive], links: { ...spec.links, [path.join(alive, 'root')]: path.parse(ROOT).root } });
+    const dead = memFs({ ...spec, dirs: [ROOT, proc] });
+    expect(live.realpath(inRoot('v'))).toBe(inRoot('README.md'));
+    expect(scopeOn(live).resolve(inRoot('v'))).toEqual(OUT);
+    expect(scopeOn(dead).resolve(inRoot('v'))).toEqual(OUT);
+  });
+
+  it.skipIf(path.sep !== '/')('a link whose text starts `//` is just a path on Linux and macOS, and still reads', () => {
+    const fsys = memFs({ files: [inRoot('README.md')], dirs: [ROOT], links: { [inRoot('v')]: `/${inRoot('README.md')}` } });
+    expect(scopeOn(fsys).resolve(inRoot('v'))).toEqual(OK_AT(inRoot('README.md')));
+  });
+
+  // ── what it costs ───────────────────────────────────────────────────────
+  it('a path that is its own real path is not walked at all: the hot path is one string compare', () => {
+    const fsys = memFs({ dirs: [inRoot('src', 'main', 'fs')], files: [inRoot('src', 'main', 'fs', 'read-scope.ts')] });
+    expect(scopeOn(fsys).resolve(inRoot('src', 'main', 'fs', 'read-scope.ts')).ok).toBe(true);
+    expect(fsys.asked.lstat).toEqual([]);
+  });
+
+  it('a route walk is bounded: past the step budget it is refused, not walked to the end', () => {
+    // a session folder behind a symlinked prefix, and a path deep enough to
+    // spend the budget; the fake resolves it, so only the walk can say no
+    const real = path.resolve(path.sep === '\\' ? 'D:\\r' : '/r');
+    const alias = path.resolve(path.sep === '\\' ? 'C:\\a' : '/a');
+    const tail = Array.from({ length: MAX_ROUTE_STEPS + 10 }, () => 'x');
+    const fsys = memFs({ dirs: [path.join(real, ...tail)], links: { [alias]: real } });
+    const deep = path.join(alias, ...tail);
+    expect(deep.length).toBeLessThanOrEqual(MAX_SCOPE_PATH_CHARS);
+    expect(fsys.realpath(deep)).toBe(path.join(real, ...tail));
+    expect(scopeOn(fsys, [alias]).resolve(deep)).toEqual(OUT);
+    expect(fsys.asked.lstat.length).toBeLessThanOrEqual(MAX_ROUTE_STEPS);
+  });
+
+  it('a route through more links than any OS follows is refused', () => {
+    // 41 links in a row, all inside: the fake follows 63, Linux 40, macOS 32
+    const links: Record<string, string> = {};
+    for (let i = 1; i <= MAX_ROUTE_LINKS; i += 1) links[inRoot('c', `j${i}`)] = `j${i + 1}`;
+    links[inRoot('c', `j${MAX_ROUTE_LINKS + 1}`)] = 'end.md';
+    const fsys = memFs({ dirs: [inRoot('c')], files: [inRoot('c', 'end.md')], links });
+    expect(scopeOn(fsys).resolve(inRoot('c', 'j1'))).toEqual(OUT);
+    // ...and one fewer is fine
+    expect(scopeOn(fsys).resolve(inRoot('c', 'j2'))).toEqual(OK_AT(inRoot('c', 'end.md')));
+  });
+
+  it('TIMING: a link out of the scope costs two more lookups when its target is gone than when it is there, however deep', () => {
+    // #1028 left this at about a dozen more (a binary search per hop). The
+    // parent is now tried first, and the whole path is never asked twice.
+    const deepIn = (...s: string[]): string => inRoot('a', 'b', 'c', 'd', 'e', 'f', 'g', ...s);
+    const deepOut = (...s: string[]): string => outside('h', 'i', 'j', 'k', 'l', 'm', 'n', ...s);
+    const spec = { dirs: [deepIn(), deepOut()], links: { [deepIn('probe')]: deepOut('target') } };
+    const present = memFs({ ...spec, files: [deepOut('target')] });
+    const absent = memFs(spec);
+    expect(scopeOn(present).resolve(deepIn('probe'))).toEqual(OUT);
+    expect(scopeOn(absent).resolve(deepIn('probe'))).toEqual(OUT);
+    // the root folder, then the path: both cases
+    expect(present.asked.realpath.length).toBe(2);
+    // ...then the link's folder, and the target's folder, found outside
+    expect(absent.asked.realpath.length).toBe(4);
+    expect(absent.asked.lstat).toEqual([deepIn('probe')]);
+  });
+});
+
+// The same, on a real disk. The out-and-back pair can only be BUILT where the
+// kernel works out a link's `..` from where the link really leads: Linux and
+// macOS. Windows collapses the `..` in a link's text on the string (Node even
+// stores it collapsed), so the path leads to the same place whether or not the
+// outside folder is there, and both answer `ok`; the Windows block pins that.
+describe('a real link out of the scope and back (#1261)', () => {
+  const base = tempDir('sb-fsscope-outback-');
+  const root = path.join(base, 'project');
+  const outsideDir = path.join(base, 'outside');
+  fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(outsideDir, 'present'), { recursive: true });
+  fs.writeFileSync(path.join(outsideDir, 'a-file'), 'x');
+  fs.writeFileSync(path.join(root, 'README.md'), '# readme\n');
+  fs.writeFileSync(path.join(root, 'docs', 'b.md'), '# b\n');
+  const scope = new ReadScope({ sessionFolders: () => [root], log });
+  const realRoot = fs.realpathSync.native(root);
+  const link = (text: string, at: string, type: 'file' | 'dir' = 'file'): boolean => {
+    try {
+      fs.symlinkSync(text, at, type);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const S = path.sep;
+  // joined as STRINGS, so the `..` survives into the link's text
+  const outAndBack = (x: string, ...tail: string[]): string => [outsideDir, x, '..', '..', 'project', ...tail].join(S);
+  // the same, relative to the root (`mklink` and Node both keep a relative text as written)
+  const outAndBackRel = (x: string, ...tail: string[]): string => ['..', 'outside', x, '..', '..', 'project', ...tail].join(S);
+  const viaPresent = path.join(root, 'via-present');
+  const viaAbsent = path.join(root, 'via-absent');
+  const viaFile = path.join(root, 'via-file');
+  const relPresent = path.join(root, 'rel-present');
+  const relAbsent = path.join(root, 'rel-absent');
+  const madePair =
+    link(outAndBack('present', 'README.md'), viaPresent) &&
+    link(outAndBack('absent', 'README.md'), viaAbsent) &&
+    link(outAndBack('a-file', 'README.md'), viaFile) &&
+    link(outAndBackRel('present', 'README.md'), relPresent) &&
+    link(outAndBackRel('absent', 'README.md'), relAbsent);
+  const dirPresent = path.join(root, 'dir-present');
+  const dirAbsent = path.join(root, 'dir-absent');
+  const madeDirPair = link(outAndBack('present', 'docs'), dirPresent, 'dir') && link(outAndBack('absent', 'docs'), dirAbsent, 'dir');
+  const OUT_OF_SCOPE = { ok: false, reason: 'out-of-scope' };
+
+  describe.skipIf(process.platform === 'win32')('on Linux and macOS', () => {
+    it.skipIf(!madePair)('present and absent: one answer, and it is not `ok`', () => {
+      // the OS really does resolve the present one into the scope
+      expect(fs.realpathSync.native(viaPresent)).toBe(path.join(realRoot, 'README.md'));
+      expect(fs.realpathSync.native(relPresent)).toBe(path.join(realRoot, 'README.md'));
+      expect(scope.resolve(viaPresent)).toEqual(OUT_OF_SCOPE);
+      expect(scope.resolve(viaAbsent)).toEqual(OUT_OF_SCOPE);
+      expect(scope.resolve(viaFile)).toEqual(OUT_OF_SCOPE);
+      expect(scope.resolve(relPresent)).toEqual(OUT_OF_SCOPE);
+      expect(scope.resolve(relAbsent)).toEqual(OUT_OF_SCOPE);
+    });
+
+    // the review's procfs construction, on the real /proc: this test process
+    // is alive, and a pid that was never handed out is not
+    const viaLive = path.join(root, 'via-live-proc');
+    const viaDead = path.join(root, 'via-dead-proc');
+    const hasProc = process.platform === 'linux' && fs.existsSync(`/proc/${process.pid}/root`);
+    const madeProc =
+      hasProc &&
+      link(`/proc/${process.pid}/root${realRoot}/README.md`, viaLive) &&
+      link(`/proc/2147483646/root${realRoot}/README.md`, viaDead);
+
+    it.skipIf(!madeProc)('a route through procfs: one answer, live process or not', () => {
+      expect(fs.realpathSync.native(viaLive)).toBe(path.join(realRoot, 'README.md'));
+      expect(scope.resolve(viaLive)).toEqual(OUT_OF_SCOPE);
+      expect(scope.resolve(viaDead)).toEqual(OUT_OF_SCOPE);
+    });
+
+    it.skipIf(!madeDirPair)('a miss beneath such a link: one answer, present or absent', () => {
+      expect(fs.realpathSync.native(dirPresent)).toBe(path.join(realRoot, 'docs'));
+      expect(scope.resolve(path.join(dirPresent, 'missing.md'))).toEqual(OUT_OF_SCOPE);
+      expect(scope.resolve(path.join(dirAbsent, 'missing.md'))).toEqual(OUT_OF_SCOPE);
+      expect(scope.resolve(path.join(dirPresent, 'b.md'))).toEqual(OUT_OF_SCOPE);
+      expect(scope.resolve(path.join(dirAbsent, 'b.md'))).toEqual(OUT_OF_SCOPE);
+    });
+  });
+
+  describe.skipIf(process.platform !== 'win32')('on Windows', () => {
+    it.skipIf(!madePair)('the `..` is collapsed on the string, so present and absent both answer `ok`', () => {
+      const readme = { ok: true, path: path.join(realRoot, 'README.md') };
+      // the relative one keeps its `..` in the stored text, so this is the
+      // kernel's doing and not Node's
+      expect(fs.readlinkSync(relAbsent)).toContain('..');
+      expect(scope.resolve(viaPresent)).toEqual(readme);
+      expect(scope.resolve(viaAbsent)).toEqual(readme);
+      expect(scope.resolve(viaFile)).toEqual(readme);
+      expect(scope.resolve(relPresent)).toEqual(readme);
+      expect(scope.resolve(relAbsent)).toEqual(readme);
+    });
+  });
+
+  // ── what must still work, on whatever this OS is ──────────────────────
+  const rel = path.join(root, 'rel.md');
+  const thereAndBack = path.join(root, 'there-and-back.md');
+  const up = path.join(root, 'docs', 'up.md');
+  const climbOut = path.join(root, 'docs', 'climb.md');
+  const c1 = path.join(root, 'c1');
+  const madeInside =
+    link('README.md', rel) &&
+    link(['docs', '..', 'README.md'].join(S), thereAndBack) &&
+    link(['..', 'README.md'].join(S), up) &&
+    link(['..', '..', 'project', 'README.md'].join(S), climbOut) &&
+    link('c2', c1) &&
+    link(['docs', 'c3'].join(S), path.join(root, 'c2')) &&
+    link(['..', 'docs', 'b.md'].join(S), path.join(root, 'docs', 'c3'));
+
+  it.skipIf(!madeInside)('links inside the scope to files inside it still read: relative, `..` that stays in, a climb back by name, a chain', () => {
+    expect(scope.resolve(rel)).toEqual({ ok: true, path: path.join(realRoot, 'README.md') });
+    expect(scope.resolve(thereAndBack)).toEqual({ ok: true, path: path.join(realRoot, 'README.md') });
+    expect(scope.resolve(up)).toEqual({ ok: true, path: path.join(realRoot, 'README.md') });
+    expect(scope.resolve(climbOut)).toEqual({ ok: true, path: path.join(realRoot, 'README.md') });
+    expect(scope.resolve(c1)).toEqual({ ok: true, path: path.join(realRoot, 'docs', 'b.md') });
+  });
+
+  // a session folder spelled through a link above it, absolute and relative
+  const prefixAbs = path.join(base, 'prefix-abs');
+  const prefixRelDir = path.join(base, 'links');
+  fs.mkdirSync(prefixRelDir);
+  const prefixRel = path.join(prefixRelDir, 'prefix-rel');
+  const madePrefix = link(base, prefixAbs, 'dir') && link(['..'].join(S), prefixRel, 'dir');
+  const viaPrefix = path.join(root, 'via-prefix.md');
+  const madeViaPrefix = madePrefix && link([prefixRel, 'project', 'README.md'].join(S), viaPrefix);
+
+  it.skipIf(!madePrefix)('a session folder reached through a symlinked prefix still reads', () => {
+    for (const folder of [path.join(prefixAbs, 'project'), path.join(prefixRel, 'project')]) {
+      const s = new ReadScope({ sessionFolders: () => [folder], log });
+      expect(s.resolve(path.join(folder, 'README.md'))).toEqual({ ok: true, path: path.join(realRoot, 'README.md') });
+      expect(s.resolve(path.join(folder, 'docs', 'b.md'))).toEqual({ ok: true, path: path.join(realRoot, 'docs', 'b.md') });
+      expect(s.resolve(path.join(folder, 'gone.md'))).toEqual({ ok: false, reason: 'not-found' });
+    }
+  });
+
+  it.skipIf(!madeViaPrefix)('...and so does a link inside it spelled back through that prefix', () => {
+    expect(scope.resolve(viaPrefix)).toEqual({ ok: true, path: path.join(realRoot, 'README.md') });
   });
 });

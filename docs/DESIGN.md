@@ -5624,12 +5624,30 @@ for a future reader to rediscover:
   `not-found`, so the viewer's message did not have to be traded away. Every
   way of not knowing (a link text with a `..` after a name, more than eight
   links in a row, a link to another machine, the lookup budget spent) is
-  `out-of-scope` too. **Still open, and recorded on `ReadScope.whyMissing`:**
-  on Linux and macOS a link whose text goes out of the scope and back
-  (`/outside/X/../../project/README.md`) resolves exactly when `X` is a
-  folder, which is a path that DID resolve and so a change to the success
-  path; and timing, since an absent target costs about a dozen lookups and a
-  present one two.
+  `out-of-scope` too. **The link that goes out and comes back: closed
+  2026-11-29 (#1261), on Linux and macOS.** A link whose text goes out of the
+  scope and back (`/outside/X/../../project/README.md`) used to resolve
+  exactly when `X` was a folder: `ok`, against a refusal when it was not, on
+  the SUCCESS path. A path that resolved through a link now has its route
+  walked the way the kernel walks it (`ReadScope.routeEscapes`), and a `..`
+  from the text of a link inside the scope is refused when it would climb
+  out of a folder that is neither in the scope nor above a session folder.
+  The same check covers the part of a missing path that did resolve. A path
+  that is its own real path (most reads) is not walked: measured, a plain
+  read is unchanged (about 6 µs on Linux); a read through a symlinked prefix
+  pays the walk (about 8 µs became about 25 µs). Windows works a link's `..`
+  out on the string, was never affected, and does not walk. **Left open,
+  recorded on `ReadScope.whyMissing`:** a link OUTSIDE the scope that leads
+  into it is trusted (that is what a symlinked prefix is made of), so whether
+  such a link exists can still be told, except through procfs, which the
+  walk refuses outright (review showed `/proc/<pid>/root` telling whether a
+  process was alive, on `main` too); a differently-cased spelling on a
+  case-sensitive Mac volume; races between `resolve`'s own lookups; and
+  timing, **narrowed and accepted**: the miss search now tries
+  the parent first, so a link out of the scope whose target is gone costs
+  four lookups more than one whose target is there instead of about a dozen
+  (Linux 6 µs against 18 µs, was 33; Windows about 130 µs against 320 µs,
+  was 680).
 - **A denial-of-service bound, which is deliberately not part of containment.**
   `ReadScope.resolve` is synchronous. It used to walk up one segment at a time
   on an unresolvable path: measured, a 2000-segment path cost ~106 ms of frozen
@@ -5637,7 +5655,11 @@ for a future reader to rediscover:
   #1028 it refuses a path over 4096 characters before asking the filesystem
   anything, finds the deepest folder that exists by binary search (about a
   dozen lookups for that path), and spends at most 64 lookups on any one path
-  that does not resolve, however many links are planted under it. `listDir`
+  that does not resolve, however many links are planted under it. The route
+  walk #1261 added is bounded the same way: at most 40 links and 256 names
+  per `resolve` (each `lstat` costs the kernel one lookup per folder above
+  it, so the walk grows with the square of its length; review measured
+  1,024 names at ~41 ms), and running out is `out-of-scope`. `listDir`
   keeps its own, older refusal of a path over 4096 characters or 64 segments
   *before* either resolve. Containment depends on none of these, and the
   numbers are far past anything real.
