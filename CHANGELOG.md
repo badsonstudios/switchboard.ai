@@ -140,6 +140,21 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.145 — unreleased
 
+### Changed
+
+- **The MCP servers box can be resized:** drag its bottom-right corner, or its
+  right or bottom edge. It stays between about 420 × 320 and the size of the
+  window, remembers the size for next time, and double-clicking the corner puts
+  it back to its usual size.
+
+### Fixed
+
+- **MCP servers box on a small or zoomed screen:** text no longer bunches up or
+  gets cut off. When a row is short of room its buttons move to a line under the
+  server's name; long names and commands are shortened with the whole text on
+  hover; error messages wrap; and only the list scrolls, so the title and the
+  buttons along the bottom stay in view.
+
 ## 0.8.144 — 2026-11-22
 
 ### Added

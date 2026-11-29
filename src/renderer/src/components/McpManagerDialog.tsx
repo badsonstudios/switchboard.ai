@@ -76,6 +76,7 @@
 // password field, and it travels one way. See `shared/mcp.ts`.
 import React from 'react';
 import { useModalLayer } from '../lib/modal-layer';
+import { useResizableDialog } from '../lib/use-resizable-dialog';
 import { useTranslation } from 'react-i18next';
 import { answered } from '../../../shared/ipc/refusal';
 import { McpAddForm, McpDialogButton as Btn } from './McpAddForm';
@@ -328,6 +329,84 @@ const NAME_LINE: React.CSSProperties = {
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
 };
+
+/**
+ * One server row (#1630): it WRAPS rather than clipping.
+ *
+ * A runtime row can carry a status word and up to five buttons (Sign in, Sign
+ * out, Turn off, Reconnect, Remove). On one unwrapping line, at 560px or less
+ * (a 1024-wide window at 150% scaling is 683 CSS pixels), that squeezed the
+ * name to a sliver and pushed the last buttons out of the row. Now the name and
+ * the status word keep the first line, and the buttons move to a second line,
+ * right-aligned, whenever they do not fit beside a name of at least `11em`
+ * (about 176px: the dialog sets no font size, so it inherits the 16px default).
+ *
+ * THE STATUS WORD STAYS THE NAME BLOCK'S NEXT SIBLING: `e2e/mcp-sign-in.spec.ts`
+ * reads it that way to prove the name never runs under it.
+ */
+const ROW: React.CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'baseline',
+  columnGap: 8,
+  rowGap: 5,
+  padding: '7px 14px',
+  borderBlockStart: '1px solid var(--border)',
+};
+
+/** the name, command and notes: grows to fill, and gives way to the buttons */
+const ROW_TEXT: React.CSSProperties = { minInlineSize: 0, flex: '1 1 11em' };
+
+/** the buttons: right-aligned, and wrapping among themselves on a very narrow row */
+const ROW_ACTIONS: React.CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'baseline',
+  justifyContent: 'flex-end',
+  gap: 6,
+  marginInlineStart: 'auto',
+  maxInlineSize: '100%',
+};
+
+/** one line, clipped; the whole command is the `title` */
+const COMMAND_LINE: React.CSSProperties = {
+  fontSize: 10.5,
+  color: 'var(--muted)',
+  fontFamily: 'var(--font-mono)',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+};
+
+/** key NAMES, comma-separated, and one long one must not push the row wide */
+const CARRIES: React.CSSProperties = {
+  fontSize: 10,
+  color: 'var(--muted)',
+  marginBlockStart: 2,
+  overflowWrap: 'anywhere',
+};
+
+/** the dialog's 10px corner, less its 1px border: what the header and the body
+ *  round themselves to, since the box itself does not clip (#1630). The footer
+ *  needs none — it paints no background of its own. */
+const INNER_RADIUS = 9;
+
+/** the keys that scroll the body while the dialog itself has focus */
+const SCROLL_KEYS: Readonly<Record<string, 'up' | 'down' | 'page-up' | 'page-down' | 'home' | 'end'>> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  PageUp: 'page-up',
+  PageDown: 'page-down',
+  Home: 'home',
+  End: 'end',
+};
+
+/** what a config row runs: the target and its arguments, or '' for none */
+export function commandLine(s: Pick<McpServerWire, 'target' | 'args'>): string {
+  // `filter(Boolean)`: an empty target with args would otherwise render a
+  // leading space, and the caller's `||` fallback only catches the both-empty case
+  return [s.target, ...s.args].filter(Boolean).join(' ');
+}
 
 /**
  * What a successful sign-in did (#1420), off `response.signIn`.
@@ -628,6 +707,18 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
   // only the top modal is modal (#1020, `lib/modal-layer`)
   const { top, lift } = useModalLayer(props.open);
   const dialog = React.useRef<HTMLDivElement | null>(null);
+  /**
+   * RESIZABLE (#1630), through the shared hook so the next dialog that needs it
+   * gets the same handles, bounds and memory. The usual size is the one this
+   * dialog always had; what changed with it is that nothing inside clips at
+   * that size either (see the row and body styles below).
+   */
+  const sizing = useResizableDialog({
+    name: 'mcp',
+    ref: dialog,
+    defaultInlineSize: 'min(560px, 94vw)',
+    defaultMaxBlockSize: '80vh',
+  });
   const [inventory, setInventory] = React.useState<McpInventoryWire | null>(null);
   /**
    * The servers the SESSION really has (#729), or `null` when we could not ask.
@@ -1484,13 +1575,7 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
         data-mcp-server={s.name}
         data-mcp-scope={s.scope}
         data-mcp-state={state.token}
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          gap: 8,
-          padding: '7px 14px',
-          borderBlockStart: '1px solid var(--border)',
-        }}
+        style={ROW}
       >
         <span
           aria-hidden
@@ -1503,31 +1588,20 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
             alignSelf: 'center',
           }}
         />
-        <div style={{ minInlineSize: 0, flex: 1 }}>
+        <div style={ROW_TEXT}>
           <div data-mcp-name title={s.name} style={NAME_LINE}>
             {s.name}
           </div>
-          {/* the command or the endpoint — never the credentials */}
-          <div
-            style={{
-              fontSize: 10.5,
-              color: 'var(--muted)',
-              fontFamily: 'var(--font-mono)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {/* `filter(Boolean)`: an empty target with args would otherwise
-                render a leading space, and the `||` fallback only catches the
-                both-empty case */}
-            {[s.target, ...s.args].filter(Boolean).join(' ') || t('mcp.noCommand')}
+          {/* the command or the endpoint — never the credentials. Clipped to
+              one line, so the whole of it is in the tooltip (#1630). */}
+          <div title={commandLine(s) || undefined} style={COMMAND_LINE}>
+            {commandLine(s) || t('mcp.noCommand')}
           </div>
           {/* THE NAMES of what it carries, so "is my key configured?" is
               answerable without opening a config file — and without the value
               ever crossing the IPC boundary. */}
           {(s.envKeys.length > 0 || s.headerKeys.length > 0) && (
-            <div style={{ fontSize: 10, color: 'var(--muted)', marginBlockStart: 2 }}>
+            <div style={CARRIES}>
               {t('mcp.carries', { keys: [...s.envKeys, ...s.headerKeys].join(', ') })}
             </div>
           )}
@@ -1544,29 +1618,31 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
         <span style={{ fontSize: 10.5, color: TOKEN_INK[state.token], flexShrink: 0 }}>
           {t(state.labelKey)}
         </span>
-        {confirmRemove === key ? (
-          <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-            {/* GUARDED LIKE THE BUTTON THAT REVEALED IT. Without this, pressing
-                Reconnect and then "Remove it" starts a second mutation whose
-                `setBusy` clobbers the first one's spinner. */}
+        <span data-mcp-actions style={ROW_ACTIONS}>
+          {confirmRemove === key ? (
+            <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+              {/* GUARDED LIKE THE BUTTON THAT REVEALED IT. Without this, pressing
+                  Reconnect and then "Remove it" starts a second mutation whose
+                  `setBusy` clobbers the first one's spinner. */}
+              <Btn
+                onClick={() => void doRemove(s)}
+                disabled={busy !== null}
+                title={t('mcp.removeConfirmTitle')}
+              >
+                {t('mcp.removeConfirm')}
+              </Btn>
+              <Btn onClick={() => setConfirmRemove(null)}>{t('mcp.form.cancel')}</Btn>
+            </span>
+          ) : (
             <Btn
-              onClick={() => void doRemove(s)}
+              onClick={() => setConfirmRemove(key)}
               disabled={busy !== null}
-              title={t('mcp.removeConfirmTitle')}
+              title={t('mcp.removeTitle', { name: s.name })}
             >
-              {t('mcp.removeConfirm')}
+              {removing ? t('mcp.removing') : t('mcp.remove')}
             </Btn>
-            <Btn onClick={() => setConfirmRemove(null)}>{t('mcp.form.cancel')}</Btn>
-          </span>
-        ) : (
-          <Btn
-            onClick={() => setConfirmRemove(key)}
-            disabled={busy !== null}
-            title={t('mcp.removeTitle', { name: s.name })}
-          >
-            {removing ? t('mcp.removing') : t('mcp.remove')}
-          </Btn>
-        )}
+          )}
+        </span>
       </div>
     );
   };
@@ -1593,13 +1669,7 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
         data-mcp-scope={s.scope}
         data-mcp-state={state.token}
         data-mcp-readonly={s.readOnly ? '' : undefined}
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          gap: 8,
-          padding: '7px 14px',
-          borderBlockStart: '1px solid var(--border)',
-        }}
+        style={ROW}
       >
         <span
           aria-hidden
@@ -1612,7 +1682,7 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
             alignSelf: 'center',
           }}
         />
-        <div style={{ minInlineSize: 0, flex: 1 }}>
+        <div style={ROW_TEXT}>
           <div
             data-mcp-name
             title={s.version ? `${s.name} ${s.version}` : s.name}
@@ -1627,16 +1697,7 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
               </span>
             )}
           </div>
-          <div
-            style={{
-              fontSize: 10.5,
-              color: 'var(--muted)',
-              fontFamily: 'var(--font-mono)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
+          <div title={s.target || undefined} style={COMMAND_LINE}>
             {s.target || t('mcp.noCommand')}
           </div>
           {/* THE FACT NO CONFIG FILE HOLDS, and the reason this list is worth a
@@ -1663,7 +1724,7 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
             </div>
           )}
           {(s.envKeys.length > 0 || s.headerKeys.length > 0) && (
-            <div style={{ fontSize: 10, color: 'var(--muted)', marginBlockStart: 2 }}>
+            <div style={CARRIES}>
               {t('mcp.carries', { keys: [...s.envKeys, ...s.headerKeys].join(', ') })}
             </div>
           )}
@@ -1671,123 +1732,125 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
         <span style={{ fontSize: 10.5, color: TOKEN_INK[state.token], flexShrink: 0 }}>
           {t(state.labelKey)}
         </span>
-        {/* ── Sign in / Sign out (#734) ────────────────────────────────────────
-            FIRST OF THE ROW ACTIONS, because on a row that says "needs sign-in"
-            it is the only one that addresses what the row is complaining about.
-            #729 PR 2 shipped that label with nothing behind it.
+        <span data-mcp-actions style={ROW_ACTIONS}>
+          {/* ── Sign in / Sign out (#734) ────────────────────────────────────────
+              FIRST OF THE ROW ACTIONS, because on a row that says "needs sign-in"
+              it is the only one that addresses what the row is complaining about.
+              #729 PR 2 shipped that label with nothing behind it.
 
-            REMOTE ROWS ONLY — both verbs are refused BY TYPE for stdio
-            (measured), so the control is absent rather than present-and-failing.
-            `authControls` owns the whole rule; see its docblock for why sign-in
-            reaches wider than the `needs-auth` word alone, and why sign-out
-            reaches no further. */}
-        {auth.signIn && (
-          <Btn
-            onClick={() => void doAuthenticate(s)}
-            disabled={busy !== null}
-            title={t('mcp.signInTitle', { name: s.name })}
-          >
-            {busy?.kind === 'authenticate' && busy.key === key
-              ? t('mcp.signingIn')
-              : t('mcp.signIn')}
-          </Btn>
-        )}
-        {auth.signOut && (
-          <Btn
-            onClick={() => void doClearAuth(s)}
-            disabled={busy !== null}
-            title={t('mcp.signOutTitle', { name: s.name })}
-          >
-            {busy?.kind === 'clearAuth' && busy.key === key
-              ? t('mcp.signingOut')
-              : t('mcp.signOut')}
-          </Btn>
-        )}
-        {/* ── The two control-channel actions (#729 PR 2) ──────────────────────
-            OFFERED ON EVERY RUNTIME ROW, INCLUDING READ-ONLY ONES, and that is
-            deliberate rather than an oversight. `readOnly` is about REMOVE —
-            whether a config file declares the server, so `claude mcp remove`
-            has something to edit. Toggling is a different mechanism: it writes
-            `disabledMcpServers` BY NAME, so there is no reason it should not
-            reach a connector.
-
-            UNMEASURED FOR CONNECTORS, though, because this machine has none to
-            test with. So the button is offered and the CLI's own refusal is
-            rendered if it says no — fail-open, and honest either way. Do not
-            "fix" this by hiding the control until someone has actually seen it
-            refuse.
-
-            `state.toggle`, NEVER `s.status` — see `runtimeStatus`. A row whose
-            word was decided by APPROVAL gets no switch at all, because approval
-            is a different lock with a different key and offering this one built
-            a loop the user could not escape. */}
-        {state.toggle !== 'none' && (
-          <Btn
-            onClick={() => void doToggle(s, state.toggle === 'on')}
-            disabled={busy !== null}
-            title={t(state.toggle === 'on' ? 'mcp.turnOnTitle' : 'mcp.turnOffTitle', {
-              name: s.name,
-            })}
-          >
-            {busy?.kind === 'toggle' && busy.key === key
-              ? t('mcp.toggling')
-              : t(state.toggle === 'on' ? 'mcp.turnOn' : 'mcp.turnOff')}
-          </Btn>
-        )}
-        {/* NO TERMINAL, NO RESTART — the thing #714 could not do. A Direct
-            session used to be told to restart because there was nowhere for the
-            CLI's picker to appear; `mcp_reconnect` does the real work over the
-            control channel.
-
-            NOT ON A ROW THE USER TURNED OFF, and that is measured rather than
-            tidy: `mcp_reconnect` against a disabled server RE-ENABLES it
-            (`probe-toggle-reconnect-interaction.mjs` — disabled → reconnect →
-            connected). A Reconnect button there would silently undo the
-            decision this PR works hard to persist. The way back on is Turn on,
-            which says what it does. */}
-        {s.status !== 'disabled' && (
-          <Btn
-            onClick={() => void doReconnectServer(s.name, key)}
-            disabled={busy !== null}
-            title={t('mcp.reconnectServerTitle', { name: s.name })}
-          >
-            {busy?.kind === 'reconnectServer' && busy.key === key
-              ? t('mcp.reconnecting')
-              : t('mcp.reconnect.action')}
-          </Btn>
-        )}
-        {/* VISIBLY READ-ONLY, NOT A DISABLED BUTTON (#729's own criterion). You
-            cannot `claude mcp remove` a claude.ai connector or a plugin's
-            server — they are in no file, so there is nothing for the subcommand
-            to edit. A greyed-out Remove would say "not right now"; a word says
-            "not ever, and here is why". */}
-        {s.readOnly ? (
-          <span
-            style={{ fontSize: 10, color: 'var(--muted)', flexShrink: 0 }}
-            title={t('mcp.readOnlyWhy')}
-          >
-            {t('mcp.readOnly')}
-          </span>
-        ) : confirmRemove === key ? (
-          <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+              REMOTE ROWS ONLY — both verbs are refused BY TYPE for stdio
+              (measured), so the control is absent rather than present-and-failing.
+              `authControls` owns the whole rule; see its docblock for why sign-in
+              reaches wider than the `needs-auth` word alone, and why sign-out
+              reaches no further. */}
+          {auth.signIn && (
             <Btn
-              onClick={() => void doRemoveRuntime(s)}
+              onClick={() => void doAuthenticate(s)}
               disabled={busy !== null}
-              title={t('mcp.removeConfirmTitle')}
+              title={t('mcp.signInTitle', { name: s.name })}
             >
-              {t('mcp.removeConfirm')}
+              {busy?.kind === 'authenticate' && busy.key === key
+                ? t('mcp.signingIn')
+                : t('mcp.signIn')}
             </Btn>
-            <Btn onClick={() => setConfirmRemove(null)}>{t('mcp.form.cancel')}</Btn>
-          </span>
-        ) : (
-          <Btn
-            onClick={() => setConfirmRemove(key)}
-            disabled={busy !== null}
-            title={t('mcp.removeTitle', { name: s.name })}
-          >
-            {removing ? t('mcp.removing') : t('mcp.remove')}
-          </Btn>
-        )}
+          )}
+          {auth.signOut && (
+            <Btn
+              onClick={() => void doClearAuth(s)}
+              disabled={busy !== null}
+              title={t('mcp.signOutTitle', { name: s.name })}
+            >
+              {busy?.kind === 'clearAuth' && busy.key === key
+                ? t('mcp.signingOut')
+                : t('mcp.signOut')}
+            </Btn>
+          )}
+          {/* ── The two control-channel actions (#729 PR 2) ──────────────────────
+              OFFERED ON EVERY RUNTIME ROW, INCLUDING READ-ONLY ONES, and that is
+              deliberate rather than an oversight. `readOnly` is about REMOVE —
+              whether a config file declares the server, so `claude mcp remove`
+              has something to edit. Toggling is a different mechanism: it writes
+              `disabledMcpServers` BY NAME, so there is no reason it should not
+              reach a connector.
+
+              UNMEASURED FOR CONNECTORS, though, because this machine has none to
+              test with. So the button is offered and the CLI's own refusal is
+              rendered if it says no — fail-open, and honest either way. Do not
+              "fix" this by hiding the control until someone has actually seen it
+              refuse.
+
+              `state.toggle`, NEVER `s.status` — see `runtimeStatus`. A row whose
+              word was decided by APPROVAL gets no switch at all, because approval
+              is a different lock with a different key and offering this one built
+              a loop the user could not escape. */}
+          {state.toggle !== 'none' && (
+            <Btn
+              onClick={() => void doToggle(s, state.toggle === 'on')}
+              disabled={busy !== null}
+              title={t(state.toggle === 'on' ? 'mcp.turnOnTitle' : 'mcp.turnOffTitle', {
+                name: s.name,
+              })}
+            >
+              {busy?.kind === 'toggle' && busy.key === key
+                ? t('mcp.toggling')
+                : t(state.toggle === 'on' ? 'mcp.turnOn' : 'mcp.turnOff')}
+            </Btn>
+          )}
+          {/* NO TERMINAL, NO RESTART — the thing #714 could not do. A Direct
+              session used to be told to restart because there was nowhere for the
+              CLI's picker to appear; `mcp_reconnect` does the real work over the
+              control channel.
+
+              NOT ON A ROW THE USER TURNED OFF, and that is measured rather than
+              tidy: `mcp_reconnect` against a disabled server RE-ENABLES it
+              (`probe-toggle-reconnect-interaction.mjs` — disabled → reconnect →
+              connected). A Reconnect button there would silently undo the
+              decision this PR works hard to persist. The way back on is Turn on,
+              which says what it does. */}
+          {s.status !== 'disabled' && (
+            <Btn
+              onClick={() => void doReconnectServer(s.name, key)}
+              disabled={busy !== null}
+              title={t('mcp.reconnectServerTitle', { name: s.name })}
+            >
+              {busy?.kind === 'reconnectServer' && busy.key === key
+                ? t('mcp.reconnecting')
+                : t('mcp.reconnect.action')}
+            </Btn>
+          )}
+          {/* VISIBLY READ-ONLY, NOT A DISABLED BUTTON (#729's own criterion). You
+              cannot `claude mcp remove` a claude.ai connector or a plugin's
+              server — they are in no file, so there is nothing for the subcommand
+              to edit. A greyed-out Remove would say "not right now"; a word says
+              "not ever, and here is why". */}
+          {s.readOnly ? (
+            <span
+              style={{ fontSize: 10, color: 'var(--muted)', flexShrink: 0 }}
+              title={t('mcp.readOnlyWhy')}
+            >
+              {t('mcp.readOnly')}
+            </span>
+          ) : confirmRemove === key ? (
+            <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+              <Btn
+                onClick={() => void doRemoveRuntime(s)}
+                disabled={busy !== null}
+                title={t('mcp.removeConfirmTitle')}
+              >
+                {t('mcp.removeConfirm')}
+              </Btn>
+              <Btn onClick={() => setConfirmRemove(null)}>{t('mcp.form.cancel')}</Btn>
+            </span>
+          ) : (
+            <Btn
+              onClick={() => setConfirmRemove(key)}
+              disabled={busy !== null}
+              title={t('mcp.removeTitle', { name: s.name })}
+            >
+              {removing ? t('mcp.removing') : t('mcp.remove')}
+            </Btn>
+          )}
+        </span>
       </div>
     );
   };
@@ -1853,6 +1916,9 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
    * answered with its own list has spoken for itself.
    */
   const unsupportedList = inventory?.unsupported === true && !runtime;
+  /** the action bar's own condition, named because the footer depends on it */
+  const showActionBar = Boolean(props.folder) && !formOpen && !unsupportedList;
+  const hasFooter = notice !== null || showActionBar;
 
   return (
     <div
@@ -1866,7 +1932,7 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'flex-start',
-        paddingBlockStart: '10vh',
+        paddingBlockStart: sizing.scrimPaddingTop,
       }}
     >
       <div
@@ -1883,12 +1949,32 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
           if (e.key === 'Escape') {
             e.preventDefault();
             close();
+            return;
+          }
+          // THE LIST STILL SCROLLS FROM THE KEYBOARD (#1630, found in review).
+          // The dialog used to be the scroller, and it is what takes focus on
+          // open; the body scrolls now, so the keys are passed to it — but only
+          // when the dialog itself has focus, never from a field or a button.
+          if (e.target === dialog.current) {
+            const body = dialog.current.querySelector<HTMLElement>('[data-mcp-body]');
+            const step = SCROLL_KEYS[e.key];
+            if (body && step) {
+              e.preventDefault();
+              const page = body.clientHeight * 0.9;
+              if (step === 'home') body.scrollTop = 0;
+              else if (step === 'end') body.scrollTop = body.scrollHeight;
+              else body.scrollTop += step === 'page-down' ? page : step === 'page-up' ? -page : step === 'down' ? 40 : -40;
+            }
           }
         }}
+        // A COLUMN (#1630): the header and the action bar stay put and only
+        // the body between them scrolls. NOT `overflow: hidden` on this box —
+        // the resize handles straddle its border (see `use-resizable-dialog`),
+        // so the header and the body round their own corners instead.
         style={{
-          inlineSize: 'min(560px, 94vw)',
-          maxBlockSize: '80vh',
-          overflowY: 'auto',
+          ...sizing.style,
+          display: 'flex',
+          flexDirection: 'column',
           background: 'var(--panel)',
           border: '1px solid var(--border)',
           borderRadius: 10,
@@ -1903,14 +1989,28 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
             padding: '11px 14px',
             borderBlockEnd: '1px solid var(--border)',
             background: 'var(--panel2)',
+            borderStartStartRadius: INNER_RADIUS,
+            borderStartEndRadius: INNER_RADIUS,
             fontSize: 13,
             fontWeight: 600,
             display: 'flex',
             alignItems: 'center',
             gap: 8,
+            flexShrink: 0,
           }}
         >
-          <span style={{ flex: 1, minInlineSize: 0 }}>
+          {/* a long session title clips to one line; the whole is the tooltip */}
+          <span
+            data-mcp-title
+            title={props.sessionTitle ? t('mcp.titleForSession', { title: props.sessionTitle }) : undefined}
+            style={{
+              flex: 1,
+              minInlineSize: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {t('mcp.title')}
             {props.sessionTitle && (
               <span style={{ fontWeight: 400, color: 'var(--muted)', marginInlineStart: 6 }}>
@@ -1943,284 +2043,317 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
           </button>
         </div>
 
-        {/* A FILE WE COULD NOT READ IS SAID ONCE, AT THE TOP, AND NAMES ITSELF
-            (#714). It used to be a line inside each affected section, which put
-            two identical complaints on screen for one broken `~/.claude.json` —
-            that file backs both the local and the user scope — and read as two
-            problems. P6 is unchanged: this appears BESIDE the servers we could
-            read, never instead of them. */}
-        {unreadable.map((u) => (
-          <div
-            key={u.source}
-            data-mcp-unreadable={u.source}
-            style={{
-              padding: '8px 14px',
-              fontSize: 11,
-              color: 'var(--status-crashed-ink)',
-              borderBlockEnd: '1px solid var(--border)',
-            }}
-          >
-            {t('mcp.scopeUnreadable', {
-              file: u.source,
-              scopes: u.scopes.map((s) => t(`mcp.scope.${s}`)).join(', '),
-            })}
-          </div>
-        ))}
+        {/* THE BODY, and the only part that scrolls (#1630). Both ways: a row
+            that ever did run wide shows up as a scrollbar rather than as text
+            cut off at the dialog's edge. */}
+        <div
+          data-mcp-body
+          style={{
+            flex: '1 1 auto',
+            minBlockSize: 0,
+            overflow: 'auto',
+            ...(hasFooter
+              ? {}
+              : { borderEndStartRadius: INNER_RADIUS, borderEndEndRadius: INNER_RADIUS }),
+          }}
+        >
+          {/* A FILE WE COULD NOT READ IS SAID ONCE, AT THE TOP, AND NAMES ITSELF
+              (#714). It used to be a line inside each affected section, which put
+              two identical complaints on screen for one broken `~/.claude.json` —
+              that file backs both the local and the user scope — and read as two
+              problems. P6 is unchanged: this appears BESIDE the servers we could
+              read, never instead of them. */}
+          {unreadable.map((u) => (
+            <div
+              key={u.source}
+              data-mcp-unreadable={u.source}
+              style={{
+                padding: '8px 14px',
+                fontSize: 11,
+                color: 'var(--status-crashed-ink)',
+                borderBlockEnd: '1px solid var(--border)',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {t('mcp.scopeUnreadable', {
+                file: u.source,
+                scopes: u.scopes.map((s) => t(`mcp.scope.${s}`)).join(', '),
+              })}
+            </div>
+          ))}
 
-        {!props.folder ? (
-          <p style={{ margin: 0, padding: '14px', fontSize: 11.5, color: 'var(--muted)' }}>
-            {t('mcp.noSession')}
-          </p>
-        ) : loading ? (
-          <p style={{ margin: 0, padding: '14px', fontSize: 11.5, color: 'var(--muted)' }}>
-            {t('mcp.loading')}
-          </p>
-        ) : (
-          <>
-            {/* TWO SENTENCES, BECAUSE THE SOURCE DIFFERS. `mcp.empty` says "not
-                configured in this session's FILES" — true on the config path,
-                and a smaller version of the #723 mistake on the runtime one,
-                where files are exactly what we did not read and no footer is
-                rendered to correct it. Review caught it. */}
-            {nothingToShow && (
-              <p
-                {...(unsupportedList ? { 'data-mcp-unsupported': '' } : {})}
-                style={{ margin: 0, padding: '14px', fontSize: 11.5, color: 'var(--muted)' }}
-              >
-                {t(unsupportedList ? 'mcp.unsupported' : runtime ? 'mcp.emptyRuntime' : 'mcp.empty')}
-              </p>
-            )}
-            {/* THE RUNTIME LIST WINS WHENEVER WE HAVE ONE (#729). It is a
-                superset by construction for what the session LOADED — the
-                session knows about connectors, plugin servers and builtins that
-                appear in no file — so drawing the whole config list beside it
-                would show the same servers twice and call the duplicates a
-                collision. */}
-            {runtime ? RUNTIME_SCOPE_ORDER.map(runtimeSection) : SCOPE_ORDER.map(section)}
-            {/* ...EXCEPT THE ONES IT HAS NOT LOADED, which is not a corner case
-                but the Add button. `mcp_status` is frozen at session start
-                (measured), so a server added a moment ago is in the files and
-                not in the session — and without this group the pane would say
-                "Added github." over a list that did not change, and answer
-                Remove by leaving the row on screen. Ordinary config rendering,
-                because that is what these rows are. */}
-            {runtime && notLoaded.length > 0 && (
-              <div data-mcp-section="not-loaded">
-                <div
-                  style={{
-                    padding: '8px 14px 3px',
-                    fontSize: 10,
-                    textTransform: 'uppercase',
-                    letterSpacing: 0.6,
-                    color: 'var(--muted)',
-                  }}
+          {!props.folder ? (
+            <p style={{ margin: 0, padding: '14px', fontSize: 11.5, color: 'var(--muted)' }}>
+              {t('mcp.noSession')}
+            </p>
+          ) : loading ? (
+            <p style={{ margin: 0, padding: '14px', fontSize: 11.5, color: 'var(--muted)' }}>
+              {t('mcp.loading')}
+            </p>
+          ) : (
+            <>
+              {/* TWO SENTENCES, BECAUSE THE SOURCE DIFFERS. `mcp.empty` says "not
+                  configured in this session's FILES" — true on the config path,
+                  and a smaller version of the #723 mistake on the runtime one,
+                  where files are exactly what we did not read and no footer is
+                  rendered to correct it. Review caught it. */}
+              {nothingToShow && (
+                <p
+                  {...(unsupportedList ? { 'data-mcp-unsupported': '' } : {})}
+                  style={{ margin: 0, padding: '14px', fontSize: 11.5, color: 'var(--muted)' }}
                 >
-                  {t('mcp.scope.notLoaded')}
-                </div>
-                <div style={{ padding: '0 14px 4px', fontSize: 10, color: 'var(--muted)' }}>
-                  {t('mcp.notLoadedHint')}
-                </div>
-                {/* WITH A BUTTON, not just advice (#729 PR 2). PR 1 could only
-                    tell the user to restart, because nothing here could reach
-                    into a running session. `mcp_reconnect` was then measured to
-                    pull in a server the session had NEVER LOADED — so the row
-                    that says "not loaded" can now fix itself. */}
-                {notLoaded.map((s) => (
-                  <div key={`notloaded:${s.scope}:${s.name}`}>
-                    {row(s)}
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '0 14px 6px' }}>
-                      <Btn
-                        onClick={() => void doReconnectServer(s.name, `notloaded:${s.scope}:${s.name}`)}
-                        disabled={busy !== null}
-                        title={t('mcp.loadNowTitle', { name: s.name })}
-                      >
-                        {busy?.kind === 'reconnectServer' &&
-                        busy.key === `notloaded:${s.scope}:${s.name}`
-                          ? t('mcp.reconnecting')
-                          : t('mcp.loadNow')}
-                      </Btn>
-                    </div>
+                  {t(unsupportedList ? 'mcp.unsupported' : runtime ? 'mcp.emptyRuntime' : 'mcp.empty')}
+                </p>
+              )}
+              {/* THE RUNTIME LIST WINS WHENEVER WE HAVE ONE (#729). It is a
+                  superset by construction for what the session LOADED — the
+                  session knows about connectors, plugin servers and builtins that
+                  appear in no file — so drawing the whole config list beside it
+                  would show the same servers twice and call the duplicates a
+                  collision. */}
+              {runtime ? RUNTIME_SCOPE_ORDER.map(runtimeSection) : SCOPE_ORDER.map(section)}
+              {/* ...EXCEPT THE ONES IT HAS NOT LOADED, which is not a corner case
+                  but the Add button. `mcp_status` is frozen at session start
+                  (measured), so a server added a moment ago is in the files and
+                  not in the session — and without this group the pane would say
+                  "Added github." over a list that did not change, and answer
+                  Remove by leaving the row on screen. Ordinary config rendering,
+                  because that is what these rows are. */}
+              {runtime && notLoaded.length > 0 && (
+                <div data-mcp-section="not-loaded">
+                  <div
+                    style={{
+                      padding: '8px 14px 3px',
+                      fontSize: 10,
+                      textTransform: 'uppercase',
+                      letterSpacing: 0.6,
+                      color: 'var(--muted)',
+                    }}
+                  >
+                    {t('mcp.scope.notLoaded')}
                   </div>
-                ))}
+                  <div style={{ padding: '0 14px 4px', fontSize: 10, color: 'var(--muted)' }}>
+                    {t('mcp.notLoadedHint')}
+                  </div>
+                  {/* WITH A BUTTON, not just advice (#729 PR 2). PR 1 could only
+                      tell the user to restart, because nothing here could reach
+                      into a running session. `mcp_reconnect` was then measured to
+                      pull in a server the session had NEVER LOADED — so the row
+                      that says "not loaded" can now fix itself. */}
+                  {notLoaded.map((s) => (
+                    <div key={`notloaded:${s.scope}:${s.name}`}>
+                      {row(s)}
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '0 14px 6px' }}>
+                        <Btn
+                          onClick={() => void doReconnectServer(s.name, `notloaded:${s.scope}:${s.name}`)}
+                          disabled={busy !== null}
+                          title={t('mcp.loadNowTitle', { name: s.name })}
+                        >
+                          {busy?.kind === 'reconnectServer' &&
+                          busy.key === `notloaded:${s.scope}:${s.name}`
+                            ? t('mcp.reconnecting')
+                            : t('mcp.loadNow')}
+                        </Btn>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {/* The health check never ran — said ONCE rather than as a verdict on
+              every row (#714). Only worth saying when there are rows it would
+              have had an opinion about. */}
+          {/* `!runtime` because this is a fact about the CONFIG path only: when
+              the session answered, status came with the list and there was no
+              separate check to fail. `healthRan` would be true anyway (nothing
+              ever set it false), but relying on that couples this block to the
+              initial value of a flag two effects away. */}
+          {!healthRan && !runtime && servers.length > 0 && !loading && (
+            <div
+              data-mcp-health-unavailable
+              style={{
+                padding: '10px 14px',
+                fontSize: 10.5,
+                color: 'var(--muted)',
+                borderBlockStart: '1px solid var(--border)',
+              }}
+            >
+              {t('mcp.healthUnavailable')}
+            </div>
+          )}
+
+          {formOpen && props.folder && (
+            <McpAddForm
+              onSubmit={doAdd}
+              onCancel={() => setFormOpen(false)}
+              busy={busy?.kind === 'add'}
+            />
+          )}
+
+          {/* THE STANDING CAVEATS, said in the UI rather than left for the user
+              to discover — and kept together at the END OF THE BODY, because they
+              are permanent properties of this pane. They used to sit below the
+              action bar; since #1630 the action bar is pinned in the footer and
+              these scroll with the list, so on a small screen two paragraphs of
+              caveat no longer eat the room the rows need. The notice
+              (`data-mcp-notice`) is about this click, so it sits in the footer
+              beside the buttons it answers. */}
+
+          {/* WHAT THIS LIST IS NOT (#723). The pane reads three config files, so
+              it can only ever show three of the CLI's eight scopes — and the two
+              biggest blocs on a real machine, claude.ai connectors and
+              plugin-contributed servers, live in NO file and are therefore
+              invisible by construction, not by accident.
+
+              Said whenever there is a session, INCLUDING the empty case, which is
+              where the silence misleads most: "no servers are configured" read as
+              "you have no servers" while the CLI's own picker showed eleven
+              connectors is the report that opened #723. P4/P6 — our blind spot
+              must never render as a fact about the user's setup.
+
+              THE ESCAPE HATCH IS PHRASED FOR BOTH TRANSPORTS ON PURPOSE. A Direct
+              session HAS NO TERMINAL (`mcp.reconnect.restart-required` says so a
+              few lines up the same dialog), and Direct is the default for every
+              new session — so "use the Terminal tab", which is what this said
+              first, was false for most sessions and contradicted the notice
+              rendered directly above it.
+
+              RETIRED CONDITIONALLY (#729), which was the instruction this comment
+              used to carry: "retire the whole block when #721 lets the pane source
+              its inventory from `mcp_status`". It does now — but only for a
+              session that HAS a control channel. A suspended card and a Terminal
+              session still get the config list, and for them every word of this is
+              still true, so deleting it outright would have swapped an honest
+              caveat for a silent subset on exactly the cards least able to notice.
+              The `reason` beneath it names WHICH of the three cases this is, which
+              is the part #723 could not say at all. */}
+          {/* Not for an AI with no MCP list (#1288): "only what its config files
+              say", and why the session could not be asked, are both sentences about
+              files and a control channel this AI does not have. */}
+          {props.folder && !loading && !runtime && !unsupportedList && (
+            <div
+              data-mcp-configured-only
+              data-mcp-status-reason={status?.reason ?? undefined}
+              style={{
+                padding: '10px 14px',
+                borderBlockStart: '1px solid var(--border)',
+                fontSize: 10.5,
+                color: 'var(--muted)',
+              }}
+            >
+              {t('mcp.configuredOnly')}{' '}
+              {status && status.reason !== 'ok' && t(`mcp.whyConfiguredOnly.${status.reason}`)}
+            </div>
+          )}
+
+          {/* THE HONEST LIMIT — and it is a SMALLER limit than it was (#729).
+              This used to say that turning a server on and off "does not exist as
+              a subcommand", which was true of `claude mcp --help` and false of the
+              CLI: `mcp_toggle` and `mcp_reconnect` are both real on the control
+              protocol, measured 2026-08-29. That sentence is not repeated here.
+              What remains true is that add and remove go through the real CLI, and
+              that a row this pane cannot mutate is one no config file declares.
+              ...and none of it is true of an AI with no MCP list (#1288): there is
+              no CLI to run and no row to mutate, so the note is not drawn. */}
+          {!unsupportedList && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderBlockStart: '1px solid var(--border)',
+                fontSize: 10.5,
+                color: 'var(--muted)',
+              }}
+            >
+              {t('mcp.cliNote')}
+            </div>
+          )}
+        </div>
+
+        {/* THE FOOTER, pinned under the scrolling body (#1630): the latest
+            result and the action bar, so neither scrolls away from the rows
+            they act on. The notice is bounded and scrolls on its own: the
+            CLI's own error text can run to many lines. */}
+        {hasFooter && (
+          <div
+            data-mcp-footer
+            style={{ flexShrink: 0 }}
+          >
+            {notice && (
+              <div
+                data-mcp-notice
+                role="status"
+                style={{
+                  padding: '8px 14px',
+                  fontSize: 11,
+                  whiteSpace: 'pre-wrap',
+                  overflowWrap: 'anywhere',
+                  maxBlockSize: '7.5em',
+                  overflowY: 'auto',
+                  borderBlockStart: '1px solid var(--border)',
+                  color: notice.bad ? 'var(--status-crashed-ink)' : 'var(--muted)',
+                }}
+              >
+                {notice.text}
               </div>
             )}
-          </>
-        )}
 
-        {/* The health check never ran — said ONCE rather than as a verdict on
-            every row (#714). Only worth saying when there are rows it would
-            have had an opinion about. */}
-        {/* `!runtime` because this is a fact about the CONFIG path only: when
-            the session answered, status came with the list and there was no
-            separate check to fail. `healthRan` would be true anyway (nothing
-            ever set it false), but relying on that couples this block to the
-            initial value of a flag two effects away. */}
-        {!healthRan && !runtime && servers.length > 0 && !loading && (
-          <div
-            data-mcp-health-unavailable
-            style={{
-              padding: '10px 14px',
-              fontSize: 10.5,
-              color: 'var(--muted)',
-              borderBlockStart: '1px solid var(--border)',
-            }}
-          >
-            {t('mcp.healthUnavailable')}
-          </div>
-        )}
-
-        {notice && (
-          <div
-            data-mcp-notice
-            role="status"
-            style={{
-              padding: '8px 14px',
-              fontSize: 11,
-              whiteSpace: 'pre-wrap',
-              borderBlockStart: '1px solid var(--border)',
-              color: notice.bad ? 'var(--status-crashed-ink)' : 'var(--muted)',
-            }}
-          >
-            {notice.text}
-          </div>
-        )}
-
-        {formOpen && props.folder && (
-          <McpAddForm
-            onSubmit={doAdd}
-            onCancel={() => setFormOpen(false)}
-            busy={busy?.kind === 'add'}
-          />
-        )}
-
-        {/* The action bar. Everything here acts on the SESSION or the folder;
-            per-server actions live on their rows. */}
-        {props.folder && !formOpen && !unsupportedList && (
-          <div
-            style={{
-              display: 'flex',
-              gap: 6,
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              padding: '10px 14px',
-              borderBlockStart: '1px solid var(--border)',
-            }}
-          >
-            <Btn onClick={() => setFormOpen(true)} disabled={busy !== null}>
-              {t('mcp.addServer')}
-            </Btn>
-            {/* "RECONNECT ALL" WHEN THE ROWS HAVE THEIR OWN BUTTON, and this
-                is a real ambiguity rather than a naming preference: PR 2 gave
-                every runtime row a Reconnect, so an action-bar button with the
-                same word is two different scopes under one label. A test
-                reaching for the global one clicked a row's instead — which is
-                exactly the mistake a user makes with a mouse. On the config
-                path there are no per-row buttons and no ambiguity, so the
-                original word stands. */}
-            <Btn onClick={() => void doReconnect()} disabled={busy !== null}>
-              {busy?.kind === 'reconnect'
-                ? busy.total
-                  ? t('mcp.reconnectingProgress', { done: busy.done ?? 0, total: busy.total })
-                  : t('mcp.reconnecting')
-                : t(runtime ? 'mcp.reconnectAll' : 'mcp.reconnect.action')}
-            </Btn>
-            {/* Only when there is a project-scope server, because that is the
-                only scope with anything to approve — and a reset button with
-                nothing to reset is a button that invites a pointless question. */}
-            {hasProject &&
-              (confirmReset ? (
-                <>
-                  <span style={{ fontSize: 11, color: 'var(--status-crashed-ink)' }}>
-                    {t('mcp.resetConfirmPrompt')}
-                  </span>
-                  <Btn onClick={() => void doReset()} disabled={busy !== null}>
-                    {t('mcp.resetConfirm')}
-                  </Btn>
-                  <Btn onClick={() => setConfirmReset(false)}>{t('mcp.form.cancel')}</Btn>
-                </>
-              ) : (
-                <Btn onClick={() => setConfirmReset(true)} disabled={busy !== null}>
-                  {busy?.kind === 'reset' ? t('mcp.resetting') : t('mcp.resetApprovals')}
+            {/* The action bar. Everything here acts on the SESSION or the folder;
+                per-server actions live on their rows. */}
+            {showActionBar && (
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 6,
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  padding: '10px 14px',
+                  borderBlockStart: '1px solid var(--border)',
+                }}
+              >
+                <Btn onClick={() => setFormOpen(true)} disabled={busy !== null}>
+                  {t('mcp.addServer')}
                 </Btn>
-              ))}
+                {/* "RECONNECT ALL" WHEN THE ROWS HAVE THEIR OWN BUTTON, and this
+                    is a real ambiguity rather than a naming preference: PR 2 gave
+                    every runtime row a Reconnect, so an action-bar button with the
+                    same word is two different scopes under one label. A test
+                    reaching for the global one clicked a row's instead — which is
+                    exactly the mistake a user makes with a mouse. On the config
+                    path there are no per-row buttons and no ambiguity, so the
+                    original word stands. */}
+                <Btn onClick={() => void doReconnect()} disabled={busy !== null}>
+                  {busy?.kind === 'reconnect'
+                    ? busy.total
+                      ? t('mcp.reconnectingProgress', { done: busy.done ?? 0, total: busy.total })
+                      : t('mcp.reconnecting')
+                    : t(runtime ? 'mcp.reconnectAll' : 'mcp.reconnect.action')}
+                </Btn>
+                {/* Only when there is a project-scope server, because that is the
+                    only scope with anything to approve — and a reset button with
+                    nothing to reset is a button that invites a pointless question. */}
+                {hasProject &&
+                  (confirmReset ? (
+                    <>
+                      <span style={{ fontSize: 11, color: 'var(--status-crashed-ink)' }}>
+                        {t('mcp.resetConfirmPrompt')}
+                      </span>
+                      <Btn onClick={() => void doReset()} disabled={busy !== null}>
+                        {t('mcp.resetConfirm')}
+                      </Btn>
+                      <Btn onClick={() => setConfirmReset(false)}>{t('mcp.form.cancel')}</Btn>
+                    </>
+                  ) : (
+                    <Btn onClick={() => setConfirmReset(true)} disabled={busy !== null}>
+                      {busy?.kind === 'reset' ? t('mcp.resetting') : t('mcp.resetApprovals')}
+                    </Btn>
+                  ))}
+              </div>
+            )}
           </div>
         )}
-
-        {/* THE STANDING CAVEATS, said in the UI rather than left for the user
-            to discover — and kept together at the bottom, BELOW the action bar,
-            because they are permanent properties of this pane. The blocks above
-            (`data-mcp-health-unavailable`, `data-mcp-notice`) are about this run
-            and this click, so they stay next to the rows and buttons they
-            describe. */}
-
-        {/* WHAT THIS LIST IS NOT (#723). The pane reads three config files, so
-            it can only ever show three of the CLI's eight scopes — and the two
-            biggest blocs on a real machine, claude.ai connectors and
-            plugin-contributed servers, live in NO file and are therefore
-            invisible by construction, not by accident.
-
-            Said whenever there is a session, INCLUDING the empty case, which is
-            where the silence misleads most: "no servers are configured" read as
-            "you have no servers" while the CLI's own picker showed eleven
-            connectors is the report that opened #723. P4/P6 — our blind spot
-            must never render as a fact about the user's setup.
-
-            THE ESCAPE HATCH IS PHRASED FOR BOTH TRANSPORTS ON PURPOSE. A Direct
-            session HAS NO TERMINAL (`mcp.reconnect.restart-required` says so a
-            few lines up the same dialog), and Direct is the default for every
-            new session — so "use the Terminal tab", which is what this said
-            first, was false for most sessions and contradicted the notice
-            rendered directly above it.
-
-            RETIRED CONDITIONALLY (#729), which was the instruction this comment
-            used to carry: "retire the whole block when #721 lets the pane source
-            its inventory from `mcp_status`". It does now — but only for a
-            session that HAS a control channel. A suspended card and a Terminal
-            session still get the config list, and for them every word of this is
-            still true, so deleting it outright would have swapped an honest
-            caveat for a silent subset on exactly the cards least able to notice.
-            The `reason` beneath it names WHICH of the three cases this is, which
-            is the part #723 could not say at all. */}
-        {/* Not for an AI with no MCP list (#1288): "only what its config files
-            say", and why the session could not be asked, are both sentences about
-            files and a control channel this AI does not have. */}
-        {props.folder && !loading && !runtime && !unsupportedList && (
-          <div
-            data-mcp-configured-only
-            data-mcp-status-reason={status?.reason ?? undefined}
-            style={{
-              padding: '10px 14px',
-              borderBlockStart: '1px solid var(--border)',
-              fontSize: 10.5,
-              color: 'var(--muted)',
-            }}
-          >
-            {t('mcp.configuredOnly')}{' '}
-            {status && status.reason !== 'ok' && t(`mcp.whyConfiguredOnly.${status.reason}`)}
-          </div>
-        )}
-
-        {/* THE HONEST LIMIT — and it is a SMALLER limit than it was (#729).
-            This used to say that turning a server on and off "does not exist as
-            a subcommand", which was true of `claude mcp --help` and false of the
-            CLI: `mcp_toggle` and `mcp_reconnect` are both real on the control
-            protocol, measured 2026-08-29. That sentence is not repeated here.
-            What remains true is that add and remove go through the real CLI, and
-            that a row this pane cannot mutate is one no config file declares.
-            ...and none of it is true of an AI with no MCP list (#1288): there is
-            no CLI to run and no row to mutate, so the note is not drawn. */}
-        {!unsupportedList && (
-          <div
-            style={{
-              padding: '10px 14px',
-              borderBlockStart: '1px solid var(--border)',
-              fontSize: 10.5,
-              color: 'var(--muted)',
-            }}
-          >
-            {t('mcp.cliNote')}
-          </div>
-        )}
+        {sizing.handles}
       </div>
     </div>
   );
