@@ -10,8 +10,62 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # What did this PR touch? Decides how much of the two jobs below runs.
+  #
+  #   tooling  only `.claude/` and `PROGRESS.md`. No test reads either, so
+  #            every heavy step is skipped and the four checks pass in about
+  #            a minute.
+  #   docs     only documentation (`docs/`, the design handoff, spike
+  #            findings, root-level `*.md` such as CHANGELOG.md), with or
+  #            without tooling. The unit suite runs once, on Linux, because
+  #            unit tests DO read these (the changelog tests, the packaged
+  #            manual in `packaging.test.ts`). Lint, typecheck, build, the
+  #            check scripts and both e2e legs are skipped.
+  #   code     anything else, this workflow file included, and every push to
+  #            main. Everything runs.
+  #
+  # WHY NOT `paths-ignore`: branch protection REQUIRES the four job names
+  # below. A workflow that does not start never reports them, and the PR
+  # waits forever. A job-level `if` has the same problem with a matrix: the
+  # skipped job reports under its unexpanded name. So the jobs always start
+  # and the STEPS are conditional.
+  #
+  # FAIL-SAFE: the conditions below are written as "not tooling and not
+  # docs", so an empty or missing answer (this job failed, the API call
+  # failed) runs everything.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tier: ${{ steps.tier.outputs.tier }}
+    steps:
+      - id: tier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          tier=code
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate \
+              --jq '.[] | .filename, (.previous_filename // empty)' || true)
+            if [ -n "$files" ]; then
+              if ! echo "$files" | grep -qvE '^(\.claude/|PROGRESS\.md$)'; then
+                tier=tooling
+              elif ! echo "$files" | grep -qvE '^(\.claude/|docs/|design_handoff_control_room/|spike/findings/|[^/]+\.md$)'; then
+                tier=docs
+              fi
+            fi
+          fi
+          echo "tier=$tier"
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.os }}
+    needs: changes
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,14 +88,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
+        if: ${{ needs.changes.outputs.tier != 'tooling' && (needs.changes.outputs.tier != 'docs' || runner.os == 'Linux') }}
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: ${{ needs.changes.outputs.tier != 'tooling' && (needs.changes.outputs.tier != 'docs' || runner.os == 'Linux') }}
       - run: npm run lint
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
       - run: npm run typecheck
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
       - run: npm test
+        if: ${{ needs.changes.outputs.tier != 'tooling' && (needs.changes.outputs.tier != 'docs' || runner.os == 'Linux') }}
       - run: npm run build
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
       # `check:pty` used to run here, on both runners, and went with the PTY
       # transport (#952). It was also the last job in this file that needed a
       # NATIVE module: node-pty had no Electron prebuilds, so every runner did an
@@ -52,6 +112,7 @@ jobs:
       # once when #163 put a thinking block ahead of the text one. Both are the
       # spawn-and-protocol seam the unit tests deliberately cannot reach.
       - run: npm run check:fake-stream
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
       # The Session Bus server (P2-E11-02) driven over real pipes by the real
       # Electron binary under ELECTRON_RUN_AS_NODE. Needs no model, no `claude`
       # binary and no login — it talks to our own server — so unlike the three
@@ -59,6 +120,7 @@ jobs:
       # the first and only thing that executes the UNIX-DOMAIN-SOCKET path,
       # which #760's findings note lists under "what is NOT proven".
       - run: npm run check:bus
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
       # The remaining four check:* scripts are LOCAL-ONLY and deliberately have
       # no job here (#182). The first two each drive the REAL `claude` CLI
       # through a real model turn:
@@ -103,6 +165,8 @@ jobs:
 
   e2e:
     name: e2e ${{ matrix.os }}
+    needs: changes
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -119,13 +183,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
       # Electron needs these system libs + a virtual display on headless Linux
       - name: Linux Electron deps
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' && needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
         # THE step that wedged in #597 - every hang traced here, to an apt step
         # that runs before any test, which is why the hang never correlated
         # with spec content. A step bound turns a wedged apt mirror into a
@@ -139,10 +205,10 @@ jobs:
           sudo apt-get install -y xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 \
             libcups2 libgtk-3-0 libgbm1 libasound2t64 libxshmfence1
       - name: e2e (Linux)
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' && needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
         run: xvfb-run -a npm run e2e
       - name: e2e (Windows)
-        if: runner.os == 'Windows'
+        if: ${{ runner.os == 'Windows' && needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
         run: npm run e2e
       - uses: actions/upload-artifact@v7
         if: failure()

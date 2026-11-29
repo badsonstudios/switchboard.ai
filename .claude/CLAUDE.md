@@ -192,6 +192,14 @@ All tokens and keys live in **`.claude/.env`** (none are required yet).
   branch, PR, merge on green CI. **Never push to `main`.** A push that prints
   "Bypassed rule violations for refs/heads/main" went straight to `main` —
   that line is the alarm.
+- **CI does less for non-code PRs (2026-11-29, Dan's call).** The four required
+  checks always report, but their heavy steps are skipped by what the PR
+  touches: only `.claude/` and `PROGRESS.md` → nothing heavy (~1 min); only
+  documentation (`docs/`, `design_handoff_control_room/`, `spike/findings/`,
+  root-level `*.md`) → the unit suite once on Linux (~3 min); anything else →
+  everything. The rule and its fail-safe are in the `changes` job of
+  `.github/workflows/ci.yml`. A docs PR that also touches one code file is a
+  code PR.
 - Details: `skills/startup/references/git-workflow.md`.
 
 ## Working / Temporary Files
