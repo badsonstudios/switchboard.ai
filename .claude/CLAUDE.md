@@ -194,7 +194,7 @@ All tokens and keys live in **`.claude/.env`** (none are required yet).
   that line is the alarm.
 - **CI does less for non-code PRs (2026-11-29, Dan's call).** The four required
   checks always report, but their heavy steps are skipped by what the PR
-  touches: only `.claude/` and `PROGRESS.md` → nothing heavy (~1 min); only
+  touches: only `.claude/` and `PROGRESS.md` → the stray-byte scan alone (~1 min); only
   documentation (`docs/`, `design_handoff_control_room/`, `spike/findings/`,
   root-level `*.md`) → the unit suite once on Linux (~3 min); anything else →
   everything. The rule and its fail-safe are in the `changes` job of

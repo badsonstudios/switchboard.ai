@@ -12,15 +12,19 @@ concurrency:
 jobs:
   # What did this PR touch? Decides how much of the two jobs below runs.
   #
-  #   tooling  only `.claude/` and `PROGRESS.md`. No test reads either, so
-  #            every heavy step is skipped and the four checks pass in about
-  #            a minute.
+  #   tooling  only `.claude/` and `PROGRESS.md`. One check reads them:
+  #            `scripts/check-nul.js` scans every text file for stray NUL
+  #            bytes, and PROGRESS.md is exactly where those have landed
+  #            before. It needs no install, so it runs alone (under a
+  #            second) and every heavy step is skipped; the four checks pass
+  #            in about a minute.
   #   docs     only documentation (`docs/`, the design handoff, spike
   #            findings, root-level `*.md` such as CHANGELOG.md), with or
   #            without tooling. The unit suite runs once, on Linux, because
   #            unit tests DO read these (the changelog tests, the packaged
-  #            manual in `packaging.test.ts`). Lint, typecheck, build, the
-  #            check scripts and both e2e legs are skipped.
+  #            manual in `packaging.test.ts`, the extensibility drift test).
+  #            The NUL scan runs too. eslint, typecheck, build, the check
+  #            scripts and both e2e legs are skipped.
   #   code     anything else, this workflow file included, and every push to
   #            main. Everything runs.
   #
@@ -87,6 +91,12 @@ jobs:
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 15 }}
     steps:
       - uses: actions/checkout@v7
+      # The NUL scan is the first half of `npm run lint`, which the tooling
+      # and docs tiers skip. It uses only node built-ins and git, so it needs
+      # no `npm ci`. Once, on Linux, is enough.
+      - name: NUL scan (tooling and docs tiers)
+        if: ${{ runner.os == 'Linux' && (needs.changes.outputs.tier == 'tooling' || needs.changes.outputs.tier == 'docs') }}
+        run: node scripts/check-nul.js
       - uses: actions/setup-node@v7
         if: ${{ needs.changes.outputs.tier != 'tooling' && (needs.changes.outputs.tier != 'docs' || runner.os == 'Linux') }}
         with:
