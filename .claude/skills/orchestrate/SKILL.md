@@ -142,9 +142,16 @@ block. How many workers may be running after the dispatch:
 
 | 5-hour window used | Workers allowed |
 |---|---|
-| under 40% | 3 |
-| 40–74% | 2 |
+| under 30% | 3 |
+| 30–59% | 2 |
+| 60–74% | 1 |
 | 75% or more | no new dispatch; running workers finish |
+
+Measured 2026-11-29: an Opus high-effort worker uses roughly 10% of the
+5-hour window per hour, and a ticket ran 1 to 2 hours, so a window holds
+about six such tickets. Before a dispatch, also check the worker can
+finish: if the reading plus about 15% per worker already running or about
+to start passes 90% before `session_resets`, wait for the reset instead.
 
 The weekly figure caps it further: at 85% or more, one worker at a time; at
 95% or more, stop the run and report.
@@ -159,7 +166,9 @@ The weekly figure caps it further: at 85% or more, one worker at a time; at
   `bash .claude/scripts/usage.sh --wait-above 75 85 900` as a background
   Bash job. It polls every 15 minutes at no token cost and exits when either
   threshold is crossed. Its exit wakes the orchestrator, which costs one
-  short turn. Restart it after a reset.
+  short turn. Restart it after a reset, and whenever the harness stops it
+  (a background job is capped at two hours; the same cap means a sleep to a
+  reset more than two hours away is done in two steps).
 - **Monitoring must not become the spend.** The orchestrator never polls
   usage in its own turns and never arms a wakeup for it: a reading happens
   at a dispatch, or the watcher reports. Each orchestrator turn re-reads the

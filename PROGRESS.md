@@ -3,7 +3,9 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
-> # ▶ ORCHESTRATION RUN RUNNING, started 2026-11-29: wave 1 is #1671, #1664, #1630
+> # ⏸ ORCHESTRATION RUN, started 2026-11-29: wave 1 DONE (3 PRs in Dan's queue), dispatching PAUSED FOR USAGE until 20:00 UTC
+>
+> **State at 17:51 UTC, 2026-11-29:** no worker is running. The 5-hour window is at 78% (it was 31% when wave 1 started), so nothing new starts until it resets at 20:00 UTC. **Next to dispatch after the reset, usage permitting:** #1674 (delete tests guarding removed features), then #1677 (fixed sleeps), then #1056, #1261, #1218, #1116. Measured cost of wave 1: about 47% of a 5-hour window for three Opus high-effort tickets plus two review agents, roughly 10% per worker per hour.
 >
 > **Dan (2026-11-29):** *"I just want you to start knocking out tickets. I don't want my intervention."* Unattended run under the refreshed `/orchestrate` skill (PR #1672; workers follow `.claude/skills/orchestrate/worker-contract.md`).
 >
@@ -24,7 +26,12 @@
 >
 > **Parked for Dan, not dispatched:** #1618 (idle auto-note: its side call must be measured against the real CLI, which spends tokens) · #693 (needs a real CLI turn) · #716 (needs the laptop) · #529 (`owner-action`) · on hold: #1221, #966, #722 · umbrella #1013 · everything labelled `needs-discussion`. **This run replaces the run paused 2026-11-02 below:** its still-open issues (#1056, #1261, #1218) are in this queue.
 >
-> **Dan's queue (user-facing PRs awaiting him):** none yet.
+> **Dan's queue (user-facing PRs awaiting him, all marked ready, none merged):**
+> - **PR #1679, #1664 session reopened on an older conversation.** One cause reproduced and fixed: a newest conversation filed under a folder the card did not know was skipped at startup and the older one resumed. Startup now finds it by id; every quit logs the bound conversation and whether the save completed. **The laptop sighting is NOT confirmed, so the PR has no closing keyword and #1664 stays open.** Dan to collect: laptop version on 2026-11-25, a log bundle for that restart, whether `/start-ticket` enters a worktree, which projects folder holds the newer transcript. CI green (5/5). Handoff `1664.md`.
+> - **PR #1680, #1671 group drag.** **Not a regression:** a real-mouse drag works in both placements and all nine styles. Dan's saved workspace has ONE group he made, and a group only moves past his other groups, so it cannot move. No app code changed: a real-pointer e2e spec, the manual and a dogfood row. **Question for Dan:** should a group he made be able to go below an automatic group or Ungrouped, or above a project? #1671 stays open on that. Handoff `1671.md`.
+> - **PR #1682, #1630 MCP dialog resize.** Resizable from the right edge, bottom edge and corner, size remembered, double-click resets; rows wrap instead of clipping. The reusable hook is `use-resizable-dialog.tsx`. **Not done:** the manual's screenshot of the dialog still shows the old layout (`npm run manual:shots`). Choices Dan may flip are in handoff `1630.md`.
+>
+> **Known local failure, not a regression:** `e2e/stream-permissions.spec.ts:308` fails every time on the dev desktop, on unchanged `main` too, and passes in CI (PR #1679's run is green). Filed as #1681 (`flake`); workers re-run it alone once, record it and carry on.
 >
 > **Usage pacing (Dan, 2026-11-29):** *"monitor our 5-hour usage and slow down so we don't ever run out"*. `bash .claude/scripts/usage.sh` reads the plan limits at no token cost; the skill's table sets the worker count from it (under 40% of the 5-hour window: 3 · 40 to 74%: 2 · 75% or more: nothing new starts). Reading at wave 1: 5-hour 31%, weekly 57%.
 >
