@@ -1386,6 +1386,20 @@ parent's — not into the parent's transcript (corrected 2026-09-15, #807; see
 > is **#1056**, filed because it was built and then measured putting the *wrong
 > content* in the index while `git apply` accepted the patch.
 >
+> **✅ LINE-LEVEL STAGING SHIPPED (#1056) ON THE MECHANISM THAT ISSUE NAMED:** one
+> zero-context hunk per picked line, applied with `apply --cached --unidiff-zero`
+> (`shared/git-line-patch.ts`), with the index content read back from real git in
+> the tests. On screen it is a ▸ per part in the parts list, tick boxes on the
+> changed lines, and one **Stage N lines** button for picks across the whole
+> file. Two decisions in it: the k-th added line of a block is placed after the
+> k-th removed line (git's pairing, which gives both the issue's example and its
+> mirror), and a selection that would add text after a newline-less last line is
+> refused, because git accepts it and joins the lines. Because a zero-context
+> patch cannot notice that it is stale, the picks are only sent when a fresh read
+> of the diff matches the one they were made on. **Unstaging lines is not
+> offered**: the parts list only reads unstaged changes, and whole-hunk
+> unstaging has no surface either.
+>
 > **Layer 3 — worktree create/merge-back, squash-merge, cross-session conflict
 > warnings — is untouched and still gated on the OQ #9 spike**, as scoped.
 >

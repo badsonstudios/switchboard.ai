@@ -140,6 +140,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.145 — unreleased
 
+### Added
+
+- **Stage single lines of a file:** in the parts list (**⊞** on a changed
+  file), **▸** opens a part to its lines. Tick the lines you want, from one part
+  or several, and press **Stage N lines**. Only those lines are staged, and the
+  file on disk is not touched. A removed line and an added line that git shows
+  as a pair are staged in place, so ticking *−one* and *+ONE* stages *ONE*
+  where *one* was. Works from the keyboard. One case is refused with a message:
+  adding a line after a last line that has no line break at its end, which git
+  would join into one line.
+
 ### Internal
 
 - **The macOS build check is gone from CI for now.** It ran after every merge to

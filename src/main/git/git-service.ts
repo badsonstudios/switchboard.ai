@@ -43,7 +43,7 @@ import {
   emptyMessageRefusal,
   isCommittableMessage,
 } from './git-commit';
-import { type Hunk, applyArgs, hunkDiffArgs, parseDiff } from './git-hunks';
+import { type Hunk, applyArgs, hunkDiffArgs, isZeroContext, parseDiff } from './git-hunks';
 import { parseWorktreeList } from './worktree-list';
 import { isAbsoluteLocal, parseBranchRefs, parseShortstat, pickDefaultBase, worktreeAddArgs } from './worktree-git';
 import type { ProjectBranches, WorktreeInfo } from '../../shared/projects';
@@ -1887,6 +1887,14 @@ export class GitService {
     budgetMs = WRITE_BUDGET_MS
   ): Promise<GitWriteResult> {
     if (typeof patch !== 'string' || patch.trim() === '') return refused('there was nothing to apply');
+    // ⚠️ **`--unidiff-zero` ONLY FOR A PATCH THAT REALLY HAS NO CONTEXT** (issue
+    // 1056). It switches off apply's context check, which is the main thing that
+    // stops a whole-hunk patch landing in the wrong place — so a caller asking for
+    // it alongside a patch that carries context is refused here rather than
+    // trusted. Line-level staging's patches are zero-context by construction.
+    if (opts.zeroContext && !isZeroContext(parseDiff(patch).hunks)) {
+      return refused('switchboard only applies a patch without context lines this way');
+    }
     const deadline = Date.now() + budgetMs;
     const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
     if (!guard.env) return refused(guard.reason ?? 'switchboard could not make git safe to run here');
