@@ -212,7 +212,7 @@ Run skills with `/<name>`; agents are delegated to automatically.
 | `/pm` | Planning manager — keep `docs/plans/*` healthy, file next milestone's issues just-in-time, triage |
 | `/next-item` | **Orchestrator** — pick up the next issue → plan → implement → test → review → PR → merge on green CI → report. No approval gates; the one checkpoint is the report at the end |
 | `/autopilot` | **Unattended milestone runner** — many consecutive items on ONE `auto/<milestone>` branch + one draft PR, never merging to `main`. Since 2026-09-08 its old distinction ("`/next-item` without the gates") is gone; what is left is batching and the never-merge posture. Reach for `/next-item` unless you specifically want the whole milestone on one reviewable branch |
-| `/orchestrate` | **Parallel orchestrator (Fable)** — analyze the queue, dispatch parallel Opus workers in worktrees, sole writer of PROGRESS.md, merge internal PRs on green CI, queue user-facing PRs for Dan. Supersedes /next-item + /autopilot while a run is active |
+| `/orchestrate` | **Parallel orchestrator** — analyze the queue, dispatch parallel workers in worktrees (Opus by default; the skill's table sets model and effort per kind of work), sole writer of PROGRESS.md, merge internal PRs on green CI, queue user-facing PRs for Dan. Workers follow `skills/orchestrate/worker-contract.md`. Supersedes /next-item + /autopilot while a run is active |
 | `/check-code` | Code-quality analysis of changed files |
 | `/review` | Deeper architecture / correctness review (code-reviewer agent) |
 | `/commit-push-pr` | Commit, push, open a PR, merge on green CI (does not ask) |

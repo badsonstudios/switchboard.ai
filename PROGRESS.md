@@ -3,6 +3,29 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN RUNNING, started 2026-11-29: wave 1 is #1671, #1664, #1630
+>
+> **Dan (2026-11-29):** *"I just want you to start knocking out tickets. I don't want my intervention."* Unattended run under the refreshed `/orchestrate` skill (PR #1672; workers follow `.claude/skills/orchestrate/worker-contract.md`).
+>
+> **Merge policy (the skill's default; Dan did not set another):** internal PRs squash-merge on green CI; **user-facing PRs are marked ready and QUEUE for Dan, not merged.** No release.
+>
+> **Single-writer rule:** only the orchestrator session writes this file. Workers report through `C:\Projects\Switchboard.ai\.claude\work_files\orchestrator\<issue#>.md`; those are the inputs, this block is the output and the resume point.
+>
+> **Workers (issue → worktree → branch → model):**
+> - #1671 group drag broken → `orch-1` → `feature/1671-group-drag-reorder` → Opus, high. User-facing.
+> - #1664 session reopened on an older conversation → `orch-2` → `feature/1664-reopen-newest-conversation` → Opus, high. User-facing. Fake AI only, no real-CLI turns; if nothing reproduces, the issue's logging fallback.
+> - #1630 MCP dialog resize → `orch-3` → `feature/1630-mcp-dialog-resize` → Opus, high. User-facing.
+>
+> Pool worktrees live in `C:\Projects\Worktrees\Switchboard.ai\orch-1..3`.
+>
+> **Collision tracks:** the three are independent (Sessions list and strip · session restore and persist in main · the MCP dialog). All three add CHANGELOG and dogfood rows, so the second and third to land rebase and keep both sides.
+>
+> **Next, as worktrees free up:** #1056 (line-level staging) · #1261 (ReadScope on POSIX, reproduced in WSL) · #1218 (text-to-speech research spike, findings only) · #1116 (review map spike).
+>
+> **Parked for Dan, not dispatched:** #1618 (idle auto-note: its side call must be measured against the real CLI, which spends tokens) · #693 (needs a real CLI turn) · #716 (needs the laptop) · #529 (`owner-action`) · on hold: #1221, #966, #722 · umbrella #1013 · everything labelled `needs-discussion`. **This run replaces the run paused 2026-11-02 below:** its still-open issues (#1056, #1261, #1218) are in this queue.
+>
+> **Dan's queue (user-facing PRs awaiting him):** none yet.
+
 > # ✅ DONE: E42 Projects (#1636), every step merged and RELEASED in 0.8.144 (tag on `fc6d1fe8`, PR #1653, published 2026-11-23 03:58Z)
 >
 > **Released:** PRs #1640, #1642, #1644, #1645, #1646, #1648, #1649, plus #1650 (the finish-worktree warning box drew `var(--warn)`, a token no theme defines; it now uses `--status-crashed-ink`). Release notes tidied in #1653: the stale "making new worktrees comes next" line was dropped, and #1647's Fixed entry was folded into its Added bullet, because that behaviour never shipped before. **Patch bump (0.8.144) per policy;** the batch is large, so Dan may still call a 0.9.0. Dogfood rows for all seven items read RELEASED. Epic #1636 closed. **Not built, no ticket:** the mockup's AI / Autonomy / First prompt fields in the new-worktree dialog. **Known limits:** the "Moved to worktree" Feed line is not redrawn after a restart; a mid-session `.env` edit is seen only at the next start (#1507). **NEXT:** nothing queued from this run; #1542 (fan out one prompt to N worktrees) stays `needs-discussion`.
