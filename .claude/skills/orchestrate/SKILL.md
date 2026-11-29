@@ -1,299 +1,258 @@
 ---
 name: orchestrate
-description: Fable-as-orchestrator — analyze the open issue queue, dispatch parallel Opus workers in isolated git worktrees, own PROGRESS.md as its single writer, merge internal PRs on green CI, queue user-facing PRs for Dan, and keep dispatching until the queue is empty or blocked. Replaces /startup + /next-item + /autopilot when Dan wants the whole milestone driven in parallel. The orchestrator NEVER implements; Opus workers do all the work.
-user-invocable: true
+description: Parallel orchestrator for the GitHub issue queue. Analyzes open issues, dispatches implementation workers (Opus by default) into isolated git worktrees, owns PROGRESS.md as its single writer, merges internal PRs on green CI, queues user-facing PRs for Dan, and keeps dispatching until the queue is empty or blocked. Use when Dan asks to orchestrate, to run several issues or a whole milestone in parallel, or to "knock out" a list of tickets. Supersedes /next-item and /autopilot while a run is active. The orchestrator never implements.
+argument-hint: "[issue numbers | track | notes]"
 ---
 
-Run the whole issue queue in parallel, continuously, with Fable dispatching
-and Opus implementing.
+Run the issue queue in parallel, continuously: this session dispatches and
+bookkeeps, workers implement.
 
 **Argument (optional):** issue numbers or a track to prioritize
 (`/orchestrate 140 129`), or extra notes — `$ARGUMENTS`. No argument means
 **everything open in the current milestone**.
 
+**Supporting file:** [worker-contract.md](worker-contract.md) is the binding
+contract every worker reads. It is checked in, so every worktree has it. Change
+worker behaviour there, not in dispatch prompts.
+
 ---
 
-## Roles — the one rule that defines this skill
+## Roles
 
-- **The orchestrator (this session, intended for Fable) NEVER writes product
-  code.** It analyzes, dispatches, merges, bookkeeps, and reports.
-- **All implementation is done by Opus workers** — `Agent` tool,
-  `subagent_type: general-purpose`, **`model: "opus"` on every dispatch, no
-  exceptions**. Reviews happen inside the worker (so they are Opus reviews).
-- **The orchestrator is the ONLY writer of `PROGRESS.md`.** Workers never
-  touch it — that file is 3,000+ lines of prose and three-way merge conflicts
-  in it are unresolvable. Workers report through handoff files (below).
+- **The orchestrator (this session) NEVER writes product code.** It analyzes,
+  dispatches, merges, bookkeeps, and reports.
+- **Workers do all implementation**, one issue each, in their own worktree.
+- **The orchestrator is the ONLY writer of `PROGRESS.md`.** That file is
+  thousands of lines of prose and a three-way merge conflict in it is
+  unresolvable. Workers report through handoff files.
 
-Everything not overridden here follows the existing workflow:
-`/next-item`'s steps with `/autopilot`'s gate substitutions, `00-process.md`'s
-definition of done, the DESIGN.md hard constraints, and the PHILOSOPHY litmus
-test.
+Everything not overridden here follows `/next-item`'s steps,
+`00-process.md`'s definition of done, the DESIGN.md hard constraints, and the
+PHILOSOPHY litmus test.
+
+## Models and effort
+
+Pass `model` AND `effort` on every `Agent` call. An omitted `effort` falls back
+to this session's level, so an orchestrator running at medium silently runs
+its workers at medium too.
+
+| Work | `model` | `effort` |
+|---|---|---|
+| Implementing an issue (the default) | `opus` | `high` |
+| Docs-only or mechanical items (a stale sentence, a rename, a lint sweep) | `sonnet` | `medium` |
+| Reviewer or debugger a worker spawns | inherits the worker's | inherits |
+| Ground-truth sweeps, lookups | do them inline; no agent | |
+
+- When unsure which row an issue is, it is the first row.
+- The orchestrator's own model is not a worker model. Never dispatch a worker
+  on it unless Dan asks for that issue by name.
+- Dan's word for a run overrides this table. Record it in the orchestration
+  block.
+- `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` or `CLAUDE_CODE_EFFORT_LEVEL` in the
+  environment silently overrides these parameters. Check both are unset at
+  setup.
 
 ## Hard boundaries (always)
 
-- **Never merge a user-facing PR.** Those queue for Dan (see Merge policy).
-
-  **Deliberately stricter than `/next-item`, which merges everything on green
-  CI.** Not drift — the difference is that this skill runs *N
-  workers in parallel, unattended*, so nobody is reading a report between
-  landings. `/next-item` lands one reviewed item at a time in front of Dan;
-  this could land six user-facing changes into `main` before he sees any of
-  them. Keep the queue.
+- **Never merge a user-facing PR unless Dan set that policy for this run.**
+  The default is that they queue for him (see Merge queue). This is
+  deliberately stricter than `/next-item`: N workers land in parallel with
+  nobody reading a report between landings. When Dan says "merge on green CI"
+  for a run, record his words in the orchestration block and follow them for
+  that run only.
 - **Never commit red.** A worker pushes only after its local gate is green.
+- **Never push to `main`.** Every commit lands through a PR, the orchestrator's
+  own `PROGRESS.md` commits included.
 - **Never touch `.claude/.env`** or put secrets anywhere git-tracked.
-- **Never re-run the S-09/S-10 probes**; S-11 probes 2–6 spend real
-  subscription tokens — **ask Dan before dispatching one**.
-- Nothing outward-facing beyond the repo: no releases, no publishing.
+- **Anything that spends real subscription tokens on a probe, or needs Dan's
+  hands or hardware: ask before dispatching.**
+- **No releases** unless Dan asked for one in this run.
 
 ## Setup (once per run)
 
-1. Load context as `/startup` does: `.claude/CLAUDE.md`, `PROGRESS.md`,
-   `gh issue list --milestone "<current>" --state open`, and the plan files
-   the open issues reference. **Never dispatch an issue labelled
-   `needs-discussion`**: it must be gone over with Dan before anyone starts
-   it.
-2. **Check the main checkout for in-flight work** (`git status`,
-   `git branch --show-current`). If a feature branch has uncommitted or
-   unmerged work (e.g. an item a previous session left half-landed),
-   **ask Dan how to resolve it before dispatching anything** —
-   fold it in, commit it, or park it. Never clobber it.
-3. **Worktree pool.** Maintain up to 3 long-lived worktrees as siblings of
-   the repo: `C:\Projects\sb-wt-1`, `sb-wt-2`, `sb-wt-3`.
-   - Create on first use: `git worktree add C:\Projects\sb-wt-<n> -b
-     <branch> main`, then `npm ci` in it (~minutes; native rebuild for
-     node-pty/electron runs via postinstall).
+1. Load context as `/startup` does: `.claude/CLAUDE.md`, `PROGRESS.md`, the
+   open milestones
+   (`gh api repos/badsonstudios/switchboard.ai/milestones --jq '.[].title'`),
+   `gh issue list --milestone "<current>" --state open --limit 200`, and the
+   plan files the open issues reference. **Never dispatch an issue labelled
+   `needs-discussion` or `owner-action`.**
+2. **Look for a run to resume.** If `PROGRESS.md` carries an orchestration
+   block marked running or paused, that block is the state: resume it (on
+   Dan's word if it says paused), do not start a second run.
+3. **Check for in-flight work** in the main checkout and in every existing
+   worktree (`git worktree list`, `git status`). Uncommitted or unmerged work
+   from an earlier session: **ask Dan before dispatching anything.** Never
+   clobber it.
+4. **Confirm workers can get approvals.** A worker's first non-allowlisted
+   call raises a permission prompt in this session; unanswered, it is
+   declined and the worker stops with no edits. Before dispatching, confirm
+   Dan is at the keyboard or that this session's permission mode will not
+   prompt.
+5. **Worktree pool.** Up to 3 long-lived worktrees:
+   `C:\Projects\Worktrees\Switchboard.ai\orch-1`, `orch-2`, `orch-3`.
+   - Create lazily, only as many as the wave needs:
+     `git worktree add <path> -b <branch> origin/main`, then `npm ci` in it
+     (minutes; the native rebuild runs in postinstall). Chain the `npm ci`
+     runs one after another, never in parallel.
    - Reuse between issues: verify `git status` is clean, then
      `git fetch && git checkout -b <new-branch> origin/main`. A dirty
-     worktree from a dead worker gets stashed to a rescue branch
-     (`rescue/<date>-<issue>`) before reuse, and noted in PROGRESS.md.
-   - Create lazily — only as many as the current wave needs.
-4. **Write the orchestration block into `PROGRESS.md`** (top, under the
-   header): run started (date), active workers (issue → worktree → branch),
-   merge queue, and the single-writer rule stated explicitly so any fresh
-   session knows workers' handoffs are the inputs and this file is the
-   output. Update this block on every dispatch, completion, merge, and
-   blocker — **it is the resume mechanism if this session dies.**
-5. Handoff directory: `C:\Projects\Switchboard.ai\.claude\work_files\
-   orchestrator\` (git-ignored, main checkout — one fixed place regardless
-   of which worktree a worker is in).
+     worktree from a dead worker is not cleaned: see "A dead worker" below.
+6. **Handoff directory:**
+   `C:\Projects\Switchboard.ai\.claude\work_files\orchestrator\` (git-ignored,
+   main checkout; one fixed place whichever worktree a worker is in).
+7. **Write the orchestration block into `PROGRESS.md`** (top, under the
+   header): run started (date), Dan's instructions for the run in his words,
+   merge policy, active workers (issue → worktree → branch → model), merge
+   queue, and the single-writer rule. Keep pointers in it (PR numbers,
+   handoff paths), not copies of what GitHub already holds. **This block is
+   the resume mechanism if this session dies.**
 
-## Queue analysis — what runs in parallel
+## Queue analysis
 
 Build a wave from the open issues:
 
 1. **Dependency edges** from the plan files (`Depends on:`) and issue bodies.
-2. **File-collision analysis:** two issues that plausibly touch the same
-   subsystem never run concurrently. Known collisions to respect without
-   re-deriving: the E18 spine is strictly serial; Feed-touching issues
-   (#156, #91, #140) are one track; E9 presentation items share a store and
-   are one serial track; anything touching the transport seam waits for the
-   E18 item in flight.
-3. **Classify each issue** internal vs user-facing (decides who merges):
-   *user-facing* = changes anything a user sees or does (renderer UI,
-   behavior, anything writing a `docs/manual/` page). When ambiguous,
-   it is user-facing.
-4. **Concurrency cap: 3 workers** (machine load + subscription rate limits).
-   Scale down if rate-limit warnings appear in worker output.
-5. **Enabling work first:** while the load-sensitive e2e flake class
-   (#145) is open, wave 1 pairs one worker on it with issues that don't
-   lean on e2e confidence. Full parallelism opens after it lands.
+2. **File-collision tracks:** two issues that plausibly touch the same
+   subsystem never run concurrently. Derive the tracks for THIS queue from
+   the issue bodies and the files they name, and write them into the
+   orchestration block. Standing ones: anything touching `e2e/fixtures/` or
+   the popout helpers is one serial track; a manual-wide docs audit goes
+   last.
+3. **Classify each issue** internal or user-facing (decides who merges).
+   *User-facing* = changes anything a user sees or does (renderer UI,
+   behaviour, anything writing a `docs/manual/` page). When ambiguous, it is
+   user-facing.
+4. **Pick a model row** for each issue from the table above.
+5. **Concurrency cap: 3 workers** (machine load, the one e2e lock, and
+   subscription rate limits). Dan may set fewer. Scale down if rate-limit
+   warnings appear in worker output.
 
-If **nothing** is parallelizable, dispatch one Opus worker on the single
-unblocked item and orchestrate serially — that is still this skill's job.
+If nothing is parallelizable, dispatch one worker on the single unblocked item
+and orchestrate serially. That is still this skill's job.
 
 ## Dispatching a worker
 
-`Agent` tool, `model: "opus"`, `run_in_background: true`, one per issue.
-The prompt must contain, concretely:
+`Agent` tool, `subagent_type: general-purpose`, `model` and `effort` from the
+table, `run_in_background: true`, one per issue (or one worker for a short
+serial track, told to hand off each issue as it finishes). Launch a wave's
+workers in one message.
 
-- The issue number, title, and the full done-when criteria **pasted in**
-  from the plan file (workers should not re-derive scope).
-- Its worktree path and branch name (`feature/<issue#>-<slug>`).
-- **The worker contract:**
-  1. Work ONLY in your worktree. Follow `/next-item` Steps 2–9. Those steps
-     do not stop for approval, but a worker still self-checks
-     the plan against the done-when + DESIGN.md before implementing; if the
-     item is ambiguous or contradicts the design docs, STOP and report the
-     specific question — do not guess. **A worker never merges**: the
-     orchestrator owns that call.
-  2. **Never write `PROGRESS.md`** (any copy, any worktree). Plan files,
-     DESIGN.md, and `docs/manual/` may be edited when the item requires
-     it — merges are serialized so conflicts surface at rebase.
-  3. **e2e lock:** before `npm run e2e`, acquire the machine-wide lock by
-     atomically creating directory `C:\tmp\switchboard-e2e.lock` (mkdir
-     fails if it exists → wait 60s and retry). Write your issue# into
-     `owner.txt` inside it. Remove the directory when the run ends,
-     success or failure. **The lock covers EVERY Playwright run —
-     targeted specs and `--repeat-each` repros, not just the full suite —
-     and ownership is checked, not assumed: the call that starts
-     Playwright, and the call that removes the lock, each first verify
-     `owner.txt` names your own issue, else stop** — a wait loop that times
-     out without the lock must not go on to run specs or delete another
-     worker's lock. A lock is stale ONLY if it is older than 45
-     minutes AND no electron process has been observed across a ~5-minute
-     sampling window (idle instants between spec files are normal — one
-     sample proves nothing); only then steal it, and say so. **Check
-     with `tasklist | grep -i electron` and READ THE LINES — never
-     `grep -c`:** `tasklist | grep -ci electron` can return 0 while
-     electron.exe is running, so a count-based check can declare a live run
-     dead and corrupt it. Legitimate >45-minute holds are routine with three
-     workers sharing the machine, so a clock-only rule is not enough. Lint,
-     typecheck, and unit tests need no lock. **Wait for the lock IN-TURN
-     (a polling loop inside your own execution) — never by queueing a
-     background job and ending your turn: your background processes DIE
-     when your turn ends**, and an orphaned job can later re-acquire the lock
-     as a zombie. **Poll in one Bash call, run the suite in
-     the NEXT call — never poll-then-run in a single command:** the
-     10-minute Bash cap can kill the call between acquiring the lock
-     and finishing the suite, leaving the lock orphaned while held.
-     **The suite command is `npm run e2e` — `npm run test:e2e` does NOT
-     exist and its exit-1 reads like a suite failure; put the exact command
-     in dispatch prompts.** **Spell out the mechanics in every dispatch
-     prompt — the abstract warning does not stick; workers have ended their
-     turn to "wait" with this clause verbatim in their contracts:** the full
-     suite (~12 min) exceeds the
-     10-minute Bash cap, so the worker must launch it as a background
-     Bash job and poll its completion with repeated FOREGROUND calls in
-     the SAME turn (each ≤9 min, as many as needed), and must never end
-     its turn while a suite is running, a lock is held, or a wait is
-     pending. Orchestrator side: treat any worker final message shaped
-     like "waiting — will report when it finishes" as a breach signal —
-     ground-truth sweep immediately, then `SendMessage` the worker with
-     re-attach instructions (detached suites usually survive).
-  4. Gate before push: lint + typecheck + unit green, e2e green under the
-     lock. **Self-review diffs against the MERGE-BASE (`git diff
-     origin/main...HEAD`, triple-dot), never two-dot against a possibly
-     moved origin/main** — two-dot shows other merges on main as the
-     worker's deletions; put this in reviewer subagent prompts too. **Gate-number integrity: a count the worker did not personally
-     read off an actual counts line in real output does not exist. A
-     missing, empty, or truncated output file means the run is VOID — say
-     so and re-run it; never reconstruct, remember, or infer a number**; a reconstructed figure
-     that happens to be right is still not evidence. Review your own diff against
-     `/review`'s standards (you are
-     Opus; the review is yours) — fix Blockers/Should-fixes, ~3 rounds cap.
-     **Mutation/revert experiments must stash or commit the working
-     state FIRST — never raw `git checkout --` over uncommitted work;
-     and squash against the MERGE-BASE, never `git reset --soft
-     origin/main`** — if origin/main has moved, a soft reset stages a revert
-     of other workers' merges, and `git checkout --` silently eats
-     uncommitted edits.
-     **Any subagent you spawn (reviewer, debugger) inherits every safety
-     constraint in this contract — restate destructive-work clauses
-     ("fixtures only", "never touch real %TEMP%", token limits) verbatim
-     in the subagent's prompt** — a subagent told to verify behaviour
-     empirically, but not told what is off limits, will run destructive
-     tools against real data.
-  5. User-facing items write their `docs/manual/` page before the PR — a
-     missing page is a failing gate, exactly as in `/autopilot`.
-  6. Push and open a **draft PR**: title `<item-id>: <title>`, body has
-     `Closes #<n>`, the plain-English "What this does", and the numbered
-     "What to test" checklist (`00-process.md` → The hand-off).
-  7. Write your handoff to `<handoff-dir>\<issue#>.md`: status
-     (done/blocked/question), PR URL, gate results (exact test counts),
-     the two hand-off sections, anything discovered out of scope (report,
-     don't fix — the orchestrator files it), and any DESIGN divergence.
-  8. Your final agent message: a 10-line summary of the same.
+The prompt contains, concretely:
 
-**Mid-flight discoveries:** a worker that finds an unrelated bug reports it
-in the handoff; the orchestrator files it as a new issue (`gh issue create`)
-and queues it. No scope creep on open PRs. **A citation-drift or
-doc-contradiction finding must quote the section BODY it checked, not the
-heading** — a heading alone has produced a false report and a follow-up item
-that existed only to disprove it. Workers' prompts for such findings should
-demand the quoted evidence before an issue is filed.
+- The issue number, title, and the full done-when criteria **pasted in** from
+  the issue or plan file. Workers do not re-derive scope.
+- Worktree path, branch name (`feature/<issue#>-<slug>`), handoff file path
+  (`<handoff-dir>\<issue#>.md`).
+- The open CHANGELOG heading (`grep -n -m1 "unreleased" CHANGELOG.md`).
+- The current known-flake list
+  (`gh issue list --label flake --state open --limit 100`).
+- Any decision Dan has given for this issue, in his words.
+- **"Read `.claude/skills/orchestrate/worker-contract.md` in your worktree
+  before anything else. It is binding."** Then paste its **Never** list
+  verbatim. A pointer alone has not been enough: workers have ended their
+  turn to "wait" with the rule in front of them.
 
-## While workers run — the orchestrator loop
+## While workers run
 
-On each worker completion notification:
+**Do not arm a `ScheduleWakeup` while workers are running.** A wakeup, or any
+user interrupt (Dan pressing Esc), arrives as a new user turn: in-flight tool
+calls are rejected and background workers come back "stopped by the user",
+with their e2e run dead and the lock orphaned. Wake on completion
+notifications, on a background `gh run watch <id> --interval 60` for CI, and
+on Dan's messages. After ANY interrupt, run the ground-truth sweep on every
+active worker.
 
-1. Read the handoff file (and the agent's summary). Update `PROGRESS.md`:
-   the orchestration block, plus a normal item entry (done/blocked + one-line
-   outcome + PR link) in the style the file already uses.
-2. **Blocked or questioning worker:** if the question is Dan's, surface it
-   and move on to other tracks; if other tracks depend on it, stop the run
-   and report. Use `SendMessage` to continue a worker whose question you can
-   answer from the docs.
-3. **Merge queue:**
-   - **Internal PR:** mark it ready-for-review THE MOMENT you process its
-     handoff (a draft cannot merge, and `gh pr merge` on a draft fails),
-     wait for green CI, then squash-merge (`gh pr merge --squash`), confirm
-     the issue closed, delete the branch. **Delete a PR's head branch ONLY
-     after confirming the PR state is MERGED — and never chain
-     merge-then-delete-then-push with `;` — a failed merge followed by the
-     branch delete orphans the open PR (recovery: fetch `refs/pull/<n>/head`,
-     push it back as the branch, reopen). Destructive follow-ups go in a separate call after
-     reading the merge result.**
-     If main moved under it, bump (`update-branch`) and re-green first —
-     internals merge as they finish, so this stays rare. **Branch
-     protection is STRICT up-to-date: ANY commit to
-     main — including the orchestrator's own PROGRESS doc commits —
-     invalidates every open PR's mergeability and forces a full
-     update-branch + re-green cycle.** So: batch PROGRESS updates and
-     prefer landing them immediately AFTER a merge (when open PRs are
-     already invalidated), never between a PR going green and its merge;
-     **and they land through a `docs/` PR merged on green CI, never a push to
-     `main`** — every commit goes through a PR; "Bypassed rule violations" on a
-     push means it went straight to main;
-     and when two internal PRs race, merge the up-to-date one first,
-     then update-branch the other once (`gh pr merge --auto --squash`
-     after the bump lands it unattended). **Exception —
-     wide mechanical internals while a train is pending:** an internal PR whose diff brushes many files (lint
-     campaigns, format sweeps) is PARKED green-and-unmerged until after
-     the train — merging it first would force every queued feature PR to
-     absorb its conflicts; one rebase of the mechanical PR afterward is
-     strictly less work.
-   - **User-facing PR:** mark ready-for-review, add it to Dan's queue in the
-     orchestration block with its test checklist. **Do not merge.**
-   - **The batch merge is a TRAIN BRANCH, not a serial bump chain** (Dan's
-     call: a serial chain re-runs full CI on every already-green PR). When Dan
-     authorizes the queue:
-     1. `git fetch origin main` FRESH before EVERY integration merge, not once
-        per session — a stale local `origin/main` builds the merge on the
-        wrong base.
-     2. `git checkout -b train/<yyyy-mm-dd> origin/main` in the main checkout.
-     3. Merge each queued feature branch in the report's suggested order.
-        Resolve conflicts and the flagged semantic integrations in one
-        sitting; verify each with targeted unit tests, and **read the counts
-        line (`Tests  N passed`), never the output tail**, which can be
-        truncated.
-     4. Run the FULL local gate once on the train tree (lint, typecheck,
-        unit, e2e under the machine lock).
-     5. Push, open one PR titled `train: <date> — #a #b #c …` whose body
-        lists every contained PR and `Closes #<issue>` line. ONE CI run.
-     6. On green: **merge commit, not squash** (`gh pr merge --merge`) — the
-        contained branches' commits reaching main is what flips every
-        member PR to "merged" and fires its issue closes. The per-PR-squash
-        history is deliberately given up here (Dan accepted the trade).
-     7. Delete the feature branches; verify every member PR shows merged
-        and every issue closed. If the one CI run fails, fix ON the train
-        branch and re-run — still one lane, not N.
-   - Idle worktrees rebase onto fresh main after the train lands.
-4. **Dispatch the next unblocked issue** into the freed worktree. Re-run the
-   queue analysis — merges change what is unblocked.
-5. Between notifications, schedule a fallback wakeup (20–30 min) so a hung
-   worker can't stall the run silently. **GROUND-TRUTH SWEEP: completion
-   notifications CAN be silently lost and workers CAN die unnoticed.** A
-   worker silent past ~60–90 min gets a
-   ground-truth sweep BEFORE any conclusion: its worktree's `git status`,
-   its handoff file's existence, `gh pr list` for its branch, and the
-   e2e lock owner. `TaskOutput` alone is not evidence — it can answer
-   "no task found" for both a finished and a dead worker. A dead
-   worker's uncommitted WIP can be recovered IN SITU by a fresh worker
-   told to verify-then-keep — cheaper and better than a rescue-stash +
-   restart. Detached processes MAY survive a worker's turn end; it is the
-   worker's *notifications and waiters* that reliably die — so in-turn polling remains the only
-   safe shape, and an orphaned-but-live suite is a state the sweep
-   must anticipate.
+On each worker completion:
+
+1. **Read the handoff file** and the agent's summary. Update `PROGRESS.md`:
+   the orchestration block, plus a normal item entry in the file's existing
+   style.
+2. **A final message shaped like "waiting — will report when it finishes"**
+   is a breach: sweep at once, then `SendMessage` the worker with re-attach
+   instructions (detached suites usually survive).
+3. **A worker back within a minute or two with no edits** hit an unanswered
+   permission prompt. `SendMessage` it "resume, approvals available, retry
+   once after 60 s if declined again". Do not relaunch; that loses the brief.
+4. **Blocked or questioning worker:** if the question is Dan's, surface it
+   and move on to other tracks; if every other track depends on it, stop the
+   run and report. `SendMessage` a worker whose question the docs answer.
+5. **Out-of-scope findings:** file them (`gh issue create`) and queue them.
+   No scope creep on open PRs. A doc-contradiction finding must quote the
+   section BODY it checked before an issue is filed.
+6. **Merge queue** (below).
+7. **Dispatch the next unblocked issue** into the freed worktree. Re-run the
+   queue analysis first: merges change what is unblocked.
+
+**Ground-truth sweep.** Completion notifications can be lost and workers can
+die unnoticed. On every wake, any worker silent past ~60–90 minutes gets a
+sweep BEFORE any conclusion: its worktree's `git status` and `git log`, its
+handoff file (it carries running progress), `gh pr list` for its branch, and
+the e2e lock's `owner.txt`. An agent-status lookup alone is not evidence; it
+answers "not found" for both a finished and a dead worker.
+
+**A dead worker.** Its WIP commits and uncommitted work stay where they are.
+Dispatch a fresh worker into the same worktree, told to read the dead
+worker's handoff file and verify-then-keep what is there. That beats a rescue
+stash and a restart.
+
+### Merge queue
+
+- **Internal PR:**
+  1. Mark it ready the moment its handoff is processed (a draft cannot
+     merge).
+  2. Wait for green CI by polling the run id (`gh run view <id>`), not
+     `gh pr checks`.
+  3. Squash-merge (`gh pr merge --squash`). Read the result.
+  4. In a SEPARATE call, after confirming the PR state is MERGED: delete the
+     branch, and check the issue closed and that no other issue closed with
+     it. Never chain merge-then-delete with `;` — a failed merge followed by
+     a branch delete closes the PR (recovery: fetch `refs/pull/<n>/head`,
+     push it back as the branch, reopen).
+- **Branch protection is STRICT up-to-date:** any commit to `main`, the
+  orchestrator's own `PROGRESS.md` PRs included, invalidates every open PR
+  and forces `update-branch` plus a full re-green. So batch `PROGRESS.md`
+  updates and land them right AFTER a merge, never between a PR going green
+  and its merge. When two internal PRs race, merge the up-to-date one, then
+  `update-branch` the other once (`gh pr merge --auto --squash` lands it
+  unattended).
+- **`PROGRESS.md` and tracker commits** are made in a detached worktree, not
+  the main checkout (its branch changes under you), and land through a
+  `docs/` PR on green CI. Before committing, check `git diff --stat`: a new
+  entry is insertions only, and deletions mean a header was swapped.
+- **Wide mechanical internals** (lint campaigns, format sweeps) are PARKED
+  green-and-unmerged while user-facing PRs are queued. One rebase of the
+  mechanical PR afterwards is less work than every queued PR absorbing it.
+- **User-facing PR:** mark it ready and add it to Dan's queue in the
+  orchestration block with its test checklist. **Do not merge** (unless this
+  run's policy says otherwise).
+- **The batch merge is a TRAIN BRANCH, not a serial bump chain** (a serial
+  chain re-runs full CI on every already-green PR). When Dan authorizes the
+  queue:
+  1. `git fetch origin main` FRESH before EVERY integration merge.
+  2. `git checkout -b train/<yyyy-mm-dd> origin/main` in a pool worktree.
+  3. Merge each queued feature branch in the suggested order. Resolve
+     conflicts and semantic integrations in one sitting; verify each with
+     targeted unit tests, reading the counts line (`Tests  N passed`), never
+     the output tail.
+  4. Run the FULL local gate once on the train tree (lint, typecheck, unit,
+     e2e under the machine lock, by the contract's lock steps).
+  5. Push, open one PR titled `train: <date> — #a #b #c …` whose body lists
+     every contained PR, with one `Closes #<issue>` per line.
+  6. On green: **merge commit, not squash** (`gh pr merge --merge`). The
+     contained branches' commits reaching main is what flips every member PR
+     to merged and fires its issue close.
+  7. Delete the feature branches; verify every member PR shows merged and
+     every issue closed. If the one CI run fails, fix ON the train branch.
+- Idle worktrees move to fresh `origin/main` after the train lands.
 
 ## Planning (the /pm slice this skill owns)
 
-- When the filed queue runs dry but a plan file has **fully-specified,
-  unfiled items** (done-when written, not gated on unmeasured probes): file
-  them (`gh issue create`, milestone + labels, per `00-process.md`) and keep
+- When the filed queue runs dry but a plan file has **fully-specified, unfiled
+  items** (done-when written, not gated on an unmeasured probe): file them
+  (`gh issue create`, milestone and labels, per `00-process.md`) and keep
   going. Announce what was filed.
 - **Expanding an outline epic into new work items is a scoping decision: ASK
-  Dan first.** Same for anything gated on S-11
-  probes — the gate is real, do not file against guesses.
+  Dan first.** The same goes for anything gated on a probe that has not run.
 - Keep dependency notes in the plan files current as items close.
 
 ## Stop conditions (end the run and report)
@@ -301,38 +260,40 @@ On each worker completion notification:
 - Queue empty and nothing fileable without Dan.
 - A blocker every remaining track depends on.
 - Repeated environment breakage (CLI logged out, CI infra down) a debugger
-  pass can't resolve.
-- Rate limits exhausted — report what's parked and when to resume.
+  pass cannot resolve.
+- Rate limits exhausted — report what is parked and when to resume.
+
+Mark the orchestration block ended or paused, with what is parked, before
+reporting.
 
 ## Final report
 
-1. Shipped: one line per item, merged vs awaiting-Dan.
-2. **Dan's queue:** user-facing PRs to review + the combined, ordered
+1. Shipped: one line per item, merged vs awaiting Dan. Merged is not
+   released; say which version, if any, carries each item.
+2. **Dan's queue:** user-facing PRs to review, plus the combined, ordered
    hand-test list (his time is the scarcest resource — batch it).
-   **Before handing over the list: `npm run build` in the MAIN checkout
-   and verify the baked stamp matches HEAD** — `npm start` builds nothing
-   and workers build only in their worktrees, so the main checkout's `out/`
-   is stale after a run; Dan's first test step is the About-panel stamp.
-3. Blocked/skipped: why, and the exact question or action Dan owes.
-4. Issues filed mid-run. 5. Worktree pool state. 6. Recommended next step.
-7. **Plain-English summary: end EVERY run's final report with a section titled "In plain English" —** a short
-   narrative (a few paragraphs, not a table) that a person who read none of
-   the run's PRs, issues, or jargon can follow. Rules: describe what the
-   *app* now does differently, not what the *code* looks like ("the app can
-   now install its own updates", not "electron-builder config landed");
-   no issue/PR numbers except in parentheses where genuinely helpful; no
-   internal codenames (worktrees, gates, locks, CI) unless the sentence is
-   *about* them; group by theme, not by chronology; and say plainly what
-   still doesn't work or waits on Dan. Write it LAST, after the technical
-   sections, so it summarizes the real outcome — and if the run ends early
-   (blocker, rate limits), the section still appears and says what got done
-   and what didn't.
+   **Before handing over the list: `npm run build` in the MAIN checkout and
+   verify the baked stamp matches HEAD.** `npm start` builds nothing and
+   workers build only in their worktrees, so the main checkout's `out/` is
+   stale after a run.
+3. Blocked or skipped: why, and the exact question or action Dan owes.
+4. Issues filed mid-run.
+5. Worktree pool state.
+6. Recommended next step.
+7. **"In plain English"**, written LAST: a few paragraphs a person who read
+   none of the run's PRs can follow. Describe what the *app* now does
+   differently, not what the code looks like. No issue or PR numbers except
+   in parentheses where they help; no internal words (worktrees, gates,
+   locks, CI) unless the sentence is about them; group by theme, not
+   chronology; say plainly what still does not work or waits on Dan. It
+   appears even when the run ends early.
 
 ## Notes
 
-- This skill assumes Fable is the session model, but the contract is
-  role-based: whoever orchestrates never implements, and workers are always
-  explicitly `model: "opus"` — so it degrades safely if invoked from Opus.
-- `/next-item` and `/autopilot` remain for single-track work with Dan at or
-  away from the keyboard; this skill supersedes them only while a run is
-  active. Do not run it concurrently with either.
+- The contract is role-based: whoever orchestrates never implements, and
+  every worker gets an explicit model and effort.
+- `/next-item` and `/autopilot` remain for single-track work. Do not run this
+  skill concurrently with either.
+- A lesson a worker needs goes into `worker-contract.md`: workers do not see
+  the orchestrator's memory. A lesson only the orchestrator needs goes into
+  this file or memory, not both.
