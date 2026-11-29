@@ -9,8 +9,6 @@
 // session runs". It was split by concern, move-only, and the family is now:
 //
 //   stream.spec.ts              THIS FILE — the turn loop itself
-//   stream-transport.spec.ts    which transport a card is on, switching it, and
-//                               the Terminal tab's honest degradation
 //   stream-resume.spec.ts       a Direct conversation surviving a relaunch
 //   stream-permissions.spec.ts  gated calls on Direct, and the attention they
 //                               must NOT raise

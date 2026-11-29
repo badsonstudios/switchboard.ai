@@ -145,6 +145,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **The macOS build check is gone from CI for now.** It ran after every merge to
   main and had failed every time for a month (the lint step ran out of memory),
   so it told us nothing. It returns with the Mac build work.
+- **Tests that checked for things the app no longer has are gone, along with
+  the code only they used.** Four end-to-end tests are removed: one sent a
+  hook the app no longer asks Claude Code to send, and three checked for a
+  terminal-handoff bar and an autonomy chip that were deleted months ago. The
+  unit side loses two unused helper functions (one that counted working
+  sessions, one that asked whether a session could move), the code that
+  handled that unsent hook, and a guard against a dependency the app no
+  longer has. Nothing you can see changes.
 
 ## 0.8.144 — 2026-11-22
 

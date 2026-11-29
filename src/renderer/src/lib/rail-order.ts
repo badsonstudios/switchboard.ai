@@ -374,18 +374,6 @@ function rootAbove(
   return at;
 }
 
-/** Can this session move that way at all? What the menu item's disabled state
- *  and the palette command's `enabled` both ask, so they cannot disagree. */
-export function canStep(
-  displayIds: readonly string[],
-  cardId: string,
-  delta: -1 | 1,
-  pins: PinSet = NO_PINS,
-  lineage: LineageMap = NO_LINEAGE
-): boolean {
-  return stepReorder(displayIds, cardId, delta, pins, lineage) !== null;
-}
-
 /**
  * Record one bucket's order.
  *

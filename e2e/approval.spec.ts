@@ -19,62 +19,7 @@
 // #125 test at the bottom of this file is the one behaviour whose Direct truth
 // is the OPPOSITE, not a port — see the note above it.
 import { test, expect } from '@playwright/test';
-import fs from 'fs';
-import path from 'path';
-import {
-  launchApp,
-  LaunchedApp,
-  permissionHolderEdit,
-  tempProjectFolder,
-  openEventsDrawer,
-} from './fixtures/app';
-
-function findFile(root: string, name: string, depth = 6): string | null {
-  if (depth < 0) return null;
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(root, { withFileTypes: true });
-  } catch {
-    return null;
-  }
-  for (const e of entries) {
-    const full = path.join(root, e.name);
-    if (e.isFile() && e.name === name) return full;
-    if (e.isDirectory()) {
-      const hit = findFile(full, name, depth - 1);
-      if (hit) return hit;
-    }
-  }
-  return null;
-}
-
-async function poll<T>(fn: () => T | null, timeoutMs = 20_000): Promise<T> {
-  const start = Date.now();
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() - start > timeoutMs) throw new Error('poll timed out');
-    await new Promise((r) => setTimeout(r, 250));
-  }
-}
-
-/**
- * The hook listener's answer to a PreToolUse POST, as `hook-listener.ts` writes
- * it. `hookSpecificOutput` is absent when the request was NOT held — which is
- * itself something a test below asserts, so it is optional here.
- */
-interface HookResponse {
-  hookSpecificOutput?: {
-    hookEventName: string;
-    permissionDecision: 'allow' | 'deny';
-    permissionDecisionReason: string;
-  };
-}
-
-/** `JSON.parse` hands back `any`; this is where that stops for this file. */
-function parseVerdict(body: string): HookResponse {
-  return JSON.parse(body) as HookResponse;
-}
+import { launchApp, LaunchedApp, permissionHolderEdit, tempProjectFolder } from './fixtures/app';
 
 test.describe('inline approval bar (E10-04)', () => {
   let a: LaunchedApp;
@@ -151,52 +96,13 @@ test.describe('inline approval bar (E10-04)', () => {
   // CLI and the tool never runs", which passes and is the stronger assertion: it
   // checks the tool did not run, not merely that a verdict came back.
 
-  test('an interactive question flips the card to needs-input, not working (#92)', async () => {
-    // Probed against real claude 2.1.220: an AskUserQuestion blocks MID-TURN,
-    // so no Stop ever fires and the card used to sit on 'working' while the
-    // CLI waited for a person (Dan: "nothing seemed to have happened").
-    const folder = tempProjectFolder();
-    a = await launchApp({ seedFolder: folder });
-    const w = a.window;
-    await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
-    const logFile = await poll(() => {
-      const f = findFile(a.home, 'switchboard.log');
-      return f && fs.readFileSync(f, 'utf8').includes('hook listener up') ? f : null;
-    });
-    const port = Number(/"msg":"hook listener up".*?"port":(\d+)/.exec(fs.readFileSync(logFile, 'utf8'))![1]);
-    const tokenFile = await poll(() => findFile(a.home, 'hook-token'));
-    const token = fs.readFileSync(tokenFile, 'utf8').trim();
-
-    const hook = (body: Record<string, unknown>) =>
-      fetch(`http://127.0.0.1:${port}/hook`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-switchboard-token': token },
-        body: JSON.stringify(body),
-      }).then((r) => r.text());
-
-    // the CLI's real payload for the picker
-    const verdict = await hook({
-      hook_event_name: 'PreToolUse',
-      tool_name: 'AskUserQuestion',
-      tool_input: { questions: [{ question: 'Which directory?', header: 'Directory' }] },
-    });
-    // it must NOT be held — the answer lives in the CLI's own TUI, so parking
-    // it behind our approval bar would leave nothing to click
-    expect(parseVerdict(verdict).hookSpecificOutput, 'the question was HELD').toBeUndefined();
-    await expect(w.getByText('Allow AskUserQuestion?')).toHaveCount(0);
-
-    // the shipped machinery does the rest: an Events entry saying it needs you —
-    // in the sessions list's word, "question", since #1591.
-    // The drawer holding that entry is collapsed by default (P2-E14-01), so it
-    // is opened here — the row below is the whole point of the assertion, and
-    // it does not exist in the DOM until it is.
-    await openEventsDrawer(w);
-    await expect(w.getByTestId('events-drawer').getByText(/^question/)).toBeVisible({ timeout: 15_000 });
-
-    // and answering it lets the turn resume
-    await hook({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion' });
-    await expect(w.getByTestId('events-drawer').getByText(/^question/)).toHaveCount(0, { timeout: 15_000 });
-  });
+  // ── "AN INTERACTIVE QUESTION FLIPS THE CARD TO NEEDS-INPUT (#92)" — REMOVED (issue 1674) ──
+  //
+  // It hand-POSTed a `PreToolUse` hook for `AskUserQuestion`. Since #952 the
+  // CLI is not registered to send `PreToolUse` at all (`buildHookSettings`), so
+  // the stimulus was one production cannot produce, and the state-machine arm
+  // it reached went with it. A question as a session that needs you is pinned on
+  // the real path, `can_use_tool`, by `ask-user-question.spec.ts`.
 
   // ── "A CRASHED RENDERER RELEASES THE HOLD" — MOVED, NOT LOST (#952) ───────
   //

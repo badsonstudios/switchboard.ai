@@ -11,7 +11,6 @@ import {
   applyManualOrder,
   autoBucket,
   bucketLabel,
-  canStep,
   groupBucket,
   LOOSE_BUCKET,
   loadManualOrder,
@@ -142,7 +141,7 @@ describe('planReorder', () => {
   });
 });
 
-describe('stepReorder / canStep', () => {
+describe('stepReorder', () => {
   it('steps one place, either way', () => {
     expect(stepReorder(['a', 'b', 'c'], 'b', -1)).toEqual(['b', 'a', 'c']);
     expect(stepReorder(['a', 'b', 'c'], 'b', 1)).toEqual(['a', 'c', 'b']);
@@ -153,12 +152,12 @@ describe('stepReorder / canStep', () => {
     expect(stepReorder(['a', 'b'], 'b', 1)).toBeNull();
   });
 
-  it('answers null at the pinned boundary, which is what disables the menu item', () => {
-    // one rule, one answer: the menu's `aria-disabled` and the move itself both
-    // ask this, so an item can never be offered and then decline
-    expect(canStep(['p', 'a', 'b'], 'a', -1, pins('p'))).toBe(false);
-    expect(canStep(['p', 'a', 'b'], 'b', -1, pins('p'))).toBe(true);
-    expect(canStep(['p', 'a'], 'p', 1, pins('p'))).toBe(false);
+  it('answers null at the pinned boundary', () => {
+    // (these asked `canStep`, which was exactly `stepReorder(...) !== null` and
+    // lost its last caller in #1168; the rule they pin is the store's step)
+    expect(stepReorder(['p', 'a', 'b'], 'a', -1, pins('p'))).toBeNull();
+    expect(stepReorder(['p', 'a', 'b'], 'b', -1, pins('p'))).not.toBeNull();
+    expect(stepReorder(['p', 'a'], 'p', 1, pins('p'))).toBeNull();
   });
 });
 
@@ -310,12 +309,6 @@ describe('planReorder — #951 nesting is re-applied, like the pin sort', () => 
     expect(planReorder(painted, 'kid', 0, NO_PINS, lineage)).toBeNull();
   });
 
-  it('...and `canStep` says so, so the menu item is disabled by the rule itself', () => {
-    const painted = ['author', 'kid', 'other'];
-    expect(canStep(painted, 'kid', 1, NO_PINS, lineage)).toBe(false);
-    expect(canStep(painted, 'kid', -1, NO_PINS, lineage)).toBe(false);
-  });
-
   it('⭐ DRAGGING THE AUTHOR MOVES ITS SUBTREE — what the gesture means', () => {
     // Dropped BELOW `other`, which in the painted list is index 2.
     expect(planReorder(['author', 'kid', 'other'], 'author', 2, NO_PINS, lineage)).toEqual([
@@ -334,7 +327,6 @@ describe('planReorder — #951 nesting is re-applied, like the pin sort', () => 
       'author',
       'kid',
     ]);
-    expect(canStep(['author', 'kid', 'other'], 'author', 1, NO_PINS, lineage)).toBe(true);
   });
 
   it('...and siblings still reorder among themselves under the same author', () => {
@@ -351,8 +343,8 @@ describe('planReorder — #951 nesting is re-applied, like the pin sort', () => 
   });
 
   it('a lone child cannot step out of its author', () => {
-    expect(canStep(['author', 'kid', 'other'], 'kid', 1, NO_PINS, lineage)).toBe(false);
-    expect(canStep(['author', 'kid', 'other'], 'kid', -1, NO_PINS, lineage)).toBe(false);
+    expect(stepReorder(['author', 'kid', 'other'], 'kid', 1, NO_PINS, lineage)).toBeNull();
+    expect(stepReorder(['author', 'kid', 'other'], 'kid', -1, NO_PINS, lineage)).toBeNull();
   });
 
   it('subtreeSpan is 1 for an ordinary row, so nothing changes without a lineage', () => {

@@ -11,7 +11,6 @@ import fs from 'fs';
 import path from 'path';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { StripGroupEntry } from './StripGroupEntry';
-import { workingCount } from '../lib/rail-view';
 import { RailSession } from '../model/types';
 
 declare global {
@@ -71,23 +70,6 @@ afterEach(async () => {
     root = null;
     await act(async () => r.unmount());
   }
-});
-
-describe('how many of a group’s sessions are working (issue 1179)', () => {
-  it('counts the busy ones, and a session still starting up is one of them', () => {
-    const members = [s('a', 'working'), s('b', 'idle'), s('c', 'starting'), s('d', 'done')];
-    expect(workingCount(members, new Set())).toBe(2);
-  });
-
-  it('never counts a session that is counted as needing you: the two add up', () => {
-    const members = [s('a', 'working'), s('b', 'working')];
-    expect(workingCount(members, new Set(['a']))).toBe(1);
-  });
-
-  it('is zero for a quiet group and for an empty one', () => {
-    expect(workingCount([s('a', 'idle')], new Set())).toBe(0);
-    expect(workingCount([], new Set())).toBe(0);
-  });
 });
 
 describe('a closed group with a session working inside it', () => {

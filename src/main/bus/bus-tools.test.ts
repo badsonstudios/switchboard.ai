@@ -1670,7 +1670,6 @@ describe('the child bundle is transport-free (asserted, not documented)', () => 
     [/sessions\/queries/, 'the query core'],
     [/shared\/ipc/, 'IPC'],
     [/\bipc\b/, 'IPC'],
-    [/node-pty/, 'node-pty'],
     [/host-channel/, 'the host end'],
   ];
 
