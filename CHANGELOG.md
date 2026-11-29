@@ -164,6 +164,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   happen (no sound, no toast, nothing sent) stay as they were, each marked as
   deliberate. One 10-second wait that only macOS needs now runs only on a Mac.
   Nothing you can see changes.
+- **On Linux and macOS, a link inside a session folder can no longer be used
+  to find out whether a folder exists elsewhere on the machine.** A link whose
+  text stepped out of the folder, into another folder, and back again used to
+  open the file only when that other folder existed; it is now refused either
+  way, the same "outside the folders this app was given" answer as any other
+  link out. Ordinary links inside a project, and session folders reached
+  through a linked folder above them, read as before. Windows was never
+  affected. A missing file inside a session folder is also answered faster.
 
 ## 0.8.144 — 2026-11-22
 

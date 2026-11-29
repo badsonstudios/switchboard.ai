@@ -132,11 +132,20 @@ export interface ReadScopeDeps {
   realpath?: (p: string) => string;
   /**
    * Describe a path WITHOUT following it, and read where a link points. Used
-   * only on a path that did not resolve, to find the link that led nowhere
-   * (#1028). Injectable for the same reason `realpath` is.
+   * on a path that did not resolve, to find the link that led nowhere
+   * (#1028), and on a path that resolved through a link on Linux and macOS,
+   * to walk its route (#1261). Injectable for the same reason `realpath` is.
    */
   lstat?: (p: string) => { isSymbolicLink(): boolean };
   readlink?: (p: string) => string;
+  /**
+   * Does this OS work out a `..` in a link's text from where the link REALLY
+   * leads (Linux, macOS), rather than on the string (Windows)? (#1261)
+   *
+   * Defaults to "not Windows". A parameter so the in-memory filesystem in the
+   * tests, which resolves the POSIX way, runs the same rule on a Windows box.
+   */
+  physicalDotDot?: boolean;
 }
 
 /**
@@ -183,6 +192,33 @@ export const MAX_DANGLING_HOPS = 8;
  * above.
  */
 export const MAX_MISSING_LOOKUPS = 64;
+
+/**
+ * The most links one route walk follows (#1261). Linux stops at 40 and macOS
+ * at 32, so a path the OS resolved never needs more; more means the
+ * filesystem changed under us, and the answer is `out-of-scope`.
+ */
+export const MAX_ROUTE_LINKS = 40;
+
+/**
+ * The most names, in all, that the route walks of one `resolve` may look at
+ * (#1261). Each is one `lstat` on the main process, and an `lstat` costs the
+ * kernel one lookup per folder above the name, so a walk costs about the
+ * square of its length: review measured 1,024 names, 1,000 folders deep, at
+ * ~41 ms of held main process. A real path is a few dozen names. Past this
+ * the answer is `out-of-scope`, which is what the walk answers for a route
+ * it does not like, so running out tells nobody anything. The price is that
+ * a path more than ~250 names deep, reached through a link, is refused.
+ */
+export const MAX_ROUTE_STEPS = 256;
+
+/**
+ * Where Linux keeps procfs. Its links are not text: `/proc/<pid>/root` and
+ * `/proc/<pid>/cwd` lead to what that process sees, whatever `readlink`
+ * says, and there is one for every process the user runs. A route walk never
+ * follows one (#1261 review): see `routeEscapes`.
+ */
+const PROCFS = path.resolve('/proc');
 
 /**
  * A link's text, split into names on the separators this platform reads in
@@ -239,11 +275,13 @@ export class ReadScope {
   private readonly realpath: (p: string) => string;
   private readonly lstat: (p: string) => { isSymbolicLink(): boolean };
   private readonly readlink: (p: string) => string;
+  private readonly physicalDotDot: boolean;
 
   constructor(private readonly deps: ReadScopeDeps) {
     this.realpath = deps.realpath ?? ((p: string) => fs.realpathSync.native(p));
     this.lstat = deps.lstat ?? ((p: string) => fs.lstatSync(p));
     this.readlink = deps.readlink ?? ((p: string) => fs.readlinkSync(p));
+    this.physicalDotDot = deps.physicalDotDot ?? process.platform !== 'win32';
   }
 
   /**
@@ -346,12 +384,13 @@ export class ReadScope {
   }
 
   /**
-   * The longest leading part of `p` that resolves, and what comes after it.
+   * The longest leading part of `p`, short of `p` itself, that resolves, and
+   * what comes after it.
    *
    * `real` is that part as the OS sees it; `segment` is the next component of
    * `p`, the one resolution stopped at; `rest` is everything after that.
-   * `segment` is undefined when all of `p` resolves. Undefined altogether when
-   * not even the filesystem root does (an unplugged drive).
+   * Undefined altogether when not even the filesystem root resolves (an
+   * unplugged drive).
    *
    * A BINARY SEARCH, not a walk (#1028). On a POSIX filesystem, whether a
    * leading part resolves can only go from yes to no as it gets longer: to
@@ -367,6 +406,23 @@ export class ReadScope {
    * refusal a caller gets and never the refusal itself: whatever it settles on
    * is still checked against the scope.)
    *
+   * THE CALLER KNOWS `p` ITSELF DOES NOT RESOLVE, and it is never tried
+   * (#1261). The first `p` is the path `resolve` just failed on; every later
+   * one is where a link that did not resolve leads, on paper, which the
+   * kernel just failed to resolve too. (If the filesystem changed in
+   * between, the worst that follows is "not found" for something in the
+   * scope.) So `segment` is always a name.
+   *
+   * THE PARENT FIRST (#1261). Before the search, `p`'s parent is tried. The
+   * usual miss is one missing last name, and a link out of the scope whose
+   * target is gone usually leads into a folder that is there, so most misses
+   * are settled in one attempt instead of a dozen. That is also most of the
+   * time difference between a link out of the scope whose target is there
+   * and one whose target is not (see `whyMissing`).
+   *
+   * `spelled` is the leading part as it was WRITTEN, which `whyMissing` needs
+   * to walk the route to `real` (#1261).
+   *
    * `budget.left` is spent one per attempt and shared across a whole
    * `resolve`; when it is gone this answers undefined. See
    * `MAX_MISSING_LOOKUPS`.
@@ -374,26 +430,42 @@ export class ReadScope {
   private deepestReal(
     p: string,
     budget: { left: number }
-  ): { real: string; segment: string | undefined; rest: string[] } | undefined {
+  ): { real: string; spelled: string; segment: string; rest: string[] } | undefined {
     const root = path.parse(p).root;
     const segs = p
       .slice(root.length)
       .split(path.sep)
       .filter((seg) => seg.length > 0);
     const leading = (n: number): string => (n === 0 ? root : root + segs.slice(0, n).join(path.sep));
+    let spent = false;
     const attemptAt = (n: number): string | undefined => {
+      if (budget.left <= 0) {
+        spent = true;
+        return undefined;
+      }
       budget.left -= 1;
       return this.tryRealpath(leading(n));
     };
+    const at = (real: string, n: number) => ({ real, spelled: leading(n), segment: segs[n], rest: segs.slice(n + 1) });
+
+    // the filesystem root itself did not resolve: an unplugged drive
+    if (segs.length === 0) return undefined;
+    let hi = segs.length - 1;
+    if (hi >= 1) {
+      const parent = attemptAt(hi);
+      if (parent !== undefined) return at(parent, hi);
+      hi -= 1;
+    }
+    if (spent) return undefined;
+
     let real = attemptAt(0);
     if (real === undefined) return undefined;
     let best = 0;
     let lo = 1;
-    let hi = segs.length;
     while (lo <= hi) {
-      if (budget.left <= 0) return undefined;
       const mid = (lo + hi) >> 1;
       const attempt = attemptAt(mid);
+      if (spent) return undefined;
       if (attempt === undefined) {
         hi = mid - 1;
       } else {
@@ -402,7 +474,104 @@ export class ReadScope {
         lo = mid + 1;
       }
     }
-    return { real, segment: segs[best], rest: segs.slice(best + 1) };
+    return at(real, best);
+  }
+
+  /**
+   * Did the route to a path that resolved pass through a `..` that only a
+   * folder OUTSIDE the scope could have let through? (#1261, Linux and macOS)
+   *
+   * THE CONSTRUCTION. `root/viaX` with the text
+   * `/outside/X/../../project/README.md`. The kernel works the `..` out from
+   * wherever `X` really is, so the path resolves, into the scope, exactly
+   * when `X` is a folder: `ok` when it is, a refusal when it is a file or
+   * absent. An existence check for any folder on the machine, on the SUCCESS
+   * path, where `whyMissing` never looks.
+   *
+   * THE WALK resolves `spelled` the way the kernel does: one name at a time,
+   * a link's text read and followed from the real folder the link sits in, a
+   * `..` climbing from wherever the walk really is. Every folder it stands in
+   * is real (nothing in it is a link), so climbing one is the same on the
+   * string and on the disk, and the walk can tell what each `..` climbed out
+   * of.
+   *
+   * THE RULE: a `..` from the text of a link that sits INSIDE the scope may
+   * only be applied in a folder that is inside the scope, or above a root (an
+   * ancestor of a session folder, which exists if the folder does). Anywhere
+   * else the walk stepped into a name outside the scope and is about to step
+   * back out of it, which gets past only if that name is a folder: the thing
+   * being leaked. This refuses the construction, and the same one written as
+   * `sub/../..` with `sub` a link out, or `../sibling/../project`; it lets
+   * through a `..` that stays inside (`docs/../README.md`), the ordinary climb
+   * to above the root and back in by name (`../../project/README.md`), and a
+   * session folder reached through a symlinked prefix.
+   *
+   * LINKS OUTSIDE THE SCOPE ARE NOT HELD TO IT. They are the machine's own,
+   * not the caller's text: the link a symlinked prefix is made of may well
+   * be `../../mnt/data`, and refusing it would refuse every read under that
+   * session folder. A caller who could PLANT a link outside the scope is
+   * outside this model anyway: such a link with this text, asked for
+   * directly, needs no link inside the scope at all.
+   *
+   * EXCEPT PROCFS, which is never followed. Its links are planted by the
+   * system for every process: `root/v` aimed at `/proc/<pid>/root/<root>/x`
+   * reads exactly when that process is alive (found by review, and just as
+   * open before this walk existed). No session folder is reached through
+   * `/proc`, so refusing every route through it costs nothing real.
+   *
+   * Answers true (refuse) as well for every way of not finishing: more than
+   * `MAX_ROUTE_LINKS` links, the shared step budget spent, a name that
+   * cannot be described (the filesystem changed under us), a link to another
+   * machine (Windows only: a POSIX path that starts `//` is just a path).
+   */
+  private routeEscapes(spelled: string, roots: readonly string[], budget: { steps: number }): boolean {
+    const inScope = (p: string): boolean => roots.some((root) => isWithinRoot(root, p));
+    const aboveRoot = (p: string): boolean => roots.some((root) => isWithinRoot(p, root));
+    const top = path.parse(spelled).root;
+    // names still to resolve, the NEXT one last; `fromScope` marks a name that
+    // came out of the text of a link inside the scope
+    const pending: Array<{ name: string; fromScope: boolean }> = [];
+    const push = (names: readonly string[], fromScope: boolean): void => {
+      for (let i = names.length - 1; i >= 0; i -= 1) {
+        const name = names[i];
+        if (name.length > 0 && name !== '.') pending.push({ name, fromScope });
+      }
+    };
+    push(spelled.slice(top.length).split(path.sep), false);
+    let cur = top;
+    let links = 0;
+    for (let step = pending.pop(); step !== undefined; step = pending.pop()) {
+      budget.steps -= 1;
+      if (budget.steps < 0) return true;
+      if (step.name === '..') {
+        if (step.fromScope && !inScope(cur) && !aboveRoot(cur)) return true;
+        cur = path.dirname(cur);
+        continue;
+      }
+      const next = path.join(cur, step.name);
+      let text: string | undefined;
+      try {
+        if (this.lstat(next).isSymbolicLink()) text = this.readlink(next);
+      } catch {
+        return true;
+      }
+      if (text === undefined) {
+        cur = next;
+        continue;
+      }
+      links += 1;
+      if (links > MAX_ROUTE_LINKS) return true;
+      if (isWithinRoot(PROCFS, next)) return true;
+      const fromScope = inScope(next);
+      if (path.isAbsolute(text)) {
+        if (path.sep !== '/' && isNetworkOrDevice(text)) return true;
+        cur = path.parse(text).root;
+        push(splitLinkText(text.slice(cur.length)), fromScope);
+      } else {
+        push(splitLinkText(text), fromScope);
+      }
+    }
+    return false;
   }
 
   /**
@@ -476,30 +645,58 @@ export class ReadScope {
    * spent `MAX_MISSING_LOOKUPS`. Those are the answer a link out of the scope
    * gets when its target IS there, so none of them can be told apart from it.
    *
-   * `lstat` and `readlink` are only ever asked about the direct child of a
-   * folder that is in scope. (`realpath` is asked about places outside it, as
-   * it always was: that is how a place is found to BE outside.)
+   * The part of a path that DID resolve is held to `routeEscapes` as well
+   * (#1261), on Linux and macOS: it may have got into the scope by going out
+   * and back.
    *
-   * ⚠️ WHAT THIS DOES NOT CLOSE, said here so nobody reads "closed" into it:
+   * `lstat` and `readlink` are only ever asked here about the direct child of
+   * a folder that is in scope. (`realpath` is asked about places outside it,
+   * as it always was: that is how a place is found to BE outside. The route
+   * walk describes the names on a route the OS has just resolved, nothing it
+   * did not already go through.)
    *
-   *  - A LINK THAT GOES OUT AND COMES BACK, on Linux and macOS. `root/via`
-   *    with the text `/outside/X/../../project/README.md` resolves, into the
-   *    scope, exactly when `X` is a folder, and the answer is `ok`; otherwise
-   *    it is a refusal. That is a path that DID resolve, so it never reaches
-   *    this function, and it tells a caller whether `X` exists and is a
-   *    folder. Closing it means walking a path that resolved and refusing a
-   *    route that left the scope on the way, which is a change to the SUCCESS
-   *    path and its own piece of work. (Windows collapses the `..` in a
-   *    link's text on the string, so both cases answer the same there.)
-   *  - TIMING. The reason is the same for present and absent; the work is
-   *    not. A link out of the scope costs two lookups when its target is
-   *    there and about a dozen when it is not, which a caller who repeats the
-   *    question can measure.
+   * A LINK THAT GOES OUT AND COMES BACK is closed since #1261 on Linux and
+   * macOS, by `routeEscapes` on both the success path and this one. (Windows
+   * works the `..` in a link's text out on the string, so present and absent
+   * already answered the same there.) What it leaves, said here so nobody
+   * reads more into "closed":
+   *
+   *  - A LINK OUTSIDE THE SCOPE THAT LEADS INTO IT. `root/v` aimed at
+   *    `/elsewhere/L/README.md` reads when `/elsewhere/L` is a link back into
+   *    the scope, and does not when it is not. That says whether such a link
+   *    exists, which takes one the caller did not plant (or write access
+   *    outside the scope, which is outside this model). Not held to the rule
+   *    on purpose: the link a symlinked prefix is made of is exactly such a
+   *    link. The one family the system plants everywhere, procfs
+   *    (`/proc/<pid>/root`, which said whether a process was alive), is
+   *    refused outright.
+   *  - CASE, ON A CASE-SENSITIVE MAC VOLUME. The walk compares the way
+   *    `HOST_STYLE` does, which on macOS ignores case; on a volume formatted
+   *    case-sensitive, a differently-cased spelling of a session folder or
+   *    one of its ancestors passes the rule. Not reproduced (no Mac).
+   *  - RACES. A caller who can swap links between `resolve`'s lookups can make
+   *    them disagree; every check-then-use of a path by name has that, and
+   *    `list-dir.ts`'s one-level race is the same kind of thing.
+   *  - TIMING, NARROWED AND ACCEPTED (#1261). The reason is the same for
+   *    present and absent; the work is not. A link out of the scope whose
+   *    target is there costs one lookup after the root list; one whose target
+   *    is gone costs that, plus its folder, an `lstat`, a `readlink` and the
+   *    target's folder. #1028 left it at about a dozen; trying the parent
+   *    first (`deepestReal`) took it to that, which is roughly constant
+   *    however deep either path is. Measured on a 10-deep path, before and
+   *    after alternated three times, medians: Linux 6 µs against 18 µs (was
+   *    6 against 33), Windows about 130 µs against 320 µs (was about 130
+   *    against 680). A caller who can time
+   *    many repeats of the question can still tell the two apart. Equalising
+   *    it would mean doing the miss's work on the present case too, a few
+   *    more blocking lookups on main for every link out of the scope, to
+   *    blur a difference that is now a few lookups wide; not done.
    */
   private whyMissing(
     unresolved: string,
     roots: readonly string[],
-    code: string | undefined
+    code: string | undefined,
+    walkBudget: { steps: number }
   ): ScopeRefusal {
     const inScope = (real: string): boolean => roots.some((root) => isWithinRoot(root, real));
     const missing: ScopeRefusal =
@@ -511,10 +708,12 @@ export class ReadScope {
     for (let hop = 0; hop <= MAX_DANGLING_HOPS; hop += 1) {
       const found = this.deepestReal(at, budget);
       if (!found || !inScope(found.real)) return 'out-of-scope';
-      // Everything resolves after all (a link was repaired under us, or the OS
-      // and this walk disagree). In scope, so it may be named; and it is not
-      // "missing", because something is there.
-      if (found.segment === undefined) return 'unreadable';
+      // The part that DID resolve may have got into the scope by going out
+      // and back (#1261): `root/d/missing.md`, with `d` such a link, would say
+      // "not found" only when the outside folder is there.
+      if (this.physicalDotDot && found.spelled !== found.real && this.routeEscapes(found.spelled, roots, walkBudget)) {
+        return 'out-of-scope';
+      }
       const stopped = path.join(found.real, found.segment);
       let link: string | undefined;
       try {
@@ -573,19 +772,27 @@ export class ReadScope {
     // `fs.probe` smuggled inside `fs.read`, the one conflation this capability
     // exists to prevent? No, and `whyMissing` is why: a path that does not
     // resolve is only reported as missing when the place it LEADS TO is itself
-    // in scope (#1028). `whyMissing` says exactly what that covers, and the
-    // two things it does not.
+    // in scope (#1028). `whyMissing` says exactly what that covers, and what
+    // it does not.
+    const walkBudget = { steps: MAX_ROUTE_STEPS };
     let real: string;
     try {
       real = this.realpath(resolved);
     } catch (err) {
-      return { ok: false, reason: this.whyMissing(resolved, roots, errorCode(err)) };
+      return { ok: false, reason: this.whyMissing(resolved, roots, errorCode(err), walkBudget) };
     }
 
     // The check, on what the OS says the path really is. This is what catches
     // the symlink, the junction and the `..` that climbed out: all three are
     // spellings that look like one place and open another.
     if (!roots.some((root) => isWithinRoot(root, real))) {
+      return { ok: false, reason: 'out-of-scope' };
+    }
+    // ...and on HOW it got there, where a link's `..` is worked out on the
+    // disk (#1261): see `routeEscapes`. Skipped when the path is its own real
+    // path, which is most reads: then no name on the route is a link, no
+    // link's text was followed, and nothing outside the scope was asked.
+    if (this.physicalDotDot && real !== resolved && this.routeEscapes(resolved, roots, walkBudget)) {
       return { ok: false, reason: 'out-of-scope' };
     }
     return { ok: true, path: real };
