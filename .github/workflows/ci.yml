@@ -211,11 +211,13 @@ jobs:
   #
   # The shard split is Playwright's: the files, in order and kept whole, cut
   # into ranges of equal test COUNT (the suite is not fullyParallel), so the
-  # time split is whatever falls out. First sharded run (46310047274, the PR
-  # for #1675): shard 1 = 300 tests, test time 14.2 min Windows / 11.3 Linux;
-  # shard 2 = 289 tests, 17.4 / 8.3. The heavier shard differs by OS (shard 2
-  # carries the Windows-only popout specs, which Linux skips). Not even, not
-  # badly lopsided; the slower shard sets the wall time.
+  # time split is whatever falls out. Test time on the PR for #1675, two runs
+  # (46310047274, 46312060527; shard 1 = 300 tests, shard 2 = 289 then):
+  # Windows shard 1 14.2 / 18.1 min, shard 2 17.4 / 12.3; Linux shard 1
+  # 11.3 / 13.5, shard 2 8.3 / 8.1. Linux leaned ~60/40 both times; Windows
+  # swung by ~4 min a shard between two runs whose code was identical, so its
+  # heavier shard is not fixed. Not even, not badly lopsided; the slower
+  # shard sets the wall time.
   e2e-shard-windows:
     name: e2e shard ${{ matrix.shard }}/2 windows-latest
     needs: changes
@@ -229,9 +231,9 @@ jobs:
     # job hung for hours more than once, all on Linux (four sightings on
     # 2026-08-19 alone, PRs #572, #583, #589, #591, #599, one ~2h and one to
     # the 6h ceiling), so the bound IS the mitigation; DO NOT remove it.
-    # Sized ~2.5x the slower shard: on run 46310047274 the Windows shard jobs
-    # took 15.5 and 19.4 min (the unsharded job had taken 34.8-35.8 on three
-    # main runs that day). Re-measure when the suite grows: the unsharded test
+    # Sized ~2.5x the slowest shard job seen: across the PR for #1675's two
+    # runs the Windows shard jobs took 13.5-19.9 min (the unsharded job had
+    # taken 34.8-35.8 on three main runs that day). Re-measure when the suite grows: the unsharded test
     # time went 26.8 -> 33.6 min in three months.
     timeout-minutes: 50
     steps:
@@ -272,12 +274,12 @@ jobs:
         shard: [1, 2]
     runs-on: ubuntu-latest
     # Bounded on purpose - #597; see the Windows shard job above. This is the
-    # OS that actually hung. Sized ~2.5x the slower shard: on run 46310047274
-    # the Linux shard jobs took 12.5 and 9.5 min (the unsharded job had taken
-    # 19.0-20.5 on three main runs that day). Kept apart from the Windows bound on purpose: one
+    # OS that actually hung. Sized ~2.3x the slowest shard job seen: across
+    # the PR for #1675's two runs the Linux shard jobs took 9.5-14.9 min (the
+    # unsharded job had taken 19.0-20.5 on three main runs that day). Kept apart from the Windows bound on purpose: one
     # bound wide enough for Windows would give the leg that actually hangs
     # nothing worth having.
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
