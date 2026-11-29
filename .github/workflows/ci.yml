@@ -209,10 +209,13 @@ jobs:
   # every shard. A downloaded `out/` would also have to get past the
   # stale-bundle guard (scripts/e2e-global-setup.js).
   #
-  # The shard split is Playwright's: by test COUNT over whole files (the suite
-  # is not fullyParallel). Against run 45537197116's per-file times, shard 1
-  # carried 18.1 min on Windows / 10.4 on Linux and shard 2 14.9 / 7.2. Not
-  # even, not badly lopsided; the slower shard sets the wall time.
+  # The shard split is Playwright's: the files, in order and kept whole, cut
+  # into ranges of equal test COUNT (the suite is not fullyParallel), so the
+  # time split is whatever falls out. First sharded run (46310047274, the PR
+  # for #1675): shard 1 = 300 tests, test time 14.2 min Windows / 11.3 Linux;
+  # shard 2 = 289 tests, 17.4 / 8.3. The heavier shard differs by OS (shard 2
+  # carries the Windows-only popout specs, which Linux skips). Not even, not
+  # badly lopsided; the slower shard sets the wall time.
   e2e-shard-windows:
     name: e2e shard ${{ matrix.shard }}/2 windows-latest
     needs: changes
@@ -225,11 +228,11 @@ jobs:
     # Bounded on purpose - #597; see the note on the build job above. The e2e
     # job hung for hours more than once, all on Linux (four sightings on
     # 2026-08-19 alone, PRs #572, #583, #589, #591, #599, one ~2h and one to
-    # the 6h ceiling), so the bound IS the mitigation; DO NOT remove it. Sized ~2.5x
-    # the slower shard: the whole unsharded Windows job took 35.5 min on run
-    # 45537197116 (npm ci ~1, build ~0.4, tests 33.6), and its heavier shard
-    # carries 18.1 min of those tests, so ~20 min a shard. Re-measure when the
-    # suite grows: the unsharded number went 26.8 -> 33.6 min in three months.
+    # the 6h ceiling), so the bound IS the mitigation; DO NOT remove it.
+    # Sized ~2.5x the slower shard: on run 46310047274 the Windows shard jobs
+    # took 15.5 and 19.4 min (the unsharded job had taken 34.8-35.8 on three
+    # main runs that day). Re-measure when the suite grows: the unsharded test
+    # time went 26.8 -> 33.6 min in three months.
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
@@ -269,10 +272,9 @@ jobs:
         shard: [1, 2]
     runs-on: ubuntu-latest
     # Bounded on purpose - #597; see the Windows shard job above. This is the
-    # OS that actually hung. Sized ~2.5x the slower shard: the whole unsharded
-    # Linux job took 19.2 min on run 45537197116 (tests 18.0), and its heavier
-    # shard carries 10.4 min of those tests, so ~12 min a shard with npm ci,
-    # apt and the build. Kept apart from the Windows bound on purpose: one
+    # OS that actually hung. Sized ~2.5x the slower shard: on run 46310047274
+    # the Linux shard jobs took 12.5 and 9.5 min (the unsharded job had taken
+    # 19.0-20.5 on three main runs that day). Kept apart from the Windows bound on purpose: one
     # bound wide enough for Windows would give the leg that actually hangs
     # nothing worth having.
     timeout-minutes: 30
