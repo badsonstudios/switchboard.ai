@@ -140,6 +140,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.145 — unreleased
 
+### Internal
+
+- **Moving a group by dragging it is now tested with a real mouse.** The tests
+  used to fire the drag's events straight at the page, which skips the part a
+  person actually does: pressing on the group, carrying it, letting go. A new
+  test does exactly that, in the list on the left (in all nine group styles)
+  and across the top, with a project in the list, and checks the order again
+  after a restart. The manual now also says why a group may not move: you need
+  two or more groups of your own, because a project, automatic groups and
+  Ungrouped stay where they are.
+
 ## 0.8.144 — 2026-11-22
 
 ### Added

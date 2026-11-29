@@ -299,9 +299,11 @@ from the keyboard: see the end of the next section.
 
 #### Dragging on the strip
 
-- **Drag a group sideways** to put it somewhere else among your groups. A
-  line shows where it will land. Only groups you made move; automatic groups
-  stay after yours.
+- **Drag a group sideways** to put it somewhere else among your groups: press
+  on its name, carry it over another group, and let go. A line on that
+  group's left or right edge shows where it will land. Only groups you made
+  move, and only once you have two or more of them; a project's box and the
+  automatic groups stay where they are.
 - **Drag a pill sideways** to put that session somewhere else among the
   pills. A pinned session stays in front: a pill dropped ahead of it lands
   just after it. A session that another session started moves with the one
@@ -391,8 +393,17 @@ see [Which ones need you, and which have finished](02-sessions.md#which-ones-nee
   touched by moving it. From the keyboard, Tab to the group's name and press the
   Menu key (or Shift+F10) for the same two choices.
 
-  Only groups you made can be moved. [Automatic groups](#automatic-groups) and
-  **Ungrouped** always sit below them.
+  Only groups you made can be moved, and only past each other. A
+  [project](26-projects.md) card always stays at the top of the list, and
+  [automatic groups](#automatic-groups) and **Ungrouped** always sit below your
+  groups.
+
+  **If a group will not move:** you need at least **two** groups of your own.
+  With just one, there is nowhere for it to go: its header does not pick up
+  when you drag it, and **Move group up** and **Move group down** are both
+  greyed out. Make a second group with **+ group** (or drop a session on an
+  automatic group, which makes that group yours) and you can put them in any
+  order.
 
 ## Automatic groups
 
