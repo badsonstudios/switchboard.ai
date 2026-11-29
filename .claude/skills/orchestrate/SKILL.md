@@ -213,8 +213,9 @@ stash and a restart.
   and forces `update-branch` plus a full re-green. So batch `PROGRESS.md`
   updates and land them right AFTER a merge, never between a PR going green
   and its merge. When two internal PRs race, merge the up-to-date one, then
-  `update-branch` the other once (`gh pr merge --auto --squash` lands it
-  unattended).
+  `update-branch` the other once and merge it when its run is green.
+  Auto-merge is off for this repository (`gh pr merge --auto` is refused),
+  so every merge is a call the orchestrator makes after reading the run.
 - **`PROGRESS.md` and tracker commits** are made in a detached worktree, not
   the main checkout (its branch changes under you), and land through a
   `docs/` PR on green CI. Before committing, check `git diff --stat`: a new
