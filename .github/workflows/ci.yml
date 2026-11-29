@@ -10,29 +10,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # What did this PR touch? Decides how much of the two jobs below runs.
+  # What did this PR touch? Decides how much of the jobs below runs (the
+  # build job and the two e2e shard jobs; the e2e gates only read results).
   #
   #   tooling  only `.claude/` and `PROGRESS.md`. One check reads them:
   #            `scripts/check-nul.js` scans every text file for stray NUL
   #            bytes, and PROGRESS.md is exactly where those have landed
   #            before. It needs no install, so it runs alone (under a
-  #            second) and every heavy step is skipped; the four checks pass
-  #            in about a minute.
+  #            second) and every heavy step is skipped; the four required
+  #            checks passed in about a minute (measured before the e2e
+  #            shards and gates of #1675 added a job to that path).
   #   docs     only documentation (`docs/`, the design handoff, spike
   #            findings, root-level `*.md` such as CHANGELOG.md), with or
   #            without tooling. The unit suite runs once, on Linux, because
   #            unit tests DO read these (the changelog tests, the packaged
   #            manual in `packaging.test.ts`, the extensibility drift test).
   #            The NUL scan runs too. eslint, typecheck, build, the check
-  #            scripts and both e2e legs are skipped.
+  #            scripts and all four e2e shards are skipped.
   #   code     anything else, this workflow file included, and every push to
   #            main. Everything runs.
   #
-  # WHY NOT `paths-ignore`: branch protection REQUIRES the four job names
-  # below. A workflow that does not start never reports them, and the PR
-  # waits forever. A job-level `if` has the same problem with a matrix: the
-  # skipped job reports under its unexpanded name. So the jobs always start
-  # and the STEPS are conditional.
+  # WHY NOT `paths-ignore`: branch protection REQUIRES four check names:
+  # `windows-latest` and `ubuntu-latest` (the build job) and `e2e
+  # windows-latest` and `e2e ubuntu-latest` (the two e2e GATE jobs at the
+  # bottom, not the shard jobs). A workflow that does not start never reports
+  # them, and the PR waits forever. A job-level `if` has the same problem with
+  # a matrix: the skipped job reports under its unexpanded name. So the jobs
+  # always start and the STEPS are conditional.
+  #
+  # And a skipped job is worse than a missing one: GitHub reports a job
+  # skipped by its `if` as Success, and that does NOT block a merge even when
+  # the check is required. That is why the e2e gates run on `always()` and
+  # decide for themselves (see the note above them).
   #
   # FAIL-SAFE: the conditions below are written as "not tooling and not
   # docs", so an empty or missing answer (this job failed, the API call
@@ -174,23 +183,103 @@ jobs:
       # nor a recorded reason - which is exactly how check:fake-stream rotted
       # twice with nothing noticing (#164).
 
-  e2e:
-    name: e2e ${{ matrix.os }}
+  # e2e runs as TWO SHARDS PER OS (#1675), then one small gate per OS.
+  #
+  # Why: the suite is ~590 tests and ~530 separate app launches in a long
+  # tail, all on one worker (playwright.config.ts). On main run 45537197116
+  # the tests alone took 33.6 min on Windows and 18.0 on Linux. Two shards
+  # run side by side, so each OS's wall time is roughly its slower shard.
+  #
+  # Shape:
+  #   e2e-shard-windows / e2e-shard-linux  the real work, a `shard: [1, 2]`
+  #       matrix each, reporting as `e2e shard N/2 <os>`. NOT required checks.
+  #   e2e-windows / e2e-linux  the gates, reporting as `e2e windows-latest`
+  #       and `e2e ubuntu-latest` - the two names branch protection REQUIRES.
+  #       Do not rename them, and do not let a shard job take either name.
+  #
+  # One shard job per OS, not one os x shard matrix: `needs.<job>.result` only
+  # ever exposes the AGGREGATE of a matrix (success only if every leg
+  # succeeded), so with one matrix `e2e windows-latest` would go red for a
+  # Linux shard and the required names would stop meaning what they say.
+  #
+  # Building in every shard rather than once plus an artifact: the build is
+  # ~0.4 min of the job and `npm ci` is needed in each shard anyway
+  # (Playwright and Electron come from it), so an artifact saves ~0.4 min per
+  # shard while putting a whole extra job, with its own `npm ci`, in front of
+  # every shard. A downloaded `out/` would also have to get past the
+  # stale-bundle guard (scripts/e2e-global-setup.js).
+  #
+  # The shard split is Playwright's: the files, in order and kept whole, cut
+  # into ranges of equal test COUNT (the suite is not fullyParallel), so the
+  # time split is whatever falls out. Test time on the PR for #1675, two runs
+  # (46310047274, 46312060527; shard 1 = 300 tests, shard 2 = 289 then):
+  # Windows shard 1 14.2 / 18.1 min, shard 2 17.4 / 12.3; Linux shard 1
+  # 11.3 / 13.5, shard 2 8.3 / 8.1. Linux leaned ~60/40 both times; Windows
+  # swung by ~4 min a shard between two runs whose code was identical, so its
+  # heavier shard is not fixed. Not even, not badly lopsided; the slower
+  # shard sets the wall time.
+  e2e-shard-windows:
+    name: e2e shard ${{ matrix.shard }}/2 windows-latest
     needs: changes
     if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    # Bounded on purpose - #597; see the note on the build job above. This is
-    # the job that actually hung: four sightings on 2026-08-19 alone (PRs #572,
-    # #583, #589, #591, #599), all on `e2e ubuntu-latest`, one ~2h and one to
-    # the 6h ceiling. Sized ~2.2-2.6x the slowest green run of the same 26-run
-    # sample (windows 26.8 min, ubuntu 11.5). Windows e2e is genuinely slow,
-    # hence the split - one bound wide enough for Windows would give the leg
-    # that actually hangs nothing worth having.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 30 }}
+        shard: [1, 2]
+    runs-on: windows-latest
+    # Bounded on purpose - #597; see the note on the build job above. The e2e
+    # job hung for hours more than once, all on Linux (four sightings on
+    # 2026-08-19 alone, PRs #572, #583, #589, #591, #599, one ~2h and one to
+    # the 6h ceiling), so the bound IS the mitigation; DO NOT remove it.
+    # Sized ~2.5x the slowest shard job seen: across the PR for #1675's two
+    # runs the Windows shard jobs took 13.5-19.9 min (the unsharded job had
+    # taken 34.8-35.8 on three main runs that day). Re-measure when the suite grows: the unsharded test
+    # time went 26.8 -> 33.6 min in three months.
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+      # The build and the test run are two steps rather than
+      # `npm run e2e -- --shard=N/2`: that form only reaches Playwright while
+      # `playwright test` is the LAST command in the script, which is a
+      # fragile thing for CI to lean on. The build is the same `npm run build`
+      # that `npm run e2e` runs, and the stale-bundle guard still runs first.
+      - run: npm run build
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+      - name: e2e shard ${{ matrix.shard }}/2
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+        run: npx playwright test --shard=${{ matrix.shard }}/2
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report-windows-latest-shard-${{ matrix.shard }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  e2e-shard-linux:
+    name: e2e shard ${{ matrix.shard }}/2 ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    # Bounded on purpose - #597; see the Windows shard job above. This is the
+    # OS that actually hung. Sized ~2.3x the slowest shard job seen: across
+    # the PR for #1675's two runs the Linux shard jobs took 9.5-14.9 min (the
+    # unsharded job had taken 19.0-20.5 on three main runs that day). Kept apart from the Windows bound on purpose: one
+    # bound wide enough for Windows would give the leg that actually hangs
+    # nothing worth having.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -202,7 +291,7 @@ jobs:
         if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
       # Electron needs these system libs + a virtual display on headless Linux
       - name: Linux Electron deps
-        if: ${{ runner.os == 'Linux' && needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
         # THE step that wedged in #597 - every hang traced here, to an apt step
         # that runs before any test, which is why the hang never correlated
         # with spec content. A step bound turns a wedged apt mirror into a
@@ -215,17 +304,74 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 \
             libcups2 libgtk-3-0 libgbm1 libasound2t64 libxshmfence1
-      - name: e2e (Linux)
-        if: ${{ runner.os == 'Linux' && needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
-        run: xvfb-run -a npm run e2e
-      - name: e2e (Windows)
-        if: ${{ runner.os == 'Windows' && needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
-        run: npm run e2e
+      # Two steps, not `npm run e2e -- --shard`: see the Windows shard job.
+      - run: npm run build
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+      - name: e2e shard ${{ matrix.shard }}/2
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+        run: xvfb-run -a npx playwright test --shard=${{ matrix.shard }}/2
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report-${{ matrix.os }}
+          name: playwright-report-ubuntu-latest-shard-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
+
+  # The gates. Each one is the required check for its OS, and it passes ONLY
+  # when its shard job's aggregate result is exactly `success`.
+  #
+  # `always()`, not `!cancelled()` like the jobs above, and that difference is
+  # the whole point. A job skipped by its `if` reports Success and does not
+  # block a merge even when required (GitHub's documented behaviour). A gate on
+  # `!cancelled()` would be SKIPPED on a cancelled run, and so green while its
+  # shards never finished. On `always()` the gate runs every time, and
+  # `failure`, `cancelled` and `skipped` are all "not success", so each of them
+  # fails it. A shard job skipped for any reason is therefore a red gate, never
+  # a silent pass. The price: when a newer push cancels a run, that run's
+  # gates finish red rather than cancelled. Harmless (the new run is the one
+  # that counts), but expected.
+  #
+  # Tooling and docs PRs: the shard jobs still start and skip their heavy
+  # steps, so they succeed in seconds and the gates pass - the same tiers as
+  # every other job in this file.
+  #
+  # Not a matrix, so the name is a literal: a skipped matrix job reports under
+  # its unexpanded `${{ matrix.os }}` name (see the `changes` note), and these
+  # two names are the ones the ruleset looks for.
+  e2e-windows:
+    name: e2e windows-latest
+    needs: e2e-shard-windows
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    # Bounded like every job here (#597). It reads one value and exits.
+    timeout-minutes: 5
+    steps:
+      - name: Both Windows shards passed
+        env:
+          RESULT: ${{ needs.e2e-shard-windows.result }}
+        run: |
+          echo "e2e shard jobs, windows-latest: ${RESULT:-<empty>}"
+          if [ "$RESULT" != "success" ]; then
+            echo "::error::The e2e shards on windows-latest did not all succeed (result: ${RESULT:-<empty>}). A failure is on the red 'e2e shard N/2 windows-latest' check; cancelled or skipped means the shards never finished."
+            exit 1
+          fi
+
+  e2e-linux:
+    name: e2e ubuntu-latest
+    needs: e2e-shard-linux
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    # Bounded like every job here (#597). It reads one value and exits.
+    timeout-minutes: 5
+    steps:
+      - name: Both Linux shards passed
+        env:
+          RESULT: ${{ needs.e2e-shard-linux.result }}
+        run: |
+          echo "e2e shard jobs, ubuntu-latest: ${RESULT:-<empty>}"
+          if [ "$RESULT" != "success" ]; then
+            echo "::error::The e2e shards on ubuntu-latest did not all succeed (result: ${RESULT:-<empty>}). A failure is on the red 'e2e shard N/2 ubuntu-latest' check; cancelled or skipped means the shards never finished."
+            exit 1
+          fi

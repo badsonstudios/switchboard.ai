@@ -200,6 +200,10 @@ All tokens and keys live in **`.claude/.env`** (none are required yet).
   everything. The rule and its fail-safe are in the `changes` job of
   `.github/workflows/ci.yml`. A docs PR that also touches one code file is a
   code PR.
+- **e2e runs as two shards per OS (#1675).** The required `e2e <os>` checks
+  are gates that pass only when both `e2e shard N/2 <os>` jobs succeeded; a
+  red gate means open the red shard. Never rename the gates or edit the
+  ruleset to match a workflow change. Details: `startup/references/testing.md`.
 - Details: `skills/startup/references/git-workflow.md`.
 
 ## Working / Temporary Files
