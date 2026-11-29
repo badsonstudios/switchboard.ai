@@ -25,6 +25,12 @@
 > **Parked for Dan, not dispatched:** #1618 (idle auto-note: its side call must be measured against the real CLI, which spends tokens) · #693 (needs a real CLI turn) · #716 (needs the laptop) · #529 (`owner-action`) · on hold: #1221, #966, #722 · umbrella #1013 · everything labelled `needs-discussion`. **This run replaces the run paused 2026-11-02 below:** its still-open issues (#1056, #1261, #1218) are in this queue.
 >
 > **Dan's queue (user-facing PRs awaiting him):** none yet.
+>
+> **Usage pacing (Dan, 2026-11-29):** *"monitor our 5-hour usage and slow down so we don't ever run out"*. `bash .claude/scripts/usage.sh` reads the plan limits at no token cost; the skill's table sets the worker count from it (under 40% of the 5-hour window: 3 · 40 to 74%: 2 · 75% or more: nothing new starts). Reading at wave 1: 5-hour 31%, weekly 57%.
+>
+> **CI (Dan, 2026-11-29), PR #1673 merged:** pull requests touching only `.claude/` and `PROGRESS.md` run the stray-byte scan alone; documentation-only ones run the unit suite once on Linux; everything else runs in full.
+>
+> **Filed from the test review (reports in the handoff folder, `ci-audit-e2e.md` and `ci-audit-unit.md`):** #1674 delete the tests guarding removed features (queued) · #1677 replace fixed sleeps (queued) · #1675 run e2e as two shards per OS (`needs-discussion`: changes the merge gate) · #1676 the macOS leg on `main` has failed every run for a month (`owner-action`: fix or drop).
 
 > # ✅ DONE: E42 Projects (#1636), every step merged and RELEASED in 0.8.144 (tag on `fc6d1fe8`, PR #1653, published 2026-11-23 03:58Z)
 >

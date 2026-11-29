@@ -123,12 +123,51 @@ Build a wave from the open issues:
    behaviour, anything writing a `docs/manual/` page). When ambiguous, it is
    user-facing.
 4. **Pick a model row** for each issue from the table above.
-5. **Concurrency cap: 3 workers** (machine load, the one e2e lock, and
-   subscription rate limits). Dan may set fewer. Scale down if rate-limit
-   warnings appear in worker output.
+5. **Concurrency cap: 3 workers**, lowered by the usage reading (next
+   section). Dan may set fewer.
 
 If nothing is parallelizable, dispatch one worker on the single unblocked item
 and orchestrate serially. That is still this skill's job.
+
+## Usage pacing — never run the subscription dry
+
+`bash .claude/scripts/usage.sh` prints the plan limits and spends **no
+tokens** (it sends the CLI's local `/usage` command; no model turn):
+`session=31 session_resets=… weekly=57 weekly_resets=…`. "session" is the
+5-hour window. Exit 2 means the reading failed: treat it as unknown and
+dispatch at most one worker until a reading succeeds.
+
+**Read it before every dispatch**, and put the reading in the orchestration
+block. How many workers may be running after the dispatch:
+
+| 5-hour window used | Workers allowed |
+|---|---|
+| under 40% | 3 |
+| 40–74% | 2 |
+| 75% or more | no new dispatch; running workers finish |
+
+The weekly figure caps it further: at 85% or more, one worker at a time; at
+95% or more, stop the run and report.
+
+- A running worker is never stopped to save usage. Stopping loses its work;
+  the saving comes from not starting the next one.
+- When dispatching is paused at 75%, start one background job that sleeps
+  until `session_resets` plus two minutes and exits; its completion is the
+  wake to read again and resume. Record "paused for usage until <time>" in
+  the orchestration block.
+- **Keep one watcher running for the whole run:**
+  `bash .claude/scripts/usage.sh --wait-above 75 85 900` as a background
+  Bash job. It polls every 15 minutes at no token cost and exits when either
+  threshold is crossed. Its exit wakes the orchestrator, which costs one
+  short turn. Restart it after a reset.
+- **Monitoring must not become the spend.** The orchestrator never polls
+  usage in its own turns and never arms a wakeup for it: a reading happens
+  at a dispatch, or the watcher reports. Each orchestrator turn re-reads the
+  whole conversation, so fewer, larger turns are cheaper than many small
+  ones: batch what you do per wake, and answer a notification that changes
+  nothing in one line.
+- Prefer the `sonnet` row for work that fits it; it draws less of the
+  limit than `opus`.
 
 ## Dispatching a worker
 

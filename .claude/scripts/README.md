@@ -36,6 +36,10 @@ those arrive with Phase 4 packaging.)*
 - Prints exactly one value to stdout. Use it to fetch a token for a single command
   without exposing the rest of `.env`.
 
+## `usage.sh` (bash only)
+
+Prints the subscription's plan limits (`session=` is the 5-hour window, `weekly=`) without spending tokens: it sends the CLI's local `/usage` command, which involves no model turn. `--json` prints the raw object; `--wait-above <5h%> <weekly%> [seconds]` polls and exits when a threshold is crossed, which is how `/orchestrate` paces itself. Exit 2 means the reading failed.
+
 ## Adding new scripts
 
 When you create a new commonly-used command, add it here (both `.ps1` and `.sh`),
