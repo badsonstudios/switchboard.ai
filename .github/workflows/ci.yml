@@ -73,20 +73,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS runs on pushes to main only (Dan, 2026-08-06): across runs 1-6
-        # its only unique signal was the known fs.watch flake, and as a
-        # REQUIRED PR check it cost a re-run per sighting. Post-merge coverage
-        # keeps the OS honest without gating every PR on it. Branch
-        # protection's required checks list matches the PR-event matrix (4).
-        os: ${{ github.event_name == 'push' && fromJSON('["windows-latest", "ubuntu-latest", "macos-latest"]') || fromJSON('["windows-latest", "ubuntu-latest"]') }}
+        # Windows and Linux on every event. macOS was dropped 2026-11-29
+        # (Dan, #1676): it ran on pushes to main only and had been red on every
+        # run for a month - `npm run lint` died with an eslint out-of-memory
+        # crash before any test ran - so it told us nothing. It comes back with
+        # the Mac build work (#1221, on hold). Branch protection's required
+        # checks list matches this matrix (4 jobs incl. e2e).
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     # Bounded on purpose - #597 (2026-08-19): CI jobs wedged in_progress for
     # HOURS with no output, one riding a PR's merge lane to the 6h job ceiling.
     # An unbounded job turns any runner-side stall into a silent merge blocker,
     # so every job in this file carries a bound. DO NOT remove these as
     # "cleanup" - the number IS the mitigation. Sized ~3-4x the slowest green
-    # run observed across 26 runs on 2026-08-19 (windows 6.9 min, ubuntu 3.3,
-    # macos 3.5); generous, because a bound that fires on a merely slow run is
+    # run observed across 26 runs on 2026-08-19 (windows 6.9 min, ubuntu 3.3;
+    # macos, since dropped, 3.5); generous, because a bound that fires on a merely slow run is
     # a new flake.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 15 }}
     steps:
