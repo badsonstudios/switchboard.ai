@@ -28,6 +28,7 @@ import {
   readWorkspaceFile,
   tempProjectFolder,
   writeWorkspaceFile,
+  expectSaved,
 } from './fixtures/app';
 
 // popout windows are flaky under xvfb — covered on Windows (+macOS locally),
@@ -51,7 +52,8 @@ test.describe('display reconnect offer (E8-06)', () => {
     await expect(first.window.getByText(title).first()).toBeVisible({ timeout: 25_000 });
     await first.window.getByTitle('Pop out into its own window').click();
     await expect.poll(() => first.app.windows().length, { timeout: 15_000 }).toBe(2);
-    await first.window.waitForTimeout(900); // debounced layout save
+    // the debounced layout save, waited for on disk (issue 1677: was 900 ms)
+    await expectSaved(first.home, (ws) => !!ws.layout?.popoutGroups?.[0], 'a popout group');
     await first.close();
 
     // 2. move the saved popout onto a "monitor" that no longer exists

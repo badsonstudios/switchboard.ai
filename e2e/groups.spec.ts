@@ -1,7 +1,12 @@
 // P2-E12-02: persistent groups in the rail — durable containers that survive
 // a relaunch even when EMPTY (the "empty ≠ gone" contract).
 import { test, expect } from '@playwright/test';
-import { launchApp, LaunchedApp, tempProjectFolder } from './fixtures/app';
+import {
+  launchApp,
+  LaunchedApp,
+  tempProjectFolder,
+  expectSaved,
+} from './fixtures/app';
 
 test.describe('persistent groups (E12)', () => {
   let a: LaunchedApp;
@@ -85,8 +90,9 @@ test.describe('persistent groups (E12)', () => {
     // three refusals, zero rejections — the property the issue asked for
     expect(rejections).toEqual([]);
 
-    // give the debounced store save a beat, then relaunch on the same home
-    await w.waitForTimeout(800);
+    // the debounced store save, waited for on disk (issue 1677: was 800 ms),
+    // then relaunch on the same home
+    await expectSaved(first.home, (ws) => (ws.groups ?? []).some((g) => g.name === 'IT crew'), 'the IT crew group');
     await first.close();
     a = await launchApp({ home: first.home });
     await expect(a.window.getByText('IT crew', { exact: true })).toBeVisible();
@@ -113,8 +119,8 @@ test.describe('persistent groups (E12)', () => {
     // joined: the group's empty placeholder is gone, member count shows
     await expect(w.getByText('empty', { exact: true })).toHaveCount(0);
 
-    // survives a relaunch
-    await w.waitForTimeout(800);
+    // survives a relaunch (the membership waited for on disk, issue 1677)
+    await expectSaved(first.home, (ws) => (ws.sessions ?? []).some((s) => !!s.groupId), 'a grouped session');
     await first.close();
     a = await launchApp({ home: first.home });
     await expect(a.window.getByText('New group')).toBeVisible();
@@ -149,8 +155,8 @@ test.describe('persistent groups (E12)', () => {
     await expect(w.getByText('empty', { exact: true })).toHaveCount(0);
 
     // membership persisted: relaunch, the session is still under the group
-    await w.waitForTimeout(800);
     const home = a.home;
+    await expectSaved(home, (ws) => (ws.sessions ?? []).some((s) => !!s.groupId), 'a grouped session');
     await a.close();
     a = await launchApp({ home });
     await expect(a.window.getByText('New group')).toBeVisible();
@@ -231,7 +237,11 @@ test.describe('persistent groups (E12)', () => {
     await expect(menu).toHaveCount(0);
 
     // survives a relaunch
-    await w.waitForTimeout(800); // let the debounced workspace save reach disk
+    await expectSaved(
+      first.home,
+      (ws) => (ws.groups ?? []).map((g) => g.name).join(',') === 'One,Three,Two',
+      'the groups in their new order'
+    );
     await first.close();
     a = await launchApp({ home: first.home });
     const w2 = a.window;

@@ -45,7 +45,16 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { clickClosingItsWindow, launchApp, LaunchedApp, registerTempDir, skipPopoutOnLinux, setTheme } from './fixtures/app';
+import {
+  clickClosingItsWindow,
+  launchApp,
+  LaunchedApp,
+  registerTempDir,
+  skipPopoutOnLinux,
+  setTheme,
+  expectSaved,
+  uiValue,
+} from './fixtures/app';
 
 /** Committed at HEAD. Multi-line and non-empty — see the trap above. */
 const COMMITTED = [
@@ -423,7 +432,7 @@ test.describe('Changes tab (Monaco diff pane)', () => {
     // (the packaged renderer's origin changes port every launch, P2-E15-06)
     await w.getByTestId('diff-layout-inline').click();
     await expect(w.getByTestId('diff-layout-inline')).toHaveAttribute('aria-pressed', 'true');
-    await w.waitForTimeout(900); // debounced store save
+    await expectSaved(first.home, (ws) => uiValue(ws, 'diffLayout') === 'inline', 'the inline diff layout');
     await first.close();
 
     a = await launchApp({ home: first.home });

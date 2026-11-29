@@ -626,7 +626,14 @@ describe('DiscoverySchedule — the REAL fs.watch (no injected factory)', () => 
       // invisible there — it surfaced on macOS CI the first time the suite got
       // heavy enough to slow the runner down.
       fs.appendFileSync(f, '{"seed":1}\n');
-      const seeded = await waitFor(() => s.stats(realRoot)!.events > 0, 10_000);
+      // The 10 s seed wait is for macOS only (issue 1677). Windows and Linux
+      // never fire for an append — CI ran this wait out to the full 10 s on both,
+      // every run — so there it waited for nothing and cost 10 s per run. If a
+      // future Windows/Linux DID fire here, the late seed event would land in the
+      // 2 s window below as a NEW path and fail the assertion loudly, never pass
+      // it silently.
+      const seedWaitMs = process.platform === 'darwin' ? 10_000 : 0;
+      const seeded = await waitFor(() => s.stats(realRoot)!.events > 0, seedWaitMs);
 
       // On Windows and Linux no event EVER fires for an append, so `seeded` is
       // false by design and the test proceeds: there the property holds for a
@@ -660,7 +667,9 @@ describe('DiscoverySchedule — the REAL fs.watch (no injected factory)', () => 
       // produce no events at all, so the wait legitimately runs out. The
       // difference from the old fixed sleep is the failure it prevents — a
       // blind sleep that is too SHORT lets the assertion run before the events
-      // land, which passes for the wrong reason.
+      // land, which passes for the wrong reason. On Windows and Linux this is
+      // a deliberate negative window (a stray event has 2 s to show up): keep
+      // its length.
       await waitFor(() => s.stats(realRoot)!.events > before, 2000);
       expect(s.shouldSweep(realRoot, t + 399)).toBe(false);
     } finally {

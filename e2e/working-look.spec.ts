@@ -15,6 +15,8 @@ import {
   LaunchedApp,
   openSettings,
   tempProjectFolder,
+  expectSaved,
+  uiValue,
 } from './fixtures/app';
 
 const row = (w: Page, title: string) =>
@@ -192,7 +194,7 @@ test.describe('how a working session looks (#718)', () => {
     await closeSettings(w);
     await expect(w.locator('html')).toHaveAttribute('data-working-look', 'bars');
 
-    await w.waitForTimeout(1200); // let the ui blob reach disk
+    await expectSaved(home, (ws) => uiValue(ws, 'workingLook') === 'bars', 'the bars look');
     await a.close();
     a = await launchApp({ home });
     w = a.window;

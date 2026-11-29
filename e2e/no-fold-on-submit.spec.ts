@@ -21,6 +21,7 @@ import {
   rungOf,
   tempProjectFolder,
   writeWorkspaceFile,
+  expectSaved,
 } from './fixtures/app';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -109,7 +110,7 @@ test.describe('sending a prompt never moves a card (#1485)', () => {
 
     // and the old setting is gone from the file
     const home = a.home;
-    await w.waitForTimeout(1200); // let the ui blob reach disk
+    await expectSaved(home, (ws) => persistedUi(ws).presentationPolicy === undefined, 'the old setting wiped');
     await a.close();
     expect(persistedUi(readWorkspaceFile(home)).presentationPolicy).toBeUndefined();
   });

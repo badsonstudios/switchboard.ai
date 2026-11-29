@@ -7,6 +7,8 @@ import {
   registeredPopouts,
   skipPopoutOnLinux,
   tempProjectFolder,
+  expectSaved,
+  persistedLayout,
 } from './fixtures/app';
 
 /**
@@ -382,7 +384,13 @@ test.describe('a session card', () => {
     await expect(first.window.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
     await first.window.getByTitle('Pop out into its own window').click();
     await expect.poll(() => first.app.windows().length, { timeout: 15_000 }).toBe(2);
-    await first.window.waitForTimeout(1200); // let the layout (with popout bounds) persist
+    // let the layout (with popout bounds) persist — waited for on disk, not for a
+    // fixed 1.2 s (issue 1677); main patches the live geometry in again at close
+    await expectSaved(
+      first.home,
+      (ws) => !!persistedLayout(ws).popoutGroups?.[0]?.position,
+      'a popout group with its bounds'
+    );
     const before = (await boundsOf(first.app))[1]; // main is [0], popout [1]
     await first.close();
 
@@ -391,10 +399,14 @@ test.describe('a session card', () => {
     // dropped). Assert POSITION, which the old count-only test never did.
     a = await launchApp({ home: first.home });
     await expect.poll(() => a.app.windows().length, { timeout: 25_000 }).toBe(2);
-    await a.window.waitForTimeout(800);
-    const after = (await boundsOf(a.app))[1];
-    expect(Math.abs(after.x - before.x)).toBeLessThan(60);
-    expect(Math.abs(after.y - before.y)).toBeLessThan(60);
+    // the same assertions, retried until the window has been placed, instead of
+    // a fixed 800 ms (issue 1677). A popout that cascaded to a default never
+    // reaches the spot, so this still fails on the bug.
+    await expect(async () => {
+      const after = (await boundsOf(a.app))[1];
+      expect(Math.abs(after.x - before.x)).toBeLessThan(60);
+      expect(Math.abs(after.y - before.y)).toBeLessThan(60);
+    }).toPass({ timeout: 10_000 });
   });
 
   test('the pop-out button toggles a card back in, alive (E8-04)', async () => {

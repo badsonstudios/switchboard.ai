@@ -24,6 +24,7 @@ import {
   permissionHolder,
   rungOf,
   streamPrompter,
+  expectSaved,
 } from './fixtures/app';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -238,7 +239,7 @@ test.describe('layout modes (E9-07)', () => {
     await expect(stripRow(a.window, second)).toBeVisible();
 
     const home = a.home;
-    await a.window.waitForTimeout(1200); // let the ui blob reach disk
+    await expectSaved(home, (ws) => persistedUi(ws).layoutMode?.mode === 'focus', 'the Focus mode');
     await a.close();
 
     // the mode is in the ui blob, where the done-when says it lives

@@ -26,6 +26,8 @@ import {
   readWorkspaceFile,
   tempProjectFolder,
   writeWorkspaceFile,
+  expectSaved,
+  firstLeafViewCount,
 } from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
@@ -250,8 +252,8 @@ test.describe('the File menu (#569)', () => {
     }, two);
     await first.window.getByRole('button', { name: '+ session' }).click();
     await expect(first.window.locator('nav').getByText(n2).first()).toBeVisible({ timeout: 25_000 });
-    await first.window.waitForTimeout(1_500);
     const home = first.home;
+    await expectSaved(home, (ws) => firstLeafViewCount(ws) > 1, 'two panels in the layout');
     await first.close();
 
     // two docked leaves, the persisted-layout recipe (dockview's drag state is

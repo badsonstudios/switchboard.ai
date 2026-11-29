@@ -13,7 +13,13 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { launchApp, LaunchedApp, registerTempDir } from './fixtures/app';
+import {
+  launchApp,
+  LaunchedApp,
+  registerTempDir,
+  expectSaved,
+  uiValue,
+} from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 
@@ -134,7 +140,12 @@ test.describe('the Changes list shows whole file names (#1142)', () => {
     const pane = (await list(w).locator('xpath=..').boundingBox())!;
     expect(pane.width - (start.width + 120)).toBeGreaterThanOrEqual(200);
 
-    await w.waitForTimeout(800); // let the debounced ui-blob save reach disk
+    await expectSaved(
+      first.home,
+      // written once, when the drag ends (`persist: false` while it is in flight)
+      (ws) => typeof uiValue(ws, 'scmWidth') === 'number',
+      'the dragged changes-list width'
+    );
     await first.close();
     a = await launchApp({ home: first.home, env: DIRECT });
     const w2 = a.window;

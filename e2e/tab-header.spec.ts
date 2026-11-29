@@ -23,6 +23,8 @@ import {
   persistedLayout,
   readWorkspaceFile,
   writeWorkspaceFile,
+  expectSaved,
+  firstLeafViewCount,
 } from './fixtures/app';
 
 const tabs = (w: Page) => w.locator('.dv-tabs-container .dv-tab');
@@ -211,7 +213,7 @@ test.describe('the open tab and its card header (#905)', () => {
     const first = await launchApp({ seedFolder: tempProjectFolder() });
     await expect(tabs(first.window)).toHaveCount(1, { timeout: 25_000 });
     await addSession(first);
-    await first.window.waitForTimeout(1200); // let the layout reach disk
+    await expectSaved(first.home, (ws) => firstLeafViewCount(ws) === 2, 'two panels in the layout');
     await first.close();
 
     const ws = readWorkspaceFile(first.home);

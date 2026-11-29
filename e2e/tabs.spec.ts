@@ -3,7 +3,14 @@
 // dropdown. A session host must not bury the sessions.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, tempProjectFolder, setTheme } from './fixtures/app';
+import {
+  launchApp,
+  LaunchedApp,
+  tempProjectFolder,
+  setTheme,
+  expectSaved,
+  uiValue,
+} from './fixtures/app';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -134,7 +141,7 @@ test.describe('tab strip (#84)', () => {
       .poll(() => w.evaluate(() => document.documentElement.dataset.tabRows), { timeout: 10_000 })
       .toBe('single');
 
-    await w.waitForTimeout(900); // let the debounced ui-blob save land
+    await expectSaved(first.home, (ws) => uiValue(ws, 'tabRows') === 'single', 'single-row tabs');
     await first.close();
     a = await launchApp({ home: first.home });
     await expect(a.window.locator('nav [draggable="true"]')).toHaveCount(1, { timeout: 25_000 });

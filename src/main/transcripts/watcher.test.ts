@@ -148,12 +148,13 @@ describe('conversationExists (gate for --resume, avoids crash on empty id)', () 
 describe('binding validation (the S-04 race fix)', () => {
   it('binds a transcript whose head matches cwd, tolerating late creation', async () => {
     watcher.watch('s1', { cwd });
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(80); // transcript does not exist yet — must not blow up
     expect(watcher.snapshot('s1')!.bound).toBe(false);
 
     const file = path.join(projectDir(), 'native-1.jsonl');
     writeLines(file, [entry()]);
-    await sleep(120);
+    await waitFor(() => watcher.snapshot('s1')!.bound);
     const snap = watcher.snapshot('s1')!;
     expect(snap.bound).toBe(true);
     expect(snap.nativeSessionId).toBe('native-1');
@@ -163,6 +164,7 @@ describe('binding validation (the S-04 race fix)', () => {
     watcher.watch('s1', { cwd });
     const file = path.join(projectDir(), 'imposter.jsonl');
     writeLines(file, [entry({ cwd: 'C:/somewhere/else' })]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(120);
     expect(watcher.snapshot('s1')!.bound).toBe(false);
   });
@@ -170,6 +172,7 @@ describe('binding validation (the S-04 race fix)', () => {
   it('refuses a mismatched sessionId when the native id is known', async () => {
     watcher.watch('s1', { cwd, nativeSessionId: 'expected-id' });
     writeLines(path.join(projectDir(), 'other.jsonl'), [entry({ sessionId: 'different-id' })]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(120);
     expect(watcher.snapshot('s1')!.bound).toBe(false);
   });
@@ -203,7 +206,7 @@ describe('live usage totals + tolerant reader (the done-when)', () => {
     watcher.watch('s1', { cwd });
     const file = path.join(projectDir(), 'native-1.jsonl');
     writeLines(file, [entry({ message: { usage: { input_tokens: 5, output_tokens: 10 } } })]);
-    await sleep(120);
+    await waitFor(() => watcher.snapshot('s1')!.usage.output === 10);
     expect(watcher.snapshot('s1')!.usage).toMatchObject({ input: 5, output: 10 });
 
     const updates: number[] = [];
@@ -218,7 +221,7 @@ describe('live usage totals + tolerant reader (the done-when)', () => {
         },
       }),
     ]);
-    await sleep(120);
+    await waitFor(() => watcher.snapshot('s1')!.lines === 4);
     off();
     const snap = watcher.snapshot('s1')!;
     expect(snap.usage).toMatchObject({ input: 5, output: 17, cacheRead: 100 });
@@ -388,7 +391,7 @@ describe('plan-as-progress extraction (OQ #13 / E7-04)', () => {
     watcher.watch('s1', { cwd });
     const file = path.join(projectDir(), 'native-1.jsonl');
     writeLines(file, [entry()]);
-    await sleep(100);
+    await waitFor(() => watcher.snapshot('s1')!.lines >= 1);
     writeLines(file, [
       entry({
         message: {
@@ -408,7 +411,7 @@ describe('plan-as-progress extraction (OQ #13 / E7-04)', () => {
         },
       }),
     ]);
-    await sleep(120);
+    await waitFor(() => watcher.snapshot('s1')!.plan !== undefined);
     expect(watcher.snapshot('s1')!.plan).toEqual({ total: 3, completed: 1, inProgress: 1 });
   });
 });
@@ -418,7 +421,7 @@ describe('subagent visibility (S-05 layout)', () => {
     watcher.watch('s1', { cwd });
     const file = path.join(projectDir(), 'native-1.jsonl');
     writeLines(file, [entry()]);
-    await sleep(100);
+    await waitFor(() => watcher.snapshot('s1')!.lines >= 1);
 
     const subDir = path.join(projectDir(), 'native-1', 'subagents');
     fs.mkdirSync(subDir, { recursive: true });
@@ -433,7 +436,7 @@ describe('subagent visibility (S-05 layout)', () => {
     writeLines(file, [
       entry({ message: { content: [{ type: 'tool_use', name: 'Agent', input: { description: 'count lines' } }] } }),
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.subagents.length > 0 && watcher.snapshot('s1')!.usage.output === 3);
     const snap = watcher.snapshot('s1')!;
     expect(snap.subagents).toEqual([
       { agentId: 'abc123', agentType: 'general-purpose', description: 'count lines' },
@@ -528,7 +531,7 @@ describe('subagent visibility (S-05 layout)', () => {
     watcher.watch('s1', { cwd });
     const file = path.join(projectDir(), 'native-1.jsonl');
     writeLines(file, [entry({ type: 'user', message: { role: 'user', content: 'go' } })]);
-    await sleep(100);
+    await waitFor(() => watcher.snapshot('s1')!.lines >= 1);
 
     const subDir = path.join(projectDir(), 'native-1', 'subagents');
     fs.mkdirSync(subDir, { recursive: true });
@@ -537,7 +540,7 @@ describe('subagent visibility (S-05 layout)', () => {
     writeLines(path.join(subDir, 'agent-aaa.jsonl'), [
       entry({ type: 'user', isSidechain: true, agentId: 'aaa', message: { role: 'user', content: 'task A' } }),
     ]);
-    await sleep(120);
+    await waitFor(() => watcher.blocks('s1').some((b) => b.text === 'task A'));
     writeLines(path.join(subDir, 'agent-bbb.jsonl'), [
       entry({
         isSidechain: true,
@@ -546,7 +549,7 @@ describe('subagent visibility (S-05 layout)', () => {
         message: { content: [{ type: 'text', text: 'B says' }] },
       }),
     ]);
-    await sleep(120);
+    await waitFor(() => watcher.blocks('s1').some((b) => b.text === 'B says'));
     writeLines(path.join(subDir, 'agent-aaa.jsonl'), [
       entry({
         isSidechain: true,
@@ -577,7 +580,7 @@ describe('subagent visibility (S-05 layout)', () => {
     // fieldless line would split a run in two under the same name.
     watcher.watch('s1', { cwd });
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry()]);
-    await sleep(100);
+    await waitFor(() => watcher.snapshot('s1')!.lines >= 1);
     const subDir = path.join(projectDir(), 'native-1', 'subagents');
     fs.mkdirSync(subDir, { recursive: true });
     writeLines(path.join(subDir, 'agent-old1.jsonl'), [
@@ -609,7 +612,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
       }),
       entry({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'noise' }] } }),
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.lines === 3);
     off();
     const blocks = watcher.blocks('s1');
     expect(blocks.map((b) => b.kind)).toEqual(['user', 'thinking', 'assistant', 'tool']);
@@ -663,7 +666,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
         message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'use-1', content: 'hi' }] },
       }),
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.lines === 3);
     const blocks = watcher.blocks('s1');
     const thinking = blocks.find((b) => b.kind === 'thinking')!;
     expect(thinking.durationMs).toBe(3000); // set when the next block landed
@@ -695,7 +698,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
         },
       }),
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.lines >= 1);
     const cats = watcher.blocks('s1').map((b) => [b.tool?.name, b.tool?.category]);
     expect(cats).toEqual([
       ['PowerShell', 'shell'],
@@ -709,13 +712,13 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
     watcher.watch('s1', { cwd });
     const file = path.join(projectDir(), 'native-1.jsonl');
     writeLines(file, [entry()]);
-    await sleep(100);
+    await waitFor(() => watcher.snapshot('s1')!.lines >= 1);
     const subDir = path.join(projectDir(), 'native-1', 'subagents');
     fs.mkdirSync(subDir, { recursive: true });
     writeLines(path.join(subDir, 'agent-x.jsonl'), [
       entry({ isSidechain: true, message: { content: [{ type: 'text', text: 'sub says hi' }] } }),
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.blocks('s1').some((b) => b.sidechain && b.text === 'sub says hi'));
     const blocks = watcher.blocks('s1');
     expect(blocks.some((b) => b.sidechain && b.text === 'sub says hi')).toBe(true);
   });
@@ -739,7 +742,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
         message: undefined,
       }),
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.lines === 3);
     const blocks = watcher.blocks('s1');
     expect(blocks.map((b) => b.kind)).toEqual(['user', 'assistant']);
     // the invocation, which the renderer collapses to a `/usage` pill…
@@ -773,7 +776,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
       }),
       entry({ type: 'user', message: { role: 'user', content: 'after' } }),
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.lines === 4);
     const blocks = watcher.blocks('s1');
     expect(blocks.map((b) => b.kind)).toEqual(['user', 'compaction', 'user']);
     const { summaryId, ...mark } = blocks[1].compaction!;
@@ -795,6 +798,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
       entry({ type: 'user', message: { role: 'user', content: 'do the thing' } }),
       entry({ message: { content: [{ type: 'text', text: 'done' }] }, usage: undefined }),
     ]);
+    // Deliberate negative window: nothing may be derived, so the wait cannot be polled.
     await sleep(150);
     off();
     expect(seen).toEqual([]);
@@ -834,6 +838,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
     w2.watch('s1', { cwd, deriveFeed: 'sidechains', readEntry: readClaudeTranscriptEntry });
     const file = path.join(projectDir(), 'native-1.jsonl');
     writeLines(file, [entry({ message: { content: [{ type: 'text', text: 'dispatching' }] } })]);
+    // Deliberate negative window: nothing may be handed over, so the wait cannot be polled.
     await sleep(150);
     expect(taken).toEqual([]); // the main file is the stream's, whole
 
@@ -847,7 +852,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
         attributionAgent: 'digger',
       }),
     ]);
-    await sleep(300);
+    await waitFor(() => taken.length > 0);
 
     expect(taken).toHaveLength(1);
     expect(taken[0].sessionId).toBe('s1');
@@ -881,12 +886,13 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [
       entry({ message: { content: [{ type: 'text', text: 'dispatching' }] } }),
     ]);
-    await sleep(150);
+    await waitFor(() => w2.snapshot('s1')!.lines >= 1);
     const subs = path.join(projectDir(), 'native-1', 'subagents');
     fs.mkdirSync(subs, { recursive: true });
     writeLines(path.join(subs, 'agent-aaaaaa11.jsonl'), [
       entry({ message: { content: [{ type: 'text', text: 'agent' }] }, isSidechain: true, agentId: 'aaaaaa11' }),
     ]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(300);
     expect(taken).toEqual([]);
     expect(w2.blocks('s1')).toEqual([]);
@@ -913,6 +919,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
       entry({ message: { content: [{ type: 'text', text: 'main' }] } }),
       entry({ message: { content: [{ type: 'text', text: 'old-style' }] }, isSidechain: true }),
     ]);
+    // Deliberate negative window: nothing may be handed over or derived, so the wait cannot be polled.
     await sleep(300);
     expect(taken).toEqual([]);
     expect(w2.blocks('s1')).toEqual([]);
@@ -924,12 +931,13 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
     watcher.watch('s1', { cwd, deriveFeed: 'none' });
     const file = path.join(projectDir(), 'native-1.jsonl');
     writeLines(file, [entry({ message: { content: [{ type: 'text', text: 'main' }] } })]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.lines >= 1);
     const subs = path.join(projectDir(), 'native-1', 'subagents');
     fs.mkdirSync(subs, { recursive: true });
     writeLines(path.join(subs, 'agent-bbbbbb22.jsonl'), [
       entry({ message: { content: [{ type: 'text', text: 'agent' }] }, isSidechain: true }),
     ]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(300);
     expect(watcher.blocks('s1')).toEqual([]);
   });
@@ -951,7 +959,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [
       entry({ message: { content: [{ type: 'text', text: 'main' }] } }),
     ]);
-    await sleep(150);
+    await waitFor(() => w2.snapshot('s1')!.lines >= 1);
     const subs = path.join(projectDir(), 'native-1', 'subagents');
     fs.mkdirSync(subs, { recursive: true });
     writeLines(path.join(subs, 'agent-cccccc33.jsonl'), [
@@ -961,7 +969,7 @@ describe('Feed block derivation (P2-E12-06 §5.10)', () => {
         agentId: 'cccccc33',
       }),
     ]);
-    await sleep(300);
+    await waitFor(() => taken.length > 0);
     expect(taken).toEqual(['agent']);
   });
 });
@@ -983,6 +991,7 @@ describe('positive evidence required to claim (Dan 2026-07-22: summary-first fil
       JSON.stringify({ type: 'summary', summary: 'compacted history' }), // no cwd, no sessionId
       entry({ sessionId: 'native-foreign', cwd: 'C:/tmp/other-project' }),
     ]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(300); // well past widen
     expect(w2.snapshot('s1')!.bound).toBe(false);
     w2.stop();
@@ -995,7 +1004,7 @@ describe('positive evidence required to claim (Dan 2026-07-22: summary-first fil
       JSON.stringify({ type: 'summary', summary: 'compacted history' }),
       entry({ sessionId: 'native-sum' }), // carries cwd (ours) on line 2
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.bound);
     const snap = watcher.snapshot('s1')!;
     expect(snap.bound).toBe(true);
     expect(snap.nativeSessionId).toBe('native-sum');
@@ -1011,10 +1020,11 @@ describe('huge unparseable head lines (file-history-snapshot) — Dan 2026-07-22
       JSON.stringify({ type: 'file-history-snapshot', blob: 'x'.repeat(300_000) }),
       entry({ sessionId: 'native-big', message: { content: [{ type: 'text', text: 'hi there' }] } }),
     ]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(120);
     expect(watcher.snapshot('s1')!.bound).toBe(false); // no evidence yet
     watcher.setNativeSessionId('s1', 'native-big'); // hooks deliver the id
-    await sleep(150);
+    await waitFor(() => watcher.blocks('s1').some((b) => b.text === 'hi there'));
     expect(watcher.snapshot('s1')!.bound).toBe(true);
     expect(watcher.blocks('s1').some((b) => b.text === 'hi there')).toBe(true);
   });
@@ -1030,6 +1040,7 @@ describe('id known -> only id evidence binds (review P1 #6)', () => {
       'garbage {{{ not json ' + 'x'.repeat(500),
       JSON.stringify({ type: 'user', cwd, timestamp: new Date().toISOString() }),
     ]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(150);
     expect(watcher.snapshot('s1')!.bound).toBe(false);
 
@@ -1039,7 +1050,7 @@ describe('id known -> only id evidence binds (review P1 #6)', () => {
       'garbage {{{ not json ' + 'x'.repeat(500),
       JSON.stringify({ type: 'user', cwd, timestamp: new Date().toISOString() }),
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.bound);
     expect(watcher.snapshot('s1')!.bound).toBe(true);
   });
 });
@@ -1115,7 +1126,7 @@ describe('cwd fallback when hooks never deliver an id (review P1 #8, fail-open)'
       await sleep(200); // past the deadline: best-effort binding proceeds
       const fileB = path.join(projectDir(), 'native-B.jsonl');
       writeLines(fileB, [entry({ sessionId: 'native-B' })]);
-      await sleep(150);
+      await waitFor(() => w2!.snapshot('s1')!.bound && w2!.snapshot('s2')!.bound);
       const bound = [w2.snapshot('s1')!, w2.snapshot('s2')!].filter((s) => s.bound);
       expect(bound).toHaveLength(2);
       // never the SAME file twice (claim skips files another session owns)
@@ -1139,13 +1150,14 @@ describe('same-cwd sessions never steal each other\'s transcript (E10 fix)', () 
     watcher.watch('s2', { cwd });
     const fileA = path.join(projectDir(), 'native-A.jsonl');
     writeLines(fileA, [entry({ sessionId: 'native-A' })]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(120);
     // ambiguous — nobody claims on cwd alone
     expect(watcher.snapshot('s1')!.bound).toBe(false);
     expect(watcher.snapshot('s2')!.bound).toBe(false);
 
     watcher.setNativeSessionId('s2', 'native-A'); // hooks: the file is s2's
-    await sleep(120);
+    await waitFor(() => watcher.snapshot('s2')!.bound);
     expect(watcher.snapshot('s2')!.bound).toBe(true);
     expect(watcher.snapshot('s2')!.nativeSessionId).toBe('native-A');
     expect(watcher.snapshot('s1')!.bound).toBe(false);
@@ -1153,7 +1165,7 @@ describe('same-cwd sessions never steal each other\'s transcript (E10 fix)', () 
     const fileB = path.join(projectDir(), 'native-B.jsonl');
     writeLines(fileB, [entry({ sessionId: 'native-B' })]);
     watcher.setNativeSessionId('s1', 'native-B');
-    await sleep(120);
+    await waitFor(() => watcher.snapshot('s1')!.bound);
     expect(watcher.snapshot('s1')!.bound).toBe(true);
     expect(watcher.snapshot('s1')!.nativeSessionId).toBe('native-B');
   });
@@ -1166,7 +1178,7 @@ describe('same-cwd sessions never steal each other\'s transcript (E10 fix)', () 
     writeLines(fileA, [
       entry({ sessionId: 'native-A', message: { content: [{ type: 'text', text: 'stolen words' }] } }),
     ]);
-    await sleep(120);
+    await waitFor(() => watcher.snapshot('s1')!.bound);
     expect(watcher.snapshot('s1')!.bound).toBe(true); // bound to the WRONG file
 
     watcher.setNativeSessionId('s1', 'native-B'); // hooks: actually a different conversation
@@ -1179,7 +1191,7 @@ describe('same-cwd sessions never steal each other\'s transcript (E10 fix)', () 
     writeLines(fileB, [
       entry({ sessionId: 'native-B', message: { content: [{ type: 'text', text: 'my words' }] } }),
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.blocks('s1').some((b) => b.text === 'my words'));
     expect(watcher.snapshot('s1')!.bound).toBe(true);
     expect(watcher.blocks('s1').some((b) => b.text === 'my words')).toBe(true);
   });
@@ -1195,7 +1207,7 @@ describe('same-cwd sessions never steal each other\'s transcript (E10 fix)', () 
     writeLines(fileA, [
       entry({ sessionId: 'native-A', message: { content: [{ type: 'text', text: 'old conversation' }] } }),
     ]);
-    await sleep(120);
+    await waitFor(() => watcher.snapshot('s1')!.bound);
     expect(watcher.snapshot('s1')!.bound).toBe(true);
 
     // hooks deliver SessionStart(source:'clear') with the freshly minted id
@@ -1208,7 +1220,7 @@ describe('same-cwd sessions never steal each other\'s transcript (E10 fix)', () 
     writeLines(fileB, [
       entry({ sessionId: 'native-fresh', message: { content: [{ type: 'text', text: 'fresh start' }] } }),
     ]);
-    await sleep(150);
+    await waitFor(() => watcher.blocks('s1').some((b) => b.text === 'fresh start'));
     expect(watcher.snapshot('s1')!.bound).toBe(true);
     expect(watcher.blocks('s1').some((b) => b.text === 'fresh start')).toBe(true);
   });
@@ -1225,6 +1237,7 @@ describe('pre-existing transcripts are never adopted', () => {
     });
     w2.watch('s1', { cwd });
     writeLines(file, [entry({ message: { usage: { output_tokens: 99 } } })]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(120);
     expect(w2.snapshot('s1')!.bound).toBe(false);
     expect(w2.snapshot('s1')!.usage.output).toBe(0);
@@ -1242,7 +1255,7 @@ describe('pre-existing transcripts are never adopted', () => {
       pollMs: 25,
     });
     w2.watch('s1', { cwd, nativeSessionId: 'native-res' }); // a --resume spawn
-    await sleep(150);
+    await waitFor(() => w2.blocks('s1').some((b) => b.text === 'history line'));
     const snap = w2.snapshot('s1')!;
     expect(snap.bound).toBe(true);
     // the Feed gets the conversation history back on resume
@@ -1251,7 +1264,7 @@ describe('pre-existing transcripts are never adopted', () => {
     writeLines(file, [
       entry({ sessionId: 'native-res', message: { content: [{ type: 'text', text: 'fresh line' }] } }),
     ]);
-    await sleep(120);
+    await waitFor(() => w2.blocks('s1').some((b) => b.text === 'fresh line'));
     expect(w2.blocks('s1').some((b) => b.text === 'fresh line')).toBe(true);
     w2.stop();
   });
@@ -1280,7 +1293,7 @@ describe('per-session transcripts root (P2-E15-01)', () => {
 
     watcher.watch('s1', { cwd, projectsRoot: rootB });
     writeLines(path.join(dir, 'native-b.jsonl'), [entry({ sessionId: 'native-b' })]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.bound);
 
     const snap = watcher.snapshot('s1')!;
     expect(snap.bound).toBe(true);
@@ -1297,6 +1310,7 @@ describe('per-session transcripts root (P2-E15-01)', () => {
 
     watcher.watch('s1', { cwd, projectsRoot: rootB });
     writeLines(path.join(theirs, 'native-other.jsonl'), [entry({ sessionId: 'native-other' })]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(200);
 
     expect(watcher.snapshot('s1')!.bound).toBe(false);
@@ -1316,6 +1330,7 @@ describe('per-session transcripts root (P2-E15-01)', () => {
     w2.watch('s1', { cwd, projectsRoot: rootB });
     // a file that WOULD be claimable on evidence, but lives under the other root
     writeLines(path.join(theirs, 'native-wide.jsonl'), [entry({ sessionId: 'native-wide' })]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(300);
 
     expect(w2.snapshot('s1')!.bound).toBe(false);
@@ -1334,6 +1349,7 @@ describe('per-session transcripts root (P2-E15-01)', () => {
     ]);
 
     watcher.watch('s1', { cwd, projectsRoot: rootB }); // no native id: fresh session
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(200);
 
     expect(watcher.snapshot('s1')!.bound).toBe(false);
@@ -1342,6 +1358,7 @@ describe('per-session transcripts root (P2-E15-01)', () => {
 
   it('refuses a relative root rather than crawling from the process cwd', async () => {
     watcher.watch('s1', { cwd, projectsRoot: 'relative/path' });
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(80);
     // refused outright — no session, so nothing polls
     expect(watcher.snapshot('s1')).toBeUndefined();
@@ -1368,6 +1385,7 @@ describe('binding state (P2-E15-10)', () => {
     });
     w.watch('s1', { cwd });
     expect(w.snapshot('s1')!.binding).toBe('awaiting-prompt');
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(200);
     expect(w.snapshot('s1')!.binding).toBe('awaiting-prompt');
     expect(w.snapshot('s1')!.bindingDiag.searchingMs).toBeNull();
@@ -1400,6 +1418,7 @@ describe('binding state (P2-E15-10)', () => {
     });
     w.watch('s1', { cwd });
     w.setNativeSessionId('s1', 'native-1'); // what SessionStart does, at spawn
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(200); // ten times the give-up deadline
     expect(w.snapshot('s1')!.binding).toBe('awaiting-prompt');
     expect(w.snapshot('s1')!.bindingDiag.conversationStarted).toBe(false);
@@ -1412,7 +1431,7 @@ describe('binding state (P2-E15-10)', () => {
     // fire, or the UI can only ever report one of the two failures.
     watcher.watch('s1', { cwd });
     writeLines(path.join(projectDir(), 'imposter.jsonl'), [entry({ cwd: 'C:/somewhere/else' })]);
-    await sleep(120);
+    await waitFor(() => watcher.snapshot('s1')!.bindingDiag.candidateSeen);
     const snap = watcher.snapshot('s1')!;
     expect(snap.binding).toBe('searching');
     expect(snap.bindingDiag.candidateSeen).toBe(true);
@@ -1429,7 +1448,7 @@ describe('binding state (P2-E15-10)', () => {
     w.watch('s1', { cwd });
     w.noteConversationStarted('s1');
     expect(w.snapshot('s1')!.binding).toBe('searching');
-    await sleep(200);
+    await waitFor(() => w.snapshot('s1')!.binding === 'unbound');
     const snap = w.snapshot('s1')!;
     expect(snap.binding).toBe('unbound');
     expect(snap.bindingDiag.projectsRoot).toBe(root);
@@ -1441,7 +1460,7 @@ describe('binding state (P2-E15-10)', () => {
     watcher.noteConversationStarted('s1');
     expect(watcher.snapshot('s1')!.binding).toBe('searching');
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry()]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.binding === 'bound');
     expect(watcher.snapshot('s1')!.binding).toBe('bound');
   });
 
@@ -1453,6 +1472,7 @@ describe('binding state (P2-E15-10)', () => {
     const seen: string[] = [];
     const off = watcher.onUpdate((s) => seen.push(s.binding));
     watcher.noteConversationStarted('s1');
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(200); // ~8 poll ticks
     off();
     expect(seen).toContain('searching');
@@ -1476,7 +1496,7 @@ describe('binding state (P2-E15-10)', () => {
     w.watch('s1', { cwd });
     w.noteConversationStarted('s1');
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry()]);
-    await sleep(150);
+    await waitFor(() => w.snapshot('s1')!.binding === 'bound');
     expect(w.snapshot('s1')!.binding).toBe('bound');
 
     w.setNativeSessionId('s1', 'a-different-conversation'); // mis-bind correction
@@ -1507,10 +1527,11 @@ describe('binding state (P2-E15-10)', () => {
     w.watch('s1', { cwd });
     w.noteConversationStarted('s1');
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry()]);
-    await sleep(150);
+    await waitFor(() => w.snapshot('s1')!.binding === 'bound');
     expect(w.snapshot('s1')!.binding).toBe('bound');
 
     w.setNativeSessionId('s1', 'a-fresh-conversation', 'clear');
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(200); // many times the give-up deadline
     const snap = w.snapshot('s1')!;
     expect(snap.binding).toBe('awaiting-prompt');
@@ -1524,11 +1545,12 @@ describe('binding state (P2-E15-10)', () => {
     // that end up in a bug report saying the opposite of what is happening.
     watcher.watch('s1', { cwd });
     watcher.noteConversationStarted('s1');
+    // Deliberate settle: poll ticks run while searching, and must not clear it.
     await sleep(60);
     expect(watcher.snapshot('s1')!.bindingDiag.searchingMs).not.toBeNull();
 
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry()]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.binding === 'bound');
     const snap = watcher.snapshot('s1')!;
     expect(snap.binding).toBe('bound');
     expect(snap.bindingDiag.searchingMs).toBeNull();
@@ -1557,7 +1579,7 @@ describe('binding state (P2-E15-10)', () => {
       if (s) sawEvidence.push(s.bindingDiag.candidateSeen);
     }, 5);
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry({ sessionId: 'native-1' })]);
-    await sleep(250);
+    await waitFor(() => watcher.snapshot('s1')!.binding === 'bound' && !watcher.snapshot('s2')!.bindingDiag.candidateSeen);
     clearInterval(sampler);
 
     expect(watcher.snapshot('s1')!.binding).toBe('bound');
@@ -1576,10 +1598,11 @@ describe('binding state (P2-E15-10)', () => {
     // a binding problem neither of them has.
     watcher.watch('s1', { cwd });
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry()]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.binding === 'bound');
     expect(watcher.snapshot('s1')!.binding).toBe('bound');
 
     watcher.watch('s2', { cwd, nativeSessionId: 'native-2' });
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(150);
     const snap = watcher.snapshot('s2')!;
     expect(snap.bindingDiag.candidateSeen).toBe(false);
@@ -1616,7 +1639,7 @@ describe('transcript schema drift (P2-E15-10, §5.26)', () => {
         },
       });
     writeLines(file, [withUnknown(1), withUnknown(2), withUnknown(3)]);
-    await sleep(250);
+    await waitFor(() => w.snapshot('s1')!.lines === 3);
 
     const drift = warnings.filter((x) => x.msg.includes('schema drift'));
     expect(drift).toHaveLength(1);
@@ -1673,7 +1696,7 @@ describe('transcript schema drift (P2-E15-10, §5.26)', () => {
         },
       }),
     ]);
-    await sleep(250);
+    await waitFor(() => watcher.snapshot('s1')!.lines === 4);
     const snap = watcher.snapshot('s1')!;
     expect(snap.bound).toBe(true);
     expect(snap.driftKeys).toEqual([]);
@@ -1700,7 +1723,7 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
     const file = path.join(projectDir(), 'native-1.jsonl');
     writeLines(file, [entry()]);
     watcher.watch('s1', { cwd });
-    await sleep(200);
+    await waitFor(() => watcher.snapshot('s1')!.bound);
     expect(watcher.snapshot('s1')!.bound).toBe(true);
 
     // Measure a quiet window AFTER binding: nothing is created, so the watch
@@ -1733,7 +1756,7 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
     watcher.watch('s1', { cwd });
     watcher.watch('s2', { cwd }); // same folder => ambiguous, neither can claim yet
     writeLines(path.join(projectDir(), 'native-A.jsonl'), [entry({ sessionId: 'native-A' })]);
-    await sleep(150);
+    await waitFor(() => watcher.snapshot('s1')!.bindingDiag.candidateSeen && watcher.snapshot('s2')!.bindingDiag.candidateSeen);
 
     // Both see a file they cannot take: that is evidence against each of them.
     expect(watcher.snapshot('s1')!.bindingDiag.candidateSeen).toBe(true);
@@ -1741,6 +1764,7 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
 
     // Hooks name the owner; s2 binds it and s1's evidence must retract.
     watcher.setNativeSessionId('s2', 'native-A');
+    // Deliberately a fixed 120 ms: the defect re-sweeps at 500 ms, so the window is the test.
     await sleep(120);
     expect(watcher.snapshot('s2')!.bound).toBe(true);
     expect(watcher.snapshot('s1')!.bindingDiag.candidateSeen).toBe(false);
@@ -1775,7 +1799,8 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
         JSON.stringify({ type: 'assistant', sessionId: 'native-2', cwd: cwd2, timestamp: new Date().toISOString() }),
       ]);
 
-      await sleep(400);
+      // The same 400 ms budget the fixed sleep gave it: starved, s2 never binds.
+      await waitFor(() => w.snapshot('s2')!.bound, 400);
       expect(w.snapshot('s1')!.bound).toBe(false); // the setup is still honest
       expect(w.snapshot('s2')!.bound).toBe(true);
     } finally {
@@ -1834,6 +1859,7 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
       // so the only thing that can find it is a prod putting discovery back on
       // the fast ladder.
       writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry()]);
+      // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
       await sleep(150);
       expect(w.snapshot('s1')!.bound).toBe(false); // still quiet: 6 ticks, no sweep
 
@@ -1857,9 +1883,11 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
       w.watch('s1', { cwd });
       w.noteConversationStarted('s1'); // the turn that starts the give-up clock
       await waitFor(() => w.snapshot('s1')!.binding === 'unbound');
+      // Deliberate settle: spend the fast sweeps the start-up prods bought.
       await sleep(150);
 
       writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry()]);
+      // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
       await sleep(150);
       expect(w.snapshot('s1')!.bound).toBe(false); // the slow rung is holding
 
@@ -1890,10 +1918,12 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
       ]);
       await waitFor(() => w.snapshot('s2')!.bound === true);
       await waitFor(() => w.snapshot('s1')!.binding === 'unbound');
+      // Deliberate settle: spend the fast sweeps the start-up prods bought.
       await sleep(150);
 
       const spy = countReaddirs(root);
       try {
+        // Deliberate measurement window: the spy counts what happens inside it.
         await sleep(300);
       } finally {
         expect(spy.calls()).toBeGreaterThan(0);
@@ -1937,6 +1967,7 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
 
       const spy = countReaddirs(root);
       try {
+        // Deliberate measurement window: the spy counts what happens inside it.
         await sleep(400);
       } finally {
         expect(spy.calls()).toBeLessThan(2);
@@ -2070,6 +2101,7 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
       const spy = countWalks(root);
       let under = 0;
       try {
+        // Deliberate measurement window: the spy counts what happens inside it.
         await sleep(300);
       } finally {
         under = spy.under();
@@ -2148,6 +2180,7 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
       const spy = countWalks(root);
       let atRoot = 0;
       try {
+        // Deliberate measurement window: the spy counts what happens inside it.
         await sleep(400);
       } finally {
         atRoot = spy.atRoot();
@@ -2173,6 +2206,7 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
     try {
       const swept = w.discoveryStats(root)!.sweeps;
       writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry()]);
+      // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
       await sleep(300);
       // Quiet, with no watch to help. Said twice on purpose, cause first: the
       // first line is WHY the second holds -- nothing looked -- so a failure
@@ -2320,6 +2354,7 @@ describe('discovery still works with no filesystem watch at all (P2-E15-11 fail-
       // Exists, and says nothing that could identify it.
       const f = path.join(projectDir(), 'native-late.jsonl');
       fs.writeFileSync(f, '');
+      // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
       await sleep(150); // read, found empty, memoized
       expect(w.snapshot('s1')!.bound).toBe(false);
 
@@ -2337,10 +2372,12 @@ describe('discovery still works with no filesystem watch at all (P2-E15-11 fail-
     const w = blindWatcher();
     try {
       w.watch('s1', { cwd });
+      // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
       await sleep(80);
       expect(w.snapshot('s1')!.bound).toBe(false);
       writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry()]);
-      await sleep(300);
+      // The same 300 ms budget the fixed sleep gave it.
+      await waitFor(() => w.snapshot('s1')!.bound, 300);
       expect(w.snapshot('s1')!.bound).toBe(true);
     } finally {
       w.stop();
@@ -2357,7 +2394,8 @@ describe('discovery still works with no filesystem watch at all (P2-E15-11 fail-
       const odd = path.join(root, 'slug-rules-changed-under-us');
       fs.mkdirSync(odd, { recursive: true });
       writeLines(path.join(odd, 'native-1.jsonl'), [entry()]);
-      await sleep(400);
+      // The same 400 ms budget the fixed sleep gave it.
+      await waitFor(() => w.snapshot('s1')!.bound, 400);
       expect(w.snapshot('s1')!.bound).toBe(true);
     } finally {
       w.stop();
@@ -2420,6 +2458,7 @@ describe('descriptor hygiene on the read error path (#179)', () => {
     try {
       writeLines(file, [entry({ message: { usage: { output_tokens: 3 } } })]);
       await waitFor(() => trap.attempts > 0); // the drain really did run
+      // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
       await sleep(100); // ...and keep failing for a few more polls
       expect(trap.leaked).toEqual([]); // every descriptor was handed back
       expect(watcher.snapshot('s1')!.lines).toBe(before); // fail-open: no crash, nothing bogus ingested
@@ -2687,6 +2726,7 @@ describe('post-exit quiesce: stop polling, keep everything readable (#200)', () 
     await waitFor(() => w.snapshot('s1')!.lines >= 1);
 
     w.noteSessionExited('s1');
+    // Deliberate settle: past the 60 ms settle window, so the watch is frozen.
     await sleep(150);
 
     // This is the regression an `unwatch`-on-exit fix would have shipped: the
@@ -2736,6 +2776,7 @@ describe('post-exit quiesce: stop polling, keep everything readable (#200)', () 
 
     await sleep(500); // ...and now it is over
     writeLines(file, [said('far too late')]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(200);
     expect(w.snapshot('s1')!.lines).toBe(2);
   });
@@ -2794,11 +2835,13 @@ describe('post-exit quiesce: stop polling, keep everything readable (#200)', () 
     w.noteConversationStarted('s1'); // a turn ran => the give-up clock is armed
     w.noteSessionExited('s1');
     await waitFor(() => w.snapshot('s1')!.binding === 'unbound');
+    // Deliberate settle: let the freeze take hold before the late write.
     await sleep(80);
 
     // Frozen: a transcript appearing now is not looked for, and the pane keeps
     // the honest verdict rather than counting `searchingMs` up for ever.
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [said('too late')]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(200);
     expect(w.snapshot('s1')!.bound).toBe(false);
     expect(w.snapshot('s1')!.binding).toBe('unbound');
@@ -2813,10 +2856,12 @@ describe('post-exit quiesce: stop polling, keep everything readable (#200)', () 
     w.noteConversationStarted('s1');
     await waitFor(() => w.snapshot('s1')!.binding === 'searching');
     w.noteSessionExited('s1');
+    // Deliberate settle: past the 50 ms hunt ceiling, so the watch is frozen.
     await sleep(150);
 
     const spy = countDiskTouches(root);
     try {
+      // Deliberate measurement window: the spy counts what happens inside it.
       await sleep(300);
     } finally {
       spy.restore();
@@ -2842,6 +2887,7 @@ describe('post-exit quiesce: stop polling, keep everything readable (#200)', () 
     writeLines(file, [said('everything it said')]);
     await waitFor(() => w.snapshot('s1')!.lines >= 1);
     w.noteSessionExited('s1');
+    // Deliberate settle: past the 60 ms settle window, so the watch is frozen.
     await sleep(150);
 
     const resets: string[] = [];
@@ -2874,6 +2920,7 @@ describe('post-exit quiesce: stop polling, keep everything readable (#200)', () 
     expect(w.snapshot('s1')!.bindingDiag.searchingMs).toBeNull();
     // and it really is frozen — the notice did not quietly restart discovery
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [said('too late')]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(200);
     expect(w.snapshot('s1')!.bound).toBe(false);
   });
@@ -3010,8 +3057,10 @@ describe('post-exit quiesce: stop polling, keep everything readable (#200)', () 
       // Eleven seconds after the FIRST one: the ceiling has passed, so the
       // watch is frozen and a transcript appearing now is never looked for.
       clock.mockImplementation(() => real.call(Date) + 11_000);
+      // Deliberate settle: a few ticks see the shifted clock and freeze the watch.
       await sleep(100);
       writeLines(path.join(projectDir(), 'native-1.jsonl'), [said('too late')]);
+      // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
       await sleep(250);
       expect(w.snapshot('s1')!.bound).toBe(false);
     } finally {
@@ -3037,6 +3086,7 @@ describe('post-exit quiesce: stop polling, keep everything readable (#200)', () 
       clock.mockImplementation(() => real.call(Date) - 3_600_000);
       await sleep(300); // three settle windows of shifted-but-advancing time
       writeLines(file, [said('after the freeze')]);
+      // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
       await sleep(200);
     } finally {
       clock.mockRestore();
@@ -3181,6 +3231,7 @@ describe('the conversation title off the transcript (P2-E7-06)', () => {
     writeLines(path.join(subDir, 'agent-a.jsonl'), [
       JSON.stringify({ type: 'ai-title', sessionId: 'native-1', cwd, aiTitle: 'Subagent doing its own thing' }),
     ]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(200);
     expect(watcher.snapshot('s1')!.title).toBe('Add markdown and file preview feature');
   });
@@ -3449,6 +3500,7 @@ describe('binding an existing transcript is sliced, not swallowed whole (#742)',
     // (25ms) keep firing over the top of it.
     expect(pending()).toBeGreaterThan(0);
     const held = w.snapshot('s1')!.lines;
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(120);
     expect(w.snapshot('s1')!.lines).toBe(held);
 
@@ -3746,6 +3798,7 @@ describe('continued-in: the conversation moved to another transcript (#790)', ()
       JSON.stringify({ type: 'continued-in', continuedInSessionId: 42 }), // wrong type
       JSON.stringify({ type: 'continued-in', continuedInSessionId: '' }), // empty
     ]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(250);
     expect(watcher.snapshot('s1')!.bound).toBe(true);
     expect(watcher.snapshot('s1')!.nativeSessionId).toBe('native-A');
@@ -3797,6 +3850,7 @@ describe('continued-in: the conversation moved to another transcript (#790)', ()
     writeLines(path.join(projectDir(), 'native-B.jsonl'), [
       entry({ sessionId: 'native-B', message: { content: [{ type: 'text', text: 'a live conversation' }] } }),
     ]);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(250);
     expect(w.snapshot('s1')!.nativeSessionId).toBe('native-A');
     expect(w.blocks('s1').some((b) => b.text === 'a live conversation')).toBe(false);
@@ -3910,6 +3964,7 @@ describe('a conversation that follows its agent into a worktree (#1616)', () => 
     writeLines(moved, [entry({ message: { usage: { output_tokens: 7 } } })]);
     await waitFor(() => watcher.snapshot('s1')!.usage.output === 17);
     expect(watcher.transcriptFile('s1')).toBe(moved);
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(100);
     expect(watcher.snapshot('s1')!.usage).toMatchObject({ input: 5, output: 17 });
     expect(watcher.snapshot('s1')!.lines).toBe(2);
@@ -3952,6 +4007,7 @@ describe('a conversation that follows its agent into a worktree (#1616)', () => 
       widenAfterMs: 60_000,
     });
     w2.watch('s1', { cwd, nativeSessionId: 'native-1' });
+    // Deliberate negative window: asserts nothing changes in it, so it cannot be polled.
     await sleep(250);
     expect(w2.snapshot('s1')!.bound).toBe(false);
   });

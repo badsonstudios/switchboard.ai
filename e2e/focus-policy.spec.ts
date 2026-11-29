@@ -29,6 +29,8 @@ import {
   setOnFrontCard,
   readOnFrontCard,
   skipPopoutOnLinux,
+  expectSaved,
+  firstLeafViewCount,
 } from './fixtures/app';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -100,7 +102,7 @@ async function twoGroups(): Promise<LaunchedApp> {
   await expect(tabs(first.window)).toHaveCount(1, { timeout: 25_000 });
   await addSession(first);
   await expect(tabs(first.window)).toHaveCount(2);
-  await first.window.waitForTimeout(1200); // let the layout reach disk
+  await expectSaved(first.home, (ws) => firstLeafViewCount(ws) === 2, 'two panels in the layout');
   await first.close();
 
   const ws = readWorkspaceFile(first.home);

@@ -49,6 +49,8 @@ import {
   persistedLayout,
   gridLeafViews,
   skipPopoutOnLinux,
+  expectSaved,
+  firstLeafViewCount,
 } from './fixtures/app';
 import { FAKE_SESSION_ID, fakeSessionId } from '../src/main/providers/fake-stream-ids';
 
@@ -240,7 +242,7 @@ test.describe('a conversation you come back to is at its newest message (#555)',
     await first.window.getByRole('button', { name: '+ session' }).click();
     await expect(first.window.locator('nav').getByText(n2).first()).toBeVisible({ timeout: 25_000 });
     await converse(first.window, 'C2_');
-    await first.window.waitForTimeout(1_500); // let the layout reach disk
+    await expectSaved(first.home, (ws) => firstLeafViewCount(ws) > 1, 'two panels in the layout');
     await first.close();
 
     // Split the saved layout into two side-by-side leaves — `split.spec.ts`'s

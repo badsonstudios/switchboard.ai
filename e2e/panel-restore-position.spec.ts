@@ -66,6 +66,8 @@ import {
   registerTempDir,
   tempProjectFolder,
   writeWorkspaceFile,
+  expectSaved,
+  firstLeafViewCount,
 } from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
@@ -182,8 +184,8 @@ async function twoGroups(a: LaunchedApp, second: string): Promise<string> {
   await expect(w.locator('nav').getByText(path.basename(second)).first()).toBeVisible({
     timeout: 25_000,
   });
-  await w.waitForTimeout(1_500); // let the layout reach disk
   const home = a.home;
+  await expectSaved(home, (ws) => firstLeafViewCount(ws) > 1, 'two panels in the layout');
   await a.close();
 
   const ws = readWorkspaceFile(home);

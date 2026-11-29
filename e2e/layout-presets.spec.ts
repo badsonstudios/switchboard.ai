@@ -10,7 +10,15 @@
 // every claim here is MEASURED off the cards on screen.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
+import {
+  expectSaved,
+  gridLeafCount,
+  launchApp,
+  LaunchedApp,
+  persistedLayout,
+  skipPopoutOnLinux,
+  tempProjectFolder,
+} from './fixtures/app';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -228,7 +236,7 @@ test.describe('one-click arrangements (#1147)', () => {
     await expect.poll(async () => (await places(w)).length).toBe(3);
 
     const home = a.home;
-    await w.waitForTimeout(1500); // let the layout reach disk
+    await expectSaved(home, (ws) => gridLeafCount(persistedLayout(ws).grid.root) === 3, 'three groups in the layout');
     await a.close();
     a = await launchApp({ home });
     await expect(row(a.window, opened.names[0])).toBeVisible({ timeout: 25_000 });
