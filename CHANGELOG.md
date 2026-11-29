@@ -157,6 +157,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   request's checks finish sooner (the Windows run took about 35 minutes as one
   job). A failure in either half still blocks the merge, and the checks the
   merge rule looks for keep their names.
+- **Tests wait for the thing they are waiting for, not for a fixed time.**
+  Where a test slept "long enough" for a save to reach disk, a window to
+  settle or a transcript line to be read, it now checks for that exact state
+  and moves on the moment it is there. Pauses that prove something does NOT
+  happen (no sound, no toast, nothing sent) stay as they were, each marked as
+  deliberate. One 10-second wait that only macOS needs now runs only on a Mac.
+  Nothing you can see changes.
 
 ## 0.8.144 — 2026-11-22
 

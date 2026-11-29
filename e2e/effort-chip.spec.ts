@@ -8,7 +8,13 @@
 // back, it survives the card's session starting again, and the row still fits.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, tempProjectFolder } from './fixtures/app';
+import {
+  launchApp,
+  LaunchedApp,
+  tempProjectFolder,
+  expectSaved,
+  persistedUi,
+} from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 
@@ -77,7 +83,11 @@ test.describe('the effort chip (#1115)', () => {
     await expect.poll(() => sessionEffort(w)).toBe('max');
 
     const home = a.home;
-    await w.waitForTimeout(1200); // let the ui blob reach disk
+    await expectSaved(
+      home,
+      (ws) => Object.entries(persistedUi(ws)).some(([k, v]) => k.startsWith('effort.') && v === 'max'),
+      'the max effort'
+    );
     await a.close();
 
     a = await launchApp({ home, env: DIRECT });

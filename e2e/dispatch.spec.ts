@@ -35,6 +35,7 @@ import {
   registerTempDir,
   sessionStatuses,
   writeWorkspaceFile,
+  expectSaved,
 } from './fixtures/app';
 
 /** The file the fixture edits, and the two versions of it. */
@@ -479,8 +480,14 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
       'the dispatch never produced a second live session',
       90_000
     );
-    // let the layout save land with the new panel in it
-    await w.waitForTimeout(2_000);
+    // let the layout save land with the new panel in it — waited for on disk,
+    // not for a fixed 2 s (issue 1677)
+    await expectSaved(
+      first.home,
+      (ws) =>
+        Object.values(persistedLayout(ws).panels ?? {}).some((p) => typeof p.params?.dispatchId === 'string'),
+      'the dispatched card in the layout'
+    );
     await first.close();
 
     // THE FACTS ARE IN THE SAVED LAYOUT — the AI, the role, the sender; no briefing

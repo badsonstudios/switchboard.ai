@@ -169,7 +169,17 @@ test.describe('phone push & webhooks (P2-E14-06)', () => {
     expect(delivered.cardId).toBe(cards.find((c) => c.title === name)!.cardId);
 
     // ── §5.29, asserted against the bytes on disk ───────────────────────────
-    await w.waitForTimeout(900); // the store's debounced save
+    // the store's debounced save — waited for on disk rather than for a fixed
+    // 900 ms (issue 1677): until the switch is in the file, then read once below
+    await expect
+      .poll(() => {
+        try {
+          return fs.readFileSync(workspaceJsonPath(a.home), 'utf8').includes('"webhook": true');
+        } catch {
+          return false;
+        }
+      })
+      .toBe(true);
     const workspace = fs.readFileSync(workspaceJsonPath(a.home), 'utf8');
     expect(workspace).toContain('"webhook": true'); // the switch IS persisted…
     expect(workspace).not.toContain(TOPIC); // …and the credentials are not

@@ -257,7 +257,20 @@ test.describe('quiet hours (P2-E14-05b)', () => {
     expect(toastLines(a.home)).toBe(toastsBefore);
 
     // ── the held event is written down for the digest (#483) ────────────────
-    await w.waitForTimeout(900); // the store's debounced save
+    // the store's debounced save — waited for on disk, not for a fixed 900 ms
+    // (issue 1677): until the held event is in the file, then read once below
+    await expect
+      .poll(() => {
+        try {
+          const ws = JSON.parse(fs.readFileSync(workspaceJsonPath(a.home), 'utf8')) as {
+            suppressed?: Array<{ kind: string }>;
+          };
+          return (ws.suppressed ?? []).some((s) => s.kind === 'needs-permission');
+        } catch {
+          return false;
+        }
+      })
+      .toBe(true);
     const saved = JSON.parse(fs.readFileSync(workspaceJsonPath(a.home), 'utf8')) as {
       suppressed?: Array<{ kind: string; actions: string[]; reason: string; cardId: string }>;
     };
@@ -295,11 +308,20 @@ test.describe('quiet hours (P2-E14-05b)', () => {
     // a review rather than a hidden row that comes back next launch.
     await digest.locator('button').click();
     await expect(digest).toHaveCount(0, { timeout: 10_000 });
-    await w.waitForTimeout(900); // the store's debounced save, again
-    const after = JSON.parse(fs.readFileSync(workspaceJsonPath(a.home), 'utf8')) as {
-      suppressed?: unknown[];
-    };
-    expect(after.suppressed ?? []).toHaveLength(0);
+    // the store's debounced save, again — waited for on disk (issue 1677): the
+    // same read the assertion makes, retried until the save has landed
+    await expect
+      .poll(() => {
+        try {
+          const after = JSON.parse(fs.readFileSync(workspaceJsonPath(a.home), 'utf8')) as {
+            suppressed?: unknown[];
+          };
+          return (after.suppressed ?? []).length;
+        } catch {
+          return -1;
+        }
+      })
+      .toBe(0);
   });
 
   test('outside the window the toast fires normally', async () => {

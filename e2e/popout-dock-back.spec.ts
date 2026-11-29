@@ -52,6 +52,8 @@ import {
   writeWorkspaceFile,
   persistedLayout,
   gridLeafViews,
+  expectSaved,
+  firstLeafViewCount,
 } from './fixtures/app';
 
 const tabs = (w: Page) => w.locator('.dv-tabs-container .dv-tab');
@@ -98,7 +100,7 @@ async function twoGroups(): Promise<{ a: LaunchedApp; nameA: string; nameB: stri
   await answerFolderDialog(first, folderB);
   await first.window.getByRole('button', { name: '+ session' }).click();
   await expect(first.window.locator('nav').getByText(nameB).first()).toBeVisible({ timeout: 25_000 });
-  await first.window.waitForTimeout(1_500);
+  await expectSaved(first.home, (ws) => firstLeafViewCount(ws) > 1, 'two panels in the layout');
   await first.close();
 
   const ws = readWorkspaceFile(first.home);
@@ -152,22 +154,28 @@ test.describe('docking back from a popout (#558)', () => {
     await popout.locator('.dv-tab', { hasText: g.nameA }).first().click();
     await popout.getByTitle('Pop back into the main window').click();
     await expect(tabs(popout)).toHaveCount(1, { timeout: 25_000 });
-    await w.waitForTimeout(1_500);
 
     // A IS BACK IN ITS OWN SLOT. The owner called this step "fine" and it was
     // not: A abandoned its own group for whichever one happened to be visible,
     // and that is what left the slot lying around for C to inherit.
-    const mid = await groups(w);
-    const homeAgain = mid.find((grp) => grp.cards.some((c) => c.includes(g.nameA)));
-    expect(homeAgain, `${g.nameA} did not come home`).toBeDefined();
-    expect(
-      homeAgain!.cards.some((c) => c.includes(g.nameB)),
-      `${g.nameA} came home into ${g.nameB}'s group instead of its own slot`,
-    ).toBe(false);
+    // Waited for rather than slept for (issue 1677: was a fixed 1.5 s): the
+    // same assertions, retried until the layout has settled.
+    await expect(async () => {
+      const mid = await groups(w);
+      const homeAgain = mid.find((grp) => grp.cards.some((c) => c.includes(g.nameA)));
+      expect(homeAgain, `${g.nameA} did not come home`).toBeDefined();
+      expect(
+        homeAgain!.cards.some((c) => c.includes(g.nameB)),
+        `${g.nameA} came home into ${g.nameB}'s group instead of its own slot`,
+      ).toBe(false);
+    }).toPass({ timeout: 15_000 });
 
     // ...and now the survivor, which is where it went wrong
     await clickClosingItsWindow(popout.getByTitle('Pop back into the main window'));
     await expect.poll(() => a!.app.windows().length, { timeout: 25_000 }).toBe(1);
+    // Deliberate negative window (issue 1677): the `Resume` count of 0 below
+    // claims the window's close did NOT suspend the card, and that claim is
+    // only worth the time it gives a suspension to show. Keep its length.
     await w.waitForTimeout(2_000);
 
     const after = await groups(w);
@@ -218,15 +226,20 @@ test.describe('docking back from a popout (#558)', () => {
     await popout.locator('.dv-tab', { hasText: nameC }).first().click();
     await popout.getByTitle('Pop back into the main window').click();
     await expect(tabs(popout)).toHaveCount(1, { timeout: 25_000 });
-    await w.waitForTimeout(1_500);
-    const mid = await groups(w);
-    const cGroup = mid.find((grp) => grp.cards.some((c) => c.includes(nameC)));
-    expect(cGroup, `${nameC} did not come home`).toBeDefined();
-    expect(cGroup!.cards.length, 'the popout-born card claimed a slot of its own').toBeGreaterThan(1);
+    // Waited for rather than slept for (issue 1677: was a fixed 1.5 s): the same
+    // assertions, retried until the layout has settled.
+    await expect(async () => {
+      const mid = await groups(w);
+      const cGroup = mid.find((grp) => grp.cards.some((c) => c.includes(nameC)));
+      expect(cGroup, `${nameC} did not come home`).toBeDefined();
+      expect(cGroup!.cards.length, 'the popout-born card claimed a slot of its own').toBeGreaterThan(1);
+    }).toPass({ timeout: 15_000 });
 
     // ...then the opener, which is now alone in its window
     await clickClosingItsWindow(popout.getByTitle('Pop back into the main window'));
     await expect.poll(() => a!.app.windows().length, { timeout: 25_000 }).toBe(1);
+    // Deliberate negative window (issue 1677): it is also the time the
+    // `Resume` count of 0 below gives a wrongful suspension to show. Keep it.
     await w.waitForTimeout(2_000);
     const after = await groups(w);
     expect(after.flatMap((grp) => grp.cards).filter((c) => c.includes(g.nameA))).toHaveLength(1);
@@ -268,7 +281,14 @@ test.describe('docking back from a popout (#558)', () => {
     await answerFolderDialog(a, folderC);
     await popout.getByTestId('card-new-session').click();
     await expect(tabs(popout)).toHaveCount(2, { timeout: 25_000 });
-    await a.window.waitForTimeout(1_500); // let the layout + the record persist
+    // let the layout + the record persist — waited for on disk rather than for a
+    // fixed 1.5 s (issue 1677): the popped-out group holding BOTH cards, which
+    // is what the relaunch below asserts comes back
+    await expectSaved(
+      a.home,
+      (ws) => (persistedLayout(ws).popoutGroups ?? []).some((p) => p.data?.views?.length === 2),
+      'a popout holding both cards'
+    );
 
     const home = a.home;
     await a.close();
@@ -287,6 +307,8 @@ test.describe('docking back from a popout (#558)', () => {
     await popout2.locator('.dv-tab', { hasText: g.nameA }).first().click();
     await popout2.getByTitle('Pop back into the main window').click();
     await expect(tabs(popout2)).toHaveCount(1, { timeout: 25_000 });
+    // Deliberate negative window (issue 1677): it is also the time the
+    // `Resume` count of 0 below gives a card that came home dead to show. Keep it.
     await w.waitForTimeout(2_000);
 
     const after = await groups(w);
@@ -318,6 +340,8 @@ test.describe('docking back from a popout (#558)', () => {
 
     await clickClosingItsWindow(popout.getByTitle('Pop back into the main window'));
     await expect.poll(() => a!.app.windows().length, { timeout: 25_000 }).toBe(1);
+    // Deliberate negative window (issue 1677): it is also the time the
+    // `Resume` count of 0 below gives a wrongful suspension to show. Keep it.
     await w.waitForTimeout(2_000);
 
     // it is back in the grid, once, in its own slot, and nothing is left as a
@@ -422,6 +446,8 @@ test.describe('a popout window emptied the other ways (#657)', () => {
 
     await clickClosingItsWindow(popout.getByTitle('Pop back into the main window'));
     await expect.poll(() => g.a.app.windows().length, { timeout: 25_000 }).toBe(1);
+    // Deliberate negative window (issue 1677): it is also the time the
+    // `Resume` count of 0 below gives a wrongful suspension to show. Keep it.
     await w.waitForTimeout(2_000);
 
     await assertNotInTheOpenersSlot(w, nameC, g.nameB);
@@ -442,9 +468,11 @@ test.describe('a popout window emptied the other ways (#657)', () => {
     // realm is what a taskbar close does from dockview's point of view
     await popout.evaluate(() => window.close());
     await expect.poll(() => g.a.app.windows().length, { timeout: 25_000 }).toBe(1);
-    await w.waitForTimeout(2_000);
 
-    await assertNotInTheOpenersSlot(w, nameC, g.nameB);
+    // Waited for rather than slept for (issue 1677: was a fixed 2 s): the same
+    // assertions, retried until the survivor's placement has been corrected.
+    // Nothing negative follows — the suspension below is a positive, polled.
+    await expect(() => assertNotInTheOpenersSlot(w, nameC, g.nameB)).toPass({ timeout: 15_000 });
     // E8-04's other half, which the placement fix must not have cost: closing
     // the WINDOW suspends the session. The card and its record stay; the
     // session comes back when it is next asked for.
@@ -532,6 +560,8 @@ test.describe('docking back alone keeps the persistent group (#656)', () => {
     await expect(tabs(popout)).toHaveCount(1, { timeout: 15_000 });
     await clickClosingItsWindow(popout.getByTitle('Pop back into the main window'));
     await expect.poll(() => app.app.windows().length, { timeout: 25_000 }).toBe(1);
+    // Deliberate negative window (issue 1677): the group must NOT be erased,
+    // and that is only a claim once an erasure has had time to land. Keep it.
     await w.waitForTimeout(2_000);
 
     expect(await groupOf(member), 'the lone dock-back erased the session’s group').toBe(before);

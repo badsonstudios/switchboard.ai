@@ -30,6 +30,8 @@ import {
   hookPoster,
   streamPrompter,
   setTheme,
+  expectSaved,
+  uiValue,
 } from './fixtures/app';
 
 const rail = (w: Page) => w.locator('nav');
@@ -645,7 +647,7 @@ test.describe('sessions rail', () => {
     await w.mouse.up();
     await expect.poll(async () => Math.round((await nav.boundingBox())!.width)).toBe(380);
 
-    await w.waitForTimeout(800); // let the debounced ui-blob save reach disk
+    await expectSaved(first.home, (ws) => Math.round(Number(uiValue(ws, 'railWidth'))) === 380, 'the 380 px rail');
     await first.close();
     a = await launchApp({ home: first.home });
     await expect

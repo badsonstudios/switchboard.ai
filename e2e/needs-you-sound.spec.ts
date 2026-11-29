@@ -163,6 +163,8 @@ test.describe('the needs-you cue (#1267)', () => {
     await expect(row(a.window, first)).toHaveAttribute('data-needs-approval', 'true', {
       timeout: 20_000,
     });
+    // Deliberate negative window (issue 1677): the switch is off, so NO cue may
+    // arrive, and that claim is only worth the time it gives one to.
     await sleep(1_500);
     expect(cues(a.home)).toHaveLength(before);
     expect(await answerHeldPermissions(a)).toBe(1);
@@ -194,12 +196,18 @@ test.describe('the needs-you cue (#1267)', () => {
     await permissionHolder(a)(first);
     await poll(() => (mine().length >= 3 ? true : null), 20_000);
     expect(await answerHeldPermissions(a)).toBe(1);
+    // Deliberate negative window (issue 1677): the reminder is due ~4 s after
+    // the ask (the lead above), so 7 s outlasts it with room. Moving the lead
+    // later to shorten this would also shrink the time this test has to answer
+    // "at once" before the reminder fires — on a slow runner, a flake.
     await sleep(7_000);
     expect(mine().map((l) => l.reason)).toEqual(['event', 'reminder', 'event']);
 
     // A question has no clock, so it never repeats.
     await streamingQuestionHolder(a)(first);
     await poll(() => (mine().length >= 4 ? true : null), 20_000);
+    // Deliberate negative window (issue 1677): longer than an approval's
+    // reminder lead, so a question that wrongly repeated would have done so.
     await sleep(7_000);
     expect(mine().map((l) => l.reason)).toEqual(['event', 'reminder', 'event', 'event']);
     expect(await answerHeldPermissions(a, 'deny')).toBe(1);

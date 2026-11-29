@@ -27,6 +27,8 @@ import {
   readWorkspaceFile,
   writeWorkspaceFile,
   permissionHolder,
+  expectSaved,
+  firstLeafViewCount,
 } from './fixtures/app';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -92,7 +94,7 @@ async function twoGroups(): Promise<LaunchedApp> {
   await expect(tabs(first.window)).toHaveCount(1, { timeout: 25_000 });
   await addSession(first);
   await expect(tabs(first.window)).toHaveCount(2);
-  await first.window.waitForTimeout(1200); // let the layout reach disk
+  await expectSaved(first.home, (ws) => firstLeafViewCount(ws) === 2, 'two panels in the layout');
   await first.close();
 
   const ws = readWorkspaceFile(first.home);
@@ -459,7 +461,7 @@ test.describe('the ladder and the pop-out husk (#502)', () => {
     const second = await addSession(first);
     const third = await addSession(first);
     await expect(tabs(first.window)).toHaveCount(3);
-    await first.window.waitForTimeout(1200); // let the layout reach disk
+    await expectSaved(first.home, (ws) => firstLeafViewCount(ws) === 3, 'three panels in the layout');
     await first.close();
 
     const ws = readWorkspaceFile(first.home);
@@ -519,6 +521,9 @@ test.describe('the ladder and the pop-out husk (#502)', () => {
     // step `one` back up: its remembered slot IS that husk
     await row(w, one).click();
     await palette(w, 'Expand session to its full card');
+    // Kept fixed on purpose (issue 1677): every check below is ALREADY true
+    // before the expand lands (`one` sits in the wide stack), so polling them
+    // would pass on the state this test is about to change.
     await w.waitForTimeout(1_500);
 
     const width = await widthOfGroupHolding(w, one);

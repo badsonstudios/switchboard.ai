@@ -1878,6 +1878,8 @@ export interface PersistedLayout {
 
 export interface PersistedPopoutGroup {
   position?: { left: number; top: number; width?: number; height?: number } | null;
+  /** the panels the popped-out group holds — dockview's own serialized group */
+  data?: { views?: string[] };
 }
 
 export interface PersistedUi {
@@ -1906,6 +1908,8 @@ export interface PersistedWorkspaceFile {
   layout?: PersistedLayout;
   ui?: PersistedUi;
   state?: { layout?: PersistedLayout; ui?: PersistedUi };
+  /** the persistent groups, in rail order (`moveGroup` reorders this array) */
+  groups?: Array<{ id?: string; name?: string }>;
   /** the cards; `nativeSessionId` is the `--resume` identity #404 pins, and
    *  `taskLabel` is the card's name — absent once its conversation is gone
    *  (#886), which is the whole assertion in `stream-resume.spec.ts` */
@@ -1914,6 +1918,8 @@ export interface PersistedWorkspaceFile {
     nativeSessionId?: string;
     transport?: string;
     taskLabel?: string;
+    /** the persistent group the card belongs to (E12), absent when ungrouped */
+    groupId?: string;
     /** the AI the card is on, and the conversations it parked with others (#1294) */
     identity?: { providerId?: string };
     conversations?: Record<string, { nativeSessionId?: string }>;
@@ -1970,6 +1976,53 @@ export function persistedUi(ws: PersistedWorkspaceFile): PersistedUi {
 export function gridLeafViews(node: PersistedGridNode): string[] {
   if (node.type !== 'leaf') throw new Error(`expected a grid leaf, got a ${node.type}`);
   return node.data.views;
+}
+
+/**
+ * Wait until the workspace file ON DISK says what the next step relies on —
+ * the condition a relaunch or a file read is about to depend on — instead of a
+ * fixed "let it reach disk" sleep (issue 1677).
+ *
+ * The renderer hands its layout and ui blob to main at once (`setLayout` /
+ * `setUi`); main writes them on a 500 ms debounce, and again when the window
+ * closes. So the save normally lands in about half a second and the old fixed
+ * waits (0.8–2 s) were spent mostly doing nothing. A file that is missing or
+ * caught mid-write reads as "not yet", never as a failure.
+ */
+export async function expectSaved(
+  home: string,
+  check: (ws: PersistedWorkspaceFile) => boolean,
+  what: string
+): Promise<void> {
+  await expect
+    .poll(
+      () => {
+        try {
+          return check(readWorkspaceFile(home));
+        } catch {
+          return false;
+        }
+      },
+      { message: `the workspace file never showed: ${what}`, timeout: 10_000 }
+    )
+    .toBe(true);
+}
+
+/** One key of the saved ui blob, untyped — for a spec that waits on a
+ *  preference this file's `PersistedUi` subset does not describe. */
+export function uiValue(ws: PersistedWorkspaceFile, key: string): unknown {
+  return (persistedUi(ws) as Record<string, unknown>)[key];
+}
+
+/** How many leaves (dock groups) a serialized grid holds, at any depth. */
+export function gridLeafCount(node: PersistedGridNode): number {
+  return node.type === 'leaf' ? 1 : node.data.reduce((n, child) => n + gridLeafCount(child), 0);
+}
+
+/** How many panels the saved layout's FIRST grid leaf holds — the shape the
+ *  "split the saved layout into two groups" recipe reads before rewriting it. */
+export function firstLeafViewCount(ws: PersistedWorkspaceFile): number {
+  return gridLeafViews(persistedLayout(ws).grid.root.data[0]).length;
 }
 
 /**

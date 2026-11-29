@@ -10,7 +10,14 @@
 // but the four numbers crosses to the window.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, openSettings, tempProjectFolder } from './fixtures/app';
+import {
+  launchApp,
+  LaunchedApp,
+  openSettings,
+  tempProjectFolder,
+  expectSaved,
+  uiValue,
+} from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 
@@ -156,7 +163,7 @@ test.describe('the context meter (#715)', () => {
     await expect(number(w)).toHaveText('context 64%');
 
     const home = a.home;
-    await w.waitForTimeout(1200); // let the ui blob reach disk
+    await expectSaved(home, (ws) => uiValue(ws, 'contextMeter') === 'bar', 'the bar form');
     await a.close();
     a = await launchApp({ home, env: DIRECT });
     w = a.window;

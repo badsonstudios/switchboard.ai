@@ -22,6 +22,8 @@ import {
   readWorkspaceFile,
   writeWorkspaceFile,
   setTheme,
+  expectSaved,
+  firstLeafViewCount,
 } from './fixtures/app';
 import { decodePng, rowLuminance } from './fixtures/png';
 
@@ -38,7 +40,7 @@ async function twoGroups(): Promise<LaunchedApp> {
     env: { SWITCHBOARD_SEED_PANELS: '2' },
   });
   await first.window.locator('.dv-groupview').first().waitFor({ timeout: 25_000 });
-  await first.window.waitForTimeout(1200); // let the layout reach disk
+  await expectSaved(first.home, (ws) => firstLeafViewCount(ws) > 1, 'two panels in the layout');
   await first.close();
 
   const ws = readWorkspaceFile(first.home);
