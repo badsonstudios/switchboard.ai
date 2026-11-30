@@ -14,7 +14,15 @@ import { test, expect, Page, Locator } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { launchApp, LaunchedApp, tempProjectFolder, openSettingsTab, closeSettings } from './fixtures/app';
+import {
+  launchApp,
+  LaunchedApp,
+  tempProjectFolder,
+  openSettingsTab,
+  closeSettings,
+  expectSaved,
+  uiValue,
+} from './fixtures/app';
 import { GROUP_STYLES } from '../src/renderer/src/lib/group-style';
 
 const git = (cwd: string, ...args: string[]): void => {
@@ -157,7 +165,11 @@ test.describe('a group moves by a real drag, and the order survives a restart (i
     const groupTop = (await card(w, expected[0]).boundingBox())!.y;
     expect(projectTop).toBeLessThan(groupTop);
 
-    await w.waitForTimeout(800); // let the debounced workspace save reach disk
+    await expectSaved(
+      first.home,
+      (ws) => (ws.groups ?? []).map((g) => g.name).join(',') === expected.join(','),
+      'the groups in their dragged order'
+    );
     await first.close();
     a = await launchApp({ home: first.home });
     const w2 = a.window;
@@ -205,7 +217,13 @@ test.describe('a group moves by a real drag, and the order survives a restart (i
     await realDrag(w, grab(w, 'Two'), cell(w, 'One'), (b) => ({ x: b.x + 6, y: b.y + b.height / 2 }), line('before'));
     await expect.poll(() => order(w)).toEqual(['Two', 'One', 'Three']);
 
-    await w.waitForTimeout(800); // let the debounced workspace save reach disk
+    await expectSaved(
+      first.home,
+      (ws) =>
+        (ws.groups ?? []).map((g) => g.name).join(',') === 'Two,One,Three' &&
+        uiValue(ws, 'sessionsPlacement') === 'top',
+      'the groups in their dragged order, with the strip placement'
+    );
     await first.close();
     a = await launchApp({ home: first.home });
     const w2 = a.window;
