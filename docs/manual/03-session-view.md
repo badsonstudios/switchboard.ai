@@ -479,6 +479,27 @@ the text of an answer is written by whatever the session was reading, so a link
 in it is not automatically something worth trusting, and "nothing happened" is
 the right answer for anything that isn't plainly a web page.
 
+**A web address written in code type is a link too.** When the AI tells you
+where something is running, like `` `http://localhost:3000` ``, the address
+keeps its code look but is underlined, and clicking it opens it in your normal
+web browser, the same way as any other link. You can also reach it with the
+`↑` and `↓` keys in the conversation and press `Enter` to open it. Only a code
+span that is nothing but one `http://` or `https://` address counts:
+
+- A command that contains an address, like `` `curl http://localhost:3000` ``,
+  stays plain code.
+- Anything inside a code block (the boxed kind with a **Copy** button) stays
+  plain, so you can still select and copy it.
+- If the code type ends in a full stop, comma or other sentence punctuation
+  (`` `http://localhost:3000.` ``), it is left as plain code rather than
+  guessing which address was meant. Put the punctuation outside the code type
+  and it works.
+- An address that could hide something (a `name@` part before the site, an
+  invisible character, or letters from another alphabet in the site's name)
+  is left as plain code too, so what you read is always exactly what opens.
+
+The same works in the document viewer.
+
 One other thing a link in an answer can't do, for the same reason: a link that
 just points at a spot in a page (`#somewhere`) does nothing, because a
 conversation isn't a document with places to jump to. A link to a **file** on

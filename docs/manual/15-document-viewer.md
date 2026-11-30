@@ -155,7 +155,10 @@ What you get in the rendered view:
   chip you can expand, rather than dumped at the top as a line of noise.
 - **Links that work.** A link to another file in a folder you have a session
   open in opens *in the viewer* — use the `‹` and `›` buttons to go back and
-  forward, like a browser. A web link opens in your normal browser.
+  forward, like a browser. A web link opens in your normal browser, and so
+  does a web address written on its own in code type, like
+  `` `http://localhost:3000` `` (a command such as `` `curl http://…` ``, or
+  anything inside a code block, stays plain code).
 
   One catch: a file you opened with **Open file…** grants access to *that file
   only*. Links out of it to its neighbours are refused, because you told

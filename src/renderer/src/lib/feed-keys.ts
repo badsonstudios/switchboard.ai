@@ -69,10 +69,13 @@ export const FEED_COPY_ATTR = 'data-feed-copy';
 // `FeedExpander` (that attribute claims `aria-expanded`), but it is a control
 // in the conversation all the same.
 // And since #1611 so is a path the AI wrote, drawn as a link: Enter opens it.
+// And since #1665 so is a web address the AI wrote in code type. Only THAT
+// kind of link: an ordinary link in a reply is still not a stop, which is a
+// separate question this did not reopen.
 export const FEED_STOP_SELECTOR =
   `[${FEED_EXPANDER_ATTR}], [${FEED_COPY_ATTR}], ` +
   'button[data-feed-open-path], button[data-doc-external], button[data-feed-picture], ' +
-  'button[data-ai-switch-see-briefing], [data-feed-path]';
+  'button[data-ai-switch-see-briefing], [data-feed-path], a[data-feed-web-address]';
 
 /** What a keystroke inside the conversation region means. */
 export type FeedKeyAction =

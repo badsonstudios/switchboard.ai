@@ -26,7 +26,10 @@
 //     relative path to another file, which the viewer navigates to itself. It
 //     goes further than this module too: it strips the `href` outright, so
 //     there is nothing for a middle-click or a context menu to navigate. Same
-//     scheme list (`shared/link-schemes.ts`), different verbs.
+//     scheme list (`shared/link-schemes.ts`), different verbs. It DOES share
+//     one thing with the feed (#1665): which code spans count as a web
+//     address (`linkCodeWebAddresses`, at the bottom of this file), so the
+//     two surfaces link exactly the same ones.
 //   * THE UPDATE DIALOG's release notes — a DELIBERATELY NARROWER policy
 //     (`update:openExternal` accepts GitHub URLs and nothing else), because
 //     that text comes off the network rather than off this machine. Routing it
@@ -158,4 +161,142 @@ function warn(deps: MarkdownLinkDeps, message: string): void {
 /** Hostile hrefs are unbounded; a log line is not the place to find that out. */
 function clip(url: string): string {
   return url.length > 200 ? `${url.slice(0, 200)}…` : url;
+}
+
+// ── a web address written in code type (#1665) ─────────────────────────────
+//
+// An agent says "the preview is at `http://localhost:5173`" all the time, in
+// code type, and that rendered as code that did nothing. These two functions
+// turn exactly that — and nothing that merely CONTAINS an address — into an
+// ordinary `<a href>` around the `<code>`, so that the SAME machinery answers it
+// as any link in a reply: this module's click handler in the feed, and the
+// viewer's `decorateLinks` (which strips the href and opens it itself).
+//
+// THIS TURNS TEXT THE MODEL WROTE INTO SOMETHING CLICKABLE, so it is strict,
+// and each rule is a way the address could otherwise say one thing and open
+// another:
+//
+//  - The href IS the code span's text, trimmed — never cleaned, never
+//    normalised. What the reader sees is the string main is handed.
+//  - The span must be ONE text node: `<code>http://a<span hidden>x</span></code>`
+//    shows one address and would hold another.
+//  - No whitespace inside (`curl http://…` is a command, not an address), no
+//    backslash (a browser reads `http://a\b` as `http://a/b`), no control,
+//    zero-width or direction-changing character (each one makes the visible
+//    text lie), and no `user@` part (`http://localhost:3000@evil.test` reads
+//    as localhost to a skimming eye and goes to evil.test).
+//  - Sentence punctuation on the end (`.` `,` `;` `:` `!` `?` and quotes)
+//    means NOT linked. Inside code type it is part of what was written, so we
+//    would have to guess which address was meant — and stripping it would
+//    open something other than what is shown. A closing `)` or `]` is kept
+//    when it is balanced (`…/wiki/Foo_(bar)`), refused when it is not.
+//  - The scheme is http or https, spelled out at the front, and the address
+//    must ALSO pass the app-wide allowlist. Narrower than that list on
+//    purpose: `mailto:` is on it, and is not what this feature is for.
+//
+// Main re-checks every string it is handed (`fs:openExternal`); this is what
+// decides what to OFFER, not the guard.
+
+/** Longer than this, a code span is not an address somebody is pointing you at. */
+const MAX_WEB_ADDRESS_CHARS = 2048;
+
+/** Characters that make an address's visible text differ from the string it is. */
+function hasInvisibleOrControl(s: string): boolean {
+  for (const ch of s) {
+    const n = ch.codePointAt(0) ?? 0;
+    if (n <= 0x20 || (n >= 0x7f && n <= 0xa0)) return true; // controls, space, NBSP
+    if (n === 0xad || n === 0x34f || n === 0x61c || n === 0x180e) return true; // soft hyphen, joiners, marks
+    if (n >= 0x2000 && n <= 0x200f) return true; // spaces, zero-width, LRM/RLM
+    if (n >= 0x2028 && n <= 0x202f) return true; // separators, bidi embeddings/overrides
+    if (n >= 0x205f && n <= 0x206f) return true; // word joiner, bidi isolates
+    if (n === 0x3000 || n === 0xfeff) return true;
+    if (n >= 0xfe00 && n <= 0xfe0f) return true; // variation selectors
+    if (n >= 0xfff0 && n <= 0xffff) return true; // specials
+    if (n === 0x115f || n === 0x1160 || n === 0x3164 || n === 0xffa0) return true; // Hangul fillers
+    if (n >= 0x180b && n <= 0x180f) return true; // Mongolian selectors (dropped by the URL parser)
+    if (n === 0x2800) return true; // braille blank
+    if (n >= 0x1bca0 && n <= 0x1bca3) return true; // shorthand format controls
+    if (n >= 0xe0000 && n <= 0xe0fff) return true; // tags, variation selectors supplement
+  }
+  return false;
+}
+
+/** Built from its code point: a backslash in a source string is easy to lose. */
+const BACKSLASH = String.fromCharCode(0x5c);
+
+const count = (s: string, c: string): number => s.split(c).length - 1;
+
+/**
+ * The web address a code span holds, or null when it is not exactly one.
+ *
+ * Takes the TEXT, so a table of cases needs no DOM; `codeWebAddress` below is
+ * the DOM half (the one-text-node rule).
+ */
+export function webAddressFromCodeText(raw: string): string | null {
+  const s = raw.trim();
+  if (s.length === 0 || s.length > MAX_WEB_ADDRESS_CHARS) return null;
+  // `http://` or `https://`, then a host character — not `/`, not `\`
+  if (!/^https?:\/\/[^/\\?#]/i.test(s)) return null;
+  if (hasInvisibleOrControl(s) || s.includes(BACKSLASH)) return null;
+  if (/[.,;:!?'"`]$/.test(s)) return null;
+  if (s.endsWith(')') && count(s, ')') > count(s, '(')) return null;
+  if (s.endsWith(']') && count(s, ']') > count(s, '[')) return null;
+  if (!isAllowedLinkUrl(s)) return null;
+  let url: URL;
+  try {
+    url = new URL(s);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  if (url.username !== '' || url.password !== '') return null;
+  // THE HOST AS WRITTEN IS PLAIN ASCII: an allow-list, where the check above
+  // is a deny-list. A look-alike letter from another alphabet, or a character
+  // the URL parser silently drops, would otherwise read as one site and go to
+  // another. An international domain in code type stays code; the path after
+  // it may still hold any visible character.
+  const authority = s.slice(s.indexOf('//') + 2).split(/[/?#]/, 1)[0];
+  if (![...authority].every((c) => c.charCodeAt(0) > 0x20 && c.charCodeAt(0) < 0x7f)) return null;
+  return s;
+}
+
+/** The address a `<code>` element holds, when it holds exactly one and nothing else. */
+export function codeWebAddress(code: Element): string | null {
+  const only = code.childNodes.length === 1 ? code.firstChild : null;
+  // 3 = Node.TEXT_NODE, spelled as the number: across a popout's document (or
+  // an inert template's) the global's constants are someone else's
+  if (!only || only.nodeType !== 3) return null;
+  return webAddressFromCodeText(only.nodeValue ?? '');
+}
+
+/**
+ * Wrap every inline code span that is exactly one web address in `<a href>`,
+ * and answer the anchors made, so a surface can mark them as its own.
+ *
+ * Inline code only: a fence (`<pre>`) is code someone is reading and copying,
+ * and a link in it would get in the way of selecting it. Code already inside a
+ * link or a control is that link's or that control's. Elements are made by the
+ * code span's OWN document — the inert template the passes run on, or a
+ * popped-out window's — never the module's `document`.
+ */
+export function linkCodeWebAddresses(root: ParentNode): HTMLAnchorElement[] {
+  const made: HTMLAnchorElement[] = [];
+  for (const code of [...root.querySelectorAll('code')]) {
+    if (code.parentElement?.nodeName === 'PRE') continue;
+    if (code.closest('pre, a, button, [role="link"], .doc-image-chip, .feed-page-shot')) continue;
+    // A code span from markdown carries no attributes at all. One that does was
+    // written as HTML, and its `title` would win the hover over ours (saying
+    // "Open https://good.test" over an address that is not that), its `dir` or
+    // `lang` could reorder what is shown. So it stays code. A `dir` further up
+    // the tree reorders the text the same way.
+    if (code.attributes.length > 0 || code.closest('[dir]')) continue;
+    const href = codeWebAddress(code);
+    if (href === null || !code.ownerDocument) continue;
+    const a = code.ownerDocument.createElement('a');
+    a.setAttribute('href', href);
+    code.replaceWith(a);
+    a.append(code);
+    made.push(a);
+  }
+  return made;
 }

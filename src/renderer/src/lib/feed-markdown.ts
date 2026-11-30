@@ -29,7 +29,7 @@
 import { DOC_DECORATION, FEED_DECORATION, stripDecorationNamespace } from './decoration-guard';
 import { decorateFeedCodeFences, type FeedCodeLabels } from './feed-code';
 import { decorateFeedImages, type FeedImageLabels, type WrittenPage } from './feed-images';
-import { decorateFeedPaths, type DecorateFeedPathsOptions } from './feed-paths';
+import { decorateFeedPaths, decorateFeedWebAddresses, type DecorateFeedPathsOptions } from './feed-paths';
 
 /**
  * Sanitized HTML in, decorated HTML out — the feed's surface pass.
@@ -77,6 +77,7 @@ export function decorateFeedMarkdown(
     streaming = false,
     images,
     paths,
+    webAddresses,
   }: {
     doc?: Document;
     streaming?: boolean;
@@ -89,6 +90,12 @@ export function decorateFeedMarkdown(
      * streaming, or where there is no folder: nothing is decorated.
      */
     paths?: DecorateFeedPathsOptions & { named?: (paths: string[]) => void };
+    /**
+     * a web address in code type, made a link (#1665): the link's title. Absent
+     * for anything but a finished reply from the AI, and ignored while
+     * streaming: a half-written `http://localhost:51` must not be clickable.
+     */
+    webAddresses?: { title: (url: string) => string };
   } = {}
 ): string {
   const template = doc.createElement('template');
@@ -101,5 +108,8 @@ export function decorateFeedMarkdown(
   // AFTER the pictures, so a link the picture pass already answers (a local
   // page, #1235) is left to it; and after the guard, like everything else.
   if (paths && !streaming) paths.named?.(decorateFeedPaths(template.content, paths));
+  // LAST, so neither pass above ever sees one of these anchors as the reply's
+  // own link; and after the guard, so the attribute that marks one is ours.
+  if (webAddresses && !streaming) decorateFeedWebAddresses(template.content, webAddresses.title);
   return template.innerHTML;
 }

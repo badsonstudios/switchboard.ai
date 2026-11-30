@@ -22,6 +22,7 @@
 // code's, and a link in the middle of it would get in the way of selecting it.
 import { classifyHref, resolveRelativePath } from './document-link';
 import type { KnownKind } from './link-path-cache';
+import { linkCodeWebAddresses } from './markdown-links';
 import { isMarkdownFile, isRunnableFile } from '../../../shared/runnable-file';
 
 /** The absolute path a click opens. Ours: the feed's namespace is stripped first. */
@@ -272,4 +273,29 @@ export function decorateFeedPaths(root: ParentNode, opts: DecorateFeedPathsOptio
     text.replaceWith(frag);
   }
   return named;
+}
+
+/** Marks a web address in code type that this pass made a link (#1665). Ours: the guard strips a forged one. */
+export const FEED_WEB_ADDRESS_ATTR = 'data-feed-web-address';
+
+/**
+ * A web address the AI wrote in code type becomes a link to it (#1665).
+ *
+ * The sibling of the inline-code branch above, and kept apart from it for one
+ * reason: a path needs the session's folder and main's word that it is there,
+ * an address needs neither, so it is not held back by a missing folder. WHAT
+ * counts as an address, and why so strictly, is `linkCodeWebAddresses` in
+ * `markdown-links.ts`, next to the click handler that will answer the link: it
+ * is an ordinary `<a href>`, so a click, a middle-click and the context menu
+ * all go exactly where any link in a reply goes. This only marks it as ours,
+ * which is what makes it one of the arrow keys' stops (`FEED_STOP_SELECTOR`)
+ * and what the block's Enter handler looks for.
+ */
+export function decorateFeedWebAddresses(root: ParentNode, title: (url: string) => string): void {
+  for (const a of linkCodeWebAddresses(root)) {
+    const href = a.getAttribute('href') ?? '';
+    a.setAttribute(FEED_WEB_ADDRESS_ATTR, '');
+    a.setAttribute('title', title(href));
+    a.setAttribute('tabindex', '-1');
+  }
 }
