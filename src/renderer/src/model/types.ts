@@ -12,7 +12,7 @@
 // must not depend on the view" property above is untouched; what it buys is
 // that a row cannot describe a card more loosely than the channel that fills
 // it. Components re-export from here so existing imports keep working.
-import type { CardSwitchBack, RailCardStatus } from '../../../shared/sessions';
+import type { CardSwitchBack, ConversationHandle, RailCardStatus } from '../../../shared/sessions';
 import type { TransportKind } from '../../../shared/transport';
 import type { DispatchResultDto } from '../../../shared/dispatch-result';
 import type { ProjectRecord, WorktreeInfo } from '../../../shared/projects';
@@ -73,6 +73,8 @@ export interface RailSession {
   transport?: TransportKind;
   /** the way back after an AI switch (#1294); the AI itself is `providerId` above */
   switchBack?: CardSwitchBack;
+  /** the conversation the session menu copies (#1694); absent = none yet */
+  conversation?: ConversationHandle;
 }
 
 /**

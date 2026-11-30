@@ -7305,3 +7305,51 @@ describe('port and database clashes reach the Feed (#1507)', () => {
     });
   });
 });
+
+// "Copy conversation ID" / "Copy resume command" (#1694): `sessions:cards`
+// publishes the conversation a start would resume — asked of the provider's
+// own check, like a start — and the catalog's line for reopening it.
+describe('sessions:cards carries the conversation the session menu copies (#1694)', () => {
+  let folder: string;
+  tempDirEach('sb-1694-ipc-', (d) => (folder = d));
+  const claudeCard = (over: Partial<PersistedSession> = {}): PersistedSession =>
+    priorCard({ folder, identity: { title: 't', folder, providerId: 'claude-code' }, ...over });
+  const onDisk = (...ids: string[]): ProviderCapabilities => ({
+    resume: { canResume: ({ nativeSessionId }) => ids.includes(nativeSessionId) },
+  });
+  const conversationOf = async (h: { call: (c: string, ...a: unknown[]) => unknown }): Promise<unknown> =>
+    ((await h.call('sessions:cards')) as Array<{ conversation?: unknown }>)[0].conversation;
+
+  it('the conversation on disk, and Claude Code\'s line for it in the card\'s folder', async () => {
+    const h = harness(onDisk('conv-1'), folder, { prior: claudeCard({ nativeSessionId: 'conv-1' }) });
+    const c = (await conversationOf(h)) as { id: string; resumeCommand?: string; shell?: string };
+    expect(c.id).toBe('conv-1');
+    expect(c.shell).toBe(process.platform === 'win32' ? 'powershell' : 'posix');
+    expect(c.resumeCommand).toContain(folder);
+    expect(c.resumeCommand).toContain(' claude --resume conv-1');
+  });
+
+  it('none for a card whose id has no transcript yet (no turn happened)', async () => {
+    const h = harness(onDisk(), folder, { prior: claudeCard({ nativeSessionId: 'conv-1' }) });
+    expect(await conversationOf(h)).toBeUndefined();
+  });
+
+  it('an AI the catalog has no resume form for: the id, and no command', async () => {
+    const h = harness(onDisk('conv-1'), folder, { prior: priorCard({ folder, nativeSessionId: 'conv-1' }) });
+    expect(await conversationOf(h)).toEqual({ id: 'conv-1', noCommand: 'ai' });
+  });
+
+  it('a resume check that throws leaves the card without one, and the list still answers', async () => {
+    const caps: ProviderCapabilities = {
+      resume: {
+        canResume: () => {
+          throw new Error('locked');
+        },
+      },
+    };
+    const h = harness(caps, folder, { prior: claudeCard({ nativeSessionId: 'conv-1' }) });
+    const cards = (await h.call('sessions:cards')) as Array<{ cardId: string; conversation?: unknown }>;
+    expect(cards.map((c) => c.cardId)).toEqual(['card-1']);
+    expect(cards[0].conversation).toBeUndefined();
+  });
+});

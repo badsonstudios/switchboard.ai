@@ -1,10 +1,10 @@
 // The tab menu's own rules (#1281) that need no component to state.
 import { describe, it, expect } from 'vitest';
-import { revealLabelKey, sessionMenuItems, sessionTabMenuItems } from './session-menu';
+import { conversationMenuItems, revealLabelKey, sessionMenuItems, sessionTabMenuItems } from './session-menu';
 
 const t = (key: string): string => key;
 const noop = (): void => {};
-const RUNS = { diff: noop, rename: noop, pin: noop, close: noop, seen: noop, move: noop };
+const RUNS = { diff: noop, rename: noop, pin: noop, close: noop, seen: noop, move: noop, copy: noop };
 const FACTS = {
   session: { id: 's', title: 's', status: 'idle' },
   groups: [],
@@ -54,5 +54,54 @@ describe('group moves for a session in a project (#1637 review)', () => {
   it('offers none to a session its project places', () => {
     const ids = sessionMenuItems({ ...FACTS, groups, inProject: true }, RUNS, t).map((i) => i.id);
     expect(ids.some((id) => id.startsWith('move:'))).toBe(false);
+  });
+});
+
+describe('the conversation items (issue 1694)', () => {
+  const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const tr = (key: string, vars?: Record<string, unknown>): string =>
+    vars ? `${key}(${JSON.stringify(vars)})` : key;
+  const items = (conversation?: Parameters<typeof conversationMenuItems>[0]) => {
+    const copied: string[] = [];
+    const out = conversationMenuItems(conversation, { copy: (s) => copied.push(s) }, tr);
+    for (const i of out) i.run();
+    return { byId: Object.fromEntries(out.map((i) => [i.id, i])), copied };
+  };
+
+  it('sit between Pin and Close in the lists', () => {
+    const ids = sessionMenuItems(FACTS, RUNS, t).map((i) => i.id);
+    expect(ids.slice(ids.indexOf('pin'), ids.indexOf('close') + 1)).toEqual(['pin', 'copy-id', 'copy-resume', 'close']);
+  });
+
+  it('no conversation: both dimmed, both say why, a run copies nothing', () => {
+    const { byId, copied } = items(undefined);
+    for (const k of ['copy-id', 'copy-resume']) {
+      expect(byId[k]).toMatchObject({ can: false, title: 'rail.menuNoConversation' });
+    }
+    expect(copied).toEqual([]);
+  });
+
+  it('a PowerShell line says so in its tooltip', () => {
+    const cmd = `Set-Location -LiteralPath 'C:\\p'; if ($?) { claude --resume ${ID} }`;
+    const { byId, copied } = items({ id: ID, resumeCommand: cmd, shell: 'powershell' });
+    expect(byId['copy-id']).toMatchObject({ can: true, title: ID });
+    expect(byId['copy-resume']).toMatchObject({
+      can: true,
+      title: `rail.menuResumeForPowerShell(${JSON.stringify({ command: cmd })})`,
+    });
+    expect(copied).toEqual([ID, cmd]);
+  });
+
+  it('each reason for no command has its own words', () => {
+    expect(items({ id: ID, noCommand: 'ai' }).byId['copy-resume']).toMatchObject({ can: false, title: 'rail.menuResumeNoAi' });
+    expect(items({ id: ID, noCommand: 'folder' }).byId['copy-resume']).toMatchObject({
+      can: false,
+      title: 'rail.menuResumeNoFolder',
+    });
+    expect(items({ id: ID, noCommand: 'id' }).byId['copy-resume']).toMatchObject({ can: false, title: 'rail.menuResumeNoId' });
+    expect(items({ id: ID, noCommand: 'cmd' }).byId['copy-resume']).toMatchObject({ can: false, title: 'rail.menuResumeNoCmd' });
+    expect(items({ id: ID, noCommand: 'cmd' }).byId['copy-id']).toMatchObject({ can: true, title: ID });
+    // and the id still copies in every one of them
+    expect(items({ id: ID, noCommand: 'ai' }).copied).toEqual([ID]);
   });
 });

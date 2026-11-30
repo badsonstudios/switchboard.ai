@@ -159,6 +159,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   `curl http://localhost:3000`, anything in a code block, and an address with
   a full stop or comma inside the code type all stay plain code. The document
   viewer does the same.
+- **Carry a conversation on in a plain terminal.** Right-click a session (or
+  press Shift+F10) for two new items: **Copy conversation ID**, and **Copy
+  resume command**, a one-line command that goes to the session's folder and
+  reopens the same conversation there (`claude --resume …` for Claude Code,
+  `codex resume …` for Codex). On Windows the line is for PowerShell, and is
+  not offered for a folder whose name contains `&`, `^` or `%` (Command Prompt
+  would run part of the name if the line were pasted there; copy the ID
+  instead). On a Mac or Linux it is for bash, zsh or fish. Close the session in
+  switchboard before you paste it. Both are greyed out, with a tooltip saying why, until the session
+  has a conversation (for Claude Code, after its first message).
 
 ### Changed
 

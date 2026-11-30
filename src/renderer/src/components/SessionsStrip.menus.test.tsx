@@ -165,6 +165,8 @@ describe('right-click on a session', () => {
       i18next.t('editor.openFolder'),
       i18next.t('rail.menuRename'),
       i18next.t('rail.menuPin'),
+      i18next.t('rail.menuCopyId'),
+      i18next.t('rail.menuCopyResume'),
       i18next.t('rail.menuClose'),
       'Backend',
       'Docs',

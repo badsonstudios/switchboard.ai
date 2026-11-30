@@ -55,7 +55,7 @@ import { directionOf } from '../lib/writing-direction';
 import type { SessionsPlacement } from '../lib/sessions-placement';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { StripRenameBox } from './StripRenameBox';
-import { sessionMenuItems } from '../lib/session-menu';
+import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { SessionRow } from './SessionRow';
 import { LAST_CHORD, StripGroupEntry } from './StripGroupEntry';
 import { StripPill } from './StripPill';
@@ -1066,6 +1066,10 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
           move: (gid, here) => {
             ran('session', s.id);
             if (!here) props.onMoveToGroup(s.id, gid);
+          },
+          copy: (text) => {
+            ran('session', s.id);
+            copyText(window, text);
           },
         },
         t

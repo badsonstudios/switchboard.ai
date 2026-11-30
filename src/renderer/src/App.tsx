@@ -1529,6 +1529,7 @@ export function App(): React.JSX.Element {
             taskLabel: c.taskLabel,
             transport: c.transport,
             switchBack: c.switchBack,
+            ...(c.conversation ? { conversation: c.conversation } : {}),
           }))
         )
     )

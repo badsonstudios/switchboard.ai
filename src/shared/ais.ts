@@ -65,6 +65,14 @@ export interface CatalogEntry {
   icon?: string;
   /** the provider id that hosts it when one is registered */
   providerId?: string;
+  /**
+   * How to reopen one of its conversations in a plain terminal (#1694):
+   * `detectCommand` followed by these arguments, with `{id}` replaced by the
+   * conversation id. Only for a form confirmed against the CLI's own help;
+   * absent = none confirmed, and the session menu's "Copy resume command" is
+   * dimmed for this AI rather than guessing one.
+   */
+  resume?: { args: string[] };
 }
 
 /** A "Something else" entry: any program that speaks ACP. */

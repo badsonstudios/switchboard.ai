@@ -16,7 +16,13 @@
       "detectCommand": "claude",
       "runsLocalModels": false,
       "icon": "claude-code.svg",
-      "providerId": "claude-code"
+      "providerId": "claude-code",
+      "resume": {
+        "args": [
+          "--resume",
+          "{id}"
+        ]
+      }
     },
     {
       "id": "codex-acp",
@@ -42,7 +48,13 @@
       "detectCommand": "codex",
       "runsLocalModels": false,
       "icon": "codex-acp.svg",
-      "providerId": "codex"
+      "providerId": "codex",
+      "resume": {
+        "args": [
+          "resume",
+          "{id}"
+        ]
+      }
     },
     {
       "id": "gemini",

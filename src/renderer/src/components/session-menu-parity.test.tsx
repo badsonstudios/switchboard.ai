@@ -30,11 +30,29 @@ const noop = (): void => {};
 // a token, not a hex colour: the raw-colour lint cannot tell data from styling
 const BACK: RailGroup = { id: 'g1', name: 'Backend', color: 'var(--status-working)' };
 const DOCS: RailGroup = { id: 'g2', name: 'Docs', color: 'var(--status-working)' };
+const CONV_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const RESUME = `cd '/p/api' && claude --resume ${CONV_ID}`;
 const SESSIONS: RailSession[] = [
-  { id: 'api', title: 'api', status: 'idle', groupId: BACK.id },
-  { id: 'web', title: 'web', status: 'idle', groupId: BACK.id },
+  {
+    id: 'api',
+    title: 'api',
+    status: 'idle',
+    groupId: BACK.id,
+    // #1694: a conversation, and the line that reopens it
+    conversation: { id: CONV_ID, resumeCommand: RESUME, shell: 'posix' },
+  },
+  {
+    id: 'web',
+    title: 'web',
+    status: 'idle',
+    groupId: BACK.id,
+    // ...and one on an AI with no confirmed terminal form
+    conversation: { id: 'web-conv', noCommand: 'ai' },
+  },
   { id: 'scratch', title: 'scratch', status: 'idle' },
   { id: 'dud', title: 'dud', status: 'not-started' },
+  // ...and one on Windows whose folder name cmd.exe would split (`R&D`)
+  { id: 'rnd', title: 'rnd', status: 'idle', conversation: { id: 'rnd-conv', noCommand: 'cmd' } },
 ];
 
 let roots: Root[] = [];
@@ -119,9 +137,11 @@ interface Entry {
   label: string;
   checked: string | null;
   dimmed: boolean;
+  /** the tooltip: why it is dimmed, or what it will copy (#1694) */
+  title: string | null;
 }
 
-/** what the open menu offers, in order: the words, the tick, and whether dimmed */
+/** what the open menu offers, in order: the words, the tick, whether dimmed, the tooltip */
 function entries(): Entry[] {
   const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
   return Array.from(menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')).map((el) => ({
@@ -129,6 +149,7 @@ function entries(): Entry[] {
     label: (el.textContent ?? '').replace('✓', '').trim(),
     checked: el.getAttribute('aria-checked'),
     dimmed: el.getAttribute('aria-disabled') === 'true',
+    title: el.getAttribute('title'),
   }));
 }
 
@@ -239,13 +260,15 @@ afterEach(async () => {
 });
 
 describe('right-clicking a session, in the left list and on the strip (issue 1168)', () => {
-  it('is the short menu: five actions, then the groups it could move to', async () => {
+  it('is the short menu: seven actions, then the groups it could move to', async () => {
     const { left } = await both([BACK, DOCS], 'scratch');
     expect(left.map((e) => e.label)).toEqual([
       i18next.t('rail.menuDiff'),
       i18next.t('editor.openFolder'),
       i18next.t('rail.menuRename'),
       i18next.t('rail.menuPin'),
+      i18next.t('rail.menuCopyId'),
+      i18next.t('rail.menuCopyResume'),
       i18next.t('rail.menuClose'),
       'Backend',
       'Docs',
@@ -287,14 +310,52 @@ describe('right-clicking a session, in the left list and on the strip (issue 116
   it('is the same with no groups at all: nothing about moving, in either', async () => {
     const { left, top } = await both([], 'scratch');
     expect(left).toEqual(top);
-    expect(left).toHaveLength(5);
+    expect(left).toHaveLength(7);
   });
 
   it('is the same for a session that never started: Rename dimmed, nothing about moving', async () => {
     const { left, top } = await both([BACK, DOCS], 'dud');
     expect(left).toEqual(top);
-    expect(left).toHaveLength(5);
+    expect(left).toHaveLength(7);
     expect(left.find((e) => e.label === i18next.t('rail.menuRename'))!.dimmed).toBe(true);
+  });
+
+  describe('the conversation items (issue 1694)', () => {
+    const copyId = (es: Entry[]): Entry => es.find((e) => e.label === i18next.t('rail.menuCopyId'))!;
+    const copyResume = (es: Entry[]): Entry => es.find((e) => e.label === i18next.t('rail.menuCopyResume'))!;
+
+    it('offered for a session with a conversation, the same in both, each saying what it copies', async () => {
+      const { left, top } = await both([BACK, DOCS], 'api');
+      expect(left).toEqual(top);
+      expect(copyId(left)).toMatchObject({ dimmed: false, title: CONV_ID });
+      expect(copyResume(left).dimmed).toBe(false);
+      expect(copyResume(left).title).toBe(i18next.t('rail.menuResumeForPosix', { command: RESUME }));
+    });
+
+    it('both dimmed, saying why, with no conversation yet: a session never talked to, or never started', async () => {
+      for (const id of ['scratch', 'dud']) {
+        const { left, top } = await both([BACK, DOCS], id);
+        expect(left).toEqual(top);
+        for (const e of [copyId(left), copyResume(left)]) {
+          expect(e, id).toMatchObject({ dimmed: true, title: i18next.t('rail.menuNoConversation') });
+        }
+      }
+    });
+
+    it('the command alone dimmed on Windows for a folder cmd.exe would split, saying why; the id still copies', async () => {
+      const { left, top } = await both([BACK, DOCS], 'rnd');
+      expect(left).toEqual(top);
+      expect(copyId(left)).toMatchObject({ dimmed: false, title: 'rnd-conv' });
+      expect(copyResume(left)).toMatchObject({ dimmed: true, title: i18next.t('rail.menuResumeNoCmd') });
+      expect(i18next.t('rail.menuResumeNoCmd')).toMatch(/Windows terminal.*Copy conversation ID/);
+    });
+
+    it('the command alone dimmed for an AI with no confirmed form; the id still copies', async () => {
+      const { left, top } = await both([BACK, DOCS], 'web');
+      expect(left).toEqual(top);
+      expect(copyId(left)).toMatchObject({ dimmed: false, title: 'web-conv' });
+      expect(copyResume(left)).toMatchObject({ dimmed: true, title: i18next.t('rail.menuResumeNoAi') });
+    });
   });
 
   it('carries none of what was moved off it', async () => {
@@ -318,6 +379,8 @@ describe('and on the session\'s tab in the workspace (issue 1281)', () => {
   const cases: [string, RailGroup[], string, string[]][] = [
     ['a loose session, with groups', [BACK, DOCS], 'scratch', []],
     ['a session in a group', [BACK, DOCS], 'api', []],
+    ['a session whose AI has no resume form', [BACK, DOCS], 'web', []],
+    ['a session whose Windows folder cmd.exe would split', [BACK, DOCS], 'rnd', []],
     ['no groups at all', [], 'scratch', []],
     ['a session that never started', [BACK, DOCS], 'dud', []],
     ['a finished session', [BACK, DOCS], 'scratch', ['scratch']],
@@ -351,5 +414,113 @@ describe('and on the session\'s tab in the workspace (issue 1281)', () => {
     expect(tab.at(-2)!.dimmed).toBe(true);
     expect(labels).toContain(i18next.t('tabMenu.popOut'));
     expect(labels).toContain(i18next.t('tabMenu.copyPath'));
+    // #1694: the conversation's copies sit beside the folder's
+    const path = labels.indexOf(i18next.t('tabMenu.copyPath'));
+    expect(labels.slice(path + 1, path + 3)).toEqual([
+      i18next.t('rail.menuCopyId'),
+      i18next.t('rail.menuCopyResume'),
+    ]);
   });
+});
+
+describe('what the conversation items copy, in all three places (issue 1694)', () => {
+  let written: string[] = [];
+  beforeEach(() => {
+    written = [];
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: (text: string) => {
+          written.push(text);
+          return Promise.resolve();
+        },
+      },
+    });
+  });
+  afterEach(() => {
+    delete (window.navigator as unknown as { clipboard?: unknown }).clipboard;
+  });
+
+  /** open the session's menu in one place; the open menu is then in the document */
+  async function open(place: 'rail' | 'strip' | 'tab', id: string): Promise<void> {
+    if (place === 'rail') {
+      const rail = await mountRail([BACK, DOCS]);
+      await rightClick(
+        rail.querySelector<HTMLElement>(`[data-rail-open="${id}"]`)!.closest<HTMLElement>('.rail-row')!
+      );
+      return;
+    }
+    if (place === 'strip') {
+      const strip = await mountStrip([BACK, DOCS]);
+      let target = strip.querySelector<HTMLElement>(`[data-strip-pill="${id}"]`);
+      if (!target) {
+        await act(async () => strip.querySelector<HTMLElement>('[data-strip-group-open]')!.click());
+        target = document.querySelector<HTMLElement>(`[data-rail-open="${id}"]`)!;
+      }
+      await rightClick(target);
+      return;
+    }
+    sessionStore.setSessions(SESSIONS);
+    sessionStore.setGroups([BACK, DOCS]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    roots.push(root);
+    const props = {
+      api: { id: `session-${id}`, title: id, close: noop, group: { panels: [] }, location: { type: 'grid' } },
+      containerApi: {},
+      params: { cardId: id, folder: `C:\\Projects\\${id}`, title: id },
+    } as unknown as IDockviewPanelProps<CardParams>;
+    await act(async () => {
+      root.render(
+        <SessionMenuActionsContext.Provider value={{ rename: noop, diff: noop, moveToGroup: noop, togglePin: noop }}>
+          <IdentityTab {...props} />
+        </SessionMenuActionsContext.Provider>
+      );
+    });
+    await rightClick(host.querySelector<HTMLElement>('.identity-tab')!);
+  }
+
+  const itemNamed = (label: string): HTMLElement =>
+    Array.from(document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')).find(
+      (el) => (el.textContent ?? '').trim() === label
+    )!;
+
+  for (const place of ['rail', 'strip', 'tab'] as const) {
+    it(`${place}: Copy conversation ID copies the id, and the menu closes`, async () => {
+      await open(place, 'api');
+      await act(async () => itemNamed(i18next.t('rail.menuCopyId')).click());
+      expect(written).toEqual([CONV_ID]);
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+    });
+
+    it(`${place}: Copy resume command copies the line main built`, async () => {
+      await open(place, 'api');
+      await act(async () => itemNamed(i18next.t('rail.menuCopyResume')).click());
+      expect(written).toEqual([RESUME]);
+    });
+
+    it(`${place}: a dimmed item copies nothing`, async () => {
+      await open(place, 'scratch');
+      await act(async () => itemNamed(i18next.t('rail.menuCopyId')).click());
+      await act(async () => itemNamed(i18next.t('rail.menuCopyResume')).click());
+      expect(written).toEqual([]);
+    });
+
+    it(`${place}: both are in the keyboard's ring, dimmed or not`, async () => {
+      await open(place, 'scratch');
+      const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+      const ring = Array.from(menu.querySelectorAll<HTMLElement>('[role^="menuitem"]'));
+      const seen: string[] = [];
+      for (let i = 0; i < ring.length; i++) {
+        const at = document.activeElement as HTMLElement;
+        seen.push((at.textContent ?? '').trim());
+        await act(async () => {
+          at.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        });
+      }
+      expect(seen).toContain(i18next.t('rail.menuCopyId'));
+      expect(seen).toContain(i18next.t('rail.menuCopyResume'));
+    });
+  }
 });
