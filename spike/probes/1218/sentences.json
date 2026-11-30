@@ -1,0 +1,5 @@
+{
+  "short": "Trading app needs permission to continue.",
+  "typical": "The frontend session is waiting for your approval to run the database migration script now.",
+  "long": "The payments session finished its turn after twelve minutes. It changed seven files, ran the full test suite, and all tests passed. It is now waiting for you to review the diff before it opens a pull request on GitHub."
+}

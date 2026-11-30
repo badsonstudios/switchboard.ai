@@ -172,6 +172,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   link out. Ordinary links inside a project, and session folders reached
   through a linked folder above them, read as before. Windows was never
   affected. A missing file inside a session folder is also answered faster.
+- **Research: which voices that run on your own computer could read
+  announcements aloud more naturally.** Several free, offline speech engines
+  were timed on the development desktop: how long before the first word, how
+  much processor and memory they use, how big they are to ship, and whether
+  their licences allow shipping them. The written-up results and the test
+  scripts are in the repository for the next step. Nothing in the app changes,
+  and announcements still use the voices built into your system.
 
 ## 0.8.144 — 2026-11-22
 
