@@ -626,6 +626,67 @@ rather than urgent: it waits for a gap instead of cutting across what you were
 reading. A card that was already suspended when you reopened switchboard stays
 quiet — that's how you left it, not something that just happened.
 
+## Carrying on in a plain terminal
+
+If switchboard ever gets in your way, you can pick up the same conversation in
+an ordinary terminal window in a few seconds. Right-click a session (in the
+Sessions list, on the strip, or on its tab), or select it and press
+**Shift+F10**, and choose:
+
+- **Copy conversation ID**: copies the AI's own ID for the conversation this
+  session would carry on if you restarted it, which is nearly always the one it
+  is in now. Handy for pointing another tool, or another session, at it.
+- **Copy resume command**: copies one line that goes to the session's folder and
+  reopens the conversation there. Paste it into a terminal and press Enter.
+  For Claude Code the line ends in `claude --resume <ID>`; for Codex it ends in
+  `codex resume <ID>`.
+
+Hover over either item to see exactly what it will copy.
+
+**Close the session in switchboard first.** If the session is still running
+here and you reopen its conversation in a terminal as well, two copies of the
+AI are writing to the same conversation at once. Closing the session does not
+lose anything: the conversation stays on disk, and in History.
+
+**Which terminal the line is for.** On Windows it is written for **PowerShell**
+(what Windows Terminal opens by default), and works in both Windows PowerShell
+and PowerShell 7. It looks like
+`Set-Location -LiteralPath 'C:\Projects\my app'; if ($?) { claude --resume … }`.
+On a Mac or Linux it is written for **bash, zsh or fish**:
+`cd '/home/you/my app' && claude --resume …`. The folder is quoted so that a
+space, a quote mark, `$`, `&`, `;` or anything else in its name is read as part
+of the name and never as a command. If the folder has gone, the line stops
+before it starts the AI.
+
+It is **not** for the old Command Prompt (`cmd`): paste it into PowerShell
+instead. Pasted into Command Prompt by mistake it does nothing at all
+(`'Set-Location' is not recognized`), and the same goes for Git Bash on Windows
+(bash reports a syntax error), rather than starting the AI in the wrong folder.
+
+**On Windows, some folder names get no command.** If the folder's name contains
+`&`, `^` or `%`, Command Prompt would read part of the name as a second command
+if the line were pasted there, so switchboard does not offer the line at all.
+**Copy resume command** is greyed out for that session and its tooltip says so;
+**Copy conversation ID** still works, and `claude --resume <ID>` typed in that
+folder does the same job. Spaces, brackets, apostrophes, `!`, `;`, `$` and
+accented or non-Latin letters are all fine. On a Mac or Linux every folder name
+gets its line.
+
+If PowerShell
+says that running scripts is disabled when it gets to `claude`, that is
+PowerShell's own setting for the `claude` you installed with npm, and happens
+whenever you type `claude` there, not only with this line.
+
+**When they are greyed out.** Both items are greyed out until the session has a
+conversation. For Claude Code that is once you have sent it its first message.
+(A Codex session has an ID from the moment it starts, so its items are offered
+straight away; before its first message there may be nothing for
+`codex resume` to open yet.) **Copy resume command** is also greyed out for an
+AI switchboard does not know a resume command for (only Claude Code and Codex
+have one so far), for the Windows folder names above, and in the rare case
+that the folder's name or the ID cannot be put safely on one line. The item's
+tooltip says which.
+
 ## Putting sessions in the order you want
 
 The Sessions list starts out in the order you opened things, which is rarely the

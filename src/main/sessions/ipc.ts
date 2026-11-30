@@ -130,6 +130,8 @@ import {
   type TaskLabelSize,
 } from '../../shared/task-label-size';
 import { PersistedSession, sanitizeConversationSettings } from '../workspace/store';
+import { conversationHandle, FoundConversations } from './resume-command';
+import { catalogEntryForProvider } from '../ai-catalog/catalog';
 import type { DispatchRegistry, PendingDispatch } from './dispatch-ipc';
 import type { DispatchResults } from './dispatch-results';
 import { buildDispatchPrompt } from './dispatch-prompt';
@@ -3702,6 +3704,38 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     return undefined;
   };
 
+  /**
+   * A card's `conversation` (#1694), or nothing. The provider's resume check
+   * and transcript root are asked exactly as `sessions:switchConversation`
+   * asks them, and a found one is remembered (`FoundConversations`: this runs
+   * for every card on every refresh). Any throw leaves the card without one
+   * (P6: the menu dims, the list still loads), and is logged once per card, not
+   * once per refresh.
+   */
+  const foundConversations = new FoundConversations();
+  const conversationWarned = new Set<string>();
+  const conversationFieldOf = (card: PersistedSession): Pick<SessionCardWire, 'conversation'> => {
+    try {
+      const providerId = card.identity.providerId;
+      if (!providerId) return {};
+      const caps = deps.capabilitiesOf(providerId);
+      const resume = caps?.resume;
+      const id = foundConversations.resolve(card.id, card, {
+        canResume: resume ? (q) => resume.canResume(q) : undefined,
+        locate: resume?.locate ? (q) => resume.locate!(q) : undefined,
+        projectsRoot: caps?.transcripts?.projectsRoot(),
+      });
+      const handle = conversationHandle(card, id, catalogEntryForProvider(providerId), process.platform);
+      return handle ? { conversation: handle } : {};
+    } catch (err) {
+      if (!conversationWarned.has(card.id)) {
+        conversationWarned.add(card.id);
+        log.warn('sessions:cards could not read a conversation id', { cardId: card.id, error: errorText(err) });
+      }
+      return {};
+    }
+  };
+
   // joined view for the rail: every persisted card, with its live status if
   // running, 'ended' if its process has exited cleanly (#1362), or 'suspended'
   // if restored-but-not-yet-resumed (E7-05)
@@ -3778,6 +3812,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           // restart, and this field is about the NEXT spawn. Keeping that
           // distinction costs nothing and is the thing #445 was a scar about.
           transport: card.transport ?? DEFAULT_SESSION_TRANSPORT,
+          // What the session menu copies (#1694): the conversation a start
+          // would resume, by the provider's own check, and the catalog's line
+          // for reopening it in a terminal. Synchronous, ABOVE the awaits, so
+          // it is read in the same snapshot as everything else here.
+          ...conversationFieldOf(card),
           // Where the agent works NOW, when it moved (#1616) — and the keys
           // below are that folder's, so the card sits in the worktree it is
           // working in rather than the one it started in.

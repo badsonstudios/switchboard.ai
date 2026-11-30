@@ -53,6 +53,8 @@ export interface RailGroupMenuItem {
   hint?: string;
   /** a destructive command (it still asks before it does anything), drawn in the danger ink */
   danger?: boolean;
+  /** a tooltip: why a dimmed item is dimmed, or what it will do (#1694) */
+  title?: string;
 }
 
 export function RailGroupMenu(props: {
@@ -187,6 +189,7 @@ export function RailGroupMenu(props: {
             aria-checked={item.checked}
             data-group-menu-item={item.id}
             aria-disabled={!item.can}
+            title={item.title}
             className="rail-menu-item"
             onClick={() => {
               if (!item.can) return; // aria-disabled is a claim; this is the fact

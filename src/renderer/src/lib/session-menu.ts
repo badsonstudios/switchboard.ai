@@ -28,12 +28,20 @@ import React from 'react';
 import type { DockviewApi } from 'dockview-react';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
 import type { RailGroup, RailSession } from '../model/types';
+import type { ConversationHandle } from '../../../shared/sessions';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
 /** what the menu needs to know about the session it is for, read NOW */
 export interface SessionMenuFacts {
-  session: { id: string; title: string; status?: string; groupId?: string };
+  session: {
+    id: string;
+    title: string;
+    status?: string;
+    groupId?: string;
+    /** the conversation main says a start would reopen (#1694); absent = none yet */
+    conversation?: ConversationHandle;
+  };
   groups: readonly RailGroup[];
   pinned: boolean;
   /** finished, and nobody has looked (#1219) */
@@ -52,6 +60,71 @@ export interface SessionMenuRuns {
   /** `here` = the session is already in that group: the caller decides what
    *  choosing it again does (nothing, or just handing focus back) */
   move: (groupId: string | null, here: boolean) => void;
+  /**
+   * Put this text on the clipboard (#1694), from the window the menu is drawn
+   * in: Chromium refuses a write from a document without focus, and a
+   * popped-out tab's menu is in its own window.
+   */
+  copy: (text: string) => void;
+}
+
+/**
+ * Write `text` to the clipboard of `view`, the window the menu was drawn in.
+ * Fail-open: a write the platform refuses leaves the clipboard as it was and
+ * throws nothing into a click handler.
+ */
+export function copyText(view: Window, text: string): void {
+  void view.navigator?.clipboard?.writeText(text).catch(() => {
+    /* fail-open: the clipboard was untouched */
+  });
+}
+
+/** the tooltip that says why there is no resume command */
+const NO_COMMAND_KEY: Record<NonNullable<ConversationHandle['noCommand']>, string> = {
+  ai: 'rail.menuResumeNoAi',
+  folder: 'rail.menuResumeNoFolder',
+  id: 'rail.menuResumeNoId',
+  cmd: 'rail.menuResumeNoCmd',
+};
+
+/**
+ * "Copy conversation ID" and "Copy resume command" (#1694). Both dimmed, with
+ * the reason as a tooltip, for a session with no conversation yet; the command
+ * also for an AI with no confirmed terminal form, or a folder that cannot be
+ * written on one line. When offered, each tooltip shows what will be copied.
+ */
+export function conversationMenuItems(
+  conversation: ConversationHandle | undefined,
+  run: Pick<SessionMenuRuns, 'copy'>,
+  t: Translate
+): RailGroupMenuItem[] {
+  const none = t('rail.menuNoConversation');
+  const c = conversation;
+  const command = c?.resumeCommand;
+  return [
+    {
+      id: 'copy-id',
+      label: t('rail.menuCopyId'),
+      can: !!c,
+      title: c ? c.id : none,
+      run: () => {
+        if (c) run.copy(c.id);
+      },
+    },
+    {
+      id: 'copy-resume',
+      label: t('rail.menuCopyResume'),
+      can: !!command,
+      title: !c
+        ? none
+        : command
+          ? t(c.shell === 'powershell' ? 'rail.menuResumeForPowerShell' : 'rail.menuResumeForPosix', { command })
+          : t(NO_COMMAND_KEY[c.noCommand ?? 'ai']),
+      run: () => {
+        if (command) run.copy(command);
+      },
+    },
+  ];
 }
 
 /** The menu the LISTS show (rail row, strip pill, strip row), in their order. */
@@ -71,6 +144,8 @@ export function sessionMenuItems(
     // the label says which way it will go — pinning a not-started card DOES
     // work (the pin set is renderer state), which is why it is not dimmed
     { id: 'pin', label: t(f.pinned ? 'rail.menuUnpin' : 'rail.menuPin'), can: true, run: run.pin },
+    // #1694: the way out to a plain terminal — the CLI's own id and flag
+    ...conversationMenuItems(s.conversation, run, t),
     { id: 'close', label: t('rail.menuClose'), can: true, run: run.close },
     ...(f.finished ? [{ id: 'seen', label: t('rail.menuSeen'), can: true, run: run.seen }] : []),
     // one choice out of a known set: each of your groups, and none. The
@@ -159,6 +234,9 @@ export function sessionTabMenuItems(
     ]),
     ...section([
       ...(x.copyPath ? [{ id: 'copy-path', label: t('tabMenu.copyPath'), can: true, run: x.copyPath }] : []),
+      // beside the folder's path: the conversation's id and how to reopen it
+      ...take('copy-id'),
+      ...take('copy-resume'),
       ...(x.reveal
         ? [{ id: 'reveal', label: t(revealLabelKey(x.reveal.platform)), can: true, run: x.reveal.run }]
         : []),

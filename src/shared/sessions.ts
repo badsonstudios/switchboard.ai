@@ -406,6 +406,32 @@ export interface SessionCardWire {
    * parked with that AI — only then does going back RESUME anything (§5.5).
    */
   switchBack?: CardSwitchBack;
+  /**
+   * The conversation this card would reopen, and the line that reopens it in a
+   * plain terminal (#1694): what the session menu's "Copy conversation ID" and
+   * "Copy resume command" put on the clipboard. Absent: no conversation yet
+   * (never talked to), and both items are dimmed. Main resolves it with the
+   * same resume check a start makes (`main/sessions/resume-command.ts`).
+   */
+  conversation?: ConversationHandle;
+}
+
+/** A card's conversation, as the session menu copies it (#1694). */
+export interface ConversationHandle {
+  /** the CLI's own id for the conversation */
+  id: string;
+  /** one line, for `shell`, that reopens it in the card's folder */
+  resumeCommand?: string;
+  /** which shell `resumeCommand` is written for (by OS: PowerShell on Windows) */
+  shell?: 'powershell' | 'posix';
+  /**
+   * Why there is no `resumeCommand`: `ai` = this AI has no confirmed terminal
+   * resume form in the catalog; `folder` = the folder cannot be written safely
+   * on one command line; `id` = nor can the id (not a plain word or a UUID);
+   * `cmd` = Windows, and the folder's name has a character (`& | < > ^ % "`)
+   * that would make the line run something else if pasted into cmd.exe.
+   */
+  noCommand?: 'ai' | 'folder' | 'id' | 'cmd';
 }
 
 /**

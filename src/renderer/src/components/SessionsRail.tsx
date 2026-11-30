@@ -108,7 +108,7 @@ import { dropGroup, stepGroup } from '../lib/group-order';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { ProjectCard } from './ProjectCard';
 import type { ProjectStats } from '../../../shared/projects';
-import { sessionMenuItems } from '../lib/session-menu';
+import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { SessionRow } from './SessionRow';
 import { FolderGlyph } from './FolderGlyph';
 import { directionOf } from '../lib/writing-direction';
@@ -2371,6 +2371,8 @@ export function SessionsRail(props: {
             const session = {
               ...menu.session,
               groupId: live ? live.groupId : menu.session.groupId,
+              // what is copied is what main says NOW (#1694), like the group
+              conversation: live ? live.conversation : menu.session.conversation,
               // #687's gating stays the SNAPSHOT's (see `notStartedRow`)
               status: notStartedRow ? 'not-started' : menu.session.status,
             };
@@ -2434,6 +2436,11 @@ export function SessionsRail(props: {
                   closeMenu(true);
                   props.onMoveToGroup(menu.session.id, gid);
                 },
+                copy: (text) => {
+                  // the row gets its focus back: nothing about the list changed
+                  closeMenu(true);
+                  copyText(window, text);
+                },
               },
               t
             );
@@ -2449,6 +2456,7 @@ export function SessionsRail(props: {
                   // `[role^="menuitem"]` and `focus()` on a disabled button does
                   // nothing, so a hard disable would break the ring at this item.
                   aria-disabled={!item.can}
+                  title={item.title}
                   className="rail-menu-item"
                   data-rail-menu-item={item.id}
                   {...(item.id === 'seen' ? { 'data-rail-menu-seen': true } : {})}

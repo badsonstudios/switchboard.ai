@@ -54,6 +54,7 @@ import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { StripRenameBox } from './StripRenameBox';
 import { dismissWaiting } from '../lib/seen';
 import {
+  copyText,
   plainTabMenuItems,
   SessionMenuActions,
   SessionMenuActionsContext,
@@ -899,7 +900,13 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
       {
         // a card main has no record of yet is "not started" for the rules'
         // purpose (#687): renaming or regrouping it is a write main declines
-        session: { id: cardId, title, status: rec ? rec.status : 'not-started', groupId: rec?.groupId },
+        session: {
+          id: cardId,
+          title,
+          status: rec ? rec.status : 'not-started',
+          groupId: rec?.groupId,
+          conversation: rec?.conversation,
+        },
         groups: state.groups,
         pinned: sessionStore.isPinned(cardId),
         inProject: isProjectMember(rec?.repoKey, state.projects),
@@ -923,6 +930,12 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
         },
         move: (gid, here) => {
           if (!here) actions?.moveToGroup(cardId, gid);
+          back();
+        },
+        // the TAB's window, as Copy folder path below: a popped-out tab's
+        // document is the focused one, and the only one allowed to write
+        copy: (text) => {
+          copyText(menu.doc.defaultView ?? window, text);
           back();
         },
       },
@@ -951,10 +964,7 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
           ? () => {
               // the TAB's window: Chromium refuses a clipboard write from a
               // document that does not have focus, and a popped-out tab's does
-              const clip = (menu.doc.defaultView ?? window).navigator.clipboard;
-              void clip?.writeText(folder).catch(() => {
-                /* fail-open: the clipboard was untouched */
-              });
+              copyText(menu.doc.defaultView ?? window, folder);
               back();
             }
           : undefined,
