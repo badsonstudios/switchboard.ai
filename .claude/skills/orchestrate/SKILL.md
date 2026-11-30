@@ -54,6 +54,11 @@ its workers at medium too.
 
 ## Hard boundaries (always)
 
+- **Ask the merge policy in one line at the start of every run, and expect
+  the answer "merge everything on green CI".** Dan has chosen that both
+  times he was asked (2026-10-31, 2026-11-30: "I'm not hand-testing ...
+  we're just going to do a release, and then I'll test then"). A day was
+  lost holding four finished PRs for him under the default below.
 - **Never merge a user-facing PR unless Dan set that policy for this run.**
   The default is that they queue for him (see Merge queue). This is
   deliberately stricter than `/next-item`: N workers land in parallel with
@@ -156,6 +161,24 @@ to start passes 90% before `session_resets`, wait for the reset instead.
 The weekly figure caps it further: at 85% or more, one worker at a time; at
 95% or more, stop the run and report.
 
+- **Sending a worker back is a dispatch.** A `SendMessage` that gives a
+  finished worker more to do (a review fix, a follow-up, "also do X")
+  spends the window exactly as a new worker does. Read usage first and
+  apply the table and the projection below. This rule exists because the
+  window ran out on 2026-11-30: at 73% with two hours to the reset, a
+  finished worker was sent back for a fix with no reading taken.
+- **Project before any dispatch or send-back.** Take the reading, add about
+  12% per hour for each worker that will be running, add about 3% per hour
+  for the orchestrator's own turns, and run that forward to
+  `session_resets` or to the work's expected end, whichever is sooner. Past
+  85%: do not start it. Hold the work until the reset; a finished worker
+  keeps its context and can be sent back then.
+- **Above 60%, start nothing that is not needed to land work already
+  done.** A fix that can wait two hours waits two hours.
+- **The weekly figure is shared with everything else Dan runs.** Three
+  workers at once cost about 4% of the week per hour (measured
+  2026-11-30). Leave him headroom: from 85% weekly, finish and land what is
+  in flight and start no new tickets unless he says to spend it.
 - A running worker is never stopped to save usage. Stopping loses its work;
   the saving comes from not starting the next one.
 - When dispatching is paused at 75%, start one background job that sleeps
