@@ -140,6 +140,39 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.145 — unreleased
 
+### Added
+
+- **Stage single lines of a file:** in the parts list (**⊞** on a changed
+  file), **▸** opens a part to its lines. Tick the lines you want, from one part
+  or several, and press **Stage N lines**. Only those lines are staged, and the
+  file on disk is not touched. A removed line and an added line that git shows
+  as a pair are staged in place, so ticking *−one* and *+ONE* stages *ONE*
+  where *one* was. Works from the keyboard. One case is refused with a message:
+  adding a line after a last line that has no line break at its end, which git
+  would join into one line.
+
+### Changed
+
+- **The MCP servers box can be resized:** drag its bottom-right corner, or its
+  right or bottom edge. It stays between about 420 × 320 and the size of the
+  window, remembers the size for next time, and double-clicking the corner puts
+  it back to its usual size.
+
+### Fixed
+
+- **MCP servers box on a small or zoomed screen:** text no longer bunches up or
+  gets cut off. When a row is short of room its buttons move to a line under the
+  server's name; long names and commands are shortened with the whole text on
+  hover; error messages wrap; and only the list scrolls, so the title and the
+  buttons along the bottom stay in view.
+- **A session reopens on the conversation you were last in.** After a `/clear`
+  and new work, a restart could bring a session back on the conversation from
+  before the clear, with the new work missing from view. One way this
+  happened, reproduced: Claude had moved the newer conversation's file somewhere
+  the app did not look, for example into a worktree it went into by itself. The
+  app now finds the conversation wherever Claude filed it, as Claude itself
+  does.
+
 ### Internal
 
 - **The macOS build check is gone from CI for now.** It ran after every merge to
@@ -179,6 +212,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   their licences allow shipping them. The written-up results and the test
   scripts are in the repository for the next step. Nothing in the app changes,
   and announcements still use the voices built into your system.
+- The log now records, at every quit, which conversation each card was on and
+  whether the last save reached the disk. It also records which conversation
+  each card reopened, and any newer ones it could not find. This applies to a
+  window close, a quit, and a Windows shutdown or restart. If a card ever comes
+  back on the wrong conversation, the log can show why.
+- **Moving a group by dragging it is now tested with a real mouse.** The tests
+  used to fire the drag's events straight at the page, which skips the part a
+  person actually does: pressing on the group, carrying it, letting go. A new
+  test does exactly that, in the list on the left (in all nine group styles)
+  and across the top, with a project in the list, and checks the order again
+  after a restart. The manual now also says why a group may not move: you need
+  two or more groups of your own, because a project, automatic groups and
+  Ungrouped stay where they are.
 
 ## 0.8.144 — 2026-11-22
 

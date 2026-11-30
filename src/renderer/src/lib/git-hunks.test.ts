@@ -6,9 +6,11 @@
 // success.
 import { describe, it, expect, afterEach } from 'vitest';
 import { ipcRefusal } from '../../../shared/ipc/refusal';
+import { lineKey } from '../../../shared/git-line-patch';
 import {
   type HunksDto,
   applyOneHunk,
+  applySelectedLines,
   canStageHunks,
   hunkLabel,
   onePatch,
@@ -166,6 +168,60 @@ describe('reading and applying', () => {
     const r = await applyOneHunk('/proj', dto, dto.hunks[0]);
     expect(r.ok).toBe(false);
     expect(r.reason).toContain('cannot stage part of a file');
+  });
+
+  it('⚠️ PICKED LINES FROM TWO HUNKS GO IN ONE ZERO-CONTEXT APPLY (issue 1056)', async () => {
+    const { patches, opts } = bridge({
+      hunks: async () => dto,
+      applyPatch: async () => ({ ok: true, applied: 1 }),
+    });
+    const sel = new Set([lineKey(0, 1), lineKey(1, 3)]); // '+ONE', '-ten'
+    expect(await applySelectedLines('/proj', 'f.txt', dto, sel)).toEqual({ ok: true, applied: 1 });
+    expect(patches).toHaveLength(1);
+    // `+ONE` goes after the kept `one`; `-ten` is old line 10, one lower now
+    expect(patches[0]).toContain(`${LF}@@ -1,0 +2,1 @@${LF}+ONE${LF}`);
+    expect(patches[0]).toContain(`${LF}@@ -10,1 +10,0 @@${LF}-ten${LF}`);
+    expect(patches[0]).not.toContain(' two');
+    // ⚠️ the zero-context flag, asked for explicitly — main reads it one key at a time
+    expect(opts[0]).toEqual({ zeroContext: true });
+  });
+
+  it('⚠️ A SELECTION THE SYNTHESISER REFUSES NEVER REACHES GIT', async () => {
+    const { patches } = bridge({
+      hunks: async () => dto,
+      applyPatch: async () => ({ ok: true, applied: 1 }),
+    });
+    const r = await applySelectedLines('/proj', 'f.txt', dto, new Set());
+    expect(r).toEqual({ ok: false, applied: 0, why: 'nothing-picked' });
+    expect(patches).toHaveLength(0);
+  });
+
+  it('⚠️⚠️ IF THE DIFF MOVED SINCE THE LINES WERE DRAWN, NOTHING IS SENT (review)', async () => {
+    // A zero-context patch cannot notice it is stale — git would put the picks
+    // wherever the old numbers now point. So the diff is read again first.
+    const moved: HunksDto = { ...dto, hunks: [dto.hunks[1]] };
+    const { patches } = bridge({
+      hunks: async () => moved,
+      applyPatch: async () => ({ ok: true, applied: 1 }),
+    });
+    const r = await applySelectedLines('/proj', 'f.txt', dto, new Set([lineKey(0, 1)]));
+    expect(r).toEqual({ ok: false, applied: 0, why: 'changed' });
+    expect(patches).toHaveLength(0);
+    // …and a re-read that failed is treated the same way, never as "unchanged"
+    bridge({ hunks: async () => null, applyPatch: async () => ({ ok: true, applied: 1 }) });
+    expect((await applySelectedLines('/proj', 'f.txt', dto, new Set([lineKey(0, 1)]))).why).toBe(
+      'changed'
+    );
+  });
+
+  it('a refused selected-lines apply is not a success either', async () => {
+    bridge({
+      hunks: async () => dto,
+      applyPatch: async () => ipcRefusal('git:applyPatch', 'capability-not-held'),
+    });
+    const r = await applySelectedLines('/proj', 'f.txt', dto, new Set([lineKey(0, 0)]));
+    expect(r.ok).toBe(false);
+    expect(r.applied).toBe(0);
   });
 
   it('⚠️ BOTH HALVES OR NEITHER — a build with one is a button that cannot work', async () => {

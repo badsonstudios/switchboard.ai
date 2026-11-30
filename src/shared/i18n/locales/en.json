@@ -948,6 +948,13 @@
     "hunkNone": "Nothing left to stage in this file",
     "hunkUnreadable": "Couldn't read the parts of this file — {reason}",
     "hunkClose": "Done",
+    "hunkLines": "Pick lines in this part",
+    "hunkLinesIcon": "▸",
+    "hunkLinesOpenIcon": "▾",
+    "linesStage": "{count, plural, one {Stage # line} other {Stage # lines}}",
+    "lineNoEol": "(no line break at the end of the line above)",
+    "linesChanged": "Not staged: the file changed after these lines were shown. The list has been refreshed, so pick the lines again.",
+    "linesNoNewline":"Not staged: the file's last line has no line break at its end, so nothing can be added after it on its own. Pick the changed last line as well.",
     "fetch": "Check the remote for new commits",
     "fetchIcon": "⟳",
     "pull": "Bring {count, plural, one {# commit} other {# commits}} down from the remote",
@@ -2099,6 +2106,7 @@
   "mcp": {
     "title": "MCP servers",
     "forSession": "for {title}",
+    "titleForSession": "MCP servers for {title}",
     "noSession": "Open a session to see the MCP servers it has configured.",
     "loading": "Reading your configuration…",
     "empty": "No MCP servers are configured in this session's files.",
@@ -2615,6 +2623,10 @@
     "noActivate": "Open test windows without taking focus",
     "noActivateNote": "Their windows appear without taking the keyboard from what you are typing in. A {env} variable set in the shell overrides it.",
     "savedIn": "Saved in {file}, which every copy of the project on this computer reads. A {env} variable set in the shell that runs the tests overrides it."
+  },
+  "dialogResize": {
+    "corner": "Drag to resize. Double-click to go back to the usual size.",
+    "edge": "Drag to resize"
   },
   "settings": {
     "title": "Settings",

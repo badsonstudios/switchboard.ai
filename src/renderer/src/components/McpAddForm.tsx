@@ -53,6 +53,10 @@ const field: React.CSSProperties = {
   fontFamily: 'var(--font-mono)',
   fontSize: 11.5,
   inlineSize: '100%',
+  // a flex child's minimum is its content by default, and an input's content
+  // is its default width: without this the field held the row open on a narrow
+  // dialog instead of shrinking (#1630)
+  minInlineSize: 0,
   boxSizing: 'border-box',
 };
 
@@ -144,14 +148,17 @@ export function McpAddForm(props: McpAddFormProps): React.JSX.Element {
   const problemLine = (f: McpFieldError['field']): React.JSX.Element | null => {
     const msg = errorFor(f);
     return msg ? (
-      <div data-mcp-form-error={f} style={{ fontSize: 10.5, color: 'var(--status-crashed-ink)' }}>
+      <div
+        data-mcp-form-error={f}
+        style={{ fontSize: 10.5, color: 'var(--status-crashed-ink)', overflowWrap: 'anywhere' }}
+      >
         {msg}
       </div>
     ) : null;
   };
 
   const row = (label: string, control: React.ReactNode, f?: McpFieldError['field']) => (
-    <label style={{ display: 'grid', gap: 3 }}>
+    <label style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
       <span style={labelStyle}>{label}</span>
       {control}
       {f ? problemLine(f) : null}
@@ -167,6 +174,7 @@ export function McpAddForm(props: McpAddFormProps): React.JSX.Element {
       }}
       style={{
         display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr)',
         gap: 9,
         padding: '12px 14px',
         borderBlockStart: '1px solid var(--border)',
@@ -190,8 +198,9 @@ export function McpAddForm(props: McpAddFormProps): React.JSX.Element {
         'name'
       )}
 
-      <div style={{ display: 'flex', gap: 9 }}>
-        <div style={{ flex: 1 }}>
+      {/* side by side while they fit, stacked on a narrow dialog (#1630) */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9 }}>
+        <div style={{ flex: '1 1 10em', minInlineSize: 0 }}>
           {row(
             t('mcp.form.scope'),
             <select
@@ -208,7 +217,7 @@ export function McpAddForm(props: McpAddFormProps): React.JSX.Element {
             </select>
           )}
         </div>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: '1 1 10em', minInlineSize: 0 }}>
           {row(
             t('mcp.form.transport'),
             <select
@@ -285,7 +294,12 @@ export function McpAddForm(props: McpAddFormProps): React.JSX.Element {
         <div
           data-mcp-form-problem
           role="alert"
-          style={{ fontSize: 11, color: 'var(--status-crashed-ink)', whiteSpace: 'pre-wrap' }}
+          style={{
+            fontSize: 11,
+            color: 'var(--status-crashed-ink)',
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+          }}
         >
           {problem}
         </div>
@@ -323,7 +337,7 @@ function PairEditor(props: {
     props.onChange(props.pairs.map((p, n) => (n === i ? { ...p, ...patch } : p)));
 
   return (
-    <div style={{ display: 'grid', gap: 4 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 4 }}>
       <span style={labelStyle}>{props.label}</span>
       {props.pairs.map((p, i) => (
         // INDEX AS KEY, and here it is the correct choice rather than the lazy

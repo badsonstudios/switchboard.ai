@@ -25,6 +25,7 @@ import {
   listConversations,
   locateConversation,
 } from '../transcripts/paths';
+import { locateFiledConversation } from '../transcripts/locate';
 import { ensureFolderTrusted } from '../sessions/trust';
 import { claudeEvents } from './claude-events';
 import { readClaudeTranscriptEntry } from './claude-transcript';
@@ -332,6 +333,12 @@ export const claudeAdapter: ProviderAdapter = {
     resume: {
       canResume: ({ projectsRoot, folder, nativeSessionId }) =>
         conversationExists(projectsRoot, folder, nativeSessionId),
+      // The card's own conversation, filed under a folder the card does not
+      // know (#1664): moved with its agent into a worktree, say. The CLI's own
+      // `--resume` finds it from anywhere (`spike/findings/1638-…`), so we look
+      // everywhere too before the host falls back to an older conversation.
+      locate: ({ projectsRoot, nativeSessionId }) =>
+        locateFiledConversation(projectsRoot, nativeSessionId)?.folder ?? null,
       // The repair half (#484). Claude's layout puts every conversation for a
       // folder in one directory, so "the one this card lost" is answerable: the
       // newest unclaimed transcript there, since the CLI appends to a

@@ -505,6 +505,31 @@ export interface ResumeCapability {
    * starts fresh, which is how the app behaved before this existed.
    */
   findOrphaned?(query: OrphanQuery): string | null;
+  /**
+   * OPTIONAL. Where is THIS conversation filed, if not under any folder the
+   * host asked `canResume` about? (#1664) Answer the FOLDER whose transcript
+   * directory holds it, or `null`.
+   *
+   * Asked for one of the card's own ids, before the host walks past it to an
+   * older one. Not a guess, unlike `findOrphaned`: the id is exact, so the only
+   * question is where the provider filed it. Claude moves a conversation when
+   * its agent enters or leaves a worktree, and its own `--resume` finds it from
+   * any folder; a host that only asked about the folders it knew used to resume
+   * the conversation BEFORE it instead, which after a `/clear` is the older one.
+   *
+   * The answer is checked with `canResume` before it is used, so it must be a
+   * folder that `canResume` then says yes to. Absent: a conversation that is
+   * not where the card expects it is treated as missing, as before.
+   */
+  locate?(query: LocateQuery): string | null;
+}
+
+/** What the host asks `ResumeCapability.locate` to find (#1664). */
+export interface LocateQuery {
+  /** the transcript root the host resolved for this session start */
+  projectsRoot: string;
+  /** one of the card's own conversation ids */
+  nativeSessionId: string;
 }
 
 /** What the host is asking a provider to look for on a card's behalf (#484). */

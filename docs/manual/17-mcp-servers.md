@@ -22,6 +22,29 @@ below for the ones that don't come from your files. If no session is active, it
 says so rather than showing you an empty list — an empty list would look like
 "you have none", which is a different thing.
 
+## Making the box bigger
+
+The box opens at its usual size, and everything in it fits at that size even on
+a small or zoomed screen. If you want more room:
+
+- **Drag the bottom-right corner** to make it wider and taller at once, or drag
+  the **right edge** or the **bottom edge** for just one direction. The box stays
+  centred, so it grows on both sides as you drag.
+- It won't go smaller than about 420 × 320, or bigger than the window it's in.
+- **It remembers.** The next time you open it, it's the size you left it at.
+- **Double-click the corner** to put it back to its usual size.
+
+At any size:
+
+- **The list scrolls; the top and bottom don't.** The title stays at the top,
+  and **Add server…** and the other buttons along the bottom stay in view however
+  long the list is. The notes about what the list does and doesn't show are at
+  the end of the list.
+- **A long name or command is shortened with "…"** — hover over it to see the
+  whole thing.
+- **When a row is short of room, its buttons move to a line of their own** under
+  the server's name, instead of squeezing the name down to nothing.
+
 ## What you're looking at
 
 ![The MCP servers box, listing two servers from the project file, each waiting for approval](img/mcp-servers.png)

@@ -344,6 +344,19 @@ contract differs in three ways, each deliberate:
   `canResume` is a boolean and cannot distinguish "not on disk" from "could not
   look" — so the contract puts the re-verification of `ownIds` on the adapter,
   which is the only party that can tell those apart.
+- **The walk never passes a conversation that is only filed elsewhere; `resume`
+  gained an optional `locate`** *(#1664, 2026-11-29)*. Walking down the chain
+  is right for a head that never got a turn. It is wrong for a head whose
+  transcript is filed under a folder the card does not know: Claude moves a
+  conversation when its agent enters or leaves a worktree, and its own
+  `--resume` finds one by id from any folder. A host that asked only about the
+  folders it knew walked past such a head and resumed the conversation before
+  it, which after a `/clear` is the older ticket, with nothing on screen to say
+  so (reproduced with the fake CLI). So before the walk moves past an id, it
+  asks `locate` for the folder that id is filed under, checks the answer with
+  `canResume`, and resumes it from there. The start's log line names every id
+  the walk passed over, and each quit logs every card's bound conversation and
+  whether the save landed.
 - **One conversation has exactly one card, and the host — not the adapter —
   decides which** *(#539, 2026-08-19)*. `findOrphaned`'s `claimed` set stops the
   repair CREATING a two-cards-one-conversation state; it cannot undo the pairs
@@ -1385,6 +1398,20 @@ parent's — not into the parent's transcript (corrected 2026-09-15, #807; see
 > was listed for. What shipped is whole-**hunk** staging; **line-level** selection
 > is **#1056**, filed because it was built and then measured putting the *wrong
 > content* in the index while `git apply` accepted the patch.
+>
+> **✅ LINE-LEVEL STAGING SHIPPED (#1056) ON THE MECHANISM THAT ISSUE NAMED:** one
+> zero-context hunk per picked line, applied with `apply --cached --unidiff-zero`
+> (`shared/git-line-patch.ts`), with the index content read back from real git in
+> the tests. On screen it is a ▸ per part in the parts list, tick boxes on the
+> changed lines, and one **Stage N lines** button for picks across the whole
+> file. Two decisions in it: the k-th added line of a block is placed after the
+> k-th removed line (git's pairing, which gives both the issue's example and its
+> mirror), and a selection that would add text after a newline-less last line is
+> refused, because git accepts it and joins the lines. Because a zero-context
+> patch cannot notice that it is stale, the picks are only sent when a fresh read
+> of the diff matches the one they were made on. **Unstaging lines is not
+> offered**: the parts list only reads unstaged changes, and whole-hunk
+> unstaging has no surface either.
 >
 > **Layer 3 — worktree create/merge-back, squash-merge, cross-session conflict
 > warnings — is untouched and still gated on the OQ #9 spike**, as scoped.

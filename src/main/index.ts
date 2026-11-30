@@ -33,6 +33,7 @@ import {
 import { MINIMIZED_IS_REACHABLE, gateUnreachable, unreachableReason } from './window-reach';
 import { rectText, watchMainWindowPlacement } from './window-placement-log';
 import { WorkspaceStore, displayFingerprint } from './workspace/store';
+import { flushAtQuit } from './workspace/quit-flush';
 import os from 'os';
 import { LogSink, createLogger } from './log/logger';
 import { registerBuiltinContributions, registerCustomAi, unregisterCustomAi } from './bootstrap';
@@ -824,6 +825,10 @@ function createWindow(): BrowserWindow {
       return;
     }
     quitConfirmed = true;
+    // Every card's bound conversation, saved and said in the log (#1664) — so
+    // a restart that reopens a card on an older conversation can be told
+    // apart: was the newer binding on disk at quit, or was it not resumed?
+    flushAtQuit(workspace, log.app, 'window-close');
     // Last word on popout geometry (#86). The renderer's own save races the
     // teardown — and dockview's position poll may not have caught the last
     // drag at all — so stamp the live rects over the stored layout here, where
@@ -865,6 +870,12 @@ function createWindow(): BrowserWindow {
       // geometry is a nicety; never let it block a close
       log.app.warn('popout geometry flush failed', { error: errorText(err) });
     }
+  });
+  // Windows shutting down, restarting or signing out (#1664): Electron ends
+  // the process after this with no `close` and no `quit`, so this is the only
+  // chance to put a pending (debounced) save on disk.
+  win.on('session-end', () => {
+    flushAtQuit(workspace, log.app, 'session-end');
   });
   // A window that can no longer answer a permission hold has to say so.
   // Sessions keep running (the PTYs live in main), so anything already parked
@@ -4000,6 +4011,11 @@ app
         .finally(() => setTimeout(() => app.quit(), 0));
     });
     app.on('quit', () => {
+      // The LAST save (#1664). The window's close saved too, but the sessions
+      // were still shutting down then (`will-quit` above waits for them), and
+      // anything they changed since sat in a debounce that an exiting process
+      // never fires: a store save timer is unref'd by design.
+      flushAtQuit(workspace, log.app, 'app-quit');
       // A toast offering Allow for a session that is being torn down is a
       // button that can only disappoint. Take them down with the app.
       permissionToasts.withdrawAll();

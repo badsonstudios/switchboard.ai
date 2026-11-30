@@ -1105,6 +1105,7 @@ describe('the commit box (E24 Git v2 item 13)', () => {
 describe('staging part of a file (E24 Git v2 item 14)', () => {
   let reads: number;
   let applied: string[];
+  let appliedOpts: unknown[];
   let answer: { ok: boolean; reason?: string; applied: number };
   let hunkAnswer: unknown;
   let refreshes: number;
@@ -1142,8 +1143,9 @@ describe('staging part of a file (E24 Git v2 item 14)', () => {
           reads++;
           return hunkAnswer;
         },
-        applyPatch: async (_f: string, patch: string) => {
+        applyPatch: async (_f: string, patch: string, opts?: unknown) => {
           applied.push(patch);
+          appliedOpts.push(opts);
           return answer;
         },
       },
@@ -1184,6 +1186,7 @@ describe('staging part of a file (E24 Git v2 item 14)', () => {
     selected.length = 0;
     reads = 0;
     applied = [];
+    appliedOpts = [];
     refreshes = 0;
     answer = { ok: true, applied: 1 };
     hunkAnswer = dto;
@@ -1295,6 +1298,195 @@ describe('staging part of a file (E24 Git v2 item 14)', () => {
     // a fresh read for the new file rather than the old list left on screen
     expect(reads).toBe(2);
     expect(one('.scm-hunks')?.textContent).toContain('other.ts');
+  });
+
+  // ── picking lines (issue 1056) ──────────────────────────────────────────────
+  const openList = (): Promise<void> =>
+    click(one('.scm-row[data-path="mod.ts"] [data-testid="scm-row-hunks"]'));
+  const openLines = (hunk: number): Promise<void> =>
+    click(all('[data-testid="scm-hunk-lines"]')[hunk]);
+  /** The checkbox of the line whose drawn text is exactly `shown`. */
+  const box = (shown: string): HTMLInputElement | undefined =>
+    all('.scm-line')
+      .find((l) => l.textContent === shown)
+      ?.querySelector<HTMLInputElement>('[data-testid="scm-line-pick"]') ?? undefined;
+
+  it('▸ opens a part to its lines: changed lines get a checkbox, context does not', async () => {
+    await mountHunks(dirty);
+    await openList();
+    expect(one('.scm-hunk-lines')).toBeNull();
+    const toggle = all('[data-testid="scm-hunk-lines"]')[0];
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await openLines(0);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(all('.scm-hunk-lines')).toHaveLength(1);
+    // `-one`, `+ONE` are pickable; ` two` is shown greyed with nothing to tick
+    expect(all('.scm-hunk-lines [data-testid="scm-line-pick"]')).toHaveLength(2);
+    expect(all('.scm-hunk-lines .scm-line-context')).toHaveLength(1);
+    // ⚠️ KEYBOARD: native button and checkboxes, so Tab and Space reach them all
+    expect(toggle.tagName).toBe('BUTTON');
+    expect(box('+ONE')?.type).toBe('checkbox');
+    await openLines(0);
+    expect(one('.scm-hunk-lines')).toBeNull();
+  });
+
+  it('⚠️ THE STAGE BUTTON IS ABSENT UNTIL A LINE IS PICKED, then counts the picks', async () => {
+    await mountHunks(dirty);
+    await openList();
+    await openLines(0);
+    expect(one('[data-testid="scm-lines-stage"]')).toBeNull();
+    await click(box('+ONE'));
+    expect(one('[data-testid="scm-lines-stage"]')?.textContent).toBe('Stage 1 line');
+    await click(box('+ONE'));
+    expect(one('[data-testid="scm-lines-stage"]')).toBeNull();
+  });
+
+  it('⚠️⚠️ PICKS FROM TWO PARTS GO IN ONE ZERO-CONTEXT APPLY, then the list reloads', async () => {
+    await mountHunks(dirty);
+    await openList();
+    await openLines(0);
+    await openLines(1);
+    await click(box('+ONE'));
+    await click(box('-ten'));
+    expect(one('[data-testid="scm-lines-stage"]')?.textContent).toBe('Stage 2 lines');
+    const readsBefore = reads;
+    await click(one('[data-testid="scm-lines-stage"]'));
+    expect(applied).toHaveLength(1);
+    // one hunk per picked line, numbered against the file as patched so far
+    expect(applied[0]).toContain('\n@@ -1,0 +2,1 @@\n+ONE\n');
+    expect(applied[0]).toContain('\n@@ -10,1 +10,0 @@\n-ten\n');
+    // nothing that was not picked, and no context
+    expect(applied[0]).not.toContain('-one');
+    expect(applied[0]).not.toContain('+TEN');
+    expect(applied[0]).not.toContain(' two');
+    expect(appliedOpts[0]).toEqual({ zeroContext: true });
+    // read again BEFORE the apply (is the list still current?) and AFTER it (the
+    // hunks have moved); the groups refreshed; the picks gone with the old list
+    expect(reads).toBe(readsBefore + 2);
+    expect(refreshes).toBe(1);
+    expect(one('[data-testid="scm-lines-stage"]')).toBeNull();
+  });
+
+  it('⚠️⚠️ TWO PRESSES STAGE ONCE — a zero-context patch applied twice is accepted twice', async () => {
+    await mountHunks(dirty);
+    await openList();
+    await openLines(0);
+    await click(box('+ONE'));
+    const stage = one('[data-testid="scm-lines-stage"]');
+    // both in ONE tick, so the second sees the same render as the first
+    await act(async () => {
+      stage?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      stage?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(applied).toHaveLength(1);
+  });
+
+  it('⚠️ THE STAGE BUTTON IS DISABLED UNTIL THE NEW LIST HAS ARRIVED', async () => {
+    await mountHunks(dirty);
+    await openList();
+    await openLines(0);
+    await click(box('+ONE'));
+    // hold the re-read AFTER the apply, and look at the pane in between
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    const bridgeGit = (window as unknown as { switchboard: { git: Record<string, unknown> } })
+      .switchboard.git;
+    let call = 0;
+    bridgeGit.hunks = async () => {
+      reads++;
+      call++;
+      if (call === 2) await held;
+      return hunkAnswer;
+    };
+    await click(one('[data-testid="scm-lines-stage"]'));
+    expect(applied).toHaveLength(1);
+    // the picks are already gone, so there is no button to press again
+    expect(one('[data-testid="scm-lines-stage"]')).toBeNull();
+    // and the boxes cannot be ticked against the list being replaced
+    expect(box('+ONE')?.disabled).toBe(true);
+    await act(async () => release());
+    expect(box('+ONE')?.disabled).toBe(false);
+  });
+
+  it('⚠️⚠️ A LIST THAT WENT STALE IS NOT STAGED FROM: it says so and refreshes', async () => {
+    await mountHunks(dirty);
+    await openList();
+    await openLines(0);
+    await click(box('+ONE'));
+    // something else staged the first part since the list was drawn
+    hunkAnswer = { ...dto, hunks: [dto.hunks[1]] };
+    await click(one('[data-testid="scm-lines-stage"]'));
+    expect(applied).toHaveLength(0);
+    expect(one('.scm-hunks [role="status"]')?.textContent).toContain('changed');
+    // refreshed to the list as it now is
+    expect(all('.scm-hunk')).toHaveLength(1);
+  });
+
+  it('open parts close when a part drops out, so a different part never comes up open', async () => {
+    await mountHunks(dirty);
+    await openList();
+    await openLines(1);
+    expect(all('.scm-hunk-lines')).toHaveLength(1);
+    // staging the first part whole leaves only the second, now at position 0
+    hunkAnswer = { ...dto, hunks: [dto.hunks[1]] };
+    await click(all('.scm-hunk')[0].querySelector('[data-testid="scm-hunk-stage"]'));
+    expect(all('.scm-hunk')).toHaveLength(1);
+    expect(all('.scm-hunk-lines')).toHaveLength(0);
+  });
+
+  it('⚠️ A SELECTION GIT WOULD GET WRONG IS REFUSED ON SCREEN and never sent', async () => {
+    // `b` is the last line and has no newline; adding `c` after it on its own
+    // would glue them (`bc`), which git accepts. Measured, so refused here.
+    hunkAnswer = {
+      header: dto.header,
+      hunks: [
+        {
+          header: '@@ -1,2 +1,3 @@',
+          lines: [' a', '-b', '\\ No newline at end of file', '+B', '+c'],
+          oldStart: 1,
+          oldCount: 2,
+          newStart: 1,
+          newCount: 3,
+        },
+      ],
+    };
+    await mountHunks(dirty);
+    await openList();
+    await openLines(0);
+    // the `\` note is said in words, not as git's raw marker, and has no box
+    expect(text()).not.toContain('No newline');
+    expect(one('.scm-line-note')?.textContent).toContain('no line break');
+    expect(one('.scm-line-note input')).toBeNull();
+    await click(box('+c'));
+    const readsBefore = reads;
+    await click(one('[data-testid="scm-lines-stage"]'));
+    expect(applied).toHaveLength(0);
+    expect(one('.scm-hunks [role="status"]')?.textContent).toContain('no line break');
+    // nothing moved, so nothing re-read — and the pick is kept to add to
+    expect(reads).toBe(readsBefore);
+    expect(box('+c')?.checked).toBe(true);
+  });
+
+  it('a CRLF line is drawn without its carriage return and SENT with it', async () => {
+    hunkAnswer = {
+      header: dto.header,
+      hunks: [
+        {
+          header: '@@ -1,2 +1,2 @@',
+          lines: ['-one\r', '+ONE\r', ' two\r'],
+          oldStart: 1,
+          oldCount: 2,
+          newStart: 1,
+          newCount: 2,
+        },
+      ],
+    };
+    await mountHunks(dirty);
+    await openList();
+    await openLines(0);
+    await click(box('+ONE'));
+    await click(one('[data-testid="scm-lines-stage"]'));
+    expect(applied[0]).toContain('\n+ONE\r\n');
   });
 
   it('⚠️ WITH NO HUNK CHANNELS THE ⊞ IS ABSENT, not dead', async () => {

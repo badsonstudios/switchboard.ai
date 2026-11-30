@@ -18,7 +18,8 @@ import { liveChildren } from '../diagnostics/live-children';
 // them in one file — a guard test that cannot fail without the guard proves
 // nothing, which is the lesson the #776 hostile-driver tests learned the hard way.
 import { guardArgs } from './repo-config-guard';
-import { patchFor } from './git-hunks';
+import { isZeroContext, parseDiff, patchFor } from './git-hunks';
+import { lineKey, selectedLinesPatch } from '../../shared/git-line-patch';
 // `DIFF_BUDGET_MS`'s place in the bus's deadline cascade is pinned in
 // `bus-tools.test.ts`, beside the rest of the cascade.
 import { tempDir } from '../../test-temp-dirs';
@@ -3306,6 +3307,7 @@ describe('GitService partial staging (E24 Git v2 item 14)', () => {
   // wrong, not nearly right — `git-hunks.test.ts` keeps the counter-example and
   // names the mechanism selection actually needs (per-line zero-context hunks).
   // Shipping whole-hunk staging without it is a deliberate scope reduction.
+  // ✅ Issue 1056 shipped that mechanism — see the line-level describe below.
 
   it('⚠️ A PATCH THAT CANNOT APPLY LEAVES THE INDEX BYTE-IDENTICAL, and quotes git', async () => {
     // git's own guarantee rather than ours — but asserted, because the design
@@ -3374,6 +3376,166 @@ describe('GitService partial staging (E24 Git v2 item 14)', () => {
     const r = await svc.applyPatch(dir, patch);
     expect(r.ok, `apply refused: ${r.reason}`).toBe(true);
     expect(fs.existsSync(sentinel)).toBe(false);
+  });
+  // Real git in a child process, several times per case (#512).
+}, 60_000);
+
+// Line-level staging against REAL git (issue 1056).
+//
+// ⚠️⚠️ **THE ASSERTION THAT COUNTS IS THE INDEX'S CONTENT, READ BACK WITH `git show
+// :f.txt`.** The edited-hunk-body attempt for item 14 produced a patch git
+// ACCEPTED and a diff that looked plausible; only reading the staged file back
+// showed `two/ONE/three` where the user picked `ONE/two/three`. Every case here
+// therefore asserts three things: the exact staged bytes, the working tree byte
+// for byte as the user left it, and that the patch went through
+// `--unidiff-zero` (the zero-context path), not the whole-hunk one.
+describe('GitService line-level staging (issue 1056)', () => {
+  /** A committed `base`, with `next` written over it on disk. */
+  function repoWith(base: string, next: string): string {
+    const dir = tempDir('sb-git-lines-');
+    sh(dir, ['init', '-b', 'main']);
+    sh(dir, ['config', 'user.email', 'l@test']);
+    sh(dir, ['config', 'user.name', 'Line Tester']);
+    sh(dir, ['config', 'commit.gpgsign', 'false']);
+    // the fixture states its line endings rather than inheriting the machine's
+    sh(dir, ['config', 'core.autocrlf', 'false']);
+    fs.writeFileSync(path.join(dir, 'f.txt'), base);
+    sh(dir, ['add', '.']);
+    sh(dir, ['-c', 'core.hooksPath=', 'commit', '-m', 'base']);
+    fs.writeFileSync(path.join(dir, 'f.txt'), next);
+    return dir;
+  }
+
+  const staged = (dir: string): string =>
+    execFileSync('git', ['show', ':f.txt'], { cwd: dir, encoding: 'utf8' });
+
+  /**
+   * Read the real hunks, pick lines by their exact text, stage them, and return
+   * what the index then holds. Asserts the working tree is untouched on the way.
+   */
+  async function stageLines(base: string, next: string, ...texts: string[]): Promise<string> {
+    const dir = repoWith(base, next);
+    const h = await svc.hunks(dir, 'f.txt');
+    expect(h.unreadable).toBeUndefined();
+    const diff = { header: h.header ?? [], hunks: h.hunks };
+    const sel = new Set<string>();
+    for (const t of texts) {
+      const at: string[] = [];
+      h.hunks.forEach((hunk, hi) =>
+        hunk.lines.forEach((l, li) => {
+          if (l === t) at.push(lineKey(hi, li));
+        })
+      );
+      expect(at, `${JSON.stringify(t)} must name exactly one line`).toHaveLength(1);
+      sel.add(at[0]);
+    }
+    const r = selectedLinesPatch(diff, sel);
+    if (!r.ok) throw new Error(`the synthesiser refused: ${r.why}`);
+    // the patch really is the zero-context kind, so the flag is honest
+    expect(isZeroContext(parseDiff(r.patch).hunks)).toBe(true);
+    const applied = await svc.applyPatch(dir, r.patch, { zeroContext: true });
+    expect(applied, `git refused: ${applied.reason}`).toEqual({ ok: true, applied: 1 });
+    // ⚠️ THE WORKING TREE, BYTE FOR BYTE — the safety story item 14 rests on
+    expect(fs.readFileSync(path.join(dir, 'f.txt'), 'utf8')).toBe(next);
+    return staged(dir);
+  }
+
+  it('⚠️⚠️ THE ISSUE’S EXAMPLE: delete `one` + add `ONE` stages ONE/two/three', async () => {
+    // The exact selection the edited-body algorithm staged as `two/ONE/three`.
+    expect(
+      await stageLines('one\ntwo\nthree\n', 'ONE\nTWO\nthree\n', '-one', '+ONE')
+    ).toBe('ONE\ntwo\nthree\n');
+  });
+
+  it('⚠️⚠️ AND ITS MIRROR: the SECOND change of the block stages one/TWO/three', async () => {
+    expect(
+      await stageLines('one\ntwo\nthree\n', 'ONE\nTWO\nthree\n', '-two', '+TWO')
+    ).toBe('one\nTWO\nthree\n');
+  });
+
+  it('picking every line stages exactly what whole-hunk staging would', async () => {
+    expect(
+      await stageLines('one\ntwo\nthree\n', 'ONE\nTWO\nthree\n', '-one', '-two', '+ONE', '+TWO')
+    ).toBe('ONE\nTWO\nthree\n');
+  });
+
+  it('⚠️ TWO HUNKS IN ONE ACTION, with the first moving the second’s line numbers', async () => {
+    // Hunk 1 gains a line (only the addition is picked, `one` is kept), so every
+    // new-side number in hunk 2 is one higher. Measured: ignore that and the
+    // second line lands a row away from where it was picked, and git says nothing.
+    const base = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n';
+    const next = 'ONE\nONE-B\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN\n';
+    expect(await stageLines(base, next, '+ONE-B', '-ten', '+TEN')).toBe(
+      'one\nONE-B\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN\n'
+    );
+    // ⚠️ the case where an untracked number really lands wrong: with `ten` KEPT,
+    // `TEN` belongs after it, and a number that forgot `ONE-B` puts it before
+    expect(await stageLines(base, next, '+ONE-B', '+TEN')).toBe(
+      'one\nONE-B\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\nTEN\n'
+    );
+  });
+
+  it('a PURE ADDITION: one of two added lines', async () => {
+    expect(await stageLines('a\nb\nc\n', 'a\nX\nY\nb\nc\n', '+Y')).toBe('a\nY\nb\nc\n');
+  });
+
+  it('⚠️⚠️ TWO LINES ADDED ABOVE LINE 1 keep their order (found in review)', async () => {
+    // As two `@@ -0,0` hunks, git pinned both to the top and staged `b a c`.
+    expect(await stageLines('c\n', 'a\nb\nc\n', '+a', '+b')).toBe('a\nb\nc\n');
+    // …and into a file that was EMPTY in the index, the other `-0,0` shape
+    expect(await stageLines('', 'a\nb\nz\n', '+a', '+b')).toBe('a\nb\n');
+  });
+
+  it('a PURE DELETION: one of two removed lines', async () => {
+    expect(await stageLines('a\nb\nc\nd\n', 'a\nd\n', '-c')).toBe('a\nb\nd\n');
+  });
+
+  it('⚠️ NO TRAILING NEWLINE, before: replacing the newline-less last line', async () => {
+    // `b` has no newline in the index; the user's `B` does, and so does `c`.
+    expect(await stageLines('a\nb', 'a\nB\nc\n', '-b', '+B')).toBe('a\nB\n');
+  });
+
+  it('⚠️ NO TRAILING NEWLINE, after: staging the new newline-less last line', async () => {
+    expect(await stageLines('a\nb\nc\n', 'a\nb\nC', '-c', '+C')).toBe('a\nb\nC');
+    // …and appended with the old last line kept, it is still last
+    expect(await stageLines('a\nb\nc\n', 'a\nb\nC', '+C')).toBe('a\nb\nc\nC');
+  });
+
+  it('⚠️ A SELECTION GIT WOULD GET WRONG IS NEVER SENT, and the index stays as it was', async () => {
+    // Measured: adding `c` after a kept newline-less `b` is ACCEPTED by git and
+    // stages `a\nbc\n`. The synthesiser refuses it before git is involved.
+    const dir = repoWith('a\nb', 'a\nB\nc\n');
+    const h = await svc.hunks(dir, 'f.txt');
+    const body = h.hunks[0].lines;
+    const r = selectedLinesPatch(
+      { header: h.header ?? [], hunks: h.hunks },
+      new Set([lineKey(0, body.indexOf('+c'))])
+    );
+    expect(r).toEqual({ ok: false, why: 'no-newline' });
+    expect(staged(dir)).toBe('a\nb');
+  });
+
+  it('⚠️ A CRLF FILE keeps its carriage returns in the index', async () => {
+    expect(
+      await stageLines(
+        'one\r\ntwo\r\nthree\r\n',
+        'ONE\r\nTWO\r\nthree\r\n',
+        '-one\r',
+        '+ONE\r'
+      )
+    ).toBe('ONE\r\ntwo\r\nthree\r\n');
+  });
+
+  it('⚠️ `zeroContext` ON A PATCH WITH CONTEXT IS REFUSED, and the index is untouched', async () => {
+    // `--unidiff-zero` switches off the check that keeps a whole-hunk patch in the
+    // right place, so asking for it with one is a mistake the service catches.
+    const dir = repoWith('one\ntwo\nthree\n', 'ONE\ntwo\nthree\n');
+    const h = await svc.hunks(dir, 'f.txt');
+    const whole = patchFor({ header: h.header ?? [], hunks: h.hunks }, [h.hunks[0]]);
+    const r = await svc.applyPatch(dir, whole, { zeroContext: true });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toContain('without context');
+    expect(staged(dir)).toBe('one\ntwo\nthree\n');
   });
   // Real git in a child process, several times per case (#512).
 }, 60_000);
