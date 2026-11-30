@@ -19,6 +19,7 @@
 // gone.
 import { DOC_DECORATION, stripDecorationNamespace } from './decoration-guard';
 import { TASK_GLYPH } from './markdown';
+import { linkCodeWebAddresses } from './markdown-links';
 import { docImageMime, docImageUrl } from '../../../shared/doc-image';
 
 export interface OutlineEntry {
@@ -536,6 +537,10 @@ export function decorateDocument(
   // throws we still want the fetching elements gone.
   decorateImages(content, labels, classifyHref);
   stripMedia(content, labels);
+  // A web address in code type becomes a link (#1665) BEFORE the link pass, so
+  // that pass disarms and classifies it exactly like any other: the href goes,
+  // `data-doc-link="external"` stays, and the viewer's own handler opens it.
+  linkCodeWebAddresses(content);
   decorateLinks(content, classifyHref);
   const outline = decorateHeadings(content);
   decorateCodeFences(content, labels);

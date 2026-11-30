@@ -150,6 +150,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   where *one* was. Works from the keyboard. One case is refused with a message:
   adding a line after a last line that has no line break at its end, which git
   would join into one line.
+- **A web address the AI writes in code type is now a link.** When a session
+  tells you something like "the preview is at `http://localhost:5173`", click
+  the address and it opens in your normal web browser, the same way any link
+  in an answer does. It keeps its code look, the arrow keys in the
+  conversation reach it, and Enter opens it. Only a code span that is nothing
+  but one `http` or `https` address counts: a command such as
+  `curl http://localhost:3000`, anything in a code block, and an address with
+  a full stop or comma inside the code type all stay plain code. The document
+  viewer does the same.
 
 ### Changed
 

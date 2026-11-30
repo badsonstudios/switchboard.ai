@@ -2509,19 +2509,24 @@ mark[data-feed-match-current] {
  * machine, drawn as a link. Underlined, because a code span or a word in a
  * sentence otherwise gives no sign that it does anything. The working INK, for
  * the reason `.feed-md a` gives above. */
+/* And a web address the AI wrote in code type (#1665): the same affordance,
+ * because to a reader it is the same thing, a code span that does something. */
 .feed-md .feed-path,
-.feed-md a[data-feed-path] {
+.feed-md a[data-feed-path],
+.feed-md a[data-feed-web-address] {
   color: var(--status-working-ink);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
   cursor: pointer;
 }
-.feed-md .feed-path code {
+.feed-md .feed-path code,
+.feed-md a[data-feed-web-address] code {
   color: inherit;
 }
 .feed-md .feed-path:focus-visible,
-.feed-md a[data-feed-path]:focus-visible {
+.feed-md a[data-feed-path]:focus-visible,
+.feed-md a[data-feed-web-address]:focus-visible {
   outline: 2px solid var(--status-working-ink);
   outline-offset: 1px;
   border-radius: 2px;

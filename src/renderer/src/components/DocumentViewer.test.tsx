@@ -364,6 +364,28 @@ describe('links inside a rendered document', () => {
     expect(calls).toEqual([{ what: 'openExternal', arg: 'https://example.test/a' }]);
   });
 
+  it('a web address in code type is a link too: click and Enter open it; a command and a fence do not (#1665)', async () => {
+    answer = () =>
+      ok('Preview at `http://localhost:5173/`.\n\nRun `curl http://localhost:5173/`.\n\n```\nhttp://localhost:9999/\n```\n');
+    await mount('/p/NOTES.md');
+    const links = [...host.querySelectorAll('[data-doc-link="external"]')];
+    expect(links.map((a) => a.textContent)).toEqual(['http://localhost:5173/']);
+    // still code type, and the same affordances as every link the viewer draws
+    expect(links[0].querySelector('code')?.textContent).toBe('http://localhost:5173/');
+    expect(links[0].getAttribute('role')).toBe('link');
+    expect(links[0].hasAttribute('href')).toBe(false);
+    await click(links[0]);
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    await act(async () => {
+      links[0].dispatchEvent(enter);
+    });
+    expect(enter.defaultPrevented).toBe(true);
+    expect(calls).toEqual([
+      { what: 'openExternal', arg: 'http://localhost:5173/' },
+      { what: 'openExternal', arg: 'http://localhost:5173/' },
+    ]);
+  });
+
   it('a same-document #fragment SCROLLS — it does not go to the browser (#527)', async () => {
     // The decision, pinned: the viewer and the conversation answer a bare
     // `#fragment` differently ON PURPOSE. A document has headings with ids to

@@ -44,7 +44,7 @@ import { useFeedSurface } from '../lib/feed-surface';
 import { FEED_THUMB_HEIGHT, FEED_THUMB_WIDTH, feedPictureUrl } from '../../../shared/feed-picture';
 import { Markdown } from '../lib/markdown';
 import { handleMarkdownLinkClick, openExternalBridge } from '../lib/markdown-links';
-import { FEED_PATH_ATTR, FEED_PATH_KIND_ATTR, type FeedPathLabels } from '../lib/feed-paths';
+import { FEED_PATH_ATTR, FEED_PATH_KIND_ATTR, FEED_WEB_ADDRESS_ATTR, type FeedPathLabels } from '../lib/feed-paths';
 import {
   askKinds,
   knownKind,
@@ -188,6 +188,12 @@ function usePathLabels(): FeedPathLabels {
     }),
     [t]
   );
+}
+
+/** The title on a web address the AI wrote in code type (#1665), memoised like the rest. */
+function useWebAddressTitle(): { title: (url: string) => string } {
+  const { t } = useTranslation();
+  return React.useMemo(() => ({ title: (url: string) => t('feedView.webAddressOpen', { url }) }), [t]);
 }
 
 /**
@@ -1903,6 +1909,10 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
   // named the path and no others (how `pages` re-decorates, above).
   const pathLabels = usePathLabels();
   const linkable = b.kind === 'assistant' && !streaming && !!folder;
+  // A WEB ADDRESS in code type (#1665): a finished reply from the AI, and
+  // nothing else. It needs no folder, so it is not tied to `linkable`.
+  const webTitle = useWebAddressTitle();
+  const webAddresses = b.kind === 'assistant' && !streaming ? webTitle : undefined;
   const namedPaths = React.useRef<readonly string[]>([]);
   const linkKey = React.useSyncExternalStore(subscribeLinkPaths, () =>
     linkable ? linkPathsKey(namedPaths.current) : ''
@@ -1926,9 +1936,10 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
                 },
               }
             : undefined,
+        webAddresses,
       });
     },
-    [labels, streaming, imageLabels, folder, named, at, linkable, pathLabels, linkKey]
+    [labels, streaming, imageLabels, folder, named, at, linkable, pathLabels, linkKey, webAddresses]
   );
   const onClick = React.useCallback(
     (e: React.MouseEvent<HTMLDivElement>): void => {
@@ -1986,8 +1997,24 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
   // Enter on a path the AI wrote (#1611). It is a `role="link"` span, which
   // the browser does not activate; an `<a href>` it does, and that click is
   // answered above, so this stands down for one.
+  //
+  // Enter on a web address in code type (#1665) is answered HERE too, through
+  // the same handler a click on any link in a reply goes to, rather than left
+  // to the browser's own Enter-on-a-link click: that handler prevents the
+  // keystroke first, so the address opens once, from this line, and the
+  // walk's Enter does the same thing in every window and in a test.
   const onKeyDown = React.useCallback((e: React.KeyboardEvent<HTMLDivElement>): void => {
     if (e.key !== 'Enter') return;
+    const web = (e.target as Element | null)?.closest?.(`a[${FEED_WEB_ADDRESS_ATTR}]`);
+    if (web) {
+      // a held-down Enter auto-repeats: one browser tab, not one per repeat
+      if (e.repeat) {
+        e.preventDefault();
+        return;
+      }
+      void handleMarkdownLinkClick(e, { openExternal: openExternalBridge() });
+      return;
+    }
     const named = (e.target as Element | null)?.closest?.<HTMLElement>(`[${FEED_PATH_ATTR}]`);
     if (!named || named.nodeName === 'A') return;
     e.preventDefault();
