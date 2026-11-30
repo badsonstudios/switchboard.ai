@@ -562,6 +562,25 @@ where you left them, and each one picks up its conversation the first time you
 look at it — you'll see "Resuming…" briefly, and the full history appears in
 the Session tab.
 
+It is always the conversation you were **last** in. If you ran `/clear` and
+started something new before you quit, the card reopens on the new
+conversation, not the one before the clear. That holds even when Claude has
+since moved the conversation's file somewhere else, for example into a
+worktree it went into by itself.
+
+The one exception: if you ran `/clear` and then quit **without sending
+anything**, the new conversation never really started, because Claude only
+saves a conversation once it has had a turn. The card then reopens on the
+conversation before the clear. Run `/clear` again if you want a fresh one.
+
+If a card ever does come back on the wrong conversation, the newer one is
+not lost. Click **🕘** in the card header to find it and switch back (see
+[Opening a conversation you had before](#opening-a-conversation-you-had-before);
+if Claude moved it into a worktree, switch the list to **All projects**). Then use
+**Help ▸ Report a problem…** soon after, so the log bundle still covers that
+restart. The log records which conversation each card was on when the app
+quit, and which one it reopened.
+
 A **suspended** session is one whose pop-out window you closed. The card stays,
 with a **Resume** button. Nothing is lost.
 

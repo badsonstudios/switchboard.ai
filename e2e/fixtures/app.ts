@@ -1916,6 +1916,8 @@ export interface PersistedWorkspaceFile {
   sessions?: Array<{
     id?: string;
     nativeSessionId?: string;
+    /** the ids before it, newest first (#484; #1664 pins it after a `/clear`) */
+    nativeSessionLineage?: string[];
     transport?: string;
     taskLabel?: string;
     /** the persistent group the card belongs to (E12), absent when ungrouped */

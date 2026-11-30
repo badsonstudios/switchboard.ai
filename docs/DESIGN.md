@@ -344,6 +344,19 @@ contract differs in three ways, each deliberate:
   `canResume` is a boolean and cannot distinguish "not on disk" from "could not
   look" — so the contract puts the re-verification of `ownIds` on the adapter,
   which is the only party that can tell those apart.
+- **The walk never passes a conversation that is only filed elsewhere; `resume`
+  gained an optional `locate`** *(#1664, 2026-11-29)*. Walking down the chain
+  is right for a head that never got a turn. It is wrong for a head whose
+  transcript is filed under a folder the card does not know: Claude moves a
+  conversation when its agent enters or leaves a worktree, and its own
+  `--resume` finds one by id from any folder. A host that asked only about the
+  folders it knew walked past such a head and resumed the conversation before
+  it, which after a `/clear` is the older ticket, with nothing on screen to say
+  so (reproduced with the fake CLI). So before the walk moves past an id, it
+  asks `locate` for the folder that id is filed under, checks the answer with
+  `canResume`, and resumes it from there. The start's log line names every id
+  the walk passed over, and each quit logs every card's bound conversation and
+  whether the save landed.
 - **One conversation has exactly one card, and the host — not the adapter —
   decides which** *(#539, 2026-08-19)*. `findOrphaned`'s `claimed` set stops the
   repair CREATING a two-cards-one-conversation state; it cannot undo the pairs
