@@ -138,7 +138,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ---
 
-## 0.8.145 — unreleased
+## 0.8.146 — unreleased
+
+## 0.8.145 — 2026-11-30
 
 ### Added
 
