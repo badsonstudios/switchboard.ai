@@ -2057,3 +2057,72 @@ describe('authControls — the sign-in rule', () => {
     }
   );
 });
+
+describe('it can be resized, and nothing in it clips (#1630)', () => {
+  it('draws the shared resize handles, starts at its usual size, and scrolls only its body', async () => {
+    useStatus(ok([runtimeServer({ name: 'sentry' })]));
+    await mount();
+    const dialog = host.querySelector<HTMLElement>('[data-testid="mcp-manager"]')!;
+    for (const edge of ['right', 'bottom', 'corner']) {
+      expect(dialog.querySelector(`[data-dialog-resize="${edge}"]`), edge).not.toBeNull();
+    }
+    expect(dialog.style.inlineSize).toBe('min(560px, 94vw)');
+    expect(dialog.style.maxBlockSize).toBe('80vh');
+    const body = dialog.querySelector<HTMLElement>('[data-mcp-body]')!;
+    expect(body.style.overflow).toBe('auto');
+    // the rows scroll; the header and the action bar do not
+    expect(body.querySelector('[data-mcp-server="sentry"]')).not.toBeNull();
+    const add = button('Add server…');
+    expect(add).not.toBeNull();
+    expect(body.contains(add)).toBe(false);
+    expect(dialog.querySelector('[data-mcp-footer]')).not.toBeNull();
+  });
+
+  it("a row's buttons sit in one wrapping group after the status word, which stays the name block's neighbour", async () => {
+    useStatus(
+      ok([runtimeServer({ name: 'linear', transport: 'http', status: 'needs-auth', readOnly: false })])
+    );
+    await mount();
+    const row = host.querySelector<HTMLElement>('[data-mcp-server="linear"]')!;
+    expect(row.style.flexWrap).toBe('wrap');
+    const nameBlock = row.querySelector('[data-mcp-name]')!.parentElement!;
+    const status = nameBlock.nextElementSibling as HTMLElement;
+    expect(status.textContent).toBe('needs sign-in');
+    const actions = row.querySelector<HTMLElement>('[data-mcp-actions]')!;
+    expect(status.nextElementSibling).toBe(actions);
+    expect(actions.style.flexWrap).toBe('wrap');
+    expect(Array.from(actions.querySelectorAll('button')).map((b) => b.textContent)).toContain('Sign in');
+  });
+
+  it('the scroll keys reach the body while the dialog itself has focus, and only then', async () => {
+    useStatus(ok([runtimeServer({ name: 'sentry' })]));
+    await mount();
+    const dialog = host.querySelector<HTMLElement>('[data-testid="mcp-manager"]')!;
+    const key = (target: HTMLElement, k: string): boolean => {
+      const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
+      act(() => {
+        target.dispatchEvent(ev);
+      });
+      return ev.defaultPrevented;
+    };
+    expect(key(dialog, 'PageDown')).toBe(true);
+    expect(key(dialog, 'End')).toBe(true);
+    expect(key(dialog, 'a')).toBe(false);
+    // from a button, the keys keep their own meaning
+    expect(key(button('Add server…')!, 'ArrowDown')).toBe(false);
+  });
+
+  it('puts the whole command line in a tooltip, since the row clips it to one line', async () => {
+    const args = ['-y', '@modelcontextprotocol/server-filesystem', 'C:/a/very/long/path/that/will/not/fit'];
+    listAnswer = (folder) => ({
+      folder,
+      servers: [server({ name: 'files', target: 'npx', args })],
+      unreadable: [],
+    });
+    await mount('C:/p/acme', null);
+    const row = host.querySelector<HTMLElement>('[data-mcp-server="files"]')!;
+    const full = ['npx', ...args].join(' ');
+    const line = Array.from(row.querySelectorAll<HTMLElement>('div')).find((d) => d.textContent === full)!;
+    expect(line.title).toBe(full);
+  });
+});
