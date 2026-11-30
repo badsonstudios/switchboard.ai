@@ -7,11 +7,13 @@
 // `clean` destroys an untracked file for good; staging a hunk is undoable by
 // pressing the same button again.
 //
-// ⚠️ **AND LINE-LEVEL SELECTION IS NOT HERE.** It is filed as its own issue,
-// because the obvious implementation was built and demonstrated to put the WRONG
-// CONTENT in the index while `git apply` accepted the patch. `main/git/git-hunks.ts`
-// carries the counter-example and names the mechanism it needs.
+// ⚠️ **LINE-LEVEL SELECTION (issue 1056) IS ONE ZERO-CONTEXT HUNK PER PICKED LINE,
+// built by `shared/git-line-patch.ts`.** The obvious implementation — editing the
+// hunk body — was built for item 14 and demonstrated to put the WRONG CONTENT in
+// the index while `git apply` accepted the patch; `main/git/git-hunks.ts` carries
+// that counter-example.
 import { answered } from '../../../shared/ipc/refusal';
+import { type LineSelection, selectedLinesPatch } from '../../../shared/git-line-patch';
 import type { WriteOutcome } from './git-write';
 
 /** One hunk, as main parsed it. The shape mirrors `Hunk` in the service. */
@@ -104,6 +106,60 @@ export async function applyOneHunk(
   } catch {
     return { ok: false, applied: 0, reason: 'switchboard could not reach git' };
   }
+}
+
+/**
+ * Stage exactly the picked lines of one file, across any of its hunks, in ONE
+ * apply (issue 1056).
+ *
+ * ⚠️ **ONE PATCH FOR THE WHOLE SELECTION, NOT ONE PER HUNK.** Each picked line
+ * moves the line numbers of every pick after it in the file, and the synthesiser
+ * tracks that across hunks; applying hunk by hunk would need a re-read between
+ * each, and a failure half-way would leave half a selection staged.
+ *
+ * A selection the synthesiser refuses never reaches git, and comes back as a
+ * `why` the caller words — so the index is untouched and the user is told.
+ *
+ * ⚠️ **AND THE DIFF IS READ AGAIN FIRST, because a zero-context patch cannot
+ * notice that it is stale** (review). A whole-hunk patch carries context, so if
+ * the index moved under it git refuses. These hunks carry none: if something
+ * else staged part of the file — the row's ＋, an agent's `git add`, a terminal —
+ * since the lines were drawn, every line number is off and git would put the
+ * picks wherever those numbers now point. So the picks are only sent if the diff
+ * is exactly the one they were made on; otherwise `why: 'changed'`.
+ */
+export async function applySelectedLines(
+  folder: string,
+  file: string,
+  dto: HunksDto,
+  selection: LineSelection
+): Promise<WriteOutcome & { why?: 'nothing-picked' | 'no-newline' | 'changed' }> {
+  const fn = bridge()?.applyPatch;
+  if (typeof fn !== 'function' || !folder) {
+    return { ok: false, applied: 0, reason: 'this build of switchboard cannot stage part of a file' };
+  }
+  const built = selectedLinesPatch({ header: dto.header ?? [], hunks: dto.hunks }, selection);
+  if (!built.ok) return { ok: false, applied: 0, why: built.why };
+  const fresh = await readHunks(folder, file);
+  if (fresh === null || fresh.unreadable !== undefined || diffKey(fresh) !== diffKey(dto)) {
+    return { ok: false, applied: 0, why: 'changed' };
+  }
+  try {
+    const out = answered(await fn(folder, built.patch, { zeroContext: true })) as
+      | WriteOutcome
+      | undefined;
+    if (!out || typeof out.ok !== 'boolean') {
+      return { ok: false, applied: 0, reason: 'switchboard was not allowed to do that' };
+    }
+    return out;
+  } catch {
+    return { ok: false, applied: 0, reason: 'switchboard could not reach git' };
+  }
+}
+
+/** Everything a pick's position depends on, as one comparable string. */
+function diffKey(dto: HunksDto): string {
+  return JSON.stringify([dto.header ?? [], dto.hunks.map((h) => [h.header, h.lines])]);
 }
 
 /**

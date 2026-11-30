@@ -18,13 +18,12 @@
 //  4. **No `index ..` line is needed** in a synthesised patch; the `diff --git`
 //     and `---`/`+++` lines are enough.
 //
-// ⚠️ **WHAT THIS ITEM SHIPS, AND WHAT IT DOES NOT.** Whole-hunk staging and
+// ⚠️ **WHAT THIS FILE DOES, AND WHAT IT DOES NOT.** Whole-hunk staging and
 // unstaging, both measured against real git. **Line-level selection is NOT
-// here** — it was built, it applied cleanly, and it put the WRONG CONTENT in the
-// user's index. The counter-example, and the different mechanism selection
-// actually needs, are recorded in full further down this file. That is a
-// deliberate scope reduction: a partial-staging feature that silently stages the
-// wrong lines is worse than one that only does whole hunks.
+// here** — an edited-hunk-body version was built for item 14, applied cleanly,
+// and put the WRONG CONTENT in the user's index. The counter-example is recorded
+// further down this file; the mechanism that replaced it (one zero-context hunk
+// per picked line, issue 1056) lives in `shared/git-line-patch.ts`.
 import { safeGitPath } from './git-paths';
 
 /** One hunk of a unified diff, exactly as git wrote it. */
@@ -172,11 +171,12 @@ export function patchFor(parsed: ParsedDiff, hunks: readonly Hunk[]): string {
 // `@@ -M,0 +M,1 @@` for an addition — and `--unidiff-zero` is what lets apply
 // accept them. Editing hunk bodies was the wrong approach, not a near-miss.
 //
-// So this item ships **whole-hunk staging**, which is screen 8's headline, is
-// measured correct, and cannot put anything unexpected in the index. **Line-level
-// selection is filed with the mechanism named** rather than shipped on an
-// algorithm that has been demonstrated to lie. The conditional in `applyArgs`
-// stays, because whole-hunk patches genuinely should keep their context check.
+// So item 14 shipped **whole-hunk staging** only, and line-level selection was
+// filed with the mechanism named. ✅ **It shipped in issue 1056 on that
+// mechanism**: `shared/git-line-patch.ts`, measured against real git with the
+// index CONTENT read back (`git-service.test.ts`). The conditional in `applyArgs`
+// stays, because whole-hunk patches genuinely should keep their context check —
+// and `GitService.applyPatch` now refuses `zeroContext` for a patch that has any.
 
 /** Does this patch carry no context at all? */
 export function isZeroContext(hunks: readonly Hunk[]): boolean {
@@ -192,10 +192,10 @@ export function isZeroContext(hunks: readonly Hunk[]): boolean {
  *
  * ⚠️ **AND `--unidiff-zero` ONLY WHEN THE PATCH REALLY HAS NO CONTEXT.** The
  * design record's §4 line passes it always; it disables apply's context check,
- * which a zero-context patch (line-level selection) cannot pass and which is the
- * main thing protecting a whole-hunk patch from applying in the wrong place. So it
- * is conditional, which is strictly safer than the literal wording and is recorded
- * here as a deliberate deviation rather than an oversight.
+ * which a zero-context patch (line-level selection, issue 1056) cannot pass and
+ * which is the main thing protecting a whole-hunk patch from applying in the wrong
+ * place. So it is conditional, and `GitService.applyPatch` refuses the flag for a
+ * patch that carries context.
  */
 export function applyArgs(opts: { reverse?: boolean; zeroContext?: boolean } = {}): string[] {
   const args = ['apply', '--cached'];

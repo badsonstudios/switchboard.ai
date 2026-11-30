@@ -61,10 +61,12 @@ import {
   type HunkDto,
   type HunksDto,
   applyOneHunk,
+  applySelectedLines,
   canStageHunks,
   hunkLabel,
   readHunks,
 } from '../lib/git-hunks';
+import { isPickable, lineKey } from '../../../shared/git-line-patch';
 import {
   canSync,
   fetchRemote,
@@ -1680,10 +1682,27 @@ function HunkList(props: {
    * by staging a hunk while the previous read is still in flight.
    */
   const round = React.useRef(0);
+  /**
+   * Line picking (issue 1056): which hunks have their lines shown, and which
+   * lines are picked, as `lineKey(hunk, line)`.
+   *
+   * ⚠️ **THE PICKS ARE CLEARED WHENEVER A NEW LIST ARRIVES.** They are positions
+   * in THIS read of the diff; after any staging the hunks have moved, and a pick
+   * kept across the re-read would point at whatever line now sits where the old
+   * one was. Which hunks are OPEN is kept — that only decides what is drawn.
+   */
+  const [openHunks, setOpenHunks] = React.useState<ReadonlySet<number>>(new Set());
+  const [picked, setPicked] = React.useState<ReadonlySet<string>>(new Set());
+  /**
+   * How many hunks the last list had. Open parts are remembered by POSITION, so
+   * when a part drops out (fully staged) the positions shift and a different
+   * part would come up open — in that case they are all closed instead.
+   */
+  const shownCount = React.useRef<number | null>(null);
 
-  const reload = React.useCallback(() => {
+  const reload = React.useCallback((): Promise<void> => {
     const mine = ++round.current;
-    void readHunks(props.folder, props.path).then((next) => {
+    return readHunks(props.folder, props.path).then((next) => {
       if (round.current !== mine) return;
       // `null` is "we learned nothing", which is NOT "no hunks" — a file with
       // nothing unstaged really has an empty list, and drawing the same thing for
@@ -1692,12 +1711,17 @@ function HunkList(props: {
       else {
         setReadFailed(next.unreadable ? t('scm.hunkUnreadable', { reason: next.unreadable }) : null);
         setDto(next);
+        setPicked(new Set());
+        if (shownCount.current !== null && shownCount.current !== next.hunks.length) {
+          setOpenHunks(new Set());
+        }
+        shownCount.current = next.hunks.length;
       }
     });
   }, [props.folder, props.path, t]);
 
   React.useEffect(() => {
-    reload();
+    void reload();
     return () => {
       ++round.current;
     };
@@ -1713,9 +1737,71 @@ function HunkList(props: {
     // a list left as it was would offer to stage a hunk that no longer exists at
     // those line numbers — and that patch would be refused, or worse applied
     // somewhere else.
-    reload();
+    void reload();
     props.onChanged();
   };
+
+  /**
+   * Stage the picked lines — from any number of this file's hunks, in ONE apply.
+   *
+   * ⚠️ A selection the synthesiser refuses (a line that would land after a last
+   * line with no newline, which git accepts and gets wrong) never reaches git, so
+   * there is nothing to reload: the index has not moved, and the picks stay so
+   * the user can add the line next to it instead of starting again.
+   *
+   * ⚠️⚠️ **BUSY UNTIL THE NEW LIST HAS ARRIVED, AND THE PICKS CLEARED AT ONCE**
+   * (review). Item 14's ＋ goes un-busy before its reload, and that is safe there:
+   * a whole-hunk patch applied twice is refused by its own context. A
+   * zero-context patch is not — measured, the same insertion applied twice is
+   * accepted twice. So a second press between the apply and the re-read would
+   * stage the same lines again; nothing here can be pressed until the list the
+   * picks belonged to has been replaced.
+   */
+  const linesInFlight = React.useRef(false);
+  const stageLines = async (): Promise<void> => {
+    // the ref as well as the state: two presses in one tick both see the old
+    // `busy`, and only a ref is already true for the second
+    if (!dto || busy || linesInFlight.current || picked.size === 0) return;
+    linesInFlight.current = true;
+    setBusy(true);
+    try {
+      await stageLinesNow(dto);
+    } finally {
+      linesInFlight.current = false;
+      setBusy(false);
+    }
+  };
+  const stageLinesNow = async (current: HunksDto): Promise<void> => {
+    const outcome = await applySelectedLines(props.folder, props.path, current, picked);
+    if (outcome.why === 'no-newline' || outcome.why === 'nothing-picked') {
+      setApplyFailed(outcome.why === 'no-newline' ? t('scm.linesNoNewline') : null);
+      return;
+    }
+    setPicked(new Set());
+    setApplyFailed(
+      outcome.why === 'changed' ? t('scm.linesChanged') : outcome.ok ? null : (outcome.reason ?? null)
+    );
+    // RELOADED EITHER WAY, for item 14's reason: the hunks have moved (or, for
+    // `changed`, had already moved under the list).
+    props.onChanged();
+    await reload();
+  };
+
+  const toggleOpen = (i: number): void =>
+    setOpenHunks((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
+
+  const togglePick = (key: string): void =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   return (
     <div
@@ -1726,7 +1812,8 @@ function HunkList(props: {
         gap: 2,
         borderBlockStart: '1px solid var(--border)',
         padding: '4px 6px',
-        maxBlockSize: 180,
+        // taller than item 14's 180 because a part can now be opened to its lines
+        maxBlockSize: 260,
         overflowY: 'auto',
       }}
     >
@@ -1744,6 +1831,21 @@ function HunkList(props: {
         >
           {t('scm.hunksTitle', { file: props.path })}
         </span>
+        {/* ⚠️ ABSENT UNTIL A LINE IS PICKED, not greyed — the rule every verb in
+            this pane follows. One button for the whole file, so picks from two
+            parts go in one action. */}
+        {picked.size > 0 && (
+          <button
+            type="button"
+            className="scm-act scm-lines-stage"
+            data-testid="scm-lines-stage"
+            disabled={busy}
+            style={{ color: 'var(--text)', border: '1px solid var(--border)' }}
+            onClick={() => void stageLines()}
+          >
+            {t('scm.linesStage', { count: picked.size })}
+          </button>
+        )}
         <button
           type="button"
           className="scm-act"
@@ -1767,17 +1869,29 @@ function HunkList(props: {
       )}
       {dto?.hunks.map((hunk, i) => {
         const label = hunkLabel(hunk);
+        const open = openHunks.has(i);
         return (
+          <React.Fragment key={`${i}:${hunk.header}`}>
           <div
-            // ⚠️ KEYED BY INDEX *AND* HEADER. The header alone is not unique — two
-            // hunks of one file can have identical `@@` lines after a change — and
-            // the index alone would let React reuse a row for a different hunk
-            // once the list shifts under a staging.
-            key={`${i}:${hunk.header}`}
+            // ⚠️ KEYED BY INDEX *AND* HEADER (on the fragment). The header alone is
+            // not unique — two hunks of one file can have identical `@@` lines
+            // after a change — and the index alone would let React reuse a row for
+            // a different hunk once the list shifts under a staging.
             className="scm-hunk"
             data-hunk={hunk.header}
             style={{ display: 'flex', gap: 4, alignItems: 'center', minInlineSize: 0 }}
           >
+            <button
+              type="button"
+              className="scm-act"
+              data-testid="scm-hunk-lines"
+              aria-expanded={open}
+              title={t('scm.hunkLines')}
+              aria-label={t('scm.hunkLines')}
+              onClick={() => toggleOpen(i)}
+            >
+              {open ? t('scm.hunkLinesOpenIcon') : t('scm.hunkLinesIcon')}
+            </button>
             <span
               className="scm-hunk-label"
               style={{
@@ -1804,6 +1918,88 @@ function HunkList(props: {
               {t('scm.stageIcon')}
             </button>
           </div>
+          {open && (
+            <div
+              className="scm-hunk-lines"
+              role="group"
+              aria-label={t(label.key, label.values)}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                paddingInlineStart: 14,
+                fontFamily: 'var(--font-mono)',
+                fontSize: 9.5,
+              }}
+            >
+              {hunk.lines.map((line, j) => {
+                // A `\ No newline` note belongs to the line above it: the
+                // synthesiser carries it, and it is not something to pick. Said
+                // in words, because a line that only lost its line break would
+                // otherwise show as `-b` / `+b` with no visible difference.
+                if (line[0] === '\\') {
+                  return (
+                    <span
+                      key={j}
+                      className="scm-line-note"
+                      style={{ color: 'var(--muted)', paddingInlineStart: 17, fontStyle: 'italic' }}
+                    >
+                      {t('scm.lineNoEol')}
+                    </span>
+                  );
+                }
+                // ⚠️ DRAWN WITHOUT A CARRIAGE RETURN, SENT WITH IT. A CRLF file's
+                // lines arrive ending in `\r`; the patch keeps those bytes, the
+                // screen does not need them.
+                const shown = line.replace(/\r$/, '');
+                const lineStyle: React.CSSProperties = {
+                  display: 'flex',
+                  gap: 4,
+                  alignItems: 'center',
+                  minInlineSize: 0,
+                  whiteSpace: 'pre',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                };
+                if (!isPickable(line)) {
+                  return (
+                    <span
+                      key={j}
+                      className="scm-line scm-line-context"
+                      style={{ ...lineStyle, color: 'var(--muted)', paddingInlineStart: 17 }}
+                    >
+                      {shown}
+                    </span>
+                  );
+                }
+                const key = lineKey(i, j);
+                return (
+                  <label
+                    key={j}
+                    className="scm-line"
+                    data-line-kind={line[0]}
+                    style={{
+                      ...lineStyle,
+                      // the diff's own tints, with the text in the normal ink so
+                      // it stays readable on every theme
+                      background: line[0] === '+' ? 'var(--diff-added-bg)' : 'var(--diff-removed-bg)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid="scm-line-pick"
+                      checked={picked.has(key)}
+                      disabled={busy}
+                      onChange={() => togglePick(key)}
+                      style={{ margin: 0 }}
+                    />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{shown}</span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+          </React.Fragment>
         );
       })}
     </div>

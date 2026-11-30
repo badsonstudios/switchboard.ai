@@ -223,10 +223,58 @@ A few things worth knowing:
 - **If git won't apply something, you'll see git's own words.** It also leaves
   everything exactly as it was — a refused patch changes nothing.
 
-**What isn't here yet: picking individual LINES.** The parts are whole blocks of
-change. Line-by-line picking needs a different mechanism, and the first attempt at
-it was found to stage *the wrong lines* while looking like it worked — so it's
-been left out rather than shipped. That's tracked separately.
+### Staging individual lines
+
+When a part holds more than you want, you can pick single lines from it.
+
+1. In the parts list, press **▸** beside a part. It opens to show that part's
+   lines: removed lines on a red tint, added lines on a green tint, and the
+   unchanged lines around them in grey.
+2. Tick the lines you want. You can tick lines in **several parts** of the same
+   file.
+3. A **Stage N lines** button appears at the top of the list once something is
+   ticked. Press it.
+
+Only the ticked lines are staged. The rest of the file stays under **Changes**,
+and the file on disk is not touched, the same as with whole parts.
+
+It all works from the keyboard: **Tab** moves between the ▸ buttons, the tick
+boxes and the stage button, **Space** ticks a line, and **Enter** presses a
+button.
+
+How a picked line is placed:
+
+- **A removed line you tick** is removed. A removed line you leave unticked stays.
+- **An added line you tick** goes where git shows it. When a block replaces lines
+  (*"−one −two +ONE +TWO"*), git pairs them up in order: the first added line
+  takes the place of the first removed line, the second of the second, and so on.
+  So ticking *−one* and *+ONE* stages *ONE, two*. Ticking *−two* and *+TWO*
+  stages *one, TWO*.
+- If you tick an added line but keep the removed line it pairs with, the added
+  line goes straight after it.
+
+**One case is refused.** If the file's last line has no line break at its end,
+nothing can be added after that line unless you also pick the change to it. You
+get a message saying so, nothing is staged, and your ticks are kept so you can
+add the missing line and try again. (Git would accept the change, but it would
+join the two lines into one.)
+
+A line marked *(no line break at the end of the line above)* is one git shows
+because the line just before it has no line break at its end. Often that is the
+only difference between a removed line and the added line that replaces it.
+
+Your ticks are cleared after every stage, because staging moves the lines that
+are left. Pressing a part's own **＋** stages the whole part and clears your ticks
+too.
+
+**If the file changed while you were ticking**, for example because the AI or a
+terminal staged part of it, nothing is staged. You get a message, the list
+refreshes, and you pick again. Switchboard checks this because a line is staged
+by its line number, and those numbers move when the file changes.
+
+**What isn't here yet:** unstaging individual lines. The parts list only shows
+changes that aren't staged yet. To take lines back out, unstage the whole file
+with **−** and pick again.
 
 ## Committing
 
