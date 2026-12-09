@@ -27,6 +27,7 @@ function findNodeOnPath(): string | null {
   return null;
 }
 import { Logger } from '../log/logger';
+import { versionAtLeast } from '../providers/claude-cli-version';
 import { SessionManager } from '../sessions/session-manager';
 // The sweep's name filter and its budget, shared with the directory sweep one
 // level up rather than re-spelled here (#470): two sweeps over the SAME tree
@@ -80,17 +81,9 @@ const ASYNC_EVENTS: ReadonlySet<string> = new Set(['PostToolUse', 'SubagentStop'
  */
 export const EXEC_FORM_MIN_CLI = '2.1.322';
 
-/** `a >= b` for dotted version numbers (`2.1.322`); false if either is not one. */
-export function versionAtLeast(a: string, b: string): boolean {
-  const pa = /^(\d+)\.(\d+)\.(\d+)/.exec(a);
-  const pb = /^(\d+)\.(\d+)\.(\d+)/.exec(b);
-  if (!pa || !pb) return false;
-  for (let i = 1; i <= 3; i++) {
-    const d = Number(pa[i]) - Number(pb[i]);
-    if (d !== 0) return d > 0;
-  }
-  return true;
-}
+// `versionAtLeast` moved to `providers/claude-cli-version.ts` (#1629), where the
+// MCP add route uses it too; re-exported so this module's importers keep working.
+export { versionAtLeast };
 
 export interface HookListenerOptions {
   stateDir: string;

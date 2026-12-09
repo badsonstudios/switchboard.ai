@@ -3784,7 +3784,10 @@ tab — it's the real CLI. On top, GUI sugar that never forks CLI behavior:
 - **MCP Manager pane**: all configured MCP servers with scope (project `.mcp.json`
   / user settings / Session Bus auto-attached), health status, add/remove.
   Implementation: read the real config files; mutate via the real CLI
-  (`claude mcp add/remove`).
+  (`claude mcp add/remove`). Since issue 1629 an add uses `claude mcp add-json
+  <name> -` with the server's JSON on stdin (CLI 2.1.327+), so env and header
+  values never sit on a command line; older CLIs keep `mcp add` (measured in
+  `spike/findings/1629-mcp-add-json-stdin.md`).
   Per-session view (what THIS session sees) and global view (all scopes).
 
   **Four corrections from building it (#632, #714, #723), because §5.17 as

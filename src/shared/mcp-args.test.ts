@@ -9,8 +9,10 @@
 // before the CLI sees it and makes the working form look broken.)
 import { describe, it, expect } from 'vitest';
 import {
+  ADD_JSON_STDIN_MIN_CLI,
   RESET_APPROVALS_ARGS,
   buildAddArgs,
+  buildAddJson,
   buildRemoveArgs,
   validateAdd,
   validateAddName,
@@ -422,6 +424,111 @@ describe('buildAddArgs', () => {
   it('still emits the -- when a stdio server has no child arguments', () => {
     const argv = buildAddArgs(stdio({ target: 'node', args: [] }));
     expect(argv.slice(-3)).toEqual(['my-server', '--', 'node']);
+  });
+});
+
+// #1629. Every shape asserted here was written by the real CLI 2.1.337 on
+// 2026-12-09 (`spike/probes/1629/`), and the stdio and http shapes are the ones
+// `mcp add` writes for the same request, so `.mcp.json` ends up the same
+// whichever route ran.
+describe('buildAddJson', () => {
+  const SECRET = 'sk-live-NEVER-ON-ARGV';
+
+  it('puts only the scope and the name on the command line, and asks for stdin', () => {
+    const call = buildAddJson(
+      stdio({ scope: 'project', env: [{ key: 'API_KEY', value: SECRET }] })
+    );
+    expect(call.argv).toEqual(['mcp', 'add-json', '-s', 'project', 'my-server', '-']);
+  });
+
+  it('keeps every env and header VALUE off the argv', () => {
+    const local = buildAddJson(stdio({ env: [{ key: 'API_KEY', value: SECRET }] }));
+    const web = buildAddJson(remote({ headers: [{ key: 'Authorization', value: `Bearer ${SECRET}` }] }));
+    for (const call of [local, web]) {
+      expect(call.argv.join(' ')).not.toContain(SECRET);
+      expect(call.stdin).toContain(SECRET);
+    }
+  });
+
+  it('writes a stdio server the way `mcp add` does: type, command, args, env', () => {
+    const call = buildAddJson(stdio({ env: [{ key: 'API_KEY', value: SECRET }] }));
+    expect(JSON.parse(call.stdin)).toEqual({
+      type: 'stdio',
+      command: 'npx',
+      args: ['-y', 'some-server'],
+      env: { API_KEY: SECRET },
+    });
+  });
+
+  it('writes empty args and env rather than leaving them out, as `mcp add` does', () => {
+    expect(JSON.parse(buildAddJson(stdio({ target: 'node', args: undefined })).stdin)).toEqual({
+      type: 'stdio',
+      command: 'node',
+      args: [],
+      env: {},
+    });
+  });
+
+  it('writes an http or sse server as type, url and headers', () => {
+    const call = buildAddJson(
+      remote({ transport: 'sse', headers: [{ key: 'Authorization', value: `Bearer ${SECRET}` }] })
+    );
+    expect(JSON.parse(call.stdin)).toEqual({
+      type: 'sse',
+      url: 'https://mcp.sentry.dev/mcp',
+      headers: { Authorization: `Bearer ${SECRET}` },
+    });
+  });
+
+  it('leaves headers out when there are none, as `mcp add` does', () => {
+    expect(JSON.parse(buildAddJson(remote()).stdin)).toEqual({
+      type: 'http',
+      url: 'https://mcp.sentry.dev/mcp',
+    });
+  });
+
+  it('never puts env on a remote server or headers on a stdio one', () => {
+    expect(JSON.parse(buildAddJson(remote({ env: [{ key: 'K', value: 'v' }] })).stdin)).not.toHaveProperty(
+      'env'
+    );
+    expect(
+      JSON.parse(buildAddJson(stdio({ headers: [{ key: 'K', value: 'v' }] })).stdin)
+    ).not.toHaveProperty('headers');
+  });
+
+  it('keeps a variable called __proto__ as a variable', () => {
+    // `ENV_KEY` allows the name, and assigning it into `{}` would set the
+    // prototype instead, which JSON.stringify drops without a word.
+    const call = buildAddJson(stdio({ env: [{ key: '__proto__', value: 'v1' }] }));
+    expect(call.stdin).toContain('"__proto__":"v1"');
+  });
+
+  it('keeps a header called __proto__ as a header', () => {
+    const call = buildAddJson(remote({ headers: [{ key: '__proto__', value: 'v1' }] }));
+    expect(call.stdin).toContain('"__proto__":"v1"');
+  });
+
+  it('round-trips non-ASCII text and a backslash exactly', () => {
+    const backslash = String.fromCharCode(92);
+    const value = `clé-${backslash}-日本-🔑`;
+    const call = buildAddJson(stdio({ env: [{ key: 'K', value }] }));
+    expect((JSON.parse(call.stdin) as { env: Record<string, string> }).env.K).toBe(value);
+  });
+
+  it('keeps the last value of a repeated key, as a repeated -e does', () => {
+    const call = buildAddJson(
+      stdio({
+        env: [
+          { key: 'K', value: 'first' },
+          { key: 'K', value: 'second' },
+        ],
+      })
+    );
+    expect((JSON.parse(call.stdin) as { env: unknown }).env).toEqual({ K: 'second' });
+  });
+
+  it('names the release that first reads the JSON from stdin', () => {
+    expect(ADD_JSON_STDIN_MIN_CLI).toBe('2.1.327');
   });
 });
 

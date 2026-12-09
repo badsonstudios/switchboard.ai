@@ -780,8 +780,17 @@ export interface McpManagerCapability {
   ): McpInventoryWire;
   /** Whether the provider is connected to them. Never rejects. */
   health(folder: string): Promise<{ states: Record<string, McpHealth>; ok: boolean }>;
-  /** Add a server. The request is already validated by the host. Never rejects. */
-  add(folder: string, request: McpAddRequest, secrets: readonly string[]): Promise<McpMutationResult>;
+  /**
+   * Add a server. The request is already validated by the host. Never rejects.
+   * `log` is for a line about HOW it was added (#1629: which route); it must
+   * never be handed a value from the request.
+   */
+  add(
+    folder: string,
+    request: McpAddRequest,
+    secrets: readonly string[],
+    log?: { info: (msg: string, fields?: Record<string, unknown>) => void }
+  ): Promise<McpMutationResult>;
   /** Remove one. Name and scope already validated. Never rejects. */
   remove(folder: string, name: string, scope: McpScope): Promise<McpMutationResult>;
   /** Forget every project-scope approval for `folder`. Never rejects. */

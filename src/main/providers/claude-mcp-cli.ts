@@ -42,6 +42,7 @@
 import { execFile } from 'child_process';
 import { resolveCliPath } from './claude-cli-path';
 import { execSpec } from '../transport/win-cmd';
+import { buildEnv } from '../transport/env';
 import type { McpMutationResult } from '../../shared/mcp';
 
 /**
@@ -120,6 +121,18 @@ export interface RunMcpOptions {
    * parameter instead of a post-processing step in `ipc.ts`.
    */
   secrets?: readonly string[];
+  /**
+   * Written to the CLI's stdin, which is then closed (#1629). `mcp add-json
+   * <name> -` reads the server definition from there, so the env and header
+   * values never sit on the command line. Absent: stdin is left as it always
+   * was, because no other verb reads it.
+   */
+  stdin?: string;
+  /**
+   * Changes to the inherited environment, `undefined` = remove (`buildEnv`'s
+   * shape). Absent: the child inherits ours unchanged, as it always has.
+   */
+  env?: Record<string, string | undefined>;
 }
 
 /**
@@ -150,7 +163,7 @@ export function runMcp(
     // function's whole contract is that it never has one.
     try {
       const spec = execSpec(cli, args, opts.platform);
-      execFile(
+      const child = execFile(
         spec.file,
         spec.argv,
         {
@@ -160,6 +173,7 @@ export function runMcp(
           windowsHide: true,
           windowsVerbatimArguments: spec.windowsVerbatimArguments,
           maxBuffer: 1024 * 1024,
+          ...(opts.env ? { env: buildEnv(process.env, opts.env) } : {}),
         },
         (err, stdout, stderr) => {
           if (!err) return resolve({ ok: true });
@@ -189,6 +203,15 @@ export function runMcp(
           });
         }
       );
+      if (opts.stdin !== undefined) {
+        // A CLI that exits before reading (an unknown subcommand, a refusal)
+        // closes the pipe under us, and the write then fails with EPIPE. That
+        // is an 'error' EVENT on the stream: unhandled, it would crash main.
+        // The exit code and the CLI's words already say what went wrong, in
+        // the callback above, so the event itself has nothing to add.
+        child.stdin?.on('error', () => {});
+        child.stdin?.end(opts.stdin, 'utf8');
+      }
     } catch (e) {
       // trap 3 — synchronous throw, before any callback exists
       resolve({ ok: false, reason: 'cli-failed', detail: String((e as Error)?.message ?? e) });

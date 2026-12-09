@@ -307,6 +307,65 @@ export function buildAddArgs(req: McpAddRequest): string[] {
 }
 
 /**
+ * The CLI that first reads `mcp add-json <name> -` from stdin (#1629): 2.1.327,
+ * per its release notes ("so tokens can stay off the command line"). Older
+ * CLIs have `add-json` but would try to parse the `-` itself as JSON, so they
+ * get `buildAddArgs` instead.
+ */
+export const ADD_JSON_STDIN_MIN_CLI = '2.1.327';
+
+/** An `add-json` invocation: an argv that carries no value, and the JSON for stdin. */
+export interface AddJsonCall {
+  argv: string[];
+  stdin: string;
+}
+
+/**
+ * `claude mcp add-json -s <scope> <name> -`, with the server definition on
+ * stdin (#1629).
+ *
+ * WHY: `buildAddArgs` puts every `-e KEY=value` and `-H "Name: value"` on the
+ * command line, where any process on the machine can read it while the CLI
+ * runs. Here the argv holds only the scope and the name, both already through
+ * `validateAddName` / `validateScope`, and every value travels over a pipe.
+ *
+ * VALIDATE FIRST, as for `buildAddArgs`.
+ *
+ * ── THE SHAPES ARE THE ONES `mcp add` WRITES (probed 2026-12-09, CLI 2.1.337) ─
+ *
+ * `add-json` writes the JSON verbatim, so this builds exactly what the argv
+ * route would have produced and the result in `.mcp.json` is the same either
+ * way: stdio always carries `args` and `env` (empty when none were given),
+ * http and sse carry `headers` only when there are some. The keys are the
+ * CLI's: `type`, `command`, `args`, `env` / `type`, `url`, `headers`.
+ *
+ * `Object.fromEntries`, NOT assignment into `{}`. `__proto__` is a legal
+ * environment-variable name under `ENV_KEY`, and `obj['__proto__'] = v` sets
+ * the object's prototype instead of a key, so `JSON.stringify` would silently
+ * drop it. `fromEntries` defines an own property, which serialises like any
+ * other key. A repeated key keeps the LAST value, the same as the CLI does with
+ * a repeated `-e`.
+ */
+export function buildAddJson(req: McpAddRequest): AddJsonCall {
+  const pairs = (list: McpAddRequest['env']): Record<string, string> =>
+    Object.fromEntries((list ?? []).map(({ key, value }) => [key, value]));
+  const config =
+    req.transport === 'stdio'
+      ? { type: 'stdio', command: req.target, args: [...(req.args ?? [])], env: pairs(req.env) }
+      : {
+          type: req.transport,
+          url: req.target,
+          ...((req.headers ?? []).length > 0 ? { headers: pairs(req.headers) } : {}),
+        };
+  return {
+    // `-s` BEFORE THE NAME, and the trailing `-` is what asks for stdin. Both
+    // orders were measured to work; this one matches `buildAddArgs`.
+    argv: ['mcp', 'add-json', '-s', req.scope, req.name, '-'],
+    stdin: JSON.stringify(config),
+  };
+}
+
+/**
  * `claude mcp remove <name> -s <scope>`.
  *
  * THE SCOPE IS ALWAYS PASSED, and it comes off the row the user clicked rather

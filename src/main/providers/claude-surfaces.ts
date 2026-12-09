@@ -7,13 +7,14 @@
 // real surface code: the fake changes how a SESSION is hosted, not what its
 // price list, status page, preflight, labeler, MCP list or command files are.
 import type { ProviderCapabilities } from '../extensibility/contributions';
-import { buildAddArgs, buildRemoveArgs, RESET_APPROVALS_ARGS } from '../../shared/mcp-args';
+import { buildRemoveArgs, RESET_APPROVALS_ARGS } from '../../shared/mcp-args';
 import { claudeEstimateCostUsd } from './claude-pricing';
 import { claudePreflight } from './claude-preflight';
 import { runContainedPrompt } from './claude-oneshot';
 import { readInventory } from './claude-mcp-config';
 import { checkHealth } from './claude-mcp-health';
 import { runMcp } from './claude-mcp-cli';
+import { addMcpServer } from './claude-mcp-add';
 import { claudeCommandFiles } from './claude-command-files';
 
 /**
@@ -37,8 +38,10 @@ export const claudeSurfaces: Pick<
     health: (folder) => checkHealth(folder),
     // THE SECRETS GO IN WITH THE CALL, not out of the answer afterwards:
     // `runMcp` redacts them out of the CLI's words before it applies the
-    // length bound (`claude-mcp-cli.ts`'s `detailFrom`).
-    add: (folder, request, secrets) => runMcp(folder, buildAddArgs(request), { secrets }),
+    // length bound (`claude-mcp-cli.ts`'s `detailFrom`). And on a CLI that can
+    // take it, they go over stdin rather than the command line (#1629,
+    // `claude-mcp-add.ts`).
+    add: (folder, request, secrets, log) => addMcpServer(folder, request, secrets, { log }),
     remove: (folder, name, scope) => runMcp(folder, buildRemoveArgs(name, scope)),
     resetApprovals: (folder) => runMcp(folder, RESET_APPROVALS_ARGS),
   },
