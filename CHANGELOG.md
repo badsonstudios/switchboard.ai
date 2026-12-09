@@ -201,6 +201,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   where other programs on your computer could read them while it ran. The
   form and the result are the same as before. Needs Claude Code 2.1.327 or
   later; with an older one, adding a server works the old way.
+- **Settings reopens where you left it.** Settings already came back on the
+  tab you were last on; now it also comes back scrolled to the same place, so
+  changing one setting, closing Settings to look, and reopening no longer means
+  scrolling back down to it each time. Switching tabs still starts each tab at
+  its top, and a command-palette entry such as *Quiet hours* still opens its
+  tab at the top. The place is remembered until you quit.
 
 ### Fixed
 

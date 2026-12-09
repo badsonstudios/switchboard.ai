@@ -39,8 +39,13 @@ Click a tab, or put the keyboard on the tabs and use **`←`** and **`→`**
 whichever tab you are on.
 
 **It opens on the tab you were last on**, however you got there. The first
-time, that is **Appearance**. Every tab opens at its top. Nothing you were in the middle of on another tab is lost when
-you switch: a half-typed push key is still there when you come back.
+time, that is **Appearance**. **It also comes back scrolled to where you left
+it**, so you can change a setting, close Settings to see the effect, and reopen
+it on that same setting. Switching to another tab starts that tab at its top,
+and a palette entry such as *quiet hours* opens its tab at the top. The place
+is remembered until you quit switchboard. Nothing you were in the middle of on
+another tab is lost when you switch: a half-typed push key is still there when
+you come back.
 
 Muscle memory still works: **`Ctrl+Shift+P` → *quiet hours*** (or *phone push*,
 or *task label size*) opens Settings on the right tab.
