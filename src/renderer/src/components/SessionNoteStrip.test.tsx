@@ -210,6 +210,75 @@ describe('SessionNoteStrip', () => {
   });
 });
 
+describe('the Save and Cancel buttons (#1713)', () => {
+  const save = (): HTMLButtonElement => q<HTMLButtonElement>('[data-note-save]')!;
+  const cancel = (): HTMLButtonElement => q<HTMLButtonElement>('[data-note-cancel]')!;
+
+  it('Save saves the current text and closes the editor, exactly as Enter does', async () => {
+    await render();
+    await act(async () => startEditingNote(CARD));
+    expect(save().type).toBe('button');
+    expect(save().textContent).toBe(en.sessionNote.save);
+    expect(save().title).toBe('Save (Enter)');
+    await act(async () => type(q<HTMLTextAreaElement>('[data-note-input]')!, 'Need a PR review'));
+    await act(async () => save().click());
+    expect(setNote).toHaveBeenCalledTimes(1);
+    expect(setNote).toHaveBeenCalledWith(CARD, 'Need a PR review');
+    expect(q('[data-note-input]')).toBeNull();
+    expect(q('[data-note-text]')?.textContent).toBe('Need a PR review');
+  });
+
+  it('Save on an empty box clears the note, as Enter does', async () => {
+    stored = { text: 'old', by: 'user', at: AT };
+    await render();
+    await act(async () => (q('[data-note-text]') as HTMLButtonElement).click());
+    await act(async () => type(q<HTMLTextAreaElement>('[data-note-input]')!, ''));
+    await act(async () => save().click());
+    expect(setNote).toHaveBeenCalledWith(CARD, '');
+    expect(q('[data-session-note]')).toBeNull();
+  });
+
+  it('Cancel closes the editor without saving, as Esc does', async () => {
+    stored = { text: 'keep', by: 'user', at: AT };
+    await render();
+    await act(async () => (q('[data-note-text]') as HTMLButtonElement).click());
+    await act(async () => type(q<HTMLTextAreaElement>('[data-note-input]')!, 'changed'));
+    expect(cancel().type).toBe('button');
+    expect(cancel().title).toBe('Cancel (Esc)');
+    await act(async () => cancel().click());
+    expect(setNote).not.toHaveBeenCalled();
+    expect(q('[data-note-input]')).toBeNull();
+    expect(q('[data-note-text]')?.textContent).toBe('keep');
+  });
+
+  it('in the title-bar popover, pressing the mouse on Save does not cancel before the click lands', async () => {
+    stored = { text: 'old', by: 'user', at: AT };
+    setNotePlacement('chip');
+    await act(async () => {
+      root.render(<SessionNoteChip cardId={CARD} />);
+    });
+    await act(async () => q<HTMLButtonElement>('[data-note-chip]')!.click());
+    await act(async () => (q('[data-note-text]') as HTMLButtonElement).click());
+    await act(async () => type(q<HTMLTextAreaElement>('[data-note-input]')!, 'new words'));
+    // the real order of a click: the box loses focus on mousedown, then click
+    await act(async () => {
+      save().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      q<HTMLTextAreaElement>('[data-note-input]')!.blur();
+    });
+    expect(q('[data-note-input]')).not.toBeNull();
+    await act(async () => save().click());
+    expect(setNote).toHaveBeenCalledWith(CARD, 'new words');
+    expect(q<HTMLButtonElement>('[data-note-chip]')?.textContent).toBe('new words');
+  });
+
+  it("is drawn in the note's own ink and paper, so it is readable wherever the note is", async () => {
+    await render();
+    await act(async () => startEditingNote(CARD));
+    expect(save().style.background).toBe('var(--note-ink)');
+    expect(save().style.color).toBe('var(--note-paper)');
+  });
+});
+
 describe('placements (part 2)', () => {
   async function renderAll(): Promise<void> {
     await act(async () => {

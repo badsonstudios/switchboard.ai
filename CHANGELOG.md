@@ -140,6 +140,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.146 — unreleased
 
+### Added
+
+- **A Save button in the note editor.** Writing a session note used to be
+  finished only with Enter. The row under the box now ends with **Save**,
+  filled in the note's own ink so it stands out from the quick picks, and a
+  small **Cancel** beside it. They do exactly what Enter and Esc do, which
+  still work as before: Save on an empty box clears the note. They read on
+  every note colour you can pick, and work in a popped-out window.
+
 ## 0.8.145 — 2026-11-30
 
 ### Added

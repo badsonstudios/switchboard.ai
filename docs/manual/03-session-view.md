@@ -583,12 +583,15 @@ glance why you stopped.
 
 - **To add a note,** click **📝** in the session's title bar, next to **🕘**.
   A strip of mint-green paper opens just above the prompt box, with the cursor
-  in it. Type your note and press **Enter**.
+  in it. Type your note and press **Enter**, or click **Save** at the
+  right-hand end of the row under the box.
 - **Quick picks** under the box fill in a common start for you: **Waiting
   on…**, **Need a PR review**, **Need more research** and **Blocked:**. Click
-  one, finish the sentence if it needs it, and press **Enter**.
+  one, finish the sentence if it needs it, and press **Enter** (or click
+  **Save**).
 - **To change the note,** click its words, or click **📝** again. **Enter**
-  saves your change and **Esc** puts the note back the way it was.
+  or **Save** saves your change. **Esc** or **Cancel** (beside **Save**) puts
+  the note back the way it was.
 - **To remove the note,** click **×** at its right-hand end. It is deleted,
   not hidden. Saving the note with nothing in it deletes it too.
 
