@@ -17,7 +17,8 @@
 //                       true only for a live session: a SUSPENDED card has no
 //                       control channel, and this is its only status source.
 //                       Deleting it would cost those cards a column they have.
-//   mcp:add             `claude mcp add …`
+//   mcp:add             `claude mcp add-json … -` (secrets on stdin, #1629), or
+//                       `claude mcp add …` on an older CLI
 //   mcp:remove          `claude mcp remove <name> -s <scope>`
 //   mcp:resetApprovals  `claude mcp reset-project-choices` — PROJECT-WIDE
 //   mcp:toggle          `mcp_toggle` over the control channel (#729) — the verb
@@ -400,7 +401,9 @@ export function registerMcpIpc(deps: McpIpcDeps): void {
     // prefix (`claude-mcp-cli.ts`'s `detailFrom`).
     const manager = managerOf('mcp:add', folder);
     if (!manager) return { ok: false, reason: 'refused' };
-    const result = await settled('mcp:add', REFUSED, () => manager.add(folder, request, secretsIn(request)));
+    const result = await settled('mcp:add', REFUSED, () =>
+      manager.add(folder, request, secretsIn(request), log)
+    );
     if (result.ok) log.info('mcp server added', { name: request.name, scope: request.scope });
     else log.warn('mcp:add failed', { name: request.name, reason: result.reason });
     return result;

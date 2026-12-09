@@ -194,6 +194,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   not fetched) keeps its row on the project card, marked **Made, with notes**,
   after its session starts. Before, the notes disappeared the moment the
   session started.
+- **API keys you add to an MCP server stay off the command line.** When you
+  add a server in the MCP panel with an environment variable (such as
+  `API_KEY`) or a header (such as `Authorization`), Switchboard now hands the
+  values to Claude Code privately instead of putting them on its command line,
+  where other programs on your computer could read them while it ran. The
+  form and the result are the same as before. Needs Claude Code 2.1.327 or
+  later; with an older one, adding a server works the old way.
 
 ### Fixed
 

@@ -181,8 +181,12 @@ Click **Add server…** at the bottom of the panel. You'll be asked for:
   an argument containing a space needs no quoting.
 - **Environment variables** — where API keys belong. See above.
 
-switchboard runs Claude Code's own `claude mcp add` for you; it never edits the
-configuration files itself. If Claude Code turns the request down — most often
+switchboard runs Claude Code's own `claude mcp` command for you; it never edits
+the configuration files itself. **The keys and headers you enter are passed to
+Claude Code privately**, not on its command line, where other programs on your
+computer could read them while it runs. (With a Claude Code older than 2.1.327,
+which can't take them that way, switchboard uses the command line as before.)
+If Claude Code turns the request down — most often
 because a server of that name already exists — you'll see its exact words, and
 the form stays open so you can change something and try again.
 

@@ -16,9 +16,14 @@ import { MUTATION_TIMEOUT_MS, runMcp } from './claude-mcp-cli';
 type ExecFileImpl = (
   file: string,
   argv: readonly string[],
-  options: { cwd?: string; timeout?: number; windowsVerbatimArguments?: boolean },
+  options: {
+    cwd?: string;
+    timeout?: number;
+    windowsVerbatimArguments?: boolean;
+    env?: Record<string, string | undefined>;
+  },
   cb: (err: unknown, stdout: string, stderr: string) => void
-) => void;
+) => unknown;
 
 let execFileImpl: ExecFileImpl | null = null;
 
@@ -250,5 +255,109 @@ describe('the four ways it goes wrong', () => {
       reason: 'cli-failed',
       detail: 'EINVAL',
     });
+  });
+});
+
+// #1629: `mcp add-json <name> -` reads the server definition from stdin, so
+// the values never sit on the command line.
+describe('stdin and the environment (#1629)', () => {
+  /** a child whose stdin records what was written and which listeners it got */
+  function childWithStdin(): {
+    child: { stdin: { on: (ev: string, fn: (e: Error) => void) => void; end: (d: string) => void } };
+    written: string[];
+    ended: () => boolean;
+    fireError: (e: Error) => void;
+  } {
+    const written: string[] = [];
+    let ended = false;
+    const onError: Array<(e: Error) => void> = [];
+    return {
+      child: {
+        stdin: {
+          on: (ev, fn) => {
+            if (ev === 'error') onError.push(fn);
+          },
+          end: (d) => {
+            written.push(d);
+            ended = true;
+          },
+        },
+      },
+      written,
+      ended: () => ended,
+      fireError: (e) => {
+        if (onError.length === 0) throw e; // an unhandled 'error' event throws
+        for (const fn of onError) fn(e);
+      },
+    };
+  }
+
+  it('writes the stdin text and closes the pipe', async () => {
+    const fake = childWithStdin();
+    execFileImpl = (_f, _a, _o, cb) => {
+      setImmediate(() => cb(null, 'Added stdio MCP server x to project config', ''));
+      return fake.child;
+    };
+    const out = await runMcp('/p/acme', ['mcp', 'add-json', '-s', 'project', 'x', '-'], {
+      bin: NIX_CLI,
+      stdin: '{"command":"node"}',
+    });
+    expect(out).toEqual({ ok: true });
+    expect(fake.written).toEqual(['{"command":"node"}']);
+    expect(fake.ended()).toBe(true);
+  });
+
+  it('survives a CLI that closed its stdin before reading it (EPIPE)', async () => {
+    // an unknown subcommand exits at once; the write then fails, and an
+    // unhandled 'error' event on the pipe would take main down with it
+    const fake = childWithStdin();
+    execFileImpl = (_f, _a, _o, cb) => {
+      setImmediate(() => {
+        fake.fireError(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+        cb(Object.assign(new Error('exit 1'), { code: 1 }), '', "error: unknown command 'add-json'");
+      });
+      return fake.child;
+    };
+    const out = await runMcp('/p/acme', ['mcp', 'add-json', 'x', '-'], { bin: NIX_CLI, stdin: '{}' });
+    expect(out).toEqual({ ok: false, reason: 'cli-failed', detail: "error: unknown command 'add-json'" });
+  });
+
+  it('writes nothing to stdin when there is nothing to send', async () => {
+    const fake = childWithStdin();
+    execFileImpl = (_f, _a, _o, cb) => {
+      setImmediate(() => cb(null, '', ''));
+      return fake.child;
+    };
+    await runMcp('/p/acme', ['mcp', 'remove', 'x', '-s', 'project'], { bin: NIX_CLI });
+    expect(fake.ended()).toBe(false);
+  });
+
+  it('applies env changes over the inherited environment, and removes an undefined one', async () => {
+    let env: Record<string, string | undefined> | undefined;
+    execFileImpl = (_f, _a, o, cb) => {
+      env = o.env;
+      cb(null, '', '');
+    };
+    vi.stubEnv('CLAUDE_CODE_CHILD_SESSION', '1');
+    vi.stubEnv('SB_1629_KEEP', 'kept');
+    try {
+      await runMcp('/p/acme', ['mcp', 'x'], { bin: NIX_CLI, env: { CLAUDE_CODE_CHILD_SESSION: undefined } });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(env).toBeDefined();
+    expect(env).not.toHaveProperty('CLAUDE_CODE_CHILD_SESSION');
+    expect(env?.SB_1629_KEEP).toBe('kept');
+  });
+
+  it('leaves the environment alone when no change is asked for', async () => {
+    // every verb but the stdin add inherits exactly what it always did
+    let sawEnv = true;
+    execFileImpl = (_f, _a, o, cb) => {
+      sawEnv = 'env' in o;
+      cb(null, '', '');
+    };
+    await runMcp('/p/acme', ['mcp', 'x'], { bin: NIX_CLI });
+    expect(sawEnv).toBe(false);
   });
 });

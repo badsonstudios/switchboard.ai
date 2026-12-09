@@ -13,12 +13,13 @@
 // never throw, and say so in the log at `warn`. It matters more here than most
 // because every channel is driven from a modal the user opened on purpose — an
 // exception behind a dialog is a dialog that does nothing.
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { registerMcpIpc, McpLiveSession } from './ipc';
 import { IpcBroker } from '../ipc/broker';
 import { LogFields, Logger } from '../log/logger';
 import * as health from '../providers/claude-mcp-health';
 import * as cli from '../providers/claude-mcp-cli';
+import * as cliVersion from '../providers/claude-cli-version';
 import * as config from '../providers/claude-mcp-config';
 import { claudeSurfaces } from '../providers/claude-surfaces';
 import type { McpManagerCapability } from '../extensibility/contributions';
@@ -116,6 +117,14 @@ const GOOD_ADD: McpAddRequest = {
   target: 'npx',
   args: ['-y', 'server'],
 };
+
+// THE CLI VERSION IS STUBBED FOR EVERY TEST (#1629): the add route asks
+// `claude --version` before it picks a route, and a test must never spawn the
+// real CLI. `undefined` = "could not tell", which is the #714 argv route every
+// add test below was written against; the stdin tests set a version of their own.
+beforeEach(() => {
+  vi.spyOn(cliVersion, 'readClaudeCliVersion').mockResolvedValue(undefined);
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -525,6 +534,61 @@ describe('mcp:add', () => {
     });
     const blob = JSON.stringify(h.warnings);
     expect(blob).not.toContain('sk-live-DO-NOT-LOG');
+  });
+
+  describe('on a CLI that reads the definition from stdin (#1629)', () => {
+    const SECRET = 'sk-live-DO-NOT-LOG';
+    const WITH_KEY: McpAddRequest = { ...GOOD_ADD, env: [{ key: 'API_KEY', value: SECRET }] };
+    const WITH_HEADER: McpAddRequest = {
+      name: 'corridor',
+      scope: 'project',
+      transport: 'http',
+      target: 'https://x.test/mcp',
+      headers: [{ key: 'Authorization', value: `Bearer ${SECRET}` }],
+    };
+
+    beforeEach(() => {
+      vi.spyOn(cliVersion, 'readClaudeCliVersion').mockResolvedValue('2.1.337');
+    });
+
+    it('sends the values over stdin and keeps them off the command line', async () => {
+      const spy = vi.spyOn(cli, 'runMcp').mockResolvedValue({ ok: true });
+      const h = harness(['/ok']);
+      for (const req of [WITH_KEY, WITH_HEADER]) {
+        spy.mockClear();
+        expect(await h.call('mcp:add', '/ok', req)).toEqual({ ok: true });
+        const [folder, argv, opts] = spy.mock.calls[0];
+        expect(folder).toBe('/ok');
+        expect(argv[1]).toBe('add-json');
+        expect(argv.join(' ')).not.toContain(SECRET);
+        expect(opts?.stdin).toContain(SECRET);
+        // the whole submitted value, `Bearer …` included, as on the argv route
+        expect(opts?.secrets).toEqual([req === WITH_KEY ? SECRET : `Bearer ${SECRET}`]);
+      }
+    });
+
+    it('never logs a secret VALUE, at any level, whether the add works or not', async () => {
+      // Every way through the stdin route: it works; the CLI refuses it in
+      // words that quote the value back; it is unavailable and the argv
+      // fallback runs. `logged` is every line at every level.
+      const h = harness(['/ok']);
+      const run = vi.spyOn(cli, 'runMcp');
+      run.mockResolvedValueOnce({ ok: true });
+      await h.call('mcp:add', '/ok', WITH_KEY);
+      run.mockResolvedValueOnce({ ok: false, reason: 'cli-failed', detail: `bad value ${SECRET}` });
+      await h.call('mcp:add', '/ok', WITH_HEADER);
+      run
+        .mockResolvedValueOnce({ ok: false, reason: 'cli-failed', detail: "error: unknown command 'add-json'" })
+        .mockResolvedValueOnce({ ok: true });
+      await h.call('mcp:add', '/ok', WITH_KEY);
+      expect(run).toHaveBeenCalledTimes(4);
+      expect(h.logged.join(' | ')).not.toContain(SECRET);
+      // ...and the route it took IS logged, so a bug report can say which ran
+      expect(h.logged.some((l) => l.includes('mcp add route') && l.includes('"route":"stdin"'))).toBe(
+        true
+      );
+      expect(h.logged.some((l) => l.includes('"route":"argv-fallback"'))).toBe(true);
+    });
   });
 });
 
