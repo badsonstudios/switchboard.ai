@@ -118,6 +118,41 @@ test.describe('Settings is in tabs (#1199)', () => {
     await expect(d).toBeHidden();
   });
 
+  // #1711. What only the real app can show: a restored `scrollTop` is clamped
+  // to the content there, so a tab whose content arrives AFTER the window opens
+  // (Notifications fetches quiet hours and phone push on every opening) would
+  // come back short. Scrolled to the END, the most a restore can lose.
+  test('it reopens scrolled to where you left it; a tab switch still starts at the top (#1711)', async () => {
+    a = await launchApp();
+    const w = a.window;
+    let d = await openSettings(w);
+    const body = (): Locator => d.locator('[data-settings-body]');
+    const top = (): Promise<number> => body().evaluate((el) => el.scrollTop);
+    for (const id of ['appearance', 'attention']) {
+      await tab(d, id).click();
+      await expect(panel(d, id)).toBeVisible();
+      // a window too tall to scroll would pass this by restoring nothing
+      expect(await body().evaluate((el) => el.scrollHeight > el.clientHeight), id).toBe(true);
+      const want = await body().evaluate((el) => {
+        el.scrollTo(0, el.scrollHeight);
+        return el.scrollTop;
+      });
+      expect(want, id).toBeGreaterThan(0);
+      // the scroll event is delivered before the next frame's callbacks
+      await w.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))));
+      await closeSettings(w);
+      d = await openSettings(w);
+      await expect(tab(d, id)).toHaveAttribute('aria-selected', 'true');
+      // read at once: the restore is before paint, so there is nothing to wait for
+      expect(Math.abs((await top()) - want), id).toBeLessThanOrEqual(1);
+    }
+    // moving to another tab still starts it at its top
+    await tab(d, 'general').click();
+    expect(await top()).toBe(0);
+    await tab(d, 'attention').click();
+    expect(await top()).toBe(0);
+  });
+
   test('it reopens on the tab you were last on; a palette entry opens on the tab it names', async () => {
     a = await launchApp();
     const w = a.window;

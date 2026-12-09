@@ -147,10 +147,17 @@ export interface SettingsDialogProps {
 
 /** the tab last shown, for this run of the app (see `tab` below) */
 let lastTab: SettingsSection = DEFAULT_SETTINGS_SECTION;
+/**
+ * How far down the scroller was, for this run of the app (#1711). It is always
+ * `lastTab`'s position: every change of tab puts the scroller at the top and
+ * writes that here (see the scroll effect below).
+ */
+let lastScrollTop = 0;
 
 /** Tests only: a module variable outlives the test that set it. */
 export function resetSettingsTabForTests(): void {
   lastTab = DEFAULT_SETTINGS_SECTION;
+  lastScrollTop = 0;
 }
 
 export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | null {
@@ -196,8 +203,45 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
   // EVERY TAB STARTS AT ITS TOP. The six panels share one scroller, so without
   // this the place you had scrolled to on one tab would be where you landed on
   // the next. Before paint, so there is no jump to see.
+  //
+  // ...EXCEPT WHEN IT REOPENS WHERE YOU LEFT IT (#1711). Tuning one setting is
+  // change it, close, look, reopen; scrolling back down to it every time is the
+  // hunt this removes. Only in the commit that OPENS the window, and only when
+  // nobody named a section: a palette entry such as "Quiet hours" asked for a
+  // place, and that place is the top of its tab. Opened with no section it is
+  // on `lastTab`, the tab the position was taken on.
+  const wasOpen = React.useRef(false);
   React.useLayoutEffect(() => {
-    if (body.current) body.current.scrollTop = 0;
+    const opening = props.open && !wasOpen.current;
+    wasOpen.current = props.open;
+    const el = body.current;
+    if (!el) return;
+    const want = opening && props.section == null ? lastScrollTop : 0;
+    el.scrollTop = want;
+    // ...and say so here rather than wait for the scroll event: none is fired
+    // when the value did not change, so a switch to a tab that was already at
+    // its top would otherwise leave the old tab's position behind
+    lastScrollTop = el.scrollTop;
+    if (el.scrollTop >= want - 1 || typeof ResizeObserver === 'undefined') return;
+    // CUT SHORT BY CONTENT THAT HAS NOT ARRIVED YET. Several sections fetch on
+    // every opening (quiet hours, the AIs, the voices), and the browser clamps
+    // a scroll position to what is there. Go the rest of the way as they grow,
+    // until you scroll yourself or it gets there. Ended by the next tab or the
+    // window shutting, through the cleanup.
+    let set = el.scrollTop;
+    const grow = new ResizeObserver(() => {
+      if (Math.abs(el.scrollTop - set) > 1) {
+        // you moved it: from here on it is yours
+        grow.disconnect();
+        return;
+      }
+      el.scrollTop = want;
+      set = el.scrollTop;
+      lastScrollTop = set;
+      if (set >= want - 1) grow.disconnect();
+    });
+    for (const child of Array.from(el.children)) grow.observe(child);
+    return () => grow.disconnect();
   }, [tab, props.open]);
   const choose = (next: SettingsSection): void => {
     lastTab = next;
@@ -347,6 +391,12 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
         <div
           ref={body}
           data-settings-body
+          // where to reopen (#1711): taken as you scroll, so every way out of
+          // the window (Escape, Done, a click outside, the app closing it)
+          // leaves it right, and nothing has to run on the way out
+          onScroll={(e) => {
+            lastScrollTop = e.currentTarget.scrollTop;
+          }}
           style={{ flex: '1 1 auto', minBlockSize: 0, overflowY: 'auto' }}
         >
         {/* What the screen promises, including the ONE exception to it. Every

@@ -343,6 +343,167 @@ describe('the sections', () => {
       expect(body.scrollTop).toBe(0);
     });
 
+    // #1711 — reopening comes back where you left it. jsdom has no layout, so
+    // `scrollTop` here is only a number that is kept; the real scroll, with
+    // the browser clamping it to the content, is `e2e/settings-tabs.spec.ts`.
+    describe('reopening where you left it (#1711)', () => {
+      const body = (): HTMLElement => host.querySelector<HTMLElement>('[data-settings-body]')!;
+      const scrollTo = async (top: number): Promise<void> => {
+        await act(async () => {
+          body().scrollTop = top;
+          body().dispatchEvent(new Event('scroll'));
+        });
+      };
+      const reopen = async (over: Record<string, unknown> = {}): Promise<void> => {
+        await render(false);
+        await render(true, over);
+      };
+
+      it('reopens on the same tab scrolled to where it was', async () => {
+        await render();
+        await scrollTo(300);
+        await reopen();
+        expect(showing()).toEqual(['appearance']);
+        expect(body().scrollTop).toBe(300);
+      });
+
+      it('...on a tab other than the first one too', async () => {
+        await render();
+        await click(tab('attention'));
+        await scrollTo(120);
+        await reopen();
+        expect(showing()).toEqual(['attention']);
+        expect(body().scrollTop).toBe(120);
+      });
+
+      it('a tab switch still starts at the top, and a reopen after it does too', async () => {
+        await render();
+        await scrollTo(300);
+        await click(tab('general'));
+        expect(body().scrollTop).toBe(0);
+        // back to the tab that WAS scrolled: it starts at its top, as before
+        await click(tab('appearance'));
+        expect(body().scrollTop).toBe(0);
+        // and the old position is not brought back by the next opening
+        await reopen();
+        expect(body().scrollTop).toBe(0);
+      });
+
+      it('the position of one tab is never put on another', async () => {
+        await render();
+        await scrollTo(300);
+        await click(tab('general'));
+        await reopen();
+        expect(showing()).toEqual(['general']);
+        expect(body().scrollTop).toBe(0);
+      });
+
+      it('a palette entry that names a section opens at the top of its tab, even the same tab', async () => {
+        await render();
+        await click(tab('attention'));
+        await scrollTo(200);
+        await reopen({ section: 'attention' });
+        expect(showing()).toEqual(['attention']);
+        expect(body().scrollTop).toBe(0);
+      });
+
+      it('the position is kept through more than one reopen', async () => {
+        await render();
+        await scrollTo(250);
+        await reopen();
+        await reopen();
+        expect(body().scrollTop).toBe(250);
+      });
+
+      // The browser clamps `scrollTop` to the content, and several sections
+      // fill in AFTER the window opens. jsdom does neither, so both are stood
+      // in for here: a `scrollTop` that clamps to `room`, and a ResizeObserver
+      // whose "it grew" is ours to call.
+      describe('content that arrives after the window opens', () => {
+        let room = Infinity;
+        const tops = new WeakMap<Element, number>();
+        const realTop = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+        let observers: Array<{ cb: () => void; live: boolean }> = [];
+        const grow = async (to: number): Promise<void> => {
+          room = to;
+          await act(async () => {
+            for (const o of observers.filter((x) => x.live)) o.cb();
+          });
+        };
+
+        beforeEach(() => {
+          room = Infinity;
+          observers = [];
+          Object.defineProperty(Element.prototype, 'scrollTop', {
+            configurable: true,
+            get(this: Element): number {
+              return tops.get(this) ?? 0;
+            },
+            set(this: Element, v: number): void {
+              tops.set(this, Math.max(0, Math.min(v, room)));
+            },
+          });
+          vi.stubGlobal(
+            'ResizeObserver',
+            class {
+              private o: { cb: () => void; live: boolean };
+              constructor(cb: () => void) {
+                this.o = { cb, live: true };
+                observers.push(this.o);
+              }
+              observe(): void {}
+              disconnect(): void {
+                this.o.live = false;
+              }
+            }
+          );
+        });
+        afterEach(() => {
+          if (realTop) Object.defineProperty(Element.prototype, 'scrollTop', realTop);
+          vi.unstubAllGlobals();
+        });
+
+        it('goes the rest of the way as the content grows', async () => {
+          await render();
+          await scrollTo(300);
+          room = 100;
+          await reopen();
+          expect(body().scrollTop).toBe(100);
+          await grow(200);
+          expect(body().scrollTop).toBe(200);
+          await grow(1000);
+          expect(body().scrollTop).toBe(300);
+          // there, so it stops: later growth does not move it
+          await scrollTo(10);
+          await grow(2000);
+          expect(body().scrollTop).toBe(10);
+        });
+
+        it('stops the moment you scroll yourself', async () => {
+          await render();
+          await scrollTo(300);
+          room = 100;
+          await reopen();
+          await scrollTo(40);
+          await grow(1000);
+          expect(body().scrollTop).toBe(40);
+          // ...and 40 is what the next opening comes back to
+          await reopen();
+          expect(body().scrollTop).toBe(40);
+        });
+
+        it('stops when you change tab', async () => {
+          await render();
+          await scrollTo(300);
+          room = 100;
+          await reopen();
+          await click(tab('general'));
+          await grow(1000);
+          expect(body().scrollTop).toBe(0);
+        });
+      });
+    });
+
     it('a chord is not a move along the tabs', async () => {
       await render();
       await act(async () => {
