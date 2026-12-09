@@ -71,10 +71,12 @@ newest first.
    highlight jumps to the first match the moment you type, wherever the mouse
    is resting, so **Enter** straight away opens the top match.
 3. Click the one you want, or move to it with the arrow keys and press Enter.
+   Double-clicking it works too, and opens it once.
 
 It opens **in the session you clicked from**. The card stays where it is, under
 the same name, and its conversation is replaced by the one you picked — you do
-not end up with a second session beside the first. The conversation you were in
+not end up with a second session beside the first. Nothing else on screen
+changes: your other sessions stay where they were. The conversation you were in
 is not lost: it is saved like every other, and it is in this same list the next
 time you open it, so going back is the same two clicks.
 

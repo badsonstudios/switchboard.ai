@@ -172,6 +172,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   after its session starts. Before, the notes disappeared the moment the
   session started.
 
+### Fixed
+
+- **Picking a conversation from History no longer clears your other
+  sessions off the screen.** Double-clicking a row in a card's History window
+  opened the conversation and then also maximized that card, which folds every
+  other session away (they stayed in the Sessions list). A double-click in the
+  History window now only opens the conversation. Double-clicking the card
+  header still maximizes, as before.
+
 ## 0.8.145 — 2026-11-30
 
 ### Added

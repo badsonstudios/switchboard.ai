@@ -452,6 +452,15 @@ export function SessionHistoryDialog(props: {
   return (
     <div
       onMouseDown={close}
+      // DRAWN INSIDE THE CARD HEADER, whose double-click maximizes the card
+      // (issue 1695). A row is a plain `div`, so the header's "not on a
+      // control" guard let a double-clicked row through: the first click picked
+      // the conversation and the double-click then maximized the card, which
+      // folds every OTHER card off the grid. The marker is what that guard
+      // reads, here as on the other dialogs drawn in a header; and its tooltip
+      // ("double-click to maximize") is not true over this window either.
+      data-no-maximize
+      title=""
       style={{
         position: 'fixed',
         inset: 0,
