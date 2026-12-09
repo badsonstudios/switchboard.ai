@@ -184,13 +184,16 @@ test.describe('Changes tab (Monaco diff pane)', () => {
    * two interesting acts — spawning the worker and injecting <style> elements
    * — both happen when the tab opens, well after that, so nothing is missed.
    */
-  async function openChanges(): Promise<{
+  async function openChanges(prepare?: (folder: string) => void): Promise<{
     w: Page;
     logged: string[];
     crashed: string[];
     folder: string;
   }> {
     const folder = tempGitProject();
+    // extra files for ONE test, written before launch so the first status has
+    // them — rather than in the shared fixture, where every count would move
+    prepare?.(folder);
     a = await launchApp({ seedFolder: folder });
     const w = a.window;
     // Everything the page said, from before the pane existed. The worker is
@@ -341,6 +344,47 @@ test.describe('Changes tab (Monaco diff pane)', () => {
     // language must cost ZERO uncaught errors. Last, because every assertion
     // above is what forces the tokenizers — and the lazily-loaded language
     // chunks behind them — to have actually run.
+    expect(crashed, 'the diff pane threw').toEqual([]);
+  });
+
+  test('a huge or binary file is a one-line notice, and the next file still draws (#1655)', async () => {
+    // The read used to be `readFileSync` of the whole file on the main process.
+    // Proof that it no longer is lives in `git-service.test.ts`; this proves the
+    // half only a real app can: the notice replaces the editor, and the editor
+    // comes BACK for the next file (it is hidden, never rebuilt — see MonacoDiff).
+    const { w, crashed } = await openChanges((folder) => {
+      fs.writeFileSync(path.join(folder, 'model.bin'), Buffer.concat([Buffer.from('MODEL'), Buffer.alloc(64)]));
+      fs.writeFileSync(path.join(folder, 'dump.log'), 'x'.repeat(6 * 1024 * 1024));
+    });
+    const notice = w.getByTestId('diff-skip-notice');
+
+    await w.getByText('model.bin', { exact: true }).click();
+    await expect(notice).toHaveText(/Binary file \(69 B\), not shown here/, { timeout: 15_000 });
+    // ⚠️ NOT CLICKED: it would open a real app on the machine running the suite.
+    await expect(w.getByTestId('diff-skip-open')).toBeVisible();
+    await expect(diffEditor(w)).toBeHidden();
+
+    await w.getByText('dump.log', { exact: true }).click();
+    await expect(notice).toHaveText(/6\.0 MB, too large to show here/, { timeout: 15_000 });
+
+    await w.getByText(FILE, { exact: true }).click();
+    await expect(diffEditor(w)).toContainText("'howdy'", { timeout: 15_000 });
+    await expect(notice).toHaveCount(0);
+
+    // The everything-in-one-scroll panel: the REAL editor tells the panel, and
+    // the file's box shrinks to the one line instead of 140 px of nothing.
+    await w.locator('[data-testid="scm-all-changes"]').first().click();
+    const panel = w.locator('.all-changes-view');
+    await expect(panel).toBeVisible({ timeout: 20_000 });
+    const bin = panel.locator('.all-changes-file[data-path="model.bin"]');
+    await expect(bin.getByTestId('diff-skip-notice')).toContainText('Binary file', { timeout: 20_000 });
+    await expect
+      .poll(async () => (await bin.locator('.all-changes-editor').boundingBox())?.height ?? 999, {
+        timeout: 10_000,
+        message: 'a skipped file kept its editor-sized box',
+      })
+      .toBeLessThan(80);
+
     expect(crashed, 'the diff pane threw').toEqual([]);
   });
 

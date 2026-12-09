@@ -28,7 +28,13 @@ export type DiffNavState =
   /** the two sides are identical, as far as the current options see them */
   | { kind: 'none' }
   /** `index` is 1-based; `null` when the cursor is not on any change */
-  | { kind: 'changes'; total: number; index: number | null };
+  | { kind: 'changes'; total: number; index: number | null }
+  /**
+   * The file was not loaded — too large or not text — and a notice stands in
+   * for the diff (#1655). Not `pending`: that reads as "still working", next to
+   * a notice that says the answer is in.
+   */
+  | { kind: 'skipped' };
 
 /** Where `goToDiff` puts the cursor for this change, and where the change ends. */
 export function changeSpan(c: LineChangeLike, lineCount: number): { from: number; to: number } {

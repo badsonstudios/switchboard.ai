@@ -491,6 +491,29 @@ menu; narrower still, **Side by side** / **Inline** join them. The path
 shortens from the front, and the arrows, the counter and the pop-out button
 always stay on the toolbar.
 
+### Huge files and binary files get one line, not a diff
+
+Agents sometimes write files nobody would read line by line: a log, a database
+dump, a downloaded model, a video. Click one of those in the Changes tab and,
+instead of a diff, you get one line:
+
+- *"412 MB, too large to show here"* — for any file bigger than **5 MB**.
+- *"Binary file (148 KB), not shown here"* — for a file that isn't text, such
+  as a picture or a program. This is the same test git uses: a file counts as
+  binary if there's a zero byte in its first 8 KB.
+- *"The earlier version is 9.0 MB, too large to show here"* — when the file is
+  small now but the last committed version was huge.
+
+switchboard checks the size **before** it opens the file, so clicking a huge
+file never makes the app hang, in that session or any other. The line still
+tells you that the file changed and how big it is.
+
+**Open externally** next to the line opens the file in the app your computer
+uses for that type of file. A program, like an `.exe` or a script, is never
+started: you get its folder, with the file selected. The button only appears
+when there's a file on your disk to open. It's missing for a deleted file, and
+in a diff of an old commit.
+
 ## Everything in one scroll — ⧉
 
 Beside the flat-or-tree buttons there's a **⧉**. It opens a panel containing
@@ -518,6 +541,9 @@ opens, how much to show immediately:
   different fact and it gets a different sentence.
 - **A folded file never costs you the information that it changed.** Its
   heading, its status letter and its line counts are all still there.
+- A file over 5 MB, or a binary file, shows the same one line it gets in the
+  Changes tab (see [Huge files and binary files](#huge-files-and-binary-files-get-one-line-not-a-diff)),
+  in place of its diff.
 
 Click any heading to open or fold that file. The **⊟** button in the toolbar
 folds everything at once, and becomes **⊞** to open it all again.

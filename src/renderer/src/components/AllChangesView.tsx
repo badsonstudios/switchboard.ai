@@ -306,6 +306,13 @@ function FileBlock(props: {
   const f = props.file;
   const row = f.row;
   const statusWord = t(`scm.letter.${letterKey(row.letter)}`);
+  /**
+   * The file was too large or not text, and its diff is a one-line notice
+   * (#1655) — one more reason in the same style as the folded lines below, so
+   * its box shrinks to fit the line rather than holding 140 px of nothing.
+   */
+  const [skipped, setSkipped] = React.useState(false);
+  const onSkipped = React.useCallback((skip: unknown) => setSkipped(skip !== null), []);
   return (
     <div className="all-changes-file" data-path={row.path} data-group={row.group}>
       {/* STICKY, which is screen 5's own word for it: scrolling through a long
@@ -462,7 +469,14 @@ function FileBlock(props: {
                 : t('allChanges.foldedByYou')}
         </button>
       ) : (
-        <div style={{ blockSize: editorHeightPx(f.lines), display: 'flex', minInlineSize: 0 }}>
+        <div
+          className="all-changes-editor"
+          style={{
+            blockSize: skipped ? 'auto' : editorHeightPx(f.lines),
+            display: 'flex',
+            minInlineSize: 0,
+          }}
+        >
           {/* ⚠️ **NO `cardId` AND NO `findSlot`, DELIBERATELY, AND IT IS NOT AN
               OVERSIGHT.** `MonacoDiff` publishes itself as a card's find surface
               under one slot key; N editors in one panel sharing a key means the
@@ -477,6 +491,7 @@ function FileBlock(props: {
             colorScheme={props.colorScheme}
             placeKey={`allchanges:${props.folder}:${f.key}`}
             onLayout={props.onLayout}
+            onSkipped={onSkipped}
           />
         </div>
       )}

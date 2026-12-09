@@ -55,6 +55,13 @@ import {
 } from './worktree-git';
 import type { ProjectBranches, WorktreeInfo } from '../../shared/projects';
 import {
+  type DiffSkipReason,
+  type FileVersions,
+  MAX_DIFF_FILE_BYTES,
+  looksBinary,
+} from '../../shared/file-versions';
+import { SNIFF_BYTES } from '../fs/read-file';
+import {
   NETWORK_BUDGET_MS,
   backgroundFetchEnv,
   checkoutArgs,
@@ -171,11 +178,36 @@ export interface GitStatus {
   stats?: Record<string, FileStats>;
 }
 
-export interface FileVersions {
-  /** content at HEAD (empty for new files) */
-  original: string;
-  /** working-tree content (empty for deletions) */
-  modified: string;
+// The diff's two sides, and the notice that replaces them when a side is too
+// large or not text (#1655). The shape lives in `shared/` because the renderer
+// draws the notice.
+export type { FileVersions } from '../../shared/file-versions';
+
+/**
+ * One side of a diff: its text, or why it was not loaded (#1655).
+ *
+ * `absent` is a side that does not exist — a new file has no committed version,
+ * a deleted one has nothing on disk — and is the EMPTY STRING Monaco needs to
+ * draw an addition or a deletion. It is not a skip.
+ */
+type DiffSide =
+  | { kind: 'text'; text: string }
+  | { kind: 'absent' }
+  | { kind: 'skipped'; reason: DiffSkipReason; bytes: number };
+
+/** Two sides into the wire shape: either side skipped skips the whole diff. */
+function versionsOf(original: DiffSide, modified: DiffSide): FileVersions {
+  // The disk / later side first: when both trip, the file as it is NOW is the
+  // one the reader asked about, and the one the notice's button can open.
+  for (const [side, s] of [['modified', modified], ['original', original]] as const) {
+    if (s.kind === 'skipped') {
+      return { original: '', modified: '', skipped: { reason: s.reason, side, bytes: s.bytes } };
+    }
+  }
+  return {
+    original: original.kind === 'text' ? original.text : '',
+    modified: modified.kind === 'text' ? modified.text : '',
+  };
 }
 
 /**
@@ -1665,22 +1697,59 @@ export class GitService {
     right: string
   ): Promise<FileVersions> {
     const [before, after] = await Promise.all([
-      this.run(folder, ['show', `${left}:${toGitPath(file)}`]),
-      this.run(folder, ['show', `${right}:${toGitPath(file)}`]),
+      this.blobSide(folder, left, file),
+      this.blobSide(folder, right, file),
     ]);
-    return { original: before.ok ? before.out : '', modified: after.ok ? after.out : '' };
+    return versionsOf(before, after);
   }
 
-  /** HEAD vs working-tree contents for a Monaco diff (E5-02). */
+  /**
+   * HEAD vs working-tree contents for a Monaco diff (E5-02).
+   *
+   * ⚠️ **NEITHER SIDE IS READ WHOLE UNTIL ITS SIZE IS KNOWN (#1655).** This ran
+   * `readFileSync` on the working-tree file with no limit, on the main process —
+   * a 400 MB file an agent wrote froze every session in the app while it loaded,
+   * and then handed Monaco a wall of unreadable bytes if it was binary. Each side
+   * is now sized first and answered as a `skipped` notice when it is over
+   * `MAX_DIFF_FILE_BYTES` or not text. The read is async for the same reason
+   * `fs:read` is: a slow disk must not hang the bridge.
+   */
   async fileVersions(folder: string, file: string): Promise<FileVersions> {
-    const head = await this.run(folder, ['show', `HEAD:${toGitPath(file)}`]);
-    let modified = '';
-    try {
-      modified = fs.readFileSync(path.join(folder, file), 'utf8');
-    } catch {
-      modified = ''; // deleted in working tree
+    const [head, disk] = await Promise.all([
+      this.blobSide(folder, 'HEAD', file),
+      workingTreeSide(path.join(folder, file)),
+    ]);
+    return versionsOf(head, disk);
+  }
+
+  /**
+   * One file at one revision, sized before it is read (#1655).
+   *
+   * `cat-file -s` asks git for the blob's size from its header, without
+   * producing the contents, so an over-size blob costs one small answer rather
+   * than up to 32 MB of output. Before this, a blob over `MAX_GIT_OUTPUT` was
+   * killed mid-read and shown as an EMPTY side — a diff claiming the whole file
+   * was new. `cat-file` without `--filters` runs no repository-configured filter
+   * (#776), the same ground `git show` of a blob was measured on.
+   *
+   * A failure to read the size is `absent`, as a failed `git show` always was:
+   * a file that does not exist at that revision fails both, and empty is what
+   * draws as an addition.
+   */
+  private async blobSide(folder: string, rev: string, file: string): Promise<DiffSide> {
+    const spec = `${rev}:${toGitPath(file)}`;
+    const sized = await this.run(folder, ['cat-file', '-s', spec]);
+    if (!sized.ok) return { kind: 'absent' };
+    const bytes = Number.parseInt(sized.out.trim(), 10);
+    if (Number.isFinite(bytes) && bytes > MAX_DIFF_FILE_BYTES) {
+      return { kind: 'skipped', reason: 'too-large', bytes };
     }
-    return { original: head.ok ? head.out : '', modified };
+    const shown = await this.run(folder, ['show', spec]);
+    if (!shown.ok) return { kind: 'absent' };
+    if (looksBinary(shown.out, SNIFF_BYTES)) {
+      return { kind: 'skipped', reason: 'binary', bytes: Number.isFinite(bytes) ? bytes : shown.out.length };
+    }
+    return { kind: 'text', text: shown.out };
   }
 
   // ── THE WRITE HALF (E24 Git v2 item 12) ───────────────────────────────────
@@ -2056,6 +2125,45 @@ function writeFailed(failure: GitFailure | null, budgetMs: number): string {
 
 function toGitPath(p: string): string {
   return p.replace(/\\/g, '/');
+}
+
+/**
+ * The working-tree side of a diff, sized before it is read (#1655).
+ *
+ * One handle, statted and read, as `readCappedText` does it: a stat of the path
+ * followed by a read of the path is two lookups with a gap between them. The
+ * read is bounded by the size the handle reported, so a file that grows while
+ * it is being read cannot take the read past the limit.
+ *
+ * `absent` for anything that is not a readable file — deleted, a directory,
+ * locked — which is what the old `readFileSync` catch answered too.
+ */
+async function workingTreeSide(file: string): Promise<DiffSide> {
+  let handle: fs.promises.FileHandle;
+  try {
+    handle = await fs.promises.open(file, 'r');
+  } catch {
+    return { kind: 'absent' };
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return { kind: 'absent' };
+    if (stat.size > MAX_DIFF_FILE_BYTES) return { kind: 'skipped', reason: 'too-large', bytes: stat.size };
+    const buffer = Buffer.allocUnsafe(stat.size);
+    let filled = 0;
+    while (filled < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    const bytes = buffer.subarray(0, filled);
+    if (looksBinary(bytes, SNIFF_BYTES)) return { kind: 'skipped', reason: 'binary', bytes: stat.size };
+    return { kind: 'text', text: bytes.toString('utf8') };
+  } catch {
+    return { kind: 'absent' };
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
 }
 
 /**
