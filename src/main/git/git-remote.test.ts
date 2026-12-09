@@ -14,6 +14,7 @@ import {
   fetchArgs,
   isBranchName,
   networkEnv,
+  backgroundFetchEnv,
   pullArgs,
   pushArgs,
   refusedBranch,
@@ -140,6 +141,14 @@ describe('the environment a network command runs in', () => {
     expect(env.PATH).toBe('/usr/bin');
     expect(env.GIT_ASKPASS).toBe('mine');
     expect(Object.keys(networkEnv({})).sort()).toEqual(['GIT_TERMINAL_PROMPT']);
+  });
+
+  it('a fetch nobody pressed a button for (#1709) never opens a sign-in window, and keeps the helper', () => {
+    const env = backgroundFetchEnv({ PATH: '/usr/bin', GIT_ASKPASS: 'mine' });
+    expect(env.GIT_TERMINAL_PROMPT).toBe('0');
+    expect(env.GCM_INTERACTIVE).toBe('never');
+    expect(env.GIT_ASKPASS).toBe('mine');
+    expect(Object.keys(backgroundFetchEnv({})).sort()).toEqual(['GCM_INTERACTIVE', 'GIT_TERMINAL_PROMPT']);
   });
 
   it('the network budget is far longer than a local write, because the bound is somebody else', () => {

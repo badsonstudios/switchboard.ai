@@ -1285,7 +1285,9 @@ parent's — not into the parent's transcript (corrected 2026-09-15, #807; see
   inline modes, per-file and all-changes views.
 - **Worktree flows** *(amended 2026-11-22 for E42, #1636)*: a **project** (one repo)
   makes worktrees with our own `git worktree add --no-track` (new branch from a base
-  ref, or an existing branch), in one app-managed folder **outside** the repo
+  ref, or an existing branch; the base is the project's own setting when it names a
+  branch that exists, `develop` meaning `origin/develop`, else origin's default; a
+  remote base is fetched first, fail-open, #1709), in one app-managed folder **outside** the repo
   (`~/switchboard-worktrees/<repo>/<branch>` by default, changeable app-wide and per
   project), built in the background with per-project copy / share-by-link (git-ignored
   folders only, junctions on Windows, unlinked before any delete) / setup steps, then a

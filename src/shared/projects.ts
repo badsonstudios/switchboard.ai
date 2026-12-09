@@ -308,13 +308,17 @@ export interface NewWorktreeRequest {
  * A worktree being built in the background (#1506). Main owns these and pushes
  * every change on `projects:jobChanged`; the card draws them under the project.
  *
- * - `creating` → `copying` → `linking` → `setup` → `ready`: the session starts
- *   (the window claims the job and starts it).
+ * - (`fetching`) → `creating` → `copying` → `linking` → `setup` → `ready`: the
+ *   session starts (the window claims the job and starts it). `fetching` only
+ *   when the base is a remote's branch (#1709); its `detail` is that base.
+ * - `noted`: claimed, but some step was skipped (a warning); the row stays on
+ *   the card with the warnings until it is dismissed, so they are seen.
  * - `failed`: git could not make the worktree; nothing was left behind.
  * - `setup-failed`: the worktree exists but the setup command failed; the card
  *   offers to start the session anyway, keep the worktree, or discard it.
  */
 export type WorktreeJobPhase =
+  | 'fetching'
   | 'creating'
   | 'copying'
   | 'linking'
@@ -323,6 +327,7 @@ export type WorktreeJobPhase =
   | 'failed'
   | 'setup-failed'
   | 'discarding'
+  | 'noted'
   | 'done';
 
 export interface WorktreeJob {
@@ -336,7 +341,7 @@ export interface WorktreeJob {
   phase: WorktreeJobPhase;
   /** git's words on failure, or the setup command's last line (not translated: quoted) */
   detail?: string;
-  /** copy / share steps that were skipped (fail-open); the window words them */
+  /** fetch / copy / share steps that were skipped (fail-open); the window words them */
   warnings: WorktreeWarning[];
 }
 
@@ -346,11 +351,13 @@ export type WorktreeWarningCode =
   | 'share-missing'
   | 'share-not-ignored'
   | 'share-exists'
-  | 'share-failed';
+  | 'share-failed'
+  /** the base could not be fetched (#1709): built from the copy already here */
+  | 'fetch-failed';
 
 export interface WorktreeWarning {
   code: WorktreeWarningCode;
-  /** the copy or share entry it is about */
+  /** the copy or share entry it is about (for `fetch-failed`, the base) */
   entry: string;
   /** the system's own words, when there are any */
   detail?: string;
@@ -379,6 +386,12 @@ export interface ProjectBranches {
   remote: string[];
   /** what a new worktree starts from when nobody says: origin's default, else main/master, else HEAD's branch */
   defaultBase: string | null;
+  /**
+   * The project's own "New worktrees start from" (#1709) as a ref that exists
+   * now (`develop` comes back as `origin/develop` when origin has it); null when
+   * unset or no longer there, and then `defaultBase` applies.
+   */
+  projectBase?: string | null;
 }
 
 /** What `projects:checkout` says about a folder (the busy-folder prompt). */

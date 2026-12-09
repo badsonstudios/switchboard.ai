@@ -65,6 +65,7 @@ export interface ProjectCardProps {
 
 /** How far along each step is, for the bar under a worktree being built. */
 const STEP_SHARE: Partial<Record<WorktreeJob['phase'], number>> = {
+  fetching: 10,
   creating: 20,
   copying: 45,
   linking: 60,
@@ -172,7 +173,12 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   ];
 
   const statsFor = (folder: string) => props.stats?.worktrees.find((w) => pathKey(w.path) === pathKey(folder));
-  const baseName = props.stats?.base ? baseBranchName(props.stats.base) : 'main';
+  // before the numbers arrive: the project's own base (#1709), else main
+  const baseName = props.stats?.base
+    ? baseBranchName(props.stats.base)
+    : project.baseRef
+      ? baseBranchName(project.baseRef)
+      : 'main';
 
   /** Update / PR / local merge / remove (#1638): only for a worktree on a branch git can see. */
   const finishItems = (s: ProjectWorktreeRows<RailSession>): RailGroupMenuItem[] => {
@@ -578,16 +584,23 @@ function JobRow(props: {
   const { t } = useTranslation();
   const { job } = props;
   const failed = job.phase === 'failed' || job.phase === 'setup-failed';
+  // finished, with steps skipped: kept until dismissed so the warnings are read (#1709)
+  const noted = job.phase === 'noted';
   const share = STEP_SHARE[job.phase];
   const words =
     job.phase === 'setup' && job.detail
       ? t('worktrees.job.setupLine', { line: job.detail })
-      : job.phase === 'failed'
-        ? t('worktrees.job.failed', { detail: job.detail ?? '' })
-        : job.phase === 'setup-failed'
-          ? t('worktrees.job.setupFailed', { detail: job.detail ?? '' })
-          : t(`worktrees.job.${job.phase}`);
-  const warnings = job.warnings.map((w) => t(`worktrees.warning.${w.code}`, { entry: w.entry }));
+      : job.phase === 'fetching'
+        ? t('worktrees.job.fetching', { base: job.detail ?? '' })
+        : job.phase === 'failed'
+          ? t('worktrees.job.failed', { detail: job.detail ?? '' })
+          : job.phase === 'setup-failed'
+            ? t('worktrees.job.setupFailed', { detail: job.detail ?? '' })
+            : t(`worktrees.job.${job.phase}`);
+  const warnings = job.warnings.map((w) => ({
+    text: t(`worktrees.warning.${w.code}`, { entry: w.entry }),
+    detail: w.detail,
+  }));
   const link: React.CSSProperties = {
     background: 'transparent',
     border: '1px solid var(--control-edge)',
@@ -643,11 +656,13 @@ function JobRow(props: {
       {warnings.length > 0 && (
         <div data-worktree-job-warnings style={{ color: 'var(--muted)', marginBlockStart: 3, display: 'grid', gap: 1 }}>
           {warnings.map((w) => (
-            <span key={w}>{w}</span>
+            <span key={w.text} data-worktree-job-warning title={w.detail}>
+              {w.text}
+            </span>
           ))}
         </div>
       )}
-      {failed && (
+      {(failed || noted) && (
         <div style={{ display: 'flex', gap: 5, marginBlockStart: 4, flexWrap: 'wrap' }}>
           {job.phase === 'setup-failed' && (
             <button type="button" data-worktree-job-start onClick={props.onStart} style={link}>

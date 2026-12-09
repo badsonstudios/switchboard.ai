@@ -45,10 +45,18 @@ import {
 } from './git-commit';
 import { type Hunk, applyArgs, hunkDiffArgs, isZeroContext, parseDiff } from './git-hunks';
 import { parseWorktreeList } from './worktree-list';
-import { isAbsoluteLocal, parseBranchRefs, parseShortstat, pickDefaultBase, worktreeAddArgs } from './worktree-git';
+import {
+  isAbsoluteLocal,
+  parseBranchRefs,
+  parseShortstat,
+  pickDefaultBase,
+  resolveBaseSetting,
+  worktreeAddArgs,
+} from './worktree-git';
 import type { ProjectBranches, WorktreeInfo } from '../../shared/projects';
 import {
   NETWORK_BUDGET_MS,
+  backgroundFetchEnv,
   checkoutArgs,
   createBranchArgs,
   fetchArgs,
@@ -955,8 +963,13 @@ export class GitService {
     return r.out.split('\0').some((l) => l.replace(/\/+$/, '') === want);
   }
 
-  /** The branches a new worktree can use or start from, and the default base. */
-  async branches(folder: string, budgetMs = WRITE_BUDGET_MS): Promise<ProjectBranches | null> {
+  /**
+   * The branches a new worktree can use or start from, the default base, and
+   * the project's own base (#1709): `setting` (the project's "New worktrees
+   * start from") as a ref that exists now, else null. A setting that is not a
+   * branch (a tag, a sha) is kept when git says it names a commit.
+   */
+  async branches(folder: string, budgetMs = WRITE_BUDGET_MS, setting?: unknown): Promise<ProjectBranches | null> {
     const deadline = Date.now() + budgetMs;
     const left = (): number => Math.max(1, deadline - Date.now());
     const refs = await this.run(folder, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'], left());
@@ -969,7 +982,11 @@ export class GitService {
       originHead.ok ? originHead.out.trim() || null : null,
       head.ok ? head.out.trim() || null : null
     );
-    return { ...parsed, defaultBase };
+    let projectBase = resolveBaseSetting(parsed, setting);
+    if (projectBase === null && isRev(setting) && setting.trim() === setting) {
+      projectBase = (await this.revParse(folder, setting, left())) ? setting : null;
+    }
+    return { ...parsed, defaultBase, projectBase };
   }
 
   // ── FINISHING A WORKTREE (E42 step 3, #1638) ──────────────────────────────
@@ -1762,6 +1779,19 @@ export class GitService {
     return this.network(folder, fetchArgs(), budgetMs);
   }
 
+  /**
+   * Bring ONE remote branch up to date before a worktree starts from it
+   * (#1709). `refs/heads/<branch>` from `<remote>`, which git also writes to
+   * `<remote>/<branch>` through the remote's own fetch refspec; nothing else is
+   * fetched, so a big remote costs one branch. Same network path as `fetch`
+   * (no terminal prompt, bounded), and no sign-in window either: see
+   * `backgroundFetchEnv`.
+   */
+  async fetchBranch(folder: string, remote: unknown, branch: unknown, budgetMs = NETWORK_BUDGET_MS): Promise<GitWriteResult> {
+    if (!isBranchName(remote) || !isBranchName(branch)) return refusedBranch();
+    return this.network(folder, ['fetch', remote, `refs/heads/${branch}`], budgetMs, { background: true });
+  }
+
   /** Fast-forward this branch to the remote. See `pullArgs` for why `--ff-only`. */
   async pull(folder: string, budgetMs = NETWORK_BUDGET_MS): Promise<GitWriteResult> {
     return this.network(folder, pullArgs(), budgetMs);
@@ -1817,12 +1847,17 @@ export class GitService {
     folder: string,
     args: string[],
     budgetMs: number,
-    opts: { network?: boolean } = {}
+    opts: { network?: boolean; background?: boolean } = {}
   ): Promise<GitWriteResult> {
     const deadline = Date.now() + budgetMs;
     const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
     if (!guard.env) return refused(guard.reason ?? 'switchboard could not make git safe to run here');
-    const env = opts.network === false ? guard.env : networkEnv(guard.env);
+    const env =
+      opts.network === false
+        ? guard.env
+        : opts.background
+          ? backgroundFetchEnv(guard.env)
+          : networkEnv(guard.env);
     const r = await this.run(folder, args, Math.max(1, deadline - Date.now()), env);
     if (r.ok) return { ok: true, applied: 1 };
     if (r.failure === 'timeout') {

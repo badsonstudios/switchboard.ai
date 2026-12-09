@@ -64,7 +64,7 @@ export interface FinishGit {
   worktreeList(folder: string, budgetMs?: number): Promise<WorktreeInfo[] | null>;
   root(folder: string, budgetMs?: number): Promise<string | null>;
   commonDir(folder: string, budgetMs?: number): Promise<string | null>;
-  branches(folder: string, budgetMs?: number): Promise<ProjectBranches | null>;
+  branches(folder: string, budgetMs?: number, setting?: string): Promise<ProjectBranches | null>;
   status(
     folder: string,
     budgetMs?: number
@@ -127,7 +127,7 @@ const refused = <C extends FinishRefusal>(code: C, detail?: string, files?: stri
 export class WorktreeFinisher {
   /** worktrees with an action running: a second one on the same folder waits its turn by refusing */
   private readonly busy = new Set<string>();
-  private readonly bases = new Map<string, { base: string | null; at: number }>();
+  private readonly bases = new Map<string, { base: string | null; at: number; setting: string | undefined }>();
 
   constructor(private readonly deps: WorktreeFinishDeps) {}
 
@@ -489,14 +489,20 @@ export class WorktreeFinisher {
     }
   }
 
-  /** The base a project's worktrees are compared with and updated from. */
+  /**
+   * The base a project's worktrees are compared with, updated from and PR'd
+   * into: the project's own setting as git finds it now (#1709: `develop` is
+   * `origin/develop` when origin has it), else the detected default when the
+   * setting is unset or names nothing any more. The setting as written only
+   * when git could not list the branches at all.
+   */
   private async baseOf(project: ProjectRecord, repo: string, fresh = false): Promise<string | null> {
-    if (project.baseRef) return project.baseRef;
+    const setting = project.baseRef;
     const hit = this.bases.get(project.id);
-    if (!fresh && hit && Date.now() - hit.at < BASE_TTL_MS) return hit.base;
-    const b = await this.deps.git.branches(repo, STATS_BUDGET_MS);
-    const base = b?.defaultBase ?? null;
-    this.bases.set(project.id, { base, at: Date.now() });
+    if (!fresh && hit && hit.setting === setting && Date.now() - hit.at < BASE_TTL_MS) return hit.base;
+    const b = await this.deps.git.branches(repo, STATS_BUDGET_MS, setting);
+    const base = b ? (b.projectBase ?? b.defaultBase) : (setting ?? null);
+    this.bases.set(project.id, { base, at: Date.now(), setting });
     return base;
   }
 

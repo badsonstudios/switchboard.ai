@@ -60,7 +60,8 @@ export interface ProjectIpcExtras {
   defaultRoot: string;
   git: {
     root(folder: string, budgetMs?: number): Promise<string | null>;
-    branches(folder: string, budgetMs?: number): Promise<ProjectBranches | null>;
+    /** `setting`: the project's own base (#1709), resolved into `projectBase` */
+    branches(folder: string, budgetMs?: number, setting?: string): Promise<ProjectBranches | null>;
     isIgnored(folder: string, rel: string, budgetMs?: number): Promise<boolean | null>;
     /** branch and changed-file count, for the busy-folder prompt */
     status(folder: string, budgetMs?: number): Promise<{ branch?: string; files: unknown[]; unreadable?: string }>;
@@ -307,7 +308,7 @@ function registerWorktreeIpc(
   broker.handle('projects:branches', async (_e, id: unknown): Promise<ProjectBranches | null> => {
     const project = find(id);
     if (!project) return refuse('projects:branches', 'no such project', null);
-    return extras.git.branches(await repoFolder(project), GIT_BUDGET_MS);
+    return extras.git.branches(await repoFolder(project), GIT_BUDGET_MS, project.baseRef);
   });
 
   broker.handle('projects:createWorktree', async (_e, req: NewWorktreeRequest) => {

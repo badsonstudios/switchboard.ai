@@ -3,14 +3,16 @@
 // The new-worktree dialog closes at once; this does the work and pushes every
 // step to the window, which draws it on the project's card:
 //
+//   fetching  the base, when it is a remote's branch (#1709), bounded
 //   creating  `git worktree add` in one app-managed folder OUTSIDE the repo
 //   copying   the project's "copy" files from the primary checkout
 //   linking   the project's "share" folders, as links (git-ignored only)
 //   setup     the project's setup command, in the new folder
 //   ready     the window claims the job and starts the session there
 //
-// Fail-open throughout (P6): a copy or share entry that cannot be done is a
-// warning and the build carries on; a failed `git worktree add` leaves nothing
+// Fail-open throughout (P6): a fetch, copy or share entry that cannot be done
+// is a warning and the build carries on (a failed fetch builds from the copy of
+// the base already here); a failed `git worktree add` leaves nothing
 // behind; a failed setup command keeps the worktree and asks (start anyway,
 // keep it, or discard it). Nothing here touches a running session.
 //
@@ -37,7 +39,7 @@ import type { GitWriteResult } from '../git/git-write';
 import { errorText } from '../../shared/error-text';
 import { isRev } from '../git/git-log';
 import { isBranchName } from '../git/git-remote';
-import { isAbsoluteLocal } from '../git/worktree-git';
+import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
 import { killTree } from '../transport/kill-tree';
 import type { Logger } from '../log/logger';
 import { linkDir, removeWorktreeFolder } from './worktree-links';
@@ -57,6 +59,15 @@ export function defaultWorktreeRoot(home = os.homedir()): string {
 
 /** Builds (and finished-but-unclaimed jobs) held at once. */
 const MAX_JOBS = 16;
+/** Finished builds kept on the card for their warnings (`noted`); the earliest started goes first. */
+const MAX_NOTED = 8;
+
+/**
+ * How long the fetch of a remote base gets (#1709). Far shorter than a pull's
+ * budget: it is one branch, the user is watching the card, and running out is
+ * not a failure, only a build from the copy of the base already here.
+ */
+export const BASE_FETCH_BUDGET_MS = 30_000;
 
 /** A setup command gets this long before it is stopped. */
 export const SETUP_TIMEOUT_MS = 30 * 60_000;
@@ -72,6 +83,9 @@ export interface WorktreeJobGit {
   deleteBranch(repo: string, branch: unknown): Promise<GitWriteResult>;
   revParse(folder: string, rev: unknown): Promise<string | null>;
   isIgnored(folder: string, rel: string): Promise<boolean | null>;
+  remoteNames(folder: string): Promise<string[] | null>;
+  /** one remote branch, through the no-prompt network path (#1709) */
+  fetchBranch(folder: string, remote: unknown, branch: unknown, budgetMs?: number): Promise<GitWriteResult>;
   /** git's own spelling of a checkout's folder */
   root(folder: string): Promise<string | null>;
 }
@@ -109,6 +123,8 @@ interface JobState {
   madeKey: string | null;
   links: string[];
   sharedDirs: string[];
+  /** the remote branch fetched before `git worktree add` (#1709), when the base is one */
+  fetch: { remote: string; branch: string } | null;
 }
 
 
@@ -250,8 +266,9 @@ export class WorktreeJobs {
     const { log } = this.deps;
     const project = this.deps.store.listProjects().find((p) => p.id === req?.projectId);
     if (!project) return this.refuse('no such project');
-    // each build may run a setup command: a bound on how many at once
-    if (this.jobs.size >= MAX_JOBS) return this.refuse('too many worktree builds at once');
+    // each build may run a setup command: a bound on how many at once (a
+    // finished row kept for its warnings is not a build)
+    if (this.building() >= MAX_JOBS) return this.refuse('too many worktree builds at once');
     if (!isBranchName(req.branch)) return this.refuse('not a usable branch name');
     if (req.newBranch && req.base !== undefined && !isRev(req.base)) return this.refuse('not a usable base');
     const parent = worktreeRootFor(project, this.deps.root());
@@ -272,6 +289,9 @@ export class WorktreeJobs {
       (typeof req.title === 'string' ? req.title.trim().slice(0, MAX_SESSION_TITLE) : '') || req.branch;
     const primary = project.primaryPath;
     const repo = (await isDirectory(primary)) ? primary : project.commonDir;
+    // a new branch from a remote's branch: that branch is fetched first (#1709)
+    const base = req.newBranch && typeof req.base === 'string' ? req.base : null;
+    const fetch = base ? remoteBranchOf(base, (await this.deps.git.remoteNames(repo).catch(() => null)) ?? []) : null;
     const state: JobState = {
       job: {
         id: randomUUID(),
@@ -279,7 +299,8 @@ export class WorktreeJobs {
         branch: req.branch,
         path: target,
         title,
-        phase: 'creating',
+        phase: fetch ? 'fetching' : 'creating',
+        ...(fetch && base ? { detail: base } : {}),
         warnings: [],
       },
       repo,
@@ -289,11 +310,23 @@ export class WorktreeJobs {
       madeKey: null,
       links: [],
       sharedDirs: (project.sharedDirs ?? []).filter(isInsideRelative).map(cleanRelative),
+      fetch,
     };
+    // counted again after the awaits above: builds started at once all passed
+    // the first count
+    if (this.building() >= MAX_JOBS) {
+      this.reserved.delete(pathKey(target));
+      return this.refuse('too many worktree builds at once');
+    }
     this.jobs.set(state.job.id, state);
     this.reserved.delete(pathKey(target));
     this.push(state);
-    log.info('worktree build started', { projectId: project.id, jobId: state.job.id, newBranch: req.newBranch });
+    log.info('worktree build started', {
+      projectId: project.id,
+      jobId: state.job.id,
+      newBranch: req.newBranch,
+      fetch: !!fetch,
+    });
     void this.build(state, project, req).catch((e) => {
       // every step catches its own; this is the backstop that keeps a bug from
       // leaving a card spinning for ever
@@ -302,20 +335,28 @@ export class WorktreeJobs {
     return { ...state.job, warnings: [] };
   }
 
-  /** The window starts the session: only once, and only when there is a folder to start in. */
+  /**
+   * The window starts the session: only once, and only when there is a folder
+   * to start in. A build with warnings stays on the card as `noted` until it is
+   * dismissed (#1709): the session starting must not wipe the one place that
+   * says the base could not be fetched, or a file was not copied.
+   */
   claim(id: string): WorktreeJob | null {
     const s = this.jobs.get(id);
     if (!s || (s.job.phase !== 'ready' && s.job.phase !== 'setup-failed')) return null;
-    s.job.phase = 'done';
+    const noted = s.job.warnings.length > 0;
+    s.job.phase = noted ? 'noted' : 'done';
+    s.job.detail = undefined;
     this.push(s);
-    this.jobs.delete(id);
+    if (noted) this.trimNoted();
+    else this.jobs.delete(id);
     return snapshot(s.job);
   }
 
-  /** Clear a failed job from the card. A failed setup keeps its worktree. */
+  /** Clear a failed job, or a finished one's warnings, from the card. A failed setup keeps its worktree. */
   dismiss(id: string): boolean {
     const s = this.jobs.get(id);
-    if (!s || (s.job.phase !== 'failed' && s.job.phase !== 'setup-failed')) return false;
+    if (!s || (s.job.phase !== 'failed' && s.job.phase !== 'setup-failed' && s.job.phase !== 'noted')) return false;
     s.job.phase = 'done';
     this.push(s);
     this.jobs.delete(id);
@@ -361,6 +402,16 @@ export class WorktreeJobs {
 
   private async build(s: JobState, project: ProjectRecord, req: NewWorktreeRequest): Promise<void> {
     const { git, log } = this.deps;
+    if (s.fetch) {
+      // fail-open: offline, signed out or slow is a warning, and the worktree
+      // starts from the copy of the base already here
+      const f = await git
+        .fetchBranch(s.repo, s.fetch.remote, s.fetch.branch, BASE_FETCH_BUDGET_MS)
+        .catch((e: unknown): GitWriteResult => ({ ok: false, applied: 0, reason: errorText(e) }));
+      if (!f.ok) this.warn(s, { code: 'fetch-failed', entry: s.job.detail ?? s.fetch.branch, detail: f.reason });
+      s.job.detail = undefined;
+      this.phase(s, 'creating');
+    }
     try {
       await fs.promises.mkdir(path.dirname(s.job.path), { recursive: true });
     } catch (e) {
@@ -473,6 +524,21 @@ export class WorktreeJobs {
     const p = this.deps.store.listProjects().find((x) => x.id === projectId);
     if (!p) return;
     this.deps.store.upsertProject(forgetWorktree(p, key));
+  }
+
+  /** Jobs that count toward `MAX_JOBS`: everything but a finished row kept for its warnings. */
+  private building(): number {
+    return [...this.jobs.values()].filter((s) => s.job.phase !== 'noted').length;
+  }
+
+  /** Only the latest-started `MAX_NOTED` finished-with-warnings rows stay. */
+  private trimNoted(): void {
+    const noted = [...this.jobs.values()].filter((x) => x.job.phase === 'noted');
+    for (const old of noted.slice(0, Math.max(0, noted.length - MAX_NOTED))) {
+      old.job.phase = 'done';
+      this.push(old);
+      this.jobs.delete(old.job.id);
+    }
   }
 
   private phase(s: JobState, phase: WorktreeJob['phase']): void {

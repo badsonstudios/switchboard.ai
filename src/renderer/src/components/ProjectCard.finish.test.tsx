@@ -10,7 +10,7 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { ProjectCard } from './ProjectCard';
 import type { RailProject, RailSession } from '../model/types';
 import type { ProjectWorktreeRows } from '../lib/groups';
-import type { ProjectStats } from '../../../shared/projects';
+import type { ProjectStats, WorktreeJob } from '../../../shared/projects';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 
 declare global {
@@ -49,14 +49,18 @@ const stats = (hasRemote: boolean): ProjectStats => ({
   ],
 });
 
-async function mount(s: ProjectStats, calls: string[]): Promise<void> {
+async function mount(
+  s: ProjectStats | null,
+  calls: string[],
+  over: { project?: RailProject; jobs?: WorktreeJob[] } = {}
+): Promise<void> {
   const host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
     root!.render(
       <ProjectCard
-        project={project}
+        project={over.project ?? project}
         sections={sections}
         renderRows={() => []}
         collapsed={false}
@@ -68,7 +72,8 @@ async function mount(s: ProjectStats, calls: string[]): Promise<void> {
         onRecolor={() => {}}
         onSetHidden={() => {}}
         onRemove={() => {}}
-        jobs={[]}
+        jobs={over.jobs ?? []}
+        onDismissJob={(id) => calls.push(`dismiss:${id}`)}
         stats={s}
         onUpdateWorktree={(f) => calls.push(`update:${f}`)}
         onOpenPr={(f) => calls.push(`pr:${f}`)}
@@ -133,6 +138,47 @@ describe('ProjectCard: finishing a worktree', () => {
       items.get('merge-local')!.click();
     });
     expect(calls).toEqual(['merge:/wt/fix']);
+  });
+
+  it("before the numbers arrive, the menu names the project's own base, not main (#1709)", async () => {
+    await mount(null, [], { project: { ...project, baseRef: 'origin/develop' } });
+    const items = await openMenu('/wt/fix');
+    expect(items.get('update')?.textContent).toContain('Update from develop');
+  });
+
+  it('a build shows its fetch, and one that finished with notes stays until dismissed (#1709)', async () => {
+    const job = (over: Partial<WorktreeJob>): WorktreeJob => ({
+      id: 'j1',
+      projectId: 'p1',
+      branch: 'feat/dev',
+      path: '/wt/feat-dev',
+      title: 'dev',
+      phase: 'creating',
+      warnings: [],
+      ...over,
+    });
+    const calls: string[] = [];
+    await mount(stats(true), calls, { jobs: [job({ phase: 'fetching', detail: 'origin/develop' })] });
+    expect(document.querySelector('[data-worktree-job-words]')?.textContent).toBe('Fetching the latest origin/develop…');
+    expect(document.querySelector('[data-worktree-job-dismiss]')).toBeNull();
+    await act(async () => root!.unmount());
+    root = null;
+    document.body.innerHTML = '';
+
+    await mount(stats(true), calls, {
+      jobs: [
+        job({
+          phase: 'noted',
+          warnings: [{ code: 'fetch-failed', entry: 'origin/develop', detail: 'Could not resolve host: github.com' }],
+        }),
+      ],
+    });
+    expect(document.querySelector('[data-worktree-job-words]')?.textContent).toBe('Made, with notes:');
+    const w = document.querySelector<HTMLElement>('[data-worktree-job-warning]')!;
+    expect(w.textContent).toContain("Couldn't fetch origin/develop");
+    expect(w.title).toBe('Could not resolve host: github.com');
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-worktree-job-dismiss]')!.click());
+    expect(calls).toEqual(['dismiss:j1']);
   });
 
   it('the primary checkout on main cannot be updated from main, opened as a PR, or removed', async () => {

@@ -116,10 +116,166 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
     // the window starts the session exactly once
     expect(jobs.claim(done.id)?.title).toBe('One');
     expect(jobs.claim(done.id)).toBeNull();
+    // it had warnings: the row stays on the card (noted) until dismissed (#1709)
+    expect(jobs.list().map((j) => j.phase)).toEqual(['noted']);
+    expect(jobs.dismiss(done.id)).toBe(true);
     expect(jobs.list()).toEqual([]);
     expect(events.map((e) => e.phase)).toEqual(
-      expect.arrayContaining(['creating', 'copying', 'linking', 'ready', 'done'])
+      expect.arrayContaining(['creating', 'copying', 'linking', 'ready', 'noted', 'done'])
     );
+    // a local base is never fetched
+    expect(events.map((e) => e.phase)).not.toContain('fetching');
+  });
+
+  it('a build with no warnings leaves the card when its session starts', async () => {
+    records = [{ ...project, copyFiles: ['.env'], sharedDirs: ['node_modules'] }];
+    const jobs = makeJobs();
+    const j = await jobs.start({ projectId: 'p1', branch: 'feat/clean', newBranch: true, base: 'main', runSetup: false });
+    const done = await settle(jobs, j!.id);
+    expect(done.warnings).toEqual([]);
+    expect(jobs.claim(done.id)?.phase).toBe('done');
+    expect(jobs.list()).toEqual([]);
+  });
+
+  describe('rows kept for their warnings (#1709)', () => {
+    /** a git that makes the folder at once, or never answers while `hang.on` */
+    function fakeJobs(hang: { on: boolean }): WorktreeJobs {
+      const ok = { ok: true, applied: 1 };
+      return new WorktreeJobs({
+        git: {
+          worktreeAdd: async (_repo, o) => {
+            if (hang.on) return new Promise(() => {});
+            fs.mkdirSync(o.target, { recursive: true });
+            return ok;
+          },
+          worktreeRemoveForce: async () => ok,
+          deleteBranch: async () => ok,
+          revParse: async () => 'a'.repeat(40),
+          isIgnored: async () => true,
+          root: async (f) => f,
+          remoteNames: async () => [],
+          fetchBranch: async () => ok,
+        },
+        store: {
+          listProjects: () => records.map((p) => ({ ...p })),
+          upsertProject: (p) => {
+            records = records.map((x) => (x.id === p.id ? { ...p } : x));
+            return true;
+          },
+        },
+        root: () => root,
+        log,
+        emit: (j) => events.push(j),
+      });
+    }
+
+    it('only the latest eight stay, and they never count toward the build limit', async () => {
+      records = [{ ...project, copyFiles: ['missing.txt'], sharedDirs: [] }];
+      const hang = { on: false };
+      const jobs = fakeJobs(hang);
+      const ids: string[] = [];
+      for (let i = 0; i < 9; i++) {
+        const j = await jobs.start({ projectId: 'p1', branch: `noted-${i}`, newBranch: true, runSetup: false });
+        const done = await settle(jobs, j!.id);
+        expect(jobs.claim(done.id)?.phase).toBe('noted');
+        ids.push(done.id);
+      }
+      expect(jobs.list().map((j) => j.id)).toEqual(ids.slice(1));
+      // eight kept rows and sixteen builds still running: only the builds count
+      hang.on = true;
+      for (let i = 0; i < 16; i++) {
+        expect(await jobs.start({ projectId: 'p1', branch: `busy-${i}`, newBranch: true, runSetup: false })).not.toBeNull();
+      }
+      expect(await jobs.start({ projectId: 'p1', branch: 'one-too-many', newBranch: true, runSetup: false })).toBeNull();
+    });
+  });
+
+  describe('a base on a remote is fetched first (#1709)', () => {
+    let origin: string;
+    /** a second clone that moves origin's develop on, as a teammate would */
+    let mate: string;
+
+    beforeEach(() => {
+      const there = tempDir('sb-wtorigin-');
+      origin = path.join(there, 'origin.git');
+      mate = path.join(there, 'mate');
+      git(there, 'init', '-q', '--bare', '-b', 'main', origin);
+      git(repo, 'remote', 'add', 'origin', origin);
+      git(repo, 'branch', 'develop');
+      git(repo, 'push', '-q', 'origin', 'main', 'develop');
+      git(repo, 'fetch', '-q', 'origin');
+      git(there, 'clone', '-q', '-b', 'develop', origin, mate);
+      fs.writeFileSync(path.join(mate, 'new.txt'), 'from a teammate');
+      git(mate, 'add', 'new.txt');
+      git(mate, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'teammate');
+      git(mate, 'push', '-q', 'origin', 'develop');
+    });
+
+    it('fetches origin/develop, so the worktree starts at its tip, not the stale copy', async () => {
+      const stale = git(repo, 'rev-parse', 'origin/develop');
+      const tip = git(mate, 'rev-parse', 'HEAD');
+      expect(stale).not.toBe(tip);
+      const jobs = makeJobs();
+      const j = await jobs.start({
+        projectId: 'p1',
+        branch: 'feat/dev',
+        newBranch: true,
+        base: 'origin/develop',
+        runSetup: false,
+      });
+      expect(j?.phase).toBe('fetching');
+      expect(j?.detail).toBe('origin/develop');
+      const done = await settle(jobs, j!.id);
+      expect(done.phase).toBe('ready');
+      expect(git(done.path, 'rev-parse', 'HEAD')).toBe(tip);
+      expect(git(repo, 'rev-parse', 'origin/develop')).toBe(tip);
+      expect(done.warnings.filter((w) => w.code === 'fetch-failed')).toEqual([]);
+      expect(events.map((e) => e.phase)).toEqual(expect.arrayContaining(['fetching', 'creating', 'ready']));
+    });
+
+    it('cannot reach the remote: a warning, and the worktree is made from the local copy (fail-open)', async () => {
+      const stale = git(repo, 'rev-parse', 'origin/develop');
+      // a remote that is not there: fails at once, never asks for anything
+      git(repo, 'remote', 'set-url', 'origin', path.join(tempDir('sb-wtgone-'), 'nothing-here.git'));
+      records = [{ ...project, copyFiles: [], sharedDirs: [] }];
+      const jobs = makeJobs();
+      const t0 = Date.now();
+      const j = await jobs.start({
+        projectId: 'p1',
+        branch: 'feat/offline',
+        newBranch: true,
+        base: 'origin/develop',
+        runSetup: false,
+      });
+      const done = await settle(jobs, j!.id);
+      expect(Date.now() - t0).toBeLessThan(20_000);
+      expect(done.phase).toBe('ready');
+      expect(git(done.path, 'rev-parse', 'HEAD')).toBe(stale);
+      const w = done.warnings.find((x) => x.code === 'fetch-failed');
+      expect(w?.entry).toBe('origin/develop');
+      expect(w?.detail).toBeTruthy();
+      // the note survives the session starting, until dismissed
+      expect(jobs.claim(done.id)?.phase).toBe('noted');
+      expect(jobs.list().map((x) => x.warnings.map((y) => y.code))).toEqual([['fetch-failed']]);
+      expect(jobs.dismiss(done.id)).toBe(true);
+      expect(jobs.list()).toEqual([]);
+    });
+
+    it('an existing branch, a local base, or no base is never fetched', async () => {
+      records = [{ ...project, copyFiles: [], sharedDirs: [] }];
+      git(repo, 'branch', 'kept');
+      const jobs = makeJobs();
+      for (const req of [
+        { branch: 'kept', newBranch: false },
+        { branch: 'feat/local', newBranch: true, base: 'develop' },
+        { branch: 'feat/head', newBranch: true },
+      ]) {
+        const j = await jobs.start({ projectId: 'p1', runSetup: false, ...req });
+        expect(j?.phase).toBe('creating');
+        expect((await settle(jobs, j!.id)).phase).toBe('ready');
+      }
+      expect(events.map((e) => e.phase)).not.toContain('fetching');
+    });
   });
 
   it.runIf(process.platform === 'win32')(

@@ -3163,7 +3163,7 @@ app
       defaultRoot: worktreeRootDefault,
       git: {
         root: (folder, ms) => gitService.root(folder, ms),
-        branches: (folder, ms) => gitService.branches(folder, ms),
+        branches: (folder, ms, setting) => gitService.branches(folder, ms, setting),
         isIgnored: (folder, rel, ms) => gitService.isIgnored(folder, rel, ms),
         status: (folder, ms) => gitService.status(folder, ms),
       },

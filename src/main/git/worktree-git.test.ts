@@ -1,7 +1,15 @@
 // The pure half of making a worktree (#1506): argv that cannot be turned into
 // a flag or a range, the branch list, and the default base.
 import { describe, it, expect } from 'vitest';
-import { isAbsoluteLocal, parseBranchRefs, parseShortstat, pickDefaultBase, worktreeAddArgs } from './worktree-git';
+import {
+  isAbsoluteLocal,
+  parseBranchRefs,
+  parseShortstat,
+  pickDefaultBase,
+  remoteBranchOf,
+  resolveBaseSetting,
+  worktreeAddArgs,
+} from './worktree-git';
 
 describe('parseShortstat (#1638)', () => {
   it('reads insertions and deletions, either missing, and nothing at all', () => {
@@ -98,5 +106,39 @@ describe('pickDefaultBase', () => {
     expect(pickDefaultBase({ local: ['master', 'dev'], remote: [] }, null, 'dev')).toBe('master');
     expect(pickDefaultBase({ local: ['dev'], remote: [] }, null, 'dev')).toBe('dev');
     expect(pickDefaultBase({ local: [], remote: [] }, null, null)).toBeNull();
+  });
+});
+
+describe('resolveBaseSetting (#1709)', () => {
+  const refs = { local: ['main', 'develop', 'only-here'], remote: ['origin/main', 'origin/develop', 'upstream/release'] };
+  it("a bare name means origin's copy when there is one", () => {
+    expect(resolveBaseSetting(refs, 'develop')).toBe('origin/develop');
+    expect(resolveBaseSetting(refs, ' develop ')).toBe('origin/develop');
+  });
+  it('a remote branch named in full is kept; a local-only branch is used as it is', () => {
+    expect(resolveBaseSetting(refs, 'origin/develop')).toBe('origin/develop');
+    expect(resolveBaseSetting(refs, 'upstream/release')).toBe('upstream/release');
+    expect(resolveBaseSetting(refs, 'only-here')).toBe('only-here');
+  });
+  it('unset, or a branch that is gone, answers null (the default order applies)', () => {
+    expect(resolveBaseSetting(refs, undefined)).toBeNull();
+    expect(resolveBaseSetting(refs, '')).toBeNull();
+    expect(resolveBaseSetting(refs, 'deleted-long-ago')).toBeNull();
+    expect(resolveBaseSetting(refs, 'origin/deleted')).toBeNull();
+    expect(resolveBaseSetting(refs, 42)).toBeNull();
+  });
+});
+
+describe('remoteBranchOf (#1709)', () => {
+  it('splits a remote branch into remote and branch; the longest remote wins', () => {
+    expect(remoteBranchOf('origin/develop', ['origin'])).toEqual({ remote: 'origin', branch: 'develop' });
+    expect(remoteBranchOf('origin/feat/x', ['origin'])).toEqual({ remote: 'origin', branch: 'feat/x' });
+    expect(remoteBranchOf('team/a/main', ['team', 'team/a'])).toEqual({ remote: 'team/a', branch: 'main' });
+  });
+  it('a local branch, a tag, or an unknown remote is not a remote branch', () => {
+    expect(remoteBranchOf('develop', ['origin'])).toBeNull();
+    expect(remoteBranchOf('feat/x', ['origin'])).toBeNull();
+    expect(remoteBranchOf('origin/', ['origin'])).toBeNull();
+    expect(remoteBranchOf('origin/main', [])).toBeNull();
   });
 });

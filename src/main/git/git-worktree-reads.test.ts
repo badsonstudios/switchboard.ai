@@ -54,6 +54,38 @@ describe('GitService worktree reads', () => {
     if (process.platform === 'win32') expect(list![0].path).not.toContain('/');
   });
 
+  // about forty git processes: the 5 s default is for one-call tests
+  it("resolves the project's own base against the branches that exist (#1709)", { timeout: 30_000 }, async () => {
+    const r = path.join(tempDir('sb-base-'), 'repo');
+    fs.mkdirSync(r);
+    git(r, 'init', '-q', '-b', 'main');
+    git(r, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    git(r, 'branch', 'develop');
+    git(r, 'branch', 'only-here');
+    git(r, 'tag', 'v1');
+    // origin's branches as a fetch would leave them, without a network
+    git(r, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(r, 'update-ref', 'refs/remotes/origin/develop', 'HEAD');
+    const base = async (setting?: string): Promise<string | null | undefined> =>
+      (await svc.branches(r, undefined, setting))?.projectBase;
+    expect(await base('develop')).toBe('origin/develop');
+    expect(await base('origin/develop')).toBe('origin/develop');
+    expect(await base('only-here')).toBe('only-here');
+    expect(await base('v1')).toBe('v1'); // a tag is not a branch, but names a commit
+    expect(await base('deleted-long-ago')).toBeNull();
+    expect(await base('origin/deleted')).toBeNull();
+    expect(await base('--all')).toBeNull();
+    expect(await base(undefined)).toBeNull();
+    // the default is the same with or without a setting
+    expect((await svc.branches(r, undefined, 'deleted-long-ago'))?.defaultBase).toBe('origin/main');
+  });
+
+  it('fetchBranch refuses a remote or branch that could become a flag (#1709)', async () => {
+    expect((await svc.fetchBranch(repo, '--upload-pack=x', 'main')).ok).toBe(false);
+    expect((await svc.fetchBranch(repo, 'origin', '-x')).ok).toBe(false);
+    expect((await svc.fetchBranch(repo, 'origin', 'a..b')).ok).toBe(false);
+  });
+
   it('answers null outside any repo', async () => {
     expect(await svc.commonDir(plain)).toBeNull();
     expect(await svc.worktreeList(plain)).toBeNull();

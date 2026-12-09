@@ -148,6 +148,29 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   small **Cancel** beside it. They do exactly what Enter and Esc do, which
   still work as before: Save on an empty box clears the note. They read on
   every note colour you can pick, and work in a popped-out window.
+- **New worktrees start from the latest copy of their branch.** When a new
+  worktree starts from a branch on the remote (such as `origin/main` or
+  `origin/develop`), Switchboard now downloads that one branch first, so the
+  worktree begins at its newest commit instead of at whatever was last
+  fetched. If it can't (you're offline, or the remote doesn't answer within 30
+  seconds), the worktree is still made from the copy on your computer, and the
+  project card says **Couldn't fetch**.
+
+### Changed
+
+- **A `develop` project stays on `develop`.** In **Project settings**, **New
+  worktrees start from** set to `develop` now means the remote's
+  `origin/develop` (fetched first) rather than a possibly old local copy, and
+  the new-worktree dialog fills it in. **Update from**, the ahead/behind
+  numbers beside each worktree and the branch a pull request goes into all
+  follow the same branch, so such a project no longer updates from, or opens
+  pull requests into, `main`. If that branch is deleted later, the dialog says
+  so and uses the default instead.
+- **Notes from making a worktree stay until you dismiss them.** A worktree
+  made with a step skipped (a file not copied, a folder not shared, its branch
+  not fetched) keeps its row on the project card, marked **Made, with notes**,
+  after its session starts. Before, the notes disappeared the moment the
+  session started.
 
 ## 0.8.145 — 2026-11-30
 
