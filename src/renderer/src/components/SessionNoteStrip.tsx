@@ -706,8 +706,65 @@ function NoteEditor(props: {
             {ai ? t('sessionNote.ask', { ai }) : t('sessionNote.askUnnamed')}
           </button>
         )}
-        <span style={{ marginInlineStart: 'auto', fontSize: 10.5, color: 'var(--note-ink-muted)' }}>
-          {t('sessionNote.hint')}
+        {/* The hint and the two buttons wrap as one group at the row's right
+            end, and Cancel + Save never part, so on a narrow card (the corner
+            sticky, the title-bar popover) Save is never stranded alone at the
+            left of a line (#1713). */}
+        <span
+          data-note-actions=""
+          style={{
+            marginInlineStart: 'auto',
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'flex-end',
+            alignItems: 'center',
+            gap: 5,
+          }}
+        >
+          <span style={{ fontSize: 10.5, color: 'var(--note-ink-muted)' }}>{t('sessionNote.hint')}</span>
+          <span style={{ display: 'flex', gap: 5, alignItems: 'center', whiteSpace: 'nowrap' }}>
+            <button
+              type="button"
+              data-note-cancel=""
+              onClick={() => props.onCancel()}
+              title={t('sessionNote.cancelHint')}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                padding: '1px 4px',
+                fontSize: 11.5,
+                color: 'var(--note-ink)',
+                cursor: 'pointer',
+              }}
+            >
+              {t('sessionNote.cancel')}
+            </button>
+            {/* The same call Enter makes: one save path. Filled with the note's
+                own ink and lettered in its paper, so its contrast is the
+                note's, which holds on every theme and every picked colour
+                (`inksFor` clears 4.5:1). Square-ish, so it does not read as
+                one more quick pick. There is no blur-cancel to beat: the
+                editor has no blur handler, and the popover's click-elsewhere
+                close is off while editing. */}
+            <button
+              type="button"
+              data-note-save=""
+              onClick={() => props.onSave(text)}
+              title={t('sessionNote.saveHint')}
+              style={{
+                background: 'var(--note-ink)',
+                border: '1px solid var(--note-ink)',
+                borderRadius: 3,
+                padding: '1px 10px',
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: 'var(--note-paper)',
+                cursor: 'pointer',
+              }}
+            >
+              {t('sessionNote.save')}
+            </button>
+          </span>
         </span>
       </div>
       {askError && (

@@ -4,7 +4,15 @@
 // whole path through main and the workspace file, in the real window.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, streamPrompter, tempProjectFolder } from './fixtures/app';
+import {
+  closeSettings,
+  launchApp,
+  LaunchedApp,
+  openSettingsTab,
+  skipPopoutOnLinux,
+  streamPrompter,
+  tempProjectFolder,
+} from './fixtures/app';
 
 const noteButton = (w: Page) => w.getByTestId('card-note');
 const strip = (w: Page) => w.locator('[data-session-note]');
@@ -154,6 +162,146 @@ test.describe('session sticky note (#1544)', () => {
     await noteBox(w).fill('');
     await noteBox(w).press('Enter');
     await expect(strip(w)).toHaveCount(0);
+  });
+});
+
+// The editor's Save and Cancel buttons (#1713): Enter and Esc were the only
+// ways to finish. Unit tests pin the calls; this proves the clicks in the real
+// window, where they sit on a narrow card, that they read on a dark picked
+// colour, and that they work in a popped-out window (a second document).
+test.describe('Save and Cancel buttons in the note editor (#1713)', () => {
+  let a: LaunchedApp;
+  test.afterEach(async () => a?.cleanup());
+
+  const save = (p: Page) => p.locator('[data-note-save]');
+  const cancel = (p: Page) => p.locator('[data-note-cancel]');
+  // a live session, so the row also holds "Let Claude write it": the crowded case
+  const LIVE = { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_NOTE_BUS: '1' };
+
+  async function placeNotes(w: Page, p: string): Promise<void> {
+    const dialog = await openSettingsTab(w, 'appearance');
+    await dialog.locator(`[data-note-placement-option="${p}"]`).check();
+    await closeSettings(w);
+  }
+
+  /** Save and Cancel share one line, and Save ends the row at the right */
+  async function expectActionsAtRowEnd(p: Page): Promise<void> {
+    await expect(save(p)).toBeVisible();
+    const box = (sel: string) =>
+      p.locator(sel).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, right: r.right };
+      });
+    const s = await box('[data-note-save]');
+    const c = await box('[data-note-cancel]');
+    const editor = await box('[data-note-editor]');
+    // the same line: their vertical extents overlap
+    expect(c.top).toBeLessThan(s.bottom);
+    expect(s.top).toBeLessThan(c.bottom);
+    expect(c.right).toBeLessThanOrEqual(s.right);
+    expect(Math.abs(editor.right - s.right)).toBeLessThanOrEqual(2);
+  }
+
+  test('Save and Cancel finish an edit by mouse, at the right end of the row in every placement', async () => {
+    a = await launchApp({ seedFolder: tempProjectFolder(), env: LIVE });
+    const w = a.window;
+
+    // Save: the note is saved and the editor closes, as with Enter
+    await noteButton(w).click({ timeout: 25_000 });
+    await expect(w.locator('[data-note-ask-ai]')).toBeVisible();
+    await expect(save(w)).toHaveAttribute('title', 'Save (Enter)');
+    await noteBox(w).fill('saved by the button');
+    await save(w).click();
+    await expect(noteText(w)).toHaveText('saved by the button');
+    await expect(noteBox(w)).toHaveCount(0);
+
+    // Cancel: closes without saving, as with Esc
+    await noteText(w).click();
+    await noteBox(w).fill('thrown away');
+    await cancel(w).click();
+    await expect(noteBox(w)).toHaveCount(0);
+    await expect(noteText(w)).toHaveText('saved by the button');
+
+    // every placement, the narrow ones included
+    for (const p of ['prompt', 'header', 'corner', 'chip']) {
+      await placeNotes(w, p);
+      await noteButton(w).click();
+      await expect(noteBox(w)).toBeFocused();
+      await expectActionsAtRowEnd(w);
+      await noteBox(w).fill(`saved in ${p}`);
+      await save(w).click();
+      await expect(noteBox(w)).toHaveCount(0);
+      if (p === 'chip') await expect(w.locator('[data-note-chip]')).toHaveText(`saved in ${p}`);
+      else await expect(noteText(w)).toHaveText(`saved in ${p}`);
+    }
+  });
+
+  test('on a dark picked note colour the Save button still reads', async () => {
+    a = await launchApp({ seedFolder: tempProjectFolder() });
+    const w = a.window;
+    await expect(noteButton(w)).toBeVisible({ timeout: 25_000 });
+    const contrastOfSave = async (): Promise<number> =>
+      save(w).evaluate((el) => {
+        const cs = getComputedStyle(el);
+        const rgb = (c: string): number[] => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+        const lum = ([r, g, b]: number[]): number => {
+          const ch = (v: number): number => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+        };
+        const [hi, lo] = [lum(rgb(cs.backgroundColor)), lum(rgb(cs.color))].sort((x, y) => y - x);
+        return (hi + 0.05) / (lo + 0.05);
+      });
+    // the theme's own mint note
+    await noteButton(w).click();
+    expect(await contrastOfSave()).toBeGreaterThanOrEqual(4.5);
+    await noteBox(w).press('Escape');
+    // a dark navy and a mid grey, picked in Settings
+    for (const [colour, rgb] of [
+      ['#1b2a4a', 'rgb(27, 42, 74)'],
+      ['#808080', 'rgb(128, 128, 128)'],
+    ]) {
+      const dialog = await openSettingsTab(w, 'appearance');
+      await dialog.locator('[data-note-colour="session"]').fill(colour);
+      await closeSettings(w);
+      await noteButton(w).click();
+      // the pick took: the paper is that colour
+      await expect(strip(w)).toHaveCSS('background-color', rgb);
+      expect(await contrastOfSave()).toBeGreaterThanOrEqual(4.5);
+      await noteBox(w).press('Escape');
+    }
+  });
+
+  test('Save works in a popped-out window, from the title-bar popover', async () => {
+    skipPopoutOnLinux();
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder, env: LIVE });
+    const w = a.window;
+    await expect(noteButton(w)).toBeVisible({ timeout: 25_000 });
+    // the popover: the placement that closes on a click elsewhere
+    await placeNotes(w, 'chip');
+    await expect(w.getByText(path.basename(folder)).first()).toBeVisible();
+    await w.getByTitle('Pop out into its own window').click();
+    await expect.poll(() => a.app.windows().length, { timeout: 15_000 }).toBe(2);
+    const popout = a.app.windows().find((p) => p !== w)!;
+    await popout.waitForLoadState('domcontentloaded');
+
+    await noteButton(popout).click({ timeout: 15_000 });
+    await expect(noteBox(popout)).toBeFocused();
+    await expectActionsAtRowEnd(popout);
+    await noteBox(popout).fill('saved in the popout');
+    await save(popout).click();
+    await expect(noteBox(popout)).toHaveCount(0);
+    await expect(popout.locator('[data-note-chip]')).toHaveText('saved in the popout');
+
+    // and Cancel there leaves it as it was
+    await noteButton(popout).click();
+    await noteBox(popout).fill('not this');
+    await cancel(popout).click();
+    await expect(noteBox(popout)).toHaveCount(0);
+    await expect(popout.locator('[data-note-chip]')).toHaveText('saved in the popout');
   });
 });
 
