@@ -26,6 +26,14 @@
 >
 > **Usage at start:** 5-hour window 21% (resets 20:20 UTC), weekly 10% (resets 2026-12-16 01:00 UTC). Three workers allowed.
 >
+> **State at 21:40 UTC (newest; the older states below are kept as the record): 4 of 11 merged, three workers running.** `origin/main` is `3a8940a4`.
+> - **Dan (2026-12-09, mid-run): added #1728 to this run** (closing the last session in a worktree offers to remove the worktree too). It is the eleventh ticket. It shares the Sessions list with #1714, which has merged, so it is free to start; it runs in the last wave beside #1712. Build the ticket's stated default: only app-managed worktrees get the offer.
+> - ✅ **#1714 MERGED** (PR #1729, `3a8940a4`, nine checks green, issue closed). Project cards reorder by dragging the header or by Move project up / down in the ⋯ menu; the order is the order of the stored projects list (no separate order list), kept across restarts, and separate from #1709's per-project base setting. Handoff `1714.md`. **Choices Dan may want to flip:** the menu items sit right after Rename · project boxes in the top strip follow the order but cannot be dragged there (groups can). **Follow-up filed:** #1731 (a refused keyboard move leaves a stale announcement; the window drag cleanup never resets group drag state).
+> - ▶ **Running (all Opus, high):** #1655 → `orch-2` → `feature/1655-large-binary-file-notice` · #1657 → `orch-3` → `feature/1657-pin-past-conversations` · #1629 → `orch-1` → `feature/1629-mcp-secrets-off-argv` (dispatched 21:20 UTC; it probes `claude mcp add-json <name> -` against the CLI on PATH, 2.1.337, before building, with no model turn).
+> - **Left to dispatch:** #1652 (after #1655 merges) · #1711, then #1712 (saved phrases only) · #1728.
+> - **Usage guard:** a subagent's PreToolUse payload does carry `agent_id` (checked on this run's workers), so the guard lets workers through. A "Usage guard" section is now in Dan's global `CLAUDE.md`. Tripped 0 times so far.
+> - **Usage at 21:18 UTC:** 5-hour window 40% (resets 2026-12-10 01:20 UTC), weekly 21%. Three Opus workers drew about 40% of the window in the first hour again.
+>
 > **State at 20:22 UTC (newer than the 18:04 state below, which is kept as the record): 3 of 10 merged, wave 2 dispatched after the 20:20 UTC reset.** `origin/main` is `a6d6b09c`.
 > - ✅ **#1695 MERGED** (PR #1721, nine checks green, issue closed). A double-click on a History row reached the card header and maximized the card, which hid the other panels; the dialog now carries `data-no-maximize`. Handoff `1695.md`.
 > - **Follow-ups filed:** #1722 (Claude-suggested quick phrase, split out of #1712) · #1723 (base-branch leftovers from #1709) · #1724 (a double-click in any header dialog).
