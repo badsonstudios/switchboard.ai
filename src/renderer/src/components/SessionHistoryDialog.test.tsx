@@ -235,6 +235,21 @@ describe('SessionHistoryDialog', () => {
     expect(h.picked).toMatchObject([{ nativeId: 'conv-9', folder: 'D:/elsewhere/api' }]);
   });
 
+  it('a double-click anywhere in it is not the card header`s maximize (issue 1695)', async () => {
+    // The dialog is drawn inside the card header, whose double-click maximizes
+    // the card and folds every other one away. The header skips a double-click
+    // whose target sits inside `[data-no-maximize]`; a row is a plain `div`, so
+    // without the marker a double-clicked row picked AND maximized.
+    await mount();
+    const scrim = host.firstElementChild as HTMLElement;
+    const dialog = host.querySelector<HTMLElement>('[data-history-dialog]')!;
+    for (const el of [rows()[0], dialog, scrim]) {
+      expect(el.closest('[data-no-maximize]'), el.tagName).not.toBeNull();
+    }
+    // …and the header's "double-click to maximize" tooltip is not inherited
+    expect(scrim.getAttribute('title')).toBe('');
+  });
+
   it('a REFUSED pick keeps the search — it is forgotten when the dialog closes, not before (#1099)', async () => {
     answer = {
       status: 'ok',
