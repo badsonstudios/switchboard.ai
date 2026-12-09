@@ -241,6 +241,23 @@ export function registerProjectIpc(
     }
   );
 
+  /**
+   * Reorder the project cards (#1714): put `id` just before `beforeId`, or
+   * last. `groups:move`'s shape: the new order as ids, or null when refused,
+   * so a move that did not land redraws the list as it really is.
+   */
+  broker.handle('projects:move', (_e, id: unknown, beforeId: unknown) => {
+    if (typeof id !== 'string') return refuse('projects:move', 'id must be a string', null);
+    if (beforeId !== null && typeof beforeId !== 'string')
+      return refuse('projects:move', 'beforeId must be a string or null', null, { projectId: id });
+    if (!store.moveProject(id, beforeId)) {
+      // removed elsewhere while a menu was open: nothing to fix
+      log.debug('projects:move named a project that is not there — ignored', { projectId: id });
+      return null;
+    }
+    return store.listProjects().map((p) => p.id);
+  });
+
   broker.handle('projects:remove', (_e, id: unknown) => {
     if (typeof id !== 'string') return refuse('projects:remove', 'id must be a string', false);
     const removed = store.removeProject(id);

@@ -155,6 +155,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   fetched. If it can't (you're offline, or the remote doesn't answer within 30
   seconds), the worktree is still made from the copy on your computer, and the
   project card says **Couldn't fetch**.
+- **Put your projects in the order you want.** Project cards in the Sessions
+  list can now be moved the way groups can: drag a card by its name above or
+  below another project, or use its **⋯** menu's **Move project up** and **Move
+  project down**. The order is kept when you restart, and a new project still
+  goes at the bottom. Projects stay above your groups.
 
 ### Changed
 

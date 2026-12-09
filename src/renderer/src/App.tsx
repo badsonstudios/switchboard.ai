@@ -2959,6 +2959,30 @@ export function App(): React.JSX.Element {
       void bridge.projects?.update?.(id, { color }).then(() => refreshProjects()),
     setHidden: (id: string, hiddenWorktrees: string[]) =>
       void bridge.projects?.update?.(id, { hiddenWorktrees }).then(() => refreshProjects()),
+    // #1714: the order lives in main, like the groups'; the cards redraw from
+    // what main answers, so a refused move leaves them where they were.
+    // Main's answer IS the new order, so the cards move at once: the refresh
+    // after it runs git per project, and waiting on that made a drop look
+    // as if it had not taken.
+    ...(bridge.projects?.move
+      ? {
+          move: (id: string, beforeId: string | null) =>
+            void bridge.projects?.move?.(id, beforeId).then((order) => {
+              const ids = answered(order);
+              const now = sessionStore.getState().projects;
+              if (ids && ids.length === now.length) {
+                const byId = new Map(now.map((p) => [p.id, p]));
+                const moved = ids.flatMap((pid) => {
+                  const p = byId.get(pid);
+                  return p ? [p] : [];
+                });
+                // a project added or removed meanwhile: leave it to the refresh
+                if (moved.length === now.length) sessionStore.setProjects(moved);
+              }
+              return refreshProjects();
+            }),
+        }
+      : {}),
     remove: (id: string) => {
       const name = projects.find((p) => p.id === id)?.name ?? '';
       void bridge.projects?.remove?.(id).then((ok) => {

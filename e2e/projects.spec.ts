@@ -13,7 +13,7 @@ import { test, expect, Page, Locator } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { launchApp, LaunchedApp } from './fixtures/app';
+import { expectSaved, launchApp, LaunchedApp } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -215,6 +215,93 @@ test.describe('projects (#1637)', () => {
     await expect(w.locator('[data-project-card]')).toHaveCount(1);
     await w.getByTestId('new-worktree-dialog').locator('[data-new-worktree-cancel]').click();
     await expect(w.locator('nav .rail-row')).toHaveCount(2);
+  });
+
+  // ── #1714: project cards move the way groups do ──
+  // A REAL pointer drag (Playwright's mouse in Chromium is a native HTML5
+  // drag), so the browser's own hit testing decides where it lands; then the
+  // ⋯ menu; then a relaunch, because an order that does not survive a restart
+  // is not an order.
+  test('two projects: drag the lower card above the upper, Move up / down from ⋯, and the order survives a relaunch', async () => {
+    test.setTimeout(180_000);
+    const base = tempProjectFolder();
+    const mkRepo = (name: string): string => {
+      const repo = path.join(base, name);
+      fs.mkdirSync(repo);
+      fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+      git(repo, 'init', '-q', '-b', 'main');
+      git(repo, 'add', '.');
+      git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+      return repo;
+    };
+    const one = mkRepo('ord-one');
+    const two = mkRepo('ord-two');
+
+    a = await launchApp({ seedFolder: one });
+    const first = a;
+    const w = first.window;
+    await expect(row(w, 'ord-one')).toBeVisible({ timeout: 25_000 });
+    for (const repo of [one, two]) {
+      await first.app.evaluate(({ dialog }, d) => {
+        dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+      }, repo);
+      await w.locator('[data-rail-open-project]').click();
+      const dlg = w.getByTestId('open-project-dialog');
+      await dlg.locator('[data-open-project-browse]').click();
+      await expect(dlg.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', {
+        timeout: 15_000,
+      });
+      await dlg.locator('[data-open-project-ok]').click();
+      await expect(dlg).toBeHidden();
+    }
+    const order = (page: Page): Promise<string[]> =>
+      page.locator('nav [data-project-card] [data-project-name]').allTextContents();
+    const card = (page: Page, name: string): Locator =>
+      page.locator('nav [data-project-card]', { has: page.locator('[data-project-name]', { hasText: name }) });
+    // new projects go at the bottom
+    await expect.poll(() => order(w), { timeout: 15_000 }).toEqual(['ord-one', 'ord-two']);
+
+    // ── 1. BY A DRAG: the lower card's header onto the top edge of the upper card ──
+    const from = (await card(w, 'ord-two').locator('[data-project-name]').boundingBox())!;
+    await w.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await w.mouse.down();
+    // the first short move is what starts the drag
+    await w.mouse.move(from.x + from.width / 2 + 4, from.y + from.height / 2 - 8, { steps: 4 });
+    const to = (await card(w, 'ord-one').boundingBox())!;
+    const at = { x: to.x + to.width / 2, y: to.y + Math.min(6, to.height / 4) };
+    await w.mouse.move(at.x, at.y, { steps: 12 });
+    // a browser repeats dragover while the pointer rests; Playwright sends one per move
+    await w.mouse.move(at.x + 1, at.y);
+    await expect(w.locator('nav [data-project-drop-line="before"]')).toHaveCount(1);
+    await w.mouse.up();
+    await expect.poll(() => order(w)).toEqual(['ord-two', 'ord-one']);
+    await expect(w.locator('[data-project-drop-line]')).toHaveCount(0);
+
+    // ── 2. BY THE MENU: the top card's Move up is dimmed; Move down moves it ──
+    const menu = w.getByTestId('project-menu');
+    await card(w, 'ord-two').locator('[data-project-menu]').click();
+    await expect(menu.getByRole('menuitem', { name: 'Move project up' })).toHaveAttribute('aria-disabled', 'true');
+    await menu.getByRole('menuitem', { name: 'Move project down' }).click();
+    await expect.poll(() => order(w)).toEqual(['ord-one', 'ord-two']);
+    // the keyboard stays with the card that moved
+    await expect(card(w, 'ord-two').locator('[data-project-toggle]')).toBeFocused();
+    // ...and now it is last: Move down is dimmed, Move up takes it back to the top
+    await card(w, 'ord-two').locator('[data-project-menu]').click();
+    await expect(menu.getByRole('menuitem', { name: 'Move project down' })).toHaveAttribute('aria-disabled', 'true');
+    await menu.getByRole('menuitem', { name: 'Move project up' }).click();
+    await expect.poll(() => order(w)).toEqual(['ord-two', 'ord-one']);
+
+    // ── 3. survives a relaunch ──
+    await expectSaved(
+      first.home,
+      (ws) => (ws.projects ?? []).map((p) => p.name).join(',') === 'ord-two,ord-one',
+      'the projects in their new order'
+    );
+    await first.close();
+    a = await launchApp({ home: first.home });
+    const w2 = a.window;
+    await expect(card(w2, 'ord-one')).toBeVisible({ timeout: 25_000 });
+    expect(await order(w2)).toEqual(['ord-two', 'ord-one']);
   });
 
   // ── step 3 (#1638): where a worktree stands, and removing it safely ──
