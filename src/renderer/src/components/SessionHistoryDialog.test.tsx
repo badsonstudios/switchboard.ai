@@ -929,3 +929,304 @@ describe('a conversation whose folder is gone (#1643)', () => {
     expect(chose).toBe(1);
   });
 });
+
+describe('pinned conversations (issue 1657)', () => {
+  let pinCalls: Array<{ folder: string; nativeId: string; pinned: boolean }>;
+  let pinAnswer: boolean | null;
+
+  // a pin moves the highlight with the row, and that calls `scrollIntoView`,
+  // which jsdom does not have (see the #1320 block above)
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = (): void => {};
+    pinCalls = [];
+    pinAnswer = true;
+    const bridge = (window as unknown as { switchboard: { transcripts: Record<string, unknown> } }).switchboard;
+    bridge.transcripts.pin = (req: { folder: string; nativeId: string; pinned: boolean }) => {
+      pinCalls.push(req);
+      return Promise.resolve(pinAnswer);
+    };
+  });
+
+  const three = (): ConversationHistory => ({
+    status: 'ok',
+    rows: [
+      row({ nativeId: 'newest', description: 'Newest thing' }),
+      row({ nativeId: 'middle', description: 'Middle thing', pinned: true, pinnedAt: 20 }),
+      row({ nativeId: 'oldest', description: 'Design thread', pinned: true, pinnedAt: 10 }),
+    ],
+    truncated: false,
+  });
+  const ids = (): string[] => rows().map((r) => r.dataset.historyRow ?? '');
+  const pinnedIds = (): string[] =>
+    Array.from(host.querySelectorAll<HTMLElement>('[data-history-pinned] [data-history-row]')).map(
+      (r) => r.dataset.historyRow ?? ''
+    );
+  const pinButton = (id: string): HTMLButtonElement =>
+    host.querySelector<HTMLButtonElement>(`[data-history-pin="${id}"]`)!;
+  const highlighted = (): string | undefined =>
+    rows().find((r) => r.getAttribute('aria-selected') === 'true')?.dataset.historyRow;
+
+  async function key(k: string, init: KeyboardEventInit = {}): Promise<void> {
+    const dialog = host.querySelector<HTMLElement>('[data-history-dialog]')!;
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...init }));
+    });
+    await settle();
+  }
+
+  it('with nothing pinned, the list is drawn as it always was: no section, no heading', async () => {
+    answer = {
+      status: 'ok',
+      rows: [row({ nativeId: 'a' }), row({ nativeId: 'b' })],
+      truncated: false,
+    } satisfies ConversationHistory;
+    await mount();
+    expect(ids()).toEqual(['a', 'b']);
+    expect(host.querySelector('[data-history-pinned]')).toBeNull();
+    expect(host.querySelector('[data-history-section]')).toBeNull();
+    // no pin is showing until the pointer goes to a row, though the first row
+    // is highlighted the moment the window opens
+    expect(highlighted()).toBe('a');
+    expect(pinButton('a').style.visibility).toBe('hidden');
+    expect(pinButton('b').style.visibility).toBe('hidden');
+    // ...and then only on the row under it
+    await act(async () => {
+      rows()[1].dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    });
+    expect(pinButton('a').style.visibility).toBe('hidden');
+    expect(pinButton('b').style.visibility).toBe('visible');
+  });
+
+  const abc = (): ConversationHistory => ({
+    status: 'ok',
+    rows: [row({ nativeId: 'a' }), row({ nativeId: 'b' }), row({ nativeId: 'c' })],
+    truncated: false,
+  });
+
+  it('the second click of a double-click on a pin does not open the row that slid under it', async () => {
+    answer = abc();
+    const m = await mount();
+    // pinning `c` (the last row) moves it to the top, and `b` slides into
+    // the place the pointer is still over
+    await act(async () => {
+      pinButton('c').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    });
+    await settle();
+    expect(ids()).toEqual(['c', 'a', 'b']);
+    const under = rows()[2];
+    await act(async () => {
+      under.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+    });
+    await settle();
+    expect(m.picked).toEqual([]);
+    // an ordinary click on a row still opens it
+    await click(under);
+    expect(m.picked).toEqual([expect.objectContaining({ nativeId: 'b' })]);
+  });
+
+  it('a refused pin keeps the highlight on the conversation it is on', async () => {
+    answer = abc();
+    let refuse: (v: boolean | null) => void = () => {};
+    const bridge = (window as unknown as { switchboard: { transcripts: Record<string, unknown> } }).switchboard;
+    bridge.transcripts.pin = () => new Promise<boolean | null>((r) => (refuse = r));
+    const m = await mount();
+    // pin `c`: it moves to the top, and the highlight with it
+    await act(async () => {
+      pinButton('c').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    });
+    await settle();
+    expect(ids()).toEqual(['c', 'a', 'b']);
+    expect(highlighted()).toBe('c');
+    // main says no: it goes back to the bottom, and the highlight stays on it
+    await act(async () => refuse(null));
+    await settle();
+    expect(ids()).toEqual(['a', 'b', 'c']);
+    expect(highlighted()).toBe('c');
+    await key('Enter');
+    expect(m.picked).toEqual([expect.objectContaining({ nativeId: 'c' })]);
+  });
+
+  it('draws pinned rows first, under Pinned, in the order they were pinned; the rest stay newest-first', async () => {
+    answer = three();
+    await mount();
+    expect(pinnedIds()).toEqual(['oldest', 'middle']);
+    expect(ids()).toEqual(['oldest', 'middle', 'newest']);
+    expect(host.querySelector('[data-history-section="pinned"]')?.textContent).toBe('Pinned');
+    const group = host.querySelector('[data-history-pinned]')!;
+    expect(group.getAttribute('role')).toBe('group');
+    expect(group.getAttribute('aria-label')).toBe('Pinned');
+    // a pinned row always shows its pin, pressed
+    expect(pinButton('middle').style.visibility).toBe('visible');
+    expect(pinButton('middle').getAttribute('aria-pressed')).toBe('true');
+    expect(pinButton('newest').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('a pinned row opens exactly as any row does: the top one is highlighted and Enter picks it', async () => {
+    answer = three();
+    const m = await mount();
+    expect(highlighted()).toBe('oldest');
+    await key('Enter');
+    expect(m.picked).toEqual([expect.objectContaining({ nativeId: 'oldest', folder: 'C:/work/app' })]);
+  });
+
+  it('the search box filters the pinned rows too, and an emptied Pinned section goes away', async () => {
+    answer = three();
+    await mount();
+    await type('Newest');
+    expect(ids()).toEqual(['newest']);
+    expect(host.querySelector('[data-history-pinned]')).toBeNull();
+    await type('design');
+    expect(pinnedIds()).toEqual(['oldest']);
+  });
+
+  it('the hover button pins without opening the row, and the highlight goes with the row', async () => {
+    answer = {
+      status: 'ok',
+      rows: [row({ nativeId: 'a' }), row({ nativeId: 'b', description: 'B' })],
+      truncated: false,
+    } satisfies ConversationHistory;
+    const m = await mount();
+    await act(async () => {
+      rows()[1].dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    });
+    await click(pinButton('b'));
+    expect(m.picked).toEqual([]);
+    expect(pinCalls).toEqual([{ folder: 'C:/work/app', nativeId: 'b', pinned: true }]);
+    expect(pinnedIds()).toEqual(['b']);
+    expect(ids()).toEqual(['b', 'a']);
+    expect(highlighted()).toBe('b');
+    // and back again
+    await click(pinButton('b'));
+    expect(pinCalls[1]).toEqual({ folder: 'C:/work/app', nativeId: 'b', pinned: false });
+    expect(host.querySelector('[data-history-pinned]')).toBeNull();
+    expect(ids()).toEqual(['a', 'b']);
+  });
+
+  it('a double-click on the pin is one toggle, not a pin and an unpin', async () => {
+    answer = three();
+    await mount();
+    await act(async () => {
+      pinButton('newest').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      pinButton('newest').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+    });
+    await settle();
+    expect(pinCalls).toEqual([{ folder: 'C:/work/app', nativeId: 'newest', pinned: true }]);
+  });
+
+  it('Ctrl+P pins the highlighted row, and again unpins it', async () => {
+    answer = {
+      status: 'ok',
+      rows: [row({ nativeId: 'a' }), row({ nativeId: 'b' })],
+      truncated: false,
+    } satisfies ConversationHistory;
+    await mount();
+    await key('ArrowDown');
+    await key('p', { ctrlKey: true });
+    expect(pinCalls).toEqual([{ folder: 'C:/work/app', nativeId: 'b', pinned: true }]);
+    expect(ids()).toEqual(['b', 'a']);
+    expect(highlighted()).toBe('b');
+    await key('p', { ctrlKey: true });
+    expect(pinCalls[1]).toEqual({ folder: 'C:/work/app', nativeId: 'b', pinned: false });
+    // a held key is one toggle; a plain p is typing, not pinning
+    await key('p', { ctrlKey: true, repeat: true });
+    await key('p');
+    expect(pinCalls).toHaveLength(2);
+  });
+
+  it('the right-click menu pins, gives the keyboard back to the search, and its Escape closes only the menu', async () => {
+    answer = three();
+    const m = await mount();
+    const target = rows().find((r) => r.dataset.historyRow === 'newest')!;
+    await act(async () => {
+      target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+    });
+    await settle();
+    const menu = host.querySelector('[data-testid="history-row-menu"]');
+    expect(menu).not.toBeNull();
+    expect(highlighted()).toBe('newest');
+    // Escape: the menu goes, the window stays
+    await key('Escape');
+    expect(host.querySelector('[data-testid="history-row-menu"]')).toBeNull();
+    expect(m.closed).toBe(0);
+    expect(document.activeElement).toBe(host.querySelector('[data-history-search]'));
+    // again, and this time choose Pin
+    await act(async () => {
+      target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+    });
+    await settle();
+    const item = host.querySelector<HTMLElement>('[data-group-menu-item="pin"]');
+    expect(item?.textContent).toContain('Pin');
+    await click(item);
+    expect(pinCalls).toEqual([{ folder: 'C:/work/app', nativeId: 'newest', pinned: true }]);
+    expect(host.querySelector('[data-testid="history-row-menu"]')).toBeNull();
+    expect(m.picked).toEqual([]);
+    expect(document.activeElement).toBe(host.querySelector('[data-history-search]'));
+  });
+
+  it('while its menu is open, Enter does not pick the highlighted row from under it', async () => {
+    answer = three();
+    const m = await mount();
+    await act(async () => {
+      rows()[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+    await key('Enter');
+    expect(m.picked).toEqual([]);
+  });
+
+  it('a pin main would not keep is put back', async () => {
+    answer = three();
+    pinAnswer = null;
+    await mount();
+    await click(pinButton('newest'));
+    expect(pinCalls).toHaveLength(1);
+    expect(pinnedIds()).toEqual(['oldest', 'middle']);
+  });
+
+  it('an unpin main would not keep is put back too, in its place', async () => {
+    answer = three();
+    pinAnswer = false;
+    await mount();
+    await click(pinButton('oldest'));
+    expect(pinnedIds()).toEqual(['oldest', 'middle']);
+  });
+
+  it('a pinned row another card holds is still inert, and still unpinnable', async () => {
+    answer = {
+      status: 'ok',
+      rows: [row({ nativeId: 'held', claimed: true, pinned: true, pinnedAt: 1 })],
+      truncated: false,
+    } satisfies ConversationHistory;
+    const m = await mount();
+    await click(rows()[0]);
+    expect(m.picked).toEqual([]);
+    await click(pinButton('held'));
+    expect(pinCalls).toEqual([{ folder: 'C:/work/app', nativeId: 'held', pinned: false }]);
+  });
+
+  it('a pinned row whose folder is gone still carries where to reopen it', async () => {
+    answer = {
+      status: 'ok',
+      rows: [row({ folderGone: true, reopenIn: 'C:/work/app', folder: 'C:/wt/gone', pinned: true, pinnedAt: 1 })],
+      truncated: false,
+    } satisfies ConversationHistory;
+    const m = await mount();
+    expect(host.querySelector('[data-history-pinned] [data-history-gone]')).not.toBeNull();
+    await click(rows()[0]);
+    expect(m.picked).toEqual([expect.objectContaining({ folderGone: true, reopenIn: 'C:/work/app' })]);
+  });
+
+  it('the pin button and the menu sit inside the no-maximize marker (issue 1695)', async () => {
+    answer = three();
+    await mount();
+    expect(pinButton('newest').closest('[data-no-maximize]')).not.toBeNull();
+    await act(async () => {
+      rows()[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(host.querySelector('[data-testid="history-row-menu"]')?.closest('[data-no-maximize]')).not.toBeNull();
+  });
+});

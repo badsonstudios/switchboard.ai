@@ -3902,6 +3902,12 @@ app
       // folder — `reopenFolderIn` has the rule.
       reopenFolderFor: (gone) =>
         reopenFolderIn(gone, workspace.listProjects(), workspace.getProjectDefaults().worktreeRoot ?? worktreeRootDefault),
+      // Conversations pinned in History (issue 1657), kept in the workspace file.
+      conversationPins: {
+        list: (folder) => workspace.pinnedConversations(folder),
+        set: (folder, nativeId, pinned) => workspace.setConversationPinned(folder, nativeId, pinned),
+        drop: (nativeIds) => workspace.dropPinnedConversations(nativeIds),
+      },
       // The user's own command FILES are the provider's to find (#1288,
       // `commandFiles`; Claude's read `.claude/`). Without the capability the
       // composer lists the builtins alone.

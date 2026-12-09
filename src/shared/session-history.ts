@@ -94,7 +94,44 @@ export interface ConversationRow {
    * the user picks a folder.
    */
   reopenIn?: string;
+  /**
+   * The user pinned this conversation (issue 1657): the picker draws it in
+   * its Pinned section, above the newest-first list. Absent for every row
+   * that is not pinned.
+   */
+  pinned?: true;
+  /** when it was pinned (epoch ms), so the Pinned section keeps its order */
+  pinnedAt?: number;
 }
+
+/**
+ * One pinned conversation (issue 1657), as main keeps it: the id and when it
+ * was pinned. Stored per folder in the app's own workspace file; the
+ * conversation's transcript is never touched.
+ */
+export interface PinnedConversation {
+  nativeId: string;
+  pinnedAt: number;
+}
+
+/** What `transcripts:pin` is asked: pin (or unpin) one conversation of a folder. */
+export interface ConversationPinRequest {
+  /** the folder the conversation belongs to (the row's own `folder`) */
+  folder: string;
+  nativeId: string;
+  pinned: boolean;
+}
+
+/**
+ * Bounds on the pins kept (issue 1657). A pin is a few dozen bytes, but the
+ * list rides on every history answer, and the picker's Pinned section is meant
+ * to be short: past this many in one folder, the oldest pin goes.
+ */
+export const MAX_PINS_PER_FOLDER = 50;
+/** ...and past this many folders with pins, the folder pinned in least recently goes. */
+export const MAX_PINNED_FOLDERS = 200;
+/** The longest folder a pin is kept under: a path, not prose. */
+export const MAX_PIN_FOLDER_CHARS = 1024;
 
 /**
  * The picker's answer for one scope.

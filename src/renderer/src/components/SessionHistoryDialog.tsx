@@ -46,6 +46,57 @@ import { answered } from '../../../shared/ipc/refusal';
 import type { ConversationHistory, ConversationRow } from '../../../shared/session-history';
 import { promptPortFor } from '../lib/prompt-port';
 import { PromptList } from './PromptHistory';
+import { RailGroupMenu } from './RailGroupMenu';
+import { formatBinding, matchesBinding, type Platform } from '../../../shared/accelerators';
+
+/**
+ * The key that pins or unpins the highlighted row (issue 1657). Free in the
+ * command registry, and the dialog owns its keys while it is open, so it
+ * cannot reach anything behind it.
+ */
+export const PIN_BINDING = 'Mod+P';
+
+/**
+ * How long after a pin-button click a second click (a double-click's) is
+ * ignored by the row under it. Longer than the OS's default double-click
+ * interval (500 ms on Windows), like `STOP_ARM_MS`.
+ */
+const PIN_DOUBLE_CLICK_MS = 700;
+
+/**
+ * The list as it is DRAWN (issue 1657): the rows the search matches, pinned
+ * ones first in the order they were pinned (so a pinned row stays where you
+ * left it), then the rest newest-first as main sent them. `pinnedCount` is
+ * how many lead. With nothing pinned this is the filtered answer unchanged.
+ */
+export function orderHistoryRows(
+  all: readonly ConversationRow[],
+  query: string
+): { rows: ConversationRow[]; pinnedCount: number } {
+  const q = query.trim().toLowerCase();
+  // Filtering is over the ANSWER, not the disk — typing does not re-scan.
+  const matched = q
+    ? all.filter(
+        (r) =>
+          r.description.toLowerCase().includes(q) ||
+          r.folder.toLowerCase().includes(q) ||
+          r.nativeId.toLowerCase().includes(q)
+      )
+    : [...all];
+  const pinned = matched
+    .filter((r) => r.pinned)
+    .sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0));
+  if (pinned.length === 0) return { rows: matched, pinnedCount: 0 };
+  return { rows: [...pinned, ...matched.filter((r) => !r.pinned)], pinnedCount: pinned.length };
+}
+
+/** A row as pinned (with when) or as not pinned, with no `pinned` key at all. */
+function withPin(row: ConversationRow, pin: { pinnedAt: number } | null): ConversationRow {
+  const next: ConversationRow = { ...row };
+  delete next.pinned;
+  delete next.pinnedAt;
+  return pin ? { ...next, pinned: true, pinnedAt: pin.pinnedAt } : next;
+}
 
 export interface HistoryPick {
   nativeId: string;
@@ -305,18 +356,38 @@ export function SessionHistoryDialog(props: {
     selectedRow.current?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
 
-  const rows: ConversationRow[] = React.useMemo(() => {
-    if (!answer || answer.status !== 'ok') return [];
-    const q = query.trim().toLowerCase();
-    if (!q) return answer.rows;
-    // Filtering is over the ANSWER, not the disk — typing does not re-scan.
-    return answer.rows.filter(
-      (r) =>
-        r.description.toLowerCase().includes(q) ||
-        r.folder.toLowerCase().includes(q) ||
-        r.nativeId.toLowerCase().includes(q)
-    );
-  }, [answer, query]);
+  // Pinned rows first, then the rest (issue 1657); the highlight indexes THIS.
+  const { rows, pinnedCount } = React.useMemo(
+    () => orderHistoryRows(answer && answer.status === 'ok' ? answer.rows : [], query),
+    [answer, query]
+  );
+
+  // The row a right-click opened the Pin/Unpin menu for (issue 1657).
+  const [menu, setMenu] = React.useState<{ nativeId: string; x: number; y: number } | null>(null);
+  const closeMenu = React.useCallback(() => {
+    setMenu(null);
+    // the keyboard goes back to the search box whatever closed it: the menu's
+    // own button had it, and a focus left on a vanished button is a window
+    // whose Escape and arrows are dead
+    input.current?.focus();
+  }, []);
+  // a closed or re-listed window has no menu over it
+  React.useEffect(() => {
+    if (!props.open) setMenu(null);
+  }, [props.open]);
+  // The row under the POINTER, which is the one that shows a pin button when
+  // it is not pinned (issue 1657). Not the highlight: that sits on the first
+  // row the moment the window opens, and a list with nothing pinned must look
+  // as it always did until the pointer goes to a row.
+  const [pointerRow, setPointerRow] = React.useState<string | null>(null);
+  // When a pin button was last clicked: the second click of a double-click on
+  // it lands on whichever row slid under the pointer as the first one moved
+  // the pinned row, and that click must not OPEN it.
+  const lastPinClick = React.useRef(0);
+  // What the window shows NOW, for a pin main refused to put back against: the
+  // refusal arrives after renders this closure never saw.
+  const shown = React.useRef({ answer, rows, selected, query });
+  shown.current = { answer, rows, selected, query };
 
   // The question takes the focus when it appears, and it goes to CANCEL — see
   // `confirm`. Back to the search box when it is answered "no", so the picker
@@ -395,6 +466,41 @@ export function SessionHistoryDialog(props: {
     });
   };
 
+  // PIN OR UNPIN ONE ROW (issue 1657). Shown at once, and put back if main
+  // would not keep it. The highlight goes WITH the row, in the same render
+  // that moves it (#1320's rule): an Enter pressed straight after must open
+  // the conversation just pinned, not whatever slid into its old place.
+  const togglePin = (row: ConversationRow | undefined): void => {
+    if (!row || !answer || answer.status !== 'ok') return;
+    const was = row.pinned && row.pinnedAt !== undefined ? { pinnedAt: row.pinnedAt } : null;
+    const want = was ? null : { pinnedAt: Date.now() };
+    const swap = (list: ConversationRow[], pin: { pinnedAt: number } | null): ConversationRow[] =>
+      list.map((r) => (r.nativeId === row.nativeId ? withPin(r, pin) : r));
+    const nextRows = swap(answer.rows, want);
+    setAnswer({ ...answer, rows: nextRows });
+    const at = orderHistoryRows(nextRows, query).rows.findIndex((r) => r.nativeId === row.nativeId);
+    if (at >= 0) setSelected(at);
+    // Put back, and keep the highlight on the conversation it is on NOW
+    // (#1320's rule again): the row moving back shifts the ones around it.
+    const putBack = (): void => {
+      const now = shown.current;
+      if (!now.answer || now.answer.status !== 'ok') return;
+      const back = swap(now.answer.rows, was);
+      setAnswer({ ...now.answer, rows: back });
+      const keep = now.rows[now.selected]?.nativeId;
+      const to = orderHistoryRows(back, now.query).rows.findIndex((r) => r.nativeId === keep);
+      if (to >= 0) setSelected(to);
+    };
+    void window.switchboard.transcripts
+      .pin({ folder: row.folder, nativeId: row.nativeId, pinned: want !== null })
+      .then((ok) => {
+        if (ok !== true) putBack();
+      })
+      .catch(putBack);
+  };
+  const platform: Platform = window.switchboard?.platform === 'darwin' ? 'darwin' : 'other';
+  const pinKey = formatBinding(PIN_BINDING, platform);
+
   const move = (delta: number): void => {
     if (rows.length === 0) return;
     setSelected((prev) => (prev + delta + rows.length) % rows.length);
@@ -413,6 +519,16 @@ export function SessionHistoryDialog(props: {
       if (e.key === 'Escape') {
         e.preventDefault();
         props.confirm.onCancel();
+      }
+      return;
+    }
+    // A ROW'S PIN MENU IS OPEN (issue 1657): its own keys walk it and Enter
+    // presses its button natively. Escape shuts the MENU, not the window, and
+    // nothing here may treat an Enter on it as a pick.
+    if (menu) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeMenu();
       }
       return;
     }
@@ -443,11 +559,148 @@ export function SessionHistoryDialog(props: {
       // cancel, pick, cancel for as long as the key was down.
       if (e.repeat) return;
       pick(rows[selected]);
+    } else if (matchesBinding(e, PIN_BINDING, platform)) {
+      // pin or unpin the highlighted row (issue 1657); held down, it is one toggle
+      e.preventDefault();
+      if (e.repeat) return;
+      togglePin(rows[selected]);
     }
   };
 
   const unknown = answer && answer.status === 'unknown' ? answer.reason : null;
   const emptyText = scope === 'all' ? t('sessionHistory.emptyAll') : t('sessionHistory.empty');
+
+  // One row of the conversations list. A function rather than an inline map
+  // because the Pinned group (issue 1657) draws rows in two places.
+  const renderRow = (row: ConversationRow, i: number): React.JSX.Element => (
+    <div
+      key={row.nativeId}
+      id={`${listId}row-${row.nativeId}`}
+      data-history-row={row.nativeId}
+      role="option"
+      aria-selected={i === selected}
+      aria-disabled={row.claimed}
+      ref={i === selected ? selectedRow : undefined}
+      onMouseMove={() => {
+        setSelected(i);
+        if (pointerRow !== row.nativeId) setPointerRow(row.nativeId);
+      }}
+      onMouseLeave={() => setPointerRow((cur) => (cur === row.nativeId ? null : cur))}
+      onClick={(e) => {
+        // the second click of a double-click on a PIN, landing on the row that
+        // slid under the pointer when the first one moved the pinned row
+        if (e.detail > 1 && Date.now() - lastPinClick.current < PIN_DOUBLE_CLICK_MS) return;
+        pick(row);
+      }}
+      // Pin / Unpin on the right-click menu (issue 1657). The row is
+      // highlighted first, so Ctrl+P and the menu agree on which row it is.
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setSelected(i);
+        setMenu({ nativeId: row.nativeId, x: e.clientX, y: e.clientY });
+      }}
+      title={row.claimed ? t('sessionHistory.claimedHint') : row.folder}
+      style={{
+        display: 'flex',
+        alignItems: 'baseline',
+        gap: 10,
+        padding: '8px 14px',
+        cursor: row.claimed ? 'default' : 'pointer',
+        background: i === selected ? 'var(--chip)' : 'transparent',
+        color: row.claimed ? 'var(--faint)' : 'var(--text)',
+        fontSize: 12.5,
+      }}
+    >
+      <span style={{ flex: 1, minInlineSize: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {row.descriptionFrom === 'none' ? (
+          <span style={{ color: 'var(--muted)' }}>{t('sessionHistory.noDescription')}</span>
+        ) : (
+          // A first prompt is the user's own words, so it is quoted; a
+          // title is the CLI's summary of them and is not.
+          <span data-history-from={row.descriptionFrom}>
+            {row.descriptionFrom === 'prompt' ? `“${row.description}”` : row.description}
+          </span>
+        )}
+        {/* The folder earns its place only once the list spans more
+            than one (§5.33) — in folder scope every row would carry
+            the same path. */}
+        {scope === 'all' && (
+          <span data-history-folder style={{ marginInlineStart: 8, fontSize: 10.5, color: 'var(--muted)' }}>
+            {row.folder}
+          </span>
+        )}
+      </span>
+      {/* #1643: the folder it ran in is gone; picking it asks where to reopen it */}
+      {row.folderGone && (
+        <span
+          data-history-gone
+          title={t('sessionHistory.gone.markHint', { folder: row.folder })}
+          style={{ fontSize: 10, color: 'var(--muted)', whiteSpace: 'nowrap' }}
+        >
+          {t('sessionHistory.gone.mark')}
+        </span>
+      )}
+      {/* #1550: the card's own rows say whose they are. "already
+          open" is true of the current one too, but it reads as some
+          OTHER card, and the way back looked like every row near it. */}
+      {row.here === 'left' ? (
+        <span data-history-here="left" style={{ fontSize: 10, fontWeight: 600, color: 'var(--text)', whiteSpace: 'nowrap' }}>
+          {t('sessionHistory.hereLeft')}
+        </span>
+      ) : row.here === 'current' ? (
+        <span data-history-here="current" style={{ fontSize: 10, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+          {t('sessionHistory.hereCurrent')}
+        </span>
+      ) : (
+        row.claimed && (
+          <span style={{ fontSize: 10, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+            {t('sessionHistory.claimed')}
+          </span>
+        )
+      )}
+      {/* THE PIN BUTTON (issue 1657): on the row under the pointer, and
+          always on a pinned row, where it is also the mark. Hidden rather
+          than absent elsewhere, so a row
+          does not shift as the pointer crosses it. Out of the Tab order: the
+          keyboard stays in the search box and pins with Ctrl+P. */}
+      <button
+        type="button"
+        tabIndex={-1}
+        data-history-pin={row.nativeId}
+        aria-pressed={!!row.pinned}
+        aria-label={row.pinned ? t('sessionHistory.unpin') : t('sessionHistory.pin')}
+        title={row.pinned ? t('sessionHistory.unpinHint', { key: pinKey }) : t('sessionHistory.pinHint', { key: pinKey })}
+        onClick={(e) => {
+          // never a pick: the row under it opens on a click of its own
+          e.stopPropagation();
+          // a double-click is one toggle, not a pin and an unpin
+          if (e.detail > 1) return;
+          lastPinClick.current = Date.now();
+          togglePin(row);
+        }}
+        style={{
+          background: 'transparent',
+          border: 'none',
+          padding: 0,
+          cursor: 'pointer',
+          fontSize: 11,
+          lineHeight: 1,
+          visibility: row.pinned || pointerRow === row.nativeId ? 'visible' : 'hidden',
+          // not pinned yet: the same pin, in grey. A colour change rather than
+          // a fade, which this app keeps for disabled controls (#1211).
+          filter: row.pinned ? undefined : 'grayscale(1)',
+        }}
+      >
+        {t('sessionHistory.pinIcon')}
+      </button>
+      <span
+        title={t('sessionHistory.lastActive', { when: new Date(row.lastActiveMs).toLocaleString() })}
+        style={{ fontSize: 10.5, color: 'var(--muted)', whiteSpace: 'nowrap' }}
+      >
+        {whenText(row.lastActiveMs, i18n.language)}
+      </span>
+    </div>
+  );
 
   return (
     <div
@@ -729,85 +982,33 @@ export function SessionHistoryDialog(props: {
               {query.trim() ? t('sessionHistory.noMatch', { query: query.trim() }) : emptyText}
             </div>
           )}
-          {!loading &&
-            rows.map((row, i) => (
+          {/* PINNED FIRST (issue 1657), under a heading of their own, and only
+              when there are any: with nothing pinned the list is drawn exactly
+              as it was. The highlight runs through both, in drawn order. */}
+          {!loading && pinnedCount > 0 && (
+            <div
+              role="group"
+              aria-label={t('sessionHistory.pinnedHeading')}
+              data-history-pinned
+              style={pinnedCount < rows.length ? { borderBlockEnd: '1px solid var(--border)' } : undefined}
+            >
               <div
-                key={row.nativeId}
-                id={`${listId}row-${row.nativeId}`}
-                data-history-row={row.nativeId}
-                role="option"
-                aria-selected={i === selected}
-                aria-disabled={row.claimed}
-                ref={i === selected ? selectedRow : undefined}
-                onMouseMove={() => setSelected(i)}
-                onClick={() => pick(row)}
-                title={row.claimed ? t('sessionHistory.claimedHint') : row.folder}
+                aria-hidden
+                data-history-section="pinned"
                 style={{
-                  display: 'flex',
-                  alignItems: 'baseline',
-                  gap: 10,
-                  padding: '8px 14px',
-                  cursor: row.claimed ? 'default' : 'pointer',
-                  background: i === selected ? 'var(--chip)' : 'transparent',
-                  color: row.claimed ? 'var(--faint)' : 'var(--text)',
-                  fontSize: 12.5,
+                  padding: '6px 14px 2px',
+                  color: 'var(--muted)',
+                  fontSize: 9.5,
+                  textTransform: 'uppercase',
+                  letterSpacing: 0.4,
                 }}
               >
-                <span style={{ flex: 1, minInlineSize: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {row.descriptionFrom === 'none' ? (
-                    <span style={{ color: 'var(--muted)' }}>{t('sessionHistory.noDescription')}</span>
-                  ) : (
-                    // A first prompt is the user's own words, so it is quoted; a
-                    // title is the CLI's summary of them and is not.
-                    <span data-history-from={row.descriptionFrom}>
-                      {row.descriptionFrom === 'prompt' ? `“${row.description}”` : row.description}
-                    </span>
-                  )}
-                  {/* The folder earns its place only once the list spans more
-                      than one (§5.33) — in folder scope every row would carry
-                      the same path. */}
-                  {scope === 'all' && (
-                    <span data-history-folder style={{ marginInlineStart: 8, fontSize: 10.5, color: 'var(--muted)' }}>
-                      {row.folder}
-                    </span>
-                  )}
-                </span>
-                {/* #1643: the folder it ran in is gone; picking it asks where to reopen it */}
-                {row.folderGone && (
-                  <span
-                    data-history-gone
-                    title={t('sessionHistory.gone.markHint', { folder: row.folder })}
-                    style={{ fontSize: 10, color: 'var(--muted)', whiteSpace: 'nowrap' }}
-                  >
-                    {t('sessionHistory.gone.mark')}
-                  </span>
-                )}
-                {/* #1550: the card's own rows say whose they are. "already
-                    open" is true of the current one too, but it reads as some
-                    OTHER card, and the way back looked like every row near it. */}
-                {row.here === 'left' ? (
-                  <span data-history-here="left" style={{ fontSize: 10, fontWeight: 600, color: 'var(--text)', whiteSpace: 'nowrap' }}>
-                    {t('sessionHistory.hereLeft')}
-                  </span>
-                ) : row.here === 'current' ? (
-                  <span data-history-here="current" style={{ fontSize: 10, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-                    {t('sessionHistory.hereCurrent')}
-                  </span>
-                ) : (
-                  row.claimed && (
-                    <span style={{ fontSize: 10, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-                      {t('sessionHistory.claimed')}
-                    </span>
-                  )
-                )}
-                <span
-                  title={t('sessionHistory.lastActive', { when: new Date(row.lastActiveMs).toLocaleString() })}
-                  style={{ fontSize: 10.5, color: 'var(--muted)', whiteSpace: 'nowrap' }}
-                >
-                  {whenText(row.lastActiveMs, i18n.language)}
-                </span>
+                {t('sessionHistory.pinnedHeading')}
               </div>
-            ))}
+              {rows.slice(0, pinnedCount).map((row, i) => renderRow(row, i))}
+            </div>
+          )}
+          {!loading && rows.slice(pinnedCount).map((row, j) => renderRow(row, pinnedCount + j))}
           {/* Not a refusal: we looked, and this is the newest slice of what is
               there. Said so the user knows the list has an end rather than
               wondering why an old conversation is missing. */}
@@ -817,6 +1018,33 @@ export function SessionHistoryDialog(props: {
             </div>
           )}
         </div>
+        {/* A row's right-click menu (issue 1657). Drawn INSIDE the dialog, so
+            it is in the dialog's own document when the card is popped out,
+            and above the list in the dialog's stacking order. */}
+        {menu &&
+          !asking &&
+          (() => {
+            const target = rows.find((r) => r.nativeId === menu.nativeId);
+            if (!target) return null;
+            return (
+              <RailGroupMenu
+                x={menu.x}
+                y={menu.y}
+                label={t('sessionHistory.rowMenuLabel')}
+                testId="history-row-menu"
+                items={[
+                  {
+                    id: target.pinned ? 'unpin' : 'pin',
+                    label: target.pinned ? t('sessionHistory.unpin') : t('sessionHistory.pin'),
+                    hint: pinKey,
+                    can: true,
+                    run: () => togglePin(target),
+                  },
+                ]}
+                onClose={closeMenu}
+              />
+            );
+          })()}
 
         </div>
         {hasTabs && tab === 'prompts' && (

@@ -125,3 +125,52 @@ export function locateFiledConversation(
   }
   return null;
 }
+
+/**
+ * Which of these conversations are gone from disk: no `<id>.jsonl` in ANY
+ * project directory under the root (issue 1657, for dropping a pin whose
+ * transcript no longer exists).
+ *
+ * ⚠️ ONLY A CERTAIN "GONE" IS ANSWERED, because the caller forgets the pin on
+ * it. A root that will not list, one past `maxDirs`, or a stat that fails for
+ * any reason but "no such file" keeps the id OUT of the answer: a pin is lost
+ * for good, and a share between reconnects is not a deleted conversation.
+ * Every directory is checked, not only the folder's own: the CLI re-files a
+ * conversation when its agent enters a worktree, and a moved one is not gone.
+ *
+ * Async, and called after the history answer is on its way: the list never
+ * waits on it.
+ */
+export async function goneConversations(
+  projectsRoot: string,
+  nativeIds: readonly string[],
+  maxDirs = MAX_LOCATE_DIRS
+): Promise<string[]> {
+  // the id is interpolated into a path: anything else is not ours to answer about
+  const ids = nativeIds.filter(isConversationId);
+  if (!projectsRoot || ids.length === 0) return [];
+  let dirs: fs.Dirent[];
+  try {
+    dirs = await fs.promises.readdir(projectsRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  if (dirs.length > maxDirs) return [];
+  const names = dirs.filter((d) => d.isDirectory()).map((d) => d.name);
+  const gone: string[] = [];
+  for (const id of ids) {
+    let certain = true;
+    let found = false;
+    for (const name of names) {
+      try {
+        await fs.promises.stat(path.join(projectsRoot, name, `${id}.jsonl`));
+        found = true;
+        break;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') certain = false;
+      }
+    }
+    if (!found && certain) gone.push(id);
+  }
+  return gone;
+}

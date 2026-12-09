@@ -729,6 +729,13 @@
       "choose": "Choose a folder…",
       "cancel": "Not now"
     },
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "pinIcon": "📌",
+    "pinHint": "Pin to the top of this list ({key})",
+    "unpinHint": "Unpin ({key})",
+    "pinnedHeading": "Pinned",
+    "rowMenuLabel": "Conversation",
     "stopConfirm": "Stop it and open that conversation",
     "stopCancel": "Cancel",
     "switchHeld": "That conversation was not opened here: another session card opened it after this list was drawn. Opening it twice would write to one conversation from two places. Pick a different one, or go to the card that has it."

@@ -130,6 +130,33 @@ the first words. It always points at the conversation you left with your most
 recent pick, so going back and forth between two conversations works the same
 in both directions.
 
+**Pinning the ones you keep coming back to.** A long-running design
+conversation or a reference thread soon sinks under weeks of newer ones. Pin it
+and it stays at the top of the list:
+
+- Point at the conversation and click the **📌** that appears at the end of its
+  row, or
+- right-click it and choose **Pin**, or
+- move the highlight to it with the arrow keys and press **Ctrl+P** (**⌘P** on
+  a Mac).
+
+Pinned conversations sit in a small **Pinned** section above everything else,
+in the order you pinned them, each showing its 📌. The rest of the list carries
+on below, newest first. Do the same again (click the 📌, choose **Unpin**, or
+press Ctrl+P) to unpin one. With nothing pinned, the list looks exactly as it
+always has.
+
+- Pins are kept per folder and survive closing and reopening switchboard. They
+  are switchboard's own note: Claude Code's saved conversations are never
+  changed.
+- A pinned conversation is listed however old it is, even when it is too old to
+  make the newest-first part of the list.
+- The search box filters pinned conversations too.
+- Opening a pinned conversation works exactly like opening any other, including
+  the question when the session is in the middle of something.
+- If a pinned conversation is deleted from your machine, its pin quietly goes
+  away the next time the list loads.
+
 What the list will tell you rather than hide:
 
 - **"open in this card"** beside a greyed-out conversation means it's the one

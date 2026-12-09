@@ -71,8 +71,16 @@ import { TranscriptWatcher } from '../transcripts/watcher';
 import { searchTranscripts } from '../transcripts/search';
 import { listHistory } from '../transcripts/history';
 import { isConversationId } from '../transcripts/paths';
+import { goneConversations } from '../transcripts/locate';
 import type { TranscriptQuery, TranscriptSearchRequest } from '../../shared/transcripts';
-import { MAX_GONE_CHECKS, type ConversationHistory, type ConversationHistoryRequest } from '../../shared/session-history';
+import {
+  MAX_GONE_CHECKS,
+  MAX_PIN_FOLDER_CHARS,
+  type ConversationHistory,
+  type ConversationHistoryRequest,
+  type ConversationPinRequest,
+  type PinnedConversation,
+} from '../../shared/session-history';
 import { isAbsoluteLocal } from '../git/worktree-git';
 import { LogFields, Logger } from '../log/logger';
 import { assignAccent } from './identity';
@@ -346,6 +354,19 @@ export interface SessionIpcDeps {
    * host without projects just lets the user pick a folder.
    */
   reopenFolderFor?: (goneFolder: string) => string | undefined;
+  /**
+   * The pinned conversations History draws first (issue 1657), kept in the
+   * workspace store. Optional: a host without it lists nothing as pinned and
+   * refuses `transcripts:pin`, which is the list as it was before pins.
+   */
+  conversationPins?: {
+    /** one folder's pins, or every folder's when none is named */
+    list: (folder?: string) => PinnedConversation[];
+    /** answers whether anything changed */
+    set: (folder: string, nativeId: string, pinned: boolean) => boolean;
+    /** forget these, whose transcripts are gone */
+    drop: (nativeIds: readonly string[]) => number;
+  };
   /**
    * The handoff behind a dropped context chip (P2-E11-10, §5.5).
    *
@@ -3516,6 +3537,41 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     return { ...answer, rows };
   };
 
+  // The pins of the scope asked about (issue 1657): one folder's, or every
+  // folder's for the all-projects list. Fail-open: a store that throws costs
+  // the Pinned section, never the list.
+  const pinsFor = (folder: string | undefined): Map<string, number> => {
+    const out = new Map<string, number>();
+    try {
+      for (const p of deps.conversationPins?.list(folder) ?? []) out.set(p.nativeId, p.pinnedAt);
+    } catch (err) {
+      log.warn('transcripts:history could not read the pinned conversations', { error: errorText(err) });
+    }
+    return out;
+  };
+  // A pin whose transcript is gone is dropped QUIETLY, the next time the list
+  // loads (issue 1657). Only the pins the answer did not list are checked, at
+  // most `PIN_GONE_CHECKS` of them, and only a certain "no such file in any
+  // project directory" drops one (`goneConversations`). After the answer: the
+  // list never waits on it.
+  const PIN_GONE_CHECKS = 20;
+  const forgetGonePins = (projectsRoot: string, pins: Map<string, number>, answer: ConversationHistory): void => {
+    const store = deps.conversationPins;
+    if (!store || answer.status !== 'ok' || pins.size === 0) return;
+    const listed = new Set(answer.rows.map((r) => r.nativeId));
+    const unlisted = [...pins.keys()].filter((id) => !listed.has(id)).slice(0, PIN_GONE_CHECKS);
+    if (unlisted.length === 0) return;
+    void goneConversations(projectsRoot, unlisted)
+      .then((gone) => {
+        if (gone.length === 0) return;
+        const dropped = store.drop(gone);
+        log.info('transcripts:history dropped pins whose conversations are gone', { dropped });
+      })
+      .catch((err: unknown) => {
+        log.warn('transcripts:history could not check the pinned conversations', { error: errorText(err) });
+      });
+  };
+
   broker.handle('transcripts:history', async (_e, req: unknown) => {
     const r = (req ?? {}) as Partial<ConversationHistoryRequest>;
     // §5.29 — narrow at the boundary. An unknown scope is the folder one, not a
@@ -3542,6 +3598,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       return { status: 'unknown' as const, reason: 'this provider does not keep transcripts' };
     }
     await Promise.resolve();
+    const pins = pinsFor(scope === 'all' ? undefined : folder);
     try {
       const answer = listHistory(
         // `isFinite`, not `typeof === 'number'`: `NaN` survives the typeof check,
@@ -3562,14 +3619,43 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
               .list()
               .flatMap((s) => heldNativeIds(s)),
           here: hereFor(r.cardId),
+          pinned: pins,
         }
       );
+      forgetGonePins(projectsRoot, pins, answer);
       return await markGoneFolders(answer);
     } catch (err) {
       // P6: a scan that threw must not reject the renderer's promise. The picker
       // shows the reason and the user can still start a new session.
       log.warn('transcripts:history failed', { scope, folder, error: errorText(err) });
       return { status: 'unknown' as const, reason: errorText(err) };
+    }
+  });
+
+  // Pin or unpin one conversation in History (issue 1657). `true` = the pin
+  // is now as asked (pinning one already pinned is still `true`); `false` =
+  // the store would not keep it; `null` = refused at the boundary. Narrowed
+  // here, §5.29: the id goes into a path when the pin is later checked, and the
+  // folder is stored verbatim.
+  broker.handle('transcripts:pin', (_e, req: unknown) => {
+    const r = (req ?? {}) as Partial<ConversationPinRequest>;
+    if (typeof r.nativeId !== 'string' || !isConversationId(r.nativeId)) {
+      return refuse('transcripts:pin', 'nativeId must be a conversation id');
+    }
+    if (typeof r.pinned !== 'boolean') return refuse('transcripts:pin', 'pinned must be true or false');
+    const folder = typeof r.folder === 'string' ? r.folder : '';
+    if (r.pinned && (!folder || folder.length > MAX_PIN_FOLDER_CHARS)) {
+      return refuse('transcripts:pin', 'pinning needs the folder the conversation belongs to');
+    }
+    const store = deps.conversationPins;
+    if (!store) return refuse('transcripts:pin', 'pins are not kept by this host');
+    try {
+      store.set(folder, r.nativeId, r.pinned);
+      const now = store.list().some((p) => p.nativeId === r.nativeId);
+      return now === r.pinned;
+    } catch (err) {
+      log.warn('transcripts:pin failed', { error: errorText(err) });
+      return false;
     }
   });
 

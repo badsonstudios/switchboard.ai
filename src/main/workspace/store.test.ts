@@ -26,6 +26,7 @@ import { Logger } from '../log/logger';
 import { SOUND_IDS } from '../../shared/sounds';
 import { SUPPRESSED_CAP, SuppressedEvent } from '../../shared/suppressed';
 import { MAX_HISTORY_REPAIR_NOTICES } from '../../shared/history-repair';
+import { MAX_PINNED_FOLDERS, MAX_PINS_PER_FOLDER } from '../../shared/session-history';
 import {
   BUILT_IN_ID_PREFIX,
   BUILT_IN_TEMPLATES,
@@ -3738,5 +3739,146 @@ describe('where a card works now (#1616)', () => {
     expect(byId.get('one')?.workFolder).toBe('C:/tmp/one/.claude/worktrees/x');
     expect('workFolder' in byId.get('two')!).toBe(false);
     expect('workFolder' in byId.get('three')!).toBe(false);
+  });
+});
+
+describe('pinned conversations (issue 1657)', () => {
+  const A = 'C:/work/app';
+  const B = 'C:/work/other';
+
+  it('a fresh workspace has none', () => {
+    const st = makeStore(file);
+    st.load();
+    expect(st.pinnedConversations()).toEqual([]);
+    expect(st.pinnedConversations(A)).toEqual([]);
+  });
+
+  it('survives a restart: pinned in one run, still pinned in the next', () => {
+    const st = makeStore(file);
+    st.load();
+    expect(st.setConversationPinned(A, 'conv-1', true, 1_000)).toBe(true);
+    expect(st.setConversationPinned(B, 'conv-2', true, 2_000)).toBe(true);
+    st.save();
+    const again = makeStore(file);
+    again.load();
+    expect(again.pinnedConversations(A)).toEqual([{ nativeId: 'conv-1', pinnedAt: 1_000 }]);
+    expect(again.pinnedConversations(B)).toEqual([{ nativeId: 'conv-2', pinnedAt: 2_000 }]);
+    expect(again.pinnedConversations().map((p) => p.nativeId)).toEqual(['conv-1', 'conv-2']);
+  });
+
+  it('one folder under two spellings is one folder', () => {
+    const st = makeStore(file);
+    st.load();
+    // backslashes and a trailing separator, built from code points so no
+    // editor or shell can eat them on the way into this file
+    const backslashed = ['C:', 'work', 'app', ''].join(String.fromCharCode(92));
+    st.setConversationPinned(backslashed, 'conv-1', true, 1);
+    st.setConversationPinned('C:/work/app', 'conv-2', true, 2);
+    expect(st.pinnedConversations('C:/work/app').map((p) => p.nativeId)).toEqual(['conv-1', 'conv-2']);
+    expect(st.snapshot().pinnedConversations).toHaveLength(1);
+  });
+
+  it('pinning one already pinned changes nothing, whichever folder asks', () => {
+    const st = makeStore(file);
+    st.load();
+    st.setConversationPinned(A, 'conv-1', true, 1);
+    expect(st.setConversationPinned(A, 'conv-1', true, 9)).toBe(false);
+    expect(st.setConversationPinned(B, 'conv-1', true, 9)).toBe(false);
+    expect(st.pinnedConversations()).toEqual([{ nativeId: 'conv-1', pinnedAt: 1 }]);
+  });
+
+  it('unpin takes it out of EVERY folder: the CLI re-files a conversation under a worktree', () => {
+    const st = makeStore(file);
+    st.load();
+    st.setConversationPinned(A, 'conv-1', true, 1);
+    expect(st.setConversationPinned(`${A}/.claude/worktrees/x`, 'conv-1', false)).toBe(true);
+    expect(st.pinnedConversations()).toEqual([]);
+    // an emptied folder does not linger in the file
+    expect(st.snapshot().pinnedConversations).toEqual([]);
+    expect(st.setConversationPinned(A, 'conv-1', false)).toBe(false);
+  });
+
+  it('refuses an id that is not a conversation id, and an empty folder', () => {
+    const st = makeStore(file);
+    st.load();
+    expect(st.setConversationPinned(A, '../../etc/passwd', true)).toBe(false);
+    expect(st.setConversationPinned('', 'conv-1', true)).toBe(false);
+    expect(st.pinnedConversations()).toEqual([]);
+  });
+
+  it('a folder keeps its newest pins past the cap, and the stalest folder goes past the folder cap', () => {
+    const st = makeStore(file);
+    st.load();
+    for (let i = 0; i < MAX_PINS_PER_FOLDER + 3; i += 1) st.setConversationPinned(A, `conv-${i}`, true, i);
+    const pins = st.pinnedConversations(A);
+    expect(pins).toHaveLength(MAX_PINS_PER_FOLDER);
+    expect(pins[0].nativeId).toBe('conv-3');
+    for (let i = 0; i < MAX_PINNED_FOLDERS; i += 1) st.setConversationPinned(`C:/f/${i}`, `other-${i}`, true, i);
+    expect(st.snapshot().pinnedConversations).toHaveLength(MAX_PINNED_FOLDERS);
+    // A was pinned in before all of those, so it is the one that went
+    expect(st.pinnedConversations(A)).toEqual([]);
+  });
+
+  it('drops the ones it is told are gone, and only those', () => {
+    const st = makeStore(file);
+    st.load();
+    st.setConversationPinned(A, 'conv-1', true, 1);
+    st.setConversationPinned(A, 'conv-2', true, 2);
+    st.setConversationPinned(B, 'conv-3', true, 3);
+    expect(st.dropPinnedConversations(['conv-1', 'conv-3', 'never-pinned'])).toBe(2);
+    expect(st.pinnedConversations()).toEqual([{ nativeId: 'conv-2', pinnedAt: 2 }]);
+    expect(st.snapshot().pinnedConversations.map((f) => f.folder)).toEqual([A]);
+    expect(st.dropPinnedConversations([])).toBe(0);
+  });
+
+  it('reads a hand-edited file tolerantly: bad entries go, each id once, named fields only', () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        version: CURRENT_VERSION,
+        pinnedConversations: [
+          {
+            folder: A,
+            pins: [
+              { nativeId: 'conv-1', pinnedAt: 1, extra: 'dropped' },
+              { nativeId: '-flag', pinnedAt: 2 },
+              { nativeId: 'conv-2', pinnedAt: 'yesterday' },
+              7,
+            ],
+          },
+          { folder: B, pins: [{ nativeId: 'conv-1', pinnedAt: 5 }, { nativeId: 'conv-3', pinnedAt: 6 }] },
+          { folder: 'C:/empty', pins: [] },
+          { folder: 42, pins: [] },
+          'nonsense',
+        ],
+      })
+    );
+    const st = makeStore(file);
+    st.load();
+    expect(st.snapshot().pinnedConversations).toEqual([
+      { folder: A, pins: [{ nativeId: 'conv-1', pinnedAt: 1 }] },
+      { folder: B, pins: [{ nativeId: 'conv-3', pinnedAt: 6 }] },
+    ]);
+  });
+
+  it('a list that is not a list costs the pins, never the workspace', () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ version: CURRENT_VERSION, sessions: [sess('one')], pinnedConversations: { nope: true } })
+    );
+    const st = makeStore(file);
+    st.load();
+    expect(st.pinnedConversations()).toEqual([]);
+    expect(st.listSessions().map((s) => s.id)).toEqual(['one']);
+  });
+
+  it('the caller cannot change the store through the list it was handed', () => {
+    const st = makeStore(file);
+    st.load();
+    st.setConversationPinned(A, 'conv-1', true, 1);
+    st.pinnedConversations(A)[0].pinnedAt = 999;
+    expect(st.pinnedConversations(A)[0].pinnedAt).toBe(1);
   });
 });

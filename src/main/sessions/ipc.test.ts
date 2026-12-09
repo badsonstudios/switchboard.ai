@@ -214,6 +214,8 @@ function harness(
     /** #1637: a card's project key (the folder's git common dir) */
     repoCommonDir?: SessionIpcDeps['repoCommonDir'];
     reopenFolderFor?: SessionIpcDeps['reopenFolderFor'];
+    /** issue 1657: the pinned-conversations store; absent = the dep is not wired */
+    conversationPins?: SessionIpcDeps['conversationPins'];
   } = {}
 ) {
   const created: Array<{
@@ -759,6 +761,7 @@ function harness(
     forgetBriefings: opts.forgetBriefings,
     repoCommonDir: opts.repoCommonDir,
     reopenFolderFor: opts.reopenFolderFor,
+    conversationPins: opts.conversationPins,
   } as unknown as SessionIpcDeps;
 
   const ipc = registerSessionIpc(deps);
@@ -1056,6 +1059,125 @@ describe('session history (P2-E20-01, §5.33)', () => {
         status: string;
       };
       expect(a.status).toBe('unknown');
+    });
+  });
+
+  // Issue 1657: pinned conversations, through the real channel
+  describe('pinned conversations', () => {
+    /** The store's contract, in memory: one folder, ids in pin order. */
+    function memoryPins(initial: Array<{ folder: string; nativeId: string; pinnedAt: number }> = []) {
+      const pins = [...initial];
+      const store = {
+        pins,
+        dropped: [] as string[],
+        list: (f?: string) =>
+          pins.filter((p) => f === undefined || p.folder === f).map(({ nativeId, pinnedAt }) => ({ nativeId, pinnedAt })),
+        set: (f: string, nativeId: string, pinned: boolean) => {
+          const at = pins.findIndex((p) => p.nativeId === nativeId);
+          if (pinned && at < 0) pins.push({ folder: f, nativeId, pinnedAt: 1 });
+          if (!pinned && at >= 0) pins.splice(at, 1);
+          return true;
+        },
+        drop: (ids: readonly string[]) => {
+          store.dropped.push(...ids);
+          for (const id of ids) {
+            const at = pins.findIndex((p) => p.nativeId === id);
+            if (at >= 0) pins.splice(at, 1);
+          }
+          return ids.length;
+        },
+      };
+      return store;
+    }
+
+    type Rows = { status: string; rows: { nativeId: string; pinned?: true; pinnedAt?: number }[] };
+
+    it('marks the rows this folder pinned', async () => {
+      seedConversation('conv-a', folder);
+      seedConversation('conv-b', folder);
+      const pins = memoryPins([{ folder, nativeId: 'conv-b', pinnedAt: 7 }]);
+      const h = harness(caps(), folder, { conversationPins: pins });
+      const a = (await h.call('transcripts:history', { scope: 'folder', folder })) as Rows;
+      const b = a.rows.find((r) => r.nativeId === 'conv-b');
+      expect(b).toEqual(expect.objectContaining({ pinned: true, pinnedAt: 7 }));
+      expect(a.rows.find((r) => r.nativeId === 'conv-a')?.pinned).toBeUndefined();
+    });
+
+    it('drops a pin whose transcript is gone, AFTER answering, and keeps the ones on disk', async () => {
+      seedConversation('conv-a', folder);
+      const pins = memoryPins([
+        { folder, nativeId: 'conv-a', pinnedAt: 1 },
+        { folder, nativeId: 'deleted-since', pinnedAt: 2 },
+      ]);
+      const h = harness(caps(), folder, { conversationPins: pins });
+      const a = (await h.call('transcripts:history', { scope: 'folder', folder })) as Rows;
+      expect(a.rows.map((r) => r.nativeId)).toEqual(['conv-a']);
+      await vi.waitFor(() => expect(pins.dropped).toEqual(['deleted-since']));
+      expect(pins.list().map((p) => p.nativeId)).toEqual(['conv-a']);
+    });
+
+    it('a pinned conversation filed under ANOTHER folder is not listed here, and not dropped', async () => {
+      // the CLI re-files a conversation when its agent enters a worktree
+      seedConversation('moved', path.join(folder, 'elsewhere'));
+      const pins = memoryPins([{ folder, nativeId: 'moved', pinnedAt: 1 }]);
+      const h = harness(caps(), folder, { conversationPins: pins });
+      await h.call('transcripts:history', { scope: 'folder', folder });
+      // give the after-answer check every chance to (wrongly) drop it
+      await new Promise((r) => setTimeout(r, 50));
+      expect(pins.dropped).toEqual([]);
+    });
+
+    it('a store that throws costs the Pinned marks, never the list (P6)', async () => {
+      seedConversation('conv-a', folder);
+      const h = harness(caps(), folder, {
+        conversationPins: {
+          list: () => {
+            throw new Error('store broke');
+          },
+          set: () => false,
+          drop: () => 0,
+        },
+      });
+      const a = (await h.call('transcripts:history', { scope: 'folder', folder })) as Rows;
+      expect(a.status).toBe('ok');
+      expect(a.rows.map((r) => r.nativeId)).toEqual(['conv-a']);
+    });
+
+    it('transcripts:pin pins and unpins, and answers whether it is now as asked', () => {
+      const pins = memoryPins();
+      const h = harness(caps(), folder, { conversationPins: pins });
+      expect(h.call('transcripts:pin', { folder, nativeId: 'conv-a', pinned: true })).toBe(true);
+      expect(pins.list(folder).map((p) => p.nativeId)).toEqual(['conv-a']);
+      // pinning it again is still "as asked"
+      expect(h.call('transcripts:pin', { folder, nativeId: 'conv-a', pinned: true })).toBe(true);
+      // unpin needs no folder: it comes out of every one
+      expect(h.call('transcripts:pin', { nativeId: 'conv-a', pinned: false })).toBe(true);
+      expect(pins.list()).toEqual([]);
+    });
+
+    it('transcripts:pin refuses at the boundary: a non-id, a non-boolean, a pin with no folder', () => {
+      const pins = memoryPins();
+      const h = harness(caps(), folder, { conversationPins: pins });
+      expect(h.call('transcripts:pin', { folder, nativeId: '--help', pinned: true })).toBeNull();
+      expect(h.call('transcripts:pin', { folder, nativeId: 'conv-a', pinned: 'yes' })).toBeNull();
+      expect(h.call('transcripts:pin', { nativeId: 'conv-a', pinned: true })).toBeNull();
+      expect(h.call('transcripts:pin', { folder: 'x'.repeat(5000), nativeId: 'conv-a', pinned: true })).toBeNull();
+      expect(h.call('transcripts:pin', null)).toBeNull();
+      expect(pins.list()).toEqual([]);
+    });
+
+    it('transcripts:pin with no store wired is a refusal, and a store that throws is a plain no', () => {
+      expect(harness(caps(), folder).call('transcripts:pin', { folder, nativeId: 'conv-a', pinned: true })).toBeNull();
+      const h = harness(caps(), folder, {
+        conversationPins: {
+          list: () => [],
+          set: () => {
+            throw new Error('disk full');
+          },
+          drop: () => 0,
+        },
+      });
+      expect(h.call('transcripts:pin', { folder, nativeId: 'conv-a', pinned: true })).toBe(false);
     });
   });
 

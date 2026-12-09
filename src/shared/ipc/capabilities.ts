@@ -699,6 +699,11 @@ export const CHANNEL_CAPABILITIES = {
   // and it is content from conversations no card has ever owned, so a surface
   // allowed only to list sessions must not be able to read it.
   'transcripts:history': 'transcripts.read',
+  // Pin a conversation in History (issue 1657). A WORKSPACE write, not a
+  // transcripts one: it writes an id and a time into the app's own workspace
+  // file and never touches a transcript. It reads no conversation content, so
+  // `transcripts.read` would be the wrong power to ask for.
+  'transcripts:pin': 'workspace.write',
   // Session find (P2-E17-01, §5.31). Deliberately NOT a capability of its own,
   // unlike E16's `fs.read`, and the reason is the FILE rather than the payload:
   // this scans the transcript the watcher already picked for that session, so it

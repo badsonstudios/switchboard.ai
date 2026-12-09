@@ -30,7 +30,11 @@ import type {
   DispatchRequestWire,
 } from '../shared/dispatch-wire';
 import type { DispatchInjectResult } from '../shared/dispatch-result';
-import type { ConversationHistory, ConversationHistoryRequest } from '../shared/session-history';
+import type {
+  ConversationHistory,
+  ConversationHistoryRequest,
+  ConversationPinRequest,
+} from '../shared/session-history';
 import type { PromptAttachment } from '../shared/prompt-attachments';
 import type { TaskLabelSize } from '../shared/task-label-size';
 import type { SiblingAck, SiblingMessage } from '../shared/sibling-message';
@@ -1859,6 +1863,13 @@ const api = {
      */
     history: (req: ConversationHistoryRequest): Promise<ConversationHistory | null> =>
       ipcRenderer.invoke('transcripts:history', req),
+    /**
+     * Pin (or unpin) a conversation in History (issue 1657). `true` = it is
+     * now as asked, `false` = it could not be kept, `null` = main refused the
+     * call. Kept in the app's workspace file; the transcript is not touched.
+     */
+    pin: (req: ConversationPinRequest): Promise<boolean | null> =>
+      ipcRenderer.invoke('transcripts:pin', req),
     onBlock: (cb: (payload: { sessionId: string; block: unknown }) => void): (() => void) => {
       const h = (_e: unknown, p: { sessionId: string; block: unknown }) => cb(p);
       ipcRenderer.on('sessions:feedBlock', h);
