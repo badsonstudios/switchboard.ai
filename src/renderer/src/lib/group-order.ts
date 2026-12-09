@@ -13,6 +13,11 @@
 // Pure, because "one above" and "just after" are each one off-by-one away from
 // wrong, and the wrong answer here is silent: the group lands one place off and
 // looks as if the drag was sloppy.
+//
+// LIST-GENERIC: nothing here knows it is moving a group. Project cards (#1714)
+// move with these same two functions over the project ids, answered by
+// `projects:move` in main the same way, so the two lists cannot disagree about
+// what "one above" means.
 
 /** What `groups:move` is asked for. `beforeId: null` is "last". */
 export interface GroupMove {

@@ -1667,6 +1667,34 @@ export class WorkspaceStore {
     return true;
   }
 
+  /**
+   * Move a project card to sit just BEFORE another one, or last (#1714).
+   *
+   * `moveGroup`'s rule exactly, for the same reasons: the order of
+   * `state.projects` IS the order the Sessions list draws the cards in, so
+   * this is a splice and not a field. Nothing goes on the per-project record
+   * (its settings stay what they are), and there is no separate list of ids
+   * that could name a project that is gone: a new project lands last because
+   * `upsertProject` appends, and a removed one simply leaves the list.
+   *
+   * Returns false, and changes nothing, for a project or a neighbour that does
+   * not exist (removed while a menu was open), or a move before itself.
+   */
+  moveProject(id: string, beforeId: string | null): boolean {
+    const from = this.state.projects.findIndex((p) => p.id === id);
+    if (from < 0 || beforeId === id) return false;
+    if (beforeId !== null && !this.state.projects.some((p) => p.id === beforeId)) return false;
+    const next = this.state.projects.slice();
+    const [moved] = next.splice(from, 1);
+    const to = beforeId === null ? next.length : next.findIndex((p) => p.id === beforeId);
+    next.splice(to, 0, moved);
+    // a move to where it already is writes nothing
+    if (next.every((p, i) => p === this.state.projects[i])) return true;
+    this.state.projects = next;
+    this.saveSoon();
+    return true;
+  }
+
   /** The app-wide project settings (#1506). */
   getProjectDefaults(): { worktreeRoot?: string } {
     return { ...this.state.projectDefaults };

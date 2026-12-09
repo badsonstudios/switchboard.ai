@@ -19,3 +19,14 @@ export const DND_TYPE = 'application/x-switchboard-card';
  * next door" (#582's worry), because it never carries a card.
  */
 export const GROUP_DND_TYPE = 'application/x-switchboard-group';
+
+/**
+ * A PROJECT card being dragged by its header (#1714).
+ *
+ * A third type rather than `GROUP_DND_TYPE` again, for the reason that one is
+ * not `DND_TYPE`: projects move among projects and groups among groups, and a
+ * handler that tests for its own type cannot mistake the other for itself. A
+ * group card sees a project in flight as nothing at all, and a project card
+ * sees a group or a session the same way.
+ */
+export const PROJECT_DND_TYPE = 'application/x-switchboard-project';

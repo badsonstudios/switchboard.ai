@@ -101,10 +101,10 @@ import { tint } from '../lib/tint';
 import { uiGet, uiSet } from '../lib/ui-state';
 import { useHeldCounts } from '../lib/sibling-inbox';
 import { getDraggedCard, setDraggedCard } from '../lib/drag-context';
-import { DND_TYPE, GROUP_DND_TYPE } from '../lib/rail-dnd';
+import { DND_TYPE, GROUP_DND_TYPE, PROJECT_DND_TYPE } from '../lib/rail-dnd';
 import { isLit, UrgencyMarks } from '../lib/urgency';
 import { MenuPlacement, placeMenu } from '../lib/menu-placement';
-import { dropGroup, stepGroup } from '../lib/group-order';
+import { dropGroup, GroupMove, stepGroup } from '../lib/group-order';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { ProjectCard } from './ProjectCard';
 import type { ProjectStats } from '../../../shared/projects';
@@ -254,6 +254,12 @@ export function SessionsRail(props: {
     recolor: (id: string, color: string) => void;
     setHidden: (id: string, hiddenWorktrees: string[]) => void;
     remove: (id: string) => void;
+    /**
+     * Reorder the project cards (#1714): `id` just before `beforeId`, or last
+     * on `null` — `onMoveGroup`'s contract. Absent offers neither the drag nor
+     * Move up / Move down.
+     */
+    move?: (id: string, beforeId: string | null) => void;
     // step 2 (#1506)
     newWorktree?: (id: string) => void;
     settings?: (id: string) => void;
@@ -394,6 +400,13 @@ export function SessionsRail(props: {
   // new order arrives, focus goes back to the group that moved — and it is
   // said aloud, because otherwise the move is a fact carried by the screen.
   const pendingGroupMove = React.useRef<{ id: string; order: string } | null>(null);
+  // ── reordering PROJECT cards (#1714): the group machinery, one list up ──
+  const dragProject = React.useRef<string | null>(null);
+  const [projectDropAt, setProjectDropAt] = React.useState<{
+    projectId: string;
+    edge: 'before' | 'after';
+  } | null>(null);
+  const pendingProjectMove = React.useRef<{ id: string; order: string } | null>(null);
   // the live width, so pointerup can persist what is actually on screen. A ref
   // rather than a read inside a setState updater: StrictMode invokes updaters
   // twice, and an updater that writes to disk is not a pure function.
@@ -537,6 +550,10 @@ export function SessionsRail(props: {
       setDropTarget(null);
       setDropAt(null);
       dragCard.current = null;
+      // a project card's drag too (#1714): its header may have unmounted
+      // mid-drag, and then its own dragend never fires
+      setProjectDropAt(null);
+      dragProject.current = null;
     };
     window.addEventListener('dragend', clear);
     window.addEventListener('drop', clear);
@@ -754,6 +771,111 @@ export function SessionsRail(props: {
   /** drawn in a project (#1637): group moves do not apply to it */
   const inProject = (cardId: string): boolean =>
     isProjectMember(props.sessions.find((s) => s.id === cardId)?.repoKey, props.projects ?? []);
+
+  // ── reordering PROJECT cards (#1714) ──────────────────────────────────────
+  // The cards in the order they are DRAWN, which is main's stored order (the
+  // projects list is drawn as it arrives). Fed to the same `stepGroup` /
+  // `dropGroup` the groups use, so the menu, the drop line and the landing are
+  // one answer, as they are for groups.
+  const projectIds = props.projectActions ? order.projects.map((p) => p.id) : [];
+  const projectOrderKey = projectIds.join(',');
+  const canMoveProjects = !!props.projectActions?.move && projectIds.length > 1;
+  /** ask for a project move, and remember to follow it with focus and a word */
+  const moveProject = (move: GroupMove | null, fromKeyboard: boolean): void => {
+    const go = props.projectActions?.move;
+    if (!move || !go) return;
+    if (fromKeyboard) pendingProjectMove.current = { id: move.id, order: projectOrderKey };
+    go(move.id, move.beforeId);
+  };
+  // `pendingGroupMove`'s effect, for a project: once the new order arrives,
+  // say where the card went and put the keyboard back on its header
+  React.useEffect(() => {
+    const p = pendingProjectMove.current;
+    const nav = navRef.current;
+    if (!p || !nav || p.order === projectOrderKey) return;
+    pendingProjectMove.current = null;
+    const at = projectIds.indexOf(p.id);
+    const project = props.projects?.find((x) => x.id === p.id);
+    if (at < 0 || !project) return;
+    setMoveSaid(t('projects.reordered', { name: project.name, position: at + 1, count: projectIds.length }));
+    const doc = nav.ownerDocument;
+    const active = doc.activeElement as HTMLElement | null;
+    if (active && active !== doc.body && !nav.contains(active)) return;
+    Array.from(nav.querySelectorAll<HTMLElement>('[data-project-toggle]'))
+      .find((el) => el.getAttribute('data-project-toggle') === p.id)
+      ?.focus();
+    // keyed on the ORDER alone, as the groups' is
+  }, [projectOrderKey]);
+
+  /** A project card's drag and drop (#1714): it takes PROJECT drags only. */
+  const projectReorder = (id: string) =>
+    canMoveProjects
+      ? {
+          draggable: true,
+          dropEdge: projectDropAt?.projectId === id ? projectDropAt.edge : null,
+          onDragStart: (e: React.DragEvent<HTMLElement>) => {
+            e.dataTransfer.setData(PROJECT_DND_TYPE, id);
+            e.dataTransfer.effectAllowed = 'move';
+            dragProject.current = id;
+            // no session or group is in flight, whatever an earlier drag
+            // that ended off-window left behind
+            dragCard.current = null;
+            dragGroup.current = null;
+            setDraggedCard(null);
+          },
+          onDragEnd: () => {
+            dragProject.current = null;
+            setProjectDropAt(null);
+          },
+          onDragOver: (e: React.DragEvent<HTMLElement>) => {
+            // anything else (a session, a group, a dockview tab) is not ours:
+            // left to bubble exactly as it did before projects could move
+            if (!e.dataTransfer.types.includes(PROJECT_DND_TYPE)) return;
+            e.stopPropagation();
+            const dragged = dragProject.current;
+            const edge = edgeAt(e.currentTarget, e.clientY);
+            const move = dragged ? dropGroup(projectIds, dragged, id, edge === 'after') : null;
+            if (!move) {
+              setProjectDropAt(null);
+              return;
+            }
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            setProjectDropAt((prev) =>
+              prev?.projectId === id && prev.edge === edge ? prev : { projectId: id, edge }
+            );
+          },
+          onDragLeave: (e: React.DragEvent<HTMLElement>) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+              setProjectDropAt((prev) => (prev?.projectId === id ? null : prev));
+          },
+          onDrop: (e: React.DragEvent<HTMLElement>) => {
+            if (!e.dataTransfer.types.includes(PROJECT_DND_TYPE)) return;
+            e.stopPropagation();
+            e.preventDefault();
+            // recomputed from the live list by the function the line was drawn
+            // from, so the line and the landing cannot disagree
+            const dragged = dragProject.current;
+            const edge = edgeAt(e.currentTarget, e.clientY);
+            dragProject.current = null;
+            setProjectDropAt(null);
+            if (dragged) moveProject(dropGroup(projectIds, dragged, id, edge === 'after'), false);
+          },
+        }
+      : undefined;
+  /** Move up / Move down for a project's ⋯ menu: dimmed exactly when a step would do nothing */
+  const projectMoveItems = (id: string): RailGroupMenuItem[] =>
+    canMoveProjects
+      ? (['up', 'down'] as const).map((direction) => {
+          const move = stepGroup(projectIds, id, direction);
+          return {
+            id: `move-${direction}`,
+            label: t(direction === 'up' ? 'projects.moveUp' : 'projects.moveDown'),
+            can: move !== null,
+            run: () => moveProject(move, true),
+          };
+        })
+      : [];
 
   /**
    * Messages other sessions have sent, per card, waiting for the user (#774).
@@ -2088,6 +2210,8 @@ export function SessionsRail(props: {
                 onRecolor={(color) => actions.recolor(op.id, color)}
                 onSetHidden={(h) => actions.setHidden(op.id, h)}
                 onRemove={() => actions.remove(op.id)}
+                moveItems={projectMoveItems(op.id)}
+                {...(canMoveProjects ? { reorder: projectReorder(op.id) } : {})}
                 {...(actions.newWorktree ? { onNewWorktree: () => actions.newWorktree?.(op.id) } : {})}
                 {...(actions.settings ? { onSettings: () => actions.settings?.(op.id) } : {})}
                 {...(actions.openInEditor

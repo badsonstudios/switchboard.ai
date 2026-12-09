@@ -9,6 +9,9 @@
 // Membership is derived from folders (`lib/groups` → `railOrder`), so nothing
 // here moves a session in or out of a project: dropping sessions on the card is
 // not offered, and every row keeps its own drag (reorder within its worktree).
+// The one drop a card takes is ANOTHER PROJECT CARD (#1714): the header is a
+// drag handle, and the card moves among the other projects as a group moves
+// among groups. The rail decides all of that (`reorder` below).
 //
 // The ⊕ on a worktree starts a session in that worktree's folder through the
 // ordinary new-session flow. Step 2 (#1506): the header's ＋ opens the
@@ -61,6 +64,24 @@ export interface ProjectCardProps {
   onOpenPr?: (folder: string) => void;
   onMergeLocal?: (folder: string) => void;
   onRemoveWorktree?: (folder: string) => void;
+  // ── reorder (#1714) ──
+  /** Move up / Move down for the ⋯ menu, already decided by the rail */
+  moveItems?: readonly RailGroupMenuItem[];
+  /**
+   * The card moves among the other project cards by its header. The rail owns
+   * what a drag means; the card only wears the handlers and draws the line.
+   * Absent: not draggable (one project, or nowhere to save an order).
+   */
+  reorder?: {
+    draggable: boolean;
+    /** where a dragged project would land against this card */
+    dropEdge: 'before' | 'after' | null;
+    onDragStart: (e: React.DragEvent<HTMLElement>) => void;
+    onDragEnd: () => void;
+    onDragOver: (e: React.DragEvent<HTMLElement>) => void;
+    onDragLeave: (e: React.DragEvent<HTMLElement>) => void;
+    onDrop: (e: React.DragEvent<HTMLElement>) => void;
+  };
 }
 
 /** How far along each step is, for the bar under a worktree being built. */
@@ -95,7 +116,7 @@ const tagStyle = (dashed: boolean): React.CSSProperties => ({
 
 export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const { t } = useTranslation();
-  const { project } = props;
+  const { project, reorder } = props;
   // a project's colour is the user's choice, like a group's: it follows
   // Settings > Appearance > Group colours (#1637 review)
   const color = drawnGroupColour('group', project.color, useGroupColours());
@@ -152,6 +173,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         setEditing(true);
       },
     },
+    ...(props.moveItems ?? []).map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
     ...(hiddenCount > 0
       ? [
           {
@@ -268,6 +290,9 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   return (
     <div
       data-project-card={project.id}
+      onDragOver={reorder?.onDragOver}
+      onDragLeave={reorder?.onDragLeave}
+      onDrop={reorder?.onDrop}
       style={{
         background: SURFACE,
         border: '1px solid var(--group-frame)',
@@ -275,10 +300,32 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         borderRadius: 8,
         boxShadow: 'var(--group-lift)',
         marginBlockEnd: 9,
+        // for the drop line below, which sits in the gap between cards
+        position: 'relative',
       }}
     >
+      {reorder?.dropEdge && (
+        // where the dragged project will land: the groups' line (#1144), in
+        // the gap above or below this card, because a card goes BETWEEN cards
+        <span
+          aria-hidden
+          data-project-drop-line={reorder.dropEdge}
+          style={{
+            position: 'absolute',
+            insetInline: 0,
+            [reorder.dropEdge === 'before' ? 'insetBlockStart' : 'insetBlockEnd']: -6,
+            blockSize: 2,
+            borderRadius: 1,
+            background: 'var(--status-working-ink)',
+            pointerEvents: 'none',
+          }}
+        />
+      )}
       <div
         data-project-header
+        draggable={!!reorder?.draggable && !editing}
+        onDragStart={reorder?.onDragStart}
+        onDragEnd={reorder?.onDragEnd}
         onClick={props.onToggle}
         onContextMenu={(e) => openMenuAt(e, t('projects.menuLabel', { name: project.name }), projectItems())}
         style={{
@@ -298,6 +345,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       >
         <button
           className="rail-x"
+          // where the keyboard lands after a Move up / Move down (#1714)
+          data-project-toggle={project.id}
           aria-expanded={!props.collapsed}
           aria-controls={bodyId}
           aria-label={project.name}

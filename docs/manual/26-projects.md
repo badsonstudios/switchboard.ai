@@ -37,6 +37,23 @@ under the project in the list; they keep running.
 - **The sessions in each worktree**, exactly as they look anywhere else in the
   list. You can drag them to reorder them within their worktree.
 
+## Putting projects in order
+
+Project cards sit at the top of the Sessions list, above your groups. A new
+project goes at the bottom of them. To change the order, either:
+
+- **Drag a card by its header** (its name) and let go above or below another
+  project card. A line shows where it will land before you let go.
+- Use the card's **⋯** ▸ **Move project up** or **Move project down**. The top
+  card's **Move project up** and the bottom card's **Move project down** are
+  dimmed, because there is nowhere to go. After a move the keyboard stays on
+  the card you moved.
+
+The order is kept when you restart. Removing a project leaves the others where
+they were. Projects only move among projects: you can't drop one between your
+groups, or a group between your projects, and dragging a session inside a card
+still just reorders that session within its worktree.
+
 ## Making a new worktree
 
 1. Click the **＋** in the project's header (or press `Ctrl+Shift+N`; it uses the

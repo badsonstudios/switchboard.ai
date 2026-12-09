@@ -159,6 +159,78 @@ describe('projects:update and projects:remove', () => {
   });
 });
 
+// #1714. The order of the store's list IS the order the cards are drawn in, as
+// for groups (#1144), so a move is a splice that must survive a restart.
+describe('projects:move and the stored order (#1714)', () => {
+  const rec = (id: string): ProjectRecord => ({
+    id,
+    name: id.toUpperCase(),
+    color: GROUP_PALETTE[0],
+    commonDir: path.join(repo, id, '.git'),
+    primaryPath: path.join(repo, id),
+    hiddenWorktrees: [],
+  });
+  const ids = (s: WorkspaceStore = store): string[] => s.listProjects().map((p) => p.id);
+  const reload = (): WorkspaceStore => {
+    store.save();
+    const again = new WorkspaceStore(path.join(dir, 'workspace.json'));
+    stores.push(again);
+    again.load();
+    return again;
+  };
+
+  it('moves a card before another or last, and the order survives a relaunch', () => {
+    const h = harness();
+    for (const id of ['a', 'b', 'c']) store.upsertProject(rec(id));
+    // the issue's example: the lower card goes on top
+    expect(h.call('projects:move', 'c', 'a')).toEqual(['c', 'a', 'b']);
+    // null = last
+    expect(h.call('projects:move', 'c', null)).toEqual(['a', 'b', 'c']);
+    expect(h.call('projects:move', 'b', 'a')).toEqual(['b', 'a', 'c']);
+    expect(ids(reload())).toEqual(['b', 'a', 'c']);
+  });
+
+  it('a move to where it already is answers the order and changes nothing', () => {
+    const h = harness();
+    for (const id of ['a', 'b']) store.upsertProject(rec(id));
+    expect(h.call('projects:move', 'a', 'b')).toEqual(['a', 'b']);
+    expect(h.call('projects:move', 'b', null)).toEqual(['a', 'b']);
+  });
+
+  it('a new project goes at the bottom; removing one leaves the others in their order', () => {
+    const h = harness();
+    for (const id of ['a', 'b', 'c']) store.upsertProject(rec(id));
+    h.call('projects:move', 'c', 'a');
+    store.upsertProject(rec('d'));
+    expect(ids()).toEqual(['c', 'a', 'b', 'd']);
+    expect(h.call('projects:remove', 'a')).toBe(true);
+    expect(ids()).toEqual(['c', 'b', 'd']);
+    // editing a project (rename, settings) keeps its place
+    store.upsertProject({ ...rec('c'), name: 'Renamed' });
+    expect(ids(reload())).toEqual(['c', 'b', 'd']);
+  });
+
+  it('a stale id (a project removed while a menu was open) is ignored, not shouted about', () => {
+    const h = harness();
+    for (const id of ['a', 'b']) store.upsertProject(rec(id));
+    expect(h.call('projects:move', 'gone', 'a')).toBeNull();
+    expect(h.call('projects:move', 'a', 'gone')).toBeNull();
+    expect(h.call('projects:move', 'a', 'a')).toBeNull();
+    expect(ids()).toEqual(['a', 'b']);
+    expect(h.warnings).toEqual([]);
+  });
+
+  it('refuses a malformed request with a warning, writing nothing', () => {
+    const h = harness();
+    for (const id of ['a', 'b']) store.upsertProject(rec(id));
+    expect(h.call('projects:move', 42, 'a')).toBeNull();
+    expect(h.call('projects:move', 'b', 42)).toBeNull();
+    expect(h.call('projects:move', 'b', undefined)).toBeNull();
+    expect(ids()).toEqual(['a', 'b']);
+    expect(h.warnings).toHaveLength(3);
+  });
+});
+
 describe('projects:worktrees', () => {
   it('reads the worktrees fresh, and answers null worktrees when git cannot', async () => {
     const h = harness();

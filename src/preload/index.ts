@@ -1011,6 +1011,12 @@ const api = {
     ): Promise<ProjectRecord | null> => ipcRenderer.invoke('projects:update', id, patch),
     /** take it off the sessions list; its sessions keep running */
     remove: (id: string): Promise<boolean> => ipcRenderer.invoke('projects:remove', id),
+    /**
+     * Put a project card just before another, or last with `null` (#1714).
+     * Resolves the new order as ids, or NULL when either project is unknown.
+     */
+    move: (id: string, beforeId: string | null): Promise<string[] | null> =>
+      ipcRenderer.invoke('projects:move', id, beforeId),
     worktrees: (id: string): Promise<ProjectWorktrees | null> =>
       ipcRenderer.invoke('projects:worktrees', id),
     // ── step 2 (#1506): make a worktree ──
