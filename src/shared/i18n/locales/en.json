@@ -1084,7 +1084,12 @@
     "openFileHint": "Open this file in the document viewer, at the line you're looking at",
     "openFileIcon": "↗",
     "more": "More diff options",
-    "moreIcon": "…"
+    "moreIcon": "…",
+    "skippedTooLarge": "{size}, too large to show here",
+    "skippedTooLargeEarlier": "The earlier version is {size}, too large to show here",
+    "skippedBinary": "Binary file ({size}), not shown here",
+    "skippedOpen": "Open externally",
+    "skippedOpenHint": "Open {file} in the app your computer uses for it. A program is shown in its folder instead, never run"
   },
   "history": {
     "branch": "⑂ {branch}",

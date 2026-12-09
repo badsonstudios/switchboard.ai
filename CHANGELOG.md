@@ -160,6 +160,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   below another project, or use its **⋯** menu's **Move project up** and **Move
   project down**. The order is kept when you restart, and a new project still
   goes at the bottom. Projects stay above your groups.
+- **A huge or binary file in Changes shows one line instead of the whole
+  thing.** Clicking a file bigger than 5 MB (a log, a database dump, a model
+  file, a video) used to load all of it before anything appeared, which could
+  stall every session in the app. Now the size is checked first and the diff
+  says *"412 MB, too large to show here"*. A binary file says *"Binary file
+  (148 KB), not shown here"* instead of a screen of unreadable characters.
+  **Open externally** beside it opens the file in its usual app; a program is
+  shown in its folder instead of being run. The same applies in the
+  everything-in-one-scroll panel and to a commit's diff in History.
 
 ### Changed
 

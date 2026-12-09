@@ -118,7 +118,9 @@ export function GitDiffView(props: {
   const counter =
     nav.kind === 'pending'
       ? t('diff.navPending')
-      : nav.kind === 'none'
+      : nav.kind === 'skipped'
+        ? '' // the notice in the body says it; a counter would repeat it
+        : nav.kind === 'none'
         ? t('diff.navNone')
         : nav.index === null
           ? t('diff.navTotal', { total: nav.total })

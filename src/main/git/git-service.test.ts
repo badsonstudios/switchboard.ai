@@ -13,6 +13,7 @@ import fs from 'fs';
 import net from 'net';
 import path from 'path';
 import { GitService } from './git-service';
+import { MAX_DIFF_FILE_BYTES } from '../../shared/file-versions';
 import { liveChildren } from '../diagnostics/live-children';
 // The guards themselves, so the pathspec cases can run git WITH them and WITHOUT
 // them in one file — a guard test that cannot fail without the guard proves
@@ -728,9 +729,97 @@ describe('GitService.fileVersions', () => {
     const dv = await svc.fileVersions(repo, 'nope.txt');
     expect(dv.modified).toBe('');
   });
+
+  it('an ordinary text file carries no notice', async () => {
+    const v = await svc.fileVersions(repo, 'a.txt');
+    expect(v.skipped).toBeUndefined();
+  });
   // Same ceiling as the hook, for the same reason (#512): every case in this
   // suite runs git in a child process.
 }, 30_000);
+
+// #1655 — a huge or binary file is SAID, never loaded whole. The working-tree
+// side used to be `readFileSync` with no limit, on the main process, so a 400 MB
+// log an agent wrote froze every session while the Changes tab loaded it.
+describe('GitService.fileVersions — huge and binary files (#1655)', () => {
+  let r: string;
+  const OVER = MAX_DIFF_FILE_BYTES + 1;
+  beforeAll(() => {
+    r = tempDir('sb-git-skip-');
+    sh(r, ['init', '-b', 'main']);
+    sh(r, ['config', 'user.email', 'test@test']);
+    sh(r, ['config', 'user.name', 'test']);
+    sh(r, ['config', 'commit.gpgsign', 'false']);
+    // committed: one huge text file, one binary, one that will shrink
+    fs.writeFileSync(path.join(r, 'shrinks.log'), 'x'.repeat(OVER));
+    fs.writeFileSync(path.join(r, 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]));
+    fs.writeFileSync(path.join(r, 'gone.bin'), Buffer.from([0x00, 0xff, 0x00]));
+    sh(r, ['add', '.']);
+    sh(r, ['commit', '-m', 'one']);
+    // the working tree: a new huge file, a new binary, a shrunk file, a deletion
+    fs.writeFileSync(path.join(r, 'dump.log'), 'y'.repeat(OVER));
+    fs.writeFileSync(path.join(r, 'model.bin'), Buffer.concat([Buffer.from('header'), Buffer.alloc(16)]));
+    fs.writeFileSync(path.join(r, 'shrinks.log'), 'small now\n');
+    fs.writeFileSync(path.join(r, 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x09]));
+    fs.rmSync(path.join(r, 'gone.bin'));
+  });
+
+  it('a new file over the limit is a SIZE, not its contents', async () => {
+    const v = await svc.fileVersions(r, 'dump.log');
+    expect(v.skipped).toEqual({ reason: 'too-large', side: 'modified', bytes: OVER });
+    // both texts empty: nothing was decoded, and nothing crosses the bridge
+    expect(v.original).toBe('');
+    expect(v.modified).toBe('');
+  });
+
+  it('a file of exactly the limit still loads', async () => {
+    // the boundary is "over", not "at" — pinned so the constant means one thing
+    const at = tempDir('sb-git-skip-at-');
+    sh(at, ['init', '-b', 'main']);
+    fs.writeFileSync(path.join(at, 'edge.txt'), 'z'.repeat(MAX_DIFF_FILE_BYTES));
+    const v = await svc.fileVersions(at, 'edge.txt');
+    expect(v.skipped).toBeUndefined();
+    expect(v.modified.length).toBe(MAX_DIFF_FILE_BYTES);
+  });
+
+  it('a binary file on disk is called binary, with its size', async () => {
+    const v = await svc.fileVersions(r, 'model.bin');
+    expect(v.skipped).toEqual({ reason: 'binary', side: 'modified', bytes: 22 });
+    expect(v.modified).toBe('');
+  });
+
+  it('⚠️ THE COMMITTED SIDE GETS THE SAME LIMIT, sized by git before it is read', async () => {
+    // Over the limit at HEAD, small on disk. Before this, `git show` of a blob
+    // past 32 MB was killed and drawn as an EMPTY side — every line "added".
+    const v = await svc.fileVersions(r, 'shrinks.log');
+    expect(v.skipped).toEqual({ reason: 'too-large', side: 'original', bytes: OVER });
+    expect(v.original).toBe('');
+    expect(v.modified).toBe('');
+  });
+
+  it('a binary modified on both sides is binary, said once', async () => {
+    const v = await svc.fileVersions(r, 'logo.png');
+    expect(v.skipped?.reason).toBe('binary');
+    // the disk side is checked first, so it is the one named
+    expect(v.skipped?.side).toBe('modified');
+  });
+
+  it('a DELETED binary is binary at the earlier version, not an empty diff', async () => {
+    const v = await svc.fileVersions(r, 'gone.bin');
+    expect(v.skipped).toEqual({ reason: 'binary', side: 'original', bytes: 3 });
+  });
+
+  it('the commit twin applies the same rule to both revisions', async () => {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: r, encoding: 'utf8' }).trim();
+    const empty = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+    expect((await svc.fileVersionsAt(r, 'shrinks.log', empty, sha)).skipped).toEqual({
+      reason: 'too-large',
+      side: 'modified',
+      bytes: OVER,
+    });
+    expect((await svc.fileVersionsAt(r, 'gone.bin', empty, sha)).skipped?.reason).toBe('binary');
+  });
+}, 60_000);
 
 // ---------------------------------------------------------------------------
 // #776 — the repository's OWN config must not make us run a command.

@@ -46,6 +46,9 @@ import { openMonacoFind } from '../lib/monaco-find';
 import { rememberDiffPlace, readDiffPlace } from '../lib/diff-places';
 import { diffNavState, sameDiffNavState, type DiffNavState } from '../lib/diff-nav';
 import { monacoDiffViewOptions, type DiffViewOptions } from '../lib/diff-view-prefs';
+import { joinFolderPath } from '../lib/document-open';
+import type { DiffSkip } from '../../../shared/file-versions';
+import { DiffSkipNotice } from './DiffSkipNotice';
 
 /**
  * Where the two sides come from.
@@ -154,6 +157,12 @@ export function MonacoDiff(props: {
   onNav?: (state: DiffNavState) => void;
   /** the host's handle on navigation (see `MonacoDiffControl`) */
   controlRef?: React.MutableRefObject<MonacoDiffControl | null>;
+  /**
+   * Told when the file was NOT loaded — too large or not text — and the notice
+   * is showing instead of the editor, or `null` when a real diff is (#1655). The
+   * all-changes panel uses it to shrink a 140 px editor box to one line.
+   */
+  onSkipped?: (skip: DiffSkip | null) => void;
 }): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
@@ -173,6 +182,24 @@ export function MonacoDiff(props: {
   // than an object identity that changes on every parent render.
   const left = source.kind === 'commit' ? source.left : null;
   const right = source.kind === 'commit' ? source.right : null;
+  /**
+   * Why the selected file is not drawn, or `null` when it is (#1655).
+   *
+   * State and not a ref: the notice is what is ON SCREEN in place of the editor.
+   * Cleared only when the next answer arrives — until then the editor (or the
+   * notice) keeps showing the previous file, as it always has between a click and
+   * its load.
+   */
+  //
+  // ⚠️ **THE PATH IS KEPT WITH IT** (found in review): between a click and its
+  // load, `selected` is already the NEW file while this is still the OLD one's
+  // answer, and a notice reading the current selection would pair one file's
+  // size with another's name — and aim its button at the wrong file.
+  const [skipped, setSkipped] = useState<{ path: string; skip: DiffSkip } | null>(null);
+  const onSkipped = useRef(props.onSkipped);
+  onSkipped.current = props.onSkipped;
+  /** the same fact for the nav report, which lives in an effect's closure */
+  const skippedNow = useRef(false);
 
   /**
    * The LINE to put back once the model is in (#562).
@@ -310,7 +337,9 @@ export function MonacoDiff(props: {
       const model = me.getModel();
       const next: DiffNavState = model
         ? diffNavState(ed.getLineChanges(), me.getPosition()?.lineNumber ?? 1, model.getLineCount())
-        : { kind: 'pending' };
+        : skippedNow.current
+          ? { kind: 'skipped' }
+          : { kind: 'pending' };
       if (last && sameDiffNavState(last, next)) return;
       last = next;
       onNav.current?.(next);
@@ -416,6 +445,29 @@ export function MonacoDiff(props: {
       const ed = editorRef.current;
       if (cancelled || !ed || !v) return;
       const old = ed.getModel();
+      // #1655: a file too large to load, or not text, is SAID rather than drawn.
+      // The editor is emptied — not left on the previous file, which would sit
+      // under a notice naming this one, and which `Ctrl+F` would still search —
+      // and the restore line is consumed, because there is no line to go back to.
+      //
+      // ⚠️ **AND IT IS STILL STAMPED AS THE PLACE** (found in review): the stamp
+      // below and the scroll handler both need a model, so without this a
+      // remount — a dock move, a pop-out — reopens on the file BEFORE this one.
+      if (v.skipped) {
+        skippedNow.current = true;
+        ed.setModel(null);
+        old?.original.dispose();
+        old?.modified.dispose();
+        pendingLine.current = null;
+        rememberDiffPlace(placeKey, { selected, line: 1 });
+        setSkipped({ path: selected, skip: v.skipped });
+        onSkipped.current?.(v.skipped);
+        findSurfaceChanged();
+        return;
+      }
+      skippedNow.current = false;
+      setSkipped(null);
+      onSkipped.current?.(null);
       // Same language on both sides — they are two versions of one file, and a
       // mismatch would colour the "before" pane differently from the "after".
       // Unknown extensions come back `plaintext`, which is what the pane did
@@ -486,5 +538,30 @@ export function MonacoDiff(props: {
     return () => d.dispose();
   }, [selected, placeKey]);
 
-  return <div ref={hostRef} className="monaco-diff" style={{ flex: 1, minInlineSize: 0 }} />;
+  // The editor's host stays MOUNTED under a notice and is only hidden: the editor
+  // is built once per pane (see the first effect), and unmounting the host would
+  // leave it rendering into a detached node. A hidden host measures 0×0, which
+  // the narrow-pane observer already ignores.
+  const notice = skipped !== null && !!selected;
+  const openable = notice && source.kind === 'working-tree' && skipped.skip.side === 'modified';
+  return (
+    <>
+      {notice && (
+        <DiffSkipNotice
+          skip={skipped.skip}
+          file={skipped.path}
+          onOpen={
+            openable
+              ? () => void window.switchboard.files.openFromReply(joinFolderPath(folder, skipped.path))
+              : undefined
+          }
+        />
+      )}
+      <div
+        ref={hostRef}
+        className="monaco-diff"
+        style={{ flex: 1, minInlineSize: 0, display: notice ? 'none' : undefined }}
+      />
+    </>
+  );
 }

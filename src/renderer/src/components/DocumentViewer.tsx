@@ -71,6 +71,7 @@ import { findBarState, findQuery } from '../lib/find-bar-state';
 import { findSurfaceKey, publishFindSurface, type DocumentFindSurface } from '../lib/find-surfaces';
 import { openMonacoFind, type FindableEditor } from '../lib/monaco-find';
 import { answered } from '../../../shared/ipc/refusal';
+import { formatBytes } from '../lib/format-bytes';
 import { runCopy } from '../lib/feed-code';
 import { subscribeDocumentLine, takeDocumentLine } from '../lib/document-reveal';
 import { sessionStore } from '../store/session-store';
@@ -156,19 +157,9 @@ export interface DocumentViewerProps {
   dockEpoch?: number;
 }
 
-/** Bytes as a human says them. Two significant places is enough for a header. */
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '—';
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ['KB', 'MB', 'GB', 'TB'];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
-}
+// Lives in `lib/` since #1655 (the diff's size notice is its second caller);
+// re-exported so this module's callers are unchanged.
+export { formatBytes };
 
 /** The bridge slice this panel uses, so a test can stub exactly it. */
 interface FilesBridge {

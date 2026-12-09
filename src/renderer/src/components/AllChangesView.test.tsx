@@ -35,12 +35,22 @@ declare global {
  * `MonacoDiff` is exercised end to end in `e2e/diff.spec.ts`.
  */
 const mounted: string[] = [];
-vi.mock('./MonacoDiff', () => ({
-  MonacoDiff: (props: { source: { path: string | null } }) => {
-    mounted.push(props.source.path ?? '');
-    return null;
-  },
-}));
+/** paths whose stand-in editor reports the file as not loaded (#1655) */
+const skippedPaths = new Set<string>();
+vi.mock('./MonacoDiff', async () => {
+  const { useEffect } = await import('react');
+  return {
+    MonacoDiff: (props: { source: { path: string | null }; onSkipped?: (s: unknown) => void }) => {
+      const path = props.source.path ?? '';
+      mounted.push(path);
+      const onSkipped = props.onSkipped;
+      useEffect(() => {
+        if (skippedPaths.has(path)) onSkipped?.({ reason: 'binary', side: 'modified', bytes: 10 });
+      }, [path, onSkipped]);
+      return null;
+    },
+  };
+});
 
 let root: Root | null = null;
 const FOLDER = '/proj';
@@ -102,6 +112,7 @@ describe('the all-changes panel', () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     document.body.innerHTML = '';
     mounted.length = 0;
+    skippedPaths.clear();
     resetGitStatusStore();
     resetDiffPanels();
     setDiffOpener(null);
@@ -247,6 +258,19 @@ describe('the all-changes panel', () => {
     await remount({ isRepo: true, files: [], unreadable: 'git exploded' });
     expect(text()).toContain('git exploded');
     expect(text()).not.toContain('Working tree clean');
+  });
+
+  it('⚠️ A FILE THE DIFF DID NOT LOAD shrinks to its one-line notice (#1655)', async () => {
+    // A binary or a huge file is a sentence, not an editor — holding the 140 px
+    // box open around one line of text would be a screen of nothing per file.
+    skippedPaths.add('model.bin');
+    const s = status([['a.ts', 10]]);
+    s.files.push(file({ path: 'model.bin' }));
+    await mount(s);
+    const box = (p: string): string | undefined =>
+      one(`.all-changes-file[data-path="${p}"] .all-changes-editor`)?.style.blockSize;
+    expect(box('model.bin')).toBe('auto');
+    expect(box('a.ts')).toBe(`${editorHeightPx(10)}px`);
   });
 
   it('nothing is drawn, and nothing throws, before a status has arrived', async () => {

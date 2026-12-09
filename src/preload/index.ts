@@ -84,6 +84,7 @@ import type { SessionControlsWire } from '../shared/engine-controls';
 import type { NotificationPrefs } from '../shared/notifications';
 import type { WorkspaceSaveState } from '../shared/workspace';
 import type { HistoryRepairNotice } from '../shared/history-repair';
+import type { FileVersions } from '../shared/file-versions';
 import type { ServiceHealthPrefs, ServiceHealthStatus } from '../shared/service-health';
 import type {
   AiListItem,
@@ -1511,7 +1512,8 @@ const api = {
      */
     log: (folder: string, query?: unknown): Promise<unknown> =>
       ipcRenderer.invoke('git:log', folder, query ?? {}),
-    fileVersions: (folder: string, file: string): Promise<{ original: string; modified: string }> =>
+    /** HEAD vs disk; `skipped` instead of the texts for a huge or binary file (#1655) */
+    fileVersions: (folder: string, file: string): Promise<FileVersions> =>
       ipcRenderer.invoke('git:fileVersions', folder, file),
     /** What one commit changed (E24 Git v2 item 4) — `Promise<unknown>` for #650 */
     commitFiles: (folder: string, commit: unknown): Promise<unknown> =>
@@ -1522,7 +1524,7 @@ const api = {
       file: string,
       left: string,
       right: string
-    ): Promise<{ original: string; modified: string }> =>
+    ): Promise<FileVersions> =>
       ipcRenderer.invoke('git:fileVersionsAt', folder, file, left, right),
     // ── THE WRITE HALF (E24 Git v2 item 12) ─────────────────────────────────
     //
