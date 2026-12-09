@@ -3,6 +3,31 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN of 2026-12-09: RUNNING (started 16:33 UTC). Ten tickets Dan confirmed; this block is the resume point
+>
+> **Dan (2026-12-09):** *"pick some tickets to knock out. 5-10 of them ... List 20 tickets you think should be done and pick 10 in order and I will confirm"*, then on the list: *"Sounds great. Go for it. Continue till you have all 10 finished, working, and tested."*
+>
+> **The ten, in order:** #1695 · #1713 · #1709 · #1714 · #1655 · #1652 · #1657 · #1629 · #1711 · #1712. All ten are user-facing.
+>
+> **Merge policy:** merge on green CI for everything, user-facing included; no mid-run hand-test lists (Dan's 2026-11-30 rule, restated in the plan he confirmed). No release unless he asks.
+>
+> **Single-writer rule:** only the orchestrator session writes this file. Workers report through `C:\Projects\Switchboard.ai\.claude\work_files\orchestrator\<issue#>.md`.
+>
+> **Workers, wave 1 (issue → worktree → branch → model):**
+> - #1695 History pick closes other panels → `orch-1` → `feature/1695-history-pick-keeps-panels` → Opus, high.
+> - #1713 Save button in the post-it editor → `orch-2` → `feature/1713-note-save-button` → Opus, high.
+> - #1709 project default base branch → `orch-3` → `feature/1709-project-base-branch` → Opus, high.
+>
+> Pool worktrees: `C:\Projects\Worktrees\Switchboard.ai\orch-1..3` (created fresh this run).
+>
+> **Collision tracks (serial inside a track):** History: #1695 then #1657 · Projects: #1709 then #1714 · Changes panel: #1655 then #1652 · Settings dialog: #1711 then #1712 · alone: #1713, #1629.
+>
+> **Decisions the orchestrator made, for Dan to flip:** #1709's open question is answered "the setting only, no remember-last" (the ticket's own acceptance says no setting means unchanged behaviour). #1712 ships the saved-phrases part; the Claude-suggested part needs a real CLI turn to probe (spends tokens), so it is split into a follow-up ticket, as the confirmed plan said. `needs-discussion` comes off #1655, #1652, #1657, #1629 and #1711 at dispatch ("build as written").
+>
+> **Usage at start:** 5-hour window 21% (resets 20:20 UTC), weekly 10% (resets 2026-12-16 01:00 UTC). Three workers allowed.
+>
+> **Merge queue:** empty.
+
 > # ✅ RELEASED: 0.8.145 (tag `v0.8.145` on `40f42c4d`, PR #1700, published 2026-11-30 22:16Z). Nothing is running. NEXT: four picked tickets, after the weekly usage reset
 >
 > **Dan (2026-11-30):** *"I'm not hand-testing shit. We're just going to do a release, and then I'll test then. Go ahead, but before we do a release, let's knock out a bunch more tickets. Just keep an eye on our 7-day usage."* So: **merge policy for orchestrated runs is merge on green CI for everything, user-facing included**; no mid-run hand-test lists; he tests the release.
