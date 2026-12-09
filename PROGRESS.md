@@ -26,6 +26,13 @@
 >
 > **Usage at start:** 5-hour window 21% (resets 20:20 UTC), weekly 10% (resets 2026-12-16 01:00 UTC). Three workers allowed.
 >
+> **State at 18:04 UTC: 2 of 10 merged, 1 running, dispatch PAUSED FOR USAGE until the 20:20 UTC reset.** 5-hour window 67%, weekly 14%. Three Opus workers at once drew about 40% of the window per hour this time, far above the 10% per worker per hour the skill quotes; plan waves of two.
+> - ✅ **#1713 MERGED** (PR #1718, `77804425`, nine checks green, issue closed). Save and Cancel buttons in the note editor. Handoff `1713.md`. Worker's choices: Cancel included; the hint text kept.
+> - ✅ **#1709 MERGED** (PR #1719, `5c8ef4d1`, nine checks green, issue closed). The "new worktrees start from" setting already existed; it is now matched to the remote branch, fetched before each new worktree (30 s limit, fail-open with a "Couldn't fetch" note), and followed by update-from and the PR target. Handoff `1709.md`. **Choices Dan may want to flip:** the fetch runs for any remote base, also with no setting (up to 30 s on a slow network) · the remote copy wins over a local branch of the same name · warning notes now stay on the card until dismissed · no credential pop-up during the background fetch. **Side findings, not filed yet:** a base on a second remote (`upstream/develop`) is passed whole to `gh pr create --base` · a single-branch clone can keep a stale base with no warning · the menu briefly says "Update from <deleted branch>" before stats load.
+> - ▶ **#1695 RUNNING** in `orch-1` since 16:36 UTC.
+> - `orch-2` and `orch-3` are clean at `origin/main`. **Next after the reset, in order:** #1714 (Projects track is free) · #1655 then #1652 · #1657 (after #1695) · #1629 · #1711 then #1712.
+> - Issue 1681's body names a stale line: the test is now `stream-permissions.spec.ts:190`.
+>
 > **Merge queue:** empty.
 
 > # ✅ RELEASED: 0.8.145 (tag `v0.8.145` on `40f42c4d`, PR #1700, published 2026-11-30 22:16Z). Nothing is running. NEXT: four picked tickets, after the weekly usage reset
