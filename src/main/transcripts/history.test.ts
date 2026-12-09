@@ -622,3 +622,91 @@ describe('a conversation the CLI moved into a worktree (#1647)', () => {
     expect(ok(listHistory({ scope: 'all' }, deps())).rows[0].folder).toBe(deep);
   });
 });
+
+describe('pinned conversations (issue 1657)', () => {
+  it('marks a pinned row with when it was pinned, and leaves every other row as it was', () => {
+    seed('C:/work/app', 'pinned-one', [...preamble, titleLine('keep this')], { mtimeMs: 1_000_000 });
+    seed('C:/work/app', 'plain', [...preamble, titleLine('plain')], { mtimeMs: 9_000_000 });
+    const rows = ok(
+      listHistory({ scope: 'folder', folder: 'C:/work/app' }, deps({ pinned: new Map([['pinned-one', 42]]) }))
+    ).rows;
+    // main keeps newest-first; the picker is what draws the pinned ones on top
+    expect(rows.map((r) => [r.nativeId, r.pinned, r.pinnedAt])).toEqual([
+      ['plain', undefined, undefined],
+      ['pinned-one', true, 42],
+    ]);
+    expect('pinned' in rows[0]).toBe(false);
+  });
+
+  it('lists a pinned conversation PAST the row cap: an old thread is what a pin is for', () => {
+    seed('C:/work/app', 'ancient', [...preamble, titleLine('the design thread')], { mtimeMs: 1_000 });
+    for (let i = 0; i < 5; i += 1) {
+      seed('C:/work/app', `new-${i}`, [...preamble, titleLine(`new ${i}`)], { mtimeMs: 9_000_000 + i });
+    }
+    const plain = ok(listHistory({ scope: 'folder', folder: 'C:/work/app', limit: 3 }, deps()));
+    expect(plain.rows.map((r) => r.nativeId)).not.toContain('ancient');
+    const a = ok(
+      listHistory(
+        { scope: 'folder', folder: 'C:/work/app', limit: 3 },
+        deps({ pinned: new Map([['ancient', 1]]) })
+      )
+    );
+    expect(a.rows.map((r) => r.nativeId)).toEqual(['new-4', 'new-3', 'new-2', 'ancient']);
+    expect(a.rows[3].pinned).toBe(true);
+    // the newest-first part is still the newest three, and still says it is cut short
+    expect(a.truncated).toBe(true);
+  });
+
+  it('describes only the pinned files past the cap, not the rest of the folder', () => {
+    seed('C:/work/app', 'ancient', [...preamble, titleLine('pinned')], { mtimeMs: 1_000 });
+    for (let i = 0; i < 6; i += 1) {
+      seed('C:/work/app', `mid-${i}`, [...preamble, titleLine(`mid ${i}`)], { mtimeMs: 5_000 + i });
+    }
+    seed('C:/work/app', 'newest', [...preamble, titleLine('newest')], { mtimeMs: 9_000_000 });
+    const reads = vi.spyOn(fs, 'openSync');
+    ok(listHistory({ scope: 'folder', folder: 'C:/work/app', limit: 1 }, deps({ pinned: new Map([['ancient', 1]]) })));
+    const opened = reads.mock.calls.map((c) => path.basename(String(c[0])));
+    expect(opened).toContain('ancient.jsonl');
+    expect(opened.filter((n) => n.startsWith('mid-'))).toEqual([]);
+  });
+
+  it('a pinned row already in the newest slice is listed once', () => {
+    seed('C:/work/app', 'p', [...preamble, titleLine('p')], { mtimeMs: 9_000_000 });
+    const rows = ok(
+      listHistory({ scope: 'folder', folder: 'C:/work/app' }, deps({ pinned: new Map([['p', 1]]) }))
+    ).rows;
+    expect(rows.map((r) => r.nativeId)).toEqual(['p']);
+  });
+
+  it('a pin with no transcript is simply not listed (main drops it separately)', () => {
+    seed('C:/work/app', 'here', [...preamble, titleLine('here')]);
+    const rows = ok(
+      listHistory({ scope: 'folder', folder: 'C:/work/app' }, deps({ pinned: new Map([['gone-for-good', 1]]) }))
+    ).rows;
+    expect(rows.map((r) => r.nativeId)).toEqual(['here']);
+  });
+
+  it('marks pins in the every-project scope too', () => {
+    seed('C:/work/app', 'a', [userLine('C:/work/app', 'in app')]);
+    seed('C:/work/other', 'b', [userLine('C:/work/other', 'in other')]);
+    const rows = ok(listHistory({ scope: 'all' }, deps({ pinned: new Map([['b', 7]]) }))).rows;
+    expect(rows.find((r) => r.nativeId === 'b')?.pinned).toBe(true);
+    expect(rows.find((r) => r.nativeId === 'a')?.pinned).toBeUndefined();
+  });
+});
+
+describe('pinned conversations past the cap are bounded too (issue 1657)', () => {
+  it('lists at most `limit` of them beyond the newest rows', () => {
+    for (let i = 0; i < 3; i += 1) {
+      seed('C:/work/app', `new-${i}`, [...preamble, titleLine(`new ${i}`)], { mtimeMs: 9_000_000 + i });
+    }
+    const pins = new Map<string, number>();
+    for (let i = 0; i < 6; i += 1) {
+      seed('C:/work/app', `old-${i}`, [...preamble, titleLine(`old ${i}`)], { mtimeMs: 1_000 + i });
+      pins.set(`old-${i}`, i);
+    }
+    const a = ok(listHistory({ scope: 'folder', folder: 'C:/work/app', limit: 2 }, deps({ pinned: pins })));
+    expect(a.rows.filter((r) => r.pinned)).toHaveLength(2);
+    expect(a.rows).toHaveLength(4);
+  });
+});

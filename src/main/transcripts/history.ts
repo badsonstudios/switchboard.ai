@@ -108,6 +108,13 @@ export interface HistoryDeps {
    * looking exactly like its neighbours.
    */
   here?: { current?: string; left?: string };
+  /**
+   * The conversations the user pinned (issue 1657): id to when it was pinned.
+   * Their rows say so, and a pinned conversation is listed EVEN PAST THE ROW
+   * CAP: an old thread buried under weeks of newer ones is exactly what a pin
+   * is for, so being among the newest `limit` cannot be the condition.
+   */
+  pinned?: ReadonlyMap<string, number>;
 }
 
 /**
@@ -172,13 +179,45 @@ export function listHistory(req: ConversationHistoryRequest, deps: HistoryDeps):
   // it claimed. The walk goes on until `limit` real rows are in hand.
   const sorted = found.files.sort((a, b) => b.mtimeMs - a.mtimeMs);
   const claimed = new Set(safely(deps.claimed, []));
+  const pinned = deps.pinned ?? new Map<string, number>();
   const rows: ConversationRow[] = [];
   let visited = 0;
+  let pinnedListed = 0;
   for (const f of sorted) {
     if (rows.length >= limit) break;
     visited += 1;
+    const row = rowFor(f);
+    if (!row) continue;
+    rows.push(row);
+    if (row.pinned) pinnedListed += 1;
+  }
+  // PINNED ROWS PAST THE CAP (issue 1657). Only the files the walk above never
+  // reached, only the pinned ids among them, and only until every pin is found
+  // or `limit` more rows are in: the pins are capped per folder, so in one
+  // folder this describes a handful of files, never the rest of it, and the
+  // all-projects list (every folder's pins) is bounded the same way.
+  if (pinned.size > pinnedListed) {
+    let extra = 0;
+    for (const f of sorted.slice(visited)) {
+      if (pinnedListed >= pinned.size || extra >= limit) break;
+      if (!pinned.has(f.nativeId)) continue;
+      const row = rowFor(f);
+      if (!row) continue;
+      rows.push(row);
+      pinnedListed += 1;
+      extra += 1;
+    }
+  }
+  // The way back goes FIRST (#1550). Only if the walk reached it: a left
+  // conversation is usually among the newest (the card was just in it), and one
+  // that was only looked at and is months old is not worth a second walk.
+  const back = rows.findIndex((r) => r.here === 'left');
+  if (back > 0) rows.unshift(...rows.splice(back, 1));
+  return { status: 'ok', rows, truncated: found.truncated || sorted.length > visited };
+
+  function rowFor(f: Found['files'][number]): ConversationRow | undefined {
     const d = describe(f.file, deps.readTitle);
-    if (notAConversation(d)) continue;
+    if (notAConversation(d)) return undefined;
     // The FOLDER-scoped answer knows its own folder and says so even when the
     // transcript's `cwd` could not be read — the caller named it, and a row
     // that cannot say where it belongs cannot be opened. The all-projects scope
@@ -186,13 +225,14 @@ export function listHistory(req: ConversationHistoryRequest, deps: HistoryDeps):
     // there rather than guessed at from the directory name, which is
     // `slugForCwd`'s output and not invertible.
     const folder = req.scope === 'all' ? d.folder : (req.folder ?? d.folder);
-    if (!folder) continue;
+    if (!folder) return undefined;
     const isClaimed = claimed.has(f.nativeId);
     // ...but the caller's authority stops at a transcript that SAYS it ran
     // somewhere else (#1487): `my_app` and `my-app` share a directory, and a
     // sibling's row opened here would resume in the wrong working tree.
-    if (req.scope !== 'all' && req.folder && d.folder && !samePath(d.folder, req.folder)) continue;
-    rows.push({
+    if (req.scope !== 'all' && req.folder && d.folder && !samePath(d.folder, req.folder)) return undefined;
+    const pinnedAt = pinned.get(f.nativeId);
+    return {
       nativeId: f.nativeId,
       folder,
       description: d.description,
@@ -206,14 +246,9 @@ export function listHistory(req: ConversationHistoryRequest, deps: HistoryDeps):
         : f.nativeId === deps.here?.left && !isClaimed
           ? { here: 'left' as const }
           : {}),
-    });
+      ...(pinnedAt !== undefined ? { pinned: true as const, pinnedAt } : {}),
+    };
   }
-  // The way back goes FIRST (#1550). Only if the walk reached it: a left
-  // conversation is usually among the newest (the card was just in it), and one
-  // that was only looked at and is months old is not worth a second walk.
-  const back = rows.findIndex((r) => r.here === 'left');
-  if (back > 0) rows.unshift(...rows.splice(back, 1));
-  return { status: 'ok', rows, truncated: found.truncated || sorted.length > visited };
 }
 
 /**

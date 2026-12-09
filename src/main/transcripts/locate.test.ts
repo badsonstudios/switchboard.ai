@@ -1,7 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { locateFiledConversation, MAX_LOCATE_DIRS } from './locate';
+import { goneConversations, locateFiledConversation, MAX_LOCATE_DIRS } from './locate';
 import { conversationFile, slugForCwd } from './paths';
 import { tempDir } from '../../test-temp-dirs';
 
@@ -79,5 +79,49 @@ describe('locateFiledConversation', () => {
     fs.mkdirSync(path.join(root, 'd3'));
     expect(locateFiledConversation(root, ID, 4)).toBeNull();
     expect(MAX_LOCATE_DIRS).toBeGreaterThan(100);
+  });
+});
+
+// Issue 1657: a pin is dropped only on a CERTAIN "gone"
+describe('goneConversations', () => {
+  const OTHER = '1a2b3c4d-1111-4222-8333-444455556666';
+
+  it('answers an id with no transcript in any project directory', async () => {
+    const { root, repo } = setup();
+    write(root, repo, [turn(repo)]);
+    expect(await goneConversations(root, [ID, OTHER])).toEqual([OTHER]);
+  });
+
+  it('a conversation the CLI re-filed under ANOTHER folder is not gone', async () => {
+    const { root, repo, wt } = setup();
+    write(root, wt, [turn(repo), { type: 'relocated', relocatedCwd: wt }, turn(wt)]);
+    expect(await goneConversations(root, [ID])).toEqual([]);
+  });
+
+  it('a root that will not list answers nothing gone: a pin is not dropped on a guess', async () => {
+    const { root } = setup();
+    expect(await goneConversations(path.join(root, 'no-such-root'), [ID])).toEqual([]);
+  });
+
+  it('past the directory bound it declines to look, and answers nothing gone', async () => {
+    const { root, repo } = setup();
+    write(root, repo, [turn(repo)], OTHER);
+    expect(await goneConversations(root, [ID], 0)).toEqual([]);
+  });
+
+  it('a stat that fails for a reason other than "no such file" keeps the pin', async () => {
+    const { root, repo } = setup();
+    write(root, repo, [turn(repo)], OTHER);
+    const stat = vi.spyOn(fs.promises, 'stat').mockRejectedValue(Object.assign(new Error('locked'), { code: 'EBUSY' }));
+    try {
+      expect(await goneConversations(root, [ID])).toEqual([]);
+    } finally {
+      stat.mockRestore();
+    }
+  });
+
+  it('never looks up something that is not a conversation id', async () => {
+    const { root } = setup();
+    expect(await goneConversations(root, ['../../etc/passwd'])).toEqual([]);
   });
 });

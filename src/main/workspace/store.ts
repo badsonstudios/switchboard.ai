@@ -81,6 +81,14 @@ import {
   SETUP_COMMAND_MAX,
   type ProjectRecord,
 } from '../../shared/projects';
+import {
+  MAX_PIN_FOLDER_CHARS,
+  MAX_PINNED_FOLDERS,
+  MAX_PINS_PER_FOLDER,
+  type PinnedConversation,
+} from '../../shared/session-history';
+import { isConversationId } from '../transcripts/paths';
+import { samePath } from '../project-key';
 
 /**
  * The settings an engine asked the host to keep with one conversation (#1317):
@@ -540,6 +548,25 @@ export interface WorkspaceState {
    * project does not say. Unset = `~/switchboard-worktrees`. Additive.
    */
   projectDefaults: { worktreeRoot?: string };
+  /**
+   * Conversations the user pinned in History (issue 1657), per folder: the
+   * conversation id and when it was pinned. Nothing else, and never the
+   * transcript: a pin is the app's own note about a conversation the CLI
+   * owns.
+   *
+   * A top-level TYPED field for the `historyRepairs` reason: MAIN reads it
+   * (`transcripts:history` marks the rows) and the renderer rewrites the opaque
+   * `ui` blob wholesale. Additive, like `projects`: an older file has no key
+   * and loads as no pins. Ordered least recently pinned-in first, so the
+   * folder cap drops the stalest folder.
+   */
+  pinnedConversations: PinnedFolder[];
+}
+
+/** One folder's pins (issue 1657). `folder` is spelled as it was first pinned. */
+export interface PinnedFolder {
+  folder: string;
+  pins: PinnedConversation[];
 }
 
 /** The schema version this build writes. Bump it and add a MIGRATIONS entry. */
@@ -723,6 +750,7 @@ const EMPTY: WorkspaceState = {
   historyRepairs: [],
   projects: [],
   projectDefaults: {},
+  pinnedConversations: [],
 };
 
 /** Stable identity for a display arrangement (§7). */
@@ -750,6 +778,7 @@ function emptyState(): WorkspaceState {
     historyRepairs: [],
     projects: [],
     projectDefaults: {},
+    pinnedConversations: [],
     notifications: { ...EMPTY.notifications },
     updates: { ...EMPTY.updates },
     health: { ...EMPTY.health },
@@ -1247,6 +1276,9 @@ export class WorkspaceStore {
       ).slice(0, MAX_HISTORY_REPAIR_NOTICES),
       projects: dedupeProjects(keepSane(raw.projects, isSaneProject, 'project', note)),
       projectDefaults: projectDefaultsOf(raw.projectDefaults),
+      pinnedConversations: pinnedFoldersOf(
+        keepSane(raw.pinnedConversations, isSanePinnedFolder, 'pinned conversation folder', note)
+      ),
     };
   }
 
@@ -2211,6 +2243,79 @@ export class WorkspaceStore {
   }
 
   /**
+   * The pinned conversations of one folder (issue 1657), or of every folder
+   * when none is named. Folders are compared the way `samePath` does, so a
+   * folder pinned as `C:\work\app` is the one History asks about as
+   * `c:/work/app`. One id pinned under two spellings answers once.
+   */
+  pinnedConversations(folder?: string): PinnedConversation[] {
+    const seen = new Set<string>();
+    const out: PinnedConversation[] = [];
+    for (const f of this.state.pinnedConversations) {
+      if (folder !== undefined && !samePath(f.folder, folder)) continue;
+      for (const p of f.pins) {
+        if (seen.has(p.nativeId)) continue;
+        seen.add(p.nativeId);
+        out.push({ ...p });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Pin or unpin one conversation (issue 1657). Answers whether anything
+   * changed.
+   *
+   * UNPIN TAKES IT OUT OF EVERY FOLDER: an id names one conversation, and the
+   * CLI re-files a conversation under a worktree when its agent enters one, so
+   * the row asking to unpin may name a different folder than the pin was made
+   * in. Pinning an id already pinned anywhere changes nothing.
+   */
+  setConversationPinned(folder: string, nativeId: string, pinned: boolean, now = Date.now()): boolean {
+    if (!pinned) {
+      let changed = false;
+      for (const f of this.state.pinnedConversations) {
+        const before = f.pins.length;
+        f.pins = f.pins.filter((p) => p.nativeId !== nativeId);
+        if (f.pins.length !== before) changed = true;
+      }
+      if (!changed) return false;
+      this.state.pinnedConversations = this.state.pinnedConversations.filter((f) => f.pins.length > 0);
+      this.saveSoon();
+      return true;
+    }
+    if (!folder || folder.length > MAX_PIN_FOLDER_CHARS || !isConversationId(nativeId)) return false;
+    if (this.state.pinnedConversations.some((f) => f.pins.some((p) => p.nativeId === nativeId))) return false;
+    const at = this.state.pinnedConversations.findIndex((f) => samePath(f.folder, folder));
+    const entry = at >= 0 ? this.state.pinnedConversations.splice(at, 1)[0] : { folder, pins: [] };
+    // the newest pin last, and the oldest one dropped past the cap
+    entry.pins = [...entry.pins, { nativeId, pinnedAt: now }].slice(-MAX_PINS_PER_FOLDER);
+    // the folder pinned in most recently goes last, so the folder cap drops the stalest
+    this.state.pinnedConversations = [...this.state.pinnedConversations, entry].slice(-MAX_PINNED_FOLDERS);
+    this.saveSoon();
+    return true;
+  }
+
+  /**
+   * Forget pins whose conversations are gone from disk (issue 1657). The
+   * caller has checked; this only removes. Answers how many went.
+   */
+  dropPinnedConversations(nativeIds: readonly string[]): number {
+    if (nativeIds.length === 0) return 0;
+    const gone = new Set(nativeIds);
+    let dropped = 0;
+    for (const f of this.state.pinnedConversations) {
+      const before = f.pins.length;
+      f.pins = f.pins.filter((p) => !gone.has(p.nativeId));
+      dropped += before - f.pins.length;
+    }
+    if (dropped === 0) return 0;
+    this.state.pinnedConversations = this.state.pinnedConversations.filter((f) => f.pins.length > 0);
+    this.saveSoon();
+    return dropped;
+  }
+
+  /**
    * Whether saving is currently failing, for a window that wants to say so
    * (#207). The push is `onSaveState`; this is the read a window makes when it
    * opens, because a window that starts up mid-failure has missed the change.
@@ -2555,7 +2660,8 @@ type SaneList =
   | 'dispatch template'
   | 'held notification'
   | 'history repair notice'
-  | 'project';
+  | 'project'
+  | 'pinned conversation folder';
 
 const LOST: Record<SaneList, string> = {
   session: 'those cards do not come back',
@@ -2569,6 +2675,8 @@ const LOST: Record<SaneList, string> = {
   'history repair notice':
     'you will not be told which card had its conversation changed — the change itself stands',
   project: 'those projects leave the sessions list; their sessions stay, as plain sessions',
+  'pinned conversation folder':
+    'those conversations are no longer pinned in History; the conversations themselves are untouched',
 };
 
 /**
@@ -2719,6 +2827,41 @@ export function projectDefaultsOf(raw: unknown): { worktreeRoot?: string } {
   return typeof r.worktreeRoot === 'string' && r.worktreeRoot.trim() !== ''
     ? { worktreeRoot: r.worktreeRoot.slice(0, 1024) }
     : {};
+}
+
+/** A pinned folder this build can use (issue 1657): a folder string and a list. */
+function isSanePinnedFolder(v: unknown): v is PinnedFolder {
+  const x = v as Partial<PinnedFolder> | null;
+  return (
+    typeof x?.folder === 'string' &&
+    x.folder.length > 0 &&
+    x.folder.length <= MAX_PIN_FOLDER_CHARS &&
+    Array.isArray(x.pins)
+  );
+}
+
+/**
+ * Pinned folders as read off the file (issue 1657): only real conversation
+ * ids with a usable time, each id once across the whole list, each folder
+ * capped, empty folders gone, and the folder count capped (oldest first out).
+ * Named fields only: nothing else off a hand-editable file rides along.
+ */
+export function pinnedFoldersOf(folders: readonly PinnedFolder[]): PinnedFolder[] {
+  const seen = new Set<string>();
+  const out: PinnedFolder[] = [];
+  for (const f of folders) {
+    const pins: PinnedConversation[] = [];
+    for (const p of f.pins as unknown[]) {
+      const x = p as Partial<PinnedConversation> | null;
+      if (typeof x?.nativeId !== 'string' || !isConversationId(x.nativeId)) continue;
+      if (typeof x.pinnedAt !== 'number' || !Number.isFinite(x.pinnedAt)) continue;
+      if (seen.has(x.nativeId)) continue;
+      seen.add(x.nativeId);
+      pins.push({ nativeId: x.nativeId, pinnedAt: x.pinnedAt });
+    }
+    if (pins.length > 0) out.push({ folder: f.folder, pins: pins.slice(-MAX_PINS_PER_FOLDER) });
+  }
+  return out.slice(-MAX_PINNED_FOLDERS);
 }
 
 function isSaneSession(s: unknown): s is PersistedSession {

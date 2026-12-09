@@ -169,6 +169,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   **Open externally** beside it opens the file in its usual app; a program is
   shown in its folder instead of being run. The same applies in the
   everything-in-one-scroll panel and to a commit's diff in History.
+- **Pin the past conversations you keep coming back to.** In a session's 🕘
+  History list, point at a conversation and click its 📌, right-click it and
+  choose **Pin**, or highlight it and press **Ctrl+P**. Pinned conversations
+  sit in a small **Pinned** section at the top, however old they are, and stay
+  there after a restart. The search box filters them too, and opening one works
+  exactly like opening any other. With nothing pinned, the list looks as it
+  always did. Pins are Switchboard's own note: Claude Code's saved
+  conversations are never changed, and a pin whose conversation is deleted
+  quietly goes away.
 
 ### Changed
 

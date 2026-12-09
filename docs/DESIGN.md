@@ -5450,6 +5450,18 @@ quietly omits the conversation you want is worse than one that admits its limit.
 A conversation id crossing from the renderer is untrusted input and is validated
 where it enters (§5.29).
 
+**Pinned conversations (2026-12, issue 1657).** A row can be pinned (hover 📌,
+right-click ▸ Pin, Ctrl/⌘+P on the highlight). Pinned rows draw first, under a
+**Pinned** heading, in the order they were pinned; with none, the list is
+unchanged. Pins are the app's own state, never the transcript's: a top-level
+`pinnedConversations` field in the workspace store, per folder, `{ nativeId,
+pinnedAt }` only, capped per folder and in total. Main marks the rows, and lists
+a pinned conversation **even past the row cap** (an old thread is what a pin is
+for). A pin is dropped only when its transcript is gone from *every* project
+directory, checked after the answer is sent; any doubt keeps it. Unpinning
+removes the id from every folder, because the CLI re-files a conversation under
+a worktree. Not to be confused with the session pin or the tail-pin.
+
 **Not this section.** The greyed-out **History tab** in the per-session tab strip
 is defined above as the checkout's *git log* — a different thing wearing the same
 word, and the collision is unresolved. The **activity report (#722)** summarises
