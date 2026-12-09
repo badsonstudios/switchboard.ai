@@ -50,6 +50,22 @@ export function networkEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
+ * The environment of a fetch the user did not press a button for: the one
+ * before a new worktree is made (#1709), a side step of "Create & start".
+ *
+ * `networkEnv`, plus `GCM_INTERACTIVE=never`: Git Credential Manager still
+ * answers from what it has stored (the user's helper keeps working, the rule
+ * above), but never opens a sign-in WINDOW in the middle of a build whose
+ * budget would kill git 30 seconds later behind it. A fetch that needs a
+ * sign-in fails, the card says it could not fetch, and the worktree is made
+ * from the copy already here. `GCM_INTERACTIVE` is GCM's own documented switch;
+ * every other helper ignores it.
+ */
+export function backgroundFetchEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...networkEnv(base), GCM_INTERACTIVE: 'never' };
+}
+
+/**
  * Is this a branch name git will accept, and that cannot be anything else?
  *
  * ⚠️ **DELIBERATELY NARROWER THAN `git check-ref-format`, and the reason is argv

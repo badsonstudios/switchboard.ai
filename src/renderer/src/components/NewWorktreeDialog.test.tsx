@@ -9,7 +9,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { NewWorktreeDialog, branchProblem } from './NewWorktreeDialog';
 import type { RailProject } from '../model/types';
-import type { NewWorktreeRequest } from '../../../shared/projects';
+import type { NewWorktreeRequest, ProjectBranches } from '../../../shared/projects';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 
 declare global {
@@ -34,7 +34,9 @@ const project = (over: Partial<RailProject> = {}): RailProject => ({
   ...over,
 });
 
-async function mount(p: RailProject, sent: NewWorktreeRequest[]): Promise<void> {
+const BRANCHES: ProjectBranches = { local: ['main', 'busy', 'old'], remote: ['origin/main'], defaultBase: 'origin/main' };
+
+async function mount(p: RailProject, sent: NewWorktreeRequest[], branches: ProjectBranches = BRANCHES): Promise<void> {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -42,7 +44,7 @@ async function mount(p: RailProject, sent: NewWorktreeRequest[]): Promise<void> 
     root!.render(
       <NewWorktreeDialog
         project={p}
-        loadBranches={() => Promise.resolve({ local: ['main', 'busy', 'old'], remote: ['origin/main'], defaultBase: 'origin/main' })}
+        loadBranches={() => Promise.resolve(branches)}
         onCreate={(r) => sent.push(r)}
         onCancel={() => {}}
       />
@@ -111,6 +113,31 @@ describe('NewWorktreeDialog', () => {
     await type(q('[data-new-worktree-branch]'), 'busy');
     expect(q<HTMLButtonElement>('[data-new-worktree-ok]').disabled).toBe(true);
     expect(q('[data-new-worktree-status]').textContent).toContain('already checked out');
+  });
+
+  it("preselects the project's own base as main found it (develop → origin/develop) (#1709)", async () => {
+    const sent: NewWorktreeRequest[] = [];
+    await mount(project({ baseRef: 'develop' }), sent, {
+      local: ['main', 'develop'],
+      remote: ['origin/main', 'origin/develop'],
+      defaultBase: 'origin/main',
+      projectBase: 'origin/develop',
+    });
+    expect(q<HTMLInputElement>('[data-new-worktree-base]').value).toBe('origin/develop');
+    expect(document.querySelector('[data-new-worktree-base-gone]')).toBeNull();
+    // still a one-off choice: another base can be picked
+    await type(q('[data-new-worktree-purpose]'), 'hotfix');
+    await type(q('[data-new-worktree-base]'), 'origin/main');
+    await act(async () => q<HTMLButtonElement>('[data-new-worktree-ok]').click());
+    expect(sent[0]).toMatchObject({ branch: 'hotfix', base: 'origin/main' });
+  });
+
+  it('a base setting that names nothing any more says so and uses the default (#1709)', async () => {
+    await mount(project({ baseRef: 'deleted-long-ago' }), [], { ...BRANCHES, projectBase: null });
+    expect(q<HTMLInputElement>('[data-new-worktree-base]').value).toBe('origin/main');
+    const note = q('[data-new-worktree-base-gone]').textContent ?? '';
+    expect(note).toContain('deleted-long-ago');
+    expect(note).toContain('origin/main');
   });
 
   it('has no setup box when the project has no setup command', async () => {

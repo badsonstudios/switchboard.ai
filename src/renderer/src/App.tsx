@@ -2762,7 +2762,8 @@ export function App(): React.JSX.Element {
       .then(async (claimed) => {
         const j = answered(claimed);
         if (!j) return;
-        applyJob({ ...j, phase: 'done' });
+        // `done`, or `noted`: kept on the card for its warnings (#1709)
+        applyJob(j);
         await refreshProjects();
         await grid.current?.addNamedSessionCard(j.path, j.title);
       })

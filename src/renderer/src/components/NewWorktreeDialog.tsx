@@ -5,6 +5,10 @@
 // run the project's setup. "Create & start" closes it at once; main builds the
 // worktree in the background, the card shows each step, and the session starts
 // in it when it is ready. Nothing is made until the button is pressed.
+//
+// The base starts as the project's own "New worktrees start from" (#1709), as
+// main found it in the repo (`develop` → `origin/develop`), else the detected
+// default. A setting that names nothing any more says so and uses the default.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { suggestBranch, type ProjectBranches, type NewWorktreeRequest } from '../../../shared/projects';
@@ -40,7 +44,9 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
   const [purpose, setPurpose] = React.useState(props.initialPurpose ?? '');
   const [branch, setBranch] = React.useState(props.initialPurpose ? suggestBranch(props.initialPurpose) : '');
   const [branchEdited, setBranchEdited] = React.useState(false);
-  const [base, setBase] = React.useState(project.baseRef ?? '');
+  // filled once main has said which branches exist: the setting as written may
+  // name a branch that is gone
+  const [base, setBase] = React.useState('');
   const [runSetup, setRunSetup] = React.useState(true);
   const listId = React.useId();
 
@@ -52,9 +58,12 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
       .then((b) => {
         if (!live) return;
         setLoaded(true);
-        if (!b) return;
+        if (!b) {
+          setBase((cur) => cur || project.baseRef || '');
+          return;
+        }
         setBranches(b);
-        setBase((cur) => cur || project.baseRef || b.defaultBase || '');
+        setBase((cur) => cur || b.projectBase || b.defaultBase || '');
       });
     return () => {
       live = false;
@@ -85,7 +94,16 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
   if (project.copyFiles?.length) steps.push(t('worktrees.new.stepCopy', { list: project.copyFiles.join(', ') }));
   if (project.sharedDirs?.length) steps.push(t('worktrees.new.stepShare', { list: project.sharedDirs.join(', ') }));
 
-  const bases = [...new Set([...(branches?.defaultBase ? [branches.defaultBase] : []), ...(branches?.remote ?? []), ...(branches?.local ?? [])])];
+  const bases = [
+    ...new Set([
+      ...(branches?.projectBase ? [branches.projectBase] : []),
+      ...(branches?.defaultBase ? [branches.defaultBase] : []),
+      ...(branches?.remote ?? []),
+      ...(branches?.local ?? []),
+    ]),
+  ];
+  // the project's setting names no branch or commit in the repo any more
+  const settingGone = !!branches && !!project.baseRef && !branches.projectBase;
 
   return (
     <ProjectDialogFrame
@@ -185,6 +203,14 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
                 ? t('worktrees.new.makesNew', { branch, base: base || t('worktrees.new.head') })
                 : null}
       </div>
+      {settingGone && !existing && (
+        <div data-new-worktree-base-gone style={{ fontSize: 11, color: 'var(--muted)' }}>
+          {t('worktrees.new.baseGone', {
+            base: project.baseRef,
+            fallback: branches?.defaultBase || t('worktrees.new.head'),
+          })}
+        </div>
+      )}
       {steps.length > 0 && (
         <div data-new-worktree-steps style={{ fontSize: 11, color: 'var(--muted)' }}>
           {steps.join(' · ')}

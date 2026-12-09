@@ -44,8 +44,11 @@ under the project in the list; they keep running.
 2. Under **What's it for?**, say what the work is. That becomes the session's
    name, and suggests a branch name.
 3. Check the **Branch** and **Start from**:
-   - A new branch name makes a new branch, starting from **Start from** (by
-     default the repo's main branch on its remote, such as `origin/main`).
+   - A new branch name makes a new branch, starting from **Start from**. That
+     is the project's own starting branch if you set one (see
+     [Project settings](#project-settings)), otherwise the repo's main branch on
+     its remote, such as `origin/main`. You can type or pick a different one for
+     this worktree only.
    - The name of a branch that already exists checks that branch out as it is.
    - A branch that is already checked out in another worktree can't be used
      (git allows one folder per branch).
@@ -53,7 +56,9 @@ under the project in the list; they keep running.
 
 The dialog closes straight away. The new worktree appears at the bottom of the
 project card with a progress bar while it is built, and its session starts in it
-when it is ready. You can keep working in other sessions meanwhile. If
+when it is ready. When it starts from a branch on the remote (such as
+`origin/develop`), Switchboard first fetches that one branch, so the worktree
+begins at its latest commit rather than at whatever was last downloaded. You can keep working in other sessions meanwhile. If
 something goes wrong, the card says what, and nothing else is affected:
 
 - **Couldn't create it** — git refused (its own words are shown). Nothing was
@@ -63,6 +68,14 @@ something goes wrong, the card says what, and nothing else is affected:
   worktree** (which removes the folder and the brand-new branch).
 - A line like **Not copied** or **Not shared** means one copy or share step was
   skipped; the rest went ahead.
+- **Couldn't fetch** *branch* means the latest copy of the starting branch could
+  not be downloaded (you're offline, or the remote didn't answer within 30
+  seconds). The worktree is still made, from the copy of that branch already on
+  your computer, so it may be behind. Hover the line for git's own words.
+
+When any of those lines appear, the row stays on the card after the session
+starts, marked **Made, with notes**, so you can read them. Click **Dismiss**
+when you have.
 
 ### Where worktrees go
 
@@ -93,8 +106,31 @@ steps fill in the rest:
    such as `npm ci`. The new-worktree dialog has a box to skip it for a quick
    look.
 
-You can also set where new worktrees start from and where they go. Settings are
-saved in the app, not in the repo.
+You can also set where new worktrees go, and where they start from. Settings
+are saved in the app, not in the repo, and kept when you restart.
+
+### Where new worktrees start from
+
+**New worktrees start from** is the branch each new worktree's branch is made
+from. Leave it empty and Switchboard picks the repo's main branch on its remote
+(`origin/main`, or whatever the remote calls its default), then a local `main`
+or `master`, then the branch your main folder is on. The box shows that default
+in grey.
+
+Set it when your day-to-day branch isn't the remote's default, such as a
+`develop` branch:
+
+- Write the branch name, such as `develop`. If the remote has that branch,
+  Switchboard uses the remote's copy (`origin/develop`) and fetches it before
+  each new worktree, so you start from the latest. A branch that exists only on
+  your computer is used as it is. A tag works too.
+- The new-worktree dialog fills it in for you; you can still pick another branch
+  for one worktree.
+- **Update from**, the numbers beside each worktree, and the branch a pull
+  request goes into all follow it too, so a `develop` project updates from
+  `develop` and opens pull requests into `develop`.
+- If the branch is deleted later, nothing breaks: the new-worktree dialog says
+  it can't find it and uses the default instead, until you change the setting.
 
 Whenever Switchboard removes a worktree (**Discard worktree**, or **Remove
 worktree…** below), it unlinks shared folders first, so the real `node_modules`
@@ -121,8 +157,11 @@ group's **⊕**, or **Duplicate** never asks: those already say "here".
 
 ## Finishing a worktree
 
-A worktree's **⋯** menu carries the end of its life. Beside each worktree's
-branch the card shows where it stands against main: **↑2 ↓3** means two commits
+A worktree's **⋯** menu carries the end of its life. "Main" below means the
+project's starting branch: `main` unless you set
+[where new worktrees start from](#where-new-worktrees-start-from), and the menu
+uses that branch's name. Beside each worktree's branch the card shows where it
+stands against main: **↑2 ↓3** means two commits
 that aren't on main yet and three on main that this worktree doesn't have, and
 **+120 −8** is the lines it changes (counting what isn't committed yet). Hover
 for the same in words. The numbers are refreshed whenever you switch back to the

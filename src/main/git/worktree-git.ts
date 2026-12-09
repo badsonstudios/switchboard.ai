@@ -87,6 +87,41 @@ export function pickDefaultBase(
 }
 
 /**
+ * The project's own "new worktrees start from" setting (#1709), as a branch
+ * that exists now, or null when it names none (unset, or deleted since).
+ *
+ * A remote branch named in full wins; then `origin/<setting>`, so `develop`
+ * means origin's copy, which the build fetches first (a local `develop` is only
+ * as new as its last pull); then a local branch of that name. Anything else
+ * (a tag, a sha) is not a branch: the caller asks git whether it names a
+ * commit. null sends the caller to `pickDefaultBase`, today's order.
+ */
+export function resolveBaseSetting(refs: { local: string[]; remote: string[] }, setting: unknown): string | null {
+  if (typeof setting !== 'string') return null;
+  const s = setting.trim();
+  if (s === '') return null;
+  if (refs.remote.includes(s)) return s;
+  if (refs.remote.includes(`origin/${s}`)) return `origin/${s}`;
+  if (refs.local.includes(s)) return s;
+  return null;
+}
+
+/**
+ * `origin/develop` → `{ remote: 'origin', branch: 'develop' }` when `origin`
+ * is one of the repo's remotes; null for a local branch, a tag or a sha. The
+ * longest matching remote wins (a remote may itself contain a slash).
+ */
+export function remoteBranchOf(base: string, remotes: readonly string[]): { remote: string; branch: string } | null {
+  let best: string | null = null;
+  for (const r of remotes) {
+    if (r !== '' && base.startsWith(`${r}/`) && (!best || r.length > best.length)) best = r;
+  }
+  if (!best) return null;
+  const branch = base.slice(best.length + 1);
+  return branch === '' ? null : { remote: best, branch };
+}
+
+/**
  * `git diff --shortstat` → lines added and removed (#1638). An empty answer
  * is "no changes", which is 0 and 0, not unknown.
  * ` 3 files changed, 120 insertions(+), 8 deletions(-)`

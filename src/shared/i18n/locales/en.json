@@ -145,12 +145,14 @@
       "badBranch": "A branch name is letters, digits and . _ / - only, not starting with a dash.",
       "usesExisting": "Uses the existing branch {branch}.",
       "makesNew": "Makes a new branch {branch} from {base}.",
+      "baseGone": "This project starts new worktrees from “{base}”, which is not in the repo any more, so {fallback} is used. Change it in Project settings.",
       "stepCopy": "Copies {list}",
       "stepShare": "Shares {list}",
       "runSetup": "Run setup first: {command}",
       "runSetupHint": "From Project settings. Untick it for a quick look that does not need to build."
     },
     "job": {
+      "fetching": "Fetching the latest {base}…",
       "creating": "Creating the worktree…",
       "copying": "Copying files…",
       "linking": "Linking shared folders…",
@@ -160,6 +162,7 @@
       "failed": "Couldn't create it: {detail}",
       "setupFailed": "Setup failed: {detail}",
       "discarding": "Removing the worktree…",
+      "noted": "Made, with notes:",
       "startAnyway": "Start session anyway",
       "keep": "Keep, no session",
       "dismiss": "Dismiss",
@@ -272,7 +275,8 @@
       "share-missing": "Not shared: {entry} is not a folder in the main folder",
       "share-not-ignored": "Not shared: git does not ignore {entry}",
       "share-exists": "Not shared: {entry} is already in the new folder",
-      "share-failed": "Not shared: {entry} could not be linked"
+      "share-failed": "Not shared: {entry} could not be linked",
+      "fetch-failed": "Couldn't fetch {entry}: started from the copy already on this computer"
     },
     "settings": {
       "title": "{name} · project settings",

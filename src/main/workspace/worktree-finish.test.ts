@@ -158,6 +158,44 @@ describe('WorktreeFinisher', { timeout: 60_000 }, () => {
     expect(fs.readFileSync(path.join(wt, 'a.txt'), 'utf8')).toBe('one\nmine\nthree\n');
   });
 
+  describe("the project's own base (#1709)", () => {
+    beforeEach(() => {
+      git(repo, 'branch', 'develop');
+      git(repo, 'push', '-q', 'origin', 'develop');
+    });
+
+    it('a setting of develop means origin/develop: the numbers, Update and the PR target all follow it', async () => {
+      records = [{ ...records[0], baseRef: 'develop' }];
+      const wt = addWorktree('feat/on-dev', 'origin/develop');
+      // develop moves on at origin; main does not
+      git(repo, 'checkout', '-q', 'develop');
+      commit(repo, 'd.txt', 'dev', 'develop: d.txt');
+      git(repo, 'push', '-q', 'origin', 'develop');
+      git(repo, 'checkout', '-q', 'main');
+      const f = finisher();
+      const stats = await f.stats('p1');
+      expect(stats?.base).toBe('origin/develop');
+      expect(stats?.worktrees.find((w) => pathKey(w.path) === pathKey(wt))?.behind).toBe(1);
+      expect(await f.update('p1', wt)).toEqual({ kind: 'merged', base: 'origin/develop', commits: 1 });
+      expect(fs.readFileSync(path.join(wt, 'd.txt'), 'utf8')).toBe('dev');
+      expect((await f.prContext('p1', wt))?.base).toBe('develop');
+      ghAnswer = (args) =>
+        args[1] === 'create'
+          ? { ok: true, out: 'https://github.com/o/r/pull/9', err: '' }
+          : { ok: true, out: '[]', err: '' };
+      await f.openPr({ projectId: 'p1', path: wt, title: 'On develop', body: '', draft: false });
+      expect(ghCalls.find((c) => c.args[1] === 'create')?.args).toContain('--base=develop');
+    });
+
+    it('a setting that names nothing any more falls back to the default', async () => {
+      records = [{ ...records[0], baseRef: 'deleted-long-ago' }];
+      const wt = addWorktree('feat/gone');
+      const f = finisher();
+      expect((await f.stats('p1'))?.base).toBe('origin/main');
+      expect((await f.prContext('p1', wt))?.base).toBe('main');
+    });
+  });
+
   it('refuses a folder that is not one of the project’s worktrees', async () => {
     const f = finisher();
     expect(await f.update('p1', path.join(base, 'elsewhere'))).toMatchObject({ kind: 'refused', code: 'no-worktree' });
