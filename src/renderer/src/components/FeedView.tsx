@@ -101,6 +101,9 @@ import {
 import { subscribeHandoff, takeHandoff } from '../lib/context-handoff';
 import { ModelQuickMenu } from './ModelQuickMenu';
 import { AutonomyMenu } from './AutonomyMenu';
+import { QuickPhrasesMenu } from './QuickPhrasesMenu';
+import { QUICK_PHRASES_ITEM, useQuickPhrases } from '../lib/quick-phrases';
+import { openSettingsAt } from '../lib/settings-port';
 import { EffortChip } from './EffortChip';
 import { AiSwitchChip } from './AiSwitchChip';
 import type { SwitchAiNext } from '../lib/ai-switch-view';
@@ -2939,6 +2942,24 @@ const Composer = React.memo(function Composer({
   // room below, neither of which is knowable here.
   const [modelMenuAt, setModelMenuAt] = React.useState<DOMRect | null>(null);
   const modelChip = React.useRef<HTMLButtonElement | null>(null);
+  // ── The phrases button's menu (#1712) ──────────────────────────────────────
+  //
+  // The model menu's arrangement: WHERE it was asked for, or null for shut.
+  // The list is the app's one store, so an edit in Settings shows here at once,
+  // in a popped-out window too (same JavaScript, one module).
+  const [phrasesMenuAt, setPhrasesMenuAt] = React.useState<DOMRect | null>(null);
+  const phrasesBtn = React.useRef<HTMLButtonElement | null>(null);
+  const phrasesMenuId = React.useId();
+  const phrases = useQuickPhrases();
+  /** shut the menu and give the button the keyboard back */
+  const closePhrasesMenu = React.useCallback((): void => {
+    setPhrasesMenuAt(null);
+    // the button's OWN window's frame, for the reason `closeModelMenu` gives:
+    // in a popout the global one belongs to the (occluded) main window
+    const btn = phrasesBtn.current;
+    const view = btn?.ownerDocument.defaultView;
+    if (view) view.requestAnimationFrame(() => btn?.focus());
+  }, []);
   /**
    * A `set_model` from the menu is on the wire.
    *
@@ -3061,6 +3082,7 @@ const Composer = React.memo(function Composer({
   // are already null, so this costs nothing on the common path.
   React.useEffect(() => {
     setModelMenuAt(null);
+    setPhrasesMenuAt(null);
     noteModelBusy(false);
     // `noteModelBusy` is re-created every render and is deliberately not a
     // dependency: this must run when the SESSION changes, not whenever the
@@ -4286,6 +4308,91 @@ const Composer = React.memo(function Composer({
     }
   };
 
+  /**
+   * Can a phrase be sent from the button (#1712)? Not while the session is
+   * starting or gone, the same rule (and the same words) as Compact and Clear
+   * beside it, and not with no live session at all.
+   */
+  const phrasesLock: SessionControlLock = sessionId === '' ? 'dead' : controlsLock;
+  // A session that stops taking input takes the open menu with it, the way
+  // Clear's question goes when the session dies under it
+  React.useEffect(() => {
+    if (phrasesLock !== null) setPhrasesMenuAt(null);
+  }, [phrasesLock]);
+  /** the last "not sent" a phrase put under the box, so a later one that goes can take it down */
+  const phraseNotice = React.useRef<string | null>(null);
+  /**
+   * Send a saved phrase (#1712), as if it had been typed and Enter pressed.
+   *
+   * THE COMPOSER'S OWN SEND CALL, `submitPrompt`, with the text and nothing
+   * else: the CLI receives an ordinary user message (host-don't-reimplement),
+   * and a session that is working queues it exactly as it queues a typed one.
+   *
+   * THE DRAFT IS NEVER TOUCHED. Not read, not cleared, not put back: the phrase
+   * goes on its own and whatever is half-typed in the box stays there. Losing a
+   * draft is the failure the issue names, and the surest way not to is never
+   * to hold it. For the same reason nothing else in the box rides along: held
+   * messages from other sessions, pasted pictures and `@` mentions are the
+   * draft's, and go with the draft's own Enter.
+   *
+   * What a typed send does that still applies to a phrase: `/mcp` and `/model`
+   * open our own pickers rather than going to the CLI (`interceptSlash`), and
+   * it waits its turn behind a send already out from this card.
+   */
+  const sendPhrase = (phrase: string): void => {
+    // Shut, and the keyboard to the prompt box, as after a typed send: the
+    // button is about to be greyed for the moment the send is out, and focus
+    // left on it would fall to the page
+    setPhrasesMenuAt(null);
+    box.current?.focus();
+    const text = phrase.replace(/\r\n/g, '\n').trim();
+    if (!text || phrasesLock !== null) return;
+    const intercept = interceptSlash(text);
+    if (intercept.kind === 'open-mcp') {
+      sessionStore.notifyMcpOpenRequested();
+      return;
+    }
+    if (intercept.kind === 'open-model') {
+      sessionStore.notifyModelOpenRequested(sessionId);
+      return;
+    }
+    if (isSendInFlight(cardId)) return;
+    if (isPromptTooLong(text)) {
+      setAttachNotice(t('feedView.promptTooLong', { length: text.length, max: MAX_PROMPT_CHARS }));
+      return;
+    }
+    const done = beginSend(cardId);
+    void submitPrompt(sessionId, text).then((ok) => {
+      done();
+      if (!ok) {
+        const said = t('quickPhrases.notSent', { phrase: text });
+        phraseNotice.current = said;
+        setAttachNotice(said);
+        return;
+      }
+      // a phrase that went takes down only a PHRASE's "not sent": any other
+      // notice is about the draft, which is still there
+      const stale = phraseNotice.current;
+      phraseNotice.current = null;
+      if (stale) setAttachNotice((n) => (n === stale ? null : n));
+    }, done);
+  };
+  /** "Edit phrases…": Settings, on the list */
+  const editPhrases = (): void => {
+    setPhrasesMenuAt(null);
+    // Settings is the MAIN window's. Picked in a popout, bring that window
+    // forward, or the click would seem to do nothing. Main does the raising:
+    // a renderer's own `window.focus()` does not raise a window on Windows
+    // (#571, `raisePopoutWindow`). `document` here is the main window's: a
+    // popout runs this same JavaScript.
+    const doc = phrasesBtn.current?.ownerDocument;
+    if (doc && doc !== document) {
+      window.focus();
+      void window.switchboard.raiseMain?.({ cardId, via: 'quick-phrases' })?.catch?.(() => {});
+    }
+    openSettingsAt('sessions', QUICK_PHRASES_ITEM);
+  };
+
   return (
     <div
       ref={root}
@@ -5250,6 +5357,49 @@ const Composer = React.memo(function Composer({
           )}
         </span>
         <span style={{ flex: 1 }} />
+        {/* QUICK PHRASES (#1712), immediately left of the context meter, where
+            Dan asked for it, and NOT behind the meter's condition: the meter
+            needs a live control channel, this needs only a session that takes
+            a typed prompt. Its own key prefix, for the reason the meter's
+            comment below gives. The tooltip is on the wrapper because a
+            disabled button is never hit-tested (the Compact wrapper's note). */}
+        <span
+          key={`quick-phrases-${sessionId}`}
+          title={t(lockReasonKey(phrasesLock) ?? 'quickPhrases.buttonHint')}
+        >
+          <button
+            ref={phrasesBtn}
+            type="button"
+            data-testid="composer-quick-phrases"
+            className={CHIP_CLASS}
+            disabled={phrasesLock !== null || sendPending}
+            aria-label={controlName(t, 'quickPhrases.buttonName', phrasesLock)}
+            aria-haspopup="menu"
+            aria-expanded={phrasesMenuAt !== null}
+            aria-controls={phrasesMenuAt ? phrasesMenuId : undefined}
+            onClick={(e) => {
+              // a second click closes, as every menu button does
+              if (phrasesMenuAt) return closePhrasesMenu();
+              setPhrasesMenuAt(e.currentTarget.getBoundingClientRect());
+            }}
+          >
+            {t('quickPhrases.button')}
+          </button>
+        </span>
+        {phrasesMenuAt && (
+          // not portalled, like the mode and model menus: a popped-out card's
+          // menu opens in the popout's own document
+          <span style={{ display: 'contents' }}>
+            <QuickPhrasesMenu
+              id={phrasesMenuId}
+              anchor={phrasesMenuAt}
+              phrases={phrases}
+              onPick={sendPhrase}
+              onEdit={editPhrases}
+              onClose={closePhrasesMenu}
+            />
+          </span>
+        )}
         {/* HOW FULL THE CONTEXT WINDOW IS (#715), bottom right, where the
             owner asked for it: beside Compact and Clear, which are what you
             reach for when it fills. Behind `canSwitchModel` for the effort

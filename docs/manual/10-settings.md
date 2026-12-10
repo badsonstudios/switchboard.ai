@@ -30,7 +30,7 @@ It is organised in **seven tabs** along the top:
 | **General** | Language, automatic update checks and beta releases, AI status-page checks |
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, the voice that reads announcements out, quiet hours, phone push & webhooks |
-| **Sessions** | What happens to a finished dispatched session |
+| **Sessions** | What happens to a finished dispatched session, and the [quick phrases](#quick-phrases) under the prompt box |
 | **Diagnostics** | Detailed performance capture, and the file it writes — see [When it feels slow](19-performance.md) |
 | **Advanced** | Fork sessions (experimental), and which screen switchboard's own automated tests use — see [Testing](#testing-which-screen-the-automated-tests-use) |
 
@@ -42,7 +42,9 @@ whichever tab you are on.
 time, that is **Appearance**. **It also comes back scrolled to where you left
 it**, so you can change a setting, close Settings to see the effect, and reopen
 it on that same setting. Switching to another tab starts that tab at its top,
-and a palette entry such as *quiet hours* opens its tab at the top. The place
+and a palette entry such as *quiet hours* opens its tab at the top. **Edit phrases…**
+under a prompt box opens the Sessions tab scrolled to the quick phrases,
+wherever you last left it. The place
 is remembered until you quit switchboard. Nothing you were in the middle of on
 another tab is lost when you switch: a half-typed push key is still there when
 you come back.
@@ -274,6 +276,29 @@ session; there is no Save button.
 
 Whichever you choose, it is plain grey below 60%, blue from 60% and red from
 80%.
+
+## Quick phrases
+
+**Settings ▸ Sessions ▸ Quick phrases** is the list behind the **Phrases**
+button under every prompt box (see
+[Quick phrases](03-session-view.md#quick-phrases)). The quickest way here is
+**Edit phrases…** at the bottom of that button's list, which opens Settings
+scrolled to it.
+
+- **Add** one by typing it in the box under the list and pressing Enter or
+  **Add**. It goes at the end.
+- **Change** one by clicking into it and typing. The change is kept when you
+  press Enter or leave the box. Emptying a box and leaving it deletes that
+  phrase.
+- **↑** and **↓** move a phrase up and down; the button's list is in this
+  order. **✕** deletes it.
+- **Restore defaults** puts the original six back, in their original order,
+  and replaces whatever you had.
+
+Changes show in the button's list at once, in every session and every
+popped-out window, and are remembered when you restart. The list is the same
+in every project. Deleting them all is allowed: the button's list then only
+offers **Edit phrases…**.
 
 ## Group style
 

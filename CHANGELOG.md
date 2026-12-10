@@ -187,6 +187,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   commits that aren't on main and whether the branch is kept; if there are
   uncommitted changes the box can't be ticked and says why, and the session
   still closes. Every other close asks the same plain question as before.
+- **Quick phrases: send "continue" in one click.** A **Phrases** button under
+  the prompt box, just left of the context meter, opens a short list of saved
+  phrases. Click one and it is sent straight away, exactly as if you had typed
+  it and pressed Enter, and anything half-typed in the box stays there. It
+  starts with six (continue, yes, go ahead, keep going until it's done, and
+  three more); change them in **Settings ▸ Sessions ▸ Quick phrases**, or
+  pick **Edit phrases…** at the bottom of the list. It works from the keyboard
+  and in a popped-out window, and the list is kept when you restart.
 
 ### Changed
 
