@@ -1287,7 +1287,9 @@ parent's — not into the parent's transcript (corrected 2026-09-15, #807; see
   makes worktrees with our own `git worktree add --no-track` (new branch from a base
   ref, or an existing branch; the base is the project's own setting when it names a
   branch that exists, `develop` meaning `origin/develop`, else origin's default; a
-  remote base is fetched first, fail-open, #1709), in one app-managed folder **outside** the repo
+  remote base is fetched first, fail-open, #1709; that one branch from its own remote,
+  into an explicit `refs/remotes/<remote>/<branch>` so a single-branch clone's base moves
+  too, and the PR target is the base without its remote's name, #1723), in one app-managed folder **outside** the repo
   (`~/switchboard-worktrees/<repo>/<branch>` by default, changeable app-wide and per
   project), built in the background with per-project copy / share-by-link (git-ignored
   folders only, junctions on Windows, unlinked before any delete) / setup steps, then a

@@ -146,8 +146,22 @@ Set it when your day-to-day branch isn't the remote's default, such as a
 - **Update from**, the numbers beside each worktree, and the branch a pull
   request goes into all follow it too, so a `develop` project updates from
   `develop` and opens pull requests into `develop`.
+- A branch on another remote works too: write it in full, such as
+  `upstream/develop`. New worktrees and **Update from** fetch it from that
+  remote, and pull requests go into `develop`. Which GitHub repository a pull
+  request opens on is the one `gh` is set to use (`gh repo set-default`), as
+  it is when you run `gh pr create` yourself.
+- In a clone made with `--single-branch`, Switchboard still fetches the latest
+  copy of the starting branch. A branch that kind of clone has never downloaded
+  isn't listed, though, so the setting uses the default until you fetch that
+  branch once yourself (for example
+  `git fetch origin develop:refs/remotes/origin/develop`).
 - If the branch is deleted later, nothing breaks: the new-worktree dialog says
   it can't find it and uses the default instead, until you change the setting.
+  Right after the app starts, before the numbers beside the worktrees appear,
+  the **⋯** menu can still say **Update from** the deleted branch for a moment.
+  Clicking it then updates from the default, and the message afterwards names
+  the branch it really used.
 
 Whenever Switchboard removes a worktree (**Discard worktree**, or **Remove
 worktree…** below), it unlinks shared folders first, so the real `node_modules`
@@ -187,8 +201,9 @@ app.
 ### Update from main
 
 **Update from main** (it shows how many commits behind you are) brings main's
-new commits into the worktree's branch. Switchboard fetches first when the repo
-has a remote, then **merges** main in. It merges rather than rebases so a branch
+new commits into the worktree's branch. When main is a branch on a remote,
+Switchboard first fetches the latest copy of that one branch from that remote,
+then **merges** main in. It merges rather than rebases so a branch
 you have already pushed, or opened a pull request for, never needs a force-push.
 
 - **Changes that aren't committed** stop it before anything happens, and the

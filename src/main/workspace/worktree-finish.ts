@@ -46,7 +46,7 @@ import {
   type WorktreeStats,
 } from '../../shared/projects';
 import type { GitWriteResult } from '../git/git-write';
-import { isAbsoluteLocal } from '../git/worktree-git';
+import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
 import type { Logger } from '../log/logger';
 import { errorText } from '../../shared/error-text';
 import { createPr, prsForBranch, type GhFailure, type GhRunner } from './gh-cli';
@@ -77,7 +77,14 @@ export interface FinishGit {
   mergeAbort(folder: string): Promise<GitWriteResult>;
   remoteNames(folder: string): Promise<string[] | null>;
   countNotOn(folder: string, rev: unknown, base: unknown): Promise<number | null>;
-  fetch(folder: string): Promise<GitWriteResult>;
+  /** one remote branch, the base's own (#1723): its remote, and whatever the clone's refspec covers */
+  fetchBranch(
+    folder: string,
+    remote: unknown,
+    branch: unknown,
+    budgetMs?: number,
+    opts?: { background?: boolean }
+  ): Promise<GitWriteResult>;
   push(folder: string, opts?: { setUpstream?: boolean }): Promise<GitWriteResult>;
   worktreeRemove(repo: string, target: string, force: boolean): Promise<GitWriteResult>;
   worktreePrune(repo: string): Promise<GitWriteResult>;
@@ -178,10 +185,12 @@ export class WorktreeFinisher {
       if (dirty.length > 0) return refused('dirty', undefined, dirty);
       const base = await this.baseOf(project, repo, true);
       if (!base) return refused('no-base');
-      // bring the remote's base up to date first, when the base is a remote's
-      const remotes = (await git.remoteNames(repo)) ?? [];
-      if (remotes.some((r) => base.startsWith(`${r}/`))) {
-        const f = await git.fetch(wt.path);
+      // bring the remote's base up to date first, when the base is a remote's:
+      // THAT remote and THAT branch (#1723), so `upstream/develop` is fetched
+      // from upstream, and a single-branch clone's base still moves
+      const onRemote = remoteBranchOf(base, (await git.remoteNames(repo)) ?? []);
+      if (onRemote) {
+        const f = await git.fetchBranch(wt.path, onRemote.remote, onRemote.branch, undefined, { background: false });
         if (!f.ok) return refused('fetch-failed', f.reason);
       }
       const ab = await git.aheadBehind(wt.path, base);
@@ -218,10 +227,11 @@ export class WorktreeFinisher {
     if ('code' in at || !at.wt.branch) return null;
     const { repo, wt, project } = at;
     const base = await this.baseOf(project, repo);
-    const hasRemote = ((await this.deps.git.remoteNames(repo)) ?? []).length > 0;
+    const remotes = (await this.deps.git.remoteNames(repo)) ?? [];
+    const hasRemote = remotes.length > 0;
     const ctx: PullRequestContext = {
       branch: wt.branch!,
-      base: base ? baseBranchName(base) : null,
+      base: base ? prTarget(base, remotes) : null,
       existing: null,
       hasRemote,
       gh: null,
@@ -255,7 +265,7 @@ export class WorktreeFinisher {
       if (!pushed.ok) return refused('push-failed', pushed.reason);
       const made = await createPr(gh, wt.path, {
         branch: wt.branch,
-        base: baseBranchName(base),
+        base: prTarget(base, remotes),
         title,
         body,
         draft: req.draft === true,
@@ -597,6 +607,17 @@ async function samePlace(a: string, b: string): Promise<boolean> {
     new Promise((resolve) => fs.realpath.native(p, (err, r) => resolve(err ? null : r)));
   const [ra, rb] = await Promise.all([real(a), real(b)]);
   return !!ra && !!rb && pathKey(ra) === pathKey(rb);
+}
+
+/**
+ * The branch a pull request goes into: the base without its remote's name
+ * (#1723). `upstream/develop` → `develop`, the longest of the repo's remotes
+ * winning as it does for the fetch; `origin/` alone when the remotes could not
+ * be listed. Only the BRANCH is ours to say: which GitHub repository the PR
+ * opens on is gh's own choice (`gh repo set-default`), as it is in a terminal.
+ */
+export function prTarget(base: string, remotes: readonly string[]): string {
+  return remoteBranchOf(base, remotes)?.branch ?? baseBranchName(base);
 }
 
 /** Where a project's git runs from: its primary checkout, else its common dir. */

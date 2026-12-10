@@ -10,7 +10,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { GitService } from '../git/git-service';
-import { WorktreeFinisher } from './worktree-finish';
+import { prTarget, WorktreeFinisher } from './worktree-finish';
 import { linkDir, isLink } from './worktree-links';
 import type { GhRun, GhRunner } from './gh-cli';
 import { pathKey, type ProjectRecord, type WorktreeInfo } from '../../shared/projects';
@@ -185,6 +185,59 @@ describe('WorktreeFinisher', { timeout: 60_000 }, () => {
           : { ok: true, out: '[]', err: '' };
       await f.openPr({ projectId: 'p1', path: wt, title: 'On develop', body: '', draft: false });
       expect(ghCalls.find((c) => c.args[1] === 'create')?.args).toContain('--base=develop');
+    });
+
+    it('a base on a second remote: Update fetches THAT remote, and the PR goes into the bare branch name (#1723)', async () => {
+      // upstream: a second bare remote whose develop moves on after we last fetched it
+      const upstream = path.join(base, 'upstream.git');
+      git(base, 'init', '-q', '--bare', '-b', 'main', upstream);
+      git(repo, 'remote', 'add', 'upstream', upstream);
+      git(repo, 'push', '-q', 'upstream', 'develop');
+      git(repo, 'fetch', '-q', 'upstream');
+      const other = path.join(base, 'other');
+      git(base, 'clone', '-q', '-b', 'develop', upstream, other);
+      git(other, 'config', 'user.name', 't');
+      git(other, 'config', 'user.email', 't@t');
+      commit(other, 'u.txt', 'up', 'upstream: u.txt');
+      git(other, 'push', '-q', 'origin', 'develop');
+      records = [{ ...records[0], baseRef: 'upstream/develop' }];
+      const wt = addWorktree('feat/on-upstream', 'upstream/develop');
+      const f = finisher();
+      expect((await f.stats('p1'))?.base).toBe('upstream/develop');
+      // the bare `git fetch` this used to run reached origin only: upstream/develop stayed stale
+      expect(await f.update('p1', wt)).toEqual({ kind: 'merged', base: 'upstream/develop', commits: 1 });
+      expect(fs.readFileSync(path.join(wt, 'u.txt'), 'utf8')).toBe('up');
+      expect((await f.prContext('p1', wt))?.base).toBe('develop');
+      ghAnswer = (args) =>
+        args[1] === 'create'
+          ? { ok: true, out: 'https://github.com/o/r/pull/9', err: '' }
+          : { ok: true, out: '[]', err: '' };
+      await f.openPr({ projectId: 'p1', path: wt, title: 'On upstream', body: '', draft: false });
+      expect(ghCalls.find((c) => c.args[1] === 'create')?.args).toContain('--base=develop');
+    });
+
+    it('Update brings a single-branch clone’s base up to date too (#1723)', async () => {
+      records = [{ ...records[0], baseRef: 'develop' }];
+      const wt = addWorktree('feat/narrow', 'origin/develop');
+      // the clone's own fetch covers main alone, as `clone --single-branch` writes it
+      git(repo, 'config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main');
+      const other = path.join(base, 'other');
+      git(base, 'clone', '-q', '-b', 'develop', remote, other);
+      git(other, 'config', 'user.name', 't');
+      git(other, 'config', 'user.email', 't@t');
+      commit(other, 'n.txt', 'narrow', 'develop: n.txt');
+      git(other, 'push', '-q', 'origin', 'develop');
+      expect(await finisher().update('p1', wt)).toEqual({ kind: 'merged', base: 'origin/develop', commits: 1 });
+      expect(fs.readFileSync(path.join(wt, 'n.txt'), 'utf8')).toBe('narrow');
+    });
+
+    it('prTarget strips the base’s own remote, the longest one first', () => {
+      expect(prTarget('upstream/develop', ['origin', 'upstream'])).toBe('develop');
+      expect(prTarget('team/a/main', ['team', 'team/a'])).toBe('main');
+      expect(prTarget('origin/release/2', ['origin'])).toBe('release/2');
+      // a local base, and a remote list git could not give
+      expect(prTarget('develop', ['origin'])).toBe('develop');
+      expect(prTarget('origin/main', [])).toBe('main');
     });
 
     it('a setting that names nothing any more falls back to the default', async () => {
