@@ -49,6 +49,9 @@ import { SessionHistoryDialog, type HistoryPick } from './SessionHistoryDialog';
 import { goneFolderQuestion } from '../lib/history-gone';
 import { ContextHandoffPicker } from './ContextHandoffPicker';
 import { NameSessionDialog } from './NameSessionDialog';
+import { CloseSessionDialog, type CloseWorktreeFacts } from './CloseSessionDialog';
+import { pathKey } from '../../../shared/projects';
+import { closeWorktreeOffer, setCloseRemovesWorktree, getCloseRemovesWorktree, type CloseWorktreeOffer } from '../lib/close-worktree';
 import { createPortal } from 'react-dom';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { StripRenameBox } from './StripRenameBox';
@@ -735,12 +738,27 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
    * (onDidRemovePanel -> closeCard), so it CONFIRMS first (Dan 2026-07-22),
    * whichever way it was asked for; derived tabs (a diff, a document) just
    * close.
+   *
+   * The question is the grid's `askToClose` (#1728), the same one the
+   * Sessions list's ✕ asks: the plain confirm, or the offer to remove a
+   * worktree this was the last session in. Its answer can come later (a
+   * dialog), by which time the tab may have gone another way.
    */
   const closeThisTab = (): void => {
     if (cardId) {
       // asked in the window this tab is IN (#1214): its own, when popped out
       const loc = props.api.location;
       const tabWindow = loc?.type === 'popout' ? loc.getWindow() : undefined;
+      const ask = actions?.askToClose;
+      if (ask) {
+        const panelId = props.api.id;
+        ask(cardId, title, tabWindow, () => {
+          // gone already (closed another way while the dialog was up): nothing to do
+          const dock = props.containerApi as Partial<Pick<typeof props.containerApi, 'getPanel'>> | undefined;
+          if (!panelId || !dock?.getPanel || dock.getPanel(panelId)) props.api.close();
+        });
+        return;
+      }
       if (!nativeConfirm(t('grid.closeConfirm', { title }), tabWindow)) return;
     }
     props.api.close();
@@ -4713,7 +4731,11 @@ function inWindowOf(
   into: DockviewApi['groups'][number] | null,
   dialog: React.JSX.Element
 ): React.ReactNode {
-  const doc = into?.element?.ownerDocument;
+  return inDocument(into?.element?.ownerDocument ?? null, dialog);
+}
+
+/** `inWindowOf` for a document already in hand (the close question, #1728). */
+function inDocument(doc: Document | null, dialog: React.JSX.Element): React.ReactNode {
   return doc && doc !== document && doc.body ? createPortal(dialog, doc.body) : dialog;
 }
 
@@ -7364,6 +7386,16 @@ export function SessionGrid(props: {
    * caller passes something stable (a state setter).
    */
   onDispatchesLost?: (lost: LostDispatch[]) => void;
+  /**
+   * App's half of closing the last session in a worktree (#1728): what the
+   * offer reads (the Remove worktree check and a dry run), and the removal
+   * itself, which is App's `removeWorktreeNow`. Absent: every close is the
+   * plain confirm.
+   */
+  closeWorktree?: {
+    load: (projectId: string, folder: string, live: () => boolean) => Promise<CloseWorktreeFacts>;
+    remove: (projectId: string, folder: string, keepBranch: boolean) => void;
+  };
 }): React.JSX.Element {
   const { t } = useTranslation();
   const apiRef = useRef<DockviewApi | null>(null);
@@ -7402,6 +7434,43 @@ export function SessionGrid(props: {
   // `+ session` history picker in this exact slot, for that picker's reason:
   // MOUNTED AT THE GRID, because the card it creates does not exist yet.
   const [naming, setNaming] = React.useState<NamingAsk | null>(null);
+  /**
+   * THE CLOSE QUESTION (#1728). ONE routine behind every ✕: the tab's (and its
+   * middle-click and menu item), the Sessions list row's, Mod+W and the
+   * command list. Nothing about the worktree: today's plain confirm, in the
+   * same window, synchronously, exactly as before. The last session in a
+   * project worktree: the dialog that offers to remove it too, drawn in the
+   * window the question belongs to (`inWindow`: a popped-out tab's own).
+   * Ticked, the session closes first and then App's `removeWorktreeNow` runs:
+   * the very path the project card's Remove worktree… runs. (Close others and
+   * Close all keep their own bulk confirms: they are not a ✕.)
+   */
+  const [closeAsk, setCloseAsk] = React.useState<{
+    cardId: string;
+    title: string;
+    offer: CloseWorktreeOffer;
+    doc: Document | null;
+    close: () => void;
+  } | null>(null);
+  const closeWorktreeRef = useRef(props.closeWorktree);
+  closeWorktreeRef.current = props.closeWorktree;
+  const askToClose = useCallback(
+    (cardId: string, title: string, inWindow: Window | undefined, close: () => void): void => {
+      const st = sessionStore.getState();
+      const offer = closeWorktreeRef.current ? closeWorktreeOffer(cardId, st.sessions, st.projects) : null;
+      if (!offer) {
+        if (nativeConfirm(t('grid.closeConfirm', { title }), inWindow)) close();
+        return;
+      }
+      // a second ask replaces the first (its window may have gone meanwhile)
+      const ask = { cardId, title, offer, doc: inWindow?.document ?? null, close };
+      setCloseAsk(ask);
+      // asked in a popped-out window that then closes (docked back, or shut):
+      // the question goes with it rather than waiting in a document that is gone
+      inWindow?.addEventListener('pagehide', () => setCloseAsk((now) => (now === ask ? null : now)), { once: true });
+    },
+    [t]
+  );
   /**
    * §5.15's dispatch gesture, mid-flight (P2-E13-03).
    *
@@ -7547,6 +7616,7 @@ export function SessionGrid(props: {
       diff: (s) => sessionMenuRef.current?.diff(s),
       moveToGroup: (cardId, gid) => sessionMenuRef.current?.moveToGroup(cardId, gid),
       togglePin: (cardId) => sessionMenuRef.current?.togglePin(cardId),
+      askToClose,
       // Duplicate: a person starting a session, so it is named first (#1282)
       askName: async (folder, place) => {
         setError(null); // a retry starts clean, as above
@@ -7557,7 +7627,7 @@ export function SessionGrid(props: {
         }
       },
     }),
-    [askName]
+    [askName, askToClose]
   );
 
   // §5.8's presentation ladder (P2-E9-05). The verbs are MODULE functions on
@@ -8011,10 +8081,10 @@ export function SessionGrid(props: {
         // session from the list asked in the popout.
         const loc = panel?.group.api.location;
         const cardWindow = fromItsOwnWindow && loc?.type === 'popout' ? loc.getWindow() : undefined;
-        if (!nativeConfirm(t('grid.closeConfirm', { title }), cardWindow)) return;
         // the confirm belongs to the gesture; retireCard (E9-09) does what
-        // main's inline removePanel/by-hand branch did, for both call sites
-        retireCard(cardId);
+        // main's inline removePanel/by-hand branch did, for both call sites.
+        // The question is the tab's own (#1728): plain, or the worktree offer.
+        askToClose(cardId, title, cardWindow, () => retireCard(cardId));
       },
       retireCards: (cardIds) => {
         for (const cardId of cardIds) retireCard(cardId);
@@ -8174,7 +8244,7 @@ export function SessionGrid(props: {
         openAllChangesPanel(apiRef.current, cardId, folder, props.colorScheme, title),
     };
     // eslint's exhaustive-deps plugin isn't installed; deps kept accurate by hand
-  }, [props.controller, addSessionCard, startTitledCard, newSessionInFolder, newSession, newSessionInGrid, hideCard, revealCard, focusCardPanel, setLadder, stepLadder, props.colorScheme, t]);
+  }, [props.controller, addSessionCard, startTitledCard, newSessionInFolder, newSession, newSessionInGrid, hideCard, revealCard, focusCardPanel, setLadder, stepLadder, askToClose, props.colorScheme, t]);
 
   // Dockview learns the light/dark verdict in onReady, which runs ONCE — so a
   // theme switch after mount left it on the scheme the app booted with. Every
@@ -8700,6 +8770,40 @@ export function SessionGrid(props: {
             onConfirm={(name) => {
               setNaming(null);
               addNamedSessionCard(apiRef.current, naming, name, setError);
+            }}
+          />
+        )}
+      {/* The close question for the last session in a worktree (#1728), in
+          the window it was asked in. */}
+      {closeAsk &&
+        inDocument(
+          closeAsk.doc,
+          <CloseSessionDialog
+            // a fresh dialog per ask: what it read belongs to that worktree
+            key={`${closeAsk.cardId}|${closeAsk.offer.folder}`}
+            title={closeAsk.title}
+            offer={closeAsk.offer}
+            initialRemove={getCloseRemovesWorktree()}
+            load={async (live) =>
+              (await closeWorktreeRef.current?.load(closeAsk.offer.projectId, closeAsk.offer.folder, live)) ?? {
+                check: null,
+                dry: null,
+              }
+            }
+            onCancel={() => setCloseAsk(null)}
+            onConfirm={({ remove, remember }) => {
+              const { cardId, offer, close } = closeAsk;
+              setCloseAsk(null);
+              if (remember !== null) setCloseRemovesWorktree(remember);
+              // asked again NOW: a session started in that worktree while the
+              // dialog was up (a popout leaves the main window usable) would
+              // otherwise be closed by the removal without being asked about
+              const st = sessionStore.getState();
+              const still = closeWorktreeOffer(cardId, st.sessions, st.projects);
+              close();
+              if (remove && still && pathKey(still.folder) === pathKey(offer.folder)) {
+                closeWorktreeRef.current?.remove(offer.projectId, offer.folder, remove.keepBranch);
+              }
             }}
           />
         )}

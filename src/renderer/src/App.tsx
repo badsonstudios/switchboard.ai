@@ -188,6 +188,7 @@ import {
   worktreeFor,
   type CheckoutInfo,
   type ProjectStats,
+  type RemoveOutcome,
   type UpdateOutcome,
   type WorktreeJob,
 } from '../../shared/projects';
@@ -2925,6 +2926,39 @@ export function App(): React.JSX.Element {
     else announce(tr('worktrees.finish.remove.failed'));
     afterFinish();
   };
+  // Closing the last session in a worktree (#1728): the grid asks, and reads
+  // what Remove worktree… reads (the check, and a dry run that is never
+  // forced); a tick runs the same `removeWorktreeNow`, never forced either.
+  const closeWorktree = bridge.projects?.removeWorktree
+    ? {
+        load: async (projectId: string, folder: string, live: () => boolean) => {
+          const dryRun = (): Promise<RemoveOutcome | null> =>
+            Promise.resolve(
+              bridge.projects?.removeWorktree?.({ projectId, path: folder, force: false, keepBranch: true, dryRun: true })
+            )
+              .then((d) => answered(d) ?? null)
+              .catch(() => null);
+          const [check, first] = await Promise.all([
+            Promise.resolve(bridge.projects?.removeCheck?.(projectId, folder))
+              .then((c) => answered(c) ?? null)
+              .catch(() => null),
+            dryRun(),
+          ]);
+          // main runs one action per worktree at a time, and a dry run is one:
+          // the dialog closed and opened again quickly finds its own last dry
+          // run still going. That clears in moments; anything longer is said.
+          // Not once the dialog has gone: its retries would be the next one's busy.
+          let dry = first;
+          for (let i = 0; i < 12 && live() && dry?.kind === 'refused' && dry.code === 'busy'; i++) {
+            await new Promise((r) => setTimeout(r, 250));
+            dry = await dryRun();
+          }
+          return { check, dry };
+        },
+        remove: (projectId: string, folder: string, keepBranch: boolean) =>
+          void removeWorktreeNow(projectId, folder, { force: false, keepBranch }),
+      }
+    : undefined;
 
   // Projects (E42, #1637). Every edit re-reads the list either way, so a
   // refused one simply shows what is really there (the groups idiom, #650).
@@ -3704,6 +3738,7 @@ export function App(): React.JSX.Element {
           // a tab's right-click menu (#1281): the lists' own gestures
           sessionMenu={{ rename: renameCard, diff: openChanges, moveToGroup, togglePin }}
           onDispatchesLost={setLostDispatches}
+          closeWorktree={closeWorktree}
         />
         {/* Shape B: the panel's content, in an overlay drawer that is shut by
             default. It is the LAST child of the workspace row and out of flow,

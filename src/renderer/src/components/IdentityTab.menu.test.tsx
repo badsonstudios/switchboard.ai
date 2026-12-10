@@ -22,7 +22,9 @@ declare global {
 let root: Root | null = null;
 /** dockview's own tab element, which the component is drawn inside */
 let dvTab: HTMLElement;
-let actions: SessionMenuActions & { [K in keyof Required<SessionMenuActions>]: ReturnType<typeof vi.fn> };
+let actions: SessionMenuActions & {
+  [K in Exclude<keyof Required<SessionMenuActions>, 'askToClose'>]: ReturnType<typeof vi.fn>;
+};
 
 const FOLDER = 'C:\\Projects\\acme';
 
@@ -251,6 +253,25 @@ describe('a session tab\'s menu (issue 1281)', () => {
     await rightClick(dvTab.querySelector<HTMLElement>('.identity-tab')!);
     await choose(i18next.t('rail.menuClose'));
     expect(confirm).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  // issue 1728: the grid's one close question, when there is a grid to ask it
+  it('Close session hands the question to the grid when it has one, and closes on its answer', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let answer: (() => void) | undefined;
+    const askToClose = vi.fn((_c: string, _t: string, _w: Window | undefined, close: () => void) => {
+      answer = close;
+    });
+    actions.askToClose = askToClose;
+    const { close } = await mount({ id: 'session-c1', params: SESSION });
+    await rightClick(dvTab.querySelector<HTMLElement>('.identity-tab')!);
+    await choose(i18next.t('rail.menuClose'));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(askToClose).toHaveBeenCalledTimes(1);
+    expect(askToClose.mock.calls[0]?.[0]).toBe('c1');
+    expect(close).not.toHaveBeenCalled(); // not until the answer
+    answer?.();
     expect(close).toHaveBeenCalledTimes(1);
   });
 });

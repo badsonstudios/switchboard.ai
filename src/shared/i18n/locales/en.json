@@ -269,6 +269,21 @@
         "stillOpen": "A session in this worktree didn't close, so nothing was removed. Close it, then try again."
       }
     },
+    "closeOffer": {
+      "title": "Close \"{title}\"?",
+      "body": "This ends the session and removes the card. It is the last session in its worktree.",
+      "remove": "Also remove the worktree {folder} (branch {branch})",
+      "removeNoBranch": "Also remove the worktree {folder}",
+      "dirty": "Can't remove it from here: {count, plural, one {# file is} other {# files are}} changed but not committed ({files}). Commit them first, or use Remove worktree… on the project card.",
+      "dirtyUnknown": "Can't remove it from here: couldn't read what is changed in this folder.",
+      "failed": "Can't remove it from here: couldn't check the worktree.",
+      "refused": "Can't remove it from here: {reason}",
+      "branchKept": "The branch {branch} is kept.",
+      "branchDeleted": "The branch {branch} is deleted: everything on it is already on {base}.",
+      "cancel": "Cancel",
+      "close": "Close",
+      "closeAndRemove": "Close and remove"
+    },
     "warning": {
       "copy-missing": "Not copied: {entry} is not in the main folder",
       "copy-failed": "Not copied: {entry} could not be copied",

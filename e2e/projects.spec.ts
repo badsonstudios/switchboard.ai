@@ -13,7 +13,7 @@ import { test, expect, Page, Locator } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { expectSaved, launchApp, LaunchedApp } from './fixtures/app';
+import { expectSaved, launchApp, LaunchedApp, skipPopoutOnLinux } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -364,5 +364,157 @@ test.describe('projects (#1637)', () => {
     expect(execFileSync('git', ['log', '--format=%s', '-1', 'feat/finish'], { cwd: repo, encoding: 'utf8' }).trim()).toBe(
       'not on main'
     );
+  });
+
+  // ── issue 1728: closing the last session in a worktree offers to remove it ──
+  // A temp repo with one linked worktree whose branch has a commit main has
+  // not. Opened as a project, with the session seeded IN the worktree.
+  const closeRepo = async (
+    name: string
+  ): Promise<{ repo: string; linked: string; w: Page; wt: Locator; branch: string }> => {
+    const base = tempProjectFolder();
+    const repo = path.join(base, `${name}-repo`);
+    const linked = path.join(base, `${name}-wt`);
+    const branch = `feat/${name}`;
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.name', 't');
+    git(repo, 'config', 'user.email', 't@t');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'init');
+    git(repo, 'worktree', 'add', '-q', '-b', branch, linked);
+    fs.writeFileSync(path.join(linked, 'new.txt'), 'one\n');
+    git(linked, 'add', '.');
+    git(linked, 'commit', '-q', '-m', 'not on main');
+
+    // the naming step on, so the sessions this test starts have names to find them by
+    a = await launchApp({ seedFolder: linked, env: { SWITCHBOARD_NO_NAME_PROMPT: '' } });
+    const w = a.window;
+    await expect(row(w, `${name}-wt`)).toBeVisible({ timeout: 25_000 });
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, repo);
+    await w.locator('[data-rail-open-project]').click();
+    const open = w.getByTestId('open-project-dialog');
+    await open.locator('[data-open-project-browse]').click();
+    await expect(open.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', {
+      timeout: 15_000,
+    });
+    await open.locator('[data-open-project-ok]').click();
+    const wt = w
+      .locator('[data-project-card] [data-project-worktree]')
+      .filter({ has: w.locator('[data-worktree-branch]', { hasText: branch }) });
+    await expect(row(wt, `${name}-wt`)).toBeVisible({ timeout: 15_000 });
+    return { repo, linked, w, wt, branch };
+  };
+
+  /** the worktree's ⊕: a session in ITS folder, named */
+  const newSessionIn = async (w: Page, wt: Locator, title: string): Promise<void> => {
+    const before = await wt.locator('.rail-row').count();
+    await wt.locator('[data-worktree-new-session]').click();
+    const name = w.getByTestId('name-session-dialog');
+    await expect(name).toBeVisible({ timeout: 15_000 });
+    await name.locator('[data-name-session-input]').fill(title);
+    await name.locator('[data-name-session-ok]').click();
+    await expect(wt.locator('.rail-row')).toHaveCount(before + 1, { timeout: 25_000 });
+    await expect(row(wt, title)).toBeVisible();
+  };
+
+  test('closing the last session in a worktree: a second session gets the plain confirm; Cancel, untick and dirty leave the worktree; tick removes it', async () => {
+    test.setTimeout(240_000);
+    const { repo, linked, w, wt, branch } = await closeRepo('cls');
+    const dlg = w.getByTestId('close-session-dialog');
+    const box = dlg.locator('[data-close-remove-worktree]');
+
+    // ── 1. another session still in the worktree: today's plain confirm, no offer ──
+    await newSessionIn(w, wt, 'second');
+    const asked: string[] = [];
+    w.once('dialog', (d) => {
+      asked.push(d.message());
+      void d.accept();
+    });
+    await row(wt, 'second').locator('.rail-x').click();
+    await expect(wt.locator('.rail-row')).toHaveCount(1, { timeout: 15_000 });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain('This ends the session and removes the card.');
+    await expect(dlg).toHaveCount(0);
+
+    // ── 2. the last one, from the Sessions list: the offer; Cancel does nothing ──
+    await row(wt, 'cls-wt').locator('.rail-x').click();
+    await expect(dlg).toBeVisible();
+    await expect(dlg).toContainText(`Also remove the worktree cls-wt (branch ${branch})`);
+    await expect(dlg.locator('[data-close-remove-unmerged]')).toContainText('1 commit', { timeout: 15_000 });
+    await expect(dlg.locator('[data-close-remove-branch]')).toHaveAttribute('data-close-remove-branch', 'kept');
+    await expect(box).toBeEnabled();
+    await expect(box).not.toBeChecked();
+    await dlg.locator('[data-close-session-cancel]').click();
+    await expect(dlg).toBeHidden();
+    await expect(row(wt, 'cls-wt')).toBeVisible();
+
+    // ── 3. unticked, Close: the session goes, the worktree stays ──
+    await row(wt, 'cls-wt').locator('.rail-x').click();
+    await expect(box).toBeEnabled({ timeout: 15_000 });
+    await dlg.locator('[data-close-session-confirm]').click();
+    await expect(dlg).toBeHidden();
+    await expect(wt.locator('.rail-row')).toHaveCount(0, { timeout: 15_000 });
+    await expect(wt.locator('[data-worktree-empty]')).toBeVisible();
+    expect(fs.existsSync(linked)).toBe(true);
+
+    // ── 4. uncommitted changes: the box is disabled with the reason; closing still works ──
+    await newSessionIn(w, wt, 'third');
+    fs.writeFileSync(path.join(linked, 'scratch.txt'), 'not committed\n');
+    await w.getByTitle('Close (ends the session)').click();
+    await expect(dlg).toBeVisible();
+    await expect(dlg.locator('[data-close-remove-reason]')).toContainText('scratch.txt', { timeout: 15_000 });
+    await expect(box).toBeDisabled();
+    await dlg.locator('[data-close-session-cancel]').click();
+    await expect(dlg).toBeHidden();
+    fs.unlinkSync(path.join(linked, 'scratch.txt'));
+
+    // ── 5. the tab's ✕, ticked: the session ends, the folder goes, the branch stays ──
+    await w.getByTitle('Close (ends the session)').click();
+    await expect(box).toBeEnabled({ timeout: 15_000 });
+    await box.check();
+    await expect(dlg.locator('[data-close-session-confirm]')).toHaveText('Close and remove');
+    await dlg.locator('[data-close-session-confirm]').click();
+    await expect(dlg).toBeHidden();
+    await expect(wt).toHaveCount(0, { timeout: 30_000 });
+    expect(fs.existsSync(linked)).toBe(false);
+    expect(execFileSync('git', ['log', '--format=%s', '-1', branch], { cwd: repo, encoding: 'utf8' }).trim()).toBe(
+      'not on main'
+    );
+  });
+
+  test('a popped-out tab asks in ITS window, and a tick there removes the worktree', async () => {
+    skipPopoutOnLinux();
+    test.setTimeout(180_000);
+    const { repo, linked, w, wt, branch } = await closeRepo('pop');
+    await w.getByTitle('Pop out into its own window').click();
+    await expect.poll(() => a!.app.windows().length, { timeout: 15_000 }).toBe(2);
+    const popout = a!.app.windows().find((p) => p !== w)!;
+    await popout.waitForLoadState('domcontentloaded');
+    const close = popout.getByTitle('Close (ends the session)');
+    await expect(close).toHaveCount(1, { timeout: 15_000 });
+
+    // asked in the popout, not in the main window; Cancel there does nothing
+    await close.click();
+    const dlg = popout.getByTestId('close-session-dialog');
+    await expect(dlg).toBeVisible({ timeout: 15_000 });
+    await expect(w.getByTestId('close-session-dialog')).toHaveCount(0);
+    await dlg.locator('[data-close-session-cancel]').click();
+    await expect(dlg).toHaveCount(0);
+    await expect(row(wt, 'pop-wt')).toBeVisible();
+
+    // ticked: the session ends (and its window with it), the folder goes
+    await close.click();
+    const box = dlg.locator('[data-close-remove-worktree]');
+    await expect(box).toBeEnabled({ timeout: 15_000 });
+    await box.check();
+    await dlg.locator('[data-close-session-confirm]').click();
+    await expect.poll(() => a!.app.windows().length, { timeout: 15_000 }).toBe(1);
+    await expect(wt).toHaveCount(0, { timeout: 30_000 });
+    expect(fs.existsSync(linked)).toBe(false);
+    expect(execFileSync('git', ['branch', '--list', branch], { cwd: repo, encoding: 'utf8' }).trim()).toContain(branch);
   });
 });
