@@ -3,7 +3,7 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
-> # ▶ ORCHESTRATION RUN of 2026-12-10: RUNNING (started 11:21 UTC). Ten tickets Dan picked; a release when all ten are merged. This block is the resume point
+> # ▶ ORCHESTRATION RUN of 2026-12-10: RUNNING (started 11:21 UTC). Ten tickets Dan picked plus #1752, which he added mid-run; 1 of 11 merged; a release when all eleven are merged. This block is the resume point
 >
 > **Dan (2026-12-10):** *"All right, I like your list. Go ahead and knock them all out. You don't need anything from me. Just do it, take care of all ten, and when you're all done with them, create a release."* **Merge policy: merge on green CI for everything, user-facing included** (his standing answer, 2026-10-31 and 2026-11-30; not asked again); no mid-run hand-test lists. **A release is asked for** once all ten are merged (patch bump).
 >
@@ -12,6 +12,13 @@
 > **Wave 1, dispatched 11:30 UTC:** #1731 + #1727 → `orch-1` → `feature/1731-1727-sessions-drag` · #1717 → `orch-2` → `feature/1717-waiting-note-answered` (the laptop log is not consulted; built from the code) · #1744 → `orch-3` → `feature/1744-unreadable-file-not-deleted`. **Waiting:** #1725 + #1730 (after the first Sessions-list PR merges) · #1745 + #1724 · #1723 · #1747 (after #1745). Handoffs: `C:\Projects\Switchboard.ai\.claude\work_files\orchestrator\<issue>.md` (`1731-1727.md` for the pair); the issue texts as dispatched are beside them as `<issue>-issue.md`.
 >
 > **Usage at dispatch:** 5-hour window 0% (resets 16:10 UTC), weekly 0% (resets 2026-12-16 01:00 UTC). A weekly reading of 0% the day after an eleven-ticket run is not believed; the watcher (`usage.sh --wait-above 75 85 900`) is running and the global usage guard still applies.
+>
+> **Eleventh ticket, added by Dan at 12:00 UTC:** *"I want you to pick up ticket 1752 and add it to this list, and we'll do it with this list of 10 you're working on now."* **#1752** (the tab says "waiting for you"; a new calm "background" label and note when only a background task runs). The release waits for it too. Its probe step sends a few short real prompts to the CLI; his asking for the ticket is taken as the go-ahead. The ticket's open question (does a background task past about 30 minutes turn gold) is NOT built. Dispatch after #1717 (same waiting-note and status code), into the next free worktree.
+>
+> **Merged:**
+> - **#1717** (`6016f145`, PR #1753, 12:31 UTC, CI green first run). The waiting note comes down when the user answers a question or presses Allow or Deny inside the turn (logged `question-answered` / `permission-answered`), and at turn end when it was set at or before the turn's last answer (`turn-ended`); a note left as the last act of a turn stays until the next prompt. `WAITING_NOTE_CONTEXT` reworded as asked, about 520 characters, up from about 370. Local gate: unit 16966 passed, e2e 610 passed and 1 failed (the #1681 spec, now at `stream-permissions.spec.ts:190`). The laptop log was not consulted. Handoff `1717.md`. **Choices Dan may want to flip:** answering a background helper's request after the main turn ended also clears the note · an auto-approval under his Allow-all counts as an answer.
+>
+> **Running at 12:35 UTC:** #1731 + #1727 (`orch-1`) and #1744 (`orch-3`), both in their gates · **#1723 → `orch-2` → `feature/1723-base-branch-leftovers`**, dispatched 12:16 UTC. **Waiting:** #1752 · #1725 + #1730 · #1745 + #1724 · #1747. **Usage at 12:14 UTC:** 5-hour window 13%, weekly 4%.
 >
 > **Single-writer rule:** only the orchestrator writes this file; workers report through handoff files.
 
