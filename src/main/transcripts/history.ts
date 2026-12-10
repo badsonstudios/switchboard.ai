@@ -43,6 +43,7 @@
 // listing: the id, the folder and the last-active time are still true, and the
 // user can still recognise a conversation by when they had it.
 import { errorText } from '../../shared/error-text';
+import { clipCodeUnits } from '../../shared/clip-text';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -483,7 +484,7 @@ const DESCRIPTION_CHARS = 200;
 
 function trim(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > DESCRIPTION_CHARS ? `${flat.slice(0, DESCRIPTION_CHARS - 1)}…` : flat;
+  return flat.length > DESCRIPTION_CHARS ? `${clipCodeUnits(flat, DESCRIPTION_CHARS - 1)}…` : flat;
 }
 
 /** Run an injected dependency, treating a throw as its empty answer (P6) — the

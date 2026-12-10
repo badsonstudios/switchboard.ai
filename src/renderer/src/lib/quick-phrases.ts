@@ -22,6 +22,7 @@
 // They are words sent to the AI, and a list that changed with the interface
 // language would change what a click sends.
 import * as React from 'react';
+import { clipCodeUnits } from '../../../shared/clip-text';
 import { uiGet, uiSet } from './ui-state';
 
 /** the ui-blob key: an ordered `string[]` */
@@ -75,7 +76,8 @@ export function quickPhrasesOf(raw: unknown): string[] {
  * stay; a multi-line phrase is a multi-line prompt, the way a typed one is.
  */
 export function cleanPhrase(text: string): string {
-  return text.replace(/\r\n/g, '\n').trim().slice(0, MAX_PHRASE_CHARS).trim();
+  const flat = text.replace(/\r\n/g, '\n').trim();
+  return clipCodeUnits(flat, MAX_PHRASE_CHARS).trim();
 }
 
 /** The phrase at `i` moved one place up (-1) or down (+1); unchanged at an end. */

@@ -43,6 +43,7 @@
 import { randomUUID } from 'crypto';
 import { PersistedGroup, WorkspaceStore } from './store';
 import { GROUP_PALETTE } from '../../shared/group-palette';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { isReservedColor } from '../../shared/reserved-hue';
 import { IpcBroker } from '../ipc/broker';
 import { LogFields, Logger } from '../log/logger';
@@ -94,7 +95,7 @@ function isColor(c: unknown): c is string {
  */
 function cleanName(n: unknown): string | null {
   if (typeof n !== 'string') return null;
-  const t = n.trim().slice(0, NAME_MAX);
+  const t = clipCodeUnits(n.trim(), NAME_MAX);
   return t.length > 0 ? t : null;
 }
 

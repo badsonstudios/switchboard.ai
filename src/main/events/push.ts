@@ -23,6 +23,7 @@
 // it can reach a log line or the setup dialog. Pushover echoes the token it
 // rejected in its own error body — which is reasonable of them and unacceptable
 // of us.
+import { clipCodeUnits } from '../../shared/clip-text';
 import { errorText } from '../../shared/error-text';
 import {
   NTFY_DEFAULT_SERVER,
@@ -37,6 +38,10 @@ export const PUSH_TIMEOUT_MS = 8_000;
 
 /** Pushover's one endpoint (their documented messages API). */
 export const PUSHOVER_ENDPOINT = 'https://api.pushover.net/1/messages.json';
+
+/** Pushover's documented ceilings on a message's title and body. */
+export const PUSHOVER_TITLE_MAX = 250;
+export const PUSHOVER_MESSAGE_MAX = 1024;
 
 /** Enough of a service's complaint to act on, and no more. */
 const MAX_DETAIL = 200;
@@ -75,10 +80,10 @@ export function scrubSecrets(text: string, secrets: readonly string[] = []): str
 }
 
 function detail(text: string, secrets: readonly string[] | undefined): string {
-  return scrubSecrets(String(text), secrets ?? [])
+  const flat = scrubSecrets(String(text), secrets ?? [])
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, MAX_DETAIL);
+    .trim();
+  return clipCodeUnits(flat, MAX_DETAIL);
 }
 
 /**
@@ -284,12 +289,14 @@ export async function sendPushover(
   if (!msg.token.trim() || !msg.user.trim()) return { ok: false, reason: 'not-configured' };
   // Their documented ceilings (250 / 1024). Nothing we send is near them —
   // these are a task label and four words — but a title long enough to be
-  // refused would fail every push with a 4xx nobody could read.
+  // refused would fail every push with a 4xx nobody could read. Cut in UTF-16
+  // units on a character boundary (#1715): a plain slice could split an emoji
+  // in a session name and buzz the phone with a broken-character box.
   const form = new URLSearchParams({
     token: msg.token.trim(),
     user: msg.user.trim(),
-    title: msg.title.slice(0, 250),
-    message: msg.message.slice(0, 1024),
+    title: clipCodeUnits(msg.title, PUSHOVER_TITLE_MAX),
+    message: clipCodeUnits(msg.message, PUSHOVER_MESSAGE_MAX),
   });
   if (msg.priority) form.set('priority', String(msg.priority));
   const raw = await post(

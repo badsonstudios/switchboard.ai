@@ -153,6 +153,14 @@ describe('what the model said is untrusted text (cleanAiLabel)', () => {
     expect(cleanAiLabel('Plan session history feature')).toBe('Plan session history feature');
   });
 
+  it('never cuts an emoji in half at the length cap (#1715)', () => {
+    const emoji = String.fromCodePoint(0x1f680);
+    expect(cleanAiLabel('w'.repeat(MAX_LABEL_LENGTH - 1) + emoji + 'tail')).toBe('w'.repeat(MAX_LABEL_LENGTH - 1));
+    expect(cleanAiLabel('w'.repeat(MAX_LABEL_LENGTH - 2) + emoji + 'tail')).toBe(
+      'w'.repeat(MAX_LABEL_LENGTH - 2) + emoji
+    );
+  });
+
   it('takes only the first real line', () => {
     // A model asked for six words sometimes returns the six words and then
     // explains itself.

@@ -35,6 +35,7 @@
 // are that card's own queue (E10-04's `+N more waiting`) and grouping them
 // would move a question off the card that raised it for no gain.
 import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
+import { clipCodeUnits } from '../../../shared/clip-text';
 import { ASK_USER_QUESTION_TOOL } from '../../../shared/ask-user-question';
 import { asDisplayString } from '../../../shared/display-string';
 import type { RailSession } from '../model/types';
@@ -355,7 +356,7 @@ function stringify(value: unknown): string {
 }
 
 function clipText(text: string): string {
-  return text.length > 300 ? text.slice(0, 300) + '…' : text;
+  return text.length > 300 ? clipCodeUnits(text, 300) + '…' : text;
 }
 
 /**

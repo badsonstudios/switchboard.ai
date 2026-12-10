@@ -33,6 +33,8 @@
 // renderer builds the payload and main validates it before it reaches the CLI's
 // stdin.
 
+import { clipCodeUnits } from './clip-text';
+
 /** The tool name, exactly as the CLI sends it. */
 export const ASK_USER_QUESTION_TOOL = 'AskUserQuestion';
 
@@ -362,16 +364,16 @@ export function settledQuestions(input: unknown): SettledQuestion[] | null {
   return parsed.slice(0, ASK_COUNT_CAP).map((q) => {
     const clipped = q.question.length > ASK_TEXT_CAP;
     const out: SettledQuestion = {
-      question: clipped ? q.question.slice(0, ASK_TEXT_CAP) : q.question,
+      question: clipped ? clipCodeUnits(q.question, ASK_TEXT_CAP) : q.question,
       // LABELS ARE NOT CLAMPED: a label is what an answer is matched against,
       // and a cut one would never match its own answer. Descriptions are prose.
       options: q.options.slice(0, ASK_COUNT_CAP).map((o) => ({
         label: o.label,
-        ...(o.description ? { description: o.description.slice(0, ASK_TEXT_CAP) } : {}),
+        ...(o.description ? { description: clipCodeUnits(o.description, ASK_TEXT_CAP) } : {}),
       })),
       multiSelect: q.multiSelect,
     };
-    if (q.header) out.header = q.header.slice(0, ASK_TEXT_CAP);
+    if (q.header) out.header = clipCodeUnits(q.header, ASK_TEXT_CAP);
     if (clipped) out.clipped = true;
     return out;
   });

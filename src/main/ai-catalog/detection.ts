@@ -14,6 +14,7 @@
 // The runner is started by `index.ts` after the main window's first paint
 // (`ready-to-show` -> `show()`), never before.
 import type { DetectionResult, LoginState } from '../../shared/ais';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { errorText } from '../../shared/error-text';
 import { aiReason, aiReasonKey, type AiReason } from '../../shared/ai-reason';
 import { findOnPath } from '../transport/find-on-path';
@@ -34,7 +35,7 @@ export function normalizeAnswer(v: unknown): DetectAnswer | null {
   if (installed !== true && installed !== false && installed !== 'unknown') return null;
   const login = LOGINS.includes(o.login as LoginState) ? (o.login as LoginState) : 'unknown';
   const str = (k: string): string | undefined =>
-    typeof o[k] === 'string' && (o[k]).trim() ? (o[k]).trim().slice(0, 200) : undefined;
+    typeof o[k] === 'string' && (o[k]).trim() ? clipCodeUnits((o[k]).trim(), 200) : undefined;
   const version = str('version');
   const account = str('account');
   const plan = str('plan');

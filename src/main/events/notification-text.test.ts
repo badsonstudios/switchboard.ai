@@ -124,6 +124,14 @@ describe('trimming a label for a voice', () => {
     const said = speakableTitle('x'.repeat(200), t);
     expect(said.length).toBe(SPOKEN_TITLE_MAX);
   });
+
+  // #1715: the cap counts UTF-16 units; an emoji straddling it was split, and
+  // the toast showed half of it as a broken-character box.
+  it('never cuts an emoji in half at the cap', () => {
+    const emoji = String.fromCodePoint(0x1f680);
+    const said = speakableTitle('x'.repeat(SPOKEN_TITLE_MAX - 1) + emoji + 'x'.repeat(20), t);
+    expect(said).toBe('x'.repeat(SPOKEN_TITLE_MAX - 1));
+  });
 });
 
 // #1206 — the voice says the SESSION'S NAME. The owner, hand-testing: "If I'm

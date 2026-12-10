@@ -18,6 +18,7 @@
 // (§5.26) — a file from a FUTURE version is shown but never written back.
 import { DEFAULT_EDITOR_PREF, editorPrefOf, type EditorPref } from '../editor/editor-launch';
 import { errorText } from '../../shared/error-text';
+import { clipCodeUnits } from '../../shared/clip-text';
 import fs from 'fs';
 import path from 'path';
 import { Rectangle } from 'electron';
@@ -2783,7 +2784,7 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
   const copyFiles = stringList(rawCopy, isInsideRelative)?.map(cleanRelative);
   const sharedDirs = stringList(rawShared, isInsideRelative)?.map(cleanRelative);
   const setupCommand =
-    typeof rawSetup === 'string' && rawSetup.trim() !== '' ? rawSetup.slice(0, SETUP_COMMAND_MAX) : undefined;
+    typeof rawSetup === 'string' && rawSetup.trim() !== '' ? clipCodeUnits(rawSetup, SETUP_COMMAND_MAX) : undefined;
   const baseRef = typeof rawBase === 'string' && rawBase.trim() !== '' ? rawBase : undefined;
   const worktreeRoot = typeof rawRoot === 'string' && rawRoot.trim() !== '' ? rawRoot : undefined;
   const purposes = purposeMap(rawPurposes);
@@ -2804,7 +2805,7 @@ function purposeMap(v: unknown): Record<string, string> | undefined {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const out: Record<string, string> = {};
   for (const [k, x] of Object.entries(v as Record<string, unknown>).slice(0, PROJECT_LIST_MAX)) {
-    if (k.length > 0 && k.length <= 1024 && typeof x === 'string' && x.trim() !== '') out[k] = x.slice(0, 200);
+    if (k.length > 0 && k.length <= 1024 && typeof x === 'string' && x.trim() !== '') out[k] = clipCodeUnits(x, 200);
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }

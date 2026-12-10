@@ -44,6 +44,7 @@ import { resolveCliPath } from './claude-cli-path';
 import { execSpec } from '../transport/win-cmd';
 import { buildEnv } from '../transport/env';
 import type { McpMutationResult } from '../../shared/mcp';
+import { clipCodeUnits } from '../../shared/clip-text';
 
 /**
  * How long a mutation gets.
@@ -103,7 +104,7 @@ export function redactSecrets(text: string, secrets: readonly string[]): string 
 function detailFrom(stdout: string, stderr: string, secrets: readonly string[]): string {
   const joined = [stderr.trim(), stdout.trim()].filter(Boolean).join('\n').trim();
   const text = redactSecrets(joined, secrets);
-  return text.length > DETAIL_LIMIT ? text.slice(0, DETAIL_LIMIT) + '…' : text;
+  return text.length > DETAIL_LIMIT ? clipCodeUnits(text, DETAIL_LIMIT) + '…' : text;
 }
 
 export interface RunMcpOptions {

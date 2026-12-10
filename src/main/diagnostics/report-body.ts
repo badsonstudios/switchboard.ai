@@ -33,6 +33,7 @@ import {
   issueFormHead,
   wellFormed,
 } from '../../shared/feedback';
+import { clipCodeUnits } from '../../shared/clip-text';
 
 /** how many warn-level heartbeats to carry; enough to show a shape, not a wall */
 export const MAX_HEARTBEAT_LINES = 12;
@@ -50,7 +51,7 @@ export const MAX_DESCRIPTION_CHARS = 60_000;
 const clampDescription = (s: string): string =>
   s.length <= MAX_DESCRIPTION_CHARS
     ? s
-    : `${s.slice(0, MAX_DESCRIPTION_CHARS)}\n\n_…truncated: ${s.length - MAX_DESCRIPTION_CHARS} more characters were not sent._`;
+    : `${clipCodeUnits(s, MAX_DESCRIPTION_CHARS)}\n\n_…truncated: ${s.length - MAX_DESCRIPTION_CHARS} more characters were not sent._`;
 
 export interface ReportBodyDeps {
   /** what the user typed. Posted verbatim. */
@@ -156,7 +157,7 @@ export function composeBrowserIssue(deps: BrowserIssueDeps): BrowserIssue {
   const typedTitle = wellFormed(flattenControls(deps.title).trim());
   const title =
     typedTitle.length > MAX_BROWSER_TITLE_CHARS
-      ? `${wellFormed(typedTitle.slice(0, MAX_BROWSER_TITLE_CHARS - 3))}...`
+      ? `${wellFormed(clipCodeUnits(typedTitle, MAX_BROWSER_TITLE_CHARS - 3))}...`
       : typedTitle;
   const head = issueFormHead(title);
 

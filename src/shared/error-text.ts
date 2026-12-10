@@ -1,3 +1,5 @@
+import { clipCodeUnits } from './clip-text';
+
 /**
  * Turn whatever a `catch` handed you into text a person can read.
  *
@@ -48,7 +50,7 @@ export function errorText(thrown: unknown): string {
   try {
     const json = JSON.stringify(thrown);
     if (typeof json === 'string') {
-      return json.length > MAX_JSON ? `${json.slice(0, MAX_JSON)}…` : json;
+      return json.length > MAX_JSON ? `${clipCodeUnits(json, MAX_JSON)}…` : json;
     }
   } catch {
     // a cycle, a BigInt, a throwing toJSON

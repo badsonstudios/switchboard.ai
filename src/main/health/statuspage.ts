@@ -28,6 +28,7 @@
 // is not optional — without it every poll reads an HTML redirect body and the
 // dot sits on "unknown" forever. Following the page's own redirect is how a
 // rename is supposed to be absorbed.
+import { clipCodeUnits } from '../../shared/clip-text';
 import { errorText } from '../../shared/error-text';
 import {
   ServiceHealthReason,
@@ -114,7 +115,7 @@ export function parseMaxAgeMs(header: string | null | undefined): number | undef
 }
 
 function text(v: unknown, fallback = ''): string {
-  return typeof v === 'string' && v ? v.slice(0, MAX_TEXT) : fallback;
+  return typeof v === 'string' && v ? clipCodeUnits(v, MAX_TEXT) : fallback;
 }
 
 function impactOf(v: unknown): ServiceIncident['impact'] {

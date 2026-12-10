@@ -12,6 +12,7 @@
 // persisted: a relaunch starts the count again, which is the honest answer
 // for an AI whose only record of past turns is its own.
 import type { PlanLimitWindow, UsageTokens } from '../../shared/usage-report';
+import { clipCodeUnits } from '../../shared/clip-text';
 import type { UsageEvent } from '../sessions/engine-events';
 
 export interface EventUsage {
@@ -30,7 +31,7 @@ function count(n: unknown): number {
 }
 
 function text(v: unknown): string | undefined {
-  return typeof v === 'string' && v ? v.slice(0, MAX_TEXT) : undefined;
+  return typeof v === 'string' && v ? clipCodeUnits(v, MAX_TEXT) : undefined;
 }
 
 /**

@@ -55,6 +55,7 @@ import { TRIM_MARKER, type SessionOutput } from './queries';
 import { sliceTail } from './transcript-blocks';
 import { HOST_STYLE, type PathStyle } from '../fs/read-scope';
 import type { SessionSummary } from '../../shared/sessions';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { cleanSenderName } from '../../shared/sibling-message';
 import { mentionLabel } from '../../shared/mention-prompt';
 
@@ -87,7 +88,7 @@ const CLIP_MARKER = '\n…[the rest is not shown here]';
 
 /** `text`, cut at `cap` from its END, saying so. */
 function clip(text: string, cap: number): string {
-  return text.length <= cap ? text : text.slice(0, cap - CLIP_MARKER.length) + CLIP_MARKER;
+  return text.length <= cap ? text : clipCodeUnits(text, cap - CLIP_MARKER.length) + CLIP_MARKER;
 }
 
 /** What the app knows about a folder's checkout, when it could find out in time. */
@@ -218,7 +219,8 @@ export function statusSentence(session: Pick<SessionSummary, 'status' | 'exited'
  */
 function oneLine(text: string, cap = 400): string {
   // eslint-disable-next-line no-control-regex
-  return text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, cap);
+  const flat = text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return clipCodeUnits(flat, cap);
 }
 
 /** The git line, or undefined when there is nothing true to say. */

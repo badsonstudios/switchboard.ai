@@ -10,6 +10,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   PUSHOVER_ENDPOINT,
+  PUSHOVER_MESSAGE_MAX,
+  PUSHOVER_TITLE_MAX,
   buildWebhookPayload,
   isPostableUrl,
   ntfyPriority,
@@ -219,6 +221,34 @@ describe('sendPushover', () => {
       fetchImpl: f.impl,
     })).toEqual({ ok: false, reason: 'not-configured' });
     expect(f.calls).toHaveLength(0);
+  });
+
+  // #1715: the caps count UTF-16 units, and a plain slice landing between the
+  // halves of an emoji sent a lone surrogate, which the form encodes as U+FFFD:
+  // a broken-character box on the phone.
+  it('never cuts an emoji in half at the title or message cap', async () => {
+    const emoji = String.fromCodePoint(0x1f680); // two units
+    const replacement = String.fromCodePoint(0xfffd);
+    const f = fakeFetch();
+    // each emoji starts one unit before the cap, so its low half is past it
+    const title = 'a'.repeat(PUSHOVER_TITLE_MAX - 1) + emoji + 'tail';
+    const message = 'b'.repeat(PUSHOVER_MESSAGE_MAX - 1) + emoji + 'tail';
+    expect(await sendPushover({ token: 't', user: 'u', title, message }, { fetchImpl: f.impl })).toEqual({
+      ok: true,
+    });
+    const form = new URLSearchParams(f.calls[0].init.body);
+    expect(form.get('title')).toBe('a'.repeat(PUSHOVER_TITLE_MAX - 1));
+    expect(form.get('message')).toBe('b'.repeat(PUSHOVER_MESSAGE_MAX - 1));
+    expect(form.get('title')).not.toContain(replacement);
+    expect(form.get('message')).not.toContain(replacement);
+  });
+
+  it('keeps an emoji that ends exactly at the cap', async () => {
+    const emoji = String.fromCodePoint(0x1f680);
+    const f = fakeFetch();
+    const title = 'a'.repeat(PUSHOVER_TITLE_MAX - 2) + emoji + 'tail';
+    await sendPushover({ token: 't', user: 'u', title, message: 'm' }, { fetchImpl: f.impl });
+    expect(new URLSearchParams(f.calls[0].init.body).get('title')).toBe('a'.repeat(PUSHOVER_TITLE_MAX - 2) + emoji);
   });
 });
 

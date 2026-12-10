@@ -26,6 +26,7 @@
 // public it was a second way to reach the same person that worked worse (no
 // tracker, a mail-client length cap, and an address baked into the app).
 import { REPORT_REPO } from './diagnostics';
+import { clipCodeUnits } from './clip-text';
 
 /**
  * Where a finished feature request is handed off to: GitHub's new-issue web
@@ -117,20 +118,11 @@ export const MAX_ISSUE_URL_CHARS = 6000;
 /** said in the body when the clamp bit, so a short request is never a mystery */
 const TRUNCATION_NOTE = '\n\n[…trimmed to fit — send the rest in a reply]';
 
-/**
- * A cut index that never lands INSIDE an astral character.
- *
- * `slice` counts UTF-16 code units, so an index can fall between the two halves
- * of a surrogate pair — and `encodeURIComponent` THROWS on a lone surrogate
- * (`URIError: URI malformed`). Emoji are not exotic in a sentence beginning "I
- * wish it could…", so without this a long request with a 🎉 in it fails, every
- * time, with an error message about the wrong thing.
- */
-function safeCut(s: string, i: number): number {
-  const c = s.charCodeAt(i - 1);
-  // a HIGH surrogate at the end means its low half is on the other side
-  return c >= 0xd800 && c <= 0xdbff ? i - 1 : i;
-}
+// Every cut below goes through `clipCodeUnits`, never a bare `slice`: an index
+// can fall between the two halves of a surrogate pair, and `encodeURIComponent`
+// THROWS on a lone surrogate (`URIError: URI malformed`). Emoji are not exotic
+// in a sentence beginning "I wish it could…", so without it a long request with
+// an emoji in it fails, every time, with an error about the wrong thing.
 
 /**
  * Every C0/C1 control character replaced by a space.
@@ -187,7 +179,7 @@ export function featureSubject(draft: Pick<FeatureRequestDraft, 'title' | 'detai
   // 120 is GitHub's comfortable title width; a title longer than that is a body that got lost. The
   // prefix is added afterwards, so the composed line runs a little past it.
   const clipped =
-    chosen.length > 120 ? `${chosen.slice(0, safeCut(chosen, 117))}...` : chosen;
+    chosen.length > 120 ? `${clipCodeUnits(chosen, 117)}...` : chosen;
   return `${FEATURE_SUBJECT_PREFIX} ${clipped}`.trim();
 }
 
@@ -219,10 +211,10 @@ export function clampEncoded(
   let hi = text.length;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (encodeURIComponent(text.slice(0, safeCut(text, mid))).length <= room) lo = mid;
+    if (encodeURIComponent(clipCodeUnits(text, mid)).length <= room) lo = mid;
     else hi = mid - 1;
   }
-  return `${text.slice(0, safeCut(text, lo)).trimEnd()}${note}`;
+  return `${clipCodeUnits(text, lo).trimEnd()}${note}`;
 }
 
 /** The body a request carries — the user's words, and nothing else. */

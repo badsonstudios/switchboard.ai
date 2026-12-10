@@ -38,6 +38,8 @@
 // still being in the binary's edit set, and `NotebookEdit` keys its path
 // `notebook_path`. Names move; shapes have been stable.
 
+import { clipCodeUnits } from '../../../shared/clip-text';
+
 /**
  * How tall the diff is — and therefore how much room the PANES must reserve.
  *
@@ -222,7 +224,7 @@ function bound(s: string, allowance: number): { text: string; lines: number; cha
   // reads as a change that was never proposed. Falls back to the hard offset
   // when there is no newline to cut at, which is a minified file and is the one
   // case where there is nothing better to do.
-  const hard = s.slice(0, Math.max(0, allowance));
+  const hard = clipCodeUnits(s, allowance);
   const nl = hard.lastIndexOf('\n');
   const text = nl > 0 ? hard.slice(0, nl + 1) : hard;
   const rest = s.slice(text.length);

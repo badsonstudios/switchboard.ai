@@ -187,6 +187,18 @@ describe('composeBrowserIssue — the no-credential path (#1494)', () => {
   });
   const bodyOf = (url: string): string => decodeURIComponent(url.split('&body=')[1]);
 
+  // #1715: the title is cut to 117 units plus "...". An emoji straddling the
+  // cut used to leave half of it behind, which `wellFormed` then turned into a
+  // visible U+FFFD in the issue's title.
+  it('shortens a long title without leaving half an emoji behind', () => {
+    const emoji = String.fromCodePoint(0x1f680);
+    const r = composeBrowserIssue(browserDeps({ title: 't'.repeat(116) + emoji + ' and more words after it' }));
+    if (!r.ok) throw new Error('expected a url');
+    const title = decodeURIComponent(r.url.split('title=')[1].split('&body=')[0]);
+    expect(title).toBe('t'.repeat(116) + '...');
+    expect(title).not.toContain(String.fromCodePoint(0xfffd));
+  });
+
   it("is GitHub's new-issue FORM for this repo, titled with the subject", () => {
     const r = composeBrowserIssue(browserDeps());
     if (!r.ok) throw new Error('expected a url');

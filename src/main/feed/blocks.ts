@@ -26,6 +26,7 @@ import {
   type ContextSection,
 } from '../../shared/injected-context';
 import { MAX_FEED_PICTURES_PER_BLOCK } from '../../shared/feed-picture';
+import { clipCodeUnits } from '../../shared/clip-text';
 import type { PictureData } from './picture-data';
 import type { McpCall, WebCall } from '../../shared/tool-fold';
 import type { AiSwitchMark } from '../../shared/ai-switch';
@@ -660,9 +661,9 @@ export function userText(
   caps: DerivationCaps,
   ctx: DerivationContext
 ): { text: string; context?: ContextSection[] } {
-  if (ctx.isMintedRef === undefined || caps.text <= 0) return { text: raw.slice(0, caps.text) };
+  if (ctx.isMintedRef === undefined || caps.text <= 0) return { text: clipCodeUnits(raw, caps.text) };
   const found = findContextSections(raw, ctx.isMintedRef);
-  if (found.length === 0) return { text: raw.slice(0, caps.text) };
+  if (found.length === 0) return { text: clipCodeUnits(raw, caps.text) };
   const fitted = fitContextSections(raw, found, caps.text);
   // Absent, never `undefined`-valued — see `FeedBlock.context`.
   return fitted.sections.length === 0

@@ -47,6 +47,7 @@
 // the same time. The guard is what matters; a fold state is not.
 
 import { neutraliseAtMentions, atEscapeNote } from './at-mentions';
+import { clipCodeUnits } from './clip-text';
 import { cleanSenderName } from './sibling-message';
 
 /** How long a minted ref is, in hex characters — `markerRef`'s length, for `markerRef`'s reason. */
@@ -273,7 +274,7 @@ export function fitContextSections(
   cap: number
 ): FittedTurn {
   if (text.length <= cap) return { text, sections: [...sections] };
-  const plain = { text: text.slice(0, cap), sections: [] };
+  const plain = { text: clipCodeUnits(text, cap), sections: [] };
   if (sections.length === 0) return plain;
   const proseLength = sections.reduce((n, s) => n - (s.end - s.start), text.length);
   const share = Math.floor((cap - proseLength) / sections.length);
@@ -312,7 +313,7 @@ export function fitContextSections(
  */
 function cutSection(span: string, s: ContextSection, share: number): string {
   const head = openLineLength(span);
-  return span.slice(0, Math.max(head, share - cutTail(s).length)) + cutTail(s);
+  return clipCodeUnits(span, Math.max(head, share - cutTail(s).length)) + cutTail(s);
 }
 
 /** The smallest this section can be cut to and still read as one. */

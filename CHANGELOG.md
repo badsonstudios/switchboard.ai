@@ -181,6 +181,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   leave one of the app's background workers waiting forever. switchboard now
   checks what the thing is before it opens it, the way the Changes tab has
   since 0.8.147, and says "That's a folder (or a pipe or device), not a file."
+- **Shortened text no longer ends in a broken-character box.** When Switchboard
+  cuts a long piece of text to fit, an emoji sitting right at the cut used to be
+  split in half. The leftover half showed as a box or a question mark. It
+  happened in phone notifications, desktop pop-ups and what they read aloud,
+  session names, the recall button in prompt history, attachment names, and
+  many other shortened labels. Now an emoji at the cut is either kept whole or
+  left out. One case is not covered: an emoji built from several joined
+  together (a family, a flag, a skin tone) can still lose its later parts at
+  the cut. It shows as the separate pieces, never as a box.
 
 ### Internal
 

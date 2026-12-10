@@ -68,6 +68,8 @@
 // still wearing the `<task-notification>` wrapper through and leaves the rest as
 // prompts — today's behaviour, and the safe direction.
 
+import { clipCodeUnits } from '../../shared/clip-text';
+
 /** What an injected turn turned out to be — the block's `notice.source`. */
 export type InjectedSource = 'task-notification';
 
@@ -288,8 +290,8 @@ export function describeInjectedTurn(
   // is not the same object as `{}` to the pinned shapes in the suite.
   return {
     source,
-    summary: summary.slice(0, cap),
-    ...(status === undefined ? {} : { status: status.slice(0, cap) }),
+    summary: clipCodeUnits(summary, cap),
+    ...(status === undefined ? {} : { status: clipCodeUnits(status, cap) }),
     ...(taskId === undefined ? {} : { taskId: taskId.slice(0, cap) }),
     ...(outputFile === undefined ? {} : { outputFile: outputFile.slice(0, cap) }),
   };

@@ -12,6 +12,7 @@
 // Windows quoting bug waiting to happen as an argument).
 import { spawn } from 'child_process';
 import type { PullRequestInfo } from '../../shared/projects';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { killTree } from '../transport/kill-tree';
 
 /** `gh` gets this long per call before we stop waiting. */
@@ -79,7 +80,7 @@ export function ghSaid(r: GhRun): string {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l !== '');
-  return (lines[lines.length - 1] ?? '').slice(0, 300);
+  return clipCodeUnits(lines[lines.length - 1] ?? '', 300);
 }
 
 function toInfo(x: unknown): PullRequestInfo | null {

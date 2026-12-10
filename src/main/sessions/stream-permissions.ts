@@ -33,6 +33,7 @@
 // can see — and `PermissionRequest` now comes straight from the shared boundary
 // type rather than being re-exported through the listener.
 import { errorText } from '../../shared/error-text';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { randomBytes } from 'crypto';
 import path from 'path';
 import { MAX_DENIAL_REASON_CHARS, type PermissionRequest, type StandingGrants } from '../../shared/ipc/permissions';
@@ -1232,10 +1233,7 @@ export class StreamPermissions {
     if (clean === '') return undefined;
     if (clean.length > MAX_DENIAL_REASON_CHARS) {
       this.log.warn('clamping an over-long denial reason', { ...where, chars: clean.length });
-      let end = MAX_DENIAL_REASON_CHARS;
-      const at = clean.charCodeAt(end - 1);
-      if (at >= 0xd800 && at <= 0xdbff) end -= 1; // never end on a lone high surrogate
-      return clean.slice(0, end);
+      return clipCodeUnits(clean, MAX_DENIAL_REASON_CHARS); // never ends on a lone high surrogate
     }
     return clean;
   }

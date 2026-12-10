@@ -35,6 +35,7 @@ import {
   type WorktreeWarning,
 } from '../../shared/projects';
 import { MAX_SESSION_TITLE } from '../../shared/sessions';
+import { clipCodeUnits } from '../../shared/clip-text';
 import type { GitWriteResult } from '../git/git-write';
 import { errorText } from '../../shared/error-text';
 import { isRev } from '../git/git-log';
@@ -300,7 +301,7 @@ export class WorktreeJobs {
     }
     this.reserved.add(pathKey(target));
     const title =
-      (typeof req.title === 'string' ? req.title.trim().slice(0, MAX_SESSION_TITLE) : '') || req.branch;
+      (typeof req.title === 'string' ? clipCodeUnits(req.title.trim(), MAX_SESSION_TITLE) : '') || req.branch;
     const primary = project.primaryPath;
     const repo = (await isDirectory(primary)) ? primary : project.commonDir;
     // a new branch from a remote's branch: that branch is fetched first (#1709)
@@ -450,7 +451,7 @@ export class WorktreeJobs {
     const top = await git.root(s.job.path);
     s.madeKey = pathKey(top ? path.normalize(top) : s.job.path);
     // what it is for (#1638): the dialog's "What's it for?", which prefills the PR title
-    const purpose = typeof req.title === 'string' ? req.title.trim().slice(0, 200) : '';
+    const purpose = typeof req.title === 'string' ? clipCodeUnits(req.title.trim(), 200) : '';
     this.remember(project.id, s.madeKey, purpose);
 
     // ── copy ──
@@ -476,12 +477,12 @@ export class WorktreeJobs {
         const now = Date.now();
         if (now - last < 250) return;
         last = now;
-        s.job.detail = line.slice(0, 200);
+        s.job.detail = clipCodeUnits(line, 200);
         this.push(s);
       });
       if (!r.ok) {
         s.job.phase = 'setup-failed';
-        s.job.detail = r.detail.slice(0, 400);
+        s.job.detail = clipCodeUnits(r.detail, 400);
         this.push(s);
         log.warn('worktree setup failed', { jobId: s.job.id });
         return;
@@ -585,14 +586,14 @@ export class WorktreeJobs {
   }
 
   private warn(s: JobState, w: WorktreeWarning): void {
-    s.job.warnings.push(w.detail ? { ...w, detail: w.detail.slice(0, 200) } : w);
+    s.job.warnings.push(w.detail ? { ...w, detail: clipCodeUnits(w.detail, 200) } : w);
     this.deps.log.warn('worktree build: step skipped', { jobId: s.job.id, code: w.code, entry: w.entry });
     this.push(s);
   }
 
   private fail(s: JobState, detail: string): void {
     s.job.phase = 'failed';
-    s.job.detail = detail.slice(0, 400);
+    s.job.detail = clipCodeUnits(detail, 400);
     this.push(s);
     this.deps.log.warn('worktree build failed', { jobId: s.job.id, reason: s.job.detail });
   }

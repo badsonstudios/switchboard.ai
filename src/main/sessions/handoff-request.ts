@@ -34,6 +34,7 @@
 // TRANSPORT-FREE, like `delivery.ts` and `queries.ts`: no Electron, no IPC. The
 // manager and the feed arrive as functions, so every branch is unit-testable.
 import { errorText } from '../../shared/error-text';
+import { clipCodeUnits } from '../../shared/clip-text';
 import type { FeedBlock } from '../feed/blocks';
 import type { Logger } from '../log/logger';
 import type { SessionStatus, StatusChange } from '../../shared/sessions';
@@ -155,7 +156,7 @@ const ASKED_BY_MAX = 80;
  * new work on the user's subscription that nobody requested.
  */
 export function handoffRequestText(askedBy: string): string {
-  const who = askedBy.trim() === '' ? '' : markerName(askedBy).slice(0, ASKED_BY_MAX).trim();
+  const who = askedBy.trim() === '' ? '' : clipCodeUnits(markerName(askedBy), ASKED_BY_MAX).trim();
   return [
     `${HANDOFF_REQUEST_MARK} The user is about to pick this work up in another session${who ? ` ("${who}")` : ''} and has asked you for a handoff.`,
     '',
@@ -374,7 +375,7 @@ export class HandoffRequests {
       const text = defuseFence(report.text.trim());
       if (text === '') return { kind: 'fallback', reason: 'empty', asked: true };
       if (text.length <= HANDOFF_CHAR_CAP) return { kind: 'written', text, truncated: report.truncated };
-      return { kind: 'written', text: text.slice(0, HANDOFF_CHAR_CAP).trimEnd(), truncated: true };
+      return { kind: 'written', text: clipCodeUnits(text, HANDOFF_CHAR_CAP).trimEnd(), truncated: true };
     } catch (err) {
       this.deps.log.warn('handoff: the reply could not be read', { sessionId, error: errorText(err) });
       return { kind: 'fallback', reason: 'empty', asked: true };
