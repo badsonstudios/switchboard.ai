@@ -327,7 +327,8 @@ The line and the lit edge only appear where letting go would really change
 something. If neither shows, a drop there does nothing.
 
 When the place you want is off the end of the strip, hold what you are
-dragging over the cell at that end and the strip scrolls along.
+dragging near that end of the row (or over the cell at that end) and the strip
+scrolls along. The closer to the end you hold it, the faster it goes.
 
 The order is the same one the list on the left uses. Put your groups in an
 order here and that is their order there, and `Ctrl+1` to `Ctrl+9` follow it.
@@ -404,6 +405,25 @@ see [Which ones need you, and which have finished](02-sessions.md#which-ones-nee
   greyed out. Make a second group with **+ group** (or drop a session on an
   automatic group, which makes that group yours) and you can put them in any
   order.
+
+### Dragging to a place you can't see
+
+When your list is longer than the window, you can still drag something to a
+place that is off screen. While you drag a group, a session or a project card,
+**hold it near the bottom edge of the list and the list scrolls down**; hold it
+near the top edge and it scrolls up. You don't have to keep moving the mouse:
+holding still near the edge keeps it scrolling.
+
+- The closer to the edge you hold it, the faster it scrolls. The edge area is
+  a narrow band along the edge: at its inner side the list crawls, and right
+  at the edge it moves quickly.
+- It stops as soon as you move back toward the middle of the list, when the
+  list reaches its top or bottom, and when you let go or press `Esc`.
+- The line that shows where your drop will land keeps up as the list moves, so
+  what you see is where it lands.
+- If your computer is set to reduce motion, the list still scrolls (otherwise
+  you couldn't reach the spot) but at one steady speed instead of speeding up
+  near the edge.
 
 ## Automatic groups
 

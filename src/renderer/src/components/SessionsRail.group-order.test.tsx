@@ -338,3 +338,88 @@ describe('dragging a group by its header (#1144)', () => {
     expect(types).toEqual([CARD_TYPE]);
   });
 });
+
+// issue 1731: two gaps in the move and drag code
+describe('a refused move, and a drag that ends outside the list (issue 1731)', () => {
+  it('a move main refused is never announced by a later, unrelated change', async () => {
+    await mount([A, B, C]);
+    await rightClick(head('c'));
+    await act(async () => item('up').click());
+    expect(moveGroup).toHaveBeenCalledWith('c', 'b');
+    // main refused: the list is drawn again in the order it already had
+    await mount([A, B, C]);
+    // the keyboard goes on elsewhere in the list
+    await act(async () => toggle('a').focus());
+    // ...and somebody else's change re-orders the groups
+    await mount([B, C, A]);
+    expect(document.activeElement).toBe(toggle('a'));
+    expect(host.querySelector('[role="status"]')!.textContent).toBe('');
+  });
+
+  it('a move that landed is still announced when it lands', async () => {
+    await mount([A, B, C]);
+    await rightClick(head('c'));
+    await act(async () => item('up').click());
+    await mount([A, B, C]); // a redraw before main's answer arrives
+    await mount([A, C, B]);
+    expect(document.activeElement).toBe(toggle('c'));
+    expect(host.querySelector('[role="status"]')!.textContent).toBe(
+      i18next.t('rail.groupReordered', { name: 'C', position: 2, count: 3 })
+    );
+  });
+
+  it('a move that landed alongside a new group is still announced', async () => {
+    const D = group('d');
+    await mount([A, B, C]);
+    await rightClick(head('c'));
+    await act(async () => item('up').click());
+    // main's answer arrives with a group somebody made meanwhile
+    await mount([A, C, B, D]);
+    expect(document.activeElement).toBe(toggle('c'));
+    expect(host.querySelector('[role="status"]')!.textContent).toBe(
+      i18next.t('rail.groupReordered', { name: 'C', position: 2, count: 4 })
+    );
+  });
+
+  it('a drag that makes the same move later is not announced as the refused one', async () => {
+    await mount([A, B, C]);
+    await rightClick(head('c'));
+    await act(async () => item('up').click());
+    await mount([A, B, C]); // refused
+    // the same move, by drag: C dropped on the top half of B
+    const { types, data } = await pickUp('c');
+    await act(async () => {
+      card('b').dispatchEvent(dragEvent('dragover', types, data, -1));
+      card('b').dispatchEvent(dragEvent('drop', types, data, -1));
+    });
+    expect(moveGroup).toHaveBeenLastCalledWith('c', 'b');
+    await act(async () => toggle('a').focus());
+    await mount([A, C, B]);
+    expect(document.activeElement).toBe(toggle('a'));
+    expect(host.querySelector('[role="status"]')!.textContent).toBe('');
+  });
+
+  for (const ending of ['dragend', 'drop'] as const) {
+    it(`a group drag that ends at the window (${ending}) takes its drop line down and forgets the group`, async () => {
+      await mount([A, B, C]);
+      const { types, data } = await pickUp('c');
+      await act(async () => {
+        card('b').dispatchEvent(dragEvent('dragover', types, data, -1));
+      });
+      expect(line()).not.toBeNull();
+      // the header's own dragend never comes (it may have unmounted mid-drag):
+      // only the window hears the drag end
+      await act(async () => {
+        window.dispatchEvent(new Event(ending));
+      });
+      expect(line()).toBeNull();
+      // and nothing is in flight any more: the same dragover draws no line
+      const over = dragEvent('dragover', types, data, -1);
+      await act(async () => {
+        card('b').dispatchEvent(over);
+      });
+      expect(over.defaultPrevented).toBe(false);
+      expect(line()).toBeNull();
+    });
+  }
+});

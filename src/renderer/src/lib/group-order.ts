@@ -60,3 +60,20 @@ export function dropGroup(
   if (slot === from || slot === from + 1) return null;
   return { id, beforeId: ids[slot] ?? null };
 }
+
+/**
+ * The list as it will be once `move` has landed: what main answers when it
+ * takes the move. The rail waits for exactly this order before it announces a
+ * keyboard move (issue 1731); any other order means the move was refused or
+ * overtaken, and there is nothing to announce.
+ *
+ * `null` when the move names an id that is not in the list.
+ */
+export function applyGroupMove(ids: readonly string[], move: GroupMove): string[] | null {
+  if (!ids.includes(move.id)) return null;
+  const rest = ids.filter((x) => x !== move.id);
+  if (move.beforeId === null) return [...rest, move.id];
+  const at = rest.indexOf(move.beforeId);
+  if (at < 0) return null;
+  return [...rest.slice(0, at), move.id, ...rest.slice(at)];
+}

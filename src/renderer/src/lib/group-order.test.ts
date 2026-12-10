@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dropGroup, stepGroup, GroupMove } from './group-order';
+import { applyGroupMove, dropGroup, stepGroup, GroupMove } from './group-order';
 
 const IDS = ['a', 'b', 'c', 'd'];
 
@@ -79,5 +79,39 @@ describe('dropGroup — a drag onto another group (#1144)', () => {
     expect(dropGroup(IDS, 'b', 'c', false)).toBeNull(); // above the one below it
     expect(dropGroup(IDS, 'zzz', 'a', false)).toBeNull();
     expect(dropGroup(IDS, 'a', 'zzz', false)).toBeNull();
+  });
+});
+
+// issue 1731: the order a keyboard move waits for before it is announced
+describe('applyGroupMove — the list once a move has landed', () => {
+  // against this file's `apply`, its model of `WorkspaceStore.moveGroup`
+  it('agrees with the move as main makes it, for every step and every drop', () => {
+    for (const id of IDS) {
+      for (const direction of ['up', 'down'] as const) {
+        const move = stepGroup(IDS, id, direction);
+        if (move) expect(applyGroupMove(IDS, move)).toEqual(apply(IDS, move));
+      }
+      for (const target of IDS) {
+        for (const after of [false, true]) {
+          const move = dropGroup(IDS, id, target, after);
+          if (move) expect(applyGroupMove(IDS, move)).toEqual(apply(IDS, move));
+        }
+      }
+    }
+  });
+
+  it('puts a move with no "before" last', () => {
+    expect(applyGroupMove(IDS, { id: 'a', beforeId: null })).toEqual(['b', 'c', 'd', 'a']);
+  });
+
+  it('has no answer for an id that is not in the list', () => {
+    expect(applyGroupMove(IDS, { id: 'zzz', beforeId: 'a' })).toBeNull();
+    expect(applyGroupMove(IDS, { id: 'a', beforeId: 'zzz' })).toBeNull();
+  });
+
+  it('leaves the list it was given alone', () => {
+    const ids = [...IDS];
+    applyGroupMove(ids, { id: 'd', beforeId: 'a' });
+    expect(ids).toEqual(IDS);
   });
 });
