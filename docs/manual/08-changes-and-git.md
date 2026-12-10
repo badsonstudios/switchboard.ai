@@ -454,9 +454,9 @@ A diff panel's toolbar has **↑** and **↓** buttons and a counter beside them
   **↑** on the first takes you to the last — the counter shows where you landed.
 - It works the same in **Side by side** and **Inline**.
 
-### Ignore whitespace, Collapse unchanged, Word wrap
+### Ignore whitespace, Collapse unchanged, Word wrap, Hide comment-only changes
 
-Three switches sit beside the arrows. Each one remembers how you left it — for
+Four switches sit beside the arrows. Each one remembers how you left it — for
 every diff panel, and after a restart — the same way Side by side / Inline does.
 
 - **Ignore whitespace** (on to begin with) hides changes that are only spaces
@@ -469,9 +469,57 @@ every diff panel, and after a restart — the same way Side by side / Inline doe
   files where the changes are far apart.
 - **Word wrap** wraps long lines — Markdown, JSON, long strings — instead of
   making you scroll sideways.
+- **Hide comment-only changes** (off to begin with) folds away the changes that
+  only touch comments, so the lines that change what the code *does* come
+  first. Agents often reword comments while making a small change; this puts
+  those edits out of the way until you want them. See below.
 
-These switches belong to the diff panel. The diff inside the Changes tab itself,
-and the everything-in-one-scroll panel, look the way they always have.
+These switches belong to the diff panel. The diff inside the Changes tab itself
+looks the way it always has. The everything-in-one-scroll panel has its own
+**Hide comment-only changes** button, which is the same switch: turn it on or
+off in either place and it's on or off in both.
+
+### Hide comment-only changes
+
+With **Hide comment-only changes** on:
+
+- **A change is hidden only if every line of it is a comment or blank.** One
+  line of code in it, even next to a comment, and the whole change shows. A
+  change that only adds or removes blank lines isn't hidden either: it isn't a
+  comment change.
+- **Each hidden change leaves a one-line marker** where it was:
+  *"Comment-only change hidden (3 lines) — click to show"*. Click it and that
+  change opens, as a normal change, until you close the panel or turn the
+  switch off and on again.
+- **Nothing hidden goes uncounted.** The counter counts the changes you can
+  see and adds how many are hidden: *1 change · 2 hidden*, or *3 comment-only
+  changes hidden* when that's all the file has. **↑** and **↓** step through
+  the changes you can see.
+- **What counts as a comment** comes from the same colouring the diff uses (see
+  [Syntax colouring](#syntax-colouring)). In a file switchboard doesn't colour,
+  such as a `.log` or a `.txt`, nothing is ever hidden. Python docstrings (the
+  `"""text"""` kind) are coloured as strings, not comments, so they show; `#`
+  comments are hidden.
+- **Very long files** (over 20,000 lines) aren't checked, and show everything.
+- **Switching code on or off is never hidden.** If an edit adds or removes the
+  `/*` and `*/` around some code, the code between them changes meaning even
+  though only comment lines changed. switchboard notices, and hides nothing in
+  that file.
+
+While the switch is on, a file whose **whole** change is comments gets a small
+**comments only** tag next to its name, in the Changes tab's list and on its
+heading in the everything-in-one-scroll panel, so you can leave it for last.
+The Changes tab looks at up to 50 files each time it reads your project. It
+skips new files nobody has committed yet, and files with both staged and
+unstaged changes (the tag would be about both together, and could mislead you
+about the staged part). The tag counts indentation as a change even when
+**Ignore whitespace** is on, because in some languages, such as Python,
+indentation changes what the code does. It's worked out afresh every time, so
+a file you've since changed properly never keeps an old tag.
+
+Hiding a change in the diff never affects staging: the parts list under the
+Changes tab still lists every part and every line, and you can tick and stage
+them as usual.
 
 ### Open the file — ↗
 
@@ -486,7 +534,7 @@ reading.
 ### In a narrow panel — …
 
 When the panel gets too narrow for everything, the toolbar doesn't squash or
-wrap onto a second line. First the three switches and **↗** move into a **…**
+wrap onto a second line. First the four switches and **↗** move into a **…**
 menu; narrower still, **Side by side** / **Inline** join them. The path
 shortens from the front, and the arrows, the counter and the pop-out button
 always stay on the toolbar.
@@ -555,6 +603,8 @@ open.
 ### The rest of the toolbar
 
 - **Split / Inline** works as it does in the Changes tab, for every file at once.
+- **Hide comment-only changes** works as it does in a diff panel (see
+  [Hide comment-only changes](#hide-comment-only-changes)), for every open file.
 - **⧉** on a single file's heading opens just that file in its own panel — handy
   when you want to keep one file in view while scrolling the rest.
 - **⧉** at the far right moves the whole panel into its own window.

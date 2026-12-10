@@ -21,3 +21,33 @@ declare module 'monaco-editor/esm/vs/editor/edcore.main' {
   // pairs with `editor.api.d.ts`.
   export * from 'monaco-editor/esm/vs/editor/editor.api.js';
 }
+
+// Monaco's own line-diff computer (issue 1652) — the algorithm the diff editor
+// runs in its worker, called directly so "Hide comment-only changes" classifies
+// exactly the hunks the editor draws. No `.d.ts` ships beside it; this is the
+// part of `linesDiffComputer.d.ts`'s shape that `lib/comment-only-monaco.ts`
+// reads, and nothing more.
+declare module 'monaco-editor/esm/vs/editor/common/diff/linesDiffComputers.js' {
+  interface LineRangeLike {
+    readonly startLineNumber: number;
+    readonly endLineNumberExclusive: number;
+  }
+  interface LineRangeMappingLike {
+    readonly original: LineRangeLike;
+    readonly modified: LineRangeLike;
+  }
+  interface LinesDiffLike {
+    readonly changes: readonly LineRangeMappingLike[];
+    readonly hitTimeout: boolean;
+  }
+  interface LinesDiffComputerLike {
+    computeDiff(
+      originalLines: string[],
+      modifiedLines: string[],
+      options: { ignoreTrimWhitespace: boolean; maxComputationTimeMs: number; computeMoves: boolean }
+    ): LinesDiffLike;
+  }
+  export const linesDiffComputers: {
+    getDefault(): LinesDiffComputerLike;
+  };
+}

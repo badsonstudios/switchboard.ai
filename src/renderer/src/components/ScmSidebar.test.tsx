@@ -45,7 +45,7 @@ const file = (over: Partial<GitFileDto> & { path: string }): GitFileDto => ({
 
 const selected: string[] = [];
 
-async function mount(status: GitStatusDto | null): Promise<void> {
+async function mount(status: GitStatusDto | null, commentOnly?: ReadonlySet<string>): Promise<void> {
   const host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -57,6 +57,7 @@ async function mount(status: GitStatusDto | null): Promise<void> {
         selected={null}
         onSelect={(p) => selected.push(p)}
         onRefresh={() => undefined}
+        commentOnly={commentOnly}
       />
     );
   });
@@ -246,6 +247,27 @@ describe('the source-control sidebar', () => {
     // the one-key version interpolated (review).
     const label = one('.scm-row-open')?.getAttribute('aria-label') ?? '';
     expect(label).toBe('README.md, modified');
+  });
+
+  it('tags a file whose whole change is comments, after its NAME — and only that file (issue 1652)', async () => {
+    await mount(
+      {
+        isRepo: true,
+        files: [file({ path: 'src/notes.ts', xy: '.M' }), file({ path: 'src/code.ts', xy: '.M' })],
+      },
+      new Set(['src/notes.ts'])
+    );
+    const tag = one('.scm-row[data-path="src/notes.ts"] [data-testid="scm-row-comments-only"]');
+    expect(tag?.textContent).toBe('comments only');
+    // between the name and the directory, so the directory is what gives way
+    expect(tag?.previousElementSibling?.classList.contains('scm-name')).toBe(true);
+    expect(tag?.nextElementSibling?.classList.contains('scm-dir')).toBe(true);
+    expect(one('.scm-row[data-path="src/code.ts"] [data-testid="scm-row-comments-only"]')).toBeNull();
+  });
+
+  it('draws no tag at all when the host says nothing', async () => {
+    await mount({ isRepo: true, files: [file({ path: 'src/notes.ts', xy: '.M' })] });
+    expect(one('[data-testid="scm-row-comments-only"]')).toBeNull();
   });
 
   it('draws the per-file numbers, and NOTHING for a file with none', async () => {

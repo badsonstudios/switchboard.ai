@@ -34,6 +34,8 @@ import {
 } from '../lib/multi-file-diff';
 import { getGitStatus, refreshGitStatus, subscribeGitStatus } from '../lib/git-status-store';
 import { gitPaneState } from '../lib/git-status';
+import { getDiffViewToggle, subscribeDiffViewPrefs, toggleDiffViewToggle } from '../lib/diff-view-prefs';
+import type { CommentFoldState } from '../lib/comment-only';
 import { MonacoDiff, type DiffLayoutState } from './MonacoDiff';
 import { LETTER_INKS } from './ScmSidebar';
 
@@ -89,6 +91,14 @@ export function AllChangesView(props: {
    * which is the only arrangement where both keep meaning something.
    */
   const [toggled, setToggled] = React.useState<Set<string>>(() => new Set());
+  /**
+   * Hide comment-only changes (issue 1652) — the ONE view toggle this panel
+   * draws, so the one that applies here (see `lib/diff-view-prefs`). The same
+   * workspace preference as the diff panel's button: one habit, two surfaces.
+   */
+  const hideCommentOnly = React.useSyncExternalStore(subscribeDiffViewPrefs, () =>
+    getDiffViewToggle('hideCommentOnly')
+  );
 
   // ⚠️ **THE SHARED STATUS, WHICH IS ITEM 11'S WHOLE POINT.** This is the FOURTH
   // reader of `git:status`, and a fourth independent fetch would make "do these
@@ -217,6 +227,16 @@ export function AllChangesView(props: {
             </button>
           );
         })}
+        <button
+          type="button"
+          className="diff-btn"
+          data-testid="all-changes-toggle-hideCommentOnly"
+          aria-pressed={hideCommentOnly}
+          title={t('diff.hideCommentOnlyHint')}
+          onClick={() => toggleDiffViewToggle('hideCommentOnly')}
+        >
+          {t('diff.hideCommentOnly')}
+        </button>
         {/* ⊟ / ⊞ — one control, two directions, like the pop-out below it. Absent
             with nothing to fold, because a control that does nothing is the thing
             this epic keeps refusing to draw. */}
@@ -286,6 +306,7 @@ export function AllChangesView(props: {
               colorScheme={props.colorScheme}
               onToggle={() => toggle(f.key)}
               onLayout={setBody}
+              hideCommentOnly={hideCommentOnly}
             />
           ))}
       </div>
@@ -301,9 +322,12 @@ function FileBlock(props: {
   colorScheme: 'light' | 'dark';
   onToggle: () => void;
   onLayout: (s: DiffLayoutState) => void;
+  hideCommentOnly: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const f = props.file;
+  /** what the editor reported about comment-only hunks (issue 1652) */
+  const [folds, setFolds] = React.useState<CommentFoldState>({ hidden: 0, wholeFile: false });
   const row = f.row;
   const statusWord = t(`scm.letter.${letterKey(row.letter)}`);
   /**
@@ -417,6 +441,19 @@ function FileBlock(props: {
             </>
           ) : null}
         </span>
+        {/* "comments only" (issue 1652): every hunk of this file is comments, so
+            it can be read last. Only while the toggle is on and the file is
+            open — the classification is the editor's, and a folded file has
+            no editor. */}
+        {props.hideCommentOnly && !f.collapsed && folds.wholeFile && (
+          <span
+            className="diff-comments-only-tag"
+            data-testid="all-changes-comments-only"
+            title={t('diff.commentsOnlyHint')}
+          >
+            {t('diff.commentsOnly')}
+          </span>
+        )}
         {/* ⧉ — this one file in its own panel. The `gitdiff-` family from item 5,
             reached through the same seam the sidebar uses, so there is one route
             to a single-file diff rather than two. */}
@@ -492,6 +529,8 @@ function FileBlock(props: {
             placeKey={`allchanges:${props.folder}:${f.key}`}
             onLayout={props.onLayout}
             onSkipped={onSkipped}
+            hideCommentOnly={props.hideCommentOnly}
+            onCommentFolds={setFolds}
           />
         </div>
       )}

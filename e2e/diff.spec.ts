@@ -1189,4 +1189,227 @@ test.describe('Changes tab (Monaco diff pane)', () => {
     await win.evaluate(() => window.close());
     await expect(w.locator('.git-diff-view')).toBeVisible({ timeout: 15_000 });
   });
+
+  // ─────────────────── issue 1652 — Hide comment-only changes ─────────────────
+  //
+  // `docs.ts` has THREE hunks: a doc comment reworded and grown from one line to
+  // two (comment-only), a code change, and a line comment reworded
+  // (comment-only). The growth matters: it is what would leave a blank padding
+  // line on the shorter side if the fold only hid lines — see lib/comment-only.
+  // `notes-only.ts` changes nothing but a comment, for the "comments only" tag.
+  // `switched-on.ts` deletes a `/*` line and a `*/` line around code: every
+  // CHANGED line is a comment, and the code between them came alive — so
+  // nothing in it may fold, and it is not "comments only".
+  const DOCS = 'docs.ts';
+  const NOTES_ONLY = 'notes-only.ts';
+  const SWITCHED_ON = 'switched-on.ts';
+  function addCommentChanges(dir: string): void {
+    const git = (args: string[]): void => {
+      execFileSync('git', args, { cwd: dir, stdio: 'ignore', windowsHide: true });
+    };
+    const docs = (head: string[], answer: string, tail: string): string =>
+      [
+        // unchanged, so the cursor's first home is not on a change and the
+        // counter opens on "3 changes" rather than "1 of 3"
+        '// docs fixture',
+        ...head,
+        'export function add(a: number, b: number): number {',
+        '  return a + b;',
+        '}',
+        '',
+        `export const ANSWER = ${answer};`,
+        '',
+        'export function twice(n: number): number {',
+        `  ${tail}`,
+        '  return n * 2;',
+        '}',
+        '',
+      ].join('\n');
+    const notes = (comment: string): string => [`// ${comment}`, 'export const N = 1;', ''].join('\n');
+    fs.writeFileSync(path.join(dir, DOCS), docs(['/** Adds two numbers. */'], '42', '// double it'));
+    fs.writeFileSync(path.join(dir, NOTES_ONLY), notes('first wording'));
+    const switched = (on: boolean): string =>
+      ['export const a = 1;', ...(on ? [] : ['/* off for now']), 'export const b = 2;', ...(on ? [] : ['*/']), 'export const c = 3;', ''].join(
+        String.fromCharCode(10)
+      );
+    fs.writeFileSync(path.join(dir, SWITCHED_ON), switched(false));
+    git(['add', DOCS, NOTES_ONLY, SWITCHED_ON]);
+    git(['commit', '-m', 'comments']);
+    fs.writeFileSync(
+      path.join(dir, DOCS),
+      docs(['/**', ' * Adds two numbers together, carefully. */'], '43', '// multiply by two')
+    );
+    fs.writeFileSync(path.join(dir, NOTES_ONLY), notes('second wording'));
+    fs.writeFileSync(path.join(dir, SWITCHED_ON), switched(true));
+  }
+
+  /** The top of the drawn line holding `text` on one side of the diff. */
+  async function lineTop(panel: Locator, side: 'original' | 'modified', text: string): Promise<number> {
+    const box = await panel.locator(`.editor.${side} .view-line`, { hasText: text }).first().boundingBox();
+    return box?.y ?? Number.NaN;
+  }
+
+  /**
+   * The lines around the folds sit where Monaco means them to, in whichever
+   * layout is drawn.
+   *
+   * SIDE BY SIDE: the two sides of the code change, and the unchanged line after
+   * the second fold, are level. INLINE: the original side is the narrow line-
+   * number column, and its row for a removed line is the deleted line Monaco
+   * draws ABOVE the added one — so `ANSWER = 42` is exactly one line above
+   * `ANSWER = 43` — while an unchanged line is level. A fold that left padding
+   * behind would put either one line further out.
+   */
+  async function expectFoldedLinesLevel(panel: Locator): Promise<void> {
+    const inline = (await panel.locator('.monaco-diff-editor.side-by-side').count()) === 0;
+    const line = await panel.locator('.editor.modified .view-line').first().boundingBox();
+    const lineHeight = Math.round(line?.height ?? 0);
+    expect(lineHeight, 'no line height to measure against').toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () =>
+          Math.round((await lineTop(panel, 'original', 'ANSWER = 42')) - (await lineTop(panel, 'modified', 'ANSWER = 43'))),
+        { timeout: 10_000, message: `the code change's two sides are out of line (${inline ? 'inline' : 'side by side'})` }
+      )
+      .toBe(inline ? -lineHeight : 0);
+    await expect
+      .poll(
+        async () =>
+          Math.round((await lineTop(panel, 'original', 'return n * 2')) - (await lineTop(panel, 'modified', 'return n * 2'))),
+        { timeout: 10_000, message: `an unchanged line below a fold is out of line (${inline ? 'inline' : 'side by side'})` }
+      )
+      .toBe(0);
+  }
+
+  test('Hide comment-only changes: off by default, folds only comment hunks, counts them, one click opens one (issue 1652)', async () => {
+    const { w, panel } = await openDiffPanel(DOCS, addCommentChanges);
+    const counter = panel.locator('[data-testid="git-diff-counter"]');
+    const folds = panel.locator('.editor.modified [data-testid="diff-comment-fold"]');
+    // OFF by default (P2/P4): every change shows
+    await expect(counter).toHaveText('3 changes', { timeout: 15_000 });
+    expect(await toggleIsOn(panel, w, 'hideCommentOnly')).toBe(false);
+    await expect(folds).toHaveCount(0);
+
+    await runControl(panel, 'git-diff-toggle-hideCommentOnly', 'hideCommentOnly');
+    expect(await toggleIsOn(panel, w, 'hideCommentOnly')).toBe(true);
+    // P9: what is folded is COUNTED beside the counter, which counts what shows
+    await expect(counter).toHaveText('1 change · 2 hidden', { timeout: 15_000 });
+    await expect(folds).toHaveCount(2);
+    await expect(folds.first()).toHaveText('Comment-only change hidden (3 lines) — click to show');
+    await expect(folds.nth(1)).toHaveText('Comment-only change hidden (2 lines) — click to show');
+    // the folded lines are gone from BOTH sides, the code change is not
+    await expect(panel.locator('.editor.modified .view-line', { hasText: 'together, carefully' })).toHaveCount(0);
+    await expect(panel.locator('.editor.original .view-line', { hasText: 'Adds two numbers.' })).toHaveCount(0);
+    await expect(panel.locator('.editor.modified .view-line', { hasText: 'ANSWER = 43' })).toBeVisible();
+    // ↑ / ↓ walk what is on screen: one change, and it is the code one
+    await panel.locator('[data-testid="git-diff-next"]').click();
+    await expect(counter).toHaveText('1 of 1 · 2 hidden');
+
+    // ⚠️ THE ALIGNMENT: the comment grew 1 → 2 lines, so a fold that only HID
+    // lines would leave a blank padding line on the left and every line below it
+    // one row out. Read in the layout this run actually DREW: the panel shows
+    // inline when it is too narrow for two columns, and Windows CI's ~1008 px
+    // window is (found on CI, issue 1652's first run).
+    await expectFoldedLinesLevel(panel);
+
+    // ONE CLICK opens that fold, and only that one — it is a change again
+    await folds.first().click();
+    await expect(counter).toHaveText(/^(2 changes|[12] of 2) · 1 hidden$/, { timeout: 10_000 });
+    await expect(panel.locator('.editor.modified .view-line', { hasText: 'together, carefully' })).toBeVisible();
+    await expect(folds).toHaveCount(1);
+
+    // INLINE: the deleted comment line must not leak back as a red block
+    await runControl(panel, 'git-diff-layout-inline', 'layout-inline');
+    await expect(panel.locator('.monaco-diff-editor.side-by-side')).toHaveCount(0, { timeout: 10_000 });
+    await expect(folds).toHaveCount(1);
+    // ...and inline is level too, on every runner: this layout is forced
+    await expectFoldedLinesLevel(panel);
+    await expect(panel.locator('.view-line', { hasText: 'double it' })).toHaveCount(0);
+
+    // OFF again: everything back, nothing counted as hidden
+    await runControl(panel, 'git-diff-toggle-hideCommentOnly', 'hideCommentOnly');
+    await expect(counter).toHaveText(/^(3 changes|[123] of 3)$/, { timeout: 10_000 });
+    await expect(folds).toHaveCount(0);
+    // (inline draws the deleted line in a zone of the MODIFIED editor)
+    await expect(panel.locator('.editor.modified .view-line', { hasText: 'double it' })).toBeVisible();
+  });
+
+  test('Hide comment-only changes is remembered, and tags a comments-only file in the Changes tab and the all-changes panel (issue 1652)', async () => {
+    const { w, panel } = await openDiffPanel(DOCS, addCommentChanges);
+    await expect(panel.locator('[data-testid="git-diff-counter"]')).toHaveText('3 changes', { timeout: 15_000 });
+    // no tag while the toggle is off
+    await expect(w.locator('[data-testid="scm-row-comments-only"]')).toHaveCount(0);
+    await runControl(panel, 'git-diff-toggle-hideCommentOnly', 'hideCommentOnly');
+
+    // the Changes tab's list: the file that is all comments, and only that one
+    const tag = w.locator(`.scm-row[data-path="${NOTES_ONLY}"] [data-testid="scm-row-comments-only"]`);
+    await expect(tag).toHaveText('comments only', { timeout: 15_000 });
+    await expect(w.locator(`.scm-row[data-path="${DOCS}"] [data-testid="scm-row-comments-only"]`)).toHaveCount(0);
+    await expect(w.locator(`.scm-row[data-path="${FILE}"] [data-testid="scm-row-comments-only"]`)).toHaveCount(0);
+
+    // REMEMBERED: a fresh panel opens with it on, and folded
+    await w.locator('.dv-tab', { hasText: DOCS }).click({ button: 'middle' });
+    await expect(panel).toHaveCount(0, { timeout: 10_000 });
+    await w.locator('[data-testid="diff-popout"]').click();
+    await expect(panel.locator('[data-testid="git-diff-counter"]')).toHaveText('1 change · 2 hidden', {
+      timeout: 15_000,
+    });
+
+    // the all-changes panel draws the same toggle, pressed, and the same tag
+    await w.locator('[data-testid="scm-all-changes"]').first().click();
+    const all = w.locator('.all-changes-view');
+    await expect(all).toBeVisible({ timeout: 20_000 });
+    const button = all.locator('[data-testid="all-changes-toggle-hideCommentOnly"]');
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    const notes = all.locator(`.all-changes-file[data-path="${NOTES_ONLY}"]`);
+    await expect(notes.locator('[data-testid="all-changes-comments-only"]')).toHaveText('comments only', {
+      timeout: 20_000,
+    });
+    // the MODIFIED side's marker: it is the one drawn in both layouts (inline
+    // keeps the original side's as a hidden twin — found on Windows CI, where
+    // this panel is narrow enough to draw inline)
+    await expect(notes.locator('.editor.modified [data-testid="diff-comment-fold"]')).toBeVisible();
+    await expect(all.locator(`.all-changes-file[data-path="${FILE}"] [data-testid="all-changes-comments-only"]`)).toHaveCount(0);
+    // ⚠️ code switched ON by deleting its /* */ lines: nothing folded, no tag
+    const switchedOn = all.locator(`.all-changes-file[data-path="${SWITCHED_ON}"]`);
+    // checked (the answer is in), and nothing folded
+    await expect(switchedOn.locator('.monaco-diff[data-comment-folds="0"]')).toHaveCount(1, { timeout: 20_000 });
+    await expect(switchedOn.locator('[data-testid="diff-comment-fold"]')).toHaveCount(0);
+    await expect(switchedOn.locator('.editor.modified .view-line', { hasText: 'export const b' })).toBeVisible();
+    await expect(switchedOn.locator('[data-testid="all-changes-comments-only"]')).toHaveCount(0);
+    await expect(w.locator(`.scm-row[data-path="${SWITCHED_ON}"] [data-testid="scm-row-comments-only"]`)).toHaveCount(0);
+    // and off from here is off everywhere
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await expect(all.locator('[data-testid="diff-comment-fold"]')).toHaveCount(0);
+    await expect(tag).toHaveCount(0);
+  });
+
+  test('a popped-out diff folds comment-only hunks too, and its markers open on a click (issue 1652)', async () => {
+    skipPopoutOnLinux();
+    const { w, panel: docked } = await openDiffPanel(DOCS, addCommentChanges);
+    await expect(docked.locator('[data-testid="git-diff-counter"]')).toHaveText('3 changes', { timeout: 15_000 });
+    await runControl(docked, 'git-diff-toggle-hideCommentOnly', 'hideCommentOnly');
+    const app = a!.app;
+    await w.locator('[data-testid="git-diff-popout"]').click();
+    await expect
+      .poll(() => app.windows().filter((p) => p.url().includes('popout.html')).length, { timeout: 20_000 })
+      .toBe(1);
+    const win = app.windows().find((p) => p.url().includes('popout.html'))!;
+    await win.waitForLoadState('domcontentloaded');
+    const panel = win.locator('.git-diff-view');
+    await expect(panel.locator('.monaco-diff-editor')).toBeVisible({ timeout: 20_000 });
+    const counter = panel.locator('[data-testid="git-diff-counter"]');
+    await expect(counter).toHaveText('1 change · 2 hidden', { timeout: 15_000 });
+    // a SECOND DOCUMENT: the marker was built in, and listens in, this window
+    const folds = panel.locator('.editor.modified [data-testid="diff-comment-fold"]');
+    await expect(folds).toHaveCount(2);
+    await folds.nth(1).click();
+    await expect(folds).toHaveCount(1);
+    await expect(counter).toHaveText(/· 1 hidden$/, { timeout: 10_000 });
+    await expect(panel.locator('.editor.modified .view-line', { hasText: 'multiply by two' })).toBeVisible();
+
+    await win.evaluate(() => window.close());
+    await expect(w.locator('.git-diff-view')).toBeVisible({ timeout: 15_000 });
+  });
 });

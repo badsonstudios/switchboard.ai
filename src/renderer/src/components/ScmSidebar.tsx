@@ -140,6 +140,11 @@ export function ScmSidebar(props: {
   /** the card, so ⏱ can send this file's history to the History tab (item 10) */
   cardId?: string;
   /**
+   * Paths whose whole change is comments (issue 1652), tagged "comments only".
+   * Decided by the host, which owns the file reads; absent draws no tags.
+   */
+  commentOnly?: ReadonlySet<string>;
+  /**
    * Ask the user before throwing work away (E24 Git v2 item 12).
    *
    * ⚠️ **INJECTED, AND THE DEFAULT IS THE BROWSER'S `confirm`.** A confirm is a
@@ -891,6 +896,7 @@ export function ScmSidebar(props: {
                       cardId={props.cardId}
                       onWrite={onWrite}
                       onHunks={onHunks}
+                      commentOnly={props.commentOnly?.has(row.path) ?? false}
                     />
                   ))}
                 {!isClosed &&
@@ -925,6 +931,7 @@ export function ScmSidebar(props: {
                         depth={node.depth}
                         onWrite={onWrite}
                         onHunks={onHunks}
+                        commentOnly={props.commentOnly?.has(node.row.path) ?? false}
                       />
                     )
                   )}
@@ -1115,6 +1122,8 @@ function Row(props: {
   onWrite?: (verb: 'stage' | 'unstage' | 'discard', paths: readonly string[]) => void;
   /** open this file's hunk list (item 14), or `undefined` to draw no ⊞ */
   onHunks?: (path: string) => void;
+  /** every change in this file is to comments (issue 1652): draw the tag */
+  commentOnly?: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const row = props.row;
@@ -1202,6 +1211,18 @@ function Row(props: {
         >
           {row.name}
         </span>
+        {/* "comments only" (issue 1652) — after the NAME and before the
+            directory, so it is the directory that gives way for it, the same
+            rule the name itself follows. */}
+        {props.commentOnly && (
+          <span
+            className="diff-comments-only-tag"
+            data-testid="scm-row-comments-only"
+            title={t('diff.commentsOnlyHint')}
+          >
+            {t('diff.commentsOnly')}
+          </span>
+        )}
         {/* The directory, and it is the part allowed to disappear. `direction:
             rtl` truncates the FRONT of it, so what survives is the folder the
             file is actually in rather than `src/renderer/src/…`.

@@ -21,6 +21,7 @@
 // against the single plain worker below. The full reasoning, and the numbers,
 // are in `lib/monaco-languages.ts` — read that before changing this import.
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
 import * as monaco from 'monaco-editor/esm/vs/editor/edcore.main';
 import '../lib/monaco-languages';
 // The single worker, assigned on import. See `lib/monaco-worker.ts` for why it is
@@ -49,6 +50,41 @@ import { monacoDiffViewOptions, type DiffViewOptions } from '../lib/diff-view-pr
 import { joinFolderPath } from '../lib/document-open';
 import type { DiffSkip } from '../../../shared/file-versions';
 import { DiffSkipNotice } from './DiffSkipNotice';
+import {
+  planCommentFolds,
+  splitModelLines,
+  type CommentFold,
+  type CommentFoldState,
+} from '../lib/comment-only';
+import {
+  findCommentOnlyHunks,
+  wholeFileCommentOnly,
+  type CommentOnlyAnswer,
+} from '../lib/comment-only-monaco';
+
+/**
+ * `setHiddenAreas` is on every code editor but not in monaco's public typings —
+ * it is what the diff editor's own "Collapse unchanged" calls. Optional here so
+ * a monaco that ever drops it costs the fold, not the diff (fail-open).
+ */
+interface HidesLines {
+  setHiddenAreas?: (ranges: monaco.IRange[], source?: unknown, forceUpdate?: boolean) => void;
+}
+
+/**
+ * The SOURCE our hidden areas are filed under. Monaco merges hidden areas per
+ * source, so with a key of our own the folds sit beside "Collapse unchanged"
+ * instead of replacing its regions (or being replaced by them).
+ */
+const COMMENT_FOLD_SOURCE = { id: 'switchboard.commentFolds' };
+
+/** One file's two sides, as last loaded — what the folds are computed from. */
+interface LoadedSides {
+  path: string;
+  original: string;
+  modified: string;
+  language: string;
+}
 
 /**
  * Where the two sides come from.
@@ -163,7 +199,16 @@ export function MonacoDiff(props: {
    * all-changes panel uses it to shrink a 140 px editor box to one line.
    */
   onSkipped?: (skip: DiffSkip | null) => void;
+  /**
+   * Fold hunks that change only comments (issue 1652). Its own prop rather than
+   * a fourth field of `viewOptions`, because the all-changes stack draws THIS
+   * toggle and not the other three — and absent still means off.
+   */
+  hideCommentOnly?: boolean;
+  /** told how many hunks are folded, and whether the whole file is comments */
+  onCommentFolds?: (state: CommentFoldState) => void;
 }): React.JSX.Element {
+  const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   // Workspace-wide, not per-card (#532): "how I read a diff" is a habit, not a
@@ -200,6 +245,15 @@ export function MonacoDiff(props: {
   onSkipped.current = props.onSkipped;
   /** the same fact for the nav report, which lives in an effect's closure */
   const skippedNow = useRef(false);
+  /**
+   * The selected file's two sides as LOADED (issue 1652), or `null` with none
+   * (or a skipped one) on screen. State, because the comment folds below are
+   * recomputed from it; the real text, because the original MODEL may be
+   * carrying the folded version.
+   */
+  const [loaded, setLoaded] = useState<LoadedSides | null>(null);
+  /** what the original model holds right now, so a fold rewrites it only on a change */
+  const originalShown = useRef<string | null>(null);
 
   /**
    * The LINE to put back once the model is in (#562).
@@ -322,6 +376,194 @@ export function MonacoDiff(props: {
       })
     );
   }, [viewOn, ignoreWs, collapse, wrap]);
+
+  // --- Hide comment-only changes (issue 1652) --------------------------------
+  // The rules, and why a fold rewrites the ORIGINAL side's text instead of only
+  // hiding lines, are in `lib/comment-only.ts`. Two steps: classify (async —
+  // the grammar may still be loading), then draw (sync, from that answer and
+  // the reader's own reveals).
+  const hideComments = !!props.hideCommentOnly;
+  // The whitespace rule the editor is drawing with — the hunks must be ITS
+  // hunks. A surface without the toggles draws with Monaco's default, ON.
+  const foldIgnoresWs = props.viewOptions?.ignoreWhitespace ?? true;
+  const [answer, setAnswer] = useState<{
+    sides: LoadedSides;
+    ignoreWs: boolean;
+    result: CommentOnlyAnswer | null;
+  } | null>(null);
+  /** the folds the reader has opened, by `CommentFold.key` */
+  const [revealed, setRevealed] = useState<ReadonlySet<number>>(() => new Set());
+  const onCommentFolds = useRef(props.onCommentFolds);
+  onCommentFolds.current = props.onCommentFolds;
+  /** the last state reported, so an unchanged answer re-renders no host */
+  const lastFolds = useRef<CommentFoldState | null>(null);
+  const reportFolds = (next: CommentFoldState): void => {
+    const last = lastFolds.current;
+    if (last && last.hidden === next.hidden && last.wholeFile === next.wholeFile) return;
+    lastFolds.current = next;
+    onCommentFolds.current?.(next);
+  };
+
+  useEffect(() => {
+    // a new file, a new whitespace rule or the toggle itself: the hunks are new,
+    // and a reveal keyed on the old ones would open the wrong one
+    setRevealed((prev) => (prev.size === 0 ? prev : new Set()));
+    // OFF costs nothing: no diff, no tokenizing
+    if (!hideComments || !loaded) {
+      setAnswer(null);
+      return;
+    }
+    let cancelled = false;
+    const done = (result: CommentOnlyAnswer | null): void => {
+      if (!cancelled) setAnswer({ sides: loaded, ignoreWs: foldIgnoresWs, result });
+    };
+    findCommentOnlyHunks(loaded.original, loaded.modified, loaded.language, foldIgnoresWs).then(done, () =>
+      done(null)
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [loaded, hideComments, foldIgnoresWs]);
+
+  useEffect(() => {
+    const ed = editorRef.current;
+    const model = ed?.getModel();
+    if (!ed || !model || !loaded) {
+      if (!loaded) reportFolds({ hidden: 0, wholeFile: false });
+      return;
+    }
+    const answered =
+      hideComments && !!answer && answer.sides === loaded && answer.ignoreWs === foldIgnoresWs;
+    const live = answered ? answer.result : null;
+    const origEd = ed.getOriginalEditor() as monaco.editor.ICodeEditor & HidesLines;
+    const modEd = ed.getModifiedEditor() as monaco.editor.ICodeEditor & HidesLines;
+    // no `setHiddenAreas`, no folds: a marker over lines that still show would
+    // be a label that lies
+    const canHide = typeof origEd.setHiddenAreas === 'function' && typeof modEd.setHiddenAreas === 'function';
+    const plan =
+      live && canHide
+        ? planCommentFolds(
+            splitModelLines(loaded.original),
+            splitModelLines(loaded.modified),
+            live.hunks,
+            live.commentOnly,
+            revealed
+          )
+        : null;
+    const folds: readonly CommentFold[] = plan?.folds ?? [];
+    const wholeFile = wholeFileCommentOnly(live);
+    // How many folds the CURRENT answer drew, on the host — absent while the
+    // toggle is off or the answer is still coming. What lets a test tell "checked,
+    // and nothing to fold" from "not checked yet" without waiting on a clock.
+    const host = hostRef.current;
+    if (host) {
+      if (answered) host.dataset.commentFolds = String(folds.length);
+      else delete host.dataset.commentFolds;
+    }
+
+    const lines = (from: number, toExclusive: number): monaco.IRange[] =>
+      toExclusive > from ? [new monaco.Range(from, 1, toExclusive - 1, 1)] : [];
+    const origAreas = folds.flatMap((f) => lines(f.displayStart, f.displayEnd));
+    const modAreas = folds.flatMap((f) => lines(f.modifiedStart, f.modifiedEnd));
+
+    // The text first: `setValue` is a FLUSH, and a flush drops every hidden
+    // area on that side — Collapse unchanged's included, which is why the
+    // areas are re-applied with `forceUpdate` right after it.
+    const want = plan && folds.length > 0 ? plan.displayOriginal.join('\n') : loaded.original;
+    const rewrote = originalShown.current !== want;
+    if (rewrote) {
+      model.original.setValue(want);
+      originalShown.current = want;
+    }
+    if (canHide) {
+      origEd.setHiddenAreas?.(origAreas, COMMENT_FOLD_SOURCE, rewrote);
+      modEd.setHiddenAreas?.(modAreas, COMMENT_FOLD_SOURCE);
+    }
+    reportFolds({ hidden: folds.length, wholeFile });
+    if (folds.length === 0 || !plan) return;
+
+    // The original side's line numbers are the REAL ones, not the drawn text's
+    origEd.updateOptions({
+      lineNumbers: (n: number) => {
+        const real = plan.originalLineAt(n);
+        return real === null ? '' : String(real);
+      },
+    });
+    // One marker per fold, on BOTH sides and the same height, so the
+    // side-by-side alignment pairs them like any two unchanged lines.
+    //
+    // ⚠️ **AN EMPTY VIEW ZONE HOLDS THE ROOM; AN OVERLAY WIDGET IS THE MARKER.**
+    // A view zone's own DOM sits UNDER Monaco's `.view-lines` layer, which takes
+    // every press (found by the e2e: "view-lines intercepts pointer events"), so
+    // a marker drawn there could never be clicked. Overlay widgets sit on top, and
+    // the zone reports where it is drawn (`onDomNodeTop`, already scrolled) — the
+    // same pair Monaco's own Collapse unchanged bars are built from. Built in the
+    // editor's own document: a popped-out panel is a second one.
+    const doc = hostRef.current?.ownerDocument ?? document;
+    const marker = (f: CommentFold): HTMLButtonElement => {
+      const node = doc.createElement('button');
+      node.type = 'button';
+      node.className = 'diff-comment-fold';
+      node.dataset.testid = 'diff-comment-fold';
+      node.dataset.foldKey = String(f.key);
+      node.title = t('diff.commentFoldHint');
+      node.textContent = t('diff.commentFold', { count: f.removed + f.added });
+      node.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setRevealed((prev) => new Set(prev).add(f.key));
+      });
+      return node;
+    };
+    const undo: Array<() => void> = [];
+    const place = (editor: monaco.editor.ICodeEditor, after: (f: CommentFold) => number): void => {
+      const scrollbar = editor.getLayoutInfo().verticalScrollbarWidth;
+      const ids: string[] = [];
+      editor.changeViewZones((acc) => {
+        for (const f of folds) {
+          const node = marker(f);
+          // until the zone says where it is drawn, it is nowhere
+          node.style.top = '-100000px';
+          node.style.insetInlineEnd = `${scrollbar}px`;
+          // one per fold per editor, so the key is unique where it has to be
+          const widget: monaco.editor.IOverlayWidget = {
+            getId: () => `switchboard.commentFold.${f.key}`,
+            getDomNode: () => node,
+            getPosition: () => null,
+          };
+          editor.addOverlayWidget(widget);
+          undo.push(() => editor.removeOverlayWidget(widget));
+          ids.push(
+            acc.addZone({
+              afterLineNumber: after(f),
+              heightInLines: 1,
+              domNode: doc.createElement('div'),
+              // the zone shows even when Collapse unchanged has folded the line
+              // it hangs off: a hidden fold must never lose its label
+              showInHiddenAreas: true,
+              onDomNodeTop: (top) => {
+                node.style.top = `${top}px`;
+              },
+              onComputedHeight: (height) => {
+                node.style.blockSize = `${height}px`;
+              },
+            })
+          );
+        }
+      });
+      undo.push(() => editor.changeViewZones((acc) => ids.forEach((id) => acc.removeZone(id))));
+    };
+    place(modEd, (f) => f.modifiedStart - 1);
+    place(origEd, (f) => f.displayStart - 1);
+    return () => {
+      // at unmount the editor's own cleanup (declared first) has already
+      // disposed it, and there is nothing left to put back
+      if (!editorRef.current) return;
+      undo.forEach((fn) => fn());
+      modEd.setHiddenAreas?.([], COMMENT_FOLD_SOURCE);
+      origEd.setHiddenAreas?.([], COMMENT_FOLD_SOURCE);
+      origEd.updateOptions({ lineNumbers: 'on' });
+    };
+  }, [loaded, answer, revealed, hideComments, foldIgnoresWs, t]);
 
   // ↑ / ↓ and the counter (#1384). The callback through a ref, so a host that
   // passes an inline arrow does not re-subscribe on every render.
@@ -460,6 +702,7 @@ export function MonacoDiff(props: {
         old?.modified.dispose();
         pendingLine.current = null;
         rememberDiffPlace(placeKey, { selected, line: 1 });
+        setLoaded(null);
         setSkipped({ path: selected, skip: v.skipped });
         onSkipped.current?.(v.skipped);
         findSurfaceChanged();
@@ -479,6 +722,10 @@ export function MonacoDiff(props: {
       });
       old?.original.dispose();
       old?.modified.dispose();
+      // what the comment folds are computed from (issue 1652) — the REAL text,
+      // kept here because the original model may be carrying the folded one
+      originalShown.current = v.original;
+      setLoaded({ path: selected, original: v.original, modified: v.modified, language });
       // The find surface just became `ready()` (#1054): a bar that was opened
       // while this was loading is greyed, and nothing else would tell it.
       findSurfaceChanged();

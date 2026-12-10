@@ -2058,6 +2058,54 @@ mark[data-feed-match-current] {
   background: var(--chip);
   font-weight: 700;
 }
+/* Hide comment-only changes (issue 1652): the one-line marker a folded hunk
+   leaves in a Monaco diff. An overlay widget laid over a one-line view zone
+   (MonacoDiff says why): `top`, the height and the right edge are set inline
+   from the zone, so the box is exactly that line — the text is centred in it
+   and never wraps. Dashed, to read as "something is folded here", not as a
+   change of its own. */
+.diff-comment-fold {
+  position: absolute;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding-block: 0;
+  padding-inline: 8px;
+  border: none;
+  border-block: 1px dashed var(--control-edge);
+  border-radius: 0;
+  text-align: start;
+  background: var(--chip);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.diff-comment-fold:hover {
+  color: var(--text);
+}
+/* INLINE draws the original editor as a narrow line-number column beside the
+   modified one. Its zone must stay (it keeps that column level with the other),
+   but its marker would show as a clipped stub over the numbers — seen in an e2e
+   screenshot — so only the modified side's marker is drawn. */
+.monaco-diff-editor:not(.side-by-side) .editor.original .diff-comment-fold {
+  display: none;
+}
+/* "comments only" beside a file whose every hunk is comments (issue 1652) */
+.diff-comments-only-tag {
+  flex-shrink: 0;
+  background: var(--chip);
+  border-radius: 4px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
 .doc-chip {
   background: var(--chip);
   border-radius: 4px;

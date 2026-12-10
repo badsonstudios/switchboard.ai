@@ -39,6 +39,13 @@ describe('diff view toggles (#1384)', () => {
       expect(DIFF_VIEW_DEFAULTS.wordWrap).toBe(false);
     });
 
+    it('hides nothing: "Hide comment-only changes" is OFF until asked for (issue 1652)', () => {
+      expect(DIFF_VIEW_DEFAULTS.hideCommentOnly).toBe(false);
+      expect(parseDiffViewToggle('hideCommentOnly', undefined)).toBe(false);
+      expect(parseDiffViewToggle('hideCommentOnly', 'true')).toBe(false);
+      expect(DIFF_VIEW_KEYS.hideCommentOnly).toBe('diffHideCommentOnly');
+    });
+
     it('has a distinct key per toggle, so one never reads another’s value', () => {
       const keys = DIFF_VIEW_TOGGLES.map((w) => DIFF_VIEW_KEYS[w]);
       expect(new Set(keys).size).toBe(keys.length);
