@@ -2716,6 +2716,223 @@ describe('GitService.status with stats (E24 Git v2 item 7)', () => {
     // asked for, so present — and empty, because the read could not answer
     expect(s.stats).toEqual({});
   });
+
+  // #1757 — one changed file that would not open failed the WHOLE unstaged read
+  // (`fatal: cannot hash`, exit 128), and every row lost its numbers until the
+  // lock went. The REAL thing on each platform, no stand-in: git has to fail
+  // for the case to exist, and a mock of our own open cannot make it.
+  describe('one file that would not open costs only its own numbers (#1757)', () => {
+    function lockedRepo(): string {
+      const d = tempDir('sb-git-numstat-locked-');
+      sh(d, ['init', '-b', 'main']);
+      sh(d, ['config', 'user.email', 'test@test']);
+      sh(d, ['config', 'user.name', 'test']);
+      sh(d, ['config', 'commit.gpgsign', 'false']);
+      fs.mkdirSync(path.join(d, 'sub'));
+      for (const f of ['held.txt', 'other.txt', 'sub/deep.txt', 'staged.txt', 'gone.txt']) {
+        fs.writeFileSync(path.join(d, f), 'one\ntwo\n');
+      }
+      sh(d, ['add', '.']);
+      sh(d, ['commit', '-m', 'one']);
+      fs.writeFileSync(path.join(d, 'held.txt'), 'one\nTWO\nthree\n');
+      fs.writeFileSync(path.join(d, 'other.txt'), 'one\ntwo\nthree\nfour\n');
+      fs.writeFileSync(path.join(d, 'sub/deep.txt'), 'one\n');
+      fs.writeFileSync(path.join(d, 'staged.txt'), 'one\ntwo\nthree\n');
+      sh(d, ['add', 'staged.txt']);
+      fs.rmSync(path.join(d, 'gone.txt'));
+      return d;
+    }
+
+    /** What every row but `held.txt` must still say, locked or not. */
+    function expectTheOthersCounted(s: Awaited<ReturnType<GitService['status']>>): void {
+      expect(s.files.map((f) => f.path)).toContain('held.txt');
+      expect(s.stats?.['held.txt']).toBeUndefined();
+      expect(s.stats?.['other.txt']?.unstaged).toEqual({ insertions: 2, deletions: 0 });
+      expect(s.stats?.['sub/deep.txt']?.unstaged).toEqual({ insertions: 0, deletions: 1 });
+      // a deleted file is still counted: git does not open what is not there
+      expect(s.stats?.['gone.txt']?.unstaged).toEqual({ insertions: 0, deletions: 2 });
+      // the staged side never opens working files, and never lost anything
+      expect(s.stats?.['staged.txt']?.staged).toEqual({ insertions: 1, deletions: 0 });
+    }
+
+    // Windows: another process holds `held.txt` the way `open` says — with no
+    // sharing (what Excel or a running program does), or shared but with its
+    // first bytes LOCKED, which lets an open succeed and fails the read.
+    it.runIf(process.platform === 'win32').each([
+      ['held open with no sharing', "$f=[System.IO.File]::Open('{file}','Open','Read','None')"],
+      [
+        'opened, but its first bytes locked',
+        "$f=[System.IO.File]::Open('{file}','Open','ReadWrite','ReadWrite'); $f.Lock(0, 4)",
+      ],
+    ])(
+      'a file another process has %s (real lock, Windows)',
+      async (_name, open) => {
+        const d = lockedRepo();
+        const target = path.join(d, 'held.txt').replace(/'/g, "''");
+        const holder = spawn(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            `${open.replace('{file}', target)}; [Console]::Out.WriteLine('locked'); [Console]::In.ReadLine() | Out-Null; $f.Close()`,
+          ],
+          { stdio: ['pipe', 'pipe', 'ignore'] }
+        );
+        const exited = new Promise<number | null>((resolve) => holder.once('exit', resolve));
+        holder.stdin.on('error', () => undefined);
+        try {
+          await new Promise<void>((resolve, reject) => {
+            holder.stdout.on('data', (b: Buffer) => {
+              if (b.toString().includes('locked')) resolve();
+            });
+            void exited.then((c) => reject(new Error(`the lock holder exited early (${String(c)})`)));
+          });
+          expectTheOthersCounted(await svc.status(d, undefined, true));
+        } finally {
+          holder.stdin.end('\n');
+          await exited;
+        }
+        // and once the lock goes, the file is counted again
+        const after = await svc.status(d, undefined, true);
+        expect(after.stats?.['held.txt']?.unstaged).toEqual({ insertions: 2, deletions: 1 });
+      },
+      30_000
+    );
+
+    // Root reads a chmod 000 file anyway; CI and Dan are ordinary users.
+    it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)(
+      'a file the user may not read (real chmod 000, POSIX)',
+      async () => {
+        const d = lockedRepo();
+        const file = path.join(d, 'held.txt');
+        fs.chmodSync(file, 0o000);
+        try {
+          expectTheOthersCounted(await svc.status(d, undefined, true));
+        } finally {
+          fs.chmodSync(file, 0o644);
+        }
+      }
+    );
+
+    /**
+     * A service whose whole-repository unstaged `--numstat` FAILS as a lock makes
+     * it fail, and whose every other git call is real — so the retry path runs
+     * on every platform, Linux CI included, and not only where a real lock can
+     * be taken. `retryFails` makes the retried reads fail too.
+     */
+    function failingNumstat(retryFails = false): {
+      svc: GitService;
+      numstats: () => string[][];
+    } {
+      type Run = (...a: unknown[]) => Promise<unknown>;
+      const proto = GitService.prototype as unknown as { run: Run };
+      const real = proto.run;
+      const s = new GitService();
+      const calls: string[][] = [];
+      vi.spyOn(s as unknown as { run: Run }, 'run').mockImplementation(function (
+        this: unknown,
+        ...a: unknown[]
+      ) {
+        const args = a[1] as string[];
+        if (args.includes('--numstat') && !args.includes('--cached')) {
+          calls.push(args);
+          const retried = args.includes('--');
+          if (!retried || retryFails) {
+            return Promise.resolve({ ok: false, out: '', err: 'fatal: cannot hash held.txt', failure: 'failed' });
+          }
+        }
+        return real.apply(s, a);
+      });
+      return { svc: s, numstats: () => calls };
+    }
+
+    /** `fs.promises.open` refused with EBUSY for `held.txt`, real for every other path. */
+    function heldIsBusy(): void {
+      const realOpen = fs.promises.open.bind(fs.promises);
+      vi.spyOn(fs.promises, 'open').mockImplementation(((file: fs.PathLike, ...rest: never[]) => {
+        if (String(file).endsWith('held.txt')) {
+          return Promise.reject(Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }));
+        }
+        return realOpen(file, ...rest);
+      }) as typeof fs.promises.open);
+    }
+
+    it('the retry names every changed file but the one that would not open (any platform)', async () => {
+      const d = lockedRepo();
+      heldIsBusy();
+      const { svc: s, numstats } = failingNumstat();
+      try {
+        expectTheOthersCounted(await s.status(d, undefined, true));
+        const retries = numstats().filter((a) => a.includes('--'));
+        expect(retries).toHaveLength(1);
+        const named = retries[0].slice(retries[0].indexOf('--') + 1);
+        expect(named.sort()).toEqual(['gone.txt', 'other.txt', 'sub/deep.txt']);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('a retried read that fails too costs the unstaged numbers, never the staged ones or the list', async () => {
+      const d = lockedRepo();
+      heldIsBusy();
+      const { svc: s } = failingNumstat(true);
+      try {
+        const st = await s.status(d, undefined, true);
+        expect(st.files.map((f) => f.path)).toContain('other.txt');
+        expect(st.stats?.['other.txt']).toBeUndefined();
+        expect(st.stats?.['staged.txt']?.staged).toEqual({ insertions: 1, deletions: 0 });
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it.runIf(process.platform !== 'win32')(
+      'a symlink is kept whatever it points at: git hashes the link, not its target (POSIX)',
+      async () => {
+        const d = lockedRepo();
+        fs.symlinkSync('held.txt', path.join(d, 'link.txt'));
+        sh(d, ['add', 'link.txt']);
+        sh(d, ['commit', '-m', 'link']);
+        fs.rmSync(path.join(d, 'link.txt'));
+        fs.symlinkSync('other.txt', path.join(d, 'link.txt'));
+        heldIsBusy();
+        const { svc: s, numstats } = failingNumstat();
+        try {
+          await s.status(d, undefined, true);
+          const retry = numstats().find((a) => a.includes('--')) ?? [];
+          expect(retry).toContain('link.txt');
+          expect(retry).not.toContain('held.txt');
+        } finally {
+          vi.restoreAllMocks();
+        }
+      }
+    );
+
+    it('nothing is retried when every file opens: the read failed for another reason', async () => {
+      // The damaged-object repository from the case above: the read fails, every
+      // file opens, so there is nothing to leave out and no second read.
+      const broken = tempDir('sb-git-numstat-broken-retry-');
+      sh(broken, ['init', '-b', 'main']);
+      sh(broken, ['config', 'user.email', 'test@test']);
+      sh(broken, ['config', 'user.name', 'test']);
+      fs.writeFileSync(path.join(broken, 'f.txt'), 'hello\n');
+      sh(broken, ['add', '.']);
+      sh(broken, ['commit', '-m', 'init']);
+      const blob = execFileSync('git', ['rev-parse', 'HEAD:f.txt'], { cwd: broken, encoding: 'utf8' }).trim();
+      const objectPath = path.join(broken, '.git', 'objects', blob.slice(0, 2), blob.slice(2));
+      fs.chmodSync(objectPath, 0o666);
+      fs.writeFileSync(objectPath, 'not a git object');
+      fs.writeFileSync(path.join(broken, 'f.txt'), 'changed\n');
+      const counting = new GitService();
+      const runs = vi.spyOn(counting as unknown as { run: (...a: unknown[]) => unknown }, 'run');
+      const s = await counting.status(broken, undefined, true);
+      expect(s.stats).toEqual({});
+      const numstatRuns = runs.mock.calls.filter(([, args]) => (args as string[]).includes('--numstat'));
+      expect(numstatRuns).toHaveLength(2); // the unstaged read and the staged one, once each
+      runs.mockRestore();
+    });
+  });
   // Real git in a child process, several times per case (#512).
 }, 60_000);
 

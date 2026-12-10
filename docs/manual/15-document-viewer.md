@@ -487,6 +487,10 @@ Good to know:
   command list and pick it, which grants access to that one file.
 - **"That file isn't there any more."** — it was deleted or renamed after you
   opened it.
+- **"That's a folder (or a pipe or device), not a file."** — the path names a
+  folder, or on Linux and macOS a named pipe, a socket or a device. switchboard
+  checks what the thing is before it reads anything, so a pipe can't leave it
+  waiting.
 - **The document looks like a wall of symbols** — you're in **Source** view.
   Click **Rendered**.
 - **A link did nothing when I clicked it** — links using anything other than

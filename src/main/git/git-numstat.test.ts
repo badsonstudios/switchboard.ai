@@ -5,7 +5,7 @@
 // the shapes its own changes happen to have, and the rename case below is the one
 // that matters most and is the one a hand-written fixture gets wrong.
 import { describe, it, expect } from 'vitest';
-import { mergeNumstats, numstatArgs, parseNumstat, type NumStat } from './git-numstat';
+import { mergeNumstats, numstatArgs, parseNumstat, pathspecBatches, type NumStat } from './git-numstat';
 
 /** `[add, del, path]` → the bytes git writes. */
 const rec = (add: string, del: string, path: string): string => `${add}\t${del}\t${path}\0`;
@@ -39,6 +39,34 @@ describe('numstatArgs', () => {
       // every key missed every row. Measured; see `numstatArgs`.
       expect(args).toContain('--relative');
     }
+  });
+
+  it('names no paths unless asked, and asked, names them after `--` as plain paths (#1757)', () => {
+    expect(numstatArgs('unstaged')).not.toContain('--');
+    const args = numstatArgs('unstaged', ['a.txt', 'file[1].txt', '-odd.txt']);
+    // plain names, not `:(exclude)` magic: the guard's `--literal-pathspecs`
+    // turns magic off, so an exclude would be a path nobody has
+    expect(args.slice(args.indexOf('--'))).toEqual(['--', 'a.txt', 'file[1].txt', '-odd.txt']);
+    expect(args.some((a) => a.startsWith(':('))).toBe(false);
+  });
+});
+
+describe('pathspecBatches (#1757)', () => {
+  it('keeps every path, in order, and each batch under the budget', () => {
+    const paths = Array.from({ length: 50 }, (_, i) => `dir/file-${i}.txt`);
+    const batches = pathspecBatches(paths, 100);
+    expect(batches.flat()).toEqual(paths);
+    expect(batches.length).toBeGreaterThan(1);
+    for (const b of batches) expect(b.reduce((n, p) => n + p.length + 3, 0)).toBeLessThanOrEqual(100);
+  });
+
+  it('a path longer than the whole budget goes alone, not missing', () => {
+    const long = 'x'.repeat(300);
+    expect(pathspecBatches(['a', long, 'b'], 100)).toEqual([['a'], [long], ['b']]);
+  });
+
+  it('nothing in, nothing out', () => {
+    expect(pathspecBatches([], 100)).toEqual([]);
   });
 });
 

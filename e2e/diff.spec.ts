@@ -458,13 +458,20 @@ test.describe('Changes tab (Monaco diff pane)', () => {
       // no editor, so no struck-out lines; and no button to hand it to the shell
       await expect(diffEditor(w)).toBeHidden();
       await expect(w.getByTestId('diff-skip-open')).toHaveCount(0);
+
+      // #1757: a status read WHILE it is locked. git's `--numstat` cannot read
+      // it and used to fail for the whole repository, so every row lost its
+      // numbers; now only the locked file's go.
+      await w.getByTestId('scm-refresh').first().click();
+      const stat = (file: string) => w.locator(`.scm-row[data-path="${file}"] .scm-row-stat`);
+      await expect(stat(HELD)).toHaveText('', { timeout: 15_000 });
+      await expect(stat(FILE)).toContainText('+', { timeout: 15_000 });
     } finally {
       await release();
     }
 
-    // readable again: the next click draws the real diff, not a deletion
-    await w.getByText(FILE, { exact: true }).click();
-    await expect(diffEditor(w)).toContainText("'howdy'", { timeout: 15_000 });
+    // #1757: readable again, and a click on the SAME row — still selected —
+    // reloads it. It used to keep the notice until another file was clicked.
     await w.getByText(HELD, { exact: true }).click();
     await expect(diffEditor(w)).toContainText('three', { timeout: 15_000 });
     await expect(w.getByTestId('diff-skip-notice')).toHaveCount(0);

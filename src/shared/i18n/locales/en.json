@@ -1252,7 +1252,7 @@
       "invalid-path": "That doesn't look like a file path.",
       "out-of-scope": "switchboard.ai only opens files inside a session's folder, or files you picked yourself.",
       "not-found": "That file isn't there any more.",
-      "not-a-file": "That's a folder, not a file.",
+      "not-a-file": "That's a folder (or a pipe or device), not a file.",
       "unreadable": "That file couldn't be read."
     }
   },

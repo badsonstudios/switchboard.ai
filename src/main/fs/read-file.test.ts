@@ -3,9 +3,10 @@
 // The done-when this file owns: "an over-cap file returns truncated-with-a-flag
 // rather than hanging the bridge". Every file here is made under a tracked temp
 // directory; nothing is read from or written to anywhere else.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import { tempDir } from '../../test-temp-dirs';
 import { MAX_FILE_READ_BYTES } from '../../shared/ipc/fs';
 import { readCappedText, sniffEncoding, decodeText, SNIFF_BYTES } from './read-file';
@@ -107,6 +108,41 @@ describe('readCappedText', () => {
     fs.mkdirSync(sub, { recursive: true });
     expect(await readCappedText(sub)).toEqual({ ok: false, reason: 'not-a-file' });
   });
+
+  it('says unreadable for a file another program has locked (EBUSY)', async () => {
+    const p = write('locked.md', '# held');
+    const real = fs.promises.open.bind(fs.promises);
+    const spy = vi.spyOn(fs.promises, 'open').mockImplementation(((file: fs.PathLike, ...rest: never[]) => {
+      if (String(file) === p) {
+        return Promise.reject(Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }));
+      }
+      return real(file, ...rest);
+    }) as typeof fs.promises.open);
+    try {
+      expect(await readCappedText(p)).toEqual({ ok: false, reason: 'unreadable' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  // #1757: this used to open with a plain 'r', and a plain open of a FIFO on
+  // Linux or macOS waits for a writer — here, until the test timed out. It is
+  // refused from the path's stat now, with no open at all.
+  it.runIf(process.platform !== 'win32')(
+    'says not-a-file for a named pipe, at once and without opening it (POSIX)',
+    async () => {
+      const fifo = path.join(DIR, 'feed.md');
+      execFileSync('mkfifo', [fifo]);
+      const opened = vi.spyOn(fs.promises, 'open');
+      try {
+        expect(await readCappedText(fifo)).toEqual({ ok: false, reason: 'not-a-file' });
+        expect(opened).not.toHaveBeenCalled();
+      } finally {
+        opened.mockRestore();
+      }
+    },
+    10_000
+  );
 
   it('the shipped cap is the shared constant, so the renderer can name it', async () => {
     const r = await readCappedText(write('tiny.md', 'x'));
