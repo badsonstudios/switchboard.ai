@@ -102,6 +102,22 @@ export interface ConversationRow {
   pinned?: true;
   /** when it was pinned (epoch ms), so the Pinned section keeps its order */
   pinnedAt?: number;
+  /**
+   * Listed ONLY because it is pinned (issue 1748): found past the newest rows
+   * the answer counts, or filed under another folder (`filedElsewhere`). The
+   * picker's "Showing the N most recent" counts the rows WITHOUT this mark, so
+   * the sentence stays true however old the pins are.
+   */
+  pinnedExtra?: true;
+  /**
+   * Pinned in the folder the list is about, but the CLI has since filed it
+   * under ANOTHER folder (issue 1748): its agent moved into a worktree, and
+   * the CLI moves the transcript with it. Listed here because a pin is a
+   * promise that the row stays where the user put it; `folder` says where it
+   * lives now, and the row says so. Only in the folder scope: All projects
+   * lists it once, under its own folder.
+   */
+  filedElsewhere?: true;
 }
 
 /**
@@ -154,6 +170,15 @@ export type ConversationHistory =
        * than the limit truncates too, which `history.test.ts` pins.
        */
       truncated: boolean;
+      /**
+       * Some project directories were not read at all (issue 1748): the
+       * all-projects scan skips a directory it cannot list or one past
+       * `MAX_LISTED_CONVERSATIONS`, and stops at `MAX_HISTORY_DIRS`. Distinct
+       * from `truncated`, which is also set when everything was read and there
+       * were simply more rows than the cap: only this one may say "some
+       * projects were skipped". Absent when none were.
+       */
+      projectsSkipped?: true;
     }
   | { status: 'unknown'; reason: string };
 
@@ -171,6 +196,10 @@ export interface ConversationHistoryRequest {
  * How many distinct folders one history answer checks for `folderGone`
  * (#1643): one stat each, and the list is capped at `MAX_HISTORY_ROWS` rows
  * anyway, so this is the same bound said for the stats.
+ *
+ * PINNED ROWS' FOLDERS ARE CHECKED ON TOP OF THIS (issue 1748): a pinned row
+ * found past the cap is listed last, so in a list spanning more folders than
+ * this its folder was never checked. They are bounded by the pins themselves.
  */
 export const MAX_GONE_CHECKS = 300;
 

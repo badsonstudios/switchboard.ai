@@ -15,7 +15,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { clearHistoryCache, listHistory, MAX_HISTORY_DIRS } from './history';
+import { clearHistoryCache, listHistory, MAX_HISTORY_DIRS, pinnedRowsElsewhere } from './history';
 import { buildLabelPrompt, LABEL_PROMPT_OPENING } from '../sessions/ai-label';
 import { slugForCwd, MAX_LISTED_CONVERSATIONS } from './paths';
 import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
@@ -414,6 +414,8 @@ describe('listHistory — one folder', () => {
     const a = ok(listHistory({ scope: 'folder', folder: 'C:/work/app', limit: 1 }, deps()));
     expect(a.rows.map((r) => r.nativeId)).toEqual(['new']);
     expect(a.truncated).toBe(true);
+    // ...but one folder cut short skipped no projects (issue 1748)
+    expect(a.projectsSkipped).toBeUndefined();
   });
 });
 
@@ -449,6 +451,8 @@ describe('listHistory — every project', () => {
     const a = ok(listHistory({ scope: 'all' }, deps()));
     expect(a.rows.map((r) => r.nativeId)).toEqual(['small']);
     expect(a.truncated).toBe(true);
+    // projects really were skipped, so the picker may say so (issue 1748)
+    expect(a.projectsSkipped).toBe(true);
     // The cap must SKIP the directory, not merely report it. Without this, an
     // `everyProject` that kept `truncated = true` and lost its `continue` is
     // green: the entries it then scans are all absent, so the rows come out the
@@ -708,5 +712,90 @@ describe('pinned conversations past the cap are bounded too (issue 1657)', () =>
     const a = ok(listHistory({ scope: 'folder', folder: 'C:/work/app', limit: 2 }, deps({ pinned: pins })));
     expect(a.rows.filter((r) => r.pinned)).toHaveLength(2);
     expect(a.rows).toHaveLength(4);
+  });
+});
+
+// Issue 1748: what the picker's sentence counts, and pins the CLI moved
+describe('rows listed only because they are pinned (issue 1748)', () => {
+  it('a pinned row past the cap is marked `pinnedExtra`; one among the newest is not', () => {
+    seed('C:/work/app', 'ancient', [...preamble, titleLine('old thread')], { mtimeMs: 1_000 });
+    seed('C:/work/app', 'recent-pin', [...preamble, titleLine('pinned and new')], { mtimeMs: 9_000_010 });
+    for (let i = 0; i < 3; i += 1) {
+      seed('C:/work/app', `new-${i}`, [...preamble, titleLine(`new ${i}`)], { mtimeMs: 9_000_000 + i });
+    }
+    const a = ok(
+      listHistory(
+        { scope: 'folder', folder: 'C:/work/app', limit: 2 },
+        deps({ pinned: new Map([['ancient', 1], ['recent-pin', 2]]) })
+      )
+    );
+    expect(a.rows.map((r) => [r.nativeId, r.pinnedExtra])).toEqual([
+      ['recent-pin', undefined],
+      ['new-2', undefined],
+      ['ancient', true],
+    ]);
+    // what "Showing the N most recent" counts: the newest two, not three
+    expect(a.rows.filter((r) => !r.pinnedExtra)).toHaveLength(2);
+    expect('pinnedExtra' in a.rows[0]).toBe(false);
+  });
+
+  it('marks them in the every-project scope too', () => {
+    seed('C:/work/app', 'old', [userLine('C:/work/app', 'old work')], { mtimeMs: 1_000 });
+    seed('C:/work/other', 'new', [userLine('C:/work/other', 'new work')], { mtimeMs: 9_000_000 });
+    const a = ok(listHistory({ scope: 'all', limit: 1 }, deps({ pinned: new Map([['old', 1]]) })));
+    expect(a.rows.map((r) => [r.nativeId, r.pinnedExtra])).toEqual([
+      ['new', undefined],
+      ['old', true],
+    ]);
+  });
+});
+
+describe('pinnedRowsElsewhere: a pin the CLI moved into a worktree (issue 1748)', () => {
+  const app = 'C:/work/app';
+  const wt = 'C:/work/app/.claude/worktrees/probe';
+  /** a conversation that began in `app` and was re-filed under the worktree */
+  const moved = (id: string, mtimeMs = 5_000) => ({
+    nativeId: id,
+    mtimeMs,
+    file: seed(
+      wt,
+      id,
+      [...preamble, userLine(app, 'begun in the app'), titleLine('moved thread'), { type: 'relocated', relocatedCwd: wt }, userLine(wt, 'now here')],
+      { mtimeMs }
+    ),
+  });
+
+  it('describes it under the folder it lives in now, pinned, extra, and filed elsewhere', () => {
+    const f = moved('m1');
+    const rows = pinnedRowsElsewhere(app, [f], deps({ pinned: new Map([['m1', 7]]) }));
+    expect(rows).toEqual([
+      expect.objectContaining({
+        nativeId: 'm1',
+        folder: wt,
+        description: 'moved thread',
+        pinned: true,
+        pinnedAt: 7,
+        pinnedExtra: true,
+        filedElsewhere: true,
+        lastActiveMs: 5_000,
+      }),
+    ]);
+  });
+
+  it('only pins: a file it was handed that is not pinned is not a row', () => {
+    const f = moved('m1');
+    expect(pinnedRowsElsewhere(app, [f], deps({ pinned: new Map() }))).toEqual([]);
+  });
+
+  it('a file in the folder’s OWN directory is left alone: the list already decided about it', () => {
+    const file = seed(app, 'own', [...preamble, userLine(app, 'mine'), titleLine('mine')]);
+    const rows = pinnedRowsElsewhere(app, [{ nativeId: 'own', file, mtimeMs: 1 }], deps({ pinned: new Map([['own', 1]]) }));
+    expect(rows).toEqual([]);
+  });
+
+  it('carries the asking card’s marks, like any other row', () => {
+    const f = moved('m1');
+    const rows = pinnedRowsElsewhere(app, [f], deps({ pinned: new Map([['m1', 1]]), claimed: () => ['m1'] }));
+    expect(rows[0].claimed).toBe(true);
   });
 });

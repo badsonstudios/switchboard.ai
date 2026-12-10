@@ -491,8 +491,11 @@ export function SessionHistoryDialog(props: {
       const to = orderHistoryRows(back, now.query).rows.findIndex((r) => r.nativeId === keep);
       if (to >= 0) setSelected(to);
     };
+    // A row pinned here and since filed under a worktree (issue 1748) is
+    // pinned back under THIS folder, so it stays in the list it was pinned in.
+    const pinFolder = row.filedElsewhere && scope === 'folder' ? props.folder : row.folder;
     void window.switchboard.transcripts
-      .pin({ folder: row.folder, nativeId: row.nativeId, pinned: want !== null })
+      .pin({ folder: pinFolder, nativeId: row.nativeId, pinned: want !== null })
       .then((ok) => {
         if (ok !== true) putBack();
       })
@@ -624,10 +627,18 @@ export function SessionHistoryDialog(props: {
         {/* The folder earns its place only once the list spans more
             than one (§5.33) — in folder scope every row would carry
             the same path. */}
-        {scope === 'all' && (
+        {scope === 'all' ? (
           <span data-history-folder style={{ marginInlineStart: 8, fontSize: 10.5, color: 'var(--muted)' }}>
             {row.folder}
           </span>
+        ) : (
+          // ...or once a pinned row lives somewhere else (issue 1748): the CLI
+          // moved it into a worktree, and the row says where it is now.
+          row.filedElsewhere && (
+            <span data-history-folder style={{ marginInlineStart: 8, fontSize: 10.5, color: 'var(--muted)' }}>
+              {t('sessionHistory.filedElsewhere', { folder: row.folder })}
+            </span>
+          )
         )}
       </span>
       {/* #1643: the folder it ran in is gone; picking it asks where to reopen it */}
@@ -1011,10 +1022,16 @@ export function SessionHistoryDialog(props: {
           {!loading && rows.slice(pinnedCount).map((row, j) => renderRow(row, pinnedCount + j))}
           {/* Not a refusal: we looked, and this is the newest slice of what is
               there. Said so the user knows the list has an end rather than
-              wondering why an old conversation is missing. */}
+              wondering why an old conversation is missing. The count leaves
+              out rows listed only because they are pinned (issue 1748): they
+              are not among the most recent, and counting them made the
+              sentence read high. "Some projects were skipped" only when main
+              says projects were. */}
           {!loading && answer?.status === 'ok' && answer.truncated && (
             <div data-history-truncated style={{ padding: '8px 14px', color: 'var(--muted)', fontSize: 11 }}>
-              {t('sessionHistory.truncated', { count: answer.rows.length })}
+              {t(answer.projectsSkipped ? 'sessionHistory.truncatedSkipped' : 'sessionHistory.truncated', {
+                count: answer.rows.filter((r) => !r.pinnedExtra).length,
+              })}
             </div>
           )}
         </div>

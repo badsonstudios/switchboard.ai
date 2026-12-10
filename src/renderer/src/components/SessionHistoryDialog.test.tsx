@@ -1230,3 +1230,88 @@ describe('pinned conversations (issue 1657)', () => {
     expect(host.querySelector('[data-testid="history-row-menu"]')?.closest('[data-no-maximize]')).not.toBeNull();
   });
 });
+
+// Issue 1748: the sentence under the list is true, and a pin the CLI moved says where it lives
+describe('what the list says about itself (issue 1748)', () => {
+  const truncatedLine = (): string => host.querySelector('[data-history-truncated]')?.textContent ?? '';
+
+  it('the count leaves out rows listed only because they are pinned', async () => {
+    answer = {
+      status: 'ok',
+      truncated: true,
+      rows: [
+        row({ nativeId: 'a' }),
+        row({ nativeId: 'b', pinned: true, pinnedAt: 1 }),
+        row({ nativeId: 'old', pinned: true, pinnedAt: 2, pinnedExtra: true }),
+      ],
+    } satisfies ConversationHistory;
+    await mount();
+    expect(rows()).toHaveLength(3);
+    expect(truncatedLine()).toBe('Showing the 2 most recent.');
+  });
+
+  it('says projects were skipped only when main says they were', async () => {
+    answer = { status: 'ok', truncated: true, projectsSkipped: true, rows: [row()] } satisfies ConversationHistory;
+    await mount();
+    expect(truncatedLine()).toBe('Showing the 1 most recent. Some projects were skipped.');
+  });
+
+  it('a pinned row filed under another folder says where it is now; the others say nothing', async () => {
+    answer = {
+      status: 'ok',
+      truncated: false,
+      rows: [
+        row({ nativeId: 'here' }),
+        row({
+          nativeId: 'moved',
+          folder: 'C:/work/app/.claude/worktrees/probe',
+          pinned: true,
+          pinnedAt: 1,
+          pinnedExtra: true,
+          filedElsewhere: true,
+        }),
+      ],
+    } satisfies ConversationHistory;
+    await mount();
+    const folders = Array.from(host.querySelectorAll('[data-history-folder]'));
+    expect(folders.map((f) => f.textContent)).toEqual(['now in C:/work/app/.claude/worktrees/probe']);
+    expect(host.querySelector('[data-history-row="moved"] [data-history-folder]')).not.toBeNull();
+  });
+
+  it('pinning such a row again pins it under the folder the list is about', async () => {
+    Element.prototype.scrollIntoView = (): void => {};
+    const pinCalls: Array<{ folder: string; nativeId: string; pinned: boolean }> = [];
+    const bridge = (window as unknown as { switchboard: { transcripts: Record<string, unknown> } }).switchboard;
+    bridge.transcripts.pin = (req: { folder: string; nativeId: string; pinned: boolean }) => {
+      pinCalls.push(req);
+      return Promise.resolve(true);
+    };
+    try {
+      answer = {
+        status: 'ok',
+        truncated: false,
+        rows: [
+          row({
+            nativeId: 'moved',
+            folder: 'C:/work/app/.claude/worktrees/probe',
+            pinned: true,
+            pinnedAt: 1,
+            pinnedExtra: true,
+            filedElsewhere: true,
+          }),
+        ],
+      } satisfies ConversationHistory;
+      await mount();
+      const pin = (): Element | null => host.querySelector('[data-history-pin="moved"]');
+      await click(pin());
+      await click(pin());
+      expect(pinCalls).toEqual([
+        // an unpin takes it out of every folder, whichever is named
+        { folder: 'C:/work/app', nativeId: 'moved', pinned: false },
+        { folder: 'C:/work/app', nativeId: 'moved', pinned: true },
+      ]);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+});

@@ -11,6 +11,7 @@ import { pathKey } from '../../shared/projects';
 import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 import { registerSessionIpc, SessionIpcDeps } from './ipc';
 import { MAX_PROMPT_CHARS } from '../../shared/prompt-attachments';
+import { MAX_GONE_CHECKS, MAX_HISTORY_ROWS } from '../../shared/session-history';
 import { ProviderCapabilities } from '../extensibility/contributions';
 import { PersistedSession } from '../workspace/store';
 import { SessionIdentity } from './session-manager';
@@ -1116,16 +1117,106 @@ describe('session history (P2-E20-01, §5.33)', () => {
       expect(pins.list().map((p) => p.nativeId)).toEqual(['conv-a']);
     });
 
-    it('a pinned conversation filed under ANOTHER folder is not listed here, and not dropped', async () => {
+    it('a pinned conversation filed under ANOTHER folder is listed here, once, and not dropped (issue 1748)', async () => {
       // the CLI re-files a conversation when its agent enters a worktree
-      seedConversation('moved', path.join(folder, 'elsewhere'));
+      const wt = path.join(folder, '.claude', 'worktrees', 'probe');
+      fs.mkdirSync(wt, { recursive: true });
+      const dir = path.join(projects, slugForCwd(wt).toLowerCase());
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'moved.jsonl'),
+        [
+          { type: 'user', isSidechain: false, cwd: folder, message: { role: 'user', content: 'start here' }, uuid: 'u1' },
+          { type: 'ai-title', aiTitle: 'Went into a worktree', sessionId: 'moved' },
+          { type: 'relocated', relocatedCwd: wt },
+          { type: 'user', isSidechain: false, cwd: wt, message: { role: 'user', content: 'in the worktree' }, uuid: 'u2' },
+        ]
+          .map((l) => JSON.stringify(l))
+          .join('\n') + '\n'
+      );
+      seedConversation('conv-a', folder);
       const pins = memoryPins([{ folder, nativeId: 'moved', pinnedAt: 1 }]);
       const h = harness(caps(), folder, { conversationPins: pins });
-      await h.call('transcripts:history', { scope: 'folder', folder });
+      type Moved = {
+        status: string;
+        rows: {
+          nativeId: string;
+          folder: string;
+          pinned?: true;
+          pinnedExtra?: true;
+          filedElsewhere?: true;
+          folderGone?: true;
+        }[];
+      };
+      const a = (await h.call('transcripts:history', { scope: 'folder', folder })) as Moved;
+      expect(a.rows.map((r) => r.nativeId)).toEqual(['conv-a', 'moved']);
+      expect(a.rows[1]).toMatchObject({ folder: wt, pinned: true, pinnedExtra: true, filedElsewhere: true });
+      // the worktree is there, so it is not a removed folder
+      expect(a.rows[1].folderGone).toBeUndefined();
+      expect(a.rows[0].pinnedExtra).toBeUndefined();
+      // ...and All projects lists it ONCE, under where it lives, as before
+      const all = (await h.call('transcripts:history', { scope: 'all' })) as Moved;
+      expect(all.rows.filter((r) => r.nativeId === 'moved')).toEqual([
+        expect.objectContaining({ folder: wt, pinned: true }),
+      ]);
+      expect(all.rows.find((r) => r.nativeId === 'moved')?.filedElsewhere).toBeUndefined();
       // give the after-answer check every chance to (wrongly) drop it
       await new Promise((r) => setTimeout(r, 50));
       expect(pins.dropped).toEqual([]);
+      // the next opening checks the file it was found in, not every project directory
+      const readdir = vi.spyOn(fs.promises, 'readdir');
+      try {
+        const again = (await h.call('transcripts:history', { scope: 'folder', folder })) as Moved;
+        expect(again.rows.map((r) => r.nativeId)).toEqual(['conv-a', 'moved']);
+        expect(readdir.mock.calls.filter(([p]) => String(p) === projects)).toEqual([]);
+      } finally {
+        readdir.mockRestore();
+      }
     });
+
+    it('a pin with no transcript anywhere is not listed, and goes quietly (issue 1748)', async () => {
+      // the file is nowhere: nothing to list, and the pin goes quietly
+      seedConversation('conv-a', folder);
+      const pins = memoryPins([{ folder, nativeId: 'nowhere', pinnedAt: 1 }]);
+      const h = harness(caps(), folder, { conversationPins: pins });
+      const a = (await h.call('transcripts:history', { scope: 'folder', folder })) as Rows;
+      expect(a.rows.map((r) => r.nativeId)).toEqual(['conv-a']);
+      await vi.waitFor(() => expect(pins.dropped).toEqual(['nowhere']));
+    });
+
+    it('a pin the list left out on purpose (#1487 sibling) does not come back through the lookup (issue 1748)', async () => {
+      // `my_app` and `my-app` share one transcript directory; a row that SAYS it
+      // ran in the sibling is not this folder's, pinned or not
+      const mine = path.join(folder, 'my_app');
+      const sibling = path.join(folder, 'my-app');
+      seedConversation('conv-a', mine);
+      seedConversation('sib-one', sibling);
+      const pins = memoryPins([{ folder: mine, nativeId: 'sib-one', pinnedAt: 1 }]);
+      const h = harness(caps(), folder, { conversationPins: pins });
+      const a = (await h.call('transcripts:history', { scope: 'folder', folder: mine })) as Rows;
+      expect(a.rows.map((r) => r.nativeId)).toEqual(['conv-a']);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(pins.dropped).toEqual([]);
+    });
+
+    it('a lookup that runs past the budget costs the moved rows, never the list (issue 1748)', async () => {
+      seedConversation('conv-a', folder);
+      const pins = memoryPins([{ folder, nativeId: 'somewhere', pinnedAt: 1 }]);
+      const h = harness(caps(), folder, { conversationPins: pins });
+      // the sweep's directory listing never answers
+      const readdir = vi.spyOn(fs.promises, 'readdir').mockReturnValue(new Promise(() => {}) as never);
+      try {
+        const started = Date.now();
+        const a = (await h.call('transcripts:history', { scope: 'folder', folder })) as Rows;
+        expect(a.status).toBe('ok');
+        expect(a.rows.map((r) => r.nativeId)).toEqual(['conv-a']);
+        // one budget (1.5 s), not open-ended
+        expect(Date.now() - started).toBeLessThan(4_000);
+        expect(pins.dropped).toEqual([]);
+      } finally {
+        readdir.mockRestore();
+      }
+    }, 10_000);
 
     it('a store that throws costs the Pinned marks, never the list (P6)', async () => {
       seedConversation('conv-a', folder);
@@ -7359,6 +7450,65 @@ describe('reopening a conversation whose folder is gone (#1643)', () => {
       h.call('sessions:create', { cardId: 'card-1', folder: main, title: 't', resumeConversationId: ID, filedUnder: gone })
     ).toBeNull();
     expect(h.created).toHaveLength(0);
+  });
+
+  // Issue 1748: a pinned row's folder is checked however many folders the
+  // list spans. A pin found past the row cap is listed LAST, and the check used
+  // to take the first `MAX_GONE_CHECKS` folders in row order.
+  it('a pinned row past the cap is checked for a removed folder, past MAX_GONE_CHECKS folders (issue 1748)', async () => {
+    for (let i = 0; i < MAX_GONE_CHECKS + 5; i += 1) {
+      const id = `recent-${i}`;
+      const cwd = path.join(main, `f${i}`);
+      seed(id, cwd);
+      const file = path.join(projects, slugForCwd(cwd).toLowerCase(), `${id}.jsonl`);
+      const at = new Date(2_000_000_000_000 - i * 1_000);
+      fs.utimesSync(file, at, at);
+    }
+    seed(ID, gone);
+    const old = new Date(1_000_000_000_000);
+    fs.utimesSync(path.join(projects, slugForCwd(gone).toLowerCase(), `${ID}.jsonl`), old, old);
+    const h = harness(caps(), main, {
+      reopenFolderFor: (f) => (f === gone ? main : undefined),
+      conversationPins: { list: () => [{ nativeId: ID, pinnedAt: 1 }], set: () => true, drop: () => 0 },
+    });
+    const a = (await h.call('transcripts:history', { scope: 'all' })) as {
+      rows: Array<{ nativeId: string; pinnedExtra?: true; folderGone?: boolean; reopenIn?: string }>;
+    };
+    expect(new Set(a.rows.filter((r) => !r.pinnedExtra).map((r) => r.nativeId)).size).toBe(MAX_HISTORY_ROWS);
+    expect(a.rows.at(-1)).toMatchObject({ nativeId: ID, pinnedExtra: true, folderGone: true, reopenIn: main });
+  }, 20_000); // 305 transcripts in 306 folders: heavier than most
+
+  // Issue 1748: pinned in the main folder, then the agent moved into a worktree
+  // that was later removed. The main folder's list still shows it, says where
+  // it lives, and marks that folder gone.
+  it('a pin moved into a removed worktree shows in the folder it was pinned in, marked gone (issue 1748)', async () => {
+    const dir = path.join(projects, slugForCwd(gone).toLowerCase());
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, `${ID}.jsonl`),
+      [
+        { type: 'user', isSidechain: false, cwd: main, message: { role: 'user', content: 'start in main' }, uuid: 'u1' },
+        { type: 'ai-title', aiTitle: 'Moved into the worktree', sessionId: ID },
+        { type: 'relocated', relocatedCwd: gone },
+        { type: 'user', isSidechain: false, cwd: gone, message: { role: 'user', content: 'in the worktree' }, uuid: 'u2' },
+      ]
+        .map((l) => JSON.stringify(l))
+        .join('\n') + '\n'
+    );
+    const h = harness(caps(), main, {
+      reopenFolderFor: (f) => (f === gone ? main : undefined),
+      conversationPins: {
+        list: (f?: string) => (f === undefined || f === main ? [{ nativeId: ID, pinnedAt: 1 }] : []),
+        set: () => true,
+        drop: () => 0,
+      },
+    });
+    const a = (await h.call('transcripts:history', { scope: 'folder', folder: main })) as {
+      rows: Array<{ nativeId: string; folder: string; filedElsewhere?: true; folderGone?: boolean; reopenIn?: string }>;
+    };
+    expect(a.rows).toEqual([
+      expect.objectContaining({ nativeId: ID, folder: gone, filedElsewhere: true, folderGone: true, reopenIn: main }),
+    ]);
   });
 
   // #1647: the conversation STARTED in the main folder, the agent moved into
