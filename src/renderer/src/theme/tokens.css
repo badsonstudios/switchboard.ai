@@ -1856,6 +1856,137 @@ mark[data-feed-match-current] {
   margin-inline-start: 0;
 }
 
+/* ---- Worktree boxes inside a project card (issues 1730, 1725) --------------
+ *
+ * Each worktree is a box of its own inside the project card, "boxes inside a
+ * box": a frame, a small inset and gap, and a faint header band that holds the
+ * fold chevron, the branch, its tags and buttons. LIGHTER THAN THE CARD, so
+ * the nesting reads: the card's frame is `--group-frame` with a 3px edge in
+ * the project's colour; a box's is that frame blended halfway into the card.
+ * The box's own start edge tells worktrees apart at a glance: the primary
+ * checkout's is the project's colour (`--p`, set on the card), the others a
+ * muted grey.
+ *
+ * The rules just below are the baseline (Classic's look, and every style's
+ * starting point). The rest follow the group style on the rail's <nav>, each
+ * a quieter echo of how that style draws a group. The project card itself is
+ * the same in every style; only the boxes inside it follow the setting.
+ *
+ * As with the groups: no `overflow` on a box (#295, sticky pins), and the box
+ * names its surface `--rail-surface` so a pinned block inside it paints it.
+ * A worktree being built (`[data-worktree-job]`) gets the same box. */
+[data-project-body] {
+  padding: 5px;
+}
+[data-project-body] > * + * {
+  margin-block-start: 5px;
+}
+:is([data-project-worktree], [data-worktree-job]) {
+  --wt-frame: color-mix(in srgb, var(--group-frame) 55%, var(--rail-card));
+  --wt-band: color-mix(in srgb, var(--muted) 9%, var(--rail-card));
+  --wt-edge: color-mix(in srgb, var(--muted) 55%, var(--rail-card));
+  --rail-surface: var(--rail-card);
+  background: var(--rail-surface);
+  border: 1px solid var(--wt-frame);
+  border-inline-start: 3px solid var(--wt-edge);
+  border-radius: 6px;
+}
+[data-worktree-kind='primary'] {
+  --wt-edge: var(--p);
+}
+[data-worktree-head] {
+  background: var(--wt-band);
+  border-block-end: 1px solid var(--wt-frame);
+  border-start-start-radius: 3px;
+  border-start-end-radius: 5px;
+  user-select: none;
+}
+/* folded: the band is all there is, so it rounds all four corners */
+[data-project-worktree][data-collapsed='true'] > [data-worktree-head] {
+  border-block-end-width: 0;
+  border-end-start-radius: 3px;
+  border-end-end-radius: 5px;
+}
+[data-worktree-line] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 3px;
+  padding-inline: 4px 5px;
+  font-size: 11px;
+}
+/* what a folded box hides, on a line of its own under the branch */
+[data-worktree-folded-line] {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  padding-block: 0 3px;
+  padding-inline: 20px 5px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+[data-worktree-rows] {
+  padding: 2px 3px 3px;
+}
+
+/* 1 · Frame, 3 · Solid header, 4 · Folder tab, 7 · Two outlines: the group is
+ * outlined in its colour, so the box is outlined in a tint of the project's
+ * and its band takes a little of it. Solid's band is the strongest of them
+ * (14%, the ceiling the group header measured for every status ink). */
+:is([data-group-style='frame'], [data-group-style='solid'], [data-group-style='folder'], [data-group-style='outlines']) :is([data-project-worktree], [data-worktree-job]) {
+  --wt-frame: color-mix(in srgb, var(--p) 45%, var(--rail-card));
+  --wt-band: color-mix(in srgb, var(--p) 8%, var(--rail-card));
+}
+[data-group-style='solid'] :is([data-project-worktree], [data-worktree-job]) {
+  --wt-band: color-mix(in srgb, var(--p) 14%, var(--rail-card));
+}
+[data-group-style='outlines'] :is([data-project-worktree], [data-worktree-job]) {
+  border-radius: 8px;
+}
+
+/* 2 · Colour spine: no outline, the start edge does the work */
+[data-group-style='spine'] :is([data-project-worktree], [data-worktree-job]) {
+  --wt-band: transparent;
+  border-block-width: 0;
+  border-inline-end-width: 0;
+  border-start-start-radius: 2px;
+  border-end-start-radius: 2px;
+}
+[data-group-style='spine'] [data-worktree-head] {
+  border-block-end-width: 0;
+}
+
+/* 5 · Tree: no boxes, the sessions hang off a guide line */
+[data-group-style='tree'] :is([data-project-worktree], [data-worktree-job]) {
+  --wt-band: transparent;
+  border-block-width: 0;
+  border-inline-end-width: 0;
+  border-inline-start-width: 2px;
+  border-radius: 0;
+}
+[data-group-style='tree'] [data-worktree-head] {
+  border-block-end-width: 0;
+}
+
+/* 6 · Wells: each box a shallow tray */
+[data-group-style='wells'] :is([data-project-worktree], [data-worktree-job]) {
+  --rail-surface: var(--rail-well);
+  --wt-band: transparent;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+:root[data-color-scheme='light'] [data-group-style='wells'] :is([data-project-worktree], [data-worktree-job]) {
+  box-shadow: inset 0 1px 3px rgba(20, 30, 50, 0.1);
+}
+[data-group-style='wells'] [data-worktree-head] {
+  border-block-end-width: 0;
+}
+
+/* 8 · Heading bar: the band underlined in a tint of the project's colour */
+[data-group-style='heading'] [data-worktree-head] {
+  border-block-end-width: 0;
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--p) 60%, var(--rail-card));
+}
+
 /* ---- Events drawer rows (§5.12, #268) --------------------------------------
  *
  * A row you have already dealt with — kind `ready` — is the log tail rather
@@ -2761,10 +2892,10 @@ mark[data-feed-match-current] {
   0%, 100% { opacity: 0.2; }
   50% { opacity: 1; }
 }
-:is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-needs-approval='true'] {
+:is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head, [data-project-header], [data-worktree-head])[data-needs-approval='true'] {
   position: relative;
 }
-:is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-needs-approval='true']::after {
+:is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head, [data-project-header], [data-worktree-head])[data-needs-approval='true']::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -2773,17 +2904,17 @@ mark[data-feed-match-current] {
   box-shadow: inset 0 0 0 2px var(--status-needs-permission);
   animation: sb-approval-pulse 1.8s ease-in-out infinite;
 }
-:is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-needs-approval='true'][data-approval-urgent='true']::after {
+:is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head, [data-project-header], [data-worktree-head])[data-needs-approval='true'][data-approval-urgent='true']::after {
   animation-duration: 1s;
 }
 /* LESS MOTION: the same prominence, standing still. The loudest frame of the
  * pulse, held. The last minute cannot quicken, so its ring thickens. */
 @media (prefers-reduced-motion: reduce) {
-  :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-needs-approval='true']::after {
+  :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head, [data-project-header], [data-worktree-head])[data-needs-approval='true']::after {
     animation: none;
     opacity: 1;
   }
-  :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-needs-approval='true'][data-approval-urgent='true']::after {
+  :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head, [data-project-header], [data-worktree-head])[data-needs-approval='true'][data-approval-urgent='true']::after {
     box-shadow: inset 0 0 0 3px var(--status-needs-permission);
   }
 }

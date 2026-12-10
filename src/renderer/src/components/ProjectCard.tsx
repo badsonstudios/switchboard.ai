@@ -23,6 +23,12 @@
 // the base (`↑ahead ↓behind +added −removed`), and its ⋯ menu carries the end
 // of its life: Update from main, Push & open pull request…, Merge into main
 // locally (only when the repo has no remote), and Remove worktree….
+//
+// Issue 1730: each worktree is a framed box of its own inside the card ("boxes
+// inside a box"), drawn in tokens.css after whichever group style the list is
+// in. Issue 1725: each box's header folds just that worktree's sessions, and
+// the card's ⋯ folds or opens all of them. The rail owns the fold state (one
+// `collapsed` set for cards, sections and groups); the card only draws it.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
@@ -31,6 +37,13 @@ import { baseBranchName, pathKey, type ProjectStats, type WorktreeJob } from '..
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
 import { useWorktreeJobs } from '../lib/worktree-jobs';
+import {
+  approvalAttrs,
+  approvalHint,
+  NO_APPROVAL,
+  waitingOnApproval,
+  type ApprovalWatch,
+} from '../lib/approval-watch';
 
 export interface ProjectCardProps {
   project: RailProject;
@@ -82,6 +95,17 @@ export interface ProjectCardProps {
     onDragLeave: (e: React.DragEvent<HTMLElement>) => void;
     onDrop: (e: React.DragEvent<HTMLElement>) => void;
   };
+  // ── folding one worktree's section (issue 1725) ──
+  /** is this section (by its folder, '' = unplaced) folded? Absent: none fold */
+  sectionFolded?: (path: string) => boolean;
+  onToggleSection?: (path: string) => void;
+  /** fold (true) or open (false) every section of this card at once */
+  onFoldSections?: (fold: boolean) => void;
+  /**
+   * The approval cue (#1202) for a header standing in for rows it hides: the
+   * card's own when it is collapsed, a section's when that is folded.
+   */
+  approvalOf?: (waitingCardIds: readonly string[]) => ApprovalWatch;
 }
 
 /** How far along each step is, for the bar under a worktree being built. */
@@ -142,6 +166,16 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const made = new Set(project.made ?? []);
   const allJobs = useWorktreeJobs();
   const jobs = props.jobs ?? allJobs.filter((j) => j.projectId === project.id);
+  // issue 1725: which sections are folded, and what the card's ⋯ can do about it
+  const folded = (path: string): boolean => !!props.sectionFolded?.(path);
+  const anyOpen = props.sections.some((s) => !folded(s.path));
+  const anyFolded = props.sections.some((s) => folded(s.path));
+  // #1202: a COLLAPSED card draws no rows, so its header carries the approval
+  // cue, as a closed group's does. Open, the rows carry their own.
+  const cardApproval =
+    props.collapsed && props.approvalOf
+      ? props.approvalOf(waitingOnApproval(members, props.needing))
+      : NO_APPROVAL;
 
   const openMenuAt = (
     e: React.MouseEvent<HTMLElement>,
@@ -173,6 +207,25 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         setEditing(true);
       },
     },
+    // issue 1725: the sections, not the card. Folding them leaves the card
+    // open with just their headers showing.
+    ...(props.onFoldSections && props.sections.length > 0
+      ? [
+          {
+            id: 'fold-worktrees',
+            divider: true,
+            label: t('projects.foldWorktrees'),
+            can: anyOpen,
+            run: () => props.onFoldSections?.(true),
+          },
+          {
+            id: 'unfold-worktrees',
+            label: t('projects.unfoldWorktrees'),
+            can: anyFolded,
+            run: () => props.onFoldSections?.(false),
+          },
+        ]
+      : []),
     ...(props.moveItems ?? []).map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
     ...(hiddenCount > 0
       ? [
@@ -294,6 +347,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       onDragLeave={reorder?.onDragLeave}
       onDrop={reorder?.onDrop}
       style={{
+        // the project's colour, for its worktree boxes' start edge (tokens.css)
+        ['--p' as string]: color,
         background: SURFACE,
         border: '1px solid var(--group-frame)',
         borderInlineStart: `3px solid ${color}`,
@@ -323,6 +378,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       )}
       <div
         data-project-header
+        {...approvalAttrs(cardApproval)}
+        title={cardApproval.active ? approvalHint(t, cardApproval) : undefined}
         draggable={!!reorder?.draggable && !editing}
         onDragStart={reorder?.onDragStart}
         onDragEnd={reorder?.onDragEnd}
@@ -455,7 +512,10 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         </span>
       </div>
 
-      <div id={bodyId} hidden={props.collapsed} style={{ padding: '3px 4px 4px' }}>
+      {/* The look of the boxes below is CSS (tokens.css, "worktree boxes"),
+          keyed on these data attributes and on the rail's group style
+          (issue 1730), so a box and a group cannot drift apart. */}
+      <div id={bodyId} hidden={props.collapsed} data-project-body>
         {project.worktrees === null && (
           <div style={{ padding: '4px 7px', fontSize: 11, color: 'var(--muted)' }}>
             {t('projects.unreadable')}
@@ -465,96 +525,159 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           const name = s.info
             ? s.info.branch ?? t('projects.detached', { head: (s.info.head ?? '').slice(0, 7) })
             : t('projects.unplaced');
+          const isFolded = folded(s.path);
+          const rowsId = `${bodyId}-wt-${i}`;
+          // what a FOLDED section's header carries for the rows it hides
+          // (issue 1725): how many, how many need you, and the approval ring.
+          // Open, the rows say it themselves.
+          const needInside = isFolded ? s.members.filter((m) => props.needing.has(m.id)).length : 0;
+          const approval =
+            isFolded && props.approvalOf
+              ? props.approvalOf(waitingOnApproval(s.members, props.needing))
+              : NO_APPROVAL;
+          const toggle = props.onToggleSection ? () => props.onToggleSection?.(s.path) : undefined;
           return (
             <div
               key={s.bucket}
               data-project-worktree={s.path || 'unplaced'}
-              style={{ borderBlockStart: i === 0 ? undefined : '1px dashed var(--border)', paddingBlock: 2 }}
+              data-worktree-kind={!s.info ? 'unplaced' : s.info.primary ? 'primary' : 'linked'}
+              data-collapsed={isFolded ? 'true' : undefined}
             >
               <div
+                data-worktree-head
+                {...approvalAttrs(approval)}
+                onClick={toggle}
                 onContextMenu={(e) =>
                   s.info
                     ? openMenuAt(e, t('projects.worktreeMenuLabel', { name }), worktreeItems(s))
                     : undefined
                 }
-                title={s.info ? s.path : t('projects.unplacedHint')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '4px 5px 2px',
-                  fontSize: 11,
-                }}
+                title={
+                  approval.active
+                    ? `${s.info ? s.path : t('projects.unplacedHint')}\n${approvalHint(t, approval)}`
+                    : s.info
+                      ? s.path
+                      : t('projects.unplacedHint')
+                }
+                style={{ cursor: toggle ? 'pointer' : undefined }}
               >
-                <span
-                  data-worktree-branch
-                  style={{
-                    fontFamily: s.info ? 'var(--font-mono)' : 'var(--font-ui)',
-                    flex: 1,
-                    minWidth: 0,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    color: s.info ? undefined : 'var(--muted)',
-                  }}
-                >
-                  {name}
-                  {s.info && !s.info.primary && s.info.branch && leaf(s.path) !== s.info.branch && (
-                    <span style={{ color: 'var(--muted)' }}>
-                      {t('projects.folderSuffix', { folder: leaf(s.path) })}
+                <div data-worktree-line>
+                  {toggle && (
+                    <button
+                      className="rail-x"
+                      data-worktree-toggle={s.path || 'unplaced'}
+                      aria-expanded={!isFolded}
+                      aria-controls={rowsId}
+                      aria-label={t('projects.worktreeToggle', { name })}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggle();
+                      }}
+                      style={{
+                        fontSize: 7,
+                        width: 10,
+                        flexShrink: 0,
+                        transform: isFolded ? 'rotate(-90deg)' : undefined,
+                      }}
+                    >
+                      {t('projects.caret')}
+                    </button>
+                  )}
+                  <span
+                    data-worktree-branch
+                    style={{
+                      fontFamily: s.info ? 'var(--font-mono)' : 'var(--font-ui)',
+                      flex: 1,
+                      minWidth: 0,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      color: s.info ? undefined : 'var(--muted)',
+                    }}
+                  >
+                    {name}
+                    {s.info && !s.info.primary && s.info.branch && leaf(s.path) !== s.info.branch && (
+                      <span style={{ color: 'var(--muted)' }}>
+                        {t('projects.folderSuffix', { folder: leaf(s.path) })}
+                      </span>
+                    )}
+                  </span>
+                  {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
+                  {s.info?.primary && (
+                    <span data-worktree-primary title={t('projects.primaryHint')} style={tagStyle(false)}>
+                      {t('projects.primary')}
                     </span>
                   )}
-                </span>
-                {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
-                {s.info?.primary && (
-                  <span data-worktree-primary title={t('projects.primaryHint')} style={tagStyle(false)}>
-                    {t('projects.primary')}
-                  </span>
-                )}
-                {s.info && !s.info.primary && !made.has(pathKey(s.path)) && (
-                  // made outside Switchboard: the ones the app made are
-                  // recorded on the project (#1506) and go without the tag
-                  <span data-worktree-found title={t('projects.foundHint')} style={tagStyle(true)}>
-                    {t('projects.found')}
-                  </span>
-                )}
-                {s.info && (
-                  <>
-                    <button
-                      className="rail-x"
-                      data-worktree-new-session
-                      title={t('projects.newSessionHere')}
-                      aria-label={t('projects.newSessionHere')}
-                      disabled={!!s.info.prunable}
-                      onClick={() => props.onNewSessionIn(s.path)}
-                      style={{ fontSize: 10 }}
-                    >
-                      {t('projects.newSessionHereIcon')}
-                    </button>
-                    <button
-                      className="rail-x"
-                      data-worktree-menu
-                      title={t('projects.worktreeMenuButton')}
-                      aria-label={t('projects.worktreeMenuButton')}
-                      aria-haspopup="menu"
-                      onClick={(e) => openMenuAt(e, t('projects.worktreeMenuLabel', { name }), worktreeItems(s))}
-                      style={{ fontSize: 11 }}
-                    >
-                      {t('projects.moreIcon')}
-                    </button>
-                  </>
+                  {s.info && !s.info.primary && !made.has(pathKey(s.path)) && (
+                    // made outside Switchboard: the ones the app made are
+                    // recorded on the project (#1506) and go without the tag
+                    <span data-worktree-found title={t('projects.foundHint')} style={tagStyle(true)}>
+                      {t('projects.found')}
+                    </span>
+                  )}
+                  {s.info && (
+                    <>
+                      <button
+                        className="rail-x"
+                        data-worktree-new-session
+                        title={t('projects.newSessionHere')}
+                        aria-label={t('projects.newSessionHere')}
+                        disabled={!!s.info.prunable}
+                        onClick={(e) => {
+                          // the header folds on a click; this button only starts a session
+                          e.stopPropagation();
+                          props.onNewSessionIn(s.path);
+                        }}
+                        style={{ fontSize: 10 }}
+                      >
+                        {t('projects.newSessionHereIcon')}
+                      </button>
+                      <button
+                        className="rail-x"
+                        data-worktree-menu
+                        title={t('projects.worktreeMenuButton')}
+                        aria-label={t('projects.worktreeMenuButton')}
+                        aria-haspopup="menu"
+                        onClick={(e) => openMenuAt(e, t('projects.worktreeMenuLabel', { name }), worktreeItems(s))}
+                        style={{ fontSize: 11 }}
+                      >
+                        {t('projects.moreIcon')}
+                      </button>
+                    </>
+                  )}
+                </div>
+                {isFolded && (
+                  // a line of its own, so it never takes the branch name's room
+                  <div data-worktree-folded-line>
+                    <span data-worktree-count>{t('projects.sessionCount', { count: s.members.length })}</span>
+                    {needInside > 0 && (
+                      <span data-worktree-need style={{ color: 'var(--status-needs-ink, var(--muted))' }}>
+                        {t('urgency.needYou', { n: needInside })}
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
-              {s.members.length > 0 ? (
-                <div style={{ paddingInlineStart: 8 }}>{props.renderRows(s.members, s.bucket, SURFACE)}</div>
-              ) : (
-                <div
-                  data-worktree-empty
-                  style={{ padding: '2px 7px 5px 13px', fontSize: 11, color: 'var(--muted)', fontStyle: 'italic' }}
-                >
-                  {t('projects.emptyWorktree')}
-                </div>
-              )}
+              <div id={rowsId} hidden={isFolded} data-worktree-rows>
+                {s.members.length > 0 ? (
+                  // the box names its surface (tokens.css), so a pinned block
+                  // paints what is really behind the rows in every group style
+                  props.renderRows(s.members, s.bucket, 'var(--rail-surface, var(--rail-card))')
+                ) : (
+                  <div
+                    data-worktree-empty
+                    style={{
+                      paddingBlock: '2px 3px',
+                      paddingInline: '9px 7px',
+                      fontSize: 11,
+                      color: 'var(--muted)',
+                      fontStyle: 'italic',
+                    }}
+                  >
+                    {t('projects.emptyWorktree')}
+                  </div>
+                )}
+              </div>
             </div>
           );
         })}
@@ -664,7 +787,8 @@ function JobRow(props: {
     <div
       data-worktree-job={job.phase}
       title={job.path}
-      style={{ borderBlockStart: '1px dashed var(--border)', padding: '4px 5px 5px', fontSize: 11 }}
+      // the same box as a worktree's (issue 1730): tokens.css, "worktree boxes"
+      style={{ padding: '4px 6px 5px', fontSize: 11 }}
     >
       <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', minWidth: 0 }}>
         <span

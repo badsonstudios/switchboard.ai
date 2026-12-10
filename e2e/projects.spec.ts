@@ -13,7 +13,7 @@ import { test, expect, Page, Locator } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { expectSaved, launchApp, LaunchedApp, skipPopoutOnLinux } from './fixtures/app';
+import { expectSaved, launchApp, LaunchedApp, skipPopoutOnLinux, uiValue } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -364,6 +364,111 @@ test.describe('projects (#1637)', () => {
     expect(execFileSync('git', ['log', '--format=%s', '-1', 'feat/finish'], { cwd: repo, encoding: 'utf8' }).trim()).toBe(
       'not on main'
     );
+  });
+
+  // ── issues 1730 and 1725: a box per worktree, and folding at every level ──
+  // A repo with two linked worktrees and the seeded session in the primary
+  // checkout, plus one group. Folds one worktree, then all of them from the
+  // card's ⋯, then everything from the list's ⋯, and checks the folds come
+  // back after a relaunch.
+  test('worktree boxes fold one at a time and all at once, and the folds survive a relaunch', async () => {
+    test.setTimeout(180_000);
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'fold-repo');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '.');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+    git(repo, 'worktree', 'add', '-q', '-b', 'fold/one', path.join(base, 'fold-one'));
+    git(repo, 'worktree', 'add', '-q', '-b', 'fold/two', path.join(base, 'fold-two'));
+
+    a = await launchApp({ seedFolder: repo });
+    const first = a;
+    const w = first.window;
+    await expect(row(w, 'fold-repo')).toBeVisible({ timeout: 25_000 });
+    await first.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, repo);
+    await w.locator('[data-rail-open-project]').click();
+    const open = w.getByTestId('open-project-dialog');
+    await open.locator('[data-open-project-browse]').click();
+    await expect(open.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', {
+      timeout: 15_000,
+    });
+    await open.locator('[data-open-project-ok]').click();
+    await w.getByTitle('Create a persistent group').click();
+
+    const card = (page: Page): Locator => page.locator('nav [data-project-card]');
+    const box = (page: Page, branch: string): Locator =>
+      card(page)
+        .locator('[data-project-worktree]')
+        .filter({ has: page.locator('[data-worktree-branch]', { hasText: branch }) });
+    const groupBody = (page: Page): Locator => page.locator('nav [data-group-kind="group"] [data-rail-body]');
+    await expect(card(w).locator('[data-project-worktree]')).toHaveCount(3, { timeout: 15_000 });
+    await expect(row(box(w, 'main'), 'fold-repo')).toBeVisible();
+    await expect(w.locator('[data-projects-heading]')).toHaveAttribute('data-projects-heading', 'open');
+    await expect(groupBody(w)).toBeVisible();
+
+    // ── 1. one worktree folds on its own, by its chevron ──
+    await box(w, 'fold/one').locator('[data-worktree-toggle]').click();
+    await expect(box(w, 'fold/one').locator('[data-worktree-empty]')).toBeHidden();
+    await expect(box(w, 'fold/one').locator('[data-worktree-count]')).toHaveText('no sessions');
+    await expect(box(w, 'fold/two').locator('[data-worktree-empty]')).toBeVisible();
+    await expect(row(box(w, 'main'), 'fold-repo')).toBeVisible();
+
+    // ── 2. the card's ⋯: every worktree folds, the card stays open ──
+    const menu = w.getByTestId('project-menu');
+    await card(w).locator('[data-project-menu]').click();
+    await menu.getByRole('menuitem', { name: 'Collapse all worktrees' }).click();
+    await expect(row(w, 'fold-repo')).toBeHidden();
+    await expect(box(w, 'main').locator('[data-worktree-count]')).toHaveText('1 session');
+    await expect(card(w).locator('[data-worktree-head]')).toHaveCount(3);
+    await card(w).locator('[data-project-menu]').click();
+    await expect(menu.getByRole('menuitem', { name: 'Collapse all worktrees' })).toHaveAttribute('aria-disabled', 'true');
+    await menu.getByRole('menuitem', { name: 'Expand all worktrees' }).click();
+    await expect(row(w, 'fold-repo')).toBeVisible();
+    await expect(box(w, 'fold/one').locator('[data-worktree-empty]')).toBeVisible();
+
+    // ── 3. the list's ⋯: everything, then nothing ──
+    const list = w.getByTestId('rail-list-menu');
+    await w.locator('[data-rail-list-menu]').click();
+    await list.getByRole('menuitem', { name: 'Collapse everything' }).click();
+    await expect(w.locator('[data-projects-heading]')).toHaveAttribute('data-projects-heading', 'folded');
+    await expect(card(w).locator('[data-project-worktree]').first()).toBeHidden();
+    await expect(groupBody(w)).toBeHidden();
+    // opened by hand, the card shows its sections still folded
+    await card(w).locator('[data-project-toggle]').click();
+    await expect(card(w).locator('[data-worktree-head]')).toHaveCount(3);
+    await expect(row(w, 'fold-repo')).toBeHidden();
+    await w.locator('[data-rail-list-menu]').click();
+    await list.getByRole('menuitem', { name: 'Expand everything' }).click();
+    await expect(row(w, 'fold-repo')).toBeVisible();
+    await expect(groupBody(w)).toBeVisible();
+
+    // ── 4. "Collapse all groups" folds the group and leaves the project open ──
+    await w.locator('[data-rail-list-menu]').click();
+    await list.getByRole('menuitem', { name: 'Collapse all groups' }).click();
+    await expect(groupBody(w)).toBeHidden();
+    await expect(row(w, 'fold-repo')).toBeVisible();
+    await box(w, 'fold/two').locator('[data-worktree-toggle]').click();
+
+    // ── 5. the folds survive a relaunch ──
+    await expectSaved(
+      first.home,
+      (ws) => {
+        const folds = (uiValue(ws, 'railCollapsed') as string[] | undefined) ?? [];
+        return folds.some((k) => k.startsWith('worktree:') && k.endsWith('/fold-two')) && folds.length === 2;
+      },
+      'the group and the fold/two worktree folded'
+    );
+    await first.close();
+    a = await launchApp({ home: first.home });
+    const w2 = a.window;
+    await expect(card(w2)).toBeVisible({ timeout: 25_000 });
+    await expect(box(w2, 'fold/two').locator('[data-worktree-count]')).toBeVisible({ timeout: 15_000 });
+    await expect(box(w2, 'fold/one').locator('[data-worktree-empty]')).toBeVisible();
+    await expect(groupBody(w2)).toBeHidden();
   });
 
   // ── issue 1728: closing the last session in a worktree offers to remove it ──

@@ -115,6 +115,14 @@ import { directionOf } from '../lib/writing-direction';
 import { srOnly } from './sr-only';
 import { useGroupStyle } from '../lib/group-style';
 import { useDragEdgeScroll } from '../lib/drag-edge-scroll';
+import {
+  canFold,
+  foldKeys,
+  foldState,
+  projectFoldKey,
+  pruneWorktreeFolds,
+  worktreeFoldKey,
+} from '../lib/rail-collapse';
 
 export type { RailSession, RailGroup } from '../model/types';
 
@@ -554,6 +562,35 @@ export function SessionsRail(props: {
       return next;
     });
   };
+  /**
+   * Fold (or open) many cards at once (issue 1725): a bulk EDIT of the same
+   * set the single toggle writes, persisted the same way, so after "collapse
+   * all" one card still opens by hand and nothing has two answers.
+   */
+  const foldMany = (keys: readonly string[], fold: boolean): void => {
+    setCollapsed((prev) => {
+      const next = foldKeys(prev, keys, fold);
+      if (!next) return prev;
+      uiSet('railCollapsed', [...next]);
+      return next;
+    });
+  };
+  // A worktree git no longer lists leaves no fold behind (issue 1725). Only
+  // once its project's worktrees were READ: a project git could not read just
+  // now keeps every fold it had (fail-open).
+  React.useEffect(() => {
+    const projects = props.projects;
+    if (!projects) return;
+    setCollapsed((prev) => {
+      const next = pruneWorktreeFolds(prev, projects);
+      if (!next) return prev;
+      uiSet('railCollapsed', [...next]);
+      return next;
+    });
+  }, [props.projects]);
+  // the Sessions list's own ⋯ menu (issue 1725), and the button it goes back to
+  const [listMenu, setListMenu] = React.useState<{ x: number; y: number } | null>(null);
+  const listMenuButton = React.useRef<HTMLButtonElement | null>(null);
 
   // one window-level listener per drag, so the pointer can leave the 4px edge
   // (and the rail) without the resize sticking to it
@@ -2065,6 +2102,63 @@ export function SessionsRail(props: {
   // distinguish it FROM — on a fresh workspace it would be pure chrome.
   const hasOtherCards =
     props.groups.length > 0 || order.autoGroups.length > 0 || order.projects.length > 0;
+  // ── what can fold, by kind (issue 1725) ──────────────────────────────────
+  // Only what is DRAWN, and "is there anything to do" is asked of the same
+  // lists the actions fold, so an item is dimmed exactly when choosing it
+  // would change no fold. (A worktree inside a folded card counts: folding it
+  // shows the next time the card is opened.)
+  const drawnProjects = props.projectActions
+    ? order.projects.filter((op) => props.projects?.some((p) => p.id === op.id))
+    : [];
+  const projectKeys = drawnProjects.map((op) => projectFoldKey(op.id));
+  const sectionKeysOf = (op: (typeof order.projects)[number]): string[] =>
+    op.worktrees.map((s) => worktreeFoldKey(op.id, s.path));
+  const sectionKeys = drawnProjects.flatMap(sectionKeysOf);
+  // every group card with a header: yours, the automatic ones, and "No group"
+  // when it has one (with nothing else in the list it is headerless)
+  const groupKeys = [
+    ...props.groups.map((g) => g.id),
+    ...order.autoGroups.map((ag) => `auto:${ag.key}`),
+    ...(order.loose.length > 0 && hasOtherCards ? ['ungrouped'] : []),
+  ];
+  const everyKey = [...projectKeys, ...sectionKeys, ...groupKeys];
+  const projectsFold = foldState(projectKeys, collapsed);
+  const projectsFolded = projectKeys.filter((k) => collapsed.has(k)).length;
+  /** the list ⋯ menu's items: each dimmed when it would do nothing */
+  const listMenuItems = (): RailGroupMenuItem[] => {
+    // the menu closes as an item runs; the keyboard goes back to its button
+    const run = (keys: readonly string[], fold: boolean) => (): void => {
+      foldMany(keys, fold);
+      listMenuButton.current?.focus();
+    };
+    return [
+      {
+        id: 'fold-projects',
+        label: t('rail.foldProjects'),
+        can: canFold(projectKeys, collapsed, true),
+        run: run(projectKeys, true),
+      },
+      {
+        id: 'fold-groups',
+        label: t('rail.foldGroups'),
+        can: canFold(groupKeys, collapsed, true),
+        run: run(groupKeys, true),
+      },
+      {
+        id: 'fold-everything',
+        divider: true,
+        label: t('rail.foldEverything'),
+        can: canFold(everyKey, collapsed, true),
+        run: run(everyKey, true),
+      },
+      {
+        id: 'unfold-everything',
+        label: t('rail.unfoldEverything'),
+        can: canFold(everyKey, collapsed, false),
+        run: run(everyKey, false),
+      },
+    ];
+  };
   /**
    * Is the row this menu was opened on a card main has never heard of (#687)?
    *
@@ -2168,11 +2262,101 @@ export function SessionsRail(props: {
             the "SESSIONS · N" beside them that gives way, with an ellipsis.
             A count is a nicety; a button whose label has folded onto two
             lines is a broken-looking header. */}
-        <span style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+        {/* The ⋯ (issue 1725) is the one thing here allowed to wrap. The
+            buttons never shrink, but they are never wider than the header
+            either: at the list's narrowest, with "+ project" there too, the
+            four do not fit on one line, and the ⋯ drops under the "+" buttons
+            rather than off the side of the list. */}
+        <span
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            // "safe": if the "+" buttons alone are wider than the header, the
+            // overflow goes off the end into its padding, as it always did,
+            // and never off the start edge
+            justifyContent: 'safe flex-end',
+            gap: 6,
+            flexShrink: 0,
+            maxInlineSize: '100%',
+          }}
+        >
+          <span style={{ display: 'flex', gap: 6 }}>
+            <button
+              className="rail-add-group"
+              onClick={() => props.onCreateGroup(t('rail.newGroup'))}
+              title={t('rail.addGroupHint')}
+              style={{
+                fontFamily: 'var(--font-ui)',
+                fontSize: 10.5,
+                color: 'var(--muted)',
+                background: 'transparent',
+                border: '1px solid var(--control-edge)',
+                borderRadius: 5,
+                padding: '2px 8px',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {t('rail.addGroup')}
+            </button>
+            {props.projectActions && (
+              <button
+                className="rail-add-group"
+                data-rail-open-project
+                onClick={props.projectActions.open}
+                title={t('projects.openHint')}
+                style={{
+                  fontFamily: 'var(--font-ui)',
+                  fontSize: 10.5,
+                  color: 'var(--muted)',
+                  background: 'transparent',
+                  border: '1px solid var(--control-edge)',
+                  borderRadius: 5,
+                  padding: '2px 8px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {t('projects.open')}
+              </button>
+            )}
+            {props.onNewSession && (
+              <button
+                className="rail-add-group"
+                data-rail-add-session
+                onClick={props.onNewSession}
+                title={t('rail.addSessionHint')}
+                style={{
+                  fontFamily: 'var(--font-ui)',
+                  fontSize: 10.5,
+                  color: 'var(--muted)',
+                  background: 'transparent',
+                  border: '1px solid var(--control-edge)',
+                  borderRadius: 5,
+                  padding: '2px 8px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {t('rail.addSession')}
+              </button>
+            )}
+          </span>
+          {/* the list's own ⋯ (issue 1725): fold or open many cards at once.
+              Beside the "+" buttons, not among them: those are the strip's
+              set, in the strip's order. */}
           <button
+            ref={listMenuButton}
             className="rail-add-group"
-            onClick={() => props.onCreateGroup(t('rail.newGroup'))}
-            title={t('rail.addGroupHint')}
+            data-rail-list-menu
+            aria-haspopup="menu"
+            aria-expanded={listMenu !== null}
+            title={t('rail.listMenuButton')}
+            aria-label={t('rail.listMenuButton')}
+            onClick={(e) => {
+              const box = e.currentTarget.getBoundingClientRect();
+              setListMenu({ x: box.left, y: box.bottom });
+            }}
             style={{
               fontFamily: 'var(--font-ui)',
               fontSize: 10.5,
@@ -2180,55 +2364,13 @@ export function SessionsRail(props: {
               background: 'transparent',
               border: '1px solid var(--control-edge)',
               borderRadius: 5,
-              padding: '2px 8px',
+              padding: '2px 6px',
               cursor: 'pointer',
               whiteSpace: 'nowrap',
             }}
           >
-            {t('rail.addGroup')}
+            {t('rail.listMenuIcon')}
           </button>
-          {props.projectActions && (
-            <button
-              className="rail-add-group"
-              data-rail-open-project
-              onClick={props.projectActions.open}
-              title={t('projects.openHint')}
-              style={{
-                fontFamily: 'var(--font-ui)',
-                fontSize: 10.5,
-                color: 'var(--muted)',
-                background: 'transparent',
-                border: '1px solid var(--control-edge)',
-                borderRadius: 5,
-                padding: '2px 8px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {t('projects.open')}
-            </button>
-          )}
-          {props.onNewSession && (
-            <button
-              className="rail-add-group"
-              data-rail-add-session
-              onClick={props.onNewSession}
-              title={t('rail.addSessionHint')}
-              style={{
-                fontFamily: 'var(--font-ui)',
-                fontSize: 10.5,
-                color: 'var(--muted)',
-                background: 'transparent',
-                border: '1px solid var(--control-edge)',
-                borderRadius: 5,
-                padding: '2px 8px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {t('rail.addSession')}
-            </button>
-          )}
         </span>
       </div>
 
@@ -2238,12 +2380,92 @@ export function SessionsRail(props: {
         onFocus={keepClearOfPins}
         style={{ flex: 1, overflowY: 'auto', padding: 10 }}
       >
+        {drawnProjects.length > 0 && (
+          // The project cards' own heading (issue 1725): the block had none, so
+          // there was nothing to fold "the projects" from. Its chevron folds or
+          // opens every card; it is a bulk edit of the cards' own folds, so a
+          // card opened by hand afterwards shows here as a mixed state.
+          <div data-projects-heading={projectsFold} style={{ marginBlockEnd: 6 }}>
+            <button
+              type="button"
+              data-projects-toggle
+              aria-expanded={projectsFold !== 'folded'}
+              aria-controls={drawnProjects.map((op) => `project-body-${op.id}`).join(' ')}
+              title={
+                projectsFold === 'mixed'
+                  ? t('projects.sectionMixedHint')
+                  : projectsFold === 'folded'
+                    ? t('rail.expand')
+                    : t('rail.collapse')
+              }
+              onClick={() => foldMany(projectKeys, projectsFold !== 'folded')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                inlineSize: '100%',
+                minInlineSize: 0,
+                padding: '1px 2px',
+                background: 'transparent',
+                border: 'none',
+                cursor: 'pointer',
+                fontFamily: 'var(--font-mono)',
+                fontWeight: 600,
+                fontSize: 9,
+                letterSpacing: 1.4,
+                textTransform: 'uppercase',
+                color: 'var(--muted)',
+                textAlign: 'start',
+              }}
+            >
+              <span
+                aria-hidden
+                data-projects-chevron
+                style={{
+                  fontSize: 8,
+                  inlineSize: 8,
+                  flexShrink: 0,
+                  display: 'inline-block',
+                  // a quarter turn folded, half of one for "some of each"
+                  transform:
+                    projectsFold === 'folded'
+                      ? 'rotate(-90deg)'
+                      : projectsFold === 'mixed'
+                        ? 'rotate(-45deg)'
+                        : 'rotate(0deg)',
+                  transition: 'transform 0.12s',
+                }}
+              >
+                {t('rail.chevron')}
+              </span>
+              <span style={{ flexShrink: 0 }}>{t('projects.sectionHeading', { count: drawnProjects.length })}</span>
+              {projectsFold === 'mixed' && (
+                <span
+                  data-projects-mixed
+                  style={{
+                    minInlineSize: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    textTransform: 'none',
+                    letterSpacing: 0,
+                    fontFamily: 'var(--font-ui)',
+                    fontWeight: 400,
+                    fontSize: 10,
+                  }}
+                >
+                  {t('projects.sectionMixed', { folded: projectsFolded, count: projectKeys.length })}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
         {props.projectActions &&
-          order.projects.map((op) => {
+          drawnProjects.map((op) => {
             const project = props.projects?.find((p) => p.id === op.id);
             if (!project) return null;
             const actions = props.projectActions!;
-            const key = `project:${op.id}`;
+            const key = projectFoldKey(op.id);
             return (
               <ProjectCard
                 key={key}
@@ -2252,6 +2474,10 @@ export function SessionsRail(props: {
                 renderRows={bucketRows}
                 collapsed={collapsed.has(key)}
                 onToggle={() => toggleCollapsed(key)}
+                sectionFolded={(path) => collapsed.has(worktreeFoldKey(op.id, path))}
+                onToggleSection={(path) => toggleCollapsed(worktreeFoldKey(op.id, path))}
+                onFoldSections={(fold) => foldMany(sectionKeysOf(op), fold)}
+                approvalOf={approvalOf}
                 needing={props.needing}
                 palette={props.palette}
                 onNewSessionIn={actions.newSessionIn}
@@ -2397,6 +2623,20 @@ export function SessionsRail(props: {
       <div role="status" style={srOnly}>
         {moveSaid}
       </div>
+
+      {listMenu && (
+        <RailGroupMenu
+          x={listMenu.x}
+          y={listMenu.y}
+          label={t('rail.listMenuLabel')}
+          testId="rail-list-menu"
+          items={listMenuItems()}
+          onClose={(restoreFocus) => {
+            setListMenu(null);
+            if (restoreFocus) listMenuButton.current?.focus();
+          }}
+        />
+      )}
 
       {groupMenu && (
         <RailGroupMenu
