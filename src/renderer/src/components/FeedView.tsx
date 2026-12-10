@@ -103,7 +103,7 @@ import { ModelQuickMenu } from './ModelQuickMenu';
 import { AutonomyMenu } from './AutonomyMenu';
 import { QuickPhrasesMenu } from './QuickPhrasesMenu';
 import { QUICK_PHRASES_ITEM, useQuickPhrases } from '../lib/quick-phrases';
-import { openSettingsAt } from '../lib/settings-port';
+import { openSettingsFrom } from '../lib/settings-port';
 import { EffortChip } from './EffortChip';
 import { AiSwitchChip } from './AiSwitchChip';
 import type { SwitchAiNext } from '../lib/ai-switch-view';
@@ -4380,17 +4380,9 @@ const Composer = React.memo(function Composer({
   /** "Edit phrases…": Settings, on the list */
   const editPhrases = (): void => {
     setPhrasesMenuAt(null);
-    // Settings is the MAIN window's. Picked in a popout, bring that window
-    // forward, or the click would seem to do nothing. Main does the raising:
-    // a renderer's own `window.focus()` does not raise a window on Windows
-    // (#571, `raisePopoutWindow`). `document` here is the main window's: a
-    // popout runs this same JavaScript.
-    const doc = phrasesBtn.current?.ownerDocument;
-    if (doc && doc !== document) {
-      window.focus();
-      void window.switchboard.raiseMain?.({ cardId, via: 'quick-phrases' })?.catch?.(() => {});
-    }
-    openSettingsAt('sessions', QUICK_PHRASES_ITEM);
+    // Settings is the MAIN window's: picked in a popout, that window comes
+    // forward with it (`openSettingsFrom`, which holds the reasons)
+    openSettingsFrom(phrasesBtn.current, 'sessions', QUICK_PHRASES_ITEM, { cardId, via: 'quick-phrases' });
   };
 
   return (

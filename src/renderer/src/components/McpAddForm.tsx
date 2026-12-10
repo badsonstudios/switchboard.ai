@@ -128,7 +128,10 @@ export function McpAddForm(props: McpAddFormProps): React.JSX.Element {
     // user fill in headers, switch to stdio, and ship env vars they never typed.
     ...(remote ? { headers: used } : { args: parseArgLines(argsText), env: used }),
   };
-  const error: McpFieldError | null = validateAdd(request);
+  // A quote in an env or header value is let through (#1747): with a Claude
+  // Code new enough it travels privately, as JSON, and arrives intact. Main
+  // finds out which at Add time and says so if it cannot be sent.
+  const error: McpFieldError | null = validateAdd(request, { quotesInValues: true });
 
   const submit = async (): Promise<void> => {
     setTouched(true);

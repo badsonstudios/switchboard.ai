@@ -73,8 +73,13 @@ const push: PushConfig = {
   storeAvailable: true,
 };
 
-async function render(open = true, over: Record<string, unknown> = {}): Promise<void> {
+async function render(
+  open = true,
+  over: Record<string, unknown> = {},
+  first?: () => void
+): Promise<void> {
   await act(async () => {
+    first?.();
     root!.render(
       <SettingsDialog
         open={open}
@@ -209,6 +214,70 @@ describe('the modal contract, declared once for the whole screen', () => {
   it('takes focus on open, so Escape reaches the handler', async () => {
     await render();
     expect(document.activeElement).toBe(dialog());
+  });
+
+  // #1745, the dialog-level half: a section that does nothing about it is
+  // still covered. Diagnostics' Reveal greys out when there is no capture and
+  // has no code of its own for where the keyboard goes next.
+  it('keeps the keyboard inside when a focused button greys out, and Escape still closes it', async () => {
+    await render(true, { section: 'diagnostics', hasCapture: true });
+    const reveal = button(en.settings.perfCaptureReveal);
+    reveal.focus();
+    // what Chromium does to a control it greyed out (jsdom does not), in the
+    // same commit that greys it
+    await render(true, { section: 'diagnostics', hasCapture: false }, () => reveal.blur());
+    expect(reveal.disabled).toBe(true);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    // nothing else in that setting is usable, so the window itself
+    expect(document.activeElement).toBe(dialog());
+    await act(async () => {
+      dialog()!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+    expect(handlers.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // Moved here from `PushSection.test.tsx` with the job it pins: the section
+  // used to rescue focus for itself; the window does it now, for every section.
+  it('Send test greys out while it sends: the keyboard stays inside, then goes back to it', async () => {
+    let finish: (r: { ok: boolean }) => void = () => {};
+    handlers.onTestPush.mockImplementation(
+      () => new Promise<{ ok: boolean }>((res) => (finish = res))
+    );
+    await render(true, { section: 'attention' });
+    const send = button(en.push.sendTest);
+    send.focus();
+    await act(async () => {
+      send.blur(); // what Chromium does to a control it greys out (jsdom does not)
+      send.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(send.disabled).toBe(true);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(dialog()!.contains(document.activeElement)).toBe(true);
+    await act(async () => {
+      finish({ ok: true });
+      await Promise.resolve();
+    });
+    expect(send.disabled).toBe(false);
+    expect(document.activeElement).toBe(send);
+  });
+
+  it('Escape closes it even when focus has already fallen to the page', async () => {
+    await render();
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+    expect(handlers.onClose).toHaveBeenCalledTimes(1);
   });
 });
 

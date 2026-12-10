@@ -186,6 +186,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **"waiting for you" everywhere.** A session that has finished its turn now
   says **waiting for you** on its tab and its card's pill too, the same words
   the Sessions list already used. The tab used to say just "waiting".
+- **A double quote is accepted in an MCP server's key or header value.** The
+  Add server form used to refuse one everywhere. With Claude Code 2.1.327 or
+  later, environment variable and header values are passed privately and a
+  double quote arrives exactly as typed. With an older Claude Code they still
+  go on its command line, where a quote cannot be passed safely, so the form
+  refuses it and says why. Names, commands and arguments still refuse one.
 
 ### Fixed
 
@@ -224,6 +230,21 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   one before **Update from** now really bring the starting branch up to date;
   before, they finished without moving it, so the worktree started from an old
   copy and nothing said so.
+- **The keyboard stays in Settings.** When a button you had just pressed
+  greyed itself out or went away (Reset under Note colours, Save or Forget
+  under Phone push, Send test while it sends, a reset that is no longer
+  needed), the keyboard fell out of the window and Esc no longer closed it.
+  Now it moves to the next control in the same setting, or to the window
+  itself, and comes back to a button that was only greyed while it worked.
+  Esc always closes Settings.
+- **Manage AIs… in a popped-out window brings the main window forward.**
+  Settings opens in the main window, and from a popped-out session it used to
+  open behind the window you were looking at, so the click seemed to do
+  nothing. The same goes for the **AI settings** button on a card whose AI is
+  gone.
+- **A double-click inside any box drawn in a card's header never maximizes
+  the card.** Only the History window was protected before; any other window
+  or popover that opens in a card header now is too.
 
 ### Internal
 

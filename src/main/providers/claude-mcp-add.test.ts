@@ -156,6 +156,61 @@ describe('the one fallback', () => {
   });
 });
 
+// #1747: a double quote in an env or header value travels fine as JSON on
+// stdin (measured 2026-12-10, CLI 2.1.337), and cannot go on the command line.
+describe('a double quote in a value, by route (#1747)', () => {
+  const QUOTED: McpAddRequest = { ...REQ, env: [{ key: 'API_KEY', value: 'has"quote and "two" more' }] };
+  const QUOTED_WEB: McpAddRequest = { ...WEB, headers: [{ key: 'Authorization', value: 'Bearer a"b"c' }] };
+
+  it('goes over stdin intact, for both kinds of server', async () => {
+    expect(await addMcpServer('/p', QUOTED, [], { cliVersion: version('2.1.337') })).toEqual({ ok: true });
+    expect((JSON.parse(calls[0].opts.stdin as string) as { env: Record<string, string> }).env.API_KEY).toBe(
+      'has"quote and "two" more'
+    );
+    calls.length = 0;
+    expect(await addMcpServer('/p', QUOTED_WEB, [], { cliVersion: version('2.1.337') })).toEqual({ ok: true });
+    expect(
+      (JSON.parse(calls[0].opts.stdin as string) as { headers: Record<string, string> }).headers.Authorization
+    ).toBe('Bearer a"b"c');
+  });
+
+  it('is refused on the command-line route, saying why, and nothing is run', async () => {
+    for (const v of ['2.1.300', undefined]) {
+      calls.length = 0;
+      expect(await addMcpServer('/p', QUOTED, [], { cliVersion: version(v) })).toEqual({
+        ok: false,
+        reason: 'invalid',
+        error: { field: 'env', code: 'double-quote-old-cli', at: 'API_KEY' },
+      });
+      expect(calls).toHaveLength(0);
+    }
+    expect(await addMcpServer('/p', QUOTED_WEB, [], { cliVersion: version('2.1.300') })).toEqual({
+      ok: false,
+      reason: 'invalid',
+      error: { field: 'headers', code: 'double-quote-old-cli', at: 'Authorization' },
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('is refused on the fallback too, after the stdin route turned out to be unavailable', async () => {
+    answers = [failed(UNKNOWN)];
+    expect(await addMcpServer('/p', QUOTED, [], { cliVersion: version('2.1.337') })).toEqual({
+      ok: false,
+      reason: 'invalid',
+      error: { field: 'env', code: 'double-quote-old-cli', at: 'API_KEY' },
+    });
+    // the stdin attempt, and no argv one
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args[1]).toBe('add-json');
+  });
+
+  it('a value without a quote still takes the command-line route on an old CLI', async () => {
+    await addMcpServer('/p', REQ, [SECRET], { cliVersion: version('2.1.300') });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args[1]).toBe('add');
+  });
+});
+
 describe('routeUnavailable', () => {
   it('recognises the measured unknown-command sentence and nothing else', () => {
     expect(routeUnavailable(failed(UNKNOWN))).toBe(true);

@@ -56,7 +56,12 @@ export function NoteColoursSection(): React.JSX.Element {
           type="button"
           data-note-colour-reset={kind}
           disabled={!picked[kind]}
-          onClick={() => setNoteColour(kind, null)}
+          onClick={(e) => {
+            // Reset greys itself out: the keyboard goes to this row's colour
+            // box first, the one control it was about (#1745)
+            e.currentTarget.ownerDocument.getElementById(`${fieldId}${kind}`)?.focus();
+            setNoteColour(kind, null);
+          }}
           style={{ fontSize: 11 }}
         >
           {t('noteColours.reset')}

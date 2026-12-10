@@ -33,6 +33,7 @@
 // of the same nine lines was the other half of the problem this closes.
 import React from 'react';
 import { useModalLayer } from '../lib/modal-layer';
+import { useFocusKeeper } from '../lib/focus-keeper';
 import { useTranslation } from 'react-i18next';
 import { ThemeDefinition, ThemePreference } from '../theme/theme';
 import { LanguageChoice } from '../i18n';
@@ -301,13 +302,18 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
   };
   const tabs = React.useRef<Partial<Record<SettingsSection, HTMLButtonElement | null>>>({});
 
-  if (!props.open) return null;
-
   const close = (): void => {
     props.onClose();
     const el = returnFocusTo.current;
     requestAnimationFrame(() => el?.focus?.());
   };
+  // THE KEYBOARD STAYS IN HERE (#1745). A button that greys itself out or is
+  // taken away after its press (Save, Reset, Forget, a test that is running)
+  // used to drop focus to the page, where Escape no longer closed this window.
+  // One safeguard for every section; see `lib/focus-keeper`.
+  useFocusKeeper(dialog, props.open && top, close);
+
+  if (!props.open) return null;
 
   /**
    * One tab's panel.

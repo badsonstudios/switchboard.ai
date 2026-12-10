@@ -139,7 +139,8 @@ turn. Switch anyway?**
 
 An AI that this computer does not have is listed but greyed, with **set it
 up…**. Clicking it, or **Manage AIs…** at the foot of the menu, opens
-Settings. An AI whose program could not be found is still offered, marked
+Settings. Settings is in the main window, so from a popped-out session the main
+window comes to the front with it. An AI whose program could not be found is still offered, marked
 "Not found on this computer — it may not start". If it does not start, the
 card says so and offers **Switch back to …**.
 

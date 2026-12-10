@@ -45,7 +45,7 @@
 //
 // NEVER LOGS A VALUE. The one line it writes carries the route and the CLI
 // version; the request, the argv and the CLI's words stay out of it.
-import { ADD_JSON_STDIN_MIN_CLI, buildAddArgs, buildAddJson } from '../../shared/mcp-args';
+import { ADD_JSON_STDIN_MIN_CLI, buildAddArgs, buildAddJson, quotedValueIn } from '../../shared/mcp-args';
 import type { McpAddRequest, McpMutationResult } from '../../shared/mcp';
 import { runMcp } from './claude-mcp-cli';
 import { readClaudeCliVersion, versionAtLeast } from './claude-cli-version';
@@ -91,6 +91,19 @@ export function withJsonSpellings(secrets: readonly string[]): string[] {
   return out;
 }
 
+/**
+ * The command-line route, refusing first what it cannot carry (#1747): a
+ * double quote in an env or header value. The stdin route takes one; this one
+ * would put it through `cmd.exe` on Windows, which is why the form used to
+ * refuse it everywhere. Refused BEFORE anything is spawned, with the field
+ * error that tells the user why and what to do.
+ */
+function viaArgv(folder: string, request: McpAddRequest, secrets: readonly string[]): Promise<McpMutationResult> {
+  const quoted = quotedValueIn(request);
+  if (quoted) return Promise.resolve({ ok: false, reason: 'invalid', error: quoted });
+  return runMcp(folder, buildAddArgs(request), { secrets });
+}
+
 /** Add one server, by the route that keeps its secrets off the command line when it can. */
 export async function addMcpServer(
   folder: string,
@@ -108,7 +121,7 @@ export async function addMcpServer(
 
   if (!version || !versionAtLeast(version, ADD_JSON_STDIN_MIN_CLI)) {
     note('argv');
-    return runMcp(folder, buildAddArgs(request), { secrets });
+    return viaArgv(folder, request, secrets);
   }
 
   const call = buildAddJson(request);
@@ -122,5 +135,5 @@ export async function addMcpServer(
     return result;
   }
   note('argv-fallback');
-  return runMcp(folder, buildAddArgs(request), { secrets });
+  return viaArgv(folder, request, secrets);
 }

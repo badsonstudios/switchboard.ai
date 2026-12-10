@@ -589,6 +589,47 @@ describe('mcp:add', () => {
       );
       expect(h.logged.some((l) => l.includes('"route":"argv-fallback"'))).toBe(true);
     });
+
+    // #1747: the channel lets a quoted VALUE through to the provider, which
+    // knows the route; on stdin it arrives intact
+    it('a double quote in an env or header value reaches the CLI intact over stdin', async () => {
+      const spy = vi.spyOn(cli, 'runMcp').mockResolvedValue({ ok: true });
+      const h = harness(['/ok']);
+      const quotedKey: McpAddRequest = { ...GOOD_ADD, env: [{ key: 'API_KEY', value: 'a"b "c"' }] };
+      const quotedHeader: McpAddRequest = { ...WITH_HEADER, headers: [{ key: 'Authorization', value: 'Bearer a"b' }] };
+      expect(await h.call('mcp:add', '/ok', quotedKey)).toEqual({ ok: true });
+      expect(await h.call('mcp:add', '/ok', quotedHeader)).toEqual({ ok: true });
+      const sent = spy.mock.calls.map(([, , opts]) => JSON.parse(String(opts?.stdin)) as Record<string, Record<string, string>>);
+      expect(sent[0].env.API_KEY).toBe('a"b "c"');
+      expect(sent[1].headers.Authorization).toBe('Bearer a"b');
+    });
+
+    it('...still refuses a quote in the name, the command or an argument', async () => {
+      const spy = vi.spyOn(cli, 'runMcp').mockResolvedValue({ ok: true });
+      const h = harness(['/ok']);
+      for (const req of [
+        { ...GOOD_ADD, name: 'a"b' },
+        { ...GOOD_ADD, target: 'a"b' },
+        { ...GOOD_ADD, args: ['q"uote'] },
+      ]) {
+        expect(await h.call('mcp:add', '/ok', req)).toMatchObject({
+          ok: false,
+          reason: 'invalid',
+          error: { code: 'double-quote' },
+        });
+      }
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  it('on an older CLI, a quoted value is refused with the reason, and nothing is run (#1747)', async () => {
+    vi.spyOn(cliVersion, 'readClaudeCliVersion').mockResolvedValue('2.1.300');
+    const spy = vi.spyOn(cli, 'runMcp').mockResolvedValue({ ok: true });
+    const h = harness(['/ok']);
+    expect(
+      await h.call('mcp:add', '/ok', { ...GOOD_ADD, env: [{ key: 'API_KEY', value: 'a"b' }] })
+    ).toEqual({ ok: false, reason: 'invalid', error: { field: 'env', code: 'double-quote-old-cli', at: 'API_KEY' } });
+    expect(spy).not.toHaveBeenCalled();
   });
 });
 

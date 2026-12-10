@@ -22,6 +22,12 @@ button** — every control takes effect the moment you touch it, and you can wat
 the window behind change as you do. Close it with **Done**, **Escape**, or a
 click outside.
 
+The keyboard stays inside Settings. When a button you just pressed greys out
+or goes away (**Reset**, **Save**, **Forget**, a test that is still sending),
+it moves to the next control in the same setting, or to the window itself, and
+**Escape** still closes Settings. A button that was only greyed while it
+worked gets the keyboard back when it is done, unless you moved on.
+
 It is organised in **seven tabs** along the top:
 
 | Tab | Holds |

@@ -102,51 +102,12 @@ export function PushSection(props: PushSectionProps): React.JSX.Element | null {
     setResults({});
   }, [props.open]);
 
-  /**
-   * Keep focus inside the modal when a control DISABLES itself under the
-   * user's cursor — Save empties its own field, Send test greys out while it
-   * sends. The browser strands focus on `<body>` when that happens, and from
-   * there Escape reaches nothing: the key handler is on the modal container,
-   * and `<body>` is outside it. Found by the e2e, not by reading the code.
-   *
-   * RESCUED TO THIS SECTION rather than to the modal, which is where the
-   * equivalent effect lived while this was its own dialog. It has to be: the
-   * disabling is driven by state local to THIS component, so a parent effect
-   * with no dependency list would not re-run at all — the parent does not
-   * re-render. Focus inside the section is inside the modal, and keydown
-   * bubbles, so Escape still reaches the container that handles it.
-   *
-   * Deliberately narrow, in THREE ways, and the second and third were bought
-   * with a bug found in review:
-   *
-   *  - it acts only when focus is on `body` (or gone), never when it is on
-   *    something real;
-   *  - **never on the first commit.** `<body>` is exactly where focus IS when
-   *    the modal mounts from the palette (`CommandPalette` deliberately does not
-   *    restore focus — "the command decides where focus belongs") or from
-   *    `Mod+,`. React flushes child effects before the parent's, so this ran
-   *    BEFORE `SettingsDialog` had focused itself, won the race, and the modal
-   *    opened scrolled down to the credential fields. Measured, not reasoned
-   *    about: the focus events arrive `["push", "dialog"]`. The three palette
-   *    aliases hid it, because their `scrollIntoView` runs afterwards and papers
-   *    over it — so the two most common ways in were the two that broke.
-   *    SINCE #1171 THAT ORDER IS GONE: `SettingsDialog` focuses itself in a
-   *    layout effect, which runs before every passive one, so on the first
-   *    commit focus is already on the dialog and this would not fire anyway.
-   *    The guard stays as a second lock, not because the race is still there;
-   *  - **`preventScroll`.** `focus()` scrolls its element into view inside the
-   *    nearest scroller, and the nearest scroller here is the whole modal. The
-   *    rescue's job is to keep Escape working, not to move the page.
-   */
-  const rescued = React.useRef(false);
-  React.useEffect(() => {
-    if (!props.open) return;
-    const first = !rescued.current;
-    rescued.current = true;
-    if (first) return;
-    const active = document.activeElement;
-    if (!active || active === document.body) container.current?.focus({ preventScroll: true });
-  });
+  // WHERE THE KEYBOARD GOES when a control here greys out or goes away (Save
+  // empties its own box, Send test greys while it sends, Forget is gone once
+  // the value is) is the Settings window's job since #1745: `lib/focus-keeper`
+  // keeps it inside, for every section at once. This section used to rescue
+  // focus for itself, from an effect that ran on its own renders only; Save
+  // and Forget still hand it to their box (below), which is the better place.
 
   if (!props.open) return null;
 
@@ -163,6 +124,10 @@ export function PushSection(props: PushSectionProps): React.JSX.Element | null {
     // renderer holding a second copy in component state is exactly the thing
     // this design is avoiding.
     setDrafts((d) => ({ ...d, [key]: '' }));
+  };
+
+  const focusField = (key: PushSecretKey): void => {
+    container.current?.ownerDocument.getElementById(`${fieldId}f-${key}`)?.focus();
   };
 
   const runTest = (channel: 'push' | 'webhook'): void => {
@@ -216,11 +181,25 @@ export function PushSection(props: PushSectionProps): React.JSX.Element | null {
             fontSize: 11.5,
           }}
         />
-        <SettingsButton onClick={() => save(key)} disabled={!available || !(drafts[key] ?? '').trim()}>
+        {/* Save greys itself out once the box is emptied, and Forget is gone
+            once the value is: both hand the keyboard to the box first, where
+            the next thing to do is type (#1745) */}
+        <SettingsButton
+          onClick={() => {
+            focusField(key);
+            save(key);
+          }}
+          disabled={!available || !(drafts[key] ?? '').trim()}
+        >
           {t('push.save')}
         </SettingsButton>
         {isSet(key) && (
-          <SettingsButton onClick={() => props.onSetSecret(key, '')}>
+          <SettingsButton
+            onClick={() => {
+              focusField(key);
+              props.onSetSecret(key, '');
+            }}
+          >
             {t('push.forget')}
           </SettingsButton>
         )}
@@ -271,9 +250,7 @@ export function PushSection(props: PushSectionProps): React.JSX.Element | null {
     <div
       ref={container}
       data-settings-block="push"
-      // Focusable for the rescue above, not as a control — see that effect.
-      tabIndex={-1}
-      style={{ ...itemListStyle, outline: 'none' }}
+      style={itemListStyle}
     >
       {!available && (
         <p

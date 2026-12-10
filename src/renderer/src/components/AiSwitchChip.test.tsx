@@ -21,6 +21,8 @@ let root: Root;
 let switched: Array<[string, boolean]>;
 let answers: SwitchAiNext[];
 let openedSettings: unknown[];
+/** every `app:raiseMain` the renderer asked for (#1745) */
+let raised: unknown[];
 let unregister: () => void;
 
 const ITEMS = [
@@ -49,8 +51,13 @@ beforeEach(() => {
   switched = [];
   answers = [];
   openedSettings = [];
+  raised = [];
   (window as unknown as { switchboard: unknown }).switchboard = {
     ais: { list: () => Promise.resolve(ITEMS), onChanged: () => () => {} },
+    raiseMain: (trace?: unknown) => {
+      raised.push(trace);
+      return Promise.resolve(true);
+    },
   };
   unregister = registerSettingsOpener((s) => openedSettings.push(s));
   host = document.createElement('div');
@@ -196,6 +203,27 @@ describe('AiSwitchChip (#1294)', () => {
     await open();
     act(() => document.querySelector<HTMLButtonElement>('[data-ai-manage]')!.click());
     expect(openedSettings).toHaveLength(2);
+    // in the main window, Settings is already in front: nothing to raise
+    expect(raised).toEqual([]);
+  });
+
+  // #1745: Settings is drawn in the MAIN window. Chosen in a popped-out
+  // window, that window has to come forward, or the click seems to do
+  // nothing. A popout is a second document running the main window's
+  // JavaScript; a second jsdom document stands in for it.
+  it('Manage AIs… in a popped-out window brings the main window forward', async () => {
+    act(() => root.unmount());
+    const popout = document.implementation.createHTMLDocument('popout');
+    host = popout.createElement('div');
+    popout.body.appendChild(host);
+    root = createRoot(host);
+    await mount();
+    await open();
+    const manage = popout.querySelector<HTMLButtonElement>('[data-ai-manage]');
+    expect(manage).not.toBeNull();
+    act(() => manage!.click());
+    expect(openedSettings).toHaveLength(1);
+    expect(raised).toEqual([{ via: 'manage-ais' }]);
   });
 
   it('the keyboard: it opens on the current AI, the arrows walk and wrap, Escape closes to the chip', async () => {

@@ -550,6 +550,49 @@ describe('adding a server', () => {
     expect(text()).toContain('already exists in .mcp.json');
     expect(host.querySelector('[data-testid="mcp-add-form"]')).not.toBeNull();
   });
+
+  // #1747: a quote in a value goes privately (JSON on stdin) with a Claude
+  // Code new enough, so the form lets it through and main decides by route
+  it('lets a double quote through in a variable’s value, and sends it as typed', async () => {
+    await openForm();
+    await setInput('[data-mcp-field="name"]', 'sentry');
+    await setInput('[data-mcp-field="target"]', 'npx');
+    await click(button('Add a variable'));
+    await setInput('[data-mcp-pair-key="0"]', 'API_KEY');
+    await setInput('[data-mcp-pair-value="0"]', 'a"b');
+    await click(button('Add server'));
+    expect(host.querySelector('[data-mcp-form-error]')).toBeNull();
+    const added = calls.filter((c) => c.channel === 'add');
+    expect(added).toHaveLength(1);
+    expect((added[0].args[1] as { env: unknown }).env).toEqual([{ key: 'API_KEY', value: 'a"b' }]);
+  });
+
+  it('still refuses one in the command, before the round trip', async () => {
+    await openForm();
+    await setInput('[data-mcp-field="name"]', 'sentry');
+    await setInput('[data-mcp-field="target"]', 'np"x');
+    await click(button('Add server'));
+    expect(calls.filter((c) => c.channel === 'add')).toHaveLength(0);
+    expect(host.querySelector('[data-mcp-form-error="target"]')).not.toBeNull();
+  });
+
+  it('says why, when an older Claude Code means the value would go on its command line', async () => {
+    addAnswer = {
+      ok: false,
+      reason: 'invalid',
+      error: { field: 'env', code: 'double-quote-old-cli', at: 'API_KEY' },
+    };
+    await openForm();
+    await setInput('[data-mcp-field="name"]', 'sentry');
+    await setInput('[data-mcp-field="target"]', 'npx');
+    await click(button('Add a variable'));
+    await setInput('[data-mcp-pair-key="0"]', 'API_KEY');
+    await setInput('[data-mcp-pair-value="0"]', 'a"b');
+    await click(button('Add server'));
+    expect(text()).toContain('API_KEY has a double quote in it');
+    expect(text()).toContain('2.1.327 or newer');
+    expect(host.querySelector('[data-testid="mcp-add-form"]')).not.toBeNull();
+  });
 });
 
 describe('removing a server', () => {

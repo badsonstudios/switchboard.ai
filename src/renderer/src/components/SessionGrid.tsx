@@ -183,7 +183,7 @@ import {
 } from '../lib/session-controls';
 import { controlUnavailable, useAiControls } from '../lib/ai-controls';
 import { afterSwitchAiAnswer, MANAGE_AIS_TAB, type SwitchAiNext } from '../lib/ai-switch-view';
-import { openSettingsAt } from '../lib/settings-port';
+import { openSettingsFrom } from '../lib/settings-port';
 import { isSessionNotStarted, type SessionNotStarted } from '../../../shared/sessions';
 import { parentOf } from '../lib/dispatch-lineage';
 import { type TransportKind } from '../../../shared/transport';
@@ -2665,7 +2665,11 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         {overlayCopy.aiSettings && (
           <button
             data-testid="card-open-ai-settings"
-            onClick={() => openSettingsAt(MANAGE_AIS_TAB)}
+            // a popped-out card: Settings is the main window's, which comes
+            // forward with it (#1745)
+            onClick={(e) =>
+              openSettingsFrom(e.currentTarget, MANAGE_AIS_TAB, undefined, { via: 'card-ai-settings' })
+            }
             style={overlayBtn(false)}
           >
             {t(overlayCopy.aiSettings)}
@@ -2740,10 +2744,17 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
    * One handler for both headers this card can draw (#216): the suspended one
    * has no controls to exempt today, and the exemptions are the part that must
    * not be re-derived if it ever grows one.
+   *
+   * A dialog or popover drawn INSIDE the header (the History window, a
+   * confirm box) is exempt by its role, not by remembering the marker (#1724):
+   * its plain rows and text are not header, and a double-click on one is a
+   * pick, never a request to hide every other session. The marker stays for
+   * the header's own non-control parts (the task label) and for older dialogs
+   * that carry it already.
    */
   const maximizeOnDoubleClick = (e: React.MouseEvent): void => {
     const el = e.target as HTMLElement;
-    if (el.closest('button, input, textarea, select, [data-no-maximize]')) return;
+    if (el.closest(NO_MAXIMIZE_TARGETS)) return;
     if (cardId) toggleMaximizeCard(props.containerApi, cardId);
   };
   // ONE identity for whichever header is drawn (§5.11). The live session's copy
@@ -6730,6 +6741,19 @@ export async function arrangeWorkspace(
 export function cycleLayoutMode(api: DockviewApi | null): void {
   setLayoutMode(api, cycleMode(sessionStore.getLayout().mode));
 }
+
+/**
+ * What a double-click in a card header must NOT maximize for (§5.8, #1724):
+ * anything that owns its own clicks (a button, a field), anything marked
+ * `data-no-maximize`, and anything inside a dialog drawn in the header,
+ * marked or not. Exported so the one place this list lives is the one the
+ * tests read.
+ *
+ * The role selectors are UNQUOTED on purpose (the same CSS): `modal-layer.test`
+ * finds every dialog by a quoted role in the source, and this file draws none.
+ */
+export const NO_MAXIMIZE_TARGETS =
+  'button, input, textarea, select, [data-no-maximize], [role=dialog], [role=alertdialog]';
 
 /**
  * §5.8's maximize: "double-clicking a session header toggles maximize and

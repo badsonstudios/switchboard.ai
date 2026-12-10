@@ -469,6 +469,9 @@ export interface McpFieldError {
     | 'format'
     | 'control-character'
     | 'double-quote'
+    // a quote in an env or header value, refused only because THIS Claude
+    // Code takes values on its command line (older than 2.1.327, #1747)
+    | 'double-quote-old-cli'
     | 'looks-like-a-flag'
     | 'too-long';
   /** the offending key/index, when there is a list to point into */

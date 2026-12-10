@@ -2310,7 +2310,7 @@
       "urlPlaceholder": "https://mcp.example.com/mcp",
       "args": "Arguments — one per line",
       "argsPlaceholder": "-y\n@some/mcp-server",
-      "argsSecretNote": "Do not put an API key here: arguments are shown in this list. Use Environment variables below — those are never shown. Double quotes are not accepted anywhere in this form.",
+      "argsSecretNote": "Do not put an API key here: arguments are shown in this list. Use Environment variables below — those are never shown. Double quotes are not accepted in the name, the command or the arguments; a variable's value may have one.",
       "env": "Environment variables",
       "envNamePlaceholder": "API_KEY",
       "addEnv": "Add a variable",
@@ -2326,7 +2326,8 @@
         "required": "This is needed.",
         "format": "That is not a valid value. {at}",
         "control-character": "Remove the line break or control character. {at}",
-        "double-quote": "Double quotes are not supported. On Windows, Claude Code is launched through a script that cannot receive one reliably, so switchboard refuses rather than saving something different from what you typed.",
+        "double-quote": "Double quotes are not supported here. This goes to Claude Code on its command line, and on Windows that passes through a script that cannot receive one reliably, so switchboard refuses rather than saving something different from what you typed.",
+        "double-quote-old-cli": "{at} has a double quote in it. switchboard could not confirm that your Claude Code is 2.1.327 or newer, so this value would have to go on its command line, where a double quote cannot be passed safely. Update Claude Code to use it, or remove the quote.",
         "looks-like-a-flag": "This cannot start with a dash — Claude Code would read it as one of its own options.",
         "too-long": "That is too long."
       }
