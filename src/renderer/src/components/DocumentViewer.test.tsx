@@ -21,7 +21,7 @@ vi.mock('./DocumentSource', () => ({
   },
 }));
 
-import { DocumentViewer, documentReopened, formatBytes } from './DocumentViewer';
+import { DocumentViewer, documentReopened } from './DocumentViewer';
 import {
   findSurfaceFor,
   findSurfaceKey,
@@ -1635,18 +1635,6 @@ describe('saying so when main stops following the file (#506)', () => {
     await click(host.querySelector('[data-testid="doc-follow-again"]'));
     await settle();
     expect(host.querySelectorAll('[data-testid="doc-unfollowed"]')).toHaveLength(1);
-  });
-});
-
-describe('formatBytes', () => {
-  it('says sizes the way a human does', () => {
-    expect(formatBytes(0)).toBe('0 B');
-    expect(formatBytes(999)).toBe('999 B');
-    expect(formatBytes(1024)).toBe('1.0 KB');
-    expect(formatBytes(148_000)).toBe('145 KB');
-    expect(formatBytes(9_000)).toBe('8.8 KB');
-    expect(formatBytes(5_000_000)).toBe('4.8 MB');
-    expect(formatBytes(-1)).toBe('—');
   });
 });
 

@@ -1,7 +1,8 @@
-// Bytes as a human says them. Moved out of `DocumentViewer` (#1655) when the
-// diff's "too large to show here" notice became its second caller, so the diff
-// does not import the whole viewer for one function. `DocumentViewer` re-exports
-// it, so its existing callers and tests are unchanged.
+// Bytes as a human says them, and the ONLY formatter for it. Moved out of
+// `DocumentViewer` (#1655) when the diff's "too large to show here" notice became
+// its second caller, so the diff does not import the whole viewer for one
+// function. #1744 folded the composer's own copy into it: two formatters for one
+// job said the same file was "412.0 MB" in a chip and "412 MB" in a notice.
 
 /** Bytes as a human says them. Two significant places is enough for a header. */
 export function formatBytes(bytes: number): string {

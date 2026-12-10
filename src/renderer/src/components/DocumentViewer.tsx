@@ -157,10 +157,6 @@ export interface DocumentViewerProps {
   dockEpoch?: number;
 }
 
-// Lives in `lib/` since #1655 (the diff's size notice is its second caller);
-// re-exported so this module's callers are unchanged.
-export { formatBytes };
-
 /** The bridge slice this panel uses, so a test can stub exactly it. */
 interface FilesBridge {
   read(path: string): Promise<FileReadResult>;

@@ -252,13 +252,6 @@ export function decodeUtf8(buffer: ArrayBuffer): string {
   return new TextDecoder('utf-8').decode(buffer);
 }
 
-/** Bytes -> "12 KB". Chip-sized, and never a fraction of a byte. */
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 let counter = 0;
 
 /**

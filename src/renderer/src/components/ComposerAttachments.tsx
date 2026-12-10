@@ -24,7 +24,8 @@
 // there and the pixels are a bonus on top of it.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Attachment, formatBytes } from '../lib/composer-attachments';
+import type { Attachment } from '../lib/composer-attachments';
+import { formatBytes } from '../lib/format-bytes';
 
 /** the square the preview is drawn into, in CSS px */
 const THUMB = 28;

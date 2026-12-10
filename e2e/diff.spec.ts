@@ -41,7 +41,7 @@
 // fixture commits the file first and then MODIFIES it: a non-empty original,
 // and a `line-delete` that no short-circuit can manufacture.
 import { test, expect, Locator, Page } from '@playwright/test';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -141,6 +141,45 @@ function tempGitProject(): string {
 }
 
 const diffEditor = (w: Page) => w.locator('.monaco-diff-editor');
+
+/**
+ * Make `file` unreadable to the app, the way it happens for real, and hand back
+ * the undo (#1744).
+ *
+ * Windows: another process holds it open with NO sharing, which is what Excel
+ * or a running program does; the app's open then fails with `EBUSY`. Linux and
+ * macOS have no such lock, so the file loses its read permission instead
+ * (`EACCES`). CI runs as an ordinary user, for whom that bites.
+ */
+async function makeUnreadable(file: string): Promise<() => Promise<void>> {
+  if (process.platform !== 'win32') {
+    fs.chmodSync(file, 0o000);
+    return () => fs.promises.chmod(file, 0o644);
+  }
+  const holder = spawn(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `$f=[System.IO.File]::Open('${file.replace(/'/g, "''")}','Open','Read','None'); [Console]::Out.WriteLine('locked'); [Console]::In.ReadLine() | Out-Null; $f.Close()`,
+    ],
+    { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }
+  );
+  const exited = new Promise<void>((resolve) => holder.once('exit', () => resolve()));
+  // a release written to a holder that already died is not an uncaught EPIPE
+  holder.stdin.on('error', () => undefined);
+  await new Promise<void>((resolve, reject) => {
+    holder.stdout.on('data', (d: Buffer) => {
+      if (d.toString().includes('locked')) resolve();
+    });
+    void exited.then(() => reject(new Error('the lock holder exited before it held the file')));
+  });
+  return async () => {
+    holder.stdin.end('\n');
+    await exited;
+  };
+}
 
 /**
  * Monaco's own words when it could not spawn a worker and ran the worker code
@@ -384,6 +423,51 @@ test.describe('Changes tab (Monaco diff pane)', () => {
         message: 'a skipped file kept its editor-sized box',
       })
       .toBeLessThan(80);
+
+    expect(crashed, 'the diff pane threw').toEqual([]);
+  });
+
+  test('a locked or unreadable working file says so, and is never drawn as deleted (#1744)', async () => {
+    // The disk side used to answer "absent" for EVERY failed read, and an absent
+    // disk side is what a deletion looks like: a file another program held open
+    // showed every line struck out. Committed and then grown, so git lists it
+    // as modified from its size alone, without needing to read it.
+    //
+    // chmod 000 means nothing to root, who reads it anyway; CI is not root.
+    test.skip(process.getuid?.() === 0, 'root reads a chmod 000 file, so there is nothing to refuse');
+    const HELD = 'held.txt';
+    const { w, crashed, folder } = await openChanges((dir) => {
+      const git = (args: string[]): void => {
+        execFileSync('git', args, { cwd: dir, stdio: 'ignore', windowsHide: true });
+      };
+      fs.writeFileSync(path.join(dir, HELD), 'one\ntwo\n');
+      git(['add', HELD]);
+      git(['commit', '-m', 'held']);
+      fs.writeFileSync(path.join(dir, HELD), 'one\nTWO\nthree\n');
+    });
+    // The row is drawn only after the status read and its `--numstat` reads
+    // finish, and numstat opens the file: locking before then could collide
+    // with git's own open (found in review).
+    await expect(w.getByText(HELD, { exact: true })).toBeVisible({ timeout: 15_000 });
+    const release = await makeUnreadable(path.join(folder, HELD));
+    try {
+      await w.getByText(HELD, { exact: true }).click();
+      const notice = w.getByTestId('diff-skip-notice');
+      await expect(notice).toHaveText(/could not be read, so it is not shown here/, { timeout: 15_000 });
+      await expect(notice).toHaveAttribute('data-reason', 'unreadable');
+      // no editor, so no struck-out lines; and no button to hand it to the shell
+      await expect(diffEditor(w)).toBeHidden();
+      await expect(w.getByTestId('diff-skip-open')).toHaveCount(0);
+    } finally {
+      await release();
+    }
+
+    // readable again: the next click draws the real diff, not a deletion
+    await w.getByText(FILE, { exact: true }).click();
+    await expect(diffEditor(w)).toContainText("'howdy'", { timeout: 15_000 });
+    await w.getByText(HELD, { exact: true }).click();
+    await expect(diffEditor(w)).toContainText('three', { timeout: 15_000 });
+    await expect(w.getByTestId('diff-skip-notice')).toHaveCount(0);
 
     expect(crashed, 'the diff pane threw').toEqual([]);
   });

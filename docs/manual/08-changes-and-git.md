@@ -562,6 +562,30 @@ started: you get its folder, with the file selected. The button only appears
 when there's a file on your disk to open. It's missing for a deleted file, and
 in a diff of an old commit.
 
+### A file that can't be read says so
+
+Sometimes a changed file is there but switchboard isn't allowed to read it:
+another program has it open and locked so that nothing else can read it, or
+your account doesn't have permission to read it. Click
+one of those in the Changes tab and you get one line instead of a diff:
+
+- *"This file could not be read, so it is not shown here. Another program may
+  have it locked, or you may not have permission to open it"*
+
+Close the program that's holding it (or fix the permission), click another
+file, then click this one again: the diff comes back. (Clicking the same file
+twice in a row doesn't reload it.) There's no **Open externally** button on this line,
+because the file is either already open in the program holding it or closed to
+every program.
+
+What you'll **never** see is a locked file drawn as deleted, with every line
+struck out. Only a file that's really gone from your disk shows as deleted.
+
+On Linux and macOS there's one more case: if a named pipe, a socket or a device
+sits where a file used to be, the line says *"Not a regular file (a pipe,
+socket or device), not shown here"*. switchboard checks what the thing is
+before it reads anything, so it can't get stuck waiting on a pipe.
+
 ## Everything in one scroll — ⧉
 
 Beside the flat-or-tree buttons there's a **⧉**. It opens a panel containing
@@ -589,9 +613,10 @@ opens, how much to show immediately:
   different fact and it gets a different sentence.
 - **A folded file never costs you the information that it changed.** Its
   heading, its status letter and its line counts are all still there.
-- A file over 5 MB, or a binary file, shows the same one line it gets in the
-  Changes tab (see [Huge files and binary files](#huge-files-and-binary-files-get-one-line-not-a-diff)),
-  in place of its diff.
+- A file over 5 MB, a binary file, or one that can't be read shows the same
+  one line it gets in the Changes tab (see [Huge files and binary files](#huge-files-and-binary-files-get-one-line-not-a-diff)
+  and [A file that can't be read](#a-file-that-cant-be-read-says-so)), in place
+  of its diff.
 
 Click any heading to open or fold that file. The **⊟** button in the toolbar
 folds everything at once, and becomes **⊞** to open it all again.
