@@ -151,6 +151,23 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   moves. With the sessions across the top, the row does the same sideways at
   its left and right ends. If your computer is set to reduce motion, it scrolls
   at one steady speed.
+- **Fold the Sessions list all at once.** A new **⋯** at the top of the list
+  has **Collapse all projects**, **Collapse all groups**, **Collapse
+  everything** and **Expand everything**, and a **PROJECTS** heading above your
+  project cards folds or opens every card with one click (it shows how many
+  are folded when only some are). Inside a project, each worktree now folds on
+  its own, and the card's **⋯** has **Collapse all worktrees** and **Expand
+  all worktrees**. A folded worktree or project still shows how many sessions
+  it holds, how many need you, and the approval ring, and every fold is kept
+  when you restart.
+
+### Changed
+
+- **Each worktree in a project card is now a box of its own.** Worktrees used
+  to run together in one list, split only by a dashed line. Now each sits in
+  its own light frame with a header strip, like a group one level down, with
+  the main folder's edge in the project's colour. The boxes follow your group
+  style in Settings ▸ Appearance.
 
 ### Fixed
 

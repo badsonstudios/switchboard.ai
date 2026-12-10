@@ -27,7 +27,13 @@ under the project in the list; they keep running.
 - **The header:** the project's name and colour, how many worktrees and sessions
   it has, and how many of them need you. Click the dot to change the colour;
   double-click the name to rename it.
-- **One section per worktree**, named after its branch:
+- **One box per worktree**, named after its branch. Each worktree sits in a
+  framed box of its own inside the card, so you can see at a glance which
+  sessions belong to which worktree. The box's left edge is in the project's
+  colour for the repo's main folder and grey for the other worktrees. The boxes
+  follow **Settings ▸ Appearance ▸ Group style**, in a lighter version of how
+  that style draws a group. A project with only its main folder still shows it
+  as one box.
   - **PRIMARY** marks the repo's main folder.
   - **FOUND** marks a worktree made outside Switchboard. Worktrees Switchboard
     made itself don't have it.
@@ -36,6 +42,34 @@ under the project in the list; they keep running.
     one chosen in Settings ▸ General ▸ Editor).
 - **The sessions in each worktree**, exactly as they look anywhere else in the
   list. You can drag them to reorder them within their worktree.
+
+![A project card with three worktree boxes inside it: the main folder with one session, and two worktrees with no sessions yet](img/project-worktree-boxes.png)
+
+## Folding a project or a worktree
+
+You can fold things away at three levels:
+
+- **A whole project:** click the **▼** at the start of the card's header (or
+  anywhere on the header). Only the header is left, with its counts.
+- **One worktree:** click the **▼** at the start of the worktree's box (or
+  anywhere on the box's top strip). That worktree's sessions are hidden; the
+  other worktrees stay as they are.
+- **Every worktree in a project:** the card's **⋯** ▸ **Collapse all
+  worktrees**. The card stays open with just the worktrees' top strips showing.
+  **Expand all worktrees** opens them again. Each is dimmed when there is
+  nothing for it to do.
+
+A folded worktree still tells you what it is hiding: how many sessions are in
+it, how many need you, and its ↑ahead ↓behind numbers. If a session in it is
+waiting for an approval, the worktree's top strip gets the same pulsing ring
+the session's row would have. A folded project card does the same on its
+header. A worktree that is still being built stays in view whatever is folded.
+
+Folds are kept when you restart. If a worktree is removed, its fold is
+forgotten with it.
+
+To fold all your projects at once, or everything in the list, see
+[Folding many cards at once](07-workspace.md#folding-many-cards-at-once).
 
 ## Putting projects in order
 

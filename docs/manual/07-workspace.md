@@ -365,7 +365,8 @@ see [Which ones need you, and which have finished](02-sessions.md#which-ones-nee
   has a name, so clearing it counts as "never mind" rather than as a new, blank
   one. Spaces at either end are trimmed off.
 - **Recolor:** click its colored dot to cycle through the palette.
-- **Collapse:** click the header.
+- **Collapse:** click the header. To collapse all of them at once, see
+  [Folding many cards at once](#folding-many-cards-at-once) below.
 - **Add sessions:** drag a session row **anywhere onto the group card** — the
   header, a session already in it, or the empty space inside. The card lights
   up in the group's color to show where the session will land. Its window moves
@@ -424,6 +425,34 @@ holding still near the edge keeps it scrolling.
 - If your computer is set to reduce motion, the list still scrolls (otherwise
   you couldn't reach the spot) but at one steady speed instead of speeding up
   near the edge.
+
+### Folding many cards at once
+
+With several projects open, the project cards can push your groups out of
+sight. You can fold whole kinds of card at once instead of one by one.
+
+- **The ⋯ at the top of the Sessions list** (beside **+ session**) has four
+  choices:
+  - **Collapse all projects** folds every project card. Your groups are left
+    as they are.
+  - **Collapse all groups** folds every group (the ones you made, the automatic
+    ones, and **Ungrouped**). Your projects are left as they are.
+  - **Collapse everything** folds the project cards, the worktrees inside them,
+    and the groups, so the list is down to headers.
+  - **Expand everything** opens all of them again.
+
+  Each choice is dimmed when there is nothing for it to do.
+- **The PROJECTS heading** above your project cards (it only appears when a
+  project is open) folds or opens every project card with one click. If you
+  then open one card by hand, the heading's arrow points half-way and it says
+  how many are folded, for example "1 of 2 collapsed". A click from there folds
+  the rest.
+
+Folding everything never hides that a session wants you: a folded group or
+project still shows how many of its sessions need you, and a session waiting
+for an approval rings the folded header. Everything you fold, one at a time or
+all at once, is kept when you restart. To fold the worktrees inside one
+project, see [Folding a project or a worktree](26-projects.md#folding-a-project-or-a-worktree).
 
 ## Automatic groups
 
