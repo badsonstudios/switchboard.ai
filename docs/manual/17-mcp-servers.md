@@ -190,11 +190,19 @@ If Claude Code turns the request down — most often
 because a server of that name already exists — you'll see its exact words, and
 the form stays open so you can change something and try again.
 
-**Double quotes aren't accepted anywhere in this form.** On Windows, Claude Code
-is launched through a small script that can't receive a double quote reliably,
-and switchboard would rather refuse than write something into your configuration
-that isn't what you typed. In practice this almost never comes up: a quote you'd
-type at a command prompt isn't part of the value anyway.
+**Double quotes: fine in a key or header value, not in the name, the command
+or the arguments.** The values of Environment variables and Headers are passed
+to Claude Code privately, and a double quote in one arrives exactly as you typed
+it. The name, the command or web address, and the arguments still go to Claude
+Code on its command line, and on Windows that passes through a small script that
+can't receive a double quote reliably, so switchboard refuses one there rather
+than write something into your configuration that isn't what you typed. In
+practice this almost never comes up: a quote you'd type at a command prompt
+isn't part of the value anyway.
+
+With a Claude Code older than 2.1.327 the values go on its command line too, so
+a double quote in one is refused when you click **Add server**, and the form
+says so: update Claude Code to use it, or take the quote out.
 
 ## Removing a server
 

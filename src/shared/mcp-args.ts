@@ -78,6 +78,16 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
  * Refused on EVERY platform, deliberately: a config that is valid on Linux and
  * impossible on Windows is a worse trade than one rule that holds everywhere.
  * `main/transport/win-cmd.ts` backstops this and carries the measurements.
+ *
+ * EXCEPT IN AN ENV OR HEADER VALUE ON THE PRIVATE ROUTE (#1747). Since #1629 a
+ * CLI new enough takes the values as JSON on stdin (`buildAddJson`), and JSON
+ * on a pipe carries a quote like any other character: measured 2026-12-10, CLI
+ * 2.1.337, `"has\"quote"` and `"Bearer a\"b\"c"` reached `.mcp.json` exactly as
+ * given. The name, the command or address, and the arguments are still refused
+ * everywhere, because they still go on a command line on either route. Which
+ * route is used is only known in main at Add time, so the value check is split
+ * off: `validateAdd(req, { quotesInValues: true })` lets the values through,
+ * and `quotedValueIn` is what main's command-line route refuses them with.
  */
 const DOUBLE_QUOTE = /"/;
 
@@ -140,8 +150,8 @@ export function validateAddName(name: unknown): McpFieldError | null {
   if (CONTROL.test(name)) return err('name', 'control-character');
   // BEFORE the pattern check, which would also catch it — but as a generic
   // "that is not a valid value", and the manual promises the specific
-  // explanation "double quotes aren't accepted anywhere in this form". Every
-  // other field delivers that sentence; this one used not to.
+  // explanation for a double quote in the name. Every other field that
+  // refuses one delivers that sentence; this one used not to.
   if (DOUBLE_QUOTE.test(name)) return err('name', 'double-quote');
   if (name.length > 64) return err('name', 'too-long');
   if (flagLike(name)) return err('name', 'looks-like-a-flag');
@@ -187,8 +197,22 @@ export function validateScope(scope: unknown): McpFieldError | null {
   return SCOPES.includes(scope as McpScope) ? null : err('scope', 'format');
 }
 
-/** The whole add request. `null` when it is safe to build a command line from. */
-export function validateAdd(req: McpAddRequest): McpFieldError | null {
+/** What `validateAdd` may relax. */
+export interface ValidateAddOptions {
+  /**
+   * Accept a double quote in an env or header VALUE (#1747): true when the
+   * values will travel as JSON on stdin rather than on a command line. The
+   * form and `mcp:add` pass it, because the route is chosen later, in main,
+   * where `quotedValueIn` refuses them if it turns out to be the command line.
+   */
+  quotesInValues?: boolean;
+}
+
+/**
+ * The whole add request. `null` when it is safe to build a command line from
+ * (or, with `quotesInValues`, the stdin JSON).
+ */
+export function validateAdd(req: McpAddRequest, opts: ValidateAddOptions = {}): McpFieldError | null {
   const nameErr = validateAddName(req.name);
   if (nameErr) return nameErr;
   const scopeErr = validateScope(req.scope);
@@ -225,7 +249,7 @@ export function validateAdd(req: McpAddRequest): McpFieldError | null {
       if (typeof value !== 'string' || CONTROL.test(value)) {
         return err('env', 'control-character', key);
       }
-      if (DOUBLE_QUOTE.test(value)) return err('env', 'double-quote', key);
+      if (!opts.quotesInValues && DOUBLE_QUOTE.test(value)) return err('env', 'double-quote', key);
     }
   } else {
     // A REAL URL, not "a string with a colon in it". The CLI would reject a
@@ -251,8 +275,25 @@ export function validateAdd(req: McpAddRequest): McpFieldError | null {
       if (typeof value !== 'string' || CONTROL.test(value)) {
         return err('headers', 'control-character', key);
       }
-      if (DOUBLE_QUOTE.test(value)) return err('headers', 'double-quote', key);
+      if (!opts.quotesInValues && DOUBLE_QUOTE.test(value)) return err('headers', 'double-quote', key);
     }
+  }
+  return null;
+}
+
+/**
+ * An env or header value with a double quote in it, as the field error the
+ * COMMAND-LINE route refuses it with (#1747): `double-quote-old-cli`, which
+ * says why (this Claude Code takes values on its command line, where a quote
+ * cannot be passed safely) and what to do (update it, or drop the quote).
+ * `null` when there is none. Only the field that applies to the transport is
+ * read, as `validateAdd` does. VALIDATE FIRST, as for the builders below: this
+ * reads the shape `validateAdd` has already checked.
+ */
+export function quotedValueIn(req: McpAddRequest): McpFieldError | null {
+  const field = req.transport === 'stdio' ? 'env' : 'headers';
+  for (const { key, value } of (field === 'env' ? req.env : req.headers) ?? []) {
+    if (DOUBLE_QUOTE.test(value)) return err(field, 'double-quote-old-cli', key);
   }
   return null;
 }

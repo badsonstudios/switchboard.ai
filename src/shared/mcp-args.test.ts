@@ -14,6 +14,7 @@ import {
   buildAddArgs,
   buildAddJson,
   buildRemoveArgs,
+  quotedValueIn,
   validateAdd,
   validateAddName,
   validateRemoveName,
@@ -276,6 +277,65 @@ describe('a double quote is refused, not escaped', () => {
   it('and a name we are about to create, on every platform', () => {
     // creating is the case the everywhere-rule is actually about
     expect(validateAddName('a"b')).toEqual({ field: 'name', code: 'double-quote' });
+  });
+});
+
+// ── ...except in a VALUE that goes privately, as JSON on stdin (#1747) ───────
+//
+// Measured 2026-12-10 against the PATH CLI 2.1.337: `mcp add-json … -` wrote
+// an env value and a header value with quotes in them into `.mcp.json` exactly
+// as given. The route is picked in main at Add time, so the form and `mcp:add`
+// let values through (`quotesInValues`) and main's command-line route refuses
+// them with `quotedValueIn`.
+describe('a double quote in an env or header value, by route (#1747)', () => {
+  const opts = { quotesInValues: true };
+
+  it('is accepted in an env value and a header value when values go privately', () => {
+    expect(validateAdd(stdio({ env: [{ key: 'K', value: 'a"b "c"' }] }), opts)).toBeNull();
+    expect(validateAdd(remote({ headers: [{ key: 'Authorization', value: 'Bearer a"b' }] }), opts)).toBeNull();
+  });
+
+  it('...and reaches the stdin JSON intact', () => {
+    const req = stdio({ env: [{ key: 'K', value: 'a"b "c"' }] });
+    const parsed = JSON.parse(buildAddJson(req).stdin) as { env: Record<string, string> };
+    expect(parsed.env.K).toBe('a"b "c"');
+    const web = remote({ headers: [{ key: 'Authorization', value: 'Bearer a"b' }] });
+    const back = JSON.parse(buildAddJson(web).stdin) as { headers: Record<string, string> };
+    expect(back.headers.Authorization).toBe('Bearer a"b');
+    // and never onto the argv
+    expect(buildAddJson(req).argv.join(' ')).not.toContain('"');
+  });
+
+  it('is still refused, with the old code, without the option', () => {
+    expect(validateAdd(stdio({ env: [{ key: 'K', value: 'a"b' }] }))?.code).toBe('double-quote');
+    expect(validateAdd(remote({ headers: [{ key: 'A', value: 'x"y' }] }))?.code).toBe('double-quote');
+  });
+
+  it('the option relaxes ONLY values: names, the command or address and arguments still refuse one', () => {
+    expect(validateAdd(stdio({ name: 'a"b' }), opts)?.code).toBe('double-quote');
+    expect(validateAdd(stdio({ target: 'a"b' }), opts)?.code).toBe('double-quote');
+    expect(validateAdd(stdio({ args: ['q"uote'] }), opts)?.code).toBe('double-quote');
+    expect(validateAdd(remote({ target: 'https://x.example/"' }), opts)?.code).toBe('double-quote');
+    // and every other value rule still holds
+    expect(validateAdd(stdio({ env: [{ key: 'K', value: `a"${LF}b` }] }), opts)?.code).toBe(
+      'control-character'
+    );
+  });
+
+  it('quotedValueIn names the field and key the command-line route refuses', () => {
+    expect(quotedValueIn(stdio({ env: [{ key: 'OK', value: 'v' }, { key: 'K', value: 'a"b' }] }))).toEqual({
+      field: 'env',
+      code: 'double-quote-old-cli',
+      at: 'K',
+    });
+    expect(quotedValueIn(remote({ headers: [{ key: 'A', value: 'x"y' }] }))).toEqual({
+      field: 'headers',
+      code: 'double-quote-old-cli',
+      at: 'A',
+    });
+    expect(quotedValueIn(stdio({ env: [{ key: 'K', value: 'plain' }] }))).toBeNull();
+    // only the field the transport uses, as `validateAdd` reads it
+    expect(quotedValueIn(stdio({ headers: [{ key: 'A', value: 'x"y' }] }))).toBeNull();
   });
 });
 

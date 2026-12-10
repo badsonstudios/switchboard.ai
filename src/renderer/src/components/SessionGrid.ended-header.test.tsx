@@ -284,6 +284,40 @@ describe('the maximize gesture (§5.8), which is why the header is here', () => 
     await dblclick(header()!);
     expect(sessionStore.getLayout().maximized).toBeNull();
   });
+
+  // #1724: a dialog drawn inside the header is exempt by its ROLE. Each one
+  // here carries no `data-no-maximize`, which is the whole point: the next
+  // dialog's author does not have to remember the marker.
+  function plantInHeader(role: string | null): HTMLElement {
+    const box = document.createElement('div');
+    if (role) box.setAttribute('role', role);
+    const row = document.createElement('div');
+    const text = document.createElement('span');
+    text.textContent = 'a plain row';
+    row.appendChild(text);
+    box.appendChild(row);
+    header()!.appendChild(box);
+    expect(box.closest('[data-no-maximize]')).toBeNull();
+    return text;
+  }
+
+  it('a double-click on plain text inside a dialog in the header does not maximize (#1724)', async () => {
+    await mountCard();
+    await dblclick(plantInHeader('dialog'));
+    expect(sessionStore.getLayout().maximized).toBeNull();
+  });
+
+  it('nor inside an alert dialog in the header (#1724)', async () => {
+    await mountCard();
+    await dblclick(plantInHeader('alertdialog'));
+    expect(sessionStore.getLayout().maximized).toBeNull();
+  });
+
+  it('control: the same plain text OUTSIDE any dialog still maximizes (#1724)', async () => {
+    await mountCard();
+    await dblclick(plantInHeader(null));
+    expect(sessionStore.getLayout().maximized).toBe('c1');
+  });
 });
 
 // `endedPill` is a TOTAL function over `CardEnded`, and only one of its answers

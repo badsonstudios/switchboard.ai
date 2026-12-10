@@ -42,7 +42,8 @@ The card header says **whose window this is**. From left to right it shows:
 A popped-out window shows the same header.
 
 Double-click an empty part of the header to maximize the session. Double-click
-again to put the layout back.
+again to put the layout back. A double-click inside a window or list that opens
+from the header, such as **History**, never does this.
 
 ## The Session tab
 

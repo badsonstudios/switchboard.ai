@@ -781,7 +781,12 @@ export interface McpManagerCapability {
   /** Whether the provider is connected to them. Never rejects. */
   health(folder: string): Promise<{ states: Record<string, McpHealth>; ok: boolean }>;
   /**
-   * Add a server. The request is already validated by the host. Never rejects.
+   * Add a server. The request is already validated by the host, with ONE
+   * exception (#1747): a double quote in an env or header VALUE is let
+   * through (`validateAdd(…, { quotesInValues: true })`), because a route that
+   * sends values as JSON on stdin carries one fine. A route that puts values
+   * on a command line must refuse them itself, with `quotedValueIn`, before
+   * spawning anything (`claude-mcp-add.ts` does). Never rejects.
    * `log` is for a line about HOW it was added (#1629: which route); it must
    * never be handed a value from the request.
    */

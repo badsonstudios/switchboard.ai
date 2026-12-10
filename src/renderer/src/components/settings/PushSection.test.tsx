@@ -208,6 +208,30 @@ describe('credentials', () => {
     expect(handlers.onSetSecret).toHaveBeenCalledWith('ntfy.topic', '');
   });
 
+  // #1745: Save greys itself out once the box is emptied, and Forget is gone
+  // once the value is. Either way the keyboard goes to the box, not the page.
+  it('Save hands the keyboard to its box, since it greys itself out', async () => {
+    await render(true);
+    const input = field('ntfy.topic')!;
+    await type(input, TOPIC);
+    const save = button(en.push.save);
+    save.focus();
+    await click(save);
+    expect(save.disabled).toBe(true);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('Forget hands the keyboard to its box, since it goes away', async () => {
+    const stored = config({
+      secrets: { 'ntfy.topic': true, 'pushover.token': false, 'pushover.user': false, 'webhook.url': false },
+    });
+    await render(true, stored);
+    const forget = button(en.push.forget);
+    forget.focus();
+    await click(forget);
+    expect(document.activeElement).toBe(field('ntfy.topic'));
+  });
+
   it('re-opening clears a half-typed value rather than leaving it on screen', async () => {
     await render(true);
     await type(field('ntfy.topic')!, 'half-typed');
@@ -282,24 +306,11 @@ describe('Send test', () => {
     );
   });
 
-  // A control that disables itself under the cursor strands focus on <body>,
-  // and from there Escape reaches nothing — the key handler lives on the
-  // dialog. The e2e caught this; this is the cheap pin.
-  it('keeps focus inside the dialog when the button disables itself', async () => {
-    await render(true);
-    const send = button(en.push.sendTest);
-    send.focus();
-    (document.activeElement as HTMLElement).blur(); // jsdom does not blur a disabling control; do what a browser does
-    await click(send);
-    expect(document.activeElement).not.toBe(document.body);
-    // Rescued into THIS SECTION rather than onto the modal container, which is
-    // where the equivalent effect pointed while this was its own dialog. It has
-    // to be: the disabling is driven by state local to this component, so an
-    // effect on the parent would not re-run at all. Focus inside the section is
-    // inside the modal, and keydown bubbles, so Escape still reaches the
-    // container that handles it.
-    expect(block()!.contains(document.activeElement)).toBe(true);
-  });
+  // A control that disables itself under the cursor (Send test, while it
+  // sends) strands focus on <body>, where Escape reaches nothing. Since #1745
+  // the Settings window keeps the keyboard inside for every section, so that
+  // is pinned in `SettingsDialog.test.tsx` ("Send test greys out while it
+  // sends..."), against the window that does it, not here.
 
   it('a rejected call is a failure, not an unhandled rejection', async () => {
     handlers.onTest.mockImplementation(() => Promise.reject(new Error('bridge gone')));

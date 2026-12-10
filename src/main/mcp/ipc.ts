@@ -385,7 +385,10 @@ export function registerMcpIpc(deps: McpIpcDeps): void {
       return { ok: false, reason: 'refused' };
     }
     const request = req as McpAddRequest;
-    const error = validateAdd(request);
+    // A quote in an env or header VALUE passes here (#1747): the route is
+    // chosen by the provider, after this, and only its command-line route
+    // cannot carry one (`claude-mcp-add.ts` refuses it there, with a reason).
+    const error = validateAdd(request, { quotesInValues: true });
     if (error) {
       // At `warn` with the FIELD and never the value: an env value is a live
       // credential, and the app log is a file the user shares when reporting a

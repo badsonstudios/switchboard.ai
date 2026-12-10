@@ -79,6 +79,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'mcp.error.timeout': "MCP Manager writes run `claude mcp`",
   'mcp.reconnect.restart-required': "MCP Manager rows exist only for Claude's `mcpManager`",
   'mcp.form.error.double-quote': "the add form builds a `claude mcp add` command line",
+  'mcp.form.error.double-quote-old-cli': "the add form's command-line route is `claude mcp add`, for an older Claude Code",
   'mcp.form.error.looks-like-a-flag': "the add form builds a `claude mcp add` command line",
 };
 

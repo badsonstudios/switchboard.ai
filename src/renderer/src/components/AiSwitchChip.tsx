@@ -27,7 +27,7 @@ import { MENU_EDGE_MARGIN, placeMenu, type MenuPlacement } from '../lib/menu-pla
 import { directionOf } from '../lib/writing-direction';
 import { useAiList } from '../lib/ai-list';
 import { aiMenuRows, MANAGE_AIS_TAB, type AiMenuRow, type SwitchAiNext } from '../lib/ai-switch-view';
-import { openSettingsAt } from '../lib/settings-port';
+import { openSettingsFrom } from '../lib/settings-port';
 import { STOP_ARM_MS } from './SessionHistoryDialog';
 import { AiIcon } from './AiIcon';
 
@@ -252,8 +252,11 @@ export function AiSwitchMenu(props: MenuProps): React.JSX.Element {
 
   const manage = (): void => {
     if (busy) return;
+    // taken before the menu closes: in a popped-out window, Settings (the
+    // main window's) has to be brought forward with it (#1745)
+    const from = menu.current;
     onClose();
-    openSettingsAt(MANAGE_AIS_TAB);
+    openSettingsFrom(from, MANAGE_AIS_TAB, undefined, { via: 'manage-ais' });
   };
 
   const item: React.CSSProperties = {

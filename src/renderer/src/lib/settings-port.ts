@@ -40,3 +40,46 @@ export function openSettingsAt(section: SettingsSection | null, item?: string): 
     return false;
   }
 }
+
+/** What the raise is logged as, in main's focus log. */
+export interface SettingsRaiseTrace {
+  cardId?: string;
+  via?: string;
+}
+
+/**
+ * Open Settings from a control that may be in a POPPED-OUT window (#1745).
+ *
+ * Settings is drawn in the MAIN window. Asked for from a popout, that window
+ * is brought forward first, or the click seems to do nothing: Settings opens
+ * behind the window you are looking at. "Manage AIs…" in a popout did exactly
+ * that; "Edit phrases…" (issue 1712) had its own copy of the raise, which now
+ * lives here for every caller.
+ *
+ * MAIN DOES THE RAISING: a renderer's own `window.focus()` does not raise a
+ * window on Windows (#571, `raisePopoutWindow`). The DOM call goes first
+ * anyway, for the same reasons `openDispatch` gives: it is synchronous and
+ * free, and a wiring with no bridge (the unit harness) still does that much.
+ * `window` and `document` here are the MAIN window's, whichever window the
+ * click came from: a popout runs this same JavaScript. `from` is the control
+ * that was used, and its document says which window that was.
+ */
+export function openSettingsFrom(
+  from: Element | null | undefined,
+  section: SettingsSection | null,
+  item?: string,
+  trace?: SettingsRaiseTrace
+): boolean {
+  const doc = from?.ownerDocument;
+  if (doc && doc !== document) raiseMainWindow(trace);
+  return openSettingsAt(section, item);
+}
+
+function raiseMainWindow(trace?: SettingsRaiseTrace): void {
+  try {
+    window.focus();
+    void window.switchboard?.raiseMain?.(trace)?.catch?.(() => {});
+  } catch {
+    // fail-open: Settings still opens; at worst it is behind the popout
+  }
+}
