@@ -15,12 +15,14 @@ import {
   startEditingNote,
 } from '../lib/session-notes';
 import * as nativeDialog from '../lib/native-dialog';
+import { sessionStore } from '../store/session-store';
 import {
   SessionNoteChip,
   SessionNoteCorner,
   SessionNoteLine,
   SessionNoteStrip,
   SessionWaitingChip,
+  SessionBackgroundChip,
   noteMeta,
   pickText,
 } from './SessionNoteStrip';
@@ -524,6 +526,67 @@ describe('the automatic waiting note (part 4)', () => {
     await renderAll();
     await act(async () => (q('[data-waiting-text]') as HTMLElement).click());
     expect(q('[data-note-input]')).toBeNull();
+  });
+});
+
+describe('the automatic background note (#1752)', () => {
+  const backgroundIn = (): string[] =>
+    Array.from(host.querySelectorAll('[data-background-note]')).map((e) => e.getAttribute('data-note-placement') ?? '');
+  const started = Date.now() - 12 * 60_000 - 5_000;
+  const task = (id: string, description: string) => ({ id, kind: 'local_bash', description, startedAt: started });
+
+  async function renderAll(): Promise<void> {
+    await act(async () => {
+      root.render(
+        <>
+          <SessionNoteStrip cardId={CARD} aiName="Claude" />
+          <SessionNoteLine cardId={CARD} aiName="Claude" />
+          <SessionNoteCorner cardId={CARD} aiName="Claude" />
+          <SessionBackgroundChip cardId={CARD} />
+          <SessionWaitingChip cardId={CARD} aiName="Claude" />
+        </>
+      );
+    });
+  }
+  afterEach(() => {
+    act(() => sessionStore.setBackgroundTasks(CARD, []));
+  });
+
+  it('says what is running and for how long, from the engine description, and goes when the list empties', async () => {
+    await renderAll();
+    expect(backgroundIn()).toEqual([]);
+    await act(async () => sessionStore.setBackgroundTasks(CARD, [task('t1', 'az pipelines run')]));
+    expect(backgroundIn()).toEqual(['band']);
+    expect(q('[data-background-task="t1"]')?.textContent).toBe('az pipelines run (12 min)');
+    expect(q('[data-background-title]')?.textContent).toContain('Running in the background');
+    // nothing to dismiss: it is a fact, not a message
+    expect(q('[data-background-note] button')).toBeNull();
+    await act(async () => sessionStore.setBackgroundTasks(CARD, []));
+    expect(backgroundIn()).toEqual([]);
+  });
+
+  it('follows the chosen placement, with its own blue chip in D', async () => {
+    await renderAll();
+    await act(async () => sessionStore.setBackgroundTasks(CARD, [task('t1', 'build'), task('t2', 'tests')]));
+    await act(async () => setNotePlacement('header'));
+    expect(backgroundIn()).toEqual(['line']);
+    await act(async () => setNotePlacement('corner'));
+    expect(backgroundIn()).toEqual(['corner']);
+    await act(async () => setNotePlacement('chip'));
+    expect(backgroundIn()).toEqual([]);
+    const chip = q('[data-background-chip]');
+    expect(chip?.textContent).toContain('build (12 min)');
+    expect(chip?.textContent).toContain('+1 more');
+    expect(chip?.getAttribute('title')).toBe(['Waiting on: build', 'Waiting on: tests'].join(String.fromCharCode(10)));
+  });
+
+  it('names three tasks and counts the rest', async () => {
+    await renderAll();
+    await act(async () =>
+      sessionStore.setBackgroundTasks(CARD, ['a', 'b', 'c', 'd', 'e'].map((id) => task(id, `run ${id}`)))
+    );
+    expect(host.querySelectorAll('[data-background-note="card-1"] [data-background-task]')).toHaveLength(3);
+    expect(q('[data-background-more]')?.textContent).toBe('+2 more');
   });
 });
 

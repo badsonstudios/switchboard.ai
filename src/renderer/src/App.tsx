@@ -318,6 +318,9 @@ export function App(): React.JSX.Element {
   // dismissed "waiting" (#1413): only the layout effect reads it (#1427). A new
   // map identity on every dismissal and every prune, never on a no-op set.
   const waitDismissed = useSyncExternalStore(subscribeStore, () => sessionStore.getState().waitDismissed);
+  // what is running in the background (#1752): a finished turn with a job
+  // still going is not held up as needing you, and is again once it ends
+  const backgroundTasks = useSyncExternalStore(subscribeStore, () => sessionStore.getState().backgroundTasks);
   const [palette, setPalette] = useState<string[]>([]);
   const [notifEnabled, setNotifEnabled] = useState(true);
   // Per-session cues and spoken announcements (P2-E14-05a, §5.9). Both start
@@ -1788,6 +1791,28 @@ export function App(): React.JSX.Element {
     return off;
   }, []);
 
+  // ── background tasks (#1752) ─────────────────────────────────────────────
+  // What each card has running in the background: the derived "background"
+  // word and the background note read it. The push keeps it current; the pull
+  // covers a window that loaded after the pushes went out (the store keeps a
+  // card a push already answered for).
+  useEffect(() => {
+    const sessions = window.switchboard?.sessions;
+    const off = sessions?.onBackground?.((c) => {
+      if (c && typeof c.cardId === 'string' && Array.isArray(c.tasks)) sessionStore.setBackgroundTasks(c.cardId, c.tasks);
+    });
+    void sessions
+      ?.backgroundTasks?.()
+      .then((all) => {
+        const byCard = answered(all);
+        if (byCard && typeof byCard === 'object') sessionStore.initBackgroundTasks(byCard);
+      })
+      .catch(() => {
+        /* fail-open: nothing reads as background until the next push */
+      });
+    return off;
+  }, []);
+
   // ── reveal (and focus) on needs-attention (E9-05 + E9-10, §5.8) ──────────
   //
   // "Reveal triggers: needs-attention (permission / input / done) or user click
@@ -1930,9 +1955,12 @@ export function App(): React.JSX.Element {
   // ...and a dismissed "waiting" (#1427): queue mode holds up a finished
   // session only until its word is dismissed, and the dismissal changes the
   // store's `waitDismissed`, not the sessions list.
+  // ...and background work (#1752): a finished turn whose job is still
+  // running reads "background", not "waiting for you", and its list moving
+  // changes `backgroundTasks`, not the sessions list.
   useEffect(() => {
     grid.current?.applyLayout('react');
-  }, [layout, sessions, activeCard, waitDismissed]);
+  }, [layout, sessions, activeCard, waitDismissed, backgroundTasks]);
 
   // ── keyboard commands (E9-01) ────────────────────────────────────────────
   // One document-level listener owns every binding; lib/commands decides

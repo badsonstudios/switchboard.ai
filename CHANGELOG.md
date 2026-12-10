@@ -169,6 +169,24 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   the main folder's edge in the project's colour. The boxes follow your group
   style in Settings ▸ Appearance.
 
+- **A session with something still running in the background now says
+  "background", not "waiting".** When Claude finishes talking but something it
+  started is still going (a long build, a command it runs in the background, a
+  pipeline it is polling, a helper working on its own), its tab, its row in the
+  Sessions list, its card's pill and its strip pill say **background** in a calm
+  blue. Rest the pointer on the word in the Sessions list, on the card's pill
+  or on the strip pill to see what it is waiting on. A blue note
+  on the session says what is running and how long it has been going, and goes
+  away by itself when the job ends and the session picks up again. It is not
+  counted as waiting for you. A scheduled "check again later" wake-up is not
+  shown this way: Claude Code says nothing while one is pending.
+
+### Changed
+
+- **"waiting for you" everywhere.** A session that has finished its turn now
+  says **waiting for you** on its tab and its card's pill too, the same words
+  the Sessions list already used. The tab used to say just "waiting".
+
 ### Fixed
 
 - **A waiting note no longer shows a question you already answered.** When

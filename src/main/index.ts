@@ -60,6 +60,7 @@ import type { PermissionRequest } from '../shared/ipc/permissions';
 import { StreamCommands } from './sessions/stream-commands';
 import { StreamModel } from './sessions/stream-model';
 import { StreamMode } from './sessions/stream-mode';
+import { StreamBackground } from './sessions/stream-background';
 import { StreamFeed } from './feed/stream-feed';
 import { ContextRefs } from './feed/context-refs';
 import { SessionManager } from './sessions/session-manager';
@@ -1878,6 +1879,11 @@ app
     // message nothing used to read. Its own subscription, like the others.
     const streamMode = new StreamMode(createLogger(sink, 'sessions'));
     manager.onEngineEvent((sessionId, ev) => streamMode.ingest(sessionId, ev));
+    // What each session has running in the BACKGROUND (#1752): the list the
+    // CLI re-sends whenever it changes. The window paints a finished turn with
+    // something still running as "background" rather than "waiting for you".
+    const streamBackground = new StreamBackground(createLogger(sink, 'sessions'));
+    manager.onEngineEvent((sessionId, ev) => streamBackground.ingest(sessionId, ev));
     // The Feed, off the same stream (P2-E18-10). A THIRD subscription, for the
     // reason spelled out above: one listener per consumer, one blast radius
     // each. This one carries the most traffic by far — S-11 counted 719
@@ -3811,6 +3817,7 @@ app
       streamCommands,
       streamModel,
       streamMode,
+      streamBackground,
       streamFeed,
       hooks,
       bus: busHost,

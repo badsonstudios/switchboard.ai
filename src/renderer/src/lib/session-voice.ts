@@ -207,7 +207,8 @@ export function sayWaitDismissed(cardId: string): void {
     members,
     (id) => needing.has(id) || finished.has(id),
     (id) => sessionStore.hasHeldQuestion(id),
-    (id) => sessionStore.isWaitDismissed(id)
+    (id) => sessionStore.isWaitDismissed(id),
+    (id) => sessionStore.isInBackground(id)
   );
   announce(
     waitDismissedSaid(t, {

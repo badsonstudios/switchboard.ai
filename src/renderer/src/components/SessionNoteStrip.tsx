@@ -25,6 +25,8 @@ import {
   useNotePlacement,
   useSessionNote,
 } from '../lib/session-notes';
+import { useBackgroundTasks } from '../lib/use-background';
+import { backgroundNoteLines, backgroundTooltip } from '../lib/background-view';
 
 export interface SessionNoteStripProps {
   cardId: string;
@@ -349,11 +351,93 @@ function WaitingPaper(props: SessionNoteStripProps & { variant: Variant }): Reac
   );
 }
 
+/** The calm blue the background note is drawn in (#1752): not the "needs you" yellow. */
+const BACKGROUND_PAPER = 'color-mix(in srgb, var(--status-working) 22%, white)';
+
+/** Re-render every half minute while `on`: the note's "(12 min)" moves. */
+function useMinuteClock(on: boolean): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, [on]);
+  return now;
+}
+
+/**
+ * The automatic BACKGROUND note (#1752): what the session started that is
+ * still running, and for how long. Built from the engine's own description of
+ * each task (no AI call, nothing sent), so it is there the moment the work
+ * starts and gone the moment the engine's list is empty. BLUE, the calm
+ * colour: unlike the waiting note above it, nothing here needs you. No ×:
+ * it is a fact about the session, not a message to dismiss.
+ */
+function BackgroundPaper(props: SessionNoteStripProps & { variant: Variant }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const tasks = useBackgroundTasks(props.cardId);
+  const now = useMinuteClock(tasks.length > 0);
+  if (tasks.length === 0) return null;
+  const oneLine = props.variant === 'line';
+  const { lines, more } = backgroundNoteLines(t, tasks, now);
+  const clip: React.CSSProperties = oneLine
+    ? { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
+    : { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
+  return (
+    <div
+      role="note"
+      aria-label={t('backgroundNote.region')}
+      data-background-note={props.cardId}
+      data-note-placement={props.variant}
+      title={oneLine ? backgroundTooltip(t, tasks) : t('backgroundNote.hint')}
+      style={{
+        position: 'relative',
+        paddingInline: 10,
+        background: BACKGROUND_PAPER,
+        color: 'var(--note-ink)',
+        borderBlockEnd: '2px solid var(--status-working)',
+        fontFamily: 'var(--font-ui)',
+        fontSize: 12.5,
+        flexShrink: 0,
+        boxSizing: 'border-box',
+        ...VARIANT_STYLE[props.variant],
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: oneLine ? 'row' : 'column',
+          alignItems: oneLine ? 'center' : 'stretch',
+          gap: oneLine ? 8 : 2,
+          minInlineSize: 0,
+        }}
+      >
+        <span data-background-title="" style={{ fontSize: 10.5, fontWeight: 600, whiteSpace: 'nowrap' }}>
+          {t('railStatus.glyphBackground')} {t('backgroundNote.title')}
+        </span>
+        {lines.map((l) => (
+          // plain text, always: the engine's description is the model's words
+          <span key={l.id} data-background-task={l.id} style={{ minInlineSize: 0, ...clip }}>
+            {t('backgroundNote.line', { what: l.what, elapsed: l.elapsed })}
+          </span>
+        ))}
+        {more > 0 && (
+          <span data-background-more="" style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}>
+            {t('backgroundNote.more', { count: more })}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Placement A: above the prompt box (the Session tab draws this). */
 export function SessionNoteStrip(props: SessionNoteStripProps): React.JSX.Element | null {
   if (useNotePlacement() !== 'prompt') return null;
   return (
     <>
+      <BackgroundPaper {...props} variant="band" />
       <WaitingPaper {...props} variant="band" />
       <NotePaper {...props} variant="band" />
     </>
@@ -365,6 +449,7 @@ export function SessionNoteLine(props: SessionNoteStripProps): React.JSX.Element
   if (useNotePlacement() !== 'header') return null;
   return (
     <>
+      <BackgroundPaper {...props} variant="line" />
       <WaitingPaper {...props} variant="line" />
       <NotePaper {...props} variant="line" />
     </>
@@ -375,7 +460,8 @@ export function SessionNoteLine(props: SessionNoteStripProps): React.JSX.Element
 export function SessionNoteCorner(props: SessionNoteStripProps): React.JSX.Element | null {
   const placement = useNotePlacement();
   const { note, editing, waiting } = useSessionNote(props.cardId);
-  if (placement !== 'corner' || (!note && !editing && !waiting)) return null;
+  const background = useBackgroundTasks(props.cardId).length > 0;
+  if (placement !== 'corner' || (!note && !editing && !waiting && !background)) return null;
   return (
     <div
       data-note-corner=""
@@ -393,9 +479,50 @@ export function SessionNoteCorner(props: SessionNoteStripProps): React.JSX.Eleme
         zIndex: 5,
       }}
     >
+      <BackgroundPaper {...props} variant="corner" />
       <WaitingPaper {...props} variant="corner" />
       <NotePaper {...props} variant="corner" />
     </div>
+  );
+}
+
+/**
+ * Placement D's background chip (#1752): blue, beside the waiting chip. The
+ * first task and how long it has run; every task on hover. Not a button:
+ * there is nothing to open or dismiss.
+ */
+export function SessionBackgroundChip(props: SessionNoteStripProps): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const placement = useNotePlacement();
+  const tasks = useBackgroundTasks(props.cardId);
+  const now = useMinuteClock(placement === 'chip' && tasks.length > 0);
+  if (placement !== 'chip' || tasks.length === 0) return null;
+  const first = backgroundNoteLines(t, tasks, now).lines[0];
+  return (
+    <span
+      role="note"
+      aria-label={t('backgroundNote.region')}
+      data-background-chip={props.cardId}
+      title={backgroundTooltip(t, tasks)}
+      style={{
+        display: 'inline-block',
+        flex: '0 1 auto',
+        minInlineSize: 0,
+        maxInlineSize: 200,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        background: BACKGROUND_PAPER,
+        color: 'var(--note-ink)',
+        borderRadius: 3,
+        padding: '1px 8px',
+        fontSize: 11.5,
+        fontFamily: 'var(--font-ui)',
+      }}
+    >
+      {t('railStatus.glyphBackground')} {t('backgroundNote.line', { what: first.what, elapsed: first.elapsed })}
+      {tasks.length > 1 ? ` ${t('backgroundNote.more', { count: tasks.length - 1 })}` : ''}
+    </span>
   );
 }
 

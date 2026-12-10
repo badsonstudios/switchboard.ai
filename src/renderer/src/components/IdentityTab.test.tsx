@@ -392,7 +392,8 @@ describe('the session tab says when it is waiting on you (#1351)', () => {
   it.each([
     ['needs-permission', 'approval', 'needs-permission'],
     ['needs-input', 'question', 'needs-input'],
-    ['done', 'waiting', 'waiting'],
+    // "waiting for you" on the tab too since #1752
+    ['done', 'waiting for you', 'waiting'],
   ])('a %s session: no wash (#1405), its word after the name, its ring in the colour', async (status, word, token) => {
     const tab = await tabFor(status);
     expect(tab.dataset.waitState).toBe(status === 'done' ? 'waiting' : word);
@@ -436,7 +437,30 @@ describe('the session tab says when it is waiting on you (#1351)', () => {
         { id: 'c1', title: 'acme', folder: 'C:/a', providerId: 'claude-code', status: 'done' },
       ]);
     });
-    expect(tab.querySelector('[data-tab-state]')!.textContent).toBe('waiting');
+    expect(tab.querySelector('[data-tab-state]')!.textContent).toBe('waiting for you');
+  });
+
+  it('a finished turn with a job still running says "background" in the blue (#1752)', async () => {
+    sessionStore.setBackgroundTasks('c1', [
+      { id: 't1', kind: 'local_bash', description: 'Poll pipeline 1234', startedAt: 1 },
+    ]);
+    try {
+      const tab = await tabFor('done');
+      expect(tab.dataset.waitState).toBeUndefined();
+      const said = tab.querySelector<HTMLElement>('[data-tab-state]')!;
+      expect(said.textContent).toBe('background');
+      expect(said.dataset.tabState).toBe('background');
+      expect(said.style.color).toBe('var(--status-working-ink)');
+      // no tooltip of its own: the tab's hover is the last-prompt popover
+      // (#631); the job is named on the row, the header pill and the note
+      expect(said.getAttribute('title')).toBeNull();
+      // not the dismiss button "waiting for you" is: nothing to dismiss
+      expect(said.getAttribute('data-dismiss-waiting')).toBeNull();
+      // nothing is happening in the conversation, so the ring stands still
+      expect(aiBadge()!.getAttribute('data-ring-spin')).toBe('false');
+    } finally {
+      sessionStore.setBackgroundTasks('c1', []);
+    }
   });
 
   it('a working session says so quietly, unwashed, and its ring spins', async () => {

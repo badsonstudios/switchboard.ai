@@ -43,7 +43,7 @@ import type { WritingDirection } from './writing-direction';
  * stops compiling here until the rail decides how to paint it, which is the
  * whole point of that record — and is how this change found every consumer.
  */
-export type RailStatusName = RailCardStatus;
+export type RailStatusName = RailCardStatus | 'background';
 
 /**
  * The six-way ramp the design paints. 'starting' and 'suspended' fold in.
@@ -95,12 +95,8 @@ export interface StatusPresentation {
    * state.
    */
   shortKey: string;
-  /**
-   * The left list's longer word, where the row has room for it (#1351):
-   * "waiting for you" where the tab and the pill say "waiting". Absent = the
-   * short word.
-   */
-  listKey?: string;
+  // `listKey`, the left list's longer word (#1351), went with #1752: "waiting
+  // for you" is the one word now, on the tab and the pill as well as the list.
 }
 
 // A session "needs you" when a human is the only thing that can move it on.
@@ -141,7 +137,8 @@ const PRESENTATION: Record<RailStatusName, StatusPresentation> = {
   // stops and it's waiting on me for anything ... I want it to say it's
   // waiting for me. It should not say 'calm' or 'done'." Painted in the
   // `waiting` gold, not the `done` green: the green says "finished", and what
-  // the user needs to know is that the next move is theirs.
+  // the user needs to know is that the next move is theirs. The word is
+  // "waiting for you" on every surface since #1752 (the tab said "waiting").
   done: {
     token: 'waiting',
     needsYou: true,
@@ -149,7 +146,21 @@ const PRESENTATION: Record<RailStatusName, StatusPresentation> = {
     glyphKey: 'railStatus.glyphDone',
     labelKey: 'railStatus.askDone',
     shortKey: 'status.done',
-    listKey: 'status.doneList',
+  },
+  // THE TURN ENDED, AND SOMETHING IT STARTED IS STILL RUNNING (#1752): a
+  // backgrounded command, a Monitor, a background subagent. A DERIVED state,
+  // never one main sends: `done` plus a non-empty background list
+  // (`shownStatus`). Not waiting on you: the work carries on by itself, and
+  // when it ends the engine starts a turn of its own to report it. So the
+  // calm blue of `working`, no wash, no spinner (nothing is happening in the
+  // conversation) and a clock glyph; and never in a "waiting" count.
+  background: {
+    token: 'working',
+    needsYou: false,
+    spinner: false,
+    glyphKey: 'railStatus.glyphBackground',
+    labelKey: 'railStatus.background',
+    shortKey: 'status.background',
   },
   crashed: {
     token: 'crashed',
@@ -355,7 +366,7 @@ export function attentionPaint(
     token: p.token,
     // a session WAITING on you keeps its ink too (#1351): the word is in its
     // colour whether or not anything is still counting it
-    stateInk: BLOCKED.has(status ?? '') || waitState(status) !== undefined,
+    stateInk: BLOCKED.has(status ?? '') || waitState(status) !== undefined || status === 'background',
     finished: false,
   };
 }
@@ -424,8 +435,16 @@ export function shownStatus<S extends string | undefined>(
    * (`idle`) until the next one finishes. Only `done` is dismissable: an
    * approval or a question is a session that is really blocked.
    */
-  waitDismissed = false
-): S | 'needs-input' | 'idle' {
+  waitDismissed = false,
+  /**
+   * Something is still running in the background (#1752): the store's
+   * `isInBackground(cardId)` or a non-empty `backgroundTasksFor(cardId)`. A
+   * finished turn is SHOWN as "background" while it is so. Ahead of a
+   * dismissal: there is nothing to dismiss while the work is still going.
+   */
+  background = false
+): S | 'needs-input' | 'idle' | 'background' {
+  if (status === 'done' && background) return 'background';
   if (status === 'done' && waitDismissed) return 'idle';
   return status === 'needs-permission' && heldQuestion ? 'needs-input' : status;
 }
@@ -493,6 +512,9 @@ export function tabWordFor(
   if (status === undefined) return undefined;
   const p = presentStatus(status);
   if (wait?.state) return { key: p.shortKey, state: wait.state, ink: statusVars(wait.token).ink };
+  // background (#1752): said, in the calm blue, because a tab that said
+  // nothing would read as calm and one that said "waiting for you" was the bug
+  if (status === 'background') return { key: p.shortKey, state: 'background', ink: statusVars(p.token).ink };
   if (p.spinner) return { key: p.shortKey, state: 'working' };
   if (status === 'ended') return { key: p.shortKey, state: 'ended' };
   return undefined;
@@ -511,6 +533,12 @@ export interface WaitRollup {
   waiting: number;
   /** busy and not waiting on you: the strip's "N working" (#1179) */
   working: number;
+  /**
+   * Turn over, something still running in the background (#1752): not
+   * waiting on you and not working in the conversation. Said only when
+   * nothing else is ("1 in the background"), and never washed or animated.
+   */
+  background: number;
 }
 
 /**
@@ -533,15 +561,23 @@ export function waitRollup(
   /** the store's `hasHeldQuestion`, so a Direct session's question is counted as one */
   heldQuestion?: (id: string) => boolean,
   /** the store's `isWaitDismissed` (#1413): a dismissed "waiting" is calm here too */
-  waitDismissed?: (id: string) => boolean
+  waitDismissed?: (id: string) => boolean,
+  /** the store's `isInBackground` (#1752): not "waiting", its own count */
+  background?: (id: string) => boolean
 ): WaitRollup {
-  const r: WaitRollup = { approval: 0, question: 0, crashed: 0, waiting: 0, working: 0 };
+  const r: WaitRollup = { approval: 0, question: 0, crashed: 0, waiting: 0, working: 0, background: 0 };
   for (const s of sessions) {
     const status = shownStatus(
       s.status,
       s.id !== undefined && (heldQuestion?.(s.id) ?? false),
-      s.id !== undefined && (waitDismissed?.(s.id) ?? false)
+      s.id !== undefined && (waitDismissed?.(s.id) ?? false),
+      s.id !== undefined && (background?.(s.id) ?? false)
     );
+    // not waiting on you, and nothing to animate (#1752)
+    if (status === 'background') {
+      r.background += 1;
+      continue;
+    }
     if (status === 'crashed') {
       r.crashed += 1;
       continue;
@@ -580,7 +616,8 @@ export function rollupLead(r: WaitRollup): RollupPart | 'working' | undefined {
 
 /**
  * A roll-up as the i18n keys and counts its words are built from: one part per
- * state that is not zero, most urgent first; else "N working"; else "calm".
+ * state that is not zero, most urgent first; else "N working"; else "N in the
+ * background" (#1752); else "calm".
  * Pure so the three orders and the omitted zeros are unit-tested here rather
  * than read off a screen.
  */
@@ -591,6 +628,7 @@ export function rollupParts(r: WaitRollup): Array<{ key: string; count?: number 
   }));
   if (parts.length > 0) return parts;
   if (r.working > 0) return [{ key: 'rail.workingSummary', count: r.working }];
+  if (r.background > 0) return [{ key: 'rail.backgroundSummary', count: r.background }];
   return [{ key: 'rail.calm' }];
 }
 

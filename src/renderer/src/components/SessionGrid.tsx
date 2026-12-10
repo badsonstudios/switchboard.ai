@@ -22,7 +22,13 @@ import 'dockview-react/dist/styles/dockview.css';
 import '../theme/dockview-tokens.css';
 import { setNoteSession, startEditingNote, useSessionNote } from '../lib/session-notes';
 import { useSessionAi } from '../lib/session-ai';
-import { SessionNoteChip, SessionNoteCorner, SessionNoteLine, SessionWaitingChip } from './SessionNoteStrip';
+import {
+  SessionBackgroundChip,
+  SessionNoteChip,
+  SessionNoteCorner,
+  SessionNoteLine,
+  SessionWaitingChip,
+} from './SessionNoteStrip';
 import { nativeAlert, nativeConfirm } from '../lib/native-dialog';
 import { placeMenuAtBox, type MenuPlacement } from '../lib/menu-placement';
 import { EmptyWorkspace, EmptyWorkspaceActions } from './EmptyWorkspace';
@@ -144,6 +150,8 @@ import { useShownStatus } from '../lib/use-shown-status';
 import { tabStripAction } from '../lib/tabstrip-keys';
 import { cardHeaderTitle } from '../lib/card-title';
 import { StatusPill } from './StatusPill';
+import { useBackgroundTasks } from '../lib/use-background';
+import { backgroundTooltip } from '../lib/background-view';
 import { AiBadge } from './AiBadge';
 import { CONTEXT_DND_TYPE } from '../../../shared/context-drop';
 import {
@@ -1445,6 +1453,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // its leftover `done` status would read as (#1351) — by the rule the tab,
   // the row and the pill follow (#1362, `headerPillFor`)
   const headerPill = headerPillFor(ended, shownStatus);
+  const headerBackground = useBackgroundTasks(cardId);
   const view = presentation.view;
   const poppedOut = presentation.poppedOut;
   const suspended = presentation.suspended;
@@ -3028,6 +3037,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             <StatusPill
               status={headerPill.status}
               label={t(headerPill.labelKey)}
+              // what it is waiting on, when that is background work (#1752)
+              title={headerPill.status === 'background' ? backgroundTooltip(t, headerBackground) : undefined}
               // WAITING IS A BUTTON HERE (#1413): a click dismisses it — the
               // tint, the word and every count, on every surface at once. Only
               // a finished turn: `headerPill.status` is the shown one, so an
@@ -3133,6 +3144,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             )}
             {/* the sticky note, placement D: a chip that opens it in a popover */}
             {/* and the automatic waiting note's own yellow chip (#1544 part 4) */}
+            {cardId && <SessionBackgroundChip cardId={cardId} />}
             {cardId && <SessionWaitingChip cardId={cardId} aiName={noteAiName || undefined} />}
             {cardId && <SessionNoteChip cardId={cardId} />}
             {cardId && (
@@ -6389,7 +6401,14 @@ function removePanelKeepingSlot(api: DockviewApi, cardId: string, rung: Ladder):
  */
 function cardShowsNeedsYou(cardId: string, status: string | undefined): boolean {
   return presentStatus(
-    derivedStatus(status, sessionStore.hasHeldQuestion(cardId), sessionStore.isWaitDismissed(cardId))
+    derivedStatus(
+      status,
+      sessionStore.hasHeldQuestion(cardId),
+      sessionStore.isWaitDismissed(cardId),
+      // a finished turn with background work still running is not waiting on
+      // you (#1752), so queue mode does not hold it up either
+      sessionStore.backgroundTasksFor(cardId).length > 0
+    )
   ).needsYou;
 }
 

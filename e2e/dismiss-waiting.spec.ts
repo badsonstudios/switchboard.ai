@@ -82,7 +82,7 @@ test.describe('dismissing "waiting" (#1413)', () => {
     await expect(w.getByTestId('card-header').filter({ hasText: one }).locator('.status-pill')).toHaveText('calm');
     // the others are untouched
     await expect(row(w, two)).toHaveAttribute('data-wait-state', 'waiting');
-    await expect(tab(w, two).locator('[data-tab-state]')).toHaveText('waiting');
+    await expect(tab(w, two).locator('[data-tab-state]')).toHaveText('waiting for you');
 
     // ── on the ROW: the word only, it does not open the session ──
     await row(w, two).locator('[data-dismiss-waiting="row"]').click();
@@ -94,7 +94,7 @@ test.describe('dismissing "waiting" (#1413)', () => {
     // ── on the CARD HEADER's pill: the last one, so the clause goes ──
     await tab(w, three).click();
     const header = w.getByTestId('card-header').filter({ hasText: three });
-    await expect(header.locator('.status-pill')).toHaveText('waiting');
+    await expect(header.locator('.status-pill')).toHaveText('waiting for you');
     await header.locator('[data-dismiss-waiting="pill"]').click();
     await expect(summary(w)).toHaveText('calm');
     await expect(header.locator('.status-pill')).toHaveText('calm');
@@ -104,7 +104,7 @@ test.describe('dismissing "waiting" (#1413)', () => {
     await prompt(one, 'hello');
     await expect(row(w, one)).toHaveAttribute('data-wait-state', 'waiting', { timeout: 30_000 });
     await expect(summary(w)).toHaveText('1 waiting');
-    await expect(tab(w, one).locator('[data-tab-state]')).toHaveText('waiting');
+    await expect(tab(w, one).locator('[data-tab-state]')).toHaveText('waiting for you');
 
     // ── on the STRIP's pill ──
     await w.locator('[data-placement="top"]').click();

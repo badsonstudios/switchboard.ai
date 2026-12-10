@@ -1301,7 +1301,7 @@ describe('the engine says no background work is left (#1359)', () => {
 
   it("Claude's frame is read: the length of the list, and a list that is not one says nothing", () => {
     expect(translateClaudeFrame({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })).toEqual([
-      { type: 'background-work', running: 0 },
+      { type: 'background-work', running: 0, tasks: [] },
     ]);
     expect(
       translateClaudeFrame({
@@ -1309,7 +1309,9 @@ describe('the engine says no background work is left (#1359)', () => {
         subtype: 'background_tasks_changed',
         tasks: [{ task_id: 'a', task_type: 'local_agent', description: 'x' }],
       })
-    ).toEqual([{ type: 'background-work', running: 1 }]);
+    ).toEqual([
+      { type: 'background-work', running: 1, tasks: [{ id: 'a', kind: 'local_agent', description: 'x', startedAt: 0 }] },
+    ]);
     expect(translateClaudeFrame({ type: 'system', subtype: 'background_tasks_changed' })).toEqual([]);
     expect(statusOf({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })).toEqual(idle);
   });
