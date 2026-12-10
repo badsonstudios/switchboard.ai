@@ -326,12 +326,12 @@ describe('waiting on you — the three states and their words (#1351)', () => {
     expect(STATUS_TOKENS).toContain('waiting');
   });
 
-  it('gives each its word, in the pill vocabulary, and the list its longer one', () => {
+  it('gives each its word, in the pill vocabulary, the same on every surface (#1752)', () => {
     expect(presentStatus('needs-permission').shortKey).toBe('status.needs-permission');
     expect(presentStatus('needs-input').shortKey).toBe('status.needs-input');
     expect(presentStatus('done').shortKey).toBe('status.done');
-    expect(presentStatus('done').listKey).toBe('status.doneList');
-    expect(presentStatus('idle').listKey).toBeUndefined();
+    // "waiting for you" on the tab and the pill too, not only in the list
+    expect(presentStatus('done')).not.toHaveProperty('listKey');
   });
 
   it('washes every waiting session, counted or not, and nothing calm', () => {
@@ -408,8 +408,9 @@ describe("a group's roll-up (#1351, #1196)", () => {
       crashed: 0,
       waiting: 2,
       working: 2,
+      background: 0,
     });
-    expect(waitRollup([])).toEqual({ approval: 0, question: 0, crashed: 0, waiting: 0, working: 0 });
+    expect(waitRollup([])).toEqual({ approval: 0, question: 0, crashed: 0, waiting: 0, working: 0, background: 0 });
   });
 
   it('a crashed session is its own part — never "waiting", never "calm", counted or not', () => {
@@ -432,9 +433,23 @@ describe("a group's roll-up (#1351, #1196)", () => {
       { id: 'c', status: 'needs-input' },
     ];
     const lit = (id: string): boolean => id === 'a' || id === 'b' || id === 'c';
-    expect(waitRollup(members, lit)).toEqual({ approval: 0, question: 1, crashed: 0, waiting: 2, working: 0 });
+    expect(waitRollup(members, lit)).toEqual({
+      approval: 0,
+      question: 1,
+      crashed: 0,
+      waiting: 2,
+      working: 0,
+      background: 0,
+    });
     // and with nothing lit, the states alone
-    expect(waitRollup(members, () => false)).toEqual({ approval: 0, question: 1, crashed: 0, waiting: 0, working: 1 });
+    expect(waitRollup(members, () => false)).toEqual({
+      approval: 0,
+      question: 1,
+      crashed: 0,
+      waiting: 0,
+      working: 1,
+      background: 0,
+    });
   });
 
   it('leads with the most urgent: approval, question, waiting, working', () => {
@@ -456,6 +471,7 @@ describe("a group's roll-up (#1351, #1196)", () => {
       crashed: 0,
       waiting: 0,
       working: 0,
+      background: 0,
     });
   });
 
@@ -485,7 +501,6 @@ describe('a session whose process has ended (#1362)', () => {
     expect(p.spinner).toBe(false);
     expect(p.shortKey).toBe('status.ended');
     expect(p.labelKey).toBe('railStatus.ended');
-    expect(p.listKey).toBeUndefined();
     // not answered through the fail-open path: its word is not "calm"
     expect(p.shortKey).not.toBe(presentStatus('nonsense').shortKey);
     // ...and not the finished turn's
@@ -518,7 +533,7 @@ describe('a session whose process has ended (#1362)', () => {
       { id: 'i', status: 'idle' },
     ];
     const r = waitRollup(members, (id) => id === 'e');
-    expect(r).toEqual({ approval: 0, question: 0, crashed: 0, waiting: 0, working: 0 });
+    expect(r).toEqual({ approval: 0, question: 0, crashed: 0, waiting: 0, working: 0, background: 0 });
     expect(rollupParts(r)).toEqual([{ key: 'rail.calm' }]);
     // beside a finished turn, only the finished turn is waiting
     expect(waitRollup([{ id: 'e', status: 'ended' }, { id: 'd', status: 'done' }])).toMatchObject({ waiting: 1 });
@@ -564,6 +579,72 @@ describe("the tab's word (#1351, #1362)", () => {
   it('says nothing for a calm one, so a calm tab keeps its width', () => {
     for (const s of ['idle', 'suspended', 'not-started', undefined]) expect(word(s), String(s)).toBeUndefined();
   });
+
+  it('says "background" in the calm blue, never a waiting state (#1752)', () => {
+    expect(word('background')).toEqual({
+      key: 'status.background',
+      state: 'background',
+      ink: 'var(--status-working-ink)',
+    });
+    expect(word('background', true)).toEqual({
+      key: 'status.background',
+      state: 'background',
+      ink: 'var(--status-working-ink)',
+    });
+  });
+});
+
+describe('background: turn over, something still running (#1752)', () => {
+  it('is DERIVED from done plus a running list, and from nothing else', () => {
+    expect(shownStatus('done', false, false, true)).toBe('background');
+    expect(shownStatus('done', false, false, false)).toBe('done');
+    // working, a question, an approval: the list changes nothing
+    expect(shownStatus('working', false, false, true)).toBe('working');
+    expect(shownStatus('needs-permission', false, false, true)).toBe('needs-permission');
+    expect(shownStatus('needs-permission', true, false, true)).toBe('needs-input');
+    expect(shownStatus('ended', false, false, true)).toBe('ended');
+  });
+
+  it('outranks a dismissal: there is nothing to dismiss while the work goes on', () => {
+    expect(shownStatus('done', false, true, true)).toBe('background');
+  });
+
+  it('is not waiting on you: calm blue, no wash, no spinner, a clock glyph', () => {
+    const p = presentStatus('background');
+    expect(p).toMatchObject({
+      token: 'working',
+      needsYou: false,
+      spinner: false,
+      glyphKey: 'railStatus.glyphBackground',
+      labelKey: 'railStatus.background',
+      shortKey: 'status.background',
+    });
+    expect(waitState('background')).toBeUndefined();
+    const paint = attentionPaint('background', false);
+    expect(paint).toMatchObject({ lit: false, token: 'working', stateInk: true });
+    expect(waitPaint('background', paint).washed).toBe(false);
+  });
+
+  it('has its own count in a roll-up, never "waiting", and is said only when nothing else is', () => {
+    const members = [
+      { id: 'a', status: 'done' },
+      { id: 'b', status: 'done' },
+    ];
+    const r = waitRollup(members, undefined, undefined, undefined, (id) => id === 'a');
+    expect(r).toMatchObject({ waiting: 1, background: 1, working: 0 });
+    expect(rollupParts(r)).toEqual([{ key: 'rail.rollup.waiting', count: 1 }]);
+    const quiet = waitRollup(members, undefined, undefined, undefined, () => true);
+    expect(quiet).toMatchObject({ waiting: 0, background: 2 });
+    expect(rollupParts(quiet)).toEqual([{ key: 'rail.backgroundSummary', count: 2 }]);
+    // not something to animate or wash a group for
+    expect(rollupLead(quiet)).toBeUndefined();
+    // working outranks it in the words
+    expect(rollupParts(waitRollup([...members, { id: 'w', status: 'working' }], undefined, undefined, undefined, () => true))).toEqual([
+      { key: 'rail.workingSummary', count: 1 },
+    ]);
+    // a finished session that is lit for the count still reads background
+    expect(waitRollup(members, () => true, undefined, undefined, () => true)).toMatchObject({ waiting: 0, background: 2 });
+  });
 });
 
 // #1591: the Events drawer used its own words for a session's state.
@@ -586,7 +667,7 @@ describe('eventKindKey', () => {
     expect(['needs-permission', 'needs-input', 'done', 'ready', 'crashed'].map((k) => word(eventKindKey(k)))).toEqual([
       'approval',
       'question',
-      'waiting',
+      'waiting for you',
       'calm',
       'crashed',
     ]);

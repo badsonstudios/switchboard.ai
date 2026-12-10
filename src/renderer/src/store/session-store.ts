@@ -19,6 +19,7 @@
 // Plain class + useSyncExternalStore. No new dependency: what we need is a
 // synchronous read and a subscription, and that is the whole of it.
 import { EventDto, RailGroup, RailProject, RailSession } from '../model/types';
+import type { BackgroundTask } from '../../../shared/background-tasks';
 import {
   DEFAULT_TASK_LABEL_SIZE,
   taskLabelSizeOf,
@@ -229,6 +230,18 @@ export interface SessionState {
    * the feed its turn was recorded in is in main's memory.
    */
   readonly waitDismissed: ReadonlyMap<string, WaitDismissal>;
+  /**
+   * What each card has running in the BACKGROUND (#1752): card id -> the
+   * engine's task list, from `sessions:background`. A card with nothing
+   * running has no entry.
+   *
+   * A FACT FROM MAIN, NOT A STATUS. Main's record stays `done` when a turn
+   * ends with something still running; every surface asks `isInBackground`
+   * through `shownStatus`, which paints `done` plus a non-empty list as
+   * "background" instead of "waiting for you". In `state` because surfaces
+   * RENDER from it.
+   */
+  readonly backgroundTasks: ReadonlyMap<string, readonly BackgroundTask[]>;
 }
 
 /** Which finished turn a dismissal was for (#1413): see `waitDismissed`. */
@@ -258,7 +271,17 @@ const EMPTY: SessionState = {
   pendingPermissions: [],
   taskLabelSize: DEFAULT_TASK_LABEL_SIZE,
   waitDismissed: new Map(),
+  backgroundTasks: new Map(),
 };
+
+function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const x of a) if (!b.has(x)) return false;
+  return true;
+}
+
+/** "Nothing running", once: a `useSyncExternalStore` reader compares by identity. */
+const NO_BACKGROUND: readonly BackgroundTask[] = Object.freeze([]);
 
 /** The "no batch" snapshot, once. `useSyncExternalStore` compares by identity,
  *  so a fresh `new Set()` per read would re-render every subscriber forever. */
@@ -464,7 +487,12 @@ export class SessionStore {
    * and whether a menu offers "Mark as seen".
    */
   canDismissWait(cardId: string | undefined): boolean {
-    return !!cardId && this.getCardStatus(cardId) === 'done' && !this.isWaitDismissed(cardId);
+    // not while it reads "background" (#1752): it is not waiting yet, and a
+    // dismissal recorded now would turn the "waiting for you" that follows
+    // into "calm"
+    return (
+      !!cardId && this.getCardStatus(cardId) === 'done' && !this.isWaitDismissed(cardId) && !this.isInBackground(cardId)
+    );
   }
 
   /**
@@ -509,6 +537,45 @@ export class SessionStore {
       next.delete(cardId);
     }
     return next ?? cur;
+  }
+
+  // ── background tasks (#1752) ─────────────────────────────────────────────
+
+  /** What this card has running in the background. The same empty list for none. */
+  backgroundTasksFor(cardId: string | undefined): readonly BackgroundTask[] {
+    return (cardId !== undefined && this.state.backgroundTasks.get(cardId)) || NO_BACKGROUND;
+  }
+
+  /**
+   * Is this card's turn over with something still running in the background
+   * (#1752)? `done` and a non-empty list: the derived "background" every
+   * surface paints in place of "waiting for you". A boolean, so a
+   * `useSyncExternalStore` reader settles by value.
+   */
+  isInBackground(cardId: string | undefined): boolean {
+    if (!cardId || !this.state.backgroundTasks.has(cardId)) return false;
+    return this.getCardStatus(cardId) === 'done';
+  }
+
+  /** A card's list changed (`sessions:background`). Empty = nothing running. */
+  setBackgroundTasks(cardId: string, tasks: readonly BackgroundTask[]): void {
+    const had = this.state.backgroundTasks.has(cardId);
+    if (!had && tasks.length === 0) return;
+    const map = new Map(this.state.backgroundTasks);
+    if (tasks.length > 0) map.set(cardId, tasks);
+    else map.delete(cardId);
+    this.set({ backgroundTasks: map });
+  }
+
+  /** The window's first pull (`sessions:backgroundTasks`): every card at once. */
+  initBackgroundTasks(byCard: Readonly<Record<string, readonly BackgroundTask[]>>): void {
+    const map = new Map(this.state.backgroundTasks);
+    for (const [cardId, tasks] of Object.entries(byCard)) {
+      // a push that landed while the pull was in flight is newer: keep it
+      if (map.has(cardId) || !Array.isArray(tasks) || tasks.length === 0) continue;
+      map.set(cardId, tasks);
+    }
+    if (map.size !== this.state.backgroundTasks.size) this.set({ backgroundTasks: map });
   }
 
   private set(patch: Partial<SessionState>): void {
@@ -561,7 +628,16 @@ export class SessionStore {
     // ...and when a dismissed "waiting" comes or goes (#1413): a dismissed
     // card is out of "N finished" on the same click, not a round trip later.
     // Only the finished set: nothing else here reads the dismissals.
-    else if (waitChanged) this.refilterFinished();
+    else if (
+      waitChanged ||
+      'backgroundTasks' in patch ||
+      ('sessions' in patch && this.state.backgroundTasks.size > 0)
+    ) {
+      // ...and when background work comes or goes (#1752): a finished turn with
+      // something still running is "background", not finished-and-waiting.
+      // A status change matters too, but only while some card has a list.
+      this.refilterFinished();
+    }
     if ('pendingPermissions' in patch) this.rederiveBatch();
     this.notifyListeners();
   }
@@ -618,13 +694,18 @@ export class SessionStore {
    */
   private refilterFinished(): void {
     const raw = this.feedFinished;
-    if (this.state.waitDismissed.size === 0 || raw.size === 0) {
+    if ((this.state.waitDismissed.size === 0 && this.state.backgroundTasks.size === 0) || raw.size === 0) {
       this.derivedFinished = raw;
       return;
     }
     const kept = new Set<string>();
-    for (const c of raw) if (!this.isWaitDismissed(c)) kept.add(c);
-    this.derivedFinished = kept.size === raw.size ? raw : kept;
+    // ...and minus a card in the background (#1752): its turn is over, but
+    // what it started is still running, so it is not waiting for you yet
+    for (const c of raw) if (!this.isWaitDismissed(c) && !this.isInBackground(c)) kept.add(c);
+    if (kept.size === raw.size) this.derivedFinished = raw;
+    // the same members as last time: keep its identity, so a status push that
+    // changed nothing here re-renders nobody (#1752 runs this per push)
+    else if (!sameSet(kept, this.derivedFinished)) this.derivedFinished = kept;
   }
 
   /**

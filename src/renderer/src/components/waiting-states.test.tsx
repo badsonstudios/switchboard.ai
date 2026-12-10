@@ -101,7 +101,8 @@ afterEach(async () => {
 const STATES = [
   ['needs-permission', 'approval', 'approval', 'approval', 'needs-permission'],
   ['needs-input', 'question', 'question', 'question', 'needs-input'],
-  ['done', 'waiting', 'waiting for you', 'waiting', 'waiting'],
+  // one word for a finished turn on every surface since #1752
+  ['done', 'waiting', 'waiting for you', 'waiting for you', 'waiting'],
 ] as const;
 
 describe('the row in the left list', () => {
@@ -271,7 +272,7 @@ describe('selection outranks waiting (#1405)', () => {
     expect(p.style.background).toBe('color-mix(in srgb, var(--faint) 12%, transparent)');
     expect(p.style.border).toContain('var(--faint)');
     // ...and still says it is waiting
-    expect(p.querySelector('[data-strip-pill-state]')!.textContent).toBe('waiting');
+    expect(p.querySelector('[data-strip-pill-state]')!.textContent).toBe('waiting for you');
     expect(p.querySelector<HTMLElement>('[data-accent-bar]')!.style.background).toBe('var(--status-waiting)');
   });
 });
@@ -328,5 +329,43 @@ describe("a group's box on the strip (#1196's twin)", () => {
   it('plural, and the zeros left out', async () => {
     const box = await mountGroup([member('a', 'needs-input'), member('b', 'needs-input'), member('c', 'idle')]);
     expect(box.querySelector('[data-strip-group-summary]')!.textContent).toBe('2 questions');
+  });
+});
+
+// #1752: a finished turn with something still running in the background says
+// "background" in the calm blue, with what it is waiting on as the tooltip,
+// and is not a waiting state on the row or the pill.
+describe('background work (#1752)', () => {
+  const job = { id: 't1', kind: 'local_bash', description: 'Poll pipeline 1234', startedAt: 1 };
+  beforeEach(() => {
+    sessionStore.setBackgroundTasks('c1', [job]);
+  });
+  afterEach(() => {
+    sessionStore.setBackgroundTasks('c1', []);
+  });
+
+  it('the row: "background" in the blue, not waiting, the job on hover, no "working" animation handle', async () => {
+    const r = await mountRow('done');
+    expect(r.dataset.waitState).toBeUndefined();
+    expect(r.dataset.sessionStatus).toBe('background');
+    const said = r.querySelector<HTMLElement>('[data-rail-state]')!;
+    expect(said.textContent).toBe('background');
+    expect(said.style.color).toBe('var(--status-working-ink)');
+    expect(said.getAttribute('title')).toBe('Waiting on: Poll pipeline 1234');
+    // not a click target that dismisses "waiting": there is nothing to dismiss
+    expect(said.getAttribute('data-dismiss-waiting')).toBeNull();
+  });
+
+  it('the pill: the same word, and the job on hover', async () => {
+    const p = await mountPill('done');
+    expect(p.dataset.waitState).toBeUndefined();
+    expect(p.dataset.sessionStatus).toBe('background');
+    expect(p.querySelector('[data-strip-pill-state]')!.textContent).toBe('background');
+    expect(p.getAttribute('title')).toBe('Waiting on: Poll pipeline 1234');
+  });
+
+  it('a working session is "working" whatever is listed', async () => {
+    const r = await mountRow('working');
+    expect(r.querySelector('[data-rail-state]')!.textContent).toBe('working');
   });
 });

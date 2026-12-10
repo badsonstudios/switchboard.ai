@@ -27,6 +27,7 @@ colour of what the session is doing (see
 | an orange ring and **approval** | it wants permission to do something |
 | a yellow ring and **question** | it asked you a question |
 | a gold ring and **waiting for you** | it finished its turn, and the next prompt is yours |
+| **background**, in blue | it finished its turn, but something it started is still running; it picks up by itself when that ends (rest the pointer on the word in the Sessions list to see what) |
 | a grey ring and no word | calm: nothing has run in it yet, or you have dismissed its "waiting" |
 | a grey ring and **ended** | its AI has closed, and the session needs a **Restart** |
 | **crashed** | it crashed |

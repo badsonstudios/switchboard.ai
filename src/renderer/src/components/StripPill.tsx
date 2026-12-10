@@ -22,6 +22,8 @@ import { useApprovalWatch } from '../lib/use-approval-watch';
 import { useShownStatus } from '../lib/use-shown-status';
 import { dismissWaiting, isDismissClick } from '../lib/seen';
 import { tint } from '../lib/tint';
+import { useBackgroundTasks } from '../lib/use-background';
+import { backgroundTooltip } from '../lib/background-view';
 import { sessionSpokenName } from './SessionRow';
 import { AiBadge, useAiName } from './AiBadge';
 
@@ -85,6 +87,9 @@ export function StripPill(props: {
   const edge = props.selected ? accent : 'var(--group-frame)';
   // a finished turn nobody has dismissed (#1413): `s` is the SHOWN status
   const dismissable = s.status === 'done';
+  // what it is waiting on, when that is background work (#1752)
+  const background = useBackgroundTasks(s.id);
+  const backgroundHint = s.status === 'background' ? backgroundTooltip(t, background) : undefined;
 
   return (
     <button
@@ -99,7 +104,8 @@ export function StripPill(props: {
       {...approvalAttrs(pulse)}
       // read back by the strip when it measures what is off each end
       data-strip-item-need={paint.lit && !paint.finished ? 1 : 0}
-      data-session-status={p.token}
+      // background work is its own word, so the "working" looks leave it alone (#1752)
+      data-session-status={s.status === 'background' ? 'background' : p.token}
       data-wait-state={wait.state}
       data-folded={props.folded}
       data-pinned={props.pinned}
@@ -107,7 +113,9 @@ export function StripPill(props: {
       // the row's own words, plus the one fact only a pill carries
       aria-label={props.folded ? t('strip.pillFolded', { name: spoken }) : spoken}
       aria-current={props.selected ? 'true' : undefined}
-      title={pulse.active ? approvalHint(t, pulse) : props.folded ? t('strip.pillFoldedHint') : undefined}
+      title={
+        pulse.active ? approvalHint(t, pulse) : props.folded ? t('strip.pillFoldedHint') : backgroundHint
+      }
       onClick={(e) => {
         // a click on the "waiting" word dismisses it, and only that (#1413)
         if (dismissable && isDismissClick(e.target)) {

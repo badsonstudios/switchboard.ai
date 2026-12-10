@@ -1997,3 +1997,65 @@ describe('allow-all mirror notifies its subscribers (#1434)', () => {
     expect(heard).toHaveBeenCalled();
   });
 });
+
+describe('background work (#1752)', () => {
+  let store: SessionStore;
+  const task = (id: string) => ({ id, kind: 'local_bash', description: `run ${id}`, startedAt: 1 });
+  beforeEach(() => {
+    store = new SessionStore();
+    store.mapLiveToCard('live-a', 'a');
+    store.mapLiveToCard('live-b', 'b');
+    store.setSessions([session('a', { status: 'done' }), session('b', { status: 'done' })]);
+    store.setEvents([event(1, 'live-a', 'done'), event(2, 'live-b', 'done')]);
+  });
+
+  it('is "in the background" only while done AND something is listed', () => {
+    expect(store.isInBackground('a')).toBe(false);
+    store.setBackgroundTasks('a', [task('x')]);
+    expect(store.isInBackground('a')).toBe(true);
+    expect(store.backgroundTasksFor('a').map((t) => t.id)).toEqual(['x']);
+    // the session wakes to report it: working, not background
+    store.setSessions([session('a', { status: 'working' }), session('b', { status: 'done' })]);
+    expect(store.isInBackground('a')).toBe(false);
+    // the list empties: nothing is running any more
+    store.setSessions([session('a', { status: 'done' }), session('b', { status: 'done' })]);
+    store.setBackgroundTasks('a', []);
+    expect(store.isInBackground('a')).toBe(false);
+    expect(store.backgroundTasksFor('a')).toEqual([]);
+  });
+
+  it('is out of "N finished" while it runs, and back in when the list empties', () => {
+    expect([...store.getFinishedCards()].sort()).toEqual(['a', 'b']);
+    store.setBackgroundTasks('a', [task('x')]);
+    expect([...store.getFinishedCards()]).toEqual(['b']);
+    store.setBackgroundTasks('a', []);
+    expect([...store.getFinishedCards()].sort()).toEqual(['a', 'b']);
+  });
+
+  it('offers no "mark as seen" while something still runs: there is no waiting to dismiss', () => {
+    expect(store.canDismissWait('a')).toBe(true);
+    store.setBackgroundTasks('a', [task('x')]);
+    expect(store.canDismissWait('a')).toBe(false);
+    expect(store.dismissWait('a')).toBe(false);
+    store.setBackgroundTasks('a', []);
+    expect(store.canDismissWait('a')).toBe(true);
+  });
+
+  it('answers the same empty list for none, so a reader settles by identity', () => {
+    expect(store.backgroundTasksFor('a')).toBe(store.backgroundTasksFor('b'));
+    expect(store.backgroundTasksFor(undefined)).toBe(store.backgroundTasksFor('a'));
+  });
+
+  it('a first pull fills in what no push has answered, and never overwrites a push', () => {
+    store.setBackgroundTasks('a', [task('pushed')]);
+    store.initBackgroundTasks({ a: [task('stale')], b: [task('y')] });
+    expect(store.backgroundTasksFor('a').map((t) => t.id)).toEqual(['pushed']);
+    expect(store.backgroundTasksFor('b').map((t) => t.id)).toEqual(['y']);
+  });
+
+  it('an empty push for a card with nothing listed changes nothing', () => {
+    const before = store.getState();
+    store.setBackgroundTasks('a', []);
+    expect(store.getState()).toBe(before);
+  });
+});

@@ -19,10 +19,11 @@ text.
 
 **The open tab looks the same whatever the session is doing.** A session that
 is waiting for you does not change the colour of its tab. It says so in a
-word after its name instead, such as **waiting**, **approval** or
+word after its name instead, such as **waiting for you**, **approval** or
 **question**. So if two sessions are both waiting, you can still tell at a
 glance which one is open: it is the shaded one with the blue bar, and both
-tabs say **waiting**.
+tabs say **waiting for you**. (Before version 0.8.147 the tab said just
+**waiting**.)
 
 If you've split the window into side-by-side groups, each group's open tab is
 shaded, because that's what the group is showing. Only the group you're
@@ -695,6 +696,33 @@ Turning the setting on or off takes effect from the next prompt you send. It
 asks Claude to do a little extra at the end of a turn where it needs you, and
 it is off until you turn it on. Like the sticky note, a waiting note is never
 read back to Claude and never sets off a notification.
+
+### The background note: what is still running
+
+Sometimes Claude starts something that keeps going after it has finished
+talking: a long build, a command it runs in the background, a pipeline it
+polls until it is done, or a helper it sent off to work on its own. While
+that is running, the session shows a **blue** note saying what is running and
+how long it has been going, for example *"Running in the background: Poll
+pipeline 1234 until it finishes (12 min)"*. Up to three jobs are named, then
+"+2 more".
+
+- **It is automatic, and always on.** The words are Claude Code's own name for
+  the job, so nothing extra is asked of Claude and nothing is sent.
+- **It goes away by itself** the moment nothing is running any more. There is
+  nothing to dismiss.
+- **It is blue, not yellow,** because nothing here needs you: the job carries
+  on by itself, and when it ends Claude picks up again on its own.
+- It sits with the other notes, in the place you picked under **Where the note
+  sits**. With the chip in the title bar it is a small blue chip; rest the
+  pointer on it to see every job.
+- The session's word says **background** while this is so (see
+  [What the status words mean](02-sessions.md#status-at-a-glance)).
+
+One kind of waiting cannot be shown this way: a scheduled wake-up (Claude
+saying "check again in ten minutes"). Claude Code says nothing while one is
+pending, so switchboard has nothing to show, and the session reads **waiting
+for you**. If Claude left a waiting note, that is where it says so.
 
 ### Changing the notes' colours
 

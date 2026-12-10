@@ -41,6 +41,7 @@
 import { compactionSummaryText, deriveIntents, nonEmptyString } from './claude-transcript';
 import { asDisplayString } from '../../shared/display-string';
 import type { CliCommand } from '../../shared/slash-commands';
+import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/background-tasks';
 import { autonomyFromPermissionMode } from './claude-modes';
 import type { EventCapability } from '../extensibility/contributions';
 import type {
@@ -332,6 +333,34 @@ function finite(n: unknown): number | undefined {
   return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
 }
 
+/**
+ * The entries of a `background_tasks_changed` the window can show (#1752).
+ *
+ * Kept: an entry with a string `task_id`. Its `description` is the CLI's own
+ * words (trimmed, cut at `BACKGROUND_DESCRIPTION_MAX`); an entry without one is
+ * named by its type rather than dropped, because it IS running. Left out: an
+ * entry the CLI marks `ambient`, which its schema describes as "not activity
+ * ... hosts should exclude them from activity indicators". `startedAt` is the
+ * CLI's `start_time` when it is a real epoch-ms number, else 0 for "unknown"
+ * (the store stamps it with the moment it first saw the task).
+ */
+export function backgroundTasksOf(raw: unknown[]): BackgroundTask[] {
+  const out: BackgroundTask[] = [];
+  for (const e of raw) {
+    if (!e || typeof e !== 'object') continue;
+    const t = e as Record<string, unknown>;
+    if (typeof t.task_id !== 'string' || t.task_id === '') continue;
+    if (t.ambient === true) continue;
+    const kindOf = typeof t.task_type === 'string' && t.task_type ? t.task_type : 'unknown';
+    const said = typeof t.description === 'string' ? t.description.replace(/\s+/g, ' ').trim() : '';
+    const description = (said || kindOf).slice(0, BACKGROUND_DESCRIPTION_MAX);
+    const startedAt =
+      typeof t.start_time === 'number' && Number.isFinite(t.start_time) && t.start_time > 0 ? t.start_time : 0;
+    out.push({ id: t.task_id, kind: kindOf, description, startedAt });
+  }
+  return out;
+}
+
 /** What a field the translator could not use WAS, for the skip log. */
 function kind(v: unknown): string {
   return v === undefined ? 'absent' : typeof v;
@@ -413,12 +442,19 @@ export function translateClaudeFrame(
       //    tasks:[{task_id, task_type:"local_agent", description}]}
       // and `tasks: []` once the backgrounded subagent was gone. A `tasks` that
       // is not a list says nothing.
+      //
+      // THE ENTRIES ARE KEPT since #1752, not just counted: the window says
+      // "background" and shows what is running. #1752's probe
+      // (`spike/findings/1752-background-tasks.md`, CLI 2.1.337) measured a
+      // backgrounded `Bash` and a `Monitor` (both `task_type:"local_bash"`)
+      // with the tool call's own `description` and a `start_time` in epoch ms.
+      // A pending `ScheduleWakeup` is never listed.
       if (m.subtype === 'background_tasks_changed') {
         if (!Array.isArray(m.tasks)) {
           skipped?.('stream background task list ignored: not an array', { got: kind(m.tasks) });
           return [];
         }
-        return [{ type: 'background-work', running: m.tasks.length }];
+        return [{ type: 'background-work', running: m.tasks.length, tasks: backgroundTasksOf(m.tasks) }];
       }
       // `/compact`'s marker (#748 probe 3; shape in
       // `spike/findings/1026-not-for-the-live-view.md`):

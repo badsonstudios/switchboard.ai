@@ -562,6 +562,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:currentModel': 'sessions.read',
   // Pure app-side state too: the mode the session last announced (#1072).
   'sessions:currentMode': 'sessions.read',
+  // Pure app-side state: what each session has running in the background (#1752)
+  'sessions:backgroundTasks': 'sessions.read',
   // Pure app-side state: which controls the session's AI declared, and its
   // name (E40 item 04, #1287). Nothing is asked of the session itself.
   'sessions:controls': 'sessions.read',
@@ -795,6 +797,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:model': 'sessions.read',
   // which MODE a session says it is in, the moment the CLI changes it (#1072)
   'sessions:mode': 'sessions.read',
+  // a card's background-task list moved (#1752) — carries the new list
+  'sessions:background': 'sessions.read',
   // how far the download/verify/install has got (E19-04). Same capability as
   // starting one: a window that may not install may not watch one either.
   'update:installStatus': 'update.install',

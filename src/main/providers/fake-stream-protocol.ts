@@ -1255,6 +1255,50 @@ export class FakeStreamProtocol {
     // than one enormous reply. That is a fixture's convenience and not a
     // measured shape — nothing here is asserting anything about turn framing,
     // only about a feed with more in it than fits.
+    // A BACKGROUND TASK THAT OUTLIVES THE TURN (#1752): `!bg <seconds> <what>`.
+    //
+    // The shape #1752's probe measured on the real CLI for a `Bash` run with
+    // `run_in_background` (`spike/probes/1752/captures/bash.json`): the task
+    // is listed in `background_tasks_changed` (with `task_started` beside it),
+    // the turn ends while it runs; when it finishes, `task_updated`,
+    // `task_notification` and an EMPTY list, and then the CLI starts a new turn
+    // by itself to report it. `<what>` is the task's `description`. Bounded:
+    // a fixture must not keep a child talking for ever.
+    if (text.startsWith('!bg ')) {
+      const [rawSeconds, ...rest] = text.slice(4).trim().split(/\s+/);
+      const seconds = Math.min(Math.max(Number(rawSeconds) || 0, 0), 600);
+      const description = rest.join(' ') || 'Background command';
+      const task_id = `fakebg${++this.requestSeq}`;
+      const task = { task_id, task_type: 'local_bash', description, start_time: Date.now() };
+      this.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [task], session_id: this.sessionId });
+      this.emit({
+        type: 'system',
+        subtype: 'task_started',
+        task_id,
+        description,
+        is_backgrounded: true,
+        task_type: 'local_bash',
+        session_id: this.sessionId,
+      });
+      this.emitAssistantText(`BACKGROUND-STARTED: ${description}`);
+      this.emitResult();
+      this.host.later?.(seconds * 1000, () => {
+        this.emit({
+          type: 'system',
+          subtype: 'task_updated',
+          task_id,
+          patch: { status: 'completed', end_time: Date.now() },
+          session_id: this.sessionId,
+        });
+        this.emit({ type: 'system', subtype: 'task_notification', task_id, status: 'completed', session_id: this.sessionId });
+        this.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [], session_id: this.sessionId });
+        // the turn the CLI starts on its own to report the result
+        this.emitInit(cwd);
+        this.emitAssistantText(`BACKGROUND-DONE: ${description}`);
+        this.emitResult();
+      });
+      return;
+    }
     if (text.startsWith('!bulk ')) {
       const [rawCount, ...rest] = text.slice(6).trim().split(/\s+/);
       // Bounded: this is a test fixture, and an unbounded count is a way to

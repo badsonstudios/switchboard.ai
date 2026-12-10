@@ -1,0 +1,2812 @@
+{
+  "mode": "monitor",
+  "cli": "C:\\Users\\dheinz\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+  "cliVersion": "2.1.337",
+  "model": "claude-haiku-5-5",
+  "startedAt": "2026-12-10T12:57:11.099Z",
+  "lines": [
+    {
+      "dir": "OUT",
+      "atMs": 1509,
+      "msg": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Use the Monitor tool right now to watch exactly this command: for i in 1 2 3; do sleep 5; echo tick $i; done Then end your turn at once with a one-word reply. Do not wait for it, do not check on it, use no other tool."
+            }
+          ]
+        },
+        "parent_tool_use_id": null,
+        "session_id": ""
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 1604,
+      "msg": {
+        "type": "system",
+        "subtype": "init",
+        "cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-6swH9N",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "tools": [
+          "Task",
+          "AskUserQuestion",
+          "Bash",
+          "CronCreate",
+          "CronDelete",
+          "CronList",
+          "DesignSync",
+          "Edit",
+          "EnterPlanMode",
+          "EnterWorktree",
+          "ExitPlanMode",
+          "ExitWorktree",
+          "Glob",
+          "Grep",
+          "ListAgents",
+          "McpTaskCheck",
+          "Monitor",
+          "NotebookEdit",
+          "PowerShell",
+          "PushNotification",
+          "Read",
+          "RemoteTrigger",
+          "ReportFindings",
+          "ScheduleWakeup",
+          "SendMessage",
+          "SendToProject",
+          "SendToProjectContext",
+          "Skill",
+          "TaskStop",
+          "ToolSearch",
+          "WebSearch",
+          "Workflow",
+          "Write"
+        ],
+        "mcp_servers": [
+          {
+            "name": "azure",
+            "status": "pending",
+            "source": "user"
+          },
+          {
+            "name": "claude.ai Claude Docs",
+            "status": "pending",
+            "source": "claudeai"
+          }
+        ],
+        "model": "claude-haiku-5-5",
+        "permissionMode": "default",
+        "slash_commands": [
+          "check-code",
+          "android-architecture-specialist",
+          "android-build-specialist",
+          "android-code-review-specialist",
+          "android-compose-ui-specialist",
+          "android-database-specialist",
+          "android-dev-specialist",
+          "android-project-planning",
+          "android-testing-specialist",
+          "general-code-analysis-expert",
+          "general-deep-web-research",
+          "startup",
+          "deep-research",
+          "design",
+          "design-sync",
+          "dataviz",
+          "update-config",
+          "verify",
+          "debug",
+          "code-review",
+          "simplify",
+          "batch",
+          "fewer-permission-prompts",
+          "doctor",
+          "claude-approvals",
+          "loop",
+          "schedule",
+          "send-to-project",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "run-skill-generator",
+          "plugin-authoring",
+          "advisor",
+          "agents",
+          "auto-mode-setup",
+          "autocompact",
+          "clear",
+          "color",
+          "compact",
+          "config",
+          "output-style",
+          "context",
+          "effort",
+          "fast",
+          "focus",
+          "heapdump",
+          "init",
+          "mcp",
+          "import",
+          "model",
+          "__remote-workflow",
+          "workflow-launch-exec",
+          "reload-plugins",
+          "reload-skills",
+          "rename",
+          "ultrareview",
+          "security-review",
+          "usage-credits",
+          "extra-usage",
+          "usage",
+          "insights",
+          "recap",
+          "skill-doctor",
+          "goal",
+          "design-consent",
+          "design-revoke",
+          "list-agents",
+          "team-onboarding",
+          "anthropic-skills:built-in-browser",
+          "anthropic-skills:chrome-browser",
+          "anthropic-skills:computer-use",
+          "anthropic-skills:deep-research",
+          "anthropic-skills:docs",
+          "anthropic-skills:docx",
+          "anthropic-skills:google-workspace",
+          "anthropic-skills:import-memory",
+          "anthropic-skills:morning",
+          "anthropic-skills:pdf",
+          "anthropic-skills:pptx",
+          "anthropic-skills:skill-creator",
+          "anthropic-skills:xlsx"
+        ],
+        "terminal_slash_commands": [
+          "doctor",
+          "send-to-project",
+          "color",
+          "focus",
+          "reload-plugins"
+        ],
+        "apiKeySource": "none",
+        "claude_code_version": "2.1.337",
+        "output_style": "default",
+        "agents": [
+          "android-app-tester",
+          "android-dev-expert",
+          "claude",
+          "code-debugger-analyzer",
+          "deep-research-specialist",
+          "Explore",
+          "general-purpose",
+          "Plan",
+          "statusline-setup",
+          "web-fetch",
+          "web-research-specialist"
+        ],
+        "skills": [
+          "check-code",
+          "deep-research",
+          "design",
+          "design-sync",
+          "dataviz",
+          "update-config",
+          "verify",
+          "debug",
+          "code-review",
+          "simplify",
+          "batch",
+          "fewer-permission-prompts",
+          "doctor",
+          "claude-approvals",
+          "loop",
+          "schedule",
+          "send-to-project",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "run-skill-generator",
+          "plugin-authoring",
+          "anthropic-skills:built-in-browser",
+          "anthropic-skills:chrome-browser",
+          "anthropic-skills:computer-use",
+          "anthropic-skills:deep-research",
+          "anthropic-skills:docs",
+          "anthropic-skills:docx",
+          "anthropic-skills:google-workspace",
+          "anthropic-skills:import-memory",
+          "anthropic-skills:morning",
+          "anthropic-skills:pdf",
+          "anthropic-skills:pptx",
+          "anthropic-skills:skill-creator",
+          "anthropic-skills:xlsx"
+        ],
+        "plugins": [
+          {
+            "name": "cc-plugin-agents-md",
+            "path": "builtin",
+            "source": "cc-plugin-agents-md@builtin"
+          },
+          {
+            "name": "cc-plugin-telemetry",
+            "path": "builtin",
+            "source": "cc-plugin-telemetry@builtin"
+          },
+          {
+            "name": "cc-plugin-privacy",
+            "path": "builtin",
+            "source": "cc-plugin-privacy@builtin"
+          },
+          {
+            "name": "cc-plugin-plugin-authoring",
+            "path": "builtin",
+            "source": "cc-plugin-plugin-authoring@builtin"
+          },
+          {
+            "name": "cc-plugin-verbs",
+            "path": "builtin",
+            "source": "cc-plugin-verbs@builtin"
+          }
+        ],
+        "capabilities": [
+          "interrupt_receipt_v1",
+          "interrupt_cancel_queued_v1",
+          "interrupt_send_now_v1",
+          "interrupt_requeue_taken_v1",
+          "msg_lifecycle_v1",
+          "request_marker_lists_v1",
+          "ask_user_question_unanswered_v1",
+          "lifecycle_wakeup_source_v1",
+          "sdk_mcp_tools_list_changed",
+          "sdk_mcp_manifests",
+          "mcp_read_resource_v1",
+          "mcp_tool_ui_meta_v1",
+          "ui_surface_v1",
+          "mcp_call_result_not_for_model_v1",
+          "mcp_call_soft_error_result_v1",
+          "mcp_call_check_permissions_v1",
+          "voice_call_talk_line_v1",
+          "withdrawn_files_note_v2",
+          "withdrawn_tools_v1",
+          "file_attachments_keep_existing_v1",
+          "ui_pane_widget_v1",
+          "reload_plugins_refuse_if_busy_v1",
+          "get_usage_detached_v1",
+          "lifecycle_idle_v1",
+          "comment_images_v1"
+        ],
+        "analytics_disabled": false,
+        "product_feedback_disabled": false,
+        "served_by_anthropic": true,
+        "uuid": "a56d8798-5bc1-43d2-a1c6-7cf6bf73d637",
+        "sandbox_enabled": false,
+        "memory_paths": {
+          "auto": "C:\\Users\\dheinz\\.claude\\projects\\C--Users-dheinz-AppData-Local-Temp-sb1752-6swH9N\\memory\\"
+        },
+        "original_cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-6swH9N",
+        "additional_directories": [
+          "C:\\tmp",
+          "C:\\Projects\\Switchboard.ai",
+          "C:\\Projects\\PropaneMon",
+          "C:\\Projects\\BrainHarbor",
+          "C:\\Projects\\ClaudeMon",
+          "C:\\Users\\dheinz\\.claude\\projects\\c--Projects-ClaudeMon\\memory"
+        ],
+        "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-6804f9517ec604d22e01241fd8a4e7ae",
+        "fast_mode_state": "off",
+        "fast_mode_disabled_reason": "sdk_opt_in_required",
+        "per_turn_effort_active": true,
+        "ultrathink_available": false,
+        "ultrathink_typed_raises": false,
+        "view_mode": "default",
+        "powershell_path": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "written_at": "2026-12-10T12:57:12.702Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 1607,
+      "msg": {
+        "type": "system",
+        "subtype": "status",
+        "status": "requesting",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "76197fde-6d81-436f-a44e-69ac42581d96",
+        "written_at": "2026-12-10T12:57:12.706Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 2760,
+      "msg": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Use the Monitor tool right now to watch exactly this command: for i in 1 2 3; do sleep 5; echo tick $i; done Then end your turn at once with a one-word reply. Do not wait for it, do not check on it, use no other tool."
+            }
+          ]
+        },
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "parent_tool_use_id": null,
+        "uuid": "2ea07146-59d7-4778-9ae7-f2ec895aecf5",
+        "timestamp": "2026-12-10T12:57:12.644Z",
+        "isReplay": true
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 2960,
+      "msg": {
+        "type": "system",
+        "subtype": "thinking_tokens",
+        "estimated_tokens": 50,
+        "estimated_tokens_delta": 50,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "c4e94f70-e35d-4cd8-9961-32e196a3fd1b"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 4139,
+      "msg": {
+        "type": "system",
+        "subtype": "thinking_tokens",
+        "estimated_tokens": 300,
+        "estimated_tokens_delta": 250,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "1338060c-d7d2-4aea-aadc-13adc4f4e85b"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 4232,
+      "msg": {
+        "type": "system",
+        "subtype": "thinking_tokens",
+        "estimated_tokens": 394,
+        "estimated_tokens_delta": 94,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "fc662e78-b691-42ac-bd44-8aae873a6c3a"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 4238,
+      "msg": {
+        "type": "assistant",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Cht5ms9h5J27R6SCbTWUC",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQSnwwKEAgUGAI4AUIIdGhpbmtpbmcSDPklCdpdxeKs9SsWMRoMjIR34+C3YparhtZGIjDYwKgeVKH2D7bgzq0zH0ppGYhuiu8cG2WX9khIQ75drRqz8Dlt1POkY+DWWJHH1fgqvAvPEvsiGoSAR+6eAl4++A+o/HWTMdaLabU4OlR6Db2LM3qsLmdWlQca+31TmgzZoIZcxL0tpAnmsTjivgopKGijxpd5aC5oPg0ePlQGWs9kVDlWUCLMl/c2ekm3+UOB2A2Of6Rbgz1ddNdIjYUvnIepqGoUTxaMBR5AfqEPqAKZ70ye1ZMuBGqmiWYpmfI+55W+f3tG3IajapNaNNi/YAunCIrCVG1dbKeyOCJdP36HWj2mHCXt/r8s1qh1iA8euyfA4mHtizdtYLjSXZNWgdTeQI7hbRWeEdshYp58t/iaxJTZq4+pL8l/p/ByI+a9vzGt9s5LYLBcFtVjZnT6vAChTMERedGjKZbGhGw7c9oz2w5KIpdtQtBSykfL2N0g97t/rodRTvjwHZscJ+YYDb7T6Ea/vQ/nv6IUXi83zNDU9Gi2UGvfDOVOeZFog9OgLj688+9PbpSAMj9Zwfr3BzJalV9GCA/czoN2Efpnaxh4WU0qJkbTnVjHofrA1OH5qtesgiSuV48nNFeiq+h/AHZUUcNZjGG+iCHOmvu5xSPCvUJPqNM7VQEBy/y8WWQJjWXvtZZR5PyUycI7w5P9+TOp9GP/VyvY8APbtTXcXX7lDuawpybDRCTGlr9yhJwFQEy3aNadkzRzQ3siOJ11dJWT0E+E6AM4xyoSqMgWqXdyBiGadBRJUE44r4yudfAXYZOHJosMwVYF8opVPehMQIAOcazWMgGlT0pOUqVYNZJj3FzympUgj7tLVKSChAWvce6tToUf2qEvcObfDj5DETS16lzEmZ/A7DB8oD4IfHNk+B8oNLqPbGCFUe4qnlrdo0Sof5Xp5zJfWRP/4MmJ5oeY/bgG9UdnyVz7sno3hMO3HiuKBxFF0L6iuAI12xOB1g3JZj8eMWiW/XlhnaH9gYsWnwXzOur01oGj/8R9vymu8egiyBR5XkfJfuH/oeaJBoaBT8KiJgvjiul6Dgy9+MgWiAqq/VdLvgzGmOfMe0ZmATuYADJ/xU+nfoiW5wh6VXIe80sAmmRmqBYnMYThoawRtSyTmDXJDBl2c5pr1SL0bQGUPQeXZUDshPFovJBGfIysyJFgBCTXy2oDnp5nDW8Fwc6BExgAkhT4MW3HzPL36agkJd7XFP66SryvARd8dphmQCW5dpas0Fyi/FmE05zL6EzLrg/ZrhXRRLSJmbN0/0y9nI1VBWjI8fEq33v5wmd6xDzEARl3hy4o4CDJ8e5cw/73HPK5tnr7iQuqVs8XydzDUJ9VA6Njsze1beqAJbZ/A5LVKREHz7wDstjso5b2dZ+UPFeei7qzpdho+l9F+jqU7sgE5ZJYWDhwqR8eF7hTZdgj+ABOzOTUFUrD8esaHIRx9H3RkJgV6KsxqbsjqcPiSGAOJMsiTfR7KdTErxH34qlHZb+csX/PiQHVZBKMet9AUmIdE5EkLryNoCRcXviX/SSXgHbw9R10RWUgJR5DmYnM46RInNO4d3FD/6tQi0YiNVKDB3HYZIQRvo4nVGhuN26YKMRNyLy5TmUaDvJj2vZfoSPsmpqDfPmKKveyFUkOU29E8eg5/oNSgNK+6bXVypHduAb1D1at0rsaNGcoOEMs+l5fsYBo5n5Ugyuq3/gC82WY9Lztmfe/4R2XdGn3irfKjL6RGeKGwQG1Xaxl18CktQ4BRM5bn02DdnWup3L6OA8vKyKXcJljhmN1BYhZn05pi3UiUDSAlKIuTnAZomHBFu0ZZwGZiX/6e0VuKDvrnnDGTK6oGarAuF541VQq9wTjnFfGkslqP8Q+5QHs95uLq9T2HCFWXpbELv2dU4e0XMKZ4peKSA/g+8Ab/wWl9UIKMv1goXmfiDdN3pNJEzo4t7aNtKID+5I/ZpuBc9X1nP9qS2Qa7N0nltunnTH8FIv5AMVoplNVe9Seb+8X/CSRBKH0U6k+QKJDwooB3JbFCrw4ydEfP/bnGAE="
+            }
+          ],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 13622,
+            "cache_read_input_tokens": 19140,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 13622
+            },
+            "output_tokens": 6,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "64008103-2428-4beb-9c43-ead2b6da5b60",
+        "timestamp": "2026-12-10T12:57:15.331Z",
+        "request_id": "req_011Cht5ms4yvfgPjqUqVJf62",
+        "thinking_duration_ms": 1471,
+        "thinking_display": "updates"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 4319,
+      "msg": {
+        "type": "assistant",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Cht5ms9h5J27R6SCbTWUC",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_01SRktrqp3rzWWVGrh9NQGSA",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:Monitor"
+              },
+              "caller": {
+                "type": "direct"
+              }
+            }
+          ],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 13622,
+            "cache_read_input_tokens": 19140,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 13622
+            },
+            "output_tokens": 6,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "803775be-4aeb-4c45-b855-f39589943f41",
+        "timestamp": "2026-12-10T12:57:15.416Z",
+        "request_id": "req_011Cht5ms4yvfgPjqUqVJf62",
+        "wire_tool_inputs": {
+          "toolu_01SRktrqp3rzWWVGrh9NQGSA": {
+            "query": "select:Monitor"
+          }
+        }
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 4334,
+      "msg": {
+        "type": "rate_limit_event",
+        "rate_limit_info": {
+          "status": "allowed",
+          "resetsAt": 1796919000,
+          "rateLimitType": "five_hour",
+          "overageStatus": "rejected",
+          "overageDisabledReason": "org_level_disabled",
+          "isUsingOverage": false,
+          "unifiedWindows": {
+            "five_hour": {
+              "utilization": 0.2,
+              "resetsAt": 1796919000,
+              "status": "allowed"
+            },
+            "seven_day": {
+              "utilization": 0.05,
+              "resetsAt": 1797382800,
+              "status": "allowed"
+            }
+          }
+        },
+        "uuid": "79a64255-1d64-408c-8ffd-9fa7672a0421",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "written_at": "2026-12-10T12:57:15.433Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 4441,
+      "msg": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01SRktrqp3rzWWVGrh9NQGSA",
+              "content": [
+                {
+                  "type": "tool_reference",
+                  "tool_name": "Monitor"
+                }
+              ]
+            }
+          ]
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "5dfa2b79-6438-48d5-9819-ae2139b2f39d",
+        "timestamp": "2026-12-10T12:57:15.537Z",
+        "tool_use_result": {
+          "matches": [
+            "Monitor"
+          ],
+          "query": "select:Monitor",
+          "total_deferred_tools": 92
+        },
+        "tool_result_meta": [
+          {
+            "id": "toolu_01SRktrqp3rzWWVGrh9NQGSA",
+            "permission_decision": {
+              "decision": "accept",
+              "source": "config"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 4453,
+      "msg": {
+        "type": "system",
+        "subtype": "status",
+        "status": "requesting",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "59a8d136-fd0f-4c25-9acb-6fde8a325a85",
+        "written_at": "2026-12-10T12:57:15.552Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 5712,
+      "msg": {
+        "type": "system",
+        "subtype": "thinking_tokens",
+        "estimated_tokens": 50,
+        "estimated_tokens_delta": 50,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "fd5cde31-5480-45ae-ad34-8c27181c0bf3"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 5948,
+      "msg": {
+        "type": "system",
+        "subtype": "thinking_tokens",
+        "estimated_tokens": 216,
+        "estimated_tokens_delta": 166,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "e0597c8e-817a-4422-933f-1f143a23a8f2"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 5954,
+      "msg": {
+        "type": "assistant",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Cht5n5EDrgzYNFqtxq949",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQS1gYKEAgUGAI4AUIIdGhpbmtpbmcSDLR+JC420HneHPIOxxoMssrMIV2K9zweHe0bIjAPppDn19O27fP7xaexjveDxaa4pfFZvqXdkVA7uxnEWgAHud0LizJkAIp3WXEk7BEq8wVBiYLVPZWNJNj9O0MnLGOWoY0qw6/pBNVOj7nDlhUcRUuVpJ/VXoXHZiVGRGlDdWqd10OQajc4dUU5tU164uTchYzfA/9D1q+VZ2gJCk61iiJl0D1kBbNC8rKPSn+OIFaPMCJmuyzXOcusOil1tlkt2I+lYOoWYD1ISzHo4salZ5QokTNflUNOWgguqptpOpGrZh/Kyb/Tl+yL7Q2oNqWPAXmgArBAprwGDWNb+gFv6FZEtXWeHcWC+MBlM3DInPk1AyyJaznnpH4rmU4YIMTkr0MHMyhF8HbxlU6TzKgBgK7wSP3pGngj3ds74YRhyN74hoo79IcL8j1pYKk4Ko9LUqx4enrnIURWuUSRNaQUnXFe1NHjTjzHZxAPArkQT759tbWTm8FIkQ+YildfWuY6lBd18jNJLsfsiCYWkRFCWH2i0FY18+OxuAbplT15XaoBUSmOSt+QBPmaZ7MgReJpPiyhPQJcmID5DqNkuZ+7Gi0fghVn/XkACYAyMAAoR16HxcD8m+yBbQN5rCBDdFgMBv1vX16kaFB8NVTAgIXuxsGbkK2eDRrCBJ87RMR56o0xjY1q3Os2zZ8iTF03tso2tkPBSKNj8TZTOSt94IAr19TnfA3h9iie7IPZhLQB4BIpNc1tqJMuZ5wXenojTcWD1i2NFcR6bb/h1070zcPdHaOGYCJDYw7Qdo4Ncv+X0CnxHS9Md9kAWvJyJVCvm5GdL6SIeaYy6qSiEkjC9pzraojE08i8VZ49xa5bhhf1i+xfJDRs/2TEikF2HcGCxJA3oqkpMkRCduumEdxIHnyY0kTW/GGuiwWHJO2Yyt5S91GExJdXJMOm466hCU1elJ3JkUbiX88YPMpC7TptMImJFzFho7Nisf24huMd4uK/6aFh09lUFw6IddWPOeUsI/Pi9YfF2MWsGnb1G3Gz1ZYY4bhZht394w7s8Vxd7v2mDu4yNe/PwafitugYOdxwarovp5vqwyYDzIlsUU92V7/1onKGjhgB"
+            }
+          ],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 6884,
+            "cache_read_input_tokens": 32762,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 6884
+            },
+            "output_tokens": 8,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "f005dbcd-7867-4ac9-80ec-aa261ca0a3c3",
+        "timestamp": "2026-12-10T12:57:17.048Z",
+        "request_id": "req_011Cht5n56Y8Y71Uj2p4WMPu",
+        "thinking_duration_ms": 430,
+        "thinking_display": "updates"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 6300,
+      "msg": {
+        "type": "assistant",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Cht5n5EDrgzYNFqtxq949",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_011jv4Q3Rc84KaZc2nBjrEp3",
+              "name": "Monitor",
+              "input": {
+                "command": "for i in 1 2 3; do sleep 5; echo tick $i; done",
+                "description": "Ticks from a 3-step sleep loop",
+                "timeout_ms": 60000
+              },
+              "caller": {
+                "type": "direct"
+              }
+            }
+          ],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 6884,
+            "cache_read_input_tokens": 32762,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 6884
+            },
+            "output_tokens": 8,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "524061c2-7b1a-4e81-85c4-9169a25ba440",
+        "timestamp": "2026-12-10T12:57:17.398Z",
+        "request_id": "req_011Cht5n56Y8Y71Uj2p4WMPu",
+        "wire_tool_inputs": {
+          "toolu_011jv4Q3Rc84KaZc2nBjrEp3": {
+            "command": "for i in 1 2 3; do sleep 5; echo tick $i; done",
+            "description": "Ticks from a 3-step sleep loop",
+            "timeout_ms": 60000
+          }
+        }
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 6479,
+      "msg": {
+        "type": "control_request",
+        "request_id": "3dd4da8a-2c4e-4451-bf24-a529f6483558",
+        "request": {
+          "subtype": "can_use_tool",
+          "tool_name": "Monitor",
+          "display_name": "Monitor",
+          "input": {
+            "description": "Ticks from a 3-step sleep loop",
+            "timeout_ms": 60000,
+            "command": "for i in 1 2 3; do sleep 5; echo tick $i; done"
+          },
+          "description": "Ticks from a 3-step sleep loop",
+          "permission_suggestions": [],
+          "decision_reason": "A variable in this command can't be checked before it runs",
+          "decision_reason_type": "other",
+          "tool_use_id": "toolu_011jv4Q3Rc84KaZc2nBjrEp3"
+        }
+      }
+    },
+    {
+      "dir": "OUT",
+      "atMs": 6479,
+      "msg": {
+        "type": "control_response",
+        "response": {
+          "subtype": "success",
+          "request_id": "3dd4da8a-2c4e-4451-bf24-a529f6483558",
+          "response": {
+            "behavior": "allow",
+            "updatedInput": {
+              "description": "Ticks from a 3-step sleep loop",
+              "timeout_ms": 60000,
+              "command": "for i in 1 2 3; do sleep 5; echo tick $i; done"
+            }
+          }
+        }
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 6483,
+      "msg": {
+        "type": "control_response",
+        "response": {
+          "subtype": "success",
+          "request_id": "3dd4da8a-2c4e-4451-bf24-a529f6483558",
+          "response": {
+            "behavior": "allow",
+            "updatedInput": {
+              "description": "Ticks from a 3-step sleep loop",
+              "timeout_ms": 60000,
+              "command": "for i in 1 2 3; do sleep 5; echo tick $i; done"
+            }
+          }
+        }
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 6524,
+      "msg": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+          {
+            "task_id": "bln0a78ws",
+            "run_id": "0mxhkakhi-09bf09a3",
+            "task_type": "local_bash",
+            "description": "Ticks from a 3-step sleep loop",
+            "start_time": 1796907437622
+          }
+        ],
+        "uuid": "9d2fc3a5-fcc1-4dd4-938a-becd48f37671",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "written_at": "2026-12-10T12:57:17.623Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 6524,
+      "msg": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "bln0a78ws",
+        "run_id": "0mxhkakhi-09bf09a3",
+        "tool_use_id": "toolu_011jv4Q3Rc84KaZc2nBjrEp3",
+        "description": "Ticks from a 3-step sleep loop",
+        "is_backgrounded": true,
+        "task_type": "local_bash",
+        "uuid": "11c4f0b8-8818-46ad-99a6-8ec27535e944",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "written_at": "2026-12-10T12:57:17.623Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 6530,
+      "msg": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "tool_use_id": "toolu_011jv4Q3Rc84KaZc2nBjrEp3",
+              "type": "tool_result",
+              "content": "Monitor started (task bln0a78ws, expires in 1m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply."
+            }
+          ]
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "2b67138a-bda1-4b65-8dfd-6cbb262e323f",
+        "timestamp": "2026-12-10T12:57:17.626Z",
+        "tool_use_result": {
+          "taskId": "bln0a78ws",
+          "timeoutMs": 60000,
+          "persistent": false
+        },
+        "tool_result_meta": [
+          {
+            "id": "toolu_011jv4Q3Rc84KaZc2nBjrEp3",
+            "permission_decision": {
+              "decision": "accept",
+              "source": "user_temporary"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 6542,
+      "msg": {
+        "type": "system",
+        "subtype": "status",
+        "status": "requesting",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "e7aa12dd-d0cc-4112-97cf-bc7c4010f636",
+        "written_at": "2026-12-10T12:57:17.641Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 7643,
+      "msg": {
+        "type": "assistant",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Cht5nECDrBwEgfggqBYEP",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Done."
+            }
+          ],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 346,
+            "cache_read_input_tokens": 39646,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 346
+            },
+            "output_tokens": 2,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "a0d282fe-4bd9-4af3-9359-2f4418b6b6a5",
+        "timestamp": "2026-12-10T12:57:18.741Z",
+        "request_id": "req_011Cht5nE4nYQmwMjw9a8pxS"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 7662,
+      "msg": {
+        "duration_api_ms": 5635,
+        "stop_reason": "end_turn",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "total_cost_usd": 0.00538898,
+        "usage": {
+          "input_tokens": 6,
+          "cache_creation_input_tokens": 20852,
+          "cache_read_input_tokens": 91548,
+          "output_tokens": 605,
+          "output_tokens_details": {
+            "thinking_tokens": 409
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 20852,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 5,
+              "cache_read_input_tokens": 39646,
+              "cache_creation_input_tokens": 346,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 346
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "modelUsage": {
+          "claude-haiku-5-5": {
+            "inputTokens": 6,
+            "outputTokens": 605,
+            "cacheReadInputTokens": 91548,
+            "cacheCreationInputTokens": 20852,
+            "webSearchRequests": 0,
+            "costUSD": 0.00538898,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 409,
+            "cacheCreationEphemeral5mInputTokens": 0,
+            "cacheCreationEphemeral1hInputTokens": 20852,
+            "canonicalModel": "claude-haiku-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "permission_denials": [],
+        "terminal_reason": "completed",
+        "fast_mode_state": "off",
+        "fast_mode_disabled_reason": "sdk_opt_in_required",
+        "subagent_stats": {
+          "spawned": 0,
+          "requested": {
+            "background": 0,
+            "foreground": 0,
+            "unset": 0
+          },
+          "started_in_background": 0,
+          "max_depth": 0,
+          "spawned_by_subagents": 0,
+          "completed": 0,
+          "failed": 0,
+          "killed": {
+            "parent": 0,
+            "user": 0,
+            "system": 0
+          },
+          "refused": {
+            "depth_limit": 0,
+            "concurrency_limit": 0,
+            "budget": 0
+          },
+          "by_type": {}
+        },
+        "safety_stops": 0,
+        "is_error": false,
+        "num_turns": 3,
+        "subtype": "success",
+        "api_error_status": null,
+        "result": "Done.",
+        "ttft_ms": 2709,
+        "type": "result",
+        "duration_ms": 6137,
+        "uuid": "b5e98bba-8352-4977-b690-586575ec0c21",
+        "begun_message_ids": [
+          "msg_011Cht5ms9h5J27R6SCbTWUC",
+          "msg_011Cht5n5EDrgzYNFqtxq949",
+          "msg_011Cht5nECDrBwEgfggqBYEP"
+        ],
+        "ttft_stream_ms": 1236,
+        "time_to_request_ms": 115,
+        "first_content_frame_ms": 1237,
+        "queued_turn_count": 0,
+        "result_index": 0,
+        "model_usage_since_last_result": {
+          "claude-haiku-5-5": {
+            "inputTokens": 6,
+            "outputTokens": 605,
+            "cacheReadInputTokens": 91548,
+            "cacheCreationInputTokens": 20852,
+            "webSearchRequests": 0,
+            "costUSD": 0.00538898,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 409,
+            "cacheCreationEphemeral5mInputTokens": 0,
+            "cacheCreationEphemeral1hInputTokens": 20852,
+            "canonicalModel": "claude-haiku-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "credential_expires_at": "2027-01-06T05:40:34.274Z",
+        "written_at": "2026-12-10T12:57:18.761Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 11915,
+      "msg": {
+        "type": "system",
+        "subtype": "init",
+        "cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-6swH9N",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "tools": [
+          "Task",
+          "AskUserQuestion",
+          "Bash",
+          "CronCreate",
+          "CronDelete",
+          "CronList",
+          "DesignSync",
+          "Edit",
+          "EnterPlanMode",
+          "EnterWorktree",
+          "ExitPlanMode",
+          "ExitWorktree",
+          "Glob",
+          "Grep",
+          "ListAgents",
+          "McpTaskCheck",
+          "Monitor",
+          "NotebookEdit",
+          "PowerShell",
+          "PushNotification",
+          "Read",
+          "RemoteTrigger",
+          "ReportFindings",
+          "ScheduleWakeup",
+          "SendMessage",
+          "SendToProject",
+          "SendToProjectContext",
+          "Skill",
+          "TaskStop",
+          "ToolSearch",
+          "WebSearch",
+          "Workflow",
+          "Write",
+          "mcp__azure__acr",
+          "mcp__azure__advisor",
+          "mcp__azure__aks",
+          "mcp__azure__appconfig",
+          "mcp__azure__applens",
+          "mcp__azure__applicationinsights",
+          "mcp__azure__appservice",
+          "mcp__azure__arm",
+          "mcp__azure__azd",
+          "mcp__azure__azurebackup",
+          "mcp__azure__azuremigrate",
+          "mcp__azure__azureterraform",
+          "mcp__azure__azureterraformbestpractices",
+          "mcp__azure__bicepschema",
+          "mcp__azure__cloudarchitect",
+          "mcp__azure__communication",
+          "mcp__azure__compute",
+          "mcp__azure__confidentialledger",
+          "mcp__azure__containerapps",
+          "mcp__azure__cosmos",
+          "mcp__azure__datadog",
+          "mcp__azure__deploy",
+          "mcp__azure__deviceregistry",
+          "mcp__azure__documentation",
+          "mcp__azure__eventgrid",
+          "mcp__azure__eventhubs",
+          "mcp__azure__extension_cli_generate",
+          "mcp__azure__extension_cli_install",
+          "mcp__azure__fileshares",
+          "mcp__azure__foundry",
+          "mcp__azure__foundryextensions",
+          "mcp__azure__functionapp",
+          "mcp__azure__functions",
+          "mcp__azure__get_azure_bestpractices",
+          "mcp__azure__grafana",
+          "mcp__azure__group_list",
+          "mcp__azure__group_resource_list",
+          "mcp__azure__insights",
+          "mcp__azure__iothub",
+          "mcp__azure__iotoperations",
+          "mcp__azure__keyvault",
+          "mcp__azure__kusto",
+          "mcp__azure__loadtesting",
+          "mcp__azure__managedlustre",
+          "mcp__azure__marketplace",
+          "mcp__azure__monitor",
+          "mcp__azure__mysql",
+          "mcp__azure__optimization",
+          "mcp__azure__policy",
+          "mcp__azure__postgres",
+          "mcp__azure__pricing",
+          "mcp__azure__quota",
+          "mcp__azure__redis",
+          "mcp__azure__resiliency",
+          "mcp__azure__resourcehealth",
+          "mcp__azure__role",
+          "mcp__azure__search",
+          "mcp__azure__servicebus",
+          "mcp__azure__servicefabric",
+          "mcp__azure__signalr",
+          "mcp__azure__speech",
+          "mcp__azure__sql",
+          "mcp__azure__sreagent",
+          "mcp__azure__storage",
+          "mcp__azure__storagesync",
+          "mcp__azure__subscription_list",
+          "mcp__azure__virtualdesktop",
+          "mcp__azure__wellarchitectedframework",
+          "mcp__azure__workbooks",
+          "mcp__claude_ai_Claude_Docs__batch",
+          "mcp__claude_ai_Claude_Docs__create",
+          "mcp__claude_ai_Claude_Docs__delete",
+          "mcp__claude_ai_Claude_Docs__export",
+          "mcp__claude_ai_Claude_Docs__guide",
+          "mcp__claude_ai_Claude_Docs__query",
+          "mcp__claude_ai_Claude_Docs__read",
+          "mcp__claude_ai_Claude_Docs__update"
+        ],
+        "mcp_servers": [
+          {
+            "name": "azure",
+            "status": "connected",
+            "source": "user"
+          },
+          {
+            "name": "claude.ai Claude Docs",
+            "status": "connected",
+            "source": "claudeai"
+          }
+        ],
+        "model": "claude-haiku-5-5",
+        "permissionMode": "default",
+        "slash_commands": [
+          "check-code",
+          "android-architecture-specialist",
+          "android-build-specialist",
+          "android-code-review-specialist",
+          "android-compose-ui-specialist",
+          "android-database-specialist",
+          "android-dev-specialist",
+          "android-project-planning",
+          "android-testing-specialist",
+          "general-code-analysis-expert",
+          "general-deep-web-research",
+          "startup",
+          "deep-research",
+          "design",
+          "design-sync",
+          "dataviz",
+          "update-config",
+          "verify",
+          "debug",
+          "code-review",
+          "simplify",
+          "batch",
+          "fewer-permission-prompts",
+          "doctor",
+          "claude-approvals",
+          "loop",
+          "schedule",
+          "send-to-project",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "run-skill-generator",
+          "plugin-authoring",
+          "advisor",
+          "agents",
+          "auto-mode-setup",
+          "autocompact",
+          "clear",
+          "color",
+          "compact",
+          "config",
+          "output-style",
+          "context",
+          "effort",
+          "fast",
+          "focus",
+          "heapdump",
+          "init",
+          "mcp",
+          "import",
+          "model",
+          "__remote-workflow",
+          "workflow-launch-exec",
+          "reload-plugins",
+          "reload-skills",
+          "rename",
+          "ultrareview",
+          "security-review",
+          "usage-credits",
+          "extra-usage",
+          "usage",
+          "insights",
+          "recap",
+          "skill-doctor",
+          "goal",
+          "design-consent",
+          "design-revoke",
+          "list-agents",
+          "team-onboarding",
+          "anthropic-skills:built-in-browser",
+          "anthropic-skills:chrome-browser",
+          "anthropic-skills:computer-use",
+          "anthropic-skills:deep-research",
+          "anthropic-skills:docs",
+          "anthropic-skills:docx",
+          "anthropic-skills:google-workspace",
+          "anthropic-skills:import-memory",
+          "anthropic-skills:morning",
+          "anthropic-skills:pdf",
+          "anthropic-skills:pptx",
+          "anthropic-skills:skill-creator",
+          "anthropic-skills:xlsx"
+        ],
+        "terminal_slash_commands": [
+          "doctor",
+          "send-to-project",
+          "color",
+          "focus",
+          "reload-plugins"
+        ],
+        "apiKeySource": "none",
+        "claude_code_version": "2.1.337",
+        "output_style": "default",
+        "agents": [
+          "android-app-tester",
+          "android-dev-expert",
+          "claude",
+          "code-debugger-analyzer",
+          "deep-research-specialist",
+          "Explore",
+          "general-purpose",
+          "Plan",
+          "statusline-setup",
+          "web-fetch",
+          "web-research-specialist"
+        ],
+        "skills": [
+          "check-code",
+          "deep-research",
+          "design",
+          "design-sync",
+          "dataviz",
+          "update-config",
+          "verify",
+          "debug",
+          "code-review",
+          "simplify",
+          "batch",
+          "fewer-permission-prompts",
+          "doctor",
+          "claude-approvals",
+          "loop",
+          "schedule",
+          "send-to-project",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "run-skill-generator",
+          "plugin-authoring",
+          "anthropic-skills:built-in-browser",
+          "anthropic-skills:chrome-browser",
+          "anthropic-skills:computer-use",
+          "anthropic-skills:deep-research",
+          "anthropic-skills:docs",
+          "anthropic-skills:docx",
+          "anthropic-skills:google-workspace",
+          "anthropic-skills:import-memory",
+          "anthropic-skills:morning",
+          "anthropic-skills:pdf",
+          "anthropic-skills:pptx",
+          "anthropic-skills:skill-creator",
+          "anthropic-skills:xlsx"
+        ],
+        "plugins": [
+          {
+            "name": "cc-plugin-agents-md",
+            "path": "builtin",
+            "source": "cc-plugin-agents-md@builtin"
+          },
+          {
+            "name": "cc-plugin-telemetry",
+            "path": "builtin",
+            "source": "cc-plugin-telemetry@builtin"
+          },
+          {
+            "name": "cc-plugin-privacy",
+            "path": "builtin",
+            "source": "cc-plugin-privacy@builtin"
+          },
+          {
+            "name": "cc-plugin-plugin-authoring",
+            "path": "builtin",
+            "source": "cc-plugin-plugin-authoring@builtin"
+          },
+          {
+            "name": "cc-plugin-verbs",
+            "path": "builtin",
+            "source": "cc-plugin-verbs@builtin"
+          }
+        ],
+        "capabilities": [
+          "interrupt_receipt_v1",
+          "interrupt_cancel_queued_v1",
+          "interrupt_send_now_v1",
+          "interrupt_requeue_taken_v1",
+          "msg_lifecycle_v1",
+          "request_marker_lists_v1",
+          "ask_user_question_unanswered_v1",
+          "lifecycle_wakeup_source_v1",
+          "sdk_mcp_tools_list_changed",
+          "sdk_mcp_manifests",
+          "mcp_read_resource_v1",
+          "mcp_tool_ui_meta_v1",
+          "ui_surface_v1",
+          "mcp_call_result_not_for_model_v1",
+          "mcp_call_soft_error_result_v1",
+          "mcp_call_check_permissions_v1",
+          "voice_call_talk_line_v1",
+          "withdrawn_files_note_v2",
+          "withdrawn_tools_v1",
+          "file_attachments_keep_existing_v1",
+          "ui_pane_widget_v1",
+          "reload_plugins_refuse_if_busy_v1",
+          "get_usage_detached_v1",
+          "lifecycle_idle_v1",
+          "comment_images_v1"
+        ],
+        "analytics_disabled": false,
+        "product_feedback_disabled": false,
+        "served_by_anthropic": true,
+        "uuid": "cb605a55-c5a5-4733-afc0-7bc2efc46085",
+        "sandbox_enabled": false,
+        "memory_paths": {
+          "auto": "C:\\Users\\dheinz\\.claude\\projects\\C--Users-dheinz-AppData-Local-Temp-sb1752-6swH9N\\memory\\"
+        },
+        "original_cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-6swH9N",
+        "additional_directories": [
+          "C:\\tmp",
+          "C:\\Projects\\Switchboard.ai",
+          "C:\\Projects\\PropaneMon",
+          "C:\\Projects\\BrainHarbor",
+          "C:\\Projects\\ClaudeMon",
+          "C:\\Users\\dheinz\\.claude\\projects\\c--Projects-ClaudeMon\\memory"
+        ],
+        "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-6804f9517ec604d22e01241fd8a4e7ae",
+        "fast_mode_state": "off",
+        "fast_mode_disabled_reason": "sdk_opt_in_required",
+        "per_turn_effort_active": true,
+        "ultrathink_available": false,
+        "ultrathink_typed_raises": false,
+        "view_mode": "default",
+        "powershell_path": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "written_at": "2026-12-10T12:57:23.014Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 11919,
+      "msg": {
+        "type": "system",
+        "subtype": "status",
+        "status": "requesting",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "56bc34bd-7775-4f22-8341-edc083494f0d",
+        "written_at": "2026-12-10T12:57:23.018Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 15240,
+      "msg": {
+        "type": "system",
+        "subtype": "thinking_tokens",
+        "estimated_tokens": 50,
+        "estimated_tokens_delta": 50,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "9aaf761c-445c-4540-8944-86692d3e8039"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 15684,
+      "msg": {
+        "type": "system",
+        "subtype": "thinking_tokens",
+        "estimated_tokens": 260,
+        "estimated_tokens_delta": 210,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "7bff8876-e766-4f6e-b507-7be0eee02513"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 15685,
+      "msg": {
+        "type": "assistant",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Cht5nmb7Fbf8yQgs4Pecc",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQShQgKEAgUGAI4AUIIdGhpbmtpbmcSDJGtIOw4Cd7qGC10yRoMklRa2Yzud/3RW52TIjDtC6DdZoChIfkSjh8VJzX8p6mnMmLm2X4Y/A9Am2PWs6ekE2X6iC3KsKAIPI49ChYqogfKFoGcRdg0GIvBTtnpkC+MepbQBWOpecA2a+HfsqsB1StyYih5PtL9Ta03R+3nEnQ69SGqrn/UBM9w/xsJHKQGthp2Ylw1Mt2iAsdUFhAyHpsOKO/lVXgpmtmwGpkgFp1AuW8s7WrVTs6qkcf9DC2tFLr0CbEYOXjGKCkGBJJ6cq/ATS5cyxapf0UUxxg/gl430AYbg1NbDbC5MjYv4U3cDp+rycwpaG6MKz9wVn36lnHnSc0DAav5dggzK+QV9sYJ8uRnae+rVA8HxVlyKayDTYI5aC0MLzPhXxEEcCvFFmcPEJRVbLYo95aacJgq5JKgJ6dojIOY2I8vwRyd5Q8y+EmjtXi7/8EZyCTgFweNdocdMdvaiZmox2VlQIGBI9J+FY5U6pmJ3lN1Jqba2dv1rLaoRulrmzOEMUA/9a7DrjcteC6Dap6wGE4yPUt1bX7h8/rFfqczD5xUgNozHzjHXq2uC3a392YzstLq9S5IbvkTFNtFNHgqDEv6d2Prz1TDY5cnNX6TmJLXQtNArwYt3k4SmMF+xCwJ8vZCxY2EI6mPKdBAf/hLrwEiJlucNjTPOMQOOYx0+fYZUQ6HLRUfbkPxkwPx/j7NO7WHj1nZpXzh6L5hnpplO0vZFmaE5n+pWNgDpngVCWkv8hb/UdFzyo5BvO02QS2pnp7SUyk1AevU+7FJ08esrt/d4e4lQyiJyQ2+vL5hBf/5EZuSx/Ilib2mz5w7NHr8cj0RQJIGrNwA+n4mRsw9n+p5qmtXCL1WaVf1PCTSToqKroBY+9MTOv8ei7fDSpDnGX3By8PTn6L1VImpN8rf9Js91VO+0s9E24uETcNzbtSYWfPp1c/ax+Dy6QsQMftkLWNZnkmyVzNXfTFgtTomBqdXsRbuJ8Pc6JorVEOr1nfw8cIefjDK0XTVBe+YWJ1iwFHe4zYH5NvLw19ubzvs0MibNO9dnFgTm8UaT4kQNCnqvm9i45JQCNd4dZBGXtlvUlNrpqlxN9TMaeAfklJ/SJJgp6jatzZIT2pSwOSyfss0Ww17SMQKglPh515B3OsT4MNfTZprqyzk9+Q1pgtwtrwuvkIyt4TCKSike26omNYbk2MRSkejvIRvAZ9gMshwzjfIs4QWfH+3x0CJ3oBjzrc+5TFfWCuOd2yMRqSB6X1aaRYqivfJLvcFuFVv61f/fILA9A/kohJ5DZ0CDchnqlMurZNRgj0B1AO7P7Q77qMOZGvjzSFy2mgYAQ=="
+            }
+          ],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 427,
+            "cache_read_input_tokens": 39992,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 427
+            },
+            "output_tokens": 6,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "9d9aac7e-1849-4403-9e00-8fddbf8f6989",
+        "timestamp": "2026-12-10T12:57:26.783Z",
+        "request_id": "req_011Cht5nmTfi5xm93cm1KxhS",
+        "thinking_duration_ms": 698,
+        "thinking_display": "updates"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 15856,
+      "msg": {
+        "type": "assistant",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Cht5nmb7Fbf8yQgs4Pecc",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Tick 1 came through from the background monitor, and the remaining ticks are still running. Nothing needs your attention."
+            }
+          ],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 427,
+            "cache_read_input_tokens": 39992,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 427
+            },
+            "output_tokens": 6,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "6dc97ab4-b2b4-4d3a-b117-acb3e8e61269",
+        "timestamp": "2026-12-10T12:57:26.954Z",
+        "request_id": "req_011Cht5nmTfi5xm93cm1KxhS"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 15869,
+      "msg": {
+        "duration_api_ms": 9574,
+        "stop_reason": "end_turn",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "total_cost_usd": 0.005965,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 427,
+          "cache_read_input_tokens": 39992,
+          "output_tokens": 181,
+          "output_tokens_details": {
+            "thinking_tokens": 142
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 427,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 181,
+              "cache_read_input_tokens": 39992,
+              "cache_creation_input_tokens": 427,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 427
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "modelUsage": {
+          "claude-haiku-5-5": {
+            "inputTokens": 8,
+            "outputTokens": 786,
+            "cacheReadInputTokens": 131540,
+            "cacheCreationInputTokens": 21279,
+            "webSearchRequests": 0,
+            "costUSD": 0.005965,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 551,
+            "cacheCreationEphemeral5mInputTokens": 0,
+            "cacheCreationEphemeral1hInputTokens": 21279,
+            "canonicalModel": "claude-haiku-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "permission_denials": [],
+        "terminal_reason": "completed",
+        "fast_mode_state": "off",
+        "fast_mode_disabled_reason": "sdk_opt_in_required",
+        "origin": {
+          "kind": "task-notification",
+          "producer": "session-task"
+        },
+        "subagent_stats": {
+          "spawned": 0,
+          "requested": {
+            "background": 0,
+            "foreground": 0,
+            "unset": 0
+          },
+          "started_in_background": 0,
+          "max_depth": 0,
+          "spawned_by_subagents": 0,
+          "completed": 0,
+          "failed": 0,
+          "killed": {
+            "parent": 0,
+            "user": 0,
+            "system": 0
+          },
+          "refused": {
+            "depth_limit": 0,
+            "concurrency_limit": 0,
+            "budget": 0
+          },
+          "by_type": {}
+        },
+        "safety_stops": 0,
+        "is_error": false,
+        "num_turns": 1,
+        "subtype": "success",
+        "api_error_status": null,
+        "result": "Tick 1 came through from the background monitor, and the remaining ticks are still running. Nothing needs your attention.",
+        "ttft_ms": 3811,
+        "type": "result",
+        "duration_ms": 3995,
+        "uuid": "6b31e169-07c8-40ef-8baa-c95b235e0833",
+        "begun_message_ids": [
+          "msg_011Cht5nmb7Fbf8yQgs4Pecc"
+        ],
+        "ttft_stream_ms": 3113,
+        "time_to_request_ms": 56,
+        "first_content_frame_ms": 3113,
+        "queued_turn_count": 0,
+        "result_index": 1,
+        "model_usage_since_last_result": {
+          "claude-haiku-5-5": {
+            "inputTokens": 2,
+            "outputTokens": 181,
+            "cacheReadInputTokens": 39992,
+            "cacheCreationInputTokens": 427,
+            "webSearchRequests": 0,
+            "costUSD": 0.00057602,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 142,
+            "cacheCreationEphemeral5mInputTokens": 0,
+            "cacheCreationEphemeral1hInputTokens": 427,
+            "canonicalModel": "claude-haiku-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "credential_expires_at": "2027-01-06T05:40:34.274Z",
+        "written_at": "2026-12-10T12:57:26.968Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 16908,
+      "msg": {
+        "type": "system",
+        "subtype": "init",
+        "cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-6swH9N",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "tools": [
+          "Task",
+          "AskUserQuestion",
+          "Bash",
+          "CronCreate",
+          "CronDelete",
+          "CronList",
+          "DesignSync",
+          "Edit",
+          "EnterPlanMode",
+          "EnterWorktree",
+          "ExitPlanMode",
+          "ExitWorktree",
+          "Glob",
+          "Grep",
+          "ListAgents",
+          "McpTaskCheck",
+          "Monitor",
+          "NotebookEdit",
+          "PowerShell",
+          "PushNotification",
+          "Read",
+          "RemoteTrigger",
+          "ReportFindings",
+          "ScheduleWakeup",
+          "SendMessage",
+          "SendToProject",
+          "SendToProjectContext",
+          "Skill",
+          "TaskStop",
+          "ToolSearch",
+          "WebSearch",
+          "Workflow",
+          "Write",
+          "mcp__azure__acr",
+          "mcp__azure__advisor",
+          "mcp__azure__aks",
+          "mcp__azure__appconfig",
+          "mcp__azure__applens",
+          "mcp__azure__applicationinsights",
+          "mcp__azure__appservice",
+          "mcp__azure__arm",
+          "mcp__azure__azd",
+          "mcp__azure__azurebackup",
+          "mcp__azure__azuremigrate",
+          "mcp__azure__azureterraform",
+          "mcp__azure__azureterraformbestpractices",
+          "mcp__azure__bicepschema",
+          "mcp__azure__cloudarchitect",
+          "mcp__azure__communication",
+          "mcp__azure__compute",
+          "mcp__azure__confidentialledger",
+          "mcp__azure__containerapps",
+          "mcp__azure__cosmos",
+          "mcp__azure__datadog",
+          "mcp__azure__deploy",
+          "mcp__azure__deviceregistry",
+          "mcp__azure__documentation",
+          "mcp__azure__eventgrid",
+          "mcp__azure__eventhubs",
+          "mcp__azure__extension_cli_generate",
+          "mcp__azure__extension_cli_install",
+          "mcp__azure__fileshares",
+          "mcp__azure__foundry",
+          "mcp__azure__foundryextensions",
+          "mcp__azure__functionapp",
+          "mcp__azure__functions",
+          "mcp__azure__get_azure_bestpractices",
+          "mcp__azure__grafana",
+          "mcp__azure__group_list",
+          "mcp__azure__group_resource_list",
+          "mcp__azure__insights",
+          "mcp__azure__iothub",
+          "mcp__azure__iotoperations",
+          "mcp__azure__keyvault",
+          "mcp__azure__kusto",
+          "mcp__azure__loadtesting",
+          "mcp__azure__managedlustre",
+          "mcp__azure__marketplace",
+          "mcp__azure__monitor",
+          "mcp__azure__mysql",
+          "mcp__azure__optimization",
+          "mcp__azure__policy",
+          "mcp__azure__postgres",
+          "mcp__azure__pricing",
+          "mcp__azure__quota",
+          "mcp__azure__redis",
+          "mcp__azure__resiliency",
+          "mcp__azure__resourcehealth",
+          "mcp__azure__role",
+          "mcp__azure__search",
+          "mcp__azure__servicebus",
+          "mcp__azure__servicefabric",
+          "mcp__azure__signalr",
+          "mcp__azure__speech",
+          "mcp__azure__sql",
+          "mcp__azure__sreagent",
+          "mcp__azure__storage",
+          "mcp__azure__storagesync",
+          "mcp__azure__subscription_list",
+          "mcp__azure__virtualdesktop",
+          "mcp__azure__wellarchitectedframework",
+          "mcp__azure__workbooks",
+          "mcp__claude_ai_Claude_Docs__batch",
+          "mcp__claude_ai_Claude_Docs__create",
+          "mcp__claude_ai_Claude_Docs__delete",
+          "mcp__claude_ai_Claude_Docs__export",
+          "mcp__claude_ai_Claude_Docs__guide",
+          "mcp__claude_ai_Claude_Docs__query",
+          "mcp__claude_ai_Claude_Docs__read",
+          "mcp__claude_ai_Claude_Docs__update"
+        ],
+        "mcp_servers": [
+          {
+            "name": "azure",
+            "status": "connected",
+            "source": "user"
+          },
+          {
+            "name": "claude.ai Claude Docs",
+            "status": "connected",
+            "source": "claudeai"
+          }
+        ],
+        "model": "claude-haiku-5-5",
+        "permissionMode": "default",
+        "slash_commands": [
+          "check-code",
+          "android-architecture-specialist",
+          "android-build-specialist",
+          "android-code-review-specialist",
+          "android-compose-ui-specialist",
+          "android-database-specialist",
+          "android-dev-specialist",
+          "android-project-planning",
+          "android-testing-specialist",
+          "general-code-analysis-expert",
+          "general-deep-web-research",
+          "startup",
+          "deep-research",
+          "design",
+          "design-sync",
+          "dataviz",
+          "update-config",
+          "verify",
+          "debug",
+          "code-review",
+          "simplify",
+          "batch",
+          "fewer-permission-prompts",
+          "doctor",
+          "claude-approvals",
+          "loop",
+          "schedule",
+          "send-to-project",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "run-skill-generator",
+          "plugin-authoring",
+          "advisor",
+          "agents",
+          "auto-mode-setup",
+          "autocompact",
+          "clear",
+          "color",
+          "compact",
+          "config",
+          "output-style",
+          "context",
+          "effort",
+          "fast",
+          "focus",
+          "heapdump",
+          "init",
+          "mcp",
+          "import",
+          "model",
+          "__remote-workflow",
+          "workflow-launch-exec",
+          "reload-plugins",
+          "reload-skills",
+          "rename",
+          "ultrareview",
+          "security-review",
+          "usage-credits",
+          "extra-usage",
+          "usage",
+          "insights",
+          "recap",
+          "skill-doctor",
+          "goal",
+          "design-consent",
+          "design-revoke",
+          "list-agents",
+          "team-onboarding",
+          "anthropic-skills:built-in-browser",
+          "anthropic-skills:chrome-browser",
+          "anthropic-skills:computer-use",
+          "anthropic-skills:deep-research",
+          "anthropic-skills:docs",
+          "anthropic-skills:docx",
+          "anthropic-skills:google-workspace",
+          "anthropic-skills:import-memory",
+          "anthropic-skills:morning",
+          "anthropic-skills:pdf",
+          "anthropic-skills:pptx",
+          "anthropic-skills:skill-creator",
+          "anthropic-skills:xlsx"
+        ],
+        "terminal_slash_commands": [
+          "doctor",
+          "send-to-project",
+          "color",
+          "focus",
+          "reload-plugins"
+        ],
+        "apiKeySource": "none",
+        "claude_code_version": "2.1.337",
+        "output_style": "default",
+        "agents": [
+          "android-app-tester",
+          "android-dev-expert",
+          "claude",
+          "code-debugger-analyzer",
+          "deep-research-specialist",
+          "Explore",
+          "general-purpose",
+          "Plan",
+          "statusline-setup",
+          "web-fetch",
+          "web-research-specialist"
+        ],
+        "skills": [
+          "check-code",
+          "deep-research",
+          "design",
+          "design-sync",
+          "dataviz",
+          "update-config",
+          "verify",
+          "debug",
+          "code-review",
+          "simplify",
+          "batch",
+          "fewer-permission-prompts",
+          "doctor",
+          "claude-approvals",
+          "loop",
+          "schedule",
+          "send-to-project",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "run-skill-generator",
+          "plugin-authoring",
+          "anthropic-skills:built-in-browser",
+          "anthropic-skills:chrome-browser",
+          "anthropic-skills:computer-use",
+          "anthropic-skills:deep-research",
+          "anthropic-skills:docs",
+          "anthropic-skills:docx",
+          "anthropic-skills:google-workspace",
+          "anthropic-skills:import-memory",
+          "anthropic-skills:morning",
+          "anthropic-skills:pdf",
+          "anthropic-skills:pptx",
+          "anthropic-skills:skill-creator",
+          "anthropic-skills:xlsx"
+        ],
+        "plugins": [
+          {
+            "name": "cc-plugin-agents-md",
+            "path": "builtin",
+            "source": "cc-plugin-agents-md@builtin"
+          },
+          {
+            "name": "cc-plugin-telemetry",
+            "path": "builtin",
+            "source": "cc-plugin-telemetry@builtin"
+          },
+          {
+            "name": "cc-plugin-privacy",
+            "path": "builtin",
+            "source": "cc-plugin-privacy@builtin"
+          },
+          {
+            "name": "cc-plugin-plugin-authoring",
+            "path": "builtin",
+            "source": "cc-plugin-plugin-authoring@builtin"
+          },
+          {
+            "name": "cc-plugin-verbs",
+            "path": "builtin",
+            "source": "cc-plugin-verbs@builtin"
+          }
+        ],
+        "capabilities": [
+          "interrupt_receipt_v1",
+          "interrupt_cancel_queued_v1",
+          "interrupt_send_now_v1",
+          "interrupt_requeue_taken_v1",
+          "msg_lifecycle_v1",
+          "request_marker_lists_v1",
+          "ask_user_question_unanswered_v1",
+          "lifecycle_wakeup_source_v1",
+          "sdk_mcp_tools_list_changed",
+          "sdk_mcp_manifests",
+          "mcp_read_resource_v1",
+          "mcp_tool_ui_meta_v1",
+          "ui_surface_v1",
+          "mcp_call_result_not_for_model_v1",
+          "mcp_call_soft_error_result_v1",
+          "mcp_call_check_permissions_v1",
+          "voice_call_talk_line_v1",
+          "withdrawn_files_note_v2",
+          "withdrawn_tools_v1",
+          "file_attachments_keep_existing_v1",
+          "ui_pane_widget_v1",
+          "reload_plugins_refuse_if_busy_v1",
+          "get_usage_detached_v1",
+          "lifecycle_idle_v1",
+          "comment_images_v1"
+        ],
+        "analytics_disabled": false,
+        "product_feedback_disabled": false,
+        "served_by_anthropic": true,
+        "uuid": "881bf39f-1413-45df-8555-7c22832255b4",
+        "sandbox_enabled": false,
+        "memory_paths": {
+          "auto": "C:\\Users\\dheinz\\.claude\\projects\\C--Users-dheinz-AppData-Local-Temp-sb1752-6swH9N\\memory\\"
+        },
+        "original_cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-6swH9N",
+        "additional_directories": [
+          "C:\\tmp",
+          "C:\\Projects\\Switchboard.ai",
+          "C:\\Projects\\PropaneMon",
+          "C:\\Projects\\BrainHarbor",
+          "C:\\Projects\\ClaudeMon",
+          "C:\\Users\\dheinz\\.claude\\projects\\c--Projects-ClaudeMon\\memory"
+        ],
+        "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-6804f9517ec604d22e01241fd8a4e7ae",
+        "fast_mode_state": "off",
+        "fast_mode_disabled_reason": "sdk_opt_in_required",
+        "per_turn_effort_active": true,
+        "ultrathink_available": false,
+        "ultrathink_typed_raises": false,
+        "view_mode": "default",
+        "powershell_path": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "written_at": "2026-12-10T12:57:28.007Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 16909,
+      "msg": {
+        "type": "system",
+        "subtype": "status",
+        "status": "requesting",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "ff8459e2-8de8-4ea6-9cac-2b845d7c738a",
+        "written_at": "2026-12-10T12:57:28.008Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 18114,
+      "msg": {
+        "type": "assistant",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Cht5nzUW2vT2djmsibbD4",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Tick 2 arrived. The monitor is still going and nothing needs your attention."
+            }
+          ],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 603,
+            "cache_read_input_tokens": 40419,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 603
+            },
+            "output_tokens": 7,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "9fb1a728-2da2-49e4-a1a7-c8bf479550da",
+        "timestamp": "2026-12-10T12:57:29.212Z",
+        "request_id": "req_011Cht5nzMoW1GV7Cj5hU3nK"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 18126,
+      "msg": {
+        "duration_api_ms": 10782,
+        "stop_reason": "end_turn",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "total_cost_usd": 0.00650449,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 603,
+          "cache_read_input_tokens": 40419,
+          "output_tokens": 29,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 603,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 29,
+              "cache_read_input_tokens": 40419,
+              "cache_creation_input_tokens": 603,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 603
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "modelUsage": {
+          "claude-haiku-5-5": {
+            "inputTokens": 10,
+            "outputTokens": 815,
+            "cacheReadInputTokens": 171959,
+            "cacheCreationInputTokens": 21882,
+            "webSearchRequests": 0,
+            "costUSD": 0.00650449,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 551,
+            "cacheCreationEphemeral5mInputTokens": 0,
+            "cacheCreationEphemeral1hInputTokens": 21882,
+            "canonicalModel": "claude-haiku-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "permission_denials": [],
+        "terminal_reason": "completed",
+        "fast_mode_state": "off",
+        "fast_mode_disabled_reason": "sdk_opt_in_required",
+        "origin": {
+          "kind": "task-notification",
+          "producer": "session-task"
+        },
+        "subagent_stats": {
+          "spawned": 0,
+          "requested": {
+            "background": 0,
+            "foreground": 0,
+            "unset": 0
+          },
+          "started_in_background": 0,
+          "max_depth": 0,
+          "spawned_by_subagents": 0,
+          "completed": 0,
+          "failed": 0,
+          "killed": {
+            "parent": 0,
+            "user": 0,
+            "system": 0
+          },
+          "refused": {
+            "depth_limit": 0,
+            "concurrency_limit": 0,
+            "budget": 0
+          },
+          "by_type": {}
+        },
+        "safety_stops": 0,
+        "is_error": false,
+        "num_turns": 1,
+        "subtype": "success",
+        "api_error_status": null,
+        "result": "Tick 2 arrived. The monitor is still going and nothing needs your attention.",
+        "ttft_ms": 1240,
+        "type": "result",
+        "duration_ms": 1252,
+        "uuid": "b7fbac69-4a2f-4f90-8506-4720febbbc5b",
+        "begun_message_ids": [
+          "msg_011Cht5nzUW2vT2djmsibbD4"
+        ],
+        "ttft_stream_ms": 1029,
+        "time_to_request_ms": 44,
+        "first_content_frame_ms": 1029,
+        "queued_turn_count": 0,
+        "result_index": 2,
+        "model_usage_since_last_result": {
+          "claude-haiku-5-5": {
+            "inputTokens": 2,
+            "outputTokens": 29,
+            "cacheReadInputTokens": 40419,
+            "cacheCreationInputTokens": 603,
+            "webSearchRequests": 0,
+            "costUSD": 0.0005394899999999999,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 0,
+            "cacheCreationEphemeral1hInputTokens": 603,
+            "canonicalModel": "claude-haiku-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "credential_expires_at": "2027-01-06T05:40:34.274Z",
+        "written_at": "2026-12-10T12:57:29.225Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 21649,
+      "msg": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "bln0a78ws",
+        "run_id": "0mxhkakhi-09bf09a3",
+        "patch": {
+          "status": "completed",
+          "end_time": 1796907452747
+        },
+        "uuid": "2a9cbe52-4bad-4ed6-a533-f01ce4eda617",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "written_at": "2026-12-10T12:57:32.748Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 21650,
+      "msg": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "bln0a78ws",
+        "run_id": "0mxhkakhi-09bf09a3",
+        "tool_use_id": "toolu_011jv4Q3Rc84KaZc2nBjrEp3",
+        "status": "completed",
+        "output_file": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\claude\\c5e98df3f27a4f08\\fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7\\tasks\\bln0a78ws.output",
+        "summary": "Monitor \"Ticks from a 3-step sleep loop\" stream ended",
+        "duration_ms": 15132,
+        "uuid": "171e29b1-55c8-4013-8ddb-fe42698f4459",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "written_at": "2026-12-10T12:57:32.749Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 21650,
+      "msg": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [],
+        "uuid": "b9fe8411-2020-45d5-b44c-4189ccc87464",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "written_at": "2026-12-10T12:57:32.749Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 21690,
+      "msg": {
+        "type": "system",
+        "subtype": "init",
+        "cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-6swH9N",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "tools": [
+          "Task",
+          "AskUserQuestion",
+          "Bash",
+          "CronCreate",
+          "CronDelete",
+          "CronList",
+          "DesignSync",
+          "Edit",
+          "EnterPlanMode",
+          "EnterWorktree",
+          "ExitPlanMode",
+          "ExitWorktree",
+          "Glob",
+          "Grep",
+          "ListAgents",
+          "McpTaskCheck",
+          "Monitor",
+          "NotebookEdit",
+          "PowerShell",
+          "PushNotification",
+          "Read",
+          "RemoteTrigger",
+          "ReportFindings",
+          "ScheduleWakeup",
+          "SendMessage",
+          "SendToProject",
+          "SendToProjectContext",
+          "Skill",
+          "TaskStop",
+          "ToolSearch",
+          "WebSearch",
+          "Workflow",
+          "Write",
+          "mcp__azure__acr",
+          "mcp__azure__advisor",
+          "mcp__azure__aks",
+          "mcp__azure__appconfig",
+          "mcp__azure__applens",
+          "mcp__azure__applicationinsights",
+          "mcp__azure__appservice",
+          "mcp__azure__arm",
+          "mcp__azure__azd",
+          "mcp__azure__azurebackup",
+          "mcp__azure__azuremigrate",
+          "mcp__azure__azureterraform",
+          "mcp__azure__azureterraformbestpractices",
+          "mcp__azure__bicepschema",
+          "mcp__azure__cloudarchitect",
+          "mcp__azure__communication",
+          "mcp__azure__compute",
+          "mcp__azure__confidentialledger",
+          "mcp__azure__containerapps",
+          "mcp__azure__cosmos",
+          "mcp__azure__datadog",
+          "mcp__azure__deploy",
+          "mcp__azure__deviceregistry",
+          "mcp__azure__documentation",
+          "mcp__azure__eventgrid",
+          "mcp__azure__eventhubs",
+          "mcp__azure__extension_cli_generate",
+          "mcp__azure__extension_cli_install",
+          "mcp__azure__fileshares",
+          "mcp__azure__foundry",
+          "mcp__azure__foundryextensions",
+          "mcp__azure__functionapp",
+          "mcp__azure__functions",
+          "mcp__azure__get_azure_bestpractices",
+          "mcp__azure__grafana",
+          "mcp__azure__group_list",
+          "mcp__azure__group_resource_list",
+          "mcp__azure__insights",
+          "mcp__azure__iothub",
+          "mcp__azure__iotoperations",
+          "mcp__azure__keyvault",
+          "mcp__azure__kusto",
+          "mcp__azure__loadtesting",
+          "mcp__azure__managedlustre",
+          "mcp__azure__marketplace",
+          "mcp__azure__monitor",
+          "mcp__azure__mysql",
+          "mcp__azure__optimization",
+          "mcp__azure__policy",
+          "mcp__azure__postgres",
+          "mcp__azure__pricing",
+          "mcp__azure__quota",
+          "mcp__azure__redis",
+          "mcp__azure__resiliency",
+          "mcp__azure__resourcehealth",
+          "mcp__azure__role",
+          "mcp__azure__search",
+          "mcp__azure__servicebus",
+          "mcp__azure__servicefabric",
+          "mcp__azure__signalr",
+          "mcp__azure__speech",
+          "mcp__azure__sql",
+          "mcp__azure__sreagent",
+          "mcp__azure__storage",
+          "mcp__azure__storagesync",
+          "mcp__azure__subscription_list",
+          "mcp__azure__virtualdesktop",
+          "mcp__azure__wellarchitectedframework",
+          "mcp__azure__workbooks",
+          "mcp__claude_ai_Claude_Docs__batch",
+          "mcp__claude_ai_Claude_Docs__create",
+          "mcp__claude_ai_Claude_Docs__delete",
+          "mcp__claude_ai_Claude_Docs__export",
+          "mcp__claude_ai_Claude_Docs__guide",
+          "mcp__claude_ai_Claude_Docs__query",
+          "mcp__claude_ai_Claude_Docs__read",
+          "mcp__claude_ai_Claude_Docs__update"
+        ],
+        "mcp_servers": [
+          {
+            "name": "azure",
+            "status": "connected",
+            "source": "user"
+          },
+          {
+            "name": "claude.ai Claude Docs",
+            "status": "connected",
+            "source": "claudeai"
+          }
+        ],
+        "model": "claude-haiku-5-5",
+        "permissionMode": "default",
+        "slash_commands": [
+          "check-code",
+          "android-architecture-specialist",
+          "android-build-specialist",
+          "android-code-review-specialist",
+          "android-compose-ui-specialist",
+          "android-database-specialist",
+          "android-dev-specialist",
+          "android-project-planning",
+          "android-testing-specialist",
+          "general-code-analysis-expert",
+          "general-deep-web-research",
+          "startup",
+          "deep-research",
+          "design",
+          "design-sync",
+          "dataviz",
+          "update-config",
+          "verify",
+          "debug",
+          "code-review",
+          "simplify",
+          "batch",
+          "fewer-permission-prompts",
+          "doctor",
+          "claude-approvals",
+          "loop",
+          "schedule",
+          "send-to-project",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "run-skill-generator",
+          "plugin-authoring",
+          "advisor",
+          "agents",
+          "auto-mode-setup",
+          "autocompact",
+          "clear",
+          "color",
+          "compact",
+          "config",
+          "output-style",
+          "context",
+          "effort",
+          "fast",
+          "focus",
+          "heapdump",
+          "init",
+          "mcp",
+          "import",
+          "model",
+          "__remote-workflow",
+          "workflow-launch-exec",
+          "reload-plugins",
+          "reload-skills",
+          "rename",
+          "ultrareview",
+          "security-review",
+          "usage-credits",
+          "extra-usage",
+          "usage",
+          "insights",
+          "recap",
+          "skill-doctor",
+          "goal",
+          "design-consent",
+          "design-revoke",
+          "list-agents",
+          "team-onboarding",
+          "anthropic-skills:built-in-browser",
+          "anthropic-skills:chrome-browser",
+          "anthropic-skills:computer-use",
+          "anthropic-skills:deep-research",
+          "anthropic-skills:docs",
+          "anthropic-skills:docx",
+          "anthropic-skills:google-workspace",
+          "anthropic-skills:import-memory",
+          "anthropic-skills:morning",
+          "anthropic-skills:pdf",
+          "anthropic-skills:pptx",
+          "anthropic-skills:skill-creator",
+          "anthropic-skills:xlsx"
+        ],
+        "terminal_slash_commands": [
+          "doctor",
+          "send-to-project",
+          "color",
+          "focus",
+          "reload-plugins"
+        ],
+        "apiKeySource": "none",
+        "claude_code_version": "2.1.337",
+        "output_style": "default",
+        "agents": [
+          "android-app-tester",
+          "android-dev-expert",
+          "claude",
+          "code-debugger-analyzer",
+          "deep-research-specialist",
+          "Explore",
+          "general-purpose",
+          "Plan",
+          "statusline-setup",
+          "web-fetch",
+          "web-research-specialist"
+        ],
+        "skills": [
+          "check-code",
+          "deep-research",
+          "design",
+          "design-sync",
+          "dataviz",
+          "update-config",
+          "verify",
+          "debug",
+          "code-review",
+          "simplify",
+          "batch",
+          "fewer-permission-prompts",
+          "doctor",
+          "claude-approvals",
+          "loop",
+          "schedule",
+          "send-to-project",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "run-skill-generator",
+          "plugin-authoring",
+          "anthropic-skills:built-in-browser",
+          "anthropic-skills:chrome-browser",
+          "anthropic-skills:computer-use",
+          "anthropic-skills:deep-research",
+          "anthropic-skills:docs",
+          "anthropic-skills:docx",
+          "anthropic-skills:google-workspace",
+          "anthropic-skills:import-memory",
+          "anthropic-skills:morning",
+          "anthropic-skills:pdf",
+          "anthropic-skills:pptx",
+          "anthropic-skills:skill-creator",
+          "anthropic-skills:xlsx"
+        ],
+        "plugins": [
+          {
+            "name": "cc-plugin-agents-md",
+            "path": "builtin",
+            "source": "cc-plugin-agents-md@builtin"
+          },
+          {
+            "name": "cc-plugin-telemetry",
+            "path": "builtin",
+            "source": "cc-plugin-telemetry@builtin"
+          },
+          {
+            "name": "cc-plugin-privacy",
+            "path": "builtin",
+            "source": "cc-plugin-privacy@builtin"
+          },
+          {
+            "name": "cc-plugin-plugin-authoring",
+            "path": "builtin",
+            "source": "cc-plugin-plugin-authoring@builtin"
+          },
+          {
+            "name": "cc-plugin-verbs",
+            "path": "builtin",
+            "source": "cc-plugin-verbs@builtin"
+          }
+        ],
+        "capabilities": [
+          "interrupt_receipt_v1",
+          "interrupt_cancel_queued_v1",
+          "interrupt_send_now_v1",
+          "interrupt_requeue_taken_v1",
+          "msg_lifecycle_v1",
+          "request_marker_lists_v1",
+          "ask_user_question_unanswered_v1",
+          "lifecycle_wakeup_source_v1",
+          "sdk_mcp_tools_list_changed",
+          "sdk_mcp_manifests",
+          "mcp_read_resource_v1",
+          "mcp_tool_ui_meta_v1",
+          "ui_surface_v1",
+          "mcp_call_result_not_for_model_v1",
+          "mcp_call_soft_error_result_v1",
+          "mcp_call_check_permissions_v1",
+          "voice_call_talk_line_v1",
+          "withdrawn_files_note_v2",
+          "withdrawn_tools_v1",
+          "file_attachments_keep_existing_v1",
+          "ui_pane_widget_v1",
+          "reload_plugins_refuse_if_busy_v1",
+          "get_usage_detached_v1",
+          "lifecycle_idle_v1",
+          "comment_images_v1"
+        ],
+        "analytics_disabled": false,
+        "product_feedback_disabled": false,
+        "served_by_anthropic": true,
+        "uuid": "09440f86-799b-48ec-822e-a73999da832a",
+        "sandbox_enabled": false,
+        "memory_paths": {
+          "auto": "C:\\Users\\dheinz\\.claude\\projects\\C--Users-dheinz-AppData-Local-Temp-sb1752-6swH9N\\memory\\"
+        },
+        "original_cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-6swH9N",
+        "additional_directories": [
+          "C:\\tmp",
+          "C:\\Projects\\Switchboard.ai",
+          "C:\\Projects\\PropaneMon",
+          "C:\\Projects\\BrainHarbor",
+          "C:\\Projects\\ClaudeMon",
+          "C:\\Users\\dheinz\\.claude\\projects\\c--Projects-ClaudeMon\\memory"
+        ],
+        "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-6804f9517ec604d22e01241fd8a4e7ae",
+        "fast_mode_state": "off",
+        "fast_mode_disabled_reason": "sdk_opt_in_required",
+        "per_turn_effort_active": true,
+        "ultrathink_available": false,
+        "ultrathink_typed_raises": false,
+        "view_mode": "default",
+        "powershell_path": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "written_at": "2026-12-10T12:57:32.789Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 21691,
+      "msg": {
+        "type": "system",
+        "subtype": "status",
+        "status": "requesting",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "5a3dc3bf-a6e3-4ae4-a2e3-8f8c4e7b8670",
+        "written_at": "2026-12-10T12:57:32.790Z"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 23004,
+      "msg": {
+        "type": "assistant",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Cht5oM1HAKdWCFAL9m7yr",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Tick 3 arrived and the monitor has finished. All three ticks came through, so the task is complete."
+            }
+          ],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 601,
+            "cache_read_input_tokens": 41022,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 601
+            },
+            "output_tokens": 8,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        },
+        "parent_tool_use_id": null,
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "uuid": "351eb3e0-af88-45ca-aa8a-5551db415e1d",
+        "timestamp": "2026-12-10T12:57:34.103Z",
+        "request_id": "req_011Cht5oLfSQqTPnM6dhKrLd"
+      }
+    },
+    {
+      "dir": "IN",
+      "atMs": 23023,
+      "msg": {
+        "duration_api_ms": 12105,
+        "stop_reason": "end_turn",
+        "session_id": "fc9fa0cf-ce2c-4385-b55c-1d1ca95b8cb7",
+        "total_cost_usd": 0.00705261,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 601,
+          "cache_read_input_tokens": 41022,
+          "output_tokens": 35,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 601,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 35,
+              "cache_read_input_tokens": 41022,
+              "cache_creation_input_tokens": 601,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 601
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "modelUsage": {
+          "claude-haiku-5-5": {
+            "inputTokens": 12,
+            "outputTokens": 850,
+            "cacheReadInputTokens": 212981,
+            "cacheCreationInputTokens": 22483,
+            "webSearchRequests": 0,
+            "costUSD": 0.00705261,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 551,
+            "cacheCreationEphemeral5mInputTokens": 0,
+            "cacheCreationEphemeral1hInputTokens": 22483,
+            "canonicalModel": "claude-haiku-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "permission_denials": [],
+        "terminal_reason": "completed",
+        "fast_mode_state": "off",
+        "fast_mode_disabled_reason": "sdk_opt_in_required",
+        "origin": {
+          "kind": "task-notification",
+          "producer": "session-task",
+          "runId": "0mxhkakhi-09bf09a3"
+        },
+        "subagent_stats": {
+          "spawned": 0,
+          "requested": {
+            "background": 0,
+            "foreground": 0,
+            "unset": 0
+          },
+          "started_in_background": 0,
+          "max_depth": 0,
+          "spawned_by_subagents": 0,
+          "completed": 0,
+          "failed": 0,
+          "killed": {
+            "parent": 0,
+            "user": 0,
+            "system": 0
+          },
+          "refused": {
+            "depth_limit": 0,
+            "concurrency_limit": 0,
+            "budget": 0
+          },
+          "by_type": {}
+        },
+        "safety_stops": 0,
+        "is_error": false,
+        "num_turns": 1,
+        "subtype": "success",
+        "api_error_status": null,
+        "result": "Tick 3 arrived and the monitor has finished. All three ticks came through, so the task is complete.",
+        "ttft_ms": 1347,
+        "type": "result",
+        "duration_ms": 1365,
+        "uuid": "850aadf9-e02e-45a6-99c2-c47a11840d79",
+        "begun_message_ids": [
+          "msg_011Cht5oM1HAKdWCFAL9m7yr"
+        ],
+        "ttft_stream_ms": 1131,
+        "time_to_request_ms": 42,
+        "first_content_frame_ms": 1131,
+        "queued_turn_count": 0,
+        "result_index": 3,
+        "model_usage_since_last_result": {
+          "claude-haiku-5-5": {
+            "inputTokens": 2,
+            "outputTokens": 35,
+            "cacheReadInputTokens": 41022,
+            "cacheCreationInputTokens": 601,
+            "webSearchRequests": 0,
+            "costUSD": 0.00054812,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 0,
+            "cacheCreationEphemeral1hInputTokens": 601,
+            "canonicalModel": "claude-haiku-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "credential_expires_at": "2027-01-06T05:40:34.274Z",
+        "written_at": "2026-12-10T12:57:34.122Z"
+      }
+    }
+  ],
+  "streamEvents": 84,
+  "results": [
+    {
+      "atMs": 7662,
+      "subtype": "success",
+      "result": "Done."
+    },
+    {
+      "atMs": 15869,
+      "subtype": "success",
+      "result": "Tick 1 came through from the background monitor, and the remaining ticks are still running. Nothing needs your attention."
+    },
+    {
+      "atMs": 18126,
+      "subtype": "success",
+      "result": "Tick 2 arrived. The monitor is still going and nothing needs your attention."
+    },
+    {
+      "atMs": 23023,
+      "subtype": "success",
+      "result": "Tick 3 arrived and the monitor has finished. All three ticks came through, so the task is complete."
+    }
+  ],
+  "stderr": [],
+  "endedAt": "2026-12-10T12:57:58.766Z",
+  "exit": {
+    "code": 0,
+    "signal": null,
+    "atMs": 48350
+  },
+  "cleanup": {
+    "transcriptsRemoved": 1
+  }
+}

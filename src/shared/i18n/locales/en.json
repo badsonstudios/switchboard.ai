@@ -446,6 +446,7 @@
     "menuSeen": "Mark as seen",
     "calm": "calm",
     "workingSummary": "{count} working",
+    "backgroundSummary": "{count} in the background",
     "rollup": {
       "approval": "{count, plural, one {# approval} other {# approvals}}",
       "question": "{count, plural, one {# question} other {# questions}}",
@@ -518,12 +519,25 @@
     "askInput": "Asked you a question",
     "askPermission": "Wants permission to run",
     "askDone": "Finished its turn — waiting for you",
+    "background": "Finished its turn — still running something in the background",
     "askCrashed": "Crashed — needs restart",
     "glyphInput": "?",
     "glyphPermission": "!",
     "glyphDone": "✓",
     "glyphCrashed": "✕",
-    "glyphIdle": "–"
+    "glyphIdle": "–",
+    "glyphBackground": "◷"
+  },
+  "backgroundNote": {
+    "region": "What is running in the background",
+    "title": "Running in the background",
+    "line": "{what} ({elapsed})",
+    "waitingOn": "Waiting on: {what}",
+    "more": "+{count} more",
+    "underAMinute": "under a minute",
+    "minutes": "{count} min",
+    "hours": "{hours} h {minutes} min",
+    "hint": "Something this session started is still running. It carries on by itself, and the session picks up again when it finishes; this goes away then."
   },
   "urgency": {
     "needYou": "{n, plural, one {# needs you} other {# need you}}",
@@ -866,8 +880,8 @@
     "needs-input": "question",
     "needs-permission": "approval",
     "idle": "calm",
-    "done": "waiting",
-    "doneList": "waiting for you",
+    "done": "waiting for you",
+    "background": "background",
     "ended": "ended",
     "crashed": "crashed",
     "suspended": "suspended",

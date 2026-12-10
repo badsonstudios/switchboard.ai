@@ -448,3 +448,67 @@ describe('wasNeverStreamed', () => {
     expect(wasNeverStreamed({ type: 'assistant' })).toBe(false);
   });
 });
+
+// #1752: the window says "background" and shows WHAT is running, so the list's
+// entries are kept, not only counted. Shapes from #1752's probe
+// (`spike/probes/1752/captures/`, CLI 2.1.337).
+describe('background_tasks_changed keeps its entries (#1752)', () => {
+  const frame = (tasks: unknown): Record<string, unknown> => ({
+    type: 'system',
+    subtype: 'background_tasks_changed',
+    tasks,
+  });
+
+  it('keeps id, type, the CLI description and its start time, as measured for a background Bash', () => {
+    const out = translateClaudeFrame(
+      frame([
+        {
+          task_id: 'bm8c6zql6',
+          run_id: '0mxhk9c2h-5f6a797e',
+          task_type: 'local_bash',
+          description: 'Sleep 20 seconds then echo finished',
+          start_time: 1796907380057,
+        },
+      ])
+    );
+    expect(out).toEqual([
+      {
+        type: 'background-work',
+        running: 1,
+        tasks: [
+          { id: 'bm8c6zql6', kind: 'local_bash', description: 'Sleep 20 seconds then echo finished', startedAt: 1796907380057 },
+        ],
+      },
+    ]);
+  });
+
+  it('leaves out what the CLI calls ambient, but still counts it for the status machine', () => {
+    const out = translateClaudeFrame(
+      frame([
+        { task_id: 'a', task_type: 'local_bash', description: 'watcher', ambient: true },
+        { task_id: 'b', task_type: 'local_agent', description: 'Review the diff' },
+      ])
+    ) as Array<{ running: number; tasks: Array<{ id: string }> }>;
+    expect(out[0].running).toBe(2);
+    expect(out[0].tasks.map((t) => t.id)).toEqual(['b']);
+  });
+
+  it('names an undescribed task by its type, trims and caps a description, and skips an entry with no id', () => {
+    const long = 'x'.repeat(500);
+    const out = translateClaudeFrame(
+      frame([
+        { task_id: 'a', task_type: 'local_bash' },
+        { task_id: 'b', task_type: 'local_bash', description: `  two\n lines  ` },
+        { task_id: 'c', description: long, start_time: 'soon' },
+        { description: 'no id' },
+        'nonsense',
+      ])
+    ) as Array<{ running: number; tasks: Array<{ id: string; kind: string; description: string; startedAt: number }> }>;
+    expect(out[0].running).toBe(5);
+    expect(out[0].tasks).toEqual([
+      { id: 'a', kind: 'local_bash', description: 'local_bash', startedAt: 0 },
+      { id: 'b', kind: 'local_bash', description: 'two lines', startedAt: 0 },
+      { id: 'c', kind: 'unknown', description: 'x'.repeat(200), startedAt: 0 },
+    ]);
+  });
+});

@@ -93,7 +93,8 @@ end that tells you what it's doing:
 | **working** | Claude is busy. Leave it. |
 | **approval** | It's waiting for you to allow or refuse something. |
 | **question** | It asked you a question. |
-| **waiting** | It finished its turn and is waiting for your next prompt. |
+| **waiting for you** | It finished its turn, and the next prompt is yours. |
+| **background** | It finished its turn, but something it started (a build, a pipeline) is still running. Leave it: it picks up by itself when that ends. |
 | **calm** | Nothing has run in it yet. |
 | **ended** | Claude Code has closed. Click **Restart** on the card to use it again. |
 

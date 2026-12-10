@@ -50,6 +50,8 @@ import { StreamPermissions } from './stream-permissions';
 import { StreamCommands } from './stream-commands';
 import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
+import type { StreamBackground } from './stream-background';
+import type { BackgroundTask, BackgroundTasksChange } from '../../shared/background-tasks';
 import { StreamFeed } from '../feed/stream-feed';
 import { replayResumedHistory } from '../feed/history';
 import { lastPromptOf } from '../feed/last-prompt';
@@ -178,6 +180,9 @@ export interface SessionIpcDeps {
   /** which mode each live session SAYS it is in (#1072) — the CLI changes it
    *  by itself when a plan is approved, and the chip has to follow */
   streamMode?: StreamMode;
+  /** what each live session has running in the background (#1752): the
+   *  window's derived "background" word and its background note */
+  streamBackground?: StreamBackground;
   /** The Feed, built from a stream session's typed messages (P2-E18-10).
    *  Absent for a PTY-only wiring, where the transcript is the only source. */
   streamFeed?: StreamFeed;
@@ -934,6 +939,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // …and the mode it announced (#1072). A restart is a new live id, so this
     // is also what puts the chip back on the configured mode at the next start.
     tearDownStep(liveId, 'streamMode.forgetSession', () => deps.streamMode?.forgetSession(liveId));
+    // …and its background tasks (#1752). The exit path below empties them
+    // first; this covers a session closed while its process still runs.
+    tearDownStep(liveId, 'streamBackground.forgetSession', () => deps.streamBackground?.forgetSession(liveId));
     // …and its own Feed blocks (P2-E18-10)
     tearDownStep(liveId, 'streamFeed.forgetSession', () => deps.streamFeed?.forgetSession(liveId));
     // …and anything its controls had in flight (#721; the provider's own
@@ -1300,6 +1308,19 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // per-turn firehose despite `system:init` arriving every turn.
   streamModel?.onChange((sessionId, model) => send('sessions:model', { sessionId, model }));
   deps.streamMode?.onChange((sessionId, mode) => send('sessions:mode', { sessionId, mode }));
+  // What a session has running in the background (#1752), keyed by CARD: the
+  // window's surfaces all ask by card. A session with no card (it never had
+  // one, or it was unbound first) has no surface to tell.
+  deps.streamBackground?.onChange((sessionId, tasks) => {
+    const cardId = cardOfLive.get(sessionId);
+    if (!cardId) return;
+    const change: BackgroundTasksChange = { cardId, tasks };
+    send('sessions:background', change);
+  });
+  // The CLI's background tasks run inside its process: when it exits, they
+  // are gone, and nothing else would ever say so ("nothing is emitted at
+  // startup", in the CLI's own words, so the next process starts empty).
+  manager.onSessionExit((e) => deps.streamBackground?.forgetSession(e.sessionId));
 
   // ── Usage, per AI (#1288) ─────────────────────────────────────────────────
   //
@@ -1706,6 +1727,19 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   broker.handle('sessions:currentMode', (_e, sessionId: string) => {
     if (typeof sessionId !== 'string') return null;
     return deps.streamMode?.modeFor(sessionId) ?? null;
+  });
+  /**
+   * Every card with something running in the background (#1752), card id ->
+   * its tasks. A pull for a window that loads after the pushes went out; the
+   * `sessions:background` push keeps it current from there.
+   */
+  broker.handle('sessions:backgroundTasks', (): Record<string, BackgroundTask[]> => {
+    const out: Record<string, BackgroundTask[]> = {};
+    for (const [liveId, tasks] of deps.streamBackground?.all() ?? []) {
+      const cardId = cardOfLive.get(liveId);
+      if (cardId && tasks.length > 0) out[cardId] = tasks;
+    }
+    return out;
   });
   /**
    * Which controls this live session's AI has, and its name (E40 item 04,

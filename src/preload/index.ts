@@ -21,6 +21,7 @@ import type {
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ContextMenuLabels } from '../shared/context-menu';
 import type { SessionNote, SessionNoteChange } from '../shared/session-note';
+import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
 import type { MisplacedSkills, SlashCommand } from '../shared/slash-commands';
 import type { MentionPrompt } from '../shared/mention-prompt';
 import type { ContextOffer } from '../shared/context-drop';
@@ -664,6 +665,19 @@ const api = {
       const h = (_e: unknown, m: { sessionId: string; mode: AutonomyMode }) => cb(m);
       ipcRenderer.on('sessions:mode', h);
       return () => ipcRenderer.removeListener('sessions:mode', h);
+    },
+    /**
+     * What every card has running in the background right now (#1752), card
+     * id -> its tasks. The pull a window makes once; `onBackground` keeps it
+     * current.
+     */
+    backgroundTasks: (): Promise<Record<string, BackgroundTask[]>> =>
+      ipcRenderer.invoke('sessions:backgroundTasks'),
+    /** A card's background-task list changed (#1752). Empty = nothing running. */
+    onBackground: (cb: (c: BackgroundTasksChange) => void): (() => void) => {
+      const h = (_e: unknown, c: BackgroundTasksChange) => cb(c);
+      ipcRenderer.on('sessions:background', h);
+      return () => ipcRenderer.removeListener('sessions:background', h);
     },
     onUsage: (cb: (snap: unknown) => void): (() => void) => {
       const h = (_e: unknown, s: unknown) => cb(s);

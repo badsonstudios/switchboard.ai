@@ -8,7 +8,8 @@
 //
 //   !perm x.sh   a held approval        → "approval"
 //   !ask         an AskUserQuestion     → "question"
-//   hello        a turn that finishes   → "waiting" ("waiting for you" in the list)
+//   hello        a turn that finishes   → "waiting for you" (just "waiting" on
+//                                          the tab and the pill before #1752)
 //   !hang        a turn that runs on    → "working", the tab's ring spinning
 //   (nothing)    no turn yet            → "calm", unwashed
 //
@@ -123,9 +124,14 @@ test.describe('waiting on you (#1351)', () => {
     }
 
     // ── the tabs ────────────────────────────────────────────────────────────
-    for (const [title, state] of [[approval, 'approval'], [question, 'question'], [waiting, 'waiting']] as const) {
+    // the finished turn's word is "waiting for you" on the tab too (#1752)
+    for (const [title, state, word] of [
+      [approval, 'approval', 'approval'],
+      [question, 'question', 'question'],
+      [waiting, 'waiting', 'waiting for you'],
+    ] as const) {
       await expect(tab(w, title)).toHaveAttribute('data-wait-state', state);
-      await expect(tab(w, title).locator('[data-tab-state]')).toHaveText(state);
+      await expect(tab(w, title).locator('[data-tab-state]')).toHaveText(word);
       await expect(tab(w, title).locator('.ai-badge')).toHaveAttribute('data-ring-spin', 'false');
     }
     await expect(tab(w, waiting).locator('.ai-badge')).toHaveAttribute('data-ring', 'waiting');
@@ -179,7 +185,7 @@ test.describe('waiting on you (#1351)', () => {
     for (const [title, state, word] of [
       [approval, 'approval', 'approval'],
       [question, 'question', 'question'],
-      [waiting, 'waiting', 'waiting'],
+      [waiting, 'waiting', 'waiting for you'],
     ] as const) {
       await expect(pill(w, title)).toHaveAttribute('data-wait-state', state);
       await expect(pill(w, title).locator('[data-strip-pill-state]')).toHaveText(word);

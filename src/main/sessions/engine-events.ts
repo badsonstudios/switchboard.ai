@@ -35,6 +35,7 @@
 import type { BlockIntent, DerivationCaps, DerivationContext } from '../feed/blocks';
 import type { CliCommand } from '../../shared/slash-commands';
 import type { AutonomyMode } from '../../shared/sessions';
+import type { BackgroundTask } from '../../shared/background-tasks';
 import type { PlanLimitWindow } from '../../shared/usage-report';
 
 /**
@@ -229,6 +230,13 @@ export interface PermissionWithdrawnEvent {
 export interface BackgroundWorkEvent {
   type: 'background-work';
   running: number;
+  /**
+   * WHICH tasks (#1752): what the window calls "background" and what the
+   * background note says. `running` counts every task the engine listed;
+   * `tasks` leaves out the ones the engine says are not activity (Claude's
+   * `ambient`), so it can be shorter. Empty when `running` is 0.
+   */
+  tasks: BackgroundTask[];
 }
 
 /**

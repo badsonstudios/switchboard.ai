@@ -5,7 +5,8 @@
 // into the wrong session. The owner's rule: knowing which tab is selected
 // matters more than knowing which tabs are waiting.
 //
-// So: waiting is a word, not a fill — every waiting tab says "waiting", and no
+// So: waiting is a word, not a fill — every waiting tab says "waiting for you"
+// (#1752; "waiting" before that), and no
 // tab is filled for it. The OPEN tab carries the card header's own colour and
 // a bar along its top. And the pane says whose it is: the session's name first
 // in the header, and "Message <name>…" in the message box — in a popped-out
@@ -93,12 +94,12 @@ const wordOn = (el: Locator): Promise<{ text: string; ink: string; under: string
 /**
  * The open tab is joined to the header under it (same fill), carries a bar in
  * `bar` along its top, and the shut one is unfilled with no bar. Both say
- * "waiting".
+ * "waiting for you".
  */
 async function expectOpen(w: Page, open: string, shut: string, theme: string): Promise<void> {
   await expect(tab(w, open)).toHaveClass(/dv-active-tab/);
-  await expect(box(w, open).locator('[data-tab-state]')).toHaveText('waiting');
-  await expect(box(w, shut).locator('[data-tab-state]')).toHaveText('waiting');
+  await expect(box(w, open).locator('[data-tab-state]')).toHaveText('waiting for you');
+  await expect(box(w, shut).locator('[data-tab-state]')).toHaveText('waiting for you');
   // joined to the pane below: the same colour as its header
   await expect.poll(async () => (await bgOf(box(w, open))) === (await bgOf(header(w)))).toBe(true);
   // the shut tab is not filled — not by waiting, not by anything
@@ -133,7 +134,7 @@ test.describe('two waiting tabs: which one is open (#1405)', () => {
     await launched?.cleanup();
   });
 
-  test('the open one is obvious, both say "waiting", and the pane and the message box name the session — in every theme', async () => {
+  test('the open one is obvious, both say "waiting for you", and the pane and the message box name the session — in every theme', async () => {
     test.setTimeout(180_000);
     const folder = tempProjectFolder();
     a = await launchApp({ seedFolder: folder });

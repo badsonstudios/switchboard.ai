@@ -40,6 +40,8 @@ export function StatusPill(props: {
   dismissLabel?: string;
   /** its tooltip */
   dismissHint?: string;
+  /** a tooltip for the plain pill: what a "background" session is waiting on (#1752) */
+  title?: string;
 }): React.JSX.Element {
   const { token } = presentStatus(props.status);
   const v = statusVars(token);
@@ -71,6 +73,7 @@ export function StatusPill(props: {
       // one attribute per independent fact, as the lamps and the collapsed rows
       // do it — the ramp position is what the CSS and any assertion key off
       data-status={token}
+      title={props.title}
       style={{ '--pill-hue': v.hue, '--pill-ink': v.ink } as React.CSSProperties}
     >
       {props.label}

@@ -97,6 +97,7 @@ import {
 import { useApprovalLookup } from '../lib/use-approval-watch';
 import { dismissWaiting, markAllSeen } from '../lib/seen';
 import { useWaitDismissed } from '../lib/use-wait-dismissed';
+import { useInBackground } from '../lib/use-background';
 import { tint } from '../lib/tint';
 import { uiGet, uiSet } from '../lib/ui-state';
 import { useHeldCounts } from '../lib/sibling-inbox';
@@ -362,6 +363,7 @@ export function SessionsRail(props: {
   const { t } = useTranslation();
   // a dismissed "waiting" is calm in every group's roll-up too (#1413)
   const waitDismissed = useWaitDismissed();
+  const inBackground = useInBackground(); // #1752: its own count, not "waiting"
   const [editing, setEditing] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState('');
   const [editingGroup, setEditingGroup] = React.useState<string | null>(null);
@@ -1286,7 +1288,8 @@ export function SessionsRail(props: {
       opts.members,
       (id) => props.needing.has(id) || (props.finished?.has(id) ?? false),
       (id) => sessionStore.hasHeldQuestion(id),
-      waitDismissed
+      waitDismissed,
+      inBackground
     );
     const lead = rollupLead(rollup);
     const leadToken = lead === undefined ? undefined : lead === 'working' ? 'working' : ROLLUP_TOKEN[lead];

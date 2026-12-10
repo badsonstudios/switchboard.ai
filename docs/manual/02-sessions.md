@@ -398,16 +398,20 @@ read, the ring and the word still show; only the picture is missing.
 
 *Each row says what its session is doing.*
 
-Every session shows one of these:
+Every session shows one of these. The word is the same on its tab, its row in
+the list, the pill in its card's header and its pill on the strip.
 
-| Status | Meaning |
-|---|---|
-| **starting** | Claude Code is booting up |
-| **working** | The AI is doing something — a wide strip naming it appears above the prompt box ("Claude Code is working", "Codex is working") |
-| **approval** | Waiting for you to allow or refuse something. In the list it says how long it has left, such as **approval · <5m** |
-| **question** | Waiting for you to answer a question |
-| **waiting** | Finished its turn, and waiting for your next prompt. In the list it reads **waiting for you** |
-| **calm** | Nothing has run in it yet |
+#### What the status words mean
+
+| Status | Meaning | Do you need to act? |
+|---|---|---|
+| **starting** | Claude Code is booting up | no |
+| **working** | The AI is doing something — a wide strip naming it appears above the prompt box ("Claude Code is working", "Codex is working") | no |
+| **approval** | Waiting for you to allow or refuse something. In the list it says how long it has left, such as **approval · <5m** | **yes** |
+| **question** | Waiting for you to answer a question | **yes** |
+| **waiting for you** | Finished its turn, and the next prompt is yours | **yes** |
+| **background** | Finished its turn, but something it started is still running: a long build, a command it runs in the background, a pipeline it is polling, a helper working on its own. It carries on by itself, and when that ends the session picks up again on its own. Rest the pointer on the word in the Sessions list to see what it is waiting on | no |
+| **calm** | Nothing has run in it yet | no |
 | **ended** | Claude Code closed, without crashing. It is not waiting for anything: click **Restart** on the card to use it again |
 | **crashed** | Ended unexpectedly |
 | **suspended** | Kept, but not currently running |
@@ -416,7 +420,7 @@ Every session shows one of these:
 ### A session that is waiting on you
 
 Three of those mean the next move is yours: **approval**, **question** and
-**waiting**. A session in any of them is marked the same way in every place it
+**waiting for you**. A session in any of them is marked the same way in every place it
 appears, so you can find it from across the room:
 
 - **its tab** across the top of the workspace, whether or not it is the one
@@ -479,7 +483,29 @@ clause goes when it was the last one), and so does **N finished**.
   suspended, not waiting), so there is nothing to keep across a restart.
 
 A session that is **working** says **working** quietly on its tab and its
-ring spins; a **calm** one has no word on its tab. A session that
+ring spins; a **calm** one has no word on its tab.
+
+#### A session with something running in the background
+
+A session whose turn is over but which started something that is still
+running says **background**, in the calm blue, not **waiting for you**. You
+do not need to do anything: when the job finishes, the session picks up by
+itself, says **working** while it reports back, and then **waiting for you**.
+
+- **Rest the pointer on the word** (on the row, the card's pill or the strip
+  pill; the tab keeps its last-prompt box) to see what it is waiting on:
+  "Waiting on: Poll pipeline 1234 until it finishes", one line per job.
+- The session also shows a blue **background note** saying what is running and
+  for how long (see [The background note](03-session-view.md#the-background-note-what-is-still-running)).
+- It is **not counted as waiting.** A group's heading does not count it in
+  **N waiting**, and it is not in **N need you** or **N finished**; a group
+  with nothing else going on says **1 in the background**. The **Focus** and
+  **Queue** layouts do not hold it up as needing you.
+- It does not turn amber however long the job runs. (Whether a very long one
+  should is still an open question.)
+- A **scheduled wake-up** (Claude saying "check again in ten minutes") does
+  not count: Claude Code says nothing while one is pending, so the session
+  reads **waiting for you**. A session that
 has **ended** (Claude Code closed, and did not crash) never says "waiting":
 its tab, its row and its pill all say **ended** quietly,
 in grey, the same word as its card's header. A group never counts it as

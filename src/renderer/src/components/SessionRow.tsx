@@ -16,7 +16,9 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { RailSession } from '../model/types';
 import { railDepthIndent } from '../lib/dispatch-lineage';
-import { attentionPaint, presentStatus, waitPaint } from '../lib/rail-view';
+import { attentionPaint, presentStatus, waitPaint, type RailStatusName } from '../lib/rail-view';
+import { useBackgroundTasks } from '../lib/use-background';
+import { backgroundTooltip } from '../lib/background-view';
 import { approvalAttrs, approvalHint, approvalLeftWord, NO_APPROVAL, NO_CARDS } from '../lib/approval-watch';
 import { useApprovalWatch } from '../lib/use-approval-watch';
 import { useShownStatus } from '../lib/use-shown-status';
@@ -99,9 +101,12 @@ function RenameField(props: {
  * stands for a session, and two controls for one session must not describe it
  * differently.
  */
+/** A session as its surfaces SHOW it: its status may be the derived "background" (#1752). */
+export type ShownSession = Omit<RailSession, 'status'> & { status?: RailStatusName };
+
 export function sessionSpokenName(
   t: TFunction,
-  s: RailSession,
+  s: ShownSession,
   isPinned: boolean,
   waiting: number,
   /** the AI it runs on (#1319): the badge shows it, and the badge is hidden
@@ -116,7 +121,7 @@ export function sessionSpokenName(
 
 function baseSpokenName(
   t: TFunction,
-  s: RailSession,
+  s: ShownSession,
   isPinned: boolean,
   waiting: number,
   ai?: string
@@ -239,14 +244,17 @@ export function SessionRow(props: {
   // not say which session was open. Waiting is said by the word (in its ink)
   // and the start bar (in its hue); the tint is the open session's alone.
   const rowTint = selected ? tint(accent, 10) : 'transparent';
-  // the list's word: the longer one where it has one ("waiting for you"), and
-  // an approval's time left beside it (#1202's clock, said on the row now)
-  const word = t(p.listKey ?? p.shortKey);
+  // the state's word, the same as every other surface's since #1752, and an
+  // approval's time left beside it (#1202's clock, said on the row now)
+  const word = t(p.shortKey);
   const left = approvalLeftWord(t, approval);
   const stateWord = left ? t('rail.stateClock', { state: word, left }) : word;
   // a finished turn nobody has dismissed (#1413): `s` is the SHOWN status, so
   // a dismissed one already reads calm here
   const dismissable = s.status === 'done';
+  // what it is waiting on, when that is background work (#1752)
+  const background = useBackgroundTasks(s.id);
+  const backgroundHint = s.status === 'background' ? backgroundTooltip(t, background) : undefined;
 
   return (
     <div
@@ -262,7 +270,9 @@ export function SessionRow(props: {
       data-needs-you={paint.lit && !paint.finished}
       data-finished={paint.finished ? 'true' : undefined}
       {...approvalAttrs(pulse)}
-      data-session-status={p.token}
+      // its own word for background work (#1752), not its colour's: a
+      // `working` here would switch on the "working" looks' animation
+      data-session-status={s.status === 'background' ? 'background' : p.token}
       // which of the three waiting states, for the specs and the stylesheet
       data-wait-state={wait.state}
       // which row is the session you have open, for the stylesheet (#718): a
@@ -534,7 +544,7 @@ export function SessionRow(props: {
                 // the button's own click above; a keyboard user has the tab's
                 // word, the card header's pill and "Mark as seen" in the menu
                 data-dismiss-waiting={dismissable ? 'row' : undefined}
-                title={dismissable ? t('rail.dismissWaitingHint') : undefined}
+                title={dismissable ? t('rail.dismissWaitingHint') : backgroundHint}
                 style={{
                   flexShrink: 0,
                   fontFamily: 'var(--font-ui)',
