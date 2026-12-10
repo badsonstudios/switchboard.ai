@@ -142,6 +142,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **Hide comment-only changes in a diff.** A new switch beside Ignore
+  whitespace, Collapse unchanged and Word wrap in a diff panel, and in the
+  everything-in-one-scroll panel. Turn it on and every change whose lines are
+  all comments (or comments and blank lines) folds into a one-line marker,
+  *"Comment-only change hidden (3 lines) — click to show"*, so the lines that
+  change what the code does come first. Nothing is dropped: the counter says
+  how many are hidden (*1 change · 2 hidden*) and a click opens any one. A
+  change with even one line of code in it always shows. While it's on, a file
+  whose whole change is comments gets a **comments only** tag in the Changes
+  tab, so you can read it last. Off to begin with, and remembered.
 - **A Save button in the note editor.** Writing a session note used to be
   finished only with Enter. The row under the box now ends with **Save**,
   filled in the note's own ink so it stands out from the quick picks, and a

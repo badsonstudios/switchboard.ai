@@ -41,6 +41,7 @@ import {
 } from '../lib/diff-view-prefs';
 import { canOpenDocuments, joinFolderPath, openDocument } from '../lib/document-open';
 import { requestDocumentLine } from '../lib/document-reveal';
+import type { CommentFoldState } from '../lib/comment-only';
 import { MonacoDiff, type DiffLayoutState, type MonacoDiffControl } from './MonacoDiff';
 import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
 
@@ -99,32 +100,57 @@ export function GitDiffView(props: {
     getDiffViewToggle('collapseUnchanged')
   );
   const wordWrap = React.useSyncExternalStore(subscribeDiffViewPrefs, () => getDiffViewToggle('wordWrap'));
-  const toggles: Record<DiffViewToggle, boolean> = { ignoreWhitespace, collapseUnchanged, wordWrap };
+  const hideCommentOnly = React.useSyncExternalStore(subscribeDiffViewPrefs, () =>
+    getDiffViewToggle('hideCommentOnly')
+  );
+  const toggles: Record<DiffViewToggle, boolean> = {
+    ignoreWhitespace,
+    collapseUnchanged,
+    wordWrap,
+    hideCommentOnly,
+  };
   const toggleLabel: Record<DiffViewToggle, string> = {
     ignoreWhitespace: t('diff.ignoreWhitespace'),
     collapseUnchanged: t('diff.collapseUnchanged'),
     wordWrap: t('diff.wordWrap'),
+    hideCommentOnly: t('diff.hideCommentOnly'),
   };
   const toggleHint: Record<DiffViewToggle, string> = {
     ignoreWhitespace: t('diff.ignoreWhitespaceHint'),
     collapseUnchanged: t('diff.collapseUnchangedHint'),
     wordWrap: t('diff.wordWrapHint'),
+    hideCommentOnly: t('diff.hideCommentOnlyHint'),
   };
 
   // --- ↑ / ↓ and the counter (#1384) ----------------------------------------
   const [nav, setNav] = React.useState<DiffNavState>({ kind: 'pending' });
   const control = React.useRef<MonacoDiffControl | null>(null);
   const canMove = nav.kind === 'changes';
+  /**
+   * Hunks folded by Hide comment-only changes (issue 1652). The counter and ↑/↓
+   * count what is ON SCREEN, so the folded ones are counted here instead —
+   * P9: nothing hidden goes uncounted.
+   */
+  const [folds, setFolds] = React.useState<CommentFoldState>({ hidden: 0, wholeFile: false });
+  const hidden = hideCommentOnly ? folds.hidden : 0;
+  const withHidden = (shown: string): string =>
+    hidden > 0 ? t('diff.navWithHidden', { shown, count: hidden }) : shown;
   const counter =
     nav.kind === 'pending'
       ? t('diff.navPending')
       : nav.kind === 'skipped'
         ? '' // the notice in the body says it; a counter would repeat it
         : nav.kind === 'none'
-        ? t('diff.navNone')
-        : nav.index === null
-          ? t('diff.navTotal', { total: nav.total })
-          : t('diff.navCount', { index: nav.index, total: nav.total });
+        ? // ⚠️ NOT "no changes" when the only changes are folded: that would be
+          // the toggle telling the reader the file is unchanged
+          hidden > 0
+          ? t('diff.navOnlyHidden', { count: hidden })
+          : t('diff.navNone')
+        : withHidden(
+            nav.index === null
+              ? t('diff.navTotal', { total: nav.total })
+              : t('diff.navCount', { index: nav.index, total: nav.total })
+          );
 
   /**
    * Alt+F5 / Shift+Alt+F5, VS Code's chord.
@@ -541,6 +567,8 @@ export function GitDiffView(props: {
           placeKey={props.panelId}
           onLayout={setBody}
           viewOptions={toggles}
+          hideCommentOnly={hideCommentOnly}
+          onCommentFolds={setFolds}
           onNav={setNav}
           controlRef={control}
         />

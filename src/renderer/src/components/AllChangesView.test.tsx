@@ -23,6 +23,7 @@ import { putGitStatus, resetGitStatusStore } from '../lib/git-status-store';
 import { resetDiffPanels } from '../lib/diff-panels';
 import { setDiffOpener } from '../lib/diff-open';
 import type { GitFileDto, GitStatusDto } from '../lib/git-status';
+import { getDiffViewToggle, setDiffViewToggle } from '../lib/diff-view-prefs';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -37,16 +38,35 @@ declare global {
 const mounted: string[] = [];
 /** paths whose stand-in editor reports the file as not loaded (#1655) */
 const skippedPaths = new Set<string>();
+/** paths whose stand-in editor reports every hunk as comments (issue 1652) */
+const commentOnlyPaths = new Set<string>();
+/** what each stand-in editor was last told about hiding comment-only hunks */
+const hideSeen = new Map<string, boolean | undefined>();
 vi.mock('./MonacoDiff', async () => {
   const { useEffect } = await import('react');
   return {
-    MonacoDiff: (props: { source: { path: string | null }; onSkipped?: (s: unknown) => void }) => {
+    MonacoDiff: (props: {
+      source: { path: string | null };
+      onSkipped?: (s: unknown) => void;
+      hideCommentOnly?: boolean;
+      onCommentFolds?: (s: { hidden: number; wholeFile: boolean }) => void;
+    }) => {
       const path = props.source.path ?? '';
       mounted.push(path);
+      hideSeen.set(path, props.hideCommentOnly);
       const onSkipped = props.onSkipped;
       useEffect(() => {
         if (skippedPaths.has(path)) onSkipped?.({ reason: 'binary', side: 'modified', bytes: 10 });
       }, [path, onSkipped]);
+      const onFolds = props.onCommentFolds;
+      const hide = !!props.hideCommentOnly;
+      // like the real editor, it reports only an answer that CHANGED — so with
+      // the toggle off it says nothing, and the render counts above hold
+      useEffect(() => {
+        if (!hide) return;
+        const whole = commentOnlyPaths.has(path);
+        onFolds?.({ hidden: whole ? 2 : 0, wholeFile: whole });
+      }, [path, onFolds, hide]);
       return null;
     },
   };
@@ -113,6 +133,9 @@ describe('the all-changes panel', () => {
     document.body.innerHTML = '';
     mounted.length = 0;
     skippedPaths.clear();
+    commentOnlyPaths.clear();
+    hideSeen.clear();
+    setDiffViewToggle('hideCommentOnly', false);
     resetGitStatusStore();
     resetDiffPanels();
     setDiffOpener(null);
@@ -128,6 +151,32 @@ describe('the all-changes panel', () => {
     document.body.innerHTML = '';
     resetGitStatusStore();
     setDiffOpener(null);
+  });
+
+  it('Hide comment-only changes: OFF by default, one click on, and every open editor is told (issue 1652)', async () => {
+    commentOnlyPaths.add('src/notes.ts');
+    await mount(status([['src/notes.ts', 4], ['src/code.ts', 4]]));
+    const button = one('[data-testid="all-changes-toggle-hideCommentOnly"]');
+    expect(button?.textContent).toBe('Hide comment-only changes');
+    expect(button?.getAttribute('aria-pressed')).toBe('false');
+    expect(hideSeen.get('src/notes.ts')).toBe(false);
+    // off: no tag, even on a file that IS all comments
+    expect(one('[data-testid="all-changes-comments-only"]')).toBeNull();
+
+    await click(button);
+    expect(one('[data-testid="all-changes-toggle-hideCommentOnly"]')?.getAttribute('aria-pressed')).toBe('true');
+    // the same workspace preference the diff panel's button writes
+    expect(getDiffViewToggle('hideCommentOnly')).toBe(true);
+    expect(hideSeen.get('src/notes.ts')).toBe(true);
+    expect(hideSeen.get('src/code.ts')).toBe(true);
+    // the file whose whole change is comments is tagged, the other is not
+    const tag = one('.all-changes-file[data-path="src/notes.ts"] [data-testid="all-changes-comments-only"]');
+    expect(tag?.textContent).toBe('comments only');
+    expect(one('.all-changes-file[data-path="src/code.ts"] [data-testid="all-changes-comments-only"]')).toBeNull();
+
+    await click(one('[data-testid="all-changes-toggle-hideCommentOnly"]'));
+    expect(getDiffViewToggle('hideCommentOnly')).toBe(false);
+    expect(one('[data-testid="all-changes-comments-only"]')).toBeNull();
   });
 
   it('stacks every changed file, with its letter and its numbers (the done-when)', async () => {

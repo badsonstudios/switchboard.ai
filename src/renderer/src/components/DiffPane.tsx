@@ -25,6 +25,19 @@ import { ScmSidebar } from './ScmSidebar';
 import { putGitStatus } from '../lib/git-status-store';
 import { canOpenDiffs, openDiff } from '../lib/diff-open';
 import { WORKING_TREE_LEFT, WORKING_TREE_RIGHT } from '../lib/diff-panels';
+import { getDiffViewToggle, subscribeDiffViewPrefs } from '../lib/diff-view-prefs';
+import { languageForPath } from '../lib/diff-language';
+import { findCommentOnlyHunks, wholeFileCommentOnly } from '../lib/comment-only-monaco';
+import { commentTagCandidates } from '../lib/comment-only';
+
+/**
+ * Most files the Changes tab classifies for its "comments only" tag (issue
+ * 1652) per status read. Each one is a file read, a line diff and a tokenize on
+ * this thread; past this many the rest of the list simply carries no tag.
+ */
+const MAX_TAGGED_FILES = 50;
+const NO_PATHS: ReadonlySet<string> = new Set();
+
 
 export function DiffPane(props: {
   folder: string;
@@ -67,6 +80,54 @@ export function DiffPane(props: {
    * this is the whole of the manual refresh story.
    */
   const [refreshes, setRefreshes] = useState(0);
+
+  /**
+   * Files whose whole change is comments (issue 1652), for the list's tag.
+   *
+   * ONLY WHILE "Hide comment-only changes" IS ON: it is that feature's tag, and
+   * with the toggle off it costs nothing. ⚠️ **RECOMPUTED ON EVERY STATUS READ
+   * AND CLEARED FIRST, NEVER CARRIED OVER.** A file whose comment edit is
+   * followed by a code edit can keep the same `+/−`, so a tag kept from the
+   * last read could tell the reader to skip a behaviour change — the one thing
+   * this feature must never do.
+   */
+  const hideCommentOnly = useSyncExternalStore(subscribeDiffViewPrefs, () =>
+    getDiffViewToggle('hideCommentOnly')
+  );
+  const [commentOnly, setCommentOnly] = useState<ReadonlySet<string>>(NO_PATHS);
+  useEffect(() => {
+    setCommentOnly(NO_PATHS);
+    if (!hideCommentOnly || !status?.isRepo) return;
+    let cancelled = false;
+    const folder = props.folder;
+    void (async () => {
+      const found = new Set<string>();
+      for (const path of commentTagCandidates(status).slice(0, MAX_TAGGED_FILES)) {
+        try {
+          const v = answered(await window.switchboard.git.fileVersions(folder, path));
+          if (cancelled) return;
+          if (!v || v.skipped) continue;
+          const result = await findCommentOnlyHunks(
+            v.original,
+            v.modified,
+            languageForPath(path),
+            // the tag is decided WITH whitespace: see `CommentOnlyAnswer.wholeFile`
+            false
+          );
+          if (cancelled) return;
+          if (wholeFileCommentOnly(result)) {
+            found.add(path);
+            setCommentOnly(new Set(found));
+          }
+        } catch {
+          // fail-open: one unreadable file costs its own tag, not the list's
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [status, hideCommentOnly, props.folder]);
 
   useEffect(() => {
     // ⚠️ **CANCELLED ON FOLDER CHANGE AND ON REFRESH (found in review).** Without
@@ -162,6 +223,7 @@ export function DiffPane(props: {
         attributionCardId={props.attributionCardId}
         cardId={props.cardId}
         onRefresh={() => setRefreshes((n) => n + 1)}
+        commentOnly={commentOnly}
       />
       <div style={{ flex: 1, minInlineSize: 0, display: 'flex', flexDirection: 'column' }}>
         {/* §5.32 rule 1: real `<button>`s, so Enter, Space, focus and the

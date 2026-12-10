@@ -1,5 +1,6 @@
-// The diff panel's three view toggles (#1384): ignore whitespace, collapse
-// unchanged regions, word wrap.
+// The diff panel's view toggles (#1384): ignore whitespace, collapse
+// unchanged regions, word wrap — and, since issue 1652, hide comment-only
+// changes.
 //
 // ── THE SAME HOME AS THE LAYOUT TOGGLE, ON PURPOSE ──────────────────────────
 //
@@ -22,14 +23,20 @@
 // showed before this item). A setting that silently changed a surface with no
 // control to show it is #532's defect in another coat: a rule the reader
 // cannot see.
+//
+// ONE EXCEPTION, BY THE SAME RULE (issue 1652): the all-changes stack DRAWS the
+// "Hide comment-only changes" button, so that one toggle applies there too. It
+// is the surface for reading what an agent did top to bottom, which is where
+// comment churn costs the most attention.
 import { uiGet, uiSet } from './ui-state';
 
-export type DiffViewToggle = 'ignoreWhitespace' | 'collapseUnchanged' | 'wordWrap';
+export type DiffViewToggle = 'ignoreWhitespace' | 'collapseUnchanged' | 'wordWrap' | 'hideCommentOnly';
 
 export const DIFF_VIEW_TOGGLES: readonly DiffViewToggle[] = [
   'ignoreWhitespace',
   'collapseUnchanged',
   'wordWrap',
+  'hideCommentOnly',
 ];
 
 /** ui-blob key per toggle. Named, because a key is a contract on disk. */
@@ -37,6 +44,7 @@ export const DIFF_VIEW_KEYS: Readonly<Record<DiffViewToggle, string>> = {
   ignoreWhitespace: 'diffIgnoreWhitespace',
   collapseUnchanged: 'diffCollapseUnchanged',
   wordWrap: 'diffWordWrap',
+  hideCommentOnly: 'diffHideCommentOnly',
 };
 
 /**
@@ -51,6 +59,8 @@ export const DIFF_VIEW_DEFAULTS: Readonly<Record<DiffViewToggle, boolean>> = {
   ignoreWhitespace: true,
   collapseUnchanged: false,
   wordWrap: false,
+  // OFF (issue 1652, P2/P4): hiding anything is something a reader asks for
+  hideCommentOnly: false,
 };
 
 /** Anything that is not a real boolean is the default: a blob outlives the code. */
@@ -83,7 +93,7 @@ export function toggleDiffViewToggle(which: DiffViewToggle): boolean {
   return setDiffViewToggle(which, !getDiffViewToggle(which));
 }
 
-/** Fires whenever ANY of the three changes (for `useSyncExternalStore`). */
+/** Fires whenever ANY of the toggles changes (for `useSyncExternalStore`). */
 export function subscribeDiffViewPrefs(fn: () => void): () => void {
   listeners.add(fn);
   return () => {
@@ -91,7 +101,11 @@ export function subscribeDiffViewPrefs(fn: () => void): () => void {
   };
 }
 
-/** The three, as the editor wants them. */
+/**
+ * The three Monaco switches, as the editor wants them. `hideCommentOnly` is not
+ * one of them: Monaco has no such option, and `MonacoDiff` takes it as a prop
+ * of its own (see `lib/comment-only.ts`).
+ */
 export interface DiffViewOptions {
   ignoreWhitespace: boolean;
   collapseUnchanged: boolean;
