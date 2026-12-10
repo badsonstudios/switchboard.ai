@@ -251,6 +251,20 @@ export class WorktreeJobs {
   private readonly jobs = new Map<string, JobState>();
   /** folders chosen by a start that has not registered its job yet */
   private readonly reserved = new Set<string>();
+  /**
+   * Per repository, the end of its queue of worktree adds and removes (issue
+   * 1701). GIT IS NOT SAFE TO RUN TWO OF THESE AT ONCE IN ONE REPOSITORY: each
+   * `git worktree add` reads every linked worktree's admin folder under
+   * `.git/worktrees/`, and the other add's folder can exist before its files
+   * do. Measured on Linux git 2.43 (two adds at once, six such loops running
+   * side by side, one failure in 480 pairs):
+   * `fatal: failed to read .git/worktrees/feat-same/commondir: Success`. That
+   * is the build failing in a few milliseconds with git's own words, which is
+   * what `worktree-jobs.test.ts` saw once on Linux CI. So the git steps queue,
+   * one at a time per repository; fetch, copy, share and setup still run side
+   * by side.
+   */
+  private readonly gitQueue = new Map<string, Promise<void>>();
   private readonly runSetup: SetupRunner;
 
   constructor(private readonly deps: WorktreeJobDeps) {
@@ -376,7 +390,9 @@ export class WorktreeJobs {
     // discard while this one is deleting finds nothing to act on (#1506 review)
     this.phase(s, 'discarding');
     const why = await removeWorktreeFolder(s.job.path, [...new Set([...s.links, ...s.sharedDirs])], async (dir) => {
-      const r = await git.worktreeRemoveForce(s.repo, dir);
+      // the same queue as the adds: a remove takes an admin folder away while
+      // another add may be reading it
+      const r = await this.oneAtATime(s.repo, () => git.worktreeRemoveForce(s.repo, dir));
       if (!r.ok) throw new Error(r.reason ?? 'git could not remove the worktree');
     }).catch((e: unknown) => errorText(e));
     if (why) {
@@ -417,12 +433,14 @@ export class WorktreeJobs {
     } catch (e) {
       return this.fail(s, errorText(e));
     }
-    const added = await git.worktreeAdd(s.repo, {
-      target: s.job.path,
-      branch: req.branch,
-      newBranch: req.newBranch,
-      ...(req.newBranch && req.base ? { base: req.base } : {}),
-    });
+    const added = await this.oneAtATime(s.repo, () =>
+      git.worktreeAdd(s.repo, {
+        target: s.job.path,
+        branch: req.branch,
+        newBranch: req.newBranch,
+        ...(req.newBranch && req.base ? { base: req.base } : {}),
+      })
+    );
     if (!added.ok) return this.fail(s, added.reason ?? 'git could not make the worktree');
     s.madeAt = await git.revParse(s.job.path, 'HEAD');
     // Recorded in GIT's spelling, because the card matches it against `git
@@ -504,6 +522,26 @@ export class WorktreeJobs {
   }
 
   // ── bookkeeping ────────────────────────────────────────────────────────────
+
+  /**
+   * Run `step` once every earlier step queued for this repository has settled
+   * (`gitQueue`). A step that fails or throws does not hold up the next one:
+   * the queue waits for it to END, never for it to succeed.
+   */
+  private oneAtATime<T>(repo: string, step: () => Promise<T>): Promise<T> {
+    const key = pathKey(repo);
+    const run = (this.gitQueue.get(key) ?? Promise.resolve()).then(step);
+    const tail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    this.gitQueue.set(key, tail);
+    // forget an idle repository, unless a later step has queued behind this one
+    void tail.then(() => {
+      if (this.gitQueue.get(key) === tail) this.gitQueue.delete(key);
+    });
+    return run;
+  }
 
   private busyPath(p: string): boolean {
     const k = pathKey(p);

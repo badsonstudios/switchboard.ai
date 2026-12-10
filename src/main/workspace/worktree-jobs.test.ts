@@ -473,6 +473,60 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
     expect((await settle(jobs, b!.id)).phase).toBe('ready');
   });
 
+  // Issue 1701: the test above failed once on Linux CI with the second build
+  // `failed`. Git cannot run two `git worktree add` in one repository at once:
+  // one reads the other's half-made `.git/worktrees/<name>/` and dies ("failed
+  // to read .git/worktrees/feat-same/commondir"). So the git step queues, and
+  // this asserts the queue rather than hoping for the race to lose.
+  it('one repository runs one git worktree step at a time, and a failed one does not hold up the next (issue 1701)', async () => {
+    records = [{ ...project, copyFiles: [], sharedDirs: [] }];
+    let inFlight = 0;
+    let most = 0;
+    const order: string[] = [];
+    const ok = { ok: true, applied: 1 };
+    const jobs = new WorktreeJobs({
+      git: {
+        worktreeAdd: async (_repo, o) => {
+          inFlight++;
+          most = Math.max(most, inFlight);
+          order.push(`start ${path.basename(o.target)}`);
+          // long enough for the other build to arrive while this one runs
+          await new Promise((r) => setTimeout(r, 30));
+          order.push(`end ${path.basename(o.target)}`);
+          inFlight--;
+          if (path.basename(o.target) === 'first') throw new Error('git fell over');
+          fs.mkdirSync(o.target, { recursive: true });
+          return ok;
+        },
+        worktreeRemoveForce: async () => ok,
+        deleteBranch: async () => ok,
+        revParse: async () => 'a'.repeat(40),
+        isIgnored: async () => true,
+        root: async (f) => f,
+        remoteNames: async () => [],
+        fetchBranch: async () => ok,
+      },
+      store: { listProjects: () => records.map((p) => ({ ...p })), upsertProject: () => true },
+      root: () => root,
+      log,
+      emit: () => {},
+    });
+    const [a, b, c] = await Promise.all(
+      ['first', 'second', 'third'].map((branch) => jobs.start({ projectId: 'p1', branch, newBranch: true, runSetup: false }))
+    );
+    expect((await settle(jobs, a!.id)).phase).toBe('failed');
+    expect((await settle(jobs, b!.id)).phase).toBe('ready');
+    expect((await settle(jobs, c!.id)).phase).toBe('ready');
+    expect(most).toBe(1);
+    // each one ENDED before the next began (in whichever order the three
+    // starts reached git: their file-system checks race, and that is fine)
+    expect(order).toHaveLength(6);
+    for (let i = 0; i < 6; i += 2) {
+      expect(order[i]).toMatch(/^start /);
+      expect(order[i + 1]).toBe(order[i].replace('start', 'end'));
+    }
+  });
+
   it('refuses a branch that could become a flag', async () => {
     const jobs = makeJobs();
     expect(await jobs.start({ projectId: 'p1', branch: '-b', newBranch: true, runSetup: false })).toBeNull();

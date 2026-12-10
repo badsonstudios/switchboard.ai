@@ -140,6 +140,26 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.148 — unreleased
 
+### Fixed
+
+- **Two new worktrees in the same project can be started at the same time.**
+  Starting a second worktree while the first was still being made could make
+  one of them fail at once with a git message about a file under
+  `.git/worktrees`. Git cannot make two worktrees of one repository at the
+  same moment, so the second one now waits a moment for the first to be made
+  and then carries on by itself. Copying files, linking shared folders and the
+  setup command still run side by side.
+
+### Internal
+
+- The stand-in for Claude Code that the automated tests use now runs status
+  hooks in both forms the app writes them. On a computer with a recent
+  `claude` installed it used to lose every one, so one test failed every time
+  there and passed on the build servers.
+- The test that hands a session's context over from the command palette now
+  waits until the app's own session list shows both sessions running before it
+  opens the palette.
+
 ## 0.8.147 — 2026-12-10
 
 ### Added
