@@ -3,6 +3,18 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN of 2026-12-10 (second of the day): RUNNING since 17:20 UTC. Ten tickets the orchestrator picked at Dan's request. This block is the resume point
+>
+> **Dan (2026-12-10):** *"Pick 10 more tickets that you want to knock out here."* Taken as: the orchestrator chooses and starts. **Merge policy: merge on green CI for everything, user-facing included** (his standing answer, 2026-10-31, 2026-11-30 and this morning; not asked again); no mid-run hand-test lists. **No release was asked for.** Single-writer rule: only the orchestrator writes this file; workers report through handoff files.
+>
+> **The ten:** #1751 #1764 #1757 #1761 #1748 #1746 #1681 #1737 #1701 #1715. Nine are every open ticket that is not `needs-discussion`, on hold, or waiting on Dan. **#1715** (shortened text never cuts an emoji in half) is `needs-discussion` and its text says "approve before anyone starts"; it is the orchestrator's tenth pick and is **NOT dispatched until Dan says yes**. **Tracks:** Sessions list, serial: #1761, then #1746 · flakes, one worker and one PR, serial: #1681, #1737, #1701 (internal) · independent: #1751 (feed), #1764 (status, badge, notifier), #1757 (Changes), #1748 (History), #1715 (shared text helper). Eight PRs for ten tickets. All `opus` / `high`.
+>
+> **Scope calls made at dispatch:** #1764 builds points 1 and 2 only; the scheduled wake-up (point 3) and the 30-minute gold question stay Dan's, so its PR does not close the issue. #1701 gets a bounded look and stays open if the cause is not found. No worker sends real prompts to the CLI.
+>
+> **Wave 1, dispatched 17:28 UTC:** #1751 → `orch-1` → `feature/1751-question-panel-short-pane` · #1764 → `orch-2` → `feature/1764-background-not-finished` · #1681 + #1737 + #1701 → `orch-3` → `feature/1681-1737-1701-flakes`. **Waiting:** #1757 · #1761 · #1748 · #1746 (after #1761) · #1715 (after Dan's yes). Handoffs: `C:\Projects\Switchboard.ai\.claude\work_files\orchestrator\<issue>.md` (`1681-1737-1701.md` for the trio); the issue texts as dispatched are beside them as `<issue>-issue.md`.
+>
+> **Usage at dispatch:** 5-hour window 5% (resets 21:10 UTC), weekly 12% (resets 2026-12-16 01:00 UTC). The watcher (`usage.sh --wait-above 75 85 900`) is running.
+
 > # ✅ RELEASED: 0.8.147 (tag `v0.8.147` on `bbd7ed9f`, PR #1766, published 2026-12-10 17:01Z). The orchestration run of 2026-12-10 ENDED with all eleven tickets merged. Nothing is running
 >
 > **Released, a normal release** (`prerelease=false`, `releases/latest` answers `v0.8.147`, `switchboard-Setup-0.8.147.exe` 105 MB plus `.sha256`; release workflow build and publish both green). Dan asked for it at the start of the run. Patch bump per policy; the cut also folded a doubled `### Changed` heading in the 0.8.147 section into one. **Not hand-tested by anyone;** the eleven dogfood rows read RELEASED.
