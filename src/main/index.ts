@@ -146,7 +146,7 @@ import { SiblingDelivery } from './sessions/delivery';
 import { Blackboard } from './sessions/blackboard';
 import { pushSiblingMessage, registerDeliveryIpc } from './sessions/delivery-ipc';
 import { registerDispatchIpc } from './sessions/dispatch-ipc';
-import { WAITING_NOTE_CONTEXT, busNotes, clearWaitingNote, registerNoteIpc } from './sessions/note-ipc';
+import { WAITING_NOTE_CONTEXT, busNotes, registerNoteIpc, waitingNoteClearer } from './sessions/note-ipc';
 import type { SessionNoteChange } from '../shared/session-note';
 import { DispatchResults } from './sessions/dispatch-results';
 import { runPreflight } from './preflight';
@@ -3274,20 +3274,23 @@ app
       store: workspace,
       push: (change: SessionNoteChange) => broker.send(currentWindow, 'sessions:waitingNoteChanged', change),
     };
-    // a prompt to a session, from ANY source, clears its waiting note
-    // Logged both ways (#1600): a note that stayed up after a send could not be
-    // told apart from one that was cleared and set again, or from a session
-    // with no card to clear.
-    clearWaitingForLive = (liveId, source) => {
-      const cardId = cardIdForLive(liveId);
-      if (!cardId) {
-        notesLog.info('waiting note not cleared: no card for the session', { liveId, source });
-        return;
-      }
-      if (clearWaitingNote(waitingNotes, cardId)) notesLog.info('waiting note cleared', { cardId, source });
-    };
+    // a prompt to a session, from ANY source, clears its waiting note; so does
+    // an answer given inside the turn, and a turn that ends past its note
+    // (#1717). The rules and their logging (#1600) live in `waitingNoteClearer`.
+    const waitingClearer = waitingNoteClearer({
+      waiting: waitingNotes,
+      cardFor: (liveId) => cardIdForLive(liveId),
+      log: notesLog,
+    });
+    clearWaitingForLive = (liveId, source) => waitingClearer.clear(liveId, source);
     // when a prompt is sent; the hook clears it again when the turn starts
     manager.onPromptSent((liveId) => clearWaitingForLive(liveId, 'prompt-sent'));
+    // a question or a permission answered by a person, wherever they clicked
+    streamPermissions.onPermissionAnswered((a) => waitingClearer.answered(a.sessionId, a.kind));
+    // `done` is `transition()`'s answer to both the stream `result` and `Stop`
+    manager.onStatusChange((change) => {
+      if (change.to === 'done') waitingClearer.turnEnded(change.sessionId);
+    });
     hasNoteBus = (liveId) => busHost.endpointFor(liveId) !== null;
     const aiNotes = busNotes({
       store: workspace,

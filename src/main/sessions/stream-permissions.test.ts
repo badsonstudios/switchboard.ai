@@ -2407,3 +2407,69 @@ describe('a request the CLI withdraws (#1258)', () => {
     expect(sent).toEqual([]);
   });
 });
+
+// ── #1717 — a PERSON answered, as opposed to a request merely ending ─────────
+describe('onPermissionAnswered (#1717)', () => {
+  it('fires for an Allow and a Deny of a permission, and for an answered question, saying which', () => {
+    const answered: Array<{ sessionId: string; kind: string; decision: string }> = [];
+    perms.onPermissionAnswered((a) => answered.push({ sessionId: a.sessionId, kind: a.kind, decision: a.decision }));
+    perms.offer('s1', canUseTool('w1'));
+    perms.offer('s1', canUseTool('w2'));
+    perms.offer('s2', askUserQuestion('q1'));
+
+    expect(perms.decide('stream:s1:w1', 'allow')).toBe(true);
+    expect(perms.decide('stream:s1:w2', 'deny')).toBe(true);
+    expect(
+      perms.decide('stream:s2:q1', 'allow', undefined, {
+        questions: [],
+        answers: { 'Which colour do you prefer?': 'Red' },
+      })
+    ).toBe(true);
+
+    expect(answered).toEqual([
+      { sessionId: 's1', kind: 'permission', decision: 'allow' },
+      { sessionId: 's1', kind: 'permission', decision: 'deny' },
+      { sessionId: 's2', kind: 'question', decision: 'allow' },
+    ]);
+  });
+
+  it('does not fire when nobody answered: a deadline, a lost window, the CLI cancelling, a teardown, or an unknown id', () => {
+    vi.useFakeTimers();
+    try {
+      const p = new ClaudeFedPermissions(
+        () => true,
+        () => {},
+        createLogger(new LogSink({ dir }), 'perm')
+      );
+      const answered: unknown[] = [];
+      const ended: string[] = [];
+      p.onPermissionAnswered((a) => answered.push(a));
+      p.onPermissionResolved((id) => ended.push(id));
+
+      p.offer('s1', canUseTool('w1'));
+      vi.advanceTimersByTime(301_000); // the permission's deadline
+      p.offer('s1', askUserQuestion('q1'));
+      p.releaseHeld('the window went away');
+      p.offer('s1', canUseTool('w2'));
+      p.offer('s1', { type: 'control_cancel_request', request_id: 'w2' }); // the CLI takes it back
+      p.offer('s1', canUseTool('w3'));
+      p.forgetSession('s1', 'card closed');
+      expect(p.decide('stream:s1:nope', 'allow')).toBe(false);
+
+      expect(ended).toEqual(['stream:s1:w1', 'stream:s1:q1', 'stream:s1:w2', 'stream:s1:w3']); // they did end…
+      expect(answered).toEqual([]); // …but nobody answered them
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a listener that throws is logged and the answer still stands', () => {
+    perms.onPermissionAnswered(() => {
+      throw new Error('boom');
+    });
+    perms.offer('s1', canUseTool('w1'));
+    expect(perms.decide('stream:s1:w1', 'allow')).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(perms.pendingRequests()).toEqual([]);
+  });
+});

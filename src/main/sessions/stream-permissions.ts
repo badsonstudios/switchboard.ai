@@ -322,10 +322,28 @@ interface Pending {
   timer: NodeJS.Timeout | null;
 }
 
+/**
+ * A PERSON answered a held request (#1717): what `onPermissionAnswered`
+ * carries. Only `decide` sends it, so a deadline, a lost window, the CLI's
+ * cancel or a teardown, which nobody answered, never does. `decide`'s callers
+ * are the user's clicks (bar, question panel, Events panel, batch band, OS
+ * toast) and one standing answer of theirs: the window answering for them
+ * under the Allow-all they chose, when it heard of the request before main
+ * applied it.
+ */
+export interface PermissionAnswered {
+  sessionId: string;
+  requestId: string;
+  /** `question` for the CLI's `AskUserQuestion`, `permission` for anything else */
+  kind: 'question' | 'permission';
+  decision: 'allow' | 'deny';
+}
+
 export class StreamPermissions {
   private readonly pending = new Map<string, Pending>();
   private readonly requestListeners = new Set<(r: PermissionRequest) => void>();
   private readonly resolvedListeners = new Set<(requestId: string) => void>();
+  private readonly answeredListeners = new Set<(a: PermissionAnswered) => void>();
   /**
    * LIVE sessions where the user chose "Allow all (this session)" (#319).
    *
@@ -1066,6 +1084,13 @@ export class StreamPermissions {
       delivered: sent,
     });
     this.notifyResolved(requestId);
+    // the click, whatever reached the CLI: the person has answered (#1717)
+    this.notifyAnswered({
+      sessionId: p.sessionId,
+      requestId,
+      kind: isQuestion(p.request.tool) ? 'question' : 'permission',
+      decision,
+    });
     return sent;
   }
 
@@ -1843,6 +1868,28 @@ export class StreamPermissions {
         l(requestId);
       } catch (err) {
         this.log.error('permission resolved listener threw', { requestId, error: errorText(err) });
+      }
+    }
+  }
+
+  /**
+   * A person answered a request (#1717), as opposed to `onPermissionResolved`,
+   * which also fires when nobody did (a deadline, a lost window, a teardown).
+   * The waiting note reads this: a question answered inside the turn is no
+   * longer something the session is waiting on.
+   */
+  onPermissionAnswered(l: (a: PermissionAnswered) => void): () => void {
+    this.answeredListeners.add(l);
+    return () => this.answeredListeners.delete(l);
+  }
+
+  private notifyAnswered(a: PermissionAnswered): void {
+    for (const l of this.answeredListeners) {
+      try {
+        l({ ...a });
+      } catch (err) {
+        // a broken subscriber must never strand the CLI (P6); the answer is already sent
+        this.log.error('permission answered listener threw', { requestId: a.requestId, error: errorText(err) });
       }
     }
   }

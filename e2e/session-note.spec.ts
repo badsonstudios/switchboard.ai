@@ -9,6 +9,7 @@ import {
   launchApp,
   LaunchedApp,
   openSettingsTab,
+  sessionStatuses,
   skipPopoutOnLinux,
   streamPrompter,
   tempProjectFolder,
@@ -465,5 +466,90 @@ test.describe('the automatic waiting note (#1544 part 4)', () => {
     // and switched off again, the agent is refused
     await setWaitingNotes(a, false);
     expect((await waitingSets(a, id, 'x')).ok).toBe(false);
+  });
+
+  // #1717: a question asked and answered INSIDE the turn sends no prompt, so
+  // the note the AI left for it outlived the answer ("Need your call: enable
+  // autocomplete on PR 795?" on a finished session). The fake raises the CLI's
+  // real `can_use_tool` for each; the answer goes through the real panel and
+  // bar, `StreamPermissions.decide`, and the production clear.
+  test('answering inside the turn (a question, an Allow, a Deny) takes the note down, and the turn ends without it', async () => {
+    test.setTimeout(150_000);
+    const folder = tempProjectFolder();
+    a = await launchApp({
+      seedFolder: folder,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_NOTE_BUS: '1' },
+    });
+    const w = a.window;
+    const id = await liveId(a);
+    const waiting = w.locator('[data-waiting-note]');
+    const title = path.basename(folder);
+    // main's own status: `done` is the end of the turn the clear listens for
+    const turnOver = (): Promise<void> =>
+      expect.poll(async () => (await sessionStatuses(a)).get(title), { timeout: 15_000 }).toBe('done');
+    await setWaitingNotes(a, true);
+    const box = w.getByPlaceholder(/^Message .+…$/);
+    const send = async (text: string): Promise<void> => {
+      await box.click();
+      await box.fill(text);
+      await box.press('Enter');
+    };
+
+    // 1. the CLI's own question, answered in the question panel
+    await send('!ask1');
+    await expect(w.getByTestId('question-panel')).toBeVisible({ timeout: 30_000 });
+    expect((await waitingSets(a, id, 'Need your call: enable autocomplete on PR 795?')).ok).toBe(true);
+    await expect(waiting).toBeVisible();
+    await w.locator('[data-question-index="0"] [data-question-option="Red"]').click();
+    await w.getByTestId('question-submit').click();
+    // at once: before the turn has even finished
+    await expect(waiting).toHaveCount(0);
+    await expect(w.getByText('ANSWERS: Which colour do you prefer?=Red')).toBeVisible({ timeout: 30_000 });
+    // ...and the finished turn shows no note
+    await turnOver();
+    await expect(waiting).toHaveCount(0);
+    await expect(w.locator('[data-rail-waiting-note]')).toHaveCount(0);
+
+    // 2. a permission, Allowed
+    await send('!perm allowed.sh');
+    await expect(w.getByText('Allow Write?')).toBeVisible({ timeout: 30_000 });
+    expect((await waitingSets(a, id, 'Need your approval to write allowed.sh')).ok).toBe(true);
+    await expect(waiting).toBeVisible();
+    await w.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(waiting).toHaveCount(0);
+    await expect(w.getByText(/wrote .*allowed\.sh/)).toBeVisible({ timeout: 30_000 });
+    await turnOver();
+    await expect(waiting).toHaveCount(0);
+
+    // 3. a permission, Denied
+    await send('!perm refused.sh');
+    await expect(w.getByText('Allow Write?')).toBeVisible({ timeout: 30_000 });
+    expect((await waitingSets(a, id, 'Need your approval to write refused.sh')).ok).toBe(true);
+    await expect(waiting).toBeVisible();
+    await w.getByRole('button', { name: 'Deny', exact: true }).click();
+    await expect(waiting).toHaveCount(0);
+    await expect(w.getByText(/denied write to/)).toBeVisible({ timeout: 30_000 });
+    await turnOver();
+    await expect(waiting).toHaveCount(0);
+
+    // 4. a note left AFTER the turn's last answer is the real end-of-turn ask:
+    // the end of the turn keeps it, and only the next prompt clears it.
+    // `!permhang` asks, runs the tool on Allow and then goes quiet without
+    // ending the turn, so the note lands between the answer and the end; the
+    // Stop button then ends the turn (the fake closes it on the interrupt).
+    await send('!permhang kept.sh');
+    await expect(w.getByText('Allow Write?')).toBeVisible({ timeout: 30_000 });
+    await w.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(w.getByText('Allow Write?')).toHaveCount(0, { timeout: 15_000 });
+    expect((await waitingSets(a, id, 'Need a review of the PR')).ok).toBe(true);
+    await expect(waiting).toBeVisible();
+    const stop = w.getByTitle(/interrupts the current turn/i);
+    await expect(stop).toBeEnabled({ timeout: 10_000 });
+    await stop.click();
+    await expect(w.getByText('INTERRUPTED', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    await turnOver();
+    await expect(w.locator('[data-waiting-text]')).toHaveText('Need a review of the PR');
+    await send('reviewed, merge it');
+    await expect(waiting).toHaveCount(0, { timeout: 25_000 });
   });
 });

@@ -10,7 +10,8 @@
 //   sessions:waitingNote            IN   read a card's waiting note
 //   sessions:dismissWaitingNote     IN   × : delete it
 //   sessions:waitingNoteChanged     OUT  it moved (set by the AI, dismissed, or
-//                                        cleared because a prompt was sent)
+//                                        cleared: a prompt was sent, or the
+//                                        user answered inside the turn, #1717)
 //   settings:getWaitingNotes /
 //   settings:setWaitingNotes        IN   the on/off switch
 //
@@ -42,12 +43,19 @@ import type { BusNotes } from '../bus/host-channel';
  * What each prompt's `UserPromptSubmit` hook adds while waiting notes are on
  * (#1544 part 4). Context for the AI, not text the user sees in the
  * conversation, and short: it rides on every prompt.
+ *
+ * "The last thing before you stop" and the in-turn sentence are #1717: a note
+ * set for a question asked INSIDE the turn outlived the answer. switchboard
+ * clears it when the answer comes (`waitingNoteClearer`); this asks the AI not
+ * to set one in the first place.
  */
 export const WAITING_NOTE_CONTEXT =
   'switchboard: waiting notes are on for this session. If you end this turn needing something ' +
-  'from the user (an answer, a decision, a review, an approval), first call the switchboard tool ' +
-  'set_waiting_note with one line saying what you need and, briefly, what is done. If you need ' +
-  'nothing, do not call it. Do not mention the note in your reply.';
+  'from the user (an answer, a decision, a review, an approval), call the switchboard tool ' +
+  'set_waiting_note as the last thing before you stop, with one line saying what you need and, ' +
+  'briefly, what is done. If you ask inside the turn (a question prompt, an approval), do not set ' +
+  'a note for it; switchboard already shows that it is waiting. If you need nothing, do not call ' +
+  'it. Do not mention the note in your reply.';
 
 export const NOTE_REQUEST_PROMPT =
   'Please use the switchboard tool set_session_note to leave a one-line note on this session ' +
@@ -101,6 +109,107 @@ export function clearWaitingNote(waiting: WaitingNoteDeps, cardId: string): bool
   waiting.store.setCardWaitingNote(cardId, undefined);
   waiting.push({ cardId });
   return true;
+}
+
+/** Why a waiting note was cleared: the `source` on its log line. */
+export type WaitingClearSource =
+  | 'prompt-sent'
+  | 'prompt-started'
+  | 'question-answered'
+  | 'permission-answered'
+  | 'turn-ended';
+
+/**
+ * Everything that takes a waiting note down on its own (#1544 part 4, #1717).
+ *
+ *  - `clear`: a new prompt (sent, or its hook saw the turn start). As before.
+ *  - `answered`: the user answered something INSIDE the turn: the CLI's
+ *    question (`AskUserQuestion`) or a permission, Allow or Deny. No prompt is
+ *    sent for those, so before #1717 nothing cleared a note the AI had set for
+ *    that question, and it outlived the answer.
+ *  - `turnEnded`: the turn finished. A note set at or before the turn's last
+ *    answer is stale by definition (the turn went past it) and goes; a note set
+ *    AFTER it is the real end-of-turn ask and stays until the next prompt.
+ *    `answered` normally clears it first; this is the backstop for a note it
+ *    did not catch.
+ *
+ * An answer is an answer whenever it comes: one to a background helper that
+ * asked after its parent turn ended also takes the note down. Erring that way
+ * is deliberate, because a note that shows a question already answered is the
+ * bug (#1717), and a note gone too early costs a glance at the conversation.
+ *
+ * Keyed by CARD, like the note. FAIL-OPEN: a failed clear is a log line and a
+ * note left up, never a throw into the caller (the permission router, the
+ * hook listener, the status pump).
+ */
+export interface WaitingNoteClearer {
+  clear(liveId: string, source: 'prompt-sent' | 'prompt-started'): void;
+  answered(liveId: string, kind: 'question' | 'permission'): void;
+  turnEnded(liveId: string): void;
+}
+
+export function waitingNoteClearer(deps: {
+  waiting: WaitingNoteDeps;
+  cardFor: (liveId: string) => string | null;
+  log: Logger;
+  /** injectable for tests; the same clock `busNotes` stamps the note with */
+  now?: () => Date;
+}): WaitingNoteClearer {
+  /** card -> when the user last answered inside the running turn (ms) */
+  const lastAnswer = new Map<string, number>();
+  const now = (): number => (deps.now?.() ?? new Date()).getTime();
+
+  const clearCard = (cardId: string, source: WaitingClearSource): void => {
+    try {
+      if (clearWaitingNote(deps.waiting, cardId)) deps.log.info('waiting note cleared', { cardId, source });
+    } catch (err) {
+      deps.log.error('waiting note could not be cleared', { cardId, source, error: errorText(err) });
+    }
+  };
+  // Logged both ways (#1600): a note that stayed up could not otherwise be
+  // told apart from a session with no card to clear.
+  const cardOf = (liveId: string, source: WaitingClearSource): string | null => {
+    const cardId = deps.cardFor(liveId);
+    if (!cardId) deps.log.info('waiting note not cleared: no card for the session', { liveId, source });
+    return cardId;
+  };
+
+  return {
+    clear(liveId, source) {
+      const cardId = cardOf(liveId, source);
+      if (!cardId) return;
+      lastAnswer.delete(cardId); // a new turn: the last one's answers are history
+      clearCard(cardId, source);
+    },
+    answered(liveId, kind) {
+      const source = kind === 'question' ? 'question-answered' : 'permission-answered';
+      const cardId = cardOf(liveId, source);
+      if (!cardId) return;
+      lastAnswer.set(cardId, now());
+      clearCard(cardId, source);
+    },
+    turnEnded(liveId) {
+      try {
+        const cardId = deps.cardFor(liveId);
+        if (!cardId) return;
+        const answeredAt = lastAnswer.get(cardId);
+        lastAnswer.delete(cardId);
+        // nothing was answered this turn: whatever note is up is the turn's own last word
+        if (answeredAt === undefined) return;
+        const note = deps.waiting.store.cardWaitingNote(cardId);
+        if (!note) return;
+        // set at or before the last answer (or no readable stamp): stale
+        if (!(Date.parse(note.at) > answeredAt)) clearCard(cardId, 'turn-ended');
+        // logged both ways (#1600): kept, and why
+        else deps.log.info('waiting note kept at the end of the turn: set after the last answer', { cardId });
+      } catch (err) {
+        deps.log.error('waiting note could not be checked at the end of the turn', {
+          liveId,
+          error: errorText(err),
+        });
+      }
+    },
+  };
 }
 
 /** What `sessions:askForNote` answers: sent, or why not. */

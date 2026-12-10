@@ -140,6 +140,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.147 — unreleased
 
+### Fixed
+
+- **A waiting note no longer shows a question you already answered.** When
+  Claude asked you something in the middle of its work (in the question panel,
+  or as an approval) and left a waiting note about it, the note stayed up after
+  you answered, even once the session had finished. Now the note goes the
+  moment you answer a question or press Allow or Deny, and a session that
+  finishes past a note you have already answered no longer shows it. A note
+  Claude leaves as the very last thing before it stops still stays until your
+  next prompt. Claude is also asked not to leave a note for a question it asks
+  mid-work, since the session already shows that it is waiting.
+
 ## 0.8.146 — 2026-12-10
 
 ### Added
