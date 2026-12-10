@@ -116,7 +116,6 @@ import {
   MAX_ENCODED_FILE_BYTES,
   filesFrom,
   filesFromDrop,
-  formatBytes,
   hasPlainText,
   readAttachments,
   toPromptAttachments,
@@ -160,6 +159,7 @@ import {
 } from '../../../shared/mention-token';
 import type { SessionSummary } from '../../../shared/sessions';
 import { answered } from '../../../shared/ipc/refusal';
+import { formatBytes } from '../lib/format-bytes';
 import type { TransportKind } from '../../../shared/transport';
 
 export type { FeedBlockDto } from '../lib/feed';

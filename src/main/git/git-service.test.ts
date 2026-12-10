@@ -821,6 +821,185 @@ describe('GitService.fileVersions — huge and binary files (#1655)', () => {
   });
 }, 60_000);
 
+// #1744 — a working file that EXISTS but could not be read is said, never drawn
+// as a deletion. The disk side used to answer `absent` for every failure, and an
+// absent disk side is exactly what a deleted file looks like.
+describe('GitService.fileVersions — a working file that could not be read (#1744)', () => {
+  let r: string;
+  beforeAll(() => {
+    r = tempDir('sb-git-unreadable-');
+    sh(r, ['init', '-b', 'main']);
+    sh(r, ['config', 'user.email', 'test@test']);
+    sh(r, ['config', 'user.name', 'test']);
+    sh(r, ['config', 'commit.gpgsign', 'false']);
+    fs.writeFileSync(path.join(r, 'held.txt'), 'one\ntwo\n');
+    fs.writeFileSync(path.join(r, 'gone.txt'), 'bye\n');
+    sh(r, ['add', '.']);
+    sh(r, ['commit', '-m', 'one']);
+    fs.writeFileSync(path.join(r, 'held.txt'), 'one\nTWO\nthree\n');
+    fs.rmSync(path.join(r, 'gone.txt'));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const UNREADABLE = { original: '', modified: '', skipped: { reason: 'unreadable', side: 'modified' } };
+
+  /** `fs.promises.open` failing with `code` for one file, and real for every other. */
+  function openFailsWith(code: string, name = 'held.txt'): void {
+    const real = fs.promises.open.bind(fs.promises);
+    vi.spyOn(fs.promises, 'open').mockImplementation(((file: fs.PathLike, ...rest: never[]) => {
+      if (String(file).endsWith(name)) {
+        return Promise.reject(Object.assign(new Error(`${code}: open '${String(file)}'`), { code }));
+      }
+      return real(file, ...rest);
+    }) as typeof fs.promises.open);
+  }
+
+  it.each(['EBUSY', 'EPERM', 'EACCES', 'EIO'])('an open refused with %s is unreadable, not deleted', async (code) => {
+    openFailsWith(code);
+    const v = await svc.fileVersions(r, 'held.txt');
+    expect(v).toEqual(UNREADABLE);
+  });
+
+  it('an open refused with ENXIO (a socket, on POSIX) is not a file', async () => {
+    openFailsWith('ENXIO');
+    expect(await svc.fileVersions(r, 'held.txt')).toEqual({
+      original: '',
+      modified: '',
+      skipped: { reason: 'not-a-file', side: 'modified' },
+    });
+  });
+
+  it('a read that fails AFTER a good open is unreadable too (a byte-range lock on Windows)', async () => {
+    const real = fs.promises.open.bind(fs.promises);
+    vi.spyOn(fs.promises, 'open').mockImplementation((async (file: fs.PathLike, ...rest: never[]) => {
+      const handle = await real(file, ...rest);
+      if (!String(file).endsWith('held.txt')) return handle;
+      vi.spyOn(handle, 'read').mockRejectedValue(
+        Object.assign(new Error('EBUSY: resource busy or locked, read'), { code: 'EBUSY' })
+      );
+      return handle;
+    }) as typeof fs.promises.open);
+    expect(await svc.fileVersions(r, 'held.txt')).toEqual(UNREADABLE);
+  });
+
+  it('⚠️ a file that is GENUINELY gone is still a deletion', async () => {
+    const v = await svc.fileVersions(r, 'gone.txt');
+    expect(v.skipped).toBeUndefined();
+    expect(v.original).toBe('bye\n');
+    expect(v.modified).toBe('');
+  });
+
+  it.each(['ENOENT', 'ENOTDIR', 'EISDIR'])('%s from the open means not there, so a deletion', async (code) => {
+    openFailsWith(code);
+    const v = await svc.fileVersions(r, 'held.txt');
+    expect(v.skipped).toBeUndefined();
+    expect(v.original).toBe('one\ntwo\n');
+    expect(v.modified).toBe('');
+  });
+
+  it('a directory where the file was is still a deletion', async () => {
+    const d = tempDir('sb-git-unreadable-dir-');
+    sh(d, ['init', '-b', 'main']);
+    sh(d, ['config', 'user.email', 'test@test']);
+    sh(d, ['config', 'user.name', 'test']);
+    sh(d, ['config', 'commit.gpgsign', 'false']);
+    fs.writeFileSync(path.join(d, 'thing'), 'was a file\n');
+    sh(d, ['add', '.']);
+    sh(d, ['commit', '-m', 'one']);
+    fs.rmSync(path.join(d, 'thing'));
+    fs.mkdirSync(path.join(d, 'thing'));
+    const v = await svc.fileVersions(d, 'thing');
+    expect(v.skipped).toBeUndefined();
+    expect(v.original).toBe('was a file\n');
+    expect(v.modified).toBe('');
+  });
+
+  it('a readable file in the same repo is untouched', async () => {
+    const v = await svc.fileVersions(r, 'held.txt');
+    expect(v.skipped).toBeUndefined();
+    expect(v.modified).toBe('one\nTWO\nthree\n');
+  });
+
+  // The REAL thing on each platform, with no stand-in. Windows: another process
+  // holds the file open with no sharing, which is what Excel or a running
+  // program does, and Node's open fails with EBUSY.
+  it.runIf(process.platform === 'win32')(
+    'a file another process holds locked is unreadable (real lock, Windows)',
+    async () => {
+      const target = path.join(r, 'held.txt').replace(/'/g, "''");
+      const holder = spawn(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `$f=[System.IO.File]::Open('${target}','Open','Read','None'); [Console]::Out.WriteLine('locked'); [Console]::In.ReadLine() | Out-Null; $f.Close()`,
+        ],
+        { stdio: ['pipe', 'pipe', 'ignore'] }
+      );
+      // captured up front, so the release below never waits on an exit that
+      // already happened, and a write to a holder that died is not an EPIPE
+      const exited = new Promise<number | null>((resolve) => holder.once('exit', resolve));
+      holder.stdin.on('error', () => undefined);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          holder.stdout.on('data', (d: Buffer) => {
+            if (d.toString().includes('locked')) resolve();
+          });
+          void exited.then((c) => reject(new Error(`the lock holder exited early (${String(c)})`)));
+        });
+        expect(await svc.fileVersions(r, 'held.txt')).toEqual(UNREADABLE);
+      } finally {
+        holder.stdin.end('\n');
+        await exited;
+      }
+    },
+    30_000
+  );
+
+  // Linux and macOS: a file the user may not read. Root reads it anyway, so the
+  // case is only meaningful for an ordinary user, which CI and Dan both are.
+  it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)(
+    'a file the user may not read is unreadable (real chmod 000, POSIX)',
+    async () => {
+      const file = path.join(r, 'held.txt');
+      fs.chmodSync(file, 0o000);
+      try {
+        expect(await svc.fileVersions(r, 'held.txt')).toEqual(UNREADABLE);
+      } finally {
+        fs.chmodSync(file, 0o644);
+      }
+    }
+  );
+
+  // A named pipe where a tracked file was. A plain open of a FIFO waits for a
+  // writer and holds one of libuv's pool threads until one comes; this answers
+  // at once, and says what it is.
+  it.runIf(process.platform !== 'win32')(
+    'a named pipe is not a file, answered at once without a read (POSIX)',
+    async () => {
+      const p = tempDir('sb-git-fifo-');
+      sh(p, ['init', '-b', 'main']);
+      sh(p, ['config', 'user.email', 'test@test']);
+      sh(p, ['config', 'user.name', 'test']);
+      sh(p, ['config', 'commit.gpgsign', 'false']);
+      fs.writeFileSync(path.join(p, 'feed'), 'a file once\n');
+      sh(p, ['add', '.']);
+      sh(p, ['commit', '-m', 'one']);
+      fs.rmSync(path.join(p, 'feed'));
+      execFileSync('mkfifo', [path.join(p, 'feed')]);
+      const opened = vi.spyOn(fs.promises, 'open');
+      const v = await svc.fileVersions(p, 'feed');
+      expect(v).toEqual({ original: '', modified: '', skipped: { reason: 'not-a-file', side: 'modified' } });
+      // refused from the path's stat, before any open
+      expect(opened.mock.calls.filter(([f]) => String(f).endsWith('feed'))).toEqual([]);
+    },
+    10_000
+  );
+}, 60_000);
+
 // ---------------------------------------------------------------------------
 // #776 — the repository's OWN config must not make us run a command.
 //

@@ -12,7 +12,6 @@ import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_PAYLOAD_BYTES,
   MAX_ENCODED_FILE_BYTES,
-  formatBytes,
   hasPlainText,
   filesFrom,
   isImageMediaType,
@@ -208,15 +207,6 @@ describe('limits — matched to what the API will actually accept', () => {
     const { attachments, rejected } = await readAttachments([broken]);
     expect(attachments).toEqual([]);
     expect(rejected).toBe('unreadable');
-  });
-});
-
-describe('what the chip says', () => {
-  it('formats sizes at chip scale', () => {
-    expect(formatBytes(0)).toBe('0 B');
-    expect(formatBytes(900)).toBe('900 B');
-    expect(formatBytes(2048)).toBe('2 KB');
-    expect(formatBytes(3 * 1024 * 1024)).toBe('3.0 MB');
   });
 });
 

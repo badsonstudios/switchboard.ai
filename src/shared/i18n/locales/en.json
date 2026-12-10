@@ -1118,6 +1118,8 @@
     "skippedTooLarge": "{size}, too large to show here",
     "skippedTooLargeEarlier": "The earlier version is {size}, too large to show here",
     "skippedBinary": "Binary file ({size}), not shown here",
+    "skippedUnreadable": "This file could not be read, so it is not shown here. Another program may have it locked, or you may not have permission to open it",
+    "skippedNotAFile": "Not a regular file (a pipe, socket or device), not shown here",
     "skippedOpen": "Open externally",
     "skippedOpenHint": "Open {file} in the app your computer uses for it. A program is shown in its folder instead, never run"
   },

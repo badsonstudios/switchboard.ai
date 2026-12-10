@@ -49,7 +49,7 @@ import { diffNavState, sameDiffNavState, type DiffNavState } from '../lib/diff-n
 import { monacoDiffViewOptions, type DiffViewOptions } from '../lib/diff-view-prefs';
 import { joinFolderPath } from '../lib/document-open';
 import type { DiffSkip } from '../../../shared/file-versions';
-import { DiffSkipNotice } from './DiffSkipNotice';
+import { DiffSkipNotice, skipHasFileToOpen } from './DiffSkipNotice';
 import {
   planCommentFolds,
   splitModelLines,
@@ -790,7 +790,7 @@ export function MonacoDiff(props: {
   // leave it rendering into a detached node. A hidden host measures 0×0, which
   // the narrow-pane observer already ignores.
   const notice = skipped !== null && !!selected;
-  const openable = notice && source.kind === 'working-tree' && skipped.skip.side === 'modified';
+  const openable = notice && source.kind === 'working-tree' && skipHasFileToOpen(skipped.skip);
   return (
     <>
       {notice && (

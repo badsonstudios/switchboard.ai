@@ -189,16 +189,26 @@ export type { FileVersions } from '../../shared/file-versions';
  * `absent` is a side that does not exist — a new file has no committed version,
  * a deleted one has nothing on disk — and is the EMPTY STRING Monaco needs to
  * draw an addition or a deletion. It is not a skip.
+ *
+ * `unreadable` is a disk side that EXISTS and could not be read (#1744), and is
+ * deliberately not `absent`: an empty disk side draws as a deletion, and a file
+ * another program has locked has not been deleted.
  */
 type DiffSide =
   | { kind: 'text'; text: string }
   | { kind: 'absent' }
-  | { kind: 'skipped'; reason: DiffSkipReason; bytes: number };
+  | { kind: 'skipped'; reason: Extract<DiffSkipReason, 'too-large' | 'binary'>; bytes: number }
+  | { kind: 'unreadable'; reason: Extract<DiffSkipReason, 'unreadable' | 'not-a-file'> };
 
 /** Two sides into the wire shape: either side skipped skips the whole diff. */
 function versionsOf(original: DiffSide, modified: DiffSide): FileVersions {
   // The disk / later side first: when both trip, the file as it is NOW is the
   // one the reader asked about, and the one the notice's button can open.
+  // Only the disk side can be `unreadable` (#1744): a revision is read by git,
+  // and a failed `git show` is an absence (see `blobSide`).
+  if (modified.kind === 'unreadable') {
+    return { original: '', modified: '', skipped: { reason: modified.reason, side: 'modified' } };
+  }
   for (const [side, s] of [['modified', modified], ['original', original]] as const) {
     if (s.kind === 'skipped') {
       return { original: '', modified: '', skipped: { reason: s.reason, side, bytes: s.bytes } };
@@ -2135,19 +2145,72 @@ function toGitPath(p: string): string {
  * read is bounded by the size the handle reported, so a file that grows while
  * it is being read cannot take the read past the limit.
  *
- * `absent` for anything that is not a readable file — deleted, a directory,
- * locked — which is what the old `readFileSync` catch answered too.
+ * ⚠️ **`absent` ONLY FOR A FILE THAT IS NOT THERE (#1744).** This used to answer
+ * `absent` for every failure, as the old `readFileSync` catch did — and an absent
+ * disk side is what a DELETION looks like, so a file locked by another program
+ * (`EBUSY` on Windows) or one the user may not read (`EACCES`/`EPERM`) showed
+ * every line struck out. Now only "it does not exist" is an absence: `ENOENT`,
+ * `ENOTDIR` (a parent became a file) and a directory where the file was (the
+ * stat says so; `EISDIR` is kept for any platform that refuses the open
+ * instead). Every other failure is `unreadable`, which the diff says in one line.
+ *
+ * ⚠️ **A PIPE, SOCKET OR DEVICE IS NEVER OPENED (#1744).** On Linux and macOS a
+ * plain read-only open of a FIFO waits for a writer, which parks one of libuv's
+ * four pool threads until one appears, and opening some devices does something
+ * (a serial line's control signals change). So the path is statted FIRST and
+ * anything that is not a regular file or a directory is answered `not-a-file`
+ * without an open. The open is still non-blocking, for the thing swapped in
+ * between that stat and the open: `O_NONBLOCK` makes a FIFO's open return at
+ * once, the handle's own stat then refuses it, and `O_NOCTTY` keeps a terminal
+ * from becoming the app's controlling terminal. On a regular file neither flag
+ * changes anything, and Windows has neither (both are `undefined` there, so the
+ * flags are plain read-only). Opening a socket fails with `ENXIO`, which is the
+ * same "not a file" answer.
  */
+const WORKING_TREE_OPEN_FLAGS =
+  fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) | (fs.constants.O_NOCTTY ?? 0);
+
+/** The codes that mean "there is no file here", as opposed to "it would not open". */
+const GONE_CODES: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR', 'EISDIR']);
+
+function fsCode(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null && 'code' in err ? String(err.code) : undefined;
+}
+
+/** A failed stat or open, as a diff side: gone, not a file, or unreadable. */
+function failedSide(err: unknown): DiffSide {
+  const code = fsCode(err);
+  if (code !== undefined && GONE_CODES.has(code)) return { kind: 'absent' };
+  if (code === 'ENXIO') return { kind: 'unreadable', reason: 'not-a-file' };
+  return { kind: 'unreadable', reason: 'unreadable' };
+}
+
+/** What the stat of a path that exists says the side is, or null for a file. */
+function notAFileSide(stat: fs.Stats): DiffSide | null {
+  // a directory where the file was: the file is gone, as it always answered
+  if (stat.isDirectory()) return { kind: 'absent' };
+  // a pipe, socket or device: never read, and never called a deletion
+  if (!stat.isFile()) return { kind: 'unreadable', reason: 'not-a-file' };
+  return null;
+}
+
 async function workingTreeSide(file: string): Promise<DiffSide> {
+  try {
+    const early = notAFileSide(await fs.promises.stat(file));
+    if (early) return early;
+  } catch (err) {
+    return failedSide(err);
+  }
   let handle: fs.promises.FileHandle;
   try {
-    handle = await fs.promises.open(file, 'r');
-  } catch {
-    return { kind: 'absent' };
+    handle = await fs.promises.open(file, WORKING_TREE_OPEN_FLAGS);
+  } catch (err) {
+    return failedSide(err);
   }
   try {
     const stat = await handle.stat();
-    if (!stat.isFile()) return { kind: 'absent' };
+    const swapped = notAFileSide(stat);
+    if (swapped) return swapped;
     if (stat.size > MAX_DIFF_FILE_BYTES) return { kind: 'skipped', reason: 'too-large', bytes: stat.size };
     const buffer = Buffer.allocUnsafe(stat.size);
     let filled = 0;
@@ -2160,7 +2223,9 @@ async function workingTreeSide(file: string): Promise<DiffSide> {
     if (looksBinary(bytes, SNIFF_BYTES)) return { kind: 'skipped', reason: 'binary', bytes: stat.size };
     return { kind: 'text', text: bytes.toString('utf8') };
   } catch {
-    return { kind: 'absent' };
+    // It opened, so it exists: a read that fails after that (a byte-range lock
+    // on Windows, a disk error) is unreadable, not gone (#1744).
+    return { kind: 'unreadable', reason: 'unreadable' };
   } finally {
     await handle.close().catch(() => undefined);
   }

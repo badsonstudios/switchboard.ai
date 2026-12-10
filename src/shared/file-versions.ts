@@ -8,6 +8,8 @@
 // that is not text, is not read at all and the answer says so. Both texts are
 // then empty, and `skipped` is the only thing a consumer may draw: an empty diff
 // would read as "nothing changed", which is the confident wrong answer.
+// #1744 added the same rule for a file that exists and could not be read: it is
+// said, never drawn as the deletion an empty disk side would look like.
 
 /**
  * How big one side of a diff may be before it is not loaded (#1655).
@@ -21,16 +23,31 @@
  */
 export const MAX_DIFF_FILE_BYTES = 5 * 1024 * 1024;
 
-/** Why a side was not loaded. */
-export type DiffSkipReason = 'too-large' | 'binary';
+/**
+ * Why a side was not loaded.
+ *
+ * `unreadable` and `not-a-file` (#1744) are only ever the DISK side: a working
+ * file that exists but could not be read — locked by another program,
+ * permission denied — or a path that is a pipe, socket or device rather than a
+ * file. Before #1744 both were answered as an absent side, and an absent disk
+ * side is what a DELETION looks like, so a file Excel had open showed every
+ * line struck out. A file that is genuinely gone is still `absent`, never this.
+ */
+export type DiffSkipReason = 'too-large' | 'binary' | 'unreadable' | 'not-a-file';
 
-export interface DiffSkip {
-  reason: DiffSkipReason;
-  /** which side tripped it: the earlier version, or the later one / the disk */
-  side: 'original' | 'modified';
-  /** that side's size in bytes */
-  bytes: number;
-}
+export type DiffSkip =
+  | {
+      reason: 'too-large' | 'binary';
+      /** which side tripped it: the earlier version, or the later one / the disk */
+      side: 'original' | 'modified';
+      /** that side's size in bytes */
+      bytes: number;
+    }
+  | {
+      /** no size: an open that failed has none to give, and the notice says none */
+      reason: 'unreadable' | 'not-a-file';
+      side: 'modified';
+    };
 
 export interface FileVersions {
   /** content at the earlier revision (empty for new files) */

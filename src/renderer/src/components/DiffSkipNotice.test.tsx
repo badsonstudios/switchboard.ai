@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
-import { DiffSkipNotice } from './DiffSkipNotice';
+import { DiffSkipNotice, skipHasFileToOpen } from './DiffSkipNotice';
 import type { DiffSkip } from '../../../shared/file-versions';
 
 declare global {
@@ -77,5 +77,33 @@ describe('the skipped-file notice', () => {
   it('⚠️ no handler, no button — a control that would do nothing is not drawn', async () => {
     await mount({ reason: 'too-large', side: 'original', bytes: 9 * 1024 * 1024 });
     expect(one('[data-testid="diff-skip-open"]')).toBeNull();
+  });
+
+  // #1744: a working file that exists but could not be read used to come back
+  // as an absent disk side, which the diff drew as a DELETION.
+  it('⚠️ an unreadable file says it could not be read — no size, and never "deleted"', async () => {
+    await mount({ reason: 'unreadable', side: 'modified' });
+    const text = one('.diff-skip-text')?.textContent ?? '';
+    expect(text).toBe(
+      'This file could not be read, so it is not shown here. Another program may have it locked, or you may not have permission to open it'
+    );
+    expect(text).not.toMatch(/delet/i);
+    expect(one('[data-testid="diff-skip-notice"]')?.dataset.reason).toBe('unreadable');
+  });
+
+  it('a pipe or a device says it is not a regular file', async () => {
+    await mount({ reason: 'not-a-file', side: 'modified' });
+    expect(one('.diff-skip-text')?.textContent).toBe('Not a regular file (a pipe, socket or device), not shown here');
+  });
+
+  it('Open externally is offered only for a huge or binary file on disk', () => {
+    expect(skipHasFileToOpen({ reason: 'too-large', side: 'modified', bytes: 1 })).toBe(true);
+    expect(skipHasFileToOpen({ reason: 'binary', side: 'modified', bytes: 1 })).toBe(true);
+    // the earlier version is not on disk
+    expect(skipHasFileToOpen({ reason: 'too-large', side: 'original', bytes: 1 })).toBe(false);
+    expect(skipHasFileToOpen({ reason: 'binary', side: 'original', bytes: 1 })).toBe(false);
+    // #1744: refused to us is refused to the shell's app too; a pipe is never handed over
+    expect(skipHasFileToOpen({ reason: 'unreadable', side: 'modified' })).toBe(false);
+    expect(skipHasFileToOpen({ reason: 'not-a-file', side: 'modified' })).toBe(false);
   });
 });

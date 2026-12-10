@@ -170,6 +170,23 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   where it is.
 - **Dragging a group and letting go outside the list no longer leaves its drop
   line behind.**
+- **A locked file in Changes no longer shows as deleted.** When another
+  program had a changed file locked so nothing else could read it, or you did
+  not have permission to read it, clicking it in Changes drew every line
+  struck out, as if the file had been deleted. It now says *"This file could
+  not be read, so it is not shown here"*, in the same one line a huge or
+  binary file gets. Close the other program, click another file and then this
+  one again to see its diff. A file that really was deleted still shows as
+  deleted. On Linux and macOS, a named pipe or a device where a file used to
+  be now says *"Not a regular file"* instead of quietly tying up the app's
+  file reading.
+
+### Internal
+
+- One byte-size formatter instead of two. The composer's attachment chip
+  now writes small sizes the way the rest of the app does ("2.0 KB" rather
+  than "2 KB"), and sizes of 10 MB and up drop the decimal ("12 MB"). The
+  attachment limits in the "too big to send" message read exactly as before.
 
 ## 0.8.146 — 2026-12-10
 
