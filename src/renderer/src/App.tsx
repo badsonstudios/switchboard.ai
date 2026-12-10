@@ -107,6 +107,7 @@ import { refreshEditor, useEditorState } from './lib/editor';
 import { needCount } from './lib/rail-view';
 import { initGroupStyle } from './lib/group-style';
 import { initNoteColours } from './lib/note-colours';
+import { initQuickPhrases } from './lib/quick-phrases';
 import {
   CONTEXT_METER_KEY,
   DEFAULT_CONTEXT_METER_FORM,
@@ -119,7 +120,7 @@ import { DEFAULT_SOUND } from '../../shared/sounds';
 // #440: a refused call RESOLVES a truthy object — read every bridge answer
 // through one of these, never as a bare boolean. See shared/ipc/refusal.ts.
 import { answered, took } from '../../shared/ipc/refusal';
-import { SettingsDialog } from './components/SettingsDialog';
+import { SettingsDialog, type SettingsItemRequest } from './components/SettingsDialog';
 import type { SettingsSection } from './lib/settings-sections';
 import { registerSettingsOpener } from './lib/settings-port';
 import { ReportProblemDialog } from './components/ReportProblemDialog';
@@ -417,6 +418,10 @@ export function App(): React.JSX.Element {
   // launch would be a read of the credential store nobody asked for.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  /** one setting on that tab to scroll to (#1712), or null for the tab as it was */
+  const [settingsItem, setSettingsItem] = useState<SettingsItemRequest | null>(null);
+  /** numbers each item request, so the same one asked twice is two asks */
+  const settingsItemAsks = React.useRef(0);
   const [pushConfig, setPushConfig] = useState<PushConfig | null>(null);
   // The last write main REFUSED, for the field it was aimed at. Cleared on the
   // next successful write and on every re-open.
@@ -798,6 +803,7 @@ export function App(): React.JSX.Element {
       initGroupColours(); // and whether they wear their colours (#1599)
       initBusyFolder(); // what a plain session in a busy checkout does (#1506)
       initNoteColours(); // the notes' picked colours (#1601)
+      initQuickPhrases(); // the composer's one-click phrases (#1712)
       initAppBadge(); // the count on the app icon (#1605)
       void refreshEditor(); // is there an editor to open folders in (#1608)
       setContextMeter(contextMeterFormOf(uiGet<unknown>(CONTEXT_METER_KEY, undefined)));
@@ -1305,12 +1311,13 @@ export function App(): React.JSX.Element {
    * answer a scroll away.
    */
   const openSettings = React.useCallback(
-    (section: SettingsSection | null = null) => {
+    (section: SettingsSection | null = null, item: string | null = null) => {
       // #923. One mark per open, resolved at the next paint — nothing per
       // keystroke, nothing in a render path.
       measureToPaint('settings-open');
       setQuietState(null);
       setSettingsSection(section);
+      setSettingsItem(item ? { name: item, n: ++settingsItemAsks.current } : null);
       setSettingsOpen(true);
       refreshQuiet();
       refreshPush();
@@ -3209,6 +3216,7 @@ export function App(): React.JSX.Element {
       <SettingsDialog
         open={settingsOpen}
         section={settingsSection}
+        item={settingsItem}
         onClose={() => setSettingsOpen(false)}
         pref={pref}
         themes={themes}

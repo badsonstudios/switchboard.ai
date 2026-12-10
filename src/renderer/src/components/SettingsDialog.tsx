@@ -71,6 +71,13 @@ import type { DispatchRetirePolicy } from '../lib/dispatch-ephemeral';
 import { DiagnosticsSection } from './settings/DiagnosticsSection';
 import { AisSection } from './settings/AisSection';
 import { TestDisplaySection } from './settings/TestDisplaySection';
+import { QuickPhrasesSection } from './settings/QuickPhrasesSection';
+
+/** One setting to open scrolled to, and which ask this is (see `item`). */
+export interface SettingsItemRequest {
+  name: string;
+  n: number;
+}
 
 export interface SettingsDialogProps {
   open: boolean;
@@ -82,6 +89,17 @@ export interface SettingsDialogProps {
    * have to go and find them again.
    */
   section?: SettingsSection | null;
+  /**
+   * One setting on that section's tab to open scrolled to (#1712): its
+   * `data-settings-item`. "Edit phrases…" under the prompt box names Quick
+   * phrases, which is not at the top of its tab. Beats the remembered scroll
+   * position, like a named section does.
+   *
+   * A REQUEST, not just a name: `n` is new for every ask. "Edit phrases…" can
+   * be picked in a popped-out window while Settings is already open in the
+   * main one, and the same name asked for twice must still be gone to.
+   */
+  item?: SettingsItemRequest | null;
   onClose: () => void;
 
   // ── Appearance ──────────────────────────────────────────────────────────
@@ -154,6 +172,9 @@ let lastTab: SettingsSection = DEFAULT_SETTINGS_SECTION;
  */
 let lastScrollTop = 0;
 
+/** The room left above a setting the window was opened scrolled to (#1712). */
+const ITEM_HEADROOM = 8;
+
 /** Tests only: a module variable outlives the test that set it. */
 export function resetSettingsTabForTests(): void {
   lastTab = DEFAULT_SETTINGS_SECTION;
@@ -199,7 +220,8 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
     // "the tab you were last on" includes one a palette entry took you to
     lastTab = next;
     setTab(next);
-  }, [props.open, props.section]);
+    // a new item request is a new ask for the tab too, already open or not
+  }, [props.open, props.section, props.item]);
   // EVERY TAB STARTS AT ITS TOP. The six panels share one scroller, so without
   // this the place you had scrolled to on one tab would be where you landed on
   // the next. Before paint, so there is no jump to see.
@@ -211,12 +233,41 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
   // place, and that place is the top of its tab. Opened with no section it is
   // on `lastTab`, the tab the position was taken on.
   const wasOpen = React.useRef(false);
+  // A SETTING TO SCROLL TO (#1712), named by the opening and kept until its
+  // tab is the one showing. That is often the NEXT commit, not this one: the
+  // tab is switched by the layout effect above, so the commit that opens the
+  // window can still have the last tab's panel showing and the item hidden.
+  const aimAt = React.useRef<string | null>(null);
+  /** the item request last taken up, so each one is gone to exactly once */
+  const aimedFor = React.useRef<SettingsItemRequest | null>(null);
   React.useLayoutEffect(() => {
     const opening = props.open && !wasOpen.current;
     wasOpen.current = props.open;
+    const asked = props.item ?? null;
+    if (opening || (props.open && asked && asked !== aimedFor.current)) {
+      aimAt.current = asked?.name ?? null;
+      aimedFor.current = asked;
+    }
+    if (!props.open) aimAt.current = null;
     const el = body.current;
     if (!el) return;
-    const want = opening && props.section == null ? lastScrollTop : 0;
+    // matched by value rather than built into a selector: no escaping to get
+    // wrong, and jsdom (the unit tests) has no `CSS.escape`
+    const aim = aimAt.current;
+    const target = aim
+      ? (Array.from(el.querySelectorAll<HTMLElement>('[data-settings-item]')).find(
+          (n) => n.getAttribute('data-settings-item') === aim
+        ) ?? null)
+      : null;
+    const shown = target && !target.closest('[hidden]') ? target : null;
+    if (shown) aimAt.current = null;
+    // where the item's top is, in the scroller's own coordinates; measured
+    // again as the content grows, because what is above it may grow too
+    const itemTop = (): number =>
+      shown
+        ? Math.max(0, shown.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - ITEM_HEADROOM)
+        : 0;
+    let want = shown ? itemTop() : opening && props.section == null ? lastScrollTop : 0;
     el.scrollTop = want;
     // ...and say so here rather than wait for the scroll event: none is fired
     // when the value did not change, so a switch to a tab that was already at
@@ -235,6 +286,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
         grow.disconnect();
         return;
       }
+      if (shown) want = itemTop();
       el.scrollTop = want;
       set = el.scrollTop;
       lastScrollTop = set;
@@ -242,7 +294,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
     });
     for (const child of Array.from(el.children)) grow.observe(child);
     return () => grow.disconnect();
-  }, [tab, props.open]);
+  }, [tab, props.open, props.item]);
   const choose = (next: SettingsSection): void => {
     lastTab = next;
     setTab(next);
@@ -515,6 +567,9 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
               policy={props.dispatchRetire}
               onSet={props.onSetDispatchRetire}
             />
+            {/* the phrases button under the prompt box (#1712). Self-contained
+                like the AIs tab: the list is its own store, no props here. */}
+            <QuickPhrasesSection />
           </div>
         )}
 

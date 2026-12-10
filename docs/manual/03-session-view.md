@@ -851,9 +851,11 @@ under their full names; see
 
 At the right-hand end of the same row is the **context meter**: how full this
 session's memory of the conversation is, from 0 to 100%. See
-[The context meter](#the-context-meter) below.
+[The context meter](#the-context-meter) below. Just left of it is
+**Phrases**, which sends a saved line such as "continue" in one click; see
+[Quick phrases](#quick-phrases) below.
 
-All five are buttons and look like it: each one sits in its own small
+The controls in this row are buttons and look like it: each one sits in its own small
 filled box with a visible edge, they are all written in the same colour, and
 hovering over one lights it up. When a button can't be used — while a session
 is still starting, has ended, or is busy with the thing you just asked for —
@@ -1183,6 +1185,41 @@ own, the number appears beside it once the context reaches 60%.
 There is no meter on a session that has stopped, and none for a moment while
 a session is starting. If Claude Code does not answer, the app shows nothing
 rather than a guess.
+
+## Quick phrases
+
+A lot of turns are just "continue". Instead of clicking into the box, typing
+it and pressing Enter, click **Phrases** under the prompt box (just left of the
+context meter) and pick one from the list. It is **sent straight away**,
+exactly as if you had typed it and pressed Enter: it shows in the conversation
+as your message, and Claude answers it the usual way.
+
+The list starts with six:
+
+- continue
+- yes, go ahead
+- keep going until it's done
+- run the tests and fix anything that fails
+- explain what you just did in plain English
+- commit this
+
+Change them in **Settings ▸ Sessions ▸ Quick phrases**, or pick
+**Edit phrases…** at the bottom of the list, which opens Settings right at
+them (see [Settings › Quick phrases](10-settings.md#quick-phrases)).
+
+- **What you're typing is left alone.** If you've half-written something in
+  the box, picking a phrase sends only the phrase. Your words stay in the box,
+  unsent, for you to finish.
+- **While Claude is working**, a phrase goes in the same way a message you
+  typed would: it waits its turn.
+- **The keyboard works too.** Tab to **Phrases** and press Enter to open it,
+  the arrow keys to move, Enter to send, Esc to close without sending.
+- **It is greyed out** while a session is starting or after it has ended;
+  hover over it to see why.
+- **Popped-out windows have it too.** **Edit phrases…** there brings the main
+  window forward, since that is where Settings opens.
+- If a phrase can't be sent (the session stopped at that moment), a note under
+  the box says so.
 
 ---
 

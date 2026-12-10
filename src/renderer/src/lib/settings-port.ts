@@ -9,21 +9,32 @@
 // serves every window.
 import type { SettingsSection } from './settings-sections';
 
-let opener: ((section: SettingsSection | null) => void) | null = null;
+/**
+ * The App's `openSettings`. `item` (#1712) is a `data-settings-item` on that
+ * section's tab to scroll to, for a link that names one setting rather than a
+ * whole tab ("Edit phrases…" names Quick phrases on the Sessions tab).
+ */
+type SettingsOpener = (section: SettingsSection | null, item?: string | null) => void;
+
+let opener: SettingsOpener | null = null;
 
 /** The App's `openSettings`. Returns the unregister. */
-export function registerSettingsOpener(fn: (section: SettingsSection | null) => void): () => void {
+export function registerSettingsOpener(fn: SettingsOpener): () => void {
   opener = fn;
   return () => {
     if (opener === fn) opener = null;
   };
 }
 
-/** Open Settings at `section`. False when nothing is registered (a test, a torn-down app). */
-export function openSettingsAt(section: SettingsSection | null): boolean {
+/**
+ * Open Settings at `section`, scrolled to `item` when one is named. False when
+ * nothing is registered (a test, a torn-down app).
+ */
+export function openSettingsAt(section: SettingsSection | null, item?: string): boolean {
   if (!opener) return false;
   try {
-    opener(section);
+    if (item === undefined) opener(section);
+    else opener(section, item);
     return true;
   } catch {
     return false;

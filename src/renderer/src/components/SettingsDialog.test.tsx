@@ -415,6 +415,89 @@ describe('the sections', () => {
         expect(body().scrollTop).toBe(250);
       });
 
+      // #1712 — "Edit phrases…" under the prompt box names one SETTING, not
+      // just a tab, and it is not at the top of its tab. jsdom has no layout,
+      // so the item's box is stood in for: it sits 400px down the scroller's
+      // content, wherever the scroller is. The real scroll is in
+      // `e2e/quick-phrases.spec.ts`.
+      describe('a link to one setting (#1712)', () => {
+        const ITEM_AT = 400;
+        // each ask is a fresh request, as the App makes them
+        let asks = 0;
+        const ask = (): { name: string; n: number } => ({ name: 'quick-phrases', n: ++asks });
+        // Kept as the DESCRIPTOR, for the reason `FeedView.composer.test.tsx`'s
+        // `type` gives: a method pulled out into a variable is `unbound-method`
+        const realRect = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect')!;
+        beforeEach(() => {
+          Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+            configurable: true,
+            writable: true,
+            value(this: Element): DOMRect {
+              if (this.getAttribute('data-settings-item') === 'quick-phrases') {
+                const top = ITEM_AT - body().scrollTop;
+                return DOMRect.fromRect({ x: 0, y: top, width: 100, height: 50 });
+              }
+              return (realRect.value as (this: Element) => DOMRect).call(this);
+            },
+          });
+        });
+        afterEach(() => {
+          Object.defineProperty(Element.prototype, 'getBoundingClientRect', realRect);
+        });
+
+        it('opens on its tab scrolled to it, over the position remembered from another tab', async () => {
+          await render();
+          await scrollTo(300);
+          await reopen({ section: 'sessions', item: ask() });
+          expect(showing()).toEqual(['sessions']);
+          expect(body().scrollTop).toBe(ITEM_AT - 8);
+        });
+
+        it('...and over the position remembered on its OWN tab', async () => {
+          await render();
+          await click(tab('sessions'));
+          await scrollTo(37);
+          await reopen({ section: 'sessions', item: ask() });
+          expect(showing()).toEqual(['sessions']);
+          expect(body().scrollTop).toBe(ITEM_AT - 8);
+        });
+
+        it('only for the opening that named it: a plain reopen comes back to where you then were', async () => {
+          await render();
+          await reopen({ section: 'sessions', item: ask() });
+          await scrollTo(90);
+          await reopen();
+          expect(showing()).toEqual(['sessions']);
+          expect(body().scrollTop).toBe(90);
+        });
+
+        it('a tab switch after it still starts the next tab at its top', async () => {
+          await render();
+          await reopen({ section: 'sessions', item: ask() });
+          await click(tab('general'));
+          expect(body().scrollTop).toBe(0);
+        });
+
+        it('asked for while Settings is already open (from a popout), it still goes there', async () => {
+          await render(true);
+          await click(tab('general'));
+          expect(body().scrollTop).toBe(0);
+          await render(true, { section: 'sessions', item: ask() });
+          expect(showing()).toEqual(['sessions']);
+          expect(body().scrollTop).toBe(ITEM_AT - 8);
+          // ...and asked for AGAIN after scrolling away, it goes again
+          await scrollTo(3);
+          await render(true, { section: 'sessions', item: ask() });
+          expect(body().scrollTop).toBe(ITEM_AT - 8);
+        });
+
+        it('the Quick phrases setting is on the Sessions tab, under that name', async () => {
+          await render(true, { section: 'sessions' });
+          const item = host.querySelector('[data-settings-section="sessions"] [data-settings-item="quick-phrases"]');
+          expect(item?.textContent).toContain(en.quickPhrases.setting);
+        });
+      });
+
       // The browser clamps `scrollTop` to the content, and several sections
       // fill in AFTER the window opens. jsdom does neither, so both are stood
       // in for here: a `scrollTop` that clamps to `room`, and a ResizeObserver
