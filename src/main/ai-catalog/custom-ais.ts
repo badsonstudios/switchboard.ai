@@ -15,6 +15,7 @@
 // contain a control character. Refused at add time, with the reason, rather
 // than mangled at spawn time.
 import type { CustomAi, CustomAiDraft } from '../../shared/ais';
+import { clipCodeUnits } from '../../shared/clip-text';
 
 export const CUSTOM_PREFIX = 'custom:';
 const MAX_NAME = 60;
@@ -77,10 +78,10 @@ export function checkDraft(raw: unknown): DraftCheck {
   for (const a of clean) {
     if (a.length > MAX_ARG_LEN) return { ok: false, error: 'One of the arguments is too long.' };
     if (CONTROL.test(a) || CMD_META.test(a)) {
-      return { ok: false, error: `The argument "${a.slice(0, 40)}" may not contain any of: ( ) % ! ^ " < > & |` };
+      return { ok: false, error: `The argument "${clipCodeUnits(a, 40)}" may not contain any of: ( ) % ! ^ " < > & |` };
     }
     if (WHITESPACE.test(a)) {
-      return { ok: false, error: `The argument "${a.slice(0, 40)}" has a space in it; put each part in its own argument.` };
+      return { ok: false, error: `The argument "${clipCodeUnits(a, 40)}" has a space in it; put each part in its own argument.` };
     }
   }
   let env: Record<string, string> | undefined;
@@ -89,7 +90,7 @@ export function checkDraft(raw: unknown): DraftCheck {
     env = {};
     for (const [k, v] of Object.entries(d.env as Record<string, unknown>)) {
       if (!ENV_NAME.test(k) || typeof v !== 'string' || CONTROL.test(v)) {
-        return { ok: false, error: `The environment variable "${k.slice(0, 40)}" is not usable.` };
+        return { ok: false, error: `The environment variable "${clipCodeUnits(k, 40)}" is not usable.` };
       }
       env[k] = v;
     }

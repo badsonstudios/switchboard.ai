@@ -77,6 +77,7 @@
 import { uiAll, uiDelete, uiGet, uiSetSoon } from './ui-state';
 import { MAX_ATTACHMENTS, type Attachment } from './composer-attachments';
 import { cleanAttachmentTitle } from '../../../shared/prompt-attachments';
+import { clipCodePoints } from '../../../shared/clip-text';
 
 const PREFIX = 'composerDraftAtt.';
 
@@ -102,8 +103,11 @@ export function attachmentDraftKey(cardId: string): string {
  */
 export const MAX_RETAINED_PAYLOAD_CHARS = 48 * 1024 * 1024;
 
-/** A name is a label on a chip; anything longer did not come from `File.name`. */
-const MAX_NAME_CHARS = 120;
+/**
+ * A name is a label on a chip; anything longer did not come from `File.name`.
+ * Counted in code points (#1715), so an emoji at the cut is never split.
+ */
+export const MAX_NAME_CHARS = 120;
 
 interface Retained {
   attachments: Attachment[];
@@ -173,7 +177,7 @@ export function stashAttachments(
   evictDownTo(cardId);
   uiSetSoon(
     key,
-    attachments.slice(0, MAX_ATTACHMENTS).map((a) => a.name.slice(0, MAX_NAME_CHARS))
+    attachments.slice(0, MAX_ATTACHMENTS).map((a) => clipCodePoints(a.name, MAX_NAME_CHARS))
   );
 }
 
@@ -214,7 +218,7 @@ export function lostAttachmentNames(cardId: string | undefined): string[] {
     // Made inert AGAIN on the way out (#499). Names are cleaned when a file is
     // attached, but this list was written to disk, possibly by a version that
     // did not, and it is about to be printed in the middle of a sentence.
-    .map((n) => cleanAttachmentTitle(n.slice(0, MAX_NAME_CHARS)));
+    .map((n) => cleanAttachmentTitle(clipCodePoints(n, MAX_NAME_CHARS)));
 }
 
 /**

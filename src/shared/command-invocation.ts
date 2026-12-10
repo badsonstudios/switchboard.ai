@@ -69,6 +69,8 @@
 // not observed leading a surviving user block in any sample, so claiming them
 // would be an untested rule on no evidence.
 
+import { clipCodeUnits } from './clip-text';
+
 /**
  * The command tags that can OPEN a user line.
  *
@@ -117,7 +119,7 @@ export function commandInvocation(text: string): string | null {
   // cell — so an unbounded multi-line blob is the wrong answer for each of them.
   // The full text is still on the block; only this summary is clamped.
   const flat = joined.replace(/\s+/g, ' ').trim();
-  return flat.length > COMMAND_LABEL_CHARS ? `${flat.slice(0, COMMAND_LABEL_CHARS - 1)}…` : flat;
+  return flat.length > COMMAND_LABEL_CHARS ? `${clipCodeUnits(flat, COMMAND_LABEL_CHARS - 1)}…` : flat;
 }
 
 /**

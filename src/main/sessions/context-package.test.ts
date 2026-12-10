@@ -635,6 +635,19 @@ describe('what the derivation cut before the package ever saw it', () => {
     expect(sectionOf(pkg, 'state').truncated).toBe(true);
   });
 
+  it('reports a cut that stopped one short to keep an emoji whole (#1715)', () => {
+    // The emoji straddles the detail cap, so the derivation keeps one unit less
+    // than the cap. That is still a cut, and the section must say so.
+    const emoji = String.fromCodePoint(0x1f680);
+    const pkg = build([
+      toolLine('a', 'Bash', { command: 'npm test' }),
+      toolResultLine('a', 'x'.repeat(PACKAGE_CAPS.detail - 1) + emoji + 'THE-ACTUAL-ERROR'),
+    ]);
+    const s = sectionOf(pkg, 'activity');
+    expect(s.text).not.toContain('THE-ACTUAL-ERROR');
+    expect(s.truncated).toBe(true);
+  });
+
   it('does NOT cry truncation over a short tool result', () => {
     // The flag has to be worth something: if it were always true it would carry
     // no information and the section above would pass on a constant.

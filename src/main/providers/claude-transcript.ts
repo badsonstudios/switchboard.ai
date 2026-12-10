@@ -28,6 +28,7 @@
 // Deliberately pure: no I/O, no state, no logger. It answers "what does this
 // message MEAN for the Feed" and hands back intents.
 import { asDisplayString } from '../../shared/display-string';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { toolCategory } from '../../shared/tool-taxonomy';
 import { ASK_USER_QUESTION_TOOL, settledQuestions } from '../../shared/ask-user-question';
 import { classifyInjected, describeInjectedTurn } from '../feed/injected';
@@ -291,7 +292,7 @@ export function deriveIntents(
 
   const local = localCommandText(entry);
   if (local !== null) {
-    return [{ t: 'block', block: { kind: 'assistant', text: local.slice(0, caps.text), ts } }];
+    return [{ t: 'block', block: { kind: 'assistant', text: clipCodeUnits(local, caps.text), ts } }];
   }
 
   const message = entry.message as { content?: unknown; role?: string; id?: unknown } | undefined;
@@ -379,7 +380,7 @@ function noticeIntent(
       kind: 'notice',
       notice: {
         ...describeInjectedTurn(source, payload, caps.summary),
-        raw: payload.slice(0, caps.text),
+        raw: clipCodeUnits(payload, caps.text),
       },
       ts,
     },
@@ -466,7 +467,7 @@ function userIntents(
         ...(returned.length > 0 ? { pictures: returned } : {}),
         t: 'tool-result',
         toolUseId: c.tool_use_id,
-        out: toolResultText(c.content).slice(0, caps.detail),
+        out: clipCodeUnits(toolResultText(c.content), caps.detail),
         // the CLI's own flag, not a reading of the text. Measured on 3,153
         // shell results in 25 real transcripts: every "Exit code N" result
         // carried it, and so did the 21 that failed without one (blocked by
@@ -539,13 +540,13 @@ function assistantIntents(
     if (c?.type === 'text' && c.text?.trim()) {
       out.push({
         t: 'block',
-        block: { kind: 'assistant', text: c.text.slice(0, caps.text), ts, ...srcId },
+        block: { kind: 'assistant', text: clipCodeUnits(c.text, caps.text), ts, ...srcId },
         index,
       });
     } else if (c?.type === 'thinking' && c.thinking?.trim()) {
       out.push({
         t: 'block',
-        block: { kind: 'thinking', text: c.thinking.slice(0, caps.text), ts, ...srcId },
+        block: { kind: 'thinking', text: clipCodeUnits(c.thinking, caps.text), ts, ...srcId },
         index,
       });
     } else if (c?.type === 'tool_use' && typeof c.name === 'string') {
@@ -587,13 +588,14 @@ function toolIntent(
     input.command ??
     input.description ??
     input.pattern;
-  const summary = typeof primary === 'string' ? primary.slice(0, caps.summary) : '';
+  const summary = typeof primary === 'string' ? clipCodeUnits(primary, caps.summary) : '';
   let detail: string | undefined;
   try {
     // `detail: 0` means nobody will read it, and building it is the most
     // expensive thing in this file — a full `JSON.stringify` of the tool input.
     // Skipping it is what makes the search engine's identity-only pass cheap.
-    detail = caps.detail === 0 ? undefined : JSON.stringify(input, null, 2)?.slice(0, caps.detail);
+    const json = caps.detail === 0 ? undefined : JSON.stringify(input, null, 2);
+    detail = json === undefined ? undefined : clipCodeUnits(json, caps.detail);
   } catch {
     detail = undefined;
   }
@@ -605,7 +607,7 @@ function toolIntent(
   };
   // structured fields for the rich blocks (E10-06)
   if (typeof input.description === 'string') {
-    tool.description = input.description.slice(0, caps.summary);
+    tool.description = clipCodeUnits(input.description, caps.summary);
   }
   if (typeof input.file_path === 'string') tool.filePath = input.file_path;
   // what a run of these folds BY (#1271): the server, or what was looked up.
@@ -615,18 +617,18 @@ function toolIntent(
     if (typeof edited === 'string' && edited !== '') tool.editPath = edited;
   }
   const mcp = mcpCall(name, input);
-  if (mcp) tool.mcp = { server: mcp.server.slice(0, caps.summary), tool: mcp.tool.slice(0, caps.summary) };
+  if (mcp) tool.mcp = { server: clipCodeUnits(mcp.server, caps.summary), tool: clipCodeUnits(mcp.tool, caps.summary) };
   const web = webCall(name, input);
   if (web) {
     tool.web =
       web.kind === 'search'
-        ? { kind: 'search', query: web.query.slice(0, caps.summary) }
-        : { kind: 'page', host: web.host.slice(0, caps.summary) };
+        ? { kind: 'search', query: clipCodeUnits(web.query, caps.summary) }
+        : { kind: 'page', host: clipCodeUnits(web.host, caps.summary) };
   }
-  if (typeof input.old_string === 'string') tool.oldString = input.old_string.slice(0, caps.edit);
-  if (typeof input.new_string === 'string') tool.newString = input.new_string.slice(0, caps.edit);
+  if (typeof input.old_string === 'string') tool.oldString = clipCodeUnits(input.old_string, caps.edit);
+  if (typeof input.new_string === 'string') tool.newString = clipCodeUnits(input.new_string, caps.edit);
   if (name === 'Write' && typeof input.content === 'string') {
-    tool.newString = input.content.slice(0, caps.edit);
+    tool.newString = clipCodeUnits(input.content, caps.edit);
   }
   // a question is read back as a question, not as its payload (#1201). Not
   // for the identity-only pass (`detail: 0`), which reads none of it.

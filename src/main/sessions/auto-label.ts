@@ -10,6 +10,8 @@
 // `ai-title` exists — the provider's `titles` capability owns that spelling
 // (see `providers/claude.ts`). This module is handed a title, or not.
 
+import { clipCodeUnits } from '../../shared/clip-text';
+
 /** Who last set a card's task label. Persisted on the card. */
 export type LabelSource = 'auto' | 'user';
 
@@ -63,7 +65,7 @@ export function nextAutoLabel(
   // Capped like a typed one. The observed titles are six words, but this string
   // comes off an undocumented key in a file we do not write — the size of it is
   // not ours to assume, and a card header is one row either way.
-  const clean = title?.trim().slice(0, MAX_LABEL_LENGTH);
+  const clean = typeof title === 'string' ? clipCodeUnits(title.trim(), MAX_LABEL_LENGTH) : undefined;
   if (!clean) return null;
   return clean === card.taskLabel ? null : clean;
 }
@@ -100,7 +102,7 @@ export function visibleTaskLabel(card: LabelledCard, enabled: boolean): string |
  * "auto-fill will now overwrite something the user can still see".
  */
 export function typedLabel(raw: string): { taskLabel: string | undefined; labelSource: LabelSource } {
-  const clean = raw.trim().slice(0, MAX_LABEL_LENGTH);
+  const clean = clipCodeUnits(raw.trim(), MAX_LABEL_LENGTH);
   return clean
     ? { taskLabel: clean, labelSource: 'user' }
     : { taskLabel: undefined, labelSource: 'auto' };

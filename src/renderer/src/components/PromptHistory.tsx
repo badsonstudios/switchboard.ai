@@ -14,7 +14,7 @@
 // or a screen reader can use.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { filterPrompts, promptAge, type PromptEntry } from '../lib/prompt-history';
+import { filterPrompts, promptAge, recallLabelText, type PromptEntry } from '../lib/prompt-history';
 
 export function PromptList(props: {
   prompts: readonly PromptEntry[];
@@ -98,7 +98,7 @@ export function PromptList(props: {
                   data-prompt-history-recall
                   title={t('promptHistory.recallHint')}
                   aria-label={t('promptHistory.recallNamed', {
-                    prompt: p.text.replace(/\s+/g, ' ').slice(0, 60),
+                    prompt: recallLabelText(p.text),
                   })}
                   onClick={() => props.onRecall(p.recall)}
                   style={{ alignSelf: 'center' }}

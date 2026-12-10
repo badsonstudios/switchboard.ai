@@ -40,6 +40,7 @@
 // ---------------------------------------------------------------------------
 import { compactionSummaryText, deriveIntents, nonEmptyString } from './claude-transcript';
 import { asDisplayString } from '../../shared/display-string';
+import { clipCodeUnits } from '../../shared/clip-text';
 import type { CliCommand } from '../../shared/slash-commands';
 import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/background-tasks';
 import { autonomyFromPermissionMode } from './claude-modes';
@@ -353,7 +354,7 @@ export function backgroundTasksOf(raw: unknown[]): BackgroundTask[] {
     if (t.ambient === true) continue;
     const kindOf = typeof t.task_type === 'string' && t.task_type ? t.task_type : 'unknown';
     const said = typeof t.description === 'string' ? t.description.replace(/\s+/g, ' ').trim() : '';
-    const description = (said || kindOf).slice(0, BACKGROUND_DESCRIPTION_MAX);
+    const description = clipCodeUnits(said || kindOf, BACKGROUND_DESCRIPTION_MAX);
     const startedAt =
       typeof t.start_time === 'number' && Number.isFinite(t.start_time) && t.start_time > 0 ? t.start_time : 0;
     out.push({ id: t.task_id, kind: kindOf, description, startedAt });

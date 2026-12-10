@@ -60,6 +60,7 @@
 // and it is done; the clip's replacement, and #953's rule about naming what was
 // withheld, live in `lib/approval-diff.ts`.)
 import React from 'react';
+import { clipCodeUnits } from '../../../shared/clip-text';
 import { useTranslation } from 'react-i18next';
 import { inputFallback } from '../lib/permission-batches';
 
@@ -261,7 +262,7 @@ function Caption(props: { children: React.ReactNode }): React.JSX.Element {
  * seen the end of.
  */
 function clip(s: string): string {
-  return s.length > MAX_CHARS ? s.slice(0, MAX_CHARS) + '\n…' : s;
+  return s.length > MAX_CHARS ? clipCodeUnits(s, MAX_CHARS) + '\n…' : s;
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   resetAttachmentDrafts,
   stashAttachments,
   staleAttachmentDraftKeys,
+  MAX_NAME_CHARS,
   MAX_RETAINED_PAYLOAD_CHARS,
 } from './composer-attachment-draft';
 import type { Attachment } from './composer-attachments';
@@ -84,6 +85,13 @@ describe('stashAttachments', () => {
     expect(sent).toHaveLength(0);
     // ...and a composer that mounts on the very next tick has its picture back
     expect(loadStashedAttachments('card-1')).toEqual([shot]);
+  });
+
+  it('stores a long name cut on a character boundary, never through an emoji (#1715)', () => {
+    const emoji = String.fromCodePoint(0x1f4ce);
+    stashAttachments('card-1', [image('m'.repeat(MAX_NAME_CHARS - 1) + emoji + 'x.png', 'AA==')]);
+    vi.advanceTimersByTime(UI_PUSH_DELAY_MS);
+    expect(persisted(attachmentDraftKey('card-1'))).toEqual(['m'.repeat(MAX_NAME_CHARS - 1) + emoji]);
   });
 
   it('NEVER puts the payload where it could reach disk — the decision, pinned', () => {
@@ -189,6 +197,16 @@ describe('lostAttachmentNames', () => {
 
   it('has nothing to say about a card with no id', () => {
     expect(lostAttachmentNames(undefined)).toEqual([]);
+  });
+
+  // #1715: a name cut by UTF-16 units could end on half an emoji, shown as a
+  // broken-character box in "these attachments were lost".
+  it('cuts a long name on a character boundary, never through an emoji', async () => {
+    const emoji = String.fromCodePoint(0x1f4ce);
+    const long = 'n'.repeat(MAX_NAME_CHARS - 1) + emoji + '.png';
+    bridge({ [attachmentDraftKey('card-9')]: [long] });
+    await loadUiState();
+    expect(lostAttachmentNames('card-9')).toEqual(['n'.repeat(MAX_NAME_CHARS - 1) + emoji]);
   });
 });
 

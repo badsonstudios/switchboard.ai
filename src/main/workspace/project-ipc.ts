@@ -20,6 +20,7 @@ import fs from 'fs';
 import path from 'path';
 import { WorkspaceStore } from './store';
 import { GROUP_PALETTE } from '../../shared/group-palette';
+import { clipCodeUnits } from '../../shared/clip-text';
 import {
   cleanRelative,
   isInsideRelative,
@@ -74,7 +75,7 @@ export interface ProjectIpcExtras {
 
 function cleanName(n: unknown): string | null {
   if (typeof n !== 'string') return null;
-  const t = n.trim().slice(0, NAME_MAX);
+  const t = clipCodeUnits(n.trim(), NAME_MAX);
   return t.length > 0 ? t : null;
 }
 

@@ -48,6 +48,7 @@
 // The GitHub API host, for this repo's releases, and nothing else (PHILOSOPHY
 // local-first; §E19's own note). No telemetry, no version-ping, no analytics.
 import { errorText } from '../../shared/error-text';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { UpdateCheckResult, UpdateFailureReason } from '../../shared/update';
 import { compareParsed, isNewerVersion, normalizeVersion, parseVersion } from './version';
 import { resolveUpdateToken, TokenSource } from './token';
@@ -469,7 +470,7 @@ export function notesSince(
   // some would show the OLDER notes, unlabelled, under the newer version's name.
   if (newer.length === 1) {
     const only = bodyOf(newer[0]);
-    return only.length > MAX_NOTES_CHARS ? `${only.slice(0, MAX_NOTES_CHARS)}\n\n…` : only;
+    return only.length > MAX_NOTES_CHARS ? `${clipCodeUnits(only, MAX_NOTES_CHARS)}\n\n…` : only;
   }
   const withNotes = newer.filter((r) => bodyOf(r) !== '');
   if (withNotes.length === 0) return '';
@@ -480,7 +481,7 @@ export function notesSince(
     const section = `## v${normalizeVersion(r.tag_name)}\n\n${bodyOf(r)}`;
     const cost = section.length + (parts.length ? 2 : 0);
     if (used + cost > MAX_NOTES_CHARS) {
-      if (parts.length === 0) return `${section.slice(0, MAX_NOTES_CHARS)}\n\n…`;
+      if (parts.length === 0) return `${clipCodeUnits(section, MAX_NOTES_CHARS)}\n\n…`;
       parts.push('…');
       break;
     }

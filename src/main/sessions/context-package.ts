@@ -64,6 +64,7 @@
 // TRANSCRIPT, which is stable by construction.
 import { DerivationCaps, FeedBlock, TEXT_CAP, touchedPath } from '../feed/blocks';
 import { isCommandPlumbing } from '../../shared/command-invocation';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { cleanSenderName } from '../../shared/sibling-message';
 import { mentionLabel } from '../../shared/mention-prompt';
 import { blocksFrom, renderBlock, renderBlockAs, sliceTail } from './transcript-blocks';
@@ -375,21 +376,31 @@ function filesTouched(entries: readonly Record<string, unknown>[]): Map<string, 
  * `oldString`/`newString`.)
  */
 function derivationCut(block: FeedBlock): boolean {
-  if ((block.text?.length ?? 0) >= PACKAGE_CAPS.text) return true;
+  if (atCap(block.text?.length ?? 0, PACKAGE_CAPS.text)) return true;
   // `notice.summary` (#704) — the SUMMARY, not `notice.raw`, and review caught
   // the first version getting this exactly backwards. `renderBlock` draws a
   // notification as its summary line; `raw` is never printed. Flagging on `raw`
   // would repeat the `tool.detail` mistake this function's own rule above was
   // written about: a monitor emitting a long `<event>` body would report the
   // whole section truncated over text no reader ever sees.
-  if ((block.notice?.summary.length ?? 0) >= PACKAGE_CAPS.summary) return true;
+  if (atCap(block.notice?.summary.length ?? 0, PACKAGE_CAPS.summary)) return true;
   if ((block.todos?.length ?? 0) >= PACKAGE_CAPS.todos) return true;
   const tool = block.tool;
   if (!tool) return false;
-  return (
-    (tool.out?.length ?? 0) >= PACKAGE_CAPS.detail ||
-    tool.summary.length >= PACKAGE_CAPS.summary
-  );
+  return atCap(tool.out?.length ?? 0, PACKAGE_CAPS.detail) || atCap(tool.summary.length, PACKAGE_CAPS.summary);
+}
+
+/**
+ * Could the derivation's cap have cut a text field this long?
+ *
+ * ONE SHORT OF THE CAP COUNTS (#1715). The derivation cuts with
+ * `clipCodeUnits`, which stops one unit early rather than split an emoji that
+ * straddles the cap, so a field cut there comes out at `cap - 1`. Calling that
+ * "complete" would be the very lie this function exists to stop; calling an
+ * uncut field of exactly `cap - 1` "truncated" errs to the safe side.
+ */
+function atCap(length: number, cap: number): boolean {
+  return length >= cap - 1;
 }
 
 /**
@@ -402,15 +413,13 @@ function derivationCut(block: FeedBlock): boolean {
  */
 function cap(text: string, limit: number): { text: string; truncated: boolean } {
   if (text.length <= limit) return { text, truncated: false };
-  let kept = text.slice(0, limit);
   // A `slice` counts UTF-16 code units, so it can land between the halves of an
   // astral character (an emoji, most CJK extension blocks) and leave a lone
   // high surrogate at the end — which encodes as U+FFFD in the document a model
   // reads. Deterministic, so byte-stability is untouched either way; dropped
   // because a replacement character at a boundary is noise the reader has to
   // decide about.
-  const last = kept.charCodeAt(kept.length - 1);
-  if (last >= 0xd800 && last <= 0xdbff) kept = kept.slice(0, -1);
+  const kept = clipCodeUnits(text, limit);
   return { text: kept.trimEnd() + TRUNCATION_MARKER, truncated: true };
 }
 

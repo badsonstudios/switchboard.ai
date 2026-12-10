@@ -15,6 +15,7 @@
 // Renames stay free-form; nothing here touches an existing card.
 
 import { MAX_SESSION_TITLE } from '../../shared/sessions';
+import { clipCodeUnits } from '../../shared/clip-text';
 
 export { MAX_SESSION_TITLE };
 
@@ -29,7 +30,7 @@ export { MAX_SESSION_TITLE };
  * not change it.)
  */
 export function uniqueSessionTitle(wanted: string, takenTitles: Iterable<string>): string {
-  const title = wanted.slice(0, MAX_SESSION_TITLE);
+  const title = clipCodeUnits(wanted, MAX_SESSION_TITLE);
   const taken = new Set<string>();
   for (const t of takenTitles) {
     // fail-open: a malformed record must not stop a session from being named
@@ -38,5 +39,5 @@ export function uniqueSessionTitle(wanted: string, takenTitles: Iterable<string>
   if (!taken.has(title.toLowerCase())) return title;
   let n = 2;
   while (taken.has(`${title}-${n}`.toLowerCase())) n++;
-  return `${title}-${n}`.slice(0, MAX_SESSION_TITLE);
+  return clipCodeUnits(`${title}-${n}`, MAX_SESSION_TITLE);
 }

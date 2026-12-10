@@ -39,6 +39,7 @@ import { isConversationId } from '../transcripts/paths';
 // `CONTEXT_FIDELITIES`, and importing the type makes a rename of that vocabulary
 // a compile error here rather than a refusal at run time.
 import type { ContextFidelity } from '../../shared/context-drop';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { buildCleanRoomBundle, type CleanRoomDiff } from './clean-room';
 import type {
   QueryResult,
@@ -405,7 +406,7 @@ export async function buildDispatchContext(
         // ECHOED BACK BOUNDED, for `describeLevel`'s reason one module over: a
         // corrupt record can hold anything, and this goes to a log. Enough to
         // see the shape of what went wrong, not enough to be the log entry.
-        const shown = conversation.length > 40 ? conversation.slice(0, 40) + '…' : conversation;
+        const shown = conversation.length > 40 ? clipCodeUnits(conversation, 40) + '…' : conversation;
         return {
           ok: false,
           reason: `that session's conversation id is not usable: ${JSON.stringify(shown)}`,

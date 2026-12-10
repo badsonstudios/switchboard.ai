@@ -13,6 +13,7 @@
 // Kept out of `main/index.ts` so the mapping can be tested, and out of
 // `permission-toast.ts` because it belongs to every toast rather than that one.
 import type { FeedKind } from './feed';
+import { clipCodeUnits } from '../../shared/clip-text';
 import type { Translate } from '../../shared/i18n';
 
 // The SPOKEN half moved here from `shared/sounds.ts` in #471. That file's own
@@ -127,7 +128,7 @@ export function speakableTitle(title: string, t: Translate): string {
   // conversation's, and neither gets translated (§5.21: our chrome, not theirs).
   if (!clean) return t('notification.speak.anonymous');
   if (clean.length <= SPOKEN_TITLE_MAX) return clean;
-  const cut = clean.slice(0, SPOKEN_TITLE_MAX);
+  const cut = clipCodeUnits(clean, SPOKEN_TITLE_MAX);
   const lastSpace = cut.lastIndexOf(' ');
   return (lastSpace > SPOKEN_TITLE_MAX / 2 ? cut.slice(0, lastSpace) : cut).trim();
 }
@@ -221,7 +222,7 @@ export function spokenWho(
   const label = (who.label ?? '').replace(/\s+/g, ' ').trim();
   if (who.shared && label && label !== (who.name ?? '').trim()) {
     // the NAME gives way first: the label is the only thing telling them apart
-    const short = speakableTitle(name, t).slice(0, SPOKEN_NAME_WITH_LABEL_MAX).trim();
+    const short = clipCodeUnits(speakableTitle(name, t), SPOKEN_NAME_WITH_LABEL_MAX).trim();
     return speakableTitle(`${short}, ${label}`, t);
   }
   return speakableTitle(name, t);

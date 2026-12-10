@@ -22,6 +22,8 @@
 // Overflow is not an error and is not reported: dropping the oldest line of a
 // digest nobody read is the correct outcome.
 
+import { clipCodeUnits } from './clip-text';
+
 /**
  * One attention event that quiet hours held back.
  *
@@ -96,8 +98,8 @@ export function clampSuppressed(e: SuppressedEvent): SuppressedEvent {
     id: e.id.slice(0, 64),
     kind: e.kind.slice(0, 32),
     cardId: e.cardId === null ? null : e.cardId.slice(0, 128),
-    title: e.title.slice(0, MAX_TEXT),
-    body: e.body.slice(0, MAX_TEXT),
+    title: clipCodeUnits(e.title, MAX_TEXT),
+    body: clipCodeUnits(e.body, MAX_TEXT),
     actions: e.actions.slice(0, 16).map((a) => a.slice(0, 32)),
     ruleIds: e.ruleIds.slice(0, 16).map((r) => r.slice(0, 128)),
   };

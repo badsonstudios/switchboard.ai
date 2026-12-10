@@ -42,6 +42,7 @@ import { labelSourceOf, MAX_LABEL_LENGTH, type LabelledCard } from './auto-label
 // a person writes it (`/next-item 818`) and never as raw `<command-name>`
 // markup, which is the bug the history picker shipped before that item.
 import { commandInvocation, isCommandPlumbing } from '../../shared/command-invocation';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { findContextSections } from '../../shared/injected-context';
 
 /**
@@ -315,7 +316,7 @@ function tidyOneLine(raw: string): string | null {
   if (!first) return null;
   const flat = stripControl(first).replace(/\s+/g, ' ').trim();
   if (!flat) return null;
-  const capped = flat.slice(0, MAX_LABEL_LENGTH).trim();
+  const capped = clipCodeUnits(flat, MAX_LABEL_LENGTH).trim();
   return capped.length > 0 ? capped : null;
 }
 
@@ -409,7 +410,7 @@ export function cleanAiLabel(raw: string | undefined): string | null {
   // this returns null.
   if (!stripped || /^[<{[#/\\]/.test(stripped)) return null;
 
-  const capped = stripped.slice(0, MAX_LABEL_LENGTH).trim();
+  const capped = clipCodeUnits(stripped, MAX_LABEL_LENGTH).trim();
   return capped.length > 0 ? capped : null;
 }
 

@@ -16,6 +16,7 @@
 // a desktop, which matters because the one thing NO automated test can do is
 // press a button on a real OS toast.
 import { createHash } from 'node:crypto';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { errorText } from '../../shared/error-text';
 import type { Logger } from '../log/logger';
 import type { PermissionRequest } from '../../shared/ipc/permissions';
@@ -427,7 +428,7 @@ export function permissionSummary(req: PermissionRequest, t: Translate): string 
     const first = questions?.[0];
     if (first) {
       const text = first.question.trim().replace(/\s+/g, ' ');
-      const shown = text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL - 1)}…` : text;
+      const shown = text.length > MAX_DETAIL ? `${clipCodeUnits(text, MAX_DETAIL - 1)}…` : text;
       // Plural when there is more to answer than the line can show, so the
       // click is not a surprise. An ICU `plural` block rather than a ternary
       // over two keys: "(+1 more)" is a count, and a language whose plural
@@ -451,7 +452,7 @@ export function permissionSummary(req: PermissionRequest, t: Translate): string 
   if (!detail && typeof req.reason === 'string' && req.reason.trim()) {
     detail = req.reason.trim().replace(/\s+/g, ' ');
   }
-  if (detail.length > MAX_DETAIL) detail = `${detail.slice(0, MAX_DETAIL - 1)}…`;
+  if (detail.length > MAX_DETAIL) detail = `${clipCodeUnits(detail, MAX_DETAIL - 1)}…`;
   // Two keys, not a concatenation: word order between the question and its
   // subject is a translator's business, not ours.
   return detail

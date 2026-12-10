@@ -54,6 +54,7 @@ import {
   worktreeAddArgs,
 } from './worktree-git';
 import type { ProjectBranches, WorktreeInfo } from '../../shared/projects';
+import { clipCodeUnits } from '../../shared/clip-text';
 import {
   type DiffSkipReason,
   type FileVersions,
@@ -641,7 +642,7 @@ function gitSaid(stderr: string): string | null {
  */
 function clampReason(text: string): string {
   const clean = text.replace(CONTROL_CHARS, ' ').trim();
-  return clean.length > REASON_CAP ? `${clean.slice(0, REASON_CAP)}…` : clean;
+  return clean.length > REASON_CAP ? `${clipCodeUnits(clean, REASON_CAP)}…` : clean;
 }
 
 /** As much of git's sentence as a 200px pane can hold without becoming a wall. */

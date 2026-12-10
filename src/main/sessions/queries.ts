@@ -42,6 +42,7 @@
 // usefully, while one handed `[]` concludes its sibling did nothing and moves
 // on believing it.
 import { errorText } from '../../shared/error-text';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { DISPLAY_CAPS } from '../feed/blocks';
 import { blocksFrom, renderBlockAs, sliceTail } from './transcript-blocks';
 import { CLAUDE_AI_ID } from '../../shared/ais';
@@ -364,7 +365,7 @@ export function firstPrompt(file: string): string | undefined {
  * misspelling — which is the mistake this refusal actually exists for.
  */
 function describeLevel(v: unknown): string {
-  if (typeof v === 'string') return JSON.stringify(v.length > 40 ? v.slice(0, 40) + '…' : v);
+  if (typeof v === 'string') return JSON.stringify(v.length > 40 ? clipCodeUnits(v, 40) + '…' : v);
   // `typeof {}` and `typeof []` are both `object`, and "(a object)" is our own
   // grammar mistake sitting in front of a language model. Cheap to get right.
   const kind = v === null ? 'null' : typeof v;
@@ -857,7 +858,7 @@ export class SessionQueries {
     const overflow = got.text.length > DIFF_CHAR_CAP;
     // Cut at a line boundary: a diff sliced mid-hunk still LOOKS like a valid
     // patch, which is worse than one that is visibly incomplete.
-    let diff = got.text.slice(0, DIFF_CHAR_CAP);
+    let diff = clipCodeUnits(got.text, DIFF_CHAR_CAP);
     if (overflow) {
       const nl = diff.lastIndexOf('\n');
       diff = (nl > 0 ? diff.slice(0, nl) : diff) + '\n… [diff truncated]';

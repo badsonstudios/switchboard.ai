@@ -11,6 +11,7 @@
 // sort first, and the markdown fallback — which matches everything — sorts
 // last.
 import React from 'react';
+import { clipCodeUnits } from '../../../shared/clip-text';
 import { useTranslation } from 'react-i18next';
 import { FeedBlockDto } from '../lib/feed';
 import { commandInvocation, isCommandPlumbing } from '../../../shared/command-invocation';
@@ -1782,13 +1783,15 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
   // bracketed header line (the #830 lesson: a header must not hide the words)
   const forwarded = cmd ? null : siblingMessageParts(words);  const label =
     cmd ??
-    (forwarded
-      ? t('feedView.forwardedLabel', {
-          name: forwarded.name,
-          text: forwarded.text.trim().split(String.fromCharCode(10))[0],
-        })
-      : words.split(String.fromCharCode(10))[0]
-    ).slice(0, 300);
+    clipCodeUnits(
+      forwarded
+        ? t('feedView.forwardedLabel', {
+            name: forwarded.name,
+            text: forwarded.text.trim().split(String.fromCharCode(10))[0],
+          })
+        : words.split(String.fromCharCode(10))[0],
+      300
+    );
   return (
     <div className="feed-prompt" style={{ whiteSpace: 'pre-wrap' }}>
       {b.attachments && <AttachmentMarker attachments={b.attachments} />}

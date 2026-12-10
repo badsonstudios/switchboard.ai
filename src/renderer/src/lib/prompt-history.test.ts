@@ -2,7 +2,15 @@
 // and how a recalled one meets what is already typed.
 import { describe, it, expect } from 'vitest';
 import type { FeedBlockDto } from './feed';
-import { filterPrompts, ownWords, promptAge, promptsOf, recallInto } from './prompt-history';
+import {
+  RECALL_LABEL_MAX,
+  filterPrompts,
+  ownWords,
+  promptAge,
+  promptsOf,
+  recallInto,
+  recallLabelText,
+} from './prompt-history';
 
 let seq = 1;
 const block = (over: Partial<FeedBlockDto>): FeedBlockDto => ({
@@ -141,6 +149,27 @@ describe('recallInto — "use again" never costs what you typed', () => {
 
   it('recalling what is already there changes nothing', () => {
     expect(recallInto('run the tests', 'run the tests')).toBe('run the tests');
+  });
+});
+
+describe('recallLabelText — what the recall button says (#1715)', () => {
+  const emoji = String.fromCodePoint(0x1f600);
+
+  it('is one line, cut to the cap', () => {
+    expect(recallLabelText(`run${NL}  the tests`)).toBe('run the tests');
+    expect(recallLabelText('x'.repeat(RECALL_LABEL_MAX + 10))).toBe('x'.repeat(RECALL_LABEL_MAX));
+  });
+
+  it('never cuts an emoji in half where it straddles the cap', () => {
+    // 59 letters then an emoji: units 60 and 61, so a 60-unit slice split it
+    const prompt = 'a'.repeat(RECALL_LABEL_MAX - 1) + emoji + 'more';
+    const label = recallLabelText(prompt);
+    expect(label).toBe('a'.repeat(RECALL_LABEL_MAX - 1) + emoji);
+    expect(label.charCodeAt(label.length - 1)).not.toBe(0xd83d);
+  });
+
+  it('counts an emoji as one character', () => {
+    expect(recallLabelText(emoji.repeat(RECALL_LABEL_MAX + 5))).toBe(emoji.repeat(RECALL_LABEL_MAX));
   });
 });
 

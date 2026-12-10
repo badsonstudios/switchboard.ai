@@ -33,6 +33,7 @@ import type { ToolCategory } from '../../../shared/tool-taxonomy';
 import type { CliCommand } from '../../../shared/slash-commands';
 import type { EngineEvent } from '../../sessions/engine-events';
 import { asObject } from './acp-protocol';
+import { clipCodeUnits } from '../../../shared/clip-text';
 
 type Obj = Record<string, unknown>;
 
@@ -98,11 +99,12 @@ export function toolBlock(u: Obj, caps: { detail: number; summary: number; edit:
   const tool: NonNullable<DerivedBlock['tool']> = {
     name,
     category: categoryOfKind(u.kind),
-    summary: typeof primary === 'string' ? primary.slice(0, caps.summary) : '',
+    summary: typeof primary === 'string' ? clipCodeUnits(primary, caps.summary) : '',
   };
   if (caps.detail !== 0 && Object.keys(input).length > 0) {
     try {
-      tool.detail = JSON.stringify(input, null, 2)?.slice(0, caps.detail);
+      const json = JSON.stringify(input, null, 2);
+      tool.detail = json === undefined ? undefined : clipCodeUnits(json, caps.detail);
     } catch {
       /* an input that cannot be serialised shows no detail */
     }
@@ -113,8 +115,8 @@ export function toolBlock(u: Obj, caps: { detail: number; summary: number; edit:
     if (d?.type !== 'diff' || typeof d.path !== 'string') continue;
     tool.filePath = d.path;
     tool.editPath = d.path;
-    if (typeof d.oldText === 'string') tool.oldString = d.oldText.slice(0, caps.edit);
-    if (typeof d.newText === 'string') tool.newString = d.newText.slice(0, caps.edit);
+    if (typeof d.oldText === 'string') tool.oldString = clipCodeUnits(d.oldText, caps.edit);
+    if (typeof d.newText === 'string') tool.newString = clipCodeUnits(d.newText, caps.edit);
     break;
   }
   return {
@@ -170,7 +172,7 @@ export function toolResult(u: Obj, detailCap: number): BlockIntent | null {
   return {
     t: 'tool-result',
     toolUseId: id,
-    out: parts.join('\n').slice(0, detailCap),
+    out: clipCodeUnits(parts.join('\n'), detailCap),
     ...(u.status === 'failed' ? { failed: true as const } : {}),
   };
 }
@@ -277,7 +279,7 @@ export class AcpContent {
         derive: (caps) => [
           {
             t: 'block',
-            block: { kind: 'assistant', text: text.slice(0, caps.text), ts },
+            block: { kind: 'assistant', text: clipCodeUnits(text, caps.text), ts },
           },
         ],
       },
@@ -319,7 +321,7 @@ export class AcpContent {
             ? [
                 {
                   t: 'block',
-                  block: { kind, text: text.slice(0, caps.text), ts, ...srcId },
+                  block: { kind, text: clipCodeUnits(text, caps.text), ts, ...srcId },
                   index: 0,
                 },
               ]

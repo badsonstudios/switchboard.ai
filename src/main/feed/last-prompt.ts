@@ -28,6 +28,7 @@
 // LAZY: asked for when a hover has lasted long enough to mean it, never kept
 // up to date per message. A busy session pays nothing for a tooltip nobody is
 // looking at.
+import { clipCodeUnits } from '../../shared/clip-text';
 import { commandInvocation, isCommandPlumbing } from '../../shared/command-invocation';
 import { BLOCK_CAP, type FeedBlock } from './blocks';
 
@@ -120,7 +121,7 @@ export function lastPromptOf(blocks: readonly FeedBlock[], cap = BLOCK_CAP): Las
     }
     const cut = words.length > LAST_PROMPT_CAP;
     return {
-      text: cut ? words.slice(0, LAST_PROMPT_CAP).trimEnd() : words,
+      text: cut ? clipCodeUnits(words, LAST_PROMPT_CAP).trimEnd() : words,
       cut,
       attachmentOnly: false,
       ...(from ? { from } : {}),

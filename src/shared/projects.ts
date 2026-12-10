@@ -13,6 +13,8 @@
 // and means a session the AI moves into a worktree (#1616) lands under it with
 // nothing extra here.
 
+import { clipCodeUnits } from './clip-text';
+
 /** One entry of `git worktree list --porcelain` (main/git/worktree-list.ts). */
 export interface WorktreeInfo {
   /**
@@ -172,7 +174,7 @@ export function prefillPullRequest(opts: {
 }): { title: string; body: string } {
   const first = opts.sessions.find((s) => s.title.trim() !== '')?.title.trim();
   const words = opts.branch.replace(/^[^/]*\//, '').replace(/[-_]+/g, ' ').trim();
-  const title = (opts.purpose?.trim() || first || words || opts.branch).slice(0, PR_TITLE_MAX);
+  const title = clipCodeUnits(opts.purpose?.trim() || first || words || opts.branch, PR_TITLE_MAX);
   const lines = opts.sessions
     .filter((s) => s.title.trim() !== '' || s.taskLabel?.trim())
     .map((s) => {
@@ -180,7 +182,7 @@ export function prefillPullRequest(opts: {
       return label && label !== s.title.trim() ? `- ${s.title.trim()}: ${label}` : `- ${s.title.trim() || label}`;
     });
   const body = lines.length > 0 ? `${opts.sessionsHeading}\n\n${lines.join('\n')}\n` : '';
-  return { title, body: body.slice(0, PR_BODY_MAX) };
+  return { title, body: clipCodeUnits(body, PR_BODY_MAX) };
 }
 
 export interface PullRequestRequest {

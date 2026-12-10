@@ -17,6 +17,7 @@
 //
 // This is the pure half: which blocks are prompts, what each one is called in
 // the list, and how recalled text meets whatever is already typed.
+import { clipCodePoints } from '../../../shared/clip-text';
 import { commandInvocation, isCommandPlumbing } from '../../../shared/command-invocation';
 import type { FeedBlockDto } from './feed';
 
@@ -118,6 +119,18 @@ export function filterPrompts(prompts: readonly PromptEntry[], query: string): P
     const hay = p.text.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+}
+
+/** How many characters of a prompt the recall button's accessible name says. */
+export const RECALL_LABEL_MAX = 60;
+
+/**
+ * The prompt as the recall button's accessible name quotes it: one line, cut
+ * to `RECALL_LABEL_MAX` characters counted in code points, so an emoji at the
+ * cut is kept whole or left out, never read out as a broken character (#1715).
+ */
+export function recallLabelText(text: string): string {
+  return clipCodePoints(text.replace(/\s+/g, ' '), RECALL_LABEL_MAX);
 }
 
 /**

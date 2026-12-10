@@ -49,6 +49,7 @@ import type { GitWriteResult } from '../git/git-write';
 import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
 import type { Logger } from '../log/logger';
 import { errorText } from '../../shared/error-text';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { createPr, prsForBranch, type GhFailure, type GhRunner } from './gh-cli';
 import { forgetWorktree } from './worktree-jobs';
 import { findLinks, isLink, linkDir, removeWorktreeFolder } from './worktree-links';
@@ -127,7 +128,7 @@ function ghCode(f: GhFailure): 'gh-missing' | 'gh-auth' | 'gh-failed' {
 const refused = <C extends FinishRefusal>(code: C, detail?: string, files?: string[]) => ({
   kind: 'refused' as const,
   code,
-  ...(detail ? { detail: detail.slice(0, 400) } : {}),
+  ...(detail ? { detail: clipCodeUnits(detail, 400) } : {}),
   ...(files ? { files: files.slice(0, FILES_MAX) } : {}),
 });
 
@@ -422,7 +423,7 @@ export class WorktreeFinisher {
         kind: 'removed',
         branchDeleted,
         ...(wt.branch && !branchDeleted ? { branchKept: wt.branch } : {}),
-        ...(detail ? { detail: detail.slice(0, 400) } : {}),
+        ...(detail ? { detail: clipCodeUnits(detail, 400) } : {}),
       };
     });
   }

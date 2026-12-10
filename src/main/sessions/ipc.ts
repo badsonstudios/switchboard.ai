@@ -42,6 +42,7 @@
 // answer. The steps AFTER a successful spawn are left as they are: by then the
 // session is live, and answering `null` would strand it.
 import { errorText } from '../../shared/error-text';
+import { clipCodeUnits } from '../../shared/clip-text';
 import { BrowserWindow, dialog } from 'electron';
 import fs from 'fs';
 import { SessionManager, SessionRecord } from './session-manager';
@@ -4413,7 +4414,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // persisted store, where every reader downstream had to defend against it.
     // The guard belongs on both sides of the boundary anyway: the rail's is
     // what makes the field behave, this is what makes `''` impossible.
-    const clean = title.trim().slice(0, 120);
+    const clean = clipCodeUnits(title.trim(), 120);
     if (!clean) return;
     const prior = deps.persist.list().find((s) => s.id === cardId);
     if (prior) deps.persist.upsert({ ...prior, identity: { ...prior.identity, title: clean } });

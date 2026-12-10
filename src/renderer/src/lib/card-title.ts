@@ -1,3 +1,5 @@
+import { clipCodePoints } from '../../../shared/clip-text';
+
 // The name a session card goes by — on its tab, in its announcer, in the rail
 // (#250). It was also the card header's name until #905 left that to the tab,
 // and is again since #1405, which also put it in the message box.
@@ -45,6 +47,7 @@ export const COMPOSER_NAME_MAX = 40;
  * points, so a name is never cut through the middle of an emoji.
  */
 export function composerName(name: string, max = COMPOSER_NAME_MAX): string {
-  const chars = Array.from(name.trim());
-  return chars.length > max ? chars.slice(0, max - 1).join('').trimEnd() + '…' : chars.join('');
+  const trimmed = name.trim();
+  if (clipCodePoints(trimmed, max) === trimmed) return trimmed;
+  return clipCodePoints(trimmed, max - 1).trimEnd() + '…';
 }
