@@ -13,7 +13,14 @@
 >
 > **Wave 1, dispatched 17:28 UTC:** #1751 → `orch-1` → `feature/1751-question-panel-short-pane` · #1764 → `orch-2` → `feature/1764-background-not-finished` · #1681 + #1737 + #1701 → `orch-3` → `feature/1681-1737-1701-flakes`. **Waiting:** #1757 · #1761 · #1748 · #1746 (after #1761) · #1715 (after Dan's yes). Handoffs: `C:\Projects\Switchboard.ai\.claude\work_files\orchestrator\<issue>.md` (`1681-1737-1701.md` for the trio); the issue texts as dispatched are beside them as `<issue>-issue.md`.
 >
-> **Usage at dispatch:** 5-hour window 5% (resets 21:10 UTC), weekly 12% (resets 2026-12-16 01:00 UTC). The watcher (`usage.sh --wait-above 75 85 900`) is running.
+> **Usage at dispatch:** 5-hour window 5% (resets 21:10 UTC), weekly 12% (resets 2026-12-16 01:00 UTC). The watcher (`usage.sh --wait-above 75 85 900`) is running. **At 18:55 UTC:** 26% and 16%; three workers measured about 14% of the window per hour together, well under the skill's 12% per worker.
+>
+> **#1715 approved by Dan (2026-12-10):** *"Yep, these all sound fine. Go ahead and work on them."* Its `needs-discussion` label is off; it waits for a free worktree.
+>
+> **Merged:**
+> - **#1681 + #1737 + #1701** (`d06706ca`, PR #1769, 18:55 UTC, CI green first run; all three issues closed). **#1681:** with `claude` 2.1.322 or newer on PATH the app writes hooks in exec form (`command` is `node`, the rest in `args`); the test fake read only `command`, ran `node` alone and sent nothing. CI has no `claude`, so it got the one-line form. The fake now reads both (`fake-stream-hook.ts`, 8 tests). Test code only. **#1737:** a test bug; the palette decides greyed rows once, at open (by design, every command), and the spec opened it before the second session was in the list. It now waits for two idle rows. **#1701:** a real app bug; two `git worktree add` runs in one repository can read each other's half-made files (reproduced on Linux git 2.43, 1 in 480 pairs). `WorktreeJobs` now runs worktree add and remove one at a time per repository; user-visible, so it has a CHANGELOG entry and a dogfood row. Local gate: unit 17143 passed and 2 timed out under load (`worktree-jobs.test.ts`, 20 of 20 alone, twice), e2e 616 passed, 0 failed. Handoff `1681-1737-1701.md`. **Filed from it: #1770** (finishing a worktree removes it outside the new queue · the app checks the real `claude` version during e2e · slow remote-fetch tests).
+>
+> **Wave 2:** #1761 → `orch-3` → `feature/1761-sessions-header-token-label`, dispatched 18:58 UTC. **Still running from wave 1:** #1751 (`orch-1`), #1764 (`orch-2`). **Waiting:** #1757 · #1748 · #1715 · #1746 (after #1761).
 
 > # ✅ RELEASED: 0.8.147 (tag `v0.8.147` on `bbd7ed9f`, PR #1766, published 2026-12-10 17:01Z). The orchestration run of 2026-12-10 ENDED with all eleven tickets merged. Nothing is running
 >
