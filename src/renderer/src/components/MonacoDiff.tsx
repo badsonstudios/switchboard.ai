@@ -197,8 +197,20 @@ export function MonacoDiff(props: {
    * Told when the file was NOT loaded — too large or not text — and the notice
    * is showing instead of the editor, or `null` when a real diff is (#1655). The
    * all-changes panel uses it to shrink a 140 px editor box to one line.
+   *
+   * `path` is the file that answered (#1757), from the load itself, so a host
+   * does not have to trust that its own idea of the selection is the same one.
    */
-  onSkipped?: (skip: DiffSkip | null) => void;
+  onSkipped?: (skip: DiffSkip | null, path: string) => void;
+  /**
+   * Bump to load the SAME file again (#1757). A counter, for the reason
+   * `DiffPane`'s `refreshes` is one: two asks in a row must both land.
+   *
+   * The host decides when. `DiffPane` bumps it only while a notice is showing —
+   * "could not be read" outlives the lock that caused it otherwise — because a
+   * reload of a drawn diff swaps both models and drops the reader at the top.
+   */
+  reload?: number;
   /**
    * Fold hunks that change only comments (issue 1652). Its own prop rather than
    * a fourth field of `viewOptions`, because the all-changes stack draws THIS
@@ -227,6 +239,7 @@ export function MonacoDiff(props: {
   // than an object identity that changes on every parent render.
   const left = source.kind === 'commit' ? source.left : null;
   const right = source.kind === 'commit' ? source.right : null;
+  const reload = props.reload ?? 0;
   /**
    * Why the selected file is not drawn, or `null` when it is (#1655).
    *
@@ -704,13 +717,13 @@ export function MonacoDiff(props: {
         rememberDiffPlace(placeKey, { selected, line: 1 });
         setLoaded(null);
         setSkipped({ path: selected, skip: v.skipped });
-        onSkipped.current?.(v.skipped);
+        onSkipped.current?.(v.skipped, selected);
         findSurfaceChanged();
         return;
       }
       skippedNow.current = false;
       setSkipped(null);
-      onSkipped.current?.(null);
+      onSkipped.current?.(null, selected);
       // Same language on both sides — they are two versions of one file, and a
       // mismatch would colour the "before" pane differently from the "after".
       // Unknown extensions come back `plaintext`, which is what the pane did
@@ -756,7 +769,9 @@ export function MonacoDiff(props: {
     return () => {
       cancelled = true;
     };
-  }, [selected, folder, placeKey, left, right]);
+    // `reload` is read nowhere in the body: it is here so that a bump runs the
+    // load again for the same file (#1757)
+  }, [selected, folder, placeKey, left, right, reload]);
 
   /**
    * Record where the reader is, for the next mount (#562).

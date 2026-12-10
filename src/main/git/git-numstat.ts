@@ -96,7 +96,25 @@ export interface FileStats {
  *   `log --shortstat` these are load-bearing here and the caller pays the #776
  *   config guard.
  */
-export function numstatArgs(side: 'unstaged' | 'staged' | { left: string; right: string }): string[] {
+export function numstatArgs(
+  side: 'unstaged' | 'staged' | { left: string; right: string },
+  /**
+   * Count ONLY these paths, relative to the folder as `status` reports them
+   * (#1757). Empty means everything.
+   *
+   * For the read that is retried without a file that would not open: one locked
+   * file otherwise fails the whole read (`error: open("notes.txt"): Permission
+   * denied`, `fatal: cannot hash notes.txt`, exit 128, measured on Windows), and
+   * every row loses its numbers.
+   *
+   * ⚠️ **A LIST OF THE FILES TO KEEP, NOT A `:(exclude)` OF THE ONE TO DROP.**
+   * The guard passes `--literal-pathspecs` on every invocation, and that turns
+   * pathspec magic off along with globbing: measured, `-- . ':(exclude,literal)
+   * notes.txt'` under it still hashes `notes.txt` and fails the same way. Plain
+   * paths are what a literal pathspec is for, so `file[1].txt` stays one file.
+   */
+  only: readonly string[] = []
+): string[] {
   return [
     'diff',
     ...(side === 'staged' ? ['--cached'] : []),
@@ -113,7 +131,30 @@ export function numstatArgs(side: 'unstaged' | 'staged' | { left: string; right:
     // commit, which is the case that otherwise shows an empty diff with no
     // explanation.
     ...(typeof side === 'object' ? [side.left, side.right] : []),
+    ...(only.length > 0 ? ['--', ...only] : []),
   ];
+}
+
+/**
+ * Paths in runs whose combined length stays under `budget`. A single path
+ * longer than the budget goes alone rather than being dropped.
+ */
+export function pathspecBatches(paths: readonly string[], budget: number): string[][] {
+  const batches: string[][] = [];
+  let current: string[] = [];
+  let used = 0;
+  for (const p of paths) {
+    const cost = p.length + 3; // a separating space, and quotes if it has one
+    if (current.length > 0 && used + cost > budget) {
+      batches.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(p);
+    used += cost;
+  }
+  if (current.length > 0) batches.push(current);
+  return batches;
 }
 
 /**

@@ -168,6 +168,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   **Deny** fixed along its bottom instead of hidden.
   In a pane too short even for that, the session area scrolls instead of
   cutting the buttons off.
+- **A file that could not be read comes back with one click.** In Changes,
+  once a locked file is free again, clicking it again (or pressing ⟲) now
+  shows its diff. Before, the "could not be read" line stayed until you
+  clicked another file and came back. Clicking a file that already shows a
+  diff still does nothing, so you keep your place.
+- **One locked file no longer blanks every line count in Changes.** While a
+  changed file was locked by another program, or not readable by you, every
+  row lost its added and removed line counts. Now only that file has none.
+- **The document viewer cannot get stuck on a named pipe.** On Linux and
+  macOS, a link or picture in a document that pointed at a named pipe could
+  leave one of the app's background workers waiting forever. switchboard now
+  checks what the thing is before it opens it, the way the Changes tab has
+  since 0.8.147, and says "That's a folder (or a pipe or device), not a file."
 
 ### Internal
 

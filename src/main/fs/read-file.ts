@@ -12,8 +12,8 @@
 //     synchronous read off a network share stalls all of it. `sessions:
 //     isDirectory` stats synchronously and gets away with it because a stat is
 //     bounded — bytes are not.
-import { promises as fsp } from 'fs';
 import { MAX_FILE_READ_BYTES, FileReadResult, FileTextEncoding } from '../../shared/ipc/fs';
+import { fsErrorCode, openRegularFile } from './open-regular-file';
 
 /**
  * How much of the front of a file decides "is this text?" (P2-E16-02).
@@ -116,11 +116,6 @@ export function decodeText(bytes: Uint8Array, encoding: FileTextEncoding): strin
   return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
 }
 
-/** Thrown-shaped errors from `fs` carry a string `code`. */
-function errorCode(err: unknown): string | undefined {
-  return typeof err === 'object' && err !== null && 'code' in err ? String(err.code) : undefined;
-}
-
 /**
  * Read at most `cap` bytes of `file` as UTF-8.
  *
@@ -143,25 +138,28 @@ function errorCode(err: unknown): string | undefined {
  * platform-specific mechanism against an attacker who has a simpler path is not
  * a trade worth making. The threat this scope defends against is a document
  * that steers the viewer, not a local race.
+ *
+ * ⚠️ **A PIPE, SOCKET OR DEVICE IS NEVER OPENED (#1757).** This used to open
+ * with a plain `'r'` and check `isFile()` only on the handle, and on Linux and
+ * macOS a plain open of a named pipe waits for a writer: one of libuv's four
+ * pool threads, parked by a link in a document. `openRegularFile` stats the
+ * path first and refuses it without an open — the helper the diff has used
+ * since #1744, shared rather than copied. The handle's own stat still decides
+ * what is read.
  */
 export async function readCappedText(
   file: string,
   cap: number = MAX_FILE_READ_BYTES
 ): Promise<FileReadResult> {
-  let handle;
-  try {
-    handle = await fsp.open(file, 'r');
-  } catch (err) {
-    const code = errorCode(err);
-    if (code === 'ENOENT') return { ok: false, reason: 'not-found' };
-    // EISDIR is POSIX's answer to opening a directory for reading; Windows
-    // opens it and fails at the stat, which the branch below catches.
-    if (code === 'EISDIR') return { ok: false, reason: 'not-a-file' };
-    return { ok: false, reason: 'unreadable' };
+  const opened = await openRegularFile(file);
+  if (!opened.ok) {
+    // a folder and a pipe are both "not a file" to a reader of documents
+    if (opened.refusal === 'missing') return { ok: false, reason: 'not-found' };
+    if (opened.refusal === 'unreadable') return { ok: false, reason: 'unreadable' };
+    return { ok: false, reason: 'not-a-file' };
   }
+  const { handle, stat } = opened;
   try {
-    const stat = await handle.stat();
-    if (!stat.isFile()) return { ok: false, reason: 'not-a-file' };
     const size = stat.size;
     const want = Math.min(size, Math.max(cap, 0));
     const buffer = Buffer.allocUnsafe(want);
@@ -207,7 +205,7 @@ export async function readCappedText(
       bytes: filled,
     };
   } catch (err) {
-    const code = errorCode(err);
+    const code = fsErrorCode(err);
     if (code === 'EISDIR') return { ok: false, reason: 'not-a-file' };
     return { ok: false, reason: 'unreadable' };
   } finally {

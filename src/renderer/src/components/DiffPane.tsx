@@ -80,6 +80,25 @@ export function DiffPane(props: {
    * this is the whole of the manual refresh story.
    */
   const [refreshes, setRefreshes] = useState(0);
+  /**
+   * The file whose diff is a one-line notice rather than a diff, as the editor
+   * last reported it, or `null` (#1757).
+   *
+   * ⚠️ **A CLICK ON THE SELECTED ROW RELOADS ONLY THIS.** It used to reload
+   * nothing — `setSelected` to the same path is no change, so the load effect
+   * never ran — and a file that was locked when it was clicked kept saying
+   * "could not be read" after the lock went, until another file was clicked
+   * and then this one. A notice has no scroll position to lose, so reloading
+   * it costs nothing; a drawn diff is left alone, because reloading it swaps
+   * both models and puts the reader back at the top.
+   */
+  const [noticeFor, setNoticeFor] = useState<string | null>(null);
+  /** bumped to make the editor load the selected file again — see `noticeFor` */
+  const [reloads, setReloads] = useState(0);
+  const select = (path: string): void => {
+    if (path === selected && path === noticeFor) setReloads((n) => n + 1);
+    setSelected(path);
+  };
 
   /**
    * Files whose whole change is comments (issue 1652), for the list's tag.
@@ -219,10 +238,14 @@ export function DiffPane(props: {
         folder={props.folder}
         status={status}
         selected={selected}
-        onSelect={setSelected}
+        onSelect={select}
         attributionCardId={props.attributionCardId}
         cardId={props.cardId}
-        onRefresh={() => setRefreshes((n) => n + 1)}
+        onRefresh={() => {
+          setRefreshes((n) => n + 1);
+          // ⟲ re-reads git status; a notice on screen is read again with it (#1757)
+          if (selected !== null && selected === noticeFor) setReloads((n) => n + 1);
+        }}
         commentOnly={commentOnly}
       />
       <div style={{ flex: 1, minInlineSize: 0, display: 'flex', flexDirection: 'column' }}>
@@ -311,6 +334,8 @@ export function DiffPane(props: {
             cardId={props.cardId}
             placeKey={props.cardId}
             onLayout={setBody}
+            reload={reloads}
+            onSkipped={(skip, path) => setNoticeFor(skip ? path : null)}
           />
         </div>
       </div>

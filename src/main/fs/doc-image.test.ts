@@ -4,9 +4,10 @@
 // answers is the one thing `img-src` allows beyond our own origin, so what it
 // REFUSES is the deliverable. Real files under tracked temp directories and the
 // real `ReadScope` — the guard under test is the composition, not a mock of it.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import { createLogger, LogSink } from '../log/logger';
 import { tempDir } from '../../test-temp-dirs';
 import { DOC_IMAGE_SCHEME, docImageUrl } from '../../shared/doc-image';
@@ -15,6 +16,7 @@ import {
   answerDocImage,
   docImageStatus,
   isNetworkPath,
+  readWholeFile,
   registerDocImageProtocol,
 } from './doc-image';
 import { ReadScope } from './read-scope';
@@ -185,6 +187,55 @@ describe('answerDocImage', () => {
       ok: false,
       reason: 'invalid-path',
     });
+  });
+
+  // #1757: the read opened with a plain 'r', and on Linux or macOS a plain open
+  // of a named pipe waits for a writer. A document's picture link can name one.
+  it.runIf(process.platform !== 'win32')(
+    'refuses a named pipe with a picture’s name, at once and without opening it (POSIX)',
+    async () => {
+      const { root, scope } = fixture();
+      const fifo = path.join(root, 'img', 'pipe.png');
+      execFileSync('mkfifo', [fifo]);
+      const opened = vi.spyOn(fs.promises, 'open');
+      try {
+        expect(await answerDocImage(docImageUrl(fifo), { scope, log })).toEqual({
+          ok: false,
+          reason: 'not-a-file',
+        });
+        expect(opened).not.toHaveBeenCalled();
+      } finally {
+        opened.mockRestore();
+      }
+    },
+    10_000
+  );
+});
+
+describe('readWholeFile (#1757)', () => {
+  it('reads a picture whole, and refuses a folder and a missing file', async () => {
+    const { root } = fixture();
+    const whole = await readWholeFile(path.join(root, 'img', 'shot.png'), 1024);
+    expect(whole.ok && whole.body.equals(PNG)).toBe(true);
+    expect(await readWholeFile(path.join(root, 'img'), 1024)).toEqual({ ok: false, reason: 'not-a-file' });
+    expect(await readWholeFile(path.join(root, 'gone.png'), 1024)).toEqual({ ok: false, reason: 'not-found' });
+  });
+
+  it('a file another program has locked is unreadable', async () => {
+    const { root } = fixture();
+    const p = path.join(root, 'img', 'shot.png');
+    const real = fs.promises.open.bind(fs.promises);
+    const spy = vi.spyOn(fs.promises, 'open').mockImplementation(((file: fs.PathLike, ...rest: never[]) => {
+      if (String(file) === p) {
+        return Promise.reject(Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }));
+      }
+      return real(file, ...rest);
+    }) as typeof fs.promises.open);
+    try {
+      expect(await readWholeFile(p, 1024)).toEqual({ ok: false, reason: 'unreadable' });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

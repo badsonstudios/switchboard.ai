@@ -95,6 +95,10 @@ than a zero:
 - **An untracked file.** Git doesn't compare a file it has never seen, so there is
   nothing to count. `+0 −0` would read as "this new file is empty".
 - **A binary file** — an image, a PDF. The row says **binary** instead.
+- **A file that can't be read right now** — another program has it locked, or
+  you aren't allowed to read it (see [A file that can't be read](#a-file-that-cant-be-read-says-so)).
+  That one file has no numbers until it can be read again; every other row
+  keeps its own.
 
 When anything is uncounted, the top bar says **(some uncounted)** rather than
 implying a total it can't know.
@@ -572,9 +576,10 @@ one of those in the Changes tab and you get one line instead of a diff:
 - *"This file could not be read, so it is not shown here. Another program may
   have it locked, or you may not have permission to open it"*
 
-Close the program that's holding it (or fix the permission), click another
-file, then click this one again: the diff comes back. (Clicking the same file
-twice in a row doesn't reload it.) There's no **Open externally** button on this line,
+Close the program that's holding it (or fix the permission), then click the
+file again, or press **⟲** at the top of the list: the diff comes back. Clicking
+a file that is already showing a diff does nothing, so it never jumps you back
+to the top. There's no **Open externally** button on this line,
 because the file is either already open in the program holding it or closed to
 every program.
 

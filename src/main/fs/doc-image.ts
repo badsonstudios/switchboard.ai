@@ -35,6 +35,7 @@ import { isFeedPictureUrl } from '../../shared/feed-picture';
 import type { FileReadRefusal } from '../../shared/ipc/fs';
 import path from 'path';
 import { isWithinRoot } from './read-scope';
+import { fsErrorCode, openRegularFile } from './open-regular-file';
 import type { ReadScope } from './read-scope';
 
 /** Why a picture was not served. A read's reasons, plus the two of our own. */
@@ -65,11 +66,6 @@ export interface DocImageDeps {
   feed?: (url: unknown) => DocImageAnswer;
 }
 
-/** Thrown-shaped errors from `fs` carry a string `code`. */
-function errorCode(err: unknown): string | undefined {
-  return typeof err === 'object' && err !== null && 'code' in err ? String(err.code) : undefined;
-}
-
 /** A caller-supplied string, made safe to put in a log line. */
 const clip = (v: unknown): string => (typeof v === 'string' ? v : String(v)).slice(0, 200);
 
@@ -95,20 +91,21 @@ export type WholeFile =
  *
  * From the OPEN HANDLE, for `read-file.ts`'s reason: one lookup, described and
  * read, with no gap for the file to become something else.
+ *
+ * ⚠️ **A PIPE, SOCKET OR DEVICE IS NEVER OPENED (#1757)**: `openRegularFile`
+ * refuses it from the path's stat, for `read-file.ts`'s reason — a plain open of
+ * a named pipe on Linux or macOS waits for a writer and parks a pool thread, and
+ * a document's picture link can name one.
  */
 export async function readWholeFile(real: string, cap: number): Promise<WholeFile> {
-  let handle;
-  try {
-    handle = await fsp.open(real, 'r');
-  } catch (err) {
-    const code = errorCode(err);
-    if (code === 'ENOENT') return { ok: false, reason: 'not-found' };
-    if (code === 'EISDIR') return { ok: false, reason: 'not-a-file' };
-    return { ok: false, reason: 'unreadable' };
+  const opened = await openRegularFile(real);
+  if (!opened.ok) {
+    if (opened.refusal === 'missing') return { ok: false, reason: 'not-found' };
+    if (opened.refusal === 'unreadable') return { ok: false, reason: 'unreadable' };
+    return { ok: false, reason: 'not-a-file' };
   }
+  const { handle, stat } = opened;
   try {
-    const stat = await handle.stat();
-    if (!stat.isFile()) return { ok: false, reason: 'not-a-file' };
     // Refused BEFORE a byte is read — the cap exists so that a huge file costs
     // a log line rather than a buffer.
     if (stat.size > cap) return { ok: false, reason: 'too-large' };
@@ -121,7 +118,7 @@ export async function readWholeFile(real: string, cap: number): Promise<WholeFil
     }
     return { ok: true, body: body.subarray(0, filled) };
   } catch (err) {
-    return { ok: false, reason: errorCode(err) === 'EISDIR' ? 'not-a-file' : 'unreadable' };
+    return { ok: false, reason: fsErrorCode(err) === 'EISDIR' ? 'not-a-file' : 'unreadable' };
   } finally {
     await handle.close().catch(() => {});
   }
@@ -199,7 +196,7 @@ async function answerPage(
     if (!stat.isFile()) return refuse('not-a-file', real);
     if (stat.size > MAX_PAGE_BYTES) return refuse('too-large', real);
   } catch (err) {
-    return refuse(errorCode(err) === 'ENOENT' ? 'not-found' : 'unreadable', real);
+    return refuse(fsErrorCode(err) === 'ENOENT' ? 'not-found' : 'unreadable', real);
   }
   const png = await deps.page(real);
   if (!png || png.length === 0) return refuse('unreadable', real);

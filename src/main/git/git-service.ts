@@ -61,6 +61,7 @@ import {
   looksBinary,
 } from '../../shared/file-versions';
 import { SNIFF_BYTES } from '../fs/read-file';
+import { openRegularFile } from '../fs/open-regular-file';
 import {
   NETWORK_BUDGET_MS,
   backgroundFetchEnv,
@@ -73,7 +74,14 @@ import {
   pushArgs,
   refusedBranch,
 } from './git-remote';
-import { type FileStats, mergeNumstats, numstatArgs, parseNumstat } from './git-numstat';
+import {
+  type FileStats,
+  type NumStat,
+  mergeNumstats,
+  numstatArgs,
+  parseNumstat,
+  pathspecBatches,
+} from './git-numstat';
 import {
   type CommitFile,
   mergeCommitFiles,
@@ -374,6 +382,49 @@ export const WORKTREE_BUDGET_MS = 180_000;
  * be something a caller could write into.
  */
 const EMPTY_NUMSTATS: ReadonlyMap<string, never> = new Map<string, never>();
+
+/** How many changed files `unstagedStatsAroundUnreadable` tries to open at once (#1757). */
+const UNREADABLE_PROBE_BATCH = 16;
+
+/**
+ * How many characters of paths one retried `--numstat` names (#1757).
+ *
+ * Windows caps a whole command line at 32 767 characters, and the line also
+ * carries git's own path, the guard's `core.hooksPath` and the flags. Half the
+ * cap leaves room for all of that, and for the quoting a path with a space gets.
+ */
+const NUMSTAT_PATHSPEC_CHARS = 16_000;
+
+/**
+ * Would git be able to read this working file? `openRegularFile`'s answer: a
+ * file that is gone or a folder where it was is fine (git does not open what
+ * is not a file); a locked or denied file, or a pipe, is not.
+ *
+ * - A SYMLINK is fine whatever it points at: git hashes the link itself and
+ *   never opens its target, so a link to a locked file, a pipe or nothing must
+ *   not cost its numbers (found in review).
+ * - ONE BYTE IS READ, not just the open: a byte-range lock on Windows lets the
+ *   open succeed and fails git's read, and the `workingTreeSide` note names that
+ *   case. A lock that starts further into the file is not caught; that file's
+ *   numbers, and the others', are lost as before.
+ */
+async function wouldOpen(file: string): Promise<boolean> {
+  try {
+    if ((await fs.promises.lstat(file)).isSymbolicLink()) return true;
+  } catch {
+    // gone, or not even statable: `openRegularFile` below says which
+  }
+  const opened = await openRegularFile(file);
+  if (!opened.ok) return opened.refusal === 'missing' || opened.refusal === 'directory';
+  try {
+    await opened.handle.read(Buffer.alloc(1), 0, 1, 0);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await opened.handle.close().catch(() => undefined);
+  }
+}
 
 /** How much output one git invocation may produce before it is killed. */
 const MAX_GIT_OUTPUT = 32 * 1024 * 1024;
@@ -1261,6 +1312,7 @@ export class GitService {
     }
 
     const status: GitStatus = { isRepo: true, files: [] };
+    let statsReads: { unstaged: GitRun; staged: GitRun; deadline: number } | null = null;
     if (withStats) {
       // ⚠️ **THE SAME `guard.env` THE STATUS READ USED.** `--numstat` diffs the
       // WORKING TREE, so unlike `log --shortstat` it really does run a
@@ -1287,13 +1339,9 @@ export class GitService {
         this.run(folder, numstatArgs('unstaged'), left(), guard.env),
         this.run(folder, numstatArgs('staged'), left(), guard.env),
       ]);
-      // `EMPTY_NUMSTATS` rather than `new Map()` inline: a bare `new Map()` is
-      // `Map<any, any>` to the linter, and silencing that with a cast would be a
-      // cast on the exact value whose emptiness means "the read failed".
-      status.stats = mergeNumstats(
-        unstaged.ok ? parseNumstat(unstaged.out) : EMPTY_NUMSTATS,
-        staged.ok ? parseNumstat(staged.out) : EMPTY_NUMSTATS
-      );
+      // Merged AFTER the file list is parsed: a failed unstaged read is retried
+      // around the files that would not open, and those come from the list.
+      statsReads = { unstaged, staged, deadline: statsDeadline };
     }
     for (const line of r.out.split('\n')) {
       if (line.startsWith('# branch.head ')) {
@@ -1353,7 +1401,84 @@ export class GitService {
         status.files.push({ path: line.slice(2), xy: '??', staged: false, unstaged: true, untracked: true });
       }
     }
+    if (statsReads) {
+      const { unstaged, staged, deadline: statsDeadline } = statsReads;
+      // `EMPTY_NUMSTATS` rather than `new Map()` inline: a bare `new Map()` is
+      // `Map<any, any>` to the linter, and silencing that with a cast would be a
+      // cast on the exact value whose emptiness means "the read failed".
+      //
+      // ⚠️ **ONE FILE THAT WOULD NOT OPEN COSTS ITS OWN NUMBERS, NOT THE REPO'S
+      // (#1757).** Only the UNSTAGED read opens working files — `--cached`
+      // compares the index with HEAD — and only a git that ran and refused
+      // (`failed`) is worth a second try: a timeout would time out again, and an
+      // oversized answer would be oversized again.
+      const unstagedStats = unstaged.ok
+        ? parseNumstat(unstaged.out)
+        : unstaged.failure === 'failed'
+          ? await this.unstagedStatsAroundUnreadable(folder, status.files, statsDeadline, guard.env)
+          : EMPTY_NUMSTATS;
+      status.stats = mergeNumstats(unstagedStats, staged.ok ? parseNumstat(staged.out) : EMPTY_NUMSTATS);
+    }
     return status;
+  }
+
+  /**
+   * The unstaged `+/−` for every changed file EXCEPT the ones that would not
+   * open (#1757), after the whole-repository read failed.
+   *
+   * Measured on Windows: with one changed file held open by another program
+   * (share mode None), `git diff --numstat` exits 128 (`error: open("notes.txt"):
+   * Permission denied`, `fatal: cannot hash notes.txt`) and every row lost its
+   * numbers until the lock went. The same read with the other files named as
+   * pathspecs succeeds.
+   *
+   * WHICH FILES, decided by opening them, not by reading git's stderr: git's
+   * messages are translated on a machine with another language set, and the
+   * stderr names only the FIRST file it choked on. The open is
+   * `openRegularFile`'s — a pipe where a file was is never opened (#1744) —
+   * and only "it is there and would not open" and "not a regular file" are
+   * left out. A deleted file is kept: git does not open what is not there.
+   *
+   * Nothing is retried when every file opens: the read failed for some other
+   * reason (a damaged object, say), and running it again would fail again.
+   * The answer is then empty, as it always was.
+   *
+   * The paths are named in batches that keep the command line well inside
+   * Windows' 32 767 characters, run one after another inside what is left of
+   * the stats budget. A batch that fails costs its own files' numbers.
+   */
+  private async unstagedStatsAroundUnreadable(
+    folder: string,
+    files: readonly GitFileStatus[],
+    deadline: number,
+    env: NodeJS.ProcessEnv
+  ): Promise<ReadonlyMap<string, NumStat>> {
+    // untracked files are not in `git diff`, and a `../` path is outside the
+    // folder, which `--relative` already leaves out of the read
+    const candidates = files
+      .filter((f) => f.unstaged && !f.untracked && !f.path.startsWith('../'))
+      .map((f) => f.path);
+    const keep: string[] = [];
+    let leftOut = 0;
+    for (let i = 0; i < candidates.length; i += UNREADABLE_PROBE_BATCH) {
+      if (Date.now() >= deadline) return EMPTY_NUMSTATS;
+      const batch = candidates.slice(i, i + UNREADABLE_PROBE_BATCH);
+      const opens = await Promise.all(batch.map((p) => wouldOpen(path.join(folder, p))));
+      batch.forEach((p, j) => {
+        if (opens[j]) keep.push(p);
+        else leftOut += 1;
+      });
+    }
+    if (leftOut === 0 || keep.length === 0) return EMPTY_NUMSTATS;
+    const counted = new Map<string, NumStat>();
+    for (const chunk of pathspecBatches(keep, NUMSTAT_PATHSPEC_CHARS)) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      const r = await this.run(folder, numstatArgs('unstaged', chunk), remaining, env);
+      if (!r.ok) continue;
+      for (const [p, n] of parseNumstat(r.out)) counted.set(p, n);
+    }
+    return counted;
   }
 
   /**
@@ -2171,63 +2296,28 @@ function toGitPath(p: string): string {
  * stat says so; `EISDIR` is kept for any platform that refuses the open
  * instead). Every other failure is `unreadable`, which the diff says in one line.
  *
- * ⚠️ **A PIPE, SOCKET OR DEVICE IS NEVER OPENED (#1744).** On Linux and macOS a
- * plain read-only open of a FIFO waits for a writer, which parks one of libuv's
- * four pool threads until one appears, and opening some devices does something
- * (a serial line's control signals change). So the path is statted FIRST and
- * anything that is not a regular file or a directory is answered `not-a-file`
- * without an open. The open is still non-blocking, for the thing swapped in
- * between that stat and the open: `O_NONBLOCK` makes a FIFO's open return at
- * once, the handle's own stat then refuses it, and `O_NOCTTY` keeps a terminal
- * from becoming the app's controlling terminal. On a regular file neither flag
- * changes anything, and Windows has neither (both are `undefined` there, so the
- * flags are plain read-only). Opening a socket fails with `ENXIO`, which is the
- * same "not a file" answer.
+ * ⚠️ **A PIPE, SOCKET OR DEVICE IS NEVER OPENED (#1744).** `openRegularFile`
+ * (`fs/open-regular-file.ts`, moved there in #1757 so the document viewer asks
+ * the same question) stats the path first and refuses anything that is not a
+ * regular file without opening it; its header has the whole argument. A
+ * directory where the file was is a deletion here, as it always answered.
  */
-const WORKING_TREE_OPEN_FLAGS =
-  fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) | (fs.constants.O_NOCTTY ?? 0);
-
-/** The codes that mean "there is no file here", as opposed to "it would not open". */
-const GONE_CODES: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR', 'EISDIR']);
-
-function fsCode(err: unknown): string | undefined {
-  return typeof err === 'object' && err !== null && 'code' in err ? String(err.code) : undefined;
-}
-
-/** A failed stat or open, as a diff side: gone, not a file, or unreadable. */
-function failedSide(err: unknown): DiffSide {
-  const code = fsCode(err);
-  if (code !== undefined && GONE_CODES.has(code)) return { kind: 'absent' };
-  if (code === 'ENXIO') return { kind: 'unreadable', reason: 'not-a-file' };
-  return { kind: 'unreadable', reason: 'unreadable' };
-}
-
-/** What the stat of a path that exists says the side is, or null for a file. */
-function notAFileSide(stat: fs.Stats): DiffSide | null {
-  // a directory where the file was: the file is gone, as it always answered
-  if (stat.isDirectory()) return { kind: 'absent' };
-  // a pipe, socket or device: never read, and never called a deletion
-  if (!stat.isFile()) return { kind: 'unreadable', reason: 'not-a-file' };
-  return null;
-}
-
 async function workingTreeSide(file: string): Promise<DiffSide> {
-  try {
-    const early = notAFileSide(await fs.promises.stat(file));
-    if (early) return early;
-  } catch (err) {
-    return failedSide(err);
+  const opened = await openRegularFile(file);
+  if (!opened.ok) {
+    switch (opened.refusal) {
+      case 'missing':
+      case 'directory':
+        return { kind: 'absent' };
+      case 'not-a-file':
+        // a pipe, socket or device: never read, and never called a deletion
+        return { kind: 'unreadable', reason: 'not-a-file' };
+      case 'unreadable':
+        return { kind: 'unreadable', reason: 'unreadable' };
+    }
   }
-  let handle: fs.promises.FileHandle;
+  const { handle, stat } = opened;
   try {
-    handle = await fs.promises.open(file, WORKING_TREE_OPEN_FLAGS);
-  } catch (err) {
-    return failedSide(err);
-  }
-  try {
-    const stat = await handle.stat();
-    const swapped = notAFileSide(stat);
-    if (swapped) return swapped;
     if (stat.size > MAX_DIFF_FILE_BYTES) return { kind: 'skipped', reason: 'too-large', bytes: stat.size };
     const buffer = Buffer.allocUnsafe(stat.size);
     let filled = 0;
