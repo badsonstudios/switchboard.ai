@@ -138,7 +138,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ---
 
-## 0.8.147 — unreleased
+## 0.8.148 — unreleased
+
+## 0.8.147 — 2026-12-10
 
 ### Added
 
@@ -180,8 +182,6 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   away by itself when the job ends and the session picks up again. It is not
   counted as waiting for you. A scheduled "check again later" wake-up is not
   shown this way: Claude Code says nothing while one is pending.
-
-### Changed
 
 - **"waiting for you" everywhere.** A session that has finished its turn now
   says **waiting for you** on its tab and its card's pill too, the same words
