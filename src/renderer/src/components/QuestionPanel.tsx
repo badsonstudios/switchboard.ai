@@ -197,6 +197,79 @@ function rememberDraft(requestId: string, selections: AskSelection[]): void {
 const PANEL_TINT = 'color-mix(in srgb, var(--status-needs-input) 8%, var(--panel2))';
 
 /**
+ * Below this height the panel is TIGHT (#1751), and gives up the two things it
+ * pins that are not the answer: the tab strip stops sticking to the top, and
+ * the "Still to answer" / "Sending now skips" sentence stays on one line,
+ * shortened with an ellipsis (its full text in the tooltip), so the button row
+ * cannot grow to two lines.
+ *
+ * WHY, measured on CI (run 48631937646): in the issue's own layout the panel
+ * gets about 94px. With the tab strip (~32) pinned above and the button row
+ * pinned below — and on Linux CI's wider fonts, or a narrower card, that row
+ * wraps its sentence onto a second line — the band left between them for the
+ * option you are on was smaller than one option row, so a focused option sat
+ * under the buttons whatever was scrolled. Tight, the band is the panel less
+ * one line of buttons: room for a row on every runner.
+ *
+ * Why 180 and why it cannot flicker: a TABBED panel's content is never shorter
+ * than about 196px (heading, strip, question, two options and Other, buttons),
+ * so a tabbed panel under 180 is always one being squeezed — its height is the
+ * room the pane gave it, which nothing tight mode changes can move. A single
+ * question has no strip and no sentence, so tight changes nothing there. And
+ * at 180 with the strip still pinned the band is over 100px, so the switch
+ * happens well before the band runs out.
+ */
+const TIGHT_PX = 180;
+
+/**
+ * The least the panel is squeezed to (#1751): the button row plus about one
+ * option row. Below this the panel stops giving, and the card's column
+ * scrolls instead (`FeedView`'s root) — the issue's own rule: an absurdly
+ * short pane scrolls the card body rather than clip the answer.
+ *
+ * MEASURED, because without it the composer wins: an 820px-wide window
+ * wraps the composer's options row, the composer will not shrink below its
+ * content, and the panel was left 42px — less than its own button row.
+ * It can never add empty space: every panel's content is taller than this
+ * (heading, question, two options and Other, buttons). A content-box height:
+ * with the panel's top padding and border the box is 94px, which is exactly
+ * what the issue's own layout (two panes in a 700px window) has to give it, so
+ * there the column still fits without scrolling.
+ */
+const PANEL_FLOOR_PX = 84;
+
+/**
+ * Scroll the panel so a focused control is not hidden behind the pinned tab
+ * strip or the pinned button row (#1751).
+ *
+ * Both stick to the panel's edges while what is between them scrolls, and the
+ * browser's own scroll-into-view on focus knows nothing about either: it brings
+ * an option to the panel's bottom edge, which is exactly where the button row
+ * is painted on top of it. So after the browser has scrolled, this moves the
+ * option the rest of the way. A control INSIDE either pinned strip is never
+ * covered by it, so those are left alone; so is everything when the strips are
+ * not pinned (a tall pane), because then the row is below the options in flow
+ * and the strip above them, and neither test below can fire.
+ *
+ * Exported for the unit test; the geometry only a real window has is
+ * `e2e/question-short-pane.spec.ts`'s.
+ */
+export function revealPastPinned(panel: HTMLElement | null, el: HTMLElement): void {
+  if (!panel || !panel.contains(el)) return;
+  const actions = panel.querySelector('[data-testid="question-actions"]');
+  const tabs = panel.querySelector('[data-testid="question-tabs"]');
+  if (actions?.contains(el) || tabs?.contains(el)) return;
+  const box = panel.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  const floor = Math.min(actions?.getBoundingClientRect().top ?? box.bottom, box.bottom);
+  const ceiling = Math.max(tabs?.getBoundingClientRect().bottom ?? box.top, box.top);
+  // the top wins when the control is taller than the gap: its start is what
+  // says which option it is
+  if (r.top < ceiling) panel.scrollTop -= ceiling - r.top;
+  else if (r.bottom > floor) panel.scrollTop += Math.min(r.bottom - floor, r.top - ceiling);
+}
+
+/**
  * Which question to put in front of the user — the first one still missing an
  * answer, or the first question if they are all answered.
  *
@@ -274,6 +347,20 @@ export function QuestionPanel({
   }, [requestId, questions]);
   const otherRefs = React.useRef<Array<HTMLInputElement | null>>([]);
   const panelRef = React.useRef<HTMLDivElement | null>(null);
+  // Squeezed below `TIGHT_PX` (#1751) — see there. Watched with the panel's
+  // OWN window's ResizeObserver, so a popped-out card measures in its window;
+  // none at all (jsdom) leaves it false, which is the tall-pane layout.
+  const [tight, setTight] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const el = panelRef.current;
+    const RO = el?.ownerDocument.defaultView?.ResizeObserver;
+    if (!el || !RO) return;
+    const check = (): void => setTight(el.clientHeight > 0 && el.clientHeight < TIGHT_PX);
+    check();
+    const ro = new RO(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // The effect above resets `active` when the questions change, but it runs
   // AFTER the render that saw the new list — so a call that shrank from three
   // questions to one would index past the end once, on that render, with
@@ -301,6 +388,9 @@ export function QuestionPanel({
   // Send answer dead?" before anything is answered, and "what am I about to
   // leave out?" once it is not.
   const missing = questions.map((q, i) => tabLabel(q, i)).filter((_, i) => !answeredAt(i));
+  const remainingText = t(skipping ? 'question.willSkip' : 'question.stillToAnswer', {
+    headers: missing.join(', '),
+  });
   const finish = (decision: 'allow' | 'deny', updatedInput?: unknown): void => {
     // The draft dies with the request, whichever way it was answered: the id is
     // never reused, so an entry left behind is a leak that also cannot be read.
@@ -398,20 +488,62 @@ export function QuestionPanel({
     <div
       ref={panelRef}
       data-testid="question-panel"
+      data-question-tight={tight}
       role="group"
       aria-label={t('question.title')}
       style={{
-        // never give up height: the session is BLOCKED on this, and the CLI has
-        // no timeout of its own behind it — measured at 180s with no fallback,
-        // see the findings note. (OUR deadline is 30 minutes for a question, and
-        // it is the only one there is: `QUESTION_HOLD_MS`.)
-        flexShrink: 0,
+        // The session is BLOCKED on this, and the CLI has no timeout of its own
+        // behind it — measured at 180s with no fallback, see the findings note.
+        // (OUR deadline is 30 minutes for a question, and it is the only one
+        // there is: `QUESTION_HOLD_MS`.) So the panel takes every pixel the
+        // conversation has: the conversation above is `flex: 1`, a basis of
+        // zero, and is emptied before anything here gives.
+        //
+        // ⚠️ BUT IT SHRINKS PAST THAT, AND `flex: 0 1 auto` IS WHY (#1751),
+        // down to `PANEL_FLOOR_PX`.
+        // This was `flexShrink: 0`, "never give up height", and in a short
+        // docked pane that is precisely what hid the answer: once the
+        // conversation had nothing left, the panel still would not give, the
+        // card's column overflowed, and the pane clipped the bottom of the
+        // panel — Send answer and Don't answer — with nothing anywhere to scroll.
+        // The panel's own `overflow` never engaged, because the panel was never
+        // the thing being squeezed. Now it IS squeezed, so it scrolls, and the
+        // answer does not scroll with it: the button row is pinned to the
+        // panel's bottom edge and the tab strip to its top, and only the
+        // heading and the options move between them.
+        //
+        // WHY PINNED AND NOT A SEPARATE OPTION SCROLLER, which was tried first
+        // and measured out: in the issue's own layout (two panes stacked in a
+        // 700px window) the card's whole column is 200px and the panel is left
+        // 94. Heading + tab strip + button row alone are 96, so a fixed header
+        // and footer around a scrolling list cannot fit at all, and the buttons
+        // went off the bottom again. Pinned strips need nothing but their own
+        // height: whatever the panel is given, the buttons are in it.
+        //
+        // Never `overflow: hidden` on this path: what it would hide is a control
+        // the session is waiting on. 320 is still the cap in a TALL pane, so a
+        // tall pane looks as it did; a short one caps it lower by simply not
+        // having the room. (One visible change in a tall pane: a question long
+        // enough to hit 320 now scrolls with the buttons pinned, where the
+        // buttons used to scroll away with it.) Bottom padding is the button
+        // row's own, so that pinned to the edge it still has its gap and nothing
+        // scrolls past beneath it. Squeezed further still, it goes TIGHT and the
+        // tab strip stops pinning: see `TIGHT_PX`.
+        flex: '0 1 auto',
+        minBlockSize: PANEL_FLOOR_PX,
+        maxBlockSize: 320,
+        overflowY: 'auto',
         borderBlockStart: '2px solid var(--status-needs-input)',
         background: PANEL_TINT,
-        padding: '8px 10px',
+        padding: '8px 10px 0',
         fontSize: 11,
-        maxBlockSize: 320,
-        overflow: 'auto',
+      }}
+      // after the browser's own scroll-into-view, which ignores the pinned strips
+      onFocus={(e) => {
+        const el = e.target as HTMLElement;
+        e.currentTarget.ownerDocument.defaultView?.requestAnimationFrame(() =>
+          revealPastPinned(panelRef.current, el)
+        );
       }}
     >
       {/* It arrives without anyone navigating to it, so the heading announces —
@@ -443,8 +575,13 @@ export function QuestionPanel({
           skipping={skipping}
           active={activeIndex}
           onSelect={setActive}
+          pinned={!tight}
         />
       )}
+      {/* What scrolls between the pinned strips (#1751). A plain wrapper, no
+          style: it names the part of the panel that is allowed to move, which
+          is the claim the unit test pins (the answer is never inside it). */}
+      <div data-testid="question-options">
       {questions.map((q, i) => {
         if (tabbed && i !== activeIndex) return null;
         const block = (
@@ -483,9 +620,33 @@ export function QuestionPanel({
           </div>
         );
       })}
+      </div>
       {/* Wraps only when tabbed: three buttons and a sentence can outgrow a
-          narrow card, and a single-question panel keeps #563's row exactly. */}
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: tabbed ? 'wrap' : undefined }}>
+          narrow card, and a single-question panel keeps #563's row exactly.
+
+          PINNED TO THE PANEL'S BOTTOM EDGE (#1751): however short the pane,
+          the answer is in it, and the options scroll behind the row rather
+          than taking it with them. In a tall pane it is simply where it always
+          was — sticky only does anything once the panel scrolls. It paints the
+          panel's own tint (an opaque one) so nothing shows through, spans the
+          full width like the tab strip, and carries the panel's bottom
+          padding so that pinned it still has its gap below. */}
+      <div
+        data-testid="question-actions"
+        style={{
+          display: 'flex',
+          gap: 6,
+          alignItems: 'center',
+          flexWrap: tabbed ? 'wrap' : undefined,
+          position: 'sticky',
+          insetBlockEnd: 0,
+          zIndex: 1,
+          marginInline: -10,
+          paddingInline: 10,
+          paddingBlockEnd: 8,
+          background: PANEL_TINT,
+        }}
+      >
         {/* NEXT QUESTION (#733), first in the row because that is the order
             the owner listed: Next question · Send answer · Don't answer. The
             same `advance` the pick-one auto-advance uses, on demand — the way
@@ -595,11 +756,26 @@ export function QuestionPanel({
           <span
             data-testid="question-remaining"
             data-question-skipping={skipping}
-            style={{ fontSize: 10.5, color: skipping ? 'var(--status-needs-input-ink)' : 'var(--muted)' }}
+            // TIGHT (#1751): one line, so the pinned row it sits in cannot
+            // grow to two and bury the option you are on. Shortened with an
+            // ellipsis, the whole sentence in the tooltip; still the whole
+            // sentence to a screen reader, which reads the text, not the box.
+            title={tight ? remainingText : undefined}
+            style={{
+              fontSize: 10.5,
+              color: skipping ? 'var(--status-needs-input-ink)' : 'var(--muted)',
+              ...(tight
+                ? {
+                    flex: '1 1 0',
+                    minInlineSize: 0,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }
+                : {}),
+            }}
           >
-            {t(skipping ? 'question.willSkip' : 'question.stillToAnswer', {
-              headers: missing.join(', '),
-            })}
+            {remainingText}
           </span>
         )}
       </div>
@@ -640,6 +816,7 @@ function QuestionTabs({
   skipping,
   active,
   onSelect,
+  pinned,
 }: {
   /** `useId` prefix, so tab <-> tabpanel wiring is unique per mounted panel */
   idBase: string;
@@ -656,6 +833,8 @@ function QuestionTabs({
   skipping: boolean;
   active: number;
   onSelect: (index: number) => void;
+  /** stick to the top of the panel's scroller; false when the panel is TIGHT (#1751) */
+  pinned: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
 
@@ -699,8 +878,12 @@ function QuestionTabs({
         // strip that scrolls away stops answering "what else was asked" at
         // exactly the moment a long question makes the panel scroll. The
         // negative inline margin cancels the panel's side padding, so the strip
-        // spans the full width and nothing shows past its edges.
-        position: 'sticky',
+        // spans the full width and nothing shows past its edges. (The button
+        // row is pinned to the bottom edge the same way since #1751.) Not in a
+        // TIGHT panel (#1751, `TIGHT_PX`): there the band between the two
+        // pinned strips is too thin to show the option you are on, and the
+        // answer is the strip that has to stay.
+        position: pinned ? 'sticky' : 'static',
         insetBlockStart: 0,
         marginInline: -10,
         paddingInline: 10,

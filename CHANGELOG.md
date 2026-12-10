@@ -158,6 +158,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   and Claude does not pick up again, you hear about it about three seconds
   later. The brief "waiting for you" you may see as a job ends, just before
   Claude starts reporting, is expected and makes no sound.
+- **You can answer a question in a short pane.** With two sessions stacked one
+  above the other, a question in the lower one could push **Send answer** and
+  **Don't answer** off the bottom of the pane with no way to scroll to them, and
+  the only way to answer was to undock the session. Now the buttons stay fixed
+  along the bottom of the question panel however short the pane is, and the
+  answers scroll behind them; pressing **Tab** brings each answer into view. A
+  permission bar squeezed that far scrolls the same way, with **Allow** and
+  **Deny** fixed along its bottom instead of hidden.
+  In a pane too short even for that, the session area scrolls instead of
+  cutting the buttons off.
 
 ### Internal
 

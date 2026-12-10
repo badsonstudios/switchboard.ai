@@ -271,6 +271,24 @@ click.
   as an option, and it's the honest way to say "none of these, here's what I
   actually want".
 
+**In a short pane — for example two sessions stacked one above the other — the
+buttons stay put.** The conversation above the panel gives up its room first.
+If the question still doesn't fit, the panel scrolls: the answers move, but the
+buttons stay fixed along the bottom of the panel (and the tabs along the top),
+so you can always see **Send answer** and **Don't answer** without moving or
+undocking anything. Scroll the panel with the mouse wheel to see the rest of the
+answers, or press **Tab** to step through them; each one scrolls into view
+as you reach it. When the panel gets really short, the tabs stop staying put
+so there is room for the answer you're on, and the "Still to answer" note next
+to the buttons stays on one line (point at it to read all of it). A permission
+bar in a short pane works the same way: the preview of what Claude wants to do
+shrinks first, and if even that is not enough the bar scrolls with **Allow**
+and **Deny** fixed along its bottom.
+
+In a pane too short even for that, the panel (or bar) keeps a minimum size that
+still shows its buttons and one answer, and the whole session area scrolls
+instead: scroll down in it to reach the prompt box.
+
 ### More than one question at a time
 
 Claude can ask several questions in one go. When it does, they arrive as **tabs

@@ -1583,7 +1583,19 @@ export function FeedView(props: {
     <div
       data-perf-blocks={blocks.length}
       data-perf-rendered={layout.rendered.length}
-      style={{ blockSize: '100%', display: 'flex', flexDirection: 'column', background: 'var(--card-bg)' }}
+      style={{
+        blockSize: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        background: 'var(--card-bg)',
+        // THE LAST RESORT (#1751). A question panel and an approval bar each
+        // stop shrinking at a floor that still shows their answer; in a pane
+        // too short for that plus the composer, this column scrolls rather
+        // than clip the answer off its bottom. In any pane with room, nothing
+        // overflows here — the conversation (`flex: 1`) takes up the slack —
+        // so this never shows a scrollbar.
+        overflowY: 'auto',
+      }}
     >
       <div
         style={{
@@ -2090,6 +2102,21 @@ export function FeedView(props: {
 
 
 /**
+ * The least the approval bar is squeezed to (#1751): its heading plus its
+ * pinned button row (15 + 6 + 33; a content-box height, so the bar's top
+ * padding and border come on top). Every bar's content is taller — it always
+ * has a body between the two — so this never adds space.
+ */
+const APPROVAL_FLOOR_PX = 54;
+
+/**
+ * The approval bar's own background. One constant because the button row pins
+ * to the bar's bottom edge and has to paint the same thing the bar does (#1751)
+ * — two literals would drift the first time either is tuned.
+ */
+const APPROVAL_TINT ='color-mix(in srgb, var(--status-needs-permission) 8%, var(--panel2))';
+
+/**
  * Inline approval bar (E10-04) â€” docked just above the composer (Dan's
  * 2026-07-22 feedback: it lives where the eyes already are, not at the top).
  */
@@ -2166,11 +2193,14 @@ function ApprovalBar({
       data-approval-bar={approval.tool}
       style={{
         borderBlockStart: '2px solid var(--status-needs-permission)',
-        background: 'color-mix(in srgb, var(--status-needs-permission) 8%, var(--panel2))',
-        padding: '8px 10px',
+        background: APPROVAL_TINT,
+        // no bottom padding: the button row carries it, so that pinned to the
+        // bar's bottom edge (#1751, below) it keeps its gap and nothing scrolls
+        // past beneath it
+        padding: '8px 10px 0',
         fontSize: 11,
-        /* ⚠️ A FLEX COLUMN THAT CAN SHRINK, AND `minBlockSize: 0` IS THE LOAD-BEARING
-           LINE (#972). The bar already defaulted to `flex: 0 1 auto` — shrinkable — but
+        /* ⚠️ A FLEX COLUMN THAT CAN SHRINK, AND AN EXPLICIT `minBlockSize` IS THE
+           LOAD-BEARING LINE (#972; 0 until #1751 gave it a floor). The bar already defaulted to `flex: 0 1 auto` — shrinkable — but
            a flex item will not go below its content's min-content height without
            this, so a tall body pushed the bar past the bottom of the column and took
            Allow and Deny off the screen with it. MEASURED on Windows CI at a short
@@ -2183,7 +2213,22 @@ function ApprovalBar({
            reason. */
         display: 'flex',
         flexDirection: 'column',
-        minBlockSize: 0,
+        /* Its floor since #1751: the heading and the pinned button row, which
+           every bar's content is taller than. Below it the card's column
+           scrolls (see the root's style) rather than squeeze the answer out. */
+        minBlockSize: APPROVAL_FLOOR_PX,
+        /* AND IT SCROLLS WHEN EVEN THAT IS NOT ENOUGH (#1751), WITH THE BUTTONS
+           PINNED. The floor lets the bar be squeezed below its heading, the
+           objection field's floor and its button row — a short pane with Deny with
+           feedback open does exactly that (`feed.spec.ts`, #981's second door) —
+           and with overflow left visible the buttons then spilled out of the bar's
+           box toward the composer. A plain scroller is no better: it opens at the
+           top, with Allow scrolled out of sight (measured: viewport ratio 0). So it
+           scrolls AND the button row sticks to its bottom edge, the same shape as
+           the question panel in this slot. In any pane with room this changes
+           nothing: the body gives first and the bar's content fits its box. Never
+           `hidden` on a path that holds the answer. */
+        overflowY: 'auto',
         /* `gap` AND NOT THE CHILDREN'S MARGINS, because a flex container does not
            collapse them. Margins that had been collapsing in the old block layout
            started stacking the moment this became a flex column, and the bar grew by
@@ -2294,8 +2339,28 @@ function ApprovalBar({
           unreachable — there is no scrollbar on a flex row and nothing tells the
           user what they are missing. Wrapping makes the row taller instead,
           which costs the diff some height and keeps every answer clickable;
-          that is the same trade the whole bar already makes. */}
-      <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
+          that is the same trade the whole bar already makes.
+
+          PINNED TO THE BAR'S BOTTOM EDGE SINCE #1751, for the one case where the
+          bar itself has to scroll (see its style). Opaque, in the bar's own tint,
+          spanning its padding, and carrying the bar's bottom padding; in a bar
+          with room it sits exactly where it always did. */}
+      <div
+        data-approval-actions=""
+        style={{
+          display: 'flex',
+          gap: 6,
+          flexShrink: 0,
+          flexWrap: 'wrap',
+          position: 'sticky',
+          insetBlockEnd: 0,
+          zIndex: 1,
+          marginInline: -10,
+          paddingInline: 10,
+          paddingBlockEnd: 8,
+          background: APPROVAL_TINT,
+        }}
+      >
         <button onClick={() => onDecide('allow')} style={btn(true)}>
           {t('approval.allow')}
         </button>

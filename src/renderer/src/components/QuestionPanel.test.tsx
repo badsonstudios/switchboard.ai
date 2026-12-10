@@ -22,7 +22,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
-import { forgetQuestionDraft, nextUnanswered, QuestionPanel } from './QuestionPanel';
+import { forgetQuestionDraft, nextUnanswered, QuestionPanel, revealPastPinned } from './QuestionPanel';
 import { parseAskUserQuestion } from '../../../shared/ask-user-question';
 
 declare global {
@@ -1126,5 +1126,193 @@ describe('Next question LOOKS live while it is live (#1471)', () => {
     expect(dismissButton(host).style.background).toBe('var(--panel)');
     expect(next.style.background).not.toBe(submitButton(host).style.background);
     expect(next.style.background).not.toBe(dismissButton(host).style.background);
+  });
+});
+
+// #1751 — in a short docked pane the panel is squeezed, and what gives must be
+// the options, never the answer. jsdom has no layout, so the geometry is
+// `e2e/question-short-pane.spec.ts`'s; this pins the STRUCTURE that geometry
+// depends on — the panel can shrink and scrolls, the button row and the tab
+// strip are pinned outside what scrolls, nothing on the path clips — and the
+// arithmetic of keeping a focused option clear of the pinned strips.
+describe('a short pane squeezes the options, never the answer (#1751)', () => {
+  const part = (host: HTMLElement, id: string): HTMLElement =>
+    host.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+
+  for (const [name, input] of [
+    ['one question', ONE_INPUT],
+    ['a tabbed call', REAL_INPUT],
+  ] as const) {
+    it(`${name}: every option is in the part that moves, every button is outside it`, async () => {
+      const host = await mountPanel(input);
+      const options = part(host, 'question-options');
+      const actions = part(host, 'question-actions');
+      expect(options).not.toBeNull();
+      expect(actions).not.toBeNull();
+      // the option rows, Other included
+      const all = rows(host);
+      expect(all.length).toBeGreaterThan(1);
+      for (const r of all) expect(options.contains(r)).toBe(true);
+      expect(options.querySelector('[data-question-option="__other__"]')).not.toBeNull();
+      // and the answer is never among them
+      expect(options.contains(actions)).toBe(false);
+      for (const id of ['question-submit', 'question-dismiss']) {
+        expect(actions.contains(part(host, id))).toBe(true);
+      }
+      const tabs = host.querySelector('[data-testid="question-tabs"]');
+      if (tabs) expect(options.contains(tabs)).toBe(false);
+    });
+  }
+
+  it('the panel can be squeezed and scrolls; the button row and the tab strip are pinned', async () => {
+    const host = await mountPanel(REAL_INPUT);
+    const panel = part(host, 'question-panel');
+    // `flexShrink: 0` here was the bug: the pane clipped what would not shrink
+    expect(panel.style.flex).toBe('0 1 auto');
+    // …down to a floor that still holds the button row and an option (#1751)
+    expect(panel.style.minBlockSize).toBe('84px');
+    expect(panel.style.overflowY).toBe('auto');
+    const actions = part(host, 'question-actions');
+    expect(actions.style.position).toBe('sticky');
+    expect(actions.style.insetBlockEnd).toBe('0px');
+    // opaque, or the options would show through the row they scroll behind
+    expect(actions.style.background).toContain('color-mix');
+    const tabs = part(host, 'question-tabs');
+    expect(tabs.style.position).toBe('sticky');
+    expect(tabs.style.insetBlockStart).toBe('0px');
+  });
+
+  it('nothing on the path to a button clips: the panel scrolls rather than hides', async () => {
+    const host = await mountPanel(REAL_INPUT);
+    for (let el: HTMLElement | null = part(host, 'question-submit'); el && el !== host; el = el.parentElement) {
+      expect(el.style.overflow, el.outerHTML.slice(0, 60)).not.toBe('hidden');
+      expect(el.style.overflowY, el.outerHTML.slice(0, 60)).not.toBe('hidden');
+    }
+  });
+
+  describe('revealPastPinned: a focused option is not left under a pinned strip', () => {
+    /** a fake box, top and bottom only — all the function reads */
+    const boxed = <T extends HTMLElement>(el: T, top: number, bottom: number): T => {
+      el.getBoundingClientRect = () => ({ top, bottom }) as DOMRect;
+      return el;
+    };
+
+    /** panel 0..100, tab strip pinned 0..20, button row pinned 75..100 */
+    function rig(): { panel: HTMLElement; option: HTMLElement; button: HTMLElement } {
+      const panel = boxed(document.createElement('div'), 0, 100);
+      const tabs = boxed(document.createElement('div'), 0, 20);
+      tabs.setAttribute('data-testid', 'question-tabs');
+      const option = document.createElement('div');
+      const actions = boxed(document.createElement('div'), 75, 100);
+      actions.setAttribute('data-testid', 'question-actions');
+      const button = boxed(document.createElement('button'), 80, 95);
+      actions.appendChild(button);
+      panel.append(tabs, option, actions);
+      document.body.appendChild(panel);
+      panel.scrollTop = 50;
+      return { panel, option, button };
+    }
+
+    it('scrolls DOWN an option the button row is covering, by exactly the overlap', () => {
+      const { panel, option } = rig();
+      boxed(option, 60, 90); // 15px under the row
+      revealPastPinned(panel, option);
+      expect(panel.scrollTop).toBe(65);
+    });
+
+    it('scrolls UP an option the tab strip is covering', () => {
+      const { panel, option } = rig();
+      boxed(option, 10, 40); // 10px under the strip
+      revealPastPinned(panel, option);
+      expect(panel.scrollTop).toBe(40);
+    });
+
+    it('leaves alone an option already in the clear, and the pinned buttons themselves', () => {
+      const { panel, option, button } = rig();
+      boxed(option, 30, 60);
+      revealPastPinned(panel, option);
+      expect(panel.scrollTop).toBe(50);
+      revealPastPinned(panel, button);
+      expect(panel.scrollTop).toBe(50);
+    });
+
+    it('an option taller than the gap keeps its TOP in view', () => {
+      const { panel, option } = rig();
+      boxed(option, 30, 120); // 90px tall in a 55px gap
+      revealPastPinned(panel, option);
+      // moved up by 10 — its top lands on the strip's bottom edge, not past it
+      expect(panel.scrollTop).toBe(60);
+    });
+  });
+  // CI run 48631937646: squeezed to ~94px, the tab strip pinned above and a
+  // button row that wrapped to two lines below left no band for the option you
+  // are on. Below `TIGHT_PX` the panel stops pinning the strip and keeps the
+  // sentence to one line. jsdom has neither layout nor ResizeObserver, so both
+  // are stood in for here: the panel's height is a number this test sets.
+  describe('a TIGHT panel gives up the pinned strip and the second line, never the buttons', () => {
+    let height = 0;
+    const fire: Array<() => void> = [];
+    const realRO = (window as { ResizeObserver?: unknown }).ResizeObserver;
+    const realClient = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+
+    beforeEach(() => {
+      fire.length = 0;
+      (window as { ResizeObserver?: unknown }).ResizeObserver = class {
+        constructor(cb: () => void) {
+          fire.push(cb);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      };
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.getAttribute('data-testid') === 'question-panel' ? height : 0;
+        },
+      });
+    });
+
+    afterEach(() => {
+      (window as { ResizeObserver?: unknown }).ResizeObserver = realRO;
+      if (realClient) Object.defineProperty(HTMLElement.prototype, 'clientHeight', realClient);
+    });
+
+    const resize = async (to: number): Promise<void> => {
+      height = to;
+      await act(async () => {
+        for (const cb of fire) cb();
+      });
+    };
+
+    it('squeezed: the strip stops sticking and the sentence keeps to one line, whole in its tooltip', async () => {
+      height = 94; // what the issue's own layout gave the panel on CI
+      const host = await mountPanel(REAL_INPUT);
+      expect(part(host, 'question-panel').getAttribute('data-question-tight')).toBe('true');
+      expect(part(host, 'question-tabs').style.position).toBe('static');
+      const sentence = part(host, 'question-remaining');
+      expect(sentence.style.whiteSpace).toBe('nowrap');
+      expect(sentence.style.textOverflow).toBe('ellipsis');
+      expect(sentence.title).toBe(sentence.textContent);
+      expect(sentence.title).toContain('Colour');
+      // the button row is pinned whatever happens: it is the answer
+      expect(part(host, 'question-actions').style.position).toBe('sticky');
+    });
+
+    it('given room again, it is the tall-pane panel exactly', async () => {
+      height = 94;
+      const host = await mountPanel(REAL_INPUT);
+      await resize(260);
+      expect(part(host, 'question-panel').getAttribute('data-question-tight')).toBe('false');
+      expect(part(host, 'question-tabs').style.position).toBe('sticky');
+      const sentence = part(host, 'question-remaining');
+      expect(sentence.style.whiteSpace).toBe('');
+      expect(sentence.title).toBe('');
+    });
+
+    it('a panel with no layout at all (height 0) is not tight', async () => {
+      height = 0;
+      const host = await mountPanel(REAL_INPUT);
+      expect(part(host, 'question-panel').getAttribute('data-question-tight')).toBe('false');
+    });
   });
 });
