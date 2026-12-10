@@ -3,6 +3,23 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ✅ RELEASED: 0.8.146 (tag `v0.8.146` on `a8d35f30`, PR #1743, published 2026-12-10 06:52Z). The orchestration run of 2026-12-09 ENDED with all eleven tickets merged. Nothing is running
+>
+> **Released, a normal release** (`prerelease=false`, `releases/latest` answers `v0.8.146`, `switchboard-Setup-0.8.146.exe` 105 MB plus `.sha256`; release workflow build and publish both green). Dan asked for it mid-run: *"Also, when you're all done with these tickets, fire off a release."* Patch bump per policy. **Not hand-tested by anyone;** the eleven dogfood rows read RELEASED.
+>
+> **In it, all user-facing:** History pick no longer closes other panels (#1695, PR #1721) · Save and Cancel in the note editor (#1713, PR #1718) · project base branch matched to the remote, fetched first (#1709, PR #1719) · reorder project cards (#1714, PR #1729) · a huge or binary file in Changes shows one line (#1655, PR #1733) · pin past conversations (#1657, PR #1734) · MCP keys off the command line (#1629, PR #1735) · Settings reopens where you left it (#1711, PR #1736) · closing the last session in a worktree offers to remove it (#1728, PR #1740; Dan added this ticket mid-run) · hide comment-only changes in a diff (#1652, PR #1741) · quick phrases, the saved part only (#1712, PR #1742).
+>
+> **The last three, merged 2026-12-10:**
+> - **#1728** (`22179eef`). One routine behind every ✕; the close question gains a box that removes the worktree through the existing removal path, greyed with the reason when work would be lost; re-checked when Close is pressed. Handoff `1728.md`. **Choices Dan may want to flip:** worktrees made outside the app (FOUND on the card) also get the offer, only a worktree the CLI moved the agent into is left alone · any other card in the worktree, even an ended one, means the plain confirm · no keep-branch box, so a squash-merged branch is kept · Close has the focus.
+> - **#1712** (`1e177db1`). A **Phrases** button under every prompt box; a pick is sent at once and the draft stays; the list is edited on the Sessions tab of Settings. The Claude-suggested part is #1722, still open. Handoff `1712.md`. **Choices Dan may want to flip:** send-now only · the six default phrases, untranslated · Restore defaults has no confirm · greyed while a session starts.
+> - **#1652** (`7c81e906`). A **Hide comment-only changes** switch; folds are markers that open on a click, a counter says how many are hidden, comments-only files get a tag. It rewrites only the original side's text and uses one non-public Monaco call (`setHiddenAreas`); without it nothing folds. First CI run was red on Windows only: the two new tests assumed a side-by-side diff and the Windows runner's window (about 1008 wide) draws it inline; the tests now read the layout they got, the feature was checked at that width. Handoff `1652.md`. **Choices Dan may want to flip:** one marker per hidden change · blank-line-only changes are not hidden · the tag shows only while the switch is on, 50 files checked per read · files over 20,000 lines are not checked · Python docstrings never fold (they read as strings).
+>
+> **Filed from this run, all open:** #1722 (Claude-suggested quick phrase) · #1723 (base-branch leftovers) · #1724 (double-click in any header dialog) · #1731 (a refused keyboard move leaves a stale announcement; group drag state not reset) · #1737 (`flake`: `e2e/context-drop.spec.ts:287` failed once on Windows CI) · #1744 (a locked or unreadable working file shows as deleted) · #1745 (Settings loses the keyboard when a focused button greys out; Manage AIs from a popout) · #1746 (Close others / Close all make no worktree offer) · #1747 (double quotes in MCP values on the stdin route) · #1748 (History count and folder-removed check with pinned rows).
+>
+> **Usage, for the next run:** three Opus high-effort workers draw about 40% of the 5-hour window per hour (measured three times in this run), not the 10% per worker the skill quotes; a window holds about six tickets. The run paused once for a reset (23:15 to 02:40 UTC). Weekly went from 10% to about 39%. The global usage guard tripped three times (5-hour 91%, weekly pace 28% on day 2, 5-hour 90%), each acknowledged on Dan's standing word for this run: *"I don't care about the usage, just want to get these done."* That word does not carry to the next run.
+>
+> **Pool:** `orch-1..3` and `orch-docs` are clean and detached at `origin/main`. **Known local failure, unchanged:** #1681 (`e2e/stream-permissions.spec.ts:190` fails every time on the dev desktop, passes in CI).
+
 > # ▶ ORCHESTRATION RUN of 2026-12-09: RUNNING (started 16:33 UTC). Ten tickets Dan confirmed; this block is the resume point
 >
 > **Dan (2026-12-09):** *"pick some tickets to knock out. 5-10 of them ... List 20 tickets you think should be done and pick 10 in order and I will confirm"*, then on the list: *"Sounds great. Go for it. Continue till you have all 10 finished, working, and tested."*
@@ -25,6 +42,8 @@
 > **Decisions the orchestrator made, for Dan to flip:** #1709's open question is answered "the setting only, no remember-last" (the ticket's own acceptance says no setting means unchanged behaviour). #1712 ships the saved-phrases part; the Claude-suggested part needs a real CLI turn to probe (spends tokens), so it is split into a follow-up ticket, as the confirmed plan said. `needs-discussion` comes off #1655, #1652, #1657, #1629 and #1711 at dispatch ("build as written").
 >
 > **Usage at start:** 5-hour window 21% (resets 20:20 UTC), weekly 10% (resets 2026-12-16 01:00 UTC). Three workers allowed.
+>
+> **State at 06:55 UTC, 2026-12-10: RUN ENDED. 11 of 11 merged and released in 0.8.146** (the block above this one has the summary). Everything below is the record of how it went.
 >
 > **State at 23:56 UTC (newest; the older states below are kept as the record): 8 of 11 merged, no worker running, the last three wait for the 01:20 UTC usage reset.** `origin/main` is `fed98bec`.
 > - **Dan (2026-12-09, mid-run): "Also, when you're all done with these tickets, fire off a release."** So this run ends with the 0.8.146 release, cut by the orchestrator after the eleventh ticket merges. This replaces the run's earlier "no release".
