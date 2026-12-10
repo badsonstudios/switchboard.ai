@@ -59,6 +59,7 @@ import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { SessionRow } from './SessionRow';
 import { LAST_CHORD, StripGroupEntry } from './StripGroupEntry';
 import { StripPill } from './StripPill';
+import { useDragEdgeScroll } from '../lib/drag-edge-scroll';
 
 /** the list's width: the rail's default, so a row reads the same in both */
 const LIST_WIDTH = 286;
@@ -284,6 +285,9 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   const stripRef = React.useRef<HTMLDivElement | null>(null);
   const listRef = React.useRef<HTMLDivElement | null>(null);
   const scrollerRef = React.useRef<HTMLDivElement | null>(null);
+  // a drag held near either end of the row scrolls it along (issue 1727),
+  // as the list on the left does up and down; the end cells' nudge stays
+  useDragEdgeScroll(scrollerRef, 'x');
   // what is past each end of the row, by INLINE direction: `before` is the
   // start edge, wherever that is
   const [edges, setEdges] = React.useState(NO_EDGES);

@@ -335,3 +335,20 @@ describe('dragging a project card by its header (#1714)', () => {
     expect(moveProject).not.toHaveBeenCalled();
   });
 });
+
+// issue 1731: main can refuse a move, and then the order does not change
+describe('a refused project move (issue 1731)', () => {
+  it('is never announced by a later, unrelated change', async () => {
+    await mount([P, Q, R]);
+    await openMenu('r');
+    await act(async () => item('move-up')!.click());
+    expect(moveProject).toHaveBeenLastCalledWith('r', 'q');
+    // main refused: the cards are drawn again in the order they already had
+    await mount([P, Q, R]);
+    await act(async () => toggle('p').focus());
+    // ...and somebody else's change re-orders them
+    await mount([Q, R, P]);
+    expect(document.activeElement).toBe(toggle('p'));
+    expect(host.querySelector('[role="status"]')!.textContent).toBe('');
+  });
+});

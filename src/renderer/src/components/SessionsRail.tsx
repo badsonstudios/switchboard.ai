@@ -104,7 +104,7 @@ import { getDraggedCard, setDraggedCard } from '../lib/drag-context';
 import { DND_TYPE, GROUP_DND_TYPE, PROJECT_DND_TYPE } from '../lib/rail-dnd';
 import { isLit, UrgencyMarks } from '../lib/urgency';
 import { MenuPlacement, placeMenu } from '../lib/menu-placement';
-import { dropGroup, GroupMove, stepGroup } from '../lib/group-order';
+import { applyGroupMove, dropGroup, GroupMove, stepGroup } from '../lib/group-order';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { ProjectCard } from './ProjectCard';
 import type { ProjectStats } from '../../../shared/projects';
@@ -114,6 +114,7 @@ import { FolderGlyph } from './FolderGlyph';
 import { directionOf } from '../lib/writing-direction';
 import { srOnly } from './sr-only';
 import { useGroupStyle } from '../lib/group-style';
+import { useDragEdgeScroll } from '../lib/drag-edge-scroll';
 
 export type { RailSession, RailGroup } from '../model/types';
 
@@ -158,6 +159,37 @@ const menuSectionStyle: React.CSSProperties = {
   textTransform: 'uppercase',
   letterSpacing: 0.4,
 };
+
+/**
+ * A keyboard move (Move up / Move down) waiting for main's answer. `from` is
+ * the order it was asked from, `to` the order it asked for (issue 1731): the
+ * effect that announces it fires on the first order that is not `from`, and
+ * says something only if that order is the one `to` describes.
+ */
+interface PendingMove {
+  id: string;
+  /** ids are UUIDs main minted, so a comma cannot occur inside one */
+  from: string;
+  to: readonly string[] | null;
+}
+
+function pendingMoveOf(ids: readonly string[], move: GroupMove): PendingMove {
+  return { id: move.id, from: ids.join(','), to: applyGroupMove(ids, move) };
+}
+
+/**
+ * Did the order that arrived come from this move? Compared over the ids both
+ * lists have: a group or project added or removed while the move was on its
+ * way does not make a move that landed look refused. A refused move leaves
+ * the moved item where it was, so the order then differs from `to`, and the
+ * change that arrived is somebody else's (issue 1731).
+ */
+function moveLanded(p: PendingMove, now: readonly string[]): boolean {
+  if (!p.to || !now.includes(p.id)) return false;
+  const want = p.to;
+  const shared = (xs: readonly string[], other: readonly string[]): string[] => xs.filter((x) => other.includes(x));
+  return shared(want, now).join(',') === shared(now, want).join(',');
+}
 
 /* The rail's live region is invisible rather than absent (#253). The
    declarations moved to `./sr-only` when P2-E14-01 became the third copy, which
@@ -399,14 +431,17 @@ export function SessionsRail(props: {
   // A move made from the menu re-orders the list under the keyboard. Once the
   // new order arrives, focus goes back to the group that moved — and it is
   // said aloud, because otherwise the move is a fact carried by the screen.
-  const pendingGroupMove = React.useRef<{ id: string; order: string } | null>(null);
+  // It holds the order it is WAITING FOR (issue 1731): main may refuse the
+  // move, and then the next order change is somebody else's, which must not
+  // be announced as this one.
+  const pendingGroupMove = React.useRef<PendingMove | null>(null);
   // ── reordering PROJECT cards (#1714): the group machinery, one list up ──
   const dragProject = React.useRef<string | null>(null);
   const [projectDropAt, setProjectDropAt] = React.useState<{
     projectId: string;
     edge: 'before' | 'after';
   } | null>(null);
-  const pendingProjectMove = React.useRef<{ id: string; order: string } | null>(null);
+  const pendingProjectMove = React.useRef<PendingMove | null>(null);
   // the live width, so pointerup can persist what is actually on screen. A ref
   // rather than a read inside a setState updater: StrictMode invokes updaters
   // twice, and an updater that writes to disk is not a pure function.
@@ -417,6 +452,9 @@ export function SessionsRail(props: {
   const navRef = React.useRef<HTMLElement | null>(null);
   // The scroll container itself (#295) — the one box `keepClearOfPins` may move.
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  // A drag held near its top or bottom edge scrolls it (issue 1727): one
+  // mechanism for the list, whatever is being dragged in it.
+  useDragEdgeScroll(scrollRef, 'y');
   /**
    * #295, decision 4: a row may not be focused UNDERNEATH a stuck pinned block.
    *
@@ -554,6 +592,10 @@ export function SessionsRail(props: {
       // mid-drag, and then its own dragend never fires
       setProjectDropAt(null);
       dragProject.current = null;
+      // ...and a group's (issue 1731), for the same reason: a group drag that
+      // ended outside the list would otherwise leave its drop line behind
+      setGroupDropAt(null);
+      dragGroup.current = null;
     };
     window.addEventListener('dragend', clear);
     window.addEventListener('drop', clear);
@@ -576,7 +618,9 @@ export function SessionsRail(props: {
   /** ask for a group move, and remember to follow it with focus and a word */
   const moveGroup = (move: { id: string; beforeId: string | null } | null, fromKeyboard: boolean): void => {
     if (!move || !props.onMoveGroup) return;
-    if (fromKeyboard) pendingGroupMove.current = { id: move.id, order: groupOrderKey };
+    // a move by drag owes nobody a word, and it supersedes any keyboard move
+    // still waiting: that one can no longer land as it asked
+    pendingGroupMove.current = fromKeyboard ? pendingMoveOf(groupIds, move) : null;
     props.onMoveGroup(move.id, move.beforeId);
   };
   React.useEffect(() => {
@@ -584,8 +628,11 @@ export function SessionsRail(props: {
     const nav = navRef.current;
     // "the order is no longer the one I left" is the condition — a value, not
     // an event, for the reason the pin and the cross-group move give
-    if (!p || !nav || p.order === groupOrderKey) return;
+    if (!p || !nav || p.from === groupOrderKey) return;
     pendingGroupMove.current = null;
+    // ...and it is the order this move asked for. Any other one is a refusal
+    // followed by somebody else's change (issue 1731): nothing to say.
+    if (!moveLanded(p, groupIds)) return;
     const at = groupIds.indexOf(p.id);
     const group = props.groups[at];
     if (!group) return;
@@ -784,7 +831,7 @@ export function SessionsRail(props: {
   const moveProject = (move: GroupMove | null, fromKeyboard: boolean): void => {
     const go = props.projectActions?.move;
     if (!move || !go) return;
-    if (fromKeyboard) pendingProjectMove.current = { id: move.id, order: projectOrderKey };
+    pendingProjectMove.current = fromKeyboard ? pendingMoveOf(projectIds, move) : null;
     go(move.id, move.beforeId);
   };
   // `pendingGroupMove`'s effect, for a project: once the new order arrives,
@@ -792,8 +839,10 @@ export function SessionsRail(props: {
   React.useEffect(() => {
     const p = pendingProjectMove.current;
     const nav = navRef.current;
-    if (!p || !nav || p.order === projectOrderKey) return;
+    if (!p || !nav || p.from === projectOrderKey) return;
     pendingProjectMove.current = null;
+    // a refused move, then somebody else's change: not this move (issue 1731)
+    if (!moveLanded(p, projectIds)) return;
     const at = projectIds.indexOf(p.id);
     const project = props.projects?.find((x) => x.id === p.id);
     if (at < 0 || !project) return;

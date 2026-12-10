@@ -140,6 +140,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.147 — unreleased
 
+### Added
+
+- **Drag to a place in the Sessions list that is off screen.** While you drag
+  a group, a session or a project card, hold it near the bottom edge of the
+  list and the list scrolls down; near the top edge, up. Holding still keeps it
+  going, and the closer to the edge, the faster it goes. It stops as soon as
+  you move back toward the middle, the list reaches its end, or you let go or
+  press Esc, and the line that shows where your drop lands keeps up as the list
+  moves. With the sessions across the top, the row does the same sideways at
+  its left and right ends. If your computer is set to reduce motion, it scrolls
+  at one steady speed.
+
 ### Fixed
 
 - **A waiting note no longer shows a question you already answered.** When
@@ -151,6 +163,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   Claude leaves as the very last thing before it stops still stays until your
   next prompt. Claude is also asked not to leave a note for a question it asks
   mid-work, since the session already shows that it is waiting.
+- **A group or project move that didn't take is no longer announced later.**
+  If a **Move up** or **Move down** from a group's or project's menu was
+  refused, the next unrelated change to the order was read out as that move,
+  and the keyboard jumped to it. Now nothing is said and the keyboard stays
+  where it is.
+- **Dragging a group and letting go outside the list no longer leaves its drop
+  line behind.**
 
 ## 0.8.146 — 2026-12-10
 
