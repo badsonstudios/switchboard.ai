@@ -4,7 +4,14 @@
 // each handler DECIDES. A refusal is `null` plus one log line, never a throw,
 // and the note's words never reach the log.
 import { describe, it, expect } from 'vitest';
-import { NOTE_REQUEST_PROMPT, WAITING_NOTE_CONTEXT, busNotes, clearWaitingNote, registerNoteIpc } from './note-ipc';
+import {
+  NOTE_REQUEST_PROMPT,
+  WAITING_NOTE_CONTEXT,
+  busNotes,
+  clearWaitingNote,
+  registerNoteIpc,
+  waitingNoteClearer,
+} from './note-ipc';
 import { IpcBroker } from '../ipc/broker';
 import { LogFields, Logger } from '../log/logger';
 import type { SessionNote, SessionNoteChange } from '../../shared/session-note';
@@ -331,5 +338,191 @@ describe('the automatic waiting note (#1544 part 4)', () => {
   it('the instruction names the tool and asks for nothing when nothing is needed', () => {
     expect(WAITING_NOTE_CONTEXT).toMatch(/set_waiting_note/);
     expect(WAITING_NOTE_CONTEXT).toMatch(/If you need nothing, do not call it/);
+  });
+
+  // #1717: the note set for a question asked inside the turn outlived it
+  it('the instruction says the note is the last thing, and not for a question asked inside the turn', () => {
+    expect(WAITING_NOTE_CONTEXT).toMatch(/as the last thing before you stop/);
+    expect(WAITING_NOTE_CONTEXT).toMatch(/If you ask inside the turn \(a question prompt, an approval\), do not set a note/);
+    // it rides on every prompt
+    expect(WAITING_NOTE_CONTEXT.length).toBeLessThan(600);
+  });
+});
+
+// #1717: a question answered INSIDE the turn (the CLI's AskUserQuestion, or a
+// permission) sends no prompt, so before this nothing cleared the note the AI
+// had set for it.
+describe('waitingNoteClearer: what takes the waiting note down (#1544 part 4, #1717)', () => {
+  const T0 = Date.parse('2026-12-10T10:00:00.000Z');
+  function rig(opts: { failClear?: boolean; failRead?: boolean } = {}) {
+    const store = new Map<string, SessionNote>();
+    const pushes: SessionNoteChange[] = [];
+    const logs: { level: string; msg: string; fields?: LogFields }[] = [];
+    const record =
+      (level: string) =>
+      (msg: string, fields?: LogFields): void =>
+        void logs.push({ level, msg, fields });
+    const log: Logger = {
+      debug: record('debug'),
+      info: record('info'),
+      warn: record('warn'),
+      error: record('error'),
+      child: () => log,
+    };
+    let clock = T0;
+    const waiting = {
+      on: () => true,
+      setOn: () => {},
+      store: {
+        cardWaitingNote: (id: string) => {
+          if (opts.failRead) throw new Error('store gone');
+          return store.get(id);
+        },
+        setCardWaitingNote: (id: string, n: SessionNote | undefined) => {
+          if (opts.failClear && !n) throw new Error('disk full');
+          if (n) store.set(id, n);
+          else store.delete(id);
+          return store.get(id);
+        },
+      },
+      push: (c: SessionNoteChange) => void pushes.push(c),
+    };
+    const cardFor = (id: string): string | null => (id === 'live-1' ? CARD : null);
+    const now = (): Date => new Date(clock);
+    const ai = busNotes({
+      store: { cardNote: () => undefined, setCardNote: () => undefined },
+      push: () => {},
+      now,
+      log,
+      cardFor,
+      waiting,
+    });
+    const c = waitingNoteClearer({ waiting, cardFor, log, now });
+    return {
+      c,
+      store,
+      pushes,
+      logs,
+      /** the AI's `set_waiting_note`, at the current clock */
+      set: (text: string) => expect(ai.setWaiting('live-1', text)).toMatchObject({ ok: true }),
+      tick: (ms = 1000) => {
+        clock += ms;
+      },
+      cleared: () => logs.filter((l) => l.msg === 'waiting note cleared').map((l) => l.fields?.source),
+    };
+  }
+
+  it('an AskUserQuestion answered in the panel clears the note at once, logged as question-answered', () => {
+    const r = rig();
+    r.set('Need your call: enable autocomplete on PR 795?');
+    r.tick();
+    r.c.answered('live-1', 'question');
+    expect(r.store.has(CARD)).toBe(false);
+    // the window is told: the set's push, then the clear's
+    expect(r.pushes).toHaveLength(2);
+    expect(r.pushes[1]).toEqual({ cardId: CARD });
+    expect(r.logs).toContainEqual({ level: 'info', msg: 'waiting note cleared', fields: { cardId: CARD, source: 'question-answered' } });
+  });
+
+  // Allow and Deny alike: `stream-permissions.test.ts` shows both reach here
+  it('a permission answer clears it too, logged as permission-answered', () => {
+    const r = rig();
+    r.set('Need your approval to push');
+    r.tick();
+    r.c.answered('live-1', 'permission');
+    expect(r.store.has(CARD)).toBe(false);
+    expect(r.cleared()).toEqual(['permission-answered']);
+  });
+
+  it('a new prompt still clears it, with its own source', () => {
+    const r = rig();
+    r.set('x');
+    r.c.clear('live-1', 'prompt-sent');
+    expect(r.store.has(CARD)).toBe(false);
+    r.set('y');
+    r.c.clear('live-1', 'prompt-started');
+    expect(r.cleared()).toEqual(['prompt-sent', 'prompt-started']);
+  });
+
+  it('a note set as the last act of the turn stays when the turn ends, until the next prompt', () => {
+    const r = rig();
+    r.tick();
+    r.c.answered('live-1', 'permission'); // an in-turn answer, earlier in the turn
+    r.tick();
+    r.set('Need your call: keep v1 or break it?');
+    r.tick();
+    r.c.turnEnded('live-1');
+    expect(r.store.get(CARD)?.text).toBe('Need your call: keep v1 or break it?');
+    expect(r.logs).toContainEqual({
+      level: 'info',
+      msg: 'waiting note kept at the end of the turn: set after the last answer',
+      fields: { cardId: CARD },
+    });
+    r.c.clear('live-1', 'prompt-sent');
+    expect(r.store.has(CARD)).toBe(false);
+  });
+
+  it('a note with no in-turn answer at all is the turn\'s own last word, and stays', () => {
+    const r = rig();
+    r.set('Need a review');
+    r.tick();
+    r.c.turnEnded('live-1');
+    expect(r.store.has(CARD)).toBe(true);
+    expect(r.cleared()).toEqual([]);
+  });
+
+  // the backstop: the answer's own clear did not take it down
+  it('a note set before an in-turn answer is gone at the end of the turn', () => {
+    const r = rig();
+    r.set('Need your call: enable autocomplete?');
+    r.tick();
+    r.c.answered('live-1', 'question');
+    // the AI's write racing in with the OLD stamp, after the answer's clear
+    r.store.set(CARD, { text: 'Need your call: enable autocomplete?', by: 'ai', at: new Date(T0).toISOString() });
+    r.tick();
+    r.c.turnEnded('live-1');
+    expect(r.store.has(CARD)).toBe(false);
+    expect(r.cleared()).toEqual(['question-answered', 'turn-ended']);
+  });
+
+  it('a new prompt forgets the last turn\'s answers', () => {
+    const r = rig();
+    r.c.answered('live-1', 'question');
+    r.tick();
+    r.c.clear('live-1', 'prompt-sent');
+    // the next turn: a note left with no answer in THIS turn is not stale
+    r.store.set(CARD, { text: 'old stamp', by: 'ai', at: new Date(T0 - 5000).toISOString() });
+    r.c.turnEnded('live-1');
+    expect(r.store.has(CARD)).toBe(true);
+  });
+
+  it('is quiet for a session with no card, beyond the one log line', () => {
+    const r = rig();
+    r.c.answered('stranger', 'question');
+    r.c.turnEnded('stranger');
+    expect(r.pushes).toEqual([]);
+    expect(r.logs).toEqual([
+      { level: 'info', msg: 'waiting note not cleared: no card for the session', fields: { liveId: 'stranger', source: 'question-answered' } },
+    ]);
+  });
+
+  it('fails open: a clear that throws is logged and never thrown', () => {
+    const r = rig({ failClear: true });
+    r.set('Need your call');
+    expect(() => r.c.answered('live-1', 'question')).not.toThrow();
+    expect(() => r.c.clear('live-1', 'prompt-sent')).not.toThrow();
+    expect(r.logs.filter((l) => l.level === 'error').map((l) => l.fields?.source)).toEqual([
+      'question-answered',
+      'prompt-sent',
+    ]);
+  });
+
+  it('fails open at the end of the turn too: a store that throws is logged', () => {
+    const r = rig({ failRead: true });
+    r.c.answered('live-1', 'question');
+    expect(() => r.c.turnEnded('live-1')).not.toThrow();
+    expect(r.logs).toContainEqual(
+      expect.objectContaining({ level: 'error', msg: 'waiting note could not be checked at the end of the turn' })
+    );
   });
 });

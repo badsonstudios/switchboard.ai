@@ -672,8 +672,18 @@ glance what Claude needs from you.
   yellow waiting note and your mint sticky note. Each goes in the place you
   picked under **Where the note sits**. With the chip in the title bar, the
   waiting note gets its own yellow chip.
-- **It goes away by itself** when you send the session its next prompt.
-  You can also dismiss it yourself with **×**.
+- **It goes away by itself** as soon as you give Claude what it asked for:
+  - when you send the session its next prompt;
+  - when you answer a question Claude asked in the middle of its work (the
+    question panel), or press **Allow** or **Deny** on an approval. The note
+    goes the moment you answer, while Claude carries on;
+  - when Claude finishes the piece of work, if the note was left before an
+    answer you gave in that same piece of work. That note was about something
+    you have already answered.
+
+  A note Claude leaves as the very last thing before it stops is the real
+  "I need you" note: it stays until you send the next prompt. You can also
+  dismiss any waiting note yourself with **×**.
 - **You cannot edit it.** It is Claude's own word on what it needs. If you want
   to keep something, write your own sticky note.
 - **In the sessions list,** a session with a waiting note shows a small yellow
