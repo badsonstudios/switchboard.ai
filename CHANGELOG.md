@@ -180,6 +180,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   deleted. On Linux and macOS, a named pipe or a device where a file used to
   be now says *"Not a regular file"* instead of quietly tying up the app's
   file reading.
+- **A starting branch on a second remote, and single-branch clones.** A
+  project whose worktrees start from a branch on another remote, such as
+  `upstream/develop`, now opens its pull requests into `develop` instead of
+  asking GitHub for a branch called `upstream/develop`, and **Update from**
+  fetches that branch from `upstream` rather than only from `origin`. In a
+  clone made with `--single-branch`, the fetch before a new worktree and the
+  one before **Update from** now really bring the starting branch up to date;
+  before, they finished without moving it, so the worktree started from an old
+  copy and nothing said so.
 
 ### Internal
 

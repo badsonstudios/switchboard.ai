@@ -2,12 +2,12 @@
 // where it lands, the branch it starts from, copy / share / setup, what a
 // failure leaves behind, and the unlink-before-delete guarantee on the one
 // cleanup path this step has (discarding a build whose setup failed).
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { GitService } from '../git/git-service';
-import { runSetupCommand, WorktreeJobs, worktreeRootFor } from './worktree-jobs';
+import { BASE_FETCH_BUDGET_MS, runSetupCommand, WorktreeJobs, worktreeRootFor } from './worktree-jobs';
 import { isLink } from './worktree-links';
 import { pathKey, type ProjectRecord, type WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
@@ -259,6 +259,119 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
       expect(jobs.list().map((x) => x.warnings.map((y) => y.code))).toEqual([['fetch-failed']]);
       expect(jobs.dismiss(done.id)).toBe(true);
       expect(jobs.list()).toEqual([]);
+    });
+
+    it('a clone that fetches only main (single-branch) still gets the latest origin/develop (#1723)', async () => {
+      // what `git clone --single-branch` writes: the remote's own fetch
+      // covers main alone, so a bare `fetch origin develop` would not move
+      // origin/develop and the worktree would start from the stale copy
+      git(repo, 'config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main');
+      const tip = git(mate, 'rev-parse', 'HEAD');
+      expect(git(repo, 'rev-parse', 'origin/develop')).not.toBe(tip);
+      records = [{ ...project, copyFiles: [], sharedDirs: [] }];
+      const jobs = makeJobs();
+      const j = await jobs.start({
+        projectId: 'p1',
+        branch: 'feat/narrow',
+        newBranch: true,
+        base: 'origin/develop',
+        runSetup: false,
+      });
+      const done = await settle(jobs, j!.id);
+      expect(done.phase).toBe('ready');
+      expect(done.warnings).toEqual([]);
+      expect(git(done.path, 'rev-parse', 'HEAD')).toBe(tip);
+      expect(git(repo, 'rev-parse', 'origin/develop')).toBe(tip);
+    });
+
+    describe('a fetch that never answers (#1723)', () => {
+      const realSetTimeout = globalThis.setTimeout;
+      /** real time, whatever the faked clock says: the stand-in and git are real processes */
+      async function waitFor(ok: () => boolean, what: string): Promise<void> {
+        for (let i = 0; i < 800; i++) {
+          if (ok()) return;
+          await new Promise((r) => realSetTimeout(r, 25));
+        }
+        throw new Error(`never happened: ${what}`);
+      }
+      const alive = (pid: number): boolean => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('is stopped at BASE_FETCH_BUDGET_MS, and the worktree is made from the local copy', async () => {
+        const stale = git(repo, 'rev-parse', 'origin/develop');
+        records = [{ ...project, copyFiles: [], sharedDirs: [] }];
+        // "git" is a stand-in: every command goes to the real git, except
+        // `fetch`, which says where it is and then never answers
+        const dir = tempDir('sb-wthang-');
+        const marker = path.join(dir, 'fetch.pid');
+        const script = path.join(dir, 'hanging-git.js');
+        fs.writeFileSync(
+          script,
+          [
+            "const { spawnSync } = require('child_process');",
+            "const fs = require('fs');",
+            'const [marker, ...args] = process.argv.slice(2);',
+            'let i = 0;',
+            "while (i < args.length && args[i].startsWith('-')) i += args[i] === '-c' ? 2 : 1;",
+            "if (args[i] === 'fetch') {",
+            '  fs.writeFileSync(marker, String(process.pid));',
+            '  setInterval(() => {}, 1000);',
+            // a case that dies before moving the clock must not leave it running
+            '  setTimeout(() => process.exit(0), 60000);',
+            '} else {',
+            "  const r = spawnSync('git', args, { stdio: 'inherit' });",
+            '  process.exit(r.status === null ? 1 : r.status);',
+            '}',
+          ].join('\n')
+        );
+        const jobs = new WorktreeJobs({
+          git: new GitService({ file: process.execPath, prefixArgs: [script, marker] }),
+          store: {
+            listProjects: () => records.map((p) => ({ ...p })),
+            upsertProject: (p) => {
+              records = records.map((x) => (x.id === p.id ? { ...p } : x));
+              return true;
+            },
+          },
+          root: () => root,
+          log,
+          emit: (j) => events.push(j),
+        });
+        // the service's budget runs on a clock this test moves
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        const j = await jobs.start({
+          projectId: 'p1',
+          branch: 'feat/hung',
+          newBranch: true,
+          base: 'origin/develop',
+          runSetup: false,
+        });
+        expect(j?.phase).toBe('fetching');
+        await waitFor(() => fs.existsSync(marker) && fs.readFileSync(marker, 'utf8') !== '', 'the fetch hanging');
+        const pid = Number(fs.readFileSync(marker, 'utf8'));
+        expect(alive(pid)).toBe(true);
+        vi.advanceTimersByTime(BASE_FETCH_BUDGET_MS);
+        const resting = ['ready', 'failed', 'setup-failed'];
+        await waitFor(() => resting.includes(jobs.list().find((x) => x.id === j!.id)?.phase ?? ''), 'the build going on');
+        const done = jobs.list().find((x) => x.id === j!.id)!;
+        expect(done.phase).toBe('ready');
+        expect(git(done.path, 'rev-parse', 'HEAD')).toBe(stale);
+        const w = done.warnings.find((x) => x.code === 'fetch-failed');
+        expect(w?.entry).toBe('origin/develop');
+        expect(w?.detail).toMatch(/within 30s/);
+        // killed, not just abandoned
+        await waitFor(() => !alive(pid), 'the hung fetch being killed');
+      });
     });
 
     it('an existing branch, a local base, or no base is never fetched', async () => {

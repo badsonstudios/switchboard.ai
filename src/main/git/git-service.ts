@@ -1859,16 +1859,33 @@ export class GitService {
   }
 
   /**
-   * Bring ONE remote branch up to date before a worktree starts from it
-   * (#1709). `refs/heads/<branch>` from `<remote>`, which git also writes to
-   * `<remote>/<branch>` through the remote's own fetch refspec; nothing else is
-   * fetched, so a big remote costs one branch. Same network path as `fetch`
-   * (no terminal prompt, bounded), and no sign-in window either: see
-   * `backgroundFetchEnv`.
+   * Bring ONE remote branch up to date: before a worktree starts from it
+   * (#1709), and for "Update from" (#1723). Nothing else is fetched, so a big
+   * remote costs one branch. Same network path as `fetch` (no terminal prompt,
+   * bounded). `background` (the default) adds no sign-in window either: see
+   * `backgroundFetchEnv`. "Update from" is a button the user pressed, so it
+   * passes `false` and keeps the environment the other network verbs have.
+   *
+   * ⚠️ **THE REFSPEC NAMES ITS DESTINATION (#1723).** A bare
+   * `fetch <remote> refs/heads/<branch>` updates `<remote>/<branch>` only when
+   * the remote's configured fetch refspec covers that branch. A clone made with
+   * `--single-branch` covers one branch, so the fetch "succeeded" and the base
+   * stayed exactly as stale as before, with nothing said. Writing
+   * `refs/remotes/<remote>/<branch>` explicitly (forced, as remote-tracking
+   * branches always are) is what `<remote>/<branch>`, the base the caller
+   * reads next, resolves to.
    */
-  async fetchBranch(folder: string, remote: unknown, branch: unknown, budgetMs = NETWORK_BUDGET_MS): Promise<GitWriteResult> {
+  async fetchBranch(
+    folder: string,
+    remote: unknown,
+    branch: unknown,
+    budgetMs = NETWORK_BUDGET_MS,
+    opts: { background?: boolean } = {}
+  ): Promise<GitWriteResult> {
     if (!isBranchName(remote) || !isBranchName(branch)) return refusedBranch();
-    return this.network(folder, ['fetch', remote, `refs/heads/${branch}`], budgetMs, { background: true });
+    return this.network(folder, ['fetch', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`], budgetMs, {
+      background: opts.background !== false,
+    });
   }
 
   /** Fast-forward this branch to the remote. See `pullArgs` for why `--ff-only`. */
