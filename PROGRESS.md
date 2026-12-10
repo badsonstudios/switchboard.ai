@@ -3,6 +3,18 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN of 2026-12-10: RUNNING (started 11:21 UTC). Ten tickets Dan picked; a release when all ten are merged. This block is the resume point
+>
+> **Dan (2026-12-10):** *"All right, I like your list. Go ahead and knock them all out. You don't need anything from me. Just do it, take care of all ten, and when you're all done with them, create a release."* **Merge policy: merge on green CI for everything, user-facing included** (his standing answer, 2026-10-31 and 2026-11-30; not asked again); no mid-run hand-test lists. **A release is asked for** once all ten are merged (patch bump).
+>
+> **The ten:** #1717 #1744 #1724 #1745 #1747 #1723 #1725 #1727 #1730 #1731. **Tracks:** Sessions list, serial (shared `SessionsRail` / `ProjectCard` code): #1731 + #1727 as one PR, then #1725 + #1730 as one PR · Settings, serial: #1745 + #1724 as one PR, then #1747 (the MCP form sits in Settings) · independent: #1717, #1744, #1723. Seven PRs for ten tickets. All user-facing; all `opus` / `high`.
+>
+> **Wave 1, dispatched 11:30 UTC:** #1731 + #1727 → `orch-1` → `feature/1731-1727-sessions-drag` · #1717 → `orch-2` → `feature/1717-waiting-note-answered` (the laptop log is not consulted; built from the code) · #1744 → `orch-3` → `feature/1744-unreadable-file-not-deleted`. **Waiting:** #1725 + #1730 (after the first Sessions-list PR merges) · #1745 + #1724 · #1723 · #1747 (after #1745). Handoffs: `C:\Projects\Switchboard.ai\.claude\work_files\orchestrator\<issue>.md` (`1731-1727.md` for the pair); the issue texts as dispatched are beside them as `<issue>-issue.md`.
+>
+> **Usage at dispatch:** 5-hour window 0% (resets 16:10 UTC), weekly 0% (resets 2026-12-16 01:00 UTC). A weekly reading of 0% the day after an eleven-ticket run is not believed; the watcher (`usage.sh --wait-above 75 85 900`) is running and the global usage guard still applies.
+>
+> **Single-writer rule:** only the orchestrator writes this file; workers report through handoff files.
+
 > # ✅ RELEASED: 0.8.146 (tag `v0.8.146` on `a8d35f30`, PR #1743, published 2026-12-10 06:52Z). The orchestration run of 2026-12-09 ENDED with all eleven tickets merged. Nothing is running
 >
 > **Released, a normal release** (`prerelease=false`, `releases/latest` answers `v0.8.146`, `switchboard-Setup-0.8.146.exe` 105 MB plus `.sha256`; release workflow build and publish both green). Dan asked for it mid-run: *"Also, when you're all done with these tickets, fire off a release."* Patch bump per policy. **Not hand-tested by anyone;** the eleven dogfood rows read RELEASED.
@@ -20,7 +32,7 @@
 >
 > **Pool:** `orch-1..3` and `orch-docs` are clean and detached at `origin/main`. **Known local failure, unchanged:** #1681 (`e2e/stream-permissions.spec.ts:190` fails every time on the dev desktop, passes in CI).
 
-> # ▶ ORCHESTRATION RUN of 2026-12-09: RUNNING (started 16:33 UTC). Ten tickets Dan confirmed; this block is the resume point
+> # ⏹ ORCHESTRATION RUN of 2026-12-09: ENDED 2026-12-10 (started 16:33 UTC), all eleven tickets merged and released in 0.8.146 (block above). Ten tickets Dan confirmed; this block was the resume point
 >
 > **Dan (2026-12-09):** *"pick some tickets to knock out. 5-10 of them ... List 20 tickets you think should be done and pick 10 in order and I will confirm"*, then on the list: *"Sounds great. Go for it. Continue till you have all 10 finished, working, and tested."*
 >
