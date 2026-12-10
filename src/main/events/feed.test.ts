@@ -78,6 +78,25 @@ describe('EventFeed (one item per session — Dan 2026-07-22 semantics)', () => 
     expect(f.list().find((e) => e.sessionId === 'a')!.kind).toBe('needs-input');
   });
 
+  it('refileDone files the done row again under a new id, and only a done (#1764)', () => {
+    const f = new EventFeed();
+    const heard: Array<string | null> = [];
+    f.onEvent((e) => heard.push(e ? `${e.kind}#${e.id}` : null));
+    f.ingest(change('a', 'done'));
+    const before = f.list()[0].id;
+    const again = f.refileDone('a');
+    expect(again?.kind).toBe('done');
+    expect(again!.id).not.toBe(before);
+    // still ONE status row for the session, and the listeners heard a new one
+    expect(f.list().map((e) => `${e.sessionId}:${e.kind}#${e.id}`)).toEqual([`a:done#${again!.id}`]);
+    expect(heard).toEqual([`done#${before}`, `done#${again!.id}`]);
+    // a row that was looked at, or none at all, is not filed again
+    f.acknowledge('a');
+    expect(f.refileDone('a')).toBeNull();
+    expect(f.refileDone('nobody')).toBeNull();
+    expect(f.list().map((e) => e.kind)).toEqual(['ready']);
+  });
+
   it('notifies subscribers per change, isolated', () => {
     const f = new EventFeed();
     const seen: Array<string | null> = [];

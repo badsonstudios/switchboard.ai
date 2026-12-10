@@ -2032,6 +2032,16 @@ describe('background work (#1752)', () => {
     expect([...store.getFinishedCards()].sort()).toEqual(['a', 'b']);
   });
 
+  it('is never in "N need you" either, the number on the app icon (#1764)', () => {
+    // the taskbar badge is `needCount` over this set; a finished turn is not a
+    // demand (#1219), with or without a background job
+    store.setBackgroundTasks('a', [task('x')]);
+    expect(store.getNeedingCards().has('a')).toBe(false);
+    store.setBackgroundTasks('a', []);
+    expect(store.getNeedingCards().has('a')).toBe(false);
+    expect(store.getFinishedCards().has('a')).toBe(true);
+  });
+
   it('offers no "mark as seen" while something still runs: there is no waiting to dismiss', () => {
     expect(store.canDismissWait('a')).toBe(true);
     store.setBackgroundTasks('a', [task('x')]);

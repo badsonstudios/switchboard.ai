@@ -149,6 +149,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   same moment, so the second one now waits a moment for the first to be made
   and then carries on by itself. Copying files, linking shared folders and the
   setup command still run side by side.
+- **A session still running something in the background is no longer
+  announced as finished.** When a turn ended while a job it started was still
+  going (the session says **background**), you still got the sound, the
+  taskbar flash, and any pop-up, spoken message or "Notify when done" for it,
+  and the window could jump to it. Now that waits: when the job ends and
+  Claude has finished reporting back, you hear about it once. If the job ends
+  and Claude does not pick up again, you hear about it about three seconds
+  later. The brief "waiting for you" you may see as a job ends, just before
+  Claude starts reporting, is expected and makes no sound.
 
 ### Internal
 

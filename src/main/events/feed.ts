@@ -252,6 +252,21 @@ export class EventFeed {
   }
 
   /**
+   * File this session's `done` row again, under a NEW id (#1764), and tell the
+   * listeners as for any new row. For a turn whose announcement was held while
+   * a background job ran (`BackgroundDoneHold`): the row is the same fact, but
+   * nothing has announced it yet, and a new id is what makes the notifier and
+   * the window (which acts once per id) both treat it as news. Null when the
+   * session has no `done` row: it was looked at (`ready`), dismissed or forgotten.
+   */
+  refileDone(sessionId: string): FeedEvent | null {
+    const e = this.events.find((x) => x.sessionId === sessionId && x.kind === 'done');
+    if (!e) return null;
+    this.drop((x) => x === e);
+    return this.add({ sessionId, kind: 'done', at: new Date().toISOString() });
+  }
+
+  /**
    * The user dismissed ONE row (P2-E13-05).
    *
    * By event id, because a session can now own more than one row and

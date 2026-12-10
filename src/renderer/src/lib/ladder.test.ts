@@ -104,6 +104,20 @@ describe('revealTargets (§5.8 reveal triggers)', () => {
     expect(revealTargets(events, new Set(), opts()).cardIds).toEqual(['a', 'b', 'c']);
   });
 
+  it('a done with a background job still running brings nothing forward, and never later (#1764)', () => {
+    const background = new Set(['a']);
+    const withBg = { ...opts(), inBackground: (c: string) => background.has(c) };
+    const events = [ev(1, 'a', 'done'), ev(2, 'b', 'done'), ev(3, 'a', 'needs-input')];
+    const first = revealTargets(events, new Set(), withBg);
+    // only the background card's DONE is skipped; its own demand still reveals
+    expect(first.cardIds).toEqual(['b', 'a']);
+    // the job ends: the same row does not act after the fact
+    background.clear();
+    expect(revealTargets([ev(1, 'a', 'done')], first.seen, withBg).cardIds).toEqual([]);
+    // the turn the CLI starts when the job ends files a NEW row, and that reveals
+    expect(revealTargets([ev(4, 'a', 'done')], first.seen, withBg).cardIds).toEqual(['a']);
+  });
+
   it('leaves a card that is already on screen alone', () => {
     // re-placing a panel you can already see would move it for no reason — and
     // would drag a tabbed card out of the stack it was put in

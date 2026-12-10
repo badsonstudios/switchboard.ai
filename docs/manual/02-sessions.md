@@ -501,11 +501,23 @@ itself, says **working** while it reports back, and then **waiting for you**.
   **N waiting**, and it is not in **N need you** or **N finished**; a group
   with nothing else going on says **1 in the background**. The **Focus** and
   **Queue** layouts do not hold it up as needing you.
+- **No sound or flash for it yet.** No sound, no taskbar flash, no pop-up,
+  no "Notify when done", and the window does not jump to it: the turn that
+  started the job is not announced. You hear about it once, when the session
+  has picked up after the job and finished reporting back. If the job ends
+  and the session does not pick up, you hear about it a few seconds later
+  instead (see [Notifications](09-notifications.md#what-youll-hear-and-see)).
+- **A short "waiting for you" when the job ends is expected.** Claude Code
+  says the job is over a moment before it starts its report, so for that
+  moment (up to a second or so) the word reads **waiting for you**, then
+  **working**. No sound goes with it.
 - It does not turn amber however long the job runs. (Whether a very long one
   should is still an open question.)
 - A **scheduled wake-up** (Claude saying "check again in ten minutes") does
   not count: Claude Code says nothing while one is pending, so the session
-  reads **waiting for you**. A session that
+  reads **waiting for you**.
+
+A session that
 has **ended** (Claude Code closed, and did not crash) never says "waiting":
 its tab, its row and its pill all say **ended** quietly,
 in grey, the same word as its card's header. A group never counts it as
