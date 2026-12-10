@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { goneConversations, locateFiledConversation, MAX_LOCATE_DIRS } from './locate';
+import { findConversations, goneConversations, locateFiledConversation, MAX_LOCATE_DIRS } from './locate';
 import { conversationFile, slugForCwd } from './paths';
 import { tempDir } from '../../test-temp-dirs';
 
@@ -123,5 +123,91 @@ describe('goneConversations', () => {
   it('never looks up something that is not a conversation id', async () => {
     const { root } = setup();
     expect(await goneConversations(root, ['../../etc/passwd'])).toEqual([]);
+  });
+});
+
+// Issue 1748: one sweep finds the pins the CLI moved, and the ones that are gone
+describe('findConversations', () => {
+  const OTHER = '1a2b3c4d-1111-4222-8333-444455556666';
+
+  it('finds a conversation the CLI re-filed under a worktree, with its file and mtime', async () => {
+    const { root, repo, wt } = setup();
+    const file = write(root, wt, [turn(repo), { type: 'relocated', relocatedCwd: wt }, turn(wt)]);
+    const at = new Date(1_700_000_000_000);
+    fs.utimesSync(file, at, at);
+    const r = await findConversations(root, [ID, OTHER]);
+    expect(r.found).toEqual([{ nativeId: ID, file, mtimeMs: at.getTime() }]);
+    expect(r.gone).toEqual([OTHER]);
+  });
+
+  it('an empty file is neither found (no row to draw) nor gone (the pin is kept)', async () => {
+    const { root, repo } = setup();
+    const dir = path.join(root, slugForCwd(repo));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${ID}.jsonl`), '');
+    expect(await findConversations(root, [ID])).toEqual({ found: [], gone: [] });
+  });
+
+  it('one id asked twice is answered once', async () => {
+    const { root, repo } = setup();
+    write(root, repo, [turn(repo)]);
+    expect((await findConversations(root, [ID, ID])).found).toHaveLength(1);
+  });
+
+  it('declines a root past the directory bound, and a root that will not list', async () => {
+    const { root, repo } = setup();
+    write(root, repo, [turn(repo)]);
+    expect(await findConversations(root, [ID], { maxDirs: 0 })).toEqual({ found: [], gone: [] });
+    expect(await findConversations(path.join(root, 'nope'), [ID])).toEqual({ found: [], gone: [] });
+  });
+
+  it('a hint that still holds the transcript answers with one stat, no sweep', async () => {
+    const { root, repo, wt } = setup();
+    const file = write(root, wt, [turn(repo), { type: 'relocated', relocatedCwd: wt }, turn(wt)]);
+    const readdir = vi.spyOn(fs.promises, 'readdir');
+    try {
+      const r = await findConversations(root, [ID], { hints: new Map([[ID, file]]) });
+      expect(r.found.map((f) => f.file)).toEqual([file]);
+      expect(readdir).not.toHaveBeenCalled();
+    } finally {
+      readdir.mockRestore();
+    }
+  });
+
+  it('a stale hint falls back to the sweep, and a hint outside the root is never statted', async () => {
+    const { root, repo, wt } = setup();
+    const file = write(root, wt, [turn(repo), { type: 'relocated', relocatedCwd: wt }, turn(wt)]);
+    const stale = path.join(root, slugForCwd(repo), `${ID}.jsonl`);
+    expect((await findConversations(root, [ID], { hints: new Map([[ID, stale]]) })).found.map((f) => f.file)).toEqual([
+      file,
+    ]);
+    const outside = path.join(path.dirname(root), 'elsewhere', 'x', `${ID}.jsonl`);
+    const stat = vi.spyOn(fs.promises, 'stat');
+    try {
+      await findConversations(root, [ID], { hints: new Map([[ID, outside]]) });
+      expect(stat.mock.calls.map(([p]) => String(p))).not.toContain(outside);
+    } finally {
+      stat.mockRestore();
+    }
+  });
+
+  it('stops at the first hit rather than statting every directory', async () => {
+    const { root, repo } = setup();
+    write(root, repo, [turn(repo)]);
+    for (let i = 0; i < 100; i += 1) fs.mkdirSync(path.join(root, `zz-empty-${i}`));
+    const stat = vi.spyOn(fs.promises, 'stat');
+    try {
+      const r = await findConversations(root, [ID]);
+      expect(r.found).toHaveLength(1);
+      // every directory up to the end of the batch holding the hit, and no more
+      // (from the real listing order, which differs between file systems)
+      const names = fs.readdirSync(root);
+      const at = names.indexOf(slugForCwd(repo));
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(stat.mock.calls).toHaveLength(Math.min(names.length, (Math.floor(at / 32) + 1) * 32));
+      expect(names.length).toBeGreaterThan(32);
+    } finally {
+      stat.mockRestore();
+    }
   });
 });

@@ -62,7 +62,7 @@ import { PACKAGE_CAPS, promptText } from '../sessions/context-package';
 // an opening prompt at all.
 import { PACKAGE_HEAD_BYTES } from '../sessions/queries';
 import { readTranscriptHead } from '../feed/history';
-import { isConversationId, listConversations, MAX_LISTED_CONVERSATIONS, samePath } from './paths';
+import { isConversationId, listConversations, MAX_LISTED_CONVERSATIONS, samePath, slugsForCwd } from './paths';
 // `filedFolder` lives with the resume path's by-id lookup (#1664), so History
 // and resume cannot disagree about where a conversation is filed
 import { filedFolder } from './locate';
@@ -179,15 +179,15 @@ export function listHistory(req: ConversationHistoryRequest, deps: HistoryDeps):
   // dropping them after the slice would have left a list a fifth the length
   // it claimed. The walk goes on until `limit` real rows are in hand.
   const sorted = found.files.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  const claimed = new Set(safely(deps.claimed, []));
-  const pinned = deps.pinned ?? new Map<string, number>();
+  const ctx = rowContext(req, deps);
+  const pinned = ctx.pinned;
   const rows: ConversationRow[] = [];
   let visited = 0;
   let pinnedListed = 0;
   for (const f of sorted) {
     if (rows.length >= limit) break;
     visited += 1;
-    const row = rowFor(f);
+    const row = rowFor(f, ctx);
     if (!row) continue;
     rows.push(row);
     if (row.pinned) pinnedListed += 1;
@@ -197,14 +197,17 @@ export function listHistory(req: ConversationHistoryRequest, deps: HistoryDeps):
   // or `limit` more rows are in: the pins are capped per folder, so in one
   // folder this describes a handful of files, never the rest of it, and the
   // all-projects list (every folder's pins) is bounded the same way.
+  //
+  // Marked `pinnedExtra` (issue 1748): they are not among the newest rows, and
+  // the picker's "Showing the N most recent" must not count them as if they were.
   if (pinned.size > pinnedListed) {
     let extra = 0;
     for (const f of sorted.slice(visited)) {
       if (pinnedListed >= pinned.size || extra >= limit) break;
       if (!pinned.has(f.nativeId)) continue;
-      const row = rowFor(f);
+      const row = rowFor(f, ctx);
       if (!row) continue;
-      rows.push(row);
+      rows.push({ ...row, pinnedExtra: true });
       pinnedListed += 1;
       extra += 1;
     }
@@ -214,42 +217,93 @@ export function listHistory(req: ConversationHistoryRequest, deps: HistoryDeps):
   // that was only looked at and is months old is not worth a second walk.
   const back = rows.findIndex((r) => r.here === 'left');
   if (back > 0) rows.unshift(...rows.splice(back, 1));
-  return { status: 'ok', rows, truncated: found.truncated || sorted.length > visited };
+  return {
+    status: 'ok',
+    rows,
+    truncated: found.truncated || sorted.length > visited,
+    ...(found.truncated ? { projectsSkipped: true as const } : {}),
+  };
+}
 
-  function rowFor(f: Found['files'][number]): ConversationRow | undefined {
-    const d = describe(f.file, deps.readTitle);
-    if (notAConversation(d)) return undefined;
-    // The FOLDER-scoped answer knows its own folder and says so even when the
-    // transcript's `cwd` could not be read — the caller named it, and a row
-    // that cannot say where it belongs cannot be opened. The all-projects scope
-    // has no such authority: a transcript whose `cwd` is unreadable is dropped
-    // there rather than guessed at from the directory name, which is
-    // `slugForCwd`'s output and not invertible.
-    const folder = req.scope === 'all' ? d.folder : (req.folder ?? d.folder);
-    if (!folder) return undefined;
-    const isClaimed = claimed.has(f.nativeId);
-    // ...but the caller's authority stops at a transcript that SAYS it ran
-    // somewhere else (#1487): `my_app` and `my-app` share a directory, and a
-    // sibling's row opened here would resume in the wrong working tree.
-    if (req.scope !== 'all' && req.folder && d.folder && !samePath(d.folder, req.folder)) return undefined;
-    const pinnedAt = pinned.get(f.nativeId);
-    return {
-      nativeId: f.nativeId,
-      folder,
-      description: d.description,
-      descriptionFrom: d.descriptionFrom,
-      lastActiveMs: f.mtimeMs,
-      claimed: isClaimed,
-      // A way back another card has taken since is no way back: it gets the
-      // ordinary "already open" row, not a mark pointing at a door that is shut.
-      ...(f.nativeId === deps.here?.current
-        ? { here: 'current' as const }
-        : f.nativeId === deps.here?.left && !isClaimed
-          ? { here: 'left' as const }
-          : {}),
-      ...(pinnedAt !== undefined ? { pinned: true as const, pinnedAt } : {}),
-    };
+/**
+ * Rows for conversations PINNED IN `folder` that the CLI has since filed under
+ * another folder (issue 1748): the agent moved into a worktree, and the CLI
+ * moved the transcript with it (`spike/findings/1616-enter-worktree.md`).
+ *
+ * The caller found the files (by id, across every project directory: see
+ * `findConversations`); this only describes them, the way the list's own rows
+ * are described, and with the folder each is FILED under now, because that is
+ * where it resumes. A file sitting in `folder`'s own directory is skipped: the
+ * list has already looked at those and decided.
+ *
+ * Every row is pinned, `pinnedExtra` (it is not one of this folder's newest)
+ * and `filedElsewhere` (its folder is not the one the list is about).
+ */
+export function pinnedRowsElsewhere(
+  folder: string,
+  files: readonly { nativeId: string; file: string; mtimeMs: number }[],
+  deps: HistoryDeps
+): ConversationRow[] {
+  const ctx = rowContext({ scope: 'all' }, deps);
+  const own = new Set(slugsForCwd(folder));
+  const rows: ConversationRow[] = [];
+  for (const f of files) {
+    if (!ctx.pinned.has(f.nativeId)) continue;
+    if (own.has(path.basename(path.dirname(f.file)).toLowerCase())) continue;
+    // `scope: 'all'`: the row's folder is the one the file names, never the
+    // asking folder; a file that names none is not one we can say where it lives
+    const row = rowFor(f, ctx);
+    if (!row) continue;
+    rows.push({ ...row, pinnedExtra: true, ...(samePath(row.folder, folder) ? {} : { filedElsewhere: true as const }) });
   }
+  return rows;
+}
+
+/** What `rowFor` needs, worked out once per answer. */
+interface RowContext {
+  req: ConversationHistoryRequest;
+  deps: HistoryDeps;
+  claimed: Set<string>;
+  pinned: ReadonlyMap<string, number>;
+}
+
+function rowContext(req: ConversationHistoryRequest, deps: HistoryDeps): RowContext {
+  return { req, deps, claimed: new Set(safely(deps.claimed, [])), pinned: deps.pinned ?? new Map<string, number>() };
+}
+
+function rowFor(f: Found['files'][number], { req, deps, claimed, pinned }: RowContext): ConversationRow | undefined {
+  const d = describe(f.file, deps.readTitle);
+  if (notAConversation(d)) return undefined;
+  // The FOLDER-scoped answer knows its own folder and says so even when the
+  // transcript's `cwd` could not be read — the caller named it, and a row
+  // that cannot say where it belongs cannot be opened. The all-projects scope
+  // has no such authority: a transcript whose `cwd` is unreadable is dropped
+  // there rather than guessed at from the directory name, which is
+  // `slugForCwd`'s output and not invertible.
+  const folder = req.scope === 'all' ? d.folder : (req.folder ?? d.folder);
+  if (!folder) return undefined;
+  const isClaimed = claimed.has(f.nativeId);
+  // ...but the caller's authority stops at a transcript that SAYS it ran
+  // somewhere else (#1487): `my_app` and `my-app` share a directory, and a
+  // sibling's row opened here would resume in the wrong working tree.
+  if (req.scope !== 'all' && req.folder && d.folder && !samePath(d.folder, req.folder)) return undefined;
+  const pinnedAt = pinned.get(f.nativeId);
+  return {
+    nativeId: f.nativeId,
+    folder,
+    description: d.description,
+    descriptionFrom: d.descriptionFrom,
+    lastActiveMs: f.mtimeMs,
+    claimed: isClaimed,
+    // A way back another card has taken since is no way back: it gets the
+    // ordinary "already open" row, not a mark pointing at a door that is shut.
+    ...(f.nativeId === deps.here?.current
+      ? { here: 'current' as const }
+      : f.nativeId === deps.here?.left && !isClaimed
+        ? { here: 'left' as const }
+        : {}),
+    ...(pinnedAt !== undefined ? { pinned: true as const, pinnedAt } : {}),
+  };
 }
 
 /**

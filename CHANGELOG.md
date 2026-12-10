@@ -190,6 +190,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   left out. One case is not covered: an emoji built from several joined
   together (a family, a flag, a skin tone) can still lose its later parts at
   the cut. It shows as the separate pieces, never as a box.
+- **History's "Showing the N most recent" is true again, and pins stay
+  where you put them.** Older pinned conversations are no longer counted in
+  that number, so it no longer reads a little high, and "Some projects were
+  skipped." now appears only when some were (a single folder with more
+  than 300 conversations used to say it too). A pinned conversation in a
+  folder you have since removed is now always marked **folder removed**,
+  however many projects the list spans. And a pinned conversation that
+  Claude moved into a worktree by itself still shows in the folder you
+  pinned it in, with **now in** and the worktree's folder after it, instead
+  of only in the worktree's list and in All projects.
 
 ### Internal
 

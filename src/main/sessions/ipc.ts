@@ -72,14 +72,15 @@ import type { ProviderCapabilities } from '../extensibility/contributions';
 import type { SessionControlsWire } from '../../shared/engine-controls';
 import { TranscriptWatcher } from '../transcripts/watcher';
 import { searchTranscripts } from '../transcripts/search';
-import { listHistory } from '../transcripts/history';
+import { listHistory, pinnedRowsElsewhere, type HistoryDeps } from '../transcripts/history';
 import { isConversationId } from '../transcripts/paths';
-import { goneConversations } from '../transcripts/locate';
+import { findConversations } from '../transcripts/locate';
 import type { TranscriptQuery, TranscriptSearchRequest } from '../../shared/transcripts';
 import {
   MAX_GONE_CHECKS,
   MAX_PIN_FOLDER_CHARS,
-  type ConversationHistory,
+  MAX_PINS_PER_FOLDER,
+  type ConversationRow,
   type ConversationHistoryRequest,
   type ConversationPinRequest,
   type PinnedConversation,
@@ -3532,27 +3533,52 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // or a mapped drive Node cannot tell apart is still bounded by the race) is
   // never asked at all — an offline share must not freeze every window, and a
   // transcript's `cwd` must not make us open an SMB connection to its host.
+  //
+  // ONE BUDGET PER ANSWER (issue 1748): the listed rows' folders are checked
+  // WHILE the unlisted pins are looked up, against the same deadline, so the
+  // two waits never add up.
   const GONE_CHECK_MS = 1_500;
-  const markGoneFolders = async (answer: ConversationHistory): Promise<ConversationHistory> => {
-    if (answer.status !== 'ok') return answer;
-    const folders = [...new Set(answer.rows.map((r) => r.folder))].filter(isAbsoluteLocal).slice(0, MAX_GONE_CHECKS);
-    if (folders.length === 0) return answer;
+  /** `work`'s answer, or `null` when it is still running at `deadline` (epoch ms). */
+  const byDeadline = async <T>(work: Promise<T>, deadline: number): Promise<T | null> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now()));
+    });
+    try {
+      return await Promise.race([work, timedOut]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  /**
+   * The folders the check asks about: EVERY PINNED ROW'S, then the first
+   * `MAX_GONE_CHECKS` of the rest (issue 1748). Pinned rows found past the row
+   * cap are listed last, so a plain first-N-folders cut missed exactly them in
+   * a list spanning more folders than the bound; they are bounded by the pins
+   * themselves. `skip`: folders already asked about.
+   */
+  const foldersToCheck = (rows: readonly ConversationRow[], skip: ReadonlySet<string> = new Set()): string[] => {
+    const pinned = new Set(rows.filter((r) => r.pinned && !skip.has(r.folder)).map((r) => r.folder));
+    const others = [...new Set(rows.map((r) => r.folder))]
+      .filter((f) => !pinned.has(f) && !skip.has(f))
+      .filter(isAbsoluteLocal)
+      .slice(0, MAX_GONE_CHECKS);
+    return [...[...pinned].filter(isAbsoluteLocal), ...others];
+  };
+  /** Which of `folders` are gone, each with where to offer reopening it. Never rejects. */
+  const goneFolders = async (folders: readonly string[], deadline: number): Promise<Map<string, string | undefined>> => {
+    const gone = new Map<string, string | undefined>();
+    if (folders.length === 0) return gone;
     const missing = (f: string): Promise<boolean> =>
       fs.promises.stat(f).then(
         () => false,
         (err: unknown) => (err as NodeJS.ErrnoException)?.code === 'ENOENT'
       );
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timedOut = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), GONE_CHECK_MS);
-    });
-    const answers = await Promise.race([Promise.all(folders.map(missing)), timedOut]);
-    clearTimeout(timer);
+    const answers = await byDeadline(Promise.all(folders.map(missing)), deadline);
     if (answers === null) {
       log.warn('transcripts:history gave up checking which folders are gone', { folders: folders.length });
-      return answer;
+      return gone;
     }
-    const gone = new Map<string, string | undefined>();
     folders.forEach((f, i) => {
       if (!answers[i]) return;
       let reopenIn: string | undefined;
@@ -3563,14 +3589,16 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       }
       gone.set(f, reopenIn);
     });
-    if (gone.size === 0) return answer;
-    const rows = answer.rows.map((row) => {
-      if (!gone.has(row.folder)) return row;
-      const reopenIn = gone.get(row.folder);
-      return { ...row, folderGone: true as const, ...(reopenIn ? { reopenIn } : {}) };
-    });
-    return { ...answer, rows };
+    return gone;
   };
+  const withGoneMarks = (rows: ConversationRow[], gone: ReadonlyMap<string, string | undefined>): ConversationRow[] =>
+    gone.size === 0
+      ? rows
+      : rows.map((row) => {
+          if (!gone.has(row.folder)) return row;
+          const reopenIn = gone.get(row.folder);
+          return { ...row, folderGone: true as const, ...(reopenIn ? { reopenIn } : {}) };
+        });
 
   // The pins of the scope asked about (issue 1657): one folder's, or every
   // folder's for the all-projects list. Fail-open: a store that throws costs
@@ -3586,18 +3614,51 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   };
   // A pin whose transcript is gone is dropped QUIETLY, the next time the list
   // loads (issue 1657). Only the pins the answer did not list are checked, at
-  // most `PIN_GONE_CHECKS` of them, and only a certain "no such file in any
-  // project directory" drops one (`goneConversations`). After the answer: the
-  // list never waits on it.
+  // most `PIN_GONE_CHECKS` of them in All projects (every folder's pins), and
+  // only a certain "no such file in any project directory" drops one
+  // (`findConversations`). The drop is never waited on: it lands whenever the
+  // sweep finishes.
+  //
+  // THE SAME SWEEP FINDS A PIN THE CLI MOVED (issue 1748). In the folder list,
+  // a pinned conversation whose agent entered a worktree is filed under the
+  // worktree now, so the folder's own listing does not have it. A pin is a
+  // promise that the row stays where the user put it: the folder list waits
+  // for the sweep (until the answer's deadline) and lists what it found, under
+  // the folder each one now lives in. Every one of the folder's pins is looked
+  // up (they are capped at `MAX_PINS_PER_FOLDER`). A sweep that runs late costs
+  // those rows on this opening, never the list; the drop still happens when it
+  // finishes. All projects already lists every conversation once and does not
+  // wait.
+  //
+  // Where each one was found is REMEMBERED (`pinFiledAt`), so the next opening
+  // checks that one file instead of sweeping every project directory again.
   const PIN_GONE_CHECKS = 20;
-  const forgetGonePins = (projectsRoot: string, pins: Map<string, number>, answer: ConversationHistory): void => {
+  const pinFiledAt = new Map<string, string>();
+  const PIN_FILED_MAX = 1_000;
+  const lookUpUnlistedPins = async (
+    projectsRoot: string,
+    pins: Map<string, number>,
+    rows: readonly ConversationRow[],
+    showFoundIn: { folder: string; deps: HistoryDeps } | undefined,
+    deadline: number
+  ): Promise<ConversationRow[]> => {
     const store = deps.conversationPins;
-    if (!store || answer.status !== 'ok' || pins.size === 0) return;
-    const listed = new Set(answer.rows.map((r) => r.nativeId));
-    const unlisted = [...pins.keys()].filter((id) => !listed.has(id)).slice(0, PIN_GONE_CHECKS);
-    if (unlisted.length === 0) return;
-    void goneConversations(projectsRoot, unlisted)
-      .then((gone) => {
+    if (!store || pins.size === 0) return [];
+    const listed = new Set(rows.map((r) => r.nativeId));
+    const unlisted = [...pins.keys()]
+      .filter((id) => !listed.has(id))
+      .slice(0, showFoundIn ? MAX_PINS_PER_FOLDER : PIN_GONE_CHECKS);
+    if (unlisted.length === 0) return [];
+    const sweep = findConversations(projectsRoot, unlisted, { hints: pinFiledAt });
+    void sweep
+      .then(({ found, gone }) => {
+        const at = new Map(found.map((f) => [f.nativeId, f.file]));
+        if (pinFiledAt.size + at.size > PIN_FILED_MAX) pinFiledAt.clear();
+        for (const id of unlisted) {
+          const file = at.get(id);
+          if (file) pinFiledAt.set(id, file);
+          else pinFiledAt.delete(id);
+        }
         if (gone.length === 0) return;
         const dropped = store.drop(gone);
         log.info('transcripts:history dropped pins whose conversations are gone', { dropped });
@@ -3605,6 +3666,29 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       .catch((err: unknown) => {
         log.warn('transcripts:history could not check the pinned conversations', { error: errorText(err) });
       });
+    if (!showFoundIn) return [];
+    let result: Awaited<typeof sweep> | null;
+    try {
+      result = await byDeadline(sweep, deadline);
+    } catch {
+      return []; // said once, by the `.catch` above
+    }
+    if (result === null) {
+      log.warn('transcripts:history gave up looking for pinned conversations filed elsewhere', {
+        pins: unlisted.length,
+      });
+      return [];
+    }
+    if (result.found.length === 0) return [];
+    // fail-open: a row that will not describe costs the moved pins, never the list
+    try {
+      return pinnedRowsElsewhere(showFoundIn.folder, result.found, showFoundIn.deps);
+    } catch (err) {
+      log.warn('transcripts:history could not describe a pinned conversation filed elsewhere', {
+        error: errorText(err),
+      });
+      return [];
+    }
   };
 
   broker.handle('transcripts:history', async (_e, req: unknown) => {
@@ -3635,6 +3719,20 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     await Promise.resolve();
     const pins = pinsFor(scope === 'all' ? undefined : folder);
     try {
+      const historyDeps: HistoryDeps = {
+        projectsRoot,
+        readTitle: caps?.titles ? (line) => caps.titles!.titleFrom(line) : undefined,
+        // Exactly `sessions:create`'s own expression, ceded ids included
+        // (#539): a conversation another card holds must be marked here for
+        // the same reason the repair sweep may not adopt one — plain
+        // `--resume` appends, so two cards in one conversation write one file.
+        claimed: () =>
+          deps.persist
+            .list()
+            .flatMap((s) => heldNativeIds(s)),
+        here: hereFor(r.cardId),
+        pinned: pins,
+      };
       const answer = listHistory(
         // `isFinite`, not `typeof === 'number'`: `NaN` survives the typeof check,
         // and `Math.min(NaN, …)` is `NaN`, and `slice(0, NaN)` is `[]` — so a
@@ -3642,23 +3740,25 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         // than as a clamped list. Not reachable from our own renderer; it is
         // exactly the Phase-4 caller the broker exists to be strict about.
         { scope, folder, ...(Number.isFinite(r.limit) ? { limit: r.limit } : {}) },
-        {
-          projectsRoot,
-          readTitle: caps?.titles ? (line) => caps.titles!.titleFrom(line) : undefined,
-          // Exactly `sessions:create`'s own expression, ceded ids included
-          // (#539): a conversation another card holds must be marked here for
-          // the same reason the repair sweep may not adopt one — plain
-          // `--resume` appends, so two cards in one conversation write one file.
-          claimed: () =>
-            deps.persist
-              .list()
-              .flatMap((s) => heldNativeIds(s)),
-          here: hereFor(r.cardId),
-          pinned: pins,
-        }
+        historyDeps
       );
-      forgetGonePins(projectsRoot, pins, answer);
-      return await markGoneFolders(answer);
+      if (answer.status !== 'ok') return answer;
+      // One deadline for both waits (issue 1748): the listed rows' folders are
+      // checked while the pins are looked up, then only the folders of the
+      // rows that lookup added.
+      const deadline = Date.now() + GONE_CHECK_MS;
+      const listedFolders = foldersToCheck(answer.rows);
+      const listedGone = goneFolders(listedFolders, deadline);
+      const extra = await lookUpUnlistedPins(
+        projectsRoot,
+        pins,
+        answer.rows,
+        scope === 'folder' && folder ? { folder, deps: historyDeps } : undefined,
+        deadline
+      );
+      const extraGone = await goneFolders(foldersToCheck(extra, new Set(listedFolders)), deadline);
+      const gone = new Map([...(await listedGone), ...extraGone]);
+      return { ...answer, rows: withGoneMarks([...answer.rows, ...extra], gone) };
     } catch (err) {
       // P6: a scan that threw must not reject the renderer's promise. The picker
       // shows the reason and the user can still start a new session.

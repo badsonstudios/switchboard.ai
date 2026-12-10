@@ -151,6 +151,10 @@ always has.
   changed.
 - A pinned conversation is listed however old it is, even when it is too old to
   make the newest-first part of the list.
+- A pinned conversation stays in the list you pinned it in even after Claude
+  moves it into a worktree by itself. Its row then says **now in** and the
+  worktree's folder, and picking it carries on in that worktree, where Claude
+  keeps it now. In **All projects** it is listed once, under the worktree.
 - The search box filters pinned conversations too.
 - Opening a pinned conversation works exactly like opening any other, including
   the question when the session is in the middle of something.
@@ -174,6 +178,12 @@ What the list will tell you rather than hide:
   restart. It still can't be open in two cards at once. This includes a
   conversation the AI moved into a worktree by itself: History lists it under
   the worktree it was last in, not the folder it started in.
+- **"Showing the 300 most recent."** under the list means there are more
+  conversations than it shows: it stops at the newest 300. Older pinned
+  conversations are shown on top of those and are not part of the count. In
+  **All projects** it adds **"Some projects were skipped."** when some project
+  folders were not read at all, because they could not be opened or hold more
+  conversations than switchboard will scan at once.
 - If a folder's conversations **can't be listed** — the folder has been moved,
   or it holds more conversations than switchboard will scan at once — the list
   says so and why, instead of pretending the folder is empty.

@@ -5466,6 +5466,17 @@ for). A pin is dropped only when its transcript is gone from *every* project
 directory, checked after the answer is sent; any doubt keeps it. Unpinning
 removes the id from every folder, because the CLI re-files a conversation under
 a worktree. Not to be confused with the session pin or the tail-pin.
+Issue 1748 added three things. A row listed only because it is pinned carries
+`pinnedExtra`, and the "Showing the N most recent" line counts the rows
+without it ("Some projects were skipped" only when the answer's
+`projectsSkipped` says so). The folder-removed check covers every pinned row's
+folder before the first `MAX_GONE_CHECKS` of the rest. And in the folder scope,
+pins the folder's own listing did not find are looked up by id across every
+project directory (the same sweep that drops gone pins, sharing one 1.5 s
+budget with the folder check, batched, and remembering where each was found so
+the next opening stats one file): one the CLI re-filed under a worktree is listed in the
+folder it was pinned in, with its real folder and `filedElsewhere`, so the row
+says where it lives now. All projects still lists it once.
 
 **Not this section.** The greyed-out **History tab** in the per-session tab strip
 is defined above as the checkout's *git log* — a different thing wearing the same

@@ -146,31 +146,93 @@ export async function goneConversations(
   nativeIds: readonly string[],
   maxDirs = MAX_LOCATE_DIRS
 ): Promise<string[]> {
+  return (await findConversations(projectsRoot, nativeIds, { maxDirs })).gone;
+}
+
+/** How many stats `findConversations` has in flight at once. */
+const FIND_BATCH = 32;
+
+/** One conversation's transcript, where `findConversations` found it. */
+export interface FoundConversation {
+  nativeId: string;
+  file: string;
+  mtimeMs: number;
+}
+
+/**
+ * Where these conversations' transcripts are, by id alone, in ANY project
+ * directory under the root, and which of them are certainly gone. ONE sweep
+ * answers both (issue 1748): History looks up the pins its folder list did not
+ * find, shows the ones the CLI re-filed under a worktree, and forgets the ones
+ * that are gone (`goneConversations`' rules, unchanged).
+ *
+ * `found` holds the first directory, in listing order, where the id is a
+ * non-empty file. `gone` holds only a CERTAIN "no such file anywhere": a root
+ * that will not list, one past `maxDirs`, or a stat that failed for any reason
+ * but ENOENT puts the id in neither.
+ *
+ * BOUNDED IN FLIGHT: the stats for one id run `FIND_BATCH` at a time and stop
+ * at the first hit, the ids one after another, so a sweep never queues
+ * thousands of stats ahead of every other file operation in the process.
+ *
+ * `hints`: where an id was found last time. A hinted file that is still a
+ * non-empty transcript under this root answers that id with one stat; anything
+ * else falls back to the sweep. Never rejects.
+ */
+export async function findConversations(
+  projectsRoot: string,
+  nativeIds: readonly string[],
+  opts: { maxDirs?: number; hints?: ReadonlyMap<string, string> } = {}
+): Promise<{ found: FoundConversation[]; gone: string[] }> {
+  const maxDirs = opts.maxDirs ?? MAX_LOCATE_DIRS;
+  const found: FoundConversation[] = [];
+  const gone: string[] = [];
   // the id is interpolated into a path: anything else is not ours to answer about
-  const ids = nativeIds.filter(isConversationId);
-  if (!projectsRoot || ids.length === 0) return [];
+  const ids = [...new Set(nativeIds.filter(isConversationId))];
+  if (!projectsRoot || ids.length === 0) return { found, gone };
+  const statOf = (file: string): Promise<{ file: string; st?: fs.Stats; err?: NodeJS.ErrnoException }> =>
+    fs.promises.stat(file).then(
+      (st) => ({ file, st }),
+      (err: unknown) => ({ file, err: err as NodeJS.ErrnoException | undefined })
+    );
+  const isTranscript = (st: fs.Stats | undefined): st is fs.Stats => !!st && st.isFile() && st.size > 0;
+  const rest: string[] = [];
+  for (const nativeId of ids) {
+    const hint = opts.hints?.get(nativeId);
+    // only a file named for this id, one directory under this root
+    const usable =
+      hint !== undefined &&
+      path.basename(hint) === `${nativeId}.jsonl` &&
+      path.resolve(path.dirname(path.dirname(hint))) === path.resolve(projectsRoot);
+    const hit = usable ? await statOf(hint) : undefined;
+    if (hit && isTranscript(hit.st)) found.push({ nativeId, file: hit.file, mtimeMs: hit.st.mtimeMs });
+    else rest.push(nativeId);
+  }
+  if (rest.length === 0) return { found, gone };
   let dirs: fs.Dirent[];
   try {
     dirs = await fs.promises.readdir(projectsRoot, { withFileTypes: true });
   } catch {
-    return [];
+    return { found, gone };
   }
-  if (dirs.length > maxDirs) return [];
+  if (dirs.length > maxDirs) return { found, gone };
   const names = dirs.filter((d) => d.isDirectory()).map((d) => d.name);
-  const gone: string[] = [];
-  for (const id of ids) {
-    let certain = true;
-    let found = false;
-    for (const name of names) {
-      try {
-        await fs.promises.stat(path.join(projectsRoot, name, `${id}.jsonl`));
-        found = true;
-        break;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') certain = false;
+  for (const nativeId of rest) {
+    let hit: { file: string; st: fs.Stats } | undefined;
+    // anything there at all, even an empty file, is not "gone"; nor is a stat
+    // that failed for any reason but "no such file"
+    let certainlyGone = true;
+    for (let i = 0; i < names.length && !hit; i += FIND_BATCH) {
+      const batch = await Promise.all(
+        names.slice(i, i + FIND_BATCH).map((name) => statOf(path.join(projectsRoot, name, `${nativeId}.jsonl`)))
+      );
+      for (const s of batch) {
+        if (s.st || s.err?.code !== 'ENOENT') certainlyGone = false;
+        if (!hit && isTranscript(s.st)) hit = { file: s.file, st: s.st };
       }
     }
-    if (!found && certain) gone.push(id);
+    if (hit) found.push({ nativeId, file: hit.file, mtimeMs: hit.st.mtimeMs });
+    else if (certainlyGone) gone.push(nativeId);
   }
-  return gone;
+  return { found, gone };
 }
