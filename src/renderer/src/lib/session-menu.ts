@@ -299,6 +299,14 @@ export interface SessionMenuActions {
     folder: string,
     place: { into: DockviewApi['groups'][number] | null; groupId?: string }
   ) => Promise<void>;
+  /**
+   * The ONE close question every ✕ asks (#1728): today's plain confirm, or —
+   * when this is the last session in a project worktree — the dialog that
+   * offers to remove the worktree too. Asked in `inWindow` (a popped-out
+   * tab's own window, #1214); `close` runs when the answer is Close.
+   * Absent (unit fakes): the tab asks the plain confirm itself.
+   */
+  askToClose?: (cardId: string, title: string, inWindow: Window | undefined, close: () => void) => void;
 }
 
 export const SessionMenuActionsContext = React.createContext<SessionMenuActions | null>(null);

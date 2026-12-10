@@ -248,6 +248,35 @@ and removes nothing. The main folder can't be removed.
 A worktree you delete outside the app (in a terminal or Explorer) drops off the
 card the next time it's read.
 
+### Closing the last session in a worktree
+
+When you close a session with its **✕** (on its tab, on its row in the Sessions
+list, with a middle-click on the tab, or from a popped-out window) and it is the
+**last session working in that worktree**, the usual "Close?" question has one
+more line: **Also remove the worktree *folder* (branch *branch*)**. Tick it to
+close the session and remove the worktree in one go, instead of going to the
+card's **⋯** ▸ **Remove worktree…** afterwards.
+
+- **The box starts unticked** the first time, because removing deletes a
+  folder. After that it starts the way you last left it.
+- **Under the box** you see what removing would mean, the same facts **Remove
+  worktree…** shows: commits that aren't on main, and whether the branch is
+  kept. It is kept unless everything on it is already on main; to delete a
+  branch whose pull request was merged, use **Remove worktree…**, which lets
+  you choose.
+- **If anything would be lost, the box can't be ticked** and says why: files
+  changed but not committed, or a folder Switchboard couldn't check. You can
+  still close the session; commit first, or use **Remove worktree…**, which
+  lets you remove anyway.
+- **Ticked, Close and remove** ends the session first, then removes the
+  worktree exactly as **Remove worktree…** does, and says when it's done.
+- **Cancel** closes nothing and removes nothing.
+
+You get the plain "Close?" question, with nothing about the worktree, when the
+session is in the main folder, in a folder that isn't part of a project, or in
+a worktree another session is still working in. A worktree Claude Code moved the
+AI into by itself (see below) isn't offered either: that one is Claude Code's.
+
 ## When the AI moves a session into a worktree
 
 Claude Code can decide by itself to move a conversation into a git worktree

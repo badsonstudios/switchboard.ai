@@ -178,6 +178,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   always did. Pins are Switchboard's own note: Claude Code's saved
   conversations are never changed, and a pin whose conversation is deleted
   quietly goes away.
+- **Closing the last session in a worktree can remove the worktree too.** When
+  the ✕ closes the only session left in one of a project's worktrees, the
+  "Close?" question now has a box: **Also remove the worktree … (branch …)**.
+  Tick it and the session closes, then the worktree goes exactly as **Remove
+  worktree…** would remove it, so there is no second trip to the project card.
+  It starts unticked and then remembers your last choice. Below it you see
+  commits that aren't on main and whether the branch is kept; if there are
+  uncommitted changes the box can't be ticked and says why, and the session
+  still closes. Every other close asks the same plain question as before.
 
 ### Changed
 
