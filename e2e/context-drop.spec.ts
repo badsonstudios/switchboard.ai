@@ -282,6 +282,20 @@ test.describe('handing context over from the keyboard (#851)', () => {
     const { w, alpha } = await twoLive();
     // focus a session card, so the palette has one to act on
     await w.locator('[data-composer-dropzone] textarea').first().click();
+    // THE ROW'S OWN PRECONDITION, read where the row reads it (issue 1737). The
+    // palette works out every row's enabled state ONCE, when it opens, from the
+    // RENDERER's session list (`canHandContext` in App.tsx: the focused card is
+    // live there, and another card is a live target). `twoLive` waited on MAIN's
+    // statuses and on the card's chip, neither of which is that list: it is
+    // refreshed by a round trip after each status push, and on a slow Windows
+    // runner the palette opened 85 to 300 ms after the second session went
+    // live in main, before that round trip landed, so the row was disabled and
+    // stayed disabled for the whole 10 s wait. (Reproduced by opening it
+    // sooner: the list then held ONE row, and the palette row stayed greyed.)
+    // The rail draws the same list: two idle rows, the focused one among them,
+    // is exactly "a live source and a live target".
+    await expect(w.locator('nav .rail-row[data-session-status="idle"]')).toHaveCount(2, { timeout: 15_000 });
+    await expect(w.locator('nav .rail-row[data-selected="true"][data-session-status="idle"]')).toHaveCount(1);
     await w.keyboard.press(`${MOD}+Shift+P`);
     await w.getByPlaceholder('Type a command or a session name…').fill("Hand this session's context");
     await expect(w.locator('[data-palette-row="session.handContext"]')).toHaveAttribute('aria-disabled', 'false');
