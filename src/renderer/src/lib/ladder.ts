@@ -187,6 +187,14 @@ export function revealTargets(
      * knows how it was reached.
      */
     respond: (cardId: string, onScreen: boolean) => AttentionResponse;
+    /**
+     * Is this card's turn over with a background job still running (#1764)?
+     * Such a `done` is not finished work yet: main holds it back from the
+     * notifier, and it brings nothing forward here either. It is still marked
+     * seen, so it never acts later; the turn the CLI starts when the job ends
+     * files a new row, and THAT is what reveals. Absent = nothing is.
+     */
+    inBackground?: (cardId: string) => boolean;
   }
 ): RevealPlan {
   const live = new Set<number>();
@@ -199,6 +207,7 @@ export function revealTargets(
     if (!REVEAL_KINDS.includes(e.kind)) continue;
     const cardId = opts.cardIdFor(e.sessionId);
     if (!cardId) continue;
+    if (e.kind === 'done' && opts.inBackground?.(cardId)) continue;
     const onScreen = opts.onScreen(cardId);
     const response = opts.respond(cardId, onScreen);
     // `mark` and `ignore` change nothing about the workspace — the lamp and the

@@ -88,6 +88,7 @@ import { IpcBroker } from './ipc/broker';
 import { allCapabilities, Channel } from '../shared/ipc/capabilities';
 import { EventFeed } from './events/feed';
 import { Notifier, inQuietHours, quietWindowOf } from './events/notifier';
+import { BackgroundDoneHold } from './events/background-done-hold';
 import {
   ACTION_NEEDS_YOU_SOUND,
   ACTION_OS_TOAST,
@@ -2914,6 +2915,22 @@ app
     // `FrontAtEvent` for the measured reason (a refused focus() makes
     // `isFocused()` lie, and the in-app jump can issue one for a popout).
     const frontAtEvent = new FrontAtEvent();
+    // A turn that ends with a background job still running is not announced
+    // as finished (#1764): the window calls it "background", and the CLI's own
+    // wake turn, when the job ends, is what gets announced. See the class for
+    // the one fallback (a job whose end starts no turn). A held row that is
+    // released is filed again, so it comes back through the listener below.
+    const backgroundDone = new BackgroundDoneHold({
+      inBackground: (sessionId) => streamBackground.tasksFor(sessionId).length > 0,
+      statusOf: (sessionId) => manager.get(sessionId)?.status,
+      refile: (sessionId) => feed.refileDone(sessionId) !== null,
+      log: rulesLog,
+    });
+    streamBackground.onChange((sessionId, tasks) => backgroundDone.backgroundChanged(sessionId, tasks.length));
+    manager.onEngineEvent((sessionId, ev) => backgroundDone.engineEvent(sessionId, ev));
+    manager.onStatusChange((c) => backgroundDone.statusChanged(c.sessionId, c.to));
+    manager.onSessionExit((e) => backgroundDone.forget(e.sessionId));
+    app.once('will-quit', () => backgroundDone.dispose());
     feed.onEvent((e) => {
       if (e && RAISE_EVENT_KINDS.includes(e.kind)) {
         const card = cardIdForLive(e.sessionId);
@@ -2922,7 +2939,8 @@ app
           frontAtEvent.note(card, frontId, Date.now());
         }
       }
-      if (e) notifier.handle(e); // null = pure removal, nothing to announce
+      // null = pure removal, nothing to announce
+      if (e && !backgroundDone.offer(e)) notifier.handle(e);
     });
     // The OS half of §5.8's focus-stealing policy (#756). The renderer asks,
     // once its own resolution of the session's policy has said "this one may

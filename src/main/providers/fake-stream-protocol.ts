@@ -1264,8 +1264,14 @@ export class FakeStreamProtocol {
     // `task_notification` and an EMPTY list, and then the CLI starts a new turn
     // by itself to report it. `<what>` is the task's `description`. Bounded:
     // a fixture must not keep a child talking for ever.
-    if (text.startsWith('!bg ')) {
-      const [rawSeconds, ...rest] = text.slice(4).trim().split(/\s+/);
+    //
+    // `!bgquiet <seconds> <what>` (#1764) is the same job ending WITHOUT that
+    // turn: the list empties and the session says nothing more. Not measured;
+    // read from the binary, which queues some task endings as `passive`
+    // notifications that start no turn. It is what the notifier's fallback is for.
+    const quiet = text.startsWith('!bgquiet ');
+    if (text.startsWith('!bg ') || quiet) {
+      const [rawSeconds, ...rest] = text.slice(quiet ? 9 : 4).trim().split(/\s+/);
       const seconds = Math.min(Math.max(Number(rawSeconds) || 0, 0), 600);
       const description = rest.join(' ') || 'Background command';
       const task_id = `fakebg${++this.requestSeq}`;
@@ -1292,6 +1298,7 @@ export class FakeStreamProtocol {
         });
         this.emit({ type: 'system', subtype: 'task_notification', task_id, status: 'completed', session_id: this.sessionId });
         this.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [], session_id: this.sessionId });
+        if (quiet) return;
         // the turn the CLI starts on its own to report the result
         this.emitInit(cwd);
         this.emitAssistantText(`BACKGROUND-DONE: ${description}`);

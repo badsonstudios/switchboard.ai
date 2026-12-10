@@ -1860,6 +1860,9 @@ export function App(): React.JSX.Element {
       // must not be one render stale when a session calls.
       respond: (cardId, onScreen) =>
         attentionResponse(sessionStore.focusPolicyFor(cardId), { visible: onScreen }),
+      // a turn that ended with a job still running is not finished (#1764):
+      // no jump, no raise; the turn after the job is what comes forward
+      inBackground: (cardId) => sessionStore.isInBackground(cardId),
     });
     revealSeen.current = plan.seen;
     bootFeedSeeded.current = true;

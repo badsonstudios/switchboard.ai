@@ -273,6 +273,18 @@ By default, when a session needs permission, needs input, finishes, or crashes:
 - **The taskbar icon flashes** — but only if the switchboard window is in the
   background. It stops as soon as you come back.
 
+**A session that is still running something in the background has not
+finished yet.** When its turn ends while a job it started is still going (the
+session says **background**, see
+[Sessions](02-sessions.md#a-session-with-something-running-in-the-background)),
+there is no sound, no flash, no pop-up and no spoken or phone message for that
+turn, **Notify when done** waits too, and the window does not jump to the
+session. When the job ends, Claude picks up by itself to report back, and you
+hear about it once, when that report is finished. If the job ends and Claude
+does not pick up again, you hear about it about three seconds later instead;
+in that case, if you have already looked at the session by then, nothing is
+said.
+
 **The taskbar icon also shows how many sessions need you.** A small yellow
 circle with the number sits on switchboard's taskbar icon: the same number as
 **N need you** in the window, so you can see it with switchboard minimised or

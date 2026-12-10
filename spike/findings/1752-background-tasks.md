@@ -61,6 +61,45 @@ For ~90 ms the turn is over and the list is empty, so a session reads
 "waiting for you" for that instant before it reads "working". Not smoothed
 over: it is the truth for that instant and is too short to notice.
 
+**Correction (#1764): in the app it lasts longer than 90 ms.** `system:init`
+never moves the status (S-11; `stream-status.ts`), so the card goes back to
+`working` at the wake turn's first OUTPUT frame, not at the init. The probe
+counted `stream_event`s without timing them, so that moment was not measured.
+The first full `assistant` frame came 1.39 s after the list emptied in `bash`
+mode and 1.35 s after in `monitor` mode, so the first partial frame lands
+somewhere between ~90 ms and ~1.4 s.
+
+**Accepted, not smoothed over (#1764).** There is no signal to remove it at
+the source. The CLI empties the list before it starts the wake turn, and
+nothing in between promises a turn: the `task_notification` that precedes the
+empty list is the SDK's report that a task reached an end state, and the
+binary queues some endings as `passive` notifications that wake nothing (read
+from the binary, not measured). Keeping "background" until a turn starts
+would need a timer that guesses, which is the hiding #1764 ruled out. No sound
+goes with the flash: the announcement is held (below).
+
+## The announcement (#1764)
+
+The Events feed files a `done` row whenever a turn ends, and that row used to
+reach the notifier (beep, taskbar flash, rules) even with the list non-empty.
+`src/main/events/background-done-hold.ts` now holds that `done` back while
+anything is listed (and `lib/ladder`'s `inBackground` keeps the window from
+jumping to it). The CLI's wake turn ends in a fresh `done`, and that is what
+gets announced: one announcement. A wake turn that ends with no output (so the
+status never moves and no row is filed) releases the held row at its
+`turn-end`. For a job whose end starts no turn (a `passive` ending), the held
+row is announced after 3 s of silence from the session.
+
+Any engine traffic stops that quiet window, and traffic that arrives while the
+job is still listed means no window opens at all. The wake turn's
+`system:init` came 88 ms (`bash`) and 40 ms (`monitor`) after the list
+emptied, so a slow reply cannot make it announce twice. **Assumption:** that
+order (list empties, THEN init) is measured for `local_bash` only. A
+backgrounded subagent's end was not measured; the "traffic before the list
+empties" rule is what keeps it to one announcement if it differs. The
+taskbar's number ("N need you") never counted a finished turn (#1219), so it
+needed no change.
+
 ## Cleanup
 
 Each run used its own temp folder and minted session id; the transcript,
