@@ -505,7 +505,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         >
           <span>{t('projects.counts', { worktrees: worktreeCount, sessions: members.length })}</span>
           {needHere > 0 && (
-            <span data-project-need style={{ color: 'var(--status-needs-ink, var(--muted))' }}>
+            <span data-project-need style={{ color: 'var(--status-needs-input-ink)' }}>
               {t('urgency.needYou', { n: needHere })}
             </span>
           )}
@@ -651,7 +651,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                   <div data-worktree-folded-line>
                     <span data-worktree-count>{t('projects.sessionCount', { count: s.members.length })}</span>
                     {needInside > 0 && (
-                      <span data-worktree-need style={{ color: 'var(--status-needs-ink, var(--muted))' }}>
+                      <span data-worktree-need style={{ color: 'var(--status-needs-input-ink)' }}>
                         {t('urgency.needYou', { n: needInside })}
                       </span>
                     )}

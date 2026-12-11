@@ -82,6 +82,19 @@ async function realDrag(
   at: (box: { x: number; y: number; width: number; height: number }) => { x: number; y: number },
   line: Locator
 ): Promise<void> {
+  // Aim only at what is on screen, and hold still where the list cannot run.
+  // In a short window (Windows CI's is 1024x720) the list needs a scroll, and
+  // a bounding box does not know that: the bottom of the last card can sit
+  // below the list's visible bottom, over the footer (issue 1761, whose
+  // two-line header left the list 21px less room). And a pointer resting in
+  // the 40px edge band of a list that can still scroll that way scrolls it
+  // (issue 1727), so the card moves out from under a point measured before.
+  // Centring the target (as far as the list goes) settles both: either it is
+  // clear of the band, or the list is already at its end. A person scrolls to
+  // the card first too. Both ends of the drag must then be in view.
+  await over.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
+  await expect(over).toBeInViewport({ ratio: 1 });
+  await expect(grab).toBeInViewport({ ratio: 1 });
   const from = (await grab.boundingBox())!;
   const sx = from.x + from.width / 2;
   const sy = from.y + from.height / 2;

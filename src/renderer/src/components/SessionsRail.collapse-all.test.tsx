@@ -231,6 +231,21 @@ describe('the Sessions list ⋯ menu (issue 1725)', () => {
     expect(listItem('fold-projects')).toBeNull();
     expect(document.activeElement).toBe(button);
   });
+
+  it('sits on the line with the list name, and the "+" buttons have a line of their own (issue 1761)', async () => {
+    await mount(twoProjectsThreeGroups);
+    const button = $('[data-rail-list-menu]')!;
+    const nameLine = $('[data-rail-eyebrow]')!.parentElement!;
+    expect(Array.from(nameLine.children)).toEqual([$('[data-rail-eyebrow]'), button]);
+    const plus = $('[data-rail-add-buttons]')!;
+    // (this mount passes no `onNewSession`, so "+ session" is not drawn here)
+    expect(Array.from(plus.children).map((c) => c.textContent)).toEqual([
+      i18next.t('rail.addGroup'),
+      i18next.t('projects.open'),
+    ]);
+    // the two lines are the header's, name first: the ⋯ comes first in a Tab walk
+    expect(Array.from($('[data-rail-header]')!.children)).toEqual([nameLine, plus]);
+  });
 });
 
 describe('the Projects heading (issue 1725)', () => {
@@ -372,6 +387,9 @@ describe('a worktree section folds on its own (issue 1725)', () => {
     await click($('[data-project-toggle="p"]')!);
     expect(head().getAttribute('data-needs-approval')).toBe('true');
     expect($('[data-project-need]', card('p'))!.textContent).toBe(i18next.t('urgency.needYou', { n: 1 }));
+    // in the waiting ink the list's own "N need you" total wears (issue 1761:
+    // it named a token that did not exist and drew grey)
+    expect($('[data-project-need]', card('p'))!.style.color).toBe('var(--status-needs-input-ink)');
   });
 
   it('a worktree being built stays in view with every section folded', async () => {

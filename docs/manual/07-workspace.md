@@ -432,8 +432,8 @@ holding still near the edge keeps it scrolling.
 With several projects open, the project cards can push your groups out of
 sight. You can fold whole kinds of card at once instead of one by one.
 
-- **The ⋯ at the top of the Sessions list** (beside **+ session**) has four
-  choices:
+- **The ⋯ at the top of the Sessions list** (at the right end of the line
+  that says **SESSIONS**, above the **+** buttons) has four choices:
   - **Collapse all projects** folds every project card. Your groups are left
     as they are.
   - **Collapse all groups** folds every group (the ones you made, the automatic

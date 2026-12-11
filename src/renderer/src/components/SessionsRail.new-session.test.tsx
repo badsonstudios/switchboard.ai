@@ -97,7 +97,12 @@ describe('"+ session" in the Sessions list (issue 1163)', () => {
     const host = await mountRail(() => opened++, groups);
     await act(async () => host.querySelector<HTMLElement>('[data-rail-add-session]')!.click());
     expect(groups).toEqual([]);
-    await act(async () => host.querySelector<HTMLElement>('.rail-add-group')!.click());
+    // "+ group" by its words: the list's ⋯ above it wears the same class
+    // (issue 1761 moved it first, onto the line with the list's name)
+    const addGroup = Array.from(host.querySelectorAll<HTMLElement>('.rail-add-group')).find(
+      (b) => b.textContent === i18next.t('rail.addGroup')
+    )!;
+    await act(async () => addGroup.click());
     expect(groups).toEqual([i18next.t('rail.newGroup')]);
     expect(opened).toBe(1);
   });

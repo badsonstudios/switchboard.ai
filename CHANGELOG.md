@@ -200,6 +200,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   Claude moved into a worktree by itself still shows in the folder you
   pinned it in, with **now in** and the worktree's folder after it, instead
   of only in the worktree's list and in All projects.
+- **A project card's "N need you" is gold again.** It was drawn in grey, on the
+  card's header and on a folded worktree, because it asked for a colour that
+  did not exist. It now uses the same gold as the "need you" total at the
+  bottom of the Sessions list.
+- **The top of the Sessions list reads "SESSIONS · N" in full.** The ⋯ menu
+  moved up beside it, and the **+ group**, **+ project** and **+ session**
+  buttons have a line of their own underneath. Before, the four of them left
+  the name room for "SESSI…". At the narrowest list width, **+ session** now
+  drops onto a line of its own instead of running past the list's edge.
 
 ### Internal
 
@@ -210,6 +219,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - The test that hands a session's context over from the command palette now
   waits until the app's own session list shows both sessions running before it
   opens the palette.
+- A test now fails when the app's styles name a colour or size that no theme
+  defines, instead of the thing quietly drawing in a fallback. Two search
+  boxes (History, Source Control) that named one now name their real
+  background directly; they look the same.
 
 ## 0.8.147 — 2026-12-10
 
