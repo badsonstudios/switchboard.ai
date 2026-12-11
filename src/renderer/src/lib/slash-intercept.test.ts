@@ -88,3 +88,23 @@ describe('everything else reaches the session untouched', () => {
     });
   }
 });
+
+// #1782: `/remote-control` is the app's, because the CLI's own is a terminal
+// command that is not in its stream-mode list. It takes a name.
+describe('/remote-control switches Remote Control', () => {
+  it('matches the bare command, any case, trailing space tolerated', () => {
+    expect(interceptSlash('/remote-control')).toEqual({ kind: 'remote-control' });
+    expect(interceptSlash('/Remote-Control  ')).toEqual({ kind: 'remote-control' });
+  });
+
+  it('carries a name after whitespace', () => {
+    expect(interceptSlash('/remote-control  Fix the build ')).toEqual({ kind: 'remote-control', name: 'Fix the build' });
+  });
+
+  it.each([['/remote-controller'], ['/remote-control-foo'], [' /remote-control'], ['run /remote-control'], ['/remote']])(
+    'leaves %j for the session',
+    (text) => {
+      expect(kind(text)).toBe('send');
+    }
+  );
+});

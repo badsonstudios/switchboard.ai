@@ -155,6 +155,20 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   Code setting of `promptSuggestionEnabled: false` also keeps it off. Codex
   sessions and other AIs show none.
 
+- **Work on a session from your phone with Remote Control.** A Claude session's
+  ⋯ menu has a new **Remote Control** item, and typing `/remote-control` in the
+  prompt box does the same. Once it is on, the session shows up in the Claude
+  app on your phone and at claude.ai/code under the session's name, and you can
+  read it, send it prompts and answer its questions from there while it keeps
+  running on your computer. A small phone badge appears on the session's tab,
+  its row in the Sessions list, its pill and its header; resting the pointer on
+  it says the name it is shown under, and **Copy link** in the ⋯ menu copies
+  the address. It is never on unless you turn it on: not by default, not after
+  a restart, and never by another session. Ending the session ends the remote
+  one too. If Claude Code cannot turn it on, or the connection drops, a note
+  under the prompt box says why and the session carries on as before. Claude
+  sessions only.
+
 ### Fixed
 
 - **Two new worktrees in the same project can be started at the same time.**

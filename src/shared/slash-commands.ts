@@ -9,7 +9,9 @@ export type SlashCommandSource =
   | 'project-command'
   | 'user-command'
   | 'project-skill'
-  | 'user-skill';
+  | 'user-skill'
+  /** switchboard's own, answered by the app and never sent (#1782: `/remote-control`) */
+  | 'app';
 
 export interface SlashCommand {
   /** command name WITHOUT the leading slash, e.g. "clear" or "frontend:component" */
@@ -115,6 +117,9 @@ const SOURCE_RANK: Record<SlashCommandSource, number> = {
   'user-command': 2,
   'project-skill': 3,
   'user-skill': 4,
+  // the app's own never reach this merge (they are added in the window), and
+  // would lose to anything the CLI or a folder listed under the same name
+  app: 5,
 };
 
 export function mergeCommands(...lists: SlashCommand[][]): SlashCommand[] {

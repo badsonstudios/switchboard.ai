@@ -62,6 +62,7 @@ import { StreamModel } from './sessions/stream-model';
 import { StreamMode } from './sessions/stream-mode';
 import { StreamBackground } from './sessions/stream-background';
 import { StreamSuggestions } from './sessions/stream-suggestions';
+import { StreamRemoteControl } from './sessions/stream-remote-control';
 import { StreamFeed } from './feed/stream-feed';
 import { ContextRefs } from './feed/context-refs';
 import { SessionManager } from './sessions/session-manager';
@@ -1897,6 +1898,10 @@ app
     manager.onPromptSent((sessionId) => streamSuggestions.promptSent(sessionId));
     manager.onStatusChange((c) => streamSuggestions.statusChanged(c.sessionId, c.to));
     manager.onSessionExit((e) => streamSuggestions.forgetSession(e.sessionId));
+    // Which sessions have Remote Control on (#1782): switched from the window,
+    // taken away by the engine when its link drops.
+    const streamRemoteControl = new StreamRemoteControl(createLogger(sink, 'sessions'));
+    manager.onEngineEvent((sessionId, ev) => streamRemoteControl.ingest(sessionId, ev));
     // The Feed, off the same stream (P2-E18-10). A THIRD subscription, for the
     // reason spelled out above: one listener per consumer, one blast radius
     // each. This one carries the most traffic by far — S-11 counted 719
@@ -3853,6 +3858,7 @@ app
         on: () => workspace.getPromptSuggestions(),
         setOn: (on: boolean) => workspace.setPromptSuggestions(on),
       },
+      streamRemoteControl,
       streamFeed,
       hooks,
       bus: busHost,

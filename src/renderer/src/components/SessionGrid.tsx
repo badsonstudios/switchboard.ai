@@ -153,6 +153,7 @@ import { StatusPill } from './StatusPill';
 import { useBackgroundTasks } from '../lib/use-background';
 import { backgroundTooltip } from '../lib/background-view';
 import { AiBadge } from './AiBadge';
+import { RemoteControlBadge, RemoteControlMenuRows } from './RemoteControl';
 import { CONTEXT_DND_TYPE } from '../../../shared/context-drop';
 import {
   closeHandoffPicker,
@@ -1116,6 +1117,8 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
           ) : undefined
         }
       />
+      {/* Remote Control is on (#1782): the phone, on the tab as everywhere */}
+      {cardId && <RemoteControlBadge cardId={cardId} />}
       {/* No allow-all mark here: #1434 put a ✓✓ on the tab, and Dan removed it
           (#1462) — the mode chip under the prompt box is where that is said. */}
       {tabWord && tabWord.state === 'waiting' && cardId ? (
@@ -2970,6 +2973,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                 here"): "<name> · <task label>", so the pane under a tab says
                 whose it is. */}
             <HeaderSessionName name={headerTitle} />
+            {/* Remote Control is on (#1782): said beside the name it is listed under */}
+            {cardId && <RemoteControlBadge cardId={cardId} />}
             {taskLabel && !editingLabel && (
               <span aria-hidden style={{ flexShrink: 0, color: 'var(--text)', fontSize: 11 }}>
                 {t('grid.headerNameSeparator')}
@@ -3663,6 +3668,18 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                           >
                             {t('dispatch.menu')}
                           </button>
+                        )}
+                        {/* Remote Control (#1782): reachable from the phone.
+                            Only for an AI that declares the control, and only
+                            while the session can take a control request. */}
+                        {live?.id && !controlsLocked && aiControls?.has.includes('remoteControl') && (
+                          <RemoteControlMenuRows
+                            liveId={live.id}
+                            cardId={cardId}
+                            sessionName={headerTitle}
+                            onDone={() => setMenuOpen(false)}
+                            itemStyle={menuItemStyle}
+                          />
                         )}
                         {cardId && (
                           // #1608: the session's folder in the user's editor.

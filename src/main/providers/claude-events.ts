@@ -45,6 +45,7 @@ import type { CliCommand } from '../../shared/slash-commands';
 import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/background-tasks';
 import { autonomyFromPermissionMode } from './claude-modes';
 import { readPromptSuggestion } from './claude-prompt-suggestions';
+import { WORK_SECRET_REQUEST, workSecretRequestId } from './claude-remote-control';
 import type { EventCapability } from '../extensibility/contributions';
 import type {
   ChunkKind,
@@ -474,6 +475,34 @@ export function translateClaudeFrame(
           },
         ];
       }
+      // Remote Control's link (#1782), measured on 2.1.337
+      // (`spike/findings/1782-remote-control.md`): `ready` then `connected`
+      // around turning it on; `failed` / `policy_disabled` when it drops. The
+      // state is passed through in the CLI's word; what it means for the badge
+      // is the store's call.
+      if (m.subtype === 'bridge_state') {
+        if (typeof m.state !== 'string' || !m.state) {
+          skipped?.('stream bridge state ignored', { got: kind(m.state) });
+          return [];
+        }
+        return [
+          {
+            type: 'remote-control',
+            kind: 'link',
+            state: m.state,
+            ...defined({
+              detail: typeof m.detail === 'string' && m.detail.trim() ? m.detail : undefined,
+              epoch: finite(m.bridge_epoch),
+              // read off 2.1.337's code: `failed` carries `failure_kind`
+              // (`terminal` when the CLI gave up, another word while it keeps
+              // the link and rejoins), and the `connected` after a rejoin
+              // carries `recovered: true`
+              failureKind: typeof m.failure_kind === 'string' && m.failure_kind ? m.failure_kind : undefined,
+              recovered: m.recovered === true ? true : undefined,
+            }),
+          },
+        ];
+      }
       // post_turn_summary / local_command: informational
       return [];
     }
@@ -520,6 +549,12 @@ export function translateClaudeFrame(
       // move the status. ANSWERING it is Claude's `approvals` control
       // (`claude-controls.ts`), which echoes `requestId` back.
       const req = m.request as Record<string, unknown> | undefined;
+      // #1782: the work-secret ask is refused by Claude's controls the moment
+      // it arrives (`claude-controls.ts`); this says so, for the log.
+      // One with no id cannot be answered, so it is not claimed as refused.
+      if (req?.subtype === WORK_SECRET_REQUEST) {
+        return workSecretRequestId(m) ? [{ type: 'remote-control', kind: 'refused-ask', what: 'work-secret' }] : [];
+      }
       return req?.subtype === 'can_use_tool' ? [permissionRequest(m, req)] : [];
     }
 

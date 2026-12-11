@@ -22,6 +22,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ContextMenuLabels } from '../shared/context-menu';
 import type { SessionNote, SessionNoteChange } from '../shared/session-note';
 import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
+import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
 import type { MisplacedSkills, SlashCommand } from '../shared/slash-commands';
 import type { MentionPrompt } from '../shared/mention-prompt';
 import type { ContextOffer } from '../shared/context-drop';
@@ -678,6 +679,24 @@ const api = {
       const h = (_e: unknown, c: BackgroundTasksChange) => cb(c);
       ipcRenderer.on('sessions:background', h);
       return () => ipcRenderer.removeListener('sessions:background', h);
+    },
+    /**
+     * Turn Remote Control on or off for one live session (#1782): the
+     * session becomes reachable from the Claude app and claude.ai/code under
+     * `name`. Answers the view it ended at (`null`: not asked).
+     */
+    setRemoteControl: (liveId: string, enabled: boolean, name: string): Promise<RemoteControlView | null> =>
+      ipcRenderer.invoke('sessions:setRemoteControl', liveId, enabled, name),
+    /** Forget the last Remote Control error shown for a session (#1782). */
+    dismissRemoteControlError: (liveId: string): Promise<boolean> =>
+      ipcRenderer.invoke('sessions:dismissRemoteControlError', liveId),
+    /** Every card with Remote Control on, connecting or failed (#1782). */
+    remoteControlAll: (): Promise<Record<string, RemoteControlView>> => ipcRenderer.invoke('sessions:remoteControlAll'),
+    /** A card's Remote Control changed (#1782). */
+    onRemoteControl: (cb: (c: RemoteControlChange) => void): (() => void) => {
+      const h = (_e: unknown, c: RemoteControlChange) => cb(c);
+      ipcRenderer.on('sessions:remoteControl', h);
+      return () => ipcRenderer.removeListener('sessions:remoteControl', h);
     },
     onUsage: (cb: (snap: unknown) => void): (() => void) => {
       const h = (_e: unknown, s: unknown) => cb(s);

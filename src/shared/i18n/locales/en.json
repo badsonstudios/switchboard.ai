@@ -1729,7 +1729,8 @@
       "project-command": "project",
       "user-command": "user",
       "project-skill": "skill",
-      "user-skill": "skill · user"
+      "user-skill": "skill · user",
+      "app": "switchboard"
     },
     "mentionExited": "exited",
     "completion": {
@@ -2780,5 +2781,22 @@
     "experimentalFork": "Fork sessions",
     "updates": "Updates",
     "providerStatus": "AI status page"
+  },
+  "remoteControl": {
+    "menu": "Remote Control",
+    "menuConnecting": "Remote Control (turning on…)",
+    "menuHint": "Make this session reachable from the Claude app on your phone and from claude.ai/code, listed under its name. Anyone signed in to your Claude account can then read it and send it prompts. It goes off when the session ends or the app restarts.",
+    "menuCopyLink": "Copy Remote Control link",
+    "menuCopyLinkHint": "The address of this session on claude.ai",
+    "badgeOn": "Remote Control is on as “{name}”. Open it in the Claude app or at claude.ai/code.",
+    "badgeConnecting": "Turning on Remote Control as “{name}”…",
+    "badgeReconnecting": "Remote Control as “{name}” lost its connection and is trying again. It is still on.",
+    "spoken": "{label}, Remote Control on",
+    "failedOn": "Remote Control could not be turned on: {reason}",
+    "failedOff": "Remote Control could not be turned off, so it may still be on: {reason}",
+    "dropped": "Remote Control went off: {reason}",
+    "noReason": "no reason was given",
+    "dismiss": "Dismiss",
+    "slashDescription": "Turn Remote Control on or off, so you can work on this session from your phone. Add a name to list it under that name."
   }
 }

@@ -569,6 +569,12 @@ export const CHANNEL_CAPABILITIES = {
   // the window says the user typed, took or dismissed it (#1635). Changes no
   // session, only what main keeps for one, as the waiting note's × does.
   'sessions:dismissPromptSuggestion': 'sessions.write',
+  // Remote Control (#1782). Turning it on makes the session drivable from
+  // outside this computer, so the switch is `sessions.write` and is only ever
+  // the window's; the pull and the push only say what is on.
+  'sessions:setRemoteControl': 'sessions.write',
+  'sessions:dismissRemoteControlError': 'sessions.write',
+  'sessions:remoteControlAll': 'sessions.read',
   // Pure app-side state: which controls the session's AI declared, and its
   // name (E40 item 04, #1287). Nothing is asked of the session itself.
   'sessions:controls': 'sessions.read',
@@ -809,6 +815,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:background': 'sessions.read',
   // a session's suggested next prompt appeared or went (#1635)
   'sessions:promptSuggestion': 'sessions.read',
+  // a card's Remote Control changed (#1782) — on, connecting, off, or failed
+  'sessions:remoteControl': 'sessions.read',
   // how far the download/verify/install has got (E19-04). Same capability as
   // starting one: a window that may not install may not watch one either.
   'update:installStatus': 'update.install',
