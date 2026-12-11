@@ -131,6 +131,23 @@ export interface McpControl {
 }
 
 /**
+ * The AI suggests the user's next prompt (#1635), and the host can ask for
+ * that and pause it. The suggestions themselves arrive as `prompt-suggestion`
+ * events; this is only the asking.
+ */
+export interface PromptSuggestionControl {
+  /**
+   * Ask for suggestions on this session from now on. Called by the host once,
+   * right after the controls are built and before any prompt can be written,
+   * and only when the user wants them. `false` when nothing was asked (the
+   * user switched the engine's own suggestions off, or the write failed).
+   */
+  enable(): boolean;
+  /** Pause (`true`) or resume them on a live session. */
+  pause(paused: boolean): Promise<ControlVerdict>;
+}
+
+/**
  * One session's controls, built at spawn by `ControlCapability.createControls`.
  *
  * Every member optional. The ones keyed by an `EngineControl` name are the
@@ -146,6 +163,7 @@ export interface SessionControls {
   modes?: ModeControl;
   slashCommands?: SlashCommandControl;
   mcp?: McpControl;
+  promptSuggestions?: PromptSuggestionControl;
   /**
    * Send one user turn. Plumbing rather than a declared control — every engine
    * takes a prompt — but it is the provider's, because the turn's FRAME is a

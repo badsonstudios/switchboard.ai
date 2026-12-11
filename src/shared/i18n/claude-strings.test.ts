@@ -81,6 +81,11 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'mcp.form.error.double-quote': "the add form builds a `claude mcp add` command line",
   'mcp.form.error.double-quote-old-cli': "the add form's command-line route is `claude mcp add`, for an older Claude Code",
   'mcp.form.error.looks-like-a-flag': "the add form builds a `claude mcp add` command line",
+  // Suggest my next prompt (#1635): only Claude declares the `promptSuggestions`
+  // control, so the switch only ever acts on Claude Code sessions, and the
+  // blurb's cost is Claude Code's own extra request.
+  'promptSuggestions.toggle': 'the suggestion is Claude Code\'s own; no other AI declares the control',
+  'promptSuggestions.blurb': 'the extra request it describes is Claude Code\'s own; no other AI declares the control',
 };
 
 const NAMING = leaves(en).filter(([, v]) => NAMES_CLAUDE.test(v));

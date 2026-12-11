@@ -530,6 +530,7 @@ export class StreamFeed {
       case 'settings':
       case 'usage':
       case 'workdir': // the session IPC's (#1616): it decides whether the card moved, and places the line
+      case 'prompt-suggestion': // the composer's ghost text (#1635), never a Feed line
         return;
       default: {
         // COMPILE-TIME: a new `EngineEvent` type fails `tsc` here until

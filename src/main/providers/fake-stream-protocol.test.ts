@@ -1719,3 +1719,40 @@ describe('a scripted turn left open', () => {
     expect(t[t.length - 1]).toBe('result:success');
   });
 });
+
+// #1635: the suggested next prompt. As measured on CLI 2.1.337: only after
+// `initialize` asked, AFTER the turn's `result`, and the pause is acknowledged
+// and ignored.
+describe('prompt suggestions (issue 1635)', () => {
+  const control = (requestId: string, request: Record<string, unknown>) =>
+    proto.handle({ type: 'control_request', request_id: requestId, request });
+  const replyTo = (id: string) =>
+    out.find((m) => m.type === 'control_response' && (m.response as { request_id?: string }).request_id === id)
+      ?.response as Record<string, unknown> | undefined;
+
+  it('!suggest sends nothing extra when initialize never asked', () => {
+    proto.handle(userMsg('!suggest run the tests'));
+    expect(out.some((m) => m.type === 'prompt_suggestion')).toBe(false);
+    expect(out[out.length - 1].type).toBe('result');
+  });
+
+  it('after initialize asked, the suggestion follows the result', () => {
+    control('i-1', { subtype: 'initialize', promptSuggestions: true });
+    expect(replyTo('i-1')).toMatchObject({ subtype: 'success' });
+    proto.handle(userMsg('!suggest run the tests'));
+    const types = out.map((m) => tag(m.type));
+    const result = types.lastIndexOf('result');
+    expect(types.indexOf('prompt_suggestion')).toBe(result + 1);
+    expect(out[result + 1]).toMatchObject({ type: 'prompt_suggestion', suggestion: 'run the tests' });
+  });
+
+  it('the pause takes a boolean only, and changes nothing (as 2.1.337 measured)', () => {
+    control('i-1', { subtype: 'initialize', promptSuggestions: true });
+    control('p-1', { subtype: 'set_prompt_suggestions_paused', paused: true });
+    control('p-2', { subtype: 'set_prompt_suggestions_paused', paused: 'yes' });
+    expect(replyTo('p-1')).toMatchObject({ subtype: 'success' });
+    expect(replyTo('p-2')).toMatchObject({ subtype: 'error' });
+    proto.handle(userMsg('!suggest yes'));
+    expect(out.some((m) => m.type === 'prompt_suggestion')).toBe(true);
+  });
+});

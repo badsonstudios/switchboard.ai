@@ -52,6 +52,7 @@ import { StreamCommands } from './stream-commands';
 import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
 import type { StreamBackground } from './stream-background';
+import type { StreamSuggestions } from './stream-suggestions';
 import type { BackgroundTask, BackgroundTasksChange } from '../../shared/background-tasks';
 import { StreamFeed } from '../feed/stream-feed';
 import { replayResumedHistory } from '../feed/history';
@@ -185,6 +186,11 @@ export interface SessionIpcDeps {
   /** what each live session has running in the background (#1752): the
    *  window's derived "background" word and its background note */
   streamBackground?: StreamBackground;
+  /** the AI's suggested next prompt per live session (#1635): the composer's
+   *  ghost text */
+  streamSuggestions?: StreamSuggestions;
+  /** "Suggest my next prompt" (#1635): the workspace's switch */
+  promptSuggestions?: { on(): boolean; setOn(on: boolean): void };
   /** The Feed, built from a stream session's typed messages (P2-E18-10).
    *  Absent for a PTY-only wiring, where the transcript is the only source. */
   streamFeed?: StreamFeed;
@@ -1323,6 +1329,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // are gone, and nothing else would ever say so ("nothing is emitted at
   // startup", in the CLI's own words, so the next process starts empty).
   manager.onSessionExit((e) => deps.streamBackground?.forgetSession(e.sessionId));
+  // The AI's suggested next prompt (#1635), keyed by LIVE id like the mode:
+  // the composer that shows it holds the live id, and a restarted session is a
+  // new id, so the old guess cannot follow it. `null` = it went.
+  deps.streamSuggestions?.onChange((sessionId, text) =>
+    send('sessions:promptSuggestion', { sessionId, text })
+  );
 
   // ── Usage, per AI (#1288) ─────────────────────────────────────────────────
   //
@@ -1729,6 +1741,37 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   broker.handle('sessions:currentMode', (_e, sessionId: string) => {
     if (typeof sessionId !== 'string') return null;
     return deps.streamMode?.modeFor(sessionId) ?? null;
+  });
+  /**
+   * This live session's suggested next prompt (#1635), or null. The pull for a
+   * composer that mounts after the push went out.
+   */
+  broker.handle('sessions:currentPromptSuggestion', (_e, sessionId: unknown): string | null => {
+    if (typeof sessionId !== 'string') return null;
+    return deps.streamSuggestions?.suggestionFor(sessionId) ?? null;
+  });
+  /**
+   * The user typed in the box, took the suggestion, or dismissed it (#1635):
+   * it no longer applies, for every surface. `true` when there was one.
+   */
+  broker.handle('sessions:dismissPromptSuggestion', (_e, sessionId: unknown): boolean => {
+    if (typeof sessionId !== 'string') return false;
+    return deps.streamSuggestions?.dismiss(sessionId) ?? false;
+  });
+  /** "Suggest my next prompt" (#1635). On unless switched off. */
+  broker.handle('settings:getPromptSuggestions', (): boolean => deps.promptSuggestions?.on() ?? false);
+  broker.handle('settings:setPromptSuggestions', (_e, on: unknown): boolean => {
+    // only a real boolean moves it: it changes what every new session is asked
+    if (typeof on !== 'boolean' || !deps.promptSuggestions) return deps.promptSuggestions?.on() ?? false;
+    deps.promptSuggestions.setOn(on);
+    // Live sessions: hidden at once, and paused at the CLI. ⚠️ CLI 2.1.337
+    // acknowledges the pause and keeps generating (measured,
+    // `spike/findings/1635-prompt-suggestions.md`), so an open session keeps
+    // paying for them until it restarts; the switch's description says so.
+    if (!on) deps.streamSuggestions?.clearAll();
+    manager.pausePromptSuggestions(!on);
+    log.info('prompt suggestions switched', { on });
+    return deps.promptSuggestions.on();
   });
   /**
    * Every card with something running in the background (#1752), card id ->

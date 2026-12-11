@@ -24,6 +24,8 @@
  * - `slashCommands` — the AI runs `/commands` (the palette's AI half, Compact
  *   and Clear).
  * - `mcp` — the live MCP server controls in the MCP manager.
+ * - `promptSuggestions` — the AI suggests the user's next prompt (#1635), shown
+ *   as ghost text in an empty composer. Without it the composer shows none.
  *
  * ADDING ONE is adding its name here, its member to `SessionControls`, and
  * deciding what the composer does without it. A provider that does not
@@ -39,6 +41,7 @@ export const ENGINE_CONTROLS = [
   'modes',
   'slashCommands',
   'mcp',
+  'promptSuggestions',
 ] as const;
 
 export type EngineControl = (typeof ENGINE_CONTROLS)[number];

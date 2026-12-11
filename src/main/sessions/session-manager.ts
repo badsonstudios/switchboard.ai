@@ -10,6 +10,7 @@ import { EventCapability, MainContributions, SpawnRecipe } from '../extensibilit
 import type {
   ControlCapability,
   PermissionDecision,
+  PromptSuggestionControl,
   SessionControls,
 } from './engine-controls';
 import { declaredControls } from './engine-controls';
@@ -127,6 +128,8 @@ export class SessionManager {
     | ((sessionId: string, ev: PermissionRequestEvent) => boolean)
     | null = null;
   private heldRequestProbe: ((sessionId: string) => boolean) | null = null;
+  /** Does the user want the AI's suggested next prompt (#1635)? Asked at each spawn. */
+  private promptSuggestionsWanted: () => boolean = () => false;
   /**
    * Whether each session's MAIN turn is running (#1340) — see
    * `TransitionContext.turn` and `trackTurn`. Absent = no turn has run yet.
@@ -570,6 +573,10 @@ export class SessionManager {
       if (this.handles.has(id)) pump?.(frame);
     });
     if (controls) this.sessionControls.set(id, { controls, ai: adapter.manifest.displayName });
+    // The AI's suggested next prompt (#1635), asked for NOW: before this
+    // returns, so before any prompt can be written to the session. An AI that
+    // declares no such control is simply not asked.
+    if (controls?.promptSuggestions) this.enablePromptSuggestions(id, controls.promptSuggestions);
 
     // Stream mode's lifecycle wiring (P2-E18-05). Two things happen here that
     // have no PTY equivalent, and both rest on the same measurement: the CLI
@@ -1211,6 +1218,55 @@ export class SessionManager {
       this.log.debug('permission-held suppressed: the router will answer it', { sessionId: id });
     }
     return suppress;
+  }
+
+  /**
+   * Whether new sessions should be asked for the AI's suggested next prompt
+   * (#1635) — the workspace's switch. Read at each spawn; a predicate that
+   * throws reads as "no" (the session behaves as it always did, P6).
+   */
+  setPromptSuggestionsWanted(fn: () => boolean): void {
+    this.promptSuggestionsWanted = fn;
+  }
+
+  private enablePromptSuggestions(id: string, control: PromptSuggestionControl): void {
+    let wanted = false;
+    try {
+      wanted = this.promptSuggestionsWanted() === true;
+    } catch (err) {
+      this.log.error('prompt-suggestions predicate threw: not asked', { sessionId: id, error: errorText(err) });
+    }
+    if (!wanted) return;
+    try {
+      const asked = control.enable();
+      this.log.info(asked ? 'prompt suggestions asked for' : 'prompt suggestions not asked for', {
+        sessionId: id,
+      });
+    } catch (err) {
+      this.log.error('prompt-suggestions control threw', { sessionId: id, error: errorText(err) });
+    }
+  }
+
+  /**
+   * Pause or resume the AI's suggestions on every live session that has them
+   * (#1635), when the user flips the switch. Fire-and-forget per session; a
+   * refusal is logged and costs nothing else.
+   */
+  pausePromptSuggestions(paused: boolean): void {
+    for (const [id, { controls }] of this.sessionControls) {
+      const control = controls.promptSuggestions;
+      if (!control) continue;
+      try {
+        void control.pause(paused).then(
+          (v) => {
+            if (!v.ok) this.log.info('prompt-suggestions pause refused', { sessionId: id, paused, reason: v.reason });
+          },
+          (err: unknown) => this.log.error('prompt-suggestions pause failed', { sessionId: id, error: errorText(err) })
+        );
+      } catch (err) {
+        this.log.error('prompt-suggestions pause threw', { sessionId: id, error: errorText(err) });
+      }
+    }
   }
 
   /**

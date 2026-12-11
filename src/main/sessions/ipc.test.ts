@@ -17,6 +17,7 @@ import { PersistedSession } from '../workspace/store';
 import { SessionIdentity } from './session-manager';
 import type { FeedDerivation } from '../transcripts/watcher';
 import type { EngineEvent } from './engine-events';
+import { StreamSuggestions } from './stream-suggestions';
 import { ClaudeFedFeed } from '../feed/fixtures/claude-fed-feed';
 import { readClaudeTranscriptEntry } from '../providers/claude-transcript';
 import { Logger } from '../log/logger';
@@ -217,6 +218,9 @@ function harness(
     reopenFolderFor?: SessionIpcDeps['reopenFolderFor'];
     /** issue 1657: the pinned-conversations store; absent = the dep is not wired */
     conversationPins?: SessionIpcDeps['conversationPins'];
+    /** issue 1635: the suggested-next-prompt store and its switch */
+    streamSuggestions?: StreamSuggestions;
+    promptSuggestions?: SessionIpcDeps['promptSuggestions'];
   } = {}
 ) {
   const created: Array<{
@@ -428,6 +432,8 @@ function harness(
       // (`control.forgetSession` until #1287, when the channel moved behind
       // the provider and the manager grew `forgetControls`.)
       forgetControls: controlForgot,
+      // #1635: the switch pauses live sessions' suggestions; recorded like the verbs
+      pausePromptSuggestions: (paused: boolean) => controlCalls.push(['pausePromptSuggestions', paused]),
       // Which controls a session's AI declared (#1287): Claude's full set.
       controlsOf: (id: string) =>
         id ? { ai: 'Claude Code', has: ['approvals', 'interrupt', 'models', 'effort', 'contextUsage', 'modes', 'slashCommands', 'mcp'] } : null,
@@ -763,6 +769,8 @@ function harness(
     repoCommonDir: opts.repoCommonDir,
     reopenFolderFor: opts.reopenFolderFor,
     conversationPins: opts.conversationPins,
+    streamSuggestions: opts.streamSuggestions,
+    promptSuggestions: opts.promptSuggestions,
   } as unknown as SessionIpcDeps;
 
   const ipc = registerSessionIpc(deps);
@@ -2463,6 +2471,68 @@ describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
   // channels to answer an OBJECT rather than a boolean, because the surface has
   // four outcomes to draw and collapsing them loses the reason — which is what
   // left #714's reconnect saying "restart the session" for want of one.
+  describe('the suggested next prompt (issue 1635)', () => {
+    const suggest = (text: string): EngineEvent => ({ type: 'prompt-suggestion', text });
+
+    it('pushes it keyed by live id, and the pull agrees', async () => {
+      const streamSuggestions = new StreamSuggestions();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], streamSuggestions });
+      streamSuggestions.ingest('live-1', suggest('run the tests'));
+      expect(h.pushed.filter((p) => p.channel === 'sessions:promptSuggestion')).toEqual([
+        { channel: 'sessions:promptSuggestion', payload: { sessionId: 'live-1', text: 'run the tests' } },
+      ]);
+      expect(await h.call('sessions:currentPromptSuggestion', 'live-1')).toBe('run the tests');
+      expect(await h.call('sessions:currentPromptSuggestion', 'live-2')).toBeNull();
+      expect(await h.call('sessions:currentPromptSuggestion', 7)).toBeNull();
+    });
+
+    it("the window's dismiss clears it everywhere, and the push says it went", async () => {
+      const streamSuggestions = new StreamSuggestions();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], streamSuggestions });
+      streamSuggestions.ingest('live-1', suggest('yes'));
+      expect(await h.call('sessions:dismissPromptSuggestion', 'live-1')).toBe(true);
+      expect(await h.call('sessions:dismissPromptSuggestion', 'live-1')).toBe(false);
+      expect(await h.call('sessions:dismissPromptSuggestion', null)).toBe(false);
+      expect(h.pushed.filter((p) => p.channel === 'sessions:promptSuggestion').at(-1)).toEqual({
+        channel: 'sessions:promptSuggestion',
+        payload: { sessionId: 'live-1', text: null },
+      });
+      expect(await h.call('sessions:currentPromptSuggestion', 'live-1')).toBeNull();
+    });
+
+    it('the switch: off hides every session at once and pauses the live ones; only a boolean moves it', async () => {
+      let on = true;
+      const streamSuggestions = new StreamSuggestions(undefined, () => on);
+      const h = harness(undefined, dir, {
+        liveIds: ['live-1'],
+        streamSuggestions,
+        promptSuggestions: { on: () => on, setOn: (v: boolean) => void (on = v) },
+      });
+      streamSuggestions.ingest('live-1', suggest('yes'));
+      expect(await h.call('settings:getPromptSuggestions')).toBe(true);
+      expect(await h.call('settings:setPromptSuggestions', 'no')).toBe(true);
+      expect(h.controlCalls).toEqual([]);
+
+      expect(await h.call('settings:setPromptSuggestions', false)).toBe(false);
+      expect(await h.call('sessions:currentPromptSuggestion', 'live-1')).toBeNull();
+      expect(h.controlCalls).toEqual([['pausePromptSuggestions', true]]);
+      // …and while off, a new one is not kept
+      streamSuggestions.ingest('live-1', suggest('again'));
+      expect(await h.call('sessions:currentPromptSuggestion', 'live-1')).toBeNull();
+
+      expect(await h.call('settings:setPromptSuggestions', true)).toBe(true);
+      expect(h.controlCalls.at(-1)).toEqual(['pausePromptSuggestions', false]);
+    });
+
+    it('a wiring without the store or the switch answers nothing, and never throws', async () => {
+      const h = harness(undefined, dir, { liveIds: ['live-1'] });
+      expect(await h.call('sessions:currentPromptSuggestion', 'live-1')).toBeNull();
+      expect(await h.call('sessions:dismissPromptSuggestion', 'live-1')).toBe(false);
+      expect(await h.call('settings:getPromptSuggestions')).toBe(false);
+      expect(await h.call('settings:setPromptSuggestions', true)).toBe(false);
+    });
+  });
+
   describe('the control-channel handlers (#721)', () => {
     it('delegates to the manager and hands the verdict straight back', async () => {
       const h = harness(undefined, dir, { liveIds: ['live-1'], known: curated });

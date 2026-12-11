@@ -61,6 +61,7 @@ import { StreamCommands } from './sessions/stream-commands';
 import { StreamModel } from './sessions/stream-model';
 import { StreamMode } from './sessions/stream-mode';
 import { StreamBackground } from './sessions/stream-background';
+import { StreamSuggestions } from './sessions/stream-suggestions';
 import { StreamFeed } from './feed/stream-feed';
 import { ContextRefs } from './feed/context-refs';
 import { SessionManager } from './sessions/session-manager';
@@ -1885,6 +1886,17 @@ app
     // something still running as "background" rather than "waiting for you".
     const streamBackground = new StreamBackground(createLogger(sink, 'sessions'));
     manager.onEngineEvent((sessionId, ev) => streamBackground.ingest(sessionId, ev));
+    // The AI's suggested next prompt (#1635): asked for at each spawn while
+    // "Suggest my next prompt" is on, kept per session, cleared on a send, a
+    // busy status, an exit, or the window's dismiss. `stream-suggestions.ts`.
+    manager.setPromptSuggestionsWanted(() => workspace.getPromptSuggestions());
+    const streamSuggestions = new StreamSuggestions(createLogger(sink, 'sessions'), () =>
+      workspace.getPromptSuggestions()
+    );
+    manager.onEngineEvent((sessionId, ev) => streamSuggestions.ingest(sessionId, ev));
+    manager.onPromptSent((sessionId) => streamSuggestions.promptSent(sessionId));
+    manager.onStatusChange((c) => streamSuggestions.statusChanged(c.sessionId, c.to));
+    manager.onSessionExit((e) => streamSuggestions.forgetSession(e.sessionId));
     // The Feed, off the same stream (P2-E18-10). A THIRD subscription, for the
     // reason spelled out above: one listener per consumer, one blast radius
     // each. This one carries the most traffic by far — S-11 counted 719
@@ -3836,6 +3848,11 @@ app
       streamModel,
       streamMode,
       streamBackground,
+      streamSuggestions,
+      promptSuggestions: {
+        on: () => workspace.getPromptSuggestions(),
+        setOn: (on: boolean) => workspace.setPromptSuggestions(on),
+      },
       streamFeed,
       hooks,
       bus: busHost,

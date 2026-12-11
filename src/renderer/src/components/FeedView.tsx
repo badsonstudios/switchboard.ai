@@ -159,6 +159,7 @@ import {
 } from '../../../shared/mention-token';
 import type { SessionSummary } from '../../../shared/sessions';
 import { answered } from '../../../shared/ipc/refusal';
+import { srOnly } from './sr-only';
 import { formatBytes } from '../lib/format-bytes';
 import type { TransportKind } from '../../../shared/transport';
 
@@ -2844,6 +2845,42 @@ const Composer = React.memo(function Composer({
       recall.current = null;
     };
   }, [recall, setDraft]);
+  // THE AI'S SUGGESTED NEXT PROMPT (#1635): what Claude Code guesses you will
+  // send next, sent after a turn ends. Main keeps one per live session and
+  // clears it on a send, when the session goes busy, and on exit; this box
+  // also clears it when you type, take it, or dismiss it. Push plus pull, as
+  // the mode chip does: the push only fires on a change, and a box that
+  // mounts later missed it. A push that lands while the pull is out is newer,
+  // so the pull never overwrites one. `?.` throughout: a window whose
+  // preload predates the channel simply shows none (P6).
+  const [suggestion, setSuggestion] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setSuggestion(null);
+    const api = window.switchboard?.sessions;
+    let alive = true;
+    let pushed = false;
+    void Promise.resolve(api?.currentPromptSuggestion?.(sessionId))
+      .then((raw) => {
+        const text = answered(raw);
+        if (alive && !pushed) setSuggestion(typeof text === 'string' && text ? text : null);
+      })
+      .catch(() => {});
+    const off = api?.onPromptSuggestion?.((m) => {
+      if (m.sessionId !== sessionId) return;
+      pushed = true;
+      setSuggestion(typeof m.text === 'string' && m.text ? m.text : null);
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, [sessionId]);
+  /** It no longer applies — here and for every other surface that shows it. */
+  const dismissSuggestion = React.useCallback((): void => {
+    setSuggestion(null);
+    void Promise.resolve(window.switchboard?.sessions?.dismissPromptSuggestion?.(sessionId)).catch(() => {});
+  }, [sessionId]);
+  const suggestionHintId = React.useId();
   /** the composer's own root â€” the auto-grow measures the panel through it */
   const root = React.useRef<HTMLDivElement | null>(null);
   /** the options row, whose height stopped being invariant when it learned to
@@ -4086,6 +4123,24 @@ const Composer = React.memo(function Composer({
     (draft.trim().length > 0 ||
       attachments.length > 0 ||
       settledMessages(held, seenAt.current).length > 0);
+  /**
+   * The suggestion is SHOWN only in an empty box (#1635): no words, no
+   * picture, no sibling's message waiting to go. It is the box's placeholder,
+   * so it can never be sent by accident — Enter on an empty box sends nothing.
+   */
+  const showSuggestion = suggestion !== null && draft === '' && !sendable;
+  /** Tab or → takes it into the box, caret at the end, ready to edit. */
+  const acceptSuggestion = (): void => {
+    if (suggestion === null) return;
+    const text = suggestion;
+    dismissSuggestion();
+    // The recall's three steps, for its reasons: the caret, the keyboard, and
+    // the `/` and `@` pop-ups kept shut — a suggested "/compact" is a prompt
+    // being put in the box, not a command being typed.
+    setDraft(text);
+    setDismissed(true);
+    setPendingCaret({ pos: text.length });
+  };
 
   /**
    * The prompt went â€” empty the box AND forget the saved copy, at once.
@@ -4781,6 +4836,11 @@ const Composer = React.memo(function Composer({
         </span>
         </>
       ) : null}
+      {showSuggestion ? (
+        <span id={suggestionHintId} data-prompt-suggestion-hint="" style={srOnly}>
+          {t('feedView.suggestion.hint', { text: suggestion })}
+        </span>
+      ) : null}
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
       <textarea
         ref={box}
@@ -4832,6 +4892,8 @@ const Composer = React.memo(function Composer({
           setDraft(e.target.value);
           setDismissed(false);
           setCaret(e.target.selectionStart ?? 0);
+          // typing anything replaces the suggestion (#1635)
+          if (suggestion !== null && e.target.value !== '') dismissSuggestion();
         }}
         onClick={syncCaret}
         onKeyUp={syncCaret}
@@ -4909,6 +4971,22 @@ const Composer = React.memo(function Composer({
             setDismissed(true);
             return;
           }
+          // The suggestion's keys (#1635), only while it is SHOWN — so never
+          // while a `/` or `@` list is open (those need a non-empty box, and
+          // their keys are handled above), and Tab with nothing suggested still
+          // moves focus. Modified keys are left alone: Shift+Tab goes back.
+          if (showSuggestion && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            if (e.key === 'Tab' || e.key === 'ArrowRight') {
+              e.preventDefault();
+              acceptSuggestion();
+              return;
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              dismissSuggestion();
+              return;
+            }
+          }
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             // A HELD Enter never sends (#1237, review). "Use again" in the
@@ -4920,11 +4998,19 @@ const Composer = React.memo(function Composer({
             submit();
           }
         }}
+        // THE SUGGESTION IS THE PLACEHOLDER while it shows (#1635), as in
+        // Claude Code's own extension: dimmed, sized by the box like any
+        // placeholder, and impossible to send. Said to a screen reader by the
+        // description below, with its keys.
         placeholder={
-          title?.trim()
-            ? t('feedView.composerPlaceholder', { name: composerName(title) })
-            : t('feedView.composerPlaceholderUnnamed')
+          showSuggestion
+            ? (suggestion ?? '')
+            : title?.trim()
+              ? t('feedView.composerPlaceholder', { name: composerName(title) })
+              : t('feedView.composerPlaceholderUnnamed')
         }
+        data-prompt-suggestion={showSuggestion ? '' : undefined}
+        aria-describedby={showSuggestion ? suggestionHintId : undefined}
         // `field-sizing: content` and the unconditional `overflow-y` live in
         // the stylesheet rather than in the style prop below (#716). Not because
         // React would refuse to emit them â€” it assigns straight onto

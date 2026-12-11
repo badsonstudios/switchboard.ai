@@ -371,6 +371,67 @@ describe('controls go through the PROVIDER, and only what it declared', () => {
     expect(controls.log.forgotten).toEqual([rec.id]);
     expect(mgr.controlsOf(rec.id)).toBeNull();
   });
+
+  // #1635: the AI's suggested next prompt is ASKED FOR at spawn, so the ask
+  // is on the wire before anything else can be — and only when wanted.
+  describe('prompt suggestions (issue 1635)', () => {
+    /** Claude's real controls, with the user's settings file kept out of it. */
+    const claudeNoUserFile: ControlCapability = {
+      createControls: (session) => createClaudeControls(session, () => false),
+    };
+    const initsIn = (sent: unknown[]): number =>
+      sent.filter((m) => (m as { request?: { subtype?: string } }).request?.subtype === 'initialize').length;
+
+    it('wanted: the first frame a new session is sent is the ask, before any prompt', () => {
+      const mgr = managerWith(claudeEvents, claudeNoUserFile, 'Claude Code');
+      mgr.setPromptSuggestionsWanted(() => true);
+      const rec = mgr.create(identity);
+      expect(mgr.submitPrompt(rec.id, 'hello')).toBe(true);
+      expect(stream.sent[0]).toMatchObject({
+        type: 'control_request',
+        request: { subtype: 'initialize', promptSuggestions: true },
+      });
+      expect((stream.sent[1] as { type?: string }).type).toBe('user');
+      expect(initsIn(stream.sent)).toBe(1);
+    });
+
+    it('not wanted (the default, and a predicate that throws): nothing is asked', () => {
+      const mgr = managerWith(claudeEvents, claudeNoUserFile, 'Claude Code');
+      mgr.create(identity);
+      mgr.setPromptSuggestionsWanted(() => {
+        throw new Error('boom');
+      });
+      mgr.create(identity);
+      expect(initsIn(stream.sent)).toBe(0);
+      expect(lines.some((l) => l.level === 'error' && /predicate threw/.test(l.msg))).toBe(true);
+    });
+
+    it('an AI that declares no such control is never asked, and nothing throws', () => {
+      const mgr = managerWith(claudeEvents, reducedControls(), REDUCED_AI_NAME);
+      mgr.setPromptSuggestionsWanted(() => true);
+      const rec = mgr.create(identity);
+      expect(mgr.controlsOf(rec.id)!.has).not.toContain('promptSuggestions');
+      expect(() => mgr.pausePromptSuggestions(true)).not.toThrow();
+      expect(initsIn(stream.sent)).toBe(0);
+    });
+
+    it('the switch pauses every live session that has them', () => {
+      const mgr = managerWith(claudeEvents, claudeNoUserFile, 'Claude Code');
+      const a = mgr.create(identity);
+      const b = mgr.create(identity);
+      mgr.pausePromptSuggestions(true);
+      const pauses = stream.sent.filter(
+        (m) => (m as { request?: { subtype?: string } }).request?.subtype === 'set_prompt_suggestions_paused'
+      ) as Array<{ request: { paused: boolean } }>;
+      expect(pauses.map((p) => p.request.paused)).toEqual([true, true]);
+      expect(a.id).not.toBe(b.id);
+    });
+
+    it('Claude declares it; the declaration names it', () => {
+      const controls = createClaudeControls({ id: 's', send: () => true }, () => false);
+      expect(declaredControls(controls)).toContain('promptSuggestions');
+    });
+  });
 });
 
 // ---- 3. the grep ------------------------------------------------------------
@@ -493,6 +554,7 @@ const CLAUDE_WIRE = [
   'local_command_run',
   'local_command_source',
   'compact_boundary',
+  'prompt_suggestion',
   '<synthetic>',
 ];
 
@@ -677,7 +739,7 @@ describe('the grep: the Feed replays history through the PROVIDER (#1303)', () =
  * the provider as `claude-protocol.ts`).
  */
 const CLAUDE_WIRE_MODULES =
-  /(^|\/)(providers\/)?claude-(events|controls|control-channel|protocol|effort|context-usage|modes)$|(^|\/)stream-protocol$/;
+  /(^|\/)(providers\/)?claude-(events|controls|control-channel|protocol|effort|context-usage|modes|prompt-suggestions)$|(^|\/)stream-protocol$/;
 
 /**
  * Claude's CONTROL vocabulary. No production module outside

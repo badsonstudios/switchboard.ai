@@ -73,6 +73,7 @@ import { DiagnosticsSection } from './settings/DiagnosticsSection';
 import { AisSection } from './settings/AisSection';
 import { TestDisplaySection } from './settings/TestDisplaySection';
 import { QuickPhrasesSection } from './settings/QuickPhrasesSection';
+import { PromptSuggestionsSection } from './settings/PromptSuggestionsSection';
 
 /** One setting to open scrolled to, and which ask this is (see `item`). */
 export interface SettingsItemRequest {
@@ -576,6 +577,9 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             {/* the phrases button under the prompt box (#1712). Self-contained
                 like the AIs tab: the list is its own store, no props here. */}
             <QuickPhrasesSection />
+            {/* the AI's suggested next prompt in the prompt box (#1635). Main's
+                switch, read and written by the section itself. */}
+            <PromptSuggestionsSection />
           </div>
         )}
 

@@ -428,6 +428,13 @@ export interface WorkspaceState {
    */
   waitingNotes: boolean;
   /**
+   * "Suggest my next prompt" (#1635). When on, each new session asks its AI
+   * for a suggested next prompt, shown as ghost text in an empty composer. ON
+   * by default (Dan's approval). Each suggestion is an extra model request the
+   * CLI makes, which the Settings switch says.
+   */
+  promptSuggestions: boolean;
+  /**
    * Which editor "Open folder in editor" uses (#1608): detected (`auto`), a
    * known one, or a program of the user's own. Kept HERE, in main, because it
    * names a program to run: the window can only change it through
@@ -734,6 +741,8 @@ const EMPTY: WorkspaceState = {
   aiLabels: true,
   // #1544 part 4: off until the owner turns it on
   waitingNotes: false,
+  // #1635: on, as the VS Code extension has it
+  promptSuggestions: true,
   // #1608: whatever editor is installed
   editor: { ...DEFAULT_EDITOR_PREF },
   // #877: the owner asked for the space filled by default, with smaller sizes
@@ -1246,6 +1255,8 @@ export class WorkspaceStore {
       aiLabels: raw.aiLabels !== false,
       // only a literal true turns it on: it changes what the AI is asked to do
       waitingNotes: raw.waitingNotes === true,
+      // on unless a file says `false`: a file from before #1635 gets it
+      promptSuggestions: raw.promptSuggestions !== false,
       editor: editorPrefOf(raw.editor),
       // Tolerant by design: an unreadable size is one nobody chose, so it
       // lands on the default rather than on the smallest. See the helper.
@@ -2103,6 +2114,16 @@ export class WorkspaceStore {
 
   setWaitingNotes(on: boolean): void {
     this.state.waitingNotes = on;
+    this.saveSoon();
+  }
+
+  /** "Suggest my next prompt" (#1635). */
+  getPromptSuggestions(): boolean {
+    return this.state.promptSuggestions;
+  }
+
+  setPromptSuggestions(on: boolean): void {
+    this.state.promptSuggestions = on;
     this.saveSoon();
   }
 
