@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_MAX_STARTED,
+  MAX_STARTED_LIMIT,
+  maxStartedOf,
+  startPrompt,
+  startedByOf,
+  startedStateOf,
+  type StartedBy,
+} from './started-sessions';
+
+const link: StartedBy = { cardId: 'card-orch', name: 'Orchestrator', at: '2026-12-11T10:00:00.000Z' };
+
+describe('startedByOf', () => {
+  it('reads back what was saved', () => {
+    expect(startedByOf({ ...link })).toEqual(link);
+    expect(startedByOf({ ...link, reported: 'failed' })).toEqual({ ...link, reported: 'failed' });
+  });
+
+  it('drops a ragged link whole, and an outcome it does not know', () => {
+    for (const bad of [null, 'x', [], {}, { cardId: '', name: 'a', at: 'b' }, { cardId: 'c', name: 5, at: 'b' }]) {
+      expect(startedByOf(bad)).toBeUndefined();
+    }
+    expect(startedByOf({ ...link, reported: 'finished' })).toEqual(link);
+  });
+});
+
+describe('maxStartedOf', () => {
+  it('is a whole number from 0 to the limit, and the default for anything else', () => {
+    expect(maxStartedOf(3)).toBe(3);
+    expect(maxStartedOf(0)).toBe(0);
+    expect(maxStartedOf(2.9)).toBe(2);
+    expect(maxStartedOf(-4)).toBe(0);
+    expect(maxStartedOf(999)).toBe(MAX_STARTED_LIMIT);
+    for (const bad of [undefined, null, '4', NaN, Infinity]) expect(maxStartedOf(bad)).toBe(DEFAULT_MAX_STARTED);
+  });
+});
+
+describe('startPrompt', () => {
+  it('puts the task first, untouched, and the contract after it', () => {
+    const p = startPrompt('Orchestrator', 'Fix ticket 12.\nThen stop.');
+    expect(p.startsWith('Fix ticket 12.\nThen stop.\n\n[switchboard: this session was started by another session, "Orchestrator"')).toBe(true);
+    expect(p).toContain('report_to_orchestrator');
+    expect(p).toContain('EXACTLY ONCE');
+    expect(p.endsWith(']')).toBe(true);
+  });
+});
+
+describe('startedStateOf', () => {
+  it('a report wins over everything', () => {
+    expect(startedStateOf({ ...link, reported: 'blocked' }, 'working', true)).toBe('blocked');
+    expect(startedStateOf({ ...link, reported: 'done' }, undefined, false)).toBe('done');
+  });
+
+  it('without one: ended when its process is gone, else what the session is doing', () => {
+    expect(startedStateOf(link, 'working', false)).toBe('ended');
+    expect(startedStateOf(link, 'crashed', true)).toBe('ended');
+    expect(startedStateOf(link, 'working', true)).toBe('working');
+    expect(startedStateOf(link, 'starting', true)).toBe('working');
+    expect(startedStateOf(link, 'needs-permission', true)).toBe('waiting');
+    expect(startedStateOf(link, 'needs-input', true)).toBe('waiting');
+    expect(startedStateOf(link, 'done', true)).toBe('idle');
+    expect(startedStateOf(link, 'idle', true)).toBe('idle');
+  });
+});

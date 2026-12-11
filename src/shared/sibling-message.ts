@@ -228,7 +228,8 @@ export function isSiblingAck(v: unknown): v is SiblingAck {
  * `automatic`: the user switched this session to accept siblings' messages
  * without review, and nobody looked at this one.
  */
-export type ForwardedBy = 'user' | 'automatic';
+/** `report`: the one report of a session this session started (#1800), sent by switchboard. */
+export type ForwardedBy = 'user' | 'automatic' | 'report';
 
 /**
  * A name fit to sit inside one line of the header, whatever the card is called.
@@ -309,7 +310,9 @@ export function formatSiblingPrompt(
   const who =
     (how === 'user'
       ? 'The user reviewed it and sent it on to you.'
-      : 'It was delivered automatically — the user lets this session accept messages from ' +
+      : how === 'report'
+        ? 'It is the report of a session this session started, delivered by switchboard without the user reviewing it.'
+        : 'It was delivered automatically — the user lets this session accept messages from ' +
         'other sessions without reviewing them.') +
     (safe.count > 0 ? ` ${AT_ESCAPE_NOTE}` : '');
   // "…ends at the matching line" (round 2): a forged header carries a ref of

@@ -69,6 +69,7 @@ import { RailGroup, RailProject, RailSession } from '../model/types';
 import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
 import { autoGroupDrop, autoGroupName, isProjectMember, railOrder } from '../lib/groups';
 import { jumpToAgentSoon } from '../lib/prompt-port';
+import { setStarterOpener } from '../lib/started-sessions';
 import {
   LOOSE_BUCKET,
   ManualOrder,
@@ -401,6 +402,14 @@ export function SessionsRail(props: {
   // worker, then go to that worker's messages in its conversation. The jump
   // waits for the conversation to be on screen; a second click replaces it.
   const cancelWorkerJump = React.useRef<(() => void) | null>(null);
+  // a worker's "started by" line opens its starter (#1800): the rows are drawn
+  // in several places, so the way to bring a card forward is registered once
+  const focusCard = React.useRef(props.onFocus);
+  focusCard.current = props.onFocus;
+  React.useEffect(() => {
+    setStarterOpener((cardId) => focusCard.current(cardId));
+    return () => setStarterOpener(null);
+  }, []);
   React.useEffect(() => {
     return () => cancelWorkerJump.current?.();
   }, []);

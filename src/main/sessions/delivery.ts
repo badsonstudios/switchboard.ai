@@ -110,7 +110,12 @@ export type HeldReason =
  * direction.
  */
 export type DeliveryReceipt =
-  | { session: SessionSummary; outcome: 'submitted' }
+  | {
+      session: SessionSummary;
+      outcome: 'submitted';
+      /** it went in because the sender started that session (#1800), not because of the card's own switch */
+      started?: true;
+    }
   | {
       session: SessionSummary;
       outcome: 'held';
@@ -130,6 +135,14 @@ export interface DeliveryDeps {
   cardIdFor(liveId: string): string | null;
   /** the card's own "accept messages from other sessions automatically" flag */
   acceptsSiblings(cardId: string): boolean;
+  /**
+   * Did the sender START the session on this card (#1800)? A session takes
+   * messages from the session that started it without a keypress: the user
+   * allowed that when they let one session start others, and the worker exists
+   * to be told what to do by it. The not-ready rule and the loop breaker still
+   * apply. Absent = nobody owns anybody.
+   */
+  startedBy?(callerId: string, cardId: string): boolean;
   /**
    * Send a prompt on the session's own typed-message transport.
    *
@@ -235,7 +248,7 @@ export class SiblingDelivery {
     const from = this.sender(callerId);
 
     // ── The ONE call to `submit` in this module. ──
-    const verdict = this.autoSubmitVerdict(cardId, target);
+    const verdict = this.autoSubmitVerdict(cardId, target, callerId);
     if (verdict.go) {
       let took = false;
       try {
@@ -255,7 +268,13 @@ export class SiblingDelivery {
           to: target.id,
           chars: message.length,
         });
-        return { ok: true, value: { session: target, outcome: 'submitted' } };
+        let own = false;
+        try {
+          own = this.deps.acceptsSiblings(cardId) !== true;
+        } catch {
+          // the plain wording
+        }
+        return { ok: true, value: { session: target, outcome: 'submitted', ...(own ? { started: true as const } : {}) } };
       }
       // `submit` said no — the session is on a transport that does not take
       // typed messages after all. Held, never dropped; reported as Terminal
@@ -310,11 +329,13 @@ export class SiblingDelivery {
    */
   private autoSubmitVerdict(
     cardId: string,
-    target: SessionSummary
+    target: SessionSummary,
+    callerId: string
   ): { go: true } | { go: false; held?: HeldReason; limit?: { count: number; minutes: number } } {
     let accepts = false;
     try {
-      accepts = this.deps.acceptsSiblings(cardId) === true;
+      accepts =
+        this.deps.acceptsSiblings(cardId) === true || this.deps.startedBy?.(callerId, cardId) === true;
     } catch (err) {
       // An unreadable preference is OFF. Fail-safe here outranks fail-open:
       // the cost of wrongly holding is one keypress.

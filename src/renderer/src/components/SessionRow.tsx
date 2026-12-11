@@ -28,6 +28,8 @@ import { tint } from '../lib/tint';
 import { AiBadge, useAiName } from './AiBadge';
 import { useSessionNote } from '../lib/session-notes';
 import { WorkerRollup } from './WorkerRow';
+import { StartedChip, StartedRollup, startedChipClicked } from './StartedBy';
+import { openStarterOf } from '../lib/started-sessions';
 import { DEFAULT_TASK_LABEL_SIZE, LABEL_LINES } from '../../../shared/task-label-size';
 
 /**
@@ -453,6 +455,9 @@ export function SessionRow(props: {
                 dismissWaiting(s.id);
                 return;
               }
+              // a click on "started by ..." goes to the session that started
+              // this one (#1800); when that session is gone, the row opens as usual
+              if (startedChipClicked(e.target) && openStarterOf(s.id)) return;
               props.onFocus();
             }}
             style={{
@@ -596,6 +601,9 @@ export function SessionRow(props: {
             </span>
             {/* the workers this session started (#1776): nothing for none */}
             <WorkerRollup cardId={s.id} />
+            {/* the real sessions this one started (#1800), and who started it */}
+            <StartedRollup cardId={s.id} idle={s.status === 'done' || s.status === 'idle'} />
+            <StartedChip cardId={s.id} />
           </button>
           {/* §5.8's pin (E9-09), on the row itself. AFTER the name block and
               not before it: a marker in front of the title would indent the

@@ -23,6 +23,7 @@ import type { ContextMenuLabels } from '../shared/context-menu';
 import type { SessionNote, SessionNoteChange } from '../shared/session-note';
 import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
 import type { SessionWorker, SessionWorkersChange } from '../shared/session-workers';
+import type { StartCardRequest, StartedByChange } from '../shared/started-sessions';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
 import type { MisplacedSkills, SlashCommand } from '../shared/slash-commands';
 import type { MentionPrompt } from '../shared/mention-prompt';
@@ -429,6 +430,8 @@ const api = {
        * whose `dispatchId` it never held (a relaunch), to refuse by name.
        */
       dispatchedAs?: DispatchFacts;
+      /** a start main is holding for this card (#1800): opaque, single use */
+      startId?: string;
       /**
        * Open this card as a FORK of another session's conversation (§5.5
        * Level 3, P2-E11-12) — it starts carrying that conversation's whole
@@ -686,6 +689,20 @@ const api = {
      * pull a window makes once; `onWorkers` keeps it current.
      */
     workersAll: (): Promise<Record<string, SessionWorker[]>> => ipcRenderer.invoke('sessions:workersAll'),
+    /** Every card another session started (#1800); `onStartedByChanged` keeps it current. */
+    startedAll: (): Promise<StartedByChange[]> => ipcRenderer.invoke('sessions:startedAll'),
+    /** A card's "started by" link was made or changed (#1800). */
+    onStartedByChanged: (cb: (c: StartedByChange) => void): (() => void) => {
+      const h = (_e: unknown, c: StartedByChange) => cb(c);
+      ipcRenderer.on('sessions:startedByChanged', h);
+      return () => ipcRenderer.removeListener('sessions:startedByChanged', h);
+    },
+    /** Main asks for a card: a session another session started (#1800). */
+    onStartCard: (cb: (r: StartCardRequest) => void): (() => void) => {
+      const h = (_e: unknown, r: StartCardRequest) => cb(r);
+      ipcRenderer.on('sessions:startCard', h);
+      return () => ipcRenderer.removeListener('sessions:startCard', h);
+    },
     /** A card's workers changed (#1776). Empty = it has none. */
     onWorkers: (cb: (c: SessionWorkersChange) => void): (() => void) => {
       const h = (_e: unknown, c: SessionWorkersChange) => cb(c);
@@ -1302,6 +1319,9 @@ const api = {
     setWaitingNotes: (on: boolean): Promise<boolean> => ipcRenderer.invoke('settings:setWaitingNotes', on),
     /** "Suggest my next prompt" on/off (#1635). Resolves what main now holds. */
     getPromptSuggestions: (): Promise<boolean> => ipcRenderer.invoke('settings:getPromptSuggestions'),
+    /** How many sessions one session may start (#1800); 0 = off. */
+    getMaxStarted: (): Promise<number> => ipcRenderer.invoke('settings:getMaxStarted'),
+    setMaxStarted: (n: number): Promise<number> => ipcRenderer.invoke('settings:setMaxStarted', n),
     setPromptSuggestions: (on: boolean): Promise<boolean> =>
       ipcRenderer.invoke('settings:setPromptSuggestions', on),
     setAiLabels: (on: boolean): Promise<boolean> =>

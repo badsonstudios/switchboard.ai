@@ -36,7 +36,7 @@ It is organised in **seven tabs** along the top:
 | **General** | Language, automatic update checks and beta releases, AI status-page checks |
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, the voice that reads announcements out, quiet hours, phone push & webhooks |
-| **Sessions** | What happens to a finished dispatched session, and the [quick phrases](#quick-phrases) under the prompt box |
+| **Sessions** | What happens to a finished dispatched session, the [quick phrases](#quick-phrases) under the prompt box, and how many sessions a session may [start](#sessions-started-by-sessions) |
 | **Diagnostics** | Detailed performance capture, and the file it writes — see [When it feels slow](19-performance.md) |
 | **Advanced** | Fork sessions (experimental), and which screen switchboard's own automated tests use — see [Testing](#testing-which-screen-the-automated-tests-use) |
 
@@ -323,6 +323,19 @@ is on to start with.
 - **Switching it on** applies to sessions you start or restart afterwards.
 - If your Claude Code settings already say `"promptSuggestionEnabled": false`,
   no session asks, whatever this box says.
+
+## Sessions started by sessions
+
+**Settings ▸ Sessions ▸ Sessions started by sessions** sets how many sessions
+one session may have running at once when it hands work out (see
+[Running an orchestrator](28-orchestrating.md)). It is 4 to start with.
+
+- It is counted **for each starting session**: the sessions it started that
+  are still running and have not reported back.
+- **Off** means no session can start another. A session that tries is told
+  so, and nothing else changes.
+- Changing it applies to the next session started. Sessions already running
+  are left alone.
 
 ## Group style
 

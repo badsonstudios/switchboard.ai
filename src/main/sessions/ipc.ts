@@ -53,6 +53,8 @@ import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
 import type { StreamBackground } from './stream-background';
 import type { StreamWorkers } from './stream-workers';
+import type { StartedSessions } from './started-sessions';
+import type { StartedByChange } from '../../shared/started-sessions';
 import type { StreamSuggestions } from './stream-suggestions';
 import type { StreamRemoteControl } from './stream-remote-control';
 import { remoteControlName, type RemoteControlChange, type RemoteControlView } from '../../shared/remote-control';
@@ -192,6 +194,13 @@ export interface SessionIpcDeps {
   streamBackground?: StreamBackground;
   /** the workers each session started, and where each works (#1776) */
   streamWorkers?: StreamWorkers;
+  /**
+   * Sessions started by sessions (#1800): the start a new card may be the
+   * target of, and the moments (status, exit) a starter is told about.
+   * Optional for `dispatches`' reason: a wiring without it starts every card
+   * as an ordinary session.
+   */
+  startedSessions?: Pick<StartedSessions, 'peek' | 'began' | 'statusChanged' | 'ended'>;
   /** the AI's suggested next prompt per live session (#1635): the composer's
    *  ghost text */
   streamSuggestions?: StreamSuggestions;
@@ -452,6 +461,7 @@ export interface SessionIpcHandle {
   labelFor: (liveSessionId: string) => string | undefined;
   /** the durable card a live session belongs to, or null if unbound (P2-E14-03) */
   cardIdFor: (liveSessionId: string) => string | null;
+  liveIdFor: (cardId: string) => string | null;
   /**
    * The oldest permission this live session is still holding (P2-E14-04) — what
    * an OS toast has to name before it offers to allow it, and the request its
@@ -915,6 +925,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     tearDownStep(liveId, 'dispatchResults.completed', () =>
       deps.dispatchResults?.completed(liveId, 'ended')
     );
+    // ...and a STARTED session going away without its report is news for the
+    // session that started it (#1800). Here, while the card binding it reads
+    // is still in place.
+    tearDownStep(liveId, 'startedSessions.ended', () => deps.startedSessions?.ended(liveId));
     // its event leaves the Events panel with it
     tearDownStep(liveId, 'feed.forget', () => deps.feed.forget(liveId));
     // ...and anything keyed to it that can no longer happen. AFTER the harvest
@@ -1256,6 +1270,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     if (change.to === 'done' || change.to === 'crashed') {
       deps.dispatchResults?.completed(change.sessionId, change.to === 'crashed' ? 'ended' : 'done');
     }
+    // A started session's turn ending, or its starter becoming ready (#1800).
+    // Never throws (its own contract); the `?.` is the unit harness.
+    deps.startedSessions?.statusChanged(change.sessionId, change.to);
     // A turn is running, so a transcript exists or is about to (P2-E15-10).
     // This is the ONLY honest "a conversation started" signal available: the
     // watcher sees hook traffic from `SessionStart` at launch too, and a
@@ -1351,6 +1368,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     send('sessions:workers', change);
   });
   manager.onSessionExit((e) => deps.streamWorkers?.forgetSession(e.sessionId));
+  manager.onSessionExit((e) => deps.startedSessions?.ended(e.sessionId));
   // The AI's suggested next prompt (#1635), keyed by LIVE id like the mode:
   // the composer that shows it holds the live id, and a restarted session is a
   // new id, so the old guess cannot follow it. `null` = it went.
@@ -1858,6 +1876,13 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     }
     return out;
   });
+  /** Every card another session started (#1800): the pull behind `sessions:startedByChanged`. */
+  broker.handle('sessions:startedAll', (): StartedByChange[] =>
+    deps.persist
+      .list()
+      .filter((c) => c.startedBy !== undefined)
+      .map((c) => ({ cardId: c.id, startedBy: c.startedBy }))
+  );
   broker.handle('sessions:backgroundTasks', (): Record<string, BackgroundTask[]> => {
     const out: Record<string, BackgroundTask[]> = {};
     for (const [liveId, tasks] of deps.streamBackground?.all() ?? []) {
@@ -2193,6 +2218,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
          * never started; see the refusal below.
          */
         dispatchedAs?: unknown;
+        /**
+         * A start main is holding for this card (#1800): another session asked
+         * for it through `start_session`. Opaque and single use, like
+         * `dispatchId`; an id main does not know starts an ordinary session.
+         */
+        startId?: unknown;
       }
     ) => {
       // Validate untrusted renderer input (§5.29). REFUSED, not thrown (#347):
@@ -3479,6 +3510,31 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           });
         }
       }
+      // ── A SESSION ANOTHER SESSION STARTED (#1800) ────────────────────────
+      //
+      // The dispatch path's rules, above, word for word: the task goes in as
+      // the session's own first prompt, last, inside the synchronous stretch,
+      // and isolated so a failed write cannot cost the card its start. The
+      // start is spent in `began` whether or not the prompt went in; when it
+      // did not, the session that asked is told.
+      const started = deps.startedSessions?.peek(opts.startId, opts.folder, opts.cardId);
+      if (started) {
+        let sent = false;
+        try {
+          sent = manager.submitPrompt(record.id, started.prompt);
+          if (!sent) log.error('a started session would not take its task', { cardId: opts.cardId });
+        } catch (err) {
+          log.error('handing a started session its task threw; the session is live anyway', {
+            cardId: opts.cardId,
+            error: errorText(err),
+          });
+        }
+        try {
+          deps.startedSessions?.began(started.startId, opts.cardId, record.id, sent);
+        } catch (err) {
+          log.error('could not record a started session', { cardId: opts.cardId, error: errorText(err) });
+        }
+      }
       // seed the card's display from the persisted record so nothing reads
       // empty while resuming
       //
@@ -4710,6 +4766,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // place that join exists. Returned rather than exported as a module-level
     // map so it stays one-per-registration, like everything else in here.
     cardIdFor: (liveSessionId: string) => cardOfLive.get(liveSessionId) ?? null,
+    /** the other direction (#1800): the session running on a card, or null */
+    liveIdFor: (cardId: string): string | null => {
+      for (const [liveId, c] of cardOfLive) if (c === cardId) return liveId;
+      return null;
+    },
     // The other two consumers outside the renderer, both P2-E14-04's toast:
     // what is being asked, and the one function that answers it.
     pendingPermissionFor,

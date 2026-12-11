@@ -120,6 +120,12 @@ are written out here.
     fix; quote the BODY of any doc you claim is wrong, not its heading), and
     any DESIGN divergence.
 12. **Final message:** about 10 lines summarising the handoff.
+13. **If switchboard started you** (your first prompt ends with a note
+    saying another session started this one): after the handoff file is
+    finished, call `report_to_orchestrator` exactly once, with the outcome
+    (`done`, `failed` or `blocked`) and the same 10 lines. That call, not
+    your final message, is what tells the orchestrator you are finished.
+    A question for Dan is asked on your own session; it is not a report.
 
 ## Gotchas (each has bitten before)
 

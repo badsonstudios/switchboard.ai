@@ -224,6 +224,11 @@ async function main(): Promise<void> {
   const host = new BusHost({
     stateDir,
     log,
+    // never called, like the rest: no prompt is sent
+    starts: {
+      start: () => Promise.resolve({ ok: false as const, reason: 'not used by this check' }),
+      report: () => ({ ok: false as const, reason: 'not used by this check' }),
+    },
     // never called: this script sends no prompt, so no tool can run
     notes: {
       set: () => ({ ok: false, reason: 'mcp-attach-check never sets a note' }),

@@ -281,6 +281,14 @@ export interface CardParams {
    */
   dispatchId?: string;
   /**
+   * Another session started this card's session (#1800): the start main is
+   * holding for it. Opaque and single use. While it is set the card starts
+   * without waiting to be shown (the session that asked is waiting on it), and
+   * the card drops it once main has answered, so a relaunch does not start a
+   * hidden card.
+   */
+  startId?: string;
+  /**
    * This card's dispatch briefing EXPIRED before it started (#1378), as main
    * reported it. Written into the params the moment main says so, because main
    * only remembers an expired briefing for the life of the process: after a
@@ -1940,7 +1948,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // resume-on-focus: spawn (or --resume) the session when the card first
   // becomes visible. Background restored cards stay suspended until touched.
   React.useEffect(() => {
-    if (!visible || live || ended || suspended || spawning.current || !cardId || !folder) return;
+    // a card another session asked for starts unseen (#1800): that session is waiting on it
+    const wanted = visible || !!props.params?.startId;
+    if (!wanted || live || ended || suspended || spawning.current || !cardId || !folder) return;
     spawning.current = true;
     // A NEW card starts at ask (#1434). Main keeps a card's own autonomy across
     // resumes and a dispatched session's template autonomy (`prior ?? template
@@ -2075,8 +2085,13 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         dispatchId: props.params?.dispatchId,
         // #1400: what it was dispatched as, for main's refusal after a relaunch
         ...(props.params?.dispatchedAs ? { dispatchedAs: props.params.dispatchedAs } : {}),
+        ...(props.params?.startId ? { startId: props.params.startId } : {}),
       })
       .then((answer) => {
+        // main has answered: the start is spent (or was never held). Dropped
+        // from the saved layout so a relaunch starts this card when it is
+        // shown, like any other.
+        if (props.params?.startId) props.api.updateParameters({ startId: undefined });
         // #440: a refused `sessions:create` resolves a truthy brand, so
         // `if (!record)` would sail past `startFailed` and then throw on
         // `record.identity` from inside a `.then` — a card stuck on "starting"
@@ -4849,6 +4864,8 @@ async function addSessionCardTo(
     dispatchId?: string;
     /** what that dispatch was (#1400) — see `CardParams.dispatchedAs` */
     dispatchedAs?: DispatchFacts;
+    /** another session asked for this card (#1800) — see `CardParams.startId` */
+    startId?: string;
     /**
      * Override the card's title.
      *
@@ -4861,7 +4878,7 @@ async function addSessionCardTo(
   } = {}
 ): Promise<string | null> {
   if (!api) return null;
-  const { groupId, into, resumeConversationId, filedUnder, forkFrom, dispatchId, dispatchedAs } = opts;
+  const { groupId, into, resumeConversationId, filedUnder, forkFrom, dispatchId, dispatchedAs, startId } = opts;
   const title = opts.title ?? folderTitle(folder);
   const cardId = crypto.randomUUID();
   // A persistent-group member clusters with its siblings (E12-02): reuse the
@@ -4916,7 +4933,14 @@ async function addSessionCardTo(
       forkFrom,
       dispatchId,
       dispatchedAs,
+      ...(startId ? { startId } : {}),
     } satisfies CardParams,
+    // A session another session started (#1800) arrives as a tab BEHIND what
+    // the pane is showing: nobody asked to look at it, and four workers
+    // starting must not flip the screen four times. Only when the pane is
+    // already showing something; a tab over an empty pane is a blank rectangle
+    // (#1258).
+    ...(startId && (refGroup as { activePanel?: unknown } | undefined)?.activePanel != null ? { inactive: true } : {}),
     // NO `direction` — `within` (the default) is the only target dockview
     // resolves against the reference group itself. Any of the four directions
     // sends it through `getGridLocation(referenceGroup.element)` against the
@@ -7209,7 +7233,7 @@ export interface GridController {
    * already said what the session is for. No naming dialog, no busy-folder
    * question (the worktree is new and empty).
    */
-  addNamedSessionCard: (folder: string, title: string) => Promise<void>;
+  addNamedSessionCard: (folder: string, title: string, startId?: string) => Promise<void>;
   /**
    * The whole ⊕ gesture — pick a folder, then add the card (E3-02/E3-04).
    *
@@ -7490,8 +7514,8 @@ export function SessionGrid(props: {
 
   // Add a NEW card in the main window's grid — the drag-drop / rail path,
   // where the folder is already known. `newSession` is the ⊕ gesture.
-  const startTitledCard = useCallback(async (folder: string, title: string): Promise<void> => {
-    await addSessionCardTo(apiRef.current, folder, { title });
+  const startTitledCard = useCallback(async (folder: string, title: string, startId?: string): Promise<void> => {
+    await addSessionCardTo(apiRef.current, folder, { title, ...(startId ? { startId } : {}) });
   }, []);
 
   const addSessionCard = useCallback(

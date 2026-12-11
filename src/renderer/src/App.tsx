@@ -24,6 +24,7 @@ import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
 import { applyJob, setJobs } from './lib/worktree-jobs';
 import { initWorkers, setWorkers } from './lib/session-workers';
+import { initStarted, setStartedBy } from './lib/started-sessions';
 import { getBusyFolder, initBusyFolder, liveInCheckout, recommendWorktree, setBusyFolder } from './lib/busy-folder';
 import { setBusyFolderGate } from './components/SessionGrid';
 import { SessionsStrip } from './components/SessionsStrip';
@@ -1834,6 +1835,35 @@ export function App(): React.JSX.Element {
     return off;
   }, []);
 
+  // Sessions started by sessions (#1800): who started which card (the pull,
+  // then the pushes), and main asking for a card when a session calls
+  // `start_session` on a worktree that already exists.
+  useEffect(() => {
+    const sessions = window.switchboard?.sessions;
+    const offLinks = sessions?.onStartedByChanged?.((c) => setStartedBy(c));
+    const offStart = sessions?.onStartCard?.((r) => {
+      if (!r || typeof r.folder !== 'string' || typeof r.startId !== 'string') return;
+      const title = typeof r.title === 'string' && r.title !== '' ? r.title : r.folder;
+      void grid.current
+        ?.addNamedSessionCard(r.folder, title, r.startId)
+        .then(() => refreshProjects())
+        .catch(() => undefined);
+    });
+    void sessions
+      ?.startedAll?.()
+      .then((all) => {
+        const list = answered(all);
+        if (Array.isArray(list)) initStarted(list);
+      })
+      .catch(() => {
+        /* fail-open: no "started by" until the next push */
+      });
+    return () => {
+      offLinks?.();
+      offStart?.();
+    };
+  }, [refreshProjects]);
+
   // ── reveal (and focus) on needs-attention (E9-05 + E9-10, §5.8) ──────────
   //
   // "Reveal triggers: needs-attention (permission / input / done) or user click
@@ -2825,7 +2855,9 @@ export function App(): React.JSX.Element {
         // `done`, or `noted`: kept on the card for its warnings (#1709)
         applyJob(j);
         await refreshProjects();
-        await grid.current?.addNamedSessionCard(j.path, j.title);
+        // `startId`: another session asked for this worktree (#1800), and its
+        // session takes the task main is holding
+        await grid.current?.addNamedSessionCard(j.path, j.title, j.startId);
       })
       .catch(() => undefined)
       .finally(() => claiming.current.delete(jobId));

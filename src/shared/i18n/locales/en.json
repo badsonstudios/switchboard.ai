@@ -400,6 +400,33 @@
     "rollup": "{n, plural, one {# worker:} other {# workers:}}",
     "rowLabel": "Worker: {description}. {state}, {elapsed}. Started by {session}. Opens its messages."
   },
+  "started": {
+    "by": "started by {session}",
+    "chipHint": "Another session, {session}, started this one and gave it its task. Click here to go to that session.",
+    "reported": {
+      "done": "reported done",
+      "failed": "reported failed",
+      "blocked": "reported blocked"
+    },
+    "rollup": "{n, plural, one {# session started:} other {# sessions started:}}",
+    "count": {
+      "working": "{n} working",
+      "waiting": "{n} waiting on you",
+      "idle": "{n} idle, no report",
+      "ended": "{n} ended, no report",
+      "done": "{n} done",
+      "failed": "{n} failed",
+      "blocked": "{n} blocked"
+    },
+    "waitingOn": "waiting on them",
+    "settings": {
+      "title": "Sessions started by sessions",
+      "body": "A session can start other sessions in the worktrees of its own repo and hand each one a task, when you ask it to run work in parallel. Each one is a normal session: it uses your subscription, and its approvals and questions come to you.",
+      "label": "Sessions one session may have running at once",
+      "off": "Off: sessions cannot start sessions",
+      "hint": "Counted per starting session: the ones it started that are still running and have not reported back."
+    }
+  },
   "projects": {
     "section": "Projects",
     "open": "+ project",

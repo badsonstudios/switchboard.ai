@@ -158,6 +158,37 @@ describe('THE SAFETY PROPERTY — a sibling message never submits by default', (
   });
 });
 
+describe('a session the sender started (#1800)', () => {
+  const owns: Partial<DeliveryDeps> = { startedBy: (callerId, cardId) => callerId === 'live-a' && cardId === 'card-live-b' };
+
+  it('takes its starter’s message without a keypress, and the receipt says why', async () => {
+    const h = harness({}, owns);
+    const r = value(await h.delivery.send('live-a', 'Beta', 'do the next part'));
+    expect(r).toMatchObject({ outcome: 'submitted', started: true });
+    expect(h.submitted).toHaveLength(1);
+    expect(h.pushed).toEqual([]);
+  });
+
+  it('is one-way: the started session’s own messages are still held', async () => {
+    const h = harness({}, owns);
+    expect(value(await h.delivery.send('live-b', 'Alpha', 'a question')).outcome).toBe('held');
+    expect(h.submitted).toEqual([]);
+  });
+
+  it('still waits when the target is waiting on the user, and still hits the loop breaker', async () => {
+    const waiting = harness({ sessions: [ALPHA, S({ id: 'live-b', name: 'Beta', status: 'needs-permission' })] }, owns);
+    expect(value(await waiting.delivery.send('live-a', 'Beta', 'hi'))).toMatchObject({ outcome: 'held', held: 'not-ready' });
+    const h = harness({}, owns);
+    for (let i = 0; i < AUTO_ACCEPT_LIMIT; i++) await h.delivery.send('live-a', 'Beta', `m${i}`);
+    expect(value(await h.delivery.send('live-a', 'Beta', 'one more'))).toMatchObject({ outcome: 'held', held: 'limit' });
+  });
+
+  it('a card that accepts everyone does not claim the sender started it', async () => {
+    const h = harness({ accepts: ['card-live-b'] });
+    expect(value(await h.delivery.send('live-a', 'Beta', 'hi'))).toEqual({ session: BETA, outcome: 'submitted' });
+  });
+});
+
 describe('with auto-accept on', () => {
   it('submits, with a header saying nobody reviewed it, and does not push to the window', async () => {
     const h = harness({ accepts: ['card-live-b'] });

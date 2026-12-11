@@ -2926,6 +2926,48 @@ mark[data-feed-match-current] {
   }
 }
 
+/* (#1800's rules sit HERE, above the working-look section: `working-look.test.ts`
+   reads from that section's heading to the end of the file and allows no
+   "needs you" colour in it, and the waiting count below uses one.) */
+/* A session another session started (#1800): the "started by" line on its row,
+   and the counts on its starter's row. */
+.started-chip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 2px;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.started-chip > span:first-child {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.started-count {
+  color: var(--status-idle-ink);
+  font-weight: 600;
+}
+.started-count[data-started-state='working'] {
+  color: var(--status-working-ink);
+}
+.started-count[data-started-state='done'] {
+  color: var(--status-done-ink);
+}
+.started-count[data-started-state='waiting'] {
+  color: var(--status-needs-permission-ink);
+}
+.started-count[data-started-state='failed'],
+.started-count[data-started-state='blocked'],
+.started-count[data-started-state='ended'] {
+  color: var(--status-crashed-ink);
+}
+.started-waiting {
+  font-style: italic;
+}
+
 /* ==========================================================================
  * A WORKING SESSION (#718) — six looks, one in force.
  *

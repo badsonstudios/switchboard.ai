@@ -328,7 +328,14 @@ async function main(): Promise<void> {
     log,
     cardFor: (liveId) => (liveId === 'sb-caller' ? 'card-caller' : null),
   });
-  const host = new BusHost({ stateDir, log, queries, delivery, blackboard, notes });
+  // `start_session` and `report_to_orchestrator` (#1800) need a window and a
+  // session manager; this harness has neither, so they refuse here. Their
+  // policy is unit-tested and their path through the app is an e2e spec.
+  const starts = {
+    start: () => Promise.resolve({ ok: false as const, reason: 'not available in this check' }),
+    report: () => ({ ok: false as const, reason: 'not available in this check' }),
+  };
+  const host = new BusHost({ stateDir, log, queries, delivery, blackboard, notes, starts });
   const sessionId = 'sb-caller';
   const endpoint = await host.registerSession(sessionId);
   console.log(`[bus-check]      endpoint ${endpoint.pipePath}`);
@@ -372,7 +379,8 @@ async function main(): Promise<void> {
   const toolNames = tools.map((t) => String(t.name)).sort().join(',');
   check('tools/list offers every bus tool, and nothing else',
     toolNames === 'blackboard_publish,blackboard_read,blackboard_remove,get_session_context,' +
-      'get_session_diff,get_session_output,list_sessions,send_to_session,set_session_note,set_waiting_note',
+      'get_session_diff,get_session_output,list_sessions,report_to_orchestrator,send_to_session,' +
+      'set_session_note,set_waiting_note,start_session',
     toolNames);
 
   // ── the round trip, over a real endpoint ─────────────────────────────────

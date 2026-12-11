@@ -26,6 +26,20 @@ import { BLACKBOARD_VALUE_CHAR_CAP, KEY_ARG, VALUE_ARG } from '../../shared/blac
 // A constant-only module with no imports of its own, so it is safe in the child
 // graph — and the cap an agent is told must be the cap `SiblingDelivery` enforces.
 import { SIBLING_MESSAGE_CHAR_CAP, cleanSenderName } from '../../shared/sibling-message';
+// Constant-only, no imports of its own: safe in the child graph, and the caps
+// an agent is told here are the caps `StartedSessions` enforces.
+import {
+  REPORT_OUTCOME_ARG,
+  REPORT_SUMMARY_ARG,
+  REPORT_SUMMARY_CAP,
+  START_BASE_ARG,
+  START_BRANCH_ARG,
+  START_FOLDER_ARG,
+  START_NAME_ARG,
+  START_PROMPT_ARG,
+  START_PROMPT_CAP,
+  WORKER_OUTCOMES,
+} from '../../shared/started-sessions';
 import { askHost } from './pipe-client';
 import { Dispatch, ToolDescriptor, ToolResult, textResult } from './protocol';
 
@@ -77,7 +91,12 @@ export const SLOW_TOOL_TIMEOUT_MS = 15_000;
  * the agent switchboard was unreachable, about a message the window may be
  * showing.
  */
-export const SLOW_TOOLS: ReadonlySet<string> = new Set(['get_session_diff', 'send_to_session']);
+export const SLOW_TOOLS: ReadonlySet<string> = new Set([
+  'get_session_diff',
+  'send_to_session',
+  // waits up to `START_WAIT_MS` (8 s) for the window to start the session
+  'start_session',
+]);
 
 export const TOOLS: readonly ToolDescriptor[] = [
   {
@@ -303,6 +322,93 @@ export const TOOLS: readonly ToolDescriptor[] = [
         },
       },
       required: [NOTE_TEXT_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'start_session',
+    // SPENDS THE USER'S SUBSCRIPTION AND PUTS A SESSION ON THEIR SCREEN, so the
+    // description leads with when it is right to use (#1800), then says the
+    // three things an orchestrator must know to use it well: where a session
+    // may run, that it comes back with a report rather than a reply, and that
+    // waiting is done by ending the turn.
+    description:
+      'Start a NEW switchboard session, a real AI coding session with its own tab the user can watch, ' +
+      'in a worktree of this repository, and hand it a task. Use it only when the user asked you to ' +
+      'orchestrate work or to run tasks in parallel sessions; every session you start uses their ' +
+      'subscription. Give EITHER "folder" (an existing worktree of this repository) OR "branch" ' +
+      '(switchboard builds a new worktree for that branch and starts the session when it is ready). ' +
+      'The prompt is the whole task: the new session knows nothing else, so say what to do, where, ' +
+      'and what "done" means. The session reports back to you once, by itself, when it finishes, and ' +
+      'switchboard tells you if it ends without reporting. Do not poll it: when you have nothing ' +
+      'else to do, end your turn and the report will arrive as your next prompt. Its approvals and ' +
+      'questions go to the user, not to you. There is a limit on how many unreported sessions you ' +
+      'may have at once; the reply says how many are running.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [START_PROMPT_ARG]: {
+          type: 'string',
+          description:
+            'The task for the new session, as plain text. Self-contained: it has none of your context. Up to ' +
+            `${START_PROMPT_CAP.toLocaleString('en-US')} characters.`,
+        },
+        [START_FOLDER_ARG]: {
+          type: 'string',
+          description:
+            'The full path of an EXISTING worktree of this repository to start the session in. Leave out ' +
+            'when you give "branch".',
+        },
+        [START_BRANCH_ARG]: {
+          type: 'string',
+          description:
+            'A branch to build a NEW worktree for. An existing local branch is checked out; a new name is ' +
+            'created from "base". Leave out when you give "folder".',
+        },
+        [START_BASE_ARG]: {
+          type: 'string',
+          description:
+            'What a new branch starts from, such as "origin/main". Only read with "branch", and only when ' +
+            "that branch does not exist yet. Defaults to the project's own base.",
+        },
+        [START_NAME_ARG]: {
+          type: 'string',
+          description: 'What to call the session in the list, such as the ticket it is for. Defaults to the branch or folder name.',
+        },
+      },
+      required: [START_PROMPT_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'report_to_orchestrator',
+    // ONLY FOR A SESSION ANOTHER SESSION STARTED, and switchboard told it so in
+    // its first prompt. The description still has to stop everyone else
+    // reaching for it, and stop a worker treating it as a progress channel.
+    description:
+      'Report the result of your task to the session that started you. Only for a session that was ' +
+      'started by another switchboard session: your first prompt said so. Call it EXACTLY ONCE, when ' +
+      'the task is finished or you cannot finish it, with the outcome and a short summary of what you ' +
+      'did and what is left. It is not for progress updates, a second call is refused, and a session ' +
+      'the user started themselves has nobody to report to.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [REPORT_OUTCOME_ARG]: {
+          type: 'string',
+          enum: [...WORKER_OUTCOMES],
+          description:
+            '"done" when the task is finished, "failed" when you tried and it did not work, "blocked" when ' +
+            'you cannot go on without something you do not have.',
+        },
+        [REPORT_SUMMARY_ARG]: {
+          type: 'string',
+          description:
+            'What you did, what the result is (a branch, a pull request, a finding) and what is left, as ' +
+            `plain text. Up to ${REPORT_SUMMARY_CAP.toLocaleString('en-US')} characters.`,
+        },
+      },
+      required: [REPORT_OUTCOME_ARG, REPORT_SUMMARY_ARG],
       additionalProperties: false,
     },
   },
@@ -584,6 +690,15 @@ export function renderSend(payload: unknown): string {
   const plain = asText(asRecord(p.session).name, 'the other session');
   switch (p.outcome) {
     case 'submitted':
+      if (p.started === true) {
+        // it went in because the sender STARTED that session (#1800)
+        return (
+          `Your message was sent to ${name} as its next prompt: it is a session you started, so it takes ` +
+          'your messages without the user reviewing them. If it is busy it will read the message when its ' +
+          'current turn ends. It does not answer you directly: what comes back is its one report, if it has not ' +
+          'already made it.'
+        );
+      }
       // "Submitted as its next prompt", not "it will act on it" (#765 review):
       // what we know is that the prompt went in, unreviewed — not what the
       // other agent will make of it.
@@ -630,6 +745,69 @@ export function renderSend(payload: unknown): string {
     default:
       return `switchboard could not tell whether your message to ${name} was delivered.`;
   }
+}
+
+/**
+ * What became of a `start_session` (#1800), for the session that asked.
+ *
+ * EVERY BRANCH SAYS WHETHER A SESSION IS RUNNING, for `renderSend`'s reason:
+ * the failure to design against is an orchestrator that believes a worker is
+ * on the job when a worktree is still being built, or the reverse. And every
+ * branch ends by saying how to wait, because the wrong way (polling) costs the
+ * user a turn each time.
+ */
+export function renderStart(payload: unknown): string {
+  const p = asRecord(payload);
+  const name = flat(p.name);
+  const folder = asText(p.folder, '(unknown folder)');
+  const running = typeof p.running === 'number' ? p.running : null;
+  const max = typeof p.max === 'number' ? p.max : null;
+  const count =
+    running !== null && max !== null
+      ? ` You now have ${running} of ${max} started session${max === 1 ? '' : 's'} that have not reported.`
+      : '';
+  const wait =
+    ' It will report to you once when it is finished, and switchboard will tell you if it ends without ' +
+    'reporting. Do not poll it: when you have nothing else to do, end your turn.';
+  switch (p.state) {
+    case 'started': {
+      const s = asRecord(p.session);
+      if (p.tasked === false) {
+        return (
+          `Opened "${name}" [id ${asText(s.id, '?')}] in ${folder}, but it would NOT take its task, so it is sitting ` +
+          `idle and will not report by itself. Send it the task with send_to_session.${count}`
+        );
+      }
+      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${count}${wait}`;
+    }
+    case 'starting':
+      return (
+        `switchboard asked its window to open "${name}" in ${folder}, but the session had not started when ` +
+        `this answer was written. It normally starts within seconds; list_sessions will show it.${count}` +
+        ' Do not start it again.' +
+        wait
+      );
+    case 'building':
+      return (
+        `switchboard is building a worktree for branch ${flat(p.branch)} at ${folder}. The session "${name}" is ` +
+        'NOT running yet: it starts by itself, with your prompt, when the worktree is ready, which can take ' +
+        'minutes if the project has a setup command. You will be told if the build fails.' +
+        `${count} Do not start it again.${wait}`
+      );
+    default:
+      return 'switchboard could not tell whether the session was started. Check list_sessions before trying again.';
+  }
+}
+
+/** What became of a `report_to_orchestrator` (#1800), for the worker. */
+export function renderReport(payload: unknown): string {
+  const p = asRecord(payload);
+  const who = flat(p.starterName);
+  const outcome = asText(p.outcome, 'your outcome');
+  return p.told === true
+    ? `Your report ("${outcome}") was sent to ${who} (it reads it at once, or when it is next free). That was your one report: do not send another. You can end your turn.`
+    : `Your report ("${outcome}") is recorded and the user can see it on this session, but ${who} is not ` +
+        'running, so it has NOT been told. That was still your one report. You can end your turn.';
 }
 
 /** Why a message to a session that accepts automatically was held anyway. */
@@ -1100,6 +1278,23 @@ const RENDERERS: Record<string, Renderer> = Object.assign(
         'switchboard could not confirm whether that note was removed — it may or may not still be ' +
         'on the blackboard. Read the key back to find out before assuming either way, and do not ' +
         'publish over it until you know',
+    },
+    start_session: {
+      field: 'start',
+      render: (r) => renderStart(r.start),
+      refused: 'No session was started',
+      // a start whose answer was lost may well be running: look before retrying
+      failed:
+        'switchboard could not confirm whether the session was started. It may be running. Check ' +
+        'list_sessions before starting it again',
+    },
+    report_to_orchestrator: {
+      field: 'report',
+      render: (r) => renderReport(r.report),
+      refused: 'Your report was NOT sent',
+      failed:
+        'switchboard could not confirm whether your report was sent. Do not send it again; tell the user ' +
+        'what happened instead',
     },
     send_to_session: {
       field: 'delivery',
