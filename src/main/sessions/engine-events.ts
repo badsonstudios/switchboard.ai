@@ -240,6 +240,36 @@ export interface BackgroundWorkEvent {
 }
 
 /**
+ * Something about one of the session's WORKERS (#1776): a subagent it started.
+ * Claude's `system:task_started` / `task_progress` / `task_updated` /
+ * `task_notification`, plus a worker's own tool calls. `StreamWorkers` keeps
+ * the list; nothing else reads these.
+ *
+ * - `start`: a worker exists. `prompt` is what it was told, read ONLY to tell
+ *   which worktree it works in, and never sent to the window.
+ * - `progress`: the latest thing it did, in the engine's words.
+ * - `end`: it finished, failed, or was stopped. `summary` is its closing line.
+ * - `touch`: one of its own tool calls, as text, named by the tool call that
+ *   STARTED the worker (all a child frame carries). A second chance to place
+ *   a worker whose prompt did not say where it works.
+ */
+export type WorkerEvent = { type: 'worker' } & (
+  | {
+      op: 'start';
+      id: string;
+      /** the tool call that started it: what its child frames name it by */
+      toolUseId?: string;
+      description: string;
+      prompt: string;
+      /** it outlives the turn that started it, so the background list names it */
+      background: boolean;
+    }
+  | { op: 'progress'; id: string; activity: string }
+  | { op: 'end'; id: string; state: 'done' | 'failed' | 'stopped'; summary?: string }
+  | { op: 'touch'; toolUseId: string; text: string }
+);
+
+/**
  * The engine's guess at the user's NEXT prompt (#1635; Claude's
  * `prompt_suggestion`, sent after a turn's end when the host asked for them).
  * The latest one replaces any before it; the host decides when it stops
@@ -409,6 +439,7 @@ export type EngineEvent =
   | CompactionEvent
   | UsageEvent
   | WorkdirEvent
+  | WorkerEvent
   | PromptSuggestionEvent;
 
 /**

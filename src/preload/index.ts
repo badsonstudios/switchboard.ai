@@ -22,6 +22,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ContextMenuLabels } from '../shared/context-menu';
 import type { SessionNote, SessionNoteChange } from '../shared/session-note';
 import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
+import type { SessionWorker, SessionWorkersChange } from '../shared/session-workers';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
 import type { MisplacedSkills, SlashCommand } from '../shared/slash-commands';
 import type { MentionPrompt } from '../shared/mention-prompt';
@@ -679,6 +680,17 @@ const api = {
       const h = (_e: unknown, c: BackgroundTasksChange) => cb(c);
       ipcRenderer.on('sessions:background', h);
       return () => ipcRenderer.removeListener('sessions:background', h);
+    },
+    /**
+     * The workers every card has started (#1776), card id -> its workers. The
+     * pull a window makes once; `onWorkers` keeps it current.
+     */
+    workersAll: (): Promise<Record<string, SessionWorker[]>> => ipcRenderer.invoke('sessions:workersAll'),
+    /** A card's workers changed (#1776). Empty = it has none. */
+    onWorkers: (cb: (c: SessionWorkersChange) => void): (() => void) => {
+      const h = (_e: unknown, c: SessionWorkersChange) => cb(c);
+      ipcRenderer.on('sessions:workers', h);
+      return () => ipcRenderer.removeListener('sessions:workers', h);
     },
     /**
      * Turn Remote Control on or off for one live session (#1782): the

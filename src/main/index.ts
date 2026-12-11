@@ -61,6 +61,9 @@ import { StreamCommands } from './sessions/stream-commands';
 import { StreamModel } from './sessions/stream-model';
 import { StreamMode } from './sessions/stream-mode';
 import { StreamBackground } from './sessions/stream-background';
+import { StreamWorkers } from './sessions/stream-workers';
+import type { PlaceCandidate } from '../shared/session-workers';
+import { isInside, pathKey } from '../shared/projects';
 import { StreamSuggestions } from './sessions/stream-suggestions';
 import { StreamRemoteControl } from './sessions/stream-remote-control';
 import { StreamFeed } from './feed/stream-feed';
@@ -615,6 +618,9 @@ function trackWindowGeometry(win: BrowserWindow): void {
 let bootPopoutBoxes: Box[] = [];
 /** dockview staggers popout restores ~100ms apart; allow generous slack */
 const RESTORE_SETTLE_MS = 10_000;
+/** How long one read of a repo's worktrees serves worker placement (#1776), and how long git gets. */
+const WORKER_WORKTREES_FRESH_MS = 3_000;
+const WORKER_WORKTREES_BUDGET_MS = 5_000;
 
 function snapshotPopoutBoxes(): void {
   try {
@@ -1887,6 +1893,35 @@ app
     // something still running as "background" rather than "waiting for you".
     const streamBackground = new StreamBackground(createLogger(sink, 'sessions'));
     manager.onEngineEvent((sessionId, ev) => streamBackground.ingest(sessionId, ev));
+    // The WORKERS each session started (#1776): its subagents, and the worktree
+    // each works in, so a project card can show an orchestrator's run. The
+    // worktrees are git's own list for the session's folder, read when a
+    // worker starts (a worktree made a second ago is in it) and kept a few
+    // seconds, because an orchestrator starts several workers in one message.
+    const workerGit = new GitService();
+    const workerWorktrees = new Map<string, { at: number; list: Promise<readonly PlaceCandidate[]> }>();
+    const streamWorkers = new StreamWorkers((sessionId, fresh) => {
+      const folder = manager.get(sessionId)?.identity.folder;
+      if (!folder) return Promise.resolve([]);
+      const key = pathKey(folder);
+      const had = workerWorktrees.get(key);
+      // a retry after a miss must not be answered from before the worktree existed
+      if (!fresh && had && Date.now() - had.at < WORKER_WORKTREES_FRESH_MS) return had.list;
+      const list = workerGit
+        .worktreeList(folder, WORKER_WORKTREES_BUDGET_MS)
+        .then((found) =>
+          (found ?? [])
+            .filter((w) => !w.bare && !w.prunable)
+            // the worktree the session itself is in is where the ORCHESTRATOR
+            // works (it may be a linked one): a worker there has no row of its
+            // own, and a prompt that names a handoff file in it places nobody
+            .map((w) => (isInside(folder, w.path) ? { ...w, primary: true } : w))
+        );
+      workerWorktrees.set(key, { at: Date.now(), list });
+      if (workerWorktrees.size > 64) workerWorktrees.delete(workerWorktrees.keys().next().value as string);
+      return list;
+    }, createLogger(sink, 'sessions'));
+    manager.onEngineEvent((sessionId, ev) => streamWorkers.ingest(sessionId, ev));
     // The AI's suggested next prompt (#1635): asked for at each spawn while
     // "Suggest my next prompt" is on, kept per session, cleared on a send, a
     // busy status, an exit, or the window's dismiss. `stream-suggestions.ts`.
@@ -3853,6 +3888,7 @@ app
       streamModel,
       streamMode,
       streamBackground,
+      streamWorkers,
       streamSuggestions,
       promptSuggestions: {
         on: () => workspace.getPromptSuggestions(),

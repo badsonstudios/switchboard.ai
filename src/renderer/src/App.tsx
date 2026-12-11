@@ -23,6 +23,7 @@ import { bulkRemoveWords, removeEach, removeWorktreeSteps } from './lib/worktree
 import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
 import { applyJob, setJobs } from './lib/worktree-jobs';
+import { initWorkers, setWorkers } from './lib/session-workers';
 import { getBusyFolder, initBusyFolder, liveInCheckout, recommendWorktree, setBusyFolder } from './lib/busy-folder';
 import { setBusyFolderGate } from './components/SessionGrid';
 import { SessionsStrip } from './components/SessionsStrip';
@@ -1810,6 +1811,25 @@ export function App(): React.JSX.Element {
       })
       .catch(() => {
         /* fail-open: nothing reads as background until the next push */
+      });
+    return off;
+  }, []);
+  // The workers each card's session started (#1776): the project card's
+  // worker rows and a session row's count read them. Push, then the pull for
+  // a window that loaded after the pushes went out.
+  useEffect(() => {
+    const sessions = window.switchboard?.sessions;
+    const off = sessions?.onWorkers?.((c) => {
+      if (c && typeof c.cardId === 'string' && Array.isArray(c.workers)) setWorkers(c.cardId, c.workers);
+    });
+    void sessions
+      ?.workersAll?.()
+      .then((all) => {
+        const byCard = answered(all);
+        if (byCard && typeof byCard === 'object') initWorkers(byCard);
+      })
+      .catch(() => {
+        /* fail-open: no worker rows until the next push */
       });
     return off;
   }, []);

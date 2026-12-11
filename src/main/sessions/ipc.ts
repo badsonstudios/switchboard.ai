@@ -52,10 +52,12 @@ import { StreamCommands } from './stream-commands';
 import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
 import type { StreamBackground } from './stream-background';
+import type { StreamWorkers } from './stream-workers';
 import type { StreamSuggestions } from './stream-suggestions';
 import type { StreamRemoteControl } from './stream-remote-control';
 import { remoteControlName, type RemoteControlChange, type RemoteControlView } from '../../shared/remote-control';
 import type { BackgroundTask, BackgroundTasksChange } from '../../shared/background-tasks';
+import type { SessionWorker, SessionWorkersChange } from '../../shared/session-workers';
 import { StreamFeed } from '../feed/stream-feed';
 import { replayResumedHistory } from '../feed/history';
 import { lastPromptOf } from '../feed/last-prompt';
@@ -188,6 +190,8 @@ export interface SessionIpcDeps {
   /** what each live session has running in the background (#1752): the
    *  window's derived "background" word and its background note */
   streamBackground?: StreamBackground;
+  /** the workers each session started, and where each works (#1776) */
+  streamWorkers?: StreamWorkers;
   /** the AI's suggested next prompt per live session (#1635): the composer's
    *  ghost text */
   streamSuggestions?: StreamSuggestions;
@@ -955,6 +959,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // …and its background tasks (#1752). The exit path below empties them
     // first; this covers a session closed while its process still runs.
     tearDownStep(liveId, 'streamBackground.forgetSession', () => deps.streamBackground?.forgetSession(liveId));
+    tearDownStep(liveId, 'streamWorkers.forgetSession', () => deps.streamWorkers?.forgetSession(liveId));
     // …and its Remote Control (#1782): the process takes the remote session
     // with it, and the badge must go with both.
     tearDownStep(liveId, 'streamRemoteControl.forgetSession', () => deps.streamRemoteControl?.forgetSession(liveId));
@@ -1337,6 +1342,15 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // are gone, and nothing else would ever say so ("nothing is emitted at
   // startup", in the CLI's own words, so the next process starts empty).
   manager.onSessionExit((e) => deps.streamBackground?.forgetSession(e.sessionId));
+  // The workers a session started (#1776), keyed by CARD like the background
+  // list. They run inside the session's process too, so they go when it does.
+  deps.streamWorkers?.onChange((sessionId, workers) => {
+    const cardId = cardOfLive.get(sessionId);
+    if (!cardId) return;
+    const change: SessionWorkersChange = { cardId, workers };
+    send('sessions:workers', change);
+  });
+  manager.onSessionExit((e) => deps.streamWorkers?.forgetSession(e.sessionId));
   // The AI's suggested next prompt (#1635), keyed by LIVE id like the mode:
   // the composer that shows it holds the live id, and a restarted session is a
   // new id, so the old guess cannot follow it. `null` = it went.
@@ -1829,6 +1843,18 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     for (const [liveId, view] of deps.streamRemoteControl?.all() ?? []) {
       const cardId = cardOfLive.get(liveId);
       if (cardId) out[cardId] = view;
+    }
+    return out;
+  });
+  /**
+   * Every card with workers (#1776), card id -> its workers: the pull for a
+   * window that loads after the pushes went out.
+   */
+  broker.handle('sessions:workersAll', (): Record<string, SessionWorker[]> => {
+    const out: Record<string, SessionWorker[]> = {};
+    for (const [liveId, workers] of deps.streamWorkers?.all() ?? []) {
+      const cardId = cardOfLive.get(liveId);
+      if (cardId && workers.length > 0) out[cardId] = workers;
     }
     return out;
   });

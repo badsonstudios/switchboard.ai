@@ -524,6 +524,7 @@ export class StreamFeed {
       case 'permission-request':
       case 'permission-withdrawn':
       case 'background-work':
+      case 'worker':
       case 'commands':
       case 'model':
       case 'mode':

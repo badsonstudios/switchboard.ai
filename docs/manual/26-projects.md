@@ -380,6 +380,58 @@ AI. If it can't tell where the AI went, the views simply stay where they were.
 The grey line is shown while the session runs; after a restart the AI's own
 **EnterWorktree** step in the conversation still shows where it moved.
 
+## Watching an orchestrator's workers
+
+> Status: draft
+
+Some sessions hand their work out. You ask one Claude Code session to "knock
+out these four tickets", and it starts a helper (Claude calls it a subagent)
+for each ticket, each working in its own worktree. That first session is the
+**orchestrator**; the helpers are its **workers**. The workers run inside the
+orchestrator, so they are not sessions of their own, and the project card used
+to show their worktrees as empty.
+
+Now each worker gets a slim row under the worktree it is working in:
+
+- **What it is for**, in the orchestrator's own words.
+- **A status word** and how long it has been going:
+  - **working**: it is doing something now.
+  - **done**: it finished. The row stays, so the worktree keeps saying what
+    happened in it, until another worker starts there or the orchestrator's
+    session ends.
+  - **failed**: it reported that it could not finish.
+  - **stopped**: it was stopped before it finished.
+  - **unknown**: Switchboard lost track of it and can't tell whether it is
+    still running. It is never shown as stopped on a guess.
+- **The latest thing it did**, or its closing line once it has ended.
+- **worker of *name***: which session started it.
+
+The orchestrator's own row shows a count, such as **3 workers: 2 working ·
+1 done**, and the project's header shows the same count, so a folded-up
+project still tells you the run is going.
+
+**Click a worker's row** to open the orchestrator's session, scrolled to that
+worker's messages. If the worker has not said anything yet, the session just
+opens.
+
+A worker that is not working in a worktree (one sent off to research
+something, say) shows under the session that started it while it runs, and
+goes when it ends.
+
+Good to know:
+
+- **The rows are for watching.** You can't type to a worker, stop one or
+  answer one from its row. If a worker needs an approval, the question shows
+  on the orchestrator's session, as it always has.
+- **Switchboard works out the worktree from what the orchestrator told the
+  worker** (the folder or the branch named in its instructions) and from the
+  worker's first steps. If it can't tell, the worker shows under the
+  orchestrator instead.
+- **Workers end with their orchestrator.** Close or restart that session and
+  its worker rows go.
+- **Worktrees a worker made are tagged FOUND**, like any worktree made outside
+  Switchboard.
+
 ## Picking up a removed worktree's conversation
 
 Removing a worktree never deletes its conversations. Open a session's History

@@ -37,6 +37,8 @@ import { baseBranchName, pathKey, type ProjectStats, type WorktreeJob } from '..
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
 import { useWorktreeJobs } from '../lib/worktree-jobs';
+import { useWorkersOf, workerRows } from '../lib/session-workers';
+import { useWorkerClock, WorkerCountsLine, WorkerRow } from './WorkerRow';
 import {
   approvalAttrs,
   approvalHint,
@@ -98,6 +100,11 @@ export interface ProjectCardProps {
   // ── folding one worktree's section (issue 1725) ──
   /** is this section (by its folder, '' = unplaced) folded? Absent: none fold */
   sectionFolded?: (path: string) => boolean;
+  /**
+   * A worker row was clicked (#1776): open the session that started it, at
+   * that worker's messages. Absent: the rows are drawn and do nothing.
+   */
+  onOpenWorker?: (cardId: string, workerId: string) => void;
   onToggleSection?: (path: string) => void;
   /** fold (true) or open (false) every section of this card at once */
   onFoldSections?: (fold: boolean) => void;
@@ -156,6 +163,15 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const members = props.sections.flatMap((s) => s.members);
   const needHere = members.filter((m) => props.needing.has(m.id)).length;
   const worktreeCount = props.sections.filter((s) => s.info).length;
+  // The workers this card's sessions started (#1776): a subagent an
+  // orchestrator handed a ticket to, drawn in the worktree it works in. One
+  // with no section of its own is drawn under its session's, while it runs.
+  const workers = workerRows(
+    members,
+    useWorkersOf(members),
+    props.sections.map((s) => s.path)
+  );
+  const workerNow = useWorkerClock(workers.rows);
   // only the hidden ones actually left out: a hidden worktree with a session
   // in it is still drawn, so "Show N hidden" must not promise it
   const shown = new Set(props.sections.map((s) => pathKey(s.path)));
@@ -509,6 +525,13 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               {t('urgency.needYou', { n: needHere })}
             </span>
           )}
+          {/* the run in one line, for a card that is folded up (#1776) */}
+          {workers.rows.length > 0 && (
+            <span data-project-workers style={{ display: 'flex', gap: 6, minWidth: 0 }}>
+              <span>{t('workers.rollup', { n: workers.rows.length })}</span>
+              <WorkerCountsLine workers={workers.rows.map((r) => r.worker)} />
+            </span>
+          )}
         </span>
       </div>
 
@@ -536,6 +559,12 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               ? props.approvalOf(waitingOnApproval(s.members, props.needing))
               : NO_APPROVAL;
           const toggle = props.onToggleSection ? () => props.onToggleSection?.(s.path) : undefined;
+          // the workers IN this worktree, then the ones its own sessions
+          // started that have no worktree to be drawn in
+          const sectionWorkers = [
+            ...(s.path ? (workers.placed.get(pathKey(s.path)) ?? []) : []),
+            ...s.members.flatMap((m) => workers.loose.get(m.id) ?? []),
+          ];
           return (
             <div
               key={s.bucket}
@@ -663,7 +692,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                   // the box names its surface (tokens.css), so a pinned block
                   // paints what is really behind the rows in every group style
                   props.renderRows(s.members, s.bucket, 'var(--rail-surface, var(--rail-card))')
-                ) : (
+                ) : sectionWorkers.length > 0 ? null : (
                   <div
                     data-worktree-empty
                     style={{
@@ -677,6 +706,14 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                     {t('projects.emptyWorktree')}
                   </div>
                 )}
+                {sectionWorkers.map((row) => (
+                  <WorkerRow
+                    key={`${row.cardId}:${row.worker.id}`}
+                    row={row}
+                    now={workerNow}
+                    {...(props.onOpenWorker ? { onOpen: props.onOpenWorker } : {})}
+                  />
+                ))}
               </div>
             </div>
           );

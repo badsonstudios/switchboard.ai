@@ -41,6 +41,7 @@
 import { compactionSummaryText, deriveIntents, nonEmptyString } from './claude-transcript';
 import { asDisplayString } from '../../shared/display-string';
 import { clipCodeUnits } from '../../shared/clip-text';
+import { workerFrames } from './claude-workers';
 import type { CliCommand } from '../../shared/slash-commands';
 import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/background-tasks';
 import { autonomyFromPermissionMode } from './claude-modes';
@@ -708,11 +709,12 @@ export const claudeEvents: EventCapability = {
   createTranslator(hooks: TranslatorHooks): EngineTranslator {
     const reported = new Set<string>();
     const moves = worktreeMoves(hooks.onSkipped);
+    const workers = workerFrames(hooks.onSkipped);
     return (frame) => {
       const events = translateClaudeFrame(frame, hooks.onSkipped);
       if (events !== null) {
-        const moved = moves(frame);
-        return moved.length > 0 ? [...events, ...moved] : events;
+        const more = [...moves(frame), ...workers(frame)];
+        return more.length > 0 ? [...events, ...more] : events;
       }
       const type = typeof frame.type === 'string' ? frame.type : '(no type)';
       if (!reported.has(type)) {

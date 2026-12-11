@@ -1411,6 +1411,87 @@ export class FakeStreamProtocol {
       });
       return;
     }
+    // AN ORCHESTRATOR'S WORKERS (#1776): `!workers <seconds> <folder> [<folder>...]`.
+    //
+    // One background subagent per folder, in the frames #1776's probe measured
+    // on CLI 2.1.337 (`spike/findings/1776-worker-worktree.md`): the list in
+    // `background_tasks_changed`, a `task_started` with `task_type:
+    // "local_agent"` whose `prompt` names the folder (how
+    // `.claude/skills/orchestrate` dispatches), a `task_progress`, and the turn
+    // ends while they run. After `<seconds>` the FIRST completes and the
+    // SECOND fails; any others complete. A folder written as `-` gives a
+    // worker whose prompt names no folder. Bounded like `!bg`.
+    if (text.startsWith('!workers ')) {
+      const [rawSeconds, ...folders] = text.slice(9).trim().split(/\s+/);
+      const seconds = Math.min(Math.max(Number(rawSeconds) || 0, 0), 600);
+      const started = folders.slice(0, 8).map((folder, i) => {
+        const n = ++this.requestSeq;
+        const where = folder === '-' ? '' : `Work ONLY in the folder ${folder}. `;
+        return {
+          task_id: `fakeworker${n}`,
+          tool_use_id: `toolu_fakeworker${n}`,
+          description: `Worker ${i + 1}`,
+          prompt: `${where}Do the ticket, then reply with the single word done.`,
+        };
+      });
+      const listed = (from: number): Array<Record<string, unknown>> =>
+        started.slice(from).map((w) => ({
+          task_id: w.task_id,
+          task_type: 'local_agent',
+          description: w.description,
+          start_time: Date.now(),
+        }));
+      this.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: listed(0), session_id: this.sessionId });
+      for (const w of started) {
+        this.emit({
+          type: 'system',
+          subtype: 'task_started',
+          ...w,
+          subagent_type: 'general-purpose',
+          is_backgrounded: true,
+          spawn_depth: 1,
+          task_type: 'local_agent',
+          session_id: this.sessionId,
+        });
+        this.emit({
+          type: 'system',
+          subtype: 'task_progress',
+          task_id: w.task_id,
+          tool_use_id: w.tool_use_id,
+          description: `Running the tests for ${w.description}`,
+          last_tool_name: 'Bash',
+          session_id: this.sessionId,
+        });
+      }
+      this.emitAssistantText(`WORKERS-STARTED: ${started.length}`);
+      this.emitResult();
+      this.host.later?.(seconds * 1000, () => {
+        started.forEach((w, i) => {
+          const status = i === 1 ? 'failed' : 'completed';
+          this.emit({
+            type: 'system',
+            subtype: 'task_updated',
+            task_id: w.task_id,
+            patch: { status, end_time: Date.now() },
+            session_id: this.sessionId,
+          });
+          this.emit({
+            type: 'system',
+            subtype: 'task_notification',
+            task_id: w.task_id,
+            tool_use_id: w.tool_use_id,
+            status,
+            summary: status === 'failed' ? 'could not finish' : 'done',
+            session_id: this.sessionId,
+          });
+        });
+        this.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [], session_id: this.sessionId });
+        this.emitInit(cwd);
+        this.emitAssistantText(`WORKERS-DONE: ${started.length}`);
+        this.emitResult();
+      });
+      return;
+    }
     if (text.startsWith('!bulk ')) {
       const [rawCount, ...rest] = text.slice(6).trim().split(/\s+/);
       // Bounded: this is a test fixture, and an unbounded count is a way to

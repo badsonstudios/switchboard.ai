@@ -140,6 +140,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.149 — unreleased
 
+### Added
+
+- **See an orchestrator's workers in the project card.** When a Claude Code
+  session hands work to helpers (subagents), each helper now shows as a slim
+  row under the worktree it is working in: what it is for, whether it is
+  **working**, **done**, **failed** or **stopped**, how long it has been going,
+  and the latest thing it did. The session that started them shows a count on
+  its own row ("3 workers: 2 working · 1 done"), and so does the project's
+  header. Click a worker's row to open that session at the worker's messages.
+  The rows are for watching only: you cannot type to a worker, stop it or
+  answer it from there. A helper that is not working in a worktree shows under
+  the session that started it while it runs.
+
 ## 0.8.148 — 2026-12-11
 
 ### Added

@@ -183,7 +183,11 @@ export class BackgroundDoneHold {
    * its own end will settle the row.
    */
   engineEvent(sessionId: string, ev: { type: string }): void {
-    if (ev.type === 'background-work' || !this.owed.has(sessionId)) return;
+    // `worker` (#1776) is bookkeeping about a subagent, sent beside the very
+    // frames that end a background job. It is not the session talking: read as
+    // that, it "stirred" the session before the job's end was even offered,
+    // and the wake turn's announcement was never recognised as one.
+    if (ev.type === 'background-work' || ev.type === 'worker' || !this.owed.has(sessionId)) return;
     if (ev.type === 'turn-end') {
       this.turnEnded(sessionId);
       return;
