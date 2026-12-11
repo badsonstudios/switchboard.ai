@@ -3429,6 +3429,8 @@ app
       log: busLog,
     });
     worktreeJobChanged = (job) => startedSessions.jobChanged(job);
+    // a quit ends every session; none of those exits is news for a starter
+    app.once('will-quit', () => startedSessions.stop());
     broker.handle('settings:getMaxStarted', (): number => workspace.getMaxStartedSessions());
     broker.handle('settings:setMaxStarted', (_e, n: unknown): number => {
       if (typeof n === 'number' && Number.isFinite(n)) workspace.setMaxStartedSessions(n);

@@ -1109,6 +1109,13 @@ describe('renderStart and renderReport (#1800)', () => {
     expect(out).toMatch(/end your turn/);
   });
 
+  it('STARTED but it would not take its task: says so, and does not promise a report', () => {
+    const out = renderStart({ state: 'started', tasked: false, name: 'T-12', folder: '/wt/t-12', session: { id: 'sb-1' }, running: 1, max: 4 });
+    expect(out).toContain('would NOT take its task');
+    expect(out).toContain('send_to_session');
+    expect(out).not.toContain('It will report to you');
+  });
+
   it('BUILDING: says in so many words that nothing is running yet, and not to start it again', () => {
     const out = renderStart({ state: 'building', name: 'T-12', folder: '/wt/t-12', branch: 'feature/t-12', running: 1, max: 4 });
     expect(out).toContain('NOT running yet');

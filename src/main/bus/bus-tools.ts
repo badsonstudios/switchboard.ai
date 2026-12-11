@@ -695,7 +695,8 @@ export function renderSend(payload: unknown): string {
         return (
           `Your message was sent to ${name} as its next prompt: it is a session you started, so it takes ` +
           'your messages without the user reviewing them. If it is busy it will read the message when its ' +
-          'current turn ends. Nothing comes back to you except its one report.'
+          'current turn ends. It does not answer you directly: what comes back is its one report, if it has not ' +
+          'already made it.'
         );
       }
       // "Submitted as its next prompt", not "it will act on it" (#765 review):
@@ -771,6 +772,12 @@ export function renderStart(payload: unknown): string {
   switch (p.state) {
     case 'started': {
       const s = asRecord(p.session);
+      if (p.tasked === false) {
+        return (
+          `Opened "${name}" [id ${asText(s.id, '?')}] in ${folder}, but it would NOT take its task, so it is sitting ` +
+          `idle and will not report by itself. Send it the task with send_to_session.${count}`
+        );
+      }
       return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${count}${wait}`;
     }
     case 'starting':
@@ -798,7 +805,7 @@ export function renderReport(payload: unknown): string {
   const who = flat(p.starterName);
   const outcome = asText(p.outcome, 'your outcome');
   return p.told === true
-    ? `Your report ("${outcome}") was sent to ${who}. That was your one report: do not send another. You can end your turn.`
+    ? `Your report ("${outcome}") was sent to ${who} (it reads it at once, or when it is next free). That was your one report: do not send another. You can end your turn.`
     : `Your report ("${outcome}") is recorded and the user can see it on this session, but ${who} is not ` +
         'running, so it has NOT been told. That was still your one report. You can end your turn.';
 }

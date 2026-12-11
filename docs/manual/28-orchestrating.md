@@ -113,6 +113,13 @@ Choose **Off** and no session can start another.
 - **A worker can only be started inside the orchestrator's own repo:** in one
   of its worktrees, or in a new worktree Switchboard builds for it. It can't
   start a session in some other folder.
+- **A worker can't start workers of its own.** Only a session you started
+  yourself can start others, so the limit above is the most one orchestrator
+  can ever have running.
+- **Quitting Switchboard stops a run.** When you reopen it, sessions come back
+  the way they always do, but the orchestrator is not told about workers that
+  were stopped by the quit, and they don't count toward the limit until they
+  are running again. Tell the orchestrator where things stand.
 - **If the project's setup command fails** in a new worktree, the worker is
   not started. The project card shows the failed row with **Start session
   anyway**, **Keep** and **Discard**, as usual. **Start session anyway** starts

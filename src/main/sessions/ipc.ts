@@ -3517,7 +3517,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // and isolated so a failed write cannot cost the card its start. The
       // start is spent in `began` whether or not the prompt went in; when it
       // did not, the session that asked is told.
-      const started = deps.startedSessions?.peek(opts.startId);
+      const started = deps.startedSessions?.peek(opts.startId, opts.folder, opts.cardId);
       if (started) {
         let sent = false;
         try {

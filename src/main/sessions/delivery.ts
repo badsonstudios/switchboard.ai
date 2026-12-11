@@ -268,7 +268,12 @@ export class SiblingDelivery {
           to: target.id,
           chars: message.length,
         });
-        const own = this.deps.acceptsSiblings(cardId) !== true;
+        let own = false;
+        try {
+          own = this.deps.acceptsSiblings(cardId) !== true;
+        } catch {
+          // the plain wording
+        }
         return { ok: true, value: { session: target, outcome: 'submitted', ...(own ? { started: true as const } : {}) } };
       }
       // `submit` said no — the session is on a transport that does not take

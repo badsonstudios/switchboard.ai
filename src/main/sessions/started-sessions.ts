@@ -80,8 +80,16 @@ export interface PendingStart {
   at: number;
 }
 
+/** What `began` tells a `start` call that is still waiting. */
+interface Began {
+  liveId: string;
+  /** the first prompt went in */
+  sent: boolean;
+}
+
 export type StartReceipt =
-  | { state: 'started'; name: string; folder: string; session: { id: string; name: string }; running: number; max: number }
+  /** `tasked` false: it is open but would not take its first prompt */
+  | { state: 'started'; tasked: boolean; name: string; folder: string; session: { id: string; name: string }; running: number; max: number }
   /** the card was asked for and has not started yet */
   | { state: 'starting'; name: string; folder: string; running: number; max: number }
   /** a worktree is being built; the session starts when it is ready */
@@ -141,7 +149,8 @@ export function nativeFolder(p: string, platform: NodeJS.Platform = process.plat
 export class StartedSessions {
   private readonly pending = new Map<string, PendingStart>();
   /** startId → the `start` call waiting to hear the session began */
-  private readonly waiting = new Map<string, (r: { liveId: string } | null) => void>();
+  private readonly waiting = new Map<string, (r: Began | null) => void>();
+  private stopped = false;
   /** starter card → messages it was not ready for, oldest first */
   private readonly outbox = new Map<string, string[]>();
   /** worker cards whose starter has been told it ended without reporting */
@@ -213,6 +222,17 @@ export class StartedSessions {
       return { ok: false, reason: 'the base must be text' };
     }
 
+    // One level only. A started session that could start its own would turn a
+    // limit of 4 into 4, 16, 64 sessions with nobody in the loop.
+    if (this.deps.store.cardStartedBy(byCard)) {
+      return {
+        ok: false,
+        reason:
+          'this session was itself started by another session, and a started session cannot start more. Do the ' +
+          'work here, or say in your report what else needs a session',
+      };
+    }
+
     const running = this.runningFor(byCard);
     if (running >= max) {
       return {
@@ -231,6 +251,43 @@ export class StartedSessions {
     const named = typeof args.name === 'string' ? cleanSenderName(args.name.trim()).slice(0, START_NAME_MAX) : '';
     const startId = crypto.randomUUID();
     const prompt = startPrompt(byName, task);
+
+    // The slot is taken HERE, before the first await. An AI starts its workers
+    // in one breath: ten calls that each awaited git before counting would all
+    // read "0 running" and all start. An unplaced entry (no folder) counts
+    // toward the limit and cannot be claimed by a card.
+    const held: PendingStart = {
+      startId,
+      byCard,
+      byName,
+      title: named || (hasBranch ? (args.branch as string).trim() : 'worker'),
+      prompt,
+      folder: '',
+      at: this.now(),
+    };
+    this.pending.set(startId, held);
+    let placed: QueryResult<StartReceipt>;
+    try {
+      placed = await this.place(held, caller, args, hasFolder, named, max);
+    } catch (err) {
+      this.pending.delete(startId);
+      throw err;
+    }
+    if (!placed.ok) this.pending.delete(startId);
+    return placed;
+  }
+
+  /** Everything `start` awaits. A refusal here gives the slot back (the caller does it). */
+  private async place(
+    held: PendingStart,
+    caller: SessionSummary,
+    args: Record<string, unknown>,
+    hasFolder: boolean,
+    named: string,
+    max: number
+  ): Promise<QueryResult<StartReceipt>> {
+    const { startId, byCard } = held;
+    const callerId = caller.id;
 
     // ── an existing worktree ──
     if (hasFolder) {
@@ -253,12 +310,11 @@ export class StartedSessions {
         };
       }
       const title = named || path.basename(hit.path) || 'worker';
-      const held: PendingStart = { startId, byCard, byName, title, prompt, folder: hit.path, at: this.now() };
-      this.pending.set(startId, held);
+      held.title = title;
+      held.folder = hit.path;
       const began = await this.askWindow(held);
       const count = this.runningFor(byCard);
       if (began === 'no-window') {
-        this.pending.delete(startId);
         return { ok: false, reason: 'no switchboard window is open to show the new session in' };
       }
       if (began) {
@@ -267,6 +323,7 @@ export class StartedSessions {
           ok: true,
           value: {
             state: 'started',
+            tasked: began.sent,
             name: title,
             folder: hit.path,
             session: { id: began.liveId, name: s.ok ? s.value.name : title },
@@ -315,16 +372,14 @@ export class StartedSessions {
           'usable, or too many worktrees are being built at once',
       };
     }
-    this.pending.set(startId, {
-      startId,
-      byCard,
-      byName,
-      title: job.title,
-      prompt,
-      jobId: job.id,
-      folder: job.path,
-      at: this.now(),
-    });
+    // A build that failed at once has already come through `jobChanged`, which
+    // found the entry by its start id, told the starter and dropped it.
+    if (this.pending.get(startId) !== held) {
+      return { ok: false, reason: 'the worktree for that branch could not be made; switchboard has sent you what git said' };
+    }
+    held.title = job.title;
+    held.jobId = job.id;
+    held.folder = job.path;
     this.deps.log.info('start_session: building a worktree', { from: callerId, jobId: job.id });
     return {
       ok: true,
@@ -340,10 +395,10 @@ export class StartedSessions {
   }
 
   /** Ask the window for the card and wait, briefly, for its session to begin. */
-  private askWindow(held: PendingStart): Promise<{ liveId: string } | null | 'no-window'> {
+  private askWindow(held: PendingStart): Promise<Began | null | 'no-window'> {
     return new Promise((resolve) => {
       let done = false;
-      const settle = (r: { liveId: string } | null | 'no-window'): void => {
+      const settle = (r: Began | null | 'no-window'): void => {
         if (done) return;
         done = true;
         clearTimeout(timer);
@@ -365,15 +420,43 @@ export class StartedSessions {
   }
 
   /** `sessions:create` asking whether this card is a started one. Does not spend it. */
-  peek(startId: unknown): PendingStart | undefined {
+  /**
+   * The id comes from the window, so it is checked against what main decided:
+   * the card must be opening in the folder the start was for, and must not
+   * already be a started session (whose link, and report, it would overwrite).
+   */
+  peek(startId: unknown, folder?: unknown, cardId?: unknown): PendingStart | undefined {
     if (typeof startId !== 'string' || startId === '') return undefined;
     const p = this.pending.get(startId);
-    if (!p) return undefined;
-    if (this.now() - p.at > (p.jobId ? PENDING_BUILD_TTL_MS : PENDING_START_TTL_MS)) {
-      this.pending.delete(startId);
+    if (!p || !p.folder) return undefined;
+    if (this.expired(p)) {
+      this.expire(p);
+      return undefined;
+    }
+    if (typeof folder !== 'string' || this.key(folder) !== this.key(p.folder)) {
+      this.deps.log.warn('a card asked for a start that was for another folder; ignored', { startId });
+      return undefined;
+    }
+    if (typeof cardId !== 'string' || this.deps.store.cardStartedBy(cardId)) {
+      this.deps.log.warn('a card that was already started asked for another start; ignored', { startId });
       return undefined;
     }
     return p;
+  }
+
+  private expired(p: PendingStart): boolean {
+    return this.now() - p.at > (p.jobId ? PENDING_BUILD_TTL_MS : PENDING_START_TTL_MS);
+  }
+
+  /** A start nobody claimed in time: dropped, and whoever asked is told, since they were promised news. */
+  private expire(p: PendingStart): void {
+    this.pending.delete(p.startId);
+    this.deps.log.warn('a start was never claimed by a card; dropped', { startId: p.startId, by: p.byCard });
+    this.tell(
+      p.byCard,
+      `[switchboard: the session "${p.title}" that you asked for was NEVER started: its card did not open, or ` +
+        'could not start. Nothing is running for it and no report is coming. Start it again if it is still needed.]'
+    );
   }
 
   /**
@@ -394,8 +477,12 @@ export class StartedSessions {
       this.deps.log.error('could not save who started a session', { cardId, error: errorText(err) });
     }
     this.deps.log.info('session started by a session', { cardId, sessionId: liveId, by: p.byCard, sent });
-    this.waiting.get(startId)?.({ liveId });
-    if (!sent) {
+    // a new process on this card may end without reporting like any other
+    this.toldEnded.delete(cardId);
+    const waiter = this.waiting.get(startId);
+    // the `start` call is still waiting: its receipt says whether the task went in
+    if (waiter) waiter({ liveId, sent });
+    else if (!sent) {
       this.tell(
         p.byCard,
         `[switchboard: the session "${p.title}" that you started is open, but it would not take its task, so it ` +
@@ -407,7 +494,11 @@ export class StartedSessions {
   /** A worktree job changed: a build that failed is news for whoever asked for it. */
   jobChanged(job: WorktreeJob): void {
     try {
-      const held = [...this.pending.values()].find((p) => p.jobId === job.id);
+      // by the start id the job carries, so a build that fails before `start`
+      // has heard its job id is still found
+      const held =
+        (job.startId ? this.pending.get(job.startId) : undefined) ??
+        [...this.pending.values()].find((p) => p.jobId === job.id);
       if (!held) return;
       if (job.phase === 'failed') {
         this.pending.delete(held.startId);
@@ -428,7 +519,7 @@ export class StartedSessions {
       } else if (job.phase === 'done') {
         // claimed with no card of ours taking it (discarded, or dismissed)
         setTimeout(() => {
-          if (this.pending.get(held.startId)?.jobId === job.id) this.pending.delete(held.startId);
+          if (this.pending.get(held.startId) === held) this.pending.delete(held.startId);
         }, 60_000).unref?.();
       }
     } catch (err) {
@@ -496,6 +587,8 @@ export class StartedSessions {
   /** Does `callerId` (a live session) own the session on `targetCardId`? */
   owns(callerId: string, targetCardId: string): boolean {
     try {
+      // off means off: with the setting at 0 a starter's messages are held like anyone's
+      if (this.deps.store.maxStarted() <= 0) return false;
       const mine = this.deps.cardIdFor(callerId);
       return !!mine && this.deps.store.cardStartedBy(targetCardId)?.cardId === mine;
     } catch {
@@ -510,11 +603,18 @@ export class StartedSessions {
       if (!cardId) return;
       // a starter that became ready takes what was waiting for it
       if (READY.has(to) && this.outbox.has(cardId)) this.flush(cardId, liveId);
+      if (this.pending.size > 0) this.sweep();
       const link = this.deps.store.cardStartedBy(cardId);
       if (!link || link.reported) return;
       if (to === 'crashed') return this.ended(liveId);
-      if (to === 'done') this.armIdle(cardId, liveId, link);
-      else this.clearIdle(cardId);
+      // `done` settles to `idle` by itself after a minute; that is the same
+      // quiet, not the end of it, and must not cancel the notice
+      if (to === 'done' || to === 'idle') this.armIdle(cardId, liveId, link);
+      else {
+        this.clearIdle(cardId);
+        // it is running again (the user restarted it): a later death is news
+        if (to === 'working') this.toldEnded.delete(cardId);
+      }
     } catch (err) {
       this.deps.log.warn('started-sessions: a status change threw', { sessionId: liveId, error: errorText(err) });
     }
@@ -576,6 +676,8 @@ export class StartedSessions {
 
   /** Stop every timer (app shutdown, tests). */
   stop(): void {
+    // every session is about to exit; none of those exits is news for a starter
+    this.stopped = true;
     for (const t of this.idleTimers.values()) clearTimeout(t);
     this.idleTimers.clear();
     for (const settle of [...this.waiting.values()]) settle(null);
@@ -589,6 +691,7 @@ export class StartedSessions {
    * when it is not running at all; then nobody is told and the caller says so.
    */
   private tell(starterCard: string, text: string): boolean {
+    if (this.stopped) return false;
     const liveId = this.deps.liveIdFor(starterCard);
     const s = liveId ? this.deps.resolve(liveId) : undefined;
     if (!liveId || !s?.ok || s.value.id !== liveId || s.value.exited || s.value.status === 'crashed') {
@@ -635,10 +738,7 @@ export class StartedSessions {
   }
 
   private sweep(): void {
-    const now = this.now();
-    for (const [id, p] of this.pending) {
-      if (now - p.at > (p.jobId ? PENDING_BUILD_TTL_MS : PENDING_START_TTL_MS)) this.pending.delete(id);
-    }
+    for (const p of [...this.pending.values()]) if (this.expired(p)) this.expire(p);
   }
 
   private key(p: string): string {

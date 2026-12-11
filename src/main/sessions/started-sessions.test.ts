@@ -95,7 +95,7 @@ function open(w: World, liveId: string, cardId: string, name = 'worker', sent = 
   const req = w.pushed[w.pushed.length - 1];
   w.sessions.set(liveId, session(liveId, name, 'working', req.folder));
   w.cards.set(liveId, cardId);
-  expect(w.starts.peek(req.startId)?.prompt).toContain('report_to_orchestrator');
+  expect(w.starts.peek(req.startId, req.folder, cardId)?.prompt).toContain('report_to_orchestrator');
   w.starts.began(req.startId, cardId, liveId, sent);
 }
 
@@ -107,7 +107,7 @@ describe('start_session: an existing worktree', () => {
     const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do ticket 12', name: 'T-12' });
     await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
     expect(w.pushed[0]).toMatchObject({ folder: '/wt/orch-1', title: 'T-12' });
-    const held = w.starts.peek(w.pushed[0].startId);
+    const held = w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1');
     expect(held?.prompt).toContain('started by another session, "Orchestrator"');
     expect(held?.prompt.startsWith('Do ticket 12\n\n[switchboard:')).toBe(true);
     open(w, 'sb-w1', 'card-w1', 'T-12');
@@ -116,7 +116,7 @@ describe('start_session: an existing worktree', () => {
     expect(w.links.get('card-w1')).toMatchObject({ cardId: 'card-orch', name: 'Orchestrator' });
     expect(w.changes).toHaveLength(1);
     // spent: a remounted card cannot be handed the task twice
-    expect(w.starts.peek(w.pushed[0].startId)).toBeUndefined();
+    expect(w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-other')).toBeUndefined();
   });
 
   it('answers "starting" when the window has not started it in time, and still counts it', async () => {
@@ -146,15 +146,48 @@ describe('start_session: an existing worktree', () => {
     expect(w.starts.runningFor('card-orch')).toBe(0);
   });
 
-  it('tells the starter when the new session would not take its task', async () => {
-    const w = world();
+  it('says so in the receipt when the new session would not take its task, with no second notice', async () => {
+    const w = world({ startWaitMs: 5_000 });
     const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', name: 'T-1' });
     await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
     open(w, 'sb-w1', 'card-w1', 'T-1', false);
-    await asked;
+    expect(await asked).toMatchObject({ ok: true, value: { state: 'started', tasked: false } });
+    expect(w.submitted).toHaveLength(0);
+  });
+
+  it('tells the starter when it would not take its task and the answer had already gone', async () => {
+    const w = world();
+    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', name: 'T-1' });
+    open(w, 'sb-w1', 'card-w1', 'T-1', false);
     expect(w.submitted).toHaveLength(1);
     expect(w.submitted[0]).toMatchObject({ liveId: 'sb-orch' });
     expect(w.submitted[0].text).toContain('would not take its task');
+  });
+
+  it('hands the task only to a card opening in the folder it was for, and never to a started card', async () => {
+    const w = world();
+    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
+    const id = w.pushed[0].startId;
+    expect(w.starts.peek(id, '/wt/orch-2', 'card-w1')).toBeUndefined();
+    expect(w.starts.peek(id, undefined, 'card-w1')).toBeUndefined();
+    expect(w.starts.peek(id, '/wt/orch-1', undefined)).toBeUndefined();
+    w.links.set('card-old', { cardId: 'card-orch', name: 'Orchestrator', at: 'then', reported: 'done' });
+    expect(w.starts.peek(id, '/wt/orch-1', 'card-old')).toBeUndefined();
+    expect(w.links.get('card-old')?.reported).toBe('done');
+    // still there for the card it was for
+    expect(w.starts.peek(id, '/wt/orch-1', 'card-w1')?.startId).toBe(id);
+  });
+
+  it('a start no card ever claims is dropped after its time, and the starter is told', async () => {
+    let now = 1_000;
+    const w = world({ now: () => now });
+    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', name: 'T-1' });
+    expect(w.starts.runningFor('card-orch')).toBe(1);
+    now += 16 * 60_000;
+    w.starts.statusChanged('sb-orch', 'working');
+    expect(w.starts.runningFor('card-orch')).toBe(0);
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0].text).toContain('NEVER started');
   });
 });
 
@@ -181,6 +214,36 @@ describe('start_session: what is refused before anything happens', () => {
     expect(!off.ok && off.reason).toContain('turned off');
     w.max = 4;
     expect((await w.starts.start('sb-ghost', { folder: '/wt/orch-1', prompt: 'x' })).ok).toBe(false);
+  });
+
+  it('holds the limit against calls made in the same breath', async () => {
+    // an AI starts its workers in one turn: every call is in flight before any has heard from git
+    const w = world();
+    w.max = 2;
+    const all = await Promise.all(
+      [1, 2, 1, 2, 1].map((n) => w.starts.start('sb-orch', { folder: `/wt/orch-${n}`, prompt: 'x' }))
+    );
+    expect(all.filter((r) => r.ok)).toHaveLength(2);
+    expect(all.filter((r) => !r.ok && r.reason.includes('the limit is 2'))).toHaveLength(3);
+    expect(w.pushed).toHaveLength(2);
+    expect(w.starts.runningFor('card-orch')).toBe(2);
+  });
+
+  it('a refused start gives its place back', async () => {
+    const w = world();
+    w.max = 1;
+    expect((await w.starts.start('sb-orch', { folder: '/nowhere', prompt: 'x' })).ok).toBe(false);
+    expect(w.starts.runningFor('card-orch')).toBe(0);
+    expect((await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' })).ok).toBe(true);
+  });
+
+  it('refuses a started session that tries to start its own', async () => {
+    const w = world();
+    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
+    open(w, 'sb-w1', 'card-w1');
+    const got = await w.starts.start('sb-w1', { folder: '/wt/orch-2', prompt: 'x' });
+    expect(!got.ok && got.reason).toContain('cannot start more');
+    expect(w.pushed).toHaveLength(1);
   });
 
   it('holds the limit: running and unreported count, reported and ended do not', async () => {
@@ -216,7 +279,7 @@ describe('start_session: a new worktree', () => {
       title: 'T-1800',
       runSetup: true,
     });
-    expect(w.starts.peek(w.jobs[0].startId)?.jobId).toBe('job-1');
+    expect(w.starts.peek(w.jobs[0].startId, '/wt/feature-1800-x', 'card-w1')?.jobId).toBe('job-1');
     expect(w.pushed).toHaveLength(0); // the window starts it when the job is ready
   });
 
@@ -258,7 +321,7 @@ describe('start_session: a new worktree', () => {
     expect(w.submitted).toHaveLength(1);
     expect(w.submitted[0].text).toContain('setup');
     const startId = w.jobs[0].startId as string;
-    expect(w.starts.peek(startId)?.prompt.startsWith('the task\n\n')).toBe(true);
+    expect(w.starts.peek(startId, '/wt/b-new', 'card-w1')?.prompt.startsWith('the task\n\n')).toBe(true);
     w.sessions.set('sb-w1', session('sb-w1', 'b-new'));
     w.cards.set('sb-w1', 'card-w1');
     w.starts.began(startId, 'card-w1', 'sb-w1', true);
@@ -369,6 +432,30 @@ describe('what switchboard tells the starter itself', () => {
     expect(w.submitted).toHaveLength(1);
   });
 
+  it('a finished turn settling to idle does not cancel the idle notice', async () => {
+    const w = await withWorker();
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'idle'));
+    w.starts.statusChanged('sb-w1', 'done');
+    w.starts.statusChanged('sb-w1', 'idle');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].text).toContain('has NOT reported');
+  });
+
+  it('a worker the user restarted that ends again is announced again', async () => {
+    const w = await withWorker();
+    w.starts.ended('sb-w1');
+    w.starts.statusChanged('sb-w1', 'working');
+    w.starts.ended('sb-w1');
+    expect(w.submitted).toHaveLength(2);
+  });
+
+  it('says nothing once the app is quitting', async () => {
+    const w = await withWorker();
+    w.starts.stop();
+    w.starts.ended('sb-w1');
+    expect(w.submitted).toHaveLength(0);
+  });
+
   it('no idle notice when it went back to work, or reported, in the meantime', async () => {
     const w = await withWorker();
     w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
@@ -393,6 +480,13 @@ describe('what switchboard tells the starter itself', () => {
 });
 
 describe('owns', () => {
+  it('is false for everyone while the feature is off', async () => {
+    const w = await withWorker();
+    expect(w.starts.owns('sb-orch', 'card-w1')).toBe(true);
+    w.max = 0;
+    expect(w.starts.owns('sb-orch', 'card-w1')).toBe(false);
+  });
+
   it('is true only for the session that started the card', async () => {
     const w = await withWorker();
     expect(w.starts.owns('sb-orch', 'card-w1')).toBe(true);
