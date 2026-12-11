@@ -858,6 +858,10 @@ The command palette has **Close all sessions (keeps pinned ones)**. It asks
 once — not once per session — and tells you how many it's about to close and
 how many pinned ones it's keeping. Pinned sessions are left running.
 
+If closing them would leave one of a project's worktrees with no session, the
+question also lists those worktrees and offers to remove them (every box starts
+unticked). See [Projects](26-projects.md#closing-many-sessions-at-once-close-all-close-others).
+
 There's deliberately no shortcut for it: closing everything is not something
 you should be able to do by mistyping a chord.
 

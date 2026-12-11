@@ -154,6 +154,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   Switch it off in **Settings ▸ Sessions ▸ Suggest my next prompt**. A Claude
   Code setting of `promptSuggestionEnabled: false` also keeps it off. Codex
   sessions and other AIs show none.
+- **Close all and Close others can remove the worktrees they leave empty.**
+  When **Close all sessions** or a tab's **Close other tabs in this group**
+  would close the last session in one or more of a project's worktrees, the
+  question lists those worktrees, each with its own box: **Also remove the
+  worktree … (branch …)**. Every box starts unticked. Tick the ones you want
+  gone and the sessions close, then each ticked worktree is removed exactly as
+  **Remove worktree…** removes it, with its branch kept. A worktree with
+  uncommitted changes, or one that couldn't be checked, is greyed out with the
+  reason and is never removed; the sessions still close. If a ticked worktree
+  still can't be removed, one message at the end lists it and says why.
+  Nothing ticked, the close works as before, and when no worktree is left
+  empty you get the same plain question as before.
 
 - **Work on a session from your phone with Remote Control.** A Claude session's
   ⋯ menu has a new **Remote Control** item, and typing `/remote-control` in the

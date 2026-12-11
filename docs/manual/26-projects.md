@@ -326,6 +326,39 @@ session is in the main folder, in a folder that isn't part of a project, or in
 a worktree another session is still working in. A worktree Claude Code moved the
 AI into by itself (see below) isn't offered either: that one is Claude Code's.
 
+### Closing many sessions at once: Close all, Close others
+
+**Close all sessions** (in the command palette) and **Close other tabs in this
+group** (on a tab's right-click menu, in the main window or a popped-out one)
+close several sessions with one question. When that would leave one or more
+worktrees with **no session at all**, the question lists them, one line each:
+**Also remove the worktree *folder* (branch *branch*)**.
+
+- **Every box starts unticked**, every time. A close-everything action never
+  removes a folder unless you tick it for that folder. (The single close's
+  remembered choice doesn't carry over here.)
+- **Tick the ones you want gone.** The button then says **Close and remove 1
+  worktree** (or 2, 3, …). The sessions close first, then each ticked worktree
+  is removed exactly as **Remove worktree…** removes it, one after another.
+  **The branch is always kept**; delete it afterwards if you want to.
+- **Under each line** you see commits on the branch that aren't on main.
+- **A worktree that would lose something is greyed out** with the reason:
+  files changed but not committed, or a folder Switchboard couldn't check. It
+  can't be ticked and is never removed. The sessions still close.
+- **Only worktrees really left empty are listed.** The tab you keep with
+  **Close other tabs**, a pinned session **Close all** keeps, or any other
+  session still working in a worktree keeps that worktree off the list. The
+  main folder and folders that aren't part of a project are never listed.
+- **If a ticked worktree still can't be removed** (something changed since you
+  were asked, or a session there didn't stop in time), one message at the end
+  lists each one and why. The others are still removed.
+- **Nothing ticked** closes the sessions exactly as before. **Cancel** closes
+  nothing and removes nothing. With a long list, the list scrolls and the
+  buttons stay where they are.
+
+When no worktree would be left empty, you get the same plain question these
+commands always asked.
+
 ## When the AI moves a session into a worktree
 
 Claude Code can decide by itself to move a conversation into a git worktree

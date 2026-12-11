@@ -307,6 +307,19 @@ export interface SessionMenuActions {
    * Absent (unit fakes): the tab asks the plain confirm itself.
    */
   askToClose?: (cardId: string, title: string, inWindow: Window | undefined, close: () => void) => void;
+  /**
+   * The bulk closes' question (#1746): `question` (the plain bulk confirm), or
+   * the dialog listing the worktrees closing all of `cardIds` would leave
+   * empty. `close` closes them and returns the ids it really closed (a tab
+   * gone meanwhile is not). Absent (unit fakes): the tab asks the plain
+   * confirm itself.
+   */
+  askToCloseMany?: (
+    cardIds: readonly string[],
+    question: string,
+    inWindow: Window | undefined,
+    close: () => readonly string[]
+  ) => void;
 }
 
 export const SessionMenuActionsContext = React.createContext<SessionMenuActions | null>(null);

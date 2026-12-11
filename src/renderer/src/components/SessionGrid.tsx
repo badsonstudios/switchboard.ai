@@ -56,8 +56,15 @@ import { goneFolderQuestion } from '../lib/history-gone';
 import { ContextHandoffPicker } from './ContextHandoffPicker';
 import { NameSessionDialog } from './NameSessionDialog';
 import { CloseSessionDialog, type CloseWorktreeFacts } from './CloseSessionDialog';
+import { BulkCloseDialog } from './BulkCloseDialog';
 import { pathKey } from '../../../shared/projects';
-import { closeWorktreeOffer, setCloseRemovesWorktree, getCloseRemovesWorktree, type CloseWorktreeOffer } from '../lib/close-worktree';
+import {
+  closeWorktreeOffer,
+  closeWorktreeOffers,
+  setCloseRemovesWorktree,
+  getCloseRemovesWorktree,
+  type CloseWorktreeOffer,
+} from '../lib/close-worktree';
 import { createPortal } from 'react-dom';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { StripRenameBox } from './StripRenameBox';
@@ -892,14 +899,31 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
       run: (): void => {
         // closing a session's tab ends it, so ONE question first when any of
         // the others is a session — asked in the window this tab is in (#1214)
-        const sessions = others.filter((p) => (p.params as CardParams | undefined)?.cardId).length;
-        if (
-          sessions > 0 &&
-          !nativeConfirm(t('tabMenu.closeOthersConfirm', { count: others.length, sessions }), tabWindow)
-        )
+        const cardIds = others
+          .map((p) => (p.params as CardParams | undefined)?.cardId)
+          .filter((id): id is string => !!id);
+        const closeThem = (): string[] => {
+          // answered later (a dialog): only the tabs still there are closed
+          const dock = props.containerApi as Partial<Pick<typeof props.containerApi, 'getPanel'>> | undefined;
+          const closed: string[] = [];
+          for (const p of others) {
+            if (dock?.getPanel && !dock.getPanel(p.id)) continue;
+            const id = (p.params as CardParams | undefined)?.cardId;
+            if (id) closed.push(id);
+            p.api.close();
+          }
+          backIfLost();
+          return closed;
+        };
+        if (cardIds.length === 0) {
+          closeThem();
           return;
-        for (const p of others) p.api.close();
-        backIfLost();
+        }
+        const question = t('tabMenu.closeOthersConfirm', { count: others.length, sessions: cardIds.length });
+        // the bulk question (#1746): this confirm, or the worktrees it would
+        // leave empty, with the offer to remove them
+        if (actions?.askToCloseMany) actions.askToCloseMany(cardIds, question, tabWindow, closeThem);
+        else if (nativeConfirm(question, tabWindow)) closeThem();
       },
     };
     const back = backIfLost;
@@ -7454,7 +7478,10 @@ export function SessionGrid(props: {
    */
   closeWorktree?: {
     load: (projectId: string, folder: string, live: () => boolean) => Promise<CloseWorktreeFacts>;
-    remove: (projectId: string, folder: string, keepBranch: boolean) => void;
+    /** `closed`: the cards the close just retired, waited for but not closed again */
+    remove: (projectId: string, folder: string, keepBranch: boolean, closed: readonly string[]) => void;
+    /** the bulk closes' ticked worktrees (#1746): one after another, said once */
+    removeMany: (list: readonly { projectId: string; folder: string }[], closed: readonly string[]) => void;
   };
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -7503,7 +7530,7 @@ export function SessionGrid(props: {
    * window the question belongs to (`inWindow`: a popped-out tab's own).
    * Ticked, the session closes first and then App's `removeWorktreeNow` runs:
    * the very path the project card's Remove worktree… runs. (Close others and
-   * Close all keep their own bulk confirms: they are not a ✕.)
+   * Close all ask `askToCloseMany`, below.)
    */
   const [closeAsk, setCloseAsk] = React.useState<{
     cardId: string;
@@ -7530,6 +7557,44 @@ export function SessionGrid(props: {
       inWindow?.addEventListener('pagehide', () => setCloseAsk((now) => (now === ask ? null : now)), { once: true });
     },
     [t]
+  );
+  /**
+   * THE BULK CLOSES' QUESTION (#1746): Close all sessions, and a tab's Close
+   * other tabs in this group. `question` is the bulk close's own confirm
+   * sentence. No worktree left empty: that native confirm, exactly as before.
+   * One or more: the dialog that lists them, each with the single close's
+   * "Also remove the worktree" box (never pre-ticked), in the window asked
+   * from. `close` closes the lot; then the ticked worktrees go through App's
+   * removal path one after another.
+   */
+  const [bulkAsk, setBulkAsk] = React.useState<{
+    cardIds: readonly string[];
+    question: string;
+    offers: CloseWorktreeOffer[];
+    doc: Document | null;
+    close: () => readonly string[];
+    seq: number;
+  } | null>(null);
+  const bulkSeq = useRef(0);
+  const askToCloseMany = useCallback(
+    (
+      cardIds: readonly string[],
+      question: string,
+      inWindow: Window | undefined,
+      close: () => readonly string[]
+    ): void => {
+      const st = sessionStore.getState();
+      const offers = closeWorktreeRef.current ? closeWorktreeOffers(cardIds, st.sessions, st.projects) : [];
+      if (offers.length === 0) {
+        if (nativeConfirm(question, inWindow)) close();
+        return;
+      }
+      const ask = { cardIds, question, offers, doc: inWindow?.document ?? null, close, seq: ++bulkSeq.current };
+      setBulkAsk(ask);
+      // the popped-out window it was asked in went away: so does the question
+      inWindow?.addEventListener('pagehide', () => setBulkAsk((now) => (now === ask ? null : now)), { once: true });
+    },
+    []
   );
   /**
    * §5.15's dispatch gesture, mid-flight (P2-E13-03).
@@ -7677,6 +7742,7 @@ export function SessionGrid(props: {
       moveToGroup: (cardId, gid) => sessionMenuRef.current?.moveToGroup(cardId, gid),
       togglePin: (cardId) => sessionMenuRef.current?.togglePin(cardId),
       askToClose,
+      askToCloseMany,
       // Duplicate: a person starting a session, so it is named first (#1282)
       askName: async (folder, place) => {
         setError(null); // a retry starts clean, as above
@@ -7687,7 +7753,7 @@ export function SessionGrid(props: {
         }
       },
     }),
-    [askName, askToClose]
+    [askName, askToClose, askToCloseMany]
   );
 
   // §5.8's presentation ladder (P2-E9-05). The verbs are MODULE functions on
@@ -8166,8 +8232,20 @@ export function SessionGrid(props: {
           nativeAlert(t('grid.closeAllNothing', { count: spared }));
           return;
         }
-        if (!nativeConfirm(t('grid.closeAllConfirm', { count: doomed.length, spared }))) return;
-        for (const cardId of doomed) retireCard(cardId);
+        // the bulk question (#1746): this confirm, or the list of worktrees it
+        // would leave empty. Answered later (a dialog), only what is still
+        // open is closed: a card that went another way meanwhile is not asked
+        // to close twice.
+        askToCloseMany(doomed, t('grid.closeAllConfirm', { count: doomed.length, spared }), undefined, () => {
+          // ...nor is one pinned while the dialog was up: pinned means kept
+          const open = new Set(sessionStore.getRailOrder().flat.map((s) => s.id));
+          const still = bulkClose(
+            doomed.filter((id) => open.has(id)),
+            sessionStore.getPins()
+          ).doomed;
+          for (const cardId of still) retireCard(cardId);
+          return still;
+        });
       },
       closableDocumentCount: () => closableDocumentIds(apiRef.current).length,
       closeAllDocuments: () => {
@@ -8304,7 +8382,7 @@ export function SessionGrid(props: {
         openAllChangesPanel(apiRef.current, cardId, folder, props.colorScheme, title),
     };
     // eslint's exhaustive-deps plugin isn't installed; deps kept accurate by hand
-  }, [props.controller, addSessionCard, startTitledCard, newSessionInFolder, newSession, newSessionInGrid, hideCard, revealCard, focusCardPanel, setLadder, stepLadder, askToClose, props.colorScheme, t]);
+  }, [props.controller, addSessionCard, startTitledCard, newSessionInFolder, newSession, newSessionInGrid, hideCard, revealCard, focusCardPanel, setLadder, stepLadder, askToClose, askToCloseMany, props.colorScheme, t]);
 
   // Dockview learns the light/dark verdict in onReady, which runs ONCE — so a
   // theme switch after mount left it on the scheme the app booted with. Every
@@ -8862,8 +8940,44 @@ export function SessionGrid(props: {
               const still = closeWorktreeOffer(cardId, st.sessions, st.projects);
               close();
               if (remove && still && pathKey(still.folder) === pathKey(offer.folder)) {
-                closeWorktreeRef.current?.remove(offer.projectId, offer.folder, remove.keepBranch);
+                // this card was just closed: the removal waits for it, and
+                // does not send it a second close (#1746)
+                closeWorktreeRef.current?.remove(offer.projectId, offer.folder, remove.keepBranch, [cardId]);
               }
+            }}
+          />
+        )}
+      {/* The bulk closes' question when they leave worktrees empty (#1746),
+          in the window it was asked in. */}
+      {bulkAsk &&
+        inDocument(
+          bulkAsk.doc,
+          <BulkCloseDialog
+            // a fresh dialog per ask: what it read belongs to those worktrees
+            key={bulkAsk.seq}
+            question={bulkAsk.question}
+            offers={bulkAsk.offers}
+            load={async (offer, live) =>
+              (await closeWorktreeRef.current?.load(offer.projectId, offer.folder, live)) ?? { check: null, dry: null }
+            }
+            onCancel={() => setBulkAsk(null)}
+            onConfirm={(ticked) => {
+              const { close } = bulkAsk;
+              setBulkAsk(null);
+              // asked again NOW, for the dialog's reason: a session started in
+              // one of those worktrees meanwhile takes it off the list, so the
+              // removal never closes a session nobody was asked about. Read
+              // against what was open BEFORE the close, of the cards the close
+              // really closed (one gone or pinned meanwhile is not among them).
+              const { sessions, projects } = sessionStore.getState();
+              const closed = close();
+              const still = new Set(
+                closeWorktreeOffers(closed, sessions, projects).map((o) => pathKey(o.folder))
+              );
+              const remove = ticked
+                .filter((o) => still.has(pathKey(o.folder)))
+                .map((o) => ({ projectId: o.projectId, folder: o.folder }));
+              if (remove.length > 0) closeWorktreeRef.current?.removeMany(remove, closed);
             }}
           />
         )}

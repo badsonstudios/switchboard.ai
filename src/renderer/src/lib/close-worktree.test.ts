@@ -1,7 +1,7 @@
 // Is this the last session in a project worktree (issue 1728), and what stands
 // in the way of removing it from the close question.
 import { describe, it, expect } from 'vitest';
-import { closeKeepsBranch, closeWorktreeOffer, removeBlock } from './close-worktree';
+import { closeKeepsBranch, closeWorktreeOffer, closeWorktreeOffers, removeBlock } from './close-worktree';
 import type { RailProject, RailSession } from '../model/types';
 import type { RemoveCheck, WorktreeInfo } from '../../../shared/projects';
 
@@ -80,6 +80,59 @@ describe('closeWorktreeOffer', () => {
   it('trusts git’s toplevel (autoKey) over the folder string, as the card places it', () => {
     const short = s('a', 'C:/RUNNER~1/feat', { autoKey: '/wt/feat' });
     expect(closeWorktreeOffer('a', [short], [project()])?.folder).toBe('/wt/feat');
+  });
+});
+
+// issue 1746: the bulk closes ask the same of a SET of cards
+describe('closeWorktreeOffers', () => {
+  const two: WorktreeInfo[] = [
+    ...wts,
+    { path: '/wt/other', primary: false, branch: 'other', head: 'f', detached: false },
+  ];
+  const p = (): RailProject => project(two);
+
+  it('offers every worktree the set leaves empty, once each, in the order given', () => {
+    const all = [s('a', '/wt/feat'), s('a2', '/wt/feat/src'), s('b', '/wt/other'), s('m', '/r')];
+    expect(closeWorktreeOffers(['a', 'b', 'a2', 'm'], all, [p()])).toEqual([
+      { projectId: 'p1', folder: '/wt/feat', branch: 'feat' },
+      { projectId: 'p1', folder: '/wt/other', branch: 'other' },
+    ]);
+  });
+
+  it('a session that survives the close (the one Close others keeps, a pinned one, another window) keeps its worktree off the list', () => {
+    const all = [s('a', '/wt/feat'), s('kept', '/wt/feat/docs'), s('b', '/wt/other')];
+    expect(closeWorktreeOffers(['a', 'b'], all, [p()]).map((o) => o.folder)).toEqual(['/wt/other']);
+  });
+
+  it('a survivor the CLI moved into the worktree keeps it too', () => {
+    const all = [s('a', '/wt/feat'), s('x', '/r', { workFolder: '/wt/feat' })];
+    expect(closeWorktreeOffers(['a'], all, [p()])).toEqual([]);
+  });
+
+  it('a CLOSING card the CLI moved into a worktree neither offers it nor keeps it', () => {
+    const all = [s('a', '/wt/feat'), s('x', '/r', { workFolder: '/wt/feat' })];
+    expect(closeWorktreeOffers(['a', 'x'], all, [p()]).map((o) => o.folder)).toEqual(['/wt/feat']);
+    expect(closeWorktreeOffers(['x'], [s('x', '/r', { workFolder: '/wt/other' })], [p()])).toEqual([]);
+  });
+
+  it('never the main folder or a plain folder', () => {
+    const all = [s('m', '/r/src'), s('plain', '/elsewhere', { repoKey: undefined }), s('o', '/other', { repoKey: '/other/.git' })];
+    expect(closeWorktreeOffers(['m', 'plain', 'o'], all, [p()])).toEqual([]);
+  });
+
+  it('nothing when git could not be read, or the worktree is already gone', () => {
+    expect(closeWorktreeOffers(['a'], [s('a', '/wt/feat')], [project(null)])).toEqual([]);
+    expect(closeWorktreeOffers(['g'], [s('g', '/wt/gone')], [p()])).toEqual([]);
+  });
+
+  it('unknown card ids are skipped, and an empty set offers nothing', () => {
+    expect(closeWorktreeOffers(['nope'], [s('a', '/wt/feat')], [p()])).toEqual([]);
+    expect(closeWorktreeOffers([], [s('a', '/wt/feat')], [p()])).toEqual([]);
+  });
+
+  it('the single close is the one-card case', () => {
+    const all = [s('a', '/wt/feat'), s('b', '/wt/other')];
+    expect(closeWorktreeOffer('a', all, [p()])).toEqual(closeWorktreeOffers(['a'], all, [p()])[0]);
   });
 });
 

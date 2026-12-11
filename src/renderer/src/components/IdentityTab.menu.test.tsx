@@ -23,7 +23,7 @@ let root: Root | null = null;
 /** dockview's own tab element, which the component is drawn inside */
 let dvTab: HTMLElement;
 let actions: SessionMenuActions & {
-  [K in Exclude<keyof Required<SessionMenuActions>, 'askToClose'>]: ReturnType<typeof vi.fn>;
+  [K in Exclude<keyof Required<SessionMenuActions>, 'askToClose' | 'askToCloseMany'>]: ReturnType<typeof vi.fn>;
 };
 
 const FOLDER = 'C:\\Projects\\acme';
@@ -273,6 +273,50 @@ describe('a session tab\'s menu (issue 1281)', () => {
     expect(close).not.toHaveBeenCalled(); // not until the answer
     answer?.();
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  // issue 1746: the bulk close asks the grid too, with the session tabs it would close
+  it('Close other tabs hands the grid the sessions it would close, and closes on its answer', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let answer: (() => readonly string[]) | undefined;
+    const askToCloseMany = vi.fn(
+      (_ids: readonly string[], _q: string, _w: Window | undefined, close: () => readonly string[]) => {
+        answer = close;
+      }
+    );
+    actions.askToCloseMany = askToCloseMany;
+    const other = panel('session-c2', { cardId: 'c2' });
+    const third = panel('session-c3', { cardId: 'c3' });
+    const doc = panel('doc-1');
+    const { close } = await mount({ id: 'session-c1', params: SESSION, others: [other, third, doc] });
+    await rightClick(dvTab.querySelector<HTMLElement>('.identity-tab')!);
+    await choose(i18next.t('tabMenu.closeOthers'));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(askToCloseMany).toHaveBeenCalledTimes(1);
+    expect(askToCloseMany.mock.calls[0]?.[0]).toEqual(['c2', 'c3']);
+    expect(askToCloseMany.mock.calls[0]?.[1]).toBe(
+      i18next.t('tabMenu.closeOthersConfirm', { count: 3, sessions: 2 })
+    );
+    expect(other.api.close).not.toHaveBeenCalled(); // not until the answer
+    // the answer says which sessions it really closed: the removal reads that
+    expect(answer?.()).toEqual(['c2', 'c3']);
+    expect(other.api.close).toHaveBeenCalledTimes(1);
+    expect(third.api.close).toHaveBeenCalledTimes(1);
+    expect(doc.api.close).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled(); // never this one
+  });
+
+  it('Close other tabs with only documents beside it asks nobody', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const askToCloseMany = vi.fn();
+    actions.askToCloseMany = askToCloseMany;
+    const doc = panel('doc-1');
+    await mount({ id: 'session-c1', params: SESSION, others: [doc] });
+    await rightClick(dvTab.querySelector<HTMLElement>('.identity-tab')!);
+    await choose(i18next.t('tabMenu.closeOthers'));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(askToCloseMany).not.toHaveBeenCalled();
+    expect(doc.api.close).toHaveBeenCalledTimes(1);
   });
 });
 
