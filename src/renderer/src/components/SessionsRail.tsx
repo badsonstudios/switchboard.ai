@@ -68,6 +68,7 @@ import { useTranslation } from 'react-i18next';
 import { RailGroup, RailProject, RailSession } from '../model/types';
 import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
 import { autoGroupDrop, autoGroupName, isProjectMember, railOrder } from '../lib/groups';
+import { jumpToAgentSoon } from '../lib/prompt-port';
 import {
   LOOSE_BUCKET,
   ManualOrder,
@@ -396,6 +397,18 @@ export function SessionsRail(props: {
   const [collapsed, setCollapsed] = React.useState<Set<string>>(
     () => new Set(uiGet<string[]>('railCollapsed', []))
   );
+  // A worker row in a project card (#1776): open the session that started the
+  // worker, then go to that worker's messages in its conversation. The jump
+  // waits for the conversation to be on screen; a second click replaces it.
+  const cancelWorkerJump = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => {
+    return () => cancelWorkerJump.current?.();
+  }, []);
+  const openWorker = (cardId: string, workerId: string): void => {
+    cancelWorkerJump.current?.();
+    props.onFocus(cardId);
+    cancelWorkerJump.current = jumpToAgentSoon(props.sessions.find((x) => x.id === cardId)?.liveId, workerId);
+  };
   // #1202: the approval cue for a CLOSED group's header (the rows have their own)
   const approvalOf = useApprovalLookup(
     collapsed.size > 0 && waitingOnApproval(props.sessions, props.needing).length > 0
@@ -2479,6 +2492,7 @@ export function SessionsRail(props: {
                 onToggleSection={(path) => toggleCollapsed(worktreeFoldKey(op.id, path))}
                 onFoldSections={(fold) => foldMany(sectionKeysOf(op), fold)}
                 approvalOf={approvalOf}
+                onOpenWorker={openWorker}
                 needing={props.needing}
                 palette={props.palette}
                 onNewSessionIn={actions.newSessionIn}

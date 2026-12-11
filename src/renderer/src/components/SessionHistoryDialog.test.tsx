@@ -700,6 +700,7 @@ describe('two kinds of history behind one button (#1237)', () => {
     jump = vi.fn<(seq: number) => boolean>(() => true);
     recall = vi.fn<(text: string) => void>();
     release = registerPromptPort('s1', {
+      jumpToAgent: () => false,
       prompts: () => PROMPTS,
       truncated: () => false,
       jump,

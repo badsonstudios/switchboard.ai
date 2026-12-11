@@ -27,6 +27,7 @@ import { dismissWaiting, isDismissClick } from '../lib/seen';
 import { tint } from '../lib/tint';
 import { AiBadge, useAiName } from './AiBadge';
 import { useSessionNote } from '../lib/session-notes';
+import { WorkerRollup } from './WorkerRow';
 import { DEFAULT_TASK_LABEL_SIZE, LABEL_LINES } from '../../../shared/task-label-size';
 
 /**
@@ -593,6 +594,8 @@ export function SessionRow(props: {
             >
               {s.taskLabel ?? '—'}
             </span>
+            {/* the workers this session started (#1776): nothing for none */}
+            <WorkerRollup cardId={s.id} />
           </button>
           {/* §5.8's pin (E9-09), on the row itself. AFTER the name block and
               not before it: a marker in front of the title would indent the

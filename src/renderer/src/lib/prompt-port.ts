@@ -21,6 +21,12 @@ export interface PromptPort {
   truncated(): boolean;
   /** scroll the conversation to this prompt; false when it is no longer loaded */
   jump(seq: number): boolean;
+  /**
+   * Scroll the conversation to a subagent's latest run of messages (#1776: a
+   * worker row in the project card opens its orchestrator here). False when
+   * none of that agent's messages is loaded.
+   */
+  jumpToAgent(agentId: string): boolean;
   /** put this text back in the prompt box, keeping what is typed there */
   recall(text: string): void;
 }
@@ -34,6 +40,32 @@ export function registerPromptPort(sessionId: string, port: PromptPort): () => v
     // only if it is still OURS: a second view of the same session that
     // mounted after this one has replaced it, and is the live one
     if (ports.get(sessionId) === port) ports.delete(sessionId);
+  };
+}
+
+/** How long a just-opened conversation gets to mount and load before a jump gives up. */
+const AGENT_JUMP_TRIES = 12;
+const AGENT_JUMP_EVERY_MS = 120;
+
+/**
+ * Go to a subagent's messages in a session's conversation (#1776), allowing
+ * for the conversation not being on screen yet: the caller has just selected
+ * the session, and its view mounts and loads a beat later. Gives up quietly:
+ * a worker that has said nothing yet has no messages to go to, and the
+ * session is open either way. Returns the function that cancels the wait.
+ */
+export function jumpToAgentSoon(sessionId: string | undefined, agentId: string): () => void {
+  let left = AGENT_JUMP_TRIES;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const attempt = (): void => {
+    timer = null;
+    if (promptPortFor(sessionId)?.jumpToAgent(agentId)) return;
+    left -= 1;
+    if (left > 0) timer = setTimeout(attempt, AGENT_JUMP_EVERY_MS);
+  };
+  if (sessionId) attempt();
+  return () => {
+    if (timer) clearTimeout(timer);
   };
 }
 

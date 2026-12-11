@@ -1334,6 +1334,15 @@ export function FeedView(props: {
       // may be prompts further back than the list can show
       truncated: () => blocksRef.current.length >= FEED_VIEW_CAP,
       jump: (seq) => goToPromptNow.current(seq),
+      // the HEAD of the agent's latest run, so its caption is what you land on
+      jumpToAgent: (agentId) => {
+        const list = blocksRef.current;
+        let i = list.length - 1;
+        while (i >= 0 && list[i].agentId !== agentId) i -= 1;
+        if (i < 0) return false;
+        while (i > 0 && list[i - 1].agentId === agentId) i -= 1;
+        return goToPromptNow.current(list[i].seq);
+      },
       recall: (text) => recall.current?.(text),
     });
     return release;

@@ -564,6 +564,7 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:currentMode': 'sessions.read',
   // Pure app-side state: what each session has running in the background (#1752)
   'sessions:backgroundTasks': 'sessions.read',
+  'sessions:workersAll': 'sessions.read',
   // Pure app-side state: the AI's suggested next prompt for a session (#1635)
   'sessions:currentPromptSuggestion': 'sessions.read',
   // the window says the user typed, took or dismissed it (#1635). Changes no
@@ -813,6 +814,7 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:mode': 'sessions.read',
   // a card's background-task list moved (#1752) — carries the new list
   'sessions:background': 'sessions.read',
+  'sessions:workers': 'sessions.read',
   // a session's suggested next prompt appeared or went (#1635)
   'sessions:promptSuggestion': 'sessions.read',
   // a card's Remote Control changed (#1782) — on, connecting, off, or failed

@@ -366,6 +366,40 @@
       }
     }
   },
+  "workers": {
+    "state": {
+      "working": "working",
+      "done": "done",
+      "failed": "failed",
+      "stopped": "stopped",
+      "unknown": "unknown"
+    },
+    "glyph": {
+      "working": "⟳",
+      "done": "✓",
+      "failed": "✕",
+      "stopped": "✕",
+      "unknown": "?"
+    },
+    "hint": {
+      "working": "A worker {session} started. It is working now. Click to see its messages.",
+      "done": "A worker {session} started. It finished. Click to see its messages.",
+      "failed": "A worker {session} started. It could not finish. Click to see its messages.",
+      "stopped": "A worker {session} started. It was stopped before it finished. Click to see its messages.",
+      "unknown": "A worker {session} started. Switchboard lost track of it and cannot tell if it is still running. Click to see its messages."
+    },
+    "count": {
+      "working": "{n} working",
+      "done": "{n} done",
+      "failed": "{n} failed",
+      "stopped": "{n} stopped",
+      "unknown": "{n} unknown"
+    },
+    "elapsed": " · {elapsed}",
+    "of": "worker of {session}",
+    "rollup": "{n, plural, one {# worker:} other {# workers:}}",
+    "rowLabel": "Worker: {description}. {state}, {elapsed}. Started by {session}. Opens its messages."
+  },
   "projects": {
     "section": "Projects",
     "open": "+ project",
