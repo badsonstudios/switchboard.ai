@@ -78,6 +78,17 @@ describe('placeWorker (#1776)', () => {
     expect(placeWorker('work in C:\\wt\\docs', 't1', plain)).toBe(plain[1].path);
   });
 
+  it("places by the folder's name when the path is spelled another way (Windows short names, ../)", () => {
+    const long: PlaceCandidate[] = [
+      { path: 'C:\\r', branch: 'main', primary: true },
+      { path: 'C:\\Users\\runneradmin\\AppData\\Local\\Temp\\e2e\\orch-wt-alpha', branch: 'feat/alpha' },
+      { path: 'C:\\Users\\runneradmin\\AppData\\Local\\Temp\\e2e\\orch-wt-beta', branch: 'feat/beta' },
+    ];
+    const short = 'Work ONLY in the folder C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\e2e\\orch-wt-beta. Do the ticket.';
+    expect(locateWorker(short, 't1', long)).toEqual({ path: long[2].path, sure: false });
+    expect(placeWorker('cd ../orch-wt-alpha && git status', 't1', long)).toBe(long[1].path);
+  });
+
   it('never answers a candidate the caller marked as where the orchestrator is', () => {
     const own: PlaceCandidate[] = [
       { path: 'C:\\r', branch: 'main', primary: true },

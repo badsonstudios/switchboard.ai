@@ -92,7 +92,7 @@ function normalise(text: string): string {
  * not followed by a character that would make it part of a longer one
  * (`wt-1` inside `wt-10`, `feature/a` inside `feature/ab`). `before` says what
  * may NOT stand in front; a path may follow any character, a bare name may not
- * follow a name character or a slash.
+ * follow a name character.
  */
 function findWhole(hay: string, needle: string, before: RegExp | null): number {
   if (needle === '') return -1;
@@ -177,7 +177,13 @@ export function locateWorker(
   }, null);
   if (byPath) return { path: byPath, sure: true };
 
-  const nameBefore = /[a-z0-9._/-]/;
+  // A slash MAY stand in front of a bare name: the same folder is often
+  // written by a path git does not list it under (Windows' short `RUNNER~1`
+  // spelling of a long folder name, a junction, a mapped drive, `../orch-2`),
+  // and a path that ENDS in the worktree's folder name is that worktree far
+  // more often than not. Found on the Windows CI runner, whose temp folder is
+  // handed out in the short spelling.
+  const nameBefore = /[a-z0-9._-]/;
   const byBranch = best((c) => (c.branch && nameLike(c.branch) ? [c.branch.toLowerCase()] : []), nameBefore);
   if (byBranch) return { path: byBranch, sure: false };
 
