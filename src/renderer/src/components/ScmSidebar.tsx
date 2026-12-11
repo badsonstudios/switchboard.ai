@@ -648,7 +648,7 @@ export function ScmSidebar(props: {
             style={{
               flex: 1,
               minInlineSize: 0,
-              background: 'var(--input-bg, var(--card-bg))',
+              background: 'var(--card-bg)',
               color: 'var(--text)',
               border: '1px solid var(--control-edge)',
               borderRadius: 4,
@@ -1522,7 +1522,7 @@ function CommitBox(props: {
         style={{
           inlineSize: '100%',
           resize: 'vertical',
-          background: 'var(--input-bg, var(--card-bg))',
+          background: 'var(--card-bg)',
           color: 'var(--text)',
           border: '1px solid var(--control-edge)',
           borderRadius: 4,

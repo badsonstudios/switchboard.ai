@@ -654,4 +654,79 @@ test.describe('sessions rail', () => {
       .poll(async () => Math.round((await rail(a.window).boundingBox())!.width))
       .toBe(380);
   });
+
+  // Issue 1761: with the three "+" buttons and the list's ⋯ on one line,
+  // "SESSIONS · N" read "SESSI…" at the default width, and at the narrowest
+  // the "+" buttons ran 2 px past the list's edge. Measured child by child: a
+  // flex row's own scrollWidth hides how much room its children have left,
+  // and Linux CI draws text about 5% wider than this desktop does.
+  test('the list header keeps its name whole and every button inside the list', async () => {
+    a = await launchApp();
+    const w = a.window;
+    await expect(w.locator('[data-rail-list-menu]')).toBeVisible({ timeout: 25_000 });
+
+    const measure = () =>
+      w.evaluate(() => {
+        const header = document.querySelector('[data-rail-header]') as HTMLElement;
+        const label = header.querySelector('[data-rail-eyebrow]') as HTMLElement;
+        const line = label.parentElement as HTMLElement;
+        const menu = header.querySelector('[data-rail-list-menu]') as HTMLElement;
+        const cs = getComputedStyle(header);
+        const box = header.getBoundingClientRect();
+        // the content box: inside the padding, where nothing should reach past
+        const start = box.left + parseFloat(cs.paddingLeft);
+        const end = box.right - parseFloat(cs.paddingRight);
+        // the words themselves, not the span that may have been squeezed
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const words = range.getBoundingClientRect().width;
+        const gap = parseFloat(getComputedStyle(line).columnGap) || 0;
+        return {
+          nav: Math.round(document.querySelector('nav')!.getBoundingClientRect().width),
+          text: label.textContent ?? '',
+          words,
+          room: line.clientWidth - menu.getBoundingClientRect().width - gap,
+          labelScroll: label.scrollWidth,
+          labelClient: label.clientWidth,
+          buttons: Array.from(header.querySelectorAll('button')).map((b) => {
+            const r = b.getBoundingClientRect();
+            return {
+              name: b.textContent ?? '',
+              left: r.left - start,
+              right: end - r.right,
+              height: r.height,
+            };
+          }),
+        };
+      });
+
+    const check = (m: Awaited<ReturnType<typeof measure>>): void => {
+      expect(m.text).toMatch(/^Sessions · \d+$/);
+      expect(m.labelScroll, `"${m.text}" is cut at ${m.nav} px`).toBeLessThanOrEqual(m.labelClient);
+      // headroom: two more digits and Linux's wider glyphs still fit
+      expect(m.words * 1.05 + 2 * (m.words / m.text.length), `room for "${m.text}" at ${m.nav} px`).toBeLessThan(m.room);
+      expect(m.buttons.length).toBe(4); // + group, + project, + session, ⋯
+      for (const b of m.buttons) {
+        expect(b.left, `${b.name} past the start at ${m.nav} px`).toBeGreaterThanOrEqual(-0.5);
+        expect(b.right, `${b.name} past the end at ${m.nav} px`).toBeGreaterThanOrEqual(-0.5);
+        // one line of words, never folded onto two
+        expect(b.height, `${b.name} wrapped at ${m.nav} px`).toBeLessThan(30);
+      }
+    };
+
+    // the default width, as shipped
+    const atDefault = await measure();
+    expect(atDefault.nav).toBe(286);
+    check(atDefault);
+
+    // and the narrowest the list can be dragged to
+    const handle = w.getByTitle('Drag to resize the rail');
+    const hb = (await handle.boundingBox())!;
+    await w.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+    await w.mouse.down();
+    await w.mouse.move(20, hb.y + hb.height / 2, { steps: 10 });
+    await w.mouse.up();
+    await expect.poll(async () => (await measure()).nav).toBe(200);
+    check(await measure());
+  });
 });

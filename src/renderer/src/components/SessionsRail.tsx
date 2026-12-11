@@ -2232,122 +2232,46 @@ export function SessionsRail(props: {
         borderInlineEnd: '1px solid var(--border)',
       }}
     >
+      {/* The header is two lines (issue 1761): the list's name with its ⋯ on
+          the first, the "+" buttons on the second. On one line the three "+"
+          buttons and the ⋯ left "SESSIONS · N" about 40px at the default
+          width, and it read "SESSI…". The name and the menu that acts on the
+          whole list belong together, the way a card's name and its ⋯ do. */}
       <div
+        data-rail-header
         style={{
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '11px 13px 9px',
+          flexDirection: 'column',
+          gap: 6,
+          padding: '8px 13px',
           flexShrink: 0,
           background: 'var(--rail-card)',
           borderBlockEnd: '1px solid var(--border)',
         }}
       >
-        <span
-          style={{
-            fontFamily: 'var(--font-mono)',
-            fontWeight: 600,
-            fontSize: 9,
-            letterSpacing: 1.4,
-            textTransform: 'uppercase',
-            color: 'var(--muted)',
-            minInlineSize: 0,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {t('rail.eyebrow', { count: props.sessions.length })}
-        </span>
-        {/* "+ group", then "+ session": the same two, in the same order, as
-            on the strip across the top — one habit for both placements. */}
-        {/* never squeezed and never wrapped: at the list's narrowest it is
-            the "SESSIONS · N" beside them that gives way, with an ellipsis.
-            A count is a nicety; a button whose label has folded onto two
-            lines is a broken-looking header. */}
-        {/* The ⋯ (issue 1725) is the one thing here allowed to wrap. The
-            buttons never shrink, but they are never wider than the header
-            either: at the list's narrowest, with "+ project" there too, the
-            four do not fit on one line, and the ⋯ drops under the "+" buttons
-            rather than off the side of the list. */}
-        <span
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            // "safe": if the "+" buttons alone are wider than the header, the
-            // overflow goes off the end into its padding, as it always did,
-            // and never off the start edge
-            justifyContent: 'safe flex-end',
-            gap: 6,
-            flexShrink: 0,
-            maxInlineSize: '100%',
-          }}
-        >
-          <span style={{ display: 'flex', gap: 6 }}>
-            <button
-              className="rail-add-group"
-              onClick={() => props.onCreateGroup(t('rail.newGroup'))}
-              title={t('rail.addGroupHint')}
-              style={{
-                fontFamily: 'var(--font-ui)',
-                fontSize: 10.5,
-                color: 'var(--muted)',
-                background: 'transparent',
-                border: '1px solid var(--control-edge)',
-                borderRadius: 5,
-                padding: '2px 8px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {t('rail.addGroup')}
-            </button>
-            {props.projectActions && (
-              <button
-                className="rail-add-group"
-                data-rail-open-project
-                onClick={props.projectActions.open}
-                title={t('projects.openHint')}
-                style={{
-                  fontFamily: 'var(--font-ui)',
-                  fontSize: 10.5,
-                  color: 'var(--muted)',
-                  background: 'transparent',
-                  border: '1px solid var(--control-edge)',
-                  borderRadius: 5,
-                  padding: '2px 8px',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {t('projects.open')}
-              </button>
-            )}
-            {props.onNewSession && (
-              <button
-                className="rail-add-group"
-                data-rail-add-session
-                onClick={props.onNewSession}
-                title={t('rail.addSessionHint')}
-                style={{
-                  fontFamily: 'var(--font-ui)',
-                  fontSize: 10.5,
-                  color: 'var(--muted)',
-                  background: 'transparent',
-                  border: '1px solid var(--control-edge)',
-                  borderRadius: 5,
-                  padding: '2px 8px',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {t('rail.addSession')}
-              </button>
-            )}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span
+            data-rail-eyebrow
+            style={{
+              fontFamily: 'var(--font-mono)',
+              fontWeight: 600,
+              fontSize: 9,
+              letterSpacing: 1.4,
+              textTransform: 'uppercase',
+              color: 'var(--muted)',
+              // the line is the name's own now, so this ellipsis is a last
+              // resort that no width the list can be dragged to reaches
+              minInlineSize: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {t('rail.eyebrow', { count: props.sessions.length })}
           </span>
           {/* the list's own ⋯ (issue 1725): fold or open many cards at once.
-              Beside the "+" buttons, not among them: those are the strip's
-              set, in the strip's order. */}
+              Not among the "+" buttons: those are the strip's set, in the
+              strip's order. */}
           <button
             ref={listMenuButton}
             className="rail-add-group"
@@ -2370,11 +2294,85 @@ export function SessionsRail(props: {
               padding: '2px 6px',
               cursor: 'pointer',
               whiteSpace: 'nowrap',
+              flexShrink: 0,
             }}
           >
             {t('rail.listMenuIcon')}
           </button>
-        </span>
+        </div>
+        {/* "+ group", then "+ session": the same two, in the same order, as
+            on the strip across the top — one habit for both placements. */}
+        {/* Never squeezed: a button whose label has folded onto two lines is
+            a broken-looking header. At the list's narrowest the three are
+            wider than the line, so the last one wraps onto a line of its own
+            rather than running off the side of the list (issue 1761). */}
+        <div
+          data-rail-add-buttons
+          // "safe": a button wider than its whole line (a long translation)
+          // overflows off the end, where it can still be reached, never the start
+          style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'safe flex-end', gap: 6 }}
+        >
+          <button
+            className="rail-add-group"
+            onClick={() => props.onCreateGroup(t('rail.newGroup'))}
+            title={t('rail.addGroupHint')}
+            style={{
+              fontFamily: 'var(--font-ui)',
+              fontSize: 10.5,
+              color: 'var(--muted)',
+              background: 'transparent',
+              border: '1px solid var(--control-edge)',
+              borderRadius: 5,
+              padding: '2px 8px',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {t('rail.addGroup')}
+          </button>
+          {props.projectActions && (
+            <button
+              className="rail-add-group"
+              data-rail-open-project
+              onClick={props.projectActions.open}
+              title={t('projects.openHint')}
+              style={{
+                fontFamily: 'var(--font-ui)',
+                fontSize: 10.5,
+                color: 'var(--muted)',
+                background: 'transparent',
+                border: '1px solid var(--control-edge)',
+                borderRadius: 5,
+                padding: '2px 8px',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {t('projects.open')}
+            </button>
+          )}
+          {props.onNewSession && (
+            <button
+              className="rail-add-group"
+              data-rail-add-session
+              onClick={props.onNewSession}
+              title={t('rail.addSessionHint')}
+              style={{
+                fontFamily: 'var(--font-ui)',
+                fontSize: 10.5,
+                color: 'var(--muted)',
+                background: 'transparent',
+                border: '1px solid var(--control-edge)',
+                borderRadius: 5,
+                padding: '2px 8px',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {t('rail.addSession')}
+            </button>
+          )}
+        </div>
       </div>
 
       <div

@@ -170,6 +170,9 @@ describe('who paints with the "needs you" colours', () => {
     // the count of sessions needing you, on the app's taskbar icon (#1605)
     'lib/app-badge.ts',
     'components/SessionsRail.tsx',
+    // a project card's "N need you", on its header and on a folded worktree
+    // (issue 1761: it asked for a token that did not exist and drew grey)
+    'components/ProjectCard.tsx',
     'components/SessionsStrip.tsx',
     'extensibility/status-bar-items.tsx',
     'theme/tokens.css',

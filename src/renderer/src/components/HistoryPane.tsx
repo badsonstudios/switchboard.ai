@@ -607,7 +607,7 @@ export function HistoryPane(props: {
             flex: '1 1 160px',
             minInlineSize: 100,
             maxInlineSize: 260,
-            background: 'var(--input-bg, var(--card-bg))',
+            background: 'var(--card-bg)',
             color: 'var(--text)',
             border: '1px solid var(--control-edge)',
             borderRadius: 4,
