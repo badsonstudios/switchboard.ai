@@ -306,6 +306,24 @@ popped-out window, and are remembered when you restart. The list is the same
 in every project. Deleting them all is allowed: the button's list then only
 offers **Edit phrases…**.
 
+## Suggest my next prompt
+
+**Settings ▸ Sessions ▸ Suggest my next prompt** turns Claude Code's suggested
+next prompt on or off (see
+[The suggested next prompt](03-session-view.md#the-suggested-next-prompt)). It
+is on to start with.
+
+- **It costs a little of your plan.** Each suggestion is one extra short
+  request Claude Code makes after a reply, counted like any other. Claude Code
+  skips it on its own when you are close to your limit.
+- **Switching it off** takes away any suggestion showing now, in every session,
+  and no new one shows. A session that was already open may still ask Claude
+  for suggestions in the background until it is restarted; restart it to stop
+  that too. Sessions you start afterwards do not ask at all.
+- **Switching it on** applies to sessions you start or restart afterwards.
+- If your Claude Code settings already say `"promptSuggestionEnabled": false`,
+  no session asks, whatever this box says.
+
 ## Group style
 
 **Settings ▸ Appearance ▸ Group style.** Nine looks for the groups in the

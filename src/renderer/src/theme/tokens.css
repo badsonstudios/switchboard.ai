@@ -683,6 +683,13 @@ button[data-dismiss-waiting]:focus-visible {
   overflow-y: auto;
 }
 
+/* THE AI'S SUGGESTED NEXT PROMPT (#1635) is the box's placeholder while it
+ * shows. Italic is what tells it from the ordinary "Message <name>…": same
+ * dimmed placeholder ink, so no new colour and no contrast promise to keep. */
+.composer-box[data-prompt-suggestion]::placeholder {
+  font-style: italic;
+}
+
 /* THE COMPOSER'S OPTIONS ROW — one treatment for all four controls (#1009).
  *
  * Autonomy, model, Compact and Clear are the same kind of thing: a small

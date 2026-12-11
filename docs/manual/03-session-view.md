@@ -907,6 +907,37 @@ it. Each session keeps its own; sending clears it. If you empty the box, nothing
 is kept, and a draft is forgotten when you close the session for good. A session
 you left suspended gets its draft back when it resumes.
 
+### The suggested next prompt
+
+After a reply, a Claude Code session may guess what you will ask next — "run
+the tests", say, after it has written some code. While the box is empty, that
+guess shows **dimmed and in italics** where **Message …** usually is. It is
+only a suggestion: nothing is sent unless you take it and send it yourself.
+
+- **Tab** or **→** puts it in the box, with the cursor at the end, so you can
+  change it before you press Enter.
+- **Typing anything else** replaces it. It does not come back if you then empty
+  the box.
+- **Esc** dismisses it.
+- **Enter on the empty box sends nothing**, as before. A suggestion never goes
+  by accident.
+- Tab is only taken while a suggestion is showing. With none, Tab moves on to
+  the next control as usual, and **Shift+Tab** always goes back. The `/` and
+  `@` lists keep their own Tab, because they only open once you have typed.
+- It goes away when you send, when the session starts working, and when it
+  restarts. Each session has its own; one session's guess never shows in
+  another session's box.
+- A screen reader hears the suggestion, and the keys, when you reach the box.
+
+Claude Code does not suggest something after every reply. It skips the first
+reply of a conversation, and other times when it has nothing useful to say.
+Codex sessions and other AIs show no suggestions.
+
+**Each suggestion costs a little of your plan.** Claude Code makes one extra,
+short request to Claude to write it, counted like any other. It skips that on
+its own when you are close to your limit. To switch suggestions off, see
+[Suggest my next prompt](10-settings.md#suggest-my-next-prompt).
+
 **Files you attached are kept too, with one limit.** Any chips above the box
 come back with the words for as long as switchboard.ai is running — moving
 between tabs, popping the card out, docking it back. They do **not** survive

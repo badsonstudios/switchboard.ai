@@ -805,6 +805,22 @@ const api = {
     currentMode: (sessionId: string): Promise<AutonomyMode | null> =>
       ipcRenderer.invoke('sessions:currentMode', sessionId),
     /**
+     * The AI's suggested next prompt for this live session (#1635), or
+     * `null`. The pull a composer makes when it mounts; `onPromptSuggestion`
+     * keeps it current.
+     */
+    currentPromptSuggestion: (sessionId: string): Promise<string | null> =>
+      ipcRenderer.invoke('sessions:currentPromptSuggestion', sessionId),
+    /** The user typed, took or dismissed the suggestion (#1635): it is gone for every surface. */
+    dismissPromptSuggestion: (sessionId: string): Promise<boolean> =>
+      ipcRenderer.invoke('sessions:dismissPromptSuggestion', sessionId),
+    /** A session's suggested next prompt appeared, changed, or went (`text: null`) (#1635). */
+    onPromptSuggestion: (cb: (e: { sessionId: string; text: string | null }) => void): (() => void) => {
+      const h = (_e: unknown, m: { sessionId: string; text: string | null }) => cb(m);
+      ipcRenderer.on('sessions:promptSuggestion', h);
+      return () => ipcRenderer.removeListener('sessions:promptSuggestion', h);
+    },
+    /**
      * Which controls this live session's AI has, and its name (E40 item 04,
      * #1287): a control not in `has` is greyed out with "Not available with
      * <ai>". `null` for a session main does not hold — grey nothing out.
@@ -1253,6 +1269,10 @@ const api = {
     /** Automatic waiting notes on/off (#1544 part 4). Resolves what main now holds. */
     getWaitingNotes: (): Promise<boolean> => ipcRenderer.invoke('settings:getWaitingNotes'),
     setWaitingNotes: (on: boolean): Promise<boolean> => ipcRenderer.invoke('settings:setWaitingNotes', on),
+    /** "Suggest my next prompt" on/off (#1635). Resolves what main now holds. */
+    getPromptSuggestions: (): Promise<boolean> => ipcRenderer.invoke('settings:getPromptSuggestions'),
+    setPromptSuggestions: (on: boolean): Promise<boolean> =>
+      ipcRenderer.invoke('settings:setPromptSuggestions', on),
     setAiLabels: (on: boolean): Promise<boolean> =>
       ipcRenderer.invoke('settings:setAiLabels', on),
     /**

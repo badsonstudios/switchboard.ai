@@ -373,6 +373,13 @@ export class FakeStreamProtocol {
    */
   private contextPercent = 4;
 
+  /**
+   * The host asked for suggested next prompts (#1635): `initialize` carried
+   * `promptSuggestions: true`. Only then does `!suggest` send one, as only then
+   * does the real CLI.
+   */
+  private promptSuggestions = false;
+
   /** what `get_settings.applied.effort` says: `null` on a model with no
    *  levels, the model default (`medium`) with nothing set */
   private appliedEffort(): string | null {
@@ -725,6 +732,25 @@ export class FakeStreamProtocol {
       if (Number.isFinite(n)) this.contextPercent = Math.max(0, Math.min(100, Math.round(n)));
       this.emitAssistantText('context set');
       this.emitResult();
+      return;
+    }
+    // A turn the CLI follows with a suggested next prompt (#1635):
+    // `!suggest <text>`. The suggestion comes AFTER the turn's `result`, as
+    // measured (~1.2 s on 2.1.337, immediate here), and only if `initialize`
+    // asked for suggestions. `set_prompt_suggestions_paused` changes nothing,
+    // which is also what 2.1.337 measured (`spike/findings/1635-…`).
+    if (text.startsWith('!suggest ')) {
+      this.emitAssistantText('suggested');
+      this.emitResult();
+      const suggestion = text.slice(9).trim();
+      if (this.promptSuggestions && suggestion) {
+        this.emit({
+          type: 'prompt_suggestion',
+          suggestion,
+          uuid: `fake-suggestion-${++this.requestSeq}`,
+          session_id: this.sessionId,
+        });
+      }
       return;
     }
     // Start a turn and never finish it. The only way to hold a session in
@@ -1471,6 +1497,33 @@ export class FakeStreamProtocol {
     // real proof is that `system:init.model` changes on the next turn, and only
     // the real CLI can produce that. See `docs/reference-implementations.md`
     // §1.2.2 for the captures.
+    // #1635: `initialize` is how the host asks for suggested next prompts,
+    // and the only field of it this fake models. The real answer is ~28 KB of
+    // commands, agents and account data that nothing here reads.
+    if (req?.subtype === 'initialize') {
+      this.promptSuggestions = (req as { promptSuggestions?: unknown }).promptSuggestions === true;
+      this.emit({
+        type: 'control_response',
+        response: { subtype: 'success', request_id: requestId, response: { commands: [], models: FAKE_MODELS } },
+      });
+      return;
+    }
+    // Acknowledged, strict boolean, and IGNORED: CLI 2.1.337 measured.
+    if (req?.subtype === 'set_prompt_suggestions_paused') {
+      const paused = (req as { paused?: unknown }).paused;
+      this.emit({
+        type: 'control_response',
+        response:
+          typeof paused === 'boolean'
+            ? { subtype: 'success', request_id: requestId }
+            : {
+                subtype: 'error',
+                request_id: requestId,
+                error: 'Invalid set_prompt_suggestions_paused: Invalid input: expected boolean',
+              },
+      });
+      return;
+    }
     if (req?.subtype === 'list_models') {
       this.emit({
         type: 'control_response',

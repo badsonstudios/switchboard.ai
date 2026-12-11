@@ -140,6 +140,21 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.148 — unreleased
 
+### Added
+
+- **Claude Code's guess at your next prompt, in the empty prompt box.** After
+  a reply, a Claude Code session may suggest what you will send next. It shows
+  dimmed where the box says **Message …**. Press **Tab** (or **→**) to put it
+  in the box, where you can change it before you send. Typing anything else
+  replaces it, and **Esc** dismisses it. Enter on the empty box still sends
+  nothing, so a suggestion never goes by accident. It goes away when you send,
+  when the session starts working, and when it restarts. Each session has its
+  own, so one session's guess never shows in another's box. Each suggestion is
+  one extra short request to Claude, counted toward your plan like any other.
+  Switch it off in **Settings ▸ Sessions ▸ Suggest my next prompt**. A Claude
+  Code setting of `promptSuggestionEnabled: false` also keeps it off. Codex
+  sessions and other AIs show none.
+
 ### Fixed
 
 - **Two new worktrees in the same project can be started at the same time.**

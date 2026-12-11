@@ -1551,6 +1551,9 @@
     "composerLabel": "Message {name} — Enter to send, Shift+Enter for a new line",
     "composerPlaceholderUnnamed": "Message this session…",
     "composerLabelUnnamed": "Message this session — Enter to send, Shift+Enter for a new line",
+    "suggestion": {
+      "hint": "Suggested next prompt: {text}. Press Tab to use it, or Escape to dismiss it."
+    },
     "clear": "Clear",
     "compact": "Compact",
     "clearConfirmShort": "Clear conversation?",
@@ -2503,6 +2506,11 @@
     "outlinesNote": "A thick outline in the group's colour, and a thin grey outline on each session.",
     "heading": "Heading bar, indented sessions",
     "headingNote": "A heading with a coloured underline, over an indented panel of its sessions."
+  },
+  "promptSuggestions": {
+    "title": "Suggest my next prompt",
+    "toggle": "Show Claude Code's suggested next prompt in an empty prompt box",
+    "blurb": "After a reply, Claude Code guesses what you will ask next, and the guess shows as dimmed text in the empty prompt box: Tab takes it, typing replaces it. Each guess is one extra request Claude Code makes after each reply, on that session's model, and it counts toward your plan's usage (Claude Code skips it when you are close to your limit). A change applies to sessions you start or restart afterwards. Switched off, open sessions stop showing suggestions at once, but may keep asking for them until they restart."
   },
   "notePlacement": {
     "title": "Session notes",

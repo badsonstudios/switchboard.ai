@@ -44,6 +44,7 @@ import { clipCodeUnits } from '../../shared/clip-text';
 import type { CliCommand } from '../../shared/slash-commands';
 import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/background-tasks';
 import { autonomyFromPermissionMode } from './claude-modes';
+import { readPromptSuggestion } from './claude-prompt-suggestions';
 import type { EventCapability } from '../extensibility/contributions';
 import type {
   ChunkKind,
@@ -525,6 +526,14 @@ export function translateClaudeFrame(
     case 'control_cancel_request':
       // The CLI took a `can_use_tool` back before anyone answered it.
       return [{ type: 'permission-withdrawn', requestId: asDisplayString(m.request_id) }];
+
+    case 'prompt_suggestion': {
+      // The CLI's guess at the next prompt (#1635), ~1.2 s after `result` —
+      // `claude-prompt-suggestions.ts`. Not activity: it moves no status.
+      const text = readPromptSuggestion(m);
+      if (!text) skipped?.('prompt suggestion ignored: no text', { got: kind(m.suggestion) });
+      return text ? [{ type: 'prompt-suggestion', text }] : [];
+    }
 
     default:
       return UNDERSTOOD_SILENT.has(type) ? [] : null;

@@ -49,6 +49,11 @@ import {
   withLevel,
 } from './claude-effort';
 import { getContextUsageRequest, readContextUsage } from './claude-context-usage';
+import {
+  promptSuggestionsInitRequest,
+  promptSuggestionsPausedRequest,
+  userTurnedSuggestionsOff,
+} from './claude-prompt-suggestions';
 
 /**
  * The frame that answers a `can_use_tool`. The decision IS the payload —
@@ -61,8 +66,12 @@ export function claudePermissionAnswer(requestId: string, decision: PermissionDe
 }
 
 /** One Claude session's controls. Exported for tests; the app reaches it
- *  through `claudeControls`. */
-export function createClaudeControls(session: ControlSession): SessionControls {
+ *  through `claudeControls`. `suggestionsOff` is injectable for tests; the
+ *  app reads the user's `~/.claude/settings.json`. */
+export function createClaudeControls(
+  session: ControlSession,
+  suggestionsOff: () => boolean = userTurnedSuggestionsOff
+): SessionControls {
   const listeners = new Set<(sessionId: string, msg: Record<string, unknown>) => void>();
   const channel = new ControlChannel({
     send: (_sessionId, msg) => session.send(msg),
@@ -184,6 +193,19 @@ export function createClaudeControls(session: ControlSession): SessionControls {
           timeoutMs: MCP_AUTHENTICATE_TIMEOUT_MS,
         }),
       clearAuth: (serverName) => ask((requestId) => mcpClearAuthRequest(requestId, serverName)),
+    },
+
+    // The CLI's suggested next prompt (#1635, `claude-prompt-suggestions.ts`).
+    // `enable` is the `initialize` option, written at spawn so it reaches the
+    // CLI before the first prompt (measured: answered at t=0). Fire-and-forget,
+    // like `interrupt`: its ~28 KB answer correlates nothing and is dropped by
+    // the channel, and a refusal costs the feature, never the session (P6).
+    // Not asked at all when the user's own settings switched them off.
+    promptSuggestions: {
+      enable: () => !suggestionsOff() && session.send(promptSuggestionsInitRequest(randomUUID())),
+      // ⚠️ acknowledged but NOT honoured by CLI 2.1.337 (measured); the host
+      // stops showing them too, so this is for the build that honours it
+      pause: (paused) => ask((requestId) => promptSuggestionsPausedRequest(requestId, paused)),
     },
 
     // The `user` frame (P2-E18-06): attachments first, the text last, a fresh

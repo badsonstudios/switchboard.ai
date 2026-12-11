@@ -564,6 +564,11 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:currentMode': 'sessions.read',
   // Pure app-side state: what each session has running in the background (#1752)
   'sessions:backgroundTasks': 'sessions.read',
+  // Pure app-side state: the AI's suggested next prompt for a session (#1635)
+  'sessions:currentPromptSuggestion': 'sessions.read',
+  // the window says the user typed, took or dismissed it (#1635). Changes no
+  // session, only what main keeps for one, as the waiting note's × does.
+  'sessions:dismissPromptSuggestion': 'sessions.write',
   // Pure app-side state: which controls the session's AI declared, and its
   // name (E40 item 04, #1287). Nothing is asked of the session itself.
   'sessions:controls': 'sessions.read',
@@ -662,6 +667,9 @@ export const CHANNEL_CAPABILITIES = {
   // waiting notes on/off (#1544 part 4)
   'settings:getWaitingNotes': 'settings.read',
   'settings:setWaitingNotes': 'settings.write',
+  // "Suggest my next prompt" on/off (#1635)
+  'settings:getPromptSuggestions': 'settings.read',
+  'settings:setPromptSuggestions': 'settings.write',
   // How much task label is shown (#877) — a rendering preference; nothing on
   // this channel can start, reach or read a session.
   'settings:getTaskLabelSize': 'settings.read',
@@ -799,6 +807,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:mode': 'sessions.read',
   // a card's background-task list moved (#1752) — carries the new list
   'sessions:background': 'sessions.read',
+  // a session's suggested next prompt appeared or went (#1635)
+  'sessions:promptSuggestion': 'sessions.read',
   // how far the download/verify/install has got (E19-04). Same capability as
   // starting one: a window that may not install may not watch one either.
   'update:installStatus': 'update.install',

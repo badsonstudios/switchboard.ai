@@ -240,6 +240,19 @@ export interface BackgroundWorkEvent {
 }
 
 /**
+ * The engine's guess at the user's NEXT prompt (#1635; Claude's
+ * `prompt_suggestion`, sent after a turn's end when the host asked for them).
+ * The latest one replaces any before it; the host decides when it stops
+ * applying (`sessions/stream-suggestions.ts`). An engine that sends none
+ * simply never emits this.
+ */
+export interface PromptSuggestionEvent {
+  type: 'prompt-suggestion';
+  /** trimmed, non-empty, clipped by the translator */
+  text: string;
+}
+
+/**
  * The commands this engine offers right now, in full — a REPLACEMENT, not a
  * delta. `dropped` counts entries the translator could not read (logged by the
  * store, at debug).
@@ -370,7 +383,8 @@ export type EngineEvent =
   | SettingsEvent
   | CompactionEvent
   | UsageEvent
-  | WorkdirEvent;
+  | WorkdirEvent
+  | PromptSuggestionEvent;
 
 /**
  * One session's translator: one wire frame in, the neutral events it means out

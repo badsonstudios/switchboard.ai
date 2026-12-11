@@ -72,6 +72,7 @@ export function streamStatusEvent(e: EngineEvent): SessionEvent | null {
     case 'compaction':
     case 'usage':
     case 'workdir':
+    case 'prompt-suggestion': // #1635: arrives AFTER the turn ends; not a sign of work
       return null;
   }
 }
