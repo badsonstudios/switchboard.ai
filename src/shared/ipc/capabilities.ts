@@ -565,6 +565,8 @@ export const CHANNEL_CAPABILITIES = {
   // Pure app-side state: what each session has running in the background (#1752)
   'sessions:backgroundTasks': 'sessions.read',
   'sessions:workersAll': 'sessions.read',
+  // Pure app-side state: which cards another session started (#1800)
+  'sessions:startedAll': 'sessions.read',
   // Pure app-side state: the AI's suggested next prompt for a session (#1635)
   'sessions:currentPromptSuggestion': 'sessions.read',
   // the window says the user typed, took or dismissed it (#1635). Changes no
@@ -676,6 +678,9 @@ export const CHANNEL_CAPABILITIES = {
   'settings:setWaitingNotes': 'settings.write',
   // "Suggest my next prompt" on/off (#1635)
   'settings:getPromptSuggestions': 'settings.read',
+  // how many sessions one session may start (#1800); 0 = off
+  'settings:getMaxStarted': 'settings.read',
+  'settings:setMaxStarted': 'settings.write',
   'settings:setPromptSuggestions': 'settings.write',
   // How much task label is shown (#877) — a rendering preference; nothing on
   // this channel can start, reach or read a session.
@@ -815,6 +820,10 @@ export const CHANNEL_CAPABILITIES = {
   // a card's background-task list moved (#1752) — carries the new list
   'sessions:background': 'sessions.read',
   'sessions:workers': 'sessions.read',
+  // a card's "started by" link was made or changed (#1800)
+  'sessions:startedByChanged': 'sessions.read',
+  // main asks the window to add a card for a session another session started (#1800)
+  'sessions:startCard': 'sessions.read',
   // a session's suggested next prompt appeared or went (#1635)
   'sessions:promptSuggestion': 'sessions.read',
   // a card's Remote Control changed (#1782) — on, connecting, off, or failed

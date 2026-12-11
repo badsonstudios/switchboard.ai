@@ -223,6 +223,46 @@ The prompt contains, concretely:
   verbatim. A pointer alone has not been enough: workers have ended their
   turn to "wait" with the rule in front of them.
 
+## Dispatching through switchboard (real sessions)
+
+When this session runs inside switchboard and its tool list has
+`start_session` (switchboard's bus), a worker can be a **real session** in its
+pool worktree instead of an `Agent` subagent: its own row and tab, approvals
+that go to Dan on the worker's own session, and it survives this session
+being interrupted. Use it when it is there. Fall back to the `Agent` tool
+when the tool is missing, when it refuses, or for the one case below.
+
+What changes, and nothing else does:
+
+- **Start:** `start_session` with `folder` = the pool worktree's full path,
+  `name` = `<issue#> <short title>`, and `prompt` = the same brief the
+  section above describes. The worker knows nothing else, so the brief has to
+  be complete. Do not pass `branch`: the pool worktrees already exist, and
+  the worker makes its own branch as the contract says.
+- **Model and effort:** a started session runs on the app's default model and
+  effort. For a row of the table that calls for a different model, dispatch
+  that worker with the `Agent` tool instead.
+- **Completion:** the worker's one `report_to_orchestrator` arrives as your
+  next prompt. That replaces the task notification. The handoff file is still
+  the record; read it, then carry on with "On each worker completion".
+- **Waiting:** end your turn. Do not poll `list_sessions` or
+  `get_session_output` on a timer. Switchboard tells you by itself when a
+  worker ended without reporting, sat idle after a turn without reporting, or
+  could not be started.
+- **Talking to a worker:** `send_to_session` to a session you started goes in
+  as its next prompt without Dan pressing Enter. That replaces `SendMessage`
+  for a resume or an answer the docs give.
+- **A worker's approvals and questions go to Dan**, on the worker's session.
+  You are not asked and cannot answer them.
+- **The limit:** switchboard refuses a start past its limit (default 4
+  running and unreported). The pool is 3, so a refusal means an earlier
+  worker has not reported: sweep it before anything else.
+- **An interrupt no longer kills workers.** They are sessions of their own.
+  The ground-truth sweep still applies after one: a report can be queued
+  behind your own turn.
+- **A dead worker** is one switchboard reported as ended without a report.
+  Start a fresh session in the same worktree with the verify-then-keep brief.
+
 ## While workers run
 
 **Do not arm a `ScheduleWakeup` while workers are running.** A wakeup, or any

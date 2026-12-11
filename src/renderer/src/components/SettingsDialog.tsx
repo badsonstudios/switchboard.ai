@@ -74,6 +74,7 @@ import { AisSection } from './settings/AisSection';
 import { TestDisplaySection } from './settings/TestDisplaySection';
 import { QuickPhrasesSection } from './settings/QuickPhrasesSection';
 import { PromptSuggestionsSection } from './settings/PromptSuggestionsSection';
+import { StartedSessionsSection } from './settings/StartedSessionsSection';
 
 /** One setting to open scrolled to, and which ask this is (see `item`). */
 export interface SettingsItemRequest {
@@ -580,6 +581,8 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             {/* the AI's suggested next prompt in the prompt box (#1635). Main's
                 switch, read and written by the section itself. */}
             <PromptSuggestionsSection />
+            {/* how many sessions a session may start (#1800); 0 = off */}
+            <StartedSessionsSection />
           </div>
         )}
 

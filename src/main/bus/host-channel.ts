@@ -49,6 +49,8 @@ import type { Logger } from '../log/logger';
 import type { SessionQueries } from '../sessions/queries';
 import type { BusDelivery } from '../sessions/delivery';
 import type { Blackboard } from '../sessions/blackboard';
+import type { BusStarts } from '../sessions/started-sessions';
+import { REPORT_OUTCOME_ARG, REPORT_SUMMARY_ARG } from '../../shared/started-sessions';
 
 /**
  * Just enough of `SessionQueries` to be callable with a test double.
@@ -103,6 +105,12 @@ export interface BusHostOptions {
    * every call with the whole suite green.
    */
   notes: BusNotes;
+  /**
+   * Sessions starting sessions (#1800). REQUIRED for `delivery`'s reason: left
+   * out in `main/index.ts`, the app would ship two tools that refuse every
+   * call with the whole suite green.
+   */
+  starts: BusStarts;
   log: Logger;
   /**
    * How long a replied-to connection may linger. Absent = `REPLY_LINGER_MS`.
@@ -248,6 +256,8 @@ type HostReply =
   | { ok: true; callerId: string; removal: unknown }
   | { ok: true; callerId: string; delivery: unknown }
   | { ok: true; callerId: string; note: unknown }
+  | { ok: true; callerId: string; start: unknown }
+  | { ok: true; callerId: string; report: unknown }
   /**
    * `uncertain` (#765 review): this refusal is "I gave up waiting", not "the
    * answer is no". For a read the two cost the same; for a WRITE they differ —
@@ -1034,6 +1044,21 @@ export class BusHost {
           const result = this.opts.notes.setWaiting(caller, args[NOTE_TEXT_ARG]);
           if (!result.ok) return { ok: false, reason: result.reason };
           return { ok: true, callerId: caller, note: result.value };
+        }
+        case 'start_session': {
+          // `caller` from the TOKEN: it is who the new session is started by,
+          // and whose repository bounds where it may run. The arguments go
+          // through untouched; `StartedSessions` owns every check.
+          const result = await this.opts.starts.start(caller, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, start: result.value };
+        }
+        case 'report_to_orchestrator': {
+          // `caller` from the TOKEN, and that is the whole permission model:
+          // a session can only report for itself.
+          const result = this.opts.starts.report(caller, args[REPORT_OUTCOME_ARG], args[REPORT_SUMMARY_ARG]);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, report: result.value };
         }
         case 'send_to_session': {
           // `caller`, from the TOKEN — never anything the child said about

@@ -1,0 +1,146 @@
+<p align="right"><a href="contents.md">☰ Contents</a></p>
+
+# Running an orchestrator
+
+> Status: draft
+
+One session can hand work out to other sessions. You ask a session to "knock
+out these four tickets in parallel", and instead of doing them itself it
+**starts a real session for each one**, each in its own worktree, each with its
+own task. The session that hands the work out is the **orchestrator**; the
+ones it starts are its **workers**.
+
+A worker started this way is an ordinary session. It has its own row in the
+Sessions list and its own tab, you can read it, type to it, stop it and see its
+changes, and its approvals and questions come to **you**. It keeps running if
+the orchestrator is interrupted or closed.
+
+This is different from the helpers Claude runs inside one session (its
+subagents). Those are described in
+[Watching an orchestrator's workers](26-projects.md#watching-an-orchestrators-workers):
+you can watch them, but they are not sessions.
+
+## Starting a run
+
+1. Open the repo as a project (**+ project**), so Switchboard can make
+   worktrees for it. See [Projects](26-projects.md).
+2. Start a session in the project's main folder and tell it what you want, for
+   example: *"Start a session for each of tickets 12, 13 and 14, each on its
+   own branch, and tell me when they have all reported."*
+3. The session asks Switchboard to start each worker. For each one you will
+   see either:
+   - a new worktree being built in the project card (the same progress row you
+     get from **New worktree**), and then a session starting in it; or
+   - a session starting in a worktree that already exists, if the orchestrator
+     named one.
+
+Workers open as tabs **behind** the session you are looking at. Nothing on your
+screen changes except the Sessions list.
+
+## What you see
+
+- **On a worker's row:** *started by* and the orchestrator's name. Click those
+  words to go to the orchestrator. Once the worker has reported, the row also
+  says **reported done**, **reported failed** or **reported blocked**.
+- **On the orchestrator's row:** a count of the sessions it started and what
+  each is doing, such as **3 sessions started: 1 working · 1 waiting on you ·
+  1 done**. While the orchestrator has nothing else to do, it also says
+  **waiting on them**.
+- **In a worker's conversation:** its first message is the task the
+  orchestrator wrote, followed by a short note from Switchboard telling it to
+  report back once when it is finished.
+
+The words in the count:
+
+| It says | It means |
+|---|---|
+| **working** | The worker is in the middle of a turn. |
+| **waiting on you** | The worker has an approval or a question open. Answer it on the worker's own session. |
+| **idle, no report** | The worker finished a turn and has not reported. It may be done and have forgotten to say so, or it may be stuck. |
+| **ended, no report** | The worker's session is no longer running, and it never reported. |
+| **done / failed / blocked** | What the worker reported. |
+
+## How the work comes back
+
+Each worker reports **once**, when it has finished or cannot finish. The report
+arrives in the orchestrator's conversation as its next message, without you
+pressing anything, and the orchestrator carries on from there.
+
+Switchboard also tells the orchestrator, by itself, in three cases:
+
+- a worker's session **ended without reporting**;
+- a worker **finished a turn and then sat idle** for a minute and a half
+  without reporting (once per worker);
+- a worktree **could not be built**, or its setup command failed.
+
+A finished turn on its own is never treated as a report. Only the worker's own
+report, or one of the notices above, reaches the orchestrator.
+
+## Approvals and questions
+
+A worker's approvals and questions come to you, on the worker's own session,
+exactly as for a session you started yourself. The orchestrator can't answer
+them for its workers. The orchestrator's row shows **waiting on you** so you
+can tell which run is held up.
+
+## Messages between the orchestrator and its workers
+
+An orchestrator can send a message to a session it started, and that message
+goes straight in as the worker's next prompt. You don't have to press Enter on
+it. This applies only in that direction and only to sessions it started:
+
+- a worker's messages to the orchestrator (other than its one report) wait in
+  the orchestrator's message box for you, like any message between sessions;
+- messages to or from any other session are held for you as before.
+
+The usual limit on automatic messages still applies, so two sessions can't
+message each other in a loop.
+
+## The limit, and turning it off
+
+**Settings → Sessions → Sessions started by sessions** sets how many sessions
+one session may have running at once. The default is 4. It counts, for each
+orchestrator, the sessions it started that are still running and have not
+reported. When the limit is reached the orchestrator is told to wait for a
+report before starting another.
+
+Choose **Off** and no session can start another.
+
+## Good to know
+
+- **Every worker uses your subscription**, the same as a session you start
+  yourself. Four workers use about four sessions' worth.
+- **A worker can only be started inside the orchestrator's own repo:** in one
+  of its worktrees, or in a new worktree Switchboard builds for it. It can't
+  start a session in some other folder.
+- **If the project's setup command fails** in a new worktree, the worker is
+  not started. The project card shows the failed row with **Start session
+  anyway**, **Keep** and **Discard**, as usual. **Start session anyway** starts
+  the worker with its task.
+- **The "started by" link survives a restart.** After you quit and reopen
+  Switchboard, the rows still say who started them and what they reported. A
+  report made while the orchestrator's session is not running is kept on the
+  worker's row, but the orchestrator is not told.
+- **Closing the orchestrator does not close its workers.** They are sessions
+  of their own. Close them yourself when you are done with them.
+- **Removing the worktrees** is up to you, from the project card. See
+  [Projects](26-projects.md).
+
+## If something goes wrong
+
+- **The orchestrator says it can't start a session because the repo is not a
+  project.** Open the repo with **+ project**, or tell the orchestrator to use
+  a worktree that already exists.
+- **The orchestrator says that folder is not a worktree of this repository.**
+  It named a folder outside the repo. Workers can only run in the repo's own
+  worktrees.
+- **A worker shows "idle, no report" and nothing is happening.** Open the
+  worker and read where it stopped. Type to it to get it going again, or tell
+  the orchestrator to treat that ticket as unfinished.
+- **The orchestrator uses its built-in helpers instead of starting sessions.**
+  Tell it to use Switchboard's `start_session` tool. The built-in helpers are
+  still shown, as worker rows in the project card, but they are not sessions.
+
+---
+
+[← Back to Contents](contents.md)

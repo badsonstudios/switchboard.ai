@@ -1,0 +1,657 @@
+// Sessions started by sessions (#1800): `start_session` and
+// `report_to_orchestrator`, and what switchboard tells an orchestrator itself.
+//
+// An orchestrator session starts REAL sessions in its own repository's
+// worktrees. Each is an ordinary session (its own row, tab, approvals); the
+// only things that make it a worker are the link saved on its card and its
+// first prompt, which carries the report-back contract.
+//
+// THE RULES THIS MODULE KEEPS
+//
+//  * A session can only be started inside the CALLER'S OWN REPOSITORY: an
+//    existing worktree of it, or a new one built by the worktree job. Never an
+//    arbitrary folder.
+//  * At most `maxStarted` sessions per starter that are running and have not
+//    reported. 0 turns starting off.
+//  * A started session reports ONCE, and only for itself: the caller comes from
+//    its bus token, so there is no argument through which it could report for
+//    another.
+//  * The starter is told by switchboard at most twice per worker without a
+//    report: once when the worker's process ends, once when its turn ended and
+//    it sat idle. A turn ending is not a report and is not announced as one.
+//  * Fail-open: nothing here throws, and a failed start touches nothing else.
+//
+// TRANSPORT-FREE like `delivery.ts`: the window, git, the job runner and the
+// session manager arrive as functions.
+import crypto from 'crypto';
+import path from 'path';
+import { errorText } from '../../shared/error-text';
+import type { Logger } from '../log/logger';
+import type { SessionStatus, SessionSummary } from '../../shared/sessions';
+import { pathKey, type NewWorktreeRequest, type ProjectBranches, type WorktreeJob } from '../../shared/projects';
+import {
+  cleanSenderName,
+  formatSiblingPrompt,
+  hasUnsafeControl,
+  markerRef,
+  normalizeNewlines,
+} from '../../shared/sibling-message';
+import {
+  REPORT_SUMMARY_CAP,
+  START_NAME_MAX,
+  START_PROMPT_CAP,
+  isWorkerOutcome,
+  startPrompt,
+  type StartCardRequest,
+  type StartedBy,
+  type StartedByChange,
+  type WorkerOutcome,
+} from '../../shared/started-sessions';
+import type { QueryResult } from './queries';
+
+/** How long `start_session` waits for the window to start the session. */
+export const START_WAIT_MS = 8_000;
+/** How long a finished turn may sit without a report before the starter is told. */
+export const IDLE_NOTICE_MS = 90_000;
+/** A start nobody picked up is forgotten after this. */
+export const PENDING_START_TTL_MS = 15 * 60_000;
+/** ...and one waiting on a worktree build after this (a setup command may run for half an hour). */
+export const PENDING_BUILD_TTL_MS = 90 * 60_000;
+/** Starts held at once, across every starter. */
+export const MAX_PENDING_STARTS = 32;
+/** Messages waiting for one starter that is not ready to take them. */
+export const MAX_QUEUED_NOTICES = 20;
+
+/** Statuses in which a starter takes a report at once (queued behind a running turn). */
+const READY: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['idle', 'done', 'working']);
+
+/** A start main is holding until the window's card asks for it. */
+export interface PendingStart {
+  startId: string;
+  /** the starter's CARD */
+  byCard: string;
+  byName: string;
+  title: string;
+  /** the first prompt, contract included */
+  prompt: string;
+  /** set while a worktree is being built for it */
+  jobId?: string;
+  folder: string;
+  at: number;
+}
+
+export type StartReceipt =
+  | { state: 'started'; name: string; folder: string; session: { id: string; name: string }; running: number; max: number }
+  /** the card was asked for and has not started yet */
+  | { state: 'starting'; name: string; folder: string; running: number; max: number }
+  /** a worktree is being built; the session starts when it is ready */
+  | { state: 'building'; name: string; folder: string; branch: string; running: number; max: number };
+
+export interface ReportReceipt {
+  outcome: WorkerOutcome;
+  starterName: string;
+  /** the starter was running and has (or will have) the report */
+  told: boolean;
+}
+
+export interface StartedSessionsDeps {
+  /** `SessionQueries.resolve`: id first */
+  resolve(ref: string): QueryResult<SessionSummary>;
+  cardIdFor(liveId: string): string | null;
+  liveIdFor(cardId: string): string | null;
+  store: {
+    cardStartedBy(cardId: string): StartedBy | undefined;
+    setCardStartedBy(cardId: string, by: StartedBy | undefined): StartedBy | undefined;
+    /** every card that has a link */
+    startedCards(): { cardId: string; startedBy: StartedBy }[];
+    maxStarted(): number;
+  };
+  /** the repository's worktrees as git lists them, or null when it is not a repository */
+  worktrees(folder: string): Promise<readonly { path: string }[] | null>;
+  /** the project this folder's repository is open as, or null */
+  projectFor(folder: string): Promise<{ id: string } | null>;
+  branches(folder: string): Promise<ProjectBranches | null>;
+  startJob(req: NewWorktreeRequest): Promise<WorktreeJob | null>;
+  /** ask the window for a card; FALSE when there is no window */
+  pushCard(req: StartCardRequest): boolean;
+  submit(liveId: string, text: string): boolean;
+  push(change: StartedByChange): void;
+  /** one spelling for a folder (Windows short names); identity when absent */
+  spell?: (p: string) => string;
+  log: Logger;
+  now?: () => number;
+  startWaitMs?: number;
+  idleNoticeMs?: number;
+}
+
+/** The subset the bus host calls. */
+export type BusStarts = Pick<StartedSessions, 'start' | 'report'>;
+
+function label(s: { name: string; id: string }): string {
+  return `${cleanSenderName(s.name)} [id ${s.id}]`;
+}
+
+/** Git Bash's `/c/Projects/x` as `C:\Projects\x`; anything else unchanged. */
+export function nativeFolder(p: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== 'win32') return p;
+  const m = /^\/([a-zA-Z])(\/.*)?$/.exec(p);
+  return m ? `${m[1].toUpperCase()}:${(m[2] ?? '/').replace(/\//g, '\\')}` : p;
+}
+
+export class StartedSessions {
+  private readonly pending = new Map<string, PendingStart>();
+  /** startId → the `start` call waiting to hear the session began */
+  private readonly waiting = new Map<string, (r: { liveId: string } | null) => void>();
+  /** starter card → messages it was not ready for, oldest first */
+  private readonly outbox = new Map<string, string[]>();
+  /** worker cards whose starter has been told it ended without reporting */
+  private readonly toldEnded = new Set<string>();
+  /** worker cards whose starter has been told it sat idle */
+  private readonly toldIdle = new Set<string>();
+  private readonly idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** jobs whose failed setup has been announced */
+  private readonly toldSetup = new Set<string>();
+
+  constructor(private readonly deps: StartedSessionsDeps) {}
+
+  // ── start_session ─────────────────────────────────────────────────────────
+
+  async start(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt>> {
+    try {
+      return await this.startInner(callerId, args);
+    } catch (err) {
+      this.deps.log.error('start_session threw', { sessionId: callerId, error: errorText(err) });
+      return { ok: false, reason: 'switchboard could not start the session' };
+    }
+  }
+
+  private async startInner(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt>> {
+    const max = this.deps.store.maxStarted();
+    if (max <= 0) {
+      return {
+        ok: false,
+        reason: 'the user has turned off sessions starting other sessions (Settings, Sessions started by sessions)',
+      };
+    }
+    const me = this.deps.resolve(callerId);
+    const byCard = this.deps.cardIdFor(callerId);
+    if (!me.ok || me.value.id !== callerId || !byCard) {
+      return { ok: false, reason: 'switchboard could not tell which session is asking' };
+    }
+    const caller = me.value;
+
+    const rawPrompt = args.prompt;
+    if (typeof rawPrompt !== 'string' || rawPrompt.trim() === '') {
+      return { ok: false, reason: 'a prompt is required: the task the new session should do, as plain text' };
+    }
+    const task = normalizeNewlines(rawPrompt);
+    if (hasUnsafeControl(task)) {
+      return { ok: false, reason: 'the prompt contains control characters; send it again as plain text' };
+    }
+    if (task.length > START_PROMPT_CAP) {
+      return {
+        ok: false,
+        reason:
+          `the prompt is ${task.length.toLocaleString('en-US')} characters, and the limit is ` +
+          `${START_PROMPT_CAP.toLocaleString('en-US')}; shorten it, or point the session at a file`,
+      };
+    }
+    const hasFolder = typeof args.folder === 'string' && args.folder.trim() !== '';
+    const hasBranch = typeof args.branch === 'string' && args.branch.trim() !== '';
+    if (hasFolder === hasBranch) {
+      return {
+        ok: false,
+        reason:
+          'give exactly one of "folder" (an existing worktree of this repository) or "branch" (switchboard ' +
+          'builds a new worktree for it)',
+      };
+    }
+    if (args.name !== undefined && typeof args.name !== 'string') {
+      return { ok: false, reason: 'the name must be text' };
+    }
+    if (args.base !== undefined && typeof args.base !== 'string') {
+      return { ok: false, reason: 'the base must be text' };
+    }
+
+    const running = this.runningFor(byCard);
+    if (running >= max) {
+      return {
+        ok: false,
+        reason:
+          `you already have ${running} started session${running === 1 ? '' : 's'} that have not reported, and the ` +
+          `limit is ${max}. Wait for one to report (you will be told) before starting another`,
+      };
+    }
+    this.sweep();
+    if (this.pending.size >= MAX_PENDING_STARTS) {
+      return { ok: false, reason: 'too many sessions are being started at once; try again shortly' };
+    }
+
+    const byName = cleanSenderName(caller.name);
+    const named = typeof args.name === 'string' ? cleanSenderName(args.name.trim()).slice(0, START_NAME_MAX) : '';
+    const startId = crypto.randomUUID();
+    const prompt = startPrompt(byName, task);
+
+    // ── an existing worktree ──
+    if (hasFolder) {
+      const trees = await this.deps.worktrees(caller.folder).catch(() => null);
+      if (!trees) {
+        return {
+          ok: false,
+          reason: 'this session is not working in a git repository, so there are no worktrees to start a session in',
+        };
+      }
+      const want = this.key(nativeFolder((args.folder as string).trim()));
+      const hit = trees.find((t) => this.key(t.path) === want);
+      if (!hit) {
+        const have = trees.map((t) => t.path).join(', ');
+        return {
+          ok: false,
+          reason:
+            'that folder is not a worktree of this repository. A session can only be started in one of its ' +
+            `worktrees: ${have}. To make a new one, pass "branch" instead`,
+        };
+      }
+      const title = named || path.basename(hit.path) || 'worker';
+      const held: PendingStart = { startId, byCard, byName, title, prompt, folder: hit.path, at: this.now() };
+      this.pending.set(startId, held);
+      const began = await this.askWindow(held);
+      const count = this.runningFor(byCard);
+      if (began === 'no-window') {
+        this.pending.delete(startId);
+        return { ok: false, reason: 'no switchboard window is open to show the new session in' };
+      }
+      if (began) {
+        const s = this.deps.resolve(began.liveId);
+        return {
+          ok: true,
+          value: {
+            state: 'started',
+            name: title,
+            folder: hit.path,
+            session: { id: began.liveId, name: s.ok ? s.value.name : title },
+            running: count,
+            max,
+          },
+        };
+      }
+      return { ok: true, value: { state: 'starting', name: title, folder: hit.path, running: count, max } };
+    }
+
+    // ── a new worktree ──
+    const branch = (args.branch as string).trim();
+    const project = await this.deps.projectFor(caller.folder).catch(() => null);
+    if (!project) {
+      return {
+        ok: false,
+        reason:
+          'this repository is not open as a project in switchboard, so switchboard cannot build a worktree ' +
+          'for it. Ask the user to open it as a project, or pass "folder" with an existing worktree',
+      };
+    }
+    const branches = await this.deps.branches(caller.folder).catch(() => null);
+    const exists = branches?.local.includes(branch) === true;
+    const base =
+      typeof args.base === 'string' && args.base.trim() !== ''
+        ? args.base.trim()
+        : (branches?.projectBase ?? branches?.defaultBase ?? undefined);
+    const title = named || branch;
+    const job = await this.deps
+      .startJob({
+        projectId: project.id,
+        branch,
+        newBranch: !exists,
+        ...(!exists && base ? { base } : {}),
+        title,
+        runSetup: true,
+        startId,
+      })
+      .catch(() => null);
+    if (!job) {
+      return {
+        ok: false,
+        reason:
+          'switchboard could not start building a worktree for that branch: the branch or base name is not ' +
+          'usable, or too many worktrees are being built at once',
+      };
+    }
+    this.pending.set(startId, {
+      startId,
+      byCard,
+      byName,
+      title: job.title,
+      prompt,
+      jobId: job.id,
+      folder: job.path,
+      at: this.now(),
+    });
+    this.deps.log.info('start_session: building a worktree', { from: callerId, jobId: job.id });
+    return {
+      ok: true,
+      value: {
+        state: 'building',
+        name: job.title,
+        folder: job.path,
+        branch,
+        running: this.runningFor(byCard),
+        max,
+      },
+    };
+  }
+
+  /** Ask the window for the card and wait, briefly, for its session to begin. */
+  private askWindow(held: PendingStart): Promise<{ liveId: string } | null | 'no-window'> {
+    return new Promise((resolve) => {
+      let done = false;
+      const settle = (r: { liveId: string } | null | 'no-window'): void => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this.waiting.delete(held.startId);
+        resolve(r);
+      };
+      const timer = setTimeout(() => settle(null), this.deps.startWaitMs ?? START_WAIT_MS);
+      timer.unref?.();
+      // registered before the push, for the reason `delivery.hold` gives
+      this.waiting.set(held.startId, settle);
+      let pushed = false;
+      try {
+        pushed = this.deps.pushCard({ startId: held.startId, folder: held.folder, title: held.title });
+      } catch (err) {
+        this.deps.log.error('start_session: asking the window threw', { error: errorText(err) });
+      }
+      if (!pushed) settle('no-window');
+    });
+  }
+
+  /** `sessions:create` asking whether this card is a started one. Does not spend it. */
+  peek(startId: unknown): PendingStart | undefined {
+    if (typeof startId !== 'string' || startId === '') return undefined;
+    const p = this.pending.get(startId);
+    if (!p) return undefined;
+    if (this.now() - p.at > (p.jobId ? PENDING_BUILD_TTL_MS : PENDING_START_TTL_MS)) {
+      this.pending.delete(startId);
+      return undefined;
+    }
+    return p;
+  }
+
+  /**
+   * The session is live: spend the start, save the link, tell the window.
+   * `sent` is whether the first prompt went in; when it did not, the starter
+   * is told, because a started session with no task will never report.
+   */
+  began(startId: string, cardId: string, liveId: string, sent: boolean): void {
+    const p = this.pending.get(startId);
+    if (!p) return;
+    this.pending.delete(startId);
+    if (p.jobId) this.toldSetup.delete(p.jobId);
+    const by: StartedBy = { cardId: p.byCard, name: p.byName, at: new Date(this.now()).toISOString() };
+    try {
+      const kept = this.deps.store.setCardStartedBy(cardId, by);
+      this.deps.push({ cardId, startedBy: kept });
+    } catch (err) {
+      this.deps.log.error('could not save who started a session', { cardId, error: errorText(err) });
+    }
+    this.deps.log.info('session started by a session', { cardId, sessionId: liveId, by: p.byCard, sent });
+    this.waiting.get(startId)?.({ liveId });
+    if (!sent) {
+      this.tell(
+        p.byCard,
+        `[switchboard: the session "${p.title}" that you started is open, but it would not take its task, so it ` +
+          'is sitting idle and will not report. Send it the task with send_to_session.]'
+      );
+    }
+  }
+
+  /** A worktree job changed: a build that failed is news for whoever asked for it. */
+  jobChanged(job: WorktreeJob): void {
+    try {
+      const held = [...this.pending.values()].find((p) => p.jobId === job.id);
+      if (!held) return;
+      if (job.phase === 'failed') {
+        this.pending.delete(held.startId);
+        this.tell(
+          held.byCard,
+          `[switchboard: the worktree for "${held.title}" could not be made, so that session was NOT started. ` +
+            `git said: ${cleanSenderName(job.detail ?? 'nothing')}]`
+        );
+      } else if (job.phase === 'setup-failed' && !this.toldSetup.has(job.id)) {
+        this.toldSetup.add(job.id);
+        this.tell(
+          held.byCard,
+          `[switchboard: the worktree for "${held.title}" was made at ${job.path}, but the project's setup ` +
+            `command failed there, so that session has NOT been started. Its last line: ` +
+            `${cleanSenderName(job.detail ?? 'nothing')}. The user can start it anyway or discard it from the ` +
+            'project card; do not start it again yourself.]'
+        );
+      } else if (job.phase === 'done') {
+        // claimed with no card of ours taking it (discarded, or dismissed)
+        setTimeout(() => {
+          if (this.pending.get(held.startId)?.jobId === job.id) this.pending.delete(held.startId);
+        }, 60_000).unref?.();
+      }
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading a job change threw', { error: errorText(err) });
+    }
+  }
+
+  // ── report_to_orchestrator ────────────────────────────────────────────────
+
+  report(callerId: string, outcome: unknown, summary: unknown): QueryResult<ReportReceipt> {
+    try {
+      const cardId = this.deps.cardIdFor(callerId);
+      const link = cardId ? this.deps.store.cardStartedBy(cardId) : undefined;
+      if (!cardId || !link) {
+        return {
+          ok: false,
+          reason:
+            'this session was not started by another session, so there is nobody to report to. Tell the user ' +
+            'directly instead',
+        };
+      }
+      if (link.reported) {
+        return {
+          ok: false,
+          reason:
+            `this session already reported "${link.reported}" to ${link.name}, and a session reports once. ` +
+            'If something changed, tell the user',
+        };
+      }
+      if (!isWorkerOutcome(outcome)) {
+        return { ok: false, reason: 'the outcome must be one of "done", "failed" or "blocked"' };
+      }
+      if (typeof summary !== 'string' || summary.trim() === '') {
+        return { ok: false, reason: 'a summary is required: what you did and what is left, as plain text' };
+      }
+      const text = normalizeNewlines(summary);
+      if (hasUnsafeControl(text)) {
+        return { ok: false, reason: 'the summary contains control characters; send it again as plain text' };
+      }
+      if (text.length > REPORT_SUMMARY_CAP) {
+        return {
+          ok: false,
+          reason:
+            `the summary is ${text.length.toLocaleString('en-US')} characters, and the limit is ` +
+            `${REPORT_SUMMARY_CAP.toLocaleString('en-US')}; shorten it`,
+        };
+      }
+      const kept = this.deps.store.setCardStartedBy(cardId, { ...link, reported: outcome });
+      this.deps.push({ cardId, startedBy: kept });
+      this.clearIdle(cardId);
+      const me = this.deps.resolve(callerId);
+      const from = { id: callerId, name: me.ok && me.value.id === callerId ? cleanSenderName(me.value.name) : '(unknown session)' };
+      const body = `Report from a session you started. Outcome: ${outcome.toUpperCase()}.\n\n${text}`;
+      const told = this.tell(link.cardId, formatSiblingPrompt(from, body, 'report', markerRef(crypto.randomUUID())));
+      this.deps.log.info('worker report', { sessionId: callerId, outcome, to: link.cardId, told });
+      return { ok: true, value: { outcome, starterName: link.name, told } };
+    } catch (err) {
+      this.deps.log.error('report_to_orchestrator threw', { sessionId: callerId, error: errorText(err) });
+      return { ok: false, reason: 'switchboard could not record the report' };
+    }
+  }
+
+  // ── what the sessions themselves do ───────────────────────────────────────
+
+  /** Does `callerId` (a live session) own the session on `targetCardId`? */
+  owns(callerId: string, targetCardId: string): boolean {
+    try {
+      const mine = this.deps.cardIdFor(callerId);
+      return !!mine && this.deps.store.cardStartedBy(targetCardId)?.cardId === mine;
+    } catch {
+      return false;
+    }
+  }
+
+  /** A session's status moved. */
+  statusChanged(liveId: string, to: SessionStatus): void {
+    try {
+      const cardId = this.deps.cardIdFor(liveId);
+      if (!cardId) return;
+      // a starter that became ready takes what was waiting for it
+      if (READY.has(to) && this.outbox.has(cardId)) this.flush(cardId, liveId);
+      const link = this.deps.store.cardStartedBy(cardId);
+      if (!link || link.reported) return;
+      if (to === 'crashed') return this.ended(liveId);
+      if (to === 'done') this.armIdle(cardId, liveId, link);
+      else this.clearIdle(cardId);
+    } catch (err) {
+      this.deps.log.warn('started-sessions: a status change threw', { sessionId: liveId, error: errorText(err) });
+    }
+  }
+
+  /** A session's process is gone (exit, crash, close, restart). */
+  ended(liveId: string): void {
+    try {
+      const cardId = this.deps.cardIdFor(liveId);
+      if (!cardId) return;
+      this.outbox.delete(cardId);
+      this.clearIdle(cardId);
+      const link = this.deps.store.cardStartedBy(cardId);
+      if (!link || link.reported || this.toldEnded.has(cardId)) return;
+      this.toldEnded.add(cardId);
+      const me = this.deps.resolve(liveId);
+      const name = me.ok && me.value.id === liveId ? label(me.value) : 'a session';
+      this.tell(
+        link.cardId,
+        `[switchboard: ${name}, which you started, has ENDED without reporting. Its process is gone (it exited, ` +
+          'crashed, or the user closed or restarted it), so no report is coming unless the user starts it ' +
+          'again. Its earlier output can still be read with get_session_output.]'
+      );
+    } catch (err) {
+      this.deps.log.warn('started-sessions: an exit threw', { sessionId: liveId, error: errorText(err) });
+    }
+  }
+
+  private armIdle(cardId: string, liveId: string, link: StartedBy): void {
+    if (this.toldIdle.has(cardId) || this.idleTimers.has(cardId)) return;
+    const timer = setTimeout(() => {
+      this.idleTimers.delete(cardId);
+      try {
+        const now = this.deps.store.cardStartedBy(cardId);
+        const s = this.deps.resolve(liveId);
+        if (!now || now.reported || !s.ok || s.value.id !== liveId || s.value.exited) return;
+        if (s.value.status !== 'done' && s.value.status !== 'idle') return;
+        this.toldIdle.add(cardId);
+        this.tell(
+          link.cardId,
+          `[switchboard: ${label(s.value)}, which you started, finished a turn a while ago and has NOT reported. ` +
+            'It is still open and idle, not ended. Read its output with get_session_output, then either send ' +
+            'it what it needs with send_to_session or treat its work as unfinished. You will not be told ' +
+            'about this session being idle again.]'
+        );
+      } catch (err) {
+        this.deps.log.warn('started-sessions: the idle check threw', { cardId, error: errorText(err) });
+      }
+    }, this.deps.idleNoticeMs ?? IDLE_NOTICE_MS);
+    timer.unref?.();
+    this.idleTimers.set(cardId, timer);
+  }
+
+  private clearIdle(cardId: string): void {
+    const t = this.idleTimers.get(cardId);
+    if (t) clearTimeout(t);
+    this.idleTimers.delete(cardId);
+  }
+
+  /** Stop every timer (app shutdown, tests). */
+  stop(): void {
+    for (const t of this.idleTimers.values()) clearTimeout(t);
+    this.idleTimers.clear();
+    for (const settle of [...this.waiting.values()]) settle(null);
+  }
+
+  // ── telling a starter ─────────────────────────────────────────────────────
+
+  /**
+   * Put `text` in front of the session on `starterCard` as a prompt: at once
+   * when it is ready, queued in memory when it is waiting on the user. FALSE
+   * when it is not running at all; then nobody is told and the caller says so.
+   */
+  private tell(starterCard: string, text: string): boolean {
+    const liveId = this.deps.liveIdFor(starterCard);
+    const s = liveId ? this.deps.resolve(liveId) : undefined;
+    if (!liveId || !s?.ok || s.value.id !== liveId || s.value.exited || s.value.status === 'crashed') {
+      this.deps.log.info('a starter is not running; it was not told', { cardId: starterCard });
+      return false;
+    }
+    if (READY.has(s.value.status) && this.send(liveId, text)) return true;
+    const q = this.outbox.get(starterCard) ?? [];
+    q.push(text);
+    while (q.length > MAX_QUEUED_NOTICES) q.shift();
+    this.outbox.set(starterCard, q);
+    return true;
+  }
+
+  private flush(starterCard: string, liveId: string): void {
+    const q = this.outbox.get(starterCard);
+    if (!q || q.length === 0) return;
+    // one prompt, so a starter that was away for five reports takes one turn
+    if (this.send(liveId, q.join('\n\n'))) this.outbox.delete(starterCard);
+  }
+
+  private send(liveId: string, text: string): boolean {
+    try {
+      return this.deps.submit(liveId, text) === true;
+    } catch (err) {
+      this.deps.log.error('could not submit to a starter', { sessionId: liveId, error: errorText(err) });
+      return false;
+    }
+  }
+
+  // ── counting ──────────────────────────────────────────────────────────────
+
+  /** Sessions `byCard` started that are running and have not reported, plus starts under way. */
+  runningFor(byCard: string): number {
+    let n = 0;
+    for (const p of this.pending.values()) if (p.byCard === byCard) n++;
+    for (const c of this.deps.store.startedCards()) {
+      if (c.startedBy.cardId !== byCard || c.startedBy.reported) continue;
+      const liveId = this.deps.liveIdFor(c.cardId);
+      const s = liveId ? this.deps.resolve(liveId) : undefined;
+      if (liveId && s?.ok && s.value.id === liveId && !s.value.exited && s.value.status !== 'crashed') n++;
+    }
+    return n;
+  }
+
+  private sweep(): void {
+    const now = this.now();
+    for (const [id, p] of this.pending) {
+      if (now - p.at > (p.jobId ? PENDING_BUILD_TTL_MS : PENDING_START_TTL_MS)) this.pending.delete(id);
+    }
+  }
+
+  private key(p: string): string {
+    let spelled = p;
+    try {
+      spelled = this.deps.spell?.(p) ?? p;
+    } catch {
+      // the folder as given
+    }
+    return pathKey(path.normalize(spelled));
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+}

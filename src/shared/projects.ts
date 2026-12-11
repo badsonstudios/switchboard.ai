@@ -304,6 +304,12 @@ export interface NewWorktreeRequest {
   title?: string;
   /** run the project's setup command (copy and share always run) */
   runSetup: boolean;
+  /**
+   * Set only by main, for a worktree another session asked for (#1800): the
+   * start main is holding for the session this worktree gets. The window's
+   * own requests never carry it (`projects:createWorktree` drops it).
+   */
+  startId?: string;
 }
 
 /**
@@ -345,6 +351,8 @@ export interface WorktreeJob {
   detail?: string;
   /** fetch / copy / share steps that were skipped (fail-open); the window words them */
   warnings: WorktreeWarning[];
+  /** another session asked for this worktree (#1800): passed on to the card that starts in it */
+  startId?: string;
 }
 
 export type WorktreeWarningCode =

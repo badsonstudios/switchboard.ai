@@ -1,0 +1,413 @@
+// `start_session` and `report_to_orchestrator` (#1800): the rules, with the
+// window, git, the job runner and the session manager as functions.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { StartedSessions, nativeFolder, type StartedSessionsDeps } from './started-sessions';
+import type { SessionStatus, SessionSummary } from '../../shared/sessions';
+import type { StartCardRequest, StartedBy, StartedByChange } from '../../shared/started-sessions';
+import type { NewWorktreeRequest, WorktreeJob } from '../../shared/projects';
+import type { Logger } from '../log/logger';
+
+const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
+
+interface World {
+  sessions: Map<string, SessionSummary>;
+  /** live id -> card id */
+  cards: Map<string, string>;
+  links: Map<string, StartedBy>;
+  max: number;
+  submitted: { liveId: string; text: string }[];
+  pushed: StartCardRequest[];
+  changes: StartedByChange[];
+  jobs: NewWorktreeRequest[];
+  window: boolean;
+  starts: StartedSessions;
+}
+
+function session(id: string, name: string, status: SessionStatus = 'working', folder = '/repo'): SessionSummary {
+  return { id, name, folder, providerId: 'claude', status, exited: false };
+}
+
+function world(over: Partial<StartedSessionsDeps> = {}): World {
+  const w = {
+    sessions: new Map<string, SessionSummary>([['sb-orch', session('sb-orch', 'Orchestrator')]]),
+    cards: new Map<string, string>([['sb-orch', 'card-orch']]),
+    links: new Map<string, StartedBy>(),
+    max: 4,
+    submitted: [] as { liveId: string; text: string }[],
+    pushed: [] as StartCardRequest[],
+    changes: [] as StartedByChange[],
+    jobs: [] as NewWorktreeRequest[],
+    window: true,
+  } as World;
+  w.starts = new StartedSessions({
+    resolve: (ref) => {
+      const s = w.sessions.get(ref);
+      return s ? { ok: true, value: s } : { ok: false, reason: 'no such session' };
+    },
+    cardIdFor: (liveId) => w.cards.get(liveId) ?? null,
+    liveIdFor: (cardId) => [...w.cards].find(([, c]) => c === cardId)?.[0] ?? null,
+    store: {
+      cardStartedBy: (cardId) => w.links.get(cardId),
+      setCardStartedBy: (cardId, by) => {
+        if (by) w.links.set(cardId, by);
+        else w.links.delete(cardId);
+        return w.links.get(cardId);
+      },
+      startedCards: () => [...w.links].map(([cardId, startedBy]) => ({ cardId, startedBy })),
+      maxStarted: () => w.max,
+    },
+    worktrees: () => Promise.resolve([{ path: '/repo' }, { path: '/wt/orch-1' }, { path: '/wt/orch-2' }]),
+    projectFor: () => Promise.resolve({ id: 'proj-1' }),
+    branches: () => Promise.resolve({ local: ['main', 'feature/old'], remote: [], defaultBase: 'origin/main' }),
+    startJob: (req) => {
+      w.jobs.push(req);
+      const job: WorktreeJob = {
+        id: `job-${w.jobs.length}`,
+        projectId: req.projectId,
+        branch: req.branch,
+        path: `/wt/${req.branch.replace(/\//g, '-')}`,
+        title: req.title ?? req.branch,
+        phase: 'creating',
+        warnings: [],
+      };
+      return Promise.resolve(job);
+    },
+    pushCard: (req) => {
+      if (!w.window) return false;
+      w.pushed.push(req);
+      return true;
+    },
+    submit: (liveId, text) => {
+      w.submitted.push({ liveId, text });
+      return true;
+    },
+    push: (c) => w.changes.push(c),
+    log,
+    startWaitMs: 20,
+    idleNoticeMs: 20,
+    ...over,
+  });
+  return w;
+}
+
+/** Play the window and `sessions:create` for the last card main asked for. */
+function open(w: World, liveId: string, cardId: string, name = 'worker', sent = true): void {
+  const req = w.pushed[w.pushed.length - 1];
+  w.sessions.set(liveId, session(liveId, name, 'working', req.folder));
+  w.cards.set(liveId, cardId);
+  expect(w.starts.peek(req.startId)?.prompt).toContain('report_to_orchestrator');
+  w.starts.began(req.startId, cardId, liveId, sent);
+}
+
+afterEach(() => vi.useRealTimers());
+
+describe('start_session: an existing worktree', () => {
+  it('asks the window for a card, hands over the task with the contract, and saves the link', async () => {
+    const w = world({ startWaitMs: 5_000 });
+    const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do ticket 12', name: 'T-12' });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    expect(w.pushed[0]).toMatchObject({ folder: '/wt/orch-1', title: 'T-12' });
+    const held = w.starts.peek(w.pushed[0].startId);
+    expect(held?.prompt).toContain('started by another session, "Orchestrator"');
+    expect(held?.prompt.startsWith('Do ticket 12\n\n[switchboard:')).toBe(true);
+    open(w, 'sb-w1', 'card-w1', 'T-12');
+    const got = await asked;
+    expect(got).toMatchObject({ ok: true, value: { state: 'started', session: { id: 'sb-w1' }, running: 1, max: 4 } });
+    expect(w.links.get('card-w1')).toMatchObject({ cardId: 'card-orch', name: 'Orchestrator' });
+    expect(w.changes).toHaveLength(1);
+    // spent: a remounted card cannot be handed the task twice
+    expect(w.starts.peek(w.pushed[0].startId)).toBeUndefined();
+  });
+
+  it('answers "starting" when the window has not started it in time, and still counts it', async () => {
+    const w = world();
+    const got = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
+    expect(got).toMatchObject({ ok: true, value: { state: 'starting', running: 1 } });
+    // the card can still arrive and take its task
+    open(w, 'sb-w1', 'card-w1');
+    expect(w.links.has('card-w1')).toBe(true);
+  });
+
+  it('refuses a folder that is not a worktree of the caller’s repository, naming the ones that are', async () => {
+    const w = world();
+    const got = await w.starts.start('sb-orch', { folder: '/somewhere/else', prompt: 'x' });
+    expect(got.ok).toBe(false);
+    expect(!got.ok && got.reason).toContain('/wt/orch-1');
+    expect(w.pushed).toHaveLength(0);
+  });
+
+  it('refuses when the caller is not in a repository, or no window is open', async () => {
+    const none = world({ worktrees: () => Promise.resolve(null) });
+    expect((await none.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' })).ok).toBe(false);
+    const w = world();
+    w.window = false;
+    const got = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
+    expect(!got.ok && got.reason).toContain('no switchboard window');
+    expect(w.starts.runningFor('card-orch')).toBe(0);
+  });
+
+  it('tells the starter when the new session would not take its task', async () => {
+    const w = world();
+    const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', name: 'T-1' });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    open(w, 'sb-w1', 'card-w1', 'T-1', false);
+    await asked;
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0]).toMatchObject({ liveId: 'sb-orch' });
+    expect(w.submitted[0].text).toContain('would not take its task');
+  });
+});
+
+describe('start_session: what is refused before anything happens', () => {
+  it.each([
+    [{ folder: '/wt/orch-1' }, 'a prompt is required'],
+    [{ folder: '/wt/orch-1', prompt: '   ' }, 'a prompt is required'],
+    [{ prompt: 'x' }, 'exactly one of'],
+    [{ prompt: 'x', folder: '/wt/orch-1', branch: 'b' }, 'exactly one of'],
+    [{ prompt: 'x\u001b[2J', folder: '/wt/orch-1' }, 'control characters'],
+    [{ prompt: 'x'.repeat(20_001), folder: '/wt/orch-1' }, 'the limit is'],
+    [{ prompt: 'x', folder: '/wt/orch-1', name: 5 }, 'name must be text'],
+  ])('%j', async (args, why) => {
+    const w = world();
+    const got = await w.starts.start('sb-orch', args);
+    expect(!got.ok && got.reason).toContain(why);
+    expect(w.pushed).toHaveLength(0);
+  });
+
+  it('is off at 0, and refuses a caller it cannot place', async () => {
+    const w = world();
+    w.max = 0;
+    const off = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
+    expect(!off.ok && off.reason).toContain('turned off');
+    w.max = 4;
+    expect((await w.starts.start('sb-ghost', { folder: '/wt/orch-1', prompt: 'x' })).ok).toBe(false);
+  });
+
+  it('holds the limit: running and unreported count, reported and ended do not', async () => {
+    const w = world();
+    w.max = 2;
+    for (const n of [1, 2]) {
+      const asked = w.starts.start('sb-orch', { folder: `/wt/orch-${n}`, prompt: 'x' });
+      await vi.waitFor(() => expect(w.pushed).toHaveLength(n));
+      open(w, `sb-w${n}`, `card-w${n}`);
+      await asked;
+    }
+    const third = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
+    expect(!third.ok && third.reason).toContain('the limit is 2');
+    // one reports: room again
+    expect(w.starts.report('sb-w1', 'done', 'all good').ok).toBe(true);
+    expect(w.starts.runningFor('card-orch')).toBe(1);
+    // the other's process goes: room again
+    w.sessions.set('sb-w2', { ...session('sb-w2', 'w2'), exited: true });
+    expect(w.starts.runningFor('card-orch')).toBe(0);
+  });
+});
+
+describe('start_session: a new worktree', () => {
+  it('builds through the worktree job: a new branch from the project base, with the start id on the job', async () => {
+    const w = world();
+    const got = await w.starts.start('sb-orch', { branch: 'feature/1800-x', prompt: 'x', name: 'T-1800' });
+    expect(got).toMatchObject({ ok: true, value: { state: 'building', branch: 'feature/1800-x', running: 1 } });
+    expect(w.jobs[0]).toMatchObject({
+      projectId: 'proj-1',
+      branch: 'feature/1800-x',
+      newBranch: true,
+      base: 'origin/main',
+      title: 'T-1800',
+      runSetup: true,
+    });
+    expect(w.starts.peek(w.jobs[0].startId)?.jobId).toBe('job-1');
+    expect(w.pushed).toHaveLength(0); // the window starts it when the job is ready
+  });
+
+  it('checks out a branch that already exists, with no base', async () => {
+    const w = world();
+    await w.starts.start('sb-orch', { branch: 'feature/old', prompt: 'x', base: 'origin/main' });
+    expect(w.jobs[0].newBranch).toBe(false);
+    expect(w.jobs[0].base).toBeUndefined();
+  });
+
+  it('refuses when the repository is not a project, or the job will not start', async () => {
+    const none = world({ projectFor: () => Promise.resolve(null) });
+    const a = await none.starts.start('sb-orch', { branch: 'b-new', prompt: 'x' });
+    expect(!a.ok && a.reason).toContain('not open as a project');
+    const full = world({ startJob: () => Promise.resolve(null) });
+    const b = await full.starts.start('sb-orch', { branch: 'b-new', prompt: 'x' });
+    expect(b.ok).toBe(false);
+    expect(full.starts.runningFor('card-orch')).toBe(0);
+  });
+
+  it('a failed build tells the starter once and frees its place', async () => {
+    const w = world();
+    await w.starts.start('sb-orch', { branch: 'b-new', prompt: 'x' });
+    const job: WorktreeJob = { id: 'job-1', projectId: 'proj-1', branch: 'b-new', path: '/wt/b-new', title: 'b-new', phase: 'failed', detail: 'fatal: bad ref', warnings: [] };
+    w.starts.jobChanged(job);
+    w.starts.jobChanged(job);
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0].text).toContain('NOT started');
+    expect(w.submitted[0].text).toContain('fatal: bad ref');
+    expect(w.starts.runningFor('card-orch')).toBe(0);
+  });
+
+  it('a failed setup tells the starter once, and "Start session anyway" still hands over the task', async () => {
+    const w = world();
+    await w.starts.start('sb-orch', { branch: 'b-new', prompt: 'the task' });
+    const job: WorktreeJob = { id: 'job-1', projectId: 'proj-1', branch: 'b-new', path: '/wt/b-new', title: 'b-new', phase: 'setup-failed', detail: 'npm ERR!', warnings: [] };
+    w.starts.jobChanged(job);
+    w.starts.jobChanged(job);
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0].text).toContain('setup');
+    const startId = w.jobs[0].startId as string;
+    expect(w.starts.peek(startId)?.prompt.startsWith('the task\n\n')).toBe(true);
+    w.sessions.set('sb-w1', session('sb-w1', 'b-new'));
+    w.cards.set('sb-w1', 'card-w1');
+    w.starts.began(startId, 'card-w1', 'sb-w1', true);
+    expect(w.links.get('card-w1')?.cardId).toBe('card-orch');
+  });
+});
+
+/** A world with one worker already started by the orchestrator. */
+async function withWorker(over: Partial<StartedSessionsDeps> = {}): Promise<World> {
+  const w = world(over);
+  const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', name: 'T-1' });
+  await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+  open(w, 'sb-w1', 'card-w1', 'T-1');
+  await asked;
+  w.submitted.length = 0;
+  w.changes.length = 0;
+  return w;
+}
+
+describe('report_to_orchestrator', () => {
+  it('reaches the starter as a prompt, attributed, and is recorded on the card', async () => {
+    const w = await withWorker();
+    const got = w.starts.report('sb-w1', 'done', 'Merged PR 12.');
+    expect(got).toEqual({ ok: true, value: { outcome: 'done', starterName: 'Orchestrator', told: true } });
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0].liveId).toBe('sb-orch');
+    expect(w.submitted[0].text).toContain('from another switchboard session, "T-1" (session id sb-w1)');
+    expect(w.submitted[0].text).toContain('Outcome: DONE');
+    expect(w.submitted[0].text).toContain('Merged PR 12.');
+    expect(w.submitted[0].text).toContain('without the user reviewing it');
+    expect(w.links.get('card-w1')?.reported).toBe('done');
+    expect(w.changes[0]).toMatchObject({ cardId: 'card-w1', startedBy: { reported: 'done' } });
+  });
+
+  it('is once only', async () => {
+    const w = await withWorker();
+    expect(w.starts.report('sb-w1', 'failed', 'no').ok).toBe(true);
+    const again = w.starts.report('sb-w1', 'done', 'actually yes');
+    expect(!again.ok && again.reason).toContain('already reported "failed"');
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it('refuses a session nobody started, a bad outcome, and a bad summary', async () => {
+    const w = await withWorker();
+    const stranger = w.starts.report('sb-orch', 'done', 'x');
+    expect(!stranger.ok && stranger.reason).toContain('not started by another session');
+    expect(w.starts.report('sb-w1', 'finished', 'x').ok).toBe(false);
+    expect(w.starts.report('sb-w1', 'done', '').ok).toBe(false);
+    expect(w.starts.report('sb-w1', 'done', 'x'.repeat(4_001)).ok).toBe(false);
+    expect(w.starts.report('sb-w1', 'done', 'a\u001bb').ok).toBe(false);
+    // none of those spent the report
+    expect(w.links.get('card-w1')?.reported).toBeUndefined();
+  });
+
+  it('is kept, and says so, when the starter is not running', async () => {
+    const w = await withWorker();
+    w.sessions.set('sb-orch', { ...session('sb-orch', 'Orchestrator'), exited: true });
+    const got = w.starts.report('sb-w1', 'blocked', 'need a key');
+    expect(got).toMatchObject({ ok: true, value: { told: false } });
+    expect(w.submitted).toHaveLength(0);
+    expect(w.links.get('card-w1')?.reported).toBe('blocked');
+  });
+
+  it('waits for a starter that is waiting on the user, then arrives as one prompt', async () => {
+    const w = await withWorker();
+    w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'needs-permission'));
+    expect(w.starts.report('sb-w1', 'done', 'first')).toMatchObject({ ok: true, value: { told: true } });
+    expect(w.submitted).toHaveLength(0);
+    w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'working'));
+    w.starts.statusChanged('sb-orch', 'working');
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0].text).toContain('first');
+    // nothing left to send twice
+    w.starts.statusChanged('sb-orch', 'done');
+    expect(w.submitted).toHaveLength(1);
+  });
+});
+
+describe('what switchboard tells the starter itself', () => {
+  it('a worker that ends without reporting: one notice, however many times it ends', async () => {
+    const w = await withWorker();
+    w.starts.ended('sb-w1');
+    w.starts.ended('sb-w1');
+    w.starts.statusChanged('sb-w1', 'crashed');
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0].liveId).toBe('sb-orch');
+    expect(w.submitted[0].text).toContain('ENDED without reporting');
+  });
+
+  it('a worker that reported and then ends: nothing', async () => {
+    const w = await withWorker();
+    w.starts.report('sb-w1', 'done', 'ok');
+    w.submitted.length = 0;
+    w.starts.ended('sb-w1');
+    expect(w.submitted).toHaveLength(0);
+  });
+
+  it('a turn ending is not announced; sitting idle afterwards is, once', async () => {
+    const w = await withWorker();
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    expect(w.submitted).toHaveLength(0);
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].text).toContain('has NOT reported');
+    expect(w.submitted[0].text).toContain('not ended');
+    w.starts.statusChanged('sb-w1', 'done');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it('no idle notice when it went back to work, or reported, in the meantime', async () => {
+    const w = await withWorker();
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'working'));
+    w.starts.statusChanged('sb-w1', 'working');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.submitted).toHaveLength(0);
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    w.starts.report('sb-w1', 'done', 'ok');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.submitted).toHaveLength(1); // the report only
+  });
+
+  it('nothing at all for a session a person started', () => {
+    const w = world();
+    w.starts.statusChanged('sb-orch', 'done');
+    w.starts.ended('sb-orch');
+    expect(w.submitted).toHaveLength(0);
+  });
+});
+
+describe('owns', () => {
+  it('is true only for the session that started the card', async () => {
+    const w = await withWorker();
+    expect(w.starts.owns('sb-orch', 'card-w1')).toBe(true);
+    expect(w.starts.owns('sb-w1', 'card-orch')).toBe(false);
+    expect(w.starts.owns('sb-w1', 'card-w1')).toBe(false);
+    expect(w.starts.owns('sb-ghost', 'card-w1')).toBe(false);
+  });
+});
+
+describe('nativeFolder', () => {
+  it('reads a Git Bash path as a drive path on Windows only', () => {
+    expect(nativeFolder('/c/Projects/x', 'win32')).toBe('C:\\Projects\\x');
+    expect(nativeFolder('/c', 'win32')).toBe('C:\\');
+    expect(nativeFolder('C:\\Projects\\x', 'win32')).toBe('C:\\Projects\\x');
+    expect(nativeFolder('/c/Projects/x', 'linux')).toBe('/c/Projects/x');
+    expect(nativeFolder('/home/me/x', 'win32')).toBe('/home/me/x');
+  });
+});

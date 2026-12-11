@@ -142,6 +142,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **A session can start other sessions and hand each one a task.** Ask a
+  session to run several pieces of work in parallel and it can now start a
+  real session for each, in a worktree of its own repo (an existing one, or
+  a new one Switchboard builds). Each is an ordinary session: its own row
+  and tab, and its approvals and questions come to you. Its row says
+  **started by** and the name of the session that started it; that session's
+  row counts them ("3 sessions started: 1 working · 1 waiting on you ·
+  1 done"). Each one reports back once when it is finished, and the report
+  arrives in the starting session's conversation without you pressing
+  Enter. Switchboard tells the starting session itself if one ends, or sits
+  idle, without reporting. New sessions open behind the one you are looking
+  at. **Settings → Sessions → Sessions started by sessions** sets how many
+  one session may have running at once (4 to start with), or turns it off.
 - **See an orchestrator's workers in the project card.** When a Claude Code
   session hands work to helpers (subagents), each helper now shows as a slim
   row under the worktree it is working in: what it is for, whether it is

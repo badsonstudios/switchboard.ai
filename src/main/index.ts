@@ -75,7 +75,10 @@ import { HistoryRepairLog } from './sessions/history-repair-log';
 import { registerSessionIpc, SessionIpcHandle } from './sessions/ipc';
 import { registerGroupIpc } from './workspace/group-ipc';
 import { registerProjectIpc } from './workspace/project-ipc';
-import { defaultWorktreeRoot, reopenFolderIn, WorktreeJobs } from './workspace/worktree-jobs';
+import { defaultWorktreeRoot, longSpelling, reopenFolderIn, WorktreeJobs } from './workspace/worktree-jobs';
+import { StartedSessions } from './sessions/started-sessions';
+import type { StartedByChange } from '../shared/started-sessions';
+import type { WorktreeJob } from '../shared/projects';
 import { WorktreeFinisher } from './workspace/worktree-finish';
 import { runGh } from './workspace/gh-cli';
 import { registerMcpIpc } from './mcp/ipc';
@@ -2839,6 +2842,7 @@ app
     // Assigned the moment `registerSessionIpc` returns, a few dozen lines
     // below; until then no session exists, so no event can ask.
     let cardIdForLive: (liveId: string) => string | null = () => null;
+    let liveIdForCard: (cardId: string) => string | null = () => null;
     // P2-E7-06 x P2-E14-03 integration (train/2026-08-13): toast titles
     // prefer the card's task label over the session title — the label answers
     // WHAT is waiting, the title answers WHICH. Late-bound exactly like
@@ -3218,12 +3222,17 @@ app
     // the window, which starts the session once one is ready.
     const projectLog = createLogger(sink, 'workspace');
     const worktreeRootDefault = defaultWorktreeRoot();
+    let worktreeJobChanged: (job: WorktreeJob) => void = () => undefined;
     const worktreeJobs = new WorktreeJobs({
       git: gitService,
       store: workspace,
       root: () => workspace.getProjectDefaults().worktreeRoot ?? worktreeRootDefault,
       log: projectLog,
-      emit: (job) => pushToRenderer?.(currentWindow, 'projects:jobChanged', job),
+      emit: (job) => {
+        pushToRenderer?.(currentWindow, 'projects:jobChanged', job);
+        // a worktree another session asked for (#1800): a failed build is news for it
+        worktreeJobChanged(job);
+      },
     });
     // Step 3 (#1638): finishing a worktree (update, PR via `gh`, local merge
     // without a remote, safe removal), every action re-checked against git.
@@ -3310,6 +3319,8 @@ app
       resolve: (ref) => sessionQueries.resolve(ref),
       cardIdFor: (liveId) => cardIdForLive(liveId),
       acceptsSiblings: (cardId) => workspace.cardAcceptsSiblings(cardId),
+      // a session takes its starter's messages without a keypress (#1800)
+      startedBy: (callerId, cardId) => startedSessions.owns(callerId, cardId),
       submit: (liveId, text) => manager.submitPrompt(liveId, text),
       push: (message) => pushSiblingMessage(broker, currentWindow, message),
       log: busLog,
@@ -3375,7 +3386,64 @@ app
       cardFor: (id) => cardIdForLive(id),
       waiting: waitingNotes,
     });
+    // ── SESSIONS STARTED BY SESSIONS (#1800) ─────────────────────────────
+    // `start_session` and `report_to_orchestrator`. The window still owns
+    // cards: main holds the task, asks the window for a card, and hands the
+    // task over inside `sessions:create`.
+    const projectOfFolder = async (folder: string) => {
+      const common = await gitService.commonDir(folder, 5_000);
+      if (!common) return null;
+      return workspace.listProjects().find((p) => pathKey(p.commonDir) === pathKey(common)) ?? null;
+    };
+    const startedSessions = new StartedSessions({
+      resolve: (ref) => sessionQueries.resolve(ref),
+      cardIdFor: (liveId) => cardIdForLive(liveId),
+      liveIdFor: (cardId) => liveIdForCard(cardId),
+      store: {
+        cardStartedBy: (cardId) => workspace.cardStartedBy(cardId),
+        setCardStartedBy: (cardId, by) => workspace.setCardStartedBy(cardId, by),
+        startedCards: () =>
+          workspace.listSessions().flatMap((s) => (s.startedBy ? [{ cardId: s.id, startedBy: s.startedBy }] : [])),
+        maxStarted: () => workspace.getMaxStartedSessions(),
+      },
+      worktrees: async (folder) => {
+        const list = await gitService.worktreeList(folder, 5_000);
+        return list ? list.filter((w) => !w.bare && !w.prunable) : null;
+      },
+      projectFor: projectOfFolder,
+      branches: async (folder) => gitService.branches(folder, 5_000, (await projectOfFolder(folder))?.baseRef),
+      startJob: (req) => worktreeJobs.start(req),
+      pushCard: (req) => {
+        const win = currentWindow;
+        try {
+          if (!win || win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isCrashed()) return false;
+        } catch {
+          return false;
+        }
+        broker.send(win, 'sessions:startCard', req);
+        return true;
+      },
+      submit: (liveId, text) => manager.submitPrompt(liveId, text),
+      push: (change: StartedByChange) => broker.send(currentWindow, 'sessions:startedByChanged', change),
+      spell: longSpelling,
+      log: busLog,
+    });
+    worktreeJobChanged = (job) => startedSessions.jobChanged(job);
+    broker.handle('settings:getMaxStarted', (): number => workspace.getMaxStartedSessions());
+    broker.handle('settings:setMaxStarted', (_e, n: unknown): number => {
+      if (typeof n === 'number' && Number.isFinite(n)) workspace.setMaxStartedSessions(n);
+      return workspace.getMaxStartedSessions();
+    });
+    if (!app.isPackaged && process.env.SWITCHBOARD_E2E_SIBLING_SEND) {
+      const g = globalThis as {
+        __switchboardStartSession?: StartedSessions['start'];
+        __switchboardWorkerReport?: StartedSessions['report'];
+      };
+      g.__switchboardStartSession = (callerId, args) => startedSessions.start(callerId, args);
+      g.__switchboardWorkerReport = (callerId, outcome, summary) => startedSessions.report(callerId, outcome, summary);
+    }
     const busHost = new BusHost({
+      starts: startedSessions,
       stateDir,
       queries: sessionQueries,
       delivery: siblingDelivery,
@@ -3889,6 +3957,7 @@ app
       streamMode,
       streamBackground,
       streamWorkers,
+      startedSessions,
       streamSuggestions,
       promptSuggestions: {
         on: () => workspace.getPromptSuggestions(),
@@ -4074,6 +4143,7 @@ app
     });
     // the live -> card join the rules engine scopes by (P2-E14-03)
     cardIdForLive = sessionIpc.cardIdFor;
+    liveIdForCard = sessionIpc.liveIdFor;
     labelForLive = sessionIpc.labelFor;
     // …and the permission half a toast needs to name and answer a hold
     // (P2-E14-04). Same late binding, same reason.

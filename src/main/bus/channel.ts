@@ -55,6 +55,10 @@ export const BUS_OPS = [
   'set_session_note',
   // the caller's own automatic WAITING note (#1544 part 4), same token rule
   'set_waiting_note',
+  // a session starting a real session in its own repository (#1800)
+  'start_session',
+  // ...and that session's one report back, by the token rule
+  'report_to_orchestrator',
 ] as const;
 
 export type BusOp = (typeof BUS_OPS)[number];

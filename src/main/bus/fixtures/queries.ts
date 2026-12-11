@@ -10,6 +10,7 @@
 // So the DEFAULTS here are deliberately dull and deliberately succeed: a stub
 // that refused by default would make every test that forgot to override it pass
 // for the wrong reason. A test that cares about a refusal states it.
+import type { BusStarts } from '../../sessions/started-sessions';
 import { Blackboard } from '../../sessions/blackboard';
 import type { BusNotes, BusQueries } from '../host-channel';
 import type { SessionSummary } from '../../sessions/queries';
@@ -152,6 +153,29 @@ export function stubNotes(): BusNotes & { notes: Map<string, string> } {
       if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'say what you are waiting on' };
       notes.set(`waiting:${caller}`, text.trim());
       return { ok: true, value: { text: text.trim() } };
+    },
+  };
+}
+
+/**
+ * `start_session` and `report_to_orchestrator` (#1800), recording what they
+ * were asked. The policy has its own tests (`started-sessions.test.ts`); this
+ * is only so the host has something to call.
+ */
+export function stubStarts(): BusStarts & { calls: { op: string; callerId: string; args: unknown[] }[] } {
+  const calls: { op: string; callerId: string; args: unknown[] }[] = [];
+  return {
+    calls,
+    start: (callerId, args) => {
+      calls.push({ op: 'start', callerId, args: [args] });
+      return Promise.resolve({
+        ok: true,
+        value: { state: 'starting', name: 'worker', folder: '/repo/wt', running: 1, max: 4 },
+      });
+    },
+    report: (callerId, outcome, summary) => {
+      calls.push({ op: 'report', callerId, args: [outcome, summary] });
+      return { ok: true, value: { outcome: 'done', starterName: 'Orchestrator', told: true } };
     },
   };
 }

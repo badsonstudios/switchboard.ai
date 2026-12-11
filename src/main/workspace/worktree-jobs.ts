@@ -317,6 +317,7 @@ export class WorktreeJobs {
         phase: fetch ? 'fetching' : 'creating',
         ...(fetch && base ? { detail: base } : {}),
         warnings: [],
+        ...(typeof req.startId === 'string' && req.startId !== '' ? { startId: req.startId } : {}),
       },
       repo,
       primary,

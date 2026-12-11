@@ -1,0 +1,207 @@
+// A session starting a real session, and its one report back (#1800), in the
+// real app.
+//
+// A temp repo with one linked worktree. The seeded session plays the
+// orchestrator. The fake CLI has no bus, so the spec plays the two tool calls
+// through the production handlers (`StartedSessions.start` / `.report`, the
+// seam `send-to-session.spec.ts` uses for its own tool): everything from the
+// worktree check in main, through the window adding a card, to the task going
+// in as the new session's first prompt is the production path.
+//
+// What only the real app can show: the new card starts BEHIND the one on
+// screen and still starts; its row says who started it; the report arrives in
+// the starter's conversation with nobody pressing Enter.
+import { test, expect, Page, Locator } from '@playwright/test';
+import { execFileSync } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import { launchApp, LaunchedApp, pollAsync } from './fixtures/app';
+import { tempProjectFolder, teardown } from './fixtures/stream-session';
+
+test.afterAll(async () => teardown());
+
+const git = (cwd: string, ...args: string[]): void => {
+  execFileSync('git', args, { cwd, stdio: 'ignore' });
+};
+
+const row = (w: Page, title: string): Locator =>
+  w.locator('.rail-row').filter({ has: w.locator('[data-rail-title]', { hasText: title }) });
+
+interface Answer {
+  ok: boolean;
+  reason?: string;
+  value?: Record<string, unknown>;
+}
+
+test.describe('sessions started by sessions (#1800)', () => {
+  let a: LaunchedApp | undefined;
+  test.afterEach(async () => {
+    const launched = a;
+    a = undefined;
+    await teardown(launched);
+  });
+
+  const cardOf = (title: string): Promise<{ cardId: string; liveId: string }> =>
+    pollAsync(async () => {
+      const cards = (await a!.window.evaluate(() => window.switchboard.sessions.cards())) as Array<{
+        cardId: string;
+        title: string;
+        liveId?: string;
+      }>;
+      const c = cards.find((x) => x.title === title);
+      return c?.liveId ? { cardId: c.cardId, liveId: c.liveId } : null;
+    }, `no live session for "${title}"`);
+
+  const start = (from: string, args: Record<string, unknown>): Promise<Answer> =>
+    a!.app.evaluate(
+      (_e, [caller, input]) =>
+        (
+          globalThis as unknown as {
+            __switchboardStartSession: (c: string, i: Record<string, unknown>) => Promise<Answer>;
+          }
+        ).__switchboardStartSession(caller, input),
+      [from, args] as const
+    );
+
+  const report = (from: string, outcome: string, summary: string): Promise<Answer> =>
+    a!.app.evaluate(
+      (_e, [caller, o, s]) =>
+        (
+          globalThis as unknown as {
+            __switchboardWorkerReport: (c: string, o: string, s: string) => Answer;
+          }
+        ).__switchboardWorkerReport(caller, o, s),
+      [from, outcome, summary] as const
+    );
+
+  test('a session starts another in a worktree, behind the one on screen, and gets its report', async () => {
+    test.setTimeout(150_000);
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'boss-repo');
+    const alpha = path.join(base, 'boss-wt-alpha');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '.');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/alpha', alpha);
+
+    a = await launchApp({
+      seedFolder: repo,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' },
+    });
+    const w = a.window;
+    await expect(row(w, 'boss-repo')).toBeVisible({ timeout: 25_000 });
+    const boss = await cardOf('boss-repo');
+
+    // ── refused: a folder that is not a worktree of the caller's repository ──
+    const outside = await start(boss.liveId, { folder: base, prompt: 'nope' });
+    expect(outside.ok).toBe(false);
+    expect(outside.reason).toContain('not a worktree of this repository');
+
+    // ── started: the task goes in as the new session's own first prompt ──
+    const TASK = `task-${Date.now()}: fix the regulator`;
+    const started = await start(boss.liveId, { folder: alpha, prompt: TASK, name: 'T-12' });
+    expect(started.ok, started.reason).toBe(true);
+    expect(['started', 'starting']).toContain(started.value?.state);
+
+    const workerRow = row(w, 'T-12');
+    await expect(workerRow).toBeVisible({ timeout: 25_000 });
+    const worker = await cardOf('T-12');
+    // its row says who started it
+    await expect(workerRow.locator('[data-started-by]')).toContainText('started by boss-repo', { timeout: 15_000 });
+    // the starter counts it
+    const rollup = row(w, 'boss-repo').locator('[data-rail-started]');
+    await expect(rollup).toContainText('1 session started:');
+    // it arrived BEHIND what was on screen: the starter is still the one shown
+    await expect(row(w, 'boss-repo')).toHaveAttribute('data-selected', 'true');
+
+    // ...and it has its task, with the contract after it, though nobody has
+    // looked at it. The task leads the message, so it shows in the folded turn;
+    // the fake CLI repeats the whole prompt in its reply, contract included.
+    await workerRow.locator('[data-rail-title]').click();
+    await expect(workerRow).toHaveAttribute('data-selected', 'true');
+    await expect(w.locator('[data-feed-block="user"]', { hasText: TASK }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(w.getByText('report_to_orchestrator EXACTLY ONCE').first()).toBeVisible({ timeout: 20_000 });
+
+    // ── the click on "started by" goes to the starter ──
+    await workerRow.locator('[data-started-by]').click();
+    await expect(row(w, 'boss-repo')).toHaveAttribute('data-selected', 'true');
+
+    // ── the one report: it reaches the starter with nobody pressing Enter ──
+    const SUMMARY = `report-${Date.now()}: merged, nothing left`;
+    const sent = await report(worker.liveId, 'done', SUMMARY);
+    expect(sent).toMatchObject({ ok: true, value: { outcome: 'done', told: true } });
+    await expect(w.getByText(SUMMARY).first()).toBeVisible({ timeout: 20_000 });
+    await expect(workerRow.locator('[data-started-by]')).toHaveAttribute('data-started-reported', 'done');
+    await expect(rollup.locator('[data-started-count="done"]')).toHaveText('1 done');
+
+    // ...and only once
+    const again = await report(worker.liveId, 'failed', 'changed my mind');
+    expect(again.ok).toBe(false);
+    expect(again.reason).toContain('already reported');
+
+    // a session nobody started has nobody to report to
+    const stranger = await report(boss.liveId, 'done', 'x');
+    expect(stranger.ok).toBe(false);
+  });
+
+  test('asked for a branch, switchboard builds the worktree and the session starts in it with its task', async () => {
+    test.setTimeout(150_000);
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'chief-repo');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '.');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+
+    a = await launchApp({
+      seedFolder: repo,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' },
+    });
+    const w = a.window;
+    await expect(row(w, 'chief-repo')).toBeVisible({ timeout: 25_000 });
+    const chief = await cardOf('chief-repo');
+
+    // not a project yet: there is nowhere to build a worktree, and it says what to do
+    const early = await start(chief.liveId, { branch: 'feat/t-13', prompt: 'x' });
+    expect(early.ok).toBe(false);
+    expect(early.reason).toContain('not open as a project');
+
+    // open the repo as a project
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, repo);
+    await w.locator('[data-rail-open-project]').click();
+    const dlg = w.getByTestId('open-project-dialog');
+    await dlg.locator('[data-open-project-browse]').click();
+    await expect(dlg.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', {
+      timeout: 15_000,
+    });
+    await dlg.locator('[data-open-project-ok]').click();
+    await expect(dlg).toBeHidden();
+    const card = w.locator('[data-project-card]');
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await expect(card.locator('[data-project-worktree]')).toHaveCount(1);
+
+    const TASK = `task-${Date.now()}: ticket thirteen`;
+    const asked = await start(chief.liveId, { branch: 'feat/t-13', prompt: TASK, name: 'T-13' });
+    expect(asked.ok, asked.reason).toBe(true);
+    expect(asked.value).toMatchObject({ state: 'building', branch: 'feat/t-13', running: 1 });
+
+    // the worktree is built, and its session starts in it by itself
+    const section = card
+      .locator('[data-project-worktree]')
+      .filter({ has: w.locator('[data-worktree-branch]', { hasText: 'feat/t-13' }) });
+    await expect(section).toBeVisible({ timeout: 30_000 });
+    const workerRow = row(w, 'T-13');
+    await expect(workerRow).toBeVisible({ timeout: 30_000 });
+    await cardOf('T-13');
+    await expect(workerRow.locator('[data-started-by]')).toContainText('started by chief-repo', { timeout: 15_000 });
+    await expect(row(w, 'chief-repo').locator('[data-rail-started]')).toContainText('1 session started:');
+
+    await workerRow.locator('[data-rail-title]').click();
+    await expect(w.locator('[data-feed-block="user"]', { hasText: TASK }).first()).toBeVisible({ timeout: 20_000 });
+  });
+});

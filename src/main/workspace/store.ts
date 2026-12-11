@@ -73,6 +73,8 @@ import type { AutonomyMode } from '../../shared/sessions';
 import { DEFAULT_SESSION_TRANSPORT, type TransportKind } from '../../shared/transport';
 import type { NotificationPrefs } from '../../shared/notifications';
 import { sanitizeNote, type SessionNote } from '../../shared/session-note';
+import { DEFAULT_MAX_STARTED, maxStartedOf, startedByOf, type StartedBy } from '../../shared/started-sessions';
+
 import { sanitizeWorkPlace } from '../sessions/work-folder';
 import {
   cleanRelative,
@@ -260,6 +262,13 @@ export interface PersistedSession {
    */
   waitingNote?: SessionNote;
   /**
+   * Who started this session (#1800): set when another session started it
+   * through `start_session`, with its one report once it has made it. Absent
+   * for every session a person started. Per CARD, so the "started by" chip and
+   * the once-only report survive a restart.
+   */
+  startedBy?: StartedBy;
+  /**
    * The conversations this card has with the AIs it is NOT on (E40 item 11,
    * #1294), keyed by provider id — parked by a switch, put back by switching
    * back. The AI it IS on keeps its conversation in the fields above, exactly as
@@ -434,6 +443,8 @@ export interface WorkspaceState {
    * CLI makes, which the Settings switch says.
    */
   promptSuggestions: boolean;
+  /** how many sessions one session may have started and still running (#1800); 0 = off */
+  maxStartedSessions: number;
   /**
    * Which editor "Open folder in editor" uses (#1608): detected (`auto`), a
    * known one, or a program of the user's own. Kept HERE, in main, because it
@@ -743,6 +754,7 @@ const EMPTY: WorkspaceState = {
   waitingNotes: false,
   // #1635: on, as the VS Code extension has it
   promptSuggestions: true,
+  maxStartedSessions: DEFAULT_MAX_STARTED,
   // #1608: whatever editor is installed
   editor: { ...DEFAULT_EDITOR_PREF },
   // #877: the owner asked for the space filled by default, with smaller sizes
@@ -1124,7 +1136,10 @@ export class WorkspaceStore {
       // Where the agent works, and where its conversation is filed (#1616,
       // #1643): a ragged or start-folder value is dropped, silently — absence
       // is the normal state of every card.
-      const withPlace = sanitizeWorkPlace(withNote);
+      // Who started it (#1800): a ragged link is dropped, silently.
+      const withStarter =
+        withNote.startedBy === undefined ? withNote : dropUndefinedStarter(withNote);
+      const withPlace = sanitizeWorkPlace(withStarter);
       if (!withPlace.groupId || groupIds.has(withPlace.groupId)) return withPlace;
       orphaned.push(withPlace.id);
       return { ...withPlace, groupId: undefined };
@@ -1257,6 +1272,7 @@ export class WorkspaceStore {
       waitingNotes: raw.waitingNotes === true,
       // on unless a file says `false`: a file from before #1635 gets it
       promptSuggestions: raw.promptSuggestions !== false,
+      maxStartedSessions: maxStartedOf(raw.maxStartedSessions),
       editor: editorPrefOf(raw.editor),
       // Tolerant by design: an unreadable size is one nobody chose, so it
       // lands on the default rather than on the smallest. See the helper.
@@ -2135,6 +2151,33 @@ export class WorkspaceStore {
   setEditor(pref: EditorPref): void {
     this.state.editor = editorPrefOf(pref);
     this.saveSoon();
+  }
+
+  /** How many sessions one session may have started and still running (#1800). */
+  getMaxStartedSessions(): number {
+    return this.state.maxStartedSessions;
+  }
+
+  setMaxStartedSessions(n: number): void {
+    this.state.maxStartedSessions = maxStartedOf(n);
+    this.saveSoon();
+  }
+
+  /** Who started this card's session (#1800), or undefined. */
+  cardStartedBy(cardId: string): StartedBy | undefined {
+    const b = this.state.sessions.find((s) => s.id === cardId)?.startedBy;
+    return b ? { ...b } : undefined;
+  }
+
+  /** Write the link, or delete it with `undefined`; answers what is now held. */
+  setCardStartedBy(cardId: string, by: StartedBy | undefined): StartedBy | undefined {
+    const s = this.state.sessions.find((x) => x.id === cardId);
+    if (!s) return undefined;
+    if (!by && !s.startedBy) return undefined;
+    if (by) s.startedBy = { ...by };
+    else delete s.startedBy;
+    this.saveSoon();
+    return this.cardStartedBy(cardId);
   }
 
   /** The card's automatic waiting note (#1544 part 4), or undefined. */
@@ -3216,4 +3259,13 @@ function sanitizeWindow(w: unknown): Repaired<PersistedWindow | null> {
     },
     repaired: [...repaired, ...arrangements.repaired],
   };
+}
+
+/** A card whose saved `startedBy` does not read back loses the field (#1800). */
+function dropUndefinedStarter<T extends { startedBy?: StartedBy }>(card: T): T {
+  const by = startedByOf(card.startedBy);
+  if (by) return { ...card, startedBy: by };
+  const rest = { ...card };
+  delete rest.startedBy;
+  return rest;
 }
