@@ -284,6 +284,17 @@
       "close": "Close",
       "closeAndRemove": "Close and remove"
     },
+    "bulkClose": {
+      "title": "Close sessions",
+      "listHeading": "{count, plural, one {This worktree is left with no session:} other {These # worktrees are left with no session:}}",
+      "closeAndRemove": "Close and remove {count, plural, one {# worktree} other {# worktrees}}",
+      "removed": "Removed {count, plural, one {the worktree {list}} other {# worktrees: {list}}}.",
+      "branchesKept": "{count, plural, one {The branch {list} was kept.} other {The branches {list} were kept.}}",
+      "notRemoved": "The sessions were closed, but {count, plural, one {a worktree was} other {# worktrees were}} not removed:",
+      "notRemovedLine": "• {name}: {why}",
+      "whyStillOpen": "a session in it didn't close in time. Close it, then use Remove worktree… on the project card.",
+      "whyFailed": "it couldn't be removed. Try Remove worktree… on the project card."
+    },
     "warning": {
       "copy-missing": "Not copied: {entry} is not in the main folder",
       "copy-failed": "Not copied: {entry} could not be copied",

@@ -19,6 +19,7 @@ import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
+import { bulkRemoveWords, removeEach, removeWorktreeSteps } from './lib/worktree-remove';
 import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
 import { applyJob, setJobs } from './lib/worktree-jobs';
@@ -2916,57 +2917,83 @@ export function App(): React.JSX.Element {
       if (ok) grid.current?.focusSession(liveId, { via: 'worktree-conflicts' });
     });
   };
+  // The steps of removing one worktree (lib/worktree-remove): a dry run that
+  // re-checks EVERYTHING first, so no session is closed for a removal that
+  // would then be refused (#1638 review); then the worktree's sessions are
+  // closed and waited for, so no process holds the folder and no card comes
+  // back into a folder that is gone (their conversations stay in History);
+  // then the removal. `closed`: cards the caller has just closed itself
+  // (#1746), waited for but not closed a second time.
+  const removeSteps = (
+    projectId: string,
+    folder: string,
+    opts: { force: boolean; keepBranch: boolean },
+    closed: readonly string[],
+    onWorking?: () => void
+  ) =>
+    removeWorktreeSteps(
+      {
+        removeWorktree: async (req) => answered(await bridge.projects?.removeWorktree?.(req)) ?? null,
+        sessionsHere: () => hereSessions(projectId, folder),
+        allSessions: () => sessionStore.getState().sessions,
+        retireCards: (ids) => grid.current?.retireCards(ids),
+        wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+        onWorking,
+      },
+      projectId,
+      folder,
+      opts,
+      closed
+    );
   const removeWorktreeNow = async (
     projectId: string,
     folder: string,
-    opts: { force: boolean; keepBranch: boolean }
+    opts: { force: boolean; keepBranch: boolean },
+    closed: readonly string[] = []
   ): Promise<void> => {
     setFinishing(null);
     const branch = branchOf(projectId, folder);
-    // Main re-checks EVERYTHING first (a dry run), so no session is closed for
-    // a removal that would then be refused (#1638 review).
-    const ready = answered(
-      await bridge.projects?.removeWorktree?.({ projectId, path: folder, ...opts, dryRun: true }).catch(() => null)
+    const r = await removeSteps(projectId, folder, opts, closed, () =>
+      announce(tr('worktrees.finish.remove.working'))
     );
-    if (ready?.kind === 'refused') {
-      nativeAlert(refusalWords(tr, ready.code, ready.detail));
-      return;
-    }
-    if (ready?.kind !== 'ready') {
-      announce(tr('worktrees.finish.remove.failed'));
-      return;
-    }
-    // The dialog named them and was the confirm: close the worktree's sessions
-    // first, so no process holds the folder and no card comes back into a
-    // folder that is gone. Their conversations stay in History.
-    const here = hereSessions(projectId, folder);
-    if (here.length > 0) {
-      grid.current?.retireCards(here.map((s) => s.id));
-      const ids = new Set(here.map((s) => s.id));
-      const live = (): boolean => sessionStore.getState().sessions.some((s) => ids.has(s.id) && !!s.liveId);
-      for (let i = 0; i < 80 && live(); i++) await new Promise((r) => setTimeout(r, 125));
-      if (live()) {
-        // a process still holds the folder: on Windows git would half-delete it
-        nativeAlert(tr('worktrees.finish.remove.stillOpen'));
-        afterFinish();
-        return;
-      }
-    }
-    announce(tr('worktrees.finish.remove.working'));
-    const r = answered(await bridge.projects?.removeWorktree?.({ projectId, path: folder, ...opts }).catch(() => null));
-    if (r?.kind === 'removed')
+    if (r.kind === 'removed')
       announce(
         r.branchKept
           ? tr('worktrees.finish.remove.removedKept', { branch: r.branchKept })
           : tr('worktrees.finish.remove.removed', { branch })
       );
-    else if (r?.kind === 'refused') nativeAlert(refusalWords(tr, r.code, r.detail));
+    else if (r.kind === 'refused') nativeAlert(refusalWords(tr, r.code, r.detail));
+    // a process still holds the folder: on Windows git would half-delete it
+    else if (r.kind === 'still-open') nativeAlert(tr('worktrees.finish.remove.stillOpen'));
     else announce(tr('worktrees.finish.remove.failed'));
+    // the card is re-read whatever happened (since #1746 also after a refused
+    // dry run, which used to skip it: a re-read shows what is really there)
     afterFinish();
+  };
+  // The bulk closes' removals (#1746): the ticked worktrees one after another,
+  // each through the same steps, never forced, the branch always kept. One
+  // that fails does not stop the next; the lot is said ONCE at the end (one
+  // announcement for what went, one message for what did not).
+  const removeWorktreesAfterBulkClose = async (
+    list: readonly { projectId: string; folder: string }[],
+    closed: readonly string[]
+  ): Promise<void> => {
+    let working = false;
+    const results = await removeEach(list, ({ projectId, folder }) =>
+      removeSteps(projectId, folder, { force: false, keepBranch: true }, closed, () => {
+        if (!working) announce(tr('worktrees.finish.remove.working'));
+        working = true;
+      })
+    );
+    afterFinish();
+    const { said, problems } = bulkRemoveWords(results, tr, (code, detail) => refusalWords(tr, code, detail));
+    if (said) announce(said);
+    if (problems) nativeAlert(problems);
   };
   // Closing the last session in a worktree (#1728): the grid asks, and reads
   // what Remove worktree… reads (the check, and a dry run that is never
   // forced); a tick runs the same `removeWorktreeNow`, never forced either.
+  // The bulk closes (#1746) read the same, once per worktree they list.
   const closeWorktree = bridge.projects?.removeWorktree
     ? {
         load: async (projectId: string, folder: string, live: () => boolean) => {
@@ -2993,8 +3020,10 @@ export function App(): React.JSX.Element {
           }
           return { check, dry };
         },
-        remove: (projectId: string, folder: string, keepBranch: boolean) =>
-          void removeWorktreeNow(projectId, folder, { force: false, keepBranch }),
+        remove: (projectId: string, folder: string, keepBranch: boolean, closed: readonly string[]) =>
+          void removeWorktreeNow(projectId, folder, { force: false, keepBranch }, closed),
+        removeMany: (list: readonly { projectId: string; folder: string }[], closed: readonly string[]) =>
+          void removeWorktreesAfterBulkClose(list, closed),
       }
     : undefined;
 

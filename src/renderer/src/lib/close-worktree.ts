@@ -12,6 +12,10 @@
 // than where the card started, and that worktree is the CLI's own business
 // (host-don't-reimplement). Such a card gets the plain confirm too.
 //
+// THE BULK CLOSES (#1746) ask the same question of a SET of cards
+// (`closeWorktreeOffers`): Close all sessions and Close other tabs in this
+// group list every worktree they would leave empty.
+//
 // The removal itself is NOT here: it is App's `removeWorktreeNow`, the same
 // path the project card's Remove worktree… runs (dry run first, sessions
 // closed and waited for, the same announcement). This module only decides
@@ -53,21 +57,48 @@ export function closeWorktreeOffer(
   sessions: readonly RailSession[],
   projects: readonly RailProject[]
 ): CloseWorktreeOffer | null {
-  const me = sessions.find((s) => s.id === cardId);
-  if (!me?.folder || !me.repoKey) return null;
-  // the CLI moved the agent somewhere else: its worktree, not ours to offer
-  if (me.workFolder && pathKey(me.workFolder) !== pathKey(me.folder)) return null;
-  const project = projects.find((p) => pathKey(p.commonDir) === me.repoKey);
-  const worktrees = project?.worktrees;
-  if (!project || !worktrees) return null;
-  const home = worktrees.find((w) => !w.bare && sessionsInWorktree([me], worktrees, w.path).length > 0);
-  if (!home || home.primary || home.prunable) return null;
-  const key = pathKey(home.path);
-  const others = sessions.some(
-    (s) => s.id !== cardId && (sessionsInWorktree([s], worktrees, home.path).length > 0 || movedInto(s, worktrees, key))
-  );
-  if (others) return null;
-  return { projectId: project.id, folder: home.path, branch: home.branch };
+  return closeWorktreeOffers([cardId], sessions, projects)[0] ?? null;
+}
+
+/**
+ * THE BULK CLOSES (#1746): every worktree that closing ALL of `cardIds` at once
+ * would leave with no session, once each, in the order the cards were given.
+ * The single close's rule, applied to a set: a worktree counts when one of the
+ * closing cards works in it (by its own folder, not by a CLI move) and no card
+ * OUTSIDE the set does, by folder or by a CLI move. So the tab "Close others"
+ * keeps, a pinned session "Close all" spares, or a session in another window
+ * the action does not touch, each keeps its worktree off the list.
+ */
+export function closeWorktreeOffers(
+  cardIds: readonly string[],
+  sessions: readonly RailSession[],
+  projects: readonly RailProject[]
+): CloseWorktreeOffer[] {
+  const closing = new Set(cardIds);
+  const seen = new Set<string>();
+  const out: CloseWorktreeOffer[] = [];
+  for (const cardId of cardIds) {
+    const me = sessions.find((s) => s.id === cardId);
+    if (!me?.folder || !me.repoKey) continue;
+    // the CLI moved the agent somewhere else: its worktree, not ours to offer
+    if (me.workFolder && pathKey(me.workFolder) !== pathKey(me.folder)) continue;
+    const project = projects.find((p) => pathKey(p.commonDir) === me.repoKey);
+    const worktrees = project?.worktrees;
+    if (!project || !worktrees) continue;
+    const home = worktrees.find((w) => !w.bare && sessionsInWorktree([me], worktrees, w.path).length > 0);
+    if (!home || home.primary || home.prunable) continue;
+    const key = pathKey(home.path);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const survivor = sessions.some(
+      (s) =>
+        !closing.has(s.id) &&
+        (sessionsInWorktree([s], worktrees, home.path).length > 0 || movedInto(s, worktrees, key))
+    );
+    if (survivor) continue;
+    out.push({ projectId: project.id, folder: home.path, branch: home.branch });
+  }
+  return out;
 }
 
 /** What stands in the way of removing the worktree from the close dialog, or null. */

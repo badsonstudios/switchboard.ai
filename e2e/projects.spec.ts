@@ -622,4 +622,214 @@ test.describe('projects (#1637)', () => {
     expect(fs.existsSync(linked)).toBe(false);
     expect(execFileSync('git', ['branch', '--list', branch], { cwd: repo, encoding: 'utf8' }).trim()).toContain(branch);
   });
+
+  // ── issue 1746: Close all / Close others offer to remove the worktrees they empty ──
+  // A temp repo with TWO linked worktrees, each on a branch with a commit main
+  // has not, opened as a project, with the session seeded in the first.
+  const bulkRepo = async (
+    name: string
+  ): Promise<{
+    repo: string;
+    wtA: string;
+    wtB: string;
+    w: Page;
+    secA: Locator;
+    secB: Locator;
+    branchA: string;
+    branchB: string;
+  }> => {
+    const base = tempProjectFolder();
+    const repo = path.join(base, `${name}-repo`);
+    const wtA = path.join(base, `${name}-a`);
+    const wtB = path.join(base, `${name}-b`);
+    const branchA = `feat/${name}-a`;
+    const branchB = `feat/${name}-b`;
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.name', 't');
+    git(repo, 'config', 'user.email', 't@t');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'init');
+    for (const [dir, branch] of [
+      [wtA, branchA],
+      [wtB, branchB],
+    ] as const) {
+      git(repo, 'worktree', 'add', '-q', '-b', branch, dir);
+      fs.writeFileSync(path.join(dir, 'new.txt'), `${branch}\n`);
+      git(dir, 'add', '.');
+      git(dir, 'commit', '-q', '-m', 'not on main');
+    }
+
+    // the naming step on, so the sessions this test starts have names to find them by
+    a = await launchApp({ seedFolder: wtA, env: { SWITCHBOARD_NO_NAME_PROMPT: '' } });
+    const w = a.window;
+    await expect(row(w, `${name}-a`)).toBeVisible({ timeout: 25_000 });
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, repo);
+    await w.locator('[data-rail-open-project]').click();
+    const open = w.getByTestId('open-project-dialog');
+    await open.locator('[data-open-project-browse]').click();
+    await expect(open.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', {
+      timeout: 15_000,
+    });
+    await open.locator('[data-open-project-ok]').click();
+    const section = (branch: string): Locator =>
+      w
+        .locator('[data-project-card] [data-project-worktree]')
+        .filter({ has: w.locator('[data-worktree-branch]', { hasText: branch }) });
+    const secA = section(branchA);
+    const secB = section(branchB);
+    await expect(row(secA, `${name}-a`)).toBeVisible({ timeout: 15_000 });
+    await expect(secB).toHaveCount(1, { timeout: 15_000 });
+    return { repo, wtA, wtB, w, secA, secB, branchA, branchB };
+  };
+
+  const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+  const palette = async (w: Page, title: string): Promise<void> => {
+    await w.keyboard.press(`${MOD}+Shift+P`);
+    await w.getByPlaceholder('Type a command or a session name…').fill(title);
+    await w.keyboard.press('Enter');
+  };
+  const branchExists = (repo: string, branch: string): boolean =>
+    execFileSync('git', ['branch', '--list', branch], { cwd: repo, encoding: 'utf8' }).includes(branch);
+
+  test('Close all with two emptied worktrees: Cancel does nothing; the clean ticked one is removed (branch kept), the dirty one is greyed and stays', async () => {
+    test.setTimeout(240_000);
+    const { repo, wtA, wtB, w, secA, secB, branchA, branchB } = await bulkRepo('ca');
+    await newSessionIn(w, secB, 'in-b');
+    fs.writeFileSync(path.join(wtB, 'scratch.txt'), 'not committed\n');
+    // the native bulk confirm must NOT be asked: the dialog replaces it
+    const native: string[] = [];
+    w.on('dialog', (d) => {
+      native.push(d.message());
+      void d.dismiss();
+    });
+    const dlg = w.getByTestId('bulk-close-dialog');
+    const rowA = dlg.locator('[data-bulk-close-worktree="ca-a"]');
+    const rowB = dlg.locator('[data-bulk-close-worktree="ca-b"]');
+    const boxA = rowA.locator('[data-bulk-close-remove]');
+    const boxB = rowB.locator('[data-bulk-close-remove]');
+
+    // ── 1. the list, both unticked; the dirty one greyed with its reason; Cancel ──
+    await palette(w, 'Close all sessions (keeps pinned ones)');
+    await expect(dlg).toBeVisible({ timeout: 15_000 });
+    await expect(dlg.locator('[data-bulk-close-question]')).toContainText('Close 2 sessions?');
+    await expect(dlg.locator('[data-bulk-close-worktree]')).toHaveCount(2);
+    await expect(rowA).toContainText(`Also remove the worktree ca-a (branch ${branchA})`);
+    await expect(boxA).toBeEnabled({ timeout: 15_000 });
+    await expect(boxA).not.toBeChecked();
+    await expect(rowA.locator('[data-bulk-close-unmerged]')).toContainText('1 commit');
+    await expect(rowA.locator('[data-bulk-close-branch]')).toContainText(`The branch ${branchA} is kept.`);
+    await expect(rowB.locator('[data-bulk-close-reason]')).toContainText('scratch.txt', { timeout: 15_000 });
+    await expect(boxB).toBeDisabled();
+    await expect(boxB).not.toBeChecked();
+    await dlg.locator('[data-bulk-close-cancel]').click();
+    await expect(dlg).toBeHidden();
+    await expect(row(secA, 'ca-a')).toBeVisible();
+    await expect(row(secB, 'in-b')).toBeVisible();
+
+    // ── 2. tick the clean one, Close: every session goes, only the ticked worktree with them ──
+    await palette(w, 'Close all sessions (keeps pinned ones)');
+    await expect(boxA).toBeEnabled({ timeout: 15_000 });
+    await boxA.check();
+    await expect(dlg.locator('[data-bulk-close-confirm]')).toHaveText('Close and remove 1 worktree');
+    await dlg.locator('[data-bulk-close-confirm]').click();
+    await expect(dlg).toBeHidden();
+    await expect(secA).toHaveCount(0, { timeout: 30_000 });
+    await expect(secB.locator('.rail-row')).toHaveCount(0, { timeout: 15_000 });
+    await expect(secB.locator('[data-worktree-empty]')).toBeVisible();
+    expect(fs.existsSync(wtA)).toBe(false);
+    expect(fs.existsSync(wtB)).toBe(true);
+    expect(fs.existsSync(path.join(wtB, 'scratch.txt'))).toBe(true);
+    expect(branchExists(repo, branchA)).toBe(true);
+    expect(branchExists(repo, branchB)).toBe(true);
+    expect(native).toEqual([]);
+  });
+
+  test('Close others: the kept tab’s worktree is never offered, the other emptied one is', async () => {
+    test.setTimeout(240_000);
+    const { wtA, wtB, w, secA, secB } = await bulkRepo('co');
+    await newSessionIn(w, secA, 'a-two');
+    await newSessionIn(w, secB, 'in-b');
+    const tabs = w.locator('.dv-tab .identity-tab');
+    await expect(tabs).toHaveCount(3, { timeout: 15_000 });
+    const native: string[] = [];
+    w.on('dialog', (d) => {
+      native.push(d.message());
+      void d.dismiss();
+    });
+
+    await tabs.filter({ hasText: 'co-a' }).click({ button: 'right' });
+    await w
+      .getByTestId('tab-menu')
+      .getByRole('menuitem', { name: 'Close other tabs in this group', exact: true })
+      .click();
+    const dlg = w.getByTestId('bulk-close-dialog');
+    await expect(dlg).toBeVisible({ timeout: 15_000 });
+    await expect(dlg.locator('[data-bulk-close-question]')).toContainText('Close the 2 other tabs in this group?');
+    // co-a keeps its worktree alive: only co-b is listed
+    await expect(dlg.locator('[data-bulk-close-worktree]')).toHaveCount(1);
+    await expect(dlg.locator('[data-bulk-close-worktree="co-b"]')).toBeVisible();
+    await expect(dlg.locator('[data-bulk-close-remove]')).toBeEnabled({ timeout: 15_000 });
+
+    // nothing ticked: exactly the old Close others
+    await dlg.locator('[data-bulk-close-confirm]').click();
+    await expect(dlg).toBeHidden();
+    await expect(secA.locator('.rail-row')).toHaveCount(1, { timeout: 15_000 });
+    await expect(row(secA, 'co-a')).toBeVisible();
+    await expect(secB.locator('.rail-row')).toHaveCount(0, { timeout: 15_000 });
+    await expect(tabs).toHaveCount(1);
+    expect(fs.existsSync(wtA)).toBe(true);
+    expect(fs.existsSync(wtB)).toBe(true);
+    expect(native).toEqual([]);
+  });
+
+  test('Close others in a popped-out window asks there, and a tick removes the emptied worktree', async () => {
+    skipPopoutOnLinux();
+    test.setTimeout(240_000);
+    const { repo, wtA, wtB, w, secB, branchB } = await bulkRepo('pc');
+    await w.getByTitle('Pop out into its own window').click();
+    await expect.poll(() => a!.app.windows().length, { timeout: 15_000 }).toBe(2);
+    const popout = a!.app.windows().find((p) => p !== w)!;
+    await popout.waitForLoadState('domcontentloaded');
+    const tabs = popout.locator('.dv-tab .identity-tab');
+    await expect(tabs).toHaveCount(1, { timeout: 15_000 });
+
+    // a second session, born in the popout, in the other worktree
+    await a!.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, wtB);
+    await popout.getByTestId('card-new-session').click();
+    const named = popout.getByTestId('name-session-dialog');
+    await expect(named).toBeVisible({ timeout: 15_000 });
+    await named.locator('[data-name-session-input]').fill('in-b');
+    await named.locator('[data-name-session-ok]').click();
+    await expect(tabs).toHaveCount(2, { timeout: 25_000 });
+    await expect(row(secB, 'in-b')).toBeVisible({ timeout: 25_000 });
+
+    await tabs.filter({ hasText: 'pc-a' }).click({ button: 'right' });
+    await popout
+      .getByTestId('tab-menu')
+      .getByRole('menuitem', { name: 'Close other tabs in this group', exact: true })
+      .click();
+    const dlg = popout.getByTestId('bulk-close-dialog');
+    await expect(dlg).toBeVisible({ timeout: 15_000 });
+    await expect(w.getByTestId('bulk-close-dialog')).toHaveCount(0);
+    await expect(dlg.locator('[data-bulk-close-worktree]')).toHaveCount(1);
+    const box = dlg.locator('[data-bulk-close-worktree="pc-b"] [data-bulk-close-remove]');
+    await expect(box).toBeEnabled({ timeout: 15_000 });
+    await box.check();
+    await dlg.locator('[data-bulk-close-confirm]').click();
+    await expect(dlg).toHaveCount(0);
+    await expect(tabs).toHaveCount(1, { timeout: 15_000 });
+    await expect(secB).toHaveCount(0, { timeout: 30_000 });
+    expect(fs.existsSync(wtB)).toBe(false);
+    expect(fs.existsSync(wtA)).toBe(true);
+    expect(branchExists(repo, branchB)).toBe(true);
+    // done with the popout: close it the way the popout specs do
+    await popout.evaluate(() => window.close());
+    await expect.poll(() => a!.app.windows().length, { timeout: 15_000 }).toBe(1);
+  });
 });

@@ -1003,7 +1003,9 @@ list has, plus a few things that are about the tab:
   (**Finder** on a Mac).
 - **Close other tabs in this group** closes every other tab in the same row of
   tabs. If any of them is a session it asks once first, because closing a
-  session's tab ends it. Greyed out when the tab is on its own.
+  session's tab ends it. Greyed out when the tab is on its own. If that would
+  leave a project's worktree with no session, the question offers to remove it
+  too (see [Projects](26-projects.md#closing-many-sessions-at-once-close-all-close-others)).
 - **Close session** asks first, exactly as the ✕ does.
 
 **On a document or a Changes tab** the menu is short: **Close tab**, **Close
