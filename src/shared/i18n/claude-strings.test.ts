@@ -86,6 +86,12 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // blurb's cost is Claude Code's own extra request.
   'promptSuggestions.toggle': 'the suggestion is Claude Code\'s own; no other AI declares the control',
   'promptSuggestions.blurb': 'the extra request it describes is Claude Code\'s own; no other AI declares the control',
+  // Remote Control (#1782): shown only for a session whose AI declares the
+  // `remoteControl` control, which only Claude's does, and it is the Claude
+  // app and claude.ai the session becomes reachable from.
+  'remoteControl.menuHint': 'shown only when the AI declares `remoteControl` (Claude only)',
+  'remoteControl.menuCopyLinkHint': 'shown only when the AI declares `remoteControl` (Claude only)',
+  'remoteControl.badgeOn': 'shown only when the AI declares `remoteControl` (Claude only)',
 };
 
 const NAMING = leaves(en).filter(([, v]) => NAMES_CLAUDE.test(v));

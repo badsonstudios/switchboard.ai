@@ -155,6 +155,11 @@ thing you'd do by hand, and they work the same in either mode.
   either one and you get a picker you can finish in — the model list comes from
   Claude Code itself, and `/mcp` opens the [MCP servers](17-mcp-servers.md)
   panel. Neither needs a terminal any more.
+- **`/remote-control` is switchboard's too.** It turns Remote Control on or
+  off for the session, so you can work on it from the Claude app on your
+  phone; add a name to list it under that name. It is marked **switchboard**
+  in the list rather than **CLI**, and is never sent to Claude. See
+  [Work on a session from your phone](27-remote-control.md).
 - **Everything else is passed straight through.** A command switchboard has no
   panel for is sent to Claude Code exactly as you typed it, and Claude Code
   answers it however it normally would.

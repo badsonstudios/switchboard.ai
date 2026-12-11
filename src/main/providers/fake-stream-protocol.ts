@@ -380,6 +380,18 @@ export class FakeStreamProtocol {
    */
   private promptSuggestions = false;
 
+  /**
+   * Remote Control (#1782), as measured on 2.1.337
+   * (`spike/findings/1782-remote-control.md`): on or off, which link
+   * (`bridge_epoch`, one per turn-on), and the id of a work-secret ask this
+   * fake sent the host and is waiting to hear back on. `!rc-refuse` makes the
+   * next turn-on fail the way the CLI's does when the bridge will not start.
+   */
+  private rcOn = false;
+  private rcEpoch = 0;
+  private rcRefuseNext = false;
+  private rcSecretAsk: string | null = null;
+
   /** what `get_settings.applied.effort` says: `null` on a model with no
    *  levels, the model default (`medium`) with nothing set */
   private appliedEffort(): string | null {
@@ -1219,6 +1231,73 @@ export class FakeStreamProtocol {
     // A command that FAILED, between two that did not (#1200): the one shape
     // the fake could not produce, so "a failed command is marked, and is never
     // folded away" had no proof that started in main.
+    // ── Remote Control (#1782) ───────────────────────────────────────────────
+    // `!rc-drop`: the link drops the way the CLI says it does
+    // (`system:bridge_state` `failed`, for the current epoch). `!rc-secret`:
+    // the CLI asks the HOST for a work secret; the turn reports what the host
+    // answered. `!rc-refuse`: the next turn-on is refused. `!rc-flap`: the
+    // link drops but the CLI keeps it and tries again (a `failure_kind` other
+    // than `terminal`); `!rc-back`: it rejoined (`connected`, `recovered`).
+    if (text === '!rc-flap' || text === '!rc-back') {
+      if (this.rcOn) {
+        this.emit(
+          text === '!rc-flap'
+            ? {
+                type: 'system',
+                subtype: 'bridge_state',
+                state: 'failed',
+                detail: 'FAKE: reconnecting to claude.ai',
+                failure_kind: 'auth',
+                bridge_epoch: this.rcEpoch,
+                session_id: this.sessionId,
+              }
+            : {
+                type: 'system',
+                subtype: 'bridge_state',
+                state: 'connected',
+                recovered: true,
+                bridge_epoch: this.rcEpoch,
+                session_id: this.sessionId,
+              }
+        );
+      }
+      this.emitAssistantText(text === '!rc-flap' ? 'RC-FLAPPED' : 'RC-BACK');
+      this.emitResult();
+      return;
+    }
+    if (text === '!rc-drop') {
+      if (this.rcOn) {
+        this.rcOn = false;
+        this.emit({
+          type: 'system',
+          subtype: 'bridge_state',
+          state: 'failed',
+          detail: 'FAKE: the connection to claude.ai was lost',
+          failure_kind: 'terminal',
+          bridge_epoch: this.rcEpoch,
+          session_id: this.sessionId,
+        });
+      }
+      this.emitAssistantText(`RC-DROPPED`);
+      this.emitResult();
+      return;
+    }
+    if (text === '!rc-secret') {
+      this.rcSecretAsk = `fake-rc-secret-${++this.requestSeq}`;
+      this.emit({
+        type: 'control_request',
+        request_id: this.rcSecretAsk,
+        request: { subtype: 'remote_control_work_secret', session_id: `session_fake_bridge_${this.rcEpoch}` },
+      });
+      return;
+    }
+    if (text === '!rc-refuse') {
+      this.rcRefuseNext = true;
+      this.emitAssistantText('RC-REFUSE-ARMED');
+      this.emitResult();
+      return;
+    }
+
     if (text === '!failed') {
       const cmd = (n: number, isError: boolean): FakeToolCall => ({
         id: `toolu_fake_cmd_${n}`,
@@ -1600,6 +1679,59 @@ export class FakeStreamProtocol {
       });
       return;
     }
+    // #1782 — `remote_control`, the measured way. `enabled` is read by
+    // TRUTHINESS, as the real handler does (`if(ye.enabled)`): the app must
+    // validate before the wire, and a fake that refused a non-boolean would
+    // hide one that does not.
+    if (req?.subtype === 'remote_control') {
+      const r = req as { enabled?: unknown; name?: unknown };
+      if (!r.enabled) {
+        this.rcOn = false;
+        // success with NO `response` key, and no bridge_state frame (measured)
+        this.emit({ type: 'control_response', response: { subtype: 'success', request_id: requestId } });
+        return;
+      }
+      if (this.rcRefuseNext) {
+        this.rcRefuseNext = false;
+        this.emit({
+          type: 'control_response',
+          response: {
+            subtype: 'error',
+            request_id: requestId,
+            error: 'Remote Control initialization failed: FAKE refusal',
+          },
+        });
+        return;
+      }
+      if (!this.rcOn) {
+        this.rcOn = true;
+        this.rcEpoch += 1;
+      }
+      this.emit({ type: 'system', subtype: 'bridge_state', state: 'ready', session_id: this.sessionId });
+      this.emit({
+        type: 'control_response',
+        response: {
+          subtype: 'success',
+          request_id: requestId,
+          response: {
+            session_url: `https://claude.ai/code/session_fake_bridge_${this.rcEpoch}`,
+            connect_url: 'https://claude.ai/code?environment=env_fake',
+            environment_id: 'env_fake',
+            bridge_epoch: this.rcEpoch,
+            bridge_session_id: `session_fake_bridge_${this.rcEpoch}`,
+            keeps_session_on_exit: (r as { keep_session_on_exit?: unknown }).keep_session_on_exit === true,
+          },
+        },
+      });
+      this.emit({
+        type: 'system',
+        subtype: 'bridge_state',
+        state: 'connected',
+        bridge_epoch: this.rcEpoch,
+        session_id: this.sessionId,
+      });
+      return;
+    }
     if (req?.subtype === 'set_model') {
       const model = (req as { model?: unknown }).model;
       // DERIVED from what this fake actually lists, never a parallel array. A
@@ -1712,6 +1844,15 @@ export class FakeStreamProtocol {
   private onControlResponse(msg: Record<string, unknown>): void {
     const r = msg.response as Record<string, unknown> | undefined;
     const id = asDisplayString(r?.request_id);
+    // #1782: what the host answered our work-secret ask, said as the turn's text
+    if (id && id === this.rcSecretAsk) {
+      this.rcSecretAsk = null;
+      this.emitAssistantText(
+        r?.subtype === 'error' ? `WORK-SECRET: refused (${asDisplayString(r.error)})` : 'WORK-SECRET: answered'
+      );
+      this.emitResult();
+      return;
+    }
     const req = this.pending.get(id);
     if (!req) return; // an answer to something we never asked: ignore, do not crash
     this.pending.delete(id);

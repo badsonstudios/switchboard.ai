@@ -30,9 +30,19 @@ export type SlashIntercept =
   /** open the MCP Manager instead, and do NOT send (§5.17) */
   | { kind: 'open-mcp' }
   /** open the model picker instead, and do NOT send (#721) */
-  | { kind: 'open-model' };
+  | { kind: 'open-model' }
+  /**
+   * Remote Control (#1782), switched by the app and NOT sent. The CLI's own
+   * `/remote-control` is a terminal command that is not in its stream-mode
+   * command list (measured, 2.1.337), so sent it would do nothing. Unlike the
+   * two above it takes an argument: the name to list the session under.
+   */
+  | { kind: 'remote-control'; name?: string };
 
 const SEND: SlashIntercept = { kind: 'send' };
+
+/** `/remote-control`, bare or with a name after it. */
+const REMOTE_CONTROL = /^\/remote-control(?:\s+([\s\S]*))?$/i;
 
 /**
  * The commands that now have somewhere to land, and the pattern each matches.
@@ -67,5 +77,14 @@ const ROUTES: ReadonlyArray<{ re: RegExp; kind: SlashIntercept['kind'] }> = [
  */
 export function interceptSlash(text: string): SlashIntercept {
   const hit = ROUTES.find((r) => r.re.test(text));
-  return hit ? { kind: hit.kind } : SEND;
+  if (hit) return { kind: hit.kind };
+  // #1782: `/remote-control-foo` is somebody's project command, so the name
+  // must be separated by whitespace; the caller only acts on this when the
+  // session's AI declares the control, and sends the line otherwise
+  const rc = REMOTE_CONTROL.exec(text);
+  if (rc) {
+    const name = rc[1]?.trim();
+    return name ? { kind: 'remote-control', name } : { kind: 'remote-control' };
+  }
+  return SEND;
 }

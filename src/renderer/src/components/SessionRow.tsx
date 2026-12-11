@@ -18,6 +18,7 @@ import { RailSession } from '../model/types';
 import { railDepthIndent } from '../lib/dispatch-lineage';
 import { attentionPaint, presentStatus, waitPaint, type RailStatusName } from '../lib/rail-view';
 import { useBackgroundTasks } from '../lib/use-background';
+import { RemoteControlBadge, useRemoteControlOn } from './RemoteControl';
 import { backgroundTooltip } from '../lib/background-view';
 import { approvalAttrs, approvalHint, approvalLeftWord, NO_APPROVAL, NO_CARDS } from '../lib/approval-watch';
 import { useApprovalWatch } from '../lib/use-approval-watch';
@@ -255,6 +256,9 @@ export function SessionRow(props: {
   // what it is waiting on, when that is background work (#1752)
   const background = useBackgroundTasks(s.id);
   const backgroundHint = s.status === 'background' ? backgroundTooltip(t, background) : undefined;
+  // Remote Control (#1782): the badge is decoration inside this labelled
+  // button, so the label says it
+  const remoteOn = useRemoteControlOn(s.id);
 
   return (
     <div
@@ -425,7 +429,8 @@ export function SessionRow(props: {
             // has to be here at all because the mark beside the row is
             // `aria-hidden` decoration like every other glyph on the row.
             aria-label={((): string => {
-              const name = sessionSpokenName(t, s, isPinned, waiting, aiName);
+              const plain = sessionSpokenName(t, s, isPinned, waiting, aiName);
+              const name = remoteOn ? t('remoteControl.spoken', { label: plain }) : plain;
               // the sticky note (#1544) is said too: its marker is decoration
               const noted = rowNote
                 ? t(rowNote.by === 'ai' ? 'rail.rowNoteAi' : 'rail.rowNote', { label: name, note: rowNote.text })
@@ -713,6 +718,7 @@ export function SessionRow(props: {
                 in the short word on line 1; the badge is an image named
                 "<AI>, <status>", which is the one fact the row did not say
                 before: which AI this session is on. */}
+            <RemoteControlBadge cardId={s.id} decorative />
             <AiBadge providerId={s.providerId} status={s.status} needsYou={props.needsYou} />
           </div>
         </>

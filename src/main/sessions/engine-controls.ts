@@ -148,6 +148,18 @@ export interface PromptSuggestionControl {
 }
 
 /**
+ * Make the session reachable from the engine's phone app and website (#1782;
+ * Claude: `remote_control`). Both arguments are untrusted and validated before
+ * the wire: Claude's CLI reads `enabled` by truthiness, so anything but a
+ * strict boolean is refused rather than risk switching it ON.
+ *
+ * The answer on success: `{ on: true, link?, epoch? }` or `{ on: false }`.
+ */
+export interface RemoteControlControl {
+  set(enabled: unknown, name?: unknown): Promise<ControlVerdict>;
+}
+
+/**
  * One session's controls, built at spawn by `ControlCapability.createControls`.
  *
  * Every member optional. The ones keyed by an `EngineControl` name are the
@@ -164,6 +176,7 @@ export interface SessionControls {
   slashCommands?: SlashCommandControl;
   mcp?: McpControl;
   promptSuggestions?: PromptSuggestionControl;
+  remoteControl?: RemoteControlControl;
   /**
    * Send one user turn. Plumbing rather than a declared control — every engine
    * takes a prompt — but it is the provider's, because the turn's FRAME is a

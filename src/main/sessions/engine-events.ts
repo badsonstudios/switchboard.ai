@@ -253,6 +253,30 @@ export interface PromptSuggestionEvent {
 }
 
 /**
+ * What the engine says about the session's Remote Control link (#1782).
+ *
+ * `link`: the link's state in the engine's own word (Claude's
+ * `system:bridge_state`: `ready`, `connected`, `failed`, `policy_disabled`,
+ * …), with its `detail` and which link it is about (`epoch`). On `failed`,
+ * `failureKind` says whether the engine gave up (`terminal`) or is trying
+ * again; on `connected`, `recovered` says it came back after one.
+ * `refused-ask`: the engine asked the host for something about Remote Control
+ * that the host cannot give (Claude's `remote_control_work_secret`); the
+ * provider has already refused it, and this is for the log.
+ */
+export type RemoteControlEvent =
+  | {
+      type: 'remote-control';
+      kind: 'link';
+      state: string;
+      detail?: string;
+      epoch?: number;
+      failureKind?: string;
+      recovered?: boolean;
+    }
+  | { type: 'remote-control'; kind: 'refused-ask'; what: string };
+
+/**
  * The commands this engine offers right now, in full — a REPLACEMENT, not a
  * delta. `dropped` counts entries the translator could not read (logged by the
  * store, at debug).
@@ -377,6 +401,7 @@ export type EngineEvent =
   | PermissionRequestEvent
   | PermissionWithdrawnEvent
   | BackgroundWorkEvent
+  | RemoteControlEvent
   | CommandsEvent
   | ModelEvent
   | ModeEvent

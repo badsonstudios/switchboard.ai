@@ -73,6 +73,7 @@ export function streamStatusEvent(e: EngineEvent): SessionEvent | null {
     case 'usage':
     case 'workdir':
     case 'prompt-suggestion': // #1635: arrives AFTER the turn ends; not a sign of work
+    case 'remote-control': // #1782: the phone link is not the session's lifecycle
       return null;
   }
 }

@@ -77,6 +77,8 @@ import {
   subscribeHandoffWaits,
 } from '../lib/handoff-switch';
 import { interceptSlash } from '../lib/slash-intercept';
+import { remoteControlCommand, useRemoteControl, withRemoteControlCommand } from '../lib/remote-control';
+import { RemoteControlNotice } from './RemoteControl';
 import { sessionStore } from '../store/session-store';
 import { ComposerAttachments } from './ComposerAttachments';
 import { SiblingMessages } from './SiblingMessages';
@@ -3644,6 +3646,10 @@ const Composer = React.memo(function Composer({
    *    component that started the send, which by then may not be this one.
    */
   const sendPending = useSendInFlight(cardId);
+  // Remote Control (#1782): `/remote-control` is the app's, offered and
+  // answered only when this session's AI declares the control
+  const remoteOk = !!aiControls?.has.includes('remoteControl');
+  const remoteView = useRemoteControl(cardId);
   const slash = dismissed ? null : slashToken(draft, caret);
   // Precedence is written down, not assumed: `/(@x` is a real draft in which
   // BOTH tokens hold (`(` is a mention boundary inside a slash token), and the
@@ -3672,7 +3678,7 @@ const Composer = React.memo(function Composer({
     slash !== null
       ? commands === null
         ? []
-        : filterCommands(commands, slash).map((c) => ({
+        : filterCommands(withRemoteControlCommand(commands, remoteOk, t('remoteControl.slashDescription')), slash).map((c) => ({
             kind: 'slash' as const,
             key: `${c.source}:${c.name}`,
             label: '/' + c.name,
@@ -4237,6 +4243,14 @@ const Composer = React.memo(function Composer({
       box.current?.focus();
       return;
     }
+    // `/remote-control [name]` (#1782): the menu row's switch, typed. For an
+    // AI without the control it is sent like any other line.
+    if (intercept.kind === 'remote-control' && remoteOk) {
+      remoteControlCommand(sessionId, cardId, remoteView, intercept.name, title);
+      clearComposerDraft();
+      box.current?.focus();
+      return;
+    }
     // `/model` (#721). Carries the LIVE ID, unlike `/mcp` â€” the picker acts on
     // the session the command was typed in, and with popouts and split grids
     // that is not reliably the focused card.
@@ -4470,6 +4484,10 @@ const Composer = React.memo(function Composer({
     const intercept = interceptSlash(text);
     if (intercept.kind === 'open-mcp') {
       sessionStore.notifyMcpOpenRequested();
+      return;
+    }
+    if (intercept.kind === 'remote-control' && remoteOk) {
+      remoteControlCommand(sessionId, cardId, remoteView, intercept.name, title);
       return;
     }
     if (intercept.kind === 'open-model') {
@@ -4742,6 +4760,8 @@ const Composer = React.memo(function Composer({
           and above the attachments because they arrived first in the reading
           order of what Enter will send: the forwarded text leads the prompt. */}
       <SiblingMessages messages={held} onDismiss={(id) => removeHeldMessages(cardId, [id])} />
+      {/* why Remote Control failed, if it did (#1782): the session carries on */}
+      <RemoteControlNotice liveId={sessionId} cardId={cardId} />
       {/* §5.5's drop dialog (P2-E11-10). Mounted only while a chip has landed,
           so Cancel — and Escape, and a click on the scrim — leave both composers
           exactly as they were, because nothing was ever written. */}

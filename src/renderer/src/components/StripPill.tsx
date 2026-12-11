@@ -26,6 +26,7 @@ import { useBackgroundTasks } from '../lib/use-background';
 import { backgroundTooltip } from '../lib/background-view';
 import { sessionSpokenName } from './SessionRow';
 import { AiBadge, useAiName } from './AiBadge';
+import { RemoteControlBadge, useRemoteControlSpoken } from './RemoteControl';
 
 export function StripPill(props: {
   session: RailSession;
@@ -77,7 +78,8 @@ export function StripPill(props: {
   // the AI too (#1319, the owner's call): the badge shows it, and the badge is
   // hidden inside this button's label like everything else on the pill
   const aiName = useAiName(s.providerId);
-  const spoken = sessionSpokenName(t, s, props.pinned, props.waiting, aiName);
+  // ...and Remote Control (#1782): the badge is decoration inside the label too
+  const spoken = useRemoteControlSpoken(s.id, sessionSpokenName(t, s, props.pinned, props.waiting, aiName));
   // SELECTION OWNS THE FILL AND THE EDGE (#1405). #1351 let a waiting session
   // outrank selection here, so two waiting pills were the same gold and the
   // strip could not say which one you had open — the tab strip's defect, and
@@ -291,6 +293,7 @@ export function StripPill(props: {
           {props.waiting}
         </span>
       )}
+      <RemoteControlBadge cardId={s.id} decorative />
       <AiBadge providerId={s.providerId} status={s.status} needsYou={props.needsYou} />
     </button>
   );

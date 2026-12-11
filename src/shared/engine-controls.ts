@@ -26,6 +26,10 @@
  * - `mcp` — the live MCP server controls in the MCP manager.
  * - `promptSuggestions` — the AI suggests the user's next prompt (#1635), shown
  *   as ghost text in an empty composer. Without it the composer shows none.
+ * - `remoteControl` — make the session reachable from the phone (#1782): the
+ *   card menu's "Remote Control" entry and `/remote-control`. Absent, both
+ *   are hidden rather than greyed: it is not a control the user expects every
+ *   AI to have.
  *
  * ADDING ONE is adding its name here, its member to `SessionControls`, and
  * deciding what the composer does without it. A provider that does not
@@ -42,6 +46,7 @@ export const ENGINE_CONTROLS = [
   'slashCommands',
   'mcp',
   'promptSuggestions',
+  'remoteControl',
 ] as const;
 
 export type EngineControl = (typeof ENGINE_CONTROLS)[number];

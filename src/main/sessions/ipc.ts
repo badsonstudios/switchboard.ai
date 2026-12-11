@@ -53,6 +53,8 @@ import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
 import type { StreamBackground } from './stream-background';
 import type { StreamSuggestions } from './stream-suggestions';
+import type { StreamRemoteControl } from './stream-remote-control';
+import { remoteControlName, type RemoteControlChange, type RemoteControlView } from '../../shared/remote-control';
 import type { BackgroundTask, BackgroundTasksChange } from '../../shared/background-tasks';
 import { StreamFeed } from '../feed/stream-feed';
 import { replayResumedHistory } from '../feed/history';
@@ -191,6 +193,9 @@ export interface SessionIpcDeps {
   streamSuggestions?: StreamSuggestions;
   /** "Suggest my next prompt" (#1635): the workspace's switch */
   promptSuggestions?: { on(): boolean; setOn(on: boolean): void };
+  /** which sessions have Remote Control on (#1782): the badge, the menu
+   *  entry's state and the reason the last attempt failed */
+  streamRemoteControl?: StreamRemoteControl;
   /** The Feed, built from a stream session's typed messages (P2-E18-10).
    *  Absent for a PTY-only wiring, where the transcript is the only source. */
   streamFeed?: StreamFeed;
@@ -950,6 +955,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // …and its background tasks (#1752). The exit path below empties them
     // first; this covers a session closed while its process still runs.
     tearDownStep(liveId, 'streamBackground.forgetSession', () => deps.streamBackground?.forgetSession(liveId));
+    // …and its Remote Control (#1782): the process takes the remote session
+    // with it, and the badge must go with both.
+    tearDownStep(liveId, 'streamRemoteControl.forgetSession', () => deps.streamRemoteControl?.forgetSession(liveId));
     // …and its own Feed blocks (P2-E18-10)
     tearDownStep(liveId, 'streamFeed.forgetSession', () => deps.streamFeed?.forgetSession(liveId));
     // …and anything its controls had in flight (#721; the provider's own
@@ -1335,6 +1343,16 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   deps.streamSuggestions?.onChange((sessionId, text) =>
     send('sessions:promptSuggestion', { sessionId, text })
   );
+  // Remote Control (#1782), keyed by CARD like the background list. The exit
+  // takes it off: the CLI ends the remote session with its process (we never
+  // send `keep_session_on_exit`), and nothing is remembered for the restart.
+  deps.streamRemoteControl?.onChange((sessionId, view) => {
+    const cardId = cardOfLive.get(sessionId);
+    if (!cardId) return;
+    const change: RemoteControlChange = { cardId, view };
+    send('sessions:remoteControl', change);
+  });
+  manager.onSessionExit((e) => deps.streamRemoteControl?.forgetSession(e.sessionId));
 
   // ── Usage, per AI (#1288) ─────────────────────────────────────────────────
   //
@@ -1778,6 +1796,42 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
    * its tasks. A pull for a window that loads after the pushes went out; the
    * `sessions:background` push keeps it current from there.
    */
+  /**
+   * Turn Remote Control on or off for one live session (#1782). THE ONLY WAY
+   * IN, and it is the window's: the person at the keyboard, one session at a
+   * time. Nothing on the session bus or the MCP server can call it, because
+   * it makes the session drivable from outside this computer.
+   *
+   * `name` is what the remote session is listed under; the window passes the
+   * session's own name unless `/remote-control <name>` gave another. Answers
+   * the view it ended at; the push says the same to every window.
+   */
+  broker.handle(
+    'sessions:setRemoteControl',
+    async (_e, liveId: unknown, enabled: unknown, name: unknown): Promise<RemoteControlView | null> => {
+      const store = deps.streamRemoteControl;
+      if (!store || typeof liveId !== 'string' || typeof enabled !== 'boolean') return null;
+      const clean = remoteControlName(name) ?? 'switchboard';
+      return store.set(liveId, enabled, clean, (on, n) => manager.setRemoteControl(liveId, on, n));
+    }
+  );
+  /** The window dismissed the last Remote Control error for a session (#1782). */
+  broker.handle('sessions:dismissRemoteControlError', (_e, liveId: unknown) => {
+    if (typeof liveId === 'string') deps.streamRemoteControl?.dismissError(liveId);
+    return true;
+  });
+  /**
+   * Every card with Remote Control on, connecting, or failed (#1782), card id
+   * -> its view: the pull for a window that loads after the pushes went out.
+   */
+  broker.handle('sessions:remoteControlAll', (): Record<string, RemoteControlView> => {
+    const out: Record<string, RemoteControlView> = {};
+    for (const [liveId, view] of deps.streamRemoteControl?.all() ?? []) {
+      const cardId = cardOfLive.get(liveId);
+      if (cardId) out[cardId] = view;
+    }
+    return out;
+  });
   broker.handle('sessions:backgroundTasks', (): Record<string, BackgroundTask[]> => {
     const out: Record<string, BackgroundTask[]> = {};
     for (const [liveId, tasks] of deps.streamBackground?.all() ?? []) {

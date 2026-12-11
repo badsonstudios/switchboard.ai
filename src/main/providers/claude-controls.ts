@@ -54,6 +54,13 @@ import {
   promptSuggestionsPausedRequest,
   userTurnedSuggestionsOff,
 } from './claude-prompt-suggestions';
+import {
+  readRemoteControlAnswer,
+  remoteControlRequest,
+  REMOTE_CONTROL_TIMEOUT_MS,
+  workSecretRefusal,
+  workSecretRequestId,
+} from './claude-remote-control';
 
 /**
  * The frame that answers a `can_use_tool`. The decision IS the payload —
@@ -208,12 +215,31 @@ export function createClaudeControls(
       pause: (paused) => ask((requestId) => promptSuggestionsPausedRequest(requestId, paused)),
     },
 
+    // #1782: `remote_control`. `enabled` is a STRICT boolean before the wire
+    // (the CLI reads it by truthiness); the answer keeps the remote session's
+    // address and which link it is (`claude-remote-control.ts`).
+    remoteControl: {
+      async set(enabled: unknown, name?: unknown): Promise<ControlVerdict> {
+        const answer = await ask((requestId) => remoteControlRequest(requestId, enabled, name), {
+          timeoutMs: REMOTE_CONTROL_TIMEOUT_MS,
+        });
+        if (!answer.ok) return answer;
+        if (enabled !== true) return { ok: true, response: { on: false } };
+        return { ok: true, response: { on: true, ...readRemoteControlAnswer(answer.response) } };
+      },
+    },
+
     // The `user` frame (P2-E18-06): attachments first, the text last, a fresh
     // `uuid` per delivery and `origin: human`. See `userMessage`.
     prompt: (text, attachments) => session.send(userMessage(text, attachments)),
 
     receive(frame) {
       for (const l of listeners) l(session.id, frame);
+      // #1782: the one request the CLI may send us about Remote Control. We
+      // never hand it a work secret, so there is nothing to refresh: refused
+      // at once, never left hanging (the translator reports it for the log).
+      const secretAsk = workSecretRequestId(frame);
+      if (secretAsk) session.send(workSecretRefusal(secretAsk));
     },
 
     forget: () => channel.forgetSession(session.id),
