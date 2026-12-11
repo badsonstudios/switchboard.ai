@@ -404,10 +404,20 @@ export function SessionsRail(props: {
   React.useEffect(() => {
     return () => cancelWorkerJump.current?.();
   }, []);
+  const selectedNow = React.useRef(props.selectedId);
+  selectedNow.current = props.selectedId;
   const openWorker = (cardId: string, workerId: string): void => {
     cancelWorkerJump.current?.();
     props.onFocus(cardId);
-    cancelWorkerJump.current = jumpToAgentSoon(props.sessions.find((x) => x.id === cardId)?.liveId, workerId);
+    const liveId = props.sessions.find((x) => x.id === cardId)?.liveId;
+    // the first try runs before the selection has moved, so "nothing selected
+    // yet" and "this one" both count; any OTHER session means they moved on
+    let asked = false;
+    cancelWorkerJump.current = jumpToAgentSoon(liveId, workerId, () => {
+      const ok = !asked || selectedNow.current === cardId;
+      asked = true;
+      return ok;
+    });
   };
   // #1202: the approval cue for a CLOSED group's header (the rows have their own)
   const approvalOf = useApprovalLookup(

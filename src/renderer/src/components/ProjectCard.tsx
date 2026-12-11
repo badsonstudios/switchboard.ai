@@ -37,7 +37,7 @@ import { baseBranchName, pathKey, type ProjectStats, type WorktreeJob } from '..
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
 import { useWorktreeJobs } from '../lib/worktree-jobs';
-import { useAllWorkers, workerRows } from '../lib/session-workers';
+import { useWorkersOf, workerRows } from '../lib/session-workers';
 import { useWorkerClock, WorkerCountsLine, WorkerRow } from './WorkerRow';
 import {
   approvalAttrs,
@@ -99,12 +99,12 @@ export interface ProjectCardProps {
   };
   // ── folding one worktree's section (issue 1725) ──
   /** is this section (by its folder, '' = unplaced) folded? Absent: none fold */
+  sectionFolded?: (path: string) => boolean;
   /**
    * A worker row was clicked (#1776): open the session that started it, at
    * that worker's messages. Absent: the rows are drawn and do nothing.
    */
   onOpenWorker?: (cardId: string, workerId: string) => void;
-  sectionFolded?: (path: string) => boolean;
   onToggleSection?: (path: string) => void;
   /** fold (true) or open (false) every section of this card at once */
   onFoldSections?: (fold: boolean) => void;
@@ -168,7 +168,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   // with no section of its own is drawn under its session's, while it runs.
   const workers = workerRows(
     members,
-    useAllWorkers(),
+    useWorkersOf(members),
     props.sections.map((s) => s.path)
   );
   const workerNow = useWorkerClock(workers.rows);

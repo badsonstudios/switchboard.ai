@@ -71,7 +71,11 @@ export const WORKERS_PER_SESSION_MAX = 40;
 export interface PlaceCandidate {
   path: string;
   branch?: string | null;
-  /** the repo's main folder: where the orchestrator itself is, never a placement */
+  /**
+   * Never a placement: the repo's main folder, and (marked by the caller) the
+   * worktree the starting session itself is in. A worker there is working
+   * where its orchestrator is.
+   */
   primary?: boolean;
 }
 
@@ -128,23 +132,28 @@ function leaf(p: string): string {
  * Within a rule the EARLIEST mention wins: a dispatch prompt says where to
  * work first and mentions other places (a handoff folder, the main checkout)
  * later. Two paths starting at the same place are one inside the other, and
- * the longer one is the worktree meant. The primary checkout is never an
- * answer: a worker there is working where its orchestrator is.
+ * the longer one is the worktree meant. A candidate marked `primary` is never
+ * an answer: a worker there is working where its orchestrator is.
+ *
+ * `sure` is true for rules 1 and 2. A bare NAME found in prose (3 and 4) is a
+ * guess: it has to look like a name and not a word (`main`, `docs` and `test`
+ * are branches too, and "rebase onto main" is not a placement), and the
+ * caller may replace it when a later text gives a full path.
  */
-export function placeWorker(
+export function locateWorker(
   text: string,
   taskId: string,
   candidates: readonly PlaceCandidate[]
-): string | undefined {
+): { path: string; sure: boolean } | undefined {
   const pool = candidates.filter((c) => !c.primary && typeof c.path === 'string' && c.path !== '');
   if (pool.length === 0) return undefined;
 
   const own = `agent-${taskId.toLowerCase()}`;
   const isolated = taskId !== '' ? pool.find((c) => leaf(c.path) === own) : undefined;
-  if (isolated) return isolated.path;
+  if (isolated) return { path: isolated.path, sure: true };
 
   const hay = normalise(text);
-  if (hay === '') return undefined;
+  if (hay.trim() === '') return undefined;
 
   const best = (needlesOf: (c: PlaceCandidate) => string[], before: RegExp | null): string | undefined => {
     let hit: { at: number; len: number; path: string } | undefined;
@@ -166,16 +175,35 @@ export function placeWorker(
     const drive = /^([a-z]):\/(.*)$/.exec(key);
     return drive ? [key, `/${drive[1]}/${drive[2]}`] : [key];
   }, null);
-  if (byPath) return byPath;
+  if (byPath) return { path: byPath, sure: true };
 
   const nameBefore = /[a-z0-9._/-]/;
-  const byBranch = best((c) => (c.branch && c.branch.length >= 3 ? [c.branch.toLowerCase()] : []), nameBefore);
-  if (byBranch) return byBranch;
+  const byBranch = best((c) => (c.branch && nameLike(c.branch) ? [c.branch.toLowerCase()] : []), nameBefore);
+  if (byBranch) return { path: byBranch, sure: false };
 
-  return best((c) => {
+  const byFolder = best((c) => {
     const name = leaf(c.path);
-    return name.length >= 4 ? [name] : [];
+    return nameLike(name) ? [name] : [];
   }, nameBefore);
+  return byFolder ? { path: byFolder, sure: false } : undefined;
+}
+
+/** `locateWorker`, for a caller that only wants the folder. */
+export function placeWorker(
+  text: string,
+  taskId: string,
+  candidates: readonly PlaceCandidate[]
+): string | undefined {
+  return locateWorker(text, taskId, candidates)?.path;
+}
+
+/**
+ * Does this branch or folder name read as a NAME when it stands alone in a
+ * sentence? It has to carry a digit or a separator (`orch-2`,
+ * `feature/1657-pin`, `fix_login`): a plain word is too likely to be prose.
+ */
+function nameLike(name: string): boolean {
+  return name.length >= 4 && /[0-9/_-]/.test(name);
 }
 
 /** How many of a session's workers are in each state, for its one-line count. */

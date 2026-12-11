@@ -50,8 +50,10 @@ describe('workerFrames (#1776)', () => {
   });
 
   it('progress carries the line the CLI wrote', () => {
+    const t = workerFrames();
+    t(STARTED);
     expect(
-      workerFrames()({
+      t({
         type: 'system',
         subtype: 'task_progress',
         task_id: 'af0b9edcf707209da',
@@ -70,6 +72,7 @@ describe('workerFrames (#1776)', () => {
     ['stopped', 'stopped'],
   ])('an end status of %s reads %s, on both frames that say it', (status, state) => {
     const t = workerFrames();
+    t({ ...STARTED, task_id: 'a1' });
     expect(t({ type: 'system', subtype: 'task_updated', task_id: 'a1', patch: { status, end_time: 5 } })).toEqual([
       { type: 'worker', op: 'end', id: 'a1', state },
     ]);
@@ -78,8 +81,17 @@ describe('workerFrames (#1776)', () => {
     ]);
   });
 
+  it("says nothing about a task that did not start as a worker: a background command's end is not ours", () => {
+    const t = workerFrames();
+    t({ ...STARTED, task_id: 'bash1', task_type: 'local_bash' });
+    expect(t({ type: 'system', subtype: 'task_progress', task_id: 'bash1', description: 'x' })).toEqual([]);
+    expect(t({ type: 'system', subtype: 'task_updated', task_id: 'bash1', patch: { status: 'completed' } })).toEqual([]);
+    expect(t({ type: 'system', subtype: 'task_notification', task_id: 'bash1', status: 'completed' })).toEqual([]);
+  });
+
   it('a status that is not an end (paused, or one we have no name for) ends nothing', () => {
     const t = workerFrames();
+    t({ ...STARTED, task_id: 'a1' });
     expect(t({ type: 'system', subtype: 'task_updated', task_id: 'a1', patch: { status: 'paused' } })).toEqual([]);
     expect(t({ type: 'system', subtype: 'task_updated', task_id: 'a1', patch: { review_warning: 'x' } })).toEqual([]);
     expect(t({ type: 'system', subtype: 'task_notification', task_id: 'a1', status: 'mystery' })).toEqual([]);

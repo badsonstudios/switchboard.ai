@@ -58,13 +58,40 @@ export function useWorkers(cardId: string | undefined): readonly SessionWorker[]
   );
 }
 
-/** Every card's workers, kept current: what a project card reads for all its sessions. */
-export function useAllWorkers(): ReadonlyMap<string, readonly SessionWorker[]> {
-  return React.useSyncExternalStore(
-    subscribe,
-    () => byCard,
-    () => byCard
-  );
+const NO_CARDS: ReadonlyMap<string, readonly SessionWorker[]> = new Map();
+
+/**
+ * The workers of THESE sessions, kept current: what a project card reads.
+ *
+ * The answer is the same object until one of these sessions' lists changes.
+ * Main pushes a card's list on every progress line of every worker, and the
+ * Sessions list has a card per project: without this, one worker's tool call
+ * in one project would redraw every project's rows.
+ */
+export function useWorkersOf(sessions: ReadonlyArray<{ id: string }>): ReadonlyMap<string, readonly SessionWorker[]> {
+  const last = React.useRef(NO_CARDS);
+  const ids = sessions.map((s) => s.id);
+  const idsRef = React.useRef(ids);
+  idsRef.current = ids;
+  const read = React.useCallback((): ReadonlyMap<string, readonly SessionWorker[]> => {
+    const prev = last.current;
+    let same = true;
+    let size = 0;
+    for (const id of idsRef.current) {
+      const now = byCard.get(id);
+      if (now) size += 1;
+      if (now !== prev.get(id)) same = false;
+    }
+    if (same && size === prev.size) return prev;
+    const next = new Map<string, readonly SessionWorker[]>();
+    for (const id of idsRef.current) {
+      const now = byCard.get(id);
+      if (now) next.set(id, now);
+    }
+    last.current = next;
+    return next;
+  }, []);
+  return React.useSyncExternalStore(subscribe, read, () => NO_CARDS);
 }
 
 /** A worker and the card that started it: one row. */

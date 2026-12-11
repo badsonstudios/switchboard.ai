@@ -52,13 +52,21 @@ const AGENT_JUMP_EVERY_MS = 120;
  * for the conversation not being on screen yet: the caller has just selected
  * the session, and its view mounts and loads a beat later. Gives up quietly:
  * a worker that has said nothing yet has no messages to go to, and the
- * session is open either way. Returns the function that cancels the wait.
+ * session is open either way. `stillWanted` is asked before every try.
+ * Returns the function that cancels the wait.
  */
-export function jumpToAgentSoon(sessionId: string | undefined, agentId: string): () => void {
+export function jumpToAgentSoon(
+  sessionId: string | undefined,
+  agentId: string,
+  stillWanted: () => boolean = () => true
+): () => void {
   let left = AGENT_JUMP_TRIES;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const attempt = (): void => {
     timer = null;
+    // the person has gone somewhere else since: a late jump would scroll a
+    // conversation they left and take the keyboard with it
+    if (!stillWanted()) return;
     if (promptPortFor(sessionId)?.jumpToAgent(agentId)) return;
     left -= 1;
     if (left > 0) timer = setTimeout(attempt, AGENT_JUMP_EVERY_MS);

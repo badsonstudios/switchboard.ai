@@ -63,7 +63,7 @@ import { StreamMode } from './sessions/stream-mode';
 import { StreamBackground } from './sessions/stream-background';
 import { StreamWorkers } from './sessions/stream-workers';
 import type { PlaceCandidate } from '../shared/session-workers';
-import { pathKey } from '../shared/projects';
+import { isInside, pathKey } from '../shared/projects';
 import { StreamSuggestions } from './sessions/stream-suggestions';
 import { StreamRemoteControl } from './sessions/stream-remote-control';
 import { StreamFeed } from './feed/stream-feed';
@@ -1900,15 +1900,23 @@ app
     // seconds, because an orchestrator starts several workers in one message.
     const workerGit = new GitService();
     const workerWorktrees = new Map<string, { at: number; list: Promise<readonly PlaceCandidate[]> }>();
-    const streamWorkers = new StreamWorkers((sessionId) => {
+    const streamWorkers = new StreamWorkers((sessionId, fresh) => {
       const folder = manager.get(sessionId)?.identity.folder;
       if (!folder) return Promise.resolve([]);
       const key = pathKey(folder);
       const had = workerWorktrees.get(key);
-      if (had && Date.now() - had.at < WORKER_WORKTREES_FRESH_MS) return had.list;
+      // a retry after a miss must not be answered from before the worktree existed
+      if (!fresh && had && Date.now() - had.at < WORKER_WORKTREES_FRESH_MS) return had.list;
       const list = workerGit
         .worktreeList(folder, WORKER_WORKTREES_BUDGET_MS)
-        .then((found) => (found ?? []).filter((w) => !w.bare && !w.prunable));
+        .then((found) =>
+          (found ?? [])
+            .filter((w) => !w.bare && !w.prunable)
+            // the worktree the session itself is in is where the ORCHESTRATOR
+            // works (it may be a linked one): a worker there has no row of its
+            // own, and a prompt that names a handoff file in it places nobody
+            .map((w) => (isInside(folder, w.path) ? { ...w, primary: true } : w))
+        );
       workerWorktrees.set(key, { at: Date.now(), list });
       if (workerWorktrees.size > 64) workerWorktrees.delete(workerWorktrees.keys().next().value as string);
       return list;

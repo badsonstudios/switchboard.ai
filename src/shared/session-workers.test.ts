@@ -1,6 +1,6 @@
 // #1776: which worktree a worker works in, read from text that names it.
 import { describe, expect, it } from 'vitest';
-import { countWorkers, placeWorker, type PlaceCandidate, type SessionWorker } from './session-workers';
+import { countWorkers, locateWorker, placeWorker, type PlaceCandidate, type SessionWorker } from './session-workers';
 
 const WT: PlaceCandidate[] = [
   { path: 'C:\\Projects\\repo', branch: 'main', primary: true },
@@ -59,6 +59,33 @@ describe('placeWorker (#1776)', () => {
     expect(placeWorker('Create the file in your working folder', 'a580ce788565b1cd9', isolated)).toBe(isolated[4].path);
     // and it wins over a path another worker's prompt would have matched
     expect(placeWorker('see C:\\Projects\\Worktrees\\repo\\orch-1', 'a580ce788565b1cd9', isolated)).toBe(isolated[4].path);
+  });
+
+  it('a path or the isolation folder is sure; a bare name is a guess the caller may correct', () => {
+    expect(locateWorker('in C:\\Projects\\Worktrees\\repo\\orch-2', 't1', WT)?.sure).toBe(true);
+    expect(locateWorker('your pool slot is orch-2', 't1', WT)).toEqual({ path: WT[3].path, sure: false });
+    expect(locateWorker('check out feature/1657-pin', 't1', WT)?.sure).toBe(false);
+  });
+
+  it('does not read an ordinary word as a branch or a folder: "run the test" is not a placement', () => {
+    const plain: PlaceCandidate[] = [
+      { path: 'C:\\r', branch: 'main', primary: true },
+      { path: 'C:\\wt\\docs', branch: 'docs' },
+      { path: 'C:\\wt\\test', branch: 'release' },
+    ];
+    expect(placeWorker('update the docs, run the test, then cut the release', 't1', plain)).toBeUndefined();
+    // the full path still places it
+    expect(placeWorker('work in C:\\wt\\docs', 't1', plain)).toBe(plain[1].path);
+  });
+
+  it('never answers a candidate the caller marked as where the orchestrator is', () => {
+    const own: PlaceCandidate[] = [
+      { path: 'C:\\r', branch: 'main', primary: true },
+      { path: 'C:\\wt\\orch-home', branch: 'feature/home', primary: true },
+      { path: 'C:\\wt\\orch-2', branch: 'feature/1657-pin' },
+    ];
+    const prompt = 'Write your handoff to C:\\wt\\orch-home\\.claude\\work_files\\1657.md. Your branch is feature/1657-pin.';
+    expect(placeWorker(prompt, 't1', own)).toBe(own[2].path);
   });
 
   it('answers nothing for no text, no worktrees, or a prompt that names none', () => {

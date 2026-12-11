@@ -153,9 +153,10 @@ describe('StreamWorkers (#1776)', () => {
 
   it('a background worker that drops off the list with no end frame reads unknown, never stopped', async () => {
     const { store } = make();
+    // the order the CLI really sends: the list naming it arrives BEFORE its start
+    store.ingest('s1', listed('a'));
     store.ingest('s1', start('a', 'in C:\\wt\\alpha'));
     await settle();
-    store.ingest('s1', listed('a'));
     expect(store.workersFor('s1')[0].state).toBe('working');
     store.ingest('s1', listed());
     expect(store.workersFor('s1')[0].state).toBe('unknown');
@@ -170,6 +171,67 @@ describe('StreamWorkers (#1776)', () => {
     await settle();
     store.ingest('s1', listed());
     expect(store.workersFor('s1')[0].state).toBe('working');
+  });
+
+  it('a foreground worker still working when its turn ends reads unknown; a background one does not', async () => {
+    const { store } = make();
+    store.ingest('s1', start('f', 'in C:\\wt\\alpha', false));
+    store.ingest('s1', listed('b'));
+    store.ingest('s1', start('b', 'in C:\\wt\\beta', true));
+    await settle();
+    store.ingest('s1', { type: "turn-end", failed: false, label: "result:success" });
+    expect(store.workersFor('s1').map((w) => `${w.id}:${w.state}`)).toEqual(['f:unknown', 'b:working']);
+    // and it is working again the moment it says something
+    store.ingest('s1', { type: 'worker', op: 'progress', id: 'f', activity: 'still here' });
+    expect(store.workersFor('s1')[0].state).toBe('working');
+  });
+
+  it('a worker placed by a bare NAME moves when one of its tool calls names another worktree by path', async () => {
+    const pool: PlaceCandidate[] = [...WT, { path: 'C:\\wt\\orch-2', branch: 'feature/two' }];
+    const { store } = make(pool);
+    store.ingest('s1', start('a', 'see how orch-2 did it, then do your ticket'));
+    await settle();
+    expect(store.workersFor('s1')[0].worktree).toBe('C:\\wt\\orch-2');
+    store.ingest('s1', { type: 'worker', op: 'touch', toolUseId: 'toolu_a', text: 'cd C:/wt/alpha && git status' });
+    await settle();
+    expect(store.workersFor('s1')[0].worktree).toBe('C:\\wt\\alpha');
+    // a path is final: a later call elsewhere does not move it again
+    store.ingest('s1', { type: 'worker', op: 'touch', toolUseId: 'toolu_a', text: 'cat C:/wt/beta/readme.md' });
+    await settle();
+    expect(store.workersFor('s1')[0].worktree).toBe('C:\\wt\\alpha');
+  });
+
+  it('a tool call that arrives while the worktrees are being read is not lost, and the retry asks for a fresh list', async () => {
+    const asked: boolean[] = [];
+    let release: (v: readonly PlaceCandidate[]) => void = () => {};
+    const store = new StreamWorkers((_id, fresh) => {
+      asked.push(fresh);
+      // the first read is slow and predates the worktree; the retry sees it
+      if (asked.length === 1) return new Promise((r) => (release = r));
+      return Promise.resolve(WT);
+    });
+    store.ingest('s1', start('a', 'your ticket is 1655'));
+    store.ingest('s1', { type: 'worker', op: 'touch', toolUseId: 'toolu_a', text: 'cd C:/wt/beta && ls' });
+    release([WT[0]]);
+    await settle();
+    await settle();
+    expect(store.workersFor('s1')[0].worktree).toBe('C:\\wt\\beta');
+    expect(asked).toEqual([false, true]);
+  });
+
+  it('looks once more, then stops asking git, in a repo that has no other worktree', async () => {
+    let reads = 0;
+    const store = new StreamWorkers(async () => {
+      reads += 1;
+      return [WT[0]];
+    });
+    store.ingest('s1', start('a', 'explore the code'));
+    await settle();
+    for (let i = 0; i < 5; i += 1) {
+      store.ingest('s1', { type: 'worker', op: 'touch', toolUseId: 'toolu_a', text: 'ls' });
+      await settle();
+    }
+    expect(reads).toBe(2);
   });
 
   it('an end frame beats the list: a finished worker stays finished', async () => {

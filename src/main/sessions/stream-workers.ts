@@ -5,14 +5,24 @@
 // unprompted, kept per live session and pushed to the window on a real change.
 // What is different here is that the events are DELTAS (a start, a progress
 // line, an end), not a whole list, and that one field is worked out here:
-// the worktree. `placeWorker` reads it from the worker's prompt, against the
+// the worktree. `locateWorker` reads it from the worker's prompt, against the
 // worktrees `git worktree list` gives for the session's folder, which is why
 // placing is asynchronous and a worker can be listed a moment before it is
 // placed.
 //
-// THE BACKGROUND LIST IS READ TOO, for one thing: a background worker that was
-// listed as running and then is not, with no end frame, reads `unknown`. It is
-// never called stopped on that evidence (the engine did not say so).
+// A PLACEMENT FROM A BARE NAME CAN BE CORRECTED. A full path in the prompt, or
+// the CLI's own `agent-<id>` folder, is final. A branch or folder NAME found in
+// prose is a good guess, so a later tool call that names a different
+// worktree's full path moves the worker there.
+//
+// "UNKNOWN", NEVER "STOPPED", for a worker nothing ended:
+//  - a background worker the engine's background list named and then did not,
+//    with no end frame (the list arrives just BEFORE the worker's start, so
+//    the last list is remembered and a new worker is checked against it);
+//  - a foreground worker still "working" when its turn ended: a foreground
+//    worker cannot outlive its turn, so the end frame was lost or never sent
+//    (an interrupted turn).
+// Either reads `working` again the moment the worker says something.
 //
 // WHAT IS KEPT. A worker that ended WITHOUT a worktree is dropped: it has no
 // row to stay in (a research helper, say), and a session that runs forty of
@@ -25,7 +35,7 @@
 import { errorText } from '../../shared/error-text';
 import { pathKey } from '../../shared/projects';
 import {
-  placeWorker,
+  locateWorker,
   WORKERS_PER_SESSION_MAX,
   type PlaceCandidate,
   type SessionWorker,
@@ -38,28 +48,37 @@ const PLACE_TRIES = 6;
 
 interface Kept extends SessionWorker {
   toolUseId?: string;
-  /** kept only while the worker is unplaced and has tries left */
+  /** kept only while a placement could still change and tries are left */
   prompt?: string;
   background: boolean;
   /** the background list has named it at least once: its absence now means something */
   listed: boolean;
+  /** the worktree came from a full path or the CLI's own folder: nothing will move it */
+  sure: boolean;
   tries: number;
   /** a placement read is in flight */
   placing: boolean;
+  /** a tool call that arrived while one was: read when it returns */
+  queued?: string;
 }
+
+const ended = (w: Kept): boolean => w.state === 'done' || w.state === 'failed' || w.state === 'stopped';
 
 export class StreamWorkers {
   private readonly bySession = new Map<string, Map<string, Kept>>();
+  /** the ids on each session's last background list (it arrives before a worker's start) */
+  private readonly lastListed = new Map<string, ReadonlySet<string>>();
   /** see `StreamBackground.ended`: a frame draining after the exit must not bring a list back */
   private readonly ended = new Set<string>();
   private readonly listeners = new Set<(sessionId: string, workers: SessionWorker[]) => void>();
 
   /**
    * `worktreesOf` answers the worktrees of the repo a session works in (empty
-   * when it is not in one, or git could not say). `now` is injectable for tests.
+   * when it is not in one, or git could not say); `fresh` asks it not to
+   * answer from a list read before the last miss. `now` is injectable for tests.
    */
   constructor(
-    private readonly worktreesOf: (sessionId: string) => Promise<readonly PlaceCandidate[]>,
+    private readonly worktreesOf: (sessionId: string, fresh: boolean) => Promise<readonly PlaceCandidate[]>,
     private readonly log?: Logger,
     private readonly now: () => number = () => Date.now()
   ) {}
@@ -70,11 +89,17 @@ export class StreamWorkers {
     return () => void this.listeners.delete(fn);
   }
 
-  /** Feed one engine event. Ignores everything but `worker` and `background-work`. */
+  /** Feed one engine event. Reads `worker`, `background-work` and `turn-end`. */
   ingest(sessionId: string, ev: EngineEvent): void {
     if (this.ended.has(sessionId)) return;
     if (ev.type === 'background-work') {
-      this.reconcile(sessionId, new Set(ev.tasks.map((t) => t.id)));
+      const listed = new Set(ev.tasks.map((t) => t.id));
+      this.lastListed.set(sessionId, listed);
+      this.reconcile(sessionId, listed);
+      return;
+    }
+    if (ev.type === 'turn-end') {
+      this.turnEnded(sessionId);
       return;
     }
     if (ev.type !== 'worker') return;
@@ -93,22 +118,24 @@ export class StreamWorkers {
               startedAt: this.now(),
               background: ev.background,
               listed: false,
+              sure: false,
               tries: 0,
               placing: false,
             };
+        if (this.lastListed.get(sessionId)?.has(ev.id)) w.listed = true;
         if (ev.toolUseId) w.toolUseId = ev.toolUseId;
-        if (!w.worktree) w.prompt = ev.prompt;
+        if (!w.sure) w.prompt = ev.prompt;
         delete w.endedAt;
         workers.set(ev.id, w);
         this.trim(workers);
         this.log?.info('worker started', { sessionId, worker: ev.id, background: ev.background });
         this.emit(sessionId);
-        void this.place(sessionId, ev.id, '');
+        this.place(sessionId, ev.id, '');
         return;
       }
       case 'progress': {
         const w = this.bySession.get(sessionId)?.get(ev.id);
-        if (!w || (w.state !== 'working' && w.state !== 'unknown')) return;
+        if (!w || ended(w)) return;
         // it said something, so it is alive: an `unknown` was wrong
         if (w.state === 'working' && w.activity === ev.activity) return;
         w.state = 'working';
@@ -125,9 +152,13 @@ export class StreamWorkers {
         w.state = ev.state;
         w.endedAt ??= this.now();
         if (ev.summary) w.activity = ev.summary;
+        // a read in flight still needs the prompt; nothing else will
+        if (!w.placing) delete w.prompt;
         this.log?.info('worker ended', { sessionId, worker: ev.id, state: ev.state, placed: !!w.worktree });
-        // an unplaced one has no row to stay in; one still being placed is decided there
-        if (!w.worktree && !w.placing) workers.delete(ev.id);
+        // one still being placed is decided when the read returns, and says nothing until then
+        if (!w.worktree && w.placing) return;
+        // an unplaced one has no row to stay in
+        if (!w.worktree) workers.delete(ev.id);
         this.emit(sessionId);
         return;
       }
@@ -136,7 +167,7 @@ export class StreamWorkers {
         if (!workers) return;
         for (const w of workers.values()) {
           if (w.toolUseId !== ev.toolUseId) continue;
-          if (!w.worktree && w.state === 'working') void this.place(sessionId, w.id, ev.text);
+          if (!w.sure && w.state === 'working') this.place(sessionId, w.id, ev.text);
           return;
         }
         return;
@@ -158,50 +189,72 @@ export class StreamWorkers {
   /** The session's process is gone, and its workers with it (they run inside it). */
   forgetSession(sessionId: string): void {
     this.ended.add(sessionId);
+    this.lastListed.delete(sessionId);
     if (!this.bySession.delete(sessionId)) return;
     this.emit(sessionId);
   }
 
-  /**
-   * Work out where one worker works. `extra` is one of its own tool calls;
-   * the prompt is read again with it, because the worktree it names may not
-   * have existed when the worker started.
-   */
-  private async place(sessionId: string, id: string, extra: string): Promise<void> {
-    const before = this.bySession.get(sessionId)?.get(id);
-    if (!before || before.worktree || before.placing || before.tries >= PLACE_TRIES) return;
-    before.placing = true;
-    before.tries += 1;
-    let candidates: readonly PlaceCandidate[] = [];
-    try {
-      candidates = await this.worktreesOf(sessionId);
-    } catch (err) {
-      this.log?.warn('worker placement: worktrees unreadable', { sessionId, error: errorText(err) });
+  /** Start (or queue) a placement read. Never rejects: a failure is a log line. */
+  private place(sessionId: string, id: string, extra: string): void {
+    const w = this.bySession.get(sessionId)?.get(id);
+    if (!w || w.sure) return;
+    if (w.placing) {
+      // the read in flight was started before this tool call: it is read next
+      if (extra) w.queued = extra;
+      return;
     }
+    if (w.tries >= PLACE_TRIES) return;
+    w.placing = true;
+    w.tries += 1;
+    this.worktreesOf(sessionId, w.tries > 1)
+      .catch((err: unknown) => {
+        this.log?.warn('worker placement: worktrees unreadable', { sessionId, error: errorText(err) });
+        return [] as readonly PlaceCandidate[];
+      })
+      .then((candidates) => this.placed(sessionId, id, extra, candidates))
+      .catch((err: unknown) => {
+        this.log?.error('worker placement failed', { sessionId, worker: id, error: errorText(err) });
+      });
+  }
+
+  /** The worktrees came back: decide where the worker is, if the text says. */
+  private placed(sessionId: string, id: string, extra: string, candidates: readonly PlaceCandidate[]): void {
     const workers = this.bySession.get(sessionId);
     const w = workers?.get(id);
     if (!workers || !w) return; // the session ended, or the list was trimmed, meanwhile
     w.placing = false;
-    const where = placeWorker(`${w.prompt ?? ''}\n${extra}`, id, candidates);
-    if (!where) {
-      if (w.tries >= PLACE_TRIES) delete w.prompt;
-      // it ended while this was being read, and it has no row to stay in
-      if (w.state !== 'working' && w.state !== 'unknown') {
-        workers.delete(id);
-        this.emit(sessionId);
+    const found = locateWorker(`${w.prompt ?? ''}\n${extra}`, id, candidates);
+    // a guess already made is only replaced by something certain
+    const take = found && (!w.worktree || (found.sure && pathKey(found.path) !== pathKey(w.worktree)));
+    if (found && take) {
+      w.worktree = found.path;
+      w.sure = found.sure;
+      if (found.sure) delete w.prompt;
+      // one finished row per worktree: the newest worker there is the one to show
+      for (const other of workers.values()) {
+        if (other.id !== id && ended(other) && other.worktree && pathKey(other.worktree) === pathKey(found.path)) {
+          workers.delete(other.id);
+        }
       }
+      this.log?.info('worker placed', { sessionId, worker: id, try: w.tries, sure: found.sure });
+      this.emit(sessionId);
+    } else if (!w.worktree && candidates.every((c) => c.primary)) {
+      // A repo with no other worktree has nowhere to place anyone. ONE more
+      // look, because a worktree can be made in the moment after a worker
+      // starts (the CLI's own isolation does that), then stop asking git:
+      // every helper in an ordinary repo would otherwise cost six reads.
+      w.tries = Math.max(w.tries, PLACE_TRIES - 1);
+    }
+    if (w.sure || w.tries >= PLACE_TRIES) delete w.prompt;
+    // it ended while this was being read, and it has no row to stay in
+    if (!w.worktree && ended(w)) {
+      workers.delete(id);
+      this.emit(sessionId);
       return;
     }
-    w.worktree = where;
-    delete w.prompt;
-    // one finished row per worktree: the newest worker there is the one to show
-    for (const other of workers.values()) {
-      if (other.id !== id && other.state !== 'working' && other.worktree && pathKey(other.worktree) === pathKey(where)) {
-        workers.delete(other.id);
-      }
-    }
-    this.log?.info('worker placed', { sessionId, worker: id, try: w.tries });
-    this.emit(sessionId);
+    const queued = w.queued;
+    delete w.queued;
+    if (queued && !w.sure && w.state === 'working') this.place(sessionId, id, queued);
   }
 
   /** The engine's background list changed: who is on it, and who dropped off it unannounced. */
@@ -220,6 +273,20 @@ export class StreamWorkers {
         w.state = 'unknown';
         changed = true;
       }
+    }
+    if (changed) this.emit(sessionId);
+  }
+
+  /** A turn is over: a foreground worker cannot still be running, so one that reads `working` is lost. */
+  private turnEnded(sessionId: string): void {
+    const workers = this.bySession.get(sessionId);
+    if (!workers) return;
+    let changed = false;
+    for (const w of workers.values()) {
+      // `listed` covers one that was moved to the background mid-turn
+      if (w.state !== 'working' || w.background || w.listed) continue;
+      w.state = 'unknown';
+      changed = true;
     }
     if (changed) this.emit(sessionId);
   }
