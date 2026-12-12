@@ -24,7 +24,14 @@
 //     session that never started. One item unavailable right now dims; a
 //     whole set that can do nothing goes.
 import { editorAvailable, openFolderInEditor } from './editor';
-import { canCloseFinishedWorkers, closeFinishedWorkers, finishedWorkerIds } from './started-sessions';
+import {
+  canCloseFinishedWorkers,
+  closeFinishedWorkers,
+  finishedWorkerIds,
+  openStarterOf,
+  startedByFor,
+  starterIsOpen,
+} from './started-sessions';
 import React from 'react';
 import type { DockviewApi } from 'dockview-react';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
@@ -146,6 +153,13 @@ export function sessionMenuItems(
   // ordinary session), for the reason "Mark as seen" is.
   // Pinned ones are not counted: they are kept, so the number is what closes.
   const finishedWorkers = canCloseFinishedWorkers() ? finishedWorkerIds(s.id, true).length : 0;
+  // Issue 1821: the way to a worker's starter WITHOUT the mouse. The "started
+  // by" line on the row is a click target inside the row's own button, so the
+  // keyboard cannot land on it; this menu opens from the keyboard. Absent for
+  // a session a person started; dimmed, with the reason, once the starter's
+  // card is closed.
+  const startedBy = startedByFor(s.id);
+  const starterOpen = startedBy ? starterIsOpen(s.id) : false;
   return [
     { id: 'diff', label: t('rail.menuDiff'), can: true, run: run.diff },
     // #1608: needs only the card, so it is the same item in every list and
@@ -157,6 +171,17 @@ export function sessionMenuItems(
     { id: 'pin', label: t(f.pinned ? 'rail.menuUnpin' : 'rail.menuPin'), can: true, run: run.pin },
     // #1694: the way out to a plain terminal — the CLI's own id and flag
     ...conversationMenuItems(s.conversation, run, t),
+    ...(startedBy
+      ? [
+          {
+            id: 'go-starter',
+            label: t('started.goToStarter', { session: startedBy.name }),
+            can: starterOpen,
+            title: t(starterOpen ? 'started.goToStarterHint' : 'started.starterClosed'),
+            run: () => void openStarterOf(s.id),
+          },
+        ]
+      : []),
     { id: 'close', label: t('rail.menuClose'), can: true, run: run.close },
     ...(finishedWorkers > 0
       ? [
@@ -244,7 +269,7 @@ export function sessionTabMenuItems(
       ? [{ id: 'duplicate', label: t('tabMenu.duplicate'), can: true, run: x.duplicate }]
       : []),
     ...(x.fork ? [{ id: 'fork', label: t('tabMenu.fork'), can: true, run: x.fork }] : []),
-    ...section([...take('diff'), ...take('editor'), ...take('pin'), ...take('seen')]),
+    ...section([...take('diff'), ...take('editor'), ...take('pin'), ...take('seen'), ...take('go-starter')]),
     ...moves,
     ...section([
       {

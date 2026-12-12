@@ -189,6 +189,16 @@ export function setStarterOpener(fn: ((cardId: string) => void) | null): void {
   openCard = fn;
 }
 
+/**
+ * Can the jump be made? The link is there, and the starter's card is still
+ * open. The row's menu dims its item on this (issue 1821).
+ */
+export function starterIsOpen(cardId: string): boolean {
+  const link = byCard.get(cardId);
+  // no opener registered (the list is not mounted): the item would do nothing
+  return !!link && openCard !== null && sessionStore.getState().sessions.some((s) => s.id === link.cardId);
+}
+
 /** Bring the session that started this one to the front. FALSE when it cannot. */
 export function openStarterOf(cardId: string): boolean {
   const link = byCard.get(cardId);

@@ -25,6 +25,16 @@ describe('startedByOf', () => {
     }
     expect(startedByOf({ ...link, reported: 'finished' })).toEqual(link);
   });
+
+  it('keeps what a starter is owed, and that it was told of an end (issue 1821)', () => {
+    const owed = { ...link, reported: 'done', untold: 'Merged.', toldEnded: true };
+    expect(startedByOf(owed)).toEqual(owed);
+    // an empty report is still an owed report
+    expect(startedByOf({ ...link, reported: 'done', untold: '' })).toEqual({ ...link, reported: 'done', untold: '' });
+    // a summary past the cap is cut to it; anything else of the wrong shape is dropped
+    expect(startedByOf({ ...link, untold: 'x'.repeat(9_000) })?.untold).toHaveLength(4_000);
+    expect(startedByOf({ ...link, untold: 7, toldEnded: 'yes' })).toEqual(link);
+  });
 });
 
 describe('maxStartedOf', () => {

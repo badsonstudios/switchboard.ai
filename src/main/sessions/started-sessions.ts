@@ -35,7 +35,7 @@ import path from 'path';
 import { errorText } from '../../shared/error-text';
 import type { Logger } from '../log/logger';
 import { AUTONOMY_MODES, isAutonomyMode, type AutonomyMode, type SessionStatus, type SessionSummary } from '../../shared/sessions';
-import { pathKey, type NewWorktreeRequest, type ProjectBranches, type WorktreeJob } from '../../shared/projects';
+import { pathKey, worktreeFor, type NewWorktreeRequest, type ProjectBranches, type WorktreeJob } from '../../shared/projects';
 import {
   cleanSenderName,
   formatSiblingPrompt,
@@ -80,6 +80,17 @@ export const CLOSE_LATE_TTL_MS = 10 * 60_000;
  * permission is declined.
  */
 export const HELD_NOTICE_MS = 120_000;
+/**
+ * How long after a session that started others is first ready before it is
+ * caught up on what changed while it was not running (issue 1821). Long enough
+ * for the sessions it started to come back too after the app is reopened: one
+ * that is merely still starting must not be called stopped.
+ */
+export const RESUME_SUMMARY_MS = 30_000;
+/** The most names a notice lists before it says "and N more". */
+const MAX_NAMED = 8;
+/** The most reports one catch-up carries; the rest follow in the next one. */
+const MAX_CATCHUP_REPORTS = 5;
 /** How long a finished turn may sit without a report before the starter is told. */
 export const IDLE_NOTICE_MS = 90_000;
 /** A start nobody picked up is forgotten after this. */
@@ -247,6 +258,8 @@ export type StartReceipt =
       mode?: AutonomyMode;
       /** it has the starter's allow-all */
       allowAll?: boolean;
+      /** sessions that were already running in that folder (issue 1821); absent when none were */
+      sharing?: string[];
     }
   /** the card was asked for and has not started yet */
   | {
@@ -258,6 +271,7 @@ export type StartReceipt =
       settings?: StartSettings;
       mode?: AutonomyMode;
       allowAll?: boolean;
+      sharing?: string[];
     }
   /** a worktree is being built; the session starts when it is ready */
   | {
@@ -347,6 +361,12 @@ export interface StartedSessionsDeps {
    */
   heldFor?(liveId: string): { tool: string; question: boolean; id?: string } | null;
   heldNoticeMs?: number;
+  /**
+   * Every session there is (issue 1821), to say in a start's receipt that
+   * the folder already had one running in it. Absent: nothing is said.
+   */
+  list?(): readonly SessionSummary[];
+  resumeSummaryMs?: number;
   push(change: StartedByChange): void;
   /** one spelling for a folder (Windows short names); identity when absent */
   spell?: (p: string) => string;
@@ -355,6 +375,13 @@ export interface StartedSessionsDeps {
   startWaitMs?: number;
   idleNoticeMs?: number;
   closeWaitMs?: number;
+}
+
+/** A link with one of its optional marks taken off. */
+function without(link: StartedBy, mark: 'untold' | 'toldEnded'): StartedBy {
+  const next = { ...link };
+  delete next[mark];
+  return next;
 }
 
 /** The modes from the one that grants least to the one that grants most. */
@@ -430,7 +457,7 @@ export class StartedSessions {
   private readonly waiting = new Map<string, (r: Began | null) => void>();
   private stopped = false;
   /** starter card → messages it was not ready for, oldest first */
-  private readonly outbox = new Map<string, string[]>();
+  private readonly outbox = new Map<string, { text: string; onSent?: () => void }[]>();
   /** worker cards whose starter has been told it ended without reporting */
   private readonly toldEnded = new Set<string>();
   /** worker cards whose starter has been told it sat idle */
@@ -442,6 +469,10 @@ export class StartedSessions {
   private readonly heldWatching = new Map<string, string>();
   /** worker card -> the request its starter was last told about */
   private readonly heldTold = new Map<string, string>();
+  /** live sessions that have been ready at least once (issue 1821): the first time is when a resumed starter is caught up */
+  private readonly seenReady = new Set<string>();
+  /** starter card -> the timer for its catch-up */
+  private readonly resumeTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** jobs whose failed setup has been announced */
   private readonly toldSetup = new Set<string>();
   /** request id → a close the window has been asked for (#1844) */
@@ -631,6 +662,12 @@ export class StartedSessions {
             `worktrees: ${have}. To make a new one, pass "branch" instead`,
         };
       }
+      // Who is already running there (issue 1821). A person starting a second
+      // session in a busy folder is asked first; nobody is here to ask, and an
+      // unanswered question would block the start, so it is started and the
+      // starter is told. Read BEFORE the new one exists, so it is not counted.
+      const sharing = this.sharing(hit.path, callerId, trees, held);
+      const shared = sharing.length > 0 ? { sharing } : {};
       const title = named || path.basename(hit.path) || 'worker';
       held.title = title;
       held.folder = hit.path;
@@ -652,11 +689,12 @@ export class StartedSessions {
             running: count,
             max,
             ...asked,
+            ...shared,
             ...(began.problems.length > 0 ? { settingsProblems: began.problems } : {}),
           },
         };
       }
-      return { ok: true, value: { state: 'starting', name: title, folder: hit.path, running: count, max, ...asked } };
+      return { ok: true, value: { state: 'starting', name: title, folder: hit.path, running: count, max, ...asked, ...shared } };
     }
 
     // ── a new worktree ──
@@ -1108,7 +1146,26 @@ export class StartedSessions {
       const me = this.deps.resolve(callerId);
       const from = { id: callerId, name: me.ok && me.value.id === callerId ? cleanSenderName(me.value.name) : '(unknown session)' };
       const body = `Report from a session you started. Outcome: ${outcome.toUpperCase()}.\n\n${text}`;
-      const told = this.tell(link.cardId, formatSiblingPrompt(from, body, 'report', markerRef(crypto.randomUUID())));
+      // Until the starter has really been GIVEN it, the summary is kept on the
+      // card (issue 1821). "Given" is not "queued": a starter that is waiting
+      // on the user holds the report in memory, and if it is closed or the app
+      // quits before it is ready, the report is still owed and is handed over
+      // when it is next running.
+      let given = false;
+      let owed = false;
+      const told = this.tell(link.cardId, formatSiblingPrompt(from, body, 'report', markerRef(crypto.randomUUID())), () => {
+        given = true;
+        if (owed) this.relink(cardId, (l) => without(l, 'untold'));
+      });
+      if (!given) {
+        owed = true;
+        try {
+          this.relink(cardId, (l) => ({ ...l, untold: text }));
+        } catch (err) {
+          // the report itself is recorded; only the catch-up copy is lost
+          this.deps.log.warn('could not keep a report for a starter that is away', { error: errorText(err) });
+        }
+      }
       this.deps.log.info('worker report', { sessionId: callerId, outcome, to: link.cardId, told });
       return { ok: true, value: { outcome, starterName: link.name, told } };
     } catch (err) {
@@ -1365,6 +1422,7 @@ export class StartedSessions {
       if (!cardId) return;
       // a starter that became ready takes what was waiting for it
       if (READY.has(to) && this.outbox.has(cardId)) this.flush(cardId, liveId);
+      if (READY.has(to)) this.armResume(cardId, liveId);
       if (this.pending.size > 0) this.sweep();
       const link = this.deps.store.cardStartedBy(cardId);
       if (!link || link.reported) return;
@@ -1378,7 +1436,10 @@ export class StartedSessions {
       else {
         this.clearIdle(cardId);
         // it is running again (the user restarted it): a later death is news
-        if (to === 'working') this.toldEnded.delete(cardId);
+        if (to === 'working') {
+          this.toldEnded.delete(cardId);
+          if (link.toldEnded) this.relink(cardId, (l) => without(l, 'toldEnded'));
+        }
       }
     } catch (err) {
       this.deps.log.warn('started-sessions: a status change threw', { sessionId: liveId, error: errorText(err) });
@@ -1388,13 +1449,15 @@ export class StartedSessions {
   /** A session's process is gone (exit, crash, close, restart). */
   ended(liveId: string): void {
     try {
+      this.seenReady.delete(liveId);
       const cardId = this.deps.cardIdFor(liveId);
       if (!cardId) return;
       this.outbox.delete(cardId);
       this.clearIdle(cardId);
       this.clearHeld(cardId);
+      this.clearResume(cardId);
       const link = this.deps.store.cardStartedBy(cardId);
-      if (!link || link.reported || this.toldEnded.has(cardId)) return;
+      if (!link || link.reported || link.toldEnded || this.toldEnded.has(cardId)) return;
       this.toldEnded.add(cardId);
       const me = this.deps.resolve(liveId);
       const name = me.ok && me.value.id === liveId ? label(me.value) : 'a session';
@@ -1402,7 +1465,10 @@ export class StartedSessions {
         link.cardId,
         `[switchboard: ${name}, which you started, has ENDED without reporting. Its process is gone (it exited, ` +
           'crashed, or the user closed or restarted it), so no report is coming unless the user starts it ' +
-          'again. Its earlier output can still be read with get_session_output.]'
+          'again. Its earlier output can still be read with get_session_output.]',
+        // kept on the card once it has really been said, so a starter that is
+        // resumed later is not told again; one that never got it still is
+        () => this.relink(cardId, (l) => ({ ...l, toldEnded: true }))
       );
     } catch (err) {
       this.deps.log.warn('started-sessions: an exit threw', { sessionId: liveId, error: errorText(err) });
@@ -1518,9 +1584,189 @@ export class StartedSessions {
     this.heldTimers.clear();
     this.heldWatching.clear();
     this.heldTold.clear();
+    for (const t of this.resumeTimers.values()) clearTimeout(t);
+    this.resumeTimers.clear();
     for (const settle of [...this.waiting.values()]) settle(null);
     for (const c of [...this.closing.values()]) c.settle?.(null);
     this.closing.clear();
+  }
+
+  // ── catching a resumed starter up (issue 1821) ────────────────────────────
+
+  /**
+   * A session is ready for the first time in this run of it. If it started
+   * others and something is owed to it, it is caught up once, a little later.
+   *
+   * WHY THIS EXISTS: a starter is only ever told things while it is running.
+   * Quit the app, or close the starter and reopen it, and whatever happened
+   * meanwhile (a report made to nobody, workers the quit stopped) was never
+   * said; the starter went on believing reports were on their way.
+   *
+   * WHAT IT COSTS, and why it is cut down to this: one prompt is one turn on
+   * the user's subscription. So it is sent only when there is NEWS (a report
+   * the starter never got, or a session that is not running and never
+   * reported and that the starter has not been told about), and each piece
+   * of news is said once ever: what was said is recorded on the worker's
+   * card, so reopening the app every morning does not replay it.
+   */
+  private armResume(cardId: string, liveId: string): void {
+    if (this.seenReady.has(liveId)) return;
+    this.seenReady.add(liveId);
+    if (this.owed(cardId).length === 0) return;
+    this.scheduleResume(cardId, liveId);
+  }
+
+  private scheduleResume(cardId: string, liveId: string): void {
+    if (this.stopped || this.resumeTimers.has(cardId)) return;
+    const timer = setTimeout(() => {
+      this.resumeTimers.delete(cardId);
+      try {
+        this.catchUp(cardId, liveId);
+      } catch (err) {
+        this.deps.log.warn('started-sessions: catching a starter up threw', { cardId, error: errorText(err) });
+      }
+    }, this.deps.resumeSummaryMs ?? RESUME_SUMMARY_MS);
+    timer.unref?.();
+    this.resumeTimers.set(cardId, timer);
+  }
+
+  /** The cards `starterCard` started that it may be owed news about. */
+  private owed(starterCard: string): { cardId: string; startedBy: StartedBy; title?: string }[] {
+    return this.deps.store
+      .startedCards()
+      .filter(
+        (c) =>
+          c.startedBy.cardId === starterCard &&
+          (c.startedBy.untold !== undefined || (!c.startedBy.reported && !c.startedBy.toldEnded))
+      );
+  }
+
+  private catchUp(starterCard: string, liveId: string): void {
+    // only the run of the starter this was armed for
+    if (this.stopped || this.deps.liveIdFor(starterCard) !== liveId) return;
+    // Something is still waiting to go in (the starter is on a question): a
+    // report in there is also still on its card, and would be said twice.
+    if ((this.outbox.get(starterCard)?.length ?? 0) > 0) return this.scheduleResume(starterCard, liveId);
+    const named = (c: { title?: string }): string => (c.title ? `"${cleanSenderName(c.title)}"` : 'a session with no name');
+    const reports: { cardId: string; text: string }[] = [];
+    let moreReports = 0;
+    const stoppedCards: string[] = [];
+    const stoppedNames: string[] = [];
+    for (const c of this.owed(starterCard)) {
+      const workerLive = this.deps.liveIdFor(c.cardId);
+      if (c.startedBy.untold !== undefined) {
+        if (reports.length >= MAX_CATCHUP_REPORTS) {
+          moreReports++;
+          continue;
+        }
+        const outcome = c.startedBy.reported ? c.startedBy.reported.toUpperCase() : 'UNKNOWN';
+        // The live report's own framing: begin and end markers nobody can
+        // forge, and "@" made harmless. A summary is the worker's words, and
+        // must not read as switchboard's or pull a file into the prompt.
+        reports.push({
+          cardId: c.cardId,
+          text: formatSiblingPrompt(
+            { id: workerLive ?? c.cardId, name: c.title ? cleanSenderName(c.title) : 'a session with no name' },
+            `Report from ${named(c)}, a session you started. Outcome: ${outcome}.\n\n${c.startedBy.untold}`,
+            'report',
+            markerRef(crypto.randomUUID())
+          ),
+        });
+        continue;
+      }
+      const s = workerLive ? this.deps.resolve(workerLive) : undefined;
+      const running = !!workerLive && !!s?.ok && s.value.id === workerLive && !s.value.exited && s.value.status !== 'crashed';
+      if (running) continue;
+      stoppedCards.push(c.cardId);
+      stoppedNames.push(named(c));
+    }
+    if (reports.length === 0 && stoppedCards.length === 0) return;
+    const parts: string[] = [];
+    if (reports.length > 0) {
+      parts.push(
+        `${reports.length === 1 ? 'One of them reported' : `${reports.length} of them reported`} while you were not ` +
+          `running, and ${reports.length === 1 ? 'its report is' : 'their reports are'} below.` +
+          (moreReports > 0 ? ` ${moreReports} more will follow in a second message.` : '')
+      );
+    }
+    if (stoppedCards.length > 0) {
+      const shown = stoppedNames.slice(0, MAX_NAMED).join(', ');
+      const more = stoppedNames.length > MAX_NAMED ? ` and ${stoppedNames.length - MAX_NAMED} more` : '';
+      parts.push(
+        `Not running, and never reported: ${shown}${more}. ${stoppedCards.length === 1 ? 'It was' : 'They were'} ` +
+          'stopped (the app was quit, or the user closed or restarted it, or it crashed), so no report is coming ' +
+          'unless the user starts it again. list_sessions shows what is open now.'
+      );
+    }
+    const head =
+      '[switchboard: this session started other sessions, and this is what changed for them while it was not ' +
+      `running. ${parts.join(' ')} You are told this once.]`;
+    // Marked as said only once it has really gone in. Queued behind a
+    // question and then lost (the starter closed, the app quit), it is
+    // still owed.
+    const told = this.tell(starterCard, [head, ...reports.map((r) => r.text)].join('\n\n'), () => {
+      for (const r of reports) this.relink(r.cardId, (l) => without(l, 'untold'));
+      for (const id of stoppedCards) {
+        this.toldEnded.add(id);
+        this.relink(id, (l) => ({ ...l, toldEnded: true }));
+      }
+    });
+    this.deps.log.info('a resumed starter was caught up', {
+      cardId: starterCard,
+      reports: reports.length,
+      stopped: stoppedCards.length,
+      told,
+    });
+    if (told && moreReports > 0) this.scheduleResume(starterCard, liveId);
+  }
+
+  private clearResume(cardId: string): void {
+    const t = this.resumeTimers.get(cardId);
+    if (t) clearTimeout(t);
+    this.resumeTimers.delete(cardId);
+  }
+
+  /** Rewrite a card's link and tell the window. Nothing when the card has none. */
+  private relink(cardId: string, change: (link: StartedBy) => StartedBy): void {
+    const link = this.deps.store.cardStartedBy(cardId);
+    if (!link) return;
+    const kept = this.deps.store.setCardStartedBy(cardId, change(link));
+    if (kept) this.deps.push({ cardId, startedBy: kept });
+  }
+
+  /**
+   * The sessions already in the worktree at `folder` (issue 1821), as the
+   * names a receipt lists; the caller reads as "you". A session belongs to
+   * the DEEPEST worktree that holds its folder, so one in a worktree nested
+   * inside this one is not counted. Starts still under way in the same folder
+   * count too: an orchestrator that starts two in one breath is sharing it.
+   * Never throws: an unreadable list is "nobody".
+   */
+  private sharing(
+    folder: string,
+    callerId: string,
+    trees: readonly { path: string }[],
+    self: PendingStart
+  ): string[] {
+    try {
+      const here = this.key(folder);
+      const names: string[] = [];
+      for (const s of this.deps.list?.() ?? []) {
+        if (s.exited || s.status === 'crashed') continue;
+        const home = worktreeFor(s.folder, trees);
+        if (!home || this.key(home) !== here) continue;
+        names.push(s.id === callerId ? 'you' : `"${cleanSenderName(s.name)}"`);
+      }
+      for (const p of this.pending.values()) {
+        if (p === self || p.jobId || !p.folder || this.key(p.folder) !== here) continue;
+        names.push(`"${cleanSenderName(p.title ?? '') || 'a session'}" (starting)`);
+      }
+      if (names.length <= MAX_NAMED) return names;
+      return [...names.slice(0, MAX_NAMED), `${names.length - MAX_NAMED} more`];
+    } catch (err) {
+      this.deps.log.warn('started-sessions: listing who is in a folder threw', { error: errorText(err) });
+      return [];
+    }
   }
 
   // ── telling a starter ─────────────────────────────────────────────────────
@@ -1530,7 +1776,7 @@ export class StartedSessions {
    * when it is ready, queued in memory when it is waiting on the user. FALSE
    * when it is not running at all; then nobody is told and the caller says so.
    */
-  private tell(starterCard: string, text: string): boolean {
+  private tell(starterCard: string, text: string, onSent?: () => void): boolean {
     if (this.stopped) return false;
     const liveId = this.deps.liveIdFor(starterCard);
     const s = liveId ? this.deps.resolve(liveId) : undefined;
@@ -1538,19 +1784,35 @@ export class StartedSessions {
       this.deps.log.info('a starter is not running; it was not told', { cardId: starterCard });
       return false;
     }
-    if (READY.has(s.value.status) && this.send(liveId, text)) return true;
+    if (READY.has(s.value.status) && this.send(liveId, text)) {
+      this.said(onSent);
+      return true;
+    }
+    // `onSent` runs when this really goes in, and NOT when it is dropped (the
+    // starter ended, the app quit, or the queue overflowed): whatever it
+    // records as said must not be recorded for a message nobody received.
     const q = this.outbox.get(starterCard) ?? [];
-    q.push(text);
+    q.push({ text, ...(onSent ? { onSent } : {}) });
     while (q.length > MAX_QUEUED_NOTICES) q.shift();
     this.outbox.set(starterCard, q);
     return true;
+  }
+
+  private said(onSent: (() => void) | undefined): void {
+    try {
+      onSent?.();
+    } catch (err) {
+      this.deps.log.warn('started-sessions: recording a sent notice threw', { error: errorText(err) });
+    }
   }
 
   private flush(starterCard: string, liveId: string): void {
     const q = this.outbox.get(starterCard);
     if (!q || q.length === 0) return;
     // one prompt, so a starter that was away for five reports takes one turn
-    if (this.send(liveId, q.join('\n\n'))) this.outbox.delete(starterCard);
+    if (!this.send(liveId, q.map((e) => e.text).join('\n\n'))) return;
+    this.outbox.delete(starterCard);
+    for (const e of q) this.said(e.onSent);
   }
 
   private send(liveId: string, text: string): boolean {

@@ -153,6 +153,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   started by another session has had an approval or a question open for two
   minutes, the session that started it is told once, with the worker's name
   and what it is waiting for. It still can't answer for you.
+- **An orchestrator is caught up when it comes back.** If a worker reported,
+  or was stopped without reporting, while the session that started it was not
+  running, that session is told once when it is next running: the reports
+  themselves, and the names of the workers that stopped. Reopening Switchboard
+  again does not repeat it.
+- **Go to the session that started this.** A session started by another
+  session has this in its row's menu, so you can get to its orchestrator from
+  the keyboard as well as by clicking *started by*.
+- **An orchestrator is told when it starts a worker in a busy folder.** The
+  worker is still started; the orchestrator is told which sessions were
+  already there and that they share the folder's files.
 
 ### Changed
 

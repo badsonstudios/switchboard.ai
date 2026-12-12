@@ -139,6 +139,29 @@ test.describe('sessions started by sessions (#1800)', () => {
     await workerRow.locator('[data-started-by]').click();
     await expect(row(w, 'boss-repo')).toHaveAttribute('data-selected', 'true');
 
+    // ── ...and so does the row's menu, which the keyboard can reach (issue 1821) ──
+    await workerRow.locator('[data-rail-title]').click();
+    await expect(workerRow).toHaveAttribute('data-selected', 'true');
+    await workerRow.click({ button: 'right' });
+    const toStarter = w.getByRole('menuitem', { name: /Go to the session that started this/ });
+    await expect(toStarter).toBeVisible();
+    await expect(toStarter).toContainText('boss-repo');
+    await toStarter.focus();
+    await w.keyboard.press('Enter');
+    await expect(row(w, 'boss-repo')).toHaveAttribute('data-selected', 'true');
+    // a session a person started has no such item
+    await row(w, 'boss-repo').click({ button: 'right' });
+    await expect(w.getByRole('menuitem', { name: 'Close session' })).toBeVisible();
+    await expect(w.getByRole('menuitem', { name: /Go to the session that started this/ })).toHaveCount(0);
+    await w.keyboard.press('Escape');
+
+    // ── a second session in a folder that already has one: started, and the starter is told who is there (issue 1821) ──
+    expect(started.value?.sharing).toBeUndefined();
+    const second = await start(boss.liveId, { folder: alpha, prompt: 'share it', name: 'T-13 second' });
+    expect(second.ok, second.reason).toBe(true);
+    expect(second.value?.sharing).toEqual(['"T-12"']);
+    await expect(row(w, 'T-13 second')).toBeVisible({ timeout: 25_000 });
+
     // ── the one report: it reaches the starter with nobody pressing Enter ──
     const SUMMARY = `report-${Date.now()}: merged, nothing left`;
     const sent = await report(worker.liveId, 'done', SUMMARY);

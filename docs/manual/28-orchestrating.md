@@ -34,6 +34,14 @@ you can watch them, but they are not sessions.
    - a session starting in a worktree that already exists, if the orchestrator
      named one.
 
+If the orchestrator names a folder that **already has a session running in
+it**, the worker is started there anyway. When you start a second session in a
+busy folder yourself, Switchboard asks you first; an orchestrator is not asked,
+because a question nobody is there to answer would hold the run up. Instead it
+is told which sessions were already in that folder, and that sessions sharing
+a folder can overwrite each other's changes. If you don't want workers sharing
+a folder, tell the orchestrator to give each one its own branch.
+
 Workers open as tabs **behind** the session you are looking at. Nothing on your
 screen changes except the Sessions list.
 
@@ -100,7 +108,9 @@ Before you leave a run alone, look at the orchestrator's mode. Workers in
 ## What you see
 
 - **On a worker's row:** *started by* and the orchestrator's name. Click those
-  words to go to the orchestrator. Once the worker has reported, the row also
+  words to go to the orchestrator. From the keyboard, open the row's menu
+  (the menu key, or Shift+F10) and choose **Go to the session that started
+  this**; the same item is in the right-click menu. Once the worker has reported, the row also
   says **reported done**, **reported failed** or **reported blocked**.
 - **On the orchestrator's row:** a count of the sessions it started and what
   each is doing, such as **3 sessions started: 1 working · 1 waiting on you ·
@@ -230,17 +240,28 @@ Choose **Off** and no session can start another.
   yourself can start others, so the limit above is the most one orchestrator
   can ever have running.
 - **Quitting Switchboard stops a run.** When you reopen it, sessions come back
-  the way they always do, but the orchestrator is not told about workers that
-  were stopped by the quit, and they don't count toward the limit until they
-  are running again. Tell the orchestrator where things stand.
+  the way they always do. Workers that are not running don't count toward the
+  limit until they are running again.
+- **An orchestrator is caught up when it comes back.** About half a minute
+  after an orchestrator's session is running again (after you reopen
+  Switchboard, or restart or reopen that session), Switchboard sends it one
+  message if anything changed while it was not running: the report of any
+  worker that reported while it was away, and the names of workers that are
+  not running and never reported. That message is one turn for the
+  orchestrator. Each piece of news is sent once, so reopening Switchboard
+  again does not repeat it, and an orchestrator with nothing new is sent
+  nothing. A report waiting to be passed on is kept on the worker's own
+  session: if you close that worker before its orchestrator is running
+  again, the report is not passed on (it is still in the worker's
+  conversation, in History).
 - **If the project's setup command fails** in a new worktree, the worker is
   not started. The project card shows the failed row with **Start session
   anyway**, **Keep** and **Discard**, as usual. **Start session anyway** starts
   the worker with its task.
 - **The "started by" link survives a restart.** After you quit and reopen
   Switchboard, the rows still say who started them and what they reported. A
-  report made while the orchestrator's session is not running is kept on the
-  worker's row, but the orchestrator is not told.
+  report made while the orchestrator's session is not running is kept, and the
+  orchestrator is given it when its session is next running.
 - **Closing the orchestrator does not close its workers.** They are sessions
   of their own. Close them with **Close finished workers** before you close
   the orchestrator, or one at a time afterwards. See

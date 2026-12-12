@@ -1156,6 +1156,19 @@ describe('renderStart and renderReport (#1800)', () => {
     expect(starting).toContain("It will start in ask mode with the user's allow-all, as you are.");
   });
 
+  it('says who was already in the folder, and how to avoid sharing it (issue 1821)', () => {
+    const base = { state: 'started', name: 'T-12', folder: '/wt/t', session: { id: 'sb-1' }, running: 1, max: 4 };
+    const out = renderStart({ ...base, sharing: ['you', '"Reviewer"'] });
+    expect(out).toContain('NOTE: that folder was already in use by you, "Reviewer".');
+    expect(out).toContain('start the next one with "branch"');
+    expect(renderStart({ ...base, state: 'starting', sharing: ['"Reviewer"'] })).toContain('already in use by "Reviewer"');
+    // nobody there, or a payload of the wrong shape: nothing is said
+    expect(renderStart(base)).not.toContain('NOTE');
+    expect(renderStart({ ...base, sharing: [] })).not.toContain('NOTE');
+    expect(renderStart({ ...base, sharing: 'Reviewer' })).not.toContain('NOTE');
+    expect(renderStart({ ...base, sharing: [42, ''] })).not.toContain('NOTE');
+  });
+
   it('says LOUDLY when the session would not take what was asked for', () => {
     const out = renderStart({
       state: 'started',

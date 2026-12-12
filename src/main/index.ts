@@ -3444,6 +3444,11 @@ app
         return live ? (live.autonomy ?? 'ask') : null;
       },
       allowAllOf: (liveId) => streamPermissions.isAllowAll(liveId),
+      // issue 1821: who is already running in a folder a session is started in
+      list: () => {
+        const all = sessionQueries.listSessions();
+        return all.ok ? all.value : [];
+      },
       heldFor: (liveId) => {
         const held = streamPermissions.pendingRequests().find((r) => r.sessionId === liveId);
         return held ? { tool: held.tool, question: held.deadline === undefined, id: held.requestId } : null;
