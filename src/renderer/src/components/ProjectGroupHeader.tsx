@@ -379,7 +379,8 @@ export function ProjectGroupNamePrompt(props: {
   };
   return (
     <div
-      role="dialog"
+      // a small popover, not a modal: it takes no part in the dialog stack
+      role="group"
       aria-label={t('projectGroups.newTitle')}
       data-project-group-new
       style={{

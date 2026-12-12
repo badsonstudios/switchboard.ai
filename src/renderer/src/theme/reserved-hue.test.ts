@@ -173,6 +173,8 @@ describe('who paints with the "needs you" colours', () => {
     // a project card's "N need you", on its header and on a folded worktree
     // (issue 1761: it asked for a token that did not exist and drew grey)
     'components/ProjectCard.tsx',
+    // a folded project group's heading counts the sessions that need you (#1801)
+    'components/ProjectGroupHeader.tsx',
     'components/SessionsStrip.tsx',
     'extensibility/status-bar-items.tsx',
     'theme/tokens.css',
