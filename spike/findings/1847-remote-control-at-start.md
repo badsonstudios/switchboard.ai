@@ -1,9 +1,10 @@
 # 1847: can Remote Control be turned on the moment a session starts?
 
-**Measured 2026-12-12, PATH CLI 2.1.337, no model turn.** Probe:
-`spike/probes/1782/probe-remote-control.mjs noinit` (the 1782 probe with one
-more mode); capture `spike/probes/1782/captures/noinit.json`, redacted the same
-way as the others.
+**Measured 2026-12-12, PATH CLI 2.1.337.** Probe:
+`spike/probes/1782/probe-remote-control.mjs noinit` and `busy` (the 1782 probe
+with two more modes); captures `spike/probes/1782/captures/noinit.json` and
+`busy.json`, redacted the same way as the others. `busy` runs one short haiku
+turn; `noinit` runs none.
 
 ## Why it needed measuring
 
@@ -25,6 +26,23 @@ written straight after the spawn with nothing before it.
 
 So the app turns it on when the live session is bound to its card, without
 waiting for anything.
+
+## The two other ways a session starts (`busy` mode, capture `busy.json`)
+
+The first measurement is a new, idle session. The app also starts sessions
+with a prompt already on its way (a briefing), and with `--resume` (every card
+after a restart). The 1782 findings list a refusal "The conversation was
+cleared while Remote Control was being enabled", so both were measured.
+
+| Question | Measured |
+|---|---|
+| `remote_control {enabled:true}` and a `user` message written in the same tick | **`success`** at 1.1 s; `bridge_state` `ready` then `connected` as usual; the turn ran and ended `success` (one short haiku reply). The enable was answered while the turn was already `requesting`. |
+| `--resume <that conversation>`, then `remote_control {enabled:true}` at once | **`success`** at 0.9 s, a new `bridge_session_id` (a new remote session, as after any off/on), `bridge_epoch: 1`. |
+| Disable in both | `success`, no payload, ~0.4-0.5 s. |
+
+The capture keeps only the shape of the turn's frames (`system:init`,
+`assistant`, `result`): they list this machine's tools and say what the model
+said, neither of which is what this measures.
 
 ## Not measured
 

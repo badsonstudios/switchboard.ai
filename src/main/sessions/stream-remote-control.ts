@@ -4,8 +4,10 @@
 // `stream-background.ts`'s shape: one record per LIVE session, a listener the
 // session IPC turns into a per-card push, and a pull for a window that loads
 // late. What is different is who moves it. Background work is only ever
-// announced by the engine; Remote Control is switched by the person at the
-// keyboard (`set`, from the window's own IPC and nowhere else); the engine's
+// announced by the engine; Remote Control is switched through `set`, by the
+// person at the keyboard (the window's own IPC) or by the app's own setting as
+// a session starts (#1847, `remote-control-auto.ts`), and by nothing else; the
+// engine's
 // own `bridge_state` frames only ever make the badge MORE visible than the
 // answers alone would, or take it away when the engine says the link is gone.
 //

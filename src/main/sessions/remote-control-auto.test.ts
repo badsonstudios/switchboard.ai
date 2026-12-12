@@ -58,6 +58,42 @@ describe('Remote Control by the setting (issue 1847)', () => {
     expect(turnOn.mock.calls.map((c): unknown => c[0])).toEqual(['a', 'b']);
   });
 
+  it('an attempt that did not take is tried once more when that session’s next turn ends, and no more', async () => {
+    const refused = { state: null, error: { kind: 'on', message: 'offline' } } as never;
+    const { auto, turnOn } = make({ turnOn: vi.fn(() => Promise.resolve(refused)) });
+    auto.started('s1');
+    await Promise.resolve();
+    await Promise.resolve();
+    auto.ingest('s1', { type: 'chunk' } as never);
+    expect(turnOn).toHaveBeenCalledTimes(1);
+    auto.ingest('s1', { type: 'turn-end', failed: false, label: '' });
+    expect(turnOn).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+    await Promise.resolve();
+    // refused again: left alone
+    auto.ingest('s1', { type: 'turn-end', failed: false, label: '' });
+    expect(turnOn).toHaveBeenCalledTimes(2);
+  });
+
+  it('one that took is not retried, and a session that ended is owed nothing', async () => {
+    const on = { state: { status: 'on', name: 'n' } } as never;
+    const ok = make({ turnOn: vi.fn(() => Promise.resolve(on)) });
+    ok.auto.started('s1');
+    await Promise.resolve();
+    await Promise.resolve();
+    ok.auto.ingest('s1', { type: 'turn-end', failed: false, label: '' });
+    expect(ok.turnOn).toHaveBeenCalledTimes(1);
+
+    const refused = { state: null } as never;
+    const gone = make({ turnOn: vi.fn(() => Promise.resolve(refused)) });
+    gone.auto.started('s2');
+    await Promise.resolve();
+    await Promise.resolve();
+    gone.auto.forget('s2');
+    gone.auto.ingest('s2', { type: 'turn-end', failed: false, label: '' });
+    expect(gone.turnOn).toHaveBeenCalledTimes(1);
+  });
+
   it('fail-open: a throwing dependency or a rejected turn-on never escapes', async () => {
     const boom = make({
       nameOf: () => {

@@ -33,10 +33,16 @@
 // FAIL-OPEN: a refusal (signed out, an organisation's policy, no network) is
 // the store's ordinary "could not be turned on" notice on that session, and
 // the session carries on. Nothing here can throw into the event stream.
+//
+// ONE MORE TRY, at the end of that session's next turn. The app is often
+// started before the network is up (a laptop waking), and then every session
+// is refused at once; without this they would stay unreachable until each was
+// restarted. One retry, not a loop: a refusal that is a policy or a signed-out
+// account answers the same the second time, and then it is left alone.
 import { errorText } from '../../shared/error-text';
-import type { ControlVerdict } from '../../shared/control';
 import type { RemoteControlView } from '../../shared/remote-control';
 import type { Logger } from '../log/logger';
+import type { EngineEvent } from './engine-events';
 
 export interface RemoteControlAutoDeps {
   /** the setting, read at the moment it matters */
@@ -47,17 +53,34 @@ export interface RemoteControlAutoDeps {
   nameOf: (sessionId: string) => string;
   /** is it already on, or being turned on? (the click may have got there first) */
   isOn: (sessionId: string) => boolean;
-  /** the click's own door: `StreamRemoteControl.set` with the session's control */
-  turnOn: (sessionId: string, name: string) => Promise<RemoteControlView | ControlVerdict | null | void>;
+  /**
+   * The click's own door: `StreamRemoteControl.set` with the session's
+   * control. Resolves the view it ended at (`state: null` = it did not take).
+   */
+  turnOn: (sessionId: string, name: string) => Promise<RemoteControlView | null | undefined>;
   log?: Logger;
 }
 
 export class RemoteControlAuto {
+  /** sessions whose attempt did not take, owed one more at their next turn's end */
+  private readonly retry = new Set<string>();
+
   constructor(private readonly deps: RemoteControlAutoDeps) {}
 
-  /** A live session has just started (new, resumed or restarted): its one attempt. */
+  /** A live session has just started (new, resumed or restarted): its attempt. */
   started(sessionId: string): void {
-    this.attempt(sessionId);
+    this.attempt(sessionId, true);
+  }
+
+  /** Fed every engine event: the end of a turn is when a failed attempt is retried, once. */
+  ingest(sessionId: string, ev: EngineEvent): void {
+    if (ev.type !== 'turn-end' || !this.retry.delete(sessionId)) return;
+    this.attempt(sessionId, false);
+  }
+
+  /** The session's process ended: nothing is owed to it. */
+  forget(sessionId: string): void {
+    this.retry.delete(sessionId);
   }
 
   /**
@@ -66,19 +89,25 @@ export class RemoteControlAuto {
    * just asked for "every".
    */
   switchedOn(liveSessionIds: readonly string[]): void {
-    for (const id of liveSessionIds) this.attempt(id);
+    for (const id of liveSessionIds) this.attempt(id, true);
   }
 
-  private attempt(sessionId: string): void {
+  private attempt(sessionId: string, mayRetry: boolean): void {
     try {
+      this.retry.delete(sessionId);
       if (this.deps.wanted() !== true) return;
       if (!this.deps.supports(sessionId) || this.deps.isOn(sessionId)) return;
       const name = this.deps.nameOf(sessionId);
       // no name in the log: it is a file people attach to bug reports
-      this.deps.log?.info('remote control turned on by the setting', { sessionId });
-      void Promise.resolve(this.deps.turnOn(sessionId, name)).catch((err) => {
-        this.deps.log?.warn('remote control by the setting failed', { sessionId, error: errorText(err) });
-      });
+      this.deps.log?.info('asking for remote control, by the setting', { sessionId, retry: String(!mayRetry) });
+      void Promise.resolve(this.deps.turnOn(sessionId, name))
+        .then((view) => {
+          // it did not take (the store has put its notice up): once more, later
+          if (mayRetry && view && view.state === null) this.retry.add(sessionId);
+        })
+        .catch((err) => {
+          this.deps.log?.warn('remote control by the setting failed', { sessionId, error: errorText(err) });
+        });
     } catch (err) {
       this.deps.log?.warn('remote control by the setting failed', { sessionId, error: errorText(err) });
     }

@@ -2902,7 +2902,7 @@
   "remoteControlAuto": {
     "title": "Remote Control for every session",
     "toggle": "Turn Remote Control on for every Claude session when it starts",
-    "blurb": "Remote Control makes a session reachable from the Claude app on your phone, from claude.ai/code, and from other tools that work through your Claude account. With this on, every Claude Code session gets it the moment it starts, new or reopened, and shows the phone badge. Anyone signed in to your Claude account can then read those sessions and send them prompts. You can still turn one session off from its ⋯ menu; it stays off until that session restarts. Switching this off stops it for sessions you start afterwards, and leaves the ones that already have it on until you turn them off or they end."
+    "blurb": "Remote Control makes a session reachable from the Claude app on your phone, from claude.ai/code, and from other tools that work through your Claude account. With this on, every Claude Code session gets it the moment it starts, new or reopened, and shows the phone badge. Anyone signed in to your Claude account can then read those sessions and send them prompts. You can still turn one session off from its ⋯ menu; it stays off until that session restarts. Switching this on reaches the sessions that are already open, including any you turned off by hand. Switching it off stops it for sessions you start afterwards, and leaves the ones that already have it on until you turn them off or they end."
   },
   "remoteControl": {
     "menu": "Remote Control",

@@ -268,6 +268,22 @@ test.describe('Remote Control (#1782)', () => {
     await expect(w2.getByText('FAKE-REPLY: again').first()).toBeVisible({ timeout: 30_000 });
     await badgesAre(w2, title, null);
     const settings2 = await openSettingsTab(w2, 'sessions');
-    await expect(settings2.locator('[data-settings-field="remoteControlAuto"]')).not.toBeChecked();
+    const box2 = settings2.locator('[data-settings-field="remoteControlAuto"]');
+    await expect(box2).not.toBeChecked();
+
+    // -- relaunch with it on: the restored session has it again, and nobody clicked --
+    await box2.check();
+    await expectSaved(
+      a.home,
+      (ws) => (ws as { remoteControlAuto?: boolean }).remoteControlAuto === true,
+      'the switch, on'
+    );
+    const second = a;
+    await second.close();
+    a = await launchApp({ home: second.home, env: AUTO });
+    const w3 = a.window;
+    await expect(row(w3, title)).toBeVisible({ timeout: 25_000 });
+    await badgesAre(w3, title, 'on');
+    await expect(notice(w3)).toHaveCount(0);
   });
 });

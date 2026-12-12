@@ -1403,6 +1403,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       deps.streamRemoteControl?.set(liveId, true, name, (on, n) => manager.setRemoteControl(liveId, on, n)),
     log,
   });
+  manager.onEngineEvent((sessionId, ev) => remoteControlAuto.ingest(sessionId, ev));
+  manager.onSessionExit((e) => remoteControlAuto.forget(e.sessionId));
 
   // ── Usage, per AI (#1288) ─────────────────────────────────────────────────
   //

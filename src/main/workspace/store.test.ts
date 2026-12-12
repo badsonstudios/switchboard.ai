@@ -3882,3 +3882,42 @@ describe('pinned conversations (issue 1657)', () => {
     expect(st.pinnedConversations(A)[0].pinnedAt).toBe(1);
   });
 });
+
+describe('Remote Control for every session (#1847)', () => {
+  it('is on until somebody turns it off', () => {
+    const st = makeStore(file);
+    st.load();
+    expect(st.getRemoteControlAuto()).toBe(true);
+  });
+
+  it('turned off, it is still off after a relaunch; turned back on, likewise', () => {
+    const a = makeStore(file);
+    a.load();
+    a.setRemoteControlAuto(false);
+    a.save();
+    const b = makeStore(file);
+    b.load();
+    expect(b.getRemoteControlAuto()).toBe(false);
+    b.setRemoteControlAuto(true);
+    b.save();
+    const c = makeStore(file);
+    c.load();
+    expect(c.getRemoteControlAuto()).toBe(true);
+  });
+
+  it('a file from before the setting, or one holding nonsense, reads as on', () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ version: CURRENT_VERSION, sessions: [sess('one')] }));
+    const old = makeStore(file);
+    old.load();
+    expect(old.getRemoteControlAuto()).toBe(true);
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ version: CURRENT_VERSION, sessions: [sess('one')], remoteControlAuto: 'no' })
+    );
+    const odd = makeStore(file);
+    odd.load();
+    expect(odd.getRemoteControlAuto()).toBe(true);
+    expect(odd.listSessions().map((s) => s.id)).toEqual(['one']);
+  });
+});

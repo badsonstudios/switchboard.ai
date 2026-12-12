@@ -110,9 +110,12 @@ Any of these turns it off, and the phone disappears everywhere:
 
 - **Every session shows a note "Remote Control could not be turned on: …" as
   it starts.** The setting tried and Claude Code refused, for the reason after
-  the colon (usually one of the two below). The sessions work as normal. Fix
-  the cause, or untick **Settings ▸ Sessions ▸ Remote Control for every
-  session** to stop it trying.
+  the colon (usually one of the two below, or no network when the app
+  started). The sessions work as normal. Each session tries once more by
+  itself when its next reply finishes. If the cause is fixed after that, turn
+  it on from the session's **⋯** menu, or untick and re-tick **Settings ▸
+  Sessions ▸ Remote Control for every session** to do them all. To stop it
+  trying at all, leave that setting unticked.
 - **A note says "Remote Control could not be turned on: …"** — the words after
   the colon are Claude Code's own reason. The usual ones are not being signed
   in with a Claude account (an API key cannot do this), or your organisation
