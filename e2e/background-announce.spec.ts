@@ -18,7 +18,17 @@
 import { test, expect, Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { findFile, launchApp, LaunchedApp, poll, streamPrompter, tempProjectFolder } from './fixtures/app';
+import {
+  findFile,
+  launchApp,
+  LaunchedApp,
+  openEventsDrawer,
+  poll,
+  streamPrompter,
+  tempProjectFolder,
+} from './fixtures/app';
+
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 interface CueLine {
   cardId: string;
@@ -128,5 +138,44 @@ test.describe('a background session is not announced as finished (#1764)', () =>
     }, 15_000);
     expect(fired).toHaveLength(1);
     expect(fired[0].cardId).toBe(await cardId());
+  });
+
+  // #1773: the Events panel and the Ctrl+Space queue read the feed, which still
+  // files the held `done` row; they used to list it while the job ran.
+  test('the Events panel and Ctrl+Space leave it out while the job runs', async () => {
+    test.setTimeout(120_000);
+    const { w, title } = await start();
+    const home = a!.home;
+    // the user is in ANOTHER session, for the reason the quiet-window test
+    // gives: the finished row must stay unlooked-at, the case the queue walks to
+    const folder = tempProjectFolder();
+    await a!.app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [dir] });
+    }, folder);
+    const otherTitle = path.basename(folder);
+    await w.getByRole('button', { name: '+ session' }).click();
+    await expect(w.getByText(otherTitle).first()).toBeVisible({ timeout: 25_000 });
+    await w.getByRole('tab', { name: new RegExp(otherTitle) }).click();
+    await openEventsDrawer(w);
+    const rows = w.locator('aside [data-event-kind]');
+    await expect(rows).toHaveCount(0);
+
+    // long enough to look at the panel and press the hotkey under full-suite load
+    await streamPrompter(a!)(title, `!bgquiet 20 ${JOB}`);
+    await expect(tab(w, title).locator('[data-tab-state]')).toHaveText('background', { timeout: 30_000 });
+    // the turn's end has been filed by now: the hold's line is written as the
+    // feed's row reaches the notifier
+    await poll(() => (lines(home, HELD).length > 0 ? true : null), 15_000);
+    await expect(rows).toHaveCount(0);
+    await expect(w.locator('aside [data-next="true"]')).toHaveCount(0);
+    await w.keyboard.press(`${MOD}+Space`);
+    await expect(w.locator('.dv-active-tab')).toContainText(otherTitle);
+    // still mid-job: everything above was read while it ran
+    await expect(tab(w, title).locator('[data-tab-state]')).toHaveText('background');
+
+    // the job ends and nothing follows: the finished row is listed after all
+    await expect(tab(w, title).locator('[data-tab-state]')).toHaveText('waiting for you', { timeout: 40_000 });
+    await expect(rows).toHaveCount(1, { timeout: 15_000 });
+    await expect(rows.first()).toContainText(title);
   });
 });

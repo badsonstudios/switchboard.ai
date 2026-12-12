@@ -192,6 +192,35 @@ export function finishedCards(
 }
 
 /**
+ * The feed minus the finished rows of sessions that are not finished yet
+ * (#1773): a turn that ended with a background job still running.
+ *
+ * Main's feed files that turn's `done` like any other, because main needs the
+ * row (`BackgroundDoneHold` holds it back from the notifier and refiles it when
+ * the job ends without a wake turn). So the window has to leave it out itself,
+ * or the Events panel lists "waiting for you" and Ctrl+Space walks to a session
+ * the rail calls "background". Applied before the queue is built, so the list,
+ * the next-up marker, the hotkey and every count read off the queue agree.
+ *
+ * `ready` goes too: it is the same finished turn after someone looked at it,
+ * and it reads "calm", which a session with a job running is not either. A
+ * `dispatch-result` stays: it is about another session, not this one's state.
+ * The row comes back on its own when the job ends: the list empties, or the
+ * status moves and the feed replaces it.
+ *
+ * Returns the SAME ARRAY when nothing is left out, like `attentionEvents`: the
+ * store publishes derived values by identity.
+ */
+export function withoutBackground<T extends AttentionEvent>(
+  events: readonly T[],
+  inBackground: (sessionId: string) => boolean
+): readonly T[] {
+  const hidden = (e: T): boolean => (e.kind === 'done' || e.kind === 'ready') && inBackground(e.sessionId);
+  if (!events.some(hidden)) return events;
+  return events.filter((e) => !hidden(e));
+}
+
+/**
  * The ordered work list: attention-worthy events by priority, and within a
  * priority band OLDEST FIRST — the session that has been blocked longest is
  * the one you owe an answer to. (The Events panel used to render newest-first;

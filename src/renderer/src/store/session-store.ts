@@ -45,6 +45,7 @@ import {
   finishedCards,
   needingCards,
   nextInQueue,
+  withoutBackground,
   withVisit,
 } from '../lib/queue';
 import {
@@ -280,6 +281,11 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true;
 }
 
+/** The same items in the same order: a re-derived list that changed nothing. */
+function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
 /** "Nothing running", once: a `useSyncExternalStore` reader compares by identity. */
 const NO_BACKGROUND: readonly BackgroundTask[] = Object.freeze([]);
 
@@ -310,7 +316,13 @@ export class SessionStore {
   // stored value with a stable reference, not a computation.
   private derivedRail: RailOrderResult<RailSession> = railOrder<RailSession>([], []);
   private derivedQueue: EventDto[] = [];
-  // The feed minus the sessions whose focus policy is `none` (P2-E9-10) — the
+  // The feed minus the finished rows of sessions still running something in
+  // the background (#1773): what the Events panel LISTS, and what the queue
+  // below is built from. The raw feed still holds those rows, because main
+  // needs them (`BackgroundDoneHold`); a session the rail calls "background" is
+  // not "waiting for you" in the list or the walk either.
+  private derivedListed: readonly EventDto[] = [];
+  // The listed feed minus the sessions whose focus policy is `none` (P2-E9-10) — the
   // list every queue reader works from. Kept beside the ordered queue because
   // `advanceQueue` and the visited-set prune need the UNORDERED subset, and
   // recomputing the filter at each of those call sites is how two of them end
@@ -383,11 +395,18 @@ export class SessionStore {
     return this.derivedQueue;
   }
 
-  /** The feed events the queue may see — the log minus the `none` sessions
-   *  (E9-10). What the Events panel highlights its next-up row from, so the
-   *  highlight and Ctrl+Space cannot point at different rows. */
+  /** The feed events the queue may see — the listed feed minus the `none`
+   *  sessions (E9-10). What the Events panel highlights its next-up row from,
+   *  so the highlight and Ctrl+Space cannot point at different rows. */
   getAttentionEvents(): readonly EventDto[] {
     return this.derivedAttention;
+  }
+
+  /** What the Events panel lists (#1773): the feed minus the finished row of a
+   *  card whose turn is over with a background job still running. Identity is
+   *  kept while that leaves the same rows. */
+  getListedEvents(): readonly EventDto[] {
+    return this.derivedListed;
   }
 
   /**
@@ -636,6 +655,9 @@ export class SessionStore {
       // ...and when background work comes or goes (#1752): a finished turn with
       // something still running is "background", not finished-and-waiting.
       // A status change matters too, but only while some card has a list.
+      // The listed feed and the queue follow (#1773), and only when the rows
+      // they leave out actually changed, so a status push re-renders nobody.
+      if (('backgroundTasks' in patch || 'sessions' in patch) && this.relist()) this.rederiveQueue();
       this.refilterFinished();
     }
     if ('pendingPermissions' in patch) this.rederiveBatch();
@@ -667,10 +689,8 @@ export class SessionStore {
    * queue unfiltered until the next feed push.
    */
   private rederiveAttention(): void {
-    this.derivedAttention = attentionEvents(this.state.events, (liveId) =>
-      this.focusPolicyFor(this.cardIdForLive(liveId))
-    );
-    this.derivedQueue = attentionQueue(this.derivedAttention);
+    this.relist();
+    this.rederiveQueue();
     // …and the counters' set, off the UNfiltered feed — see `derivedNeeding`.
     // Same three inputs as above, so it belongs in the same recompute: a card
     // bound after its first event landed would otherwise be counted under the
@@ -684,6 +704,31 @@ export class SessionStore {
       this.cardIdForLive(liveId)
     );
     this.refilterFinished();
+  }
+
+  /**
+   * Recompute what the Events panel lists (#1773): the feed minus the finished
+   * row of a card that is in the background. True when the rows changed; the
+   * old array is kept when they did not, since readers compare by identity.
+   * Its inputs are the feed, the background lists, the cards' statuses and
+   * `liveToCard`, so `set` calls it on the second and third as well as through
+   * `rederiveAttention`.
+   */
+  private relist(): boolean {
+    const next = withoutBackground(this.state.events, (liveId) =>
+      this.isInBackground(this.cardIdForLive(liveId))
+    );
+    if (next === this.derivedListed || sameItems(next, this.derivedListed)) return false;
+    this.derivedListed = next;
+    return true;
+  }
+
+  /** The queue over the listed feed, minus the `none` sessions (E9-10). */
+  private rederiveQueue(): void {
+    this.derivedAttention = attentionEvents(this.derivedListed, (liveId) =>
+      this.focusPolicyFor(this.cardIdForLive(liveId))
+    );
+    this.derivedQueue = attentionQueue(this.derivedAttention);
   }
 
   /**

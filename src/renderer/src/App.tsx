@@ -490,6 +490,11 @@ export function App(): React.JSX.Element {
   // rather than by every component remembering to keep a ref in sync.
   const events = useSyncExternalStore(subscribeStore, () => sessionStore.getState().events);
   const visited = useSyncExternalStore(subscribeStore, () => sessionStore.getState().visited);
+  // What the Events panel LISTS (#1773): the feed minus the finished row of a
+  // session still running something in the background, which the rail calls
+  // "background" and not "waiting for you". The reveal below keeps the raw
+  // feed on purpose: it marks that row seen so it never acts on it later.
+  const listedEvents = useSyncExternalStore(subscribeStore, () => sessionStore.getListedEvents());
   // The same list minus the sessions silenced by E9-10's `none` — what the
   // panel's next-up highlight has to be computed from, or it would point at a
   // row Ctrl+Space will skip. The panel still LISTS them: the feed is the log.
@@ -3898,7 +3903,7 @@ export function App(): React.JSX.Element {
           onClose={() => setEventsOpen(false)}
           drawerBinding={eventsBindingLabel}
           sessions={sessions}
-          events={events}
+          events={listedEvents}
           queueEvents={attentionFeed}
           visited={visited}
           queueBinding={queueBindingLabel}
