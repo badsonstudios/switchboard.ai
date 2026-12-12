@@ -583,7 +583,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:dismissPromptSuggestion': 'sessions.write',
   // Remote Control (#1782). Turning it on makes the session drivable from
   // outside this computer, so the switch is `sessions.write` and is only ever
-  // the window's; the pull and the push only say what is on.
+  // the window's (or main's own, by the setting below, #1847); the pull and
+  // the push only say what is on.
   'sessions:setRemoteControl': 'sessions.write',
   'sessions:dismissRemoteControlError': 'sessions.write',
   'sessions:remoteControlAll': 'sessions.read',
@@ -687,10 +688,16 @@ export const CHANNEL_CAPABILITIES = {
   'settings:setWaitingNotes': 'settings.write',
   // "Suggest my next prompt" on/off (#1635)
   'settings:getPromptSuggestions': 'settings.read',
+  'settings:getRemoteControlAuto': 'settings.read',
   // how many sessions one session may start (#1800); 0 = off
   'settings:getMaxStarted': 'settings.read',
   'settings:setMaxStarted': 'settings.write',
   'settings:setPromptSuggestions': 'settings.write',
+  // #1847: THE ONE `settings.write` CHANNEL THAT CHANGES WHO CAN REACH A
+  // SESSION: on, every Claude session is made drivable from outside this
+  // computer as it starts. If `settings.write` is ever granted more narrowly
+  // or to anything but the first-party window, this one does not go with it.
+  'settings:setRemoteControlAuto': 'settings.write',
   // How much task label is shown (#877) — a rendering preference; nothing on
   // this channel can start, reach or read a session.
   'settings:getTaskLabelSize': 'settings.read',

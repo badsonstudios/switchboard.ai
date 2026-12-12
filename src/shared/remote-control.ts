@@ -8,11 +8,13 @@
 // IPC (main answers and pushes, the preload declares, the renderer draws).
 //
 // SECURITY POSTURE, and it is why the shape is this small: turning it on makes
-// the session drivable from outside this computer. So it is only ever an
-// explicit act by the person at the keyboard, per session, through the
-// window's own IPC (nothing on the session bus or the MCP server can reach
-// it); it is never remembered across a restart; and every surface that shows
-// the session shows the badge while it is on.
+// the session drivable from outside this computer. So it is only ever the
+// person at the keyboard, per session, through the window's own IPC, or the
+// app itself following that person's setting as a session starts (#1847, on
+// by default at the owner's request); nothing on the session bus or the MCP
+// server can reach either. No session's own on/off is remembered across a
+// restart (the setting is what turns it on again), and every surface that
+// shows the session shows the badge while it is on.
 
 /** Remote Control while it is on, or on its way on. */
 export interface RemoteControlOn {

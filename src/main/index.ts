@@ -3996,6 +3996,10 @@ app
         setOn: (on: boolean) => workspace.setPromptSuggestions(on),
       },
       streamRemoteControl,
+      remoteControlAuto: {
+        on: () => workspace.getRemoteControlAuto(),
+        setOn: (on: boolean) => workspace.setRemoteControlAuto(on),
+      },
       streamFeed,
       hooks,
       bus: busHost,

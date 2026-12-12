@@ -13,7 +13,35 @@ time: your phone is a second window onto it, not a copy.
 It works for Claude Code sessions only, and it uses the Claude account you are
 already signed in to. Nothing extra to install, no API key.
 
-## Turning it on
+Other tools that work through your Claude account reach a session the same
+way, so a session has to have Remote Control on before they can see it.
+
+## On for every session, by itself
+
+To start with, **every Claude Code session has Remote Control on from the
+moment it starts**: a new one, one you reopen, and every session that comes
+back when you restart switchboard. You don't click anything. Each one shows
+the **phone** badge (below) as soon as it is on, which normally takes about a
+second.
+
+This is a setting: **Settings ▸ Sessions ▸ Remote Control for every session**.
+
+- **Untick it** if you would rather turn Remote Control on yourself, one
+  session at a time. Sessions you start after that begin with it off. Sessions
+  that already have it on keep it until you turn them off or they end.
+- **Tick it again** and every Claude Code session that is open gets it at
+  once, including any you had turned off by hand.
+- **One session off, the rest on:** turn that session off from its **⋯** menu
+  (see [Turning it off](#turning-it-off)). It stays off until that session
+  restarts.
+
+If you leave it ticked, read **Good to know** below: it says who can reach
+your sessions while it is on.
+
+## Turning it on yourself
+
+With the setting above ticked you don't need this. It is how you turn one
+session on when the setting is unticked, or back on after turning it off.
 
 1. Open the session's **⋯** menu (top right of the session).
 2. Click **Remote Control**.
@@ -48,18 +76,23 @@ Any of these turns it off, and the phone disappears everywhere:
 - Typing `/remote-control` again in the prompt box.
 - **Ending the session.** Closing it, or the session stopping for any other
   reason, ends the remote session too: it is not left behind on your phone.
-- **Restarting switchboard.** Remote Control is never remembered. After a
-  restart every session starts with it off, and you turn it on again if you
-  want it.
+- **Restarting switchboard** ends every remote session, like ending the
+  sessions. What happens next depends on the setting: with **Remote Control
+  for every session** ticked, each session turns it on again as it comes back
+  (as a new entry on your phone); unticked, every session starts with it off.
 
 ## Good to know
 
 - **Anyone signed in to your Claude account can drive the session while it is
-  on.** That is the point of it, and also why switchboard never turns it on by
-  itself. It is always one person clicking or typing, one session at a time.
-  Other sessions, and anything talking to switchboard from outside, cannot
-  turn it on. The phone badge is shown wherever the session is, for exactly
-  as long as it might be reachable.
+  on.** That is the point of it. With **Remote Control for every session**
+  ticked, that means every Claude Code session you have open, without you
+  doing anything; untick it in **Settings ▸ Sessions** if you don't want that.
+  Only switchboard itself, following that setting, and you, clicking or
+  typing, can turn it on: other sessions, and anything talking to switchboard
+  from outside, cannot. The phone badge is shown wherever the session is, for
+  exactly as long as it might be reachable.
+- **Sessions that an orchestrating session starts get it too**, so a big run
+  can put a dozen entries in the list on your phone.
 - **Prompts typed on your phone show up in the session's conversation** like
   any you type here, and the session works on them the same way.
 - **Approvals and questions still come to switchboard.** If the session asks
@@ -75,6 +108,14 @@ Any of these turns it off, and the phone disappears everywhere:
 
 ## If something goes wrong
 
+- **Every session shows a note "Remote Control could not be turned on: …" as
+  it starts.** The setting tried and Claude Code refused, for the reason after
+  the colon (usually one of the two below, or no network when the app
+  started). The sessions work as normal. Each session tries once more by
+  itself when its next reply finishes. If the cause is fixed after that, turn
+  it on from the session's **⋯** menu, or untick and re-tick **Settings ▸
+  Sessions ▸ Remote Control for every session** to do them all. To stop it
+  trying at all, leave that setting unticked.
 - **A note says "Remote Control could not be turned on: …"** — the words after
   the colon are Claude Code's own reason. The usual ones are not being signed
   in with a Claude account (an API key cannot do this), or your organisation

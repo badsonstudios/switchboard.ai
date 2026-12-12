@@ -168,6 +168,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Project group style.** **Settings ▸ Appearance ▸ Project group style** has
   three looks for that heading, each with a preview: **Label on a bar** (the
   default), **Thick rule** and **Bracket**.
+- **Remote Control is on for every Claude session by itself.** Each Claude
+  Code session now turns Remote Control on the moment it starts, new or
+  reopened, so your phone, claude.ai/code and other tools that work through
+  your Claude account can reach it without you clicking anything. The phone
+  badge shows on each one. **This means anyone signed in to your Claude account
+  can read and drive every open session.** To go back to turning it on one
+  session at a time, untick **Settings ▸ Sessions ▸ Remote Control for every
+  session**. Turning one session off from its **⋯** menu still works, and it
+  stays off until that session restarts.
 
 ### Fixed
 

@@ -15,6 +15,17 @@
 //          SECOND process reattaches to the same remote session with
 //          reattach_session_id and keep_session_on_exit:false, and ends —
 //          which is also how the kept remote session is cleaned up.
+//   noinit (issue 1847) enable IMMEDIATELY after spawn with NO `initialize`
+//          and no wait, which is what the app does when it turns Remote
+//          Control on by its setting on a session whose prompt suggestions are
+//          off (the only thing that makes the app send `initialize`).
+//          -> disable -> end.
+//   busy   (issue 1847) the two other ways a session starts in the app:
+//          A: enable and a USER MESSAGE written in the same tick (a session
+//             started with a briefing), one short haiku turn, disable, end
+//             keeping the transcript;
+//          B: `--resume` of that conversation and enable at once (every card
+//             after an app restart), disable, end, transcript removed.
 //
 // No `work_secret` is ever sent, so the CLI has nothing to refresh; if it asks
 // anyway (`remote_control_work_secret`), the probe REFUSES with an error
@@ -42,8 +53,8 @@ const NL = String.fromCharCode(10);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..');
 const mode = (process.argv[2] || '').toLowerCase();
-if (!['basic', 'keep'].includes(mode)) {
-  console.error('mode must be basic or keep');
+if (!['basic', 'keep', 'noinit', 'busy'].includes(mode)) {
+  console.error('mode must be basic, keep, noinit or busy');
   process.exit(2);
 }
 
@@ -106,18 +117,26 @@ const t0 = Date.now();
 const at = () => Date.now() - t0;
 const record = {
   mode,
-  cli: CLI,
+  // without the home folder: the capture is committed
+  cli: CLI.replace(homedir(), '~'),
   name: NAME,
   startedAt: new Date().toISOString(),
   processes: [],
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function startProcess(label) {
-  const sessionId = randomUUID();
-  const work = join(REPO, '.claude', 'work_files', `probe-1782-${label}-${sessionId.slice(0, 8)}`);
+function startProcess(label, opts = {}) {
+  // `resume`: {sessionId, work} of an earlier process, reopened with --resume
+  // in the same folder. `keep`: leave the transcript and folder for that.
+  const sessionId = opts.resume?.sessionId ?? randomUUID();
+  const work = opts.resume?.work ?? join(REPO, '.claude', 'work_files', `probe-1782-${label}-${sessionId.slice(0, 8)}`);
   mkdirSync(work, { recursive: true });
-  const args = [...STREAM_FLAGS, '--model', 'haiku', '--permission-mode', 'default', '--session-id', sessionId];
+  const args = [
+    ...STREAM_FLAGS,
+    '--model', 'haiku',
+    '--permission-mode', 'default',
+    ...(opts.resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
+  ];
   const proc = { label, sessionId: '<local-session>', lines: [], stderr: [], streamEvents: 0, exit: null };
   record.processes.push(proc);
   const child = spawn(CLI, args, { cwd: work, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -168,6 +187,16 @@ function startProcess(label) {
       }
       // the initialize answer is ~28 KB: keep only what this probe is about
       let kept = m;
+      // `system:init` (a turn's first frame, `busy` mode) lists this machine's
+      // tools, MCP servers, plugins, skills and memory folders. None of it is
+      // about Remote Control, and the capture is committed: keep its shape only.
+      if (m.type === 'system' && m.subtype === 'init') {
+        kept = { type: 'system', subtype: 'init', '(trimmed by probe)': true, keys: Object.keys(m).sort() };
+      }
+      // a model turn's own frames: what was said is not what this measures
+      if (m.type === 'assistant' || m.type === 'result' || m.type === 'rate_limit_event') {
+        kept = { type: m.type, subtype: m.subtype, is_error: m.is_error, '(trimmed by probe)': true };
+      }
       if (m.type === 'control_response' && m.response?.response?.commands) {
         const r = m.response.response;
         kept = {
@@ -238,6 +267,7 @@ function startProcess(label) {
       await Promise.race([exitedP, sleep(3000)]);
     }
     proc.endTookMs = at() - before;
+    if (opts.keep) return;
     // local transcript + scratch folder
     let removed = 0;
     try {
@@ -258,7 +288,24 @@ function startProcess(label) {
     proc.transcriptsRemoved = removed;
   }
 
-  return { request, end, mark: (note) => proc.lines.push({ dir: 'NOTE', atMs: at(), note }) };
+  /** wait for an incoming frame of this type (the turn's `result`) */
+  async function waitFor(type, timeoutMs = 90000) {
+    const until = Date.now() + timeoutMs;
+    while (Date.now() < until) {
+      const hit = proc.lines.find((l) => l.dir === 'IN' && l.msg?.type === type);
+      if (hit) return hit.msg;
+      await sleep(250);
+    }
+    return null;
+  }
+  return {
+    request,
+    end,
+    write,
+    waitFor,
+    resumeInfo: { sessionId, work },
+    mark: (note) => proc.lines.push({ dir: 'NOTE', atMs: at(), note }),
+  };
 }
 
 function save() {
@@ -309,6 +356,53 @@ async function basic() {
   await p.end();
 }
 
+async function noinit() {
+  const p = startProcess('noinit');
+  p.mark('enable at once: no initialize, no wait');
+  const on = await p.request({ subtype: 'remote_control', enabled: true, name: NAME });
+  console.log('enable ->', summary(on));
+  record.enabledWithoutInitialize = on.subtype === 'success' && !!on.response?.bridge_session_id;
+  await sleep(4000);
+  p.mark('disable');
+  const off = await p.request({ subtype: 'remote_control', enabled: false });
+  console.log('disable ->', summary(off));
+  await sleep(3000);
+  p.mark('stdin closed');
+  await p.end();
+}
+
+async function busy() {
+  const a = startProcess('busy-a', { keep: true });
+  a.mark('enable and a user message in the same tick');
+  const onP = a.request({ subtype: 'remote_control', enabled: true, name: NAME });
+  a.write({
+    type: 'user',
+    message: { role: 'user', content: [{ type: 'text', text: 'Reply with the single word ok.' }] },
+  });
+  const on = await onP;
+  console.log('enable (with a prompt) ->', summary(on));
+  record.enabledWithPromptAtOnce = on.subtype === 'success' && !!on.response?.bridge_session_id;
+  const result = await a.waitFor('result');
+  record.turnFinished = !!result && result.is_error !== true;
+  console.log('turn result ->', result ? result.subtype : 'none');
+  const off = await a.request({ subtype: 'remote_control', enabled: false });
+  console.log('disable ->', summary(off));
+  await sleep(2000);
+  await a.end();
+
+  await sleep(2000);
+  const b = startProcess('busy-b', { resume: a.resumeInfo });
+  b.mark('--resume, enable at once');
+  const on2 = await b.request({ subtype: 'remote_control', enabled: true, name: NAME });
+  console.log('enable (resumed) ->', summary(on2));
+  record.enabledOnResumeAtOnce = on2.subtype === 'success' && !!on2.response?.bridge_session_id;
+  await sleep(4000);
+  const off2 = await b.request({ subtype: 'remote_control', enabled: false });
+  console.log('disable ->', summary(off2));
+  await sleep(2000);
+  await b.end();
+}
+
 async function keep() {
   const a = startProcess('keep-a');
   await sleep(1500);
@@ -353,7 +447,7 @@ const hard = setTimeout(() => {
   process.exit(1);
 }, 240000);
 
-(mode === 'basic' ? basic() : keep())
+(mode === 'basic' ? basic() : mode === 'noinit' ? noinit() : mode === 'busy' ? busy() : keep())
   .catch((e) => {
     record.error = String(e && e.message);
   })

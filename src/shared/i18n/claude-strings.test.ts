@@ -92,6 +92,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'remoteControl.menuHint': 'shown only when the AI declares `remoteControl` (Claude only)',
   'remoteControl.menuCopyLinkHint': 'shown only when the AI declares `remoteControl` (Claude only)',
   'remoteControl.badgeOn': 'shown only when the AI declares `remoteControl` (Claude only)',
+  'remoteControlAuto.toggle': 'a Settings switch about Claude Code sessions only: no other AI declares `remoteControl`',
+  'remoteControlAuto.blurb': 'a Settings switch about Claude Code sessions only: no other AI declares `remoteControl`',
 };
 
 const NAMING = leaves(en).filter(([, v]) => NAMES_CLAUDE.test(v));

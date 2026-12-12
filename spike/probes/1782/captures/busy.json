@@ -1,0 +1,374 @@
+{
+  "mode": "busy",
+  "cli": "~\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+  "name": "sb-probe-1782",
+  "startedAt": "2026-12-12T16:04:16.378Z",
+  "processes": [
+    {
+      "label": "busy-a",
+      "sessionId": "<local-session>",
+      "lines": [
+        {
+          "dir": "NOTE",
+          "atMs": 16,
+          "note": "enable and a user message in the same tick"
+        },
+        {
+          "dir": "OUT",
+          "atMs": 16,
+          "msg": {
+            "type": "control_request",
+            "request_id": "sb-probe-1",
+            "request": {
+              "subtype": "remote_control",
+              "enabled": true,
+              "name": "sb-probe-1782"
+            }
+          }
+        },
+        {
+          "dir": "OUT",
+          "atMs": 17,
+          "msg": {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Reply with the single word ok."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 796,
+          "msg": {
+            "type": "system",
+            "subtype": "init",
+            "(trimmed by probe)": true,
+            "keys": [
+              "additional_directories",
+              "agents",
+              "analytics_disabled",
+              "apiKeySource",
+              "capabilities",
+              "claude_code_version",
+              "cwd",
+              "fast_mode_disabled_reason",
+              "fast_mode_state",
+              "mcp_servers",
+              "memory_paths",
+              "messaging_socket_path",
+              "model",
+              "original_cwd",
+              "output_style",
+              "per_turn_effort_active",
+              "permissionMode",
+              "plugins",
+              "powershell_path",
+              "product_feedback_disabled",
+              "sandbox_enabled",
+              "served_by_anthropic",
+              "session_id",
+              "skills",
+              "slash_commands",
+              "subtype",
+              "terminal_slash_commands",
+              "tools",
+              "type",
+              "ultrathink_available",
+              "ultrathink_typed_raises",
+              "uuid",
+              "view_mode",
+              "written_at"
+            ]
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 800,
+          "msg": {
+            "type": "system",
+            "subtype": "status",
+            "status": "requesting",
+            "session_id": "65b35a3d-ef9c-4470-a81b-724329e36a85",
+            "uuid": "270fb7fc-267e-4690-9d59-b86c49697327",
+            "written_at": "2026-12-12T16:04:17.177Z"
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 1093,
+          "msg": {
+            "type": "system",
+            "subtype": "bridge_state",
+            "state": "ready",
+            "uuid": "cf319693-6371-4052-99d5-0ca59bdaa85b",
+            "session_id": "65b35a3d-ef9c-4470-a81b-724329e36a85",
+            "written_at": "2026-12-12T16:04:17.471Z"
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 1108,
+          "msg": {
+            "type": "system",
+            "subtype": "background_tasks_changed",
+            "tasks": [],
+            "uuid": "04b2b711-1084-4100-b4a2-2452612a193c",
+            "session_id": "65b35a3d-ef9c-4470-a81b-724329e36a85",
+            "written_at": "2026-12-12T16:04:17.486Z"
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 1112,
+          "msg": {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "sb-probe-1",
+              "response": {
+                "session_url": "https://claude.ai/code/<id>",
+                "connect_url": "https://claude.ai/code?environment=<redacted>",
+                "environment_id": "<env-1>",
+                "bridge_epoch": 1,
+                "bridge_session_id": "<bridge-1>",
+                "keeps_session_on_exit": false
+              }
+            }
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 1273,
+          "msg": {
+            "type": "system",
+            "subtype": "bridge_state",
+            "state": "connected",
+            "bridge_epoch": 1,
+            "uuid": "0eb04c92-3fa6-4b59-844b-b544dcf8ded9",
+            "session_id": "65b35a3d-ef9c-4470-a81b-724329e36a85",
+            "written_at": "2026-12-12T16:04:17.651Z"
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 2085,
+          "msg": {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Reply with the single word ok."
+                }
+              ]
+            },
+            "session_id": "65b35a3d-ef9c-4470-a81b-724329e36a85",
+            "parent_tool_use_id": null,
+            "uuid": "e1ccc777-d166-4716-9d46-11317d6631f9",
+            "timestamp": "2026-12-12T16:04:17.054Z",
+            "isReplay": true
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 2090,
+          "msg": {
+            "type": "assistant",
+            "subtype": null,
+            "is_error": null,
+            "(trimmed by probe)": true
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 2096,
+          "msg": {
+            "type": "rate_limit_event",
+            "subtype": null,
+            "is_error": null,
+            "(trimmed by probe)": true
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 3804,
+          "msg": {
+            "type": "system",
+            "subtype": "post_turn_summary",
+            "summarizes_uuid": "3c04270a-fd21-4f51-8c08-a4eb5d1104d0",
+            "status_category": "review_ready",
+            "status_detail": "acknowledged task; no tool calls or output yet",
+            "needs_action": "",
+            "uuid": "67ed6568-86eb-4290-8ae3-98cea5ecee0a",
+            "session_id": "65b35a3d-ef9c-4470-a81b-724329e36a85",
+            "written_at": "2026-12-12T16:04:20.182Z"
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 3808,
+          "msg": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "(trimmed by probe)": true
+          }
+        },
+        {
+          "dir": "OUT",
+          "atMs": 3915,
+          "msg": {
+            "type": "control_request",
+            "request_id": "sb-probe-2",
+            "request": {
+              "subtype": "remote_control",
+              "enabled": false
+            }
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 4425,
+          "msg": {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "sb-probe-2"
+            }
+          }
+        }
+      ],
+      "stderr": [],
+      "streamEvents": 6,
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "atMs": 7485
+      },
+      "endTookMs": 1051
+    },
+    {
+      "label": "busy-b",
+      "sessionId": "<local-session>",
+      "lines": [
+        {
+          "dir": "NOTE",
+          "atMs": 9497,
+          "note": "--resume, enable at once"
+        },
+        {
+          "dir": "OUT",
+          "atMs": 9497,
+          "msg": {
+            "type": "control_request",
+            "request_id": "sb-probe-1",
+            "request": {
+              "subtype": "remote_control",
+              "enabled": true,
+              "name": "sb-probe-1782"
+            }
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 10389,
+          "msg": {
+            "type": "system",
+            "subtype": "bridge_state",
+            "state": "ready",
+            "uuid": "8b31ffad-bb5e-489b-9a28-e1ec5411e6f8",
+            "session_id": "65b35a3d-ef9c-4470-a81b-724329e36a85",
+            "written_at": "2026-12-12T16:04:26.767Z"
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 10398,
+          "msg": {
+            "type": "system",
+            "subtype": "background_tasks_changed",
+            "tasks": [],
+            "uuid": "bb81953d-3320-4e9e-88f4-8df7fc9491fe",
+            "session_id": "65b35a3d-ef9c-4470-a81b-724329e36a85",
+            "written_at": "2026-12-12T16:04:26.776Z"
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 10398,
+          "msg": {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "sb-probe-1",
+              "response": {
+                "session_url": "https://claude.ai/code/<id>",
+                "connect_url": "https://claude.ai/code?environment=<redacted>",
+                "environment_id": "<env-1>",
+                "bridge_epoch": 1,
+                "bridge_session_id": "<bridge-2>",
+                "keeps_session_on_exit": false
+              }
+            }
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 10598,
+          "msg": {
+            "type": "system",
+            "subtype": "bridge_state",
+            "state": "connected",
+            "bridge_epoch": 1,
+            "uuid": "efce2ae6-ac23-44df-8a91-6c2d2ffda81b",
+            "session_id": "65b35a3d-ef9c-4470-a81b-724329e36a85",
+            "written_at": "2026-12-12T16:04:26.976Z"
+          }
+        },
+        {
+          "dir": "OUT",
+          "atMs": 14400,
+          "msg": {
+            "type": "control_request",
+            "request_id": "sb-probe-2",
+            "request": {
+              "subtype": "remote_control",
+              "enabled": false
+            }
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 14786,
+          "msg": {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "sb-probe-2"
+            }
+          }
+        }
+      ],
+      "stderr": [],
+      "streamEvents": 0,
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "atMs": 17805
+      },
+      "endTookMs": 1011,
+      "transcriptsRemoved": 1
+    }
+  ],
+  "enabledWithPromptAtOnce": true,
+  "turnFinished": true,
+  "enabledOnResumeAtOnce": true,
+  "endedAt": "2026-12-12T16:04:34.696Z"
+}
