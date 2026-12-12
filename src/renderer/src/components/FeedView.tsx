@@ -492,6 +492,8 @@ function sameBlock(prev: { b: FeedBlockDto }, next: { b: FeedBlockDto }): boolea
  */
 /** how long a prompt you went to stays marked before the mark lets go (#1203) */
 const PROMPT_BEAT_MS = 1500;
+/** how long an Enter pressed before a completion list arrived stays owed (#1811) */
+const OWED_ENTER_MS = 2000;
 
 const Block = React.memo(function Block({ b }: { b: FeedBlockDto }): React.JSX.Element {
   // Resolved, not switched (Â§5.23): this used to be a seven-branch ternary
@@ -3624,6 +3626,8 @@ const Composer = React.memo(function Composer({
    * — see `mentionEnterAction`. Reset whenever the completion changes.
    */
   const [navigated, setNavigated] = React.useState(false);
+  /** an Enter taken while a completion list was still being fetched (#1811); see the effect that settles it */
+  const owedEnter = React.useRef<{ draft: string; key: string; at: number } | null>(null);
 
   /**
    * A send is out and has not come back yet (#774) — ONE AT A TIME FROM THIS CARD.
@@ -3759,6 +3763,10 @@ const Composer = React.memo(function Composer({
       // sets when the popup closes) and `[]` is "asked, and there are none".
       // A refused read did finish asking, so `[]` is the honest one.
       if (!cancelled) setCommands(answered(list) ?? []);
+    }, () => {
+      // a read that FAILED is an answer too (#1811 review), as it is for the
+      // session list below: left at `null`, Enter and Tab stayed taken for good
+      if (!cancelled) setCommands([]);
     });
     return () => {
       cancelled = true;
@@ -4210,6 +4218,9 @@ const Composer = React.memo(function Composer({
   };
 
   const submit = (): void => {
+    // any send spends an Enter that was owed (#1811): a fresh press that lands
+    // just as the list arrives must not be followed by the owed one
+    owedEnter.current = null;
     const text = draft.replace(/\r\n/g, '\n').trimEnd();
     // `/mcp` IS OURS TO ANSWER (Â§5.17, #632). Its CLI form opens an interactive
     // picker in the TUI, and a Direct-mode session has no terminal for that
@@ -4450,6 +4461,46 @@ const Composer = React.memo(function Composer({
       box.current?.focus();
     }
   };
+
+  // AN ENTER PRESSED BEFORE THE LIST ARRIVED (#1811). The key handler takes
+  // Enter while a `/` or `@` list is still being fetched, so a fast `/` + Enter
+  // cannot send a bare slash. It used to DROP that Enter: a command pasted or
+  // typed quickly and entered inside the fetch sat in the box with its list
+  // open and nothing sent, which reads as the app ignoring the key. Now the
+  // press is kept and settled here, in the first render that has the list.
+  //
+  // It only ever SENDS. Where a press with the list on screen would have
+  // completed a row instead (a prefix such as `/cl`), the owed press does
+  // nothing: the list is up and the user can see what Enter will pick. It is
+  // void once the draft has changed, and after `OWED_ENTER_MS`, so a slow
+  // fetch never sends something the user has stopped looking at.
+  React.useEffect(() => {
+    const owed = owedEnter.current;
+    if (!owed) return;
+    // `completionKey` too: the token depends on the caret as well as the text,
+    // and a caret moved out of `/cl` would otherwise read as "nothing matched"
+    // and send the prefix. The age is checked HERE, when the list arrives; no
+    // timer is needed, because nothing happens until then anyway.
+    if (owed.draft !== draft || owed.key !== completionKey || Date.now() - owed.at > OWED_ENTER_MS) {
+      owedEnter.current = null;
+      return;
+    }
+    if ((popupWanted && commands === null) || (mentionWanted && summaries === null)) return;
+    owedEnter.current = null;
+    if (!popupOpen) {
+      // nothing matched: Enter is not the list's, and the line goes as typed.
+      // Except a bare `/` (the list could not be read): sending that takes a
+      // deliberate press, which is what the hold was for in the first place.
+      if (token !== '') submit();
+      return;
+    }
+    const chosen = popup[Math.min(selected, popup.length - 1)];
+    const sends =
+      chosen.kind === 'mention'
+        ? mention !== null && mentionEnterAction(mention.query, chosen.name, navigated) === 'send'
+        : token !== null && isCompleteCommand(token, chosen.name);
+    if (sends) submit();
+  });
 
   /**
    * Can a phrase be sent from the button (#1712)? Not while the session is
@@ -4932,7 +4983,12 @@ const Composer = React.memo(function Composer({
         // NOT cover the window's âœ• â€” that is OS chrome and fires no DOM blur â€”
         // so the residual hole is "type and quit within 400ms without leaving
         // the box", which is the tolerance `composer-draft.ts` argues for.
-        onBlur={uiFlush}
+        onBlur={() => {
+          // leaving the box takes back an Enter still owed (#1811): it must not
+          // send, and pull the keyboard back here, after the user moved on
+          owedEnter.current = null;
+          uiFlush();
+        }}
         onKeyDown={(e) => {
           // confirming an IME candidate (CJK input) also fires Enter â€” never
           // submit a half-composed draft (keyCode 229 covers WebKit quirks)
@@ -4946,6 +5002,12 @@ const Composer = React.memo(function Composer({
             (e.key === 'Enter' || e.key === 'Tab')
           ) {
             e.preventDefault();
+            // ...but an Enter is not thrown away (#1811): it is kept until the
+            // list arrives and then does what it would have done with the list
+            // on screen. See `owedEnter`.
+            if (e.key === 'Enter' && !e.shiftKey && !e.repeat) {
+              owedEnter.current = { draft, key: completionKey, at: Date.now() };
+            }
             return;
           }
           if (popupOpen) {

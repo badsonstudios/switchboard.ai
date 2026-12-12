@@ -375,14 +375,13 @@ describe('while the session list is still loading, or fails', () => {
   // The case that matters is a FULL name: with no list yet the popup is not
   // open, so without the guard Enter falls through to the plain "Enter sends"
   // branch and the draft goes before the user could have picked anything.
-  it('Enter and Tab do nothing while it loads — then work once it arrives', async () => {
+  it('Tab does nothing while it loads, and Enter works once it arrives', async () => {
     summariesMode = 'hold';
     const host = await mount();
     await type(host, '@TradingApp');
     expect(releaseSummaries).not.toBeNull(); // witness: the fetch is really pending
     expect(rows(host)).toHaveLength(0);
 
-    await press(host, 'Enter');
     await press(host, 'Tab');
     expect(submitted).toEqual([]);
     expect(boxOf(host).value).toBe('@TradingApp');
@@ -392,8 +391,43 @@ describe('while the session list is still loading, or fails', () => {
     });
     await flush();
     expect(labels(host)).toEqual(['@TradingApp']);
+    expect(submitted).toEqual([]);
     await press(host, 'Enter');
     expect(submitted).toEqual(['@TradingApp']);
+  });
+
+  // The Enter is HELD while the list loads, never dropped (issue 1811): it
+  // does not send before the list is here, and when the list arrives it does
+  // what the same press would have done with the list on screen.
+  it('Enter while it loads sends nothing yet, then sends a name typed in full when the list arrives', async () => {
+    summariesMode = 'hold';
+    const host = await mount();
+    await type(host, '@TradingApp');
+    expect(releaseSummaries).not.toBeNull();
+
+    await press(host, 'Enter');
+    expect(submitted).toEqual([]);
+    expect(boxOf(host).value).toBe('@TradingApp');
+
+    await act(async () => {
+      releaseSummaries!();
+    });
+    await flush();
+    expect(submitted).toEqual(['@TradingApp']);
+  });
+
+  it('Enter while it loads on a PREFIX completes nothing and sends nothing when the list arrives', async () => {
+    summariesMode = 'hold';
+    const host = await mount();
+    await type(host, '@Tra');
+    await press(host, 'Enter');
+    await act(async () => {
+      releaseSummaries!();
+    });
+    await flush();
+    expect(submitted).toEqual([]);
+    expect(boxOf(host).value).toBe('@Tra');
+    expect(rows(host).length).toBeGreaterThan(0);
   });
 
   it('a REFUSED read is an answer: no rows, and Enter is not held hostage', async () => {
