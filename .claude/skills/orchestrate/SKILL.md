@@ -93,7 +93,8 @@ its workers at medium too.
    declined and the worker stops with no edits. Before dispatching, confirm
    Dan is at the keyboard or that this session's permission mode will not
    prompt.
-5. **Worktree pool.** Up to 3 long-lived worktrees:
+5. **Worktree pool.** Up to 3 worktrees, kept for the run and removed at its
+   end (see "Clean up before the final report"):
    `C:\Projects\Worktrees\Switchboard.ai\orch-1`, `orch-2`, `orch-3`.
    - Create lazily, only as many as the wave needs:
      `git worktree add <path> -b <branch> origin/main`, then `npm ci` in it
@@ -382,6 +383,28 @@ stash and a restart.
 Mark the orchestration block ended or paused, with what is parked, before
 reporting.
 
+## Clean up before the final report
+
+The run is not over while its leftovers are on Dan's screen. Every pool
+worktree is a box in the project card and every started session is a card
+(2026-12-12: a run ended, released, and left six empty worktree boxes and two
+suspended worker cards behind).
+
+1. **Remove every worktree this run created** (`orch-1..N`, `orch-docs`), once
+   `git status` in it is clean and its work is merged:
+   `git worktree remove <path>`, then `git worktree prune`. A dirty one is
+   reported, not removed. If `node_modules` in it is a junction, remove the
+   junction first (worker-contract gotchas). The pool is rebuilt at the next
+   run; `npm ci` takes about a minute per worktree.
+2. **Delete the run's merged local branches** (`git branch -D`, only branches
+   whose PR shows MERGED).
+3. **Started sessions:** you cannot close another session's card. Leave the
+   worktree of any session that is still listed, and name each such card in
+   the final report with the one action Dan takes (close it; the close
+   question offers to remove its worktree).
+4. Confirm with `git worktree list` and say in the report exactly what is
+   left and why.
+
 ## Final report
 
 1. Shipped: one line per item, merged vs awaiting Dan. Merged is not
@@ -394,7 +417,7 @@ reporting.
    stale after a run.
 3. Blocked or skipped: why, and the exact question or action Dan owes.
 4. Issues filed mid-run.
-5. Worktree pool state.
+5. What is left on screen after the clean-up, and why (normally nothing).
 6. Recommended next step.
 7. **"In plain English"**, written LAST: a few paragraphs a person who read
    none of the run's PRs can follow. Describe what the *app* now does
