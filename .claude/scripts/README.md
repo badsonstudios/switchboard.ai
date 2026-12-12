@@ -38,7 +38,7 @@ those arrive with Phase 4 packaging.)*
 
 ## `usage.sh` (bash only)
 
-Prints the subscription's plan limits (`session=` is the 5-hour window, `weekly=`) without spending tokens: it sends the CLI's local `/usage` command, which involves no model turn. `--json` prints the raw object; `--wait-above <5h%> <weekly%> [seconds]` polls and exits when a threshold is crossed, which is how `/orchestrate` paces itself. Exit 2 means the reading failed.
+Prints the subscription's plan limits (`session=` is the 5-hour window, `weekly=`) without spending tokens: it sends the CLI's local `/usage` command, which involves no model turn. `--json` prints the raw object; `--wait-above <5h%> <weekly%> [seconds]` polls and exits when a threshold is crossed, which is how `/orchestrate` paces itself. Exit 2 means the reading failed. When no 5-hour window is open the CLI leaves that entry out of its report; the script then prints `session=0 session_resets=?` with the weekly figures and exits 0, because that is a good reading of zero. `USAGE_SH_INPUT=<file>` reads the CLI output from a file instead of running the CLI.
 
 ## Adding new scripts
 
