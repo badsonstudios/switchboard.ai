@@ -216,7 +216,39 @@ function expectExact(r: Exactness, blocks: number): void {
  * two per layer: a block is measured, then the group around it, and a group
  * that has just changed is rendered once more before it is skipped again.
  */
-const settled = (r: Exactness): boolean => r.styled === r.total && r.groupsStyled === r.groups - 1;
+const settled = (r: Shape): boolean => r.styled === r.total && r.groupsStyled === r.groups - 1;
+
+/** The counts `settled` asks about, and nothing that needs a layout. */
+type Shape = Pick<Exactness, 'styled' | 'total' | 'groups' | 'groupsStyled'>;
+
+/**
+ * The counts alone: how many blocks and groups there are, and how many are
+ * standing on a written height. It reads inline styles and never forces a
+ * layout.
+ *
+ * WHY THIS EXISTS (issue 1784). `exactness` takes the skip styling off every
+ * block, lays the whole conversation out for real and puts it back. That is
+ * the number this file is here to check, and it is slow by design: at the
+ * ~520 blocks of the last test one read took 3 seconds on a quiet desktop.
+ * The polls used it to ask questions that need no layout ("has the count
+ * changed", "has the measuring pass finished"), several reads each, so that
+ * test ran 27 seconds alone and past its 60-second limit when the machine was
+ * busy. Every poll that only needs counts reads these now; `exactness` is
+ * kept for the claims.
+ */
+const shape = (w: Page): Promise<Shape> =>
+  w.evaluate(() => {
+    const regions = document.querySelectorAll<HTMLDivElement>('[data-feed-region]');
+    if (regions.length !== 1) throw new Error(`expected one feed region, found ${regions.length}`);
+    const blocks = [...regions[0].querySelectorAll<HTMLElement>('[data-feed-block]')];
+    const groups = [...regions[0].querySelectorAll<HTMLElement>('[data-feed-group]')];
+    return {
+      styled: blocks.filter((b) => b.style.contentVisibility === 'auto').length,
+      total: blocks.length,
+      groups: groups.length,
+      groupsStyled: groups.filter((g) => g.style.contentVisibility === 'auto').length,
+    };
+  });
 
 test.describe.configure({ mode: 'serial' });
 
@@ -241,8 +273,8 @@ test.describe('the feed skips what is off screen (#740)', () => {
     await a.window.getByText(`${PROSE}A #60`, { exact: true }).waitFor({ timeout: 60_000 });
     // the measuring pass is observer-driven, so give it frames rather than
     // reading on the same tick the last block landed
-    await expect.poll(async () => (await exactness(a.window)).styled, { timeout: 15_000 }).toBe(61);
-    await expect.poll(async () => settled(await exactness(a.window)), { timeout: 15_000 }).toBe(true);
+    await expect.poll(async () => (await shape(a.window)).styled, { timeout: 15_000 }).toBe(61);
+    await expect.poll(async () => settled(await shape(a.window)), { timeout: 15_000 }).toBe(true);
 
     expectExact(await exactness(a.window), 61);
   });
@@ -256,9 +288,9 @@ test.describe('the feed skips what is off screen (#740)', () => {
         .waitFor({ timeout: 90_000 });
     }
     await expect
-      .poll(async () => (await exactness(a.window)).styled, { timeout: 25_000 })
+      .poll(async () => (await shape(a.window)).styled, { timeout: 25_000 })
       .toBe(403);
-    await expect.poll(async () => settled(await exactness(a.window)), { timeout: 25_000 }).toBe(true);
+    await expect.poll(async () => settled(await shape(a.window)), { timeout: 25_000 }).toBe(true);
 
     expectExact(await exactness(a.window), 403);
   });
@@ -319,6 +351,9 @@ test.describe('the feed skips what is off screen (#740)', () => {
     // laid out, so nothing reports that the blocks inside it changed: switch to
     // `quiet` and a group that lost its tool rows would keep the height it had
     // with them, for as long as it stayed off screen.
+    // Three times the usual limit (issue 1784): this is the largest
+    // conversation in the file, and each `exactness` read lays all of it out.
+    test.setTimeout(180_000);
     const title = path.basename(folder);
     const w = a.window;
     // Tool rows, which `quiet` hides — and then enough prose after them that
@@ -326,14 +361,16 @@ test.describe('the feed skips what is off screen (#740)', () => {
     await streamPrompter(a)(title, '!tools');
     await streamPrompter(a)(title, `!bulk 120 ${PROSE}C #`);
     await w.getByText(`${PROSE}C #120`, { exact: true }).waitFor({ timeout: 90_000 });
-    await expect.poll(async () => settled(await exactness(w)), { timeout: 25_000 }).toBe(true);
+    await expect.poll(async () => settled(await shape(w)), { timeout: 25_000 }).toBe(true);
     const before = await exactness(w);
     expectExact(before, before.total);
 
     await w.getByRole('button', { name: 'quiet', exact: true }).click();
     // THE PREMISE: something was actually hidden, and it made the conversation
     // shorter. Otherwise the poll below is true before it starts.
-    await expect.poll(async () => (await exactness(w)).total, { timeout: 15_000 }).toBeLessThan(before.total);
+    await expect.poll(async () => (await shape(w)).total, { timeout: 15_000 }).toBeLessThan(before.total);
+    // the counts settle first, cheaply; the read that lays everything out comes after
+    await expect.poll(async () => settled(await shape(w)), { timeout: 25_000 }).toBe(true);
     await expect
       .poll(
         async () => {
@@ -349,7 +386,9 @@ test.describe('the feed skips what is off screen (#740)', () => {
 
     // ...and back, which is the other direction: a group that GAINED blocks.
     await w.getByRole('button', { name: 'normal', exact: true }).click();
-    await expect.poll(async () => (await exactness(w)).total, { timeout: 15_000 }).toBe(before.total);
+    await expect.poll(async () => (await shape(w)).total, { timeout: 15_000 }).toBe(before.total);
+    // the counts settle first, cheaply; the read that lays everything out comes after
+    await expect.poll(async () => settled(await shape(w)), { timeout: 25_000 }).toBe(true);
     await expect
       .poll(
         async () => {
