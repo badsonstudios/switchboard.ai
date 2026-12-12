@@ -66,6 +66,8 @@ export interface ProjectCardProps {
   /** this project's worktree builds */
   jobs?: readonly WorktreeJob[];
   onNewWorktree?: () => void;
+  /** Clean up finished worktrees… (#1666); absent, the menu has no such entry */
+  onCleanupWorktrees?: () => void;
   onSettings?: () => void;
   /** "Open folder in editor" on a worktree; absent when no editor resolves */
   onOpenInEditor?: (folder: string) => void;
@@ -215,9 +217,12 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     ...(props.onSettings
       ? [{ id: 'settings', label: t('worktrees.menu.settings'), can: true, run: props.onSettings }]
       : []),
+    ...(props.onCleanupWorktrees
+      ? [{ id: 'cleanup-worktrees', label: t('worktrees.menu.cleanup'), can: true, run: props.onCleanupWorktrees }]
+      : []),
     {
       id: 'rename',
-      divider: !!(props.onNewWorktree || props.onSettings),
+      divider: !!(props.onNewWorktree || props.onSettings || props.onCleanupWorktrees),
       label: t('projects.rename'),
       can: true,
       run: () => {

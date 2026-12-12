@@ -30,6 +30,8 @@ import {
   pathKey,
   PR_BODY_MAX,
   PR_TITLE_MAX,
+  type CleanupList,
+  type CleanupWorktree,
   type FinishRefusal,
   type LocalMergeOutcome,
   type ProjectBranches,
@@ -59,6 +61,8 @@ import { RepoGitQueue } from './repo-git-queue';
 const STATS_BUDGET_MS = 8_000;
 /** How long a project's default base is reused before it is asked again. */
 const BASE_TTL_MS = 60_000;
+/** How many worktrees the clean-up list checks at once (#1666). */
+const CLEANUP_PARALLEL = 4;
 /** How many dirty files a refusal lists. */
 const FILES_MAX = 50;
 
@@ -119,6 +123,35 @@ type Located = {
   wt: WorktreeInfo;
   all: WorktreeInfo[];
 };
+
+/**
+ * When a worktree was last worked in (#1666): the newest of its folder and
+ * git's own `HEAD` and `index` for it. The folder's time alone does not move
+ * when a file deep inside is edited; `index` moves on a staged file or a
+ * commit and `HEAD` on a checkout, which is what "worked in" means for a
+ * worktree with nothing uncommitted. Null when nothing could be read.
+ */
+async function lastWorkedIn(folder: string): Promise<number | null> {
+  const when = (p: string): Promise<number | null> =>
+    fs.promises.stat(p).then(
+      (s) => s.mtimeMs,
+      () => null
+    );
+  // a linked worktree's `.git` is a FILE naming git's folder for it
+  const gitDir = await fs.promises.readFile(path.join(folder, '.git'), 'utf8').then(
+    (text) => {
+      const m = /^gitdir:\s*(.+)$/m.exec(text);
+      return m ? path.resolve(folder, m[1].trim()) : null;
+    },
+    () => null
+  );
+  const times = await Promise.all([
+    when(folder),
+    ...(gitDir ? [when(path.join(gitDir, 'HEAD')), when(path.join(gitDir, 'index'))] : []),
+  ]);
+  const known = times.filter((t): t is number => t !== null);
+  return known.length > 0 ? Math.max(...known) : null;
+}
 
 async function isDirectory(p: string): Promise<boolean> {
   try {
@@ -370,12 +403,90 @@ export class WorktreeFinisher {
     };
   }
 
+  /**
+   * Every worktree but the main folder, checked the way Remove worktree checks
+   * one (#1666). A few at a time: each check is several git calls and one `gh`.
+   * A worktree whose check throws is left out of the answer's certainty, not
+   * out of the list: it comes back with nulls, and nulls are never "finished".
+   */
+  async cleanupList(projectId: unknown): Promise<CleanupList | null> {
+    const project = this.find(projectId);
+    if (!project) return null;
+    const repo = await repoFolder(project);
+    const list = await this.deps.git.worktreeList(repo);
+    if (!list) return null;
+    const base = await this.baseOf(project, repo);
+    const mine = list.filter((w) => !w.primary && !w.bare && !w.prunable && isAbsoluteLocal(w.path));
+    const worktrees: CleanupWorktree[] = [];
+    for (let i = 0; i < mine.length; i += CLEANUP_PARALLEL) {
+      const some = await Promise.all(
+        mine.slice(i, i + CLEANUP_PARALLEL).map((w) =>
+          this.cleanupOne(project, repo, w, base).catch((e: unknown): CleanupWorktree => {
+            this.deps.log.warn('clean-up check failed for a worktree', { projectId: project.id, reason: errorText(e) });
+            return {
+              path: w.path,
+              branch: w.branch,
+              dirty: null,
+              unmerged: null,
+              mergedPr: null,
+              links: [],
+              base: base ? baseBranchName(base) : null,
+              detached: !w.branch,
+              head: w.head,
+              locked: w.locked === true,
+              lastTouched: null,
+              mergedPrNumber: null,
+            };
+          })
+        )
+      );
+      worktrees.push(...some);
+    }
+    return { projectId: project.id, base: base ? baseBranchName(base) : null, worktrees };
+  }
+
+  private async cleanupOne(
+    project: ProjectRecord,
+    repo: string,
+    wt: WorktreeInfo,
+    base: string | null
+  ): Promise<CleanupWorktree> {
+    const exists = await isDirectory(wt.path);
+    const [dirty, merged, links, touched] = await Promise.all([
+      // a folder that is gone has nothing uncommitted in it
+      exists ? this.dirtyFiles(wt.path, project) : Promise.resolve([] as string[]),
+      this.mergedState(repo, wt, base),
+      exists ? this.linksIn(project, wt.path) : Promise.resolve([] as string[]),
+      lastWorkedIn(wt.path),
+    ]);
+    // A detached worktree has no branch to ask about, but the commit it stands
+    // on can still be asked: none the base lacks means nothing would be lost.
+    let unmerged = merged.unmerged;
+    if (!wt.branch && wt.head && base) unmerged = await this.deps.git.countNotOn(repo, wt.head, base);
+    return {
+      path: wt.path,
+      branch: wt.branch,
+      dirty,
+      unmerged,
+      mergedPr: merged.mergedPr,
+      links,
+      base: base ? baseBranchName(base) : null,
+      detached: !wt.branch,
+      head: wt.head,
+      locked: wt.locked === true,
+      lastTouched: touched,
+      mergedPrNumber: merged.number ?? null,
+    };
+  }
+
   async remove(req: RemoveRequest): Promise<RemoveOutcome> {
     if (!req || typeof req !== 'object') return refused('bad-request');
     return this.exclusive(req.projectId, req.path, async (at): Promise<RemoveOutcome> => {
       const { git, log } = this.deps;
       const { project, repo, wt } = at;
       if (wt.primary) return refused('is-primary');
+      // decided about one commit, removed only on that commit (#1666)
+      if (typeof req.expectHead === 'string' && wt.head !== req.expectHead) return refused('changed');
       const exists = await isDirectory(wt.path);
       if (exists) {
         // a DIFFERENT checkout at that path now (re-made by hand, another repo):
@@ -558,7 +669,7 @@ export class WorktreeFinisher {
     wt: WorktreeInfo,
     base: string | null,
     askGh = true
-  ): Promise<{ unmerged: number | null; mergedPr: boolean | null }> {
+  ): Promise<{ unmerged: number | null; mergedPr: boolean | null; number?: number }> {
     if (!wt.branch || !base) return { unmerged: null, mergedPr: null };
     const unmerged = await this.deps.git.countNotOn(repo, wt.branch, base);
     if (!askGh) return { unmerged, mergedPr: null };
@@ -571,7 +682,8 @@ export class WorktreeFinisher {
     // name reused after its PR merged, or commits added after the squash, are
     // work no PR carried, and must not default to being deleted.
     const tip = await this.deps.git.revParse(repo, wt.branch);
-    return { unmerged, mergedPr: !!tip && found.prs.some((p) => p.state === 'MERGED' && p.headSha === tip) };
+    const hit = tip ? found.prs.find((p) => p.state === 'MERGED' && p.headSha === tip) : undefined;
+    return { unmerged, mergedPr: !!hit, ...(hit ? { number: hit.number } : {}) };
   }
 
   /** The links that will be unlinked first: the project's shares, and any other near the top. */

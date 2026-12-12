@@ -19,7 +19,8 @@ import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
-import { bulkRemoveWords, removeEach, removeWorktreeSteps } from './lib/worktree-remove';
+import { bulkRemoveWords, removeEach, removeWorktreeSteps, type RemoveStepsOutcome } from './lib/worktree-remove';
+import { CleanupWorktreesDialog, type CleanupRemoval } from './components/CleanupWorktreesDialog';
 import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
 import { applyJob, setJobs } from './lib/worktree-jobs';
@@ -308,6 +309,8 @@ export function App(): React.JSX.Element {
   const [openingProject, setOpeningProject] = useState(false);
   // step 2 (#1506): the new-worktree dialog, project settings, the busy-folder prompt
   const [newWorktreeFor, setNewWorktreeFor] = useState<string | null>(null);
+  /** the project whose Clean up finished worktrees dialog is open (#1666) */
+  const [cleanupFor, setCleanupFor] = useState<string | null>(null);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   // step 3 (#1638): numbers per worktree, and the finish dialog that is open
@@ -3064,7 +3067,7 @@ export function App(): React.JSX.Element {
   const removeSteps = (
     projectId: string,
     folder: string,
-    opts: { force: boolean; keepBranch: boolean },
+    opts: { force: boolean; keepBranch: boolean; expectHead?: string },
     closed: readonly string[],
     onWorking?: () => void
   ) =>
@@ -3124,6 +3127,46 @@ export function App(): React.JSX.Element {
     );
     afterFinish();
     const { said, problems } = bulkRemoveWords(results, tr, (code, detail) => refusalWords(tr, code, detail));
+    if (said) announce(said);
+    if (problems) nativeAlert(problems);
+  };
+  // Clean up finished worktrees (#1666): the ticked ones one after another,
+  // each through the same steps as Remove worktree, never forced, and only
+  // on the commit the list was read on. The lot is said ONCE at the end,
+  // like the bulk closes' removals.
+  const cleanUpWorktrees = async (projectId: string, list: readonly CleanupRemoval[]): Promise<void> => {
+    setCleanupFor(null);
+    let working = false;
+    const asked = new Map(list.map((x) => [pathKey(x.folder), x]));
+    const results = await removeEach(
+      list.map((x) => ({ projectId, folder: x.folder })),
+      ({ folder }) => {
+        const one = asked.get(pathKey(folder));
+        // Offered because it was EMPTY. A session that turned up since (by hand,
+        // or started by an orchestrator while earlier rows were going) was never
+        // named to anyone, so it is not closed: the worktree is left alone.
+        if (hereSessions(projectId, folder).length > 0)
+          return Promise.resolve<RemoveStepsOutcome>({ kind: 'session-opened' });
+        return removeSteps(
+          projectId,
+          folder,
+          // never forced; and only on the commit the list was read on
+          { force: false, keepBranch: one?.keepBranch !== false, ...(one?.head ? { expectHead: one.head } : {}) },
+          [],
+          () => {
+            if (!working) announce(tr('worktrees.finish.remove.working'));
+            working = true;
+          }
+        );
+      }
+    );
+    afterFinish();
+    const { said, problems } = bulkRemoveWords(
+      results,
+      tr,
+      (code, detail) => refusalWords(tr, code, detail),
+      'worktrees.cleanup.notRemoved'
+    );
     if (said) announce(said);
     if (problems) nativeAlert(problems);
   };
@@ -3221,6 +3264,7 @@ export function App(): React.JSX.Element {
     open: () => setOpeningProject(true),
     newSessionIn: openInFolder,
     newWorktree: (id: string) => setNewWorktreeFor(id),
+    ...(bridge.projects?.cleanupList ? { cleanupWorktrees: (id: string) => setCleanupFor(id) } : {}),
     settings: openProjectSettings,
     ...(editorState?.resolved
       ? {
@@ -3919,6 +3963,19 @@ export function App(): React.JSX.Element {
                 return r ? r.problems : null;
               }}
               onClose={() => setSettingsFor(null)}
+            />
+          ) : null;
+        })()}
+        {(() => {
+          const p = cleanupFor ? projects.find((x) => x.id === cleanupFor) : undefined;
+          return p ? (
+            <CleanupWorktreesDialog
+              key={p.id}
+              projectName={p.name}
+              load={async () => answered(await bridge.projects?.cleanupList?.(p.id)) ?? null}
+              openSessions={(folder) => hereSessions(p.id, folder).length}
+              onConfirm={(list) => void cleanUpWorktrees(p.id, list)}
+              onCancel={() => setCleanupFor(null)}
             />
           ) : null;
         })()}

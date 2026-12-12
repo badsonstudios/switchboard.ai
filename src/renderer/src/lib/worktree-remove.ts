@@ -22,7 +22,9 @@ export type RemoveStepsOutcome =
   | { kind: 'refused'; code: FinishRefusal; detail?: string }
   | { kind: 'failed' }
   /** a session in the worktree did not end in time: nothing was removed */
-  | { kind: 'still-open' };
+  | { kind: 'still-open' }
+  /** a session turned up in a worktree that was offered as empty (#1666): nothing was closed or removed */
+  | { kind: 'session-opened' };
 
 export interface RemoveStepsDeps {
   /** main's removal (or its dry run); null when it did not answer */
@@ -46,7 +48,7 @@ export async function removeWorktreeSteps(
   deps: RemoveStepsDeps,
   projectId: string,
   folder: string,
-  opts: { force: boolean; keepBranch: boolean },
+  opts: { force: boolean; keepBranch: boolean; expectHead?: string },
   alreadyClosed: readonly string[] = []
 ): Promise<RemoveStepsOutcome> {
   const ask = (dryRun: boolean): Promise<RemoveOutcome | null> =>
@@ -113,7 +115,9 @@ type Translate = (key: string, opts?: Record<string, unknown>) => string;
 export function bulkRemoveWords(
   results: readonly BulkRemoveResult[],
   t: Translate,
-  refusalWords: (code: FinishRefusal, detail?: string) => string
+  refusalWords: (code: FinishRefusal, detail?: string) => string,
+  /** the heading over what did not go; the bulk close's says its sessions were closed */
+  notRemovedKey = 'worktrees.bulkClose.notRemoved'
 ): { said: string | null; problems: string | null } {
   const removed = results.filter((r) => r.outcome.kind === 'removed');
   const kept = removed
@@ -138,10 +142,12 @@ export function bulkRemoveWords(
           ? refusalWords(o.code, o.detail)
           : o.kind === 'still-open'
             ? t('worktrees.bulkClose.whyStillOpen')
+            : o.kind === 'session-opened'
+              ? t('worktrees.cleanup.whySessionOpened')
             : t('worktrees.bulkClose.whyFailed');
       return t('worktrees.bulkClose.notRemovedLine', { name: r.name, why });
     });
   const problems =
-    lines.length === 0 ? null : [t('worktrees.bulkClose.notRemoved', { count: lines.length }), ...lines].join('\n');
+    lines.length === 0 ? null : [t(notRemovedKey, { count: lines.length }), ...lines].join('\n');
   return { said, problems };
 }

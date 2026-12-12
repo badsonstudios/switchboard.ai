@@ -15,7 +15,13 @@ import { linkDir, isLink } from './worktree-links';
 import { RepoGitQueue } from './repo-git-queue';
 import { WorktreeJobs } from './worktree-jobs';
 import type { GhRun, GhRunner } from './gh-cli';
-import { pathKey, type ProjectRecord, type WorktreeInfo } from '../../shared/projects';
+import {
+  pathKey,
+  type CleanupList,
+  type CleanupWorktree,
+  type ProjectRecord,
+  type WorktreeInfo,
+} from '../../shared/projects';
 import type { Logger } from '../log/logger';
 import { tempDir } from '../../test-temp-dirs';
 
@@ -573,5 +579,132 @@ describe('WorktreeFinisher', { timeout: 60_000 }, () => {
     records[0] = { ...records[0], made: [fresh] }; // a build recorded it after the read
     finisher().noticeGone('p1', list, before);
     expect(records[0].made).toEqual([fresh]);
+  });
+
+  describe('the clean-up list (#1666)', () => {
+    const named = (l: CleanupList | null, wt: string): CleanupWorktree | undefined =>
+      l?.worktrees.find((w) => pathKey(w.path) === pathKey(wt));
+
+    it('checks every worktree but the main folder, each the way Remove worktree checks one', async () => {
+      const onBase = addWorktree('feat/clean-on-base');
+      const ahead = addWorktree('feat/clean-ahead');
+      commit(ahead, 'c.txt', 'x\n', 'not on main');
+      const dirty = addWorktree('feat/clean-dirty');
+      fs.writeFileSync(path.join(dirty, 'new.txt'), 'not committed\n');
+      const list = await finisher().cleanupList('p1');
+      expect(list).toMatchObject({ projectId: 'p1', base: 'main' });
+      expect(list?.worktrees).toHaveLength(3);
+      expect(list?.worktrees.some((w) => pathKey(w.path) === pathKey(repo))).toBe(false);
+      expect(named(list, onBase)).toMatchObject({
+        branch: 'feat/clean-on-base',
+        dirty: [],
+        unmerged: 0,
+        detached: false,
+        mergedPrNumber: null,
+      });
+      expect(named(list, ahead)).toMatchObject({ dirty: [], unmerged: 1, mergedPr: false });
+      expect(named(list, dirty)).toMatchObject({ dirty: ['new.txt'], unmerged: 0 });
+      // when the folder last changed: a real time, about now
+      const touched = named(list, onBase)?.lastTouched ?? null;
+      expect(touched).not.toBeNull();
+      expect(Math.abs(Date.now() - (touched ?? 0))).toBeLessThan(10 * 60_000);
+    });
+
+    it('names the merged pull request, and only for the tip it merged', async () => {
+      const wt = addWorktree('feat/clean-merged');
+      commit(wt, 'c.txt', 'x\n', 'squashed elsewhere');
+      const tip = git(wt, 'rev-parse', 'HEAD');
+      ghAnswer = () => ({
+        ok: true,
+        out: JSON.stringify([
+          { number: 41, url: 'https://github.com/o/r/pull/41', state: 'MERGED', isDraft: false, headRefOid: tip },
+        ]),
+        err: '',
+      });
+      expect(named(await finisher().cleanupList('p1'), wt)).toMatchObject({
+        unmerged: 1,
+        mergedPr: true,
+        mergedPrNumber: 41,
+      });
+      commit(wt, 'd.txt', 'later\n', 'after the squash');
+      expect(named(await finisher().cleanupList('p1'), wt)).toMatchObject({
+        unmerged: 2,
+        mergedPr: false,
+        mergedPrNumber: null,
+      });
+    });
+
+    it('a detached worktree is asked about the commit it stands on', async () => {
+      const at = path.join(base, 'wts', 'pool-1');
+      git(repo, 'worktree', 'add', '-q', '--detach', at, 'origin/main');
+      const pool = gitPath(at);
+      const list = await finisher().cleanupList('p1');
+      expect(named(list, pool)).toMatchObject({ branch: null, detached: true, dirty: [], unmerged: 0, mergedPr: null });
+      // work committed on the detached HEAD is work main lacks
+      commit(pool, 'c.txt', 'x\n', 'loose commit');
+      expect(named(await finisher().cleanupList('p1'), pool)).toMatchObject({ detached: true, unmerged: 1 });
+    });
+
+    it('a removal that names the commit it checked is refused once the worktree has moved, and the branch stays', async () => {
+      const wt = addWorktree('feat/clean-moved');
+      const f = finisher();
+      const seen = named(await f.cleanupList('p1'), wt);
+      expect(seen).toMatchObject({ unmerged: 0, head: git(wt, 'rev-parse', 'HEAD') });
+      // a session commits after the list was read: clean tree, new work
+      commit(wt, 'late.txt', 'late\n', 'after the list was read');
+      const moved = await f.remove({
+        projectId: 'p1',
+        path: wt,
+        force: false,
+        keepBranch: false,
+        expectHead: seen?.head ?? '',
+      });
+      expect(moved).toEqual({ kind: 'refused', code: 'changed' });
+      expect(fs.existsSync(wt)).toBe(true);
+      expect(git(repo, 'log', '--format=%s', '-1', 'feat/clean-moved')).toBe('after the list was read');
+      // on the commit it was checked on, the same request goes through
+      const now = git(wt, 'rev-parse', 'HEAD');
+      const gone = await f.remove({ projectId: 'p1', path: wt, force: false, keepBranch: true, expectHead: now });
+      expect(gone).toMatchObject({ kind: 'removed' });
+      expect(fs.existsSync(wt)).toBe(false);
+    });
+
+    it('GitHub not answering, or a repo with no remote, is never a merged pull request', async () => {
+      const wt = addWorktree('feat/clean-gh');
+      commit(wt, 'c.txt', 'x\n', 'not on main');
+      ghAnswer = () => ({ ok: false, out: '', err: 'gh: not logged in' });
+      expect(named(await finisher().cleanupList('p1'), wt)).toMatchObject({
+        unmerged: 1,
+        mergedPr: null,
+        mergedPrNumber: null,
+      });
+      git(repo, 'remote', 'remove', 'origin');
+      const calls = ghCalls.length;
+      expect(named(await finisher().cleanupList('p1'), wt)).toMatchObject({ mergedPr: false, mergedPrNumber: null });
+      // with no remote there is nobody to ask
+      expect(ghCalls.length).toBe(calls);
+    });
+
+    it('says when it was last worked in: a commit moves it, though the folder itself did not change', async () => {
+      const wt = addWorktree('feat/clean-touched');
+      const long = new Date('2020-01-01T00:00:00Z');
+      const gitDir = git(wt, 'rev-parse', '--absolute-git-dir');
+      for (const p of [wt, path.join(gitDir, 'HEAD'), path.join(gitDir, 'index')]) fs.utimesSync(p, long, long);
+      const before = named(await finisher().cleanupList('p1'), wt)?.lastTouched ?? 0;
+      expect(before).toBeLessThan(Date.UTC(2021, 0, 1));
+      // a commit in a subfolder: the top folder's own time stays where it was
+      commit(wt, 'deep/in/file.txt', 'x\n', 'deep');
+      fs.utimesSync(wt, long, long);
+      const after = named(await finisher().cleanupList('p1'), wt)?.lastTouched ?? 0;
+      expect(Math.abs(Date.now() - after)).toBeLessThan(10 * 60_000);
+    });
+
+    it('a locked worktree is marked locked, and an unknown project is no list', async () => {
+      const wt = addWorktree('feat/clean-locked');
+      git(repo, 'worktree', 'lock', wt);
+      expect(named(await finisher().cleanupList('p1'), wt)).toMatchObject({ locked: true, dirty: [], unmerged: 0 });
+      expect(await finisher().cleanupList('nope')).toBeNull();
+      expect(await finisher().cleanupList(7)).toBeNull();
+    });
   });
 });

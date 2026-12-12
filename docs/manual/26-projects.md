@@ -453,6 +453,50 @@ worktrees with **no session at all**, the question lists them, one line each:
 When no worktree would be left empty, you get the same plain question these
 commands always asked.
 
+### Clean up finished worktrees…
+
+When several pieces of work have finished, their worktrees pile up on the
+project card. **Clean up finished worktrees…** on the project's **⋯** menu
+removes them in one go.
+
+It lists every worktree of the project except the main folder. A worktree
+counts as **finished** when all three are true:
+
+- no session is open in it,
+- nothing in it is uncommitted,
+- its work is already in main: its pull request was merged, or it has no
+  commit that main lacks.
+
+Finished worktrees are at the top with their box ticked. Untick any you want
+to keep. The others are greyed, each with the reason it was left alone ("2
+files are not committed", "A session is open in it", "3 commits are not on
+main"), so you can see why. Each row also says when the worktree was last
+worked in.
+
+**Remove N worktrees** then removes the ticked ones, one after another, the
+same way **Remove worktree…** removes one: shared folders are unlinked first
+and conversations stay in History. **Also delete the branches of the
+worktrees removed** is ticked to begin with; untick it to keep the branches.
+When it is done you are told once what went, and what did not go and why.
+
+Good to know:
+
+- Nothing is forced, and nothing happens until you press the button. Every
+  worktree is checked again at the moment it is removed. One that gained an
+  uncommitted file or a new commit since the list was read is refused and
+  stays, with its branch.
+- If a session is opened in a ticked worktree after you press the button,
+  that worktree is left alone and the session is not closed.
+- A worktree locked in git (`git worktree lock`) is never offered.
+- A worktree that has main itself checked out can be removed, but main is
+  never deleted.
+- A worktree with no branch (git calls it "detached") counts as finished when
+  the commit it stands on is already in main.
+- When git or GitHub can't say whether the work is merged, the worktree is
+  not offered. Use **Remove worktree…** on it if you are sure.
+- A brand-new worktree with no commits yet also has nothing main lacks, so it
+  is listed as finished. Untick it if you are about to work in it.
+
 ## When the AI moves a session into a worktree
 
 Claude Code can decide by itself to move a conversation into a git worktree

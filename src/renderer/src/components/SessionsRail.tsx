@@ -336,6 +336,8 @@ export function SessionsRail(props: {
     removeGroup?: (id: string) => void;
     // step 2 (#1506)
     newWorktree?: (id: string) => void;
+    /** Clean up finished worktrees… on a project (#1666) */
+    cleanupWorktrees?: (id: string) => void;
     settings?: (id: string) => void;
     /** absent when no editor resolves */
     openInEditor?: (id: string, folder: string) => void;
@@ -2717,6 +2719,7 @@ export function SessionsRail(props: {
                 groupItems={projectGroupItems(op.id)}
                 {...(canMoveProjects ? { reorder: projectReorder(op.id) } : {})}
                 {...(actions.newWorktree ? { onNewWorktree: () => actions.newWorktree?.(op.id) } : {})}
+                {...(actions.cleanupWorktrees ? { onCleanupWorktrees: () => actions.cleanupWorktrees?.(op.id) } : {})}
                 {...(actions.settings ? { onSettings: () => actions.settings?.(op.id) } : {})}
                 {...(actions.openInEditor
                   ? { onOpenInEditor: (folder: string) => actions.openInEditor?.(op.id, folder) }
