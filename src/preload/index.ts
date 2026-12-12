@@ -24,6 +24,7 @@ import type { SessionNote, SessionNoteChange } from '../shared/session-note';
 import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
 import type { SessionWorker, SessionWorkersChange } from '../shared/session-workers';
 import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange } from '../shared/started-sessions';
+import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
 import type { MisplacedSkills, SlashCommand } from '../shared/slash-commands';
 import type { MentionPrompt } from '../shared/mention-prompt';
@@ -1119,6 +1120,21 @@ const api = {
      */
     move: (id: string, beforeId: string | null): Promise<string[] | null> =>
       ipcRenderer.invoke('projects:move', id, beforeId),
+    // ── project groups (#1801): several projects under one heading ──
+    groups: (): Promise<ProjectGroupRecord[]> => ipcRenderer.invoke('projectGroups:list'),
+    /** a new group holding one project; NULL when the name is empty or the project is gone */
+    createGroup: (name: string, projectId: string): Promise<ProjectGroupRecord | null> =>
+      ipcRenderer.invoke('projectGroups:create', name, projectId),
+    updateGroup: (id: string, patch: { name?: string; color?: string }): Promise<ProjectGroupRecord | null> =>
+      ipcRenderer.invoke('projectGroups:update', id, patch),
+    /** delete a group; its projects stay, ungrouped */
+    removeGroup: (id: string): Promise<boolean> => ipcRenderer.invoke('projectGroups:remove', id),
+    /** put a project in a group, or take it out with NULL */
+    setGroup: (projectId: string, groupId: string | null): Promise<boolean> =>
+      ipcRenderer.invoke('projects:setGroup', projectId, groupId),
+    /** move a project or a group: into a group or to the top level, before something or last */
+    arrange: (item: ProjectTopRef, to: ProjectMoveTarget): Promise<boolean> =>
+      ipcRenderer.invoke('projects:arrange', item, to),
     worktrees: (id: string): Promise<ProjectWorktrees | null> =>
       ipcRenderer.invoke('projects:worktrees', id),
     // ── step 2 (#1506): make a worktree ──

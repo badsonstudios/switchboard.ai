@@ -391,6 +391,13 @@ export const CHANNEL_CAPABILITIES = {
   'projects:update': 'groups.write',
   'projects:remove': 'groups.write',
   'projects:move': 'groups.write',
+  // project groups (#1801): how the Projects block is arranged, nothing more
+  'projectGroups:list': 'groups.read',
+  'projectGroups:create': 'groups.write',
+  'projectGroups:update': 'groups.write',
+  'projectGroups:remove': 'groups.write',
+  'projects:setGroup': 'groups.write',
+  'projects:arrange': 'groups.write',
   'projects:inspect': 'git.read',
   'projects:worktrees': 'git.read',
   // Step 2 (#1506). Making a worktree runs the project's setup command, and
