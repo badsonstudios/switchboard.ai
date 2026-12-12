@@ -153,6 +153,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Fixed
 
+- **The file-drop hint and a waiting message from another session now show their
+  border and tint.** Dragging a file over a session's prompt box drew a plain
+  square hint, and the box around a message waiting from another session had
+  no tint; both were reading a colour setting that did not exist. They now use
+  the app's link blue (which each theme sets for itself), and the drop hint has
+  the same rounded corners as the other small controls.
 - **A project card keeps up with worktrees a session adds or removes.** When
   a session removed a worktree (or made one) itself, the project card went on
   showing the old list until you clicked on another window and back. The card

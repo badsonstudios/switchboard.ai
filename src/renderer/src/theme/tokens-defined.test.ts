@@ -33,15 +33,6 @@ const RENDERER = path.join(__dirname, '..', '..');
  * taking it off the list.
  */
 const KNOWN_UNDEFINED: Record<string, string[]> = {
-  // `--accent` was once a per-session identity hue set on a session card;
-  // nothing sets it now. The composer's file-drop hint (FeedView) and the
-  // waiting sibling-message box (SiblingMessages) lose their colour: the
-  // border falls back to the text colour and the wash to nothing. Waiting on:
-  // which hue a drop hint and a sibling message should wear.
-  '--accent': ['src/components/FeedView.tsx', 'src/components/SiblingMessages.tsx'],
-  // the composer's file-drop hint again: no radius token by this name, so
-  // its corners are square. Waiting on: which radius it should have.
-  '--radius': ['src/components/FeedView.tsx'],
 };
 
 function filesUnder(dir: string, out: string[] = []): string[] {
