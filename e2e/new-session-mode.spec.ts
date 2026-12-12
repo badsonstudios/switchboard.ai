@@ -16,6 +16,22 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 const choice = (d: Locator, mode: string): Locator => d.locator(`[data-new-session-mode="${mode}"]`);
 
+/**
+ * The shell is mounted and listening, as `about.spec.ts` waits for it.
+ *
+ * Both tests here launch with no session, and `launchApp` resolves on
+ * `domcontentloaded`, before React has mounted: App renders an empty div until
+ * its UI state loads, so no key handler exists yet. A chord pressed in that
+ * window goes nowhere. It got lucky on Windows and failed on the slower Linux
+ * runner, where the palette never opened. Specs that launch with a session
+ * wait on its card instead; with none, the title bar's build stamp is the sign.
+ */
+async function shellReady(w: Page): Promise<void> {
+  await expect(w.getByRole('button', { name: 'Version and build — click for details' })).toBeVisible({
+    timeout: 25_000,
+  });
+}
+
 async function pickNewSessionMode(w: Page, mode: string): Promise<void> {
   const d = await openSettingsTab(w, 'sessions');
   await choice(d, mode).check();
@@ -31,6 +47,7 @@ test.describe('New sessions start in (#1804)', () => {
     a = await launchApp();
     const first = a;
     const w = first.window;
+    await shellReady(w);
 
     // the picker: ask by default, plan and auto-edit, no full-auto
     const d = await openSettingsTab(w, 'sessions');
@@ -87,6 +104,9 @@ test.describe('New sessions start in (#1804)', () => {
   test('the palette finds it by "new sessions start in"', async () => {
     a = await launchApp();
     const w = a.window;
+    // the cause of the Linux CI failure: the chord used to go before the shell
+    // had mounted a handler to hear it
+    await shellReady(w);
     await w.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
     await w.keyboard.press(`${MOD}+Shift+P`);
     await expect(w.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
