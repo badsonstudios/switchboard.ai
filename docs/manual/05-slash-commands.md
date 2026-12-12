@@ -26,6 +26,14 @@ match for what you have typed so far, even if you had arrowed down the list.
 It moves in the same instant the list changes, so a Tab or Enter pressed
 straight after typing takes the top match, however fast you type.
 
+If you press **Enter** before the list has even appeared (easy to do when you
+paste a command and hit Enter in one motion), the press isn't lost. Switchboard
+holds it for the moment the list takes to arrive: a command you gave in full
+is then sent, and one that matches nothing is sent as you typed it. A
+half-typed command is not sent or completed for you; the list opens and waits.
+Changing the text, moving the cursor or clicking elsewhere cancels the held
+press.
+
 The list covers Claude Code's built-in commands *and* your own — project
 commands and skills from the folder this session is running in, plus your
 personal ones. Each row is tagged with where it came from: **CLI**,

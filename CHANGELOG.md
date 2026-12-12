@@ -146,6 +146,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   a session removed a worktree (or made one) itself, the project card went on
   showing the old list until you clicked on another window and back. The card
   now looks again each time a session in that project finishes a turn.
+- **Enter right after a slash command is no longer lost.** If you pasted a
+  command such as `/remote-control` (or typed it very fast) and pressed Enter
+  before the list of commands had appeared, the Enter was thrown away and the
+  command sat in the box. The press is now kept and the command runs as soon
+  as the list is ready. The same goes for a session name after `@`. A
+  half-typed command such as `/cl` is still not sent: the list opens and waits
+  for you.
 
 ## 0.8.149 — 2026-12-11
 
