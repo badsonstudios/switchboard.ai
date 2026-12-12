@@ -146,9 +146,12 @@ on below, newest first. Do the same again (click the 📌, choose **Unpin**, or
 press Ctrl+P) to unpin one. With nothing pinned, the list looks exactly as it
 always has.
 
-- Pins are kept per folder and survive closing and reopening switchboard. They
-  are switchboard's own note: Claude Code's saved conversations are never
-  changed.
+- Pins survive closing and reopening switchboard. They are switchboard's own
+  note: Claude Code's saved conversations are never changed.
+- A pin belongs to the conversation, not to one list. A conversation pinned in
+  the main folder's History shows its 📌 in its worktree's History and in
+  **All projects** too, and pinning or unpinning it in any of those lists
+  changes it in all of them.
 - A pinned conversation is listed however old it is, even when it is too old to
   make the newest-first part of the list.
 - A pinned conversation stays in the list you pinned it in even after Claude

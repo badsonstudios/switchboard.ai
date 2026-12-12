@@ -194,9 +194,11 @@ export function listHistory(req: ConversationHistoryRequest, deps: HistoryDeps):
   }
   // PINNED ROWS PAST THE CAP (issue 1657). Only the files the walk above never
   // reached, only the pinned ids among them, and only until every pin is found
-  // or `limit` more rows are in: the pins are capped per folder, so in one
-  // folder this describes a handful of files, never the rest of it, and the
-  // all-projects list (every folder's pins) is bounded the same way.
+  // or `limit` more rows are in: the pins are capped, so this describes a
+  // handful of files, never the rest of the folder. The folder list is given
+  // EVERY folder's pins too (issue 1787: a pin made under the main folder marks
+  // its row in the worktree's own list), which costs a set lookup per file
+  // left, and describes only the pinned ones.
   //
   // Marked `pinnedExtra` (issue 1748): they are not among the newest rows, and
   // the picker's "Showing the N most recent" must not count them as if they were.
