@@ -42,6 +42,16 @@ export function skipHasFileToOpen(skip: DiffSkip): boolean {
   return skip.side === 'modified' && (skip.reason === 'too-large' || skip.reason === 'binary');
 }
 
+/**
+ * Is reading it again worth a button (issue 1780)?
+ *
+ * Only for a file that could not be read: a lock or a permission goes away on
+ * its own. Too large, binary and not-a-file would answer the same again.
+ */
+export function skipCanRetry(skip: DiffSkip): boolean {
+  return skip.reason === 'unreadable';
+}
+
 export function DiffSkipNotice(props: {
   skip: DiffSkip;
   /** the file as git names it, for the button's label */
@@ -54,6 +64,18 @@ export function DiffSkipNotice(props: {
    * nothing — a control that does nothing is worse than no control.
    */
   onOpen?: () => void;
+  /**
+   * Read the file again, or absent for no button (issue 1780).
+   *
+   * Only for "could not be read": a lock or a permission is the one reason
+   * here that goes away on its own, and nothing watches the folder to notice
+   * when it does. The Changes list can be clicked again for this; the
+   * all-changes panel and a file's own diff panel have no row to click, so
+   * without this their notice stayed until the panel was reopened. A file too
+   * large, binary or not a file at all would answer the same again, so those
+   * get no button — a control that does nothing is worse than no control.
+   */
+  onRetry?: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   return (
@@ -87,6 +109,17 @@ export function DiffSkipNotice(props: {
           onClick={props.onOpen}
         >
           {t('diff.skippedOpen')}
+        </button>
+      )}
+      {props.onRetry && (
+        <button
+          type="button"
+          className="diff-btn"
+          data-testid="diff-skip-retry"
+          title={t('diff.skippedRetryHint', { file: props.file })}
+          onClick={props.onRetry}
+        >
+          {t('diff.skippedRetry')}
         </button>
       )}
     </div>

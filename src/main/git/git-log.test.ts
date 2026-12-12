@@ -495,8 +495,11 @@ describe('logArgs', () => {
     expect(logArgs({ follow: true })).not.toContain('--follow');
   });
 
-  it('normalises a Windows path, because git only speaks forward slashes', () => {
-    expect(logArgs({ path: 'src\\main\\git\\git-log.ts' })).toContain('src/main/git/git-log.ts');
+  it('normalises a Windows path on Windows, because git only speaks forward slashes', () => {
+    // Off Windows a backslash is part of a file's name and is passed as it is
+    // (issue 1780); both answers are pinned in `git-paths.test.ts`.
+    const raw = 'src\\main\\git\\git-log.ts';
+    expect(logArgs({ path: raw })).toContain(process.platform === 'win32' ? 'src/main/git/git-log.ts' : raw);
   });
 
   it('⚠️ a path with `..` is REFUSED — `--` does not confine a pathspec', () => {
@@ -618,11 +621,12 @@ describe('appliedPath — the answer carries its own filter', () => {
     }
   });
 
-  it('a backslash is folded, and the FOLDED form is what is reported', () => {
+  it('a backslash is folded on Windows only, and the path git was given is what is reported', () => {
     // `toGitPath` turns a Windows separator into git's. On macOS and Linux a
-    // backslash is a legal character IN a filename, so this is a real (and
-    // flagged) limitation rather than a universal truth — but the answer must at
-    // least report the path git was actually given, not the one asked for.
-    expect(appliedPath({ path: `src${BACKSLASH}a.ts` })).toEqual({ path: 'src/a.ts' });
+    // backslash is a legal character IN a filename and is kept (issue 1780);
+    // both platforms' answers are pinned in `git-paths.test.ts`. Either way the
+    // answer reports the path git was actually given, not the one asked for.
+    const given = process.platform === 'win32' ? 'src/a.ts' : `src${BACKSLASH}a.ts`;
+    expect(appliedPath({ path: `src${BACKSLASH}a.ts` })).toEqual({ path: given });
   });
 });

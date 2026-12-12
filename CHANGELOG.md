@@ -195,6 +195,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   **waiting for you**, counted it in **N waiting**, and Ctrl+Space jumped to
   it. Events and Ctrl+Space now leave it out until the job is over, then list
   it as usual.
+- **"Could not be read" has a Try again button.** When a changed file is
+  locked by another program (or you lack permission), its diff is a one-line
+  notice. In the everything-in-one-scroll panel and in a file's own diff
+  panel there was no way to read it again short of closing and reopening the
+  panel. The notice now ends with **Try again**, everywhere it appears.
+  Nothing reloads by itself when the lock goes away, and clicking a file that
+  already shows a diff still leaves it where you are.
+- **A file name with a double quote, a backslash or a tab gets its line
+  counts.** On Linux and macOS such a file showed no `+`/`−` numbers in the
+  Changes list, ever, because git wrote its name in a quoted form that matched
+  nothing else. The row now carries the file's real name, so its diff loads
+  both sides too.
 
 ## 0.8.149 — 2026-12-11
 

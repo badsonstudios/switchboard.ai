@@ -100,6 +100,9 @@ than a zero:
   That one file has no numbers until it can be read again; every other row
   keeps its own.
 
+A file whose name has a double quote, a backslash or a tab in it (possible on
+Linux and macOS, not on Windows) gets its numbers like any other.
+
 When anything is uncounted, the top bar says **(some uncounted)** rather than
 implying a total it can't know.
 
@@ -576,12 +579,26 @@ one of those in the Changes tab and you get one line instead of a diff:
 - *"This file could not be read, so it is not shown here. Another program may
   have it locked, or you may not have permission to open it"*
 
-Close the program that's holding it (or fix the permission), then click the
-file again, or press **⟲** at the top of the list: the diff comes back. Clicking
-a file that is already showing a diff does nothing, so it never jumps you back
-to the top. There's no **Open externally** button on this line,
-because the file is either already open in the program holding it or closed to
-every program.
+The same line appears in the everything-in-one-scroll panel (⧉) and in a
+file's own diff panel.
+
+Close the program that's holding it (or fix the permission), then press
+**Try again** at the end of the line: switchboard reads the file again and the
+diff comes back. If it still can't be read, the line simply stays. In the
+Changes tab, clicking the file again or pressing **⟲** at the top of the list
+does the same.
+
+Two things this deliberately doesn't do:
+
+- **Nothing reloads on its own when the lock goes away.** switchboard doesn't
+  watch your project folder, so it can't know the moment another program lets
+  go. You press **Try again**.
+- **Clicking a file that is already showing a diff does nothing**, so it never
+  jumps you back to the top. If that file has changed since, click another
+  file and come back to it.
+
+There's no **Open externally** button on this line, because the file is either
+already open in the program holding it or closed to every program.
 
 What you'll **never** see is a locked file drawn as deleted, with every line
 struck out. Only a file that's really gone from your disk shows as deleted.

@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
-import { DiffSkipNotice, skipHasFileToOpen } from './DiffSkipNotice';
+import { DiffSkipNotice, skipCanRetry, skipHasFileToOpen } from './DiffSkipNotice';
 import type { DiffSkip } from '../../../shared/file-versions';
 
 declare global {
@@ -18,12 +18,12 @@ declare global {
 
 let root: Root | null = null;
 
-async function mount(skip: DiffSkip, onOpen?: () => void): Promise<void> {
+async function mount(skip: DiffSkip, onOpen?: () => void, onRetry?: () => void): Promise<void> {
   const host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
-    root!.render(<DiffSkipNotice skip={skip} file="out/dump.log" onOpen={onOpen} />);
+    root!.render(<DiffSkipNotice skip={skip} file="out/dump.log" onOpen={onOpen} onRetry={onRetry} />);
   });
 }
 
@@ -105,5 +105,34 @@ describe('the skipped-file notice', () => {
     // #1744: refused to us is refused to the shell's app too; a pipe is never handed over
     expect(skipHasFileToOpen({ reason: 'unreadable', side: 'modified' })).toBe(false);
     expect(skipHasFileToOpen({ reason: 'not-a-file', side: 'modified' })).toBe(false);
+  });
+
+  // Issue 1780: the all-changes panel and a file's own diff panel have no row to
+  // click again, so "could not be read" stayed until the panel was reopened.
+  it('Try again is there when asked for, names the file, and calls back every time', async () => {
+    const onRetry = vi.fn();
+    await mount({ reason: 'unreadable', side: 'modified' }, undefined, onRetry);
+    const button = one('[data-testid="diff-skip-retry"]');
+    expect(button?.tagName).toBe('BUTTON');
+    expect(button?.textContent).toBe('Try again');
+    expect(button?.getAttribute('title')).toContain('out/dump.log');
+    await act(async () => button?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await act(async () => button?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(onRetry).toHaveBeenCalledTimes(2);
+    // and it is the only button: refused to us is refused to the shell's app too
+    expect(one('[data-testid="diff-skip-open"]')).toBeNull();
+  });
+
+  it('no retry handler, no Try again button', async () => {
+    await mount({ reason: 'unreadable', side: 'modified' });
+    expect(one('[data-testid="diff-skip-retry"]')).toBeNull();
+  });
+
+  it('Try again is offered only for a file that could not be read', () => {
+    expect(skipCanRetry({ reason: 'unreadable', side: 'modified' })).toBe(true);
+    // the same answer would come back: a button that does nothing is not drawn
+    expect(skipCanRetry({ reason: 'not-a-file', side: 'modified' })).toBe(false);
+    expect(skipCanRetry({ reason: 'too-large', side: 'modified', bytes: 1 })).toBe(false);
+    expect(skipCanRetry({ reason: 'binary', side: 'original', bytes: 1 })).toBe(false);
   });
 });
