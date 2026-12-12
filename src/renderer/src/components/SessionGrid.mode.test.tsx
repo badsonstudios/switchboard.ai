@@ -65,8 +65,14 @@ let createdWith: { autonomy?: string } | null;
 let grants: { allowAll: boolean; allowAllSince?: number; files: string[] };
 let pushGrants: (g: { sessionId: string; allowAll: boolean; allowAllSince?: number; files: string[] }) => void;
 let revoked: unknown[][];
+/** what the card wrote back into its own params (#1804: the spent stamp) */
+let paramUpdates: Array<Partial<CardParams>>;
+/** make `sessions.create` answer null: a start main refused (#347) */
+let refuseCreate: boolean;
 
 function installBridge(): void {
+  paramUpdates = [];
+  refuseCreate = false;
   startedAt = 'plan';
   pulledMode = null;
   pushMode = () => {};
@@ -78,6 +84,7 @@ function installBridge(): void {
     sessions: {
       create: (opts: { autonomy?: string }) => {
         createdWith = opts;
+        if (refuseCreate) return Promise.resolve(null);
         return Promise.resolve({
           id: 'live-1',
           identity: { accentColor: 'var(--faint)' },
@@ -120,7 +127,7 @@ function installBridge(): void {
   };
 }
 
-function panelProps(cardId: string): IDockviewPanelProps<CardParams> {
+function panelProps(cardId: string, extra: Partial<CardParams> = {}): IDockviewPanelProps<CardParams> {
   return {
     api: {
       id: `session-${cardId}`,
@@ -131,18 +138,19 @@ function panelProps(cardId: string): IDockviewPanelProps<CardParams> {
       onDidLocationChange: () => disposable,
       onDidGroupChange: () => disposable,
       onDidActiveChange: () => disposable,
+      updateParameters: (p: Partial<CardParams>) => paramUpdates.push(p),
     },
     containerApi: { getPanel: () => undefined, removePanel: off },
-    params: { cardId, folder: 'C:\\Projects\\acme', title: 'acme' },
+    params: { cardId, folder: 'C:\\Projects\\acme', title: 'acme', ...extra },
   } as unknown as IDockviewPanelProps<CardParams>;
 }
 
 let root: Root | null = null;
 let host: HTMLElement;
 
-async function mountCard(): Promise<void> {
+async function mountCard(extra: Partial<CardParams> = {}): Promise<void> {
   await act(async () => {
-    root!.render(React.createElement(components.sessionCard, panelProps('c1')));
+    root!.render(React.createElement(components.sessionCard, panelProps('c1', extra)));
   });
   await act(async () => {
     await Promise.resolve();
@@ -247,6 +255,59 @@ describe('a NEW card starts at ask, whatever the old title-bar chip stored (#143
     try {
       await mountCard();
       expect(createdWith?.autonomy).toBe('ask');
+    } finally {
+      uiSet('autonomy', undefined);
+    }
+  });
+});
+
+// Settings ▸ Sessions ▸ New sessions start in (#1804). `addSessionCardTo`
+// stamps the setting into a plain new card's params; the card sends it on its
+// first start. Main keeps the card's own mode after that (`ipc.test.ts`).
+describe('a new card starts at the mode stamped into it by the setting (#1804)', () => {
+  it.each(['plan', 'auto-edit', 'ask'] as const)('sends the stamped mode: %s', async (mode) => {
+    await mountCard({ startMode: mode });
+    expect(createdWith?.autonomy).toBe(mode);
+  });
+
+  it('a card with no stamp (history, Fork, Duplicate, dispatch, start_session) sends ask', async () => {
+    await mountCard();
+    expect(createdWith?.autonomy).toBe('ask');
+  });
+
+  it('full-auto or garbage in a saved layout`s params sends ask, not what it says', async () => {
+    await mountCard({ startMode: 'full-auto' });
+    expect(createdWith?.autonomy).toBe('ask');
+    await act(async () => root!.unmount());
+    root = createRoot(host);
+    await mountCard({ startMode: 'yolo' as never });
+    expect(createdWith?.autonomy).toBe('ask');
+  });
+
+  it('the stamp is spent once main has started the session, so a lost record falls back to ask', async () => {
+    await mountCard({ startMode: 'auto-edit' });
+    expect(createdWith?.autonomy).toBe('auto-edit');
+    expect(paramUpdates).toContainEqual({ startMode: undefined });
+  });
+
+  it('...but not by a start that did not happen, so Try again still starts at the chosen mode', async () => {
+    refuseCreate = true;
+    await mountCard({ startMode: 'plan' });
+    expect(createdWith?.autonomy).toBe('plan');
+    expect(paramUpdates).not.toContainEqual({ startMode: undefined });
+    sessionStore.clearCardNotStarted('c1');
+  });
+
+  it('a card with no stamp writes nothing back', async () => {
+    await mountCard();
+    expect(paramUpdates).toEqual([]);
+  });
+
+  it('the stale `autonomy` key from the removed chip still does nothing beside a stamp', async () => {
+    uiSet('autonomy', 'full-auto');
+    try {
+      await mountCard({ startMode: 'plan' });
+      expect(createdWith?.autonomy).toBe('plan');
     } finally {
       uiSet('autonomy', undefined);
     }

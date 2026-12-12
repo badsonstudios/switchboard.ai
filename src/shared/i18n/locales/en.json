@@ -2045,7 +2045,8 @@
       "none": "This session when it needs you: never jump, and keep it out of the queue",
       "default": "This session when it needs you: follow the default"
     },
-    "taskLabelSize": "Task label size… — how many lines a session's label may use"
+    "taskLabelSize": "Task label size… — how many lines a session's label may use",
+    "newSessionMode": "New sessions start in… — the mode (ask, plan or auto-edit) a new session begins at"
   },
   "palette": {
     "label": "Command palette",
@@ -2599,6 +2600,12 @@
     "waitingTitle": "Waiting notes",
     "waiting": "The AI leaves a note when it is waiting on you",
     "waitingBlurb": "When a session's AI stops because it needs something from you (an answer, a decision, a review), it leaves a short yellow note saying what, beside your own sticky note. It goes away by itself when you send the next prompt. This asks the AI to do a little extra at the end of such a turn."
+  },
+  "newSessionMode": {
+    "title": "New sessions start in",
+    "blurb": "The mode a brand-new session begins at. After that, the shield chip under its prompt box is where you change it. Sessions you restart or resume keep their own mode, dispatched sessions start at their role's mode, and Duplicate and Fork start at ask.",
+    "default": "{mode} (the default)",
+    "fullAutoNote": "full-auto is not offered here: it would take every approval away from every new session. Switch one session to full-auto from its own chip instead."
   },
   "dispatchRetire": {
     "title": "Finished dispatched sessions",

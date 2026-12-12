@@ -1120,8 +1120,10 @@ same reason as above.
   blinks or pulses — if something has caught your eye there, it's because a
   session genuinely changed state.
 - **The title bar has no mode (🛡) chip any more.** It used to set the mode new
-  sessions start at. Now every new session starts at **ask**, and you change a
-  session's mode with the shield chip under its prompt box. See
+  sessions start at. Now a new session starts at the mode set in
+  [**Settings ▸ Sessions ▸ New sessions start in**](10-settings.md#new-sessions-start-in)
+  (**ask** unless you change it), and you change a session's mode with the
+  shield chip under its prompt box. See
   [Autonomy modes](04-approvals-and-autonomy.md#autonomy-modes).
 
 ---

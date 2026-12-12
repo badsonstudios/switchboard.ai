@@ -75,6 +75,7 @@ import { TestDisplaySection } from './settings/TestDisplaySection';
 import { QuickPhrasesSection } from './settings/QuickPhrasesSection';
 import { PromptSuggestionsSection } from './settings/PromptSuggestionsSection';
 import { StartedSessionsSection } from './settings/StartedSessionsSection';
+import { NewSessionModeSection } from './settings/NewSessionModeSection';
 
 /** One setting to open scrolled to, and which ask this is (see `item`). */
 export interface SettingsItemRequest {
@@ -565,12 +566,15 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
           </>
         )}
 
-        {/* Room is left here on purpose: what a session may do on its own
-            (the autonomy defaults, the focus-stealing rule) belongs on this
-            tab when it gets a control of its own. */}
+        {/* What a session may do on its own lives here: the mode a new one
+            starts in first (#1804). Room is still left for the focus-stealing
+            rule when it gets a control of its own. */}
         {heading(
           'sessions',
           <div style={{ display: 'grid', gap: 16, padding: '14px 16px' }}>
+            {/* the mode a brand-new session starts at (#1804). Self-contained:
+                its own store, no props here. */}
+            <NewSessionModeSection />
             <DispatchRetireSection
               policy={props.dispatchRetire}
               onSet={props.onSetDispatchRetire}
