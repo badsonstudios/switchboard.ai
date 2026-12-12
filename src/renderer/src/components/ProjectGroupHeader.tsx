@@ -15,8 +15,9 @@ import { PROJECT_GROUP_NAME_MAX } from '../../../shared/project-groups';
 import { approvalAttrs, approvalHint, NO_APPROVAL, type ApprovalWatch } from '../lib/approval-watch';
 import { PROJECT_GROUP_LINE, type ProjectGroupStyle } from '../lib/project-group-style';
 
-/** the dark ink on the B2 tab: the tab is the group's colour in either theme */
-const TAB_INK = '#1b2029';
+/** the dark ink on the B2 tab: the tab is the group's colour in either theme,
+ *  and this is the palette's one "word written on an accent" ink */
+const TAB_INK = 'var(--accent-ink-on-fill)';
 
 const NAME: React.CSSProperties = {
   fontWeight: 700,

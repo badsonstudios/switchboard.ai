@@ -3756,6 +3756,7 @@ export function App(): React.JSX.Element {
         urgency={urgency}
         groups={groups}
         projects={projects}
+        projectGroups={projectGroups}
         order={railOrderNow}
         needing={needing}
         finished={finished}

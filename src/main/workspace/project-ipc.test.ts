@@ -431,9 +431,11 @@ describe('project groups (#1801)', () => {
     const h = seeded();
     const g = make(h, 'G', 'native');
     store.save();
-    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'workspace.json'), 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'workspace.json'), 'utf8')) as {
+      projectGroups: unknown[];
+    };
     raw.projectGroups = [
-      { ...raw.projectGroups[0], projectIds: ['native', 'gone', 'common'] },
+      { ...(raw.projectGroups[0] as object), projectIds: ['native', 'gone', 'common'] },
       { id: 'second', name: 'Second', color: GROUP_PALETTE[1], projectIds: ['common', 'sb'] },
       { id: 'empty', name: 'Empty', color: GROUP_PALETTE[1], projectIds: ['gone'] },
       { id: 'bad-colour', name: 'Bad', color: 'red; x', projectIds: ['managed'] },
