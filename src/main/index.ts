@@ -80,6 +80,7 @@ import { StartedSessions, startOffersOf } from './sessions/started-sessions';
 import type { StartedByChange } from '../shared/started-sessions';
 import type { WorktreeJob } from '../shared/projects';
 import { WorktreeFinisher } from './workspace/worktree-finish';
+import { RepoGitQueue } from './workspace/repo-git-queue';
 import { runGh } from './workspace/gh-cli';
 import { registerMcpIpc } from './mcp/ipc';
 import { samePath } from './project-key';
@@ -3223,7 +3224,11 @@ app
     const projectLog = createLogger(sink, 'workspace');
     const worktreeRootDefault = defaultWorktreeRoot();
     let worktreeJobChanged: (job: WorktreeJob) => void = () => undefined;
+    // ONE queue for every git step that writes `.git/worktrees/` (issue 1770):
+    // a build's add and a finish's remove in one repository take turns
+    const worktreeGitQueue = new RepoGitQueue();
     const worktreeJobs = new WorktreeJobs({
+      queue: worktreeGitQueue,
       git: gitService,
       store: workspace,
       root: () => workspace.getProjectDefaults().worktreeRoot ?? worktreeRootDefault,
@@ -3237,6 +3242,7 @@ app
     // Step 3 (#1638): finishing a worktree (update, PR via `gh`, local merge
     // without a remote, safe removal), every action re-checked against git.
     const worktreeFinisher = new WorktreeFinisher({
+      queue: worktreeGitQueue,
       git: gitService,
       gh: runGh,
       store: workspace,

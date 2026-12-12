@@ -12,6 +12,8 @@ import path from 'path';
 import { GitService } from '../git/git-service';
 import { prTarget, WorktreeFinisher } from './worktree-finish';
 import { linkDir, isLink } from './worktree-links';
+import { RepoGitQueue } from './repo-git-queue';
+import { WorktreeJobs } from './worktree-jobs';
 import type { GhRun, GhRunner } from './gh-cli';
 import { pathKey, type ProjectRecord, type WorktreeInfo } from '../../shared/projects';
 import type { Logger } from '../log/logger';
@@ -366,6 +368,79 @@ describe('WorktreeFinisher', { timeout: 60_000 }, () => {
       expect(fs.existsSync(path.join(wt, 'new.txt'))).toBe(true);
       const r = await f.remove({ projectId: 'p1', path: wt, force: true, keepBranch: true });
       expect(r).toMatchObject({ kind: 'removed', branchKept: 'feat/rm-dirty' });
+      expect(fs.existsSync(wt)).toBe(false);
+    });
+
+    // Issue 1770: git cannot write `.git/worktrees/` from two places at once in
+    // one repository (issue 1701), and a finish's remove used to run beside a
+    // build's add. With the queue the two share, the remove waits for the add
+    // to END. The add is held open on purpose, so the order is not luck.
+    it('a remove waits its turn behind a worktree build in the same repository (issue 1770)', async () => {
+      const wt = addWorktree('feat/rm-queued');
+      const order: string[] = [];
+      let openGate!: () => void;
+      const gate = new Promise<void>((r) => (openGate = r));
+      let addStarted!: () => void;
+      const adding = new Promise<void>((r) => (addStarted = r));
+      let removeQueued!: () => void;
+      const queuedBehind = new Promise<void>((r) => (removeQueued = r));
+      const queue = new (class extends RepoGitQueue {
+        private steps = 0;
+        override run<T>(at: string, step: () => Promise<T>): Promise<T> {
+          if (++this.steps === 2) removeQueued();
+          return super.run(at, step);
+        }
+      })();
+      // the build's git: the real one, with its add held at the gate
+      const buildGit = Object.assign(Object.create(gitSvc) as GitService, {
+        worktreeAdd: async (...args: Parameters<GitService['worktreeAdd']>) => {
+          order.push('add start');
+          addStarted();
+          await gate;
+          const r = await gitSvc.worktreeAdd(...args);
+          order.push('add end');
+          return r;
+        },
+      });
+      const finishGit = Object.assign(Object.create(gitSvc) as GitService, {
+        worktreeRemove: async (...args: Parameters<GitService['worktreeRemove']>) => {
+          order.push('remove start');
+          const r = await gitSvc.worktreeRemove(...args);
+          order.push('remove end');
+          return r;
+        },
+      });
+      let built!: (phase: string) => void;
+      const buildDone = new Promise<string>((r) => (built = r));
+      const store = {
+        listProjects: () => records.map((p) => ({ ...p })),
+        upsertProject: (p: ProjectRecord) => {
+          records = records.map((x) => (x.id === p.id ? { ...p } : x));
+          return true;
+        },
+      };
+      const jobs = new WorktreeJobs({
+        git: buildGit,
+        store,
+        root: () => path.join(base, 'app-wts'),
+        log,
+        queue,
+        emit: (j) => {
+          if (j.phase === 'ready' || j.phase === 'failed') built(j.phase);
+        },
+      });
+      const f = new WorktreeFinisher({ git: finishGit, gh, log, store, queue });
+
+      expect(await jobs.start({ projectId: 'p1', branch: 'feat/built', newBranch: true, runSetup: false })).not.toBeNull();
+      await adding;
+      const removing = f.remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
+      // the remove reaches the queue (or, without one, runs to the end)
+      await Promise.race([queuedBehind, removing]);
+      expect(order).toEqual(['add start']);
+      openGate();
+      expect(await removing).toMatchObject({ kind: 'removed' });
+      expect(await buildDone).toBe('ready');
+      expect(order).toEqual(['add start', 'add end', 'remove start', 'remove end']);
       expect(fs.existsSync(wt)).toBe(false);
     });
 

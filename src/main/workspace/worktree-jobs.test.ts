@@ -209,7 +209,11 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
       git(mate, 'add', 'new.txt');
       git(mate, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'teammate');
       git(mate, 'push', '-q', 'origin', 'develop');
-    });
+      // 30 s, the tests' own budget, rather than vitest's 10 s hook default
+      // (issue 1770): nine git processes, two of them pushes and one a clone,
+      // and on the dev desktop with other suites running that passed 10 s.
+      // The same call git-service.test.ts made for its setup.
+    }, 30_000);
 
     it('fetches origin/develop, so the worktree starts at its tip, not the stale copy', async () => {
       const stale = git(repo, 'rev-parse', 'origin/develop');
