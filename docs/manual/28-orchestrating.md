@@ -103,6 +103,49 @@ Switchboard also tells the orchestrator, by itself, in three cases:
 A finished turn on its own is never treated as a report. Only the worker's own
 report, or one of the notices above, reaches the orchestrator.
 
+A worker never needs your approval to make its report. Everything else a
+worker does asks you in the usual way, but the report always goes through,
+so a run you left alone is not held up at its last step.
+
+## Cleaning up when the work is done
+
+A finished worker stays in the Sessions list until it is closed. Nothing is
+closed for you when a worker reports, so you can read what it did first.
+There are two ways to tidy up, and both only touch workers that have
+**reported** or whose session has **ended**.
+
+**From the orchestrator's row.** Right-click the orchestrator's row (or its
+tab) and choose **Close finished workers**. The number after it is how many
+would be closed.
+
+1. Switchboard asks once for the lot.
+2. If closing them leaves a worktree with no session in it, that worktree is
+   listed with a box, **Also remove the worktree**. Every box starts unticked.
+   A worktree with uncommitted changes, or one Switchboard could not read, is
+   greyed out and says why; it can't be removed from here.
+3. Press **Close**. The workers' cards go, and so do the worktrees you
+   ticked. The branches are kept. The conversations stay in History.
+
+The item is not in the menu when the session has no finished workers.
+
+**By the orchestrator itself.** An orchestrator can close a worker it started,
+and ask for the worktree to be removed with it. Tell it to in your own words:
+*"When everything has merged, close your workers and remove their
+worktrees."* The same limits apply, and it is never forced: a worktree with
+uncommitted changes stays, and the orchestrator is told why.
+
+Either way, these are left alone:
+
+- a worker that is **still working**, or **idle with no report**;
+- a worker with an **approval or a question waiting for you**, even if it has
+  already reported;
+- a worker you have **pinned**;
+- any session the orchestrator did not start. An orchestrator can't close
+  your own sessions, another orchestrator's workers, or itself.
+
+Once the cards are closed, the count on the orchestrator's row drops them, so
+a line like **2 ended, no report** goes away.
+
 ## Approvals and questions
 
 A worker's approvals and questions come to you, on the worker's own session,
@@ -156,8 +199,11 @@ Choose **Off** and no session can start another.
   report made while the orchestrator's session is not running is kept on the
   worker's row, but the orchestrator is not told.
 - **Closing the orchestrator does not close its workers.** They are sessions
-  of their own. Close them yourself when you are done with them.
-- **Removing the worktrees** is up to you, from the project card. See
+  of their own. Close them with **Close finished workers** before you close
+  the orchestrator, or one at a time afterwards. See
+  [Cleaning up when the work is done](#cleaning-up-when-the-work-is-done).
+- **A worktree that never had a session, or whose worker you closed without
+  ticking its box,** is removed from the project card. See
   [Projects](26-projects.md).
 
 ## If something goes wrong
@@ -171,6 +217,12 @@ Choose **Off** and no session can start another.
 - **A worker shows "idle, no report" and nothing is happening.** Open the
   worker and read where it stopped. Type to it to get it going again, or tell
   the orchestrator to treat that ticket as unfinished.
+- **The orchestrator says it can't close a worker.** It says why: the worker
+  is still running and has not reported, it has something waiting for you, or
+  you pinned it. Answer or unpin the worker, or close it yourself.
+- **A worker was closed but its worktree is still there.** It had uncommitted
+  changes, another session was working in it, or a program was still holding
+  the folder. Remove it from the project card once that is sorted out.
 - **The orchestrator uses its built-in helpers instead of starting sessions.**
   Tell it to use Switchboard's `start_session` tool. The built-in helpers are
   still shown, as worker rows in the project card, but they are not sessions.

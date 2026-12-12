@@ -140,6 +140,32 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.151 — unreleased
 
+### Added
+
+- **Close finished workers.** Right-click a session that started other
+  sessions (its row or its tab) and choose **Close finished workers**. It
+  closes every session that one started which has reported or ended, in one
+  go. If that leaves worktrees with no session, each is listed with an
+  unticked box to remove it too; one with uncommitted changes is greyed out
+  and says why. A worker that is still working, has something waiting for
+  you, or that you pinned is left open.
+- **An orchestrating session can tidy up after itself.** It can now close a
+  session it started, once that session has reported or ended, and remove its
+  worktree if that is left empty and clean. Ask for it in your own words
+  ("when everything has merged, close your workers and remove their
+  worktrees"). It can't close a session it didn't start, one that is still
+  running, one waiting on you, or one you pinned, and a worktree is never
+  forced. Nothing is closed by itself when a worker reports, so you can read
+  what it did first.
+
+### Fixed
+
+- **A started session's report no longer waits for an approval.** A session
+  started by another session begins in ask mode, and its one report back was
+  itself asking for permission. With nobody there, the request was declined
+  after five minutes and the report never arrived. The report now always goes
+  through. Everything else the session does still asks as before.
+
 ## 0.8.150 — 2026-12-12
 
 ### Added

@@ -27,6 +27,9 @@ export const START_SETTING_MAX = 80;
 export const REPORT_OUTCOME_ARG = 'outcome';
 export const REPORT_SUMMARY_ARG = 'summary';
 
+/** `close_session` (#1844): also remove the worktree the close leaves empty. */
+export const CLOSE_REMOVE_ARG = 'remove_worktree';
+
 /** How a started session says its work ended. */
 export const WORKER_OUTCOMES = ['done', 'failed', 'blocked'] as const;
 export type WorkerOutcome = (typeof WORKER_OUTCOMES)[number];
@@ -140,4 +143,98 @@ export function startedStateOf(link: StartedBy, status: string | undefined, live
   if (status === 'needs-input' || status === 'needs-permission') return 'waiting';
   if (status === 'working' || status === 'starting') return 'working';
   return 'idle';
+}
+
+// ── closing a started session (#1844) ───────────────────────────────────────
+
+/** Why a started session's card may not be closed for its starter, or null when it may. */
+export type CloseBlock =
+  /** a question or an approval is waiting on the user */
+  | 'waiting'
+  /** it is in the middle of a turn, report or no report */
+  | 'working'
+  /** it is running and has not reported */
+  | 'running';
+
+/**
+ * May the card of a started session be closed on its starter's behalf (the
+ * row's "Close finished workers", and `close_session`)? Only once it has
+ * REPORTED or ENDED, and never while a question or an approval waits on the
+ * user, report or no report: closing would throw the user's question away.
+ * Nor in the middle of a turn: a worker that reported and was then given
+ * more to do (by the user, or by its starter) is working, and closing it
+ * would cut that off with nobody asked.
+ * The one rule both sides read. Arguments as `startedStateOf`.
+ */
+export function closeBlockOf(link: StartedBy, status: string | undefined, live: boolean): CloseBlock | null {
+  if (live && (status === 'needs-input' || status === 'needs-permission')) return 'waiting';
+  if (live && (status === 'working' || status === 'starting')) return 'working';
+  const state = startedStateOf(link, status, live);
+  return state === 'working' || state === 'waiting' || state === 'idle' ? 'running' : null;
+}
+
+/** Main asking the window to close a started session's card (`sessions:closeStarted`). */
+export interface CloseCardRequest {
+  requestId: string;
+  cardId: string;
+  /** also remove the worktree, when the close leaves it empty and it is clean */
+  removeWorktree: boolean;
+}
+
+/** Why a worktree stayed after a close that asked for its removal. */
+export type WorktreeKept =
+  /** not a worktree the close question would offer: the main checkout, a plain folder, or another session works in it */
+  | 'not-offered'
+  /** uncommitted changes */
+  | 'dirty'
+  /** git could not say what is in it */
+  | 'unreadable'
+  /** main's removal refused; `detail` is its code */
+  | 'refused'
+  /** a process still held the folder */
+  | 'still-open'
+  | 'failed';
+
+/** The window's answer to a `CloseCardRequest` (`sessions:closeStartedDone`). */
+export interface CloseCardResult {
+  requestId: string;
+  closed: boolean;
+  /**
+   * Why it was not closed: the card is not in the window, the user pinned it,
+   * or by the time the window looked it was working or waiting on the user.
+   */
+  notClosed?: 'gone' | 'pinned' | 'busy';
+  /**
+   * Only when removal was asked for and the card was closed. `pending`: the
+   * card is closed and the removal has started (it waits for the process to
+   * let go of the folder, then git deletes it, which can take a minute); a
+   * second result with the same `requestId` says how it ended.
+   */
+  worktree?:
+    | { pending: true; folder: string }
+    | { removed: true; folder: string }
+    | { removed: false; why: WorktreeKept; detail?: string };
+}
+
+/** A value off the channel as a result, or nothing. */
+export function closeCardResultOf(raw: unknown): CloseCardResult | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.requestId !== 'string' || typeof r.closed !== 'boolean') return undefined;
+  const out: CloseCardResult = { requestId: r.requestId, closed: r.closed };
+  if (r.notClosed === 'gone' || r.notClosed === 'pinned' || r.notClosed === 'busy') out.notClosed = r.notClosed;
+  const w = r.worktree as Record<string, unknown> | undefined;
+  if (w && typeof w === 'object') {
+    if (w.pending === true && typeof w.folder === 'string') out.worktree = { pending: true, folder: w.folder.slice(0, 1000) };
+    else if (w.removed === true && typeof w.folder === 'string') out.worktree = { removed: true, folder: w.folder.slice(0, 1000) };
+    else if (w.removed === false && typeof w.why === 'string') {
+      const why = (['not-offered', 'dirty', 'unreadable', 'refused', 'still-open', 'failed'] as const).find((k) => k === w.why);
+      out.worktree = {
+        removed: false,
+        why: why ?? 'failed',
+        ...(typeof w.detail === 'string' && w.detail ? { detail: w.detail.slice(0, 300) } : {}),
+      };
+    }
+  }
+  return out;
 }

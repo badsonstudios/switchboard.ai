@@ -390,20 +390,41 @@ worktree is a box in the project card and every started session is a card
 (2026-12-12: a run ended, released, and left six empty worktree boxes and two
 suspended worker cards behind).
 
-1. **Remove every worktree this run created** (`orch-1..N`, `orch-docs`), once
-   `git status` in it is clean and its work is merged:
-   `git worktree remove <path>`, then `git worktree prune`. A dirty one is
-   reported, not removed. If `node_modules` in it is a junction, remove the
-   junction first (worker-contract gotchas). The pool is rebuilt at the next
-   run; `npm ci` takes about a minute per worktree.
-2. **Delete the run's merged local branches** (`git branch -D`, only branches
+Do these in order: a worktree with a session card in it is closed through
+switchboard first, never removed by git under an open card.
+
+1. **Started sessions first: `close_session`** (switchboard's bus; in the app
+   since issue 1844). For each real session this run started, once its work
+   is merged and you have read its report:
+   `close_session` with `session` = the id `start_session` gave you and
+   `remove_worktree: true`. The card goes; the worktree goes with it when the
+   close leaves it empty and it is clean. It is never forced.
+   - **Refused** means it is not finished or not yours to close: still
+     running with no report, a question or an approval waiting for Dan, or
+     pinned by him. Do not work around it. Leave the card and its worktree,
+     and name it in the final report with the reason the tool gave.
+   - **"Its worktree was NOT removed"**: the card is closed and the reply
+     says why the folder stayed (uncommitted changes, another session in it,
+     a process holding it). Report it; do not `git worktree remove` it.
+   - **"Is being removed now"**: do not remove it yourself; you are told only
+     if it fails.
+   - **The tool is not offered** (an older installed app): you cannot close
+     another session's card. Leave the worktree of any session still listed
+     and name each card in the final report with the one action Dan takes
+     (right-click the orchestrator's row, **Close finished workers**).
+   - Never close a worker the moment it reports. Closing is for the end of
+     the run; Dan may read a worker while the run is going.
+2. **Remove every other worktree this run created** (`orch-1..N` that held
+   only Agent-tool workers, `orch-docs`), once `git status` in it is clean
+   and its work is merged: `git worktree remove <path>`, then
+   `git worktree prune`. A dirty one is reported, not removed. If
+   `node_modules` in it is a junction, remove the junction first
+   (worker-contract gotchas). The pool is rebuilt at the next run; `npm ci`
+   takes about a minute per worktree.
+3. **Delete the run's merged local branches** (`git branch -D`, only branches
    whose PR shows MERGED).
-3. **Started sessions:** you cannot close another session's card. Leave the
-   worktree of any session that is still listed, and name each such card in
-   the final report with the one action Dan takes (close it; the close
-   question offers to remove its worktree).
-4. Confirm with `git worktree list` and say in the report exactly what is
-   left and why.
+4. Confirm with `git worktree list` and `list_sessions`, and say in the
+   report exactly what is left and why.
 
 ## Final report
 

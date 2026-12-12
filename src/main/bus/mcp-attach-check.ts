@@ -228,6 +228,7 @@ async function main(): Promise<void> {
     starts: {
       start: () => Promise.resolve({ ok: false as const, reason: 'not used by this check' }),
       report: () => ({ ok: false as const, reason: 'not used by this check' }),
+      close: () => Promise.resolve({ ok: false as const, reason: 'not used by this check' }),
     },
     // never called: this script sends no prompt, so no tool can run
     notes: {

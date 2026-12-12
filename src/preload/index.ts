@@ -23,7 +23,7 @@ import type { ContextMenuLabels } from '../shared/context-menu';
 import type { SessionNote, SessionNoteChange } from '../shared/session-note';
 import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
 import type { SessionWorker, SessionWorkersChange } from '../shared/session-workers';
-import type { StartCardRequest, StartedByChange } from '../shared/started-sessions';
+import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange } from '../shared/started-sessions';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
 import type { MisplacedSkills, SlashCommand } from '../shared/slash-commands';
 import type { MentionPrompt } from '../shared/mention-prompt';
@@ -714,6 +714,14 @@ const api = {
       ipcRenderer.on('sessions:startCard', h);
       return () => ipcRenderer.removeListener('sessions:startCard', h);
     },
+    /** Main asks for a card to be closed: its starter called `close_session` (#1844). */
+    onCloseStarted: (cb: (r: CloseCardRequest) => void): (() => void) => {
+      const h = (_e: unknown, r: CloseCardRequest) => cb(r);
+      ipcRenderer.on('sessions:closeStarted', h);
+      return () => ipcRenderer.removeListener('sessions:closeStarted', h);
+    },
+    /** ...and what became of it. May be sent twice: closed and removing, then how the removal ended. */
+    closeStartedDone: (r: CloseCardResult): Promise<void> => ipcRenderer.invoke('sessions:closeStartedDone', r),
     /** A card's workers changed (#1776). Empty = it has none. */
     onWorkers: (cb: (c: SessionWorkersChange) => void): (() => void) => {
       const h = (_e: unknown, c: SessionWorkersChange) => cb(c);

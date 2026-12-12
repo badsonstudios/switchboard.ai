@@ -12,7 +12,13 @@ import {
   type StartedSessionsDeps,
 } from './started-sessions';
 import type { SessionStatus, SessionSummary } from '../../shared/sessions';
-import type { StartCardRequest, StartedBy, StartedByChange } from '../../shared/started-sessions';
+import type {
+  CloseCardRequest,
+  CloseCardResult,
+  StartCardRequest,
+  StartedBy,
+  StartedByChange,
+} from '../../shared/started-sessions';
 import type { NewWorktreeRequest, WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
 
@@ -768,5 +774,233 @@ describe('nativeFolder', () => {
     expect(nativeFolder('C:\\Projects\\x', 'win32')).toBe('C:\\Projects\\x');
     expect(nativeFolder('/c/Projects/x', 'linux')).toBe('/c/Projects/x');
     expect(nativeFolder('/home/me/x', 'win32')).toBe('/home/me/x');
+  });
+});
+
+// ── close_session (#1844) ───────────────────────────────────────────────────
+
+/** A world with one worker the orchestrator started, and a window that answers closes. */
+function closing(
+  answerWith: (req: CloseCardRequest) => CloseCardResult[] | null = (r) => [{ requestId: r.requestId, closed: true }],
+  over: Partial<StartedSessionsDeps> = {}
+): World & { closes: CloseCardRequest[] } {
+  const closes: CloseCardRequest[] = [];
+  const w = world({
+    closeWaitMs: 30,
+    pushClose: (req) => {
+      closes.push(req);
+      const answers = answerWith(req);
+      // the window answers later, never inside the push
+      for (const a of answers ?? []) queueMicrotask(() => w.starts.closeDone(a));
+      return true;
+    },
+    ...over,
+  }) as World & { closes: CloseCardRequest[] };
+  w.closes = closes;
+  w.sessions.set('sb-w1', session('sb-w1', 'T-12', 'idle', '/wt/orch-1'));
+  w.cards.set('sb-w1', 'card-w1');
+  w.links.set('card-w1', { cardId: 'card-orch', name: 'Orchestrator', at: '2026-12-12T00:00:00Z' });
+  return w;
+}
+
+describe('close_session', () => {
+  it('closes a session the caller started once it has reported', async () => {
+    const w = closing();
+    w.links.set('card-w1', { ...w.links.get('card-w1')!, reported: 'done' });
+    const got = await w.starts.close('sb-orch', 'sb-w1');
+    expect(got).toEqual({ ok: true, value: { name: 'T-12', left: 0 } });
+    expect(w.closes).toMatchObject([{ cardId: 'card-w1', removeWorktree: false }]);
+  });
+
+  it('finds it by name, and by its card when its process is gone', async () => {
+    const w = closing();
+    // ended: the card is there, no live session behind it (a suspended card after a restart)
+    w.sessions.delete('sb-w1');
+    w.cards.delete('sb-w1');
+    const titled = world({
+      closeWaitMs: 30,
+      pushClose: (req) => {
+        queueMicrotask(() => titled.starts.closeDone({ requestId: req.requestId, closed: true }));
+        return true;
+      },
+    });
+    titled.links.set('card-w1', { cardId: 'card-orch', name: 'Orchestrator', at: 'x' });
+    // by card id, with no name to go by
+    expect(await w.starts.close('sb-orch', 'card-w1')).toMatchObject({ ok: true });
+    expect((await titled.starts.close('sb-orch', 'card-w1')).ok).toBe(true);
+  });
+
+  it('refuses a session that is running and has not reported', async () => {
+    const w = closing();
+    for (const status of ['idle', 'done'] as const) {
+      w.sessions.set('sb-w1', session('sb-w1', 'T-12', status, '/wt/orch-1'));
+      const got = await w.starts.close('sb-orch', 'T-12');
+      expect(got.ok).toBe(false);
+      expect(!got.ok && got.reason).toContain('still running and has not reported');
+    }
+    expect(w.closes).toHaveLength(0);
+  });
+
+  it('refuses one in the middle of a turn, even after its report', async () => {
+    const w = closing();
+    w.sessions.set('sb-w1', session('sb-w1', 'T-12', 'working', '/wt/orch-1'));
+    const before = await w.starts.close('sb-orch', 'sb-w1');
+    expect(!before.ok && before.reason).toContain('in the middle of a turn');
+    w.links.set('card-w1', { ...w.links.get('card-w1')!, reported: 'done' });
+    const after = await w.starts.close('sb-orch', 'sb-w1');
+    expect(!after.ok && after.reason).toContain('in the middle of a turn');
+    expect(w.closes).toHaveLength(0);
+  });
+
+  it('refuses a second close of a card whose removal is still under way', async () => {
+    const w = closing((r) => [{ requestId: r.requestId, closed: true, worktree: { pending: true, folder: '/wt/orch-1' } }]);
+    w.links.set('card-w1', { ...w.links.get('card-w1')!, reported: 'done' });
+    expect((await w.starts.close('sb-orch', 'sb-w1', { remove_worktree: true })).ok).toBe(true);
+    const again = await w.starts.close('sb-orch', 'sb-w1', { remove_worktree: true });
+    expect(!again.ok && again.reason).toContain('already being closed');
+    expect(w.closes).toHaveLength(1);
+  });
+
+  it('says so when the window found it busy by the time it looked', async () => {
+    const w = closing((r) => [{ requestId: r.requestId, closed: false, notClosed: 'busy' }]);
+    w.links.set('card-w1', { ...w.links.get('card-w1')!, reported: 'done' });
+    const got = await w.starts.close('sb-orch', 'sb-w1');
+    expect(!got.ok && got.reason).toContain('started working again');
+    // not closed: a later exit is news again
+    w.links.set('card-w1', { cardId: 'card-orch', name: 'Orchestrator', at: 'x' });
+    w.starts.ended('sb-w1');
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it('refuses one with a question or an approval waiting, even after its report', async () => {
+    const w = closing();
+    w.links.set('card-w1', { ...w.links.get('card-w1')!, reported: 'done' });
+    for (const status of ['needs-input', 'needs-permission'] as const) {
+      w.sessions.set('sb-w1', session('sb-w1', 'T-12', status, '/wt/orch-1'));
+      const got = await w.starts.close('sb-orch', 'sb-w1');
+      expect(!got.ok && got.reason).toContain('waiting for the user');
+    }
+    expect(w.closes).toHaveLength(0);
+  });
+
+  it('closes one whose process ended without a report', async () => {
+    const w = closing();
+    w.sessions.set('sb-w1', { ...session('sb-w1', 'T-12', 'idle', '/wt/orch-1'), exited: true });
+    expect((await w.starts.close('sb-orch', 'sb-w1')).ok).toBe(true);
+    const crashed = closing();
+    crashed.sessions.set('sb-w1', session('sb-w1', 'T-12', 'crashed', '/wt/orch-1'));
+    expect((await crashed.starts.close('sb-orch', 'sb-w1')).ok).toBe(true);
+  });
+
+  it('refuses a session the caller did not start, and says which it did', async () => {
+    const w = closing();
+    w.links.set('card-w1', { ...w.links.get('card-w1')!, reported: 'done' });
+    // another starter, and an ordinary session
+    w.sessions.set('sb-other', session('sb-other', 'Other orchestrator'));
+    w.cards.set('sb-other', 'card-other');
+    w.sessions.set('sb-plain', session('sb-plain', 'Plain'));
+    w.cards.set('sb-plain', 'card-plain');
+    const theirs = await w.starts.close('sb-other', 'sb-w1');
+    expect(!theirs.ok && theirs.reason).toContain('you did not start that session');
+    const plain = await w.starts.close('sb-orch', 'sb-plain');
+    expect(!plain.ok && plain.reason).toContain('you did not start that session');
+    expect(!plain.ok && plain.reason).toContain('"T-12"');
+    // a worker cannot close its starter, nor itself
+    expect((await w.starts.close('sb-w1', 'sb-orch')).ok).toBe(false);
+    expect((await w.starts.close('sb-w1', 'sb-w1')).ok).toBe(false);
+    const nobody = await w.starts.close('sb-orch', 'no such thing');
+    expect(!nobody.ok && nobody.reason).toContain('no session you started is called');
+    expect(w.closes).toHaveLength(0);
+  });
+
+  it('asks for the id when two of its sessions share a name', async () => {
+    const w = closing();
+    w.links.set('card-w1', { ...w.links.get('card-w1')!, reported: 'done' });
+    w.sessions.set('sb-w2', session('sb-w2', 'T-12', 'idle', '/wt/orch-2'));
+    w.cards.set('sb-w2', 'card-w2');
+    w.links.set('card-w2', { cardId: 'card-orch', name: 'Orchestrator', at: 'x', reported: 'done' });
+    const got = await w.starts.close('sb-orch', 'T-12');
+    expect(!got.ok && got.reason).toContain('share that name');
+    const one = await w.starts.close('sb-orch', 'sb-w2');
+    expect(one).toMatchObject({ ok: true, value: { left: 1 } });
+  });
+
+  it('says so when the user pinned it, when it is gone, and when there is no window', async () => {
+    const pinned = closing((r) => [{ requestId: r.requestId, closed: false, notClosed: 'pinned' }]);
+    pinned.links.set('card-w1', { ...pinned.links.get('card-w1')!, reported: 'done' });
+    const p = await pinned.starts.close('sb-orch', 'sb-w1');
+    expect(!p.ok && p.reason).toContain('pinned');
+    const gone = closing((r) => [{ requestId: r.requestId, closed: false, notClosed: 'gone' }]);
+    gone.links.set('card-w1', { ...gone.links.get('card-w1')!, reported: 'done' });
+    const g = await gone.starts.close('sb-orch', 'sb-w1');
+    expect(!g.ok && g.reason).toContain('no longer open');
+    const none = closing(undefined, { pushClose: () => false });
+    none.links.set('card-w1', { ...none.links.get('card-w1')!, reported: 'done' });
+    const n = await none.starts.close('sb-orch', 'sb-w1');
+    expect(!n.ok && n.reason).toContain('no switchboard window');
+  });
+
+  it('does not claim a close the window never confirmed', async () => {
+    const w = closing(() => null);
+    w.links.set('card-w1', { ...w.links.get('card-w1')!, reported: 'done' });
+    const got = await w.starts.close('sb-orch', 'sb-w1');
+    expect(!got.ok && got.reason).toContain('did not confirm in time');
+  });
+
+  it('passes the worktree removal on, and says what became of it', async () => {
+    const removed = closing((r) => [
+      { requestId: r.requestId, closed: true, worktree: { pending: true, folder: '/wt/orch-1' } },
+      { requestId: r.requestId, closed: true, worktree: { removed: true, folder: '/wt/orch-1' } },
+    ]);
+    removed.links.set('card-w1', { ...removed.links.get('card-w1')!, reported: 'done' });
+    const r = await removed.starts.close('sb-orch', 'sb-w1', { remove_worktree: true });
+    expect(removed.closes[0].removeWorktree).toBe(true);
+    expect(r).toMatchObject({ ok: true, value: { worktree: { state: 'removed', folder: '/wt/orch-1' } } });
+
+    const dirty = closing((r2) => [{ requestId: r2.requestId, closed: true, worktree: { removed: false, why: 'dirty' } }]);
+    dirty.links.set('card-w1', { ...dirty.links.get('card-w1')!, reported: 'done' });
+    const d = await dirty.starts.close('sb-orch', 'sb-w1', { remove_worktree: true });
+    expect(d).toMatchObject({ ok: true, value: { worktree: { state: 'kept' } } });
+    expect(d.ok && d.value.worktree && 'why' in d.value.worktree && d.value.worktree.why).toContain('uncommitted changes');
+
+    const bad = await dirty.starts.close('sb-orch', 'sb-w1', { remove_worktree: 'yes' });
+    expect(!bad.ok && bad.reason).toContain('must be true or false');
+  });
+
+  it('a removal still running at the deadline is "pending"; the starter hears later only if it failed', async () => {
+    const w = closing((r) => [{ requestId: r.requestId, closed: true, worktree: { pending: true, folder: '/wt/orch-1' } }]);
+    w.links.set('card-w1', { ...w.links.get('card-w1')!, reported: 'done' });
+    const got = await w.starts.close('sb-orch', 'sb-w1', { remove_worktree: true });
+    expect(got).toMatchObject({ ok: true, value: { worktree: { state: 'pending' } } });
+    const id = w.closes[0].requestId;
+    w.starts.closeDone({ requestId: id, closed: true, worktree: { removed: false, why: 'still-open' } });
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0]).toMatchObject({ liveId: 'sb-orch' });
+    expect(w.submitted[0].text).toContain('could NOT be removed');
+    // said once; and a removal that worked says nothing at all
+    w.starts.closeDone({ requestId: id, closed: true, worktree: { removed: false, why: 'still-open' } });
+    expect(w.submitted).toHaveLength(1);
+
+    const fine = closing((r) => [{ requestId: r.requestId, closed: true, worktree: { pending: true, folder: '/wt/orch-1' } }]);
+    fine.links.set('card-w1', { ...fine.links.get('card-w1')!, reported: 'done' });
+    await fine.starts.close('sb-orch', 'sb-w1', { remove_worktree: true });
+    fine.starts.closeDone({ requestId: fine.closes[0].requestId, closed: true, worktree: { removed: true, folder: '/wt/orch-1' } });
+    expect(fine.submitted).toHaveLength(0);
+  });
+
+  it('the exit its own close causes is not announced to the starter', async () => {
+    const w = closing();
+    w.sessions.set('sb-w1', session('sb-w1', 'T-12', 'crashed', '/wt/orch-1'));
+    await w.starts.close('sb-orch', 'sb-w1');
+    w.starts.ended('sb-w1');
+    expect(w.submitted).toHaveLength(0);
+  });
+
+  it('a report closes nothing by itself', () => {
+    const w = closing();
+    w.sessions.set('sb-w1', session('sb-w1', 'T-12', 'working', '/wt/orch-1'));
+    expect(w.starts.report('sb-w1', 'done', 'all merged').ok).toBe(true);
+    w.starts.statusChanged('sb-w1', 'done');
+    expect(w.closes).toHaveLength(0);
   });
 });

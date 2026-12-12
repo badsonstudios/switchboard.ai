@@ -177,5 +177,9 @@ export function stubStarts(): BusStarts & { calls: { op: string; callerId: strin
       calls.push({ op: 'report', callerId, args: [outcome, summary] });
       return { ok: true, value: { outcome: 'done', starterName: 'Orchestrator', told: true } };
     },
+    close: (callerId, ref, args) => {
+      calls.push({ op: 'close', callerId, args: [ref, args] });
+      return Promise.resolve({ ok: true, value: { name: 'worker', left: 0 } });
+    },
   };
 }

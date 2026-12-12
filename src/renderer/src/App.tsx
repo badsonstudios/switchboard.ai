@@ -24,7 +24,9 @@ import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
 import { applyJob, setJobs } from './lib/worktree-jobs';
 import { initWorkers, setWorkers } from './lib/session-workers';
-import { initStarted, setStartedBy } from './lib/started-sessions';
+import { initStarted, setFinishedCloser, setStartedBy, startedCloseBlock } from './lib/started-sessions';
+import { closeStartedCard, type StartedCloseDeps } from './lib/started-close';
+import { bulkClose } from './lib/pinning';
 import { getBusyFolder, initBusyFolder, liveInCheckout, recommendWorktree, setBusyFolder } from './lib/busy-folder';
 import { setBusyFolderGate } from './components/SessionGrid';
 import { SessionsStrip } from './components/SessionsStrip';
@@ -1871,8 +1873,27 @@ export function App(): React.JSX.Element {
   // Sessions started by sessions (#1800): who started which card (the pull,
   // then the pushes), and main asking for a card when a session calls
   // `start_session` on a worktree that already exists.
+  //
+  // CLOSING THEM (#1844). The row's "Close finished workers" is the grid's
+  // (it asks first, with the bulk closes' own question). A starter's
+  // `close_session` arrives from main already decided; what it needs of this
+  // window is below the removal path, so it is read through a ref.
+  const startedClose = React.useRef<Omit<StartedCloseDeps, 'answer'> | null>(null);
+  useEffect(() => {
+    setFinishedCloser((starterCard, inWindow) => grid.current?.closeFinishedWorkers(starterCard, inWindow));
+    return () => setFinishedCloser(null);
+  }, []);
   useEffect(() => {
     const sessions = window.switchboard?.sessions;
+    const offClose = sessions?.onCloseStarted?.((r) => {
+      if (!r || typeof r.requestId !== 'string' || typeof r.cardId !== 'string') return;
+      const answer: StartedCloseDeps['answer'] = (result) => {
+        void sessions?.closeStartedDone?.(result)?.catch(() => undefined);
+      };
+      const deps = startedClose.current;
+      if (!deps) return answer({ requestId: r.requestId, closed: false, notClosed: 'gone' });
+      void closeStartedCard({ ...deps, answer }, { ...r, removeWorktree: r.removeWorktree === true });
+    });
     const offLinks = sessions?.onStartedByChanged?.((c) => setStartedBy(c));
     const offStart = sessions?.onStartCard?.((r) => {
       if (!r || typeof r.folder !== 'string' || typeof r.startId !== 'string') return;
@@ -1892,6 +1913,7 @@ export function App(): React.JSX.Element {
         /* fail-open: no "started by" until the next push */
       });
     return () => {
+      offClose?.();
       offLinks?.();
       offStart?.();
     };
@@ -3111,6 +3133,38 @@ export function App(): React.JSX.Element {
           void removeWorktreesAfterBulkClose(list, closed),
       }
     : undefined;
+
+  // A starter's `close_session` (#1844): the same reads and the same steps as
+  // the close question, with no question (main decided; see `started-close`).
+  startedClose.current = {
+    sessions: () => sessionStore.getState().sessions,
+    projects: () => sessionStore.getState().projects,
+    pinned: (cardId) => bulkClose([cardId], sessionStore.getPins()).doomed.length === 0,
+    busy: (cardId) => startedCloseBlock(cardId) !== null,
+    retire: (cardId) => {
+      if (!grid.current) return false;
+      grid.current.retireCards([cardId]);
+      return true;
+    },
+    load: closeWorktree ? (projectId, folder) => closeWorktree.load(projectId, folder, () => true) : null,
+    // The dialogs' steps, with ONE difference: nobody was asked about any
+    // other session, so this removal closes none. One that turns up in the
+    // worktree meanwhile keeps the folder (the steps wait, then give up).
+    remove: (projectId, folder, closed) =>
+      removeWorktreeSteps(
+        {
+          removeWorktree: async (req) => answered(await bridge.projects?.removeWorktree?.(req)) ?? null,
+          sessionsHere: () => hereSessions(projectId, folder),
+          allSessions: () => sessionStore.getState().sessions,
+          retireCards: () => undefined,
+          wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+        },
+        projectId,
+        folder,
+        { force: false, keepBranch: true },
+        closed
+      ).finally(() => afterFinish()),
+  };
 
   // Projects (E42, #1637). Every edit re-reads the list either way, so a
   // refused one simply shows what is really there (the groups idiom, #650).

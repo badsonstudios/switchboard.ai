@@ -1,5 +1,6 @@
-// Sessions started by sessions (#1800): `start_session` and
-// `report_to_orchestrator`, and what switchboard tells an orchestrator itself.
+// Sessions started by sessions (#1800): `start_session`,
+// `report_to_orchestrator` and `close_session` (#1844), and what switchboard
+// tells an orchestrator itself.
 //
 // An orchestrator session starts REAL sessions in its own repository's
 // worktrees. Each is an ordinary session (its own row, tab, approvals); the
@@ -19,6 +20,12 @@
 //  * The starter is told by switchboard at most twice per worker without a
 //    report: once when the worker's process ends, once when its turn ended and
 //    it sat idle. A turn ending is not a report and is not announced as one.
+//  * A starter may CLOSE a session it started (#1844), and only that: once it
+//    has reported or ended, never while a question or an approval waits on
+//    the user, never a card the user pinned. Nothing is closed by itself when
+//    a worker reports: the user reads what it did first. A worktree goes only
+//    when asked, only when the close leaves it empty, and only through the
+//    window's own removal path, which is never forced.
 //  * Fail-open: nothing here throws, and a failed start touches nothing else.
 //
 // TRANSPORT-FREE like `delivery.ts`: the window, git, the job runner and the
@@ -37,13 +44,17 @@ import {
   normalizeNewlines,
 } from '../../shared/sibling-message';
 import {
+  CLOSE_REMOVE_ARG,
   REPORT_SUMMARY_CAP,
   START_NAME_MAX,
   START_PROMPT_CAP,
   START_SETTING_MAX,
+  closeBlockOf,
   describeStartSettings,
   isWorkerOutcome,
   startPrompt,
+  type CloseCardRequest,
+  type CloseCardResult,
   type StartCardRequest,
   type StartSettings,
   type StartedBy,
@@ -54,6 +65,14 @@ import type { QueryResult } from './queries';
 
 /** How long `start_session` waits for the window to start the session. */
 export const START_WAIT_MS = 8_000;
+/**
+ * How long `close_session` waits for the window (#1844). Inside the bus
+ * host's 12 s, like `START_WAIT_MS`. A worktree removal may run past it; the
+ * receipt then says it is under way, and the starter is told only if it fails.
+ */
+export const CLOSE_WAIT_MS = 8_000;
+/** A close whose removal never answered is forgotten after this. */
+export const CLOSE_LATE_TTL_MS = 10 * 60_000;
 /** How long a finished turn may sit without a report before the starter is told. */
 export const IDLE_NOTICE_MS = 90_000;
 /** A start nobody picked up is forgotten after this. */
@@ -219,6 +238,19 @@ export type StartReceipt =
   /** a worktree is being built; the session starts when it is ready */
   | { state: 'building'; name: string; folder: string; branch: string; running: number; max: number; settings?: StartSettings };
 
+/** What became of a `close_session` (#1844). */
+export interface CloseReceipt {
+  /** the closed session's name */
+  name: string;
+  /**
+   * `removed`: gone. `pending`: being removed now. `kept`: asked for and not
+   * removed, `why` in plain words. Absent: removal was not asked for.
+   */
+  worktree?: { state: 'removed' | 'pending'; folder: string } | { state: 'kept'; why: string };
+  /** cards the caller started that are still open */
+  left: number;
+}
+
 export interface ReportReceipt {
   outcome: WorkerOutcome;
   starterName: string;
@@ -234,8 +266,8 @@ export interface StartedSessionsDeps {
   store: {
     cardStartedBy(cardId: string): StartedBy | undefined;
     setCardStartedBy(cardId: string, by: StartedBy | undefined): StartedBy | undefined;
-    /** every card that has a link */
-    startedCards(): { cardId: string; startedBy: StartedBy }[];
+    /** every card that has a link; `title` is the card's name (#1844: a closed-down card has no live one) */
+    startedCards(): { cardId: string; startedBy: StartedBy; title?: string }[];
     maxStarted(): number;
   };
   /** the repository's worktrees as git lists them, or null when it is not a repository */
@@ -247,6 +279,12 @@ export interface StartedSessionsDeps {
   /** ask the window for a card; FALSE when there is no window */
   pushCard(req: StartCardRequest): boolean;
   submit(liveId: string, text: string): boolean;
+  /**
+   * Ask the window to close a started session's card (#1844); FALSE when
+   * there is no window. The answer comes back through `closeDone`. Absent:
+   * `close_session` refuses.
+   */
+  pushClose?(req: CloseCardRequest): boolean;
   /**
    * The models the caller's own AI offers, with each one's effort levels
    * (#1809); null when they cannot be read. Absent: no model or effort can be
@@ -260,10 +298,42 @@ export interface StartedSessionsDeps {
   now?: () => number;
   startWaitMs?: number;
   idleNoticeMs?: number;
+  closeWaitMs?: number;
 }
 
 /** The subset the bus host calls. */
-export type BusStarts = Pick<StartedSessions, 'start' | 'report'>;
+export type BusStarts = Pick<StartedSessions, 'start' | 'report' | 'close'>;
+
+/** A close the window has been asked for. */
+interface PendingClose {
+  byCard: string;
+  /** the card being closed */
+  cardId: string;
+  name: string;
+  at: number;
+  /** the `close` call still waiting; null once it has been answered */
+  settle: ((r: CloseCardResult | null) => void) | null;
+  /** the window said the card is closed and the worktree is being removed */
+  closedPending?: CloseCardResult;
+}
+
+/** Why a worktree stayed, for the session that asked for it to go. */
+function keptWords(w: { why: string; detail?: string }): string {
+  switch (w.why) {
+    case 'not-offered':
+      return 'it is not a worktree that the close left empty (it is the main checkout, it is not part of a project, or another session is still working in it)';
+    case 'dirty':
+      return 'it has uncommitted changes, and switchboard never removes a worktree that would lose work';
+    case 'unreadable':
+      return 'git could not say what is in it, so it was left alone';
+    case 'still-open':
+      return 'a process was still holding the folder';
+    case 'refused':
+      return `switchboard's removal refused${w.detail ? ` (${reasonText(w.detail)})` : ''}`;
+    default:
+      return 'the removal did not go through';
+  }
+}
 
 function label(s: { name: string; id: string }): string {
   return `${cleanSenderName(s.name)} [id ${s.id}]`;
@@ -290,6 +360,8 @@ export class StartedSessions {
   private readonly idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** jobs whose failed setup has been announced */
   private readonly toldSetup = new Set<string>();
+  /** request id → a close the window has been asked for (#1844) */
+  private readonly closing = new Map<string, PendingClose>();
 
   constructor(private readonly deps: StartedSessionsDeps) {}
 
@@ -835,6 +907,233 @@ export class StartedSessions {
     }
   }
 
+  // ── close_session (#1844) ─────────────────────────────────────────────────
+
+  /**
+   * Close a session the caller started. `ref` is its id (the one
+   * `start_session` answered with, or the one in `list_sessions`) or its name.
+   *
+   * WHO: only the session whose card the link names; the caller comes from its
+   * bus token. WHEN: only once the session has reported or ended
+   * (`closeBlockOf`, the rule the row's own action reads). WHAT: the card
+   * goes exactly as the tab's close does it (the conversation stays in
+   * History); the window does it, since the window owns cards. The window
+   * reads the rule again before it acts, and adds the one fact it alone has:
+   * a card the user pinned is kept.
+   *
+   * NOT GATED ON THE SETTING, unlike `owns`: with "sessions started by
+   * sessions" at 0 nothing new can be started, but tidying up what already
+   * exists starts nothing, and refusing it would leave the cards for the user.
+   */
+  async close(callerId: string, ref: unknown, args: Record<string, unknown> = {}): Promise<QueryResult<CloseReceipt>> {
+    try {
+      return await this.closeInner(callerId, ref, args);
+    } catch (err) {
+      this.deps.log.error('close_session threw', { sessionId: callerId, error: errorText(err) });
+      return { ok: false, reason: 'switchboard could not close the session' };
+    }
+  }
+
+  private async closeInner(
+    callerId: string,
+    ref: unknown,
+    args: Record<string, unknown>
+  ): Promise<QueryResult<CloseReceipt>> {
+    const byCard = this.deps.cardIdFor(callerId);
+    if (!byCard) return { ok: false, reason: 'switchboard could not tell which session is asking' };
+    if (typeof ref !== 'string' || ref.trim() === '') {
+      return { ok: false, reason: 'name the session to close: its id, or its name' };
+    }
+    const remove = args[CLOSE_REMOVE_ARG];
+    if (remove !== undefined && remove !== null && typeof remove !== 'boolean') {
+      return { ok: false, reason: `"${CLOSE_REMOVE_ARG}" must be true or false` };
+    }
+    const needle = ref.trim().replace(/^@/, '').trim();
+
+    // every card with a link, with the name and the live session it has now
+    const cards = this.deps.store.startedCards().map((c) => {
+      const liveId = this.deps.liveIdFor(c.cardId);
+      const s = liveId ? this.deps.resolve(liveId) : undefined;
+      const session = liveId && s?.ok && s.value.id === liveId ? s.value : undefined;
+      return { ...c, liveId, session, name: cleanSenderName(session?.name ?? c.title ?? '') };
+    });
+    const mine = cards.filter((c) => c.startedBy.cardId === byCard);
+    const match = (list: typeof cards): typeof cards => {
+      const byId = list.filter((c) => c.cardId === needle || c.liveId === needle);
+      if (byId.length > 0) return byId;
+      const exact = list.filter((c) => c.name === needle);
+      return exact.length > 0 ? exact : list.filter((c) => c.name.toLowerCase() === needle.toLowerCase());
+    };
+    const hits = match(mine);
+    if (hits.length === 0) {
+      // someone else's started session, or an ordinary one: say which it is not
+      const other = match(cards).length > 0 || this.deps.resolve(needle).ok;
+      const have = mine.map((c) => `"${c.name}"`).join(', ');
+      return {
+        ok: false,
+        reason:
+          (other
+            ? 'you did not start that session, and a session can only close one it started itself.'
+            : `no session you started is called "${cleanSenderName(needle)}".`) +
+          (have ? ` The ones you started that are still open: ${have}` : ' You have no started sessions open'),
+      };
+    }
+    if (hits.length > 1) {
+      return {
+        ok: false,
+        reason:
+          `${hits.length} sessions you started share that name; give the id instead: ` +
+          hits.map((c) => `${c.name} [id ${c.liveId ?? c.cardId}]`).join(', '),
+      };
+    }
+    const target = hits[0];
+    const live = !!target.session && !target.session.exited;
+    const block = closeBlockOf(target.startedBy, target.session?.status, live);
+    if (block === 'waiting') {
+      return {
+        ok: false,
+        reason:
+          `"${target.name}" has a question or an approval waiting for the user, and a session in that state is ` +
+          'never closed for you. The user answers it, or closes it themselves',
+      };
+    }
+    if (block === 'working') {
+      return {
+        ok: false,
+        reason:
+          `"${target.name}" is in the middle of a turn, and a session that is working is never closed for you. ` +
+          'Wait until it has stopped, then ask again',
+      };
+    }
+    if (block === 'running') {
+      return {
+        ok: false,
+        reason:
+          `"${target.name}" is still running and has not reported. A session you started can be closed once it ` +
+          'has reported or its process has ended. If its work is no longer wanted, tell the user',
+      };
+    }
+    if (!this.deps.pushClose) return { ok: false, reason: 'closing a session is not available here' };
+
+    this.sweepCloses();
+    // a card stays in the store until the window reports it gone, so a second
+    // call for it would pass every check above and close it twice
+    if ([...this.closing.values()].some((c) => c.cardId === target.cardId)) {
+      return { ok: false, reason: `"${target.name}" is already being closed. Do not ask again` };
+    }
+    const requestId = crypto.randomUUID();
+    // closing ends its process: that exit is not news for the session that asked for it
+    const wasTold = this.toldEnded.has(target.cardId);
+    this.toldEnded.add(target.cardId);
+    const answer = await new Promise<CloseCardResult | null | 'no-window'>((resolve) => {
+      const entry: PendingClose = { byCard, cardId: target.cardId, name: target.name, at: this.now(), settle: null };
+      const settle = (r: CloseCardResult | null | 'no-window'): void => {
+        if (!entry.settle) return;
+        entry.settle = null;
+        clearTimeout(timer);
+        // kept only while a removal is still to be heard from
+        if (r === null || r === 'no-window' || !(r.worktree && 'pending' in r.worktree)) this.closing.delete(requestId);
+        resolve(r);
+      };
+      entry.settle = settle;
+      // the window said "closed, removing" and nothing since: that is the answer
+      const timer = setTimeout(() => settle(entry.closedPending ?? null), this.deps.closeWaitMs ?? CLOSE_WAIT_MS);
+      timer.unref?.();
+      this.closing.set(requestId, entry);
+      let pushed = false;
+      try {
+        pushed = this.deps.pushClose!({ requestId, cardId: target.cardId, removeWorktree: remove === true });
+      } catch (err) {
+        this.deps.log.error('close_session: asking the window threw', { error: errorText(err) });
+      }
+      if (!pushed) settle('no-window');
+    });
+
+    if (answer === 'no-window' || answer === null || !answer.closed) {
+      if (!wasTold) this.toldEnded.delete(target.cardId);
+      if (answer === 'no-window') return { ok: false, reason: 'no switchboard window is open to close the session in' };
+      if (answer === null) {
+        return {
+          ok: false,
+          reason:
+            `switchboard asked for "${target.name}" to be closed and the window did not confirm in time. It may ` +
+            'or may not be closed: check list_sessions before asking again',
+        };
+      }
+      return {
+        ok: false,
+        reason:
+          answer.notClosed === 'pinned'
+            ? `the user has pinned "${target.name}", and a pinned session is kept. It was not closed`
+            : answer.notClosed === 'busy'
+              ? `"${target.name}" started working again, or now has something waiting for the user, so it was ` +
+                'not closed. Look at it with list_sessions before asking again'
+              : `"${target.name}" is no longer open in the window, so there was nothing to close`,
+      };
+    }
+    this.clearIdle(target.cardId);
+    this.toldIdle.delete(target.cardId);
+    const left = mine.length - 1;
+    const w = answer.worktree;
+    this.deps.log.info('a starter closed a session it started', {
+      by: byCard,
+      cardId: target.cardId,
+      worktree: !w ? 'not asked' : 'pending' in w ? 'pending' : w.removed ? 'removed' : w.why,
+    });
+    return {
+      ok: true,
+      value: {
+        name: target.name,
+        left,
+        ...(w
+          ? {
+              worktree:
+                'pending' in w
+                  ? { state: 'pending' as const, folder: w.folder }
+                  : w.removed
+                    ? { state: 'removed' as const, folder: w.folder }
+                    : { state: 'kept' as const, why: keptWords(w) },
+            }
+          : {}),
+      },
+    };
+  }
+
+  /**
+   * The window's answer to a close it was asked for. It may answer twice: the
+   * card is closed and its worktree is being removed, then how that ended. A
+   * removal that ends after `close` has answered is news only when it FAILED.
+   */
+  closeDone(result: CloseCardResult | undefined): void {
+    try {
+      if (!result) return;
+      const entry = this.closing.get(result.requestId);
+      if (!entry) return;
+      const pending = !!result.worktree && 'pending' in result.worktree;
+      if (pending) {
+        // not the last word: the call keeps waiting for it, up to its deadline
+        entry.closedPending = result;
+        return;
+      }
+      if (entry.settle) return entry.settle(result);
+      this.closing.delete(result.requestId);
+      const w = result.worktree;
+      if (w && !('pending' in w) && !w.removed) {
+        this.tell(
+          entry.byCard,
+          `[switchboard: the session "${entry.name}" that you closed is closed, but its worktree could NOT be ` +
+            `removed: ${keptWords(w)}. It is still on disk and in the project card; leave it for the user.]`
+        );
+      }
+    } catch (err) {
+      this.deps.log.warn('started-sessions: a close answer threw', { error: errorText(err) });
+    }
+  }
+
+  private sweepCloses(): void {
+    for (const [id, c] of this.closing) if (!c.settle && this.now() - c.at > CLOSE_LATE_TTL_MS) this.closing.delete(id);
+  }
+
   // ── what the sessions themselves do ───────────────────────────────────────
 
   /** Does `callerId` (a live session) own the session on `targetCardId`? */
@@ -934,6 +1233,8 @@ export class StartedSessions {
     for (const t of this.idleTimers.values()) clearTimeout(t);
     this.idleTimers.clear();
     for (const settle of [...this.waiting.values()]) settle(null);
+    for (const c of [...this.closing.values()]) c.settle?.(null);
+    this.closing.clear();
   }
 
   // ── telling a starter ─────────────────────────────────────────────────────
