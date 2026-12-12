@@ -167,6 +167,7 @@ afterEach(async () => {
     const r = roots.pop()!;
     await act(async () => r.unmount());
   }
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   delete (document.defaultView as unknown as { ResizeObserver?: unknown }).ResizeObserver;
@@ -256,6 +257,14 @@ describe('the prompt box folds while an answer waits in a short pane (issue 1777
     await render({ approval: QUESTION, onDecide: () => {} });
     await press(box());
     expect(folded()).toBe('false');
+    // THE FOLD WAITS ON A TIMER after the release (the browser dispatches the
+    // click in the same task as the release, so a timer lands after it). That
+    // timer is HELD here, so "not yet" is a fact and not a race. Waiting a
+    // real 0ms instead raced React's own act, which yields through
+    // setImmediate: on Windows CI the fold's timer fired inside that yield
+    // and "not yet" read "already" (run 48955049532). Only setTimeout is
+    // faked, so act's own queue still runs.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const option = host.querySelector<HTMLElement>('[data-question-option]')!;
     // pressed and not yet released: folding now would move the option out
     // from under the pointer before the release, and the click would be lost
@@ -264,13 +273,15 @@ describe('the prompt box folds while an answer waits in a short pane (issue 1777
       option.focus();
     });
     expect(folded()).toBe('false');
-    // released: the click goes to the option, and the fold comes a task later
+    // released: the click goes to the option, and the fold waits on its timer
     await act(async () => {
       option.dispatchEvent(new Event('pointerup', { bubbles: true }));
+      option.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(folded()).toBe('false');
+    // the timer the release set: now the fold lands
     await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 0));
+      vi.runOnlyPendingTimers();
     });
     expect(folded()).toBe('true');
   });
@@ -278,6 +289,8 @@ describe('the prompt box folds while an answer waits in a short pane (issue 1777
   it('back in the box before the release: no fold', async () => {
     await render({ approval: QUESTION, onDecide: () => {} });
     await press(box());
+    // the fold's timer is held (see the test above), then run to the end
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const option = host.querySelector<HTMLElement>('[data-question-option]')!;
     await act(async () => {
       option.dispatchEvent(new Event('pointerdown', { bubbles: true }));
@@ -285,7 +298,7 @@ describe('the prompt box folds while an answer waits in a short pane (issue 1777
     });
     await press(box());
     await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 0));
+      vi.runOnlyPendingTimers();
     });
     expect(folded()).toBe('false');
   });
