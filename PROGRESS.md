@@ -3,6 +3,10 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ✅ RELEASED: 0.8.151 (tag `v0.8.151` on `fcd7e40a`, PR #1851, published 2026-12-12 17:32Z). It carries #1844, #1801 and #1847. Nothing is running
+>
+> **Dan (2026-12-12):** asked for a release to get these tested. **Released, a normal release** (`prerelease=false`, `releases/latest` answers `v0.8.151`, `switchboard-Setup-0.8.151.exe` 105 MB plus `.sha256`; release workflow build and publish both green; the release PR's CI green on its first run). Patch bump per policy; the `0.8.152` unreleased section is open and empty. **Nothing in it has been hand-tested;** the three dogfood rows read RELEASED in 0.8.151. **In it:** close finished workers and `close_session`, a worker's report never asks (#1844) · project groups and their three looks (#1801) · Remote Control on for every Claude session, on by default (#1847). **Read the blocks below for each; where they say "NOT released", this block supersedes them.** **Next up:** nothing chosen; #1784 and #1825 are still held for usage, #1824 (rest), #1666 and #1821 are open.
+
 > # ✅ DONE: #1801 project groups (PR #1848, `fe6aab3a`) and #1847 Remote Control on for every Claude session (PR #1849, `19f92f01`), both 2026-12-12. Merged, NOT released. Nothing is running
 >
 > **Dan (2026-12-12), mid-run:** *"I think we need to automatically turn remote control on for every session we open in Claude in Switchboard."* Claude Duet reaches only sessions that have Remote Control on. Filed as #1847 and built after #1801. Merge on green CI; one report at the end; **no release unless he says so.**
