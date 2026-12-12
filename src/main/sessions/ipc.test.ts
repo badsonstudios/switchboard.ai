@@ -136,6 +136,8 @@ function harness(
      *  Absent from this harness until #202, which meant `tearDownLive`'s call to
      *  it was a no-op in every test in this file. */
     streamPermissions?: ClaudeFedPermissions;
+    /** the started-sessions policy (issue 1824); absent = the dep is not wired */
+    startedSessions?: unknown;
     /** the Feed built from typed messages (P2-E18-10) — the real class, again */
     streamFeed?: ClaudeFedFeed;
     /**
@@ -739,6 +741,7 @@ function harness(
     slashHints: opts.slashHints ? async () => opts.slashHints ?? [] : undefined,
     streamCommands: opts.streamCommands,
     streamPermissions: opts.streamPermissions,
+    startedSessions: opts.startedSessions as never,
     streamFeed: opts.streamFeed,
     streamModel: opts.streamModel,
     /**
@@ -4981,6 +4984,116 @@ describe('a refused sessions call answers null and says why — it never throws 
       h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x', autonomy: 'auto-edit' });
       expect(h.created[0]?.autonomy).toBe('ask');
       expect(h.upserted.at(-1)?.autonomy).toBe('ask');
+    });
+
+    // Issue 1824: a session started by a session starts in the mode main
+    // decided for it (its starter's, or a stricter one the starter asked for),
+    // whatever the window sent, and takes the starter's allow-all when main
+    // said so. The grant is pushed to the window so it shows on the card.
+    it('a started session takes the mode and the allow-all main decided, over what the window sent (issue 1824)', () => {
+      const { perms } = streamPerms();
+      const asked: unknown[][] = [];
+      const began: unknown[][] = [];
+      const h = harness(undefined, dir, {
+        streamPermissions: perms,
+        startedSessions: {
+          peek: (...a: unknown[]) => {
+            asked.push(a);
+            return a[0] === 'start-1'
+              ? { startId: 'start-1', prompt: 'Do the ticket', mode: 'auto-edit', allowAll: true }
+              : undefined;
+          },
+          claim: () => undefined,
+          began: (...a: unknown[]) => void began.push(a),
+          statusChanged: () => undefined,
+          ended: () => undefined,
+        },
+      });
+      const rec = h.call('sessions:create', {
+        cardId: 'card-1',
+        folder: dir,
+        title: 'worker',
+        startId: 'start-1',
+        autonomy: 'ask',
+      }) as { id: string };
+
+      expect(h.upserted[0]?.autonomy).toBe('auto-edit');
+      expect(h.created[0]?.autonomy).toBe('auto-edit');
+      // main checked the start against this folder and this card, not the id alone
+      expect(asked[0]).toEqual(['start-1', dir, 'card-1']);
+      expect(perms.isAllowAll(rec.id)).toBe(true);
+      expect(h.pushed.some((p) => p.channel === 'sessions:standingGrantsChanged')).toBe(true);
+      expect(began).toHaveLength(1);
+    });
+
+    it('a start main does not know keeps what the window sent and gets no allow-all (issue 1824)', () => {
+      const { perms } = streamPerms();
+      const h = harness(undefined, dir, {
+        streamPermissions: perms,
+        startedSessions: {
+          peek: () => undefined,
+          claim: () => undefined,
+          began: () => undefined,
+          statusChanged: () => undefined,
+          ended: () => undefined,
+        },
+      });
+      const rec = h.call('sessions:create', {
+        cardId: 'card-1',
+        folder: dir,
+        title: 'x',
+        startId: 'made-up',
+        autonomy: 'plan',
+      }) as { id: string };
+      expect(h.upserted[0]?.autonomy).toBe('plan');
+      expect(perms.isAllowAll(rec.id)).toBe(false);
+    });
+
+    // The check now runs BEFORE the spawn, so it must not be able to cost a
+    // card its start (fail-open): it starts as an ordinary session.
+    it('a started-session check that throws still starts the session, as an ordinary one (issue 1824)', () => {
+      const { perms } = streamPerms();
+      const h = harness(undefined, dir, {
+        streamPermissions: perms,
+        startedSessions: {
+          peek: () => {
+            throw new Error('store exploded');
+          },
+          claim: () => undefined,
+          began: () => undefined,
+          statusChanged: () => undefined,
+          ended: () => undefined,
+        },
+      });
+      const rec = h.call('sessions:create', {
+        cardId: 'card-1',
+        folder: dir,
+        title: 'x',
+        startId: 'start-1',
+        autonomy: 'plan',
+      }) as { id: string };
+      expect(h.created).toHaveLength(1);
+      expect(h.upserted[0]?.autonomy).toBe('plan');
+      expect(perms.isAllowAll(rec.id)).toBe(false);
+    });
+
+    it('a started session with a mode but no allow-all gets the mode alone (issue 1824)', () => {
+      const { perms } = streamPerms();
+      const h = harness(undefined, dir, {
+        streamPermissions: perms,
+        startedSessions: {
+          peek: () => ({ startId: 'start-1', prompt: 'p', mode: 'plan' }),
+          claim: () => undefined,
+          began: () => undefined,
+          statusChanged: () => undefined,
+          ended: () => undefined,
+        },
+      });
+      const rec = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x', startId: 'start-1' }) as {
+        id: string;
+      };
+      expect(h.upserted[0]?.autonomy).toBe('plan');
+      expect(perms.isAllowAll(rec.id)).toBe(false);
     });
 
     // THE REACHABLE ONE. Nothing has to go wrong for a user to arrive here: a

@@ -5,13 +5,14 @@ import {
   PENDING_START_TTL_MS,
   StartedSessions,
   applyStartSettings,
+  modeRank,
   nativeFolder,
   startOffersOf,
   type StartOffer,
   type StartSettingsControls,
   type StartedSessionsDeps,
 } from './started-sessions';
-import type { SessionStatus, SessionSummary } from '../../shared/sessions';
+import type { AutonomyMode, SessionStatus, SessionSummary } from '../../shared/sessions';
 import type {
   CloseCardRequest,
   CloseCardResult,
@@ -746,6 +747,348 @@ describe('what switchboard tells the starter itself', () => {
     const w = world();
     w.starts.statusChanged('sb-orch', 'done');
     w.starts.ended('sb-orch');
+    expect(w.submitted).toHaveLength(0);
+  });
+});
+
+describe('start_session: the permission mode (issue 1824)', () => {
+  const inMode = (mode: AutonomyMode | null, more: Partial<StartedSessionsDeps> = {}): Partial<StartedSessionsDeps> => ({
+    modeOf: () => mode,
+    startWaitMs: 5_000,
+    ...more,
+  });
+  /** start one in /wt/orch-1, let the window open it, and give back the receipt and what the card was handed */
+  async function started(w: World, args: Record<string, unknown> = {}) {
+    const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it', ...args });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    const held = w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1');
+    open(w, 'sb-w1', 'card-w1');
+    return { got: await asked, held };
+  }
+
+  it('left out, the new session starts in the mode its starter is in', async () => {
+    for (const mode of ['plan', 'ask', 'auto-edit', 'full-auto'] as const) {
+      const w = world(inMode(mode));
+      const { got, held } = await started(w);
+      expect(held?.mode, mode).toBe(mode);
+      expect(got, mode).toMatchObject({ ok: true, value: { state: 'started', mode } });
+    }
+  });
+
+  it('a stricter mode than the starter’s is taken, in any spelling', async () => {
+    const w = world(inMode('full-auto'));
+    const { got, held } = await started(w, { mode: '  Ask ' });
+    expect(held?.mode).toBe('ask');
+    expect(got).toMatchObject({ ok: true, value: { mode: 'ask' } });
+  });
+
+  it('plan is the strictest: a starter in ask may start one in plan, and one in plan may not start one in ask', async () => {
+    const down = world(inMode('ask'));
+    expect((await started(down, { mode: 'plan' })).held?.mode).toBe('plan');
+    const up = world(inMode('plan'));
+    const got = await up.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it', mode: 'ask' });
+    expect(got.ok).toBe(false);
+    expect(up.pushed).toHaveLength(0);
+  });
+
+  it('a looser mode than the starter’s is refused before anything is built, and the refusal says what is allowed', async () => {
+    const w = world(inMode('auto-edit'));
+    const got = await w.starts.start('sb-orch', { branch: 'feature/new', prompt: 'Do it', mode: 'full-auto' });
+    expect(got).toMatchObject({ ok: false });
+    const reason = got.ok ? '' : got.reason;
+    expect(reason).toContain('you are in auto-edit mode');
+    expect(reason).toContain('It can start in: plan, ask, auto-edit');
+    expect(reason).not.toContain('full-auto');
+    expect(w.pushed).toHaveLength(0);
+    expect(w.jobs).toHaveLength(0);
+    // the slot was given back
+    const again = await w.starts.start('sb-orch', { branch: 'feature/new', prompt: 'Do it', mode: 'full-auto' });
+    expect(again.ok).toBe(false);
+  });
+
+  it('a mode that is not a mode, or not text, is refused with the list', async () => {
+    const w = world(inMode('full-auto'));
+    const odd = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it', mode: 'yolo' });
+    expect(odd.ok ? '' : odd.reason).toContain('the modes are: plan, ask, auto-edit, full-auto');
+    const num = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it', mode: 3 });
+    expect(num.ok ? '' : num.reason).toContain('the mode must be one of');
+    expect(w.pushed).toHaveLength(0);
+  });
+
+  it('when the starter’s mode cannot be read: it starts in ask, says so, and asking for a mode is refused', async () => {
+    const throws = inMode(null, {
+      modeOf: () => {
+        throw new Error('no');
+      },
+    });
+    for (const over of [inMode(null), throws]) {
+      const w = world(over);
+      const { got, held } = await started(w);
+      expect(held?.mode).toBe('ask');
+      expect(got).toMatchObject({ ok: true, value: { mode: 'ask' } });
+      const w2 = world(over);
+      const asked = await w2.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it', mode: 'ask' });
+      expect(asked.ok ? '' : asked.reason).toContain('could not read which permission mode');
+      expect(w2.pushed).toHaveLength(0);
+    }
+  });
+
+  it('with no way to read modes at all, no mode is decided here', async () => {
+    const w = world({ startWaitMs: 5_000 });
+    const { got, held } = await started(w);
+    expect(held?.mode).toBeUndefined();
+    expect(got.ok && 'mode' in got.value).toBe(false);
+  });
+
+  it('the user’s allow-all goes with the starter’s own mode, and never with a mode the starter picked', async () => {
+    const has = inMode('ask', { allowAllOf: (id) => id === 'sb-orch' });
+    const inherit = await started(world(has));
+    expect(inherit.held).toMatchObject({ mode: 'ask', allowAll: true });
+    expect(inherit.got).toMatchObject({ ok: true, value: { mode: 'ask', allowAll: true } });
+
+    // naming its own mode is not picking one: the grant still comes along
+    const named = await started(world(has), { mode: 'ask' });
+    expect(named.held).toMatchObject({ mode: 'ask', allowAll: true });
+
+    const picked = await started(world(has), { mode: 'plan' });
+    expect(picked.held?.mode).toBe('plan');
+    expect(picked.held?.allowAll).toBeUndefined();
+    expect(picked.got.ok && 'allowAll' in picked.got.value).toBe(false);
+
+    // a grant that cannot be read is no grant, and the start still happens
+    const broken = await started(
+      world(
+        inMode('ask', {
+          allowAllOf: () => {
+            throw new Error('no');
+          },
+        })
+      )
+    );
+    expect(broken.got.ok).toBe(true);
+    expect(broken.held?.allowAll).toBeUndefined();
+
+    // a starter without it hands on nothing
+    const none = await started(world(inMode('full-auto', { allowAllOf: () => false })));
+    expect(none.held?.allowAll).toBeUndefined();
+  });
+
+  it('a new worktree carries the mode to the card that opens when it is built', async () => {
+    const w = world(inMode('auto-edit', { allowAllOf: () => true }));
+    const got = await w.starts.start('sb-orch', { branch: 'feature/new', prompt: 'Do it' });
+    expect(got).toMatchObject({ ok: true, value: { state: 'building', mode: 'auto-edit', allowAll: true } });
+  });
+
+  // The mode and the grant are decided when the starter asks, and the card can
+  // take the start minutes later (a worktree build). What the card gets is
+  // checked against the starter as it is THEN, and only ever tightened.
+  describe('checked again when the card takes the start', () => {
+    async function pendingStart(now: { mode: AutonomyMode | null; allowAll: boolean }, args: Record<string, unknown> = {}) {
+      const w = world({ modeOf: () => now.mode, allowAllOf: () => now.allowAll, startWaitMs: 5_000 });
+      void w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it', ...args });
+      await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+      return { w, peek: () => w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1') };
+    }
+
+    it('allow-all the user took back in between is not handed on', async () => {
+      const now = { mode: 'auto-edit' as AutonomyMode | null, allowAll: true };
+      const { peek } = await pendingStart(now);
+      expect(peek()).toMatchObject({ mode: 'auto-edit', allowAll: true });
+      now.allowAll = false;
+      expect(peek()?.mode).toBe('auto-edit');
+      expect(peek()?.allowAll).toBeUndefined();
+    });
+
+    it('a starter that moved to a stricter mode caps the worker there, and the grant does not follow', async () => {
+      const now = { mode: 'full-auto' as AutonomyMode | null, allowAll: true };
+      const { peek } = await pendingStart(now);
+      now.mode = 'ask';
+      expect(peek()?.mode).toBe('ask');
+      expect(peek()?.allowAll).toBeUndefined();
+    });
+
+    it('a starter that moved to a LOOSER mode changes nothing', async () => {
+      const now = { mode: 'ask' as AutonomyMode | null, allowAll: false };
+      const { peek } = await pendingStart(now);
+      now.mode = 'full-auto';
+      now.allowAll = true;
+      expect(peek()?.mode).toBe('ask');
+      expect(peek()?.allowAll).toBeUndefined();
+    });
+
+    it('a stricter mode that was asked for stays, whatever the starter does', async () => {
+      const now = { mode: 'full-auto' as AutonomyMode | null, allowAll: true };
+      const { peek } = await pendingStart(now, { mode: 'plan' });
+      now.mode = 'ask';
+      expect(peek()?.mode).toBe('plan');
+    });
+
+    it('a starter that is gone, or whose mode cannot be read any more, leaves at most ask and no grant', async () => {
+      const now = { mode: 'full-auto' as AutonomyMode | null, allowAll: true };
+      const { w, peek } = await pendingStart(now);
+      now.mode = null;
+      expect(peek()?.mode).toBe('ask');
+      expect(peek()?.allowAll).toBeUndefined();
+      now.mode = 'full-auto';
+      // its session is gone: no live id for its card
+      w.cards.delete('sb-orch');
+      expect(peek()?.mode).toBe('ask');
+      expect(peek()?.allowAll).toBeUndefined();
+    });
+  });
+
+  it('modeRank: plan, ask, auto-edit, full-auto, least first', () => {
+    expect((['full-auto', 'ask', 'plan', 'auto-edit'] as const).slice().sort((a, b) => modeRank(a) - modeRank(b))).toEqual([
+      'plan',
+      'ask',
+      'auto-edit',
+      'full-auto',
+    ]);
+  });
+});
+
+describe('a started session waiting on the user (issue 1824)', () => {
+  const waiting = (held: { tool: string; question: boolean; id?: string } | null): Partial<StartedSessionsDeps> => ({
+    heldFor: () => held,
+    heldNoticeMs: 20,
+    startWaitMs: 5_000,
+  });
+  async function worker(over: Partial<StartedSessionsDeps>): Promise<World> {
+    const w = world(over);
+    const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it', name: 'T-1' });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    open(w, 'sb-w1', 'card-w1', 'T-1');
+    await asked;
+    w.submitted.length = 0;
+    return w;
+  }
+  const to = (w: World, status: SessionStatus): void => {
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', status, '/wt/orch-1'));
+    w.starts.statusChanged('sb-w1', status);
+  };
+
+  it('a permission nobody answers: the starter is told once, with the tool and what happens next', async () => {
+    const w = await worker(waiting({ tool: 'Write', question: false }));
+    to(w, 'needs-permission');
+    expect(w.submitted).toHaveLength(0);
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].liveId).toBe('sb-orch');
+    expect(w.submitted[0].text).toContain('T-1');
+    expect(w.submitted[0].text).toContain('to approve a Write call');
+    expect(w.submitted[0].text).toContain('declines it a few minutes after it was asked');
+    expect(w.submitted[0].text).toContain('You cannot answer for the user');
+    // the same wait, reported again by the status machine: still one notice
+    to(w, 'needs-permission');
+    await new Promise((r) => setTimeout(r, 60));
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it('a question says it waits until somebody answers', async () => {
+    const w = await worker(waiting({ tool: 'AskUserQuestion', question: true }));
+    to(w, 'needs-permission');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].text).toContain('asked the user a question');
+    expect(w.submitted[0].text).toContain('It waits until somebody does');
+    expect(w.submitted[0].text).not.toContain('declines');
+  });
+
+  it('answered in time: nothing is said', async () => {
+    const w = await worker(waiting({ tool: 'Bash', question: false }));
+    to(w, 'needs-permission');
+    to(w, 'working');
+    await new Promise((r) => setTimeout(r, 60));
+    expect(w.submitted).toHaveLength(0);
+  });
+
+  it('a second wait, after the first was answered or declined, is told again', async () => {
+    const w = await worker(waiting({ tool: 'Bash', question: false }));
+    to(w, 'needs-permission');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    to(w, 'working');
+    to(w, 'needs-permission');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(2));
+  });
+
+  it('nothing for a worker that has reported, one that ended, a session a person started, or after quitting', async () => {
+    const reported = await worker(waiting({ tool: 'Bash', question: false }));
+    reported.starts.report('sb-w1', 'done', 'ok');
+    reported.submitted.length = 0;
+    to(reported, 'needs-permission');
+
+    const ended = await worker(waiting({ tool: 'Bash', question: false }));
+    to(ended, 'needs-permission');
+    ended.starts.ended('sb-w1');
+    ended.submitted.length = 0;
+
+    const person = world(waiting({ tool: 'Bash', question: false }));
+    person.starts.statusChanged('sb-orch', 'needs-permission');
+
+    const quit = await worker(waiting({ tool: 'Bash', question: false }));
+    to(quit, 'needs-permission');
+    quit.starts.stop();
+
+    await new Promise((r) => setTimeout(r, 60));
+    for (const w of [reported, ended, person, quit]) expect(w.submitted).toHaveLength(0);
+  });
+
+  // The timer is for a REQUEST, not for the status. One answered at 1:50 and
+  // followed by another must not have the starter told at 2:00 about a request
+  // the user got ten seconds ago.
+  it('a request answered and followed by another inside one wait: the new one gets its own full time', async () => {
+    let held = { tool: 'Write', question: false, id: 'req-A' };
+    const w = await worker({ heldFor: () => held, heldNoticeMs: 150, startWaitMs: 5_000 });
+    to(w, 'needs-permission');
+    await new Promise((r) => setTimeout(r, 100));
+    held = { tool: 'Bash', question: false, id: 'req-B' };
+    // past A's time, well short of B's
+    await new Promise((r) => setTimeout(r, 120));
+    expect(w.submitted).toHaveLength(0);
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1), { timeout: 2_000 });
+    expect(w.submitted[0].text).toContain('to approve a Bash call');
+    // ...and B is told once, however long it goes on
+    await new Promise((r) => setTimeout(r, 400));
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it('a question that follows a told permission, with the session never leaving "waiting", is told too', async () => {
+    let held = { tool: 'Write', question: false, id: 'req-A' };
+    const w = await worker({ heldFor: () => held, heldNoticeMs: 20, startWaitMs: 5_000 });
+    to(w, 'needs-permission');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    held = { tool: 'AskUserQuestion', question: true, id: 'req-Q' };
+    to(w, 'needs-input');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(2), { timeout: 2_000 });
+    expect(w.submitted[1].text).toContain('asked the user a question');
+  });
+
+  it('a report while it is waiting ends the watch', async () => {
+    const w = await worker(waiting({ tool: 'Bash', question: false, id: 'r' }));
+    to(w, 'needs-permission');
+    w.starts.report('sb-w1', 'done', 'ok');
+    w.submitted.length = 0;
+    await new Promise((r) => setTimeout(r, 60));
+    expect(w.submitted).toHaveLength(0);
+  });
+
+  it('what is held cannot be read (it throws, or answers nothing): the starter still hears the worker is waiting', async () => {
+    const threw = await worker({
+      heldFor: () => {
+        throw new Error('no');
+      },
+      heldNoticeMs: 20,
+      startWaitMs: 5_000,
+    });
+    to(threw, 'needs-permission');
+    await vi.waitFor(() => expect(threw.submitted).toHaveLength(1));
+    expect(threw.submitted[0].text).toContain('has been waiting on the user for');
+    await new Promise((r) => setTimeout(r, 80));
+    expect(threw.submitted).toHaveLength(1);
+  });
+
+  it('without a way to read what is held, starters are not told about waits', async () => {
+    const w = await worker({ heldNoticeMs: 20, startWaitMs: 5_000 });
+    to(w, 'needs-permission');
+    await new Promise((r) => setTimeout(r, 60));
     expect(w.submitted).toHaveLength(0);
   });
 });

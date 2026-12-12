@@ -3432,6 +3432,22 @@ app
         return true;
       },
       submit: (liveId, text) => manager.submitPrompt(liveId, text),
+      // Issue 1824: the mode a starter is in NOW. What it last said (the CLI
+      // leaves plan mode by itself), else what this run of it was started at;
+      // one started with no mode runs at the default, which is ask. NOT the
+      // card's stored mode: for Claude a mode picked on the chip waits for the
+      // next start, so the card can name a looser mode than the one running.
+      modeOf: (liveId) => {
+        const said = streamMode.modeFor(liveId);
+        if (said) return said;
+        const live = manager.get(liveId);
+        return live ? (live.autonomy ?? 'ask') : null;
+      },
+      allowAllOf: (liveId) => streamPermissions.isAllowAll(liveId),
+      heldFor: (liveId) => {
+        const held = streamPermissions.pendingRequests().find((r) => r.sessionId === liveId);
+        return held ? { tool: held.tool, question: held.deadline === undefined, id: held.requestId } : null;
+      },
       // #1844: the window owns cards, so it is the window that closes one
       pushClose: (req) => {
         const win = currentWindow;

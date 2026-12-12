@@ -64,6 +64,39 @@ usual model and effort, as before.
   highest effort without asking you. If you care what a run costs, say which
   model and effort to use when you start it.
 
+### How much a worker may do without asking
+
+A worker starts in **the same permission mode as the session that started
+it**. If your orchestrator is in **auto-edit**, so are its workers; if it is in
+**ask**, they ask you about each change, just as it does.
+
+- If you turned on **Allow all (this session)** for the orchestrator, its
+  workers start with it too. It shows on each worker's mode chip, under its
+  prompt box, and you can take it back there for that worker alone.
+- An orchestrator can start a worker in a **stricter** mode than its own, for
+  example a worker in **plan** that only reads and proposes. It can never
+  start one in a looser mode: Switchboard refuses, starts nothing, and tells
+  the orchestrator which modes it may use. From strictest to loosest the
+  modes are plan, ask, auto-edit, full-auto.
+- A worker started in a stricter mode does not get the orchestrator's
+  **Allow all**.
+- The mode is taken from what the orchestrator is running in at that moment.
+  A mode you have picked on the orchestrator's chip that only applies at its
+  next start does not count until then.
+- If a worker opens a while after it was asked for (a new worktree can take
+  minutes to build), Switchboard checks again at that moment. If you took
+  **Allow all** back from the orchestrator in between, or it is in a stricter
+  mode by then, the worker gets the stricter of the two.
+- An orchestrator in **full-auto** starts **full-auto** workers, up to the
+  limit, without asking you about any of them. Put an orchestrator in
+  full-auto only when you mean that for the whole run.
+- A worker's mode is its own after that. Change it on the worker's chip like
+  in any session; changing the orchestrator's mode later does not change
+  workers already started.
+
+Before you leave a run alone, look at the orchestrator's mode. Workers in
+**ask** or **plan** stop for you, and nobody else can answer them.
+
 ## What you see
 
 - **On a worker's row:** *started by* and the orchestrator's name. Click those
@@ -152,6 +185,16 @@ A worker's approvals and questions come to you, on the worker's own session,
 exactly as for a session you started yourself. The orchestrator can't answer
 them for its workers. The orchestrator's row shows **waiting on you** so you
 can tell which run is held up.
+
+If a worker has been waiting on you for **two minutes**, Switchboard tells the
+orchestrator once, naming the worker and what it is waiting for (which tool
+wants approval, or that it asked a question). The orchestrator still can't
+answer for you, but it now knows the worker is held up rather than busy, and
+it can tell you so or get on with other work. It is told once for each wait,
+not over and over.
+
+An approval nobody answers is declined after five minutes and the worker
+carries on without it. A question waits until you answer.
 
 ## Messages between the orchestrator and its workers
 

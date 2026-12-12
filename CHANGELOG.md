@@ -149,6 +149,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   button removes the ticked ones, with their branches unless you untick that.
   The rest are greyed with the reason they were left alone. Nothing is
   forced, and conversations stay in History.
+- **An orchestrator is told when a worker is waiting on you.** If a session
+  started by another session has had an approval or a question open for two
+  minutes, the session that started it is told once, with the worker's name
+  and what it is waiting for. It still can't answer for you.
+
+### Changed
+
+- **A session started by a session starts in its starter's permission mode.**
+  It used to start in ask whatever the orchestrator was in, so a run left
+  alone stopped at each worker's first change. Now a worker starts in the
+  orchestrator's mode, and with its **Allow all (this session)** if that is
+  on. The orchestrator can ask for a stricter mode for a worker, never a
+  looser one.
 
 ## 0.8.151 — 2026-12-12
 

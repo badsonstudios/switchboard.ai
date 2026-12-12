@@ -107,8 +107,9 @@ its workers at medium too.
    is missing; one fixed place whichever worktree a worker is in). **Never a
    path inside a `.claude` folder** (issue 1824): Claude Code asks before every
    write there whatever the allow rules say, so a worker started with
-   `start_session`, which begins in ask mode, stopped on its first step and
-   lost five minutes to each of those prompts with nobody there to answer.
+   `start_session` (which began in ask mode then; it starts in your mode
+   now) stopped on its first step and lost five minutes to each of those
+   prompts with nobody there to answer.
    The folder is outside the repo, so nothing in it can be committed; clear
    out a finished run's files in the clean-up step.
 7. **Write the orchestration block into `PROGRESS.md`** (top, under the
@@ -252,6 +253,15 @@ What changes, and nothing else does:
   nearest from that list and start again, do not fall back to the `Agent`
   tool for it. The reply says what the session is running on; if it says the
   session did NOT take one, note it in the handoff notes and carry on.
+- **Permission mode:** the worker starts in YOUR mode (issue 1824), with
+  Dan's "Allow all (this session)" if this session has it. The reply says
+  which mode it is in. Pass `mode` only to start a worker in a stricter one
+  (`plan` for a read-only investigation); a looser one is refused. If the
+  reply says the worker is in `ask` or `plan` with no allow-all, it will stop
+  for Dan on its first change: say so to Dan before you end your turn.
+- **A worker waiting on Dan:** after two minutes switchboard tells you once,
+  naming the worker and the tool. You cannot answer it. Tell Dan in one line
+  which worker is waiting and for what, and keep going with the others.
 - **Completion:** the worker's one `report_to_orchestrator` arrives as your
   next prompt. That replaces the task notification. The handoff file is still
   the record; read it, then carry on with "On each worker completion".

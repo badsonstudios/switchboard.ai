@@ -1133,6 +1133,29 @@ describe('renderStart and renderReport (#1800)', () => {
     expect(renderStart(base)).not.toContain('running on');
   });
 
+  it('says which permission mode the session is in, and what that means for waiting (issue 1824)', () => {
+    const base = { state: 'started', name: 'T-12', folder: '/wt/t', session: { id: 'sb-1' }, running: 1, max: 4 };
+    expect(renderStart({ ...base, mode: 'auto-edit' })).toContain('It is in auto-edit mode.');
+    // a mode that stops for the user: the starter is told its worker can wait on nobody
+    expect(renderStart({ ...base, mode: 'ask' })).toContain(
+      "It is in ask mode, so it stops for the user's approval; if nobody is there, each of those waits."
+    );
+    expect(renderStart({ ...base, mode: 'ask', allowAll: true })).toContain(
+      "It is in ask mode with the user's allow-all, as you are, so it does not stop for approvals."
+    );
+    // nothing known about the mode: say nothing, rather than guess one
+    expect(renderStart(base)).not.toContain(' mode');
+    // the session that would not take its task is still in that mode
+    expect(renderStart({ ...base, tasked: false, mode: 'plan' })).toContain('It is in plan mode, so it stops');
+  });
+
+  it('BUILDING and STARTING say which mode it WILL start in (issue 1824)', () => {
+    const building = renderStart({ state: 'building', name: 'T', folder: '/wt/t', branch: 'b', running: 1, max: 4, mode: 'full-auto' });
+    expect(building).toContain('It will start in full-auto mode.');
+    const starting = renderStart({ state: 'starting', name: 'T', folder: '/wt/t', running: 1, max: 4, mode: 'ask', allowAll: true });
+    expect(starting).toContain("It will start in ask mode with the user's allow-all, as you are.");
+  });
+
   it('says LOUDLY when the session would not take what was asked for', () => {
     const out = renderStart({
       state: 'started',
