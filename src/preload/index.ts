@@ -12,6 +12,7 @@ import type {
   PullRequestContext,
   PullRequestOutcome,
   PullRequestRequest,
+  CleanupList,
   RemoveCheck,
   RemoveOutcome,
   RemoveRequest,
@@ -1191,6 +1192,8 @@ const api = {
       ipcRenderer.invoke('projects:removeCheck', id, folder),
     removeWorktree: (req: RemoveRequest): Promise<RemoveOutcome> =>
       ipcRenderer.invoke('projects:removeWorktree', req),
+    /** every worktree but the main folder, checked for the clean-up list (#1666); NULL when git could not be read */
+    cleanupList: (id: string): Promise<CleanupList | null> => ipcRenderer.invoke('projects:cleanupList', id),
   },
   /**
    * The MCP Manager's read half (§5.17, #632).

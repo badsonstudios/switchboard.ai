@@ -20,6 +20,7 @@ import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
 import { bulkRemoveWords, removeEach, removeWorktreeSteps } from './lib/worktree-remove';
+import { CleanupWorktreesDialog, type CleanupRemoval } from './components/CleanupWorktreesDialog';
 import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
 import { applyJob, setJobs } from './lib/worktree-jobs';
@@ -308,6 +309,8 @@ export function App(): React.JSX.Element {
   const [openingProject, setOpeningProject] = useState(false);
   // step 2 (#1506): the new-worktree dialog, project settings, the busy-folder prompt
   const [newWorktreeFor, setNewWorktreeFor] = useState<string | null>(null);
+  /** the project whose Clean up finished worktrees dialog is open (#1666) */
+  const [cleanupFor, setCleanupFor] = useState<string | null>(null);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   // step 3 (#1638): numbers per worktree, and the finish dialog that is open
@@ -3127,6 +3130,33 @@ export function App(): React.JSX.Element {
     if (said) announce(said);
     if (problems) nativeAlert(problems);
   };
+  // Clean up finished worktrees (#1666): the ticked ones one after another,
+  // each through the same steps as Remove worktree, never forced. Only a
+  // worktree with no session open was offered; one that gained a session
+  // since is closed with it by the steps, as Remove worktree would. The lot
+  // is said ONCE at the end, like the bulk closes' removals.
+  const cleanUpWorktrees = async (projectId: string, list: readonly CleanupRemoval[]): Promise<void> => {
+    setCleanupFor(null);
+    let working = false;
+    const keep = new Map(list.map((x) => [pathKey(x.folder), x.keepBranch]));
+    const results = await removeEach(
+      list.map((x) => ({ projectId, folder: x.folder })),
+      ({ folder }) =>
+        removeSteps(projectId, folder, { force: false, keepBranch: keep.get(pathKey(folder)) !== false }, [], () => {
+          if (!working) announce(tr('worktrees.finish.remove.working'));
+          working = true;
+        })
+    );
+    afterFinish();
+    const { said, problems } = bulkRemoveWords(
+      results,
+      tr,
+      (code, detail) => refusalWords(tr, code, detail),
+      'worktrees.cleanup.notRemoved'
+    );
+    if (said) announce(said);
+    if (problems) nativeAlert(problems);
+  };
   // Closing the last session in a worktree (#1728): the grid asks, and reads
   // what Remove worktree… reads (the check, and a dry run that is never
   // forced); a tick runs the same `removeWorktreeNow`, never forced either.
@@ -3221,6 +3251,7 @@ export function App(): React.JSX.Element {
     open: () => setOpeningProject(true),
     newSessionIn: openInFolder,
     newWorktree: (id: string) => setNewWorktreeFor(id),
+    ...(bridge.projects?.cleanupList ? { cleanupWorktrees: (id: string) => setCleanupFor(id) } : {}),
     settings: openProjectSettings,
     ...(editorState?.resolved
       ? {
@@ -3919,6 +3950,19 @@ export function App(): React.JSX.Element {
                 return r ? r.problems : null;
               }}
               onClose={() => setSettingsFor(null)}
+            />
+          ) : null;
+        })()}
+        {(() => {
+          const p = cleanupFor ? projects.find((x) => x.id === cleanupFor) : undefined;
+          return p ? (
+            <CleanupWorktreesDialog
+              key={p.id}
+              projectName={p.name}
+              load={async () => answered(await bridge.projects?.cleanupList?.(p.id)) ?? null}
+              openSessions={(folder) => hereSessions(p.id, folder).length}
+              onConfirm={(list) => void cleanUpWorktrees(p.id, list)}
+              onCancel={() => setCleanupFor(null)}
             />
           ) : null;
         })()}

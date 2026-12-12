@@ -113,7 +113,9 @@ type Translate = (key: string, opts?: Record<string, unknown>) => string;
 export function bulkRemoveWords(
   results: readonly BulkRemoveResult[],
   t: Translate,
-  refusalWords: (code: FinishRefusal, detail?: string) => string
+  refusalWords: (code: FinishRefusal, detail?: string) => string,
+  /** the heading over what did not go; the bulk close's says its sessions were closed */
+  notRemovedKey = 'worktrees.bulkClose.notRemoved'
 ): { said: string | null; problems: string | null } {
   const removed = results.filter((r) => r.outcome.kind === 'removed');
   const kept = removed
@@ -142,6 +144,6 @@ export function bulkRemoveWords(
       return t('worktrees.bulkClose.notRemovedLine', { name: r.name, why });
     });
   const problems =
-    lines.length === 0 ? null : [t('worktrees.bulkClose.notRemoved', { count: lines.length }), ...lines].join('\n');
+    lines.length === 0 ? null : [t(notRemovedKey, { count: lines.length }), ...lines].join('\n');
   return { said, problems };
 }

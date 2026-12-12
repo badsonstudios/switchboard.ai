@@ -429,6 +429,9 @@ export const CHANNEL_CAPABILITIES = {
   'projects:mergeLocal': 'git.write',
   'projects:removeCheck': 'git.read',
   'projects:removeWorktree': 'git.write',
+  // Clean up finished worktrees (#1666): the removal check, for every
+  // worktree of the project at once. It only reads.
+  'projects:cleanupList': 'git.read',
   // The MCP Manager's read half (§5.17, #632). Two channels and one capability:
   // both answer "what MCP servers does this folder's session have", one off the
   // config files and one off the CLI. They are split because they have wildly

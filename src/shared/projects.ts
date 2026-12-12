@@ -216,6 +216,50 @@ export interface RemoveCheck {
   base: string | null;
 }
 
+/**
+ * One worktree as "Clean up finished worktrees" lists it (#1666): what the
+ * Remove worktree dialog reads, for every worktree of the project at once.
+ */
+export interface CleanupWorktree extends RemoveCheck {
+  /** no branch is checked out; `unmerged` then counts the commit it stands on */
+  detached: boolean;
+  /** when the folder itself last changed (ms since 1970), or null when it could not be read */
+  lastTouched: number | null;
+  /** the merged pull request for the branch's tip, when GitHub named one */
+  mergedPrNumber: number | null;
+}
+
+/** A project's worktrees, checked for the clean-up list (`projects:cleanupList`). */
+export interface CleanupList {
+  projectId: string;
+  base: string | null;
+  /** every worktree but the main folder, in git's order */
+  worktrees: CleanupWorktree[];
+}
+
+/**
+ * Is this worktree finished (#1666)? The window decides, because only it
+ * knows which sessions are open.
+ *
+ * FINISHED = no session open in it, nothing uncommitted, and its work is on
+ * the base: a merged pull request for the branch's tip, or no commit the base
+ * lacks. Anything git or GitHub could not say counts as NOT finished: a
+ * worktree is only offered for removal on a positive answer.
+ */
+export type CleanupVerdict =
+  | { finished: true; why: 'merged-pr' | 'on-base' }
+  | { finished: false; why: 'sessions' | 'unreadable' | 'dirty' | 'unmerged' | 'unknown' };
+
+export function cleanupVerdict(w: CleanupWorktree, openSessions: number): CleanupVerdict {
+  if (openSessions > 0) return { finished: false, why: 'sessions' };
+  if (w.dirty === null) return { finished: false, why: 'unreadable' };
+  if (w.dirty.length > 0) return { finished: false, why: 'dirty' };
+  if (w.mergedPr === true) return { finished: true, why: 'merged-pr' };
+  if (w.unmerged === 0) return { finished: true, why: 'on-base' };
+  if (w.unmerged === null) return { finished: false, why: 'unknown' };
+  return { finished: false, why: 'unmerged' };
+}
+
 export interface RemoveRequest {
   projectId: string;
   path: string;

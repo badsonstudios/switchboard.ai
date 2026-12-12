@@ -125,6 +125,7 @@
     "menu": {
       "new": "New worktree…",
       "settings": "Project settings…",
+      "cleanup": "Clean up finished worktrees…",
       "openInEditor": "Open folder in editor"
     },
     "new": {
@@ -283,6 +284,31 @@
       "cancel": "Cancel",
       "close": "Close",
       "closeAndRemove": "Close and remove"
+    },
+    "cleanup": {
+      "title": "Clean up finished worktrees in {project}",
+      "note": "Nothing is forced. Conversations stay in History.",
+      "checking": "Checking each worktree…",
+      "failed": "git could not be read for this project, so nothing is listed.",
+      "none": "This project has no worktrees besides its main folder.",
+      "summary": "{count, plural, =0 {None of the {total} worktrees looks finished.} one {# of {total} looks finished.} other {# of {total} look finished.}}",
+      "row": "{folder} (branch {branch})",
+      "rowDetached": "{folder} (no branch)",
+      "touched": "last changed {when}",
+      "deleteBranches": "Also delete the branches of the worktrees removed",
+      "cancel": "Cancel",
+      "remove": "{count, plural, =0 {Remove worktrees} one {Remove # worktree} other {Remove # worktrees}}",
+      "notRemoved": "{count, plural, one {A worktree was} other {# worktrees were}} not removed:",
+      "why": {
+        "mergedPr": "Its pull request was merged",
+        "mergedPrNumber": "Pull request #{number} was merged",
+        "onBase": "Everything on it is already on {base}",
+        "sessions": "{count, plural, one {A session is open in it} other {# sessions are open in it}}",
+        "dirty": "{count, plural, one {# file is not committed} other {# files are not committed}}",
+        "unmerged": "{count, plural, one {# commit is not on {base}} other {# commits are not on {base}}}",
+        "unreadable": "git could not read what is changed in it",
+        "unknown": "git could not say whether its work is merged"
+      }
     },
     "bulkClose": {
       "title": "Close sessions",

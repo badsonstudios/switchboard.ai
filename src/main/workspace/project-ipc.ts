@@ -577,6 +577,9 @@ function registerWorktreeIpc(
       safe('projects:removeCheck', null, () => fin.removeCheck(id, folder))()
     );
     broker.handle('projects:removeWorktree', (_e, req: unknown) => fin.remove(req as never));
+    broker.handle('projects:cleanupList', (_e, id: unknown) =>
+      safe('projects:cleanupList', null, () => fin.cleanupList(id))()
+    );
   }
 
   /** "Open folder in editor" on a worktree: only a folder git lists for this project. */
