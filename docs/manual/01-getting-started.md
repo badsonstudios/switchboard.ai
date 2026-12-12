@@ -74,8 +74,9 @@ same result, without the folder picker.
   [Troubleshooting](11-troubleshooting.md#which-version-am-i-running)), then
   app-wide switches: task labels, sounds, spoken announcements,
   notifications, where the Sessions list sits, and how the workspace is
-  arranged. (Each session's mode is set under its own prompt box, and every
-  new session starts at **ask**.) Everything you set once and forget — theme, language,
+  arranged. (Each session's mode is set under its own prompt box, and a new
+  session starts at the mode set in **Settings ▸ Sessions**, **ask** unless you
+  change it.) Everything you set once and forget — theme, language,
   quiet hours, phone push — is in the Settings window instead: press
   **`Ctrl+,`**. See [Settings](10-settings.md).
 - **Sessions** (left, or across the top if you prefer) — every session you have

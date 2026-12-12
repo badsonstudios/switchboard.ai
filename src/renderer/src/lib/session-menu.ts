@@ -297,7 +297,8 @@ export interface SessionMenuActions {
   /** the naming dialog every human new session goes through (#1282) */
   askName?: (
     folder: string,
-    place: { into: DockviewApi['groups'][number] | null; groupId?: string }
+    /** `duplicate`: the ⋯ menu's Duplicate, which starts at ask (#1804) */
+    place: { into: DockviewApi['groups'][number] | null; groupId?: string; duplicate?: boolean }
   ) => Promise<void>;
   /**
    * The ONE close question every ✕ asks (#1728): today's plain confirm, or —

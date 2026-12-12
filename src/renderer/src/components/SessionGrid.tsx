@@ -123,7 +123,8 @@ import {
   placeAt,
 } from '../lib/dock-slot';
 import { hasPanel, slotIsLive, stepDown, stepUp } from '../lib/ladder';
-import { DEFAULT_AUTONOMY, isAutonomy, type Autonomy } from '../lib/autonomy';
+import { isAutonomy, type Autonomy } from '../lib/autonomy';
+import { followsNewSessionMode, getNewSessionMode, newSessionModeOf } from '../lib/new-session-mode';
 import { bulkClose } from '../lib/pinning';
 import {
   mayRetire,
@@ -288,6 +289,26 @@ export interface CardParams {
    * hidden card.
    */
   startId?: string;
+  /**
+   * The mode this card's FIRST session starts at (#1804): Settings ▸ Sessions
+   * ▸ New sessions start in, as it stood when the card was made. Stamped by
+   * `addSessionCardTo` on a plain new session only (`followsNewSessionMode`);
+   * absent means ask, which is what every other card has always started at.
+   *
+   * Params, so a card made as a background tab, or relaunched before it ever
+   * started, still starts at the mode chosen when it was made. (A card folded
+   * away and revealed before it started is rebuilt without it and starts at
+   * ask, the safe direction.) Read through `newSessionModeOf`, because the
+   * saved layout is a file a person can edit: full-auto or junk here reads as
+   * ask.
+   *
+   * SPENT ON THE FIRST START that main answers with a session, like
+   * `startId`. From then on main keeps the card's own mode (its record wins
+   * over anything sent), and dropping the stamp means that if that record were
+   * ever lost the card would fall back to ask, as every card did before this
+   * setting, rather than to a more permissive mode the user had since changed.
+   */
+  startMode?: Autonomy;
   /**
    * This card's dispatch briefing EXPIRED before it started (#1378), as main
    * reported it. Written into the params the moment main says so, because main
@@ -1007,6 +1028,8 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
               void actions?.askName?.(folder, {
                 into: group,
                 ...(rec?.groupId ? { groupId: rec.groupId } : {}),
+                // starts at ask, not at Settings' new-session mode (#1804)
+                duplicate: true,
               })
           : undefined,
         // exactly the ⋯ menu's Fork, offered exactly when it offers it
@@ -1952,12 +1975,13 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     const wanted = visible || !!props.params?.startId;
     if (!wanted || live || ended || suspended || spawning.current || !cardId || !folder) return;
     spawning.current = true;
-    // A NEW card starts at ask (#1434). Main keeps a card's own autonomy across
-    // resumes and a dispatched session's template autonomy (`prior ?? template
-    // ?? this`), so this is only ever the brand-new card's answer. It used to be
-    // the title-bar chip's stored choice; that chip is gone, and the `autonomy`
-    // key it wrote to the ui blob is deliberately not read.
-    const autonomy = DEFAULT_AUTONOMY;
+    // A NEW card starts at the mode Settings ▸ Sessions chose when it was made
+    // (#1804), stamped into its params; every other card at ask. Main keeps a
+    // card's own autonomy across resumes and a dispatched session's template
+    // autonomy (`prior ?? template ?? this`), so this is only ever the
+    // brand-new card's answer. The `autonomy` key the removed title-bar chip
+    // wrote to the ui blob (#1434) is deliberately not read.
+    const autonomy = newSessionModeOf(props.params?.startMode);
     // A start that did not happen, from either of the two ways to learn that
     // (#347). `sessions:create` used to REJECT for everything — bad input, a
     // folder that is gone, a spawn that failed — and this effect's `.catch` was
@@ -2104,6 +2128,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         // Unconditional: a retry that succeeds comes through this branch, and
         // `clearCardNotStarted` is a no-op for a card that was never marked.
         if (cardId) sessionStore.clearCardNotStarted(cardId);
+        // the new-session mode is spent: main holds the card's own mode now
+        // (#1804, see `CardParams.startMode`). Only on a start that happened,
+        // so Try again after a failed one still starts at the chosen mode.
+        if (props.params?.startMode) props.api.updateParameters({ startMode: undefined });
         if (cardId) sessionStore.mapLiveToCard(record.id, cardId);
         setLive({
           id: record.id,
@@ -4744,12 +4772,14 @@ function folderTitle(folder: string): string {
  * A new session waiting to be named (#1282): where it will run, what the field
  * starts with, and where its card goes once it has a name.
  */
-interface NamingAsk {
+export interface NamingAsk {
   folder: string;
   /** main's suggestion — the name it would get with no edits */
   initial: string;
   into: DockviewApi['groups'][number] | null;
   groupId?: string;
+  /** the ⋯ menu's Duplicate (#1804): starts at ask, as it did before the setting */
+  duplicate?: boolean;
 }
 
 /**
@@ -4781,16 +4811,20 @@ const checkNewSessionTitle = async (name: string): Promise<string | null> =>
  * before naming existed: no title passed, so it is the folder's name and main
  * de-dups it, byte for byte the old start.
  */
-async function beginNaming(
+export async function beginNaming(
   api: DockviewApi | null,
   folder: string,
-  place: { into: DockviewApi['groups'][number] | null; groupId?: string },
+  place: { into: DockviewApi['groups'][number] | null; groupId?: string; duplicate?: boolean },
   show: (ask: NamingAsk) => void
 ): Promise<void> {
   const base = folderTitle(folder);
   const suggested = await suggestNewSessionTitle(base);
   if (suggested && !suggested.ask) {
-    await addSessionCardTo(api, folder, { into: place.into, groupId: place.groupId });
+    await addSessionCardTo(api, folder, {
+      into: place.into,
+      groupId: place.groupId,
+      ...(place.duplicate ? { duplicate: true } : {}),
+    });
     return;
   }
   show({
@@ -4798,6 +4832,7 @@ async function beginNaming(
     initial: suggested?.title ?? base,
     into: place.into,
     ...(place.groupId === undefined ? {} : { groupId: place.groupId }),
+    ...(place.duplicate ? { duplicate: true } : {}),
   });
 }
 
@@ -4826,13 +4861,18 @@ function inDocument(doc: Document | null, dialog: React.JSX.Element): React.Reac
 }
 
 /** The card a NAMED new session gets — the name exactly as the user OK'd it. */
-function addNamedSessionCard(
+export function addNamedSessionCard(
   api: DockviewApi | null,
   ask: NamingAsk,
   name: string,
   onError: (message: string) => void
 ): void {
-  addSessionCardTo(api, ask.folder, { into: ask.into, groupId: ask.groupId, title: name }).catch((e) =>
+  addSessionCardTo(api, ask.folder, {
+    into: ask.into,
+    groupId: ask.groupId,
+    title: name,
+    ...(ask.duplicate ? { duplicate: true } : {}),
+  }).catch((e) =>
     // fail-open, and visible: a card that could not be added says why
     onError(errorText(e))
   );
@@ -4853,7 +4893,7 @@ function addNamedSessionCard(
  * difference is that this destination was NAMED, not guessed from whichever
  * group dockview happened to have activated.
  */
-async function addSessionCardTo(
+export async function addSessionCardTo(
   api: DockviewApi | null,
   folder: string,
   opts: {
@@ -4874,6 +4914,12 @@ async function addSessionCardTo(
     /** another session asked for this card (#1800) — see `CardParams.startId` */
     startId?: string;
     /**
+     * The ⋯ menu's Duplicate (#1804). It starts at ask whatever Settings ▸
+     * Sessions says, which is what it did before that setting existed; the
+     * issue kept Duplicate and Fork out of the setting's reach.
+     */
+    duplicate?: boolean;
+    /**
      * Override the card's title.
      *
      * The default is the folder's basename, which is right for every ordinary
@@ -4888,6 +4934,11 @@ async function addSessionCardTo(
   const { groupId, into, resumeConversationId, filedUnder, forkFrom, dispatchId, dispatchedAs, startId } = opts;
   const title = opts.title ?? folderTitle(folder);
   const cardId = crypto.randomUUID();
+  // Settings ▸ Sessions ▸ New sessions start in (#1804), read once, here, for
+  // a plain new session only: every human "new session" gesture ends in this
+  // function, and the cards that must not follow it are the ones made with
+  // one of the options `followsNewSessionMode` names.
+  const startMode = followsNewSessionMode(opts) ? getNewSessionMode() : undefined;
   // A persistent-group member clusters with its siblings (E12-02): reuse the
   // dockview group already holding another member, when one is in the grid.
   let sibling: DockviewApi['groups'][number] | undefined;
@@ -4941,6 +4992,7 @@ async function addSessionCardTo(
       dispatchId,
       dispatchedAs,
       ...(startId ? { startId } : {}),
+      ...(startMode ? { startMode } : {}),
     } satisfies CardParams,
     // A session another session started (#1800) arrives as a tab BEHIND what
     // the pane is showing: nobody asked to look at it, and four workers
@@ -7715,7 +7767,7 @@ export function SessionGrid(props: {
   const askName = useCallback(
     (
       folder: string,
-      place: { into: DockviewApi['groups'][number] | null; groupId?: string }
+      place: { into: DockviewApi['groups'][number] | null; groupId?: string; duplicate?: boolean }
     ): Promise<void> => beginNaming(apiRef.current, folder, place, setNaming),
     []
   );
@@ -7744,7 +7796,9 @@ export function SessionGrid(props: {
   }, [askNameInto]);
   // A folder that is ALREADY known - dropped on the window, or picked from a
   // group's (+) - still gets its name asked (#1282): both are a person starting
-  // a session. The seed seam and every non-human start use `addSessionCard`.
+  // a session. The seed seam and every non-human start use `addSessionCard`
+  // (which is stamped with Settings' new-session mode like any plain start,
+  // #1804; today only the seed seam calls it).
   const newSessionInFolder = useCallback(
     async (folder: string, groupId?: string): Promise<void> => {
       setError(null); // a retry starts clean, as above

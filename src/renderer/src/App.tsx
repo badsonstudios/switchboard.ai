@@ -111,6 +111,7 @@ import { needCount } from './lib/rail-view';
 import { initGroupStyle } from './lib/group-style';
 import { initNoteColours } from './lib/note-colours';
 import { initQuickPhrases } from './lib/quick-phrases';
+import { initNewSessionMode } from './lib/new-session-mode';
 import {
   CONTEXT_METER_KEY,
   DEFAULT_CONTEXT_METER_FORM,
@@ -816,6 +817,7 @@ export function App(): React.JSX.Element {
       initBusyFolder(); // what a plain session in a busy checkout does (#1506)
       initNoteColours(); // the notes' picked colours (#1601)
       initQuickPhrases(); // the composer's one-click phrases (#1712)
+      initNewSessionMode(); // the mode a brand-new session starts at (#1804)
       initAppBadge(); // the count on the app icon (#1605)
       void refreshEditor(); // is there an editor to open folders in (#1608)
       setContextMeter(contextMeterFormOf(uiGet<unknown>(CONTEXT_METER_KEY, undefined)));

@@ -2854,8 +2854,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       };
 
       // an existing card keeps its autonomy across resumes; a brand-new card
-      // uses whatever the titlebar chip sent (so the chip only affects NEW
-      // sessions, never silently changes a running one).
+      // uses whatever the renderer sent, which is Settings ▸ Sessions ▸ New
+      // sessions start in for a plain new card and ask for every other (#1804;
+      // it was the title-bar chip's choice until #1434). So the setting only
+      // affects NEW sessions and never silently changes a running one.
       //
       // VALIDATED like `setAutonomy` (#691, §5.29): the shared guard, so the
       // vocabulary cannot drift. But reject the VALUE, not the spawn — this
@@ -2871,13 +2873,14 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           autonomy: String(opts.autonomy),
         });
       }
-      // A DISPATCH BEATS THE TITLEBAR CHIP (P2-E13-03), and loses to the card's own
-      // stored value for the reason above it: the chip describes what the USER's
+      // A DISPATCH BEATS WHAT THE RENDERER SENT (P2-E13-03; that was the title-bar
+      // chip then, it is the new-session setting now), and loses to the card's own
+      // stored value for the reason above it: the setting describes what the USER's
       // next session should be, and a dispatched session is not the user's next
       // session — it is a role, and #946 chose that role's autonomy deliberately
       // ("the quiet end of the range", because nobody is watching). Dispatching a
-      // Code Reviewer while the chip says `full-auto` must not produce a full-auto
-      // reviewer.
+      // Code Reviewer while new sessions start in `auto-edit` must not produce an
+      // auto-edit reviewer.
       //
       // `prior` still wins, so a dispatched card that crashes and restarts keeps
       // the autonomy it was running at rather than being re-derived from a template

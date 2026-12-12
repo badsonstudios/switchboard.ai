@@ -371,6 +371,17 @@ export function buildCommands(deps: CommandDeps): Command[] {
       run: () => deps.openSettings('appearance'),
     },
     {
+      // Settings ▸ Sessions ▸ New sessions start in (#1804). Found by typing
+      // "new sessions start in" (or "mode"); it is the first thing on the
+      // Sessions tab, so the tab's top is the setting. Under SESSION: it is
+      // about how a session begins.
+      id: 'session.newSessionMode',
+      titleKey: 'commands.newSessionMode',
+      categoryKey: CATEGORY_SESSION,
+      scope: 'app',
+      run: () => deps.openSettings('sessions'),
+    },
+    {
       // The MCP Manager (§5.17, #632). Under SESSION and not Attention: it
       // answers "what can THIS session do", which is the Capability
       // Inspector's question (§5.19) rather than "how does a session reach me".

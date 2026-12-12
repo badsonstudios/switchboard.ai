@@ -238,6 +238,8 @@ function harness(
     forkSession?: boolean;
     forkSessionId?: string;
     transport?: string;
+    /** the mode the session is started at (#1804) */
+    autonomy?: string;
   }> = [];
   const upserted: PersistedSession[] = [];
   /** what the module asked the app to SAY about a card's history (#539) */
@@ -518,6 +520,7 @@ function harness(
           forkSession?: boolean;
           forkSessionId?: string;
           transport?: string;
+          autonomy?: string;
         }
       ) => {
         if (opts.throwOnSpawn) throw new Error('spawn exploded');
@@ -533,6 +536,7 @@ function harness(
           forkSession: o?.forkSession,
           forkSessionId: o?.forkSessionId,
           transport: o?.transport,
+          ...(o?.autonomy ? { autonomy: o.autonomy } : {}),
         });
         const id = spawnIds.shift() ?? record.id;
         knownIds.add(id);
@@ -4933,6 +4937,26 @@ describe('a refused sessions call answers null and says why — it never throws 
         'sessions:create sent an unknown autonomy; ignoring it',
         expect.anything()
       );
+    });
+
+    // #1804: Settings ▸ Sessions ▸ New sessions start in. The renderer sends
+    // the setting's mode for a brand-new card; main starts the session at it,
+    // which the provider turns into `--permission-mode` (`claude.test.ts`).
+    it.each(['plan', 'auto-edit'] as const)('a brand-new card sent %s is started at it (#1804)', (mode) => {
+      const h = harness(undefined, dir);
+      h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x', autonomy: mode });
+      expect(h.created[0]?.autonomy).toBe(mode);
+      expect(h.upserted[0]?.autonomy).toBe(mode);
+    });
+
+    // ...and a RESTORED card keeps its own mode whatever the setting says now:
+    // the card's record wins over what the renderer sends (`prior ?? template
+    // ?? sent`), so a restart never moves a session onto the setting's mode.
+    it('a restored card starts at its own mode, not the one the renderer sends (#1804)', () => {
+      const h = harness(undefined, dir, { prior: priorCard({ folder: dir, autonomy: 'ask' }) });
+      h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x', autonomy: 'auto-edit' });
+      expect(h.created[0]?.autonomy).toBe('ask');
+      expect(h.upserted.at(-1)?.autonomy).toBe('ask');
     });
 
     // THE REACHABLE ONE. Nothing has to go wrong for a user to arrive here: a

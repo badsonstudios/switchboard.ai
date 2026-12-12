@@ -213,7 +213,9 @@ describe('a session tab\'s menu (issue 1281)', () => {
     const { group } = await mount({ id: 'session-c1', params: SESSION });
     await rightClick(dvTab.querySelector<HTMLElement>('.identity-tab')!);
     await choose(i18next.t('tabMenu.duplicate'));
-    expect(actions.askName).toHaveBeenCalledWith(FOLDER, { into: group, groupId: 'g1' });
+    // ...marked as a Duplicate, which starts at ask whatever Settings ▸
+    // Sessions ▸ New sessions start in says, as it did before that setting (#1804)
+    expect(actions.askName).toHaveBeenCalledWith(FOLDER, { into: group, groupId: 'g1', duplicate: true });
   });
 
   it('offers no Fork while the card has no conversation to fork from', async () => {

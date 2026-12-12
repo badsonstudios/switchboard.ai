@@ -36,7 +36,7 @@ It is organised in **seven tabs** along the top:
 | **General** | Language, automatic update checks and beta releases, AI status-page checks |
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, the voice that reads announcements out, quiet hours, phone push & webhooks |
-| **Sessions** | What happens to a finished dispatched session, the [quick phrases](#quick-phrases) under the prompt box, and how many sessions a session may [start](#sessions-started-by-sessions) |
+| **Sessions** | The mode [new sessions start in](#new-sessions-start-in), what happens to a finished dispatched session, the [quick phrases](#quick-phrases) under the prompt box, and how many sessions a session may [start](#sessions-started-by-sessions) |
 | **Diagnostics** | Detailed performance capture, and the file it writes — see [When it feels slow](19-performance.md) |
 | **Advanced** | Fork sessions (experimental), and which screen switchboard's own automated tests use — see [Testing](#testing-which-screen-the-automated-tests-use) |
 
@@ -56,7 +56,7 @@ another tab is lost when you switch: a half-typed push key is still there when
 you come back.
 
 Muscle memory still works: **`Ctrl+Shift+P` → *quiet hours*** (or *phone push*,
-or *task label size*) opens Settings on the right tab.
+or *task label size*, or *new sessions start in*) opens Settings on the right tab.
 
 ## The chips that stayed in the title bar
 
@@ -283,6 +283,31 @@ session; there is no Save button.
 Whichever you choose, it is plain grey below 60%, blue from 60% and red from
 80%.
 
+## New sessions start in
+
+**Settings ▸ Sessions ▸ New sessions start in** picks the mode a brand-new
+session begins at: **ask** (the default), **plan** or **auto-edit**. Each
+choice is described in the same words as the mode list on a session's chip
+(see [Autonomy modes](04-approvals-and-autonomy.md#autonomy-modes)). The
+quickest way here is **`Ctrl+Shift+P` → *new sessions start in***.
+
+- **It only decides where a new session begins.** After that, the 🛡 chip
+  under the session's prompt box is still the one place to change its mode,
+  and changing this setting never moves a session that is already open.
+- **What counts as a new session:** **+ session**, `Ctrl+N`, dropping a
+  folder on the window, a group's **⊕**, a worktree's **⊕**, **Create &
+  start** in the new-worktree dialog, and the "folder already in use" dialog.
+- **What keeps its own mode:** sessions restored when switchboard starts, or
+  restarted, keep the mode they had. A [dispatched](20-dispatch.md) session
+  starts at its role's mode. **Duplicate**, **Fork**, a conversation reopened
+  from history, and a session another session
+  [started](#sessions-started-by-sessions) start at **ask**, as they always have.
+- **full-auto is not on the list**, on purpose. One setting would take every
+  approval away from every new session in every folder, including ones you
+  open months from now. You can still switch one session to full-auto from its
+  own chip, with that session in front of you.
+- It is one setting for the whole app, and it is remembered when you restart.
+
 ## Quick phrases
 
 **Settings ▸ Sessions ▸ Quick phrases** is the list behind the **Phrases**
@@ -407,8 +432,8 @@ setting** (on unless you turn it off), **task label size**, group style, where
 notes sit, what a session may do when it needs you (global
 and per session), layout, groups, sessions, each session's note, per-session
 detail level, and window position all persist across restarts, stored on your
-machine. (There is no mode setting for new sessions any more: every new session
-starts at **ask**. See [Approvals & autonomy](04-approvals-and-autonomy.md#autonomy-modes).)
+machine. So is the mode [new sessions start in](#new-sessions-start-in)
+(**ask** unless you change it).
 
 **A crash cannot wipe it.** Each save is written all the way to the disk before
 it replaces the last one, and the save before it is kept as a backup. If the

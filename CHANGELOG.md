@@ -150,6 +150,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   told which names it can use. Say nothing and a started session runs on your
   usual model and effort, as before. Worth knowing: an orchestrator can pick
   your most capable model at the highest effort without asking you.
+- **Choose the mode new sessions start in.** **Settings ▸ Sessions ▸ New
+  sessions start in** offers ask (the default), plan and auto-edit, and every
+  new session you start (**+ session**, `Ctrl+N`, a dropped folder, a group's
+  or a worktree's **⊕**, **Create & start**, the "folder already in use"
+  dialog) begins there. It only decides
+  where a session begins: the chip under its prompt box still changes it after
+  that. Sessions restored when the app starts keep their own mode, dispatched
+  sessions keep their role's, and Duplicate, Fork and sessions started by
+  another session still begin at ask. full-auto is not offered here, because
+  it would take every approval away from every new session; switch one session
+  to it from its own chip instead. `Ctrl+Shift+P` → *new sessions start in*
+  goes straight to it.
 
 ### Fixed
 

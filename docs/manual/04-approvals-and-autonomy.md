@@ -464,10 +464,17 @@ picking, and nothing changes until you pick.
 round to the one you wanted.)*
 
 **There is one mode control, and it belongs to each session.** A new session
-starts at **ask**. A session started by [dispatch](20-dispatch.md) starts at the
-mode its role sets. From then on, each session keeps whatever you set on its
-chip. *(Earlier versions also had a shield chip in the title bar that set the
-mode for new sessions. Having two controls was confusing, so it's gone.)*
+starts at the mode set in
+[**Settings ▸ Sessions ▸ New sessions start in**](10-settings.md#new-sessions-start-in),
+**ask** unless you change it (it offers ask, plan and auto-edit; full-auto is
+left off on purpose). That setting only decides where a new session begins and
+never shows on one. A session started by [dispatch](20-dispatch.md) starts at
+the mode its role sets, and **Duplicate**, **Fork**, a conversation reopened
+from history and a session another session started begin at **ask**. A
+session restored when switchboard starts, or restarted, keeps the mode it had. From then on, each session keeps whatever
+you set on its chip. *(Earlier versions also had a shield chip in the title bar
+that set the mode for new sessions. Having two controls was confusing, so it's
+gone.)*
 
 | Mode | What runs without asking you | What still stops for you |
 |---|---|---|
