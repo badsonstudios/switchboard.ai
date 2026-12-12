@@ -151,6 +151,8 @@ export function startedStateOf(link: StartedBy, status: string | undefined, live
 export type CloseBlock =
   /** a question or an approval is waiting on the user */
   | 'waiting'
+  /** it is in the middle of a turn, report or no report */
+  | 'working'
   /** it is running and has not reported */
   | 'running';
 
@@ -159,10 +161,14 @@ export type CloseBlock =
  * row's "Close finished workers", and `close_session`)? Only once it has
  * REPORTED or ENDED, and never while a question or an approval waits on the
  * user, report or no report: closing would throw the user's question away.
+ * Nor in the middle of a turn: a worker that reported and was then given
+ * more to do (by the user, or by its starter) is working, and closing it
+ * would cut that off with nobody asked.
  * The one rule both sides read. Arguments as `startedStateOf`.
  */
 export function closeBlockOf(link: StartedBy, status: string | undefined, live: boolean): CloseBlock | null {
   if (live && (status === 'needs-input' || status === 'needs-permission')) return 'waiting';
+  if (live && (status === 'working' || status === 'starting')) return 'working';
   const state = startedStateOf(link, status, live);
   return state === 'working' || state === 'waiting' || state === 'idle' ? 'running' : null;
 }
@@ -193,8 +199,11 @@ export type WorktreeKept =
 export interface CloseCardResult {
   requestId: string;
   closed: boolean;
-  /** why it was not closed: the card is not in the window, or the user pinned it */
-  notClosed?: 'gone' | 'pinned';
+  /**
+   * Why it was not closed: the card is not in the window, the user pinned it,
+   * or by the time the window looked it was working or waiting on the user.
+   */
+  notClosed?: 'gone' | 'pinned' | 'busy';
   /**
    * Only when removal was asked for and the card was closed. `pending`: the
    * card is closed and the removal has started (it waits for the process to
@@ -213,7 +222,7 @@ export function closeCardResultOf(raw: unknown): CloseCardResult | undefined {
   const r = raw as Record<string, unknown>;
   if (typeof r.requestId !== 'string' || typeof r.closed !== 'boolean') return undefined;
   const out: CloseCardResult = { requestId: r.requestId, closed: r.closed };
-  if (r.notClosed === 'gone' || r.notClosed === 'pinned') out.notClosed = r.notClosed;
+  if (r.notClosed === 'gone' || r.notClosed === 'pinned' || r.notClosed === 'busy') out.notClosed = r.notClosed;
   const w = r.worktree as Record<string, unknown> | undefined;
   if (w && typeof w === 'object') {
     if (w.pending === true && typeof w.folder === 'string') out.worktree = { pending: true, folder: w.folder.slice(0, 1000) };

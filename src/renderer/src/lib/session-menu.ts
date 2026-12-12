@@ -49,6 +49,11 @@ export interface SessionMenuFacts {
   finished: boolean;
   /** drawn in a project (#1637): its project places it, so no group moves */
   inProject?: boolean;
+  /**
+   * The popped-out window the menu is drawn in, when it is one (#1844): a
+   * question the menu leads to is asked there, not behind it in the main one.
+   */
+  view?: Window;
 }
 
 /** what running each shared item means in the place the menu was opened */
@@ -139,7 +144,8 @@ export function sessionMenuItems(
   // #1844: the sessions THIS one started that have reported or ended. Counted
   // when the menu opens; the item is absent for a session with none (every
   // ordinary session), for the reason "Mark as seen" is.
-  const finishedWorkers = canCloseFinishedWorkers() ? finishedWorkerIds(s.id).length : 0;
+  // Pinned ones are not counted: they are kept, so the number is what closes.
+  const finishedWorkers = canCloseFinishedWorkers() ? finishedWorkerIds(s.id, true).length : 0;
   return [
     { id: 'diff', label: t('rail.menuDiff'), can: true, run: run.diff },
     // #1608: needs only the card, so it is the same item in every list and
@@ -159,7 +165,7 @@ export function sessionMenuItems(
             label: t('started.closeFinished', { count: finishedWorkers }),
             can: true,
             title: t('started.closeFinishedHint'),
-            run: () => closeFinishedWorkers(s.id),
+            run: () => closeFinishedWorkers(s.id, f.view),
           },
         ]
       : []),

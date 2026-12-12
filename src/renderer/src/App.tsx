@@ -24,7 +24,7 @@ import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
 import { applyJob, setJobs } from './lib/worktree-jobs';
 import { initWorkers, setWorkers } from './lib/session-workers';
-import { initStarted, setFinishedCloser, setStartedBy } from './lib/started-sessions';
+import { initStarted, setFinishedCloser, setStartedBy, startedCloseBlock } from './lib/started-sessions';
 import { closeStartedCard, type StartedCloseDeps } from './lib/started-close';
 import { bulkClose } from './lib/pinning';
 import { getBusyFolder, initBusyFolder, liveInCheckout, recommendWorktree, setBusyFolder } from './lib/busy-folder';
@@ -1880,7 +1880,7 @@ export function App(): React.JSX.Element {
   // window is below the removal path, so it is read through a ref.
   const startedClose = React.useRef<Omit<StartedCloseDeps, 'answer'> | null>(null);
   useEffect(() => {
-    setFinishedCloser((starterCard) => grid.current?.closeFinishedWorkers(starterCard));
+    setFinishedCloser((starterCard, inWindow) => grid.current?.closeFinishedWorkers(starterCard, inWindow));
     return () => setFinishedCloser(null);
   }, []);
   useEffect(() => {
@@ -3140,10 +3140,30 @@ export function App(): React.JSX.Element {
     sessions: () => sessionStore.getState().sessions,
     projects: () => sessionStore.getState().projects,
     pinned: (cardId) => bulkClose([cardId], sessionStore.getPins()).doomed.length === 0,
-    retire: (cardId) => grid.current?.retireCards([cardId]),
+    busy: (cardId) => startedCloseBlock(cardId) !== null,
+    retire: (cardId) => {
+      if (!grid.current) return false;
+      grid.current.retireCards([cardId]);
+      return true;
+    },
     load: closeWorktree ? (projectId, folder) => closeWorktree.load(projectId, folder, () => true) : null,
+    // The dialogs' steps, with ONE difference: nobody was asked about any
+    // other session, so this removal closes none. One that turns up in the
+    // worktree meanwhile keeps the folder (the steps wait, then give up).
     remove: (projectId, folder, closed) =>
-      removeSteps(projectId, folder, { force: false, keepBranch: true }, closed).finally(() => afterFinish()),
+      removeWorktreeSteps(
+        {
+          removeWorktree: async (req) => answered(await bridge.projects?.removeWorktree?.(req)) ?? null,
+          sessionsHere: () => hereSessions(projectId, folder),
+          allSessions: () => sessionStore.getState().sessions,
+          retireCards: () => undefined,
+          wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+        },
+        projectId,
+        folder,
+        { force: false, keepBranch: true },
+        closed
+      ).finally(() => afterFinish()),
   };
 
   // Projects (E42, #1637). Every edit re-reads the list either way, so a

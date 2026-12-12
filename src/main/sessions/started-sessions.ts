@@ -307,6 +307,8 @@ export type BusStarts = Pick<StartedSessions, 'start' | 'report' | 'close'>;
 /** A close the window has been asked for. */
 interface PendingClose {
   byCard: string;
+  /** the card being closed */
+  cardId: string;
   name: string;
   at: number;
   /** the `close` call still waiting; null once it has been answered */
@@ -915,7 +917,13 @@ export class StartedSessions {
    * bus token. WHEN: only once the session has reported or ended
    * (`closeBlockOf`, the rule the row's own action reads). WHAT: the card
    * goes exactly as the tab's close does it (the conversation stays in
-   * History); the window does it, since the window owns cards.
+   * History); the window does it, since the window owns cards. The window
+   * reads the rule again before it acts, and adds the one fact it alone has:
+   * a card the user pinned is kept.
+   *
+   * NOT GATED ON THE SETTING, unlike `owns`: with "sessions started by
+   * sessions" at 0 nothing new can be started, but tidying up what already
+   * exists starts nothing, and refusing it would leave the cards for the user.
    */
   async close(callerId: string, ref: unknown, args: Record<string, unknown> = {}): Promise<QueryResult<CloseReceipt>> {
     try {
@@ -989,6 +997,14 @@ export class StartedSessions {
           'never closed for you. The user answers it, or closes it themselves',
       };
     }
+    if (block === 'working') {
+      return {
+        ok: false,
+        reason:
+          `"${target.name}" is in the middle of a turn, and a session that is working is never closed for you. ` +
+          'Wait until it has stopped, then ask again',
+      };
+    }
     if (block === 'running') {
       return {
         ok: false,
@@ -1000,12 +1016,17 @@ export class StartedSessions {
     if (!this.deps.pushClose) return { ok: false, reason: 'closing a session is not available here' };
 
     this.sweepCloses();
+    // a card stays in the store until the window reports it gone, so a second
+    // call for it would pass every check above and close it twice
+    if ([...this.closing.values()].some((c) => c.cardId === target.cardId)) {
+      return { ok: false, reason: `"${target.name}" is already being closed. Do not ask again` };
+    }
     const requestId = crypto.randomUUID();
     // closing ends its process: that exit is not news for the session that asked for it
     const wasTold = this.toldEnded.has(target.cardId);
     this.toldEnded.add(target.cardId);
     const answer = await new Promise<CloseCardResult | null | 'no-window'>((resolve) => {
-      const entry: PendingClose = { byCard, name: target.name, at: this.now(), settle: null };
+      const entry: PendingClose = { byCard, cardId: target.cardId, name: target.name, at: this.now(), settle: null };
       const settle = (r: CloseCardResult | null | 'no-window'): void => {
         if (!entry.settle) return;
         entry.settle = null;
@@ -1044,7 +1065,10 @@ export class StartedSessions {
         reason:
           answer.notClosed === 'pinned'
             ? `the user has pinned "${target.name}", and a pinned session is kept. It was not closed`
-            : `"${target.name}" is no longer open in the window, so there was nothing to close`,
+            : answer.notClosed === 'busy'
+              ? `"${target.name}" started working again, or now has something waiting for the user, so it was ` +
+                'not closed. Look at it with list_sessions before asking again'
+              : `"${target.name}" is no longer open in the window, so there was nothing to close`,
       };
     }
     this.clearIdle(target.cardId);

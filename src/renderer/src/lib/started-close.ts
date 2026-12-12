@@ -4,6 +4,17 @@
 // owns cards, so the window closes it, and it owns the one thing main cannot
 // know: whether the user pinned it. Pinned means kept.
 //
+// DECIDED AND DONE IN ONE TICK. Time passed between main's decision and this
+// call, so the window looks again (pinned? working, or asking the user, by
+// now?) and closes the card with nothing awaited in between: a worker the
+// user restarted or pinned a moment ago is not closed on a stale answer.
+// Main hears "closed" at once; the worktree's reads and removal come after.
+//
+// THIS REMOVAL CLOSES NO OTHER SESSION. The dialogs' removal closes whatever
+// works in the worktree, because the user was shown them. Nobody was asked
+// here, so `remove` is given steps that close nothing: a session that turns
+// up in the worktree meanwhile keeps it.
+//
 // THE WORKTREE goes through the path every other close uses, and nothing new:
 // `closeWorktreeOffer` decides whether the close leaves a worktree empty (the
 // rule behind the close question), `removeBlock` reads the same two answers
@@ -21,11 +32,13 @@ export interface StartedCloseDeps {
   sessions: () => readonly RailSession[];
   projects: () => readonly RailProject[];
   pinned: (cardId: string) => boolean;
-  /** close the card without asking (the grid's `retireCards`) */
-  retire: (cardId: string) => void;
+  /** by now it is working, or has something waiting on the user (`closeBlockOf`, read again) */
+  busy: (cardId: string) => boolean;
+  /** close the card without asking (the grid's `retireCards`); FALSE when there is no grid to do it */
+  retire: (cardId: string) => boolean;
   /** what the close question reads about a worktree; null when no removal path exists */
   load: ((projectId: string, folder: string) => Promise<{ check: RemoveCheck | null; dry: RemoveOutcome | null }>) | null;
-  /** App's removal steps, never forced, the branch kept; `closed` is waited for, not closed again */
+  /** the removal steps, never forced, the branch kept, closing NO session; `closed` is waited for */
   remove: (projectId: string, folder: string, closed: readonly string[]) => Promise<RemoveStepsOutcome>;
   /** an answer for main; called once, or twice when a removal is under way */
   answer: (r: CloseCardResult) => void;
@@ -47,16 +60,23 @@ export async function closeStartedCard(deps: StartedCloseDeps, req: CloseCardReq
     const sessions = deps.sessions();
     if (!sessions.some((s) => s.id === cardId)) return deps.answer({ requestId, closed: false, notClosed: 'gone' });
     if (deps.pinned(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'pinned' });
+    if (deps.busy(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'busy' });
 
     // read BEFORE the close, as the close question does: afterwards the card
     // is no longer in the list to say which worktree it worked in
+    const me = sessions.find((s) => s.id === cardId);
     const offer = req.removeWorktree ? closeWorktreeOffer(cardId, sessions, deps.projects()) : null;
-    const facts = offer && deps.load ? await deps.load(offer.projectId, offer.folder).catch(() => null) : null;
 
-    deps.retire(cardId);
+    if (!deps.retire(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'gone' });
     closed = true;
     if (!req.removeWorktree) return deps.answer({ requestId, closed: true });
-    if (!offer) return deps.answer(kept(requestId, 'not-offered'));
+    if (!offer || !deps.load) return deps.answer(kept(requestId, 'not-offered'));
+
+    // the card is closed and main is told so now; reading the worktree and
+    // removing it (it waits for the process to let go, then deletes a
+    // folder) can take longer than the asking session's tool call waits
+    deps.answer({ requestId, closed: true, worktree: { pending: true, folder: offer.folder } });
+    const facts = await deps.load(offer.projectId, offer.folder).catch(() => null);
     if (!facts) return deps.answer(kept(requestId, 'failed'));
     const block = removeBlock(facts.check, facts.dry);
     if (block) {
@@ -68,14 +88,10 @@ export async function closeStartedCard(deps: StartedCloseDeps, req: CloseCardReq
     // a session started in that worktree while the facts were read keeps it
     // (asked of who is open NOW, plus the closed card itself, which the rule
     // needs in the list to say which worktree is meant)
-    const me = sessions.find((s) => s.id === cardId);
     const now = deps.sessions().filter((s) => s.id !== cardId);
     const still = me ? closeWorktreeOffer(cardId, [...now, me], deps.projects()) : null;
     if (!still || pathKey(still.folder) !== pathKey(offer.folder)) return deps.answer(kept(requestId, 'not-offered'));
 
-    // the removal waits for the process to let go and then deletes a folder:
-    // main is told the card is closed now, and how the removal ended after
-    deps.answer({ requestId, closed: true, worktree: { pending: true, folder: offer.folder } });
     const r = await deps.remove(offer.projectId, offer.folder, [cardId]).catch((): RemoveStepsOutcome => ({ kind: 'failed' }));
     if (r.kind === 'removed') return deps.answer({ requestId, closed: true, worktree: { removed: true, folder: offer.folder } });
     if (r.kind === 'refused') return deps.answer(kept(requestId, r.code === 'dirty' ? 'dirty' : 'refused', refusedDetail(r.code, r.detail)));

@@ -115,10 +115,26 @@ export function finishedWorkersOf(
   return out;
 }
 
-/** ...read now, against the window's own links and sessions, in list order. */
-export function finishedWorkerIds(starterCard: string): string[] {
+/**
+ * ...read now, against the window's own links and sessions, in list order.
+ * `closable`: without the pinned ones, which every bulk close keeps.
+ */
+export function finishedWorkerIds(starterCard: string, closable = false): string[] {
   if (byCard.size === 0) return [];
-  return finishedWorkersOf(starterCard, byCard, sessionStore.getRailOrder().flat);
+  const ids = finishedWorkersOf(starterCard, byCard, sessionStore.getRailOrder().flat);
+  return closable ? ids.filter((id) => !sessionStore.isPinned(id)) : ids;
+}
+
+/**
+ * Why this started card may not be closed for its starter RIGHT NOW, as the
+ * window sees it; null when it may, or when it is not a started card at all
+ * (main decided that part). The window's second look before a `close_session`.
+ */
+export function startedCloseBlock(cardId: string): ReturnType<typeof closeBlockOf> {
+  const link = byCard.get(cardId);
+  const s = sessionStore.getState().sessions.find((x) => x.id === cardId);
+  if (!link || !s) return null;
+  return closeBlockOf(link, s.status, liveCard(s));
 }
 
 /** Count the sessions `starterCard` started. Cards that are closed are not counted. */
@@ -184,10 +200,10 @@ export function openStarterOf(cardId: string): boolean {
 
 // ── "Close finished workers" on a starter's row (#1844) ─────────────────────
 
-let closeFinished: ((starterCard: string) => void) | null = null;
+let closeFinished: ((starterCard: string, inWindow?: Window) => void) | null = null;
 
 /** The app registers how a starter's finished workers are closed (the grid asks first). */
-export function setFinishedCloser(fn: ((starterCard: string) => void) | null): void {
+export function setFinishedCloser(fn: ((starterCard: string, inWindow?: Window) => void) | null): void {
   closeFinished = fn;
 }
 
@@ -196,9 +212,12 @@ export function canCloseFinishedWorkers(): boolean {
   return closeFinished !== null;
 }
 
-/** Ask to close every session `starterCard` started that has reported or ended. */
-export function closeFinishedWorkers(starterCard: string): void {
-  closeFinished?.(starterCard);
+/**
+ * Ask to close every session `starterCard` started that has reported or
+ * ended. `inWindow`: the popped-out window the gesture was made in.
+ */
+export function closeFinishedWorkers(starterCard: string, inWindow?: Window): void {
+  closeFinished?.(starterCard, inWindow);
 }
 
 export function resetStartedForTest(): void {

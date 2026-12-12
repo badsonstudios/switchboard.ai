@@ -990,6 +990,7 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
         },
         groups: state.groups,
         pinned: sessionStore.isPinned(cardId),
+        ...(tabWindow ? { view: tabWindow } : {}),
         inProject: isProjectMember(rec?.repoKey, state.projects),
         // ...or a "waiting" to dismiss: the same action since #1413
         finished: sessionStore.getFinishedCards().has(cardId) || sessionStore.canDismissWait(cardId),
@@ -7452,7 +7453,7 @@ export interface GridController {
    * for the lot: the bulk closes' own, so worktrees it would leave empty are
    * listed with their unticked boxes.
    */
-  closeFinishedWorkers: (starterCardId: string) => void;
+  closeFinishedWorkers: (starterCardId: string, inWindow?: Window) => void;
   /** close every DOCKED §5.30 viewer at once — the answer to tab accretion that
    *  #530 left open (#543). Popped-out documents are spared; see
    *  `lib/document-panels`' `closableDocuments` for why. */
@@ -8340,7 +8341,7 @@ export function SessionGrid(props: {
           return still;
         });
       },
-      closeFinishedWorkers: (starterCardId) => {
+      closeFinishedWorkers: (starterCardId, inWindow) => {
         // what is finished is read when asked AND when answered: a worker that
         // was restarted while the question was up is running again, and is kept
         const plan = (): { doomed: string[]; spared: number } =>
@@ -8350,7 +8351,9 @@ export function SessionGrid(props: {
           if (spared > 0) nativeAlert(t('started.closeFinishedNothing', { count: spared }));
           return;
         }
-        askToCloseMany(doomed, t('started.closeFinishedConfirm', { count: doomed.length, spared }), undefined, () => {
+        // asked in the window the menu was in (#1214): from a popped-out tab,
+        // a question in the main window is a question nobody sees
+        askToCloseMany(doomed, t('started.closeFinishedConfirm', { count: doomed.length, spared }), inWindow, () => {
           const asked = new Set(doomed);
           const still = plan().doomed.filter((id) => asked.has(id));
           for (const cardId of still) retireCard(cardId);

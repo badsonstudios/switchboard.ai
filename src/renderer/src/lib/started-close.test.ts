@@ -33,9 +33,11 @@ function run(over: Partial<StartedCloseDeps> & { list?: RailSession[] } = {}) {
     sessions: () => list,
     projects: () => [project],
     pinned: () => false,
+    busy: () => false,
     retire: (id) => {
       retired.push(id);
       list = list.filter((s) => s.id !== id);
+      return true;
     },
     load: () => Promise.resolve({ check: clean, dry: ready }),
     remove: (_p, folder) => {
@@ -65,6 +67,55 @@ describe('closeStartedCard', () => {
     const gone = run();
     await closeStartedCard(gone.deps, { requestId: 'r', cardId: 'nope', removeWorktree: false });
     expect(gone.answers).toEqual([{ requestId: 'r', closed: false, notClosed: 'gone' }]);
+    const noGrid = run({ retire: () => false });
+    await closeStartedCard(noGrid.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(noGrid.answers).toEqual([{ requestId: 'r', closed: false, notClosed: 'gone' }]);
+  });
+
+  it('looks again before closing: one that is working or asking by now is left alone', async () => {
+    const busy = run({ busy: () => true });
+    await closeStartedCard(busy.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(busy.retired).toEqual([]);
+    expect(busy.removed).toEqual([]);
+    expect(busy.answers).toEqual([{ requestId: 'r', closed: false, notClosed: 'busy' }]);
+  });
+
+  it('decides and closes with nothing awaited in between, and says "closed" before reading the worktree', async () => {
+    let read = false;
+    const order: string[] = [];
+    const w = run({
+      load: () => {
+        read = true;
+        order.push('load');
+        return Promise.resolve({ check: clean, dry: ready });
+      },
+    });
+    const inner = w.deps.retire;
+    w.deps.retire = (id) => {
+      order.push(read ? 'retire-after-load' : 'retire');
+      return inner(id);
+    };
+    const inner2 = w.deps.answer;
+    w.deps.answer = (r) => {
+      order.push(r.worktree && 'pending' in r.worktree ? 'answer-pending' : 'answer');
+      inner2(r);
+    };
+    await closeStartedCard(w.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(order).toEqual(['retire', 'answer-pending', 'load', 'answer']);
+  });
+
+  it('a session that turned up in the worktree while it was read keeps it', async () => {
+    const w = run();
+    const loaded = w.deps.load!;
+    const list = [card('orch', '/repo'), card('late', '/wt/orch-1')];
+    w.deps.load = async (p, f) => {
+      const got = await loaded(p, f);
+      w.deps.sessions = () => list;
+      return got;
+    };
+    await closeStartedCard(w.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(w.removed).toEqual([]);
+    expect(w.answers[1]).toEqual({ requestId: 'r', closed: true, worktree: { removed: false, why: 'not-offered' } });
   });
 
   it('removes a clean worktree the close left empty: closed first, then how it ended', async () => {
@@ -83,17 +134,20 @@ describe('closeStartedCard', () => {
     await closeStartedCard(dirty.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
     expect(dirty.retired).toEqual(['w1']);
     expect(dirty.removed).toEqual([]);
-    expect(dirty.answers).toEqual([{ requestId: 'r', closed: true, worktree: { removed: false, why: 'dirty' } }]);
+    expect(dirty.answers).toEqual([
+      { requestId: 'r', closed: true, worktree: { pending: true, folder: '/wt/orch-1' } },
+      { requestId: 'r', closed: true, worktree: { removed: false, why: 'dirty' } },
+    ]);
     const unknown = run({
       load: () => Promise.resolve({ check: { ...clean, dirty: null }, dry: ready }),
     });
     await closeStartedCard(unknown.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
     expect(unknown.removed).toEqual([]);
-    expect(unknown.answers[0].worktree).toEqual({ removed: false, why: 'unreadable' });
+    expect(unknown.answers[1].worktree).toEqual({ removed: false, why: 'unreadable' });
     const unread = run({ load: () => Promise.resolve({ check: null, dry: null }) });
     await closeStartedCard(unread.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
     expect(unread.removed).toEqual([]);
-    expect(unread.answers[0].worktree).toEqual({ removed: false, why: 'failed' });
+    expect(unread.answers[1].worktree).toEqual({ removed: false, why: 'failed' });
   });
 
   it('keeps a worktree another session still works in, and the main checkout', async () => {

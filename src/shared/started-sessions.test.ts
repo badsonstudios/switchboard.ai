@@ -69,15 +69,22 @@ describe('startedStateOf', () => {
 describe('closeBlockOf (#1844)', () => {
   it('a session that reported or ended may be closed for its starter', () => {
     expect(closeBlockOf({ ...link, reported: 'done' }, 'idle', true)).toBeNull();
-    expect(closeBlockOf({ ...link, reported: 'failed' }, 'working', true)).toBeNull();
+    expect(closeBlockOf({ ...link, reported: 'failed' }, 'done', true)).toBeNull();
     expect(closeBlockOf(link, 'suspended', false)).toBeNull();
     expect(closeBlockOf(link, undefined, false)).toBeNull();
     expect(closeBlockOf(link, 'crashed', true)).toBeNull();
   });
 
   it('one that is running without a report may not', () => {
-    for (const status of ['working', 'starting', 'idle', 'done']) {
+    for (const status of ['idle', 'done']) {
       expect(closeBlockOf(link, status, true)).toBe('running');
+    }
+  });
+
+  it('one in the middle of a turn may not, even after its report (it was given more to do)', () => {
+    for (const status of ['working', 'starting']) {
+      expect(closeBlockOf(link, status, true)).toBe('working');
+      expect(closeBlockOf({ ...link, reported: 'done' }, status, true)).toBe('working');
     }
   });
 
