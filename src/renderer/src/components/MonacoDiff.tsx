@@ -49,7 +49,7 @@ import { diffNavState, sameDiffNavState, type DiffNavState } from '../lib/diff-n
 import { monacoDiffViewOptions, type DiffViewOptions } from '../lib/diff-view-prefs';
 import { joinFolderPath } from '../lib/document-open';
 import type { DiffSkip } from '../../../shared/file-versions';
-import { DiffSkipNotice, skipHasFileToOpen } from './DiffSkipNotice';
+import { DiffSkipNotice, skipCanRetry, skipHasFileToOpen } from './DiffSkipNotice';
 import {
   planCommentFolds,
   splitModelLines,
@@ -209,6 +209,8 @@ export function MonacoDiff(props: {
    * The host decides when. `DiffPane` bumps it only while a notice is showing —
    * "could not be read" outlives the lock that caused it otherwise — because a
    * reload of a drawn diff swaps both models and drops the reader at the top.
+   * The notice's own Try again (issue 1780) reloads without asking the host;
+   * see `retries`.
    */
   reload?: number;
   /**
@@ -240,6 +242,13 @@ export function MonacoDiff(props: {
   const left = source.kind === 'commit' ? source.left : null;
   const right = source.kind === 'commit' ? source.right : null;
   const reload = props.reload ?? 0;
+  /**
+   * The notice's own "Try again" (issue 1780), counted here rather than asked
+   * of the host: the all-changes panel and the diff panel have no row to click
+   * again, and every host gets the same button this way. A counter for the
+   * reason `reload` is one.
+   */
+  const [retries, setRetries] = useState(0);
   /**
    * Why the selected file is not drawn, or `null` when it is (#1655).
    *
@@ -769,9 +778,9 @@ export function MonacoDiff(props: {
     return () => {
       cancelled = true;
     };
-    // `reload` is read nowhere in the body: it is here so that a bump runs the
-    // load again for the same file (#1757)
-  }, [selected, folder, placeKey, left, right, reload]);
+    // `reload` and `retries` are read nowhere in the body: they are here so that
+    // a bump runs the load again for the same file (#1757, issue 1780)
+  }, [selected, folder, placeKey, left, right, reload, retries]);
 
   /**
    * Record where the reader is, for the next mount (#562).
@@ -815,6 +824,13 @@ export function MonacoDiff(props: {
           onOpen={
             openable
               ? () => void window.switchboard.files.openFromReply(joinFolderPath(folder, skipped.path))
+              : undefined
+          }
+          onRetry={
+            // not between a click and its load: the notice still names the OLD
+            // file then, and the button would read again the new one
+            skipCanRetry(skipped.skip) && skipped.path === selected
+              ? () => setRetries((n) => n + 1)
               : undefined
           }
         />

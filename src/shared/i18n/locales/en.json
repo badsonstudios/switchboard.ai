@@ -1223,7 +1223,9 @@
     "skippedUnreadable": "This file could not be read, so it is not shown here. Another program may have it locked, or you may not have permission to open it",
     "skippedNotAFile": "Not a regular file (a pipe, socket or device), not shown here",
     "skippedOpen": "Open externally",
-    "skippedOpenHint": "Open {file} in the app your computer uses for it. A program is shown in its folder instead, never run"
+    "skippedOpenHint": "Open {file} in the app your computer uses for it. A program is shown in its folder instead, never run",
+    "skippedRetry": "Try again",
+    "skippedRetryHint": "Read {file} again, once the program holding it has let go or you have permission"
   },
   "history": {
     "branch": "⑂ {branch}",

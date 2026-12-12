@@ -117,8 +117,11 @@ describe('which paths a write will accept', () => {
     }
   });
 
-  it('a Windows separator is folded to git’s, and the folded form is what is passed', () => {
-    expect(writePaths([`src${String.fromCharCode(92)}a.ts`])).toEqual(['src/a.ts']);
+  it('a Windows separator is folded to git’s on Windows, and the folded form is what is passed', () => {
+    // Off Windows a backslash is part of the name, and folding it would aim a
+    // discard at a DIFFERENT file (issue 1780); `git-paths.test.ts` pins both.
+    const raw = `src${String.fromCharCode(92)}a.ts`;
+    expect(writePaths([raw])).toEqual([process.platform === 'win32' ? 'src/a.ts' : raw]);
   });
 });
 

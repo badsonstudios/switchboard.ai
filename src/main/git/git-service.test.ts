@@ -2660,6 +2660,35 @@ describe('GitService.status with stats (E24 Git v2 item 7)', () => {
     expect(s.stats?.['blob.dat']?.unstaged?.binary).toBe(true);
   });
 
+  // Issue 1780. Not on Windows, which refuses all three names; the parse half,
+  // which runs everywhere, is `git-status-parse.test.ts`.
+  it.runIf(process.platform !== 'win32')(
+    '⚠️ a name with a quote, a backslash or a tab gets its numbers, under its real name',
+    async () => {
+      // Before issue 1780, status C-quoted these (`"say \"hi\".txt"`) and numstat
+      // did not, so the row's path matched no stats key and drew no `+/−`, ever.
+      const odd = tempDir('sb-git-odd-names-');
+      sh(odd, ['init', '-b', 'main']);
+      sh(odd, ['config', 'user.email', 'test@test']);
+      sh(odd, ['config', 'user.name', 'test']);
+      const names = ['say "hi".txt', `back${String.fromCharCode(92)}slash.txt`, `tab${String.fromCharCode(9)}bed.txt`];
+      for (const n of names) fs.writeFileSync(path.join(odd, n), 'a\nb\n');
+      sh(odd, ['add', '.']);
+      sh(odd, ['commit', '-m', 'init']);
+      for (const n of names) fs.writeFileSync(path.join(odd, n), 'a\nb\nc\n');
+
+      const s = await svc.status(odd, undefined, true);
+      expect(s.files.map((f) => f.path).sort()).toEqual([...names].sort());
+      for (const n of names) {
+        expect(s.stats?.[n]?.unstaged, n).toEqual({ insertions: 1, deletions: 0 });
+        // …and the row's path is one the diff can load: both sides, not a
+        // "new file" or a "deleted file" made of a name that does not exist
+        const v = await svc.fileVersions(odd, n);
+        expect({ original: v.original, modified: v.modified }, n).toEqual({ original: 'a\nb\n', modified: 'a\nb\nc\n' });
+      }
+    }
+  );
+
   it('an UNTRACKED file has a status row and NO stats, which is correct', async () => {
     // `git diff` does not see an untracked file at all. The row exists (porcelain
     // reports it) and has no numbers, so the renderer draws none — rather than a

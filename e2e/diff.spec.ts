@@ -479,6 +479,61 @@ test.describe('Changes tab (Monaco diff pane)', () => {
     expect(crashed, 'the diff pane threw').toEqual([]);
   });
 
+  test('"could not be read" in the all-changes panel and a file’s own panel has Try again (issue 1780)', async () => {
+    // Neither panel has a row to click again, so before issue 1780 the notice
+    // stayed until the panel was closed and reopened. The button is the
+    // notice's own (`MonacoDiff`), so both panels are asked here: one wiring,
+    // two hosts that could each have lost it.
+    test.skip(process.getuid?.() === 0, 'root reads a chmod 000 file, so there is nothing to refuse');
+    const HELD = 'held.txt';
+    const { w, crashed, folder } = await openChanges((dir) => {
+      const git = (args: string[]): void => {
+        execFileSync('git', args, { cwd: dir, stdio: 'ignore', windowsHide: true });
+      };
+      fs.writeFileSync(path.join(dir, HELD), 'one\ntwo\n');
+      git(['add', HELD]);
+      git(['commit', '-m', 'held']);
+      fs.writeFileSync(path.join(dir, HELD), 'one\nTWO\nthree\n');
+    });
+    // locked only after the row's reads are done, for the reason the test above gives
+    await expect(w.getByText(HELD, { exact: true })).toBeVisible({ timeout: 15_000 });
+    const all = w.locator(`.all-changes-view .all-changes-file[data-path="${HELD}"]`);
+    const single = w.locator('.git-diff-view');
+
+    // One panel at a time, each locked and released around its own load: both
+    // open into the document group as tabs, and dockview detaches the one
+    // behind, so going back to it could reload it and prove nothing.
+    let release = await makeUnreadable(path.join(folder, HELD));
+    try {
+      await w.locator('[data-testid="scm-all-changes"]').first().click();
+      await expect(all.getByTestId('diff-skip-notice')).toHaveAttribute('data-reason', 'unreadable', {
+        timeout: 20_000,
+      });
+      await expect(all.getByTestId('diff-skip-retry')).toHaveText('Try again');
+    } finally {
+      await release();
+    }
+    // readable again, and the notice's own button reads it again and draws it
+    await all.getByTestId('diff-skip-retry').click();
+    await expect(all.locator('.monaco-diff-editor')).toContainText('three', { timeout: 15_000 });
+    await expect(all.getByTestId('diff-skip-notice')).toHaveCount(0);
+
+    release = await makeUnreadable(path.join(folder, HELD));
+    try {
+      await all.getByTestId('all-changes-file-popout').click();
+      await expect(single.getByTestId('diff-skip-notice')).toHaveAttribute('data-reason', 'unreadable', {
+        timeout: 20_000,
+      });
+    } finally {
+      await release();
+    }
+    await single.getByTestId('diff-skip-retry').click();
+    await expect(single.locator('.monaco-diff-editor')).toContainText('three', { timeout: 15_000 });
+    await expect(single.getByTestId('diff-skip-notice')).toHaveCount(0);
+
+    expect(crashed, 'the diff pane threw').toEqual([]);
+  });
+
   test('switching theme repaints the diff instead of blanking it', async () => {
     // #191. `colorScheme` used to be a dependency of the effect that CREATES
     // the editor, so a theme switch disposed the editor and both models and

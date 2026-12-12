@@ -25,17 +25,27 @@
 // finding is recorded there.)
 
 /**
- * git speaks forward slashes everywhere, including on Windows.
+ * A Windows separator turned into git's, ON WINDOWS ONLY (issue 1780).
  *
- * ⚠️ **AND THIS IS A KNOWN, NARROW LOSS ON macOS AND LINUX**, stated rather than
- * hidden: a backslash is a legal character IN a filename there, so a file really
- * called `a\b.txt` is folded to `a/b.txt` and names a different path. It is
- * refused rather than silently rewritten only because the fold happens first —
- * see `safeGitPath`, which reports what it would actually pass so a caller can
- * tell the user instead of acting on the wrong file.
+ * ⚠️ **ON macOS AND LINUX A BACKSLASH IS PART OF THE NAME, AND IS KEPT.** This
+ * used to fold everywhere, a loss that was stated and accepted while the status
+ * read handed such a file over in git's quoted form (`"a\\b.txt"`), which
+ * matched nothing anyway. Once the status read unquoted it, the fold turned the
+ * real name `a\b.txt` into `a/b.txt` — a DIFFERENT file, and on a discard the
+ * one this module exists to never touch. Windows cannot have a backslash in a
+ * name, so there the fold is always right; elsewhere it is always wrong.
+ *
+ * Nothing in the refusals below depends on the fold off Windows: `..` and an
+ * absolute path are only those things with a `/` there, and a leading `:` is
+ * checked on the result either way.
  */
-export function toGitPath(raw: string): string {
-  return raw.split('\\').join('/').replace(/^\.\//, '');
+export function foldSeparators(raw: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? raw.split('\\').join('/') : raw;
+}
+
+/** git speaks forward slashes everywhere, including on Windows. */
+export function toGitPath(raw: string, platform: NodeJS.Platform = process.platform): string {
+  return foldSeparators(raw, platform).replace(/^\.\//, '');
 }
 
 /**
@@ -45,9 +55,12 @@ export function toGitPath(raw: string): string {
  * a refusal, and they are different things — the read half widens and SAYS it
  * widened (`GitLog.pathRefused`), the write half refuses the whole operation.
  */
-export function safeGitPath(raw: string | undefined): string | undefined {
+export function safeGitPath(
+  raw: string | undefined,
+  platform: NodeJS.Platform = process.platform
+): string | undefined {
   if (!raw) return undefined;
-  const p = toGitPath(raw);
+  const p = toGitPath(raw, platform);
   if (p === '' || p.startsWith(':')) return undefined;
   // Absolute in either spelling: POSIX root, a UNC share, or a drive letter.
   if (p.startsWith('/') || /^[A-Za-z]:/.test(p)) return undefined;

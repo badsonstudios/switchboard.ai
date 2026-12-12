@@ -83,6 +83,8 @@ import {
   parseNumstat,
   pathspecBatches,
 } from './git-numstat';
+import { parseStatusV2 } from './git-status-parse';
+import { foldSeparators } from './git-paths';
 import {
   type CommitFile,
   mergeCommitFiles,
@@ -1278,7 +1280,9 @@ export class GitService {
     const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
     if (!guard.env) return { isRepo: true, unreadable: guard.reason, files: [] };
 
-    // quotePath=off: non-ASCII paths arrive literal, so fileVersions can find them
+    // quotePath=off: non-ASCII paths arrive literal, so fileVersions can find
+    // them. It does NOT stop git quoting a name with a quote, a backslash or a
+    // tab; `parseStatusV2` undoes that (issue 1780), and says why this is not `-z`.
     const r = await this.run(
       folder,
       [
@@ -1344,64 +1348,13 @@ export class GitService {
       // around the files that would not open, and those come from the list.
       statsReads = { unstaged, staged, deadline: statsDeadline };
     }
-    for (const line of r.out.split('\n')) {
-      if (line.startsWith('# branch.head ')) {
-        status.branch = line.slice('# branch.head '.length).trim();
-      } else if (line.startsWith('# branch.ab ')) {
-        const m = /\+(\d+) -(\d+)/.exec(line);
-        if (m) {
-          status.ahead = Number(m[1]);
-          status.behind = Number(m[2]);
-        }
-      } else if (line.startsWith('1 ') || line.startsWith('2 ')) {
-        // ordinary/rename entries: "1 XY sub mH mI mW hH hI path"
-        const parts = line.split(' ');
-        const xy = parts[1];
-        const p = line.startsWith('2 ')
-          ? line.split('\t')[0].split(' ').slice(9).join(' ')
-          : parts.slice(8).join(' ');
-        status.files.push({
-          path: p,
-          xy,
-          staged: xy[0] !== '.',
-          unstaged: xy[1] !== '.',
-          untracked: false,
-        });
-      } else if (line.startsWith('u ')) {
-        // ⚠️ **AN UNMERGED ENTRY, AND UNTIL NOW IT WAS DROPPED ON THE FLOOR (E24
-        // Git v2 item 6).** porcelain v2 reports a conflict on its own `u ` line,
-        // not as a `1 ` or `2 `, and this parser only ever matched those two and
-        // `? ` — so **a file in a merge conflict was invisible in the Changes
-        // tab**: not listed, not counted in the header badge, nothing. The one
-        // moment a user most needs to see which files are in trouble.
-        //
-        // The shape, measured: `u UU N... <m1> <m2> <m3> <mW> <h1> <h2> <h3>
-        // <path>` — ten fields before the path, where an ordinary entry has eight.
-        // The path is joined back rather than taken as one field because a path
-        // may contain spaces and `core.quotePath=off` means it arrives literal.
-        const parts = line.split(' ');
-        const xy = parts[1];
-        const p = parts.slice(10).join(' ');
-        if (p) {
-          status.files.push({
-            path: p,
-            xy,
-            // ⚠️ **BOTH SIDES TRUE, AND NEITHER IS A GUESS.** A conflicted file
-            // has content in the index AND differs from it in the worktree —
-            // that is what a conflict IS — so every existing consumer that asks
-            // "is this staged" or "is this changed" gets `true`, which is the
-            // honest answer. `conflicted` is what tells the sidebar to put it in
-            // the Merge group rather than in both of the others.
-            staged: true,
-            unstaged: true,
-            untracked: false,
-            conflicted: true,
-          });
-        }
-      } else if (line.startsWith('? ')) {
-        status.files.push({ path: line.slice(2), xy: '??', staged: false, unstaged: true, untracked: true });
-      }
-    }
+    // the shapes, and the unquoting a name with a quote, a backslash or a tab
+    // needs (issue 1780), are in `git-status-parse.ts`
+    const parsed = parseStatusV2(r.out);
+    if (parsed.branch !== undefined) status.branch = parsed.branch;
+    if (parsed.ahead !== undefined) status.ahead = parsed.ahead;
+    if (parsed.behind !== undefined) status.behind = parsed.behind;
+    status.files = parsed.files;
     if (statsReads) {
       const { unstaged, staged, deadline: statsDeadline } = statsReads;
       // `EMPTY_NUMSTATS` rather than `new Map()` inline: a bare `new Map()` is
@@ -1873,7 +1826,8 @@ export class GitService {
    * draws as an addition.
    */
   private async blobSide(folder: string, rev: string, file: string): Promise<DiffSide> {
-    const spec = `${rev}:${toGitPath(file)}`;
+    // folded on Windows only: elsewhere a backslash is part of the name (issue 1780)
+    const spec = `${rev}:${foldSeparators(file)}`;
     const sized = await this.run(folder, ['cat-file', '-s', spec]);
     if (!sized.ok) return { kind: 'absent' };
     const bytes = Number.parseInt(sized.out.trim(), 10);
@@ -2274,10 +2228,6 @@ function writeFailed(failure: GitFailure | null, budgetMs: number): string {
   }
   if (failure === 'no-exec') return 'switchboard could not run git here';
   return 'git refused, and said nothing switchboard could pass on';
-}
-
-function toGitPath(p: string): string {
-  return p.replace(/\\/g, '/');
 }
 
 /**
