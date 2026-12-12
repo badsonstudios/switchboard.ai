@@ -262,6 +262,14 @@ What changes, and nothing else does:
 - **A worker waiting on Dan:** after two minutes switchboard tells you once,
   naming the worker and the tool. You cannot answer it. Tell Dan in one line
   which worker is waiting and for what, and keep going with the others.
+- **After a restart:** if you were not running when a worker reported or
+  was stopped, switchboard sends you one catch-up message about half a
+  minute after you are back, with the reports and the names of the stopped
+  workers. Treat each report in it as a completion; treat each stopped
+  worker as "A dead worker".
+- **A busy folder:** if the reply to `start_session` says the folder was
+  already in use, two sessions are sharing one checkout. In a pool worktree
+  that means an earlier worker is still there: sweep it before going on.
 - **Completion:** the worker's one `report_to_orchestrator` arrives as your
   next prompt. That replaces the task notification. The handoff file is still
   the record; read it, then carry on with "On each worker completion".

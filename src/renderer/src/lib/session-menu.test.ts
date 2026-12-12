@@ -1,7 +1,7 @@
 // The tab menu's own rules (#1281) that need no component to state.
 import { describe, it, expect } from 'vitest';
 import { conversationMenuItems, revealLabelKey, sessionMenuItems, sessionTabMenuItems } from './session-menu';
-import { resetStartedForTest, setFinishedCloser, setStartedBy } from './started-sessions';
+import { resetStartedForTest, setFinishedCloser, setStartedBy, setStarterOpener } from './started-sessions';
 import { sessionStore } from '../store/session-store';
 
 const t = (key: string): string => key;
@@ -144,6 +144,71 @@ describe('Close finished workers (issue 1844)', () => {
       t
     ).map((i) => i.id);
     expect(tab[tab.indexOf('close') + 1]).toBe('close-workers');
+    sessionStore.setSessions([]);
+    resetStartedForTest();
+  });
+});
+
+// Issue 1821: the "started by" line on a row is a click target inside the
+// row's own button, which the keyboard cannot land on. The menu is the way.
+describe('Go to the session that started this (issue 1821)', () => {
+  const worker = { ...FACTS, session: { id: 'w1', title: 'w1', status: 'idle' } };
+
+  it('is absent for a session a person started', () => {
+    resetStartedForTest();
+    expect(sessionMenuItems(worker, RUNS, t).map((i) => i.id)).not.toContain('go-starter');
+  });
+
+  it('is on a started session, before Close, names the starter and opens it', () => {
+    resetStartedForTest();
+    sessionStore.setSessions([
+      { id: 'orch', title: 'orch', status: 'idle', liveId: 'l0' },
+      { id: 'w1', title: 'w1', status: 'idle', liveId: 'l1' },
+    ] as never);
+    setStartedBy({ cardId: 'w1', startedBy: { cardId: 'orch', name: 'Orchestrator', at: 'x' } });
+    const opened: string[] = [];
+    setStarterOpener((id) => opened.push(id));
+    const items = sessionMenuItems(worker, RUNS, t);
+    const ids = items.map((i) => i.id);
+    expect(ids[ids.indexOf('close') - 1]).toBe('go-starter');
+    const item = items.find((i) => i.id === 'go-starter');
+    expect(item?.can).toBe(true);
+    expect(item?.label).toBe('started.goToStarter');
+    expect(item?.title).toBe('started.goToStarterHint');
+    item?.run();
+    expect(opened).toEqual(['orch']);
+    // the tab's menu has it too (a popped-out tab has no list beside it)
+    const tab = sessionTabMenuItems(
+      worker,
+      RUNS,
+      { popOut: { poppedOut: false, run: noop }, closeOthers: { can: false, run: noop } },
+      t
+    ).map((i) => i.id);
+    expect(tab).toContain('go-starter');
+    sessionStore.setSessions([]);
+    resetStartedForTest();
+  });
+
+  it('is dimmed when nothing can open a card, though the starter is there', () => {
+    resetStartedForTest();
+    sessionStore.setSessions([
+      { id: 'orch', title: 'orch', status: 'idle', liveId: 'l0' },
+      { id: 'w1', title: 'w1', status: 'idle', liveId: 'l1' },
+    ] as never);
+    setStartedBy({ cardId: 'w1', startedBy: { cardId: 'orch', name: 'Orchestrator', at: 'x' } });
+    expect(sessionMenuItems(worker, RUNS, t).find((i) => i.id === 'go-starter')?.can).toBe(false);
+    sessionStore.setSessions([]);
+    resetStartedForTest();
+  });
+
+  it('is dimmed, with the reason, once the starter is closed', () => {
+    resetStartedForTest();
+    setStarterOpener(() => undefined);
+    sessionStore.setSessions([{ id: 'w1', title: 'w1', status: 'idle', liveId: 'l1' }] as never);
+    setStartedBy({ cardId: 'w1', startedBy: { cardId: 'orch', name: 'Orchestrator', at: 'x' } });
+    const item = sessionMenuItems(worker, RUNS, t).find((i) => i.id === 'go-starter');
+    expect(item?.can).toBe(false);
+    expect(item?.title).toBe(t('started.starterClosed'));
     sessionStore.setSessions([]);
     resetStartedForTest();
   });

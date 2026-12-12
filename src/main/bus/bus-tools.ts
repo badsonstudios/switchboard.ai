@@ -367,7 +367,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
           type: 'string',
           description:
             'The full path of an EXISTING worktree of this repository to start the session in. Leave out ' +
-            'when you give "branch".',
+            'when you give "branch". A folder that already has a session running in it is shared, not ' +
+            'refused: the reply says who was there.',
         },
         [START_BRANCH_ARG]: {
           type: 'string',
@@ -864,21 +865,33 @@ export function renderStart(payload: unknown): string {
   const willBeIn = mode
     ? ` It will start in ${mode} mode${p.allowAll === true ? " with the user's allow-all, as you are" : ''}.`
     : '';
+  // Who was already running in that folder (issue 1821). A person is asked
+  // before sharing a folder; a session is told after, since nobody is there
+  // to ask and an unanswered question would block the start.
+  const sharers = Array.isArray(p.sharing)
+    ? p.sharing.filter((n): n is string => typeof n === 'string' && n !== '').map(flat)
+    : [];
+  const sharing =
+    sharers.length > 0
+      ? ` NOTE: that folder was already in use by ${sharers.join(', ')}. Sessions in one folder share its files ` +
+        "and its branch, so they can overwrite each other's changes. If that is not what you meant, start the " +
+        'next one with "branch" to give it a worktree of its own.'
+      : '';
   switch (p.state) {
     case 'started': {
       const s = asRecord(p.session);
       if (p.tasked === false) {
         return (
           `Opened "${name}" [id ${asText(s.id, '?')}] in ${folder}, but it would NOT take its task, so it is sitting ` +
-          `idle and will not report by itself.${runsOn}${inMode} Send it the task with send_to_session.${count}`
+          `idle and will not report by itself.${runsOn}${inMode}${sharing} Send it the task with send_to_session.${count}`
         );
       }
-      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${runsOn}${inMode}${count}${wait}`;
+      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${runsOn}${inMode}${sharing}${count}${wait}`;
     }
     case 'starting':
       return (
         `switchboard asked its window to open "${name}" in ${folder}, but the session had not started when ` +
-        `this answer was written. It normally starts within seconds; list_sessions will show it.${willRunOn}${willBeIn}${count}` +
+        `this answer was written. It normally starts within seconds; list_sessions will show it.${willRunOn}${willBeIn}${sharing}${count}` +
         ' Do not start it again.' +
         wait
       );
