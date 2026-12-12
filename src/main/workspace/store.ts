@@ -458,6 +458,13 @@ export interface WorkspaceState {
    * CLI makes, which the Settings switch says.
    */
   promptSuggestions: boolean;
+  /**
+   * "Turn Remote Control on for every Claude session" (#1847). When on, each
+   * Claude session is made reachable from the user's Claude account the moment
+   * it starts, where before it took a click per session (#1782). ON by default
+   * (Dan, 2026-12-12: another tool of his reaches sessions only this way).
+   */
+  remoteControlAuto: boolean;
   /** how many sessions one session may have started and still running (#1800); 0 = off */
   maxStartedSessions: number;
   /**
@@ -777,6 +784,7 @@ const EMPTY: WorkspaceState = {
   waitingNotes: false,
   // #1635: on, as the VS Code extension has it
   promptSuggestions: true,
+  remoteControlAuto: true,
   maxStartedSessions: DEFAULT_MAX_STARTED,
   // #1608: whatever editor is installed
   editor: { ...DEFAULT_EDITOR_PREF },
@@ -1297,6 +1305,7 @@ export class WorkspaceStore {
       waitingNotes: raw.waitingNotes === true,
       // on unless a file says `false`: a file from before #1635 gets it
       promptSuggestions: raw.promptSuggestions !== false,
+      remoteControlAuto: raw.remoteControlAuto !== false,
       maxStartedSessions: maxStartedOf(raw.maxStartedSessions),
       editor: editorPrefOf(raw.editor),
       // Tolerant by design: an unreadable size is one nobody chose, so it
@@ -2243,6 +2252,16 @@ export class WorkspaceStore {
 
   setPromptSuggestions(on: boolean): void {
     this.state.promptSuggestions = on;
+    this.saveSoon();
+  }
+
+  /** "Turn Remote Control on for every Claude session" (#1847). */
+  getRemoteControlAuto(): boolean {
+    return this.state.remoteControlAuto;
+  }
+
+  setRemoteControlAuto(on: boolean): void {
+    this.state.remoteControlAuto = on;
     this.saveSoon();
   }
 

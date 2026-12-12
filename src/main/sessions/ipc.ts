@@ -57,6 +57,7 @@ import { applyStartSettings, type StartedSessions, type StartSettingsControls } 
 import type { StartedByChange } from '../../shared/started-sessions';
 import type { StreamSuggestions } from './stream-suggestions';
 import type { StreamRemoteControl } from './stream-remote-control';
+import { RemoteControlAuto } from './remote-control-auto';
 import { remoteControlName, type RemoteControlChange, type RemoteControlView } from '../../shared/remote-control';
 import type { BackgroundTask, BackgroundTasksChange } from '../../shared/background-tasks';
 import type { SessionWorker, SessionWorkersChange } from '../../shared/session-workers';
@@ -209,6 +210,9 @@ export interface SessionIpcDeps {
   /** which sessions have Remote Control on (#1782): the badge, the menu
    *  entry's state and the reason the last attempt failed */
   streamRemoteControl?: StreamRemoteControl;
+  /** "Turn Remote Control on for every Claude session" (#1847): the
+   *  workspace's switch. Absent (a harness with no workspace): never on. */
+  remoteControlAuto?: { on(): boolean; setOn(on: boolean): void };
   /** The Feed, built from a stream session's typed messages (P2-E18-10).
    *  Absent for a PTY-only wiring, where the transcript is the only source. */
   streamFeed?: StreamFeed;
@@ -1385,6 +1389,20 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     send('sessions:remoteControl', change);
   });
   manager.onSessionExit((e) => deps.streamRemoteControl?.forgetSession(e.sessionId));
+  // Remote Control by the setting (#1847, `remote-control-auto.ts`): each
+  // session, as it starts, through the same store the click uses.
+  // `SWITCHBOARD_NO_AUTO_REMOTE_CONTROL` is the e2e fixture's: hundreds of
+  // specs start sessions, and a phone badge on every one is not what they test.
+  const remoteControlAuto = new RemoteControlAuto({
+    wanted: () => !process.env.SWITCHBOARD_NO_AUTO_REMOTE_CONTROL && deps.remoteControlAuto?.on() === true,
+    supports: (liveId) => manager.controlsOf(liveId)?.has.includes('remoteControl') === true,
+    nameOf: (liveId) =>
+      remoteControlName(cardFor(liveId)?.identity.title ?? manager.get(liveId)?.identity.title) ?? 'switchboard',
+    isOn: (liveId) => deps.streamRemoteControl?.viewFor(liveId).state != null,
+    turnOn: async (liveId, name) =>
+      deps.streamRemoteControl?.set(liveId, true, name, (on, n) => manager.setRemoteControl(liveId, on, n)),
+    log,
+  });
 
   // ── Usage, per AI (#1288) ─────────────────────────────────────────────────
   //
@@ -1837,10 +1855,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
    * `sessions:background` push keeps it current from there.
    */
   /**
-   * Turn Remote Control on or off for one live session (#1782). THE ONLY WAY
-   * IN, and it is the window's: the person at the keyboard, one session at a
-   * time. Nothing on the session bus or the MCP server can call it, because
-   * it makes the session drivable from outside this computer.
+   * Turn Remote Control on or off for one live session (#1782). The window's
+   * way in: the person at the keyboard, one session at a time. The only other
+   * caller is the app's own setting (#1847, `remote-control-auto.ts`), which
+   * goes through the same store. Nothing on the session bus or the MCP server
+   * can call either, because it makes the session drivable from outside this
+   * computer.
    *
    * `name` is what the remote session is listed under; the window passes the
    * session's own name unless `/remote-control <name>` gave another. Answers
@@ -1855,6 +1875,18 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       return store.set(liveId, enabled, clean, (on, n) => manager.setRemoteControl(liveId, on, n));
     }
   );
+  /** "Turn Remote Control on for every Claude session" (#1847). On unless switched off. */
+  broker.handle('settings:getRemoteControlAuto', (): boolean => deps.remoteControlAuto?.on() ?? false);
+  broker.handle('settings:setRemoteControlAuto', (_e, on: unknown): boolean => {
+    // only a real boolean moves it: it decides whether sessions are reachable from outside
+    if (typeof on !== 'boolean' || !deps.remoteControlAuto) return deps.remoteControlAuto?.on() ?? false;
+    deps.remoteControlAuto.setOn(on);
+    log.info('remote control for every session switched', { on });
+    // ON: the sessions already open get it now. OFF: the ones that have it
+    // keep it until they are turned off or end; the switch's description says so.
+    if (on) remoteControlAuto.switchedOn([...cardOfLive.keys()]);
+    return deps.remoteControlAuto.on();
+  });
   /** The window dismissed the last Remote Control error for a session (#1782). */
   broker.handle('sessions:dismissRemoteControlError', (_e, liveId: unknown) => {
     if (typeof liveId === 'string') deps.streamRemoteControl?.dismissError(liveId);
@@ -3033,6 +3065,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         return null;
       }
       bindLive(record.id, opts.cardId);
+      // Remote Control by the setting (#1847). After the bind, so the badge's
+      // push finds its card; it only writes a request and returns.
+      remoteControlAuto.started(record.id);
       noteClashFolder(record.id);
       // A provider with no transcripts is never watched at all — the session is
       // a terminal and nothing more, which is what §5.3 promises degrading

@@ -15,6 +15,11 @@
 //          SECOND process reattaches to the same remote session with
 //          reattach_session_id and keep_session_on_exit:false, and ends —
 //          which is also how the kept remote session is cleaned up.
+//   noinit (issue 1847) enable IMMEDIATELY after spawn with NO `initialize`
+//          and no wait, which is what the app does when it turns Remote
+//          Control on by its setting on a session whose prompt suggestions are
+//          off (the only thing that makes the app send `initialize`).
+//          -> disable -> end.
 //
 // No `work_secret` is ever sent, so the CLI has nothing to refresh; if it asks
 // anyway (`remote_control_work_secret`), the probe REFUSES with an error
@@ -42,8 +47,8 @@ const NL = String.fromCharCode(10);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..');
 const mode = (process.argv[2] || '').toLowerCase();
-if (!['basic', 'keep'].includes(mode)) {
-  console.error('mode must be basic or keep');
+if (!['basic', 'keep', 'noinit'].includes(mode)) {
+  console.error('mode must be basic, keep or noinit');
   process.exit(2);
 }
 
@@ -309,6 +314,21 @@ async function basic() {
   await p.end();
 }
 
+async function noinit() {
+  const p = startProcess('noinit');
+  p.mark('enable at once: no initialize, no wait');
+  const on = await p.request({ subtype: 'remote_control', enabled: true, name: NAME });
+  console.log('enable ->', summary(on));
+  record.enabledWithoutInitialize = on.subtype === 'success' && !!on.response?.bridge_session_id;
+  await sleep(4000);
+  p.mark('disable');
+  const off = await p.request({ subtype: 'remote_control', enabled: false });
+  console.log('disable ->', summary(off));
+  await sleep(3000);
+  p.mark('stdin closed');
+  await p.end();
+}
+
 async function keep() {
   const a = startProcess('keep-a');
   await sleep(1500);
@@ -353,7 +373,7 @@ const hard = setTimeout(() => {
   process.exit(1);
 }, 240000);
 
-(mode === 'basic' ? basic() : keep())
+(mode === 'basic' ? basic() : mode === 'noinit' ? noinit() : keep())
   .catch((e) => {
     record.error = String(e && e.message);
   })

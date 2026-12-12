@@ -1,0 +1,132 @@
+{
+  "mode": "noinit",
+  "cli": "C:\\Users\\dheinz\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+  "name": "sb-probe-1782",
+  "startedAt": "2026-12-12T15:46:43.283Z",
+  "processes": [
+    {
+      "label": "noinit",
+      "sessionId": "<local-session>",
+      "lines": [
+        {
+          "dir": "NOTE",
+          "atMs": 12,
+          "note": "enable at once: no initialize, no wait"
+        },
+        {
+          "dir": "OUT",
+          "atMs": 12,
+          "msg": {
+            "type": "control_request",
+            "request_id": "sb-probe-1",
+            "request": {
+              "subtype": "remote_control",
+              "enabled": true,
+              "name": "sb-probe-1782"
+            }
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 1723,
+          "msg": {
+            "type": "system",
+            "subtype": "bridge_state",
+            "state": "ready",
+            "uuid": "32ef8c8e-848b-4a65-b1a9-93536f8696f4",
+            "session_id": "489e1c32-b775-402f-ad2d-9fff3e7a0d34",
+            "written_at": "2026-12-12T15:46:45.005Z"
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 1735,
+          "msg": {
+            "type": "system",
+            "subtype": "background_tasks_changed",
+            "tasks": [],
+            "uuid": "8449ca76-6eb3-4f0a-9c5b-8eac6202f480",
+            "session_id": "489e1c32-b775-402f-ad2d-9fff3e7a0d34",
+            "written_at": "2026-12-12T15:46:45.018Z"
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 1738,
+          "msg": {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "sb-probe-1",
+              "response": {
+                "session_url": "https://claude.ai/code/<id>",
+                "connect_url": "https://claude.ai/code?environment=<redacted>",
+                "environment_id": "<env-1>",
+                "bridge_epoch": 1,
+                "bridge_session_id": "<bridge-1>",
+                "keeps_session_on_exit": false
+              }
+            }
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 1922,
+          "msg": {
+            "type": "system",
+            "subtype": "bridge_state",
+            "state": "connected",
+            "bridge_epoch": 1,
+            "uuid": "c11871be-4a14-4611-95f4-7c605dd13c1e",
+            "session_id": "489e1c32-b775-402f-ad2d-9fff3e7a0d34",
+            "written_at": "2026-12-12T15:46:45.206Z"
+          }
+        },
+        {
+          "dir": "NOTE",
+          "atMs": 5739,
+          "note": "disable"
+        },
+        {
+          "dir": "OUT",
+          "atMs": 5739,
+          "msg": {
+            "type": "control_request",
+            "request_id": "sb-probe-2",
+            "request": {
+              "subtype": "remote_control",
+              "enabled": false
+            }
+          }
+        },
+        {
+          "dir": "IN",
+          "atMs": 6226,
+          "msg": {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "sb-probe-2"
+            }
+          }
+        },
+        {
+          "dir": "NOTE",
+          "atMs": 9241,
+          "note": "stdin closed"
+        }
+      ],
+      "stderr": [],
+      "streamEvents": 0,
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "atMs": 10216
+      },
+      "endTookMs": 976,
+      "transcriptsRemoved": 0
+    }
+  ],
+  "enabledWithoutInitialize": true,
+  "endedAt": "2026-12-12T15:46:54.003Z"
+}

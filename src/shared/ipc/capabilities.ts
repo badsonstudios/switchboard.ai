@@ -687,10 +687,12 @@ export const CHANNEL_CAPABILITIES = {
   'settings:setWaitingNotes': 'settings.write',
   // "Suggest my next prompt" on/off (#1635)
   'settings:getPromptSuggestions': 'settings.read',
+  'settings:getRemoteControlAuto': 'settings.read',
   // how many sessions one session may start (#1800); 0 = off
   'settings:getMaxStarted': 'settings.read',
   'settings:setMaxStarted': 'settings.write',
   'settings:setPromptSuggestions': 'settings.write',
+  'settings:setRemoteControlAuto': 'settings.write',
   // How much task label is shown (#877) — a rendering preference; nothing on
   // this channel can start, reach or read a session.
   'settings:getTaskLabelSize': 'settings.read',

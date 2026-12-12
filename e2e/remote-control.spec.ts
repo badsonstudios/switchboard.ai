@@ -14,7 +14,14 @@
 // app and that a prompt typed there runs. Those are hand tests.
 import { test, expect, Page, Locator } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, streamPrompter, tempProjectFolder } from './fixtures/app';
+import {
+  expectSaved,
+  launchApp,
+  LaunchedApp,
+  openSettingsTab,
+  streamPrompter,
+  tempProjectFolder,
+} from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 const LINK = 'https://claude.ai/code/session_fake_bridge_1';
@@ -203,5 +210,64 @@ test.describe('Remote Control (#1782)', () => {
     await prompt(title, '!exit 0');
     await expect(badge(tab(w, title))).toHaveCount(0, { timeout: 30_000 });
     await expect(badge(row(w, title))).toHaveCount(0);
+  });
+
+  // Issue 1847. Every other spec runs with the setting's effect switched off
+  // by the fixture (`SWITCHBOARD_NO_AUTO_REMOTE_CONTROL`); this one hands it
+  // back, which is the app as a person gets it.
+  test('by the setting: on with no click when a session starts; off by hand stays off; the switch survives a relaunch', async () => {
+    test.setTimeout(240_000);
+    const AUTO = { ...DIRECT, SWITCHBOARD_NO_AUTO_REMOTE_CONTROL: '' };
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder, env: AUTO });
+    const first = a;
+    const w = first.window;
+    const title = path.basename(folder);
+    await expect(row(w, title)).toBeVisible({ timeout: 25_000 });
+
+    // ── nobody clicked and nobody typed: it is on, under the session's name ──
+    await badgesAre(w, title, 'on');
+    await expect(badge(tab(w, title))).toHaveAttribute('title', onTip(title));
+    await expect(notice(w)).toHaveCount(0);
+
+    // ── turned off by hand, it stays off: a turn later it has not come back ──
+    await openMenu(w);
+    await expect(menuRow(w)).toHaveAttribute('aria-pressed', 'true');
+    await menuRow(w).click();
+    await badgesAre(w, title, null);
+    await streamPrompter(first)(title, 'hello');
+    await expect(w.getByText('FAKE-REPLY: hello').first()).toBeVisible({ timeout: 30_000 });
+    await badgesAre(w, title, null);
+
+    // ── the switch: ticked by default; ticking it again reaches the open session ──
+    const settings = await openSettingsTab(w, 'sessions');
+    const box = settings.locator('[data-settings-field="remoteControlAuto"]');
+    await expect(box).toBeChecked();
+    await box.uncheck();
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await badgesAre(w, title, 'on');
+    // ...and unticked, the session that has it keeps it
+    await box.uncheck();
+    await expect(box).not.toBeChecked();
+    await w.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+    await badgesAre(w, title, 'on');
+
+    // ── relaunch with it off: the session comes back with no badge ──
+    await expectSaved(
+      first.home,
+      (ws) => (ws as { remoteControlAuto?: boolean }).remoteControlAuto === false,
+      'the switch, off'
+    );
+    await first.close();
+    a = await launchApp({ home: first.home, env: AUTO });
+    const w2 = a.window;
+    await expect(row(w2, title)).toBeVisible({ timeout: 25_000 });
+    await streamPrompter(a)(title, 'again');
+    await expect(w2.getByText('FAKE-REPLY: again').first()).toBeVisible({ timeout: 30_000 });
+    await badgesAre(w2, title, null);
+    const settings2 = await openSettingsTab(w2, 'sessions');
+    await expect(settings2.locator('[data-settings-field="remoteControlAuto"]')).not.toBeChecked();
   });
 });

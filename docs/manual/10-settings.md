@@ -331,6 +331,25 @@ popped-out window, and are remembered when you restart. The list is the same
 in every project. Deleting them all is allowed: the button's list then only
 offers **Edit phrases…**.
 
+## Remote Control for every session
+
+**Settings ▸ Sessions ▸ Remote Control for every session** decides whether
+every Claude Code session turns
+[Remote Control](27-remote-control.md) on by itself when it starts. It is
+ticked to start with.
+
+- **Ticked:** every Claude Code session, new or reopened, is reachable from
+  the Claude app on your phone, from claude.ai/code and from other tools that
+  work through your Claude account, and shows the phone badge. Anyone signed
+  in to your Claude account can read those sessions and send them prompts.
+- **Unticked:** sessions start with it off, and you turn it on per session
+  from the **⋯** menu or with `/remote-control`.
+- Ticking it reaches the sessions that are already open at once. Unticking it
+  only affects sessions you start afterwards; the ones that have it on keep it
+  until you turn them off or they end.
+- It only applies to Claude Code sessions. Other AIs don't have Remote
+  Control and are left alone.
+
 ## Suggest my next prompt
 
 **Settings ▸ Sessions ▸ Suggest my next prompt** turns Claude Code's suggested

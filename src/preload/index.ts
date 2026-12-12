@@ -1359,6 +1359,10 @@ const api = {
     setMaxStarted: (n: number): Promise<number> => ipcRenderer.invoke('settings:setMaxStarted', n),
     setPromptSuggestions: (on: boolean): Promise<boolean> =>
       ipcRenderer.invoke('settings:setPromptSuggestions', on),
+    /** "Turn Remote Control on for every Claude session" (#1847). */
+    getRemoteControlAuto: (): Promise<boolean> => ipcRenderer.invoke('settings:getRemoteControlAuto'),
+    setRemoteControlAuto: (on: boolean): Promise<boolean> =>
+      ipcRenderer.invoke('settings:setRemoteControlAuto', on),
     setAiLabels: (on: boolean): Promise<boolean> =>
       ipcRenderer.invoke('settings:setAiLabels', on),
     /**

@@ -221,6 +221,8 @@ function harness(
     /** issue 1635: the suggested-next-prompt store and its switch */
     streamSuggestions?: StreamSuggestions;
     promptSuggestions?: SessionIpcDeps['promptSuggestions'];
+    /** issue 1847: "Remote Control for every session", the workspace's switch */
+    remoteControlAuto?: SessionIpcDeps['remoteControlAuto'];
   } = {}
 ) {
   const created: Array<{
@@ -775,6 +777,7 @@ function harness(
     conversationPins: opts.conversationPins,
     streamSuggestions: opts.streamSuggestions,
     promptSuggestions: opts.promptSuggestions,
+    remoteControlAuto: opts.remoteControlAuto,
   } as unknown as SessionIpcDeps;
 
   const ipc = registerSessionIpc(deps);
@@ -2581,6 +2584,27 @@ describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
         payload: { sessionId: 'live-1', text: null },
       });
       expect(await h.call('sessions:currentPromptSuggestion', 'live-1')).toBeNull();
+    });
+
+    it('issue 1847: the Remote Control switch reads and writes main’s value, and only a boolean moves it', async () => {
+      let on = true;
+      const h = harness(undefined, dir, {
+        remoteControlAuto: { on: () => on, setOn: (v: boolean) => void (on = v) },
+      });
+      expect(await h.call('settings:getRemoteControlAuto')).toBe(true);
+      // a truthy non-boolean must never read as "on": this decides whether
+      // sessions are reachable from outside
+      expect(await h.call('settings:setRemoteControlAuto', 'yes')).toBe(true);
+      expect(await h.call('settings:setRemoteControlAuto', false)).toBe(false);
+      expect(on).toBe(false);
+      expect(await h.call('settings:setRemoteControlAuto', 1)).toBe(false);
+      expect(await h.call('settings:setRemoteControlAuto', true)).toBe(true);
+    });
+
+    it('issue 1847: with no workspace switch wired, it is off and stays off', async () => {
+      const h = harness(undefined, dir, {});
+      expect(await h.call('settings:getRemoteControlAuto')).toBe(false);
+      expect(await h.call('settings:setRemoteControlAuto', true)).toBe(false);
     });
 
     it('the switch: off hides every session at once and pauses the live ones; only a boolean moves it', async () => {

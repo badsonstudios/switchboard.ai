@@ -849,6 +849,7 @@ export async function launchSecondInstance(
   delete env.SWITCHBOARD_TRANSPORT; // the same scrub `launchApp` does (#381)
   env.SWITCHBOARD_NO_QUIT_CONFIRM = '1';
   env.SWITCHBOARD_NO_NAME_PROMPT = '1'; // the same as `launchApp` (#1282)
+  env.SWITCHBOARD_NO_AUTO_REMOTE_CONTROL = '1'; // the same as `launchApp` (issue 1847)
   env.SWITCHBOARD_MUTE_AUDIO = '1'; // the same scrub `launchApp` does (P2-E14-05a)
   env.SWITCHBOARD_MUTE_TOASTS = '1'; // the same as `launchApp` (#1338)
   env.SWITCHBOARD_FAKE_PROVIDER = '1';
@@ -984,6 +985,12 @@ export async function launchApp(opts: LaunchOptions = {}): Promise<LaunchedApp> 
   // tests. Same shape as the quit confirm above: set BEFORE `opts.env`, so
   // `session-name.spec.ts` turns it back off with `SWITCHBOARD_NO_NAME_PROMPT: ''`.
   env.SWITCHBOARD_NO_NAME_PROMPT = '1';
+  // No Remote Control switched on by the setting (issue 1847). It is on by
+  // default in the app, which would put a phone badge and two extra frames on
+  // every stream session of every spec. Same shape as the two above: set
+  // BEFORE `opts.env`, so `remote-control.spec.ts` turns the setting's effect
+  // back on with `SWITCHBOARD_NO_AUTO_REMOTE_CONTROL: ''`.
+  env.SWITCHBOARD_NO_AUTO_REMOTE_CONTROL = '1';
   // No spec may make a NOISE (P2-E14-05a). Per-session cues and spoken
   // announcements reach a real speaker through the renderer, and this suite
   // runs on the machine its owner is working at — a run that chimed eight

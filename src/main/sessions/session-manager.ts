@@ -253,7 +253,8 @@ export class SessionManager {
 
   /**
    * Turn Remote Control on or off for this session (#1782) — the provider's
-   * `remoteControl` control. Only ever called from the window's own IPC: it
+   * `remoteControl` control. Only ever called from the session IPC module (the
+   * window's click, and the app's own setting, #1847): it
    * makes the session drivable from outside this computer, so nothing on the
    * bus or the MCP server reaches it. `StreamRemoteControl` keeps the state
    * and the log lines; this is the call and nothing more.
