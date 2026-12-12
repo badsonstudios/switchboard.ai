@@ -47,7 +47,7 @@ import type { FindQuery } from '../extensibility/contributions';
 import { emptyStateCopy } from '../lib/binding-copy';
 import { ASK_USER_QUESTION_TOOL, parseAskUserQuestion } from '../../../shared/ask-user-question';
 import { EXIT_PLAN_MODE_TOOL } from '../../../shared/plan-mode';
-import { QuestionPanel } from './QuestionPanel';
+import { QuestionPanel, TIGHT_PX } from './QuestionPanel';
 import type { BindingDiagnostics, BindingState } from '../../../shared/transcripts';
 import { rendererRegistry } from '../extensibility/registry-instance';
 import { resolveFeedBlock } from '../extensibility/feed-render';
@@ -130,6 +130,7 @@ import {
   resolveLineHeight,
   type ComposerBounds,
 } from '../lib/composer-size';
+import { foldsForAnswer, measureAnswerRoom } from '../lib/composer-fold';
 import { argumentSummary } from '../lib/permission-batches';
 import {
   canScrollUp,
@@ -2077,6 +2078,11 @@ export function FeedView(props: {
         // #1340: a held approval or question keeps Stop on screen — including
         // one the grouped prompt is showing instead of this card (P2-E9-11)
         requestHeld={!!props.approval || !!props.approvalBatched}
+        // #1777: a question panel or permission bar is docked just above it,
+        // in THIS card (a batched one is answered elsewhere). Whether the box
+        // folds for it is the composer's own measurement; this only says when
+        // there is anything to measure.
+        answerDocked={!!props.approval && !!props.onDecide}
         controlsLock={props.controlsLock}
         transport={props.transport}
         onSetAutonomy={onSetAutonomy}
@@ -2205,6 +2211,8 @@ function ApprovalBar({
          PREVIOUS request — which is exactly how `stream-approval.spec.ts`'s queue
          test went red on CI and green everywhere else. */
       data-approval-bar={approval.tool}
+      // an answer docked above the prompt box (#1777, `DOCKED_ANSWER_ATTR`)
+      data-docked-answer=""
       style={{
         borderBlockStart: '2px solid var(--status-needs-permission)',
         background: APPROVAL_TINT,
@@ -2691,6 +2699,7 @@ const Composer = React.memo(function Composer({
   model,
   status,
   requestHeld,
+  answerDocked,
   controlsLock,
   transport,
   onSetAutonomy,
@@ -2733,6 +2742,12 @@ const Composer = React.memo(function Composer({
    * on the click.
    */
   requestHeld?: boolean;
+  /**
+   * A question panel or a permission bar is docked just above this box, in
+   * this card (#1777). In a short pane the box folds to one line for it; see
+   * `lib/composer-fold.ts` for when, and the fold's own note below for how.
+   */
+  answerDocked?: boolean;
   /** #903: null means the Clear/Compact buttons work; otherwise it says why
    *  they do not. The CARD's answer, never re-derived from `status`. */
   controlsLock: SessionControlLock;
@@ -3949,6 +3964,176 @@ const Composer = React.memo(function Composer({
     setPendingCaret({ pos: row.name.length + 2 }); // after "/name "
   };
 
+  // ── FOLDED WHILE AN ANSWER WAITS IN A SHORT PANE (#1777) ──────────────────
+  //
+  // `fold` is the measurement (`lib/composer-fold.ts` has the rule and why it
+  // cannot flicker); `folded` is what shows. Folded, the box is one line with
+  // Stop and Send beside it, and the options row is hidden — every pixel it
+  // gives up goes to the question panel or permission bar above, which is what
+  // the session is waiting on. NOTHING IS UNMOUNTED: the draft, its
+  // attachments and the box's own state all stay exactly where they are.
+  //
+  // It opens again the moment it is wanted, without a button (`inUse`, below),
+  // during a drag onto it, and while any of its menus or the clear
+  // confirmation is up (those live in the options row, and hiding the row
+  // would take an open menu with it). And by itself when the answer goes,
+  // because `answerDocked` goes with it.
+  //
+  // The "Other" answer and a typed objection to a permission are fields INSIDE
+  // the panel and the bar, not this box, so folding it takes nothing from
+  // either.
+  const [fold, setFold] = React.useState(false);
+  // "IN USE", AND NOT "HAS FOCUS" — review. The box KEEPS focus after a send
+  // (`submit` puts it back), and the question that send provokes does not
+  // take it: so focus alone would leave the box unfolded in the commonest way
+  // there is to get a question, type, Enter, wait. In use means the user has
+  // pressed, typed, changed the text, Tabbed or clicked into it since they
+  // last sent from it or left it. The window itself losing and regaining focus (alt-tab) is
+  // neither: its blur and focus carry no `relatedTarget` and change nothing.
+  const [inUse, setInUse] = React.useState(false);
+  // a press inside the box, in the task now running: the blur that press
+  // causes (on a chip that cannot take focus, or the padding) is not leaving
+  const pressInside = React.useRef(false);
+  // A POINTER HELD DOWN in this box's window. Leaving the box by PRESSING
+  // something else folds it only once that press has become a click: folding
+  // at the press moves everything docked above the box down by the room it
+  // gives up, between the press and the release, so the release lands
+  // somewhere else and the click is lost. Measured (`feed.spec.ts`): Deny with
+  // feedback, clicked while the box was in use, did not open.
+  const pointerHeld = React.useRef(false);
+  /** cancels a fold waiting on that release */
+  const pendingLeave = React.useRef<(() => void) | null>(null);
+  const markInUse = React.useCallback((on: boolean): void => {
+    pendingLeave.current?.();
+    pendingLeave.current = null;
+    setInUse(on);
+  }, []);
+  React.useEffect(() => {
+    const doc = root.current?.ownerDocument;
+    if (!doc) return;
+    const down = (): void => {
+      pointerHeld.current = true;
+    };
+    const up = (): void => {
+      pointerHeld.current = false;
+    };
+    doc.addEventListener('pointerdown', down, true);
+    doc.addEventListener('pointerup', up, true);
+    doc.addEventListener('pointercancel', up, true);
+    return () => {
+      doc.removeEventListener('pointerdown', down, true);
+      doc.removeEventListener('pointerup', up, true);
+      doc.removeEventListener('pointercancel', up, true);
+      pendingLeave.current?.();
+      pendingLeave.current = null;
+    };
+  }, []);
+  /** the user left the box: fold now, or once the press that left it is a click */
+  const leave = (doc: Document): void => {
+    pendingLeave.current?.();
+    pendingLeave.current = null;
+    const view = doc.defaultView;
+    if (!pointerHeld.current || !view) {
+      setInUse(false);
+      return;
+    }
+    let timer: number | undefined;
+    const settle = (): void => {
+      doc.removeEventListener('pointerup', settle, true);
+      doc.removeEventListener('pointercancel', settle, true);
+      // a task later: the browser dispatches the click right after the release
+      timer = view.setTimeout(() => {
+        pendingLeave.current = null;
+        setInUse(false);
+      }, 0);
+    };
+    doc.addEventListener('pointerup', settle, true);
+    doc.addEventListener('pointercancel', settle, true);
+    pendingLeave.current = () => {
+      doc.removeEventListener('pointerup', settle, true);
+      doc.removeEventListener('pointercancel', settle, true);
+      if (timer !== undefined) view.clearTimeout(timer);
+    };
+  };
+  const folded =
+    fold &&
+    !!answerDocked &&
+    !inUse &&
+    !dragging &&
+    autonomyMenuAt === null &&
+    modelMenuAt === null &&
+    phrasesMenuAt === null &&
+    !confirmClear &&
+    offer === null;
+  // The box's height UNFOLDED, WITH A ONE-LINE DRAFT, as last seen unfolded.
+  // Read only while it shows unfolded, so the measurement never sees the
+  // fold's own effect (which is what would let it flip back). One line and not
+  // the draft's own height, so a long draft does not fold the box in a pane of
+  // normal height — `roomForBox` already takes a long draft down to one line
+  // to make room for a docked bar — and so the cap from before the bar docked
+  // (not yet re-measured in the commit that docks it) is not read either.
+  const fullHeight = React.useRef(0);
+  const foldedNow = React.useRef(folded);
+  React.useLayoutEffect(() => {
+    foldedNow.current = folded;
+  }, [folded]);
+  React.useLayoutEffect(() => {
+    if (!answerDocked) {
+      setFold(false);
+      return;
+    }
+    const own = root.current;
+    const column = own?.parentElement;
+    const view = own?.ownerDocument.defaultView;
+    const RO = view?.ResizeObserver;
+    // none at all (jsdom) leaves it unfolded: the tall-pane layout
+    if (!own || !column || !view || !RO) return;
+    /** this box unfolded with one line in it: its chrome, plus the taller of
+     *  one line of text and the buttons beside it */
+    const oneLineHeight = (): number => {
+      const el = box.current;
+      const row = el?.parentElement;
+      if (!el || !row || !own.contains(row)) return own.offsetHeight;
+      const cs = view.getComputedStyle(el);
+      let line = composerBounds({
+        lineHeight: resolveLineHeight(cs.lineHeight, cs.fontSize),
+        padding: blockEdge(cs, 'padding'),
+        border: blockEdge(cs, 'border'),
+        borderBox: cs.getPropertyValue('box-sizing') === 'border-box',
+      }).minBlockSize;
+      for (let i = 0; i < row.children.length; i += 1) {
+        const c = row.children[i] as HTMLElement;
+        if (c !== el) line = Math.max(line, c.offsetHeight);
+      }
+      return own.offsetHeight - row.offsetHeight + line;
+    };
+    const check = (): void => {
+      if (!foldedNow.current) fullHeight.current = oneLineHeight();
+      const room = measureAnswerRoom(own, fullHeight.current, (el) => {
+        const cs = view.getComputedStyle(el);
+        return blockEdge(cs, 'padding') + blockEdge(cs, 'border');
+      });
+      // a column that is not laid out says nothing: keep what was decided
+      if (room === undefined) return;
+      setFold(foldsForAnswer(room, TIGHT_PX));
+    };
+    check();
+    // Observed in the window the box was in when the answer docked. Like the
+    // cap's observer below, it does not follow a card popped out WHILE an
+    // answer is up; the next answer re-subscribes in the new window.
+    const ro = new RO(check);
+    // the column, this box, and everything docked beside the conversation —
+    // the conversation itself is left out, because it is the one thing in the
+    // column that the fold resizes and the measurement does not read it
+    ro.observe(column);
+    for (let i = 0; i < column.children.length; i += 1) {
+      const sib = column.children[i];
+      if (!sib.hasAttribute('data-feed-region')) ro.observe(sib);
+    }
+    return () => ro.disconnect();
+    // `dockedChrome` re-subscribes when a docked element is replaced (#981)
+  }, [answerDocked, dockedChrome]);
+
   // Auto-grow (P2-E10-08, Â§5.10): the box is as tall as what the browser
   // ACTUALLY RENDERED â€” soft wrapping included â€” capped at COMPOSER_MAX_LINES
   // and scrolling inside itself past that.
@@ -4031,6 +4216,9 @@ const Composer = React.memo(function Composer({
     namedSessions.length,
     dockedChrome,
     confirmClear,
+    // folding hides the options row and halves the padding (#1777): the room
+    // left for the box moves, in the same commit, for the same reason as above
+    folded,
     remeasure,
   ]);
   // A SHORTER panel has less to spare â€” dragging a splitter or resizing the
@@ -4221,6 +4409,9 @@ const Composer = React.memo(function Composer({
     // any send spends an Enter that was owed (#1811): a fresh press that lands
     // just as the list arrives must not be followed by the owed one
     owedEnter.current = null;
+    // Sent: the box is done with until the user comes back to it (#1777), even
+    // though it keeps focus. The question this send provokes may fold it.
+    markInUse(false);
     const text = draft.replace(/\r\n/g, '\n').trimEnd();
     // `/mcp` IS OURS TO ANSWER (Â§5.17, #632). Its CLI form opens an interactive
     // picker in the TUI, and a Direct-mode session has no terminal for that
@@ -4587,6 +4778,36 @@ const Composer = React.memo(function Composer({
     <div
       ref={root}
       data-composer-dropzone={dragging ? 'active' : ''}
+      data-composer-folded={folded}
+      // `inUse` (#1777): what wakes a folded box, and what lets it fold again.
+      // CAPTURE, so it lands before the box's own Enter handler: a send then
+      // clears it (`submit`) rather than being overridden by it.
+      onPointerDownCapture={() => {
+        markInUse(true);
+        pressInside.current = true;
+        root.current?.ownerDocument.defaultView?.setTimeout(() => {
+          pressInside.current = false;
+        }, 0);
+      }}
+      onKeyDownCapture={() => markInUse(true)}
+      onFocus={(e) => {
+        // arriving from somewhere else in the window (Tab, a click): in use.
+        // A focus with no `relatedTarget` is the window coming back, or a
+        // programmatic one from nowhere: neither is the user picking the box.
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) markInUse(true);
+      }}
+      onBlur={(e) => {
+        // moving between the box, Stop, Send and the options row is not leaving
+        if (e.currentTarget.contains(e.relatedTarget)) return;
+        // nor is the window losing focus, nor the blur a press inside the box
+        // causes on its way to something that cannot take focus
+        if (
+          e.relatedTarget === null &&
+          (pressInside.current || !e.currentTarget.ownerDocument.hasFocus())
+        )
+          return;
+        leave(e.currentTarget.ownerDocument);
+      }}
       onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
@@ -4596,7 +4817,8 @@ const Composer = React.memo(function Composer({
         display: 'flex',
         flexDirection: 'column',
         gap: 5,
-        padding: 8,
+        // folded (#1777): half the padding, the one line sits close to its edge
+        padding: folded ? '4px 8px' : 8,
         borderBlockStart: '1px solid var(--border)',
         background: 'var(--panel2)',
       }}
@@ -4970,6 +5192,9 @@ const Composer = React.memo(function Composer({
         onPaste={onPaste}
         onChange={(e) => {
           setDraft(e.target.value);
+          // the words changing is using the box however they changed — a
+          // paste from a context menu, an IME, a test's `fill` (#1777)
+          markInUse(true);
           setDismissed(false);
           setCaret(e.target.selectionStart ?? 0);
           // typing anything replaces the suggestion (#1635)
@@ -5133,10 +5358,15 @@ const Composer = React.memo(function Composer({
           // resolvable line-height AND no measurable panel) â€” an unbounded box
           // is recoverable, a wrongly-short one hides what you typed.
           minBlockSize: bounds ? `${bounds.minBlockSize}px` : undefined,
-          maxBlockSize:
-            bounds && Number.isFinite(bounds.maxBlockSize)
-              ? `${bounds.maxBlockSize}px`
-              : undefined,
+          // Folded (#1777), one line: the floor is also the cap. A longer
+          // draft is all still in the box, scrolled; focusing it unfolds it.
+          maxBlockSize: bounds
+            ? folded
+              ? `${bounds.minBlockSize}px`
+              : Number.isFinite(bounds.maxBlockSize)
+                ? `${bounds.maxBlockSize}px`
+                : undefined
+            : undefined,
         }}
       />
       {(status === 'working' || requestHeld) &&
@@ -5194,7 +5424,9 @@ const Composer = React.memo(function Composer({
         ref={optionsRow}
         data-testid="composer-options"
         style={{
-          display: 'flex',
+          // hidden, not unmounted, while the box is folded (#1777): everything
+          // in it keeps its state, and it is back the moment the box is focused
+          display: folded ? 'none' : 'flex',
           alignItems: 'center',
           gap: 8,
           // IT WRAPS (#903). The row gained two more controls and a card can be
