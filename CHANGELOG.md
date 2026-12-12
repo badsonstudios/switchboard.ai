@@ -140,6 +140,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.150 — unreleased
 
+### Fixed
+
+- **A project card keeps up with worktrees a session adds or removes.** When
+  a session removed a worktree (or made one) itself, the project card went on
+  showing the old list until you clicked on another window and back. The card
+  now looks again each time a session in that project finishes a turn.
+
 ## 0.8.149 — 2026-12-11
 
 ### Added

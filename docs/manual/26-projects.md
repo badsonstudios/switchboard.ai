@@ -295,7 +295,10 @@ If a different checkout has appeared at that folder since, Switchboard refuses
 and removes nothing. The main folder can't be removed.
 
 A worktree you delete outside the app (in a terminal or Explorer) drops off the
-card the next time it's read.
+card the next time it's read: when you come back to the Switchboard window, or
+when any session in that project finishes a turn. So a worktree a session
+removes or makes itself (with `git worktree remove` or `git worktree add`)
+shows on the card as soon as that session stops, without you clicking away.
 
 ### Closing the last session in a worktree
 

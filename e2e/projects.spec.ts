@@ -13,7 +13,7 @@ import { test, expect, Page, Locator } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { expectSaved, launchApp, LaunchedApp, skipPopoutOnLinux, uiValue } from './fixtures/app';
+import { expectSaved, launchApp, LaunchedApp, skipPopoutOnLinux, streamPrompter, uiValue } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -364,6 +364,61 @@ test.describe('projects (#1637)', () => {
     expect(execFileSync('git', ['log', '--format=%s', '-1', 'feat/finish'], { cwd: repo, encoding: 'utf8' }).trim()).toBe(
       'not on main'
     );
+  });
+
+  // ── issue 1815: a worktree a session removes or adds, with the window focused ──
+  // The card used to re-read its worktrees only at launch, on window focus and
+  // for a session in a folder it did not know, so a `git worktree remove` run
+  // by a session left the section up until you clicked away and back. The git
+  // commands here run outside the app (nothing gives the window a focus event)
+  // and the session then ends a turn, which is the moment the card looks again.
+  test('a worktree removed, then one added, while the window keeps focus: the card follows when a session in the repo ends a turn', async () => {
+    test.setTimeout(150_000);
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'turn-repo');
+    const linked = path.join(base, 'turn-wt');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.name', 't');
+    git(repo, 'config', 'user.email', 't@t');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'init');
+    git(repo, 'worktree', 'add', '-q', '-b', 'turn/one', linked);
+
+    a = await launchApp({ seedFolder: repo });
+    const w = a.window;
+    await expect(row(w, 'turn-repo')).toBeVisible({ timeout: 25_000 });
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, repo);
+    await w.locator('[data-rail-open-project]').click();
+    const open = w.getByTestId('open-project-dialog');
+    await open.locator('[data-open-project-browse]').click();
+    await expect(open.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', {
+      timeout: 15_000,
+    });
+    await open.locator('[data-open-project-ok]').click();
+
+    const sections = w.locator('[data-project-card] [data-project-worktree]');
+    await expect(sections).toHaveCount(2, { timeout: 15_000 });
+    const prompt = streamPrompter(a);
+
+    // removed behind the app's back: a turn ending in the repo drops the section
+    git(repo, 'worktree', 'remove', linked);
+    // nothing has told the card yet: it is the turn below that does
+    await w.waitForTimeout(1_000);
+    await expect(sections).toHaveCount(2);
+    await prompt('turn-repo', 'after the remove');
+    await expect(sections).toHaveCount(1, { timeout: 15_000 });
+
+    // and one added the same way appears
+    git(repo, 'worktree', 'add', '-q', '-b', 'turn/two', path.join(base, 'turn-wt-two'));
+    await w.waitForTimeout(1_000);
+    await expect(sections).toHaveCount(1);
+    await prompt('turn-repo', 'after the add');
+    await expect(sections).toHaveCount(2, { timeout: 15_000 });
+    await expect(sections.locator('[data-worktree-branch]').filter({ hasText: 'turn/two' })).toHaveCount(1);
   });
 
   // ── issues 1730 and 1725: a box per worktree, and folding at every level ──
