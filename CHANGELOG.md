@@ -172,6 +172,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   for you.
 - **A session that another session asked for, and that failed to start, no
   longer starts by itself the next time you open Switchboard.**
+- **A session still running something in the background is no longer listed
+  in Events as waiting for you.** While a job it started was still going, the
+  Sessions list said **background** but Events listed the session as
+  **waiting for you**, counted it in **N waiting**, and Ctrl+Space jumped to
+  it. Events and Ctrl+Space now leave it out until the job is over, then list
+  it as usual.
 
 ## 0.8.149 — 2026-12-11
 

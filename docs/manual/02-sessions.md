@@ -511,6 +511,10 @@ itself, says **working** while it reports back, and then **waiting for you**.
   **N waiting**, and it is not in **N need you** or **N finished**; a group
   with nothing else going on says **1 in the background**. The **Focus** and
   **Queue** layouts do not hold it up as needing you.
+- **It is not in Events, and Ctrl+Space skips it.** The Events list has no
+  row for it while the job runs, the **N waiting** count beside Events and in
+  the status bar leaves it out, and **Ctrl+Space** goes to the next session
+  that is really waiting (or nowhere). Its row appears when the job is over.
 - **No sound or flash for it yet.** No sound, no taskbar flash, no pop-up,
   no "Notify when done", and the window does not jump to it: the turn that
   started the job is not announced. You hear about it once, when the session

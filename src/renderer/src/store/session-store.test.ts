@@ -2068,4 +2068,71 @@ describe('background work (#1752)', () => {
     store.setBackgroundTasks('a', []);
     expect(store.getState()).toBe(before);
   });
+
+  // #1773: main's feed still files the held `done`; the window leaves it out
+  describe('the Events list and the Ctrl+Space queue (#1773)', () => {
+    const ids = (es: readonly EventDto[]) => es.map((e) => e.id);
+
+    it('leave the finished row out while the job runs, and take it back when the list empties', () => {
+      expect(ids(store.getListedEvents())).toEqual([1, 2]);
+      expect(ids(store.getQueue())).toEqual([1, 2]);
+      store.setBackgroundTasks('a', [task('x')]);
+      expect(ids(store.getListedEvents())).toEqual([2]);
+      expect(ids(store.getAttentionEvents())).toEqual([2]);
+      expect(ids(store.getQueue())).toEqual([2]);
+      // the raw feed is untouched: main's hold needs that row
+      expect(ids(store.getState().events)).toEqual([1, 2]);
+      store.setBackgroundTasks('a', []);
+      expect(ids(store.getListedEvents())).toEqual([1, 2]);
+      expect(ids(store.getQueue())).toEqual([1, 2]);
+    });
+
+    it('the walk never lands on it', () => {
+      store.setBackgroundTasks('a', [task('x')]);
+      expect(store.advanceQueue()?.id).toBe(2);
+      // wraps back to the same one: the background row is not in the round
+      expect(store.advanceQueue()?.id).toBe(2);
+      store.setBackgroundTasks('b', [task('y')]);
+      // nothing left: a dead press, not a jump to a session still running
+      expect(store.advanceQueue()).toBeNull();
+    });
+
+    it('leaves out a looked-at row too: "calm" is not true of a job still running', () => {
+      store.setEvents([event(3, 'live-a', 'ready'), event(2, 'live-b', 'done')]);
+      store.setBackgroundTasks('a', [task('x')]);
+      expect(ids(store.getListedEvents())).toEqual([2]);
+    });
+
+    it('keeps a returned review on the same card: it is about another session', () => {
+      store.setEvents([event(1, 'live-a', 'done'), event(4, 'live-a', 'dispatch-result')]);
+      store.setBackgroundTasks('a', [task('x')]);
+      expect(ids(store.getListedEvents())).toEqual([4]);
+      expect(ids(store.getQueue())).toEqual([4]);
+    });
+
+    it('follows the status: a card that is not done is not "in the background"', () => {
+      store.setBackgroundTasks('a', [task('x')]);
+      expect(ids(store.getListedEvents())).toEqual([2]);
+      // the status moves first (a resumed session's push before the feed's):
+      // the row the feed still holds is not hidden by a list that no longer
+      // describes a finished turn
+      store.setSessions([session('a', { status: 'working' }), session('b', { status: 'done' })]);
+      expect(ids(store.getListedEvents())).toEqual([1, 2]);
+    });
+
+    it('a status push that changes nothing here keeps every list identical', () => {
+      store.setBackgroundTasks('a', [task('x')]);
+      const listed = store.getListedEvents();
+      const attention = store.getAttentionEvents();
+      const queue = store.getQueue();
+      store.setSessions([session('a', { status: 'done', title: 'renamed' }), session('b', { status: 'done' })]);
+      expect(store.getListedEvents()).toBe(listed);
+      expect(store.getAttentionEvents()).toBe(attention);
+      expect(store.getQueue()).toBe(queue);
+    });
+
+    it('is the raw feed itself while nothing is in the background', () => {
+      expect(store.getListedEvents()).toBe(store.getState().events);
+    });
+  });
 });

@@ -8,6 +8,7 @@ import {
   nextInQueue,
   panelOrder,
   queueable,
+  withoutBackground,
   withVisit,
 } from './queue';
 
@@ -336,5 +337,45 @@ describe('a DELIVERED dispatch result (P2-E13-05)', () => {
   // A row main pushed before this field existed, or one a test hands over bare.
   it('a result with no outcome on it is queued, not silently dropped', () => {
     expect(queueable(ev('dispatch-result', 'author', 5))).toBe(true);
+  });
+});
+
+describe('withoutBackground — a session still running something is not finished (#1773)', () => {
+  const running = (...ids: string[]) => (sessionId: string) => ids.includes(sessionId);
+
+  it("leaves out a background session's done and ready, and nothing else of anyone's", () => {
+    const events = [
+      ev('done', 'bg', 1, 501),
+      ev('done', 'other', 2, 502),
+      ev('needs-permission', 'p', 3, 503),
+      ev('ready', 'bg2', 4, 504),
+    ];
+    expect(withoutBackground(events, running('bg', 'bg2')).map((e) => e.id)).toEqual([502, 503]);
+  });
+
+  it("keeps a background session's returned review: it is about another session", () => {
+    const events = [ev('done', 'bg', 1, 511), ev('dispatch-result', 'bg', 2, 512)];
+    expect(withoutBackground(events, running('bg')).map((e) => e.id)).toEqual([512]);
+  });
+
+  it('keeps a demand: a session that asks is not in the background', () => {
+    // the store only answers true for a `done` card, so this is the rule's
+    // own guard against a probe that says otherwise
+    const events = [ev('needs-input', 'bg', 1, 521), ev('crashed', 'bg2', 2, 522)];
+    expect(withoutBackground(events, running('bg', 'bg2')).map((e) => e.id)).toEqual([521, 522]);
+  });
+
+  it('is the same array when nothing is left out', () => {
+    const events = [ev('done', 'a', 1), ev('needs-input', 'b', 2)];
+    expect(withoutBackground(events, running())).toBe(events);
+    expect(withoutBackground(events, running('b'))).toBe(events);
+  });
+
+  it('the queue built over it never reaches the background session', () => {
+    const events = [ev('done', 'bg', 1, 531), ev('done', 'other', 2, 532)];
+    const listed = withoutBackground(events, running('bg'));
+    const first = nextInQueue(listed, new Set());
+    expect(first.next?.id).toBe(532);
+    expect(nextInQueue(listed, first.visited).next?.id).toBe(532);
   });
 });

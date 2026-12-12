@@ -27,6 +27,9 @@ ID.
   permission to run something), **question** (Claude has asked you something),
   **crashed**, or **waiting** (it finished its turn). A finished session relaxes
   from **waiting** to **calm** once you've looked at it.
+- A session whose turn is over but which is still running something it
+  started (it says **background**) has **no entry** until that job ends: it
+  is not waiting for you yet.
 - When nothing is outstanding it says **Nothing needs you right now**.
 
 **Dismissing is not answering.** It takes the item off your plate; it does not
@@ -279,7 +282,8 @@ session says **background**, see
 [Sessions](02-sessions.md#a-session-with-something-running-in-the-background)),
 there is no sound, no flash, no pop-up and no spoken or phone message for that
 turn, **Notify when done** waits too, and the window does not jump to the
-session. When the job ends, Claude picks up by itself to report back, and you
+session. It has no entry in Events either, and **Ctrl+Space** passes it by;
+the entry appears once the job is over. When the job ends, Claude picks up by itself to report back, and you
 hear about it once, when that report is finished. If the job ends and Claude
 does not pick up again, you hear about it about three seconds later instead;
 in that case, if you have already looked at the session by then, nothing is
