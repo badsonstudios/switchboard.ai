@@ -92,8 +92,81 @@ interface Began {
   liveId: string;
   /** the first prompt went in */
   sent: boolean;
-  /** asked-for settings the session would not take, in plain words; empty when all took */
+  /** what went wrong setting what was asked for, one whole clause each; empty when all took */
   problems: string[];
+}
+
+/** What `applyStartSettings` needs of the session manager; a verdict is `shared/control.ts`'s. */
+export interface StartSettingsControls {
+  setModel(liveId: string, model: string): Promise<{ ok: true } | { ok: false; reason: string; message: string }>;
+  setEffort(liveId: string, level: string): Promise<{ ok: true } | { ok: false; reason: string; message: string }>;
+  /** the model took: the card's model chip should say so */
+  modelSet(liveId: string, model: string): void;
+  /** an effort set was attempted: the card's effort chip should read again */
+  effortTried(liveId: string): void;
+}
+
+/** A CLI's reason, safe to put in front of another session: one line, capped. */
+function reasonText(message: string): string {
+  return cleanSenderName(message).slice(0, 200);
+}
+
+/**
+ * Put a started session on the model and effort its starter asked for
+ * (#1809), BEFORE its task. Answers what went wrong, one whole clause per
+ * setting, for the starter to read; empty when everything took.
+ *
+ * ONE AT A TIME, MODEL FIRST. Measured (`spike/findings/1809-settings-at-spawn.md`):
+ * requests written the instant the CLI is spawned do take, in about half a
+ * second, but `set_model` is answered out of order when others are written
+ * with it, so each answer is awaited before the next request. The model goes
+ * first because which effort levels exist depends on it.
+ *
+ * WHAT COUNTS AS EVIDENCE differs between the two. An unknown model is refused
+ * by the CLI itself, so its answer is believed. An unknown effort level
+ * answers `success` and changes nothing, so the provider's control reads the
+ * level back, and a level that did not take arrives here as a refusal.
+ *
+ * A TIMEOUT IS NOT "DID NOT TAKE". The request was written and is ahead of
+ * the task in the session's input, so it most likely applies; the starter is
+ * told it could not be confirmed, not that the session is on its default.
+ *
+ * Never throws: a setting that fails must not cost the session its task.
+ */
+export async function applyStartSettings(
+  controls: StartSettingsControls,
+  liveId: string,
+  want: StartSettings
+): Promise<string[]> {
+  const problems: string[] = [];
+  const failed = (what: string, v: { reason: string; message: string }): string =>
+    v.reason === 'timed-out'
+      ? `switchboard could not confirm ${what} (the session did not answer in time), so it may or may not be on it`
+      : `it did NOT take ${what} (${reasonText(v.message)}) and is on its default for that`;
+  if (want.model) {
+    try {
+      const v = await controls.setModel(liveId, want.model);
+      if (v.ok) controls.modelSet(liveId, want.model);
+      else problems.push(failed(`the model ${want.model}`, v));
+    } catch (err) {
+      problems.push(failed(`the model ${want.model}`, { reason: 'failed', message: errorText(err) }));
+    }
+  }
+  if (want.effort) {
+    try {
+      const v = await controls.setEffort(liveId, want.effort);
+      if (!v.ok) problems.push(failed(`the effort ${want.effort}`, v));
+    } catch (err) {
+      problems.push(failed(`the effort ${want.effort}`, { reason: 'failed', message: errorText(err) }));
+    }
+    // even after a failure: a level that lands late would leave the chip stale
+    try {
+      controls.effortTried(liveId);
+    } catch {
+      // the chip is decoration
+    }
+  }
+  return problems;
 }
 
 /**
@@ -280,7 +353,8 @@ export class StartedSessions {
     }
     for (const arg of ['model', 'effort'] as const) {
       const v = args[arg];
-      if (v === undefined) continue;
+      // `null` is how some callers spell an optional argument they left out
+      if (v === undefined || v === null) continue;
       if (typeof v !== 'string' || v.length > START_SETTING_MAX || hasUnsafeControl(v)) {
         return { ok: false, reason: `the ${arg} must be a short name, as plain text` };
       }
@@ -472,16 +546,20 @@ export class StartedSessions {
    * The model and effort a start asked for, checked against what the caller's
    * own AI offers (#1809). Nothing asked for is `undefined` and reads nothing.
    *
-   * CHECKED HERE, NOT LEFT TO THE NEW SESSION, for the reason `claude-effort.ts`
-   * measured: the CLI answers `success` to a model or level it does not know
-   * and changes nothing. An orchestrator that asked for the cheap model and
-   * silently got the default is the failure this argument exists to prevent,
-   * so a name the install does not offer is refused before a worktree is built,
-   * and the refusal names the ones it does.
+   * CHECKED HERE, NOT LEFT TO THE NEW SESSION. An orchestrator that asked for
+   * the cheap model and got the default is the failure these arguments exist
+   * to prevent, and by the time the new session could refuse a name a worktree
+   * may have been built for it. So a name the install does not offer is
+   * refused up front, and the refusal names the ones it does. (The CLI also
+   * answers `success` to an effort level it does not know and changes
+   * nothing; `claude-effort.ts`.)
    *
    * The caller's list stands in for the new session's: a started session runs
-   * on the same install. Where that turns out not to hold, the set is still
-   * verified by effect when the session starts, and the starter is told.
+   * on the same install. The check for an effort given alone reads the list's
+   * `default` entry, which is not the user's default when they have pinned a
+   * model in Claude Code's settings. Where either guess is wrong, the session
+   * itself has the last word when it starts (`applyStartSettings`), and the
+   * starter is told.
    */
   private async settingsFor(
     callerId: string,
@@ -513,11 +591,11 @@ export class StartedSessions {
           ok: false,
           reason:
             `"${cleanSenderName(askedModel)}" is not a model this install offers. The ones it offers: ` +
-            `${offers.map((o) => o.value).join(', ')}`,
+            `${offers.map((o) => cleanSenderName(o.value)).join(', ').slice(0, 600)}`,
         };
       }
     }
-    if (!askedEffort) return { ok: true, value: { model: entry!.value } };
+    if (!askedEffort) return { ok: true, value: entry ? { model: entry.value } : undefined };
     // no model asked for: the level is for the default one
     const on = entry ?? offers.find((o) => o.value === 'default') ?? offers[0];
     const onName = entry ? `the model ${entry.value}` : 'the default model';
@@ -600,6 +678,9 @@ export class StartedSessions {
   }
 
   private expired(p: PendingStart): boolean {
+    // a claimed start is being set up right now and `began` is on its way:
+    // dropping it here would leave a worker with a task and no link
+    if (p.claimed) return false;
     return this.now() - p.at > (p.jobId ? PENDING_BUILD_TTL_MS : PENDING_START_TTL_MS);
   }
 
@@ -656,9 +737,8 @@ export class StartedSessions {
       if (problems.length > 0) {
         this.tell(
           p.byCard,
-          `[switchboard: the session "${p.title}" that you started is running, but it did NOT take ` +
-            `${problems.join(', and not ')}. It is running on its default for that instead. If that matters, ` +
-            'tell the user.]'
+          `[switchboard: the session "${p.title}" that you started is running, but not all of what you asked ` +
+            `it to run on is in place: ${problems.join('; ')}. If that matters, tell the user.]`
         );
       }
     }
@@ -692,7 +772,7 @@ export class StartedSessions {
       } else if (job.phase === 'done') {
         // claimed with no card of ours taking it (discarded, or dismissed)
         setTimeout(() => {
-          if (this.pending.get(held.startId) === held) this.pending.delete(held.startId);
+          if (this.pending.get(held.startId) === held && !held.claimed) this.pending.delete(held.startId);
         }, 60_000).unref?.();
       }
     } catch (err) {

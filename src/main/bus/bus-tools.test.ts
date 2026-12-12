@@ -1141,9 +1141,11 @@ describe('renderStart and renderReport (#1800)', () => {
       running: 1,
       max: 4,
       settings: { model: 'sonnet', effort: 'high' },
-      settingsProblems: ['the effort high (not taken)'],
+      settingsProblems: ['it did NOT take the effort high (no) and is on its default for that'],
     });
-    expect(out).toContain('You asked for model sonnet, effort high, but it did NOT take the effort high (not taken)');
+    expect(out).toContain(
+      'You asked for model sonnet, effort high, but not all of that is in place: it did NOT take the effort high (no) and is on its default for that.'
+    );
     expect(out).not.toContain('It is running on model sonnet');
   });
 

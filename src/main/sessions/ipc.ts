@@ -53,7 +53,7 @@ import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
 import type { StreamBackground } from './stream-background';
 import type { StreamWorkers } from './stream-workers';
-import type { StartedSessions } from './started-sessions';
+import { applyStartSettings, type StartedSessions, type StartSettingsControls } from './started-sessions';
 import type { StartedByChange } from '../../shared/started-sessions';
 import type { StreamSuggestions } from './stream-suggestions';
 import type { StreamRemoteControl } from './stream-remote-control';
@@ -1713,30 +1713,13 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // Nothing here is trusted from the renderer: `sessionId` is type-checked, and
   // the model id is validated inside `setModelRequest` before it can reach the
   // wire (a missing one is a measured silent no-op at the CLI).
-  /**
-   * Put a started session on the model and effort its starter asked for
-   * (#1809). Answers what did NOT take, in words the starter can read; empty
-   * when everything did. The model first: which effort levels exist depends
-   * on it. Both verbs are verified by effect in the provider's control, so
-   * `ok` here means the session really is on it.
-   */
-  const applyStartSettings = async (
-    liveId: string,
-    want: { model?: string; effort?: string }
-  ): Promise<string[]> => {
-    const problems: string[] = [];
-    if (want.model) {
-      const v = await manager.setModel(liveId, want.model);
-      if (v.ok) streamModel?.noteSet(liveId, want.model);
-      else problems.push(`the model ${want.model} (${v.message})`);
-    }
-    if (want.effort) {
-      const v = await manager.setEffort(liveId, want.effort);
-      // the card's effort chip may already have read the old level
-      if (v.ok) send('sessions:effortSet', { sessionId: liveId });
-      else problems.push(`the effort ${want.effort} (${v.message})`);
-    }
-    return problems;
+  /** #1809: the session manager, as `applyStartSettings` needs it */
+  const startSettingsControls: StartSettingsControls = {
+    setModel: (liveId, model) => manager.setModel(liveId, model),
+    setEffort: (liveId, level) => manager.setEffort(liveId, level),
+    modelSet: (liveId, model) => streamModel?.noteSet(liveId, model),
+    // the card's effort chip may already have read the old level
+    effortTried: (liveId) => send('sessions:effortSet', { sessionId: liveId }),
   };
   broker.handle('sessions:listModels', (_e, sessionId: string) => {
     if (typeof sessionId !== 'string') {
@@ -3560,6 +3543,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           }
           try {
             deps.startedSessions?.began(started.startId, cardId, liveId, sent, problems);
+            // It died while its model and effort were being set. Its exit came
+            // before the link existed, so nobody was told; now that there is a
+            // link, say it ended rather than leave "sitting idle" standing.
+            const now = manager.get(liveId);
+            if (!sent && (!now || now.exitCode !== null)) deps.startedSessions?.ended(liveId);
           } catch (err) {
             log.error('could not record a started session', { cardId, error: errorText(err) });
           }
@@ -3575,9 +3563,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         // (fail-open): it runs on its default, and the starter is told.
         if (started.settings?.model || started.settings?.effort) {
           deps.startedSessions?.claim(started.startId);
-          void applyStartSettings(liveId, started.settings).then(hand, (err: unknown) => {
+          void applyStartSettings(startSettingsControls, liveId, started.settings).then(hand, (err: unknown) => {
+            // unreachable (it never throws), and the task must go in regardless
             log.error('applying a started session\'s model and effort threw', { cardId, error: errorText(err) });
-            hand(['the model and effort you asked for (switchboard could not set them)']);
+            hand(['switchboard could not set the model and effort you asked for, so it may or may not be on them']);
           });
         } else {
           hand([]);

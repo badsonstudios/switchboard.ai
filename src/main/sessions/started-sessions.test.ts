@@ -1,7 +1,16 @@
 // `start_session` and `report_to_orchestrator` (#1800): the rules, with the
 // window, git, the job runner and the session manager as functions.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { StartedSessions, nativeFolder, startOffersOf, type StartOffer, type StartedSessionsDeps } from './started-sessions';
+import {
+  PENDING_START_TTL_MS,
+  StartedSessions,
+  applyStartSettings,
+  nativeFolder,
+  startOffersOf,
+  type StartOffer,
+  type StartSettingsControls,
+  type StartedSessionsDeps,
+} from './started-sessions';
 import type { SessionStatus, SessionSummary } from '../../shared/sessions';
 import type { StartCardRequest, StartedBy, StartedByChange } from '../../shared/started-sessions';
 import type { NewWorktreeRequest, WorktreeJob } from '../../shared/projects';
@@ -371,13 +380,53 @@ describe('start_session: the model and effort (issue 1809)', () => {
     expect(w.starts.runningFor('card-orch')).toBe(1);
     w.sessions.set('sb-w1', session('sb-w1', 'worker', 'working', '/wt/orch-1'));
     w.cards.set('sb-w1', 'card-w1');
-    w.starts.began(id, 'card-w1', 'sb-w1', true, ['the model sonnet (the CLI said no)']);
+    w.starts.began(id, 'card-w1', 'sb-w1', true, ['it did NOT take the model sonnet (no)']);
     const got = await asked;
     expect(got).toMatchObject({
       ok: true,
-      value: { state: 'started', tasked: true, settingsProblems: ['the model sonnet (the CLI said no)'] },
+      value: { state: 'started', tasked: true, settingsProblems: ['it did NOT take the model sonnet (no)'] },
     });
     expect(w.starts.runningFor('card-orch')).toBe(1);
+  });
+
+  it('a claimed start is not swept away while its session is being set up', async () => {
+    let now = 1_000_000;
+    const w = world({ ...offering(), now: () => now });
+    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'sonnet' });
+    const req = w.pushed[0];
+    w.starts.claim(req.startId);
+    now += PENDING_START_TTL_MS + 1;
+    // any status change sweeps expired starts
+    w.starts.statusChanged('sb-orch', 'working');
+    expect(w.submitted).toHaveLength(0); // nobody was told it was "never started"
+    w.sessions.set('sb-w1', session('sb-w1', 'worker', 'working', req.folder));
+    w.cards.set('sb-w1', 'card-w1');
+    w.starts.began(req.startId, 'card-w1', 'sb-w1', true);
+    expect(w.links.get('card-w1')).toMatchObject({ cardId: 'card-orch' });
+  });
+
+  it('an unclaimed start still expires', async () => {
+    let now = 1_000_000;
+    const w = world({ ...offering(), now: () => now });
+    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'sonnet', name: 'T-9' });
+    now += PENDING_START_TTL_MS + 1;
+    w.starts.statusChanged('sb-orch', 'working');
+    expect(w.submitted[0]?.text).toContain('NEVER started');
+  });
+
+  it('treats a null model or effort as left out', async () => {
+    const w = world({ startWaitMs: 5_000 });
+    const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: null, effort: null });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    open(w, 'sb-w1', 'card-w1');
+    const got = await asked;
+    expect(got.ok && 'settings' in got.value).toBe(false);
+  });
+
+  it('with no "default" entry, an effort given alone is checked against the first model', async () => {
+    const w = world(offering([{ value: 'sonnet', efforts: ['low', 'high'] }]));
+    const bad = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'max' });
+    expect(!bad.ok && bad.reason).toContain('low, high');
   });
 
   it('tells the starter itself when nobody is waiting for a receipt and a setting did not take', async () => {
@@ -387,11 +436,11 @@ describe('start_session: the model and effort (issue 1809)', () => {
     const req = w.pushed[0];
     w.sessions.set('sb-w1', session('sb-w1', 'T-9', 'working', req.folder));
     w.cards.set('sb-w1', 'card-w1');
-    w.starts.began(req.startId, 'card-w1', 'sb-w1', true, ['the model sonnet (the CLI said no)']);
+    w.starts.began(req.startId, 'card-w1', 'sb-w1', true, ['it did NOT take the model sonnet (no)']);
     expect(w.submitted).toHaveLength(1);
     expect(w.submitted[0]).toMatchObject({ liveId: 'sb-orch' });
     expect(w.submitted[0].text).toContain('"T-9"');
-    expect(w.submitted[0].text).toContain('did NOT take the model sonnet (the CLI said no)');
+    expect(w.submitted[0].text).toContain('not all of what you asked it to run on is in place: it did NOT take the model sonnet (no)');
   });
 
   it('says nothing more when everything took', async () => {
@@ -399,6 +448,64 @@ describe('start_session: the model and effort (issue 1809)', () => {
     await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'sonnet' });
     open(w, 'sb-w1', 'card-w1');
     expect(w.submitted).toHaveLength(0);
+  });
+});
+
+describe('applyStartSettings (issue 1809)', () => {
+  type Verdict = { ok: true } | { ok: false; reason: string; message: string };
+  const controls = (model: Verdict | Error, effort: Verdict | Error) => {
+    const calls: string[] = [];
+    const answer = (v: Verdict | Error): Promise<Verdict> => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v));
+    const c: StartSettingsControls = {
+      setModel: (id, m) => (calls.push(`model ${id} ${m}`), answer(model)),
+      setEffort: (id, l) => (calls.push(`effort ${id} ${l}`), answer(effort)),
+      modelSet: (id, m) => void calls.push(`chip-model ${id} ${m}`),
+      effortTried: (id) => void calls.push(`chip-effort ${id}`),
+    };
+    return { c, calls };
+  };
+  const OK: Verdict = { ok: true };
+
+  it('sets the model, then the effort, one after the other, and tells both chips', async () => {
+    const { c, calls } = controls(OK, OK);
+    expect(await applyStartSettings(c, 'sb-w1', { model: 'sonnet', effort: 'high' })).toEqual([]);
+    expect(calls).toEqual(['model sb-w1 sonnet', 'chip-model sb-w1 sonnet', 'effort sb-w1 high', 'chip-effort sb-w1']);
+  });
+
+  it('touches only what was asked for', async () => {
+    const m = controls(OK, OK);
+    await applyStartSettings(m.c, 'sb-w1', { model: 'haiku' });
+    expect(m.calls).toEqual(['model sb-w1 haiku', 'chip-model sb-w1 haiku']);
+    const e = controls(OK, OK);
+    await applyStartSettings(e.c, 'sb-w1', { effort: 'low' });
+    expect(e.calls).toEqual(['effort sb-w1 low', 'chip-effort sb-w1']);
+  });
+
+  it('a refused model is said as NOT taken, the chip is not moved, and the effort is still set', async () => {
+    const { c, calls } = controls({ ok: false, reason: 'refused', message: "Model 'x' not found" }, OK);
+    const problems = await applyStartSettings(c, 'sb-w1', { model: 'x', effort: 'high' });
+    expect(problems).toEqual(["it did NOT take the model x (Model 'x' not found) and is on its default for that"]);
+    expect(calls).toEqual(['model sb-w1 x', 'effort sb-w1 high', 'chip-effort sb-w1']);
+  });
+
+  it('a timeout is "could not confirm", never "did not take", and the chip is still told to look', async () => {
+    const { c, calls } = controls(OK, { ok: false, reason: 'timed-out', message: 'no answer' });
+    const problems = await applyStartSettings(c, 'sb-w1', { effort: 'high' });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('could not confirm the effort high');
+    expect(problems[0]).toContain('may or may not be on it');
+    expect(problems[0]).not.toContain('NOT take');
+    expect(calls).toContain('chip-effort sb-w1');
+  });
+
+  it('never throws, and flattens and caps what the CLI said', async () => {
+    const long = `line one\nline two ${'x'.repeat(400)}`;
+    const { c } = controls(new Error('pipe closed'), { ok: false, reason: 'refused', message: long });
+    const problems = await applyStartSettings(c, 'sb-w1', { model: 'sonnet', effort: 'high' });
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain('pipe closed');
+    expect(problems[1]).not.toContain('\n');
+    expect(problems[1].length).toBeLessThan(320);
   });
 });
 

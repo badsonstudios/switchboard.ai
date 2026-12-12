@@ -57,6 +57,12 @@ usual model and effort, as before.
   worker would not take the model or effort it was given, it still gets its
   task and runs on its usual one, and the orchestrator is told that it did
   not take it.
+- The choice is made once, when the worker starts. If you restart a worker
+  later it may go back to your usual model and effort; set them again from
+  its chips if it matters.
+- An orchestrator can put every worker on your most capable model at the
+  highest effort without asking you. If you care what a run costs, say which
+  model and effort to use when you start it.
 
 ## What you see
 

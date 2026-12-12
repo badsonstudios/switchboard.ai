@@ -797,8 +797,7 @@ export function renderStart(payload: unknown): string {
   const runsOn = !asked
     ? ''
     : problems.length > 0
-      ? ` You asked for ${asked}, but it did NOT take ${problems.join(', and not ')}; it is running on its ` +
-        'default for that instead.'
+      ? ` You asked for ${asked}, but not all of that is in place: ${problems.join('; ')}.`
       : ` It is running on ${asked}.`;
   const willRunOn = asked ? ` It will run on ${asked}.` : '';
   switch (p.state) {
@@ -807,7 +806,7 @@ export function renderStart(payload: unknown): string {
       if (p.tasked === false) {
         return (
           `Opened "${name}" [id ${asText(s.id, '?')}] in ${folder}, but it would NOT take its task, so it is sitting ` +
-          `idle and will not report by itself. Send it the task with send_to_session.${runsOn}${count}`
+          `idle and will not report by itself.${runsOn} Send it the task with send_to_session.${count}`
         );
       }
       return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${runsOn}${count}${wait}`;
