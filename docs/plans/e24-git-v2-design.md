@@ -65,7 +65,7 @@ Four concrete causes, in weight order:
 
 ### 2.1 VS Code's Git extension — read on this machine
 
-`C:\Users\dheinz\AppData\Local\Programs\Microsoft VS Code\df53daabb1\resources\app\extensions\git\`
+`C:\Users\user\AppData\Local\Programs\Microsoft VS Code\df53daabb1\resources\app\extensions\git\`
 (`package.json` 93 KB readable; `dist/main.js` 757 KB minified). This is a
 *different* bundle from the Claude Code extension in
 `docs/reference-implementations.md` §1 — and it has been **added there as §4**,

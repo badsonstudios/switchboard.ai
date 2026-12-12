@@ -120,8 +120,8 @@ describe('resolveProjectKeys — write where the CLI reads', () => {
    * ⚠️ **SPELLING IS NOT ALLOWED TO DECIDE WHO GETS A TRUST FLAG** — the review
    * blocker, and it was measured rather than argued (2026-08-30):
    *
-   *     //wsl.localhost/Ubuntu-24.04/home/dheinz/sbcase-Foo  ─┐ BOTH created,
-   *     //wsl.localhost/Ubuntu-24.04/home/dheinz/sbcase-foo  ─┘ realpath differs
+   *     //wsl.localhost/Ubuntu-24.04/home/user/sbcase-Foo  ─┐ BOTH created,
+   *     //wsl.localhost/Ubuntu-24.04/home/user/sbcase-foo  ─┘ realpath differs
    *
    * A UNC path is a win32 path over a possibly case-SENSITIVE backend, and the
    * dev machine's own `~/.claude.json` already carries a `//wsl.localhost/...`

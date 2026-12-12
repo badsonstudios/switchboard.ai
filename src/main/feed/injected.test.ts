@@ -11,7 +11,7 @@ import { classifyInjected, describeInjectedTurn } from './injected';
 const ENDED = `<task-notification>
 <task-id>b4wmupqp4</task-id>
 <tool-use-id>toolu_016mYAE7mxvKweL2xEhPC7Bw</tool-use-id>
-<output-file>C:/Users/dheinz/AppData/Local/Temp/claude/tasks/b4wmupqp4.output</output-file>
+<output-file>C:/Users/user/AppData/Local/Temp/claude/tasks/b4wmupqp4.output</output-file>
 <status>failed</status>
 <summary>Background command "Re-run remaining S-03 headless scenarios" failed with exit code 1</summary>
 </task-notification>`;
@@ -132,7 +132,7 @@ describe('describeInjectedTurn — what the row says', () => {
       summary: 'Background command "Re-run remaining S-03 headless scenarios" failed with exit code 1',
       status: 'failed',
       taskId: 'b4wmupqp4',
-      outputFile: 'C:/Users/dheinz/AppData/Local/Temp/claude/tasks/b4wmupqp4.output',
+      outputFile: 'C:/Users/user/AppData/Local/Temp/claude/tasks/b4wmupqp4.output',
     });
   });
 

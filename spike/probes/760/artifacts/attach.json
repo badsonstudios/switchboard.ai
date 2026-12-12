@@ -2,7 +2,7 @@
   "cwd": "C:\\Projects\\Switchboard.ai",
   "configPath": "C:\\Projects\\Switchboard.ai\\spike\\probes\\760\\artifacts\\bus-config.json",
   "pipePath": "\\\\.\\pipe\\sb760-attach-47608",
-  "cli": "C:\\Users\\dheinz\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+  "cli": "C:\\Users\\user\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
   "runs": {
     "baseline": {
       "args": [

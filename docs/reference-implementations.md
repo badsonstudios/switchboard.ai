@@ -708,7 +708,7 @@ lesson twice more, in new shapes:
 ## 4. VS Code's built-in Git extension — the other CLI we shell out to
 
 ```
-C:\Users\dheinz\AppData\Local\Programs\Microsoft VS Code\<hash>\resources\app\extensions\git\
+C:\Users\user\AppData\Local\Programs\Microsoft VS Code\<hash>\resources\app\extensions\git\
 ```
 
 Added 2026-10-02 by the E24 Git v2 design pass (`docs/plans/e24-git-v2-design.md`

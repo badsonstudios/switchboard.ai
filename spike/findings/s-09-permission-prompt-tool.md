@@ -151,8 +151,8 @@ next.**
 
 ```
 cd spike/s09
-SB_CLAUDE="C:\\Users\\dheinz\\AppData\\Roaming\\npm\\claude.cmd" node run-print.cjs
-SB_CLAUDE="C:\\Users\\dheinz\\AppData\\Roaming\\npm\\claude.cmd" node run-interactive.cjs
+SB_CLAUDE="C:\\Users\\user\\AppData\\Roaming\\npm\\claude.cmd" node run-print.cjs
+SB_CLAUDE="C:\\Users\\user\\AppData\\Roaming\\npm\\claude.cmd" node run-interactive.cjs
 ```
 
 Both spend real subscription tokens (one tiny turn each). `run-interactive.cjs`

@@ -17,7 +17,7 @@ const mode = process.argv[2] || 'cold';
 const cwd = process.argv[3] || process.cwd();
 const extra = process.argv[4];
 const PATH_CLI =
-  'C:/Users/dheinz/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
+  'C:/Users/user/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
 const cli = mode === 'old' ? extra : PATH_CLI;
 const args = [
   '--output-format', 'stream-json', '--verbose',

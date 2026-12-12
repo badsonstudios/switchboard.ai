@@ -80,7 +80,7 @@ describe('visibleEvents (§5.12 filters)', () => {
 describe('rowArgument (the one line a row can fit)', () => {
   it('cuts a long path from the FRONT, at a separator, so the file name survives', () => {
     const out = rowArgument({
-      file_path: 'C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb-e2e-proj-abc123\\src\\deploy.sh',
+      file_path: 'C:\\Users\\user\\AppData\\Local\\Temp\\sb-e2e-proj-abc123\\src\\deploy.sh',
     });
     expect(out.startsWith('…\\')).toBe(true);
     expect(out.endsWith('deploy.sh')).toBe(true);
