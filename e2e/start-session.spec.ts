@@ -146,6 +146,74 @@ test.describe('sessions started by sessions (#1800)', () => {
     expect(stranger.ok).toBe(false);
   });
 
+  // ── issue 1809: the model and effort a started session runs on ──
+  test('a start with a model and effort: an unknown name is refused with the known ones, a known one is what the session runs on', async () => {
+    test.setTimeout(150_000);
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'pick-repo');
+    const alpha = path.join(base, 'pick-wt-alpha');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '.');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/pick', alpha);
+
+    a = await launchApp({
+      seedFolder: repo,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' },
+    });
+    const w = a.window;
+    await expect(row(w, 'pick-repo')).toBeVisible({ timeout: 25_000 });
+    const boss = await cardOf('pick-repo');
+
+    // ── refused, naming what the install offers; nothing is started ──
+    const noModel = await start(boss.liveId, { folder: alpha, prompt: 'x', model: 'gpt-9' });
+    expect(noModel.ok).toBe(false);
+    expect(noModel.reason).toContain('"gpt-9" is not a model this install offers');
+    expect(noModel.reason).toContain('sonnet');
+    expect(noModel.reason).toContain('haiku');
+    // the fake's Sonnet stops at high, as the real 4.6 models do
+    const noEffort = await start(boss.liveId, { folder: alpha, prompt: 'x', model: 'sonnet', effort: 'max' });
+    expect(noEffort.ok).toBe(false);
+    expect(noEffort.reason).toContain('"max" is not an effort level the model sonnet takes');
+    expect(noEffort.reason).toContain('low, medium, high');
+    await expect(w.locator('nav .rail-row')).toHaveCount(1);
+
+    // ── started on both, and the receipt says so ──
+    const TASK = `task-${Date.now()}: on sonnet, thinking hard`;
+    const started = await start(boss.liveId, { folder: alpha, prompt: TASK, name: 'T-sonnet', model: 'sonnet', effort: 'high' });
+    expect(started.ok, started.reason).toBe(true);
+    expect(started.value?.settings).toEqual({ model: 'sonnet', effort: 'high' });
+    expect(started.value?.settingsProblems).toBeUndefined();
+
+    const workerRow = row(w, 'T-sonnet');
+    await expect(workerRow).toBeVisible({ timeout: 25_000 });
+    const worker = await cardOf('T-sonnet');
+
+    // BY EFFECT, from the session itself: what it is really running on
+    await expect
+      .poll(
+        async () => {
+          const v = (await w.evaluate((id) => window.switchboard.sessions.effort(id), worker.liveId)) as {
+            ok: boolean;
+            response?: { effort?: string; model?: string };
+          };
+          return v.ok ? `${v.response?.model} / ${v.response?.effort}` : 'not answered';
+        },
+        { timeout: 20_000 }
+      )
+      .toBe('sonnet / high');
+
+    // ...it still got its task, after the settings went in
+    await workerRow.locator('[data-rail-title]').click();
+    await expect(workerRow).toHaveAttribute('data-selected', 'true');
+    await expect(w.locator('[data-feed-block="user"]', { hasText: TASK }).first()).toBeVisible({ timeout: 20_000 });
+    // ...and its own card shows the same thing a person would have picked
+    await expect(w.getByTestId('composer-effort')).toHaveValue('high', { timeout: 15_000 });
+    await expect(w.getByTestId('composer-model')).toContainText('sonnet');
+  });
+
   test('asked for a branch, switchboard builds the worktree and the session starts in it with its task', async () => {
     test.setTimeout(150_000);
     const base = tempProjectFolder();

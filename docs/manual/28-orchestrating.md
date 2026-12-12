@@ -37,6 +37,33 @@ you can watch them, but they are not sessions.
 Workers open as tabs **behind** the session you are looking at. Nothing on your
 screen changes except the Sessions list.
 
+### Choosing the model and effort for a worker
+
+An orchestrator can ask for a worker to run on a particular model and effort,
+for example a cheaper model for routine tickets and more effort for a hard
+one. Say so in your own words: *"Run the docs ticket on Haiku and the parser
+ticket on Opus at high effort."* If you say nothing, a worker runs on your
+usual model and effort, as before.
+
+- The worker is switched to that model and effort **before** it is given its
+  task, so its first turn already runs on them. Its own model and effort
+  chips, under its prompt box, show what it is on, and you can change them
+  there like in any session.
+- Switchboard checks the names against what your Claude Code actually offers
+  (the same list the model picker shows). A name it doesn't offer is refused,
+  nothing is started, and the orchestrator is told which names it can use.
+  The same goes for an effort level the chosen model doesn't have.
+- Switchboard tells the orchestrator what the worker is running on. If a
+  worker would not take the model or effort it was given, it still gets its
+  task and runs on its usual one, and the orchestrator is told that it did
+  not take it.
+- The choice is made once, when the worker starts. If you restart a worker
+  later it may go back to your usual model and effort; set them again from
+  its chips if it matters.
+- An orchestrator can put every worker on your most capable model at the
+  highest effort without asking you. If you care what a run costs, say which
+  model and effort to use when you start it.
+
 ## What you see
 
 - **On a worker's row:** *started by* and the orchestrator's name. Click those

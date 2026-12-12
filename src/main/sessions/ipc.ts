@@ -53,7 +53,7 @@ import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
 import type { StreamBackground } from './stream-background';
 import type { StreamWorkers } from './stream-workers';
-import type { StartedSessions } from './started-sessions';
+import { applyStartSettings, type StartedSessions, type StartSettingsControls } from './started-sessions';
 import type { StartedByChange } from '../../shared/started-sessions';
 import type { StreamSuggestions } from './stream-suggestions';
 import type { StreamRemoteControl } from './stream-remote-control';
@@ -200,7 +200,7 @@ export interface SessionIpcDeps {
    * Optional for `dispatches`' reason: a wiring without it starts every card
    * as an ordinary session.
    */
-  startedSessions?: Pick<StartedSessions, 'peek' | 'began' | 'statusChanged' | 'ended'>;
+  startedSessions?: Pick<StartedSessions, 'peek' | 'claim' | 'began' | 'statusChanged' | 'ended'>;
   /** the AI's suggested next prompt per live session (#1635): the composer's
    *  ghost text */
   streamSuggestions?: StreamSuggestions;
@@ -1713,6 +1713,14 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // Nothing here is trusted from the renderer: `sessionId` is type-checked, and
   // the model id is validated inside `setModelRequest` before it can reach the
   // wire (a missing one is a measured silent no-op at the CLI).
+  /** #1809: the session manager, as `applyStartSettings` needs it */
+  const startSettingsControls: StartSettingsControls = {
+    setModel: (liveId, model) => manager.setModel(liveId, model),
+    setEffort: (liveId, level) => manager.setEffort(liveId, level),
+    modelSet: (liveId, model) => streamModel?.noteSet(liveId, model),
+    // the card's effort chip may already have read the old level
+    effortTried: (liveId) => send('sessions:effortSet', { sessionId: liveId }),
+  };
   broker.handle('sessions:listModels', (_e, sessionId: string) => {
     if (typeof sessionId !== 'string') {
       return { ok: false, reason: 'invalid', message: 'no session' } satisfies ControlVerdict;
@@ -3519,20 +3527,49 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // did not, the session that asked is told.
       const started = deps.startedSessions?.peek(opts.startId, opts.folder, opts.cardId);
       if (started) {
-        let sent = false;
-        try {
-          sent = manager.submitPrompt(record.id, started.prompt);
-          if (!sent) log.error('a started session would not take its task', { cardId: opts.cardId });
-        } catch (err) {
-          log.error('handing a started session its task threw; the session is live anyway', {
-            cardId: opts.cardId,
-            error: errorText(err),
+        const liveId = record.id;
+        const cardId = opts.cardId;
+        /** the task, then the record of it; `problems` is what it would not run on */
+        const hand = (problems: string[]): void => {
+          let sent = false;
+          try {
+            sent = manager.submitPrompt(liveId, started.prompt);
+            if (!sent) log.error('a started session would not take its task', { cardId });
+          } catch (err) {
+            log.error('handing a started session its task threw; the session is live anyway', {
+              cardId,
+              error: errorText(err),
+            });
+          }
+          try {
+            deps.startedSessions?.began(started.startId, cardId, liveId, sent, problems);
+            // It died while its model and effort were being set. Its exit came
+            // before the link existed, so nobody was told; now that there is a
+            // link, say it ended rather than leave "sitting idle" standing.
+            const now = manager.get(liveId);
+            if (!sent && (!now || now.exitCode !== null)) deps.startedSessions?.ended(liveId);
+          } catch (err) {
+            log.error('could not record a started session', { cardId, error: errorText(err) });
+          }
+        };
+        // THE MODEL AND EFFORT IT WAS ASKED TO RUN ON (#1809) GO IN BEFORE THE
+        // TASK, so its first turn is already on them. That takes control
+        // round-trips, so this is the one place the task is NOT handed over in
+        // the synchronous stretch: the start is claimed here (no second card
+        // can take it meanwhile), this handler returns as it always did, and
+        // the task follows when the settings have answered. Nothing above
+        // depends on the order: by now the Feed is wired and the card is bound.
+        // A setting that does not take never costs the session its task
+        // (fail-open): it runs on its default, and the starter is told.
+        if (started.settings?.model || started.settings?.effort) {
+          deps.startedSessions?.claim(started.startId);
+          void applyStartSettings(startSettingsControls, liveId, started.settings).then(hand, (err: unknown) => {
+            // unreachable (it never throws), and the task must go in regardless
+            log.error('applying a started session\'s model and effort threw', { cardId, error: errorText(err) });
+            hand(['switchboard could not set the model and effort you asked for, so it may or may not be on them']);
           });
-        }
-        try {
-          deps.startedSessions?.began(started.startId, opts.cardId, record.id, sent);
-        } catch (err) {
-          log.error('could not record a started session', { cardId: opts.cardId, error: errorText(err) });
+        } else {
+          hand([]);
         }
       }
       // seed the card's display from the persisted record so nothing reads

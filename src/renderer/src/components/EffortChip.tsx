@@ -115,6 +115,17 @@ export function EffortChip(props: {
   const reported = React.useRef<string | null>(null);
   const inFlight = React.useRef(false);
 
+  // Main set the level itself (#1809: a session started by another session on
+  // the effort its starter asked for). That can land after this chip's first
+  // read, and nothing else would make it look again.
+  React.useEffect(() => {
+    const sessions = window.switchboard?.sessions as Partial<typeof window.switchboard.sessions> | undefined;
+    if (typeof sessions?.onEffortSet !== 'function') return;
+    return sessions.onEffortSet((e) => {
+      if (e.sessionId === liveId) setAgain((n) => n + 1);
+    });
+  }, [liveId]);
+
   React.useEffect(() => {
     let alive = true;
     let retry: ReturnType<typeof setTimeout> | undefined;

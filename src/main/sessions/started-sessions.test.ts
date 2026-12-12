@@ -1,7 +1,16 @@
 // `start_session` and `report_to_orchestrator` (#1800): the rules, with the
 // window, git, the job runner and the session manager as functions.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { StartedSessions, nativeFolder, type StartedSessionsDeps } from './started-sessions';
+import {
+  PENDING_START_TTL_MS,
+  StartedSessions,
+  applyStartSettings,
+  nativeFolder,
+  startOffersOf,
+  type StartOffer,
+  type StartSettingsControls,
+  type StartedSessionsDeps,
+} from './started-sessions';
 import type { SessionStatus, SessionSummary } from '../../shared/sessions';
 import type { StartCardRequest, StartedBy, StartedByChange } from '../../shared/started-sessions';
 import type { NewWorktreeRequest, WorktreeJob } from '../../shared/projects';
@@ -263,6 +272,262 @@ describe('start_session: what is refused before anything happens', () => {
     // the other's process goes: room again
     w.sessions.set('sb-w2', { ...session('sb-w2', 'w2'), exited: true });
     expect(w.starts.runningFor('card-orch')).toBe(0);
+  });
+});
+
+describe('start_session: the model and effort (issue 1809)', () => {
+  const OFFERS: StartOffer[] = [
+    { value: 'default', efforts: ['low', 'medium', 'high', 'xhigh'] },
+    { value: 'sonnet', efforts: ['low', 'medium', 'high'] },
+    { value: 'haiku', efforts: [] },
+  ];
+  const offering = (offers: StartOffer[] | null = OFFERS): Partial<StartedSessionsDeps> => ({
+    offers: () => Promise.resolve(offers),
+  });
+
+  it('carries a known model and effort on the start, and the receipt says so', async () => {
+    const w = world({ ...offering(), startWaitMs: 5_000 });
+    const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'Sonnet', effort: 'HIGH' });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    // the install's own spelling, not the caller's
+    expect(w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1')?.settings).toEqual({ model: 'sonnet', effort: 'high' });
+    open(w, 'sb-w1', 'card-w1');
+    const got = await asked;
+    expect(got).toMatchObject({ ok: true, value: { state: 'started', settings: { model: 'sonnet', effort: 'high' } } });
+    expect(got.ok && 'settingsProblems' in got.value).toBe(false);
+  });
+
+  it('asks for nothing, reads nothing: no settings on the start or the receipt', async () => {
+    let read = 0;
+    const w = world({ offers: () => (read++, Promise.resolve(OFFERS)), startWaitMs: 5_000 });
+    const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    open(w, 'sb-w1', 'card-w1');
+    const got = await asked;
+    expect(read).toBe(0);
+    expect(got.ok && 'settings' in got.value).toBe(false);
+  });
+
+  it('refuses a model the install does not offer, naming the ones it does, and gives the slot back', async () => {
+    const w = world(offering());
+    const got = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'gpt-9' });
+    expect(got.ok).toBe(false);
+    expect(!got.ok && got.reason).toContain('"gpt-9" is not a model this install offers');
+    expect(!got.ok && got.reason).toContain('default, sonnet, haiku');
+    expect(w.pushed).toHaveLength(0);
+    expect(w.jobs).toHaveLength(0);
+    expect(w.starts.runningFor('card-orch')).toBe(0);
+  });
+
+  it('refuses an effort the chosen model does not take, naming the ones it does', async () => {
+    const w = world(offering());
+    const got = await w.starts.start('sb-orch', { branch: 'feature/new', prompt: 'x', model: 'sonnet', effort: 'xhigh' });
+    expect(!got.ok && got.reason).toContain('"xhigh" is not an effort level the model sonnet takes');
+    expect(!got.ok && got.reason).toContain('low, medium, high');
+    expect(w.jobs).toHaveLength(0); // nothing was built for a start that was refused
+  });
+
+  it('checks an effort given alone against the default model', async () => {
+    const w = world(offering());
+    const bad = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'turbo' });
+    expect(!bad.ok && bad.reason).toContain('the default model takes');
+    const good = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'xhigh' });
+    expect(good).toMatchObject({ ok: true, value: { settings: { effort: 'xhigh' } } });
+    expect(good.ok && good.value.settings?.model).toBeUndefined();
+  });
+
+  it('refuses an effort for a model that has no effort levels', async () => {
+    const w = world(offering());
+    const got = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'haiku', effort: 'low' });
+    expect(!got.ok && got.reason).toContain('the model haiku has no effort levels');
+    // the model alone is fine
+    const alone = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'haiku' });
+    expect(alone).toMatchObject({ ok: true, value: { settings: { model: 'haiku' } } });
+  });
+
+  it('refuses when the list cannot be read, is empty, or the AI offers no choice', async () => {
+    for (const over of [offering(null), offering([]), {}, { offers: () => Promise.reject(new Error('gone')) }]) {
+      const w = world(over);
+      const got = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'sonnet' });
+      expect(!got.ok && got.reason).toContain('could not read which models');
+      expect(w.starts.runningFor('card-orch')).toBe(0);
+    }
+  });
+
+  it('refuses a model or effort that is not a short plain name', async () => {
+    const w = world(offering());
+    for (const bad of [{ model: 7 }, { effort: ['high'] }, { model: 'x'.repeat(81) }, { effort: 'hi\u0007gh' }]) {
+      const got = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', ...bad });
+      expect(!got.ok && got.reason).toContain('must be a short name');
+    }
+  });
+
+  it('a new worktree: the receipt says what it will run on, and the start carries it', async () => {
+    const w = world(offering());
+    const got = await w.starts.start('sb-orch', { branch: 'feature/new', prompt: 'x', model: 'sonnet' });
+    expect(got).toMatchObject({ ok: true, value: { state: 'building', settings: { model: 'sonnet' } } });
+    expect(w.starts.peek(w.jobs[0].startId, '/wt/feature-new', 'card-w1')?.settings).toEqual({ model: 'sonnet' });
+  });
+
+  it('a claimed start cannot be taken by a second card, and still counts until it begins', async () => {
+    const w = world({ ...offering(), startWaitMs: 5_000 });
+    const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'sonnet' });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    const id = w.pushed[0].startId;
+    expect(w.starts.peek(id, '/wt/orch-1', 'card-w1')).toBeDefined();
+    w.starts.claim(id);
+    expect(w.starts.peek(id, '/wt/orch-1', 'card-w2')).toBeUndefined();
+    expect(w.starts.runningFor('card-orch')).toBe(1);
+    w.sessions.set('sb-w1', session('sb-w1', 'worker', 'working', '/wt/orch-1'));
+    w.cards.set('sb-w1', 'card-w1');
+    w.starts.began(id, 'card-w1', 'sb-w1', true, ['it did NOT take the model sonnet (no)']);
+    const got = await asked;
+    expect(got).toMatchObject({
+      ok: true,
+      value: { state: 'started', tasked: true, settingsProblems: ['it did NOT take the model sonnet (no)'] },
+    });
+    expect(w.starts.runningFor('card-orch')).toBe(1);
+  });
+
+  it('a claimed start is not swept away while its session is being set up', async () => {
+    let now = 1_000_000;
+    const w = world({ ...offering(), now: () => now });
+    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'sonnet' });
+    const req = w.pushed[0];
+    w.starts.claim(req.startId);
+    now += PENDING_START_TTL_MS + 1;
+    // any status change sweeps expired starts
+    w.starts.statusChanged('sb-orch', 'working');
+    expect(w.submitted).toHaveLength(0); // nobody was told it was "never started"
+    w.sessions.set('sb-w1', session('sb-w1', 'worker', 'working', req.folder));
+    w.cards.set('sb-w1', 'card-w1');
+    w.starts.began(req.startId, 'card-w1', 'sb-w1', true);
+    expect(w.links.get('card-w1')).toMatchObject({ cardId: 'card-orch' });
+  });
+
+  it('an unclaimed start still expires', async () => {
+    let now = 1_000_000;
+    const w = world({ ...offering(), now: () => now });
+    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'sonnet', name: 'T-9' });
+    now += PENDING_START_TTL_MS + 1;
+    w.starts.statusChanged('sb-orch', 'working');
+    expect(w.submitted[0]?.text).toContain('NEVER started');
+  });
+
+  it('treats a null model or effort as left out', async () => {
+    const w = world({ startWaitMs: 5_000 });
+    const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: null, effort: null });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    open(w, 'sb-w1', 'card-w1');
+    const got = await asked;
+    expect(got.ok && 'settings' in got.value).toBe(false);
+  });
+
+  it('with no "default" entry, an effort given alone is checked against the first model', async () => {
+    const w = world(offering([{ value: 'sonnet', efforts: ['low', 'high'] }]));
+    const bad = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'max' });
+    expect(!bad.ok && bad.reason).toContain('low, high');
+  });
+
+  it('tells the starter itself when nobody is waiting for a receipt and a setting did not take', async () => {
+    const w = world(offering());
+    const got = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'sonnet', name: 'T-9' });
+    expect(got).toMatchObject({ ok: true, value: { state: 'starting' } });
+    const req = w.pushed[0];
+    w.sessions.set('sb-w1', session('sb-w1', 'T-9', 'working', req.folder));
+    w.cards.set('sb-w1', 'card-w1');
+    w.starts.began(req.startId, 'card-w1', 'sb-w1', true, ['it did NOT take the model sonnet (no)']);
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0]).toMatchObject({ liveId: 'sb-orch' });
+    expect(w.submitted[0].text).toContain('"T-9"');
+    expect(w.submitted[0].text).toContain('not all of what you asked it to run on is in place: it did NOT take the model sonnet (no)');
+  });
+
+  it('says nothing more when everything took', async () => {
+    const w = world(offering());
+    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'sonnet' });
+    open(w, 'sb-w1', 'card-w1');
+    expect(w.submitted).toHaveLength(0);
+  });
+});
+
+describe('applyStartSettings (issue 1809)', () => {
+  type Verdict = { ok: true } | { ok: false; reason: string; message: string };
+  const controls = (model: Verdict | Error, effort: Verdict | Error) => {
+    const calls: string[] = [];
+    const answer = (v: Verdict | Error): Promise<Verdict> => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v));
+    const c: StartSettingsControls = {
+      setModel: (id, m) => (calls.push(`model ${id} ${m}`), answer(model)),
+      setEffort: (id, l) => (calls.push(`effort ${id} ${l}`), answer(effort)),
+      modelSet: (id, m) => void calls.push(`chip-model ${id} ${m}`),
+      effortTried: (id) => void calls.push(`chip-effort ${id}`),
+    };
+    return { c, calls };
+  };
+  const OK: Verdict = { ok: true };
+
+  it('sets the model, then the effort, one after the other, and tells both chips', async () => {
+    const { c, calls } = controls(OK, OK);
+    expect(await applyStartSettings(c, 'sb-w1', { model: 'sonnet', effort: 'high' })).toEqual([]);
+    expect(calls).toEqual(['model sb-w1 sonnet', 'chip-model sb-w1 sonnet', 'effort sb-w1 high', 'chip-effort sb-w1']);
+  });
+
+  it('touches only what was asked for', async () => {
+    const m = controls(OK, OK);
+    await applyStartSettings(m.c, 'sb-w1', { model: 'haiku' });
+    expect(m.calls).toEqual(['model sb-w1 haiku', 'chip-model sb-w1 haiku']);
+    const e = controls(OK, OK);
+    await applyStartSettings(e.c, 'sb-w1', { effort: 'low' });
+    expect(e.calls).toEqual(['effort sb-w1 low', 'chip-effort sb-w1']);
+  });
+
+  it('a refused model is said as NOT taken, the chip is not moved, and the effort is still set', async () => {
+    const { c, calls } = controls({ ok: false, reason: 'refused', message: "Model 'x' not found" }, OK);
+    const problems = await applyStartSettings(c, 'sb-w1', { model: 'x', effort: 'high' });
+    expect(problems).toEqual(["it did NOT take the model x (Model 'x' not found) and is on its default for that"]);
+    expect(calls).toEqual(['model sb-w1 x', 'effort sb-w1 high', 'chip-effort sb-w1']);
+  });
+
+  it('a timeout is "could not confirm", never "did not take", and the chip is still told to look', async () => {
+    const { c, calls } = controls(OK, { ok: false, reason: 'timed-out', message: 'no answer' });
+    const problems = await applyStartSettings(c, 'sb-w1', { effort: 'high' });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('could not confirm the effort high');
+    expect(problems[0]).toContain('may or may not be on it');
+    expect(problems[0]).not.toContain('NOT take');
+    expect(calls).toContain('chip-effort sb-w1');
+  });
+
+  it('never throws, and flattens and caps what the CLI said', async () => {
+    const long = `line one\nline two ${'x'.repeat(400)}`;
+    const { c } = controls(new Error('pipe closed'), { ok: false, reason: 'refused', message: long });
+    const problems = await applyStartSettings(c, 'sb-w1', { model: 'sonnet', effort: 'high' });
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain('pipe closed');
+    expect(problems[1]).not.toContain('\n');
+    expect(problems[1].length).toBeLessThan(320);
+  });
+});
+
+describe('startOffersOf', () => {
+  it('reads values and effort levels, and drops what it cannot use', () => {
+    expect(
+      startOffersOf({
+        models: [
+          { value: 'default', supportedEffortLevels: ['low', 'high', 7, ''] },
+          { value: 'haiku' },
+          { value: '' },
+          { displayName: 'no value' },
+          null,
+          'sonnet',
+        ],
+      })
+    ).toEqual([
+      { value: 'default', efforts: ['low', 'high'] },
+      { value: 'haiku', efforts: [] },
+    ]);
+    expect(startOffersOf({})).toEqual([]);
+    expect(startOffersOf({ models: 'nope' })).toEqual([]);
   });
 });
 

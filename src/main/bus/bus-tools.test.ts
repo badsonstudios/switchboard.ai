@@ -1123,6 +1123,47 @@ describe('renderStart and renderReport (#1800)', () => {
     expect(out).toContain('Do not start it again');
   });
 
+  it('says what a started session is running on, and nothing when nothing was asked for (issue 1809)', () => {
+    const base = { state: 'started', name: 'T-12', folder: '/wt/t', session: { id: 'sb-1' }, running: 1, max: 4 };
+    expect(renderStart({ ...base, settings: { model: 'sonnet', effort: 'high' } })).toContain(
+      'It is running on model sonnet, effort high.'
+    );
+    expect(renderStart({ ...base, settings: { effort: 'low' } })).toContain('It is running on effort low.');
+    expect(renderStart(base)).not.toContain('running on');
+  });
+
+  it('says LOUDLY when the session would not take what was asked for', () => {
+    const out = renderStart({
+      state: 'started',
+      name: 'T-12',
+      folder: '/wt/t',
+      session: { id: 'sb-1' },
+      running: 1,
+      max: 4,
+      settings: { model: 'sonnet', effort: 'high' },
+      settingsProblems: ['it did NOT take the effort high (no) and is on its default for that'],
+    });
+    expect(out).toContain(
+      'You asked for model sonnet, effort high, but not all of that is in place: it did NOT take the effort high (no) and is on its default for that.'
+    );
+    expect(out).not.toContain('It is running on model sonnet');
+  });
+
+  it('BUILDING and STARTING say what it WILL run on', () => {
+    const building = renderStart({
+      state: 'building',
+      name: 'T-12',
+      folder: '/wt/t',
+      branch: 'feature/t-12',
+      running: 1,
+      max: 4,
+      settings: { model: 'haiku' },
+    });
+    expect(building).toContain('It will run on model haiku.');
+    const starting = renderStart({ state: 'starting', name: 'T-12', folder: '/wt/t', running: 1, max: 4, settings: { effort: 'max' } });
+    expect(starting).toContain('It will run on effort max.');
+  });
+
   it('STARTING: does not claim it is running', () => {
     const out = renderStart({ state: 'starting', name: 'T-12', folder: '/wt/orch-1', running: 1, max: 4 });
     expect(out).toContain('had not started');

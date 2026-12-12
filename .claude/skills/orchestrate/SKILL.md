@@ -229,8 +229,8 @@ When this session runs inside switchboard and its tool list has
 `start_session` (switchboard's bus), a worker can be a **real session** in its
 pool worktree instead of an `Agent` subagent: its own row and tab, approvals
 that go to Dan on the worker's own session, and it survives this session
-being interrupted. Use it when it is there. Fall back to the `Agent` tool
-when the tool is missing, when it refuses, or for the one case below.
+being interrupted. Use it when it is there, for every ticket. Fall back to
+the `Agent` tool only when the tool is missing or when it refuses.
 
 What changes, and nothing else does:
 
@@ -239,9 +239,13 @@ What changes, and nothing else does:
   section above describes. The worker knows nothing else, so the brief has to
   be complete. Do not pass `branch`: the pool worktrees already exist, and
   the worker makes its own branch as the contract says.
-- **Model and effort:** a started session runs on the app's default model and
-  effort. For a row of the table that calls for a different model, dispatch
-  that worker with the `Agent` tool instead.
+- **Model and effort:** pass the table's `model` and `effort` for that kind
+  of work as `start_session`'s `model` and `effort` arguments (since
+  2026-12-11). Leave either out to get the app's default. A name this install
+  does not offer is refused, and the refusal lists the ones it does: pick the
+  nearest from that list and start again, do not fall back to the `Agent`
+  tool for it. The reply says what the session is running on; if it says the
+  session did NOT take one, note it in the handoff notes and carry on.
 - **Completion:** the worker's one `report_to_orchestrator` arrives as your
   next prompt. That replaces the task notification. The handoff file is still
   the record; read it, then carry on with "On each worker completion".

@@ -76,7 +76,7 @@ import { registerSessionIpc, SessionIpcHandle } from './sessions/ipc';
 import { registerGroupIpc } from './workspace/group-ipc';
 import { registerProjectIpc } from './workspace/project-ipc';
 import { defaultWorktreeRoot, longSpelling, reopenFolderIn, WorktreeJobs } from './workspace/worktree-jobs';
-import { StartedSessions } from './sessions/started-sessions';
+import { StartedSessions, startOffersOf } from './sessions/started-sessions';
 import type { StartedByChange } from '../shared/started-sessions';
 import type { WorktreeJob } from '../shared/projects';
 import { WorktreeFinisher } from './workspace/worktree-finish';
@@ -3424,6 +3424,11 @@ app
         return true;
       },
       submit: (liveId, text) => manager.submitPrompt(liveId, text),
+      // #1809: the caller's own model list is what a requested model is checked against
+      offers: async (liveId) => {
+        const v = await manager.listModels(liveId);
+        return v.ok ? startOffersOf(v.response) : null;
+      },
       push: (change: StartedByChange) => broker.send(currentWindow, 'sessions:startedByChanged', change),
       spell: longSpelling,
       log: busLog,
