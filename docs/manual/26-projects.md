@@ -470,7 +470,8 @@ counts as **finished** when all three are true:
 Finished worktrees are at the top with their box ticked. Untick any you want
 to keep. The others are greyed, each with the reason it was left alone ("2
 files are not committed", "A session is open in it", "3 commits are not on
-main"), so you can see why. Each row also says when the folder last changed.
+main"), so you can see why. Each row also says when the worktree was last
+worked in.
 
 **Remove N worktrees** then removes the ticked ones, one after another, the
 same way **Remove worktree…** removes one: shared folders are unlinked first
@@ -481,8 +482,14 @@ When it is done you are told once what went, and what did not go and why.
 Good to know:
 
 - Nothing is forced, and nothing happens until you press the button. Every
-  worktree is checked again at the moment it is removed, so one that gained
-  an uncommitted file while the list was open is refused and stays.
+  worktree is checked again at the moment it is removed. One that gained an
+  uncommitted file or a new commit since the list was read is refused and
+  stays, with its branch.
+- If a session is opened in a ticked worktree after you press the button,
+  that worktree is left alone and the session is not closed.
+- A worktree locked in git (`git worktree lock`) is never offered.
+- A worktree that has main itself checked out can be removed, but main is
+  never deleted.
 - A worktree with no branch (git calls it "detached") counts as finished when
   the commit it stands on is already in main.
 - When git or GitHub can't say whether the work is merged, the worktree is

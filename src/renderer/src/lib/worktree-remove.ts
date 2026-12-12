@@ -22,7 +22,9 @@ export type RemoveStepsOutcome =
   | { kind: 'refused'; code: FinishRefusal; detail?: string }
   | { kind: 'failed' }
   /** a session in the worktree did not end in time: nothing was removed */
-  | { kind: 'still-open' };
+  | { kind: 'still-open' }
+  /** a session turned up in a worktree that was offered as empty (#1666): nothing was closed or removed */
+  | { kind: 'session-opened' };
 
 export interface RemoveStepsDeps {
   /** main's removal (or its dry run); null when it did not answer */
@@ -46,7 +48,7 @@ export async function removeWorktreeSteps(
   deps: RemoveStepsDeps,
   projectId: string,
   folder: string,
-  opts: { force: boolean; keepBranch: boolean },
+  opts: { force: boolean; keepBranch: boolean; expectHead?: string },
   alreadyClosed: readonly string[] = []
 ): Promise<RemoveStepsOutcome> {
   const ask = (dryRun: boolean): Promise<RemoveOutcome | null> =>
@@ -140,6 +142,8 @@ export function bulkRemoveWords(
           ? refusalWords(o.code, o.detail)
           : o.kind === 'still-open'
             ? t('worktrees.bulkClose.whyStillOpen')
+            : o.kind === 'session-opened'
+              ? t('worktrees.cleanup.whySessionOpened')
             : t('worktrees.bulkClose.whyFailed');
       return t('worktrees.bulkClose.notRemovedLine', { name: r.name, why });
     });

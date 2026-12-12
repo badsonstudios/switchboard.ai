@@ -19,7 +19,7 @@ import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
-import { bulkRemoveWords, removeEach, removeWorktreeSteps } from './lib/worktree-remove';
+import { bulkRemoveWords, removeEach, removeWorktreeSteps, type RemoveStepsOutcome } from './lib/worktree-remove';
 import { CleanupWorktreesDialog, type CleanupRemoval } from './components/CleanupWorktreesDialog';
 import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
@@ -3067,7 +3067,7 @@ export function App(): React.JSX.Element {
   const removeSteps = (
     projectId: string,
     folder: string,
-    opts: { force: boolean; keepBranch: boolean },
+    opts: { force: boolean; keepBranch: boolean; expectHead?: string },
     closed: readonly string[],
     onWorking?: () => void
   ) =>
@@ -3131,21 +3131,34 @@ export function App(): React.JSX.Element {
     if (problems) nativeAlert(problems);
   };
   // Clean up finished worktrees (#1666): the ticked ones one after another,
-  // each through the same steps as Remove worktree, never forced. Only a
-  // worktree with no session open was offered; one that gained a session
-  // since is closed with it by the steps, as Remove worktree would. The lot
-  // is said ONCE at the end, like the bulk closes' removals.
+  // each through the same steps as Remove worktree, never forced, and only
+  // on the commit the list was read on. The lot is said ONCE at the end,
+  // like the bulk closes' removals.
   const cleanUpWorktrees = async (projectId: string, list: readonly CleanupRemoval[]): Promise<void> => {
     setCleanupFor(null);
     let working = false;
-    const keep = new Map(list.map((x) => [pathKey(x.folder), x.keepBranch]));
+    const asked = new Map(list.map((x) => [pathKey(x.folder), x]));
     const results = await removeEach(
       list.map((x) => ({ projectId, folder: x.folder })),
-      ({ folder }) =>
-        removeSteps(projectId, folder, { force: false, keepBranch: keep.get(pathKey(folder)) !== false }, [], () => {
-          if (!working) announce(tr('worktrees.finish.remove.working'));
-          working = true;
-        })
+      ({ folder }) => {
+        const one = asked.get(pathKey(folder));
+        // Offered because it was EMPTY. A session that turned up since (by hand,
+        // or started by an orchestrator while earlier rows were going) was never
+        // named to anyone, so it is not closed: the worktree is left alone.
+        if (hereSessions(projectId, folder).length > 0)
+          return Promise.resolve<RemoveStepsOutcome>({ kind: 'session-opened' });
+        return removeSteps(
+          projectId,
+          folder,
+          // never forced; and only on the commit the list was read on
+          { force: false, keepBranch: one?.keepBranch !== false, ...(one?.head ? { expectHead: one.head } : {}) },
+          [],
+          () => {
+            if (!working) announce(tr('worktrees.finish.remove.working'));
+            working = true;
+          }
+        );
+      }
     );
     afterFinish();
     const { said, problems } = bulkRemoveWords(

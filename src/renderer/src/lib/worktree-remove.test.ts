@@ -189,6 +189,24 @@ describe('bulkRemoveWords', () => {
     ]);
   });
 
+  it('the clean-up says it under its own heading, and names a session that turned up (issue 1666)', () => {
+    const w = bulkRemoveWords(
+      [
+        { name: 'a-wt', outcome: { kind: 'session-opened' } },
+        { name: 'b-wt', outcome: { kind: 'refused', code: 'changed' } },
+      ],
+      t,
+      why,
+      'worktrees.cleanup.notRemoved'
+    );
+    expect(w.said).toBeNull();
+    expect(w.problems?.split('\n')).toEqual([
+      'worktrees.cleanup.notRemoved{"count":2}',
+      'worktrees.bulkClose.notRemovedLine{"name":"a-wt","why":"worktrees.cleanup.whySessionOpened"}',
+      'worktrees.bulkClose.notRemovedLine{"name":"b-wt","why":"refusal:changed"}',
+    ]);
+  });
+
   it('nothing to say about nothing', () => {
     expect(bulkRemoveWords([], t, why)).toEqual({ said: null, problems: null });
   });

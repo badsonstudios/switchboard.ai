@@ -23,6 +23,8 @@ import { ProjectDialogFrame, dialogButton, dialogLabel, primaryButton } from './
 export interface CleanupRemoval {
   folder: string;
   keepBranch: boolean;
+  /** the commit the list saw it on: main refuses the removal if it has moved */
+  head: string | null;
 }
 
 export interface CleanupWorktreesDialogProps {
@@ -71,11 +73,18 @@ export function CleanupWorktreesDialog(props: CleanupWorktreesDialogProps): Reac
   // the ones that can go first, then the ones left alone, each in git's order
   const shown = [...rows.filter((r) => r.verdict.finished), ...rows.filter((r) => !r.verdict.finished)];
   const removing = rows.filter((r) => r.on);
-  const anyBranch = removing.some((r) => !!r.w.branch);
+  const anyBranch = removing.some((r) => !!r.w.branch && r.w.branch !== r.w.base);
 
   const confirm = (): void => {
     if (removing.length === 0) return;
-    props.onConfirm(removing.map((r) => ({ folder: r.w.path, keepBranch: !deleteBranches || !r.w.branch })));
+    props.onConfirm(
+      removing.map((r) => ({
+        folder: r.w.path,
+        // the base branch itself, checked out in a worktree, is never deleted
+        keepBranch: !deleteBranches || !r.w.branch || r.w.branch === r.w.base,
+        head: r.w.head,
+      }))
+    );
   };
 
   const whyOf = (w: CleanupWorktree, why: string): string => {
@@ -88,6 +97,7 @@ export function CleanupWorktreesDialog(props: CleanupWorktreesDialogProps): Reac
     if (why === 'dirty') return t('worktrees.cleanup.why.dirty', { count: w.dirty?.length ?? 0 });
     if (why === 'unmerged')
       return t('worktrees.cleanup.why.unmerged', { count: w.unmerged ?? 0, base: w.base ?? 'main' });
+    if (why === 'locked') return t('worktrees.cleanup.why.locked');
     if (why === 'unreadable') return t('worktrees.cleanup.why.unreadable');
     return t('worktrees.cleanup.why.unknown');
   };

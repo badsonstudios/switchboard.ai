@@ -25,6 +25,8 @@ const wt = (name: string, over: Partial<CleanupWorktree> = {}): CleanupWorktree 
   links: [],
   base: 'main',
   detached: false,
+  head: `sha-${name}`,
+  locked: false,
   lastTouched: NOW - 3 * 3600_000,
   mergedPrNumber: null,
   ...over,
@@ -92,20 +94,21 @@ describe('CleanupWorktreesDialog (issue 1666)', () => {
         wt('busy'),
         wt('pool-1', { branch: null, detached: true, mergedPr: null }),
         wt('unknown', { unmerged: null, mergedPr: null }),
-        wt('locked', { dirty: null }),
+        wt('locked', { locked: true }),
+        wt('unreadable', { dirty: null }),
       ],
       { '/wt/busy': 2 }
     );
     const order = [...document.querySelectorAll('[data-cleanup-worktree]')].map((li) =>
       li.getAttribute('data-cleanup-worktree')
     );
-    expect(order).toEqual(['merged', 'on-main', 'pool-1', 'ahead', 'dirty', 'busy', 'unknown', 'locked']);
+    expect(order).toEqual(['merged', 'on-main', 'pool-1', 'ahead', 'dirty', 'busy', 'unknown', 'locked', 'unreadable']);
     for (const name of ['merged', 'on-main', 'pool-1']) {
       expect(boxOf(name).checked, name).toBe(true);
       expect(boxOf(name).disabled, name).toBe(false);
       expect(rowOf(name).getAttribute('data-cleanup-state')).toBe('finished');
     }
-    for (const name of ['ahead', 'dirty', 'busy', 'unknown', 'locked']) {
+    for (const name of ['ahead', 'dirty', 'busy', 'unknown', 'locked', 'unreadable']) {
       expect(boxOf(name).checked, name).toBe(false);
       expect(boxOf(name).disabled, name).toBe(true);
     }
@@ -115,10 +118,11 @@ describe('CleanupWorktreesDialog (issue 1666)', () => {
     expect(whyOf('dirty')).toContain('2 files are not committed');
     expect(whyOf('busy')).toContain('2 sessions are open in it');
     expect(whyOf('unknown')).toContain('git could not say whether its work is merged');
-    expect(whyOf('locked')).toContain('git could not read what is changed in it');
-    expect(whyOf('merged')).toContain('last changed 3h');
+    expect(whyOf('locked')).toContain('It is locked in git');
+    expect(whyOf('unreadable')).toContain('git could not read what is changed in it');
+    expect(whyOf('merged')).toContain('last worked in 3h');
     expect(rowOf('pool-1').textContent).toContain('pool-1 (no branch)');
-    expect(q('[data-cleanup-summary]')?.textContent).toBe('3 of 8 look finished.');
+    expect(q('[data-cleanup-summary]')?.textContent).toBe('3 of 9 look finished.');
     expect(confirmButton().textContent).toBe('Remove 3 worktrees');
   });
 
@@ -133,18 +137,28 @@ describe('CleanupWorktreesDialog (issue 1666)', () => {
     await click(confirmButton());
     expect(sent).toEqual([
       [
-        { folder: '/wt/a', keepBranch: false },
+        // each with the commit it was seen on: main refuses one that has moved
+        { folder: '/wt/a', keepBranch: false, head: 'sha-a' },
         // no branch to delete: the request never asks for one
-        { folder: '/wt/pool', keepBranch: true },
+        { folder: '/wt/pool', keepBranch: true, head: 'sha-pool' },
       ],
     ]);
 
     await click(q('[data-cleanup-delete-branches]'));
     await click(confirmButton());
     expect(sent[1]).toEqual([
-      { folder: '/wt/a', keepBranch: true },
-      { folder: '/wt/pool', keepBranch: true },
+      { folder: '/wt/a', keepBranch: true, head: 'sha-a' },
+      { folder: '/wt/pool', keepBranch: true, head: 'sha-pool' },
     ]);
+  });
+
+  it('the base branch checked out in a worktree: the folder can go, the branch is never asked for', async () => {
+    const { sent } = await render([wt('main-copy', { branch: 'main' })]);
+    expect(boxOf('main-copy').checked).toBe(true);
+    // nothing here has a branch that could be deleted, so the box is not shown
+    expect(q('[data-cleanup-delete-branches]')).toBeNull();
+    await click(confirmButton());
+    expect(sent).toEqual([[{ folder: '/wt/main-copy', keepBranch: true, head: 'sha-main-copy' }]]);
   });
 
   it('with nothing ticked Remove is greyed and does nothing; Cancel removes nothing', async () => {
@@ -162,7 +176,7 @@ describe('CleanupWorktreesDialog (issue 1666)', () => {
 
   it('says so when no worktree looks finished, when there are none, and when git could not be read', async () => {
     await render([wt('ahead', { unmerged: 1 })]);
-    expect(q('[data-cleanup-summary]')?.textContent).toBe('None of the 1 worktrees looks finished.');
+    expect(q('[data-cleanup-summary]')?.textContent).toBe("None of this project's worktrees looks finished.");
     expect(confirmButton().disabled).toBe(true);
     await act(async () => root!.unmount());
     document.body.innerHTML = '';

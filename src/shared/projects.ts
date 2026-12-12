@@ -131,6 +131,8 @@ export type FinishRefusal =
   | 'is-primary'
   | 'no-remote'
   | 'busy'
+  /** the worktree is not on the commit the caller checked (#1666): nothing was removed */
+  | 'changed'
   | 'bad-request';
 
 /** A pull request for a worktree's branch, as `gh` reports it. */
@@ -223,7 +225,15 @@ export interface RemoveCheck {
 export interface CleanupWorktree extends RemoveCheck {
   /** no branch is checked out; `unmerged` then counts the commit it stands on */
   detached: boolean;
-  /** when the folder itself last changed (ms since 1970), or null when it could not be read */
+  /** the commit it stood on when it was checked; the removal is refused if it has moved */
+  head: string | null;
+  /** git has it locked (`git worktree lock`): somebody's deliberate keep, never offered */
+  locked: boolean;
+  /**
+   * When it was last worked in (ms since 1970): the newest of the folder and
+   * git's own files for the worktree, which move on a commit, a checkout or a
+   * staged file. Null when none could be read.
+   */
   lastTouched: number | null;
   /** the merged pull request for the branch's tip, when GitHub named one */
   mergedPrNumber: number | null;
@@ -248,10 +258,11 @@ export interface CleanupList {
  */
 export type CleanupVerdict =
   | { finished: true; why: 'merged-pr' | 'on-base' }
-  | { finished: false; why: 'sessions' | 'unreadable' | 'dirty' | 'unmerged' | 'unknown' };
+  | { finished: false; why: 'sessions' | 'locked' | 'unreadable' | 'dirty' | 'unmerged' | 'unknown' };
 
 export function cleanupVerdict(w: CleanupWorktree, openSessions: number): CleanupVerdict {
   if (openSessions > 0) return { finished: false, why: 'sessions' };
+  if (w.locked) return { finished: false, why: 'locked' };
   if (w.dirty === null) return { finished: false, why: 'unreadable' };
   if (w.dirty.length > 0) return { finished: false, why: 'dirty' };
   if (w.mergedPr === true) return { finished: true, why: 'merged-pr' };
@@ -269,6 +280,13 @@ export interface RemoveRequest {
   keepBranch: boolean;
   /** run every check and stop: the window asks this before closing any session */
   dryRun?: boolean;
+  /**
+   * The commit the caller saw the worktree on (#1666). Given, a worktree that
+   * has moved since (a new commit, another branch) is refused as `changed`:
+   * the clean-up list decided "finished" about THAT commit, and a branch must
+   * not be deleted on an answer about an older one.
+   */
+  expectHead?: string;
 }
 
 export type RemoveOutcome =

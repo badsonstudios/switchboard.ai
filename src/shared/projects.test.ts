@@ -94,6 +94,8 @@ describe('cleanupVerdict (#1666)', () => {
     links: [],
     base: 'main',
     detached: false,
+    head: 'abc123',
+    locked: false,
     lastTouched: null,
     mergedPrNumber: null,
     ...over,
@@ -112,6 +114,8 @@ describe('cleanupVerdict (#1666)', () => {
 
   it('not finished, and the first thing in the way is the reason', () => {
     expect(cleanupVerdict(wt({ dirty: ['a'], unmerged: 2 }), 1)).toEqual({ finished: false, why: 'sessions' });
+    // locked in git is somebody's deliberate keep, however clean and merged it is
+    expect(cleanupVerdict(wt({ locked: true, mergedPr: true }), 0)).toEqual({ finished: false, why: 'locked' });
     expect(cleanupVerdict(wt({ dirty: null, mergedPr: true }), 0)).toEqual({ finished: false, why: 'unreadable' });
     expect(cleanupVerdict(wt({ dirty: ['a'], mergedPr: true }), 0)).toEqual({ finished: false, why: 'dirty' });
     expect(cleanupVerdict(wt({ unmerged: 2 }), 0)).toEqual({ finished: false, why: 'unmerged' });

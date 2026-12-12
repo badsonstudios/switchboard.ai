@@ -124,6 +124,35 @@ type Located = {
   all: WorktreeInfo[];
 };
 
+/**
+ * When a worktree was last worked in (#1666): the newest of its folder and
+ * git's own `HEAD` and `index` for it. The folder's time alone does not move
+ * when a file deep inside is edited; `index` moves on a staged file or a
+ * commit and `HEAD` on a checkout, which is what "worked in" means for a
+ * worktree with nothing uncommitted. Null when nothing could be read.
+ */
+async function lastWorkedIn(folder: string): Promise<number | null> {
+  const when = (p: string): Promise<number | null> =>
+    fs.promises.stat(p).then(
+      (s) => s.mtimeMs,
+      () => null
+    );
+  // a linked worktree's `.git` is a FILE naming git's folder for it
+  const gitDir = await fs.promises.readFile(path.join(folder, '.git'), 'utf8').then(
+    (text) => {
+      const m = /^gitdir:\s*(.+)$/m.exec(text);
+      return m ? path.resolve(folder, m[1].trim()) : null;
+    },
+    () => null
+  );
+  const times = await Promise.all([
+    when(folder),
+    ...(gitDir ? [when(path.join(gitDir, 'HEAD')), when(path.join(gitDir, 'index'))] : []),
+  ]);
+  const known = times.filter((t): t is number => t !== null);
+  return known.length > 0 ? Math.max(...known) : null;
+}
+
 async function isDirectory(p: string): Promise<boolean> {
   try {
     return (await fs.promises.stat(p)).isDirectory();
@@ -403,6 +432,8 @@ export class WorktreeFinisher {
               links: [],
               base: base ? baseBranchName(base) : null,
               detached: !w.branch,
+              head: w.head,
+              locked: w.locked === true,
               lastTouched: null,
               mergedPrNumber: null,
             };
@@ -422,15 +453,11 @@ export class WorktreeFinisher {
   ): Promise<CleanupWorktree> {
     const exists = await isDirectory(wt.path);
     const [dirty, merged, links, touched] = await Promise.all([
-      // a folder that is gone has nothing uncommitted in it; a locked one is
-      // somebody's deliberate keep, and reads as unknown so it is never offered
-      wt.locked ? Promise.resolve(null) : exists ? this.dirtyFiles(wt.path, project) : Promise.resolve([] as string[]),
+      // a folder that is gone has nothing uncommitted in it
+      exists ? this.dirtyFiles(wt.path, project) : Promise.resolve([] as string[]),
       this.mergedState(repo, wt, base),
       exists ? this.linksIn(project, wt.path) : Promise.resolve([] as string[]),
-      fs.promises.stat(wt.path).then(
-        (s) => s.mtimeMs,
-        () => null
-      ),
+      lastWorkedIn(wt.path),
     ]);
     // A detached worktree has no branch to ask about, but the commit it stands
     // on can still be asked: none the base lacks means nothing would be lost.
@@ -445,6 +472,8 @@ export class WorktreeFinisher {
       links,
       base: base ? baseBranchName(base) : null,
       detached: !wt.branch,
+      head: wt.head,
+      locked: wt.locked === true,
       lastTouched: touched,
       mergedPrNumber: merged.number ?? null,
     };
@@ -456,6 +485,8 @@ export class WorktreeFinisher {
       const { git, log } = this.deps;
       const { project, repo, wt } = at;
       if (wt.primary) return refused('is-primary');
+      // decided about one commit, removed only on that commit (#1666)
+      if (typeof req.expectHead === 'string' && wt.head !== req.expectHead) return refused('changed');
       const exists = await isDirectory(wt.path);
       if (exists) {
         // a DIFFERENT checkout at that path now (re-made by hand, another repo):
