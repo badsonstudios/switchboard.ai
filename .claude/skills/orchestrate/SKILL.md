@@ -103,9 +103,14 @@ its workers at medium too.
    - Reuse between issues: verify `git status` is clean, then
      `git fetch && git checkout -b <new-branch> origin/main`. A dirty
      worktree from a dead worker is not cleaned: see "A dead worker" below.
-6. **Handoff directory:**
-   `C:\Projects\Switchboard.ai\.claude\work_files\orchestrator\` (git-ignored,
-   main checkout; one fixed place whichever worktree a worker is in).
+6. **Handoff directory:** `C:\tmp\switchboard-orchestrator\` (make it if it
+   is missing; one fixed place whichever worktree a worker is in). **Never a
+   path inside a `.claude` folder** (issue 1824): Claude Code asks before every
+   write there whatever the allow rules say, so a worker started with
+   `start_session`, which begins in ask mode, stopped on its first step and
+   lost five minutes to each of those prompts with nobody there to answer.
+   The folder is outside the repo, so nothing in it can be committed; clear
+   out a finished run's files in the clean-up step.
 7. **Write the orchestration block into `PROGRESS.md`** (top, under the
    header): run started (date), Dan's instructions for the run in his words,
    merge policy, active workers (issue → worktree → branch → model), merge
@@ -423,6 +428,9 @@ switchboard first, never removed by git under an open card.
    takes about a minute per worktree.
 3. **Delete the run's merged local branches** (`git branch -D`, only branches
    whose PR shows MERGED).
+   Then delete this run's files in the handoff directory
+   (`C:\tmp\switchboard-orchestrator\<issue#>.md`), once each has been read
+   into `PROGRESS.md`. Leave a file whose worker is blocked or unmerged.
 4. Confirm with `git worktree list` and `list_sessions`, and say in the
    report exactly what is left and why.
 
