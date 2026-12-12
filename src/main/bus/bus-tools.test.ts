@@ -72,6 +72,7 @@ describe('the tool surface', () => {
       // that session's one report back (the token decides whose)
       'start_session',
       'report_to_orchestrator',
+      'close_session',
       'blackboard_read',
       // #861, and it is a THIRD category rather than another write: the only
       // tool on this surface that destroys something, and one whose reach

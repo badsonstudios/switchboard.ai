@@ -258,6 +258,7 @@ type HostReply =
   | { ok: true; callerId: string; note: unknown }
   | { ok: true; callerId: string; start: unknown }
   | { ok: true; callerId: string; report: unknown }
+  | { ok: true; callerId: string; close: unknown }
   /**
    * `uncertain` (#765 review): this refusal is "I gave up waiting", not "the
    * answer is no". For a read the two cost the same; for a WRITE they differ —
@@ -1059,6 +1060,13 @@ export class BusHost {
           const result = this.opts.starts.report(caller, args[REPORT_OUTCOME_ARG], args[REPORT_SUMMARY_ARG]);
           if (!result.ok) return { ok: false, reason: result.reason };
           return { ok: true, callerId: caller, report: result.value };
+        }
+        case 'close_session': {
+          // `caller` from the TOKEN: a session can only close one IT started,
+          // and `StartedSessions` owns that check and every other (#1844).
+          const result = await this.opts.starts.close(caller, ref, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, close: result.value };
         }
         case 'send_to_session': {
           // `caller`, from the TOKEN — never anything the child said about

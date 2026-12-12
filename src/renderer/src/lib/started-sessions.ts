@@ -7,7 +7,13 @@
 // `useSyncExternalStore`, so a popped-out card (a second document in the same
 // renderer) reads the same links.
 import * as React from 'react';
-import { startedStateOf, type StartedBy, type StartedByChange, type StartedState } from '../../../shared/started-sessions';
+import {
+  closeBlockOf,
+  startedStateOf,
+  type StartedBy,
+  type StartedByChange,
+  type StartedState,
+} from '../../../shared/started-sessions';
 import { sessionStore } from '../store/session-store';
 
 let byCard: ReadonlyMap<string, StartedBy> = new Map();
@@ -84,6 +90,37 @@ const NO_COUNTS: StartedCounts = Object.freeze({
   open: 0,
 });
 
+/** Is this card's session running, as the list knows it? */
+function liveCard(s: { status?: string; liveId?: string }): boolean {
+  return s.liveId !== undefined && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
+}
+
+/**
+ * The cards `starterCard` started that "Close finished workers" would close
+ * (#1844): the ones that have reported or ended, in the order given. A worker
+ * still running, or with a question or an approval waiting, is not among
+ * them (`closeBlockOf`, the rule `close_session` reads too).
+ */
+export function finishedWorkersOf(
+  starterCard: string,
+  links: ReadonlyMap<string, StartedBy>,
+  sessions: ReadonlyArray<{ id: string; status?: string; liveId?: string }>
+): string[] {
+  const out: string[] = [];
+  for (const s of sessions) {
+    const link = links.get(s.id);
+    if (!link || link.cardId !== starterCard) continue;
+    if (closeBlockOf(link, s.status, liveCard(s)) === null) out.push(s.id);
+  }
+  return out;
+}
+
+/** ...read now, against the window's own links and sessions, in list order. */
+export function finishedWorkerIds(starterCard: string): string[] {
+  if (byCard.size === 0) return [];
+  return finishedWorkersOf(starterCard, byCard, sessionStore.getRailOrder().flat);
+}
+
 /** Count the sessions `starterCard` started. Cards that are closed are not counted. */
 export function startedCountsFor(
   starterCard: string,
@@ -95,7 +132,7 @@ export function startedCountsFor(
     if (link.cardId !== starterCard) continue;
     const s = sessions.find((x) => x.id === cardId);
     if (!s) continue;
-    const live = s.liveId !== undefined && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
+    const live = liveCard(s);
     const state: StartedState = startedStateOf(link, s.status, live);
     out ??= { ...NO_COUNTS };
     out.total++;
@@ -145,8 +182,28 @@ export function openStarterOf(cardId: string): boolean {
   return true;
 }
 
+// ── "Close finished workers" on a starter's row (#1844) ─────────────────────
+
+let closeFinished: ((starterCard: string) => void) | null = null;
+
+/** The app registers how a starter's finished workers are closed (the grid asks first). */
+export function setFinishedCloser(fn: ((starterCard: string) => void) | null): void {
+  closeFinished = fn;
+}
+
+/** Can the action run at all? The menu offers it only then. */
+export function canCloseFinishedWorkers(): boolean {
+  return closeFinished !== null;
+}
+
+/** Ask to close every session `starterCard` started that has reported or ended. */
+export function closeFinishedWorkers(starterCard: string): void {
+  closeFinished?.(starterCard);
+}
+
 export function resetStartedForTest(): void {
   byCard = new Map();
   openCard = null;
+  closeFinished = null;
   emit();
 }

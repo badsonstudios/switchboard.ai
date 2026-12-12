@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  closeBlockOf,
+  closeCardResultOf,
   DEFAULT_MAX_STARTED,
   MAX_STARTED_LIMIT,
   maxStartedOf,
@@ -61,5 +63,50 @@ describe('startedStateOf', () => {
     expect(startedStateOf(link, 'needs-input', true)).toBe('waiting');
     expect(startedStateOf(link, 'done', true)).toBe('idle');
     expect(startedStateOf(link, 'idle', true)).toBe('idle');
+  });
+});
+
+describe('closeBlockOf (#1844)', () => {
+  it('a session that reported or ended may be closed for its starter', () => {
+    expect(closeBlockOf({ ...link, reported: 'done' }, 'idle', true)).toBeNull();
+    expect(closeBlockOf({ ...link, reported: 'failed' }, 'working', true)).toBeNull();
+    expect(closeBlockOf(link, 'suspended', false)).toBeNull();
+    expect(closeBlockOf(link, undefined, false)).toBeNull();
+    expect(closeBlockOf(link, 'crashed', true)).toBeNull();
+  });
+
+  it('one that is running without a report may not', () => {
+    for (const status of ['working', 'starting', 'idle', 'done']) {
+      expect(closeBlockOf(link, status, true)).toBe('running');
+    }
+  });
+
+  it('one with a question or an approval waiting may not, report or no report', () => {
+    expect(closeBlockOf(link, 'needs-input', true)).toBe('waiting');
+    expect(closeBlockOf({ ...link, reported: 'done' }, 'needs-permission', true)).toBe('waiting');
+    // a card with no process has nothing waiting, whatever its last status was
+    expect(closeBlockOf(link, 'needs-permission', false)).toBeNull();
+  });
+});
+
+describe('closeCardResultOf (#1844)', () => {
+  it('reads what the window answers, and nothing it did not say', () => {
+    expect(closeCardResultOf({ requestId: 'r', closed: true })).toEqual({ requestId: 'r', closed: true });
+    expect(closeCardResultOf({ requestId: 'r', closed: false, notClosed: 'pinned', extra: 1 })).toEqual({
+      requestId: 'r',
+      closed: false,
+      notClosed: 'pinned',
+    });
+    expect(closeCardResultOf({ requestId: 'r', closed: true, worktree: { pending: true, folder: '/wt' } })?.worktree).toEqual({
+      pending: true,
+      folder: '/wt',
+    });
+    expect(closeCardResultOf({ requestId: 'r', closed: true, worktree: { removed: false, why: 'nonsense' } })?.worktree).toEqual({
+      removed: false,
+      why: 'failed',
+    });
+    expect(closeCardResultOf(null)).toBeUndefined();
+    expect(closeCardResultOf({ requestId: 3, closed: true })).toBeUndefined();
+    expect(closeCardResultOf({ requestId: 'r' })).toBeUndefined();
   });
 });

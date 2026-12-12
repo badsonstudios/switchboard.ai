@@ -1,6 +1,8 @@
 // The tab menu's own rules (#1281) that need no component to state.
 import { describe, it, expect } from 'vitest';
 import { conversationMenuItems, revealLabelKey, sessionMenuItems, sessionTabMenuItems } from './session-menu';
+import { resetStartedForTest, setFinishedCloser, setStartedBy } from './started-sessions';
+import { sessionStore } from '../store/session-store';
 
 const t = (key: string): string => key;
 const noop = (): void => {};
@@ -103,5 +105,46 @@ describe('the conversation items (issue 1694)', () => {
     expect(items({ id: ID, noCommand: 'cmd' }).byId['copy-id']).toMatchObject({ can: true, title: ID });
     // and the id still copies in every one of them
     expect(items({ id: ID, noCommand: 'ai' }).copied).toEqual([ID]);
+  });
+});
+
+describe('Close finished workers (issue 1844)', () => {
+  const starter = { ...FACTS, session: { id: 'orch', title: 'orch', status: 'idle' } };
+
+  it('is absent for a session with no finished workers, and when nothing can run it', () => {
+    resetStartedForTest();
+    expect(sessionMenuItems(starter, RUNS, t).map((i) => i.id)).not.toContain('close-workers');
+    setFinishedCloser(noop);
+    expect(sessionMenuItems(starter, RUNS, t).map((i) => i.id)).not.toContain('close-workers');
+    resetStartedForTest();
+  });
+
+  it('is offered on the starter, straight after Close session, and runs for that starter', () => {
+    resetStartedForTest();
+    sessionStore.setSessions([
+      { id: 'orch', title: 'orch', status: 'idle', liveId: 'l0' },
+      { id: 'w1', title: 'w1', status: 'suspended' },
+    ] as never);
+    setStartedBy({ cardId: 'w1', startedBy: { cardId: 'orch', name: 'orch', at: 'x' } });
+    const ran: string[] = [];
+    setFinishedCloser((id) => ran.push(id));
+    const items = sessionMenuItems(starter, RUNS, t);
+    const ids = items.map((i) => i.id);
+    expect(ids[ids.indexOf('close') + 1]).toBe('close-workers');
+    items.find((i) => i.id === 'close-workers')?.run();
+    expect(ran).toEqual(['orch']);
+    // the worker's own menu does not have it
+    const worker = { ...FACTS, session: { id: 'w1', title: 'w1', status: 'suspended' } };
+    expect(sessionMenuItems(worker, RUNS, t).map((i) => i.id)).not.toContain('close-workers');
+    // the tab's menu carries it too, after Close
+    const tab = sessionTabMenuItems(
+      starter,
+      RUNS,
+      { popOut: { poppedOut: false, run: noop }, closeOthers: { can: false, run: noop } },
+      t
+    ).map((i) => i.id);
+    expect(tab[tab.indexOf('close') + 1]).toBe('close-workers');
+    sessionStore.setSessions([]);
+    resetStartedForTest();
   });
 });

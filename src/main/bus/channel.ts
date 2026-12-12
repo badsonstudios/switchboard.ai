@@ -59,6 +59,8 @@ export const BUS_OPS = [
   'start_session',
   // ...and that session's one report back, by the token rule
   'report_to_orchestrator',
+  // a starter closing a session it started, once it has reported or ended (#1844)
+  'close_session',
 ] as const;
 
 export type BusOp = (typeof BUS_OPS)[number];

@@ -74,6 +74,17 @@ test.describe('sessions started by sessions (#1800)', () => {
       [from, outcome, summary] as const
     );
 
+  const close = (from: string, ref: string, args: Record<string, unknown> = {}): Promise<Answer> =>
+    a!.app.evaluate(
+      (_e, [caller, target, input]) =>
+        (
+          globalThis as unknown as {
+            __switchboardCloseSession: (c: string, r: string, i: Record<string, unknown>) => Promise<Answer>;
+          }
+        ).__switchboardCloseSession(caller, target, input),
+      [from, ref, args] as const
+    );
+
   test('a session starts another in a worktree, behind the one on screen, and gets its report', async () => {
     test.setTimeout(150_000);
     const base = tempProjectFolder();
@@ -271,5 +282,116 @@ test.describe('sessions started by sessions (#1800)', () => {
 
     await workerRow.locator('[data-rail-title]').click();
     await expect(w.locator('[data-feed-block="user"]', { hasText: TASK }).first()).toBeVisible({ timeout: 20_000 });
+  });
+
+  // ── issue 1844: tidying up after the sessions a session started ──
+  test('finished workers are closed from the starter’s row and by close_session, with their emptied worktrees', async () => {
+    test.setTimeout(240_000);
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'lead-repo');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '.');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+
+    a = await launchApp({
+      seedFolder: repo,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' },
+    });
+    const w = a.window;
+    await expect(row(w, 'lead-repo')).toBeVisible({ timeout: 25_000 });
+    const lead = await cardOf('lead-repo');
+    const native: string[] = [];
+    w.on('dialog', (d) => {
+      native.push(d.message());
+      void d.accept();
+    });
+
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, repo);
+    await w.locator('[data-rail-open-project]').click();
+    const open = w.getByTestId('open-project-dialog');
+    await open.locator('[data-open-project-browse]').click();
+    await expect(open.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', {
+      timeout: 15_000,
+    });
+    await open.locator('[data-open-project-ok]').click();
+    await expect(open).toBeHidden();
+    const card = w.locator('[data-project-card]');
+    await expect(card).toBeVisible({ timeout: 15_000 });
+
+    // two workers, each in a worktree switchboard builds for it
+    const section = (branch: string): Locator =>
+      card.locator('[data-project-worktree]').filter({ has: w.locator('[data-worktree-branch]', { hasText: branch }) });
+    const folders: Record<string, string> = {};
+    for (const [name, branch] of [
+      ['T-21', 'feat/t-21'],
+      ['T-22', 'feat/t-22'],
+    ] as const) {
+      const asked = await start(lead.liveId, { branch, prompt: `do ${name}`, name });
+      expect(asked.ok, asked.reason).toBe(true);
+      folders[name] = String(asked.value?.folder);
+      await expect(section(branch)).toBeVisible({ timeout: 30_000 });
+      await expect(row(w, name)).toBeVisible({ timeout: 30_000 });
+    }
+    const one = await cardOf('T-21');
+    const two = await cardOf('T-22');
+    const rollup = row(w, 'lead-repo').locator('[data-rail-started]');
+    await expect(rollup).toContainText('2 sessions started:');
+    const item = w.getByRole('menuitem', { name: /Close finished workers/ });
+
+    // ── nothing has reported: the tool refuses, and the row does not offer it ──
+    const early = await close(lead.liveId, one.liveId);
+    expect(early.ok).toBe(false);
+    expect(early.reason).toContain('still running and has not reported');
+    await row(w, 'lead-repo').click({ button: 'right' });
+    await expect(w.getByRole('menuitem', { name: 'Close session' })).toBeVisible();
+    await expect(item).toHaveCount(0);
+    await w.keyboard.press('Escape');
+
+    // ── both report; a report closes nothing by itself ──
+    expect((await report(one.liveId, 'done', 'twenty-one merged')).ok).toBe(true);
+    expect((await report(two.liveId, 'done', 'twenty-two merged')).ok).toBe(true);
+    await expect(rollup.locator('[data-started-count="done"]')).toHaveText('2 done');
+    await expect(row(w, 'T-21')).toBeVisible();
+    await expect(row(w, 'T-22')).toBeVisible();
+
+    // ── close_session: only the starter, and the worktree goes when asked ──
+    const notMine = await close(two.liveId, one.liveId);
+    expect(notMine.ok).toBe(false);
+    expect(notMine.reason).toContain('you did not start that session');
+    const closed = await close(lead.liveId, one.liveId, { remove_worktree: true });
+    expect(closed.ok, closed.reason).toBe(true);
+    expect(closed.value).toMatchObject({ name: 'T-21', left: 1 });
+    await expect(row(w, 'T-21')).toHaveCount(0, { timeout: 15_000 });
+    await expect(section('feat/t-21')).toHaveCount(0, { timeout: 30_000 });
+    await expect.poll(() => fs.existsSync(folders['T-21']), { timeout: 30_000 }).toBe(false);
+    await expect(rollup).toContainText('1 session started:');
+    // closing a card asks nothing of the user when its starter does it
+    expect(native).toEqual([]);
+
+    // ── the row: Close finished workers, with the emptied worktree offered, unticked ──
+    await row(w, 'lead-repo').click({ button: 'right' });
+    await expect(item).toHaveText('Close finished workers (1)');
+    await item.click();
+    const dlg = w.getByTestId('bulk-close-dialog');
+    await expect(dlg.locator('[data-bulk-close-question]')).toContainText('Close the 1 session this one started');
+    await expect(dlg.locator('[data-bulk-close-worktree]')).toHaveCount(1);
+    const box = dlg.locator('[data-bulk-close-remove]');
+    await expect(box).toBeEnabled({ timeout: 15_000 });
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await dlg.locator('[data-bulk-close-confirm]').click();
+    await expect(dlg).toBeHidden();
+    await expect(row(w, 'T-22')).toHaveCount(0, { timeout: 15_000 });
+    await expect(section('feat/t-22')).toHaveCount(0, { timeout: 30_000 });
+    await expect.poll(() => fs.existsSync(folders['T-22']), { timeout: 30_000 }).toBe(false);
+
+    // ── the starter's line is gone with the cards, and the starter is still there ──
+    await expect(rollup).toHaveCount(0);
+    await expect(row(w, 'lead-repo')).toBeVisible();
+    expect(native).toEqual([]);
   });
 });

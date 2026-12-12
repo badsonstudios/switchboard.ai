@@ -29,6 +29,7 @@ import { SIBLING_MESSAGE_CHAR_CAP, cleanSenderName } from '../../shared/sibling-
 // Constant-only, no imports of its own: safe in the child graph, and the caps
 // an agent is told here are the caps `StartedSessions` enforces.
 import {
+  CLOSE_REMOVE_ARG,
   REPORT_OUTCOME_ARG,
   REPORT_SUMMARY_ARG,
   REPORT_SUMMARY_CAP,
@@ -99,6 +100,8 @@ export const SLOW_TOOLS: ReadonlySet<string> = new Set([
   'send_to_session',
   // waits up to `START_WAIT_MS` (8 s) for the window to start the session
   'start_session',
+  // waits up to `CLOSE_WAIT_MS` (8 s) for the window to close the card
+  'close_session',
 ]);
 
 export const TOOLS: readonly ToolDescriptor[] = [
@@ -426,6 +429,41 @@ export const TOOLS: readonly ToolDescriptor[] = [
         },
       },
       required: [REPORT_OUTCOME_ARG, REPORT_SUMMARY_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'close_session',
+    // TAKES A SESSION OFF THE USER'S SCREEN, so the description says first
+    // whose it may be and when (#1844), and then the thing an orchestrator
+    // gets wrong: closing a worker the moment it reports, before anyone has
+    // read what it did.
+    description:
+      'Close a switchboard session that YOU started with start_session, taking its tab and its row off the ' +
+      "user's screen. Only for tidying up at the END of your work: once a session you started has " +
+      'reported or its process has ended, and after you have read its report and done what it calls ' +
+      'for. Do not close a session the moment it reports; the user may want to read what it did. A ' +
+      'session that is still running, one with a question or an approval waiting for the user, one ' +
+      'the user has pinned, and any session you did not start are refused. The conversation is ' +
+      'kept in History. Give "remove_worktree" true to also remove the worktree it worked in, which ' +
+      'happens only if the close leaves that worktree with no session and it has no uncommitted ' +
+      'changes; it is never forced, and the reply says if it stayed and why.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [SESSION_ARG]: {
+          type: 'string',
+          description:
+            'The session to close: the id start_session gave you (or the one list_sessions shows), or its name.',
+        },
+        [CLOSE_REMOVE_ARG]: {
+          type: 'boolean',
+          description:
+            'Also remove the worktree the session worked in, if closing leaves it empty and it is clean. ' +
+            'Leave out to keep the worktree.',
+        },
+      },
+      required: [SESSION_ARG],
       additionalProperties: false,
     },
   },
@@ -839,6 +877,28 @@ export function renderReport(payload: unknown): string {
     ? `Your report ("${outcome}") was sent to ${who} (it reads it at once, or when it is next free). That was your one report: do not send another. You can end your turn.`
     : `Your report ("${outcome}") is recorded and the user can see it on this session, but ${who} is not ` +
         'running, so it has NOT been told. That was still your one report. You can end your turn.';
+}
+
+/** What became of a `close_session` (#1844), for the session that asked. */
+export function renderClose(payload: unknown): string {
+  const p = asRecord(payload);
+  const name = flat(p.name);
+  const left = typeof p.left === 'number' ? p.left : null;
+  const w = asRecord(p.worktree);
+  let tree = '';
+  if (w.state === 'removed') tree = ` Its worktree ${flat(w.folder)} was removed.`;
+  else if (w.state === 'pending') {
+    tree =
+      ` Its worktree ${flat(w.folder)} is being removed now, which can take a minute. You will be told ` +
+      'only if that fails; do not remove it yourself.';
+  } else if (w.state === 'kept') tree = ` Its worktree was NOT removed: ${flat(w.why)}. Leave it for the user.`;
+  const rest =
+    left === null
+      ? ''
+      : left === 0
+        ? ' No session you started is still open.'
+        : ` ${left} session${left === 1 ? '' : 's'} you started ${left === 1 ? 'is' : 'are'} still open.`;
+  return `Closed ${name}. Its conversation is kept in History.${tree}${rest}`;
 }
 
 /** Why a message to a session that accepts automatically was held anyway. */
@@ -1326,6 +1386,13 @@ const RENDERERS: Record<string, Renderer> = Object.assign(
       failed:
         'switchboard could not confirm whether your report was sent. Do not send it again; tell the user ' +
         'what happened instead',
+    },
+    close_session: {
+      field: 'close',
+      render: (r) => renderClose(r.close),
+      refused: 'Nothing was closed',
+      failed:
+        'switchboard could not confirm whether the session was closed. Check list_sessions before asking again',
     },
     send_to_session: {
       field: 'delivery',

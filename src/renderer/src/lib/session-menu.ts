@@ -24,6 +24,7 @@
 //     session that never started. One item unavailable right now dims; a
 //     whole set that can do nothing goes.
 import { editorAvailable, openFolderInEditor } from './editor';
+import { canCloseFinishedWorkers, closeFinishedWorkers, finishedWorkerIds } from './started-sessions';
 import React from 'react';
 import type { DockviewApi } from 'dockview-react';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
@@ -135,6 +136,10 @@ export function sessionMenuItems(
 ): RailGroupMenuItem[] {
   const s = f.session;
   const started = s.status !== 'not-started';
+  // #1844: the sessions THIS one started that have reported or ended. Counted
+  // when the menu opens; the item is absent for a session with none (every
+  // ordinary session), for the reason "Mark as seen" is.
+  const finishedWorkers = canCloseFinishedWorkers() ? finishedWorkerIds(s.id).length : 0;
   return [
     { id: 'diff', label: t('rail.menuDiff'), can: true, run: run.diff },
     // #1608: needs only the card, so it is the same item in every list and
@@ -147,6 +152,17 @@ export function sessionMenuItems(
     // #1694: the way out to a plain terminal — the CLI's own id and flag
     ...conversationMenuItems(s.conversation, run, t),
     { id: 'close', label: t('rail.menuClose'), can: true, run: run.close },
+    ...(finishedWorkers > 0
+      ? [
+          {
+            id: 'close-workers',
+            label: t('started.closeFinished', { count: finishedWorkers }),
+            can: true,
+            title: t('started.closeFinishedHint'),
+            run: () => closeFinishedWorkers(s.id),
+          },
+        ]
+      : []),
     ...(f.finished ? [{ id: 'seen', label: t('rail.menuSeen'), can: true, run: run.seen }] : []),
     // one choice out of a known set: each of your groups, and none. The
     // current one is checked. Auto-groups are not here — their membership is
@@ -244,6 +260,7 @@ export function sessionTabMenuItems(
     ...section([
       { id: 'close-others', label: t('tabMenu.closeOthers'), can: x.closeOthers.can, run: x.closeOthers.run },
       ...take('close'),
+      ...take('close-workers'),
     ]),
   ];
 }

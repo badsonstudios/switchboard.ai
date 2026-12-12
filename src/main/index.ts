@@ -77,7 +77,7 @@ import { registerGroupIpc } from './workspace/group-ipc';
 import { registerProjectIpc } from './workspace/project-ipc';
 import { defaultWorktreeRoot, longSpelling, reopenFolderIn, WorktreeJobs } from './workspace/worktree-jobs';
 import { StartedSessions, startOffersOf } from './sessions/started-sessions';
-import type { StartedByChange } from '../shared/started-sessions';
+import { closeCardResultOf, type StartedByChange } from '../shared/started-sessions';
 import type { WorktreeJob } from '../shared/projects';
 import { WorktreeFinisher } from './workspace/worktree-finish';
 import { RepoGitQueue } from './workspace/repo-git-queue';
@@ -3409,7 +3409,9 @@ app
         cardStartedBy: (cardId) => workspace.cardStartedBy(cardId),
         setCardStartedBy: (cardId, by) => workspace.setCardStartedBy(cardId, by),
         startedCards: () =>
-          workspace.listSessions().flatMap((s) => (s.startedBy ? [{ cardId: s.id, startedBy: s.startedBy }] : [])),
+          workspace
+            .listSessions()
+            .flatMap((s) => (s.startedBy ? [{ cardId: s.id, startedBy: s.startedBy, title: s.identity.title }] : [])),
         maxStarted: () => workspace.getMaxStartedSessions(),
       },
       worktrees: async (folder) => {
@@ -3430,6 +3432,17 @@ app
         return true;
       },
       submit: (liveId, text) => manager.submitPrompt(liveId, text),
+      // #1844: the window owns cards, so it is the window that closes one
+      pushClose: (req) => {
+        const win = currentWindow;
+        try {
+          if (!win || win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isCrashed()) return false;
+        } catch {
+          return false;
+        }
+        broker.send(win, 'sessions:closeStarted', req);
+        return true;
+      },
       // #1809: the caller's own model list is what a requested model is checked against
       offers: async (liveId) => {
         const v = await manager.listModels(liveId);
@@ -3440,6 +3453,10 @@ app
       log: busLog,
     });
     worktreeJobChanged = (job) => startedSessions.jobChanged(job);
+    // the window's answer to a close a starter asked for (#1844)
+    broker.handle('sessions:closeStartedDone', (_e, result: unknown): void => {
+      startedSessions.closeDone(closeCardResultOf(result));
+    });
     // a quit ends every session; none of those exits is news for a starter
     app.once('will-quit', () => startedSessions.stop());
     broker.handle('settings:getMaxStarted', (): number => workspace.getMaxStartedSessions());
@@ -3451,7 +3468,9 @@ app
       const g = globalThis as {
         __switchboardStartSession?: StartedSessions['start'];
         __switchboardWorkerReport?: StartedSessions['report'];
+        __switchboardCloseSession?: StartedSessions['close'];
       };
+      g.__switchboardCloseSession = (callerId, ref, args) => startedSessions.close(callerId, ref, args);
       g.__switchboardStartSession = (callerId, args) => startedSessions.start(callerId, args);
       g.__switchboardWorkerReport = (callerId, outcome, summary) => startedSessions.report(callerId, outcome, summary);
     }

@@ -419,6 +419,10 @@
       "blocked": "{n} blocked"
     },
     "waitingOn": "waiting on them",
+    "closeFinished": "Close finished workers ({count})",
+    "closeFinishedHint": "Closes the sessions this one started that have reported or ended. One still working, or waiting on you, is left open.",
+    "closeFinishedConfirm": "Close {count, plural, one {the # session this one started that has reported or ended} other {the # sessions this one started that have reported or ended}}? This removes {count, plural, one {its card} other {their cards}}; the {count, plural, one {conversation stays} other {conversations stay}} in History.{spared, plural, =0 {} one { # pinned session is kept.} other { # pinned sessions are kept.}}",
+    "closeFinishedNothing": "Nothing to close: {count, plural, one {the # finished session this one started is pinned} other {all # finished sessions this one started are pinned}}.",
     "settings": {
       "title": "Sessions started by sessions",
       "body": "A session can start other sessions in the worktrees of its own repo and hand each one a task, when you ask it to run work in parallel. Each one is a normal session: it uses your subscription, and its approvals and questions come to you.",

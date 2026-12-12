@@ -541,6 +541,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:cards': 'sessions.read',
   'sessions:closeCard': 'sessions.spawn',
   'sessions:create': 'sessions.spawn',
+  // the window's answer to a close main asked it for (#1844); it only reports what the window did
+  'sessions:closeStartedDone': 'sessions.write',
   // Pure app-side state (#1282): the name `sessions:create` WOULD give a new
   // session, read from the saved records. Reserves nothing, starts nothing.
   'sessions:suggestTitle': 'sessions.read',
@@ -825,6 +827,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:startedByChanged': 'sessions.read',
   // main asks the window to add a card for a session another session started (#1800)
   'sessions:startCard': 'sessions.read',
+  // main asks the window to close a card for the session that started it (#1844)
+  'sessions:closeStarted': 'sessions.read',
   // a session's suggested next prompt appeared or went (#1635)
   'sessions:promptSuggestion': 'sessions.read',
   // a card's Remote Control changed (#1782) — on, connecting, off, or failed
