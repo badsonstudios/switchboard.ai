@@ -1182,6 +1182,85 @@ describe('session history (P2-E20-01, §5.33)', () => {
       }
     });
 
+    // Issue 1787: the worktree's OWN list, for a conversation pinned under the main folder
+    describe('a pin made under another folder (issue 1787)', () => {
+      type Marked = { status: string; rows: { nativeId: string; folder: string; pinned?: true; pinnedAt?: number }[] };
+      const worktree = () => {
+        const wt = path.join(folder, '.claude', 'worktrees', 'probe');
+        fs.mkdirSync(wt, { recursive: true });
+        return wt;
+      };
+      const pinnedIds = (a: Marked) => a.rows.filter((r) => r.pinned).map((r) => r.nativeId);
+
+      it('shows as pinned in every list it appears in', async () => {
+        seedConversation('conv-a', folder);
+        const wt = worktree();
+        seedConversation('moved', wt);
+        seedConversation('wt-own', wt);
+        const pins = memoryPins([{ folder, nativeId: 'moved', pinnedAt: 7 }]);
+        const h = harness(caps(), folder, { conversationPins: pins });
+        // the worktree's own list: pinned, with the time it was pinned
+        const inWt = (await h.call('transcripts:history', { scope: 'folder', folder: wt })) as Marked;
+        expect(inWt.rows.find((r) => r.nativeId === 'moved')).toEqual(
+          expect.objectContaining({ folder: wt, pinned: true, pinnedAt: 7 })
+        );
+        expect(inWt.rows.find((r) => r.nativeId === 'wt-own')?.pinned).toBeUndefined();
+        // ...the main folder's list (issue 1748's "now in" row)...
+        const inMain = (await h.call('transcripts:history', { scope: 'folder', folder })) as Marked;
+        expect(pinnedIds(inMain)).toEqual(['moved']);
+        // ...and All projects
+        const all = (await h.call('transcripts:history', { scope: 'all' })) as Marked;
+        expect(pinnedIds(all)).toEqual(['moved']);
+      });
+
+      it('is listed in the worktree list even when too old for the newest-first part', async () => {
+        const wt = worktree();
+        seedConversation('moved', wt);
+        const old = Date.now() / 1000 - 3600;
+        fs.utimesSync(path.join(projects, slugForCwd(wt).toLowerCase(), 'moved.jsonl'), old, old);
+        seedConversation('wt-new', wt);
+        const pins = memoryPins([{ folder, nativeId: 'moved', pinnedAt: 7 }]);
+        const h = harness(caps(), folder, { conversationPins: pins });
+        const a = (await h.call('transcripts:history', { scope: 'folder', folder: wt, limit: 1 })) as Marked;
+        expect(a.rows.map((r) => r.nativeId)).toEqual(['wt-new', 'moved']);
+        expect(a.rows[1]).toEqual(expect.objectContaining({ pinned: true, pinnedExtra: true }));
+      });
+
+      it('pinning it from the worktree list sticks, and unpinning it there unpins it everywhere', async () => {
+        seedConversation('conv-a', folder);
+        const wt = worktree();
+        seedConversation('moved', wt);
+        const pins = memoryPins([{ folder, nativeId: 'moved', pinnedAt: 7 }]);
+        const h = harness(caps(), folder, { conversationPins: pins });
+        // pinning one already pinned elsewhere is "as asked", and the next opening agrees
+        expect(h.call('transcripts:pin', { folder: wt, nativeId: 'moved', pinned: true })).toBe(true);
+        const reopened = (await h.call('transcripts:history', { scope: 'folder', folder: wt })) as Marked;
+        expect(pinnedIds(reopened)).toEqual(['moved']);
+        // unpin from the worktree list: gone from every list on the next opening
+        expect(h.call('transcripts:pin', { folder: wt, nativeId: 'moved', pinned: false })).toBe(true);
+        const inWt = (await h.call('transcripts:history', { scope: 'folder', folder: wt })) as Marked;
+        expect(pinnedIds(inWt)).toEqual([]);
+        const inMain = (await h.call('transcripts:history', { scope: 'folder', folder })) as Marked;
+        expect(inMain.rows.map((r) => r.nativeId)).toEqual(['conv-a']);
+        const all = (await h.call('transcripts:history', { scope: 'all' })) as Marked;
+        expect(pinnedIds(all)).toEqual([]);
+      });
+
+      it("another folder's pin is not looked for across every project directory", async () => {
+        // the worktree list marks other folders' pins; only its OWN unlisted
+        // pins send the lookup round the projects root (and may drop them)
+        seedConversation('conv-a', folder);
+        const wt = worktree();
+        seedConversation('wt-own', wt);
+        const pins = memoryPins([{ folder, nativeId: 'nowhere', pinnedAt: 1 }]);
+        const h = harness(caps(), folder, { conversationPins: pins });
+        const a = (await h.call('transcripts:history', { scope: 'folder', folder: wt })) as Marked;
+        expect(a.rows.map((r) => r.nativeId)).toEqual(['wt-own']);
+        await new Promise((r) => setTimeout(r, 50));
+        expect(pins.dropped).toEqual([]);
+      });
+    });
+
     it('a pin with no transcript anywhere is not listed, and goes quietly (issue 1748)', async () => {
       // the file is nowhere: nothing to list, and the pin goes quietly
       seedConversation('conv-a', folder);

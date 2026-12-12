@@ -159,6 +159,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   no tint; both were reading a colour setting that did not exist. They now use
   the app's link blue (which each theme sets for itself), and the drop hint has
   the same rounded corners as the other small controls.
+- **A pinned conversation shows its pin in every History list.** A
+  conversation pinned in a project's main folder showed as unpinned in its
+  worktree's own History list, and pinning it there seemed to work but was
+  gone the next time the list opened. It now shows as pinned in every list it
+  appears in, and pinning or unpinning it in any of them sticks everywhere.
 - **A project card keeps up with worktrees a session adds or removes.** When
   a session removed a worktree (or made one) itself, the project card went on
   showing the old list until you clicked on another window and back. The card

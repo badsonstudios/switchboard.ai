@@ -3933,7 +3933,17 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       return { status: 'unknown' as const, reason: 'this provider does not keep transcripts' };
     }
     await Promise.resolve();
-    const pins = pinsFor(scope === 'all' ? undefined : folder);
+    // Two sets of pins (issue 1787). `ownPins` are the ones made IN this scope:
+    // they are what the lookup below goes looking for when the list did not
+    // reach them. `pins` mark the rows, and those are EVERY folder's: a pin
+    // names one conversation, so a conversation pinned under the main folder
+    // whose transcript now lives in a worktree is pinned in the worktree's own
+    // list too. Marking it there with only the worktree's pins showed it as
+    // unpinned, and pinning it there "worked" (it was already pinned) and was
+    // gone again on the next opening. The all-projects scope already reads
+    // every folder's.
+    const ownPins = pinsFor(scope === 'all' ? undefined : folder);
+    const pins = scope === 'all' ? ownPins : pinsFor(undefined);
     try {
       const historyDeps: HistoryDeps = {
         projectsRoot,
@@ -3967,7 +3977,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       const listedGone = goneFolders(listedFolders, deadline);
       const extra = await lookUpUnlistedPins(
         projectsRoot,
-        pins,
+        ownPins,
         answer.rows,
         scope === 'folder' && folder ? { folder, deps: historyDeps } : undefined,
         deadline
