@@ -32,7 +32,10 @@ are written out here.
 ## Steps
 
 1. **Start the handoff file now**, at the path in your dispatch prompt (Write
-   tool), with `status: in-progress`. Update its "Done so far / Left to do"
+   tool), with `status: in-progress`. If the path is inside a `.claude` folder,
+   do not write there (Claude Code asks before every write to one, and nobody
+   may be there to answer): use `C:\tmp\switchboard-orchestrator\<issue#>.md`
+   and say so in your final message. Update its "Done so far / Left to do"
    lines at each step below. If you die, the worker that replaces you resumes
    from this file and your WIP commits.
 2. **Plan comment on the issue** (`gh issue comment <n> --body-file <file>`):
@@ -132,6 +135,12 @@ are written out here.
 - A permission prompt nobody answers is declined after a timeout. If a call is
   declined that way, wait 60 s and retry once; if it is declined again, stop
   and say so in your final message. The orchestrator will resume you.
+- Running a copy of the app against the real `claude` (a probe, a hand check;
+  not the e2e suite, whose fixture already does this): set
+  `SWITCHBOARD_NO_AUTO_REMOTE_CONTROL=1` in its environment. Since issue 1847
+  every Claude session turns Remote Control on when it starts, so without it
+  your test sessions are registered on Dan's Claude account and show up on
+  his phone and in other tools.
 - Backslashes in a heredoc body or an inline `node -e` turn into garbled
   bytes. Put edit scripts in a file with the Write tool and run the file.
   `grep` printing "Binary file matches" is the tell.
