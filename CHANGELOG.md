@@ -207,6 +207,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   Changes list, ever, because git wrote its name in a quoted form that matched
   nothing else. The row now carries the file's real name, so its diff loads
   both sides too.
+- **Removing a worktree while another is being made in the same project can
+  no longer make one of them fail.** Git cannot change a repository's list of
+  worktrees from two places at the same moment. New worktrees already took
+  turns with each other; **Remove worktree…** now takes its turn with them
+  too, so it waits a moment if a new worktree is being made and then carries
+  on by itself.
+
+### Internal
+
+- The unit tests that build a worktree from a remote branch get 30 seconds to
+  set up their test repositories instead of 10, so they no longer fail on a
+  busy computer before they start.
 
 ## 0.8.149 — 2026-12-11
 

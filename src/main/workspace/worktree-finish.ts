@@ -53,6 +53,7 @@ import { clipCodeUnits } from '../../shared/clip-text';
 import { createPr, prsForBranch, type GhFailure, type GhRunner } from './gh-cli';
 import { forgetWorktree } from './worktree-jobs';
 import { findLinks, isLink, linkDir, removeWorktreeFolder } from './worktree-links';
+import { RepoGitQueue } from './repo-git-queue';
 
 /** A read that feeds the card gets this long; the card shows nothing past it. */
 const STATS_BUDGET_MS = 8_000;
@@ -104,6 +105,12 @@ export interface WorktreeFinishDeps {
   gh: GhRunner;
   store: FinishStore;
   log: Logger;
+  /**
+   * The per-repository queue for git worktree steps (issue 1770): the SAME one
+   * `WorktreeJobs` adds through, so a removal here and a build there cannot
+   * write `.git/worktrees/` at once. Absent, this finisher makes its own.
+   */
+  queue?: RepoGitQueue;
 }
 
 type Located = {
@@ -136,8 +143,11 @@ export class WorktreeFinisher {
   /** worktrees with an action running: a second one on the same folder waits its turn by refusing */
   private readonly busy = new Set<string>();
   private readonly bases = new Map<string, { base: string | null; at: number; setting: string | undefined }>();
+  private readonly gitQueue: RepoGitQueue;
 
-  constructor(private readonly deps: WorktreeFinishDeps) {}
+  constructor(private readonly deps: WorktreeFinishDeps) {
+    this.gitQueue = deps.queue ?? new RepoGitQueue();
+  }
 
   // ── where each worktree stands ─────────────────────────────────────────────
 
@@ -391,7 +401,8 @@ export class WorktreeFinisher {
       if (exists) {
         const shared = (project.sharedDirs ?? []).filter((r) => typeof r === 'string');
         const why = await removeWorktreeFolder(wt.path, shared, async (dir) => {
-          const r = await git.worktreeRemove(repo, dir, req.force === true);
+          // in the repository's turn (issue 1770): a build may be adding beside it
+          const r = await this.gitQueue.run(repo, () => git.worktreeRemove(repo, dir, req.force === true));
           if (!r.ok) throw new Error(r.reason ?? 'git could not remove the worktree');
         }).catch((e: unknown) => errorText(e));
         if (why) {
@@ -405,7 +416,8 @@ export class WorktreeFinisher {
       // re-check git's records: an entry for a folder that is gone is pruned
       let after = await git.worktreeList(repo);
       if (after?.some((w) => pathKey(w.path) === pathKey(wt.path))) {
-        await git.worktreePrune(repo);
+        // a prune takes admin folders away too: same queue
+        await this.gitQueue.run(repo, () => git.worktreePrune(repo));
         after = await git.worktreeList(repo);
       }
       const stillListed = !!after?.some((w) => pathKey(w.path) === pathKey(wt.path));

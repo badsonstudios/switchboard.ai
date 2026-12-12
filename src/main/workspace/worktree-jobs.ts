@@ -44,6 +44,7 @@ import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
 import { killTree } from '../transport/kill-tree';
 import type { Logger } from '../log/logger';
 import { linkDir, removeWorktreeFolder } from './worktree-links';
+import { RepoGitQueue } from './repo-git-queue';
 
 /** The folder under the home directory that worktrees go in by default. */
 export const WORKTREE_ROOT_NAME = 'switchboard-worktrees';
@@ -110,6 +111,11 @@ export interface WorktreeJobDeps {
   log: Logger;
   emit: (job: WorktreeJob) => void;
   runSetup?: SetupRunner;
+  /**
+   * The per-repository queue for git worktree steps (issue 1770): main passes
+   * the one it also gives the finisher. Absent, this builder makes its own.
+   */
+  queue?: RepoGitQueue;
 }
 
 /** What main keeps about a job beyond what the window sees. */
@@ -253,23 +259,18 @@ export class WorktreeJobs {
   /** folders chosen by a start that has not registered its job yet */
   private readonly reserved = new Set<string>();
   /**
-   * Per repository, the end of its queue of worktree adds and removes (issue
-   * 1701). GIT IS NOT SAFE TO RUN TWO OF THESE AT ONCE IN ONE REPOSITORY: each
-   * `git worktree add` reads every linked worktree's admin folder under
-   * `.git/worktrees/`, and the other add's folder can exist before its files
-   * do. Measured on Linux git 2.43 (two adds at once, six such loops running
-   * side by side, one failure in 480 pairs):
-   * `fatal: failed to read .git/worktrees/feat-same/commondir: Success`. That
-   * is the build failing in a few milliseconds with git's own words, which is
-   * what `worktree-jobs.test.ts` saw once on Linux CI. So the git steps queue,
-   * one at a time per repository; fetch, copy, share and setup still run side
-   * by side.
+   * Worktree adds and removes, one at a time per repository (issue 1701; why
+   * in `repo-git-queue.ts`). A build failing in a few milliseconds with git's
+   * `failed to read .git/worktrees/<name>/commondir` is what
+   * `worktree-jobs.test.ts` saw once on Linux CI. Only the git steps queue:
+   * fetch, copy, share and setup still run side by side.
    */
-  private readonly gitQueue = new Map<string, Promise<void>>();
+  private readonly gitQueue: RepoGitQueue;
   private readonly runSetup: SetupRunner;
 
   constructor(private readonly deps: WorktreeJobDeps) {
     this.runSetup = deps.runSetup ?? runSetupCommand;
+    this.gitQueue = deps.queue ?? new RepoGitQueue();
   }
 
   list(): WorktreeJob[] {
@@ -525,24 +526,9 @@ export class WorktreeJobs {
 
   // ── bookkeeping ────────────────────────────────────────────────────────────
 
-  /**
-   * Run `step` once every earlier step queued for this repository has settled
-   * (`gitQueue`). A step that fails or throws does not hold up the next one:
-   * the queue waits for it to END, never for it to succeed.
-   */
+  /** Run `step` in this repository's turn on the shared queue (`gitQueue`). */
   private oneAtATime<T>(repo: string, step: () => Promise<T>): Promise<T> {
-    const key = pathKey(repo);
-    const run = (this.gitQueue.get(key) ?? Promise.resolve()).then(step);
-    const tail = run.then(
-      () => undefined,
-      () => undefined
-    );
-    this.gitQueue.set(key, tail);
-    // forget an idle repository, unless a later step has queued behind this one
-    void tail.then(() => {
-      if (this.gitQueue.get(key) === tail) this.gitQueue.delete(key);
-    });
-    return run;
+    return this.gitQueue.run(repo, step);
   }
 
   private busyPath(p: string): boolean {
