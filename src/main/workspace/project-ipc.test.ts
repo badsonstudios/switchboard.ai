@@ -13,6 +13,7 @@ import { GROUP_PALETTE } from '../../shared/group-palette';
 import { IpcBroker } from '../ipc/broker';
 import { Logger } from '../log/logger';
 import type { ProjectInspection, ProjectRecord, WorktreeInfo } from '../../shared/projects';
+import type { ProjectGroupRecord } from '../../shared/project-groups';
 import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 
 type Handler = (e: unknown, ...args: unknown[]) => unknown;
@@ -276,5 +277,183 @@ describe('the store keeps projects across a relaunch, and drops what it cannot u
     const list = again.listProjects();
     expect(list.map((x) => x.id)).toEqual([p.id]);
     expect((GROUP_PALETTE as readonly string[]).includes(list[0].color)).toBe(true);
+  });
+});
+
+// #1801. Several projects under one heading. The order is still the order of
+// the project list; a group's projects sit together in it.
+describe('project groups (#1801)', () => {
+  const rec = (id: string): ProjectRecord => ({
+    id,
+    name: id.toUpperCase(),
+    color: GROUP_PALETTE[0],
+    commonDir: path.join(repo, id, '.git'),
+    primaryPath: path.join(repo, id),
+    hiddenWorktrees: [],
+  });
+  const ids = (s: WorkspaceStore = store): string[] => s.listProjects().map((p) => p.id);
+  const members = (s: WorkspaceStore = store): string[][] => s.listProjectGroups().map((g) => g.projectIds);
+  const reload = (): WorkspaceStore => {
+    store.save();
+    const again = new WorkspaceStore(path.join(dir, 'workspace.json'));
+    stores.push(again);
+    again.load();
+    return again;
+  };
+  const seeded = (): ReturnType<typeof harness> => {
+    const h = harness();
+    for (const id of ['sb', 'native', 'managed', 'common']) store.upsertProject(rec(id));
+    return h;
+  };
+  const make = (h: ReturnType<typeof harness>, name: string, projectId: string): ProjectGroupRecord =>
+    h.call('projectGroups:create', name, projectId) as ProjectGroupRecord;
+
+  it('with no groups nothing about the projects changes', () => {
+    seeded();
+    expect(store.listProjectGroups()).toEqual([]);
+    expect(ids()).toEqual(['sb', 'native', 'managed', 'common']);
+    expect(ids(reload())).toEqual(['sb', 'native', 'managed', 'common']);
+  });
+
+  it('makes a group from a project, adds two more, and all of it survives a relaunch', () => {
+    const h = seeded();
+    const g = make(h, '  Protection PLUS 5 ', 'native');
+    expect(g).toMatchObject({ name: 'Protection PLUS 5', projectIds: ['native'] });
+    expect((GROUP_PALETTE as readonly string[]).includes(g.color)).toBe(true);
+    expect(h.call('projects:setGroup', 'common', g.id)).toBe(true);
+    expect(h.call('projects:setGroup', 'managed', g.id)).toBe(true);
+    expect(members()).toEqual([['native', 'common', 'managed']]);
+    // the members sit together in the stored order, where the group is
+    expect(ids()).toEqual(['sb', 'native', 'common', 'managed']);
+    const again = reload();
+    expect(members(again)).toEqual([['native', 'common', 'managed']]);
+    expect(ids(again)).toEqual(['sb', 'native', 'common', 'managed']);
+    expect(again.listProjectGroups()[0].name).toBe('Protection PLUS 5');
+  });
+
+  it('taking out the last project removes the group; deleting a group keeps its projects', () => {
+    const h = seeded();
+    const g = make(h, 'One', 'native');
+    expect(h.call('projects:setGroup', 'native', null)).toBe(true);
+    expect(store.listProjectGroups()).toEqual([]);
+    expect(ids()).toEqual(['sb', 'native', 'managed', 'common']);
+    expect(h.call('projects:setGroup', 'native', g.id)).toBe(false);
+
+    const g2 = make(h, 'Two', 'managed');
+    h.call('projects:setGroup', 'common', g2.id);
+    expect(h.call('projectGroups:remove', g2.id)).toBe(true);
+    expect(store.listProjectGroups()).toEqual([]);
+    expect(ids()).toEqual(['sb', 'native', 'managed', 'common']);
+    expect(h.call('projectGroups:remove', g2.id)).toBe(false);
+  });
+
+  it('a project is in one group at most', () => {
+    const h = seeded();
+    const one = make(h, 'One', 'native');
+    const two = make(h, 'Two', 'managed');
+    expect(h.call('projects:setGroup', 'native', two.id)).toBe(true);
+    // "One" lost its only project and is gone
+    expect(store.listProjectGroups().map((g) => g.id)).toEqual([two.id]);
+    expect(members()).toEqual([['managed', 'native']]);
+    expect(one.id).not.toBe(two.id);
+  });
+
+  it('groups and loose projects reorder together, and the order survives a relaunch', () => {
+    const h = seeded();
+    const g = make(h, 'G', 'native');
+    h.call('projects:setGroup', 'managed', g.id);
+    // the group to the top, over the loose project
+    expect(
+      h.call('projects:arrange', { kind: 'projectGroup', id: g.id }, { groupId: null, before: { kind: 'project', id: 'sb' } })
+    ).toBe(true);
+    expect(ids()).toEqual(['native', 'managed', 'sb', 'common']);
+    // a loose project to the very top
+    expect(
+      h.call('projects:arrange', { kind: 'project', id: 'common' }, { groupId: null, before: { kind: 'projectGroup', id: g.id } })
+    ).toBe(true);
+    expect(ids()).toEqual(['common', 'native', 'managed', 'sb']);
+    // inside the group
+    expect(
+      h.call('projects:arrange', { kind: 'project', id: 'managed' }, { groupId: g.id, before: { kind: 'project', id: 'native' } })
+    ).toBe(true);
+    expect(members()).toEqual([['managed', 'native']]);
+    const again = reload();
+    expect(ids(again)).toEqual(['common', 'managed', 'native', 'sb']);
+    expect(members(again)).toEqual([['managed', 'native']]);
+  });
+
+  it('the old one-project move keeps a group together', () => {
+    const h = seeded();
+    const g = make(h, 'G', 'native');
+    h.call('projects:setGroup', 'managed', g.id);
+    // "sb" between the two members is not a place: the members stay together
+    h.call('projects:move', 'sb', 'managed');
+    const order = ids();
+    expect(Math.abs(order.indexOf('native') - order.indexOf('managed'))).toBe(1);
+    expect(order.slice().sort()).toEqual(['common', 'managed', 'native', 'sb']);
+  });
+
+  it('removing a project takes it out of its group, and an emptied group goes', () => {
+    const h = seeded();
+    const g = make(h, 'G', 'native');
+    h.call('projects:setGroup', 'managed', g.id);
+    expect(h.call('projects:remove', 'native')).toBe(true);
+    expect(members()).toEqual([['managed']]);
+    expect(h.call('projects:remove', 'managed')).toBe(true);
+    expect(store.listProjectGroups()).toEqual([]);
+  });
+
+  it('renames and recolours a group; refuses an empty name and a colour off the palette', () => {
+    const h = seeded();
+    const g = make(h, 'G', 'native');
+    expect(h.call('projectGroups:update', g.id, { name: 'Renamed' })).toMatchObject({ name: 'Renamed' });
+    expect(h.call('projectGroups:update', g.id, { color: GROUP_PALETTE[2] })).toMatchObject({ color: GROUP_PALETTE[2] });
+    expect(h.call('projectGroups:update', g.id, { name: '   ' })).toBeNull();
+    expect(h.call('projectGroups:update', g.id, { color: 'red; background: url(x)' })).toBeNull();
+    expect(h.call('projectGroups:update', 'nope', { name: 'x' })).toBeNull();
+    expect(store.listProjectGroups()[0]).toMatchObject({ name: 'Renamed', color: GROUP_PALETTE[2] });
+  });
+
+  it('refuses malformed requests, writing nothing', () => {
+    const h = seeded();
+    expect(h.call('projectGroups:create', '', 'native')).toBeNull();
+    expect(h.call('projectGroups:create', 'G', 42)).toBeNull();
+    expect(h.call('projectGroups:create', 'G', 'gone')).toBeNull();
+    expect(h.call('projects:setGroup', 'native', 42)).toBe(false);
+    expect(h.call('projects:setGroup', 'native', 'gone')).toBe(false);
+    expect(h.call('projects:arrange', { kind: 'session', id: 'x' }, { groupId: null, before: null })).toBe(false);
+    expect(h.call('projects:arrange', { kind: 'project', id: 'native' }, 'nonsense')).toBe(false);
+    expect(store.listProjectGroups()).toEqual([]);
+    expect(ids()).toEqual(['sb', 'native', 'managed', 'common']);
+  });
+
+  it('loads a damaged file fail-open: gone projects dropped, empty groups dropped, one group per project', () => {
+    const h = seeded();
+    const g = make(h, 'G', 'native');
+    store.save();
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'workspace.json'), 'utf8')) as {
+      projectGroups: unknown[];
+    };
+    raw.projectGroups = [
+      { ...(raw.projectGroups[0] as object), projectIds: ['native', 'gone', 'common'] },
+      { id: 'second', name: 'Second', color: GROUP_PALETTE[1], projectIds: ['common', 'sb'] },
+      { id: 'empty', name: 'Empty', color: GROUP_PALETTE[1], projectIds: ['gone'] },
+      { id: 'bad-colour', name: 'Bad', color: 'red; x', projectIds: ['managed'] },
+      'not a group',
+    ];
+    fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify(raw));
+    const again = new WorkspaceStore(path.join(dir, 'workspace.json'));
+    stores.push(again);
+    again.load();
+    const groups = again.listProjectGroups();
+    expect(groups.map((x) => [x.id, x.projectIds])).toEqual([
+      [g.id, ['native', 'common']],
+      ['second', ['sb']],
+      ['bad-colour', ['managed']],
+    ]);
+    expect((GROUP_PALETTE as readonly string[]).includes(groups[2].color)).toBe(true);
+    // every project is still there, each group's members together
+    expect(ids(again).slice().sort()).toEqual(['common', 'managed', 'native', 'sb']);
+    expect(ids(again)).toEqual(['sb', 'native', 'common', 'managed']);
   });
 });

@@ -2564,6 +2564,38 @@
     "add": "Add",
     "restore": "Restore defaults"
   },
+  "projectGroups": {
+    "term": "project group",
+    "toggle": "{name}, project group",
+    "countsFolded": "{projects, plural, one {# project} other {# projects}} · {sessions, plural, one {# session} other {# sessions}}",
+    "countsOpen": "{sessions, plural, one {# session} other {# sessions}}",
+    "hintLine": "{name}: {sessions, plural, one {# session} other {# sessions}}",
+    "menuHeading": "Project group",
+    "none": "None",
+    "new": "New project group…",
+    "newTitle": "New project group",
+    "newPlaceholder": "Name",
+    "newHint": "Enter to make it. Esc to cancel.",
+    "menuButton": "Project group actions",
+    "menuLabel": "Project group {name}",
+    "rename": "Rename project group",
+    "recolor": "Next colour",
+    "remove": "Remove project group",
+    "removeHint": "Its projects stay",
+    "reordered": "Project group {name} moved to position {position} of {count}"
+  },
+  "projectGroupStyle": {
+    "title": "Project group style",
+    "blurb": "How a project group's heading looks in the Sessions list. The list changes the moment you pick. The strip across the top keeps its own look.",
+    "rule": "Thick rule",
+    "ruleNote": "The name in the group's colour, then a thick line. A matching line closes the group.",
+    "bar": "Label on a bar",
+    "barNote": "The name on a solid tab in the group's colour, running into a thick bar. A matching bar closes the group.",
+    "bracket": "Bracket",
+    "bracketNote": "The name and counts on one line with a rounded cap under it, and a matching foot under the last project.",
+    "previewName": "Product",
+    "previewProject": "Project"
+  },
   "groupStyle": {
     "title": "Group style",
     "blurb": "How groups look in the Sessions list. The list changes the moment you pick. The strip across the top and the session windows keep their own look.",

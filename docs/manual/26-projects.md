@@ -86,7 +86,98 @@ project goes at the bottom of them. To change the order, either:
 The order is kept when you restart. Removing a project leaves the others where
 they were. Projects only move among projects: you can't drop one between your
 groups, or a group between your projects, and dragging a session inside a card
-still just reorders that session within its worktree.
+still just reorders that session within its worktree. Projects gathered into a
+[project group](#grouping-projects) move as described there.
+
+## Grouping projects
+
+Some products are several repos: one product, three projects. A **project
+group** puts those projects under one heading that folds and opens with one
+click, so three project cards become one line.
+
+Nothing changes in the list until you make your first one.
+
+**To make a project group:** open a project's **⋯** menu. Under **Project
+group**, choose **New project group…**, type a name and press Enter. The
+project is now under a heading with that name. Press Esc instead to make
+nothing. There is no button for this at the top of the list on purpose; the
+menu is the only place.
+
+**To add more projects to it,** either:
+
+- open another project's **⋯** and pick the group's name under **Project
+  group**, or
+- drag the project's card by its name and let go on the lower half of the
+  group's heading. The heading gets a ring to show the project will join.
+  (Let go on the upper half instead, where a line shows, and the project goes
+  just above the group without joining it.)
+
+**To take a project out,** pick **None** under **Project group** in its **⋯**
+menu, or drag its card onto the bar that closes the group (it lands just below
+the group) or next to a project that is not in a group. A project can be in one
+project group at most.
+
+**What you see.** The heading shows the group's name and how many sessions its
+projects have between them. Under it are the project cards, exactly as they
+were: they are not indented and not boxed again. A bar in the group's colour
+under the last card shows where the group ends. Each project keeps its own
+colour; the group's colour is only on the heading and that bar.
+
+**Folded,** the group is one line: its name, how many projects and sessions it
+holds, and how many sessions **need you**. A session waiting for an approval
+rings the folded heading the way it rings a folded project card, so folding
+never hides a session that wants you. Hover the heading for a list of the
+projects in it and each one's session count. When you open the group again,
+each project card is folded or open as you left it.
+
+**The heading's own ⋯ menu** (or right-click the heading; from the keyboard,
+Tab to the heading's arrow and press the Menu key or Shift+F10):
+
+- **Rename project group**. Double-clicking the name does the same.
+- **Next colour** steps the group through the same colours groups use.
+- **Move project up** / **Move project down** move the whole group past the
+  project or group next to it.
+- **Remove project group** deletes the heading only. Its projects stay in the
+  list where the group was.
+
+**Order.** Project groups and loose projects share one order. Drag a group by
+its heading, or a project by its name, and a line shows where it will land.
+Inside a group, **Move project up** and **Move project down** move a project
+among that group's projects and stop at its ends.
+
+**Good to know**
+
+- **A project group with nothing in it goes away.** Take out its last project,
+  or remove that project from the list, and the heading disappears. This is
+  different from the groups you make for sessions, which stay when empty.
+- Project groups hold projects, and the groups further down the list hold
+  sessions. They never mix: a session can't go in a project group, and a
+  project can't go in a session group. A project group can't hold another
+  project group.
+- **Collapse all projects**, **Collapse everything**, **Expand everything** and
+  the **PROJECTS** heading fold and open project groups along with the cards.
+- **The strip across the top** shows a project group as one pill. Its list
+  shows each project's name with that project's sessions under it.
+- The look of the heading is a setting with three choices: see
+  [Settings › Project group style](10-settings.md#project-group-style).
+- With **Group colours** switched off in Settings, project groups are drawn in
+  grey like the others.
+- The group, what is in it, the order and what is folded are all kept when you
+  restart.
+
+**If something goes wrong**
+
+- *The Project group section is missing from the ⋯ menu.* You are on a
+  worktree's or a session's menu. It is on the project card's own **⋯**, at
+  the right end of the line with the project's name.
+- *I dropped a project on a heading and nothing happened.* It is already in
+  that group. To move it within the group, drop it above or below another
+  project card in the group.
+- *I dropped a project on a heading and it landed above the group instead of
+  in it.* You let go on the upper half of the heading. Aim for the lower half,
+  and let go when the heading shows a ring.
+- *My group vanished.* Its last project was taken out or removed. Make it
+  again from any project's **⋯** menu.
 
 ## Making a new worktree
 

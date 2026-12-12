@@ -36,6 +36,7 @@
 // which are the rail's.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { arrange, projectGroupFoldKey, type ProjectGroupRecord } from '../../../shared/project-groups';
 import { RailGroup, RailProject, RailSession } from '../model/types';
 import { autoGroupDrop, autoGroupName, isProjectMember, RailOrderResult } from '../lib/groups';
 import { dropGroup, stepGroup } from '../lib/group-order';
@@ -105,6 +106,8 @@ export interface SessionsStripProps {
    * onto). Its worktrees are the full list's business, not the strip's.
    */
   projects?: readonly RailProject[];
+  /** project groups (#1801): a group is one pill. Absent or empty: one pill per project */
+  projectGroups?: readonly ProjectGroupRecord[];
   /**
    * The store's ONE derivation of who is where (`getRailOrder()`), the same
    * object the rail's order and `Ctrl+1..9` come from. Handed in rather than
@@ -277,6 +280,12 @@ interface Entry {
   groupId?: string;
   /** an automatic group's folder key (#1603) */
   autoKey?: string;
+  /**
+   * A PROJECT GROUP's pill (#1801): its member projects, each with its own
+   * sessions. The list under the pill draws one headed section per project;
+   * `members` is all of them together, which is what every count reads.
+   */
+  sections?: { id: string; name: string; color: string; members: RailSession[] }[];
 }
 
 function Strip(props: SessionsStripProps): React.JSX.Element {
@@ -392,16 +401,36 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   // its sessions off the strip while the total above still counted them.
   const named = new Map(props.groups.map((g) => [g.id, g]));
   const namedProjects = new Map((props.projects ?? []).map((p) => [p.id, p]));
+  const projectEntry = (id: string): Entry => ({
+    key: `project:${id}`,
+    kind: 'auto',
+    name: namedProjects.get(id)?.name ?? '',
+    color: namedProjects.get(id)?.color ?? 'var(--auto-ink)',
+    members: order.projects.find((p) => p.id === id)?.worktrees.flatMap((w) => w.members) ?? [],
+  });
+  // Project groups (#1801): a group takes ONE pill, where its first project
+  // stood. With no groups this is one pill per project, exactly as before.
+  const arrangement = arrange(
+    order.projects.map((p) => p.id),
+    props.projectGroups ?? []
+  );
   const entries: Entry[] = [
-    ...order.projects.map(
-      (p): Entry => ({
-        key: `project:${p.id}`,
+    ...arrangement.top.map((ref): Entry => {
+      if (ref.kind === 'project') return projectEntry(ref.id);
+      const g = arrangement.groups.find((x) => x.id === ref.id);
+      const sections = (g?.projectIds ?? []).map((id) => {
+        const e = projectEntry(id);
+        return { id, name: e.name, color: e.color, members: e.members };
+      });
+      return {
+        key: projectGroupFoldKey(ref.id),
         kind: 'auto',
-        name: namedProjects.get(p.id)?.name ?? '',
-        color: namedProjects.get(p.id)?.color ?? 'var(--auto-ink)',
-        members: p.worktrees.flatMap((w) => w.members),
-      })
-    ),
+        name: g?.name ?? '',
+        color: g?.color ?? 'var(--auto-ink)',
+        members: sections.flatMap((x) => x.members),
+        sections,
+      };
+    }),
     ...order.groups.map(
       (g): Entry => ({
         key: g.id,
@@ -1736,6 +1765,33 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
             >
               {t('rail.empty')}
             </div>
+          ) : openEntry.sections ? (
+            // a project group (#1801): its projects, each under its own name
+            openEntry.sections.map((sec) => (
+              <div key={sec.id} data-strip-list-project={sec.id}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '5px 8px 2px',
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    color: 'var(--muted)',
+                  }}
+                >
+                  <span
+                    aria-hidden
+                    style={{ inlineSize: 7, blockSize: 7, borderRadius: '50%', flexShrink: 0, background: sec.color }}
+                  />
+                  <span style={{ flex: 1, minInlineSize: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {sec.name}
+                  </span>
+                  <span style={{ fontWeight: 400 }}>{t('rail.footerSessions', { count: sec.members.length })}</span>
+                </div>
+                {rows(sec.members)}
+              </div>
+            ))
           ) : (
             rows(openEntry.members)
           )}

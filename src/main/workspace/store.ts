@@ -29,6 +29,21 @@ import { sanitizeLineage, type ParkedConversation } from '../sessions/lineage';
 import { MAX_AI_SWITCHES, isProviderIdShape, isSaneAiSwitchMark, type AiSwitchMark } from '../../shared/ai-switch';
 import { ACCENTS, RETIRED_ACCENTS } from '../../shared/accents';
 import { GROUP_PALETTE, RETIRED_GROUP_COLORS } from '../../shared/group-palette';
+import {
+  arrange,
+  createProjectGroup as createGroupIn,
+  flatten,
+  moveItem,
+  projectGroupNameOf,
+  removeProjectGroup as removeGroupIn,
+  sameArrangement,
+  sanitizeProjectGroups,
+  setProjectGroup as setGroupIn,
+  type ProjectArrangement,
+  type ProjectGroupRecord,
+  type ProjectMoveTarget,
+  type ProjectTopRef,
+} from '../../shared/project-groups';
 import { outOfReserved } from '../../shared/reserved-hue';
 import { UntangleChange, untangleDuplicateConversations } from '../sessions/untangle';
 // #877: the size is a NAMED value shared with the renderer, so the rail and the
@@ -563,6 +578,14 @@ export interface WorkspaceState {
    */
   projects: ProjectRecord[];
   /**
+   * Project groups (#1801): several projects under one heading that folds.
+   * The order of the Projects block is still the order of `projects` above; a
+   * group's projects sit together in it (`shared/project-groups.ts`). Absent
+   * in every file written before this: no groups. An older build rewrites the
+   * file without the key, which loses the groups and nothing else.
+   */
+  projectGroups: ProjectGroupRecord[];
+  /**
    * The app-wide project settings (#1506): where new worktrees go when a
    * project does not say. Unset = `~/switchboard-worktrees`. Additive.
    */
@@ -771,6 +794,7 @@ const EMPTY: WorkspaceState = {
   suppressed: [],
   historyRepairs: [],
   projects: [],
+  projectGroups: [],
   projectDefaults: {},
   pinnedConversations: [],
 };
@@ -799,6 +823,7 @@ function emptyState(): WorkspaceState {
     suppressed: [],
     historyRepairs: [],
     projects: [],
+    projectGroups: [],
     projectDefaults: {},
     pinnedConversations: [],
     notifications: { ...EMPTY.notifications },
@@ -1302,7 +1327,10 @@ export class WorkspaceStore {
         'history repair notice',
         note
       ).slice(0, MAX_HISTORY_REPAIR_NOTICES),
-      projects: dedupeProjects(keepSane(raw.projects, isSaneProject, 'project', note)),
+      ...projectsAndGroupsOf(
+        dedupeProjects(keepSane(raw.projects, isSaneProject, 'project', note)),
+        raw.projectGroups
+      ),
       projectDefaults: projectDefaultsOf(raw.projectDefaults),
       pinnedConversations: pinnedFoldersOf(
         keepSane(raw.pinnedConversations, isSanePinnedFolder, 'pinned conversation folder', note)
@@ -1750,9 +1778,82 @@ export class WorkspaceStore {
     next.splice(to, 0, moved);
     // a move to where it already is writes nothing
     if (next.every((p, i) => p === this.state.projects[i])) return true;
-    this.state.projects = next;
+    // a group's projects stay together whatever a plain splice did (#1801)
+    this.state.projects = projectsAndGroupsOf(next, this.state.projectGroups).projects;
     this.saveSoon();
     return true;
+  }
+
+  // ── project groups (#1801) ────────────────────────────────────────────────
+  // Every change is made on the ARRANGEMENT (`shared/project-groups.ts`) and
+  // written back as the two things kept here: the order of `projects`, and
+  // the groups. So no change can leave a group's projects apart, a project in
+  // two groups, or a group with none.
+
+  listProjectGroups(): ProjectGroupRecord[] {
+    return this.state.projectGroups.map((g) => ({ ...g, projectIds: [...g.projectIds] }));
+  }
+
+  private projectArrangement(): ProjectArrangement {
+    return arrange(
+      this.state.projects.map((p) => p.id),
+      this.state.projectGroups
+    );
+  }
+
+  /** Keep `next` if it is a real change. FALSE for null (a refused change). */
+  private keepArrangement(next: ProjectArrangement | null): boolean {
+    if (!next) return false;
+    const now = this.projectArrangement();
+    if (sameArrangement(now, next) && next.groups.length === this.state.projectGroups.length) return true;
+    const byId = new Map(this.state.projects.map((p) => [p.id, p]));
+    const projects = flatten(next).flatMap((id) => {
+      const p = byId.get(id);
+      return p ? [p] : [];
+    });
+    // never lose a project to a bad arrangement
+    if (projects.length !== this.state.projects.length) return false;
+    this.state.projects = projects;
+    this.state.projectGroups = next.groups.map((g) => ({ ...g, projectIds: [...g.projectIds] }));
+    this.saveSoon();
+    return true;
+  }
+
+  /** A new group holding `projectId`. NULL when the project is not there or the name is empty. */
+  createProjectGroup(group: { id: string; name: string; color: string }, projectId: string): ProjectGroupRecord | null {
+    const name = projectGroupNameOf(group.name);
+    if (!name) return null;
+    if (!this.keepArrangement(createGroupIn(this.projectArrangement(), { ...group, name }, projectId))) return null;
+    return this.listProjectGroups().find((g) => g.id === group.id) ?? null;
+  }
+
+  /** Rename or recolour a group. NULL when it is not there, or the new name is empty. */
+  updateProjectGroup(id: string, patch: { name?: string; color?: string }): ProjectGroupRecord | null {
+    const g = this.state.projectGroups.find((x) => x.id === id);
+    if (!g) return null;
+    if (patch.name !== undefined) {
+      const name = projectGroupNameOf(patch.name);
+      if (!name) return null;
+      g.name = name;
+    }
+    if (patch.color !== undefined) g.color = patch.color;
+    this.saveSoon();
+    return { ...g, projectIds: [...g.projectIds] };
+  }
+
+  /** Delete a group; its projects stay, ungrouped, where it was. */
+  removeProjectGroup(id: string): boolean {
+    return this.keepArrangement(removeGroupIn(this.projectArrangement(), id));
+  }
+
+  /** Put a project in a group (last), or take it out with `null`. An emptied group goes. */
+  setProjectGroup(projectId: string, groupId: string | null): boolean {
+    return this.keepArrangement(setGroupIn(this.projectArrangement(), projectId, groupId));
+  }
+
+  /** Move a project or a group: into a group or to the top level, before something or last. */
+  moveProjectItem(item: ProjectTopRef, to: ProjectMoveTarget): boolean {
+    return this.keepArrangement(moveItem(this.projectArrangement(), item, to));
   }
 
   /** The app-wide project settings (#1506). */
@@ -1770,6 +1871,8 @@ export class WorkspaceStore {
     const before = this.state.projects.length;
     this.state.projects = this.state.projects.filter((p) => p.id !== id);
     if (this.state.projects.length === before) return false;
+    // it leaves its group with it, and a group left empty goes (#1801)
+    this.state.projectGroups = projectsAndGroupsOf(this.state.projects, this.state.projectGroups).projectGroups;
     this.saveSoon();
     return true;
   }
@@ -2795,6 +2898,39 @@ export function isSaneProject(p: unknown): p is ProjectRecord {
  * dialogs) could carry two records for one common dir, and two cards would
  * each claim the same sessions. The first one in the list wins.
  */
+/**
+ * The projects and their groups as they are kept (#1801), from what a file
+ * held: the groups made sane (`sanitizeProjectGroups`: a project that is gone
+ * is dropped, a group left empty is dropped, a project in two groups stays in
+ * the first), and the projects put in the order that keeps each group's
+ * members together. With no groups the projects come back exactly as given.
+ */
+function projectsAndGroupsOf(
+  projects: ProjectRecord[],
+  rawGroups: unknown
+): { projects: ProjectRecord[]; projectGroups: ProjectGroupRecord[] } {
+  const palette = GROUP_PALETTE as readonly string[];
+  const groups = sanitizeProjectGroups(
+    rawGroups,
+    projects.map((p) => p.id),
+    (c) => typeof c === 'string' && palette.includes(c.toLowerCase()),
+    GROUP_PALETTE[0]
+  );
+  if (groups.length === 0) return { projects, projectGroups: [] };
+  const a = arrange(
+    projects.map((p) => p.id),
+    groups
+  );
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  return {
+    projects: flatten(a).flatMap((id) => {
+      const p = byId.get(id);
+      return p ? [p] : [];
+    }),
+    projectGroups: a.groups,
+  };
+}
+
 function dedupeProjects(list: ProjectRecord[]): ProjectRecord[] {
   const seen = new Set<string>();
   const ids = new Set<string>();

@@ -20,6 +20,12 @@ import fs from 'fs';
 import path from 'path';
 import { WorkspaceStore } from './store';
 import { GROUP_PALETTE } from '../../shared/group-palette';
+import {
+  moveTargetOf,
+  projectGroupNameOf,
+  topRefOf,
+  type ProjectGroupRecord,
+} from '../../shared/project-groups';
 import { clipCodeUnits } from '../../shared/clip-text';
 import {
   cleanRelative,
@@ -257,6 +263,76 @@ export function registerProjectIpc(
       return null;
     }
     return store.listProjects().map((p) => p.id);
+  });
+
+  // ── project groups (#1801) ───────────────────────────────────────────────
+  // Refusals resolve null or false, never reject, like the rest. Every one
+  // answers from the store afterwards, so a refused change redraws what is
+  // really there.
+
+  broker.handle('projectGroups:list', (): ProjectGroupRecord[] => store.listProjectGroups());
+
+  /** A new group holding one project. The colour is the next of the palette not yet on a group. */
+  broker.handle('projectGroups:create', (_e, name: unknown, projectId: unknown): ProjectGroupRecord | null => {
+    if (typeof projectId !== 'string') return refuse('projectGroups:create', 'projectId must be a string', null);
+    const clean = projectGroupNameOf(name);
+    if (!clean) return refuse('projectGroups:create', 'a name is required', null, { projectId });
+    const groups = store.listProjectGroups();
+    const taken = new Set(groups.map((g) => g.color.toLowerCase()));
+    const color =
+      GROUP_PALETTE.find((c) => !taken.has(c.toLowerCase())) ?? GROUP_PALETTE[groups.length % GROUP_PALETTE.length];
+    const made = store.createProjectGroup(
+      { id: randomUUID(), name: clean, color },
+      projectId
+    );
+    if (made) log.info('project group made', { projectGroupId: made.id, projectId });
+    else log.debug('projectGroups:create named a project that is not there; ignored', { projectId });
+    return made;
+  });
+
+  broker.handle(
+    'projectGroups:update',
+    (_e, id: unknown, patch: { name?: unknown; color?: unknown }): ProjectGroupRecord | null => {
+      if (typeof id !== 'string') return refuse('projectGroups:update', 'id must be a string', null);
+      const next: { name?: string; color?: string } = {};
+      if (patch?.name !== undefined) {
+        const clean = projectGroupNameOf(patch.name);
+        if (!clean) return refuse('projectGroups:update', 'the name must not be empty', null, { projectGroupId: id });
+        next.name = clean;
+      }
+      if (patch?.color !== undefined) {
+        if (!isPaletteColor(patch.color))
+          return refuse('projectGroups:update', 'color must be one of the group palette', null, {
+            projectGroupId: id,
+          });
+        next.color = patch.color.toLowerCase();
+      }
+      return store.updateProjectGroup(id, next);
+    }
+  );
+
+  /** Delete a group; its projects stay, ungrouped. */
+  broker.handle('projectGroups:remove', (_e, id: unknown): boolean => {
+    if (typeof id !== 'string') return refuse('projectGroups:remove', 'id must be a string', false);
+    const removed = store.removeProjectGroup(id);
+    if (removed) log.info('project group removed; its projects are kept', { projectGroupId: id });
+    return removed;
+  });
+
+  /** Put a project in a group, or take it out with null. */
+  broker.handle('projects:setGroup', (_e, projectId: unknown, groupId: unknown): boolean => {
+    if (typeof projectId !== 'string') return refuse('projects:setGroup', 'projectId must be a string', false);
+    if (groupId !== null && typeof groupId !== 'string')
+      return refuse('projects:setGroup', 'groupId must be a string or null', false, { projectId });
+    return store.setProjectGroup(projectId, groupId);
+  });
+
+  /** Move a project or a group in the Projects block (drag, and Move up / Move down). */
+  broker.handle('projects:arrange', (_e, item: unknown, to: unknown): boolean => {
+    const ref = topRefOf(item);
+    const target = moveTargetOf(to);
+    if (!ref || !target) return refuse('projects:arrange', 'item and target must be well-formed', false);
+    return store.moveProjectItem(ref, target);
   });
 
   broker.handle('projects:remove', (_e, id: unknown) => {

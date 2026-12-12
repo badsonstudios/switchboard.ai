@@ -111,6 +111,17 @@ import { initAppBadge, useAttentionBadge } from './lib/app-badge';
 import { refreshEditor, useEditorState } from './lib/editor';
 import { needCount } from './lib/rail-view';
 import { initGroupStyle } from './lib/group-style';
+import { initProjectGroupStyle } from './lib/project-group-style';
+import {
+  arrange,
+  flatten,
+  moveItem,
+  removeProjectGroup,
+  setProjectGroup,
+  type ProjectArrangement,
+  type ProjectMoveTarget,
+  type ProjectTopRef,
+} from '../../shared/project-groups';
 import { initNoteColours } from './lib/note-colours';
 import { initQuickPhrases } from './lib/quick-phrases';
 import { initNewSessionMode } from './lib/new-session-mode';
@@ -292,6 +303,7 @@ export function App(): React.JSX.Element {
   const sessions = useSyncExternalStore(subscribeStore, () => sessionStore.getState().sessions);
   const groups = useSyncExternalStore(subscribeStore, () => sessionStore.getState().groups);
   const projects = useSyncExternalStore(subscribeStore, () => sessionStore.getState().projects);
+  const projectGroups = useSyncExternalStore(subscribeStore, () => sessionStore.getState().projectGroups);
   // the Open project dialog (E42, #1637)
   const [openingProject, setOpeningProject] = useState(false);
   // step 2 (#1506): the new-worktree dialog, project settings, the busy-folder prompt
@@ -815,6 +827,7 @@ export function App(): React.JSX.Element {
       setWorkingLook(workingLookOf(uiGet<unknown>(WORKING_LOOK_KEY, undefined)));
       initNotePlacement(); // where every card draws its sticky note (#1544)
       initGroupStyle(); // how groups look in the sessions list (#1556)
+      initProjectGroupStyle(); // and how project groups do (#1801)
       initGroupColours(); // and whether they wear their colours (#1599)
       initBusyFolder(); // what a plain session in a busy checkout does (#1506)
       initNoteColours(); // the notes' picked colours (#1601)
@@ -1569,19 +1582,36 @@ export function App(): React.JSX.Element {
   // Projects (E42, #1637): the records, then each one's worktrees read fresh.
   // A project whose worktrees cannot be read still draws (worktrees: null),
   // so one broken repo never empties the others (P6).
+  // Bumped by every arrangement edit made here (#1801). A read that STARTED
+  // before the edit is of the list as it was: landing it would put a card the
+  // user just dropped back where it came from until the next read. Such a read
+  // is thrown away; the edit's own re-read follows it.
+  const [projectEdits] = useState(() => ({ n: 0 }));
   const [refreshProjects] = useState<GuardedRefresh>(() =>
     latestWins(
       async () => {
+        const startedAt = projectEdits.n;
         const list = answered(await bridge.projects?.list?.());
         if (!list) return undefined;
-        return Promise.all(
+        // project groups (#1801) ride along: they name projects, so the two
+        // must land together or a header would be drawn over the wrong cards.
+        // A read of them that failed keeps the ones on screen.
+        const groups =
+          answered(await bridge.projects?.groups?.().catch(() => undefined)) ??
+          (bridge.projects?.groups ? [...sessionStore.getState().projectGroups] : []);
+        const projects = await Promise.all(
           list.map(async (p) => {
             const wt = await bridge.projects?.worktrees?.(p.id).catch(() => null);
             return { ...p, worktrees: answered(wt)?.worktrees ?? null };
           })
         );
+        if (startedAt !== projectEdits.n) return undefined;
+        return { projects, groups };
       },
-      (list) => sessionStore.setProjects(list)
+      (got) => {
+        sessionStore.setProjectGroups(got.groups);
+        sessionStore.setProjects(got.projects);
+      }
     )
   );
   useEffect(() => {
@@ -3168,6 +3198,25 @@ export function App(): React.JSX.Element {
 
   // Projects (E42, #1637). Every edit re-reads the list either way, so a
   // refused one simply shows what is really there (the groups idiom, #650).
+  /**
+   * Show a project-group edit at once (#1801): the same rules main applies,
+   * run here on what the window holds, so a drop does not wait on git. Main's
+   * answer is re-read straight after, so a refused edit snaps back.
+   */
+  const applyArrangement = (edit: (a: ProjectArrangement) => ProjectArrangement | null): void => {
+    const now = sessionStore.getState();
+    const next = edit(arrange(now.projects.map((p) => p.id), now.projectGroups));
+    if (!next) return;
+    const byId = new Map(now.projects.map((p) => [p.id, p]));
+    const moved = flatten(next).flatMap((id) => {
+      const p = byId.get(id);
+      return p ? [p] : [];
+    });
+    if (moved.length !== now.projects.length) return;
+    projectEdits.n++;
+    sessionStore.setProjectGroups([...next.groups]);
+    sessionStore.setProjects(moved);
+  };
   const projectActions = {
     open: () => setOpeningProject(true),
     newSessionIn: openInFolder,
@@ -3221,6 +3270,31 @@ export function App(): React.JSX.Element {
               }
               return refreshProjects();
             }),
+        }
+      : {}),
+    // Project groups (#1801). Each answer is followed by one re-read of both
+    // lists; `applyArrangement` moves the cards first, for the reason `move`
+    // gives.
+    ...(bridge.projects?.arrange
+      ? {
+          arrange: (item: ProjectTopRef, to: ProjectMoveTarget) => {
+            applyArrangement((a) => moveItem(a, item, to));
+            void bridge.projects?.arrange?.(item, to).then(() => refreshProjects());
+          },
+          setGroup: (projectId: string, groupId: string | null) => {
+            applyArrangement((a) => setProjectGroup(a, projectId, groupId));
+            void bridge.projects?.setGroup?.(projectId, groupId).then(() => refreshProjects());
+          },
+          createGroup: (name: string, projectId: string) =>
+            void bridge.projects?.createGroup?.(name, projectId).then(() => refreshProjects()),
+          renameGroup: (id: string, name: string) =>
+            void bridge.projects?.updateGroup?.(id, { name }).then(() => refreshProjects()),
+          recolorGroup: (id: string, color: string) =>
+            void bridge.projects?.updateGroup?.(id, { color }).then(() => refreshProjects()),
+          removeGroup: (id: string) => {
+            applyArrangement((a) => removeProjectGroup(a, id));
+            void bridge.projects?.removeGroup?.(id).then(() => refreshProjects());
+          },
         }
       : {}),
     remove: (id: string) => {
@@ -3693,6 +3767,7 @@ export function App(): React.JSX.Element {
         urgency={urgency}
         groups={groups}
         projects={projects}
+        projectGroups={projectGroups}
         order={railOrderNow}
         needing={needing}
         finished={finished}
@@ -3801,6 +3876,7 @@ export function App(): React.JSX.Element {
             onMoveGroup={moveGroup}
             onDeleteGroup={deleteGroup}
             projects={projects}
+            projectGroups={projectGroups}
             projectActions={bridge.projects ? projectActions : undefined}
             projectStats={projectStats}
           />

@@ -20,6 +20,7 @@
 // synchronous read and a subscription, and that is the whole of it.
 import { EventDto, RailGroup, RailProject, RailSession } from '../model/types';
 import type { BackgroundTask } from '../../../shared/background-tasks';
+import type { ProjectGroupRecord } from '../../../shared/project-groups';
 import {
   DEFAULT_TASK_LABEL_SIZE,
   taskLabelSizeOf,
@@ -116,6 +117,8 @@ export interface SessionState {
   readonly groups: readonly RailGroup[];
   /** projects (E42, #1637), with their worktrees as last read */
   readonly projects: readonly RailProject[];
+  /** project groups (#1801): which projects sit under one heading */
+  readonly projectGroups: readonly ProjectGroupRecord[];
   readonly events: readonly EventDto[];
   /** where the attention walk has been, BY EVENT ID (see lib/queue) */
   readonly visited: ReadonlySet<number>;
@@ -259,6 +262,7 @@ const EMPTY: SessionState = {
   sessions: [],
   groups: [],
   projects: [],
+  projectGroups: [],
   events: [],
   visited: new Set(),
   presentation: new Map(),
@@ -883,6 +887,10 @@ export class SessionStore {
   /** Projects and their worktrees (E42, #1637). */
   setProjects(projects: RailProject[]): void {
     this.set({ projects });
+  }
+  /** Project groups (#1801). */
+  setProjectGroups(projectGroups: ProjectGroupRecord[]): void {
+    this.set({ projectGroups });
   }
 
   // ── cards main has never heard of (#687) ──────────────────────────────────
