@@ -16,6 +16,15 @@
 #
 # "session" is the 5-hour window. Exit 2 = the reading could not be had; the
 # caller must treat that as unknown, never as zero.
+#
+# No 5-hour window open (nothing sent since the last one ran out): the CLI
+# then leaves the "session" entry out of the report altogether. That is a good
+# reading of zero, not a failure, and prints `session=0 session_resets=?`
+# (#1825). A report with no limits in it at all is still exit 2, and so is a
+# "session" entry that is there without a number.
+#
+# USAGE_SH_INPUT=<file> reads the CLI's output from that file instead of
+# running the CLI, which is how the cases above are checked by hand.
 
 set -u
 dir="${TMPDIR:-/tmp}/sb-usage-probe"
@@ -23,19 +32,20 @@ mkdir -p "$dir"
 
 read_once() {
   ( cd "$dir" &&
+    if [ -n "${USAGE_SH_INPUT:-}" ]; then cat "$USAGE_SH_INPUT"; else
     printf '%s\n' '{"type":"user","message":{"role":"user","content":"/usage"}}' |
     timeout 90 claude -p --input-format stream-json --output-format stream-json \
-      --verbose --no-session-persistence 2>/dev/null |
+      --verbose --no-session-persistence 2>/dev/null; fi |
     MODE="${1:-}" node -e '
       let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
         let rl = null;
         for (const line of s.split("\n")) {
           try { const o = JSON.parse(line); if (o.usage_report) rl = o.usage_report.rate_limits; } catch {}
         }
-        if (!rl || !Array.isArray(rl.limits)) process.exit(2);
+        if (!rl || !Array.isArray(rl.limits) || rl.limits.length === 0) process.exit(2);
         if (process.env.MODE === "--json") { console.log(JSON.stringify(rl)); return; }
-        const pick = k => rl.limits.find(l => l.kind === k) || {};
-        const s5 = pick("session"), wk = pick("weekly_all");
+        const find = k => rl.limits.find(l => l && l.kind === k);
+        const s5 = find("session") || { percent: 0 }, wk = find("weekly_all") || {};
         if (typeof s5.percent !== "number") process.exit(2);
         console.log(
           "session=" + s5.percent + " session_resets=" + (s5.resets_at || "?") +
