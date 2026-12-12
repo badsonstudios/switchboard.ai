@@ -36,6 +36,9 @@ import {
   START_BRANCH_ARG,
   START_FOLDER_ARG,
   START_NAME_ARG,
+  START_MODEL_ARG,
+  START_EFFORT_ARG,
+  describeStartSettings,
   START_PROMPT_ARG,
   START_PROMPT_CAP,
   WORKER_OUTCOMES,
@@ -339,7 +342,9 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'subscription. Give EITHER "folder" (an existing worktree of this repository) OR "branch" ' +
       '(switchboard builds a new worktree for that branch and starts the session when it is ready). ' +
       'The prompt is the whole task: the new session knows nothing else, so say what to do, where, ' +
-      'and what "done" means. The session reports back to you once, by itself, when it finishes, and ' +
+      'and what "done" means. Give "model" and "effort" when the work calls for something other than ' +
+      "the user's defaults (a cheaper model for routine work, more effort for hard work); a name this " +
+      'install does not offer is refused, and the refusal lists the ones it does. The session reports back to you once, by itself, when it finishes, and ' +
       'switchboard tells you if it ends without reporting. Do not poll it: when you have nothing ' +
       'else to do, end your turn and the report will arrive as your next prompt. Its approvals and ' +
       'questions go to the user, not to you. There is a limit on how many unreported sessions you ' +
@@ -374,6 +379,18 @@ export const TOOLS: readonly ToolDescriptor[] = [
         [START_NAME_ARG]: {
           type: 'string',
           description: 'What to call the session in the list, such as the ticket it is for. Defaults to the branch or folder name.',
+        },
+        [START_MODEL_ARG]: {
+          type: 'string',
+          description:
+            'The model the new session runs on, by the name the model picker uses, such as "sonnet", "opus" ' +
+            'or "haiku". Leave out for the user\'s default model.',
+        },
+        [START_EFFORT_ARG]: {
+          type: 'string',
+          description:
+            'How hard the model thinks, such as "low", "medium" or "high". Which levels exist depends on the ' +
+            'model. Leave out for the default.',
         },
       },
       required: [START_PROMPT_ARG],
@@ -769,21 +786,36 @@ export function renderStart(payload: unknown): string {
   const wait =
     ' It will report to you once when it is finished, and switchboard will tell you if it ends without ' +
     'reporting. Do not poll it: when you have nothing else to do, end your turn.';
+  // What it runs on (#1809). Said in every branch that asked for something,
+  // and a setting the session would NOT take is said louder than one it did:
+  // an orchestrator that believes its worker is on the cheap model when it is
+  // not is the failure the argument exists to prevent.
+  const asked = describeStartSettings(asRecord(p.settings));
+  const problems = Array.isArray(p.settingsProblems)
+    ? p.settingsProblems.filter((x): x is string => typeof x === 'string').map(flat)
+    : [];
+  const runsOn = !asked
+    ? ''
+    : problems.length > 0
+      ? ` You asked for ${asked}, but it did NOT take ${problems.join(', and not ')}; it is running on its ` +
+        'default for that instead.'
+      : ` It is running on ${asked}.`;
+  const willRunOn = asked ? ` It will run on ${asked}.` : '';
   switch (p.state) {
     case 'started': {
       const s = asRecord(p.session);
       if (p.tasked === false) {
         return (
           `Opened "${name}" [id ${asText(s.id, '?')}] in ${folder}, but it would NOT take its task, so it is sitting ` +
-          `idle and will not report by itself. Send it the task with send_to_session.${count}`
+          `idle and will not report by itself. Send it the task with send_to_session.${runsOn}${count}`
         );
       }
-      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${count}${wait}`;
+      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${runsOn}${count}${wait}`;
     }
     case 'starting':
       return (
         `switchboard asked its window to open "${name}" in ${folder}, but the session had not started when ` +
-        `this answer was written. It normally starts within seconds; list_sessions will show it.${count}` +
+        `this answer was written. It normally starts within seconds; list_sessions will show it.${willRunOn}${count}` +
         ' Do not start it again.' +
         wait
       );
@@ -792,7 +824,7 @@ export function renderStart(payload: unknown): string {
         `switchboard is building a worktree for branch ${flat(p.branch)} at ${folder}. The session "${name}" is ` +
         'NOT running yet: it starts by itself, with your prompt, when the worktree is ready, which can take ' +
         'minutes if the project has a setup command. You will be told if the build fails.' +
-        `${count} Do not start it again.${wait}`
+        `${willRunOn}${count} Do not start it again.${wait}`
       );
     default:
       return 'switchboard could not tell whether the session was started. Check list_sessions before trying again.';

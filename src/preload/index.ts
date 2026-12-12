@@ -663,6 +663,17 @@ const api = {
       return () => ipcRenderer.removeListener('sessions:model', h);
     },
     /**
+     * Main set a session's effort itself (#1809): a session another session
+     * started, put on the level its starter asked for. The effort chip reads
+     * the level when its card appears, which can be before this; it asks again
+     * on hearing it. Carries no level: the chip's own read is the one answer.
+     */
+    onEffortSet: (cb: (e: { sessionId: string }) => void): (() => void) => {
+      const h = (_e: unknown, m: { sessionId: string }) => cb(m);
+      ipcRenderer.on('sessions:effortSet', h);
+      return () => ipcRenderer.removeListener('sessions:effortSet', h);
+    },
+    /**
      * The CLI changed a session's permission mode by itself (#1072) — it
      * leaves plan mode when a plan is approved. Complements `currentMode`.
      */

@@ -2133,7 +2133,14 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         // still carried — it is published with the card above, where the
         // handoff rule and the trust chip read it.
       })
-      .catch(startFailed)
+      .catch((err: unknown) => {
+        // A start that FAILED is spent too (#1809 review): the `.then` above
+        // never ran, so the id stayed in the saved layout, and after a
+        // relaunch (main holds no start across one) the card started unseen,
+        // as if a session were waiting on it, with no task to do.
+        if (props.params?.startId) props.api.updateParameters({ startId: undefined });
+        startFailed(err);
+      })
       .finally(() => {
         spawning.current = false;
       });

@@ -815,6 +815,7 @@ export const CHANNEL_CAPABILITIES = {
   // source, and the same capability as the pull it complements
   // (`sessions:currentModel`)
   'sessions:model': 'sessions.read',
+  'sessions:effortSet': 'sessions.read',
   // which MODE a session says it is in, the moment the CLI changes it (#1072)
   'sessions:mode': 'sessions.read',
   // a card's background-task list moved (#1752) — carries the new list

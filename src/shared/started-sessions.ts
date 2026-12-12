@@ -20,6 +20,10 @@ export const START_BRANCH_ARG = 'branch';
 export const START_BASE_ARG = 'base';
 export const START_NAME_ARG = 'name';
 export const START_PROMPT_ARG = 'prompt';
+export const START_MODEL_ARG = 'model';
+export const START_EFFORT_ARG = 'effort';
+/** A model or effort name, at most: longer is not a name. */
+export const START_SETTING_MAX = 80;
 export const REPORT_OUTCOME_ARG = 'outcome';
 export const REPORT_SUMMARY_ARG = 'summary';
 
@@ -49,6 +53,23 @@ export interface StartedBy {
 export interface StartedByChange {
   cardId: string;
   startedBy: StartedBy | undefined;
+}
+
+/**
+ * The model and effort a started session was asked to run on (#1809). Both
+ * optional: an absent one is the install's default.
+ */
+export interface StartSettings {
+  model?: string;
+  effort?: string;
+}
+
+/** "model sonnet, effort high", or '' for neither: the one spelling every message uses. */
+export function describeStartSettings(s: StartSettings | undefined): string {
+  const parts: string[] = [];
+  if (s?.model) parts.push(`model ${s.model}`);
+  if (s?.effort) parts.push(`effort ${s.effort}`);
+  return parts.join(', ');
 }
 
 /** Main asking the window to add a card for a session it is about to start. */

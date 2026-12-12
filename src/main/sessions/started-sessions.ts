@@ -40,9 +40,12 @@ import {
   REPORT_SUMMARY_CAP,
   START_NAME_MAX,
   START_PROMPT_CAP,
+  START_SETTING_MAX,
+  describeStartSettings,
   isWorkerOutcome,
   startPrompt,
   type StartCardRequest,
+  type StartSettings,
   type StartedBy,
   type StartedByChange,
   type WorkerOutcome,
@@ -78,6 +81,10 @@ export interface PendingStart {
   jobId?: string;
   folder: string;
   at: number;
+  /** the model and effort it was asked to run on (#1809), already checked */
+  settings?: StartSettings;
+  /** a card has taken it and is setting it up; no second card may */
+  claimed?: boolean;
 }
 
 /** What `began` tells a `start` call that is still waiting. */
@@ -85,15 +92,59 @@ interface Began {
   liveId: string;
   /** the first prompt went in */
   sent: boolean;
+  /** asked-for settings the session would not take, in plain words; empty when all took */
+  problems: string[];
+}
+
+/**
+ * One model the install offers, as `start_session` checks a request against
+ * it (#1809). `efforts` is empty for a model with no effort levels.
+ */
+export interface StartOffer {
+  value: string;
+  efforts: string[];
+}
+
+/**
+ * The offers out of a `models.list()` answer. Lenient like `readModels`: an
+ * entry with no usable `value` is dropped. `supportedEffortLevels` is the
+ * name the Claude CLI's list measured with (`claude-effort.ts`).
+ */
+export function startOffersOf(response: Record<string, unknown>): StartOffer[] {
+  const raw = response.models;
+  if (!Array.isArray(raw)) return [];
+  const out: StartOffer[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as Record<string, unknown>;
+    if (typeof e.value !== 'string' || !e.value) continue;
+    const efforts = Array.isArray(e.supportedEffortLevels)
+      ? e.supportedEffortLevels.filter((l): l is string => typeof l === 'string' && !!l)
+      : [];
+    out.push({ value: e.value, efforts });
+  }
+  return out;
 }
 
 export type StartReceipt =
   /** `tasked` false: it is open but would not take its first prompt */
-  | { state: 'started'; tasked: boolean; name: string; folder: string; session: { id: string; name: string }; running: number; max: number }
+  | {
+      state: 'started';
+      tasked: boolean;
+      name: string;
+      folder: string;
+      session: { id: string; name: string };
+      running: number;
+      max: number;
+      /** what was asked for (#1809); absent when nothing was */
+      settings?: StartSettings;
+      /** what it would not take, in plain words; absent when everything took */
+      settingsProblems?: string[];
+    }
   /** the card was asked for and has not started yet */
-  | { state: 'starting'; name: string; folder: string; running: number; max: number }
+  | { state: 'starting'; name: string; folder: string; running: number; max: number; settings?: StartSettings }
   /** a worktree is being built; the session starts when it is ready */
-  | { state: 'building'; name: string; folder: string; branch: string; running: number; max: number };
+  | { state: 'building'; name: string; folder: string; branch: string; running: number; max: number; settings?: StartSettings };
 
 export interface ReportReceipt {
   outcome: WorkerOutcome;
@@ -123,6 +174,12 @@ export interface StartedSessionsDeps {
   /** ask the window for a card; FALSE when there is no window */
   pushCard(req: StartCardRequest): boolean;
   submit(liveId: string, text: string): boolean;
+  /**
+   * The models the caller's own AI offers, with each one's effort levels
+   * (#1809); null when they cannot be read. Absent: no model or effort can be
+   * asked for.
+   */
+  offers?(liveId: string): Promise<StartOffer[] | null>;
   push(change: StartedByChange): void;
   /** one spelling for a folder (Windows short names); identity when absent */
   spell?: (p: string) => string;
@@ -221,6 +278,13 @@ export class StartedSessions {
     if (args.base !== undefined && typeof args.base !== 'string') {
       return { ok: false, reason: 'the base must be text' };
     }
+    for (const arg of ['model', 'effort'] as const) {
+      const v = args[arg];
+      if (v === undefined) continue;
+      if (typeof v !== 'string' || v.length > START_SETTING_MAX || hasUnsafeControl(v)) {
+        return { ok: false, reason: `the ${arg} must be a short name, as plain text` };
+      }
+    }
 
     // One level only. A started session that could start its own would turn a
     // limit of 4 into 4, 16, 64 sessions with nobody in the loop.
@@ -289,6 +353,13 @@ export class StartedSessions {
     const { startId, byCard } = held;
     const callerId = caller.id;
 
+    // ── the model and effort, checked before anything is built (#1809) ──
+    const wanted = await this.settingsFor(callerId, args);
+    if (!wanted.ok) return wanted;
+    const settings = wanted.value;
+    if (settings) held.settings = settings;
+    const asked = settings ? { settings } : {};
+
     // ── an existing worktree ──
     if (hasFolder) {
       const trees = await this.deps.worktrees(caller.folder).catch(() => null);
@@ -329,10 +400,12 @@ export class StartedSessions {
             session: { id: began.liveId, name: s.ok ? s.value.name : title },
             running: count,
             max,
+            ...asked,
+            ...(began.problems.length > 0 ? { settingsProblems: began.problems } : {}),
           },
         };
       }
-      return { ok: true, value: { state: 'starting', name: title, folder: hit.path, running: count, max } };
+      return { ok: true, value: { state: 'starting', name: title, folder: hit.path, running: count, max, ...asked } };
     }
 
     // ── a new worktree ──
@@ -390,8 +463,80 @@ export class StartedSessions {
         branch,
         running: this.runningFor(byCard),
         max,
+        ...asked,
       },
     };
+  }
+
+  /**
+   * The model and effort a start asked for, checked against what the caller's
+   * own AI offers (#1809). Nothing asked for is `undefined` and reads nothing.
+   *
+   * CHECKED HERE, NOT LEFT TO THE NEW SESSION, for the reason `claude-effort.ts`
+   * measured: the CLI answers `success` to a model or level it does not know
+   * and changes nothing. An orchestrator that asked for the cheap model and
+   * silently got the default is the failure this argument exists to prevent,
+   * so a name the install does not offer is refused before a worktree is built,
+   * and the refusal names the ones it does.
+   *
+   * The caller's list stands in for the new session's: a started session runs
+   * on the same install. Where that turns out not to hold, the set is still
+   * verified by effect when the session starts, and the starter is told.
+   */
+  private async settingsFor(
+    callerId: string,
+    args: Record<string, unknown>
+  ): Promise<QueryResult<StartSettings | undefined>> {
+    const askedModel = typeof args.model === 'string' ? args.model.trim() : '';
+    const askedEffort = typeof args.effort === 'string' ? args.effort.trim() : '';
+    if (!askedModel && !askedEffort) return { ok: true, value: undefined };
+    let offers: StartOffer[] | null = null;
+    try {
+      offers = (await this.deps.offers?.(callerId)) ?? null;
+    } catch {
+      offers = null;
+    }
+    if (!offers || offers.length === 0) {
+      return {
+        ok: false,
+        reason:
+          "switchboard could not read which models this session's AI offers, so it cannot check the model or " +
+          'effort you asked for. Leave "model" and "effort" out to start the session on the defaults',
+      };
+    }
+    const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+    let entry: StartOffer | undefined;
+    if (askedModel) {
+      entry = offers.find((o) => same(o.value, askedModel));
+      if (!entry) {
+        return {
+          ok: false,
+          reason:
+            `"${cleanSenderName(askedModel)}" is not a model this install offers. The ones it offers: ` +
+            `${offers.map((o) => o.value).join(', ')}`,
+        };
+      }
+    }
+    if (!askedEffort) return { ok: true, value: { model: entry!.value } };
+    // no model asked for: the level is for the default one
+    const on = entry ?? offers.find((o) => o.value === 'default') ?? offers[0];
+    const onName = entry ? `the model ${entry.value}` : 'the default model';
+    if (on.efforts.length === 0) {
+      return {
+        ok: false,
+        reason: `${onName} has no effort levels, so an effort cannot be chosen for it. Leave "effort" out`,
+      };
+    }
+    const level = on.efforts.find((l) => same(l, askedEffort));
+    if (!level) {
+      return {
+        ok: false,
+        reason:
+          `"${cleanSenderName(askedEffort)}" is not an effort level ${onName} takes. The ones it takes: ` +
+          `${on.efforts.join(', ')}`,
+      };
+    }
+    return { ok: true, value: { ...(entry ? { model: entry.value } : {}), effort: level } };
   }
 
   /** Ask the window for the card and wait, briefly, for its session to begin. */
@@ -428,7 +573,7 @@ export class StartedSessions {
   peek(startId: unknown, folder?: unknown, cardId?: unknown): PendingStart | undefined {
     if (typeof startId !== 'string' || startId === '') return undefined;
     const p = this.pending.get(startId);
-    if (!p || !p.folder) return undefined;
+    if (!p || !p.folder || p.claimed) return undefined;
     if (this.expired(p)) {
       this.expire(p);
       return undefined;
@@ -442,6 +587,16 @@ export class StartedSessions {
       return undefined;
     }
     return p;
+  }
+
+  /**
+   * A card has taken this start and is about to set its session up (#1809).
+   * `began` comes later, after the model and effort have been applied, and no
+   * second card may take the same start in between.
+   */
+  claim(startId: string): void {
+    const p = this.pending.get(startId);
+    if (p) p.claimed = true;
   }
 
   private expired(p: PendingStart): boolean {
@@ -464,7 +619,7 @@ export class StartedSessions {
    * `sent` is whether the first prompt went in; when it did not, the starter
    * is told, because a started session with no task will never report.
    */
-  began(startId: string, cardId: string, liveId: string, sent: boolean): void {
+  began(startId: string, cardId: string, liveId: string, sent: boolean, problems: readonly string[] = []): void {
     const p = this.pending.get(startId);
     if (!p) return;
     this.pending.delete(startId);
@@ -476,18 +631,36 @@ export class StartedSessions {
     } catch (err) {
       this.deps.log.error('could not save who started a session', { cardId, error: errorText(err) });
     }
-    this.deps.log.info('session started by a session', { cardId, sessionId: liveId, by: p.byCard, sent });
+    this.deps.log.info('session started by a session', {
+      cardId,
+      sessionId: liveId,
+      by: p.byCard,
+      sent,
+      ...(p.settings ? { settings: describeStartSettings(p.settings), notTaken: problems.length } : {}),
+    });
     // a new process on this card may end without reporting like any other
     this.toldEnded.delete(cardId);
     const waiter = this.waiting.get(startId);
     // the `start` call is still waiting: its receipt says whether the task went in
-    if (waiter) waiter({ liveId, sent });
-    else if (!sent) {
-      this.tell(
-        p.byCard,
-        `[switchboard: the session "${p.title}" that you started is open, but it would not take its task, so it ` +
-          'is sitting idle and will not report. Send it the task with send_to_session.]'
-      );
+    if (waiter) waiter({ liveId, sent, problems: [...problems] });
+    else {
+      if (!sent) {
+        this.tell(
+          p.byCard,
+          `[switchboard: the session "${p.title}" that you started is open, but it would not take its task, so it ` +
+            'is sitting idle and will not report. Send it the task with send_to_session.]'
+        );
+      }
+      // nobody is waiting for a receipt to say it (a worktree build, or a slow
+      // start): the starter asked for something it did not get, and is told
+      if (problems.length > 0) {
+        this.tell(
+          p.byCard,
+          `[switchboard: the session "${p.title}" that you started is running, but it did NOT take ` +
+            `${problems.join(', and not ')}. It is running on its default for that instead. If that matters, ` +
+            'tell the user.]'
+        );
+      }
     }
   }
 
