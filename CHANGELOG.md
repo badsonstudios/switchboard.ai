@@ -140,6 +140,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.152 — unreleased
 
+### Added
+
+- **Clean up finished worktrees.** A project's **⋯** menu has **Clean up
+  finished worktrees…**. It lists every worktree of the project and ticks
+  the ones that are finished: no session open, nothing uncommitted, and the
+  work already in main (a merged pull request, or no commit main lacks). One
+  button removes the ticked ones, with their branches unless you untick that.
+  The rest are greyed with the reason they were left alone. Nothing is
+  forced, and conversations stay in History.
+
 ## 0.8.151 — 2026-12-12
 
 ### Added

@@ -1,6 +1,14 @@
 // Path comparison and worktree membership for projects (E42 step 1, #1637).
 import { describe, it, expect } from 'vitest';
-import { baseBranchName, isInside, pathKey, prefillPullRequest, worktreeFor } from './projects';
+import {
+  baseBranchName,
+  cleanupVerdict,
+  isInside,
+  pathKey,
+  prefillPullRequest,
+  worktreeFor,
+  type CleanupWorktree,
+} from './projects';
 
 describe('baseBranchName (#1638)', () => {
   it('names the branch a PR targets', () => {
@@ -73,5 +81,45 @@ describe('worktreeFor', () => {
 
   it('answers null for a folder in none of them', () => {
     expect(worktreeFor('C:\\Projects\\Ashenfall', worktrees)).toBeNull();
+  });
+});
+
+describe('cleanupVerdict (#1666)', () => {
+  const wt = (over: Partial<CleanupWorktree> = {}): CleanupWorktree => ({
+    path: '/wt/x',
+    branch: 'feat/x',
+    dirty: [],
+    unmerged: 0,
+    mergedPr: false,
+    links: [],
+    base: 'main',
+    detached: false,
+    lastTouched: null,
+    mergedPrNumber: null,
+    ...over,
+  });
+
+  it('finished: nothing open, nothing uncommitted, and the work is on the base', () => {
+    expect(cleanupVerdict(wt(), 0)).toEqual({ finished: true, why: 'on-base' });
+    // a squash-merged PR leaves the commits "not on main" for ever
+    expect(cleanupVerdict(wt({ unmerged: 4, mergedPr: true }), 0)).toEqual({ finished: true, why: 'merged-pr' });
+    // a detached worktree standing on a commit main has
+    expect(cleanupVerdict(wt({ branch: null, detached: true, mergedPr: null }), 0)).toEqual({
+      finished: true,
+      why: 'on-base',
+    });
+  });
+
+  it('not finished, and the first thing in the way is the reason', () => {
+    expect(cleanupVerdict(wt({ dirty: ['a'], unmerged: 2 }), 1)).toEqual({ finished: false, why: 'sessions' });
+    expect(cleanupVerdict(wt({ dirty: null, mergedPr: true }), 0)).toEqual({ finished: false, why: 'unreadable' });
+    expect(cleanupVerdict(wt({ dirty: ['a'], mergedPr: true }), 0)).toEqual({ finished: false, why: 'dirty' });
+    expect(cleanupVerdict(wt({ unmerged: 2 }), 0)).toEqual({ finished: false, why: 'unmerged' });
+  });
+
+  it('an answer git or GitHub could not give is never "finished"', () => {
+    expect(cleanupVerdict(wt({ unmerged: null, mergedPr: null }), 0)).toEqual({ finished: false, why: 'unknown' });
+    expect(cleanupVerdict(wt({ unmerged: null, mergedPr: false }), 0)).toEqual({ finished: false, why: 'unknown' });
+    expect(cleanupVerdict(wt({ unmerged: 1, mergedPr: null }), 0)).toEqual({ finished: false, why: 'unmerged' });
   });
 });

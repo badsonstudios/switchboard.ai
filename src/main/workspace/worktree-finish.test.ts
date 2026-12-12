@@ -15,7 +15,13 @@ import { linkDir, isLink } from './worktree-links';
 import { RepoGitQueue } from './repo-git-queue';
 import { WorktreeJobs } from './worktree-jobs';
 import type { GhRun, GhRunner } from './gh-cli';
-import { pathKey, type ProjectRecord, type WorktreeInfo } from '../../shared/projects';
+import {
+  pathKey,
+  type CleanupList,
+  type CleanupWorktree,
+  type ProjectRecord,
+  type WorktreeInfo,
+} from '../../shared/projects';
 import type { Logger } from '../log/logger';
 import { tempDir } from '../../test-temp-dirs';
 
@@ -573,5 +579,78 @@ describe('WorktreeFinisher', { timeout: 60_000 }, () => {
     records[0] = { ...records[0], made: [fresh] }; // a build recorded it after the read
     finisher().noticeGone('p1', list, before);
     expect(records[0].made).toEqual([fresh]);
+  });
+
+  describe('the clean-up list (#1666)', () => {
+    const named = (l: CleanupList | null, wt: string): CleanupWorktree | undefined =>
+      l?.worktrees.find((w) => pathKey(w.path) === pathKey(wt));
+
+    it('checks every worktree but the main folder, each the way Remove worktree checks one', async () => {
+      const onBase = addWorktree('feat/clean-on-base');
+      const ahead = addWorktree('feat/clean-ahead');
+      commit(ahead, 'c.txt', 'x\n', 'not on main');
+      const dirty = addWorktree('feat/clean-dirty');
+      fs.writeFileSync(path.join(dirty, 'new.txt'), 'not committed\n');
+      const list = await finisher().cleanupList('p1');
+      expect(list).toMatchObject({ projectId: 'p1', base: 'main' });
+      expect(list?.worktrees).toHaveLength(3);
+      expect(list?.worktrees.some((w) => pathKey(w.path) === pathKey(repo))).toBe(false);
+      expect(named(list, onBase)).toMatchObject({
+        branch: 'feat/clean-on-base',
+        dirty: [],
+        unmerged: 0,
+        detached: false,
+        mergedPrNumber: null,
+      });
+      expect(named(list, ahead)).toMatchObject({ dirty: [], unmerged: 1, mergedPr: false });
+      expect(named(list, dirty)).toMatchObject({ dirty: ['new.txt'], unmerged: 0 });
+      // when the folder last changed: a real time, about now
+      const touched = named(list, onBase)?.lastTouched ?? null;
+      expect(touched).not.toBeNull();
+      expect(Math.abs(Date.now() - (touched ?? 0))).toBeLessThan(10 * 60_000);
+    });
+
+    it('names the merged pull request, and only for the tip it merged', async () => {
+      const wt = addWorktree('feat/clean-merged');
+      commit(wt, 'c.txt', 'x\n', 'squashed elsewhere');
+      const tip = git(wt, 'rev-parse', 'HEAD');
+      ghAnswer = () => ({
+        ok: true,
+        out: JSON.stringify([
+          { number: 41, url: 'https://github.com/o/r/pull/41', state: 'MERGED', isDraft: false, headRefOid: tip },
+        ]),
+        err: '',
+      });
+      expect(named(await finisher().cleanupList('p1'), wt)).toMatchObject({
+        unmerged: 1,
+        mergedPr: true,
+        mergedPrNumber: 41,
+      });
+      commit(wt, 'd.txt', 'later\n', 'after the squash');
+      expect(named(await finisher().cleanupList('p1'), wt)).toMatchObject({
+        unmerged: 2,
+        mergedPr: false,
+        mergedPrNumber: null,
+      });
+    });
+
+    it('a detached worktree is asked about the commit it stands on', async () => {
+      const at = path.join(base, 'wts', 'pool-1');
+      git(repo, 'worktree', 'add', '-q', '--detach', at, 'origin/main');
+      const pool = gitPath(at);
+      const list = await finisher().cleanupList('p1');
+      expect(named(list, pool)).toMatchObject({ branch: null, detached: true, dirty: [], unmerged: 0, mergedPr: null });
+      // work committed on the detached HEAD is work main lacks
+      commit(pool, 'c.txt', 'x\n', 'loose commit');
+      expect(named(await finisher().cleanupList('p1'), pool)).toMatchObject({ detached: true, unmerged: 1 });
+    });
+
+    it('a locked worktree is never read as clean, and an unknown project is no list', async () => {
+      const wt = addWorktree('feat/clean-locked');
+      git(repo, 'worktree', 'lock', wt);
+      expect(named(await finisher().cleanupList('p1'), wt)).toMatchObject({ dirty: null });
+      expect(await finisher().cleanupList('nope')).toBeNull();
+      expect(await finisher().cleanupList(7)).toBeNull();
+    });
   });
 });
