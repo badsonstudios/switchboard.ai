@@ -140,6 +140,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.150 — unreleased
 
+### Added
+
+- **An orchestrating session can choose the model and effort for each session
+  it starts.** Ask for it in your own words ("run the docs ticket on Haiku and
+  the parser ticket on Opus at high effort") and each started session is put
+  on that model and effort before it gets its task. A name your Claude Code
+  doesn't offer is refused before anything is started, and the orchestrator is
+  told which names it can use. Say nothing and a started session runs on your
+  usual model and effort, as before. Worth knowing: an orchestrator can pick
+  your most capable model at the highest effort without asking you.
+
 ### Fixed
 
 - **A project card keeps up with worktrees a session adds or removes.** When
@@ -153,6 +164,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   as the list is ready. The same goes for a session name after `@`. A
   half-typed command such as `/cl` is still not sent: the list opens and waits
   for you.
+- **A session that another session asked for, and that failed to start, no
+  longer starts by itself the next time you open Switchboard.**
 
 ## 0.8.149 — 2026-12-11
 
