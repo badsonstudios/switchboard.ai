@@ -161,6 +161,7 @@ import { useUrgencyBeat } from './lib/use-urgency-beat';
 import { installSeenWatch, noteBroughtForward } from './lib/seen';
 import { installFrontCardReport } from './lib/front-card';
 import { GuardedRefresh, latestWins } from './lib/latest-wins';
+import { TURN_END_REFRESH_MS, turnEndedInProject } from './lib/turn-ended-in-project';
 import { groupChangeLanded, workFolderOf } from './lib/groups';
 import { groupBucket } from './lib/rail-order';
 import { interpretPushAnswer } from './lib/push-answer';
@@ -1601,6 +1602,31 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     if (strayKey) void refreshProjects();
   }, [strayKey, refreshProjects]);
+  // A session can add or remove a worktree while the window keeps focus
+  // (#1815): `git worktree remove` in a turn, /orchestrate, start_session.
+  // None of the triggers above sees that, so re-read when a session in a
+  // project's repo ends a turn, which is when such a change has just happened.
+  // Refs, so the one subscription reads the lists as they are when it fires.
+  // ONE re-read for a burst: an orchestrator's workers stop within moments of
+  // each other, and a session that asks for approval leaves `working` several
+  // times a turn. Each re-read runs git per project and the stats after it.
+  const turnWatch = React.useRef({ sessions, projects });
+  turnWatch.current = { sessions, projects };
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = bridge.sessions?.onStatus?.((change) => {
+      const now = turnWatch.current;
+      const repoKeys = new Set(now.projects.map((p) => pathKey(p.commonDir)));
+      if (!turnEndedInProject(change, now.sessions, repoKeys)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void refreshProjects(), TURN_END_REFRESH_MS);
+    });
+    return () => {
+      clearTimeout(timer);
+      off?.();
+    };
+  }, [refreshProjects]);
+
   // Ahead/behind and line counts per worktree (#1638): read after every
   // refresh of the list, separately, so a slow repo never holds the card back.
   // A project whose numbers cannot be read simply shows none (P6).
