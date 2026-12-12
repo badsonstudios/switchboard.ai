@@ -82,6 +82,8 @@ export interface ProjectCardProps {
   // ── reorder (#1714) ──
   /** Move up / Move down for the ⋯ menu, already decided by the rail */
   moveItems?: readonly RailGroupMenuItem[];
+  /** the "Project group" section of the ⋯ menu (#1801), already decided by the rail */
+  groupItems?: readonly RailGroupMenuItem[];
   /**
    * The card moves among the other project cards by its header. The rail owns
    * what a drag means; the card only wears the handlers and draws the line.
@@ -243,6 +245,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         ]
       : []),
     ...(props.moveItems ?? []).map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
+    ...(props.groupItems ?? []),
     ...(hiddenCount > 0
       ? [
           {

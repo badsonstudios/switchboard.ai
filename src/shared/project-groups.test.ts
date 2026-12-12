@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   arrange,
+  arrangementKey,
+  dropTarget,
   createProjectGroup,
   flatten,
   groupOfProject,
@@ -258,5 +260,61 @@ describe('moveTargetOf', () => {
     expect(moveTargetOf({ groupId: 3, before: null })).toBeUndefined();
     expect(moveTargetOf({ groupId: null, before: { kind: 'session', id: 'a' } })).toBeUndefined();
     expect(moveTargetOf(null)).toBeUndefined();
+  });
+});
+
+describe('dropTarget: what a drag means (#1801)', () => {
+  const g = (id: string, projectIds: string[]): ProjectGroupRecord => ({ id, name: id, color: '#fff', projectIds });
+  // a, [G: b c], d
+  const a0 = arrange(['a', 'b', 'c', 'd'], [g('G', ['b', 'c'])]);
+  const P = (id: string): ProjectTopRef => ({ kind: 'project', id });
+  const G = (id: string): ProjectTopRef => ({ kind: 'projectGroup', id });
+
+  it('a project dropped on a heading joins the group, last', () => {
+    const to = dropTarget(a0, P('a'), { on: 'groupHeader', id: 'G', edge: 'before' });
+    expect(to).toEqual({ groupId: 'G', before: null });
+    expect(flatten(moveItem(a0, P('a'), to!)!)).toEqual(['b', 'c', 'a', 'd']);
+  });
+
+  it('a member dropped on its own heading does nothing', () => {
+    expect(dropTarget(a0, P('b'), { on: 'groupHeader', id: 'G', edge: 'after' })).toBeNull();
+  });
+
+  it('a project dropped beside a member lands in the group at that place', () => {
+    const to = dropTarget(a0, P('d'), { on: 'project', id: 'c', edge: 'before' });
+    expect(to).toEqual({ groupId: 'G', before: P('c') });
+  });
+
+  it('a member dropped on a loose card leaves the group', () => {
+    const to = dropTarget(a0, P('b'), { on: 'project', id: 'a', edge: 'before' });
+    expect(to).toEqual({ groupId: null, before: P('a') });
+    const next = moveItem(a0, P('b'), to!)!;
+    expect(next.top).toEqual([P('b'), P('a'), G('G'), P('d')]);
+  });
+
+  it('the closing mark is "just after the group"', () => {
+    const to = dropTarget(a0, P('b'), { on: 'groupEnd', id: 'G' });
+    expect(to).toEqual({ groupId: null, before: P('d') });
+    expect(moveItem(a0, P('b'), to!)!.top).toEqual([P('a'), G('G'), P('b'), P('d')]);
+  });
+
+  it('a group dropped on a loose card moves the whole group', () => {
+    const to = dropTarget(a0, G('G'), { on: 'project', id: 'd', edge: 'after' });
+    expect(to).toEqual({ groupId: null, before: null });
+    expect(flatten(moveItem(a0, G('G'), to!)!)).toEqual(['a', 'd', 'b', 'c']);
+  });
+
+  it('a drop that would change nothing draws no line', () => {
+    expect(dropTarget(a0, P('a'), { on: 'groupHeader', id: 'G', edge: 'after' })).not.toBeNull(); // joins
+    expect(dropTarget(a0, G('G'), { on: 'project', id: 'a', edge: 'after' })).toBeNull();
+    expect(dropTarget(a0, G('G'), { on: 'project', id: 'b', edge: 'before' })).toBeNull();
+    expect(dropTarget(a0, P('d'), { on: 'groupEnd', id: 'G' })).toBeNull();
+    expect(dropTarget(a0, P('b'), { on: 'project', id: 'c', edge: 'before' })).toBeNull();
+  });
+
+  it('arrangementKey changes with membership as well as order', () => {
+    const joined = moveItem(a0, P('a'), { groupId: 'G', before: P('b') })!;
+    expect(flatten(joined)).toEqual(flatten(a0));
+    expect(arrangementKey(joined)).not.toBe(arrangementKey(a0));
   });
 });

@@ -315,3 +315,63 @@ export function topRefOf(raw: unknown): ProjectTopRef | undefined {
   if ((r.kind !== 'project' && r.kind !== 'projectGroup') || typeof r.id !== 'string' || r.id === '') return undefined;
   return { kind: r.kind, id: r.id };
 }
+
+/** Where a dragged card is held: over a project card, over a group's heading, or over the mark that closes a group. */
+export type ProjectDropSpot =
+  | { on: 'project'; id: string; edge: 'before' | 'after' }
+  | { on: 'groupHeader'; id: string; edge: 'before' | 'after' }
+  | { on: 'groupEnd'; id: string };
+
+/** the item after `ref` in `list`, not counting the one being dragged */
+function nextAfter(list: readonly ProjectTopRef[], ref: ProjectTopRef, dragged: ProjectTopRef): ProjectTopRef | null {
+  const i = list.findIndex((r) => sameRef(r, ref));
+  if (i < 0) return null;
+  return list.slice(i + 1).find((r) => !sameRef(r, dragged)) ?? null;
+}
+
+/**
+ * What a drop means. One answer for the drop line and for the landing, so the
+ * two cannot disagree. NULL when the drop would change nothing or makes no
+ * sense, and then no line is drawn.
+ *
+ * - A project on a project: beside it, in whatever list that card is in (so a
+ *   drop inside a group joins the group, and a drop on a loose card leaves one).
+ * - A project on a group's heading: it joins the group, last.
+ * - A group on a project inside another group: beside that group.
+ * - Anything on a group's closing mark: just after the group, at the top level.
+ */
+export function dropTarget(a: ProjectArrangement, dragged: ProjectTopRef, spot: ProjectDropSpot): ProjectMoveTarget | null {
+  let to: ProjectMoveTarget | null = null;
+  const groupRef = (id: string): ProjectTopRef => ({ kind: 'projectGroup', id });
+  const besideTop = (ref: ProjectTopRef, edge: 'before' | 'after'): ProjectMoveTarget => ({
+    groupId: null,
+    before: edge === 'before' ? ref : nextAfter(a.top, ref, dragged),
+  });
+  if (spot.on === 'groupEnd') {
+    to = besideTop(groupRef(spot.id), 'after');
+  } else if (spot.on === 'groupHeader') {
+    to = dragged.kind === 'project' ? { groupId: spot.id, before: null } : besideTop(groupRef(spot.id), spot.edge);
+    // already in it: dropping on its own heading is not a move to the end
+    if (dragged.kind === 'project' && groupOfProject(a, dragged.id)?.id === spot.id) return null;
+  } else {
+    const target: ProjectTopRef = { kind: 'project', id: spot.id };
+    const g = groupOfProject(a, spot.id);
+    if (!g) to = besideTop(target, spot.edge);
+    else if (dragged.kind === 'projectGroup') to = besideTop(groupRef(g.id), spot.edge);
+    else {
+      const members = g.projectIds.map((id): ProjectTopRef => ({ kind: 'project', id }));
+      to = { groupId: g.id, before: spot.edge === 'before' ? target : nextAfter(members, target, dragged) };
+    }
+  }
+  if (sameRef(dragged, to.before)) return null;
+  const moved = moveItem(a, dragged, to);
+  return moved && !sameArrangement(moved, a) ? to : null;
+}
+
+/** One string per arrangement on screen: changes exactly when order or membership does. */
+export function arrangementKey(a: ProjectArrangement): string {
+  const byId = new Map(a.groups.map((g) => [g.id, g]));
+  return a.top
+    .map((r) => (r.kind === 'project' ? r.id : `[${r.id}:${(byId.get(r.id)?.projectIds ?? []).join(',')}]`))
+    .join('|');
+}

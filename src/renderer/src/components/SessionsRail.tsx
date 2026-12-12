@@ -117,6 +117,23 @@ import { FolderGlyph } from './FolderGlyph';
 import { directionOf } from '../lib/writing-direction';
 import { srOnly } from './sr-only';
 import { useGroupStyle } from '../lib/group-style';
+import { useProjectGroupStyle } from '../lib/project-group-style';
+import { ProjectGroupClose, ProjectGroupHeader, ProjectGroupNamePrompt } from './ProjectGroupHeader';
+import {
+  arrange,
+  arrangementKey,
+  dropTarget as projectDropTarget,
+  flatten,
+  groupOfProject,
+  moveItem,
+  projectGroupFoldKey,
+  sameRef,
+  stepTarget,
+  type ProjectDropSpot,
+  type ProjectGroupRecord,
+  type ProjectMoveTarget,
+  type ProjectTopRef,
+} from '../../../shared/project-groups';
 import { useDragEdgeScroll } from '../lib/drag-edge-scroll';
 import {
   canFold,
@@ -290,6 +307,8 @@ export function SessionsRail(props: {
    * "has projects" is one question, not six.
    */
   projects?: readonly RailProject[];
+  /** project groups (#1801): which projects sit under one heading. Absent or empty: the block is as it was */
+  projectGroups?: readonly ProjectGroupRecord[];
   projectActions?: {
     open: () => void;
     newSessionIn: (folder: string) => void;
@@ -303,6 +322,17 @@ export function SessionsRail(props: {
      * Move up / Move down.
      */
     move?: (id: string, beforeId: string | null) => void;
+    /**
+     * Project groups (#1801). `arrange` moves a project or a group anywhere in
+     * the block and replaces `move` when present; the rest make, fill, rename
+     * and delete groups. All absent: no group can be made and none is drawn.
+     */
+    arrange?: (item: ProjectTopRef, to: ProjectMoveTarget) => void;
+    setGroup?: (projectId: string, groupId: string | null) => void;
+    createGroup?: (name: string, projectId: string) => void;
+    renameGroup?: (id: string, name: string) => void;
+    recolorGroup?: (id: string, color: string) => void;
+    removeGroup?: (id: string) => void;
     // step 2 (#1506)
     newWorktree?: (id: string) => void;
     settings?: (id: string) => void;
@@ -478,12 +508,21 @@ export function SessionsRail(props: {
   // be announced as this one.
   const pendingGroupMove = React.useRef<PendingMove | null>(null);
   // ── reordering PROJECT cards (#1714): the group machinery, one list up ──
-  const dragProject = React.useRef<string | null>(null);
-  const [projectDropAt, setProjectDropAt] = React.useState<{
+  // Since #1801 the thing in flight is a project OR a project group, and where
+  // it is held is a card, a group's heading or a group's closing mark.
+  const dragProject = React.useRef<ProjectTopRef | null>(null);
+  const [projectDropAt, setProjectDropAt] = React.useState<ProjectDropSpot | null>(null);
+  const pendingArrange = React.useRef<{ item: ProjectTopRef; from: string; expect: string } | null>(null);
+  // project groups (#1801): the heading being renamed, its open menu, and the
+  // "New project group…" name box
+  const [renamingProjectGroup, setRenamingProjectGroup] = React.useState<string | null>(null);
+  const [projectGroupMenu, setProjectGroupMenu] = React.useState<{ id: string; x: number; y: number } | null>(null);
+  const [namingProjectGroup, setNamingProjectGroup] = React.useState<{
     projectId: string;
-    edge: 'before' | 'after';
+    x: number;
+    y: number;
   } | null>(null);
-  const pendingProjectMove = React.useRef<PendingMove | null>(null);
+  const projectGroupLook = useProjectGroupStyle();
   // the live width, so pointerup can persist what is actually on screen. A ref
   // rather than a read inside a setState updater: StrictMode invokes updaters
   // twice, and an updater that writes to disk is not a pure function.
@@ -890,112 +929,221 @@ export function SessionsRail(props: {
   const inProject = (cardId: string): boolean =>
     isProjectMember(props.sessions.find((s) => s.id === cardId)?.repoKey, props.projects ?? []);
 
-  // ── reordering PROJECT cards (#1714) ──────────────────────────────────────
+  // ── arranging the PROJECTS block (#1714, and project groups, #1801) ───────
   // The cards in the order they are DRAWN, which is main's stored order (the
-  // projects list is drawn as it arrives). Fed to the same `stepGroup` /
-  // `dropGroup` the groups use, so the menu, the drop line and the landing are
-  // one answer, as they are for groups.
+  // projects list is drawn as it arrives), and the groups laid over it. The
+  // menu, the drop line and the landing all ask `shared/project-groups` the
+  // same question, so they are one answer.
   const projectIds = props.projectActions ? order.projects.map((p) => p.id) : [];
-  const projectOrderKey = projectIds.join(',');
-  const canMoveProjects = !!props.projectActions?.move && projectIds.length > 1;
-  /** ask for a project move, and remember to follow it with focus and a word */
-  const moveProject = (move: GroupMove | null, fromKeyboard: boolean): void => {
-    const go = props.projectActions?.move;
-    if (!move || !go) return;
-    pendingProjectMove.current = fromKeyboard ? pendingMoveOf(projectIds, move) : null;
-    go(move.id, move.beforeId);
+  const arrangement = arrange(projectIds, props.projectActions ? (props.projectGroups ?? []) : []);
+  const arrangementNow = arrangementKey(arrangement);
+  const canArrange = !!props.projectActions?.arrange;
+  const canMoveProjects = (canArrange || !!props.projectActions?.move) && projectIds.length > 1;
+  const projectNameOf = (ref: ProjectTopRef): string =>
+    (ref.kind === 'project'
+      ? props.projects?.find((x) => x.id === ref.id)?.name
+      : arrangement.groups.find((g) => g.id === ref.id)?.name) ?? '';
+  /** ask for a move, and remember to follow it with focus and a word */
+  const moveProjectItem = (item: ProjectTopRef, to: ProjectMoveTarget | null, fromKeyboard: boolean): void => {
+    const actions = props.projectActions;
+    const next = to ? moveItem(arrangement, item, to) : null;
+    if (!to || !next || !actions) return;
+    pendingArrange.current = fromKeyboard ? { item, from: arrangementNow, expect: arrangementKey(next) } : null;
+    if (actions.arrange) actions.arrange(item, to);
+    else if (actions.move && item.kind === 'project') {
+      // a caller from before project groups: the flat order is the whole story
+      const flat = flatten(next);
+      actions.move(item.id, flat[flat.indexOf(item.id) + 1] ?? null);
+    }
   };
-  // `pendingGroupMove`'s effect, for a project: once the new order arrives,
-  // say where the card went and put the keyboard back on its header
+  // `pendingGroupMove`'s effect, for the projects block: once the new
+  // arrangement arrives, say where the thing went and put the keyboard back
+  // on its header
   React.useEffect(() => {
-    const p = pendingProjectMove.current;
+    const p = pendingArrange.current;
     const nav = navRef.current;
-    if (!p || !nav || p.from === projectOrderKey) return;
-    pendingProjectMove.current = null;
+    if (!p || !nav || p.from === arrangementNow) return;
+    pendingArrange.current = null;
     // a refused move, then somebody else's change: not this move (issue 1731)
-    if (!moveLanded(p, projectIds)) return;
-    const at = projectIds.indexOf(p.id);
-    const project = props.projects?.find((x) => x.id === p.id);
-    if (at < 0 || !project) return;
-    setMoveSaid(t('projects.reordered', { name: project.name, position: at + 1, count: projectIds.length }));
+    if (p.expect !== arrangementNow) return;
+    const inGroup = p.item.kind === 'project' ? groupOfProject(arrangement, p.item.id) : null;
+    const list: ProjectTopRef[] = inGroup
+      ? inGroup.projectIds.map((id) => ({ kind: 'project', id }))
+      : [...arrangement.top];
+    const at = list.findIndex((r) => sameRef(r, p.item));
+    const name = projectNameOf(p.item);
+    if (at < 0 || !name) return;
+    setMoveSaid(
+      t(p.item.kind === 'project' ? 'projects.reordered' : 'projectGroups.reordered', {
+        name,
+        position: at + 1,
+        count: list.length,
+      })
+    );
     const doc = nav.ownerDocument;
     const active = doc.activeElement as HTMLElement | null;
     if (active && active !== doc.body && !nav.contains(active)) return;
-    Array.from(nav.querySelectorAll<HTMLElement>('[data-project-toggle]'))
-      .find((el) => el.getAttribute('data-project-toggle') === p.id)
+    const handle = p.item.kind === 'project' ? 'data-project-toggle' : 'data-project-group-toggle';
+    Array.from(nav.querySelectorAll<HTMLElement>(`[${handle}]`))
+      .find((el) => el.getAttribute(handle) === p.item.id)
       ?.focus();
-    // keyed on the ORDER alone, as the groups' is
-  }, [projectOrderKey]);
+    // keyed on the ARRANGEMENT alone, as the groups' is on their order
+  }, [arrangementNow]);
+
+  /** a project card or a group heading being picked up */
+  const projectDragStart = (item: ProjectTopRef) => ({
+    onDragStart: (e: React.DragEvent<HTMLElement>) => {
+      e.dataTransfer.setData(PROJECT_DND_TYPE, item.id);
+      e.dataTransfer.effectAllowed = 'move';
+      dragProject.current = item;
+      // no session or group is in flight, whatever an earlier drag
+      // that ended off-window left behind
+      dragCard.current = null;
+      dragGroup.current = null;
+      setDraggedCard(null);
+    },
+    onDragEnd: () => {
+      dragProject.current = null;
+      setProjectDropAt(null);
+    },
+  });
+  /** somewhere a dragged project or group can land; it takes THOSE drags only */
+  const projectDropZone = (on: ProjectDropSpot['on'], id: string) => {
+    const spotAt = (e: React.DragEvent<HTMLElement>): ProjectDropSpot =>
+      on === 'groupEnd' ? { on, id } : { on, id, edge: edgeAt(e.currentTarget, e.clientY) };
+    return {
+      onDragOver: (e: React.DragEvent<HTMLElement>) => {
+        // anything else (a session, a group, a dockview tab) is not ours:
+        // left to bubble exactly as it did before projects could move
+        if (!e.dataTransfer.types.includes(PROJECT_DND_TYPE)) return;
+        e.stopPropagation();
+        const dragged = dragProject.current;
+        const spot = spotAt(e);
+        if (!dragged || !projectDropTarget(arrangement, dragged, spot)) {
+          setProjectDropAt(null);
+          return;
+        }
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setProjectDropAt((prev) => (sameSpot(prev, spot) ? prev : spot));
+      },
+      onDragLeave: (e: React.DragEvent<HTMLElement>) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          setProjectDropAt((prev) => (prev?.on === on && prev.id === id ? null : prev));
+      },
+      onDrop: (e: React.DragEvent<HTMLElement>) => {
+        if (!e.dataTransfer.types.includes(PROJECT_DND_TYPE)) return;
+        e.stopPropagation();
+        e.preventDefault();
+        // recomputed from the live list by the function the line was drawn
+        // from, so the line and the landing cannot disagree
+        const dragged = dragProject.current;
+        const spot = spotAt(e);
+        dragProject.current = null;
+        setProjectDropAt(null);
+        if (dragged) moveProjectItem(dragged, projectDropTarget(arrangement, dragged, spot), false);
+      },
+    };
+  };
+  const sameSpot = (a: ProjectDropSpot | null, b: ProjectDropSpot): boolean =>
+    !!a && a.on === b.on && a.id === b.id && (a.on === 'groupEnd' || b.on === 'groupEnd' || a.edge === b.edge);
+  const dropAtOf = (on: ProjectDropSpot['on'], id: string): ProjectDropSpot | null =>
+    projectDropAt?.on === on && projectDropAt.id === id ? projectDropAt : null;
 
   /** A project card's drag and drop (#1714): it takes PROJECT drags only. */
-  const projectReorder = (id: string) =>
-    canMoveProjects
-      ? {
-          draggable: true,
-          dropEdge: projectDropAt?.projectId === id ? projectDropAt.edge : null,
-          onDragStart: (e: React.DragEvent<HTMLElement>) => {
-            e.dataTransfer.setData(PROJECT_DND_TYPE, id);
-            e.dataTransfer.effectAllowed = 'move';
-            dragProject.current = id;
-            // no session or group is in flight, whatever an earlier drag
-            // that ended off-window left behind
-            dragCard.current = null;
-            dragGroup.current = null;
-            setDraggedCard(null);
-          },
-          onDragEnd: () => {
-            dragProject.current = null;
-            setProjectDropAt(null);
-          },
-          onDragOver: (e: React.DragEvent<HTMLElement>) => {
-            // anything else (a session, a group, a dockview tab) is not ours:
-            // left to bubble exactly as it did before projects could move
-            if (!e.dataTransfer.types.includes(PROJECT_DND_TYPE)) return;
-            e.stopPropagation();
-            const dragged = dragProject.current;
-            const edge = edgeAt(e.currentTarget, e.clientY);
-            const move = dragged ? dropGroup(projectIds, dragged, id, edge === 'after') : null;
-            if (!move) {
-              setProjectDropAt(null);
-              return;
-            }
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            setProjectDropAt((prev) =>
-              prev?.projectId === id && prev.edge === edge ? prev : { projectId: id, edge }
-            );
-          },
-          onDragLeave: (e: React.DragEvent<HTMLElement>) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-              setProjectDropAt((prev) => (prev?.projectId === id ? null : prev));
-          },
-          onDrop: (e: React.DragEvent<HTMLElement>) => {
-            if (!e.dataTransfer.types.includes(PROJECT_DND_TYPE)) return;
-            e.stopPropagation();
-            e.preventDefault();
-            // recomputed from the live list by the function the line was drawn
-            // from, so the line and the landing cannot disagree
-            const dragged = dragProject.current;
-            const edge = edgeAt(e.currentTarget, e.clientY);
-            dragProject.current = null;
-            setProjectDropAt(null);
-            if (dragged) moveProject(dropGroup(projectIds, dragged, id, edge === 'after'), false);
-          },
-        }
-      : undefined;
-  /** Move up / Move down for a project's ⋯ menu: dimmed exactly when a step would do nothing */
-  const projectMoveItems = (id: string): RailGroupMenuItem[] =>
+  const projectReorder = (id: string) => {
+    if (!canMoveProjects) return undefined;
+    const at = dropAtOf('project', id);
+    return {
+      draggable: true,
+      dropEdge: at && at.on === 'project' ? at.edge : null,
+      ...projectDragStart({ kind: 'project', id }),
+      ...projectDropZone('project', id),
+    };
+  };
+  /** Move up / Move down for a ⋯ menu: dimmed exactly when a step would do nothing */
+  const projectMoveItems = (item: ProjectTopRef): RailGroupMenuItem[] =>
     canMoveProjects
       ? (['up', 'down'] as const).map((direction) => {
-          const move = stepGroup(projectIds, id, direction);
+          const to = stepTarget(arrangement, item, direction);
           return {
             id: `move-${direction}`,
             label: t(direction === 'up' ? 'projects.moveUp' : 'projects.moveDown'),
-            can: move !== null,
-            run: () => moveProject(move, true),
+            can: to !== null,
+            run: () => moveProjectItem(item, to, true),
           };
         })
       : [];
+  /**
+   * The "Project group" section of a project's ⋯ menu (#1801): which group it
+   * is in, as one choice out of a set, and the way to make a new one. This
+   * menu is the only place a group is made: the list gets no button for it.
+   */
+  const projectGroupItems = (id: string): RailGroupMenuItem[] => {
+    const actions = props.projectActions;
+    const setGroup = actions?.setGroup;
+    if (!setGroup || !actions?.createGroup) return [];
+    const mine = groupOfProject(arrangement, id)?.id ?? null;
+    return [
+      {
+        id: 'project-group-none',
+        heading: t('projectGroups.menuHeading'),
+        label: t('projectGroups.none'),
+        can: true,
+        checked: mine === null,
+        run: () => setGroup(id, null),
+      },
+      ...arrangement.groups.map((g) => ({
+        id: `project-group-${g.id}`,
+        label: g.name,
+        can: true,
+        checked: mine === g.id,
+        run: () => setGroup(id, g.id),
+      })),
+      {
+        id: 'project-group-new',
+        label: t('projectGroups.new'),
+        can: true,
+        run: () => {
+          const card = Array.from(
+            navRef.current?.querySelectorAll<HTMLElement>('[data-project-card]') ?? []
+          ).find((el) => el.getAttribute('data-project-card') === id);
+          const box = card?.getBoundingClientRect();
+          setNamingProjectGroup({ projectId: id, x: (box?.left ?? 0) + 12, y: (box?.top ?? 0) + 26 });
+        },
+      },
+    ];
+  };
+  /** a group heading's own menu: rename, colour, move, and remove (which keeps its projects) */
+  const projectGroupMenuItems = (g: ProjectGroupRecord): RailGroupMenuItem[] => {
+    const actions = props.projectActions;
+    const palette = props.palette;
+    return [
+      {
+        id: 'rename',
+        label: t('projectGroups.rename'),
+        can: !!actions?.renameGroup,
+        run: () => setRenamingProjectGroup(g.id),
+      },
+      {
+        id: 'recolor',
+        label: t('projectGroups.recolor'),
+        can: !!actions?.recolorGroup && palette.length > 0,
+        run: () => actions?.recolorGroup?.(g.id, palette[(palette.indexOf(g.color.toLowerCase()) + 1) % palette.length]),
+      },
+      ...projectMoveItems({ kind: 'projectGroup', id: g.id }).map((item, i) =>
+        i === 0 ? { ...item, divider: true } : item
+      ),
+      {
+        id: 'remove',
+        divider: true,
+        label: t('projectGroups.remove'),
+        hint: t('projectGroups.removeHint'),
+        can: !!actions?.removeGroup,
+        run: () => actions?.removeGroup?.(g.id),
+      },
+    ];
+  };
 
   /**
    * Messages other sessions have sent, per card, waiting for the user (#774).
@@ -2145,7 +2293,12 @@ export function SessionsRail(props: {
   const drawnProjects = props.projectActions
     ? order.projects.filter((op) => props.projects?.some((p) => p.id === op.id))
     : [];
-  const projectKeys = drawnProjects.map((op) => projectFoldKey(op.id));
+  // a project group's fold is one more thing "the projects" fold to (#1801):
+  // with no groups this is the cards' keys alone, as before
+  const projectKeys = [
+    ...arrangement.groups.map((g) => projectGroupFoldKey(g.id)),
+    ...drawnProjects.map((op) => projectFoldKey(op.id)),
+  ];
   const sectionKeysOf = (op: (typeof order.projects)[number]): string[] =>
     op.worktrees.map((s) => worktreeFoldKey(op.id, s.path));
   const sectionKeys = drawnProjects.flatMap(sectionKeysOf);
@@ -2494,10 +2647,12 @@ export function SessionsRail(props: {
           </div>
         )}
         {props.projectActions &&
-          drawnProjects.map((op) => {
-            const project = props.projects?.find((p) => p.id === op.id);
-            if (!project) return null;
+          arrangement.top.map((ref) => {
             const actions = props.projectActions!;
+            const cardOf = (id: string): React.JSX.Element | null => {
+            const op = drawnProjects.find((x) => x.id === id);
+            const project = props.projects?.find((p) => p.id === id);
+            if (!op || !project) return null;
             const key = projectFoldKey(op.id);
             return (
               <ProjectCard
@@ -2519,7 +2674,8 @@ export function SessionsRail(props: {
                 onRecolor={(color) => actions.recolor(op.id, color)}
                 onSetHidden={(h) => actions.setHidden(op.id, h)}
                 onRemove={() => actions.remove(op.id)}
-                moveItems={projectMoveItems(op.id)}
+                moveItems={projectMoveItems({ kind: 'project', id: op.id })}
+                groupItems={projectGroupItems(op.id)}
                 {...(canMoveProjects ? { reorder: projectReorder(op.id) } : {})}
                 {...(actions.newWorktree ? { onNewWorktree: () => actions.newWorktree?.(op.id) } : {})}
                 {...(actions.settings ? { onSettings: () => actions.settings?.(op.id) } : {})}
@@ -2541,6 +2697,91 @@ export function SessionsRail(props: {
                   ? { onRemoveWorktree: (folder: string) => actions.removeWorktree?.(op.id, folder) }
                   : {})}
               />
+            );
+            };
+            if (ref.kind === 'project') return cardOf(ref.id);
+            // ── a project group (#1801): a heading, its cards, a closing mark ──
+            const g = arrangement.groups.find((x) => x.id === ref.id);
+            if (!g) return null;
+            const foldKey = projectGroupFoldKey(g.id);
+            const folded = collapsed.has(foldKey);
+            const memberOps = g.projectIds.flatMap((pid) => {
+              const op = drawnProjects.find((x) => x.id === pid);
+              return op ? [op] : [];
+            });
+            const sessionsOf = (op: (typeof memberOps)[number]): RailSession[] =>
+              op.worktrees.flatMap((w) => w.members);
+            const members = memberOps.flatMap(sessionsOf);
+            const colour = drawnGroupColour('group', g.color, groupColours);
+            const headAt = dropAtOf('groupHeader', g.id);
+            const bodyId = `project-group-body-${g.id}`;
+            return (
+              <React.Fragment key={foldKey}>
+                <ProjectGroupHeader
+                  groupId={g.id}
+                  name={g.name}
+                  color={colour}
+                  look={projectGroupLook}
+                  collapsed={folded}
+                  onToggle={() => toggleCollapsed(foldKey)}
+                  projects={memberOps.length}
+                  sessions={members.length}
+                  need={members.filter((m) => props.needing.has(m.id)).length}
+                  approval={approvalOf(waitingOnApproval(members, props.needing))}
+                  hint={memberOps
+                    .map((op) =>
+                      t('projectGroups.hintLine', {
+                        name: projectNameOf({ kind: 'project', id: op.id }),
+                        sessions: sessionsOf(op).length,
+                      })
+                    )
+                    .join('\n')}
+                  controls={bodyId}
+                  onMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const box = e.currentTarget.getBoundingClientRect();
+                    // a keyboard-opened menu carries no pointer: anchor to the control
+                    const kb = e.clientX === 0 && e.clientY === 0;
+                    setProjectGroupMenu({ id: g.id, x: kb ? box.left : e.clientX, y: kb ? box.bottom : e.clientY });
+                  }}
+                  editing={renamingProjectGroup === g.id}
+                  onEditEnd={() => setRenamingProjectGroup(null)}
+                  {...(actions.renameGroup
+                    ? {
+                        onRename: (name: string) => actions.renameGroup?.(g.id, name),
+                        onStartRename: () => setRenamingProjectGroup(g.id),
+                      }
+                    : {})}
+                  drop={
+                    headAt && headAt.on === 'groupHeader'
+                      ? dragProject.current?.kind === 'project'
+                        ? 'into'
+                        : headAt.edge
+                      : null
+                  }
+                  {...(canMoveProjects
+                    ? {
+                        drag: {
+                          ...projectDragStart({ kind: 'projectGroup', id: g.id }),
+                          ...projectDropZone('groupHeader', g.id),
+                        },
+                      }
+                    : {})}
+                />
+                {!folded && (
+                  <div id={bodyId} data-project-group-body={g.id}>
+                    {g.projectIds.map(cardOf)}
+                    <ProjectGroupClose
+                      groupId={g.id}
+                      color={colour}
+                      look={projectGroupLook}
+                      drop={dropAtOf('groupEnd', g.id) !== null}
+                      {...(canMoveProjects ? projectDropZone('groupEnd', g.id) : {})}
+                    />
+                  </div>
+                )}
+              </React.Fragment>
             );
           })}
         {props.groups.map((g) =>
@@ -2657,6 +2898,39 @@ export function SessionsRail(props: {
       <div role="status" style={srOnly}>
         {moveSaid}
       </div>
+
+      {projectGroupMenu &&
+        (() => {
+          const g = arrangement.groups.find((x) => x.id === projectGroupMenu.id);
+          const back = (): void =>
+            Array.from(navRef.current?.querySelectorAll<HTMLElement>('[data-project-group-toggle]') ?? [])
+              .find((el) => el.getAttribute('data-project-group-toggle') === projectGroupMenu.id)
+              ?.focus();
+          return g ? (
+            <RailGroupMenu
+              x={projectGroupMenu.x}
+              y={projectGroupMenu.y}
+              label={t('projectGroups.menuLabel', { name: g.name })}
+              testId="project-group-menu"
+              items={projectGroupMenuItems(g)}
+              onClose={(restoreFocus) => {
+                setProjectGroupMenu(null);
+                if (restoreFocus) back();
+              }}
+            />
+          ) : null;
+        })()}
+      {namingProjectGroup && (
+        <ProjectGroupNamePrompt
+          x={namingProjectGroup.x}
+          y={namingProjectGroup.y}
+          onDone={(name) => {
+            const { projectId } = namingProjectGroup;
+            setNamingProjectGroup(null);
+            if (name) props.projectActions?.createGroup?.(name, projectId);
+          }}
+        />
+      )}
 
       {listMenu && (
         <RailGroupMenu
