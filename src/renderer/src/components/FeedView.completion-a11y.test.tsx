@@ -513,6 +513,170 @@ describe('arrowing the list moves what a screen reader is told (#828)', () => {
   });
 });
 
+describe('an Enter pressed before the list arrived is not lost (#1811)', () => {
+  // The key handler takes Enter while the command list is still being fetched,
+  // so a fast "/" + Enter cannot send a bare slash. It used to drop the press:
+  // a whole command entered inside the fetch sat in the box, its list open,
+  // nothing sent.
+  type Bridge = { switchboard: { sessions: { slashCommands: unknown; submitPrompt: unknown } } };
+  const slowList = (): { sent: string[]; arrive: () => Promise<void> } => {
+    const sent: string[] = [];
+    let give: (list: SlashCommand[]) => void = () => {};
+    const bridge = (window as unknown as Bridge).switchboard;
+    bridge.sessions.slashCommands = () => new Promise<SlashCommand[]>((r) => (give = r));
+    bridge.sessions.submitPrompt = (_id: string, text: string) => {
+      sent.push(text);
+      return Promise.resolve(true);
+    };
+    return {
+      sent,
+      arrive: async () => {
+        await act(async () => give(COMMANDS));
+        await flush();
+      },
+    };
+  };
+
+  it('a command typed in full is sent when the list arrives', async () => {
+    const host = await mount();
+    const { sent, arrive } = slowList();
+    await type(host, '/clear');
+    await press(host, 'Enter');
+    expect(sent).toEqual([]); // still held back: the list is not here
+    await arrive();
+    expect(sent).toEqual(['/clear']);
+    expect(boxOf(host).value).toBe('');
+  });
+
+  it('a line that matches no command is sent as typed when the list arrives', async () => {
+    const host = await mount();
+    const { sent, arrive } = slowList();
+    await type(host, '/nothing-like-this');
+    await press(host, 'Enter');
+    await arrive();
+    expect(sent).toEqual(['/nothing-like-this']);
+  });
+
+  it('a prefix is NOT sent or completed: the list opens and waits for a fresh press', async () => {
+    const host = await mount();
+    const { sent, arrive } = slowList();
+    await type(host, '/cl');
+    await press(host, 'Enter');
+    await arrive();
+    expect(sent).toEqual([]);
+    expect(boxOf(host).value).toBe('/cl');
+    expect(optionsOf(host).length).toBeGreaterThan(0);
+  });
+
+  it('moving the caret out of the command cancels it, so a prefix is never sent as "no match"', async () => {
+    const host = await mount();
+    const { sent, arrive } = slowList();
+    await type(host, '/cl');
+    await press(host, 'Enter');
+    await act(async () => {
+      boxOf(host).setSelectionRange(0, 0);
+      boxOf(host).dispatchEvent(new KeyboardEvent('keyup', { key: 'Home', bubbles: true }));
+    });
+    await flush();
+    await arrive();
+    expect(sent).toEqual([]);
+    expect(boxOf(host).value).toBe('/cl');
+  });
+
+  it('leaving the box cancels it', async () => {
+    const host = await mount();
+    const { sent, arrive } = slowList();
+    await type(host, '/clear');
+    await press(host, 'Enter');
+    await act(async () => {
+      boxOf(host).dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+    await arrive();
+    expect(sent).toEqual([]);
+    expect(boxOf(host).value).toBe('/clear');
+  });
+
+  it('two presses inside the fetch send once', async () => {
+    const host = await mount();
+    const { sent, arrive } = slowList();
+    await type(host, '/clear');
+    await press(host, 'Enter');
+    await press(host, 'Enter');
+    await arrive();
+    expect(sent).toEqual(['/clear']);
+  });
+
+  it('a bare slash is not sent by an owed press when the list comes back empty', async () => {
+    const host = await mount();
+    const sent: string[] = [];
+    let give: (list: SlashCommand[]) => void = () => {};
+    const bridge = (window as unknown as Bridge).switchboard;
+    bridge.sessions.slashCommands = () => new Promise<SlashCommand[]>((r) => (give = r));
+    bridge.sessions.submitPrompt = (_id: string, text: string) => {
+      sent.push(text);
+      return Promise.resolve(true);
+    };
+    await type(host, '/');
+    await press(host, 'Enter');
+    await act(async () => give([]));
+    await flush();
+    expect(sent).toEqual([]);
+    expect(boxOf(host).value).toBe('/');
+  });
+
+  it('a read that FAILS does not leave Enter taken for good', async () => {
+    const host = await mount();
+    const sent: string[] = [];
+    const bridge = (window as unknown as Bridge).switchboard;
+    bridge.sessions.slashCommands = () => Promise.reject(new Error('gone'));
+    bridge.sessions.submitPrompt = (_id: string, text: string) => {
+      sent.push(text);
+      return Promise.resolve(true);
+    };
+    await type(host, '/whatever');
+    await press(host, 'Enter');
+    expect(sent).toEqual(['/whatever']);
+  });
+
+  it('typing after the press cancels it', async () => {
+    const host = await mount();
+    const { sent, arrive } = slowList();
+    await type(host, '/clear');
+    await press(host, 'Enter');
+    await type(host, '/clea');
+    await type(host, '/clear');
+    await arrive();
+    expect(sent).toEqual([]);
+    expect(boxOf(host).value).toBe('/clear');
+  });
+
+  it('a press older than two seconds is dropped', async () => {
+    const host = await mount();
+    const { sent, arrive } = slowList();
+    await type(host, '/clear');
+    const real = Date.now;
+    await press(host, 'Enter');
+    Date.now = () => real() + 2_500;
+    try {
+      await arrive();
+    } finally {
+      Date.now = real;
+    }
+    expect(sent).toEqual([]);
+    expect(boxOf(host).value).toBe('/clear');
+  });
+
+  it('Tab before the list arrived is still just taken', async () => {
+    const host = await mount();
+    const { sent, arrive } = slowList();
+    await type(host, '/clear');
+    await press(host, 'Tab');
+    await arrive();
+    expect(sent).toEqual([]);
+    expect(boxOf(host).value).toBe('/clear');
+  });
+});
+
 describe('a HELD Enter never sends (#1237)', () => {
   // "Use again" in the history window is a button: Enter presses it on key
   // DOWN, the window closes and the prompt box takes the keyboard with the key

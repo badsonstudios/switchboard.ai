@@ -36,6 +36,14 @@ const notice = (w: Page) => w.getByTestId('remote-control-notice');
 const onTip = (name: string): string =>
   `Remote Control is on as “${name}”. Open it in the Claude app or at claude.ai/code.`;
 
+// DELIBERATELY NO WAIT between the fill and the Enter (#1811). Filling a slash
+// command starts the fetch of the command list, and this Enter lands inside
+// it. The app used to throw that Enter away, which failed this spec on a slow
+// runner and is what a person hits pasting a command and pressing Enter at
+// once. The app now keeps the press until the list arrives. On a fast machine
+// the list is already there and this proves nothing new (the component tests
+// hold the list back and carry the proof); on a slow one it is the real-app
+// check. Either way: do not add a wait for the menu here.
 async function typed(w: Page, text: string): Promise<void> {
   await composer(w).click();
   await composer(w).fill(text);
