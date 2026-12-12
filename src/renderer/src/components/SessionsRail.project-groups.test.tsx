@@ -296,6 +296,27 @@ describe('fold everything includes project groups', () => {
   });
 });
 
+describe('the Projects heading counts projects, not headings', () => {
+  it('a folded group of two is "2 of 3 collapsed", and a click from there folds the rest', async () => {
+    await mount([A, B, C], { groups: [G] });
+    await act(async () => groupToggle().click());
+    expect(host.querySelector('[data-projects-heading]')!.getAttribute('data-projects-heading')).toBe('mixed');
+    expect(host.querySelector('[data-projects-mixed]')!.textContent).toBe(
+      i18next.t('projects.sectionMixed', { folded: 2, count: 3 })
+    );
+    await act(async () => host.querySelector<HTMLElement>('[data-projects-toggle]')!.click());
+    expect(host.querySelector('[data-projects-heading]')!.getAttribute('data-projects-heading')).toBe('folded');
+  });
+
+  it('a folded group alone is "folded", and one click opens it and its cards', async () => {
+    await mount([B, C], { groups: [G] });
+    await act(async () => groupToggle().click());
+    expect(host.querySelector('[data-projects-heading]')!.getAttribute('data-projects-heading')).toBe('folded');
+    await act(async () => host.querySelector<HTMLElement>('[data-projects-toggle]')!.click());
+    expect(drawn()).toEqual(['[g1]', 'b', 'c']);
+  });
+});
+
 describe('a project’s ⋯ menu: the Project group section', () => {
   it('lists None and each group as one choice out of a set, with the current one marked', async () => {
     await mount([A, B, C], { groups: [G] });
@@ -429,6 +450,41 @@ describe('dragging in the Projects block', () => {
       card('d').dispatchEvent(dragEvent('drop', types, data, 1));
     });
     expect(acts.arrange).toHaveBeenCalledWith({ kind: 'projectGroup', id: 'g1' }, { groupId: null, before: null });
+  });
+
+  it('the upper half of a heading puts a project just above the group, with a line there', async () => {
+    await mount([B, C, D], { groups: [G] });
+    const { types, data } = await pickUp(head('d'));
+    await act(async () => {
+      groupHead().dispatchEvent(dragEvent('dragover', types, data, -1));
+    });
+    expect(host.querySelector('[data-project-group-drop-line="before"]')).not.toBeNull();
+    await act(async () => {
+      groupHead().dispatchEvent(dragEvent('drop', types, data, -1));
+    });
+    expect(acts.arrange).toHaveBeenCalledWith(
+      { kind: 'project', id: 'd' },
+      { groupId: null, before: { kind: 'projectGroup', id: 'g1' } }
+    );
+  });
+
+  it('a group dragged over a card inside another group draws its line at that group’s edge', async () => {
+    const H: ProjectGroupRecord = { id: 'g2', name: 'Other', color: GROUP_PALETTE[2], projectIds: ['d'] };
+    await mount([A, B, C, D], { groups: [G, H] });
+    const { types, data } = await pickUp(groupHead('g2'));
+    await act(async () => {
+      card('c').dispatchEvent(dragEvent('dragover', types, data, -1));
+    });
+    // lands before g1, so the line is on g1's heading and not between its cards
+    expect(groupEl('g1')!.querySelector('[data-project-group-drop-line="before"]')).not.toBeNull();
+    expect(host.querySelector('[data-project-drop-line]')).toBeNull();
+    await act(async () => {
+      card('c').dispatchEvent(dragEvent('drop', types, data, -1));
+    });
+    expect(acts.arrange).toHaveBeenCalledWith(
+      { kind: 'projectGroup', id: 'g2' },
+      { groupId: null, before: { kind: 'projectGroup', id: 'g1' } }
+    );
   });
 
   it('takes no drop where nothing would change', async () => {

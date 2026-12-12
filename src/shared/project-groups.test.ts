@@ -4,6 +4,7 @@ import {
   arrange,
   arrangementKey,
   dropTarget,
+  shownSpot,
   createProjectGroup,
   flatten,
   groupOfProject,
@@ -271,9 +272,41 @@ describe('dropTarget: what a drag means (#1801)', () => {
   const G = (id: string): ProjectTopRef => ({ kind: 'projectGroup', id });
 
   it('a project dropped on a heading joins the group, last', () => {
-    const to = dropTarget(a0, P('a'), { on: 'groupHeader', id: 'G', edge: 'before' });
+    const to = dropTarget(a0, P('a'), { on: 'groupHeader', id: 'G', edge: 'after' });
     expect(to).toEqual({ groupId: 'G', before: null });
     expect(flatten(moveItem(a0, P('a'), to!)!)).toEqual(['b', 'c', 'a', 'd']);
+  });
+
+  it('the UPPER half of a heading is "just above the group": the only way above a group that is first', () => {
+    const first = arrange(['b', 'c', 'd'], [g('G', ['b', 'c'])]);
+    const to = dropTarget(first, P('d'), { on: 'groupHeader', id: 'G', edge: 'before' });
+    expect(to).toEqual({ groupId: null, before: G('G') });
+    // ...and a member can be pulled out above its own group
+    const out = dropTarget(first, P('b'), { on: 'groupHeader', id: 'G', edge: 'before' });
+    expect(moveItem(first, P('b'), out!)!.top).toEqual([P('b'), G('G'), P('d')]);
+    // where it already is: no line
+    expect(dropTarget(a0, P('a'), { on: 'groupHeader', id: 'G', edge: 'before' })).toBeNull();
+  });
+
+  it('a dragged group is shown against the other group’s edges, never inside it', () => {
+    const two = arrange(['a', 'b', 'c', 'd'], [g('G', ['a', 'b', 'c']), g('H', ['d'])]);
+    const open = (): boolean => true;
+    expect(shownSpot(two, G('H'), { on: 'project', id: 'b', edge: 'before' }, open)).toEqual({
+      on: 'groupHeader',
+      id: 'G',
+      edge: 'before',
+    });
+    expect(shownSpot(two, G('H'), { on: 'project', id: 'b', edge: 'after' }, open)).toEqual({ on: 'groupEnd', id: 'G' });
+    expect(shownSpot(two, G('H'), { on: 'groupHeader', id: 'G', edge: 'after' }, open)).toEqual({ on: 'groupEnd', id: 'G' });
+    // folded: there is no closing mark, the line stays under the heading
+    expect(shownSpot(two, G('H'), { on: 'groupHeader', id: 'G', edge: 'after' }, () => false)).toEqual({
+      on: 'groupHeader',
+      id: 'G',
+      edge: 'after',
+    });
+    // a project's spot is its own
+    const spot = { on: 'project', id: 'b', edge: 'before' } as const;
+    expect(shownSpot(two, P('d'), spot, open)).toBe(spot);
   });
 
   it('a member dropped on its own heading does nothing', () => {
@@ -305,7 +338,6 @@ describe('dropTarget: what a drag means (#1801)', () => {
   });
 
   it('a drop that would change nothing draws no line', () => {
-    expect(dropTarget(a0, P('a'), { on: 'groupHeader', id: 'G', edge: 'after' })).not.toBeNull(); // joins
     expect(dropTarget(a0, G('G'), { on: 'project', id: 'a', edge: 'after' })).toBeNull();
     expect(dropTarget(a0, G('G'), { on: 'project', id: 'b', edge: 'before' })).toBeNull();
     expect(dropTarget(a0, P('d'), { on: 'groupEnd', id: 'G' })).toBeNull();

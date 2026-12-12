@@ -107,7 +107,10 @@ menu is the only place.
 
 - open another project's **⋯** and pick the group's name under **Project
   group**, or
-- drag the project's card by its name and let go on the group's heading.
+- drag the project's card by its name and let go on the lower half of the
+  group's heading. The heading gets a ring to show the project will join.
+  (Let go on the upper half instead, where a line shows, and the project goes
+  just above the group without joining it.)
 
 **To take a project out,** pick **None** under **Project group** in its **⋯**
 menu, or drag its card onto the bar that closes the group (it lands just below
@@ -170,6 +173,9 @@ among that group's projects and stop at its ends.
 - *I dropped a project on a heading and nothing happened.* It is already in
   that group. To move it within the group, drop it above or below another
   project card in the group.
+- *I dropped a project on a heading and it landed above the group instead of
+  in it.* You let go on the upper half of the heading. Aim for the lower half,
+  and let go when the heading shows a ring.
 - *My group vanished.* Its last project was taken out or removed. Make it
   again from any project's **⋯** menu.
 

@@ -336,7 +336,9 @@ function nextAfter(list: readonly ProjectTopRef[], ref: ProjectTopRef, dragged: 
  *
  * - A project on a project: beside it, in whatever list that card is in (so a
  *   drop inside a group joins the group, and a drop on a loose card leaves one).
- * - A project on a group's heading: it joins the group, last.
+ * - A project on the LOWER half of a group's heading: it joins the group,
+ *   last. On the UPPER half it goes just above the group, at the top level:
+ *   without that, nothing could be dragged above a group that is first.
  * - A group on a project inside another group: beside that group.
  * - Anything on a group's closing mark: just after the group, at the top level.
  */
@@ -350,9 +352,10 @@ export function dropTarget(a: ProjectArrangement, dragged: ProjectTopRef, spot: 
   if (spot.on === 'groupEnd') {
     to = besideTop(groupRef(spot.id), 'after');
   } else if (spot.on === 'groupHeader') {
-    to = dragged.kind === 'project' ? { groupId: spot.id, before: null } : besideTop(groupRef(spot.id), spot.edge);
+    const joins = dragged.kind === 'project' && spot.edge === 'after';
+    to = joins ? { groupId: spot.id, before: null } : besideTop(groupRef(spot.id), spot.edge);
     // already in it: dropping on its own heading is not a move to the end
-    if (dragged.kind === 'project' && groupOfProject(a, dragged.id)?.id === spot.id) return null;
+    if (joins && groupOfProject(a, dragged.id)?.id === spot.id) return null;
   } else {
     const target: ProjectTopRef = { kind: 'project', id: spot.id };
     const g = groupOfProject(a, spot.id);
@@ -374,4 +377,27 @@ export function arrangementKey(a: ProjectArrangement): string {
   return a.top
     .map((r) => (r.kind === 'project' ? r.id : `[${r.id}:${(byId.get(r.id)?.projectIds ?? []).join(',')}]`))
     .join('|');
+}
+
+/**
+ * Where the drop LINE belongs for a spot, which is not always the thing under
+ * the pointer: a dragged GROUP never lands inside another group, so over a
+ * member card or an open heading it is shown against that group's own edges.
+ * `open` says whether the group's cards are drawn (a folded one has no closing
+ * mark to draw a line on).
+ */
+export function shownSpot(
+  a: ProjectArrangement,
+  dragged: ProjectTopRef,
+  spot: ProjectDropSpot,
+  open: (groupId: string) => boolean
+): ProjectDropSpot {
+  if (dragged.kind !== 'projectGroup') return spot;
+  if (spot.on === 'project') {
+    const g = groupOfProject(a, spot.id);
+    if (!g) return spot;
+    return spot.edge === 'before' ? { on: 'groupHeader', id: g.id, edge: 'before' } : { on: 'groupEnd', id: g.id };
+  }
+  if (spot.on === 'groupHeader' && spot.edge === 'after' && open(spot.id)) return { on: 'groupEnd', id: spot.id };
+  return spot;
 }

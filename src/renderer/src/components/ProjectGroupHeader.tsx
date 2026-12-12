@@ -54,7 +54,8 @@ export interface ProjectGroupHeaderProps {
   /** renaming in place */
   editing?: boolean;
   onRename?: (name: string) => void;
-  onEditEnd?: () => void;
+  /** `byKey`: ended with Enter or Escape, not by clicking away */
+  onEditEnd?: (byKey: boolean) => void;
   onStartRename?: () => void;
   /** where a drag would land: a line above or below, or a ring for "joins this group" */
   drop?: 'before' | 'after' | 'into' | null;
@@ -75,9 +76,9 @@ export function ProjectGroupHeader(props: ProjectGroupHeaderProps): React.JSX.El
     if (props.editing) setDraft(props.name);
   }, [props.editing, props.name]);
   const approval = collapsed && props.approval ? props.approval : NO_APPROVAL;
-  const commit = (): void => {
+  const commit = (byKey: boolean): void => {
     const name = draft.trim();
-    props.onEditEnd?.();
+    props.onEditEnd?.(byKey);
     if (name && name !== props.name) props.onRename?.(name);
   };
 
@@ -116,10 +117,10 @@ export function ProjectGroupHeader(props: ProjectGroupHeaderProps): React.JSX.El
         maxLength={PROJECT_GROUP_NAME_MAX}
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
+        onBlur={() => commit(false)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') commit();
-          if (e.key === 'Escape') props.onEditEnd?.();
+          if (e.key === 'Enter') commit(true);
+          if (e.key === 'Escape') props.onEditEnd?.(true);
         }}
         style={{ font: 'inherit', fontSize: 11, minInlineSize: 0, inlineSize: '12em' }}
       />
@@ -214,7 +215,10 @@ export function ProjectGroupHeader(props: ProjectGroupHeaderProps): React.JSX.El
       <div
         data-project-group-head
         {...approvalAttrs(approval)}
-        title={approval.active ? approvalHint(t, approval) : props.hint}
+        // an approval waiting is said first, and the members are still listed
+        title={
+          approval.active ? [approvalHint(t, approval), props.hint].filter(Boolean).join('\n') : props.hint
+        }
         draggable={!!props.drag && !props.editing}
         onDragStart={props.drag?.onDragStart}
         onDragEnd={props.drag?.onDragEnd}

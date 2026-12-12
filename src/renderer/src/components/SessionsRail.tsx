@@ -128,6 +128,7 @@ import {
   moveItem,
   projectGroupFoldKey,
   sameRef,
+  shownSpot,
   stepTarget,
   type ProjectDropSpot,
   type ProjectGroupRecord,
@@ -138,7 +139,7 @@ import { useDragEdgeScroll } from '../lib/drag-edge-scroll';
 import {
   canFold,
   foldKeys,
-  foldState,
+  type FoldState,
   projectFoldKey,
   pruneWorktreeFolds,
   worktreeFoldKey,
@@ -1025,11 +1026,13 @@ export function SessionsRail(props: {
         }
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
-        setProjectDropAt((prev) => (sameSpot(prev, spot) ? prev : spot));
+        // the line goes where the thing will LAND, which for a dragged group
+        // is the edge of the group under the pointer, not the card under it
+        const shown = shownSpot(arrangement, dragged, spot, (gid) => !collapsed.has(projectGroupFoldKey(gid)));
+        setProjectDropAt((prev) => (sameSpot(prev, shown) ? prev : shown));
       },
       onDragLeave: (e: React.DragEvent<HTMLElement>) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-          setProjectDropAt((prev) => (prev?.on === on && prev.id === id ? null : prev));
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setProjectDropAt(null);
       },
       onDrop: (e: React.DragEvent<HTMLElement>) => {
         if (!e.dataTransfer.types.includes(PROJECT_DND_TYPE)) return;
@@ -1114,6 +1117,15 @@ export function SessionsRail(props: {
       },
     ];
   };
+  /** the keyboard back on a group's heading, once what took it away has gone */
+  const focusProjectGroup = (id: string): void => {
+    const nav = navRef.current;
+    nav?.ownerDocument.defaultView?.setTimeout(() => {
+      Array.from(nav.querySelectorAll<HTMLElement>('[data-project-group-toggle]'))
+        .find((el) => el.getAttribute('data-project-group-toggle') === id)
+        ?.focus();
+    }, 0);
+  };
   /** a group heading's own menu: rename, colour, move, and remove (which keeps its projects) */
   const projectGroupMenuItems = (g: ProjectGroupRecord): RailGroupMenuItem[] => {
     const actions = props.projectActions;
@@ -1129,7 +1141,10 @@ export function SessionsRail(props: {
         id: 'recolor',
         label: t('projectGroups.recolor'),
         can: !!actions?.recolorGroup && palette.length > 0,
-        run: () => actions?.recolorGroup?.(g.id, palette[(palette.indexOf(g.color.toLowerCase()) + 1) % palette.length]),
+        run: () => {
+          actions?.recolorGroup?.(g.id, palette[(palette.indexOf(g.color.toLowerCase()) + 1) % palette.length]);
+          focusProjectGroup(g.id);
+        },
       },
       ...projectMoveItems({ kind: 'projectGroup', id: g.id }).map((item, i) =>
         i === 0 ? { ...item, divider: true } : item
@@ -2310,8 +2325,22 @@ export function SessionsRail(props: {
     ...(order.loose.length > 0 && hasOtherCards ? ['ungrouped'] : []),
   ];
   const everyKey = [...projectKeys, ...sectionKeys, ...groupKeys];
-  const projectsFold = foldState(projectKeys, collapsed);
-  const projectsFolded = projectKeys.filter((k) => collapsed.has(k)).length;
+  // The heading counts PROJECTS (#1801 review): one is out of sight when its
+  // own card is folded or the group it is in is. With no groups that is the
+  // cards' own folds, as before.
+  const projectHidden = drawnProjects.map((op) => {
+    const g = groupOfProject(arrangement, op.id);
+    return collapsed.has(projectFoldKey(op.id)) || (!!g && collapsed.has(projectGroupFoldKey(g.id)));
+  });
+  const projectsFolded = projectHidden.filter(Boolean).length;
+  const projectsFold: FoldState =
+    projectHidden.length === 0
+      ? 'none'
+      : projectsFolded === 0
+        ? 'open'
+        : projectsFolded === projectHidden.length
+          ? 'folded'
+          : 'mixed';
   /** the list ⋯ menu's items: each dimmed when it would do nothing */
   const listMenuItems = (): RailGroupMenuItem[] => {
     // the menu closes as an item runs; the keyboard goes back to its button
@@ -2576,7 +2605,17 @@ export function SessionsRail(props: {
               type="button"
               data-projects-toggle
               aria-expanded={projectsFold !== 'folded'}
-              aria-controls={drawnProjects.map((op) => `project-body-${op.id}`).join(' ')}
+              aria-controls={[
+                ...arrangement.groups
+                  .filter((g) => !collapsed.has(projectGroupFoldKey(g.id)))
+                  .map((g) => `project-group-body-${g.id}`),
+                ...drawnProjects
+                  .filter((op) => {
+                    const g = groupOfProject(arrangement, op.id);
+                    return !g || !collapsed.has(projectGroupFoldKey(g.id));
+                  })
+                  .map((op) => `project-body-${op.id}`),
+              ].join(' ')}
               title={
                 projectsFold === 'mixed'
                   ? t('projects.sectionMixedHint')
@@ -2640,7 +2679,7 @@ export function SessionsRail(props: {
                     fontSize: 10,
                   }}
                 >
-                  {t('projects.sectionMixed', { folded: projectsFolded, count: projectKeys.length })}
+                  {t('projects.sectionMixed', { folded: projectsFolded, count: projectHidden.length })}
                 </span>
               )}
             </button>
@@ -2746,7 +2785,12 @@ export function SessionsRail(props: {
                     setProjectGroupMenu({ id: g.id, x: kb ? box.left : e.clientX, y: kb ? box.bottom : e.clientY });
                   }}
                   editing={renamingProjectGroup === g.id}
-                  onEditEnd={() => setRenamingProjectGroup(null)}
+                  onEditEnd={(byKey) => {
+                    setRenamingProjectGroup(null);
+                    // Enter or Escape: the keyboard stays with the heading. A
+                    // click away took it somewhere on purpose.
+                    if (byKey) focusProjectGroup(g.id);
+                  }}
                   {...(actions.renameGroup
                     ? {
                         onRename: (name: string) => actions.renameGroup?.(g.id, name),
@@ -2755,7 +2799,7 @@ export function SessionsRail(props: {
                     : {})}
                   drop={
                     headAt && headAt.on === 'groupHeader'
-                      ? dragProject.current?.kind === 'project'
+                      ? dragProject.current?.kind === 'project' && headAt.edge === 'after'
                         ? 'into'
                         : headAt.edge
                       : null

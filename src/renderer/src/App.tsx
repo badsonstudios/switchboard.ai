@@ -1582,20 +1582,30 @@ export function App(): React.JSX.Element {
   // Projects (E42, #1637): the records, then each one's worktrees read fresh.
   // A project whose worktrees cannot be read still draws (worktrees: null),
   // so one broken repo never empties the others (P6).
+  // Bumped by every arrangement edit made here (#1801). A read that STARTED
+  // before the edit is of the list as it was: landing it would put a card the
+  // user just dropped back where it came from until the next read. Such a read
+  // is thrown away; the edit's own re-read follows it.
+  const [projectEdits] = useState(() => ({ n: 0 }));
   const [refreshProjects] = useState<GuardedRefresh>(() =>
     latestWins(
       async () => {
+        const startedAt = projectEdits.n;
         const list = answered(await bridge.projects?.list?.());
         if (!list) return undefined;
         // project groups (#1801) ride along: they name projects, so the two
-        // must land together or a header would be drawn over the wrong cards
-        const groups = answered(await bridge.projects?.groups?.().catch(() => undefined)) ?? [];
+        // must land together or a header would be drawn over the wrong cards.
+        // A read of them that failed keeps the ones on screen.
+        const groups =
+          answered(await bridge.projects?.groups?.().catch(() => undefined)) ??
+          (bridge.projects?.groups ? [...sessionStore.getState().projectGroups] : []);
         const projects = await Promise.all(
           list.map(async (p) => {
             const wt = await bridge.projects?.worktrees?.(p.id).catch(() => null);
             return { ...p, worktrees: answered(wt)?.worktrees ?? null };
           })
         );
+        if (startedAt !== projectEdits.n) return undefined;
         return { projects, groups };
       },
       (got) => {
@@ -3203,6 +3213,7 @@ export function App(): React.JSX.Element {
       return p ? [p] : [];
     });
     if (moved.length !== now.projects.length) return;
+    projectEdits.n++;
     sessionStore.setProjectGroups([...next.groups]);
     sessionStore.setProjects(moved);
   };

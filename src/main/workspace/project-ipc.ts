@@ -277,9 +277,12 @@ export function registerProjectIpc(
     if (typeof projectId !== 'string') return refuse('projectGroups:create', 'projectId must be a string', null);
     const clean = projectGroupNameOf(name);
     if (!clean) return refuse('projectGroups:create', 'a name is required', null, { projectId });
-    const used = store.listProjectGroups().length;
+    const groups = store.listProjectGroups();
+    const taken = new Set(groups.map((g) => g.color.toLowerCase()));
+    const color =
+      GROUP_PALETTE.find((c) => !taken.has(c.toLowerCase())) ?? GROUP_PALETTE[groups.length % GROUP_PALETTE.length];
     const made = store.createProjectGroup(
-      { id: randomUUID(), name: clean, color: GROUP_PALETTE[used % GROUP_PALETTE.length] },
+      { id: randomUUID(), name: clean, color },
       projectId
     );
     if (made) log.info('project group made', { projectGroupId: made.id, projectId });

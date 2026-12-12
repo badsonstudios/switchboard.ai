@@ -2582,8 +2582,7 @@
     "recolor": "Next colour",
     "remove": "Remove project group",
     "removeHint": "Its projects stay",
-    "reordered": "Project group {name} moved to position {position} of {count}",
-    "stripHint": "Project group {name}: {projects, plural, one {# project} other {# projects}}"
+    "reordered": "Project group {name} moved to position {position} of {count}"
   },
   "projectGroupStyle": {
     "title": "Project group style",

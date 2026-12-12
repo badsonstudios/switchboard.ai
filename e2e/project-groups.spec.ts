@@ -103,7 +103,8 @@ test.describe('project groups (issue 1801)', () => {
     await w.mouse.down();
     await w.mouse.move(from.x + from.width / 2 + 4, from.y + from.height / 2 - 8, { steps: 4 });
     const head = (await group.locator('[data-project-group-head]').boundingBox())!;
-    const at = { x: head.x + head.width / 2, y: head.y + head.height / 2 };
+    // the LOWER half of the heading joins; the upper half is "just above the group"
+    const at = { x: head.x + head.width / 2, y: head.y + head.height * 0.8 };
     await w.mouse.move(at.x, at.y, { steps: 12 });
     await w.mouse.move(at.x + 1, at.y);
     await w.mouse.up();
