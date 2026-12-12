@@ -79,6 +79,9 @@ async function stackedShort(a: LaunchedApp, zoom = 1): Promise<string> {
     const gs = Array.from(document.querySelectorAll<HTMLElement>('.dv-groupview')).filter((g) => g.offsetParent);
     gs.sort((p, q) => p.getBoundingClientRect().top - q.getBoundingClientRect().top);
     const g = gs[gs.length - 1];
+    // tagged, so the lower card's prompt box can be found before anything is
+    // docked above it (#1777)
+    g.setAttribute('data-test-lower-pane', '');
     const cards = g.querySelectorAll('.dv-tab');
     return { tabs: cards.length, text: g.querySelector('.dv-tab')?.textContent ?? '' };
   });
@@ -143,6 +146,30 @@ async function answerable(el: Locator, pane: Box): Promise<string | null> {
 /** whatever has focus right now */
 const focused = (w: Page) => w.locator(':focus');
 
+/** the LOWER card's prompt box (its root, which says whether it is folded) — #1777 */
+const lowerComposer = (w: Page) => w.locator('[data-test-lower-pane] [data-composer-folded]');
+const lowerBox = (w: Page) => lowerComposer(w).locator('textarea');
+const heightOf = (el: Locator) => el.evaluate((n) => n.getBoundingClientRect().height);
+
+/**
+ * Send a line FROM the lower card's prompt box, the way the owner does: click,
+ * type, Enter (#1777 review). Focus stays in the box after a send, which is
+ * exactly the case a focus-based fold missed. Returns the box's height and its
+ * options row's, unfolded with one line in it, as this runner laid them out.
+ */
+async function sendFromBox(w: Page, text: string): Promise<{ full: number; options: number }> {
+  await lowerBox(w).click();
+  await lowerBox(w).fill(text);
+  await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'false');
+  const sizes = {
+    full: await heightOf(lowerComposer(w)),
+    options: await heightOf(lowerComposer(w).getByTestId('composer-options')),
+  };
+  await w.keyboard.press('Enter');
+  await expect(lowerBox(w)).toHaveValue('');
+  return sizes;
+}
+
 test.describe('a question in a short docked pane (#1751)', () => {
   let a: LaunchedApp;
   test.afterEach(async () => a?.cleanup());
@@ -158,12 +185,27 @@ test.describe('a question in a short docked pane (#1751)', () => {
       await expect(w.getByPlaceholder(/^Message .+…$/).first()).toBeVisible({ timeout: 25_000 });
       const lower = await stackedShort(a, zoom);
       const send = await preparedStreamPrompt(a, lower);
+      const DRAFT = 'a half-written prompt that must survive the question';
 
       // ── A TABBED QUESTION (two questions, one of them four options + Other) ──
-      await send('!ask');
+      // asked for from the lower card's own box (#1777: the box keeps focus)
+      const fullBox = await sendFromBox(w, '!ask');
       await expect(panel(w)).toBeVisible({ timeout: 30_000 });
       const pane = await paneOf(panel(w));
       expect(pane.lower, 'the question should be in the LOWER pane').toBe(true);
+
+      // #1777: THE PROMPT BOX HAS FOLDED FOR IT, focus still in it. One line,
+      // the options row hidden. Its height is compared with its OWN unfolded
+      // height on this runner, never with a number: it gave up at least the
+      // whole options row.
+      await expect(lowerBox(w)).toBeFocused();
+      await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'true');
+      await expect(lowerComposer(w).getByTestId('composer-options')).toBeHidden();
+      const foldedBox = await heightOf(lowerComposer(w));
+      expect(
+        foldedBox,
+        `folded ${foldedBox}px against ${fullBox.full}px unfolded, options row ${fullBox.options}px`
+      ).toBeLessThanOrEqual(fullBox.full - fullBox.options);
 
       // THE CLAIM: every button the session is waiting on is inside the pane and
       // is what a click there would hit — the moment the question arrives,
@@ -208,9 +250,22 @@ test.describe('a question in a short docked pane (#1751)', () => {
       // and Tab carries on to the buttons (Next question is dead here: the only
       // unanswered question is the one on screen, so Tab passes over it)
       await expect(w.getByTestId('question-submit')).toBeFocused();
+      // nothing in the walk woke the folded box: it is outside the panel
+      await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'true');
+
+      // #1777: THE FOLDED BOX IS ONE CLICK AWAY. Clicking it opens it out —
+      // options row and all — and the user can write; going back to the
+      // question folds it again with every word kept.
+      await lowerBox(w).click();
+      await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'false');
+      await expect(lowerComposer(w).getByTestId('composer-options')).toBeVisible();
+      await w.keyboard.type(DRAFT);
+      await expect(lowerBox(w)).toHaveValue(DRAFT);
 
       // answering works where it stands
       await option(w, 1, 'Rust').focus();
+      await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'true');
+      await expect(lowerBox(w)).toHaveValue(DRAFT);
       await w.keyboard.press(' ');
       await expect(option(w, 1, 'Rust')).toHaveAttribute('aria-checked', 'true');
       expect(await answerable(w.getByTestId('question-submit'), pane)).toBeNull();
@@ -219,12 +274,20 @@ test.describe('a question in a short docked pane (#1751)', () => {
         w.getByText('ANSWERS: Which colour do you prefer?=Red | Which of these languages do you use?=Rust')
       ).toBeAttached({ timeout: 30_000 });
       await expect(panel(w)).toHaveCount(0);
+      // #1777: answered, the box comes back by itself, with every word typed
+      await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'false');
+      await expect(lowerComposer(w).getByTestId('composer-options')).toBeVisible();
+      await expect(lowerBox(w)).toHaveValue(DRAFT);
 
       // ── ONE QUESTION (no tab strip) — the common call ──
       await send('!ask1');
       await expect(panel(w)).toBeVisible({ timeout: 30_000 });
       const pane1 = await paneOf(panel(w));
       expect(pane1.lower).toBe(true);
+      // asked for from elsewhere (the IPC route), with a draft in the box: it
+      // folds all the same, and the draft is still there
+      await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'true');
+      await expect(lowerBox(w)).toHaveValue(DRAFT);
       for (const id of ['question-submit', 'question-dismiss']) {
         expect(await answerable(w.getByTestId(id), pane1)).toBeNull();
       }
@@ -252,6 +315,9 @@ test.describe('a question in a short docked pane (#1751)', () => {
     await expect(bar).toBeVisible({ timeout: 25_000 });
     const pane = await paneOf(bar);
     expect(pane.lower, 'the approval should be in the LOWER pane').toBe(true);
+    // #1777: a permission folds the prompt box the same way a question does
+    await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'true');
+    await expect(lowerComposer(w).getByTestId('composer-options')).toBeHidden();
 
     // With only the diff in it, the bar's body is what gives (#972's work, and
     // already true before #1751 — this half is the regression guard).
@@ -276,5 +342,38 @@ test.describe('a question in a short docked pane (#1751)', () => {
     // and the answer works from there, field still open
     await allow.click();
     await expect(bar).toHaveCount(0, { timeout: 15_000 });
+    await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'false');
+  });
+
+  // #1777's other half: in a pane of normal height NOTHING changes. The same
+  // window, one session, no stacking — and the question that folded the box in
+  // the stacked layout leaves it exactly as it was.
+  test('in a pane of normal height the prompt box does not fold (#1777)', async () => {
+    test.setTimeout(120_000);
+    a = await launchApp({ seedFolder: tempProjectFolder(), env: DIRECT });
+    const w = a.window;
+    await expect(w.getByPlaceholder(/^Message .+…$/).first()).toBeVisible({ timeout: 25_000 });
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1024, 700);
+    });
+    const cards = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{ title: string }>;
+    const send = await preparedStreamPrompt(a, cards[0].title);
+    const composer = w.locator('[data-composer-folded]');
+    await expect(composer).toHaveCount(1);
+    const before = await heightOf(composer);
+
+    await send('!ask');
+    await expect(panel(w)).toBeVisible({ timeout: 30_000 });
+    // THE PRECONDITION, read: this pane is taller than the stacked one by a
+    // wide margin, so a fold here would be a fold in a normal pane
+    const pane = await paneOf(panel(w));
+    expect(pane.height, 'a single pane in a 700px window').toBeGreaterThan(400);
+    await expect(composer).toHaveAttribute('data-composer-folded', 'false');
+    await expect(composer.getByTestId('composer-options')).toBeVisible();
+    // and it gave up nothing (a Stop button joining its row is the only change
+    // a waiting question makes there, and that does not make it shorter)
+    expect(await heightOf(composer)).toBeGreaterThanOrEqual(before);
   });
 });

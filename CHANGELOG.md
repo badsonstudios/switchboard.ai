@@ -163,6 +163,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   to it from its own chip instead. `Ctrl+Shift+P` → *new sessions start in*
   goes straight to it.
 
+### Changed
+
+- **In a short pane, the prompt box makes room for a waiting question.** With
+  sessions stacked so a pane is short, a question or a permission request used
+  to share the little room there was with the full prompt box, and showed about
+  one answer at a time. Now, while it waits, the prompt box folds down to one
+  line (its row of buttons below the box is hidden) and the question gets the
+  space. Your half-written prompt is kept: click the box, or Tab into it, and it
+  opens back out with everything you typed; it folds again when you go back to
+  the question, and opens by itself once the question is answered. In a pane
+  of normal height nothing changes.
+
 ### Fixed
 
 - **The file-drop hint and a waiting message from another session now show their

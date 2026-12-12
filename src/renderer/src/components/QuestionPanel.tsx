@@ -218,8 +218,13 @@ const PANEL_TINT = 'color-mix(in srgb, var(--status-needs-input) 8%, var(--panel
  * question has no strip and no sentence, so tight changes nothing there. And
  * at 180 with the strip still pinned the band is over 100px, so the switch
  * happens well before the band runs out.
+ *
+ * Exported since #1777: the prompt box folds while an answer is docked in a
+ * pane that would leave the panel (or a permission bar) less room than this
+ * with the box at full height (`lib/composer-fold.ts`). The same number, so
+ * "a short pane" means one thing.
  */
-const TIGHT_PX = 180;
+export const TIGHT_PX = 180;
 
 /**
  * The least the panel is squeezed to (#1751): the button row plus about one
@@ -489,6 +494,8 @@ export function QuestionPanel({
       ref={panelRef}
       data-testid="question-panel"
       data-question-tight={tight}
+      // an answer docked above the prompt box (#1777, `DOCKED_ANSWER_ATTR`)
+      data-docked-answer=""
       role="group"
       aria-label={t('question.title')}
       style={{

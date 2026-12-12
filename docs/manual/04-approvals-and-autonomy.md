@@ -272,7 +272,16 @@ click.
   actually want".
 
 **In a short pane — for example two sessions stacked one above the other — the
-buttons stay put.** The conversation above the panel gives up its room first.
+buttons stay put.** The conversation above the panel gives up its room first,
+and then the prompt box below it does: while the question waits, the prompt box
+folds down to a single line, with the row of buttons under it (the mode, the
+model, **Clear** and the rest) hidden, so the question gets that space too.
+Nothing you had typed is lost. Click the box, or **Tab** into it, and it opens
+back out with your words still in it; go back to the question and it folds
+again; once the question is answered it opens back out by itself. A permission
+request in a short pane folds it the same way. In a pane of normal height the
+prompt box never folds.
+
 If the question still doesn't fit, the panel scrolls: the answers move, but the
 buttons stay fixed along the bottom of the panel (and the tabs along the top),
 so you can always see **Send answer** and **Don't answer** without moving or
