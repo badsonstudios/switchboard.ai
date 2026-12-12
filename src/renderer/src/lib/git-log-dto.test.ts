@@ -22,7 +22,7 @@ function commit(over: Partial<GitCommitDto> = {}): GitCommitDto {
     displayId: 'b2723f66',
     subject: 'docs: a subject',
     message: 'docs: a subject\n\nwith a body',
-    author: 'danheinz',
+    author: 'devuser',
     authorEmail: 'dan@example.com',
     timestamp: 1_790_000_000,
     committedTimestamp: 1_790_000_000,
@@ -95,7 +95,7 @@ describe('commitMatches', () => {
   });
 
   it('matches the author', () => {
-    expect(commitMatches(commit({ author: 'Dan Heinz' }), 'heinz')).toBe(true);
+    expect(commitMatches(commit({ author: 'Dana Hale' }), 'hale')).toBe(true);
   });
 
   it('⚠️ matches a sha on a PREFIX, because that is how a human has one', () => {

@@ -13450,7 +13450,7 @@
 > The "probably a separate issue" note checks out — **5 collisions in
 > `~/.claude.json` on this machine**, including our own repo:
 > `c:/Projects/Switchboard.ai` **and** `C:/Projects/Switchboard.ai` as two
-> independent entries (also `C:/users/dheinz` vs `C:/Users/dheinz`, Moodathon,
+> independent entries (also `C:/users/user` vs `C:/Users/user`, Moodathon,
 > ClaudeMon, BrainHarbor). 15 was wrong; the phenomenon was not.
 >
 > **Our READ side is already safe** — `config.ts:168` folds case on win32 and

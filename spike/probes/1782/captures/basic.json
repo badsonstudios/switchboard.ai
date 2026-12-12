@@ -1,6 +1,6 @@
 {
   "mode": "basic",
-  "cli": "C:\\Users\\dheinz\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+  "cli": "C:\\Users\\user\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
   "name": "sb-probe-1782",
   "startedAt": "2026-12-10T22:43:59.098Z",
   "processes": [

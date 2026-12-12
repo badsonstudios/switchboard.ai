@@ -48,7 +48,7 @@ function commit(over: Partial<GitCommitDto> = {}): GitCommitDto {
     parentIds: ['b'.repeat(40)],
     subject: 'a subject',
     message: 'a subject\n\nand a body',
-    author: 'danheinz',
+    author: 'devuser',
     authorEmail: 'dan@example.com',
     timestamp: 1_790_000_000,
     committedTimestamp: 1_790_000_000,

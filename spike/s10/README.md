@@ -12,7 +12,7 @@ node probe-c-slash.cjs        # do slash commands work, and what does system:ini
 ```
 
 Override the CLI with `SB_CLAUDE`, e.g.
-`SB_CLAUDE="C:\\Users\\dheinz\\AppData\\Roaming\\npm\\claude.cmd"`.
+`SB_CLAUDE="C:\\Users\\user\\AppData\\Roaming\\npm\\claude.cmd"`.
 
 Each probe makes its own trusted temp folder under `%TEMP%`. Unlike S-09's
 `run-interactive.cjs`, none of them touch `~/.claude.json` — stream-json mode

@@ -1,6 +1,6 @@
 {
   "mode": "approval",
-  "cli": "C:\\Users\\dheinz\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+  "cli": "C:\\Users\\user\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
   "cliVersion": "2.1.288",
   "model": "claude-haiku-4-5-20251001",
   "startedAt": "2026-10-18T03:45:30.771Z",
@@ -31,7 +31,7 @@
       "msg": {
         "type": "system",
         "subtype": "init",
-        "cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-oXCGnL",
+        "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-oXCGnL",
         "session_id": "1523040f-d6b8-4dc7-9556-f9b588890c80",
         "tools": [
           "Task",
@@ -249,7 +249,7 @@
         "product_feedback_disabled": false,
         "uuid": "b002f890-94e1-4f16-be8d-010a317b211d",
         "memory_paths": {
-          "auto": "C:\\Users\\dheinz\\.claude\\projects\\C--Users-dheinz-AppData-Local-Temp-sb1268-oXCGnL\\memory\\"
+          "auto": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-sb1268-oXCGnL\\memory\\"
         },
         "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-90c7f325654e529ac22e2d29121ee1c5",
         "fast_mode_state": "off",
@@ -383,7 +383,7 @@
               "id": "toolu_01XLcWioYacvoRuxBGtLzMvw",
               "name": "Write",
               "input": {
-                "file_path": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
+                "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
                 "content": "hello"
               },
               "caller": {
@@ -419,7 +419,7 @@
         "request_id": "req_011Cg91qJnY5k7RLZKcHfgaS",
         "wire_tool_inputs": {
           "toolu_01XLcWioYacvoRuxBGtLzMvw": {
-            "file_path": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
+            "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
             "content": "hello"
           }
         }
@@ -437,7 +437,7 @@
           "tool_name": "Write",
           "display_name": "Write",
           "input": {
-            "file_path": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
+            "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
             "content": "hello"
           },
           "description": "probe.txt",
@@ -631,7 +631,7 @@
             "tool_name": "Write",
             "tool_use_id": "toolu_01XLcWioYacvoRuxBGtLzMvw",
             "tool_input": {
-              "file_path": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
+              "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
               "content": "hello"
             }
           }
@@ -688,7 +688,7 @@
           "response": {
             "behavior": "allow",
             "updatedInput": {
-              "file_path": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
+              "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
               "content": "hello"
             }
           }
@@ -721,7 +721,7 @@
       "msg": {
         "type": "system",
         "subtype": "init",
-        "cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-oXCGnL",
+        "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-oXCGnL",
         "session_id": "1523040f-d6b8-4dc7-9556-f9b588890c80",
         "tools": [
           "Task",
@@ -947,7 +947,7 @@
         "product_feedback_disabled": false,
         "uuid": "2c080267-7fdf-4e72-a172-6672d7a168e4",
         "memory_paths": {
-          "auto": "C:\\Users\\dheinz\\.claude\\projects\\C--Users-dheinz-AppData-Local-Temp-sb1268-oXCGnL\\memory\\"
+          "auto": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-sb1268-oXCGnL\\memory\\"
         },
         "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-90c7f325654e529ac22e2d29121ee1c5",
         "fast_mode_state": "off",
@@ -1227,7 +1227,7 @@
       "tool_name": "Write",
       "display_name": "Write",
       "input": {
-        "file_path": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
+        "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
         "content": "hello"
       },
       "description": "probe.txt",
@@ -1247,7 +1247,7 @@
     "response": {
       "behavior": "allow",
       "updatedInput": {
-        "file_path": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
+        "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-oXCGnL\\probe.txt",
         "content": "hello"
       }
     }

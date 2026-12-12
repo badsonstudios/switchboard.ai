@@ -6,7 +6,7 @@
   deep-research passes (2026-07-18): feature mining (IDE/WM patterns), hostile
   critique (risk register), and AI-tools follow-up. New: §5.28 checkpoints,
   §5.29 security; amendments marked "research v2".
-- Owner: dheinz
+- Owner: user
 - This doc is the working design record. Edit freely; keep decisions and their reasoning.
 - **Governance: every feature here must pass the litmus test in [PHILOSOPHY.md](PHILOSOPHY.md).**
 

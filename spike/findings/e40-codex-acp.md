@@ -298,7 +298,7 @@ was NOT MEASURED (the app-server protocol types have no such key).
 would reject them.
 
 - `initialize {clientInfo, capabilities:{experimentalApi:true}}` →
-  `{userAgent, codexHome:"C:\\Users\\dheinz\\.codex", platformFamily, platformOs}`, then the client sends `initialized`.
+  `{userAgent, codexHome:"C:\\Users\\user\\.codex", platformFamily, platformOs}`, then the client sends `initialized`.
 - `account/read` → `{"account":{"type":"chatgpt","email":"<redacted>","planType":"team"},"requiresOpenaiAuth":true,…}`.
 - **`account/rateLimits/read` — no model turn — returns the limits structured:**
 
@@ -420,7 +420,7 @@ Measured (`a-spawn-shapes.jsonl`): `execSpec("C:\\Program Files\\nodejs\\npx.cmd
 → `'"C:\Program' is not recognized as an internal or external command`. The
 caret before each quote of the command token makes cmd.exe treat it as a
 literal character, so the token splits at the space. It does not bite the
-owner today because `claude.cmd` is under `C:\Users\dheinz\AppData\Roaming\npm`
+owner today because `claude.cmd` is under `C:\Users\user\AppData\Roaming\npm`
 (no space). It would bite a Windows user whose profile path has a space, on
 every `execSpec` caller (`mcp/cli.ts`, `mcp/health.ts`,
 `bus/mcp-attach-check.ts`, `providers/claude-oneshot.ts`).

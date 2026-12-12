@@ -15,7 +15,7 @@ const SUN_PATH_MAX = 104;
 
 /** A realistic macOS state dir — this is the path that motivated the digest. */
 const MAC_STATE_DIR =
-  '/Users/danheinz/Library/Application Support/switchboard.ai/sessions';
+  '/Users/devuser/Library/Application Support/switchboard.ai/sessions';
 /** `randomUUID()` is what `SessionManager` mints, so 36 characters is the real case. */
 const UUID = '9f8b1a2c-4d5e-4f60-8a71-b2c3d4e5f607';
 

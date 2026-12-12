@@ -1,6 +1,6 @@
 {
   "mode": "question",
-  "cli": "C:\\Users\\dheinz\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+  "cli": "C:\\Users\\user\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
   "cliVersion": "2.1.288",
   "model": "claude-haiku-4-5-20251001",
   "startedAt": "2026-10-18T03:46:01.629Z",
@@ -31,7 +31,7 @@
       "msg": {
         "type": "system",
         "subtype": "init",
-        "cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-rmB0cR",
+        "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-rmB0cR",
         "session_id": "0e4ec529-95d3-40d2-a12f-396d52085058",
         "tools": [
           "Task",
@@ -257,7 +257,7 @@
         "product_feedback_disabled": false,
         "uuid": "97883e7e-22cf-4898-b4a9-66a5f11887ea",
         "memory_paths": {
-          "auto": "C:\\Users\\dheinz\\.claude\\projects\\C--Users-dheinz-AppData-Local-Temp-sb1268-rmB0cR\\memory\\"
+          "auto": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-sb1268-rmB0cR\\memory\\"
         },
         "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-a4cfea93e1c16f18b916f48f0284f8dd",
         "fast_mode_state": "off",
@@ -820,7 +820,7 @@
       "msg": {
         "type": "system",
         "subtype": "init",
-        "cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1268-rmB0cR",
+        "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1268-rmB0cR",
         "session_id": "0e4ec529-95d3-40d2-a12f-396d52085058",
         "tools": [
           "Task",
@@ -1046,7 +1046,7 @@
         "product_feedback_disabled": false,
         "uuid": "c751c947-3f48-4d5c-8300-37f90bfcd63d",
         "memory_paths": {
-          "auto": "C:\\Users\\dheinz\\.claude\\projects\\C--Users-dheinz-AppData-Local-Temp-sb1268-rmB0cR\\memory\\"
+          "auto": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-sb1268-rmB0cR\\memory\\"
         },
         "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-a4cfea93e1c16f18b916f48f0284f8dd",
         "fast_mode_state": "off",

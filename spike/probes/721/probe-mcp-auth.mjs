@@ -25,7 +25,7 @@ import { spawn, execFileSync } from 'node:child_process';
 const cwd = process.argv[2] || process.cwd();
 const cli =
   process.env.CLAUDE_BIN ||
-  'C:/Users/dheinz/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
+  'C:/Users/user/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
 const NAME = 'sbprobe';
 
 const mcpCmd = (a) => {
