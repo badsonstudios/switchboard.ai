@@ -3,6 +3,22 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN of 2026-12-12: RUNNING (started 02:30 UTC). Dan is away until morning; the orchestrator picks the tickets. This block is the resume point
+>
+> **Dan (2026-12-11, evening):** *"Just pick whatever you want to work on next, whether it's multiple tickets or anything, and do it without me. Just keep working on them. When you run out of tickets, do some more. If you feel like you want to cut a release, there's enough in there, so cut a release, but then keep working. I'll catch up with you in the morning."* **Merge policy: merge on green CI for everything, user-facing included;** no mid-run hand-test lists (his words for this run: "same as every run"). **A release is allowed at the orchestrator's judgment**, then the run carries on. `needs-discussion` tickets (#1821 included), on-hold and Dan-gated ones are not dispatched. **Usage guard:** if it stops a call, stop and ask him; no earlier "keep going" carries over.
+>
+> **How workers are started (his rule for this run):** the installed app is 0.8.149, whose `start_session` has no `model` or `effort` argument (checked: its description names neither). So a ticket on the table's `opus` / `high` row is a **real switchboard session** started without them (a bare `claude` on this machine answers `claude-opus-5-5`; the default effort was not measured and is taken as matching), and a `sonnet` / `medium` ticket is an **Agent-tool worker**. This is the first real use of `start_session`; if it misbehaves the rest of the run falls back to Agent-tool workers and the write-up goes at the top of this block.
+>
+> **The queue, in order:** #1770 · #1787 · #1789 · #1773 · #1780 · #1777 · #1804 · #1784. **Not taken:** #1801 (open questions in the ticket) · #1618 and #693 (spend real prompts; Dan-gated) · #1764, #1664, #1218 (wait on Dan) · #1116, #1013, #716 (spike and umbrellas; later if the queue runs dry). **Tracks:** no two of the eight share a subsystem (worktree jobs · History · style tokens · Events and queue · Changes · question panel · Settings · one flaky spec), so any three run together.
+>
+> **Wave 1 (issue → worktree → branch → how):** #1770 → `orch-1` → `feature/1770-finish-through-worktree-queue` → real session · #1787 → `orch-2` → `feature/1787-history-pin-across-folders` → real session · #1789 → `orch-3` → `feature/1789-undefined-style-tokens` → Agent tool, `sonnet` / `medium`. Handoffs: `C:\Projects\Switchboard.ai\.claude\work_files\orchestrator\<issue>.md`; the issue texts as dispatched are beside them as `<issue>-issue.md`. Pool worktrees `orch-1..3` and `orch-docs` were created fresh for this run.
+>
+> **Decisions the orchestrator made, for Dan to flip:** #1789's "design call" is answered "use the token each theme already has for the nearest neighbour; add no new colour".
+>
+> **Usage at dispatch (02:25 UTC):** no 5-hour window open (the reading has no `session` entry, taken as 0%); weekly **47%**, resets 2026-12-16 01:00 UTC. **The global guard asks at 52% weekly today (day 4), so this run has about five points before it stops and waits for Dan.** `usage.sh` exits 2 when the reading has no `session` entry, so the watcher is not running; readings are taken by hand at each dispatch.
+>
+> **Single-writer rule:** only the orchestrator writes this file; workers report through handoff files.
+
 > # ✅ DONE: the three tickets Dan named, one at a time, each its own PR: #1815, #1811, #1809 (2026-12-11). All merged, NOT released: he said he will ask for a release. Nothing is running
 >
 > **Dan (2026-12-11):** work #1815, #1811 and #1809 in that order with `/next-item`, merge each on green CI, one report at the end, and do not cut a release. If he reports a problem with `start_session` from his hand-test of 0.8.149, that jumps the queue.
