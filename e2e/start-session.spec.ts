@@ -225,6 +225,66 @@ test.describe('sessions started by sessions (#1800)', () => {
     await expect(w.getByTestId('composer-model')).toContainText('sonnet');
   });
 
+  // ── issue 1824: the permission mode a started session begins in ──
+  test('a started session begins in its starter’s mode: a looser one is refused, a stricter one is taken, and allow-all comes along', async () => {
+    test.setTimeout(150_000);
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'mode-repo');
+    const alpha = path.join(base, 'mode-wt-alpha');
+    const beta = path.join(base, 'mode-wt-beta');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '.');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/mode-a', alpha);
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/mode-b', beta);
+
+    a = await launchApp({
+      seedFolder: repo,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' },
+    });
+    const w = a.window;
+    await expect(row(w, 'mode-repo')).toBeVisible({ timeout: 25_000 });
+    const boss = await cardOf('mode-repo');
+    const grants = (liveId: string): Promise<{ allowAll: boolean }> =>
+      w.evaluate((id) => window.switchboard.sessions.standingGrants(id), liveId);
+
+    // the seeded session is in ask: a looser mode is refused, saying what it may ask for
+    const looser = await start(boss.liveId, { folder: alpha, prompt: 'x', mode: 'full-auto' });
+    expect(looser.ok).toBe(false);
+    expect(looser.reason).toContain('you are in ask mode');
+    expect(looser.reason).toContain('It can start in: plan, ask');
+    const unknown = await start(boss.liveId, { folder: alpha, prompt: 'x', mode: 'yolo' });
+    expect(unknown.ok).toBe(false);
+    expect(unknown.reason).toContain('is not a permission mode');
+    await expect(w.locator('nav .rail-row')).toHaveCount(1);
+
+    // ── a stricter one is taken, and its own card shows it ──
+    const strict = await start(boss.liveId, { folder: alpha, prompt: 'plan the thing', name: 'T-plan', mode: 'plan' });
+    expect(strict.ok, strict.reason).toBe(true);
+    expect(strict.value?.mode).toBe('plan');
+    expect(strict.value?.allowAll).toBeUndefined();
+    const planRow = row(w, 'T-plan');
+    await expect(planRow).toBeVisible({ timeout: 25_000 });
+    const planned = await cardOf('T-plan');
+    await planRow.locator('[data-rail-title]').click();
+    await expect(planRow).toHaveAttribute('data-selected', 'true');
+    await expect(w.getByTestId('composer-autonomy')).toContainText('plan', { timeout: 20_000 });
+    expect((await grants(planned.liveId)).allowAll).toBe(false);
+
+    // ── the user's allow-all on the starter goes to a session it starts with no mode ──
+    await w.evaluate((id) => window.switchboard.sessions.allowAllSession(id), boss.liveId);
+    await expect.poll(async () => (await grants(boss.liveId)).allowAll).toBe(true);
+    const same = await start(boss.liveId, { folder: beta, prompt: 'do the thing', name: 'T-same' });
+    expect(same.ok, same.reason).toBe(true);
+    expect(same.value?.mode).toBe('ask');
+    expect(same.value?.allowAll).toBe(true);
+    await expect(row(w, 'T-same')).toBeVisible({ timeout: 25_000 });
+    const inherited = await cardOf('T-same');
+    await expect.poll(async () => (await grants(inherited.liveId)).allowAll, { timeout: 20_000 }).toBe(true);
+  });
+
   test('asked for a branch, switchboard builds the worktree and the session starts in it with its task', async () => {
     test.setTimeout(150_000);
     const base = tempProjectFolder();

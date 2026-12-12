@@ -2919,7 +2919,29 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // `prior` still wins, so a dispatched card that crashes and restarts keeps
       // the autonomy it was running at rather than being re-derived from a template
       // that may since have been edited.
-      const autonomy = prior?.autonomy ?? dispatch?.template.autonomy ?? wireAutonomy;
+      //
+      // A SESSION STARTED BY A SESSION (issue 1824) starts in the mode main
+      // decided for it: its starter's, or a stricter one the starter asked for.
+      // It beats what the renderer sent for the same reason a dispatch does (the
+      // window sends ask for every card that is not the user's own plain new
+      // session), and the same `peek` that will hand this card its task further
+      // down checks that the start really is this card's.
+      //
+      // Asked ONCE, here, and the answer is used again where the task goes in:
+      // one answer cannot disagree with itself. Guarded, because this now runs
+      // before the spawn and nothing about a started session may cost a card
+      // its start (fail-open): unreadable is "not a started session".
+      let started: ReturnType<NonNullable<typeof deps.startedSessions>['peek']>;
+      try {
+        started = deps.startedSessions?.peek(opts.startId, opts.folder, opts.cardId);
+      } catch (err) {
+        log.error('could not check whether a card is a started session; starting it as an ordinary one', {
+          cardId: opts.cardId,
+          error: errorText(err),
+        });
+        started = undefined;
+      }
+      const autonomy = prior?.autonomy ?? dispatch?.template.autonomy ?? started?.mode ?? wireAutonomy;
 
       // WHICH TRANSPORT THIS SPAWN ASKS FOR, most specific first:
       //
@@ -3565,10 +3587,16 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // and isolated so a failed write cannot cost the card its start. The
       // start is spent in `began` whether or not the prompt went in; when it
       // did not, the session that asked is told.
-      const started = deps.startedSessions?.peek(opts.startId, opts.folder, opts.cardId);
       if (started) {
         const liveId = record.id;
         const cardId = opts.cardId;
+        // The starter's allow-all (issue 1824), before the task goes in, and
+        // pushed to the window so the grant shows on the card, where the user
+        // can take it back like any other.
+        if (started.allowAll) {
+          streamPermissions?.setAllowAll(liveId);
+          pushGrants(liveId);
+        }
         /** the task, then the record of it; `problems` is what it would not run on */
         const hand = (problems: string[]): void => {
           let sent = false;

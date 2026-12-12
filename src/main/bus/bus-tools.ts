@@ -39,6 +39,7 @@ import {
   START_NAME_ARG,
   START_MODEL_ARG,
   START_EFFORT_ARG,
+  START_MODE_ARG,
   describeStartSettings,
   START_PROMPT_ARG,
   START_PROMPT_CAP,
@@ -347,7 +348,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'The prompt is the whole task: the new session knows nothing else, so say what to do, where, ' +
       'and what "done" means. Give "model" and "effort" when the work calls for something other than ' +
       "the user's defaults (a cheaper model for routine work, more effort for hard work); a name this " +
-      'install does not offer is refused, and the refusal lists the ones it does. The session reports back to you once, by itself, when it finishes, and ' +
+      'install does not offer is refused, and the refusal lists the ones it does. The new session starts in ' +
+      'YOUR permission mode; give "mode" only to start it in a stricter one. The session reports back to you once, by itself, when it finishes, and ' +
       'switchboard tells you if it ends without reporting. Do not poll it: when you have nothing ' +
       'else to do, end your turn and the report will arrive as your next prompt. Its approvals and ' +
       'questions go to the user, not to you. There is a limit on how many unreported sessions you ' +
@@ -394,6 +396,16 @@ export const TOOLS: readonly ToolDescriptor[] = [
           description:
             'How hard the model thinks, such as "low", "medium" or "high". Which levels exist depends on the ' +
             'model. Leave out for the default.',
+        },
+        [START_MODE_ARG]: {
+          type: 'string',
+          enum: ['plan', 'ask', 'auto-edit', 'full-auto'],
+          description:
+            'The permission mode the new session starts in. From strictest to loosest: "plan" (reads and plans, ' +
+            'changes nothing), "ask" (asks the user before each change), "auto-edit" (edits files without ' +
+            'asking), "full-auto" (runs everything without asking). Leave out to start it in the mode you are ' +
+            'in, with the user\'s allow-all if you have it. It can never have more permission than you: a ' +
+            'looser mode than yours is refused, and a stricter one starts without the user\'s allow-all.',
         },
       },
       required: [START_PROMPT_ARG],
@@ -838,21 +850,35 @@ export function renderStart(payload: unknown): string {
       ? ` You asked for ${asked}, but not all of that is in place: ${problems.join('; ')}.`
       : ` It is running on ${asked}.`;
   const willRunOn = asked ? ` It will run on ${asked}.` : '';
+  // The permission mode it starts in (issue 1824). Said every time it is
+  // known: an orchestrator that believes its worker can edit freely when it
+  // is asking the user about each change will wait on it for nothing.
+  const mode = typeof p.mode === 'string' ? flat(p.mode) : '';
+  const inMode = mode
+    ? p.allowAll === true
+      ? ` It is in ${mode} mode with the user's allow-all, as you are, so it does not stop for approvals.`
+      : mode === 'ask' || mode === 'plan'
+      ? ` It is in ${mode} mode, so it stops for the user's approval; if nobody is there, each of those waits.`
+      : ` It is in ${mode} mode.`
+    : '';
+  const willBeIn = mode
+    ? ` It will start in ${mode} mode${p.allowAll === true ? " with the user's allow-all, as you are" : ''}.`
+    : '';
   switch (p.state) {
     case 'started': {
       const s = asRecord(p.session);
       if (p.tasked === false) {
         return (
           `Opened "${name}" [id ${asText(s.id, '?')}] in ${folder}, but it would NOT take its task, so it is sitting ` +
-          `idle and will not report by itself.${runsOn} Send it the task with send_to_session.${count}`
+          `idle and will not report by itself.${runsOn}${inMode} Send it the task with send_to_session.${count}`
         );
       }
-      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${runsOn}${count}${wait}`;
+      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${runsOn}${inMode}${count}${wait}`;
     }
     case 'starting':
       return (
         `switchboard asked its window to open "${name}" in ${folder}, but the session had not started when ` +
-        `this answer was written. It normally starts within seconds; list_sessions will show it.${willRunOn}${count}` +
+        `this answer was written. It normally starts within seconds; list_sessions will show it.${willRunOn}${willBeIn}${count}` +
         ' Do not start it again.' +
         wait
       );
@@ -861,7 +887,7 @@ export function renderStart(payload: unknown): string {
         `switchboard is building a worktree for branch ${flat(p.branch)} at ${folder}. The session "${name}" is ` +
         'NOT running yet: it starts by itself, with your prompt, when the worktree is ready, which can take ' +
         'minutes if the project has a setup command. You will be told if the build fails.' +
-        `${willRunOn}${count} Do not start it again.${wait}`
+        `${willRunOn}${willBeIn}${count} Do not start it again.${wait}`
       );
     default:
       return 'switchboard could not tell whether the session was started. Check list_sessions before trying again.';

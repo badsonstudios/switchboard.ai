@@ -34,7 +34,7 @@ import crypto from 'crypto';
 import path from 'path';
 import { errorText } from '../../shared/error-text';
 import type { Logger } from '../log/logger';
-import type { SessionStatus, SessionSummary } from '../../shared/sessions';
+import { AUTONOMY_MODES, isAutonomyMode, type AutonomyMode, type SessionStatus, type SessionSummary } from '../../shared/sessions';
 import { pathKey, type NewWorktreeRequest, type ProjectBranches, type WorktreeJob } from '../../shared/projects';
 import {
   cleanSenderName,
@@ -73,6 +73,13 @@ export const START_WAIT_MS = 8_000;
 export const CLOSE_WAIT_MS = 8_000;
 /** A close whose removal never answered is forgotten after this. */
 export const CLOSE_LATE_TTL_MS = 10 * 60_000;
+/**
+ * How long a started session may wait on the user (a permission, a question)
+ * before its starter is told (issue 1824). Two minutes: long enough that a
+ * person at the desk has answered, short of the five at which an unanswered
+ * permission is declined.
+ */
+export const HELD_NOTICE_MS = 120_000;
 /** How long a finished turn may sit without a report before the starter is told. */
 export const IDLE_NOTICE_MS = 90_000;
 /** A start nobody picked up is forgotten after this. */
@@ -102,6 +109,10 @@ export interface PendingStart {
   at: number;
   /** the model and effort it was asked to run on (#1809), already checked */
   settings?: StartSettings;
+  /** the permission mode its card starts in (issue 1824), already capped at the starter's */
+  mode?: AutonomyMode;
+  /** the starter has the user's allow-all, and the new session takes it too (issue 1824) */
+  allowAll?: boolean;
   /** a card has taken it and is setting it up; no second card may */
   claimed?: boolean;
 }
@@ -232,11 +243,34 @@ export type StartReceipt =
       settings?: StartSettings;
       /** what it would not take, in plain words; absent when everything took */
       settingsProblems?: string[];
+      /** the permission mode it starts in (issue 1824); absent when the starter's could not be read */
+      mode?: AutonomyMode;
+      /** it has the starter's allow-all */
+      allowAll?: boolean;
     }
   /** the card was asked for and has not started yet */
-  | { state: 'starting'; name: string; folder: string; running: number; max: number; settings?: StartSettings }
+  | {
+      state: 'starting';
+      name: string;
+      folder: string;
+      running: number;
+      max: number;
+      settings?: StartSettings;
+      mode?: AutonomyMode;
+      allowAll?: boolean;
+    }
   /** a worktree is being built; the session starts when it is ready */
-  | { state: 'building'; name: string; folder: string; branch: string; running: number; max: number; settings?: StartSettings };
+  | {
+      state: 'building';
+      name: string;
+      folder: string;
+      branch: string;
+      running: number;
+      max: number;
+      settings?: StartSettings;
+      mode?: AutonomyMode;
+      allowAll?: boolean;
+    };
 
 /** What became of a `close_session` (#1844). */
 export interface CloseReceipt {
@@ -291,6 +325,28 @@ export interface StartedSessionsDeps {
    * asked for.
    */
   offers?(liveId: string): Promise<StartOffer[] | null>;
+  /**
+   * The permission mode the CALLER is in now (issue 1824): what it last said,
+   * else what its card was started at. Null when it cannot be read. Absent:
+   * a started session begins in ask, as it did before, and no mode can be
+   * asked for.
+   */
+  modeOf?(liveId: string): AutonomyMode | null;
+  /**
+   * Has the user given the CALLER "Allow all (this session)"? (issue 1824)
+   * A session started without a `mode` takes that grant too: it is part of
+   * what the user gave the starter, and the first real run stalled because
+   * the workers did not have it. Absent: never inherited.
+   */
+  allowAllOf?(liveId: string): boolean;
+  /**
+   * What a session is waiting on the user for, now (issue 1824): the tool
+   * the oldest held request is for, and whether it is a question (which
+   * waits for a person and is never declined). Null when nothing is held.
+   * Absent: starters are not told about a wait.
+   */
+  heldFor?(liveId: string): { tool: string; question: boolean; id?: string } | null;
+  heldNoticeMs?: number;
   push(change: StartedByChange): void;
   /** one spelling for a folder (Windows short names); identity when absent */
   spell?: (p: string) => string;
@@ -299,6 +355,28 @@ export interface StartedSessionsDeps {
   startWaitMs?: number;
   idleNoticeMs?: number;
   closeWaitMs?: number;
+}
+
+/** The modes from the one that grants least to the one that grants most. */
+const STRICTEST_FIRST: readonly AutonomyMode[] = ['plan', 'ask', 'auto-edit', 'full-auto'];
+
+/**
+ * How much a permission mode lets a session do without asking, least first
+ * (issue 1824). NOT `AUTONOMY_MODES`' order, which is the chip's cycle order
+ * and puts ask before plan: plan may change nothing at all, so it is the
+ * strictest. Used only to keep a started session at or below its starter.
+ */
+export function modeRank(mode: AutonomyMode): number {
+  switch (mode) {
+    case 'plan':
+      return 0;
+    case 'ask':
+      return 1;
+    case 'auto-edit':
+      return 2;
+    case 'full-auto':
+      return 3;
+  }
 }
 
 /** The subset the bus host calls. */
@@ -358,6 +436,12 @@ export class StartedSessions {
   /** worker cards whose starter has been told it sat idle */
   private readonly toldIdle = new Set<string>();
   private readonly idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** worker card → the timer for the wait it is in (issue 1824); one notice per wait */
+  private readonly heldTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** worker card -> the request its running timer was set for ('' = not known) */
+  private readonly heldWatching = new Map<string, string>();
+  /** worker card -> the request its starter was last told about */
+  private readonly heldTold = new Map<string, string>();
   /** jobs whose failed setup has been announced */
   private readonly toldSetup = new Set<string>();
   /** request id → a close the window has been asked for (#1844) */
@@ -422,6 +506,12 @@ export class StartedSessions {
     }
     if (args.base !== undefined && typeof args.base !== 'string') {
       return { ok: false, reason: 'the base must be text' };
+    }
+    {
+      const v = args.mode;
+      if (v !== undefined && v !== null && (typeof v !== 'string' || v.length > START_SETTING_MAX)) {
+        return { ok: false, reason: `the mode must be one of: ${AUTONOMY_MODES.join(', ')}` };
+      }
     }
     for (const arg of ['model', 'effort'] as const) {
       const v = args[arg];
@@ -504,7 +594,22 @@ export class StartedSessions {
     if (!wanted.ok) return wanted;
     const settings = wanted.value;
     if (settings) held.settings = settings;
-    const asked = settings ? { settings } : {};
+
+    // ── the permission mode: the starter's, or a stricter one it asked for (issue 1824) ──
+    const moded = this.modeFor(callerId, args);
+    if (!moded.ok) return moded;
+    const mode = moded.value.mode;
+    if (mode) held.mode = mode;
+    // The user's allow-all goes with the starter's own mode, never with a
+    // stricter one the starter picked: that is asking for exactly that mode.
+    // Naming its own mode is not picking one.
+    const allowAll = moded.value.own && this.allowAllNow(callerId);
+    if (allowAll) held.allowAll = true;
+    const asked = {
+      ...(settings ? { settings } : {}),
+      ...(mode ? { mode } : {}),
+      ...(allowAll ? { allowAll: true } : {}),
+    };
 
     // ── an existing worktree ──
     if (hasFolder) {
@@ -613,6 +718,110 @@ export class StartedSessions {
       },
     };
   }
+
+  /**
+   * The permission mode a started session begins in (issue 1824).
+   *
+   * THE STARTER'S OWN MODE, unless it asked for a stricter one. A worker that
+   * always began in ask, started by an orchestrator the user had put in
+   * full-auto and then left alone, waited five minutes on every prompt for
+   * somebody who was not there. So the worker inherits what the user already
+   * gave the session that started it.
+   *
+   * NEVER LOOSER THAN THE STARTER'S. `start_session` must not be a way for a
+   * session to hand out a permission the user did not give it. The order is
+   * `modeRank`: plan grants the least, then ask, auto-edit, full-auto.
+   *
+   * The starter's mode not readable (no `modeOf`, or it answered null): the
+   * worker begins in ask as it always did, and a mode that was asked for is
+   * refused, since it cannot be checked against anything.
+   */
+  private modeFor(
+    callerId: string,
+    args: Record<string, unknown>
+  ): QueryResult<{ mode?: AutonomyMode; own: boolean }> {
+    const raw = typeof args.mode === 'string' ? args.mode.trim().toLowerCase() : '';
+    if (raw && !isAutonomyMode(raw)) {
+      return {
+        ok: false,
+        reason: `"${cleanSenderName(raw)}" is not a permission mode. From strictest to loosest the modes are: ${STRICTEST_FIRST.join(', ')}`,
+      };
+    }
+    // not wired at all (a test, an older caller): no mode is decided here
+    if (!this.deps.modeOf) return { ok: true, value: { own: false } };
+    const starter = this.modeNow(callerId);
+    if (!starter) {
+      if (!raw) return { ok: true, value: { mode: 'ask', own: false } };
+      return {
+        ok: false,
+        reason:
+          'switchboard could not read which permission mode this session is in, so it cannot check the mode ' +
+          'you asked for. Leave "mode" out and the new session starts in ask',
+      };
+    }
+    if (!raw || raw === starter) return { ok: true, value: { mode: starter, own: true } };
+    const want = raw as AutonomyMode;
+    if (modeRank(want) > modeRank(starter)) {
+      const allowed = STRICTEST_FIRST.filter((m) => modeRank(m) <= modeRank(starter));
+      return {
+        ok: false,
+        reason:
+          `you are in ${starter} mode, and a session you start cannot have more permission than you do. ` +
+          `It can start in: ${allowed.join(', ')}. Leave "mode" out to start it in ${starter}`,
+      };
+    }
+    return { ok: true, value: { mode: want, own: false } };
+  }
+
+  /** The mode a session is in now; null when it cannot be read. Never throws. */
+  private modeNow(liveId: string): AutonomyMode | null {
+    try {
+      return this.deps.modeOf?.(liveId) ?? null;
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading a permission mode threw', { error: errorText(err) });
+      return null;
+    }
+  }
+
+  /** Whether a session holds the user's allow-all now. Never throws; unreadable is no. */
+  private allowAllNow(liveId: string): boolean {
+    try {
+      return this.deps.allowAllOf?.(liveId) === true;
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading an allow-all grant threw', { error: errorText(err) });
+      return false;
+    }
+  }
+
+  /**
+   * What a start may still have at the moment a card takes it (issue 1824).
+   *
+   * The mode and the allow-all were decided when the starter asked, and a
+   * card can take the start minutes later (a worktree build). In between the
+   * user may have taken allow-all back, or the starter may have moved to a
+   * stricter mode or gone. So both are checked again here, against the
+   * starter as it is NOW, and only ever tightened: the stricter of the two
+   * modes, allow-all only if the starter still holds it and the mode did not
+   * move. A starter that is gone leaves at most ask, with no allow-all.
+   */
+  private capped(p: PendingStart): PendingStart {
+    if (!p.mode) return p;
+    const starterLive = this.deps.liveIdFor(p.byCard);
+    const cap = (starterLive ? this.modeNow(starterLive) : null) ?? 'ask';
+    const mode = modeRank(p.mode) <= modeRank(cap) ? p.mode : cap;
+    const allowAll = p.allowAll === true && mode === p.mode && !!starterLive && this.allowAllNow(starterLive);
+    if (mode === p.mode && allowAll === (p.allowAll === true)) return p;
+    this.deps.log.info('a start was tightened: its starter has less permission now than when it asked', {
+      startId: p.startId,
+      asked: p.mode,
+      now: mode,
+    });
+    const next: PendingStart = { ...p, mode };
+    if (allowAll) next.allowAll = true;
+    else delete next.allowAll;
+    return next;
+  }
+
 
   /**
    * The model and effort a start asked for, checked against what the caller's
@@ -736,7 +945,7 @@ export class StartedSessions {
       this.deps.log.warn('a card that was already started asked for another start; ignored', { startId });
       return undefined;
     }
-    return p;
+    return this.capped(p);
   }
 
   /**
@@ -895,6 +1104,7 @@ export class StartedSessions {
       const kept = this.deps.store.setCardStartedBy(cardId, { ...link, reported: outcome });
       this.deps.push({ cardId, startedBy: kept });
       this.clearIdle(cardId);
+      this.clearHeld(cardId);
       const me = this.deps.resolve(callerId);
       const from = { id: callerId, name: me.ok && me.value.id === callerId ? cleanSenderName(me.value.name) : '(unknown session)' };
       const body = `Report from a session you started. Outcome: ${outcome.toUpperCase()}.\n\n${text}`;
@@ -1159,6 +1369,9 @@ export class StartedSessions {
       const link = this.deps.store.cardStartedBy(cardId);
       if (!link || link.reported) return;
       if (to === 'crashed') return this.ended(liveId);
+      // waiting on the user: the starter hears once if it lasts (issue 1824)
+      if (to === 'needs-permission' || to === 'needs-input') this.armHeld(cardId, liveId, link);
+      else this.clearHeld(cardId);
       // `done` settles to `idle` by itself after a minute; that is the same
       // quiet, not the end of it, and must not cancel the notice
       if (to === 'done' || to === 'idle') this.armIdle(cardId, liveId, link);
@@ -1179,6 +1392,7 @@ export class StartedSessions {
       if (!cardId) return;
       this.outbox.delete(cardId);
       this.clearIdle(cardId);
+      this.clearHeld(cardId);
       const link = this.deps.store.cardStartedBy(cardId);
       if (!link || link.reported || this.toldEnded.has(cardId)) return;
       this.toldEnded.add(cardId);
@@ -1220,6 +1434,74 @@ export class StartedSessions {
     this.idleTimers.set(cardId, timer);
   }
 
+  /**
+   * A started session began waiting on the user (issue 1824). If it is still
+   * waiting after `HELD_NOTICE_MS`, its starter is told ONCE for this wait:
+   * which tool, and what will happen. The starter cannot answer for the user;
+   * what it can do is stop counting on that worker and say so in its report.
+   * By design a starter is not woken for a wait the user answers promptly.
+   */
+  private armHeld(cardId: string, liveId: string, link: StartedBy): void {
+    if (!this.deps.heldFor || this.heldTimers.has(cardId)) return;
+    // WHICH request this timer is for. A session can stay "waiting" while one
+    // request is answered and the next arrives; timing the status alone would
+    // tell the starter about a request the user got seconds ago.
+    this.heldWatching.set(cardId, this.heldNow(liveId)?.id ?? '');
+    const timer = setTimeout(() => {
+      this.heldTimers.delete(cardId);
+      try {
+        const now = this.deps.store.cardStartedBy(cardId);
+        const s = this.deps.resolve(liveId);
+        if (!now || now.reported || !s.ok || s.value.id !== liveId || s.value.exited) return this.clearHeld(cardId);
+        if (s.value.status !== 'needs-permission' && s.value.status !== 'needs-input') return this.clearHeld(cardId);
+        const held = this.heldNow(liveId);
+        const id = held?.id ?? '';
+        // Still waiting, so keep watching: a later request in the same wait
+        // gets its own two minutes. (Re-arming records what is held now.)
+        const timed = this.heldWatching.get(cardId) ?? '';
+        this.armHeld(cardId, liveId, link);
+        // not the request that was timed, or one the starter already knows about
+        if (id !== timed || this.heldTold.get(cardId) === id) return;
+        this.heldTold.set(cardId, id);
+        const minutes = Math.max(1, Math.round((this.deps.heldNoticeMs ?? HELD_NOTICE_MS) / 60_000));
+        const waited = `${minutes} minute${minutes === 1 ? '' : 's'}`;
+        const what = !held
+          ? `has been waiting on the user for ${waited}`
+          : held.question
+            ? `asked the user a question ${waited} ago and nobody has answered. It waits until somebody does`
+            : `has been waiting ${waited} for the user to approve a ${cleanSenderName(held.tool)} call. If nobody answers, switchboard declines it a few minutes after it was asked and the session carries on without it`;
+        this.tell(
+          link.cardId,
+          `[switchboard: ${label(s.value)}, which you started, ${what}. You cannot answer for the user. ` +
+            'Do not wait on this session: carry on with your other work, and say in your own report that it ' +
+            'was held up. You will not be told about this wait again.]'
+        );
+      } catch (err) {
+        this.deps.log.warn('started-sessions: the waiting check threw', { cardId, error: errorText(err) });
+      }
+    }, this.deps.heldNoticeMs ?? HELD_NOTICE_MS);
+    timer.unref?.();
+    this.heldTimers.set(cardId, timer);
+  }
+
+  /** What a session is holding for the user now. Never throws; unreadable is "not known". */
+  private heldNow(liveId: string): { tool: string; question: boolean; id?: string } | null {
+    try {
+      return this.deps.heldFor?.(liveId) ?? null;
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading a held request threw', { error: errorText(err) });
+      return null;
+    }
+  }
+
+  private clearHeld(cardId: string): void {
+    const t = this.heldTimers.get(cardId);
+    if (t) clearTimeout(t);
+    this.heldTimers.delete(cardId);
+    this.heldWatching.delete(cardId);
+    this.heldTold.delete(cardId);
+  }
+
   private clearIdle(cardId: string): void {
     const t = this.idleTimers.get(cardId);
     if (t) clearTimeout(t);
@@ -1232,6 +1514,10 @@ export class StartedSessions {
     this.stopped = true;
     for (const t of this.idleTimers.values()) clearTimeout(t);
     this.idleTimers.clear();
+    for (const t of this.heldTimers.values()) clearTimeout(t);
+    this.heldTimers.clear();
+    this.heldWatching.clear();
+    this.heldTold.clear();
     for (const settle of [...this.waiting.values()]) settle(null);
     for (const c of [...this.closing.values()]) c.settle?.(null);
     this.closing.clear();

@@ -22,6 +22,8 @@ export const START_NAME_ARG = 'name';
 export const START_PROMPT_ARG = 'prompt';
 export const START_MODEL_ARG = 'model';
 export const START_EFFORT_ARG = 'effort';
+/** the permission mode a started session begins in (issue 1824) */
+export const START_MODE_ARG = 'mode';
 /** A model or effort name, at most: longer is not a name. */
 export const START_SETTING_MAX = 80;
 export const REPORT_OUTCOME_ARG = 'outcome';
