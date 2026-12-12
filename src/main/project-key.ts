@@ -178,8 +178,8 @@ function resolvePath(p: string): string | null {
  * definition". **That is false, and it was measured false on the machine this
  * was written on** (2026-08-30):
  *
- *     //wsl.localhost/Ubuntu-24.04/home/dheinz/sbcase-Foo  ─┐ created BOTH,
- *     //wsl.localhost/Ubuntu-24.04/home/dheinz/sbcase-foo  ─┘ realpath differs
+ *     //wsl.localhost/Ubuntu-24.04/home/user/sbcase-Foo  ─┐ created BOTH,
+ *     //wsl.localhost/Ubuntu-24.04/home/user/sbcase-foo  ─┘ realpath differs
  *
  * A UNC path is a win32 path served by a possibly case-SENSITIVE backend — a
  * WSL share, Samba, NFS, or an NTFS directory flagged with

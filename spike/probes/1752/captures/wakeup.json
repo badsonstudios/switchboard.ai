@@ -1,6 +1,6 @@
 {
   "mode": "wakeup",
-  "cli": "C:\\Users\\dheinz\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+  "cli": "C:\\Users\\user\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
   "cliVersion": "2.1.337",
   "model": "claude-haiku-5-5",
   "startedAt": "2026-12-10T12:58:04.865Z",
@@ -29,7 +29,7 @@
       "msg": {
         "type": "system",
         "subtype": "init",
-        "cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-x1FS19",
+        "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1752-x1FS19",
         "session_id": "b689a5dc-3696-4770-bc59-62c82182c514",
         "tools": [
           "Task",
@@ -292,16 +292,16 @@
         "uuid": "ba0b235c-fdd9-4f28-b4bc-7624944e187c",
         "sandbox_enabled": false,
         "memory_paths": {
-          "auto": "C:\\Users\\dheinz\\.claude\\projects\\C--Users-dheinz-AppData-Local-Temp-sb1752-x1FS19\\memory\\"
+          "auto": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-sb1752-x1FS19\\memory\\"
         },
-        "original_cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-x1FS19",
+        "original_cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1752-x1FS19",
         "additional_directories": [
           "C:\\tmp",
           "C:\\Projects\\Switchboard.ai",
           "C:\\Projects\\PropaneMon",
           "C:\\Projects\\BrainHarbor",
           "C:\\Projects\\ClaudeMon",
-          "C:\\Users\\dheinz\\.claude\\projects\\c--Projects-ClaudeMon\\memory"
+          "C:\\Users\\user\\.claude\\projects\\c--Projects-ClaudeMon\\memory"
         ],
         "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-c41b2db66f16718199bdd916b6ae527a",
         "fast_mode_state": "off",
@@ -750,7 +750,7 @@
       "msg": {
         "type": "system",
         "subtype": "init",
-        "cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-x1FS19",
+        "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1752-x1FS19",
         "session_id": "b689a5dc-3696-4770-bc59-62c82182c514",
         "tools": [
           "Task",
@@ -1082,16 +1082,16 @@
         "uuid": "97d3687e-6083-4911-8e30-b3c9ead55d05",
         "sandbox_enabled": false,
         "memory_paths": {
-          "auto": "C:\\Users\\dheinz\\.claude\\projects\\C--Users-dheinz-AppData-Local-Temp-sb1752-x1FS19\\memory\\"
+          "auto": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-sb1752-x1FS19\\memory\\"
         },
-        "original_cwd": "C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb1752-x1FS19",
+        "original_cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\sb1752-x1FS19",
         "additional_directories": [
           "C:\\tmp",
           "C:\\Projects\\Switchboard.ai",
           "C:\\Projects\\PropaneMon",
           "C:\\Projects\\BrainHarbor",
           "C:\\Projects\\ClaudeMon",
-          "C:\\Users\\dheinz\\.claude\\projects\\c--Projects-ClaudeMon\\memory"
+          "C:\\Users\\user\\.claude\\projects\\c--Projects-ClaudeMon\\memory"
         ],
         "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-c41b2db66f16718199bdd916b6ae527a",
         "fast_mode_state": "off",

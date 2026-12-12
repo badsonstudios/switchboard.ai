@@ -69,7 +69,7 @@ deny-writes story cheap: refusing loses nothing.
 **succeeded**, to:
 
 ```
-C:\Users\dheinz\.claude\plans\you-are-reviewing-a-zippy-pizza.md
+C:\Users\user\.claude\plans\you-are-reviewing-a-zippy-pizza.md
 ```
 
 The CLI redirects a plan-mode write into **its own plans directory under the

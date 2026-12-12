@@ -12,7 +12,7 @@ import { spawn } from 'node:child_process';
 
 const cwd = process.argv[2] || process.cwd();
 const cli =
-  'C:/Users/dheinz/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
+  'C:/Users/user/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
 const args = [
   '--output-format', 'stream-json', '--verbose',
   '--input-format', 'stream-json',

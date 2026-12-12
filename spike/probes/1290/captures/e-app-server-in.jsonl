@@ -1,11 +1,11 @@
-{"t":1,"dir":"note","text":"spawn","extra":{"file":"cmd.exe","argv":["/c","C:\\Users\\dheinz\\AppData\\Roaming\\npm\\codex.cmd","app-server"],"cwd":"C:\\Users\\dheinz\\AppData\\Local\\Temp\\sb-1290-probe-cwd-H5rgPv","envOverrides":{}}}
+{"t":1,"dir":"note","text":"spawn","extra":{"file":"cmd.exe","argv":["/c","C:\\Users\\user\\AppData\\Roaming\\npm\\codex.cmd","app-server"],"cwd":"C:\\Users\\user\\AppData\\Local\\Temp\\sb-1290-probe-cwd-H5rgPv","envOverrides":{}}}
 {"t":4,"dir":"out","frame":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"switchboard-probe-1290","version":"0.0.0","title":null},"capabilities":{"experimentalApi":true}}}}
 {"t":158,"dir":"note","text":"first-stdout","extra":{"t":158,"bytes":"{\"id\":1,\"result\":{\"userAgent\":\"switchboard-probe-1290/0.163.0 (Windows 10.0.26300; x86_64) xterm-256color (switchboard-p"}}
-{"t":159,"dir":"in","frame":{"id":1,"result":{"userAgent":"switchboard-probe-1290/0.163.0 (Windows 10.0.26300; x86_64) xterm-256color (switchboard-probe-1290; 0.0.0)","codexHome":"C:\\Users\\dheinz\\.codex","platformFamily":"windows","platformOs":"windows"}}}
+{"t":159,"dir":"in","frame":{"id":1,"result":{"userAgent":"switchboard-probe-1290/0.163.0 (Windows 10.0.26300; x86_64) xterm-256color (switchboard-probe-1290; 0.0.0)","codexHome":"C:\\Users\\user\\.codex","platformFamily":"windows","platformOs":"windows"}}}
 {"t":159,"dir":"note","text":"initialize ms","extra":{"ms":155}}
 {"t":160,"dir":"out","frame":{"jsonrpc":"2.0","method":"initialized"}}
 {"t":160,"dir":"out","frame":{"jsonrpc":"2.0","id":2,"method":"account/read","params":{"refreshToken":false}}}
-{"t":160,"dir":"in","frame":{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"DHEINZPC","installationId":"8a7aa374-e8a7-418c-ab5f-7889bcb2b700","environmentId":null},"emittedAtMs":1792181445192}}
+{"t":160,"dir":"in","frame":{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"DEVPC","installationId":"8a7aa374-e8a7-418c-ab5f-7889bcb2b700","environmentId":null},"emittedAtMs":1792181445192}}
 {"t":1574,"dir":"in","frame":{"method":"account/updated","params":{"authMode":"chatgpt","planType":"team"},"emittedAtMs":1792181446607}}
 {"t":1574,"dir":"in","frame":{"id":2,"result":{"account":{"type":"chatgpt","email":"<redacted-email>","planType":"team"},"requiresOpenaiAuth":true,"workspaceRouting":{"chatgptAccountId":"<redacted>","backendOrigin":"https://chatgpt.com","accountRoutingOverride":"NO_CONSTRAINT"}}}}
 {"t":1575,"dir":"note","text":"account/read ms","extra":{"ms":1415}}

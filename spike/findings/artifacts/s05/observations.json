@@ -1,6 +1,6 @@
 {
   "files": {
-    "C:\\Users\\dheinz\\.claude\\projects\\C--tmp-s05-project\\c7ec8e50-8af5-446f-af84-ab6013717b52.jsonl": {
+    "C:\\Users\\user\\.claude\\projects\\C--tmp-s05-project\\c7ec8e50-8af5-446f-af84-ab6013717b52.jsonl": {
       "rel": "C--tmp-s05-project\\c7ec8e50-8af5-446f-af84-ab6013717b52.jsonl",
       "inProjectSlug": true,
       "isSubagentFile": false,
@@ -41,7 +41,7 @@
         }
       ]
     },
-    "C:\\Users\\dheinz\\.claude\\projects\\C--tmp-s05-project\\c7ec8e50-8af5-446f-af84-ab6013717b52\\subagents\\agent-adcd9ed8bb3bcc514.jsonl": {
+    "C:\\Users\\user\\.claude\\projects\\C--tmp-s05-project\\c7ec8e50-8af5-446f-af84-ab6013717b52\\subagents\\agent-adcd9ed8bb3bcc514.jsonl": {
       "rel": "C--tmp-s05-project\\c7ec8e50-8af5-446f-af84-ab6013717b52\\subagents\\agent-adcd9ed8bb3bcc514.jsonl",
       "inProjectSlug": true,
       "isSubagentFile": true,

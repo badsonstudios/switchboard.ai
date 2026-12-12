@@ -116,7 +116,7 @@ cut** (`delivery.ts`), so an uncapped inject would fail at the click with a
 message about shortening text the user did not write.
 
 **6. Q2 CONFIRMED #948's PLANS-DIRECTORY FINDING FROM THE INSIDE.** Its final turn
-ends *"Write-up saved at `C:\Users\dheinz\.claude\plans\clean-room-handoff-from-
+ends *"Write-up saved at `C:\Users\user\.claude\plans\clean-room-handoff-from-
 sharded-quail.md`"* — the model telling the author, in the text that would be
 injected, about a file outside anything switchboard tracks. The probe removed it
 (one plan file, one of four transcripts' worth of litter). Nothing in v1 cleans

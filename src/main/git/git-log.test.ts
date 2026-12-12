@@ -49,8 +49,8 @@ function record(
   const f = fields;
   const head = [
     f.id,
-    f.author ?? 'dheinz',
-    f.email ?? 'dheinz@example.com',
+    f.author ?? 'user',
+    f.email ?? 'user@example.com',
     f.at ?? '1790943640',
     f.ct ?? '1790943640',
     f.parents ?? '',
@@ -72,7 +72,7 @@ describe('parseLog — the framing', () => {
       record(
         {
           id: SHA_A,
-          author: 'Dan Heinz',
+          author: 'Dana Hale',
           email: 'dan@example.com',
           at: '1790943640',
           ct: '1790943641',
@@ -89,7 +89,7 @@ describe('parseLog — the framing', () => {
       displayId: 'b2723f66',
       subject: 'docs: the subject line',
       message: 'docs: the subject line',
-      author: 'Dan Heinz',
+      author: 'Dana Hale',
       authorEmail: 'dan@example.com',
       timestamp: 1790943640,
       committedTimestamp: 1790943641,
@@ -518,7 +518,7 @@ describe('logArgs', () => {
 
   it('⚠️ an ABSOLUTE path is refused, in both spellings Windows has', () => {
     expect(logArgs({ path: '/etc/passwd' })).not.toContain('/etc/passwd');
-    expect(logArgs({ path: 'C:\\Users\\dheinz\\secret.txt' })).not.toContain('C:/Users/dheinz/secret.txt');
+    expect(logArgs({ path: 'C:\\Users\\user\\secret.txt' })).not.toContain('C:/Users/user/secret.txt');
     expect(logArgs({ path: '//server/share/x' })).not.toContain('//server/share/x');
   });
 

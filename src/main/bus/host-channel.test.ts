@@ -980,7 +980,7 @@ describe('the round trip', () => {
 
   it('does not leak the internal error text to the agent', async () => {
     listSessions = () => {
-      throw new Error('ENOENT /Users/danheinz/secret/path');
+      throw new Error('ENOENT /Users/devuser/secret/path');
     };
     const ep = await host.registerSession(newId());
     const reply = await askHost({ ...ep, request: { op: 'list_sessions' } });
