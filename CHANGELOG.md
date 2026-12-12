@@ -157,6 +157,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   running, one waiting on you, or one you pinned, and a worktree is never
   forced. Nothing is closed by itself when a worker reports, so you can read
   what it did first.
+- **Project groups.** When one product is several repos, put those projects
+  under one heading that folds with a click: three project cards become one
+  line that still shows how many sessions need you. Make one from a project's
+  **⋯** menu ▸ **Project group** ▸ **New project group…**; add more from the
+  same menu or by dragging a project onto the heading. Groups and loose
+  projects reorder together by drag or **Move project up / down**. A group
+  with nothing in it goes away, and removing a group keeps its projects.
+  Nothing in the list changes until you make your first one.
+- **Project group style.** **Settings ▸ Appearance ▸ Project group style** has
+  three looks for that heading, each with a preview: **Label on a bar** (the
+  default), **Thick rule** and **Bracket**.
 
 ### Fixed
 

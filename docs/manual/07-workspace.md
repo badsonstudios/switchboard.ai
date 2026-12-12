@@ -401,6 +401,10 @@ see [Which ones need you, and which have finished](02-sessions.md#which-ones-nee
   [automatic groups](#automatic-groups) and **Ungrouped** always sit below your
   groups.
 
+  A group holds **sessions**. Projects have a grouping of their own, a
+  [project group](26-projects.md#grouping-projects), which holds **projects**
+  and stays in the projects part of the list. The two never mix.
+
   **If a group will not move:** you need at least **two** groups of your own.
   With just one, there is nowhere for it to go: its header does not pick up
   when you drag it, and **Move group up** and **Move group down** are both
@@ -434,7 +438,8 @@ sight. You can fold whole kinds of card at once instead of one by one.
 
 - **The ⋯ at the top of the Sessions list** (at the right end of the line
   that says **SESSIONS**, above the **+** buttons) has four choices:
-  - **Collapse all projects** folds every project card. Your groups are left
+  - **Collapse all projects** folds every project card, and every
+    [project group](26-projects.md#grouping-projects). Your groups are left
     as they are.
   - **Collapse all groups** folds every group (the ones you made, the automatic
     ones, and **Ungrouped**). Your projects are left as they are.

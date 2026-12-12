@@ -373,6 +373,23 @@ the Sessions list follows it; the strip across the top and the session windows
 keep their own look. What each one looks like is in
 [Sessions › Which ones need you, and which have finished](02-sessions.md#which-ones-need-you-and-which-have-finished).
 
+## Project group style
+
+**Settings ▸ Appearance ▸ Project group style**, just under **Group style**.
+Three looks for the heading of a [project group](26-projects.md#grouping-projects)
+in the Sessions list, each shown with a small preview:
+
+- **Label on a bar** (the default): the name on a solid tab in the group's
+  colour, running into a thick bar, with a matching bar under the last project.
+- **Thick rule**: the name in the group's colour, then a thick line, with a
+  matching line under the last project.
+- **Bracket**: the name and counts on one line with a rounded cap under it and
+  a matching foot under the last project, like brackets on their side.
+
+The list changes the moment you pick, and the choice is kept when you restart.
+Only the Sessions list follows it; the strip across the top keeps its own
+look. If you have no project groups, this setting changes nothing you can see.
+
 ## Group colours
 
 **Settings ▸ Appearance ▸ Group colours**, just under **Group style**, is on
