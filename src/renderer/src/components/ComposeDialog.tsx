@@ -13,9 +13,9 @@
 // the reason this file exists at all:
 //
 //   • **The Send button is `--btn-primary-*`, not `--accent`.** `--accent` is
-//     defined only INSIDE a session card — each card sets its own identity hue
-//     — so at the root, where these dialogs render, it is undefined: the fill
-//     fell away and left a transparent button with near-black text, which the
+//     defined nowhere (no card or theme sets it; the two places that read it
+//     now use `--link`, #1789), so the fill fell away and left a transparent
+//     button with near-black text, which the
 //     owner read as disabled. Written as two whole style objects rather than one
 //     with ternaries in the colour declarations, which is not cosmetic: the
 //     theme drift check reads a ternary on a colour as an offender, and it is

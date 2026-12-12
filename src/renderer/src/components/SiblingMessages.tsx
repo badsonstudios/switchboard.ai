@@ -53,9 +53,9 @@ export function SiblingMessages({
           style={{
             // Highlighted, per §5.4 — and by an edge AND a wash, never the hue
             // alone (§5.32): the "From @…" line says what it is in words.
-            border: '1px solid var(--accent)',
+            border: '1px solid var(--link)',
             borderRadius: 8,
-            background: 'color-mix(in srgb, var(--accent) 10%, var(--panel))',
+            background: 'color-mix(in srgb, var(--link) 10%, var(--panel))',
             padding: '5px 8px',
             display: 'flex',
             flexDirection: 'column',
