@@ -6,7 +6,7 @@
 // of that exists here: a prompt is a struct, and a newline inside a JSON string
 // cannot be mistaken for a frame boundary. These tests are mostly about proving
 // that claim rather than trusting it.
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 import { SessionManager } from './session-manager';
 import { ContributionRegistry } from '../../shared/extensibility/registry';
@@ -609,6 +609,136 @@ describe('SessionManager.submitPrompt (P2-E18-06)', () => {
     // `starting`, since P2 #153's follow-up made transport-ready synchronous —
     // the point of the assertion is that sending did not change it.)
     expect(mgr.get(rec.id)!.status).toBe('idle');
+  });
+});
+
+// Issue 1875: a card's kept effort is put back at spawn, and no prompt may
+// overtake it. The hold is the manager's, so every source of a prompt — the
+// composer, a sibling's message, a briefing — waits behind the same one.
+describe('SessionManager.holdPrompts (issue 1875)', () => {
+  const texts = (): string[] =>
+    (stream.sent as Array<{ type?: string; message?: { content: Array<{ text?: string }> } }>)
+      .filter((m) => m.type === 'user')
+      .map((m) => m.message!.content[0].text!);
+  /** a promise and the function that settles it */
+  const gate = (): { until: Promise<void>; open: () => void; fail: () => void } => {
+    let open!: () => void;
+    let fail!: () => void;
+    const until = new Promise<void>((res, rej) => {
+      open = res;
+      fail = () => rej(new Error('set failed'));
+    });
+    return { until, open, fail };
+  };
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+  afterEach(() => vi.useRealTimers());
+
+  it('a prompt during the hold is accepted at once and written, in order, when it lifts', async () => {
+    const mgr = streamManager();
+    const rec = mgr.create(identity);
+    const g = gate();
+    mgr.holdPrompts(rec.id, g.until, 10_000);
+    const heard: string[] = [];
+    mgr.onPromptSent((id) => heard.push(id));
+    const before = mgr.get(rec.id)!.status;
+
+    expect(mgr.submitPrompt(rec.id, 'first')).toBe(true);
+    expect(mgr.submitPrompt(rec.id, 'second')).toBe(true);
+    // accepted, but not a turn yet: nothing reached the session, the card has
+    // not moved and nobody was told a prompt went in
+    expect(texts()).toEqual([]);
+    expect(mgr.get(rec.id)!.status).toBe(before);
+    expect(heard).toEqual([]);
+
+    g.open();
+    await tick();
+    expect(texts()).toEqual(['first', 'second']);
+    // now it is a turn
+    expect(mgr.get(rec.id)!.status).toBe('working');
+    expect(heard).toEqual([rec.id, rec.id]);
+    // and the hold is over: the next one goes straight in
+    mgr.submitPrompt(rec.id, 'third');
+    expect(texts()).toEqual(['first', 'second', 'third']);
+  });
+
+  it('a setting that FAILED lifts the hold just the same (fail-open)', async () => {
+    const mgr = streamManager();
+    const rec = mgr.create(identity);
+    const g = gate();
+    mgr.holdPrompts(rec.id, g.until, 10_000);
+    mgr.submitPrompt(rec.id, 'task');
+    g.fail();
+    await tick();
+    expect(texts()).toEqual(['task']);
+  });
+
+  it('a setting that never answers lifts at the cap', async () => {
+    vi.useFakeTimers();
+    const mgr = streamManager();
+    const rec = mgr.create(identity);
+    mgr.holdPrompts(rec.id, new Promise<void>(() => undefined), 10_000);
+    mgr.submitPrompt(rec.id, 'task');
+    vi.advanceTimersByTime(9_999);
+    expect(texts()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(texts()).toEqual(['task']);
+  });
+
+  it('a session removed during the hold drops what was held, and nothing is written', async () => {
+    const mgr = streamManager();
+    const rec = mgr.create(identity);
+    const g = gate();
+    mgr.holdPrompts(rec.id, g.until, 10_000);
+    mgr.submitPrompt(rec.id, 'task');
+    mgr.remove(rec.id);
+    g.open();
+    await tick();
+    expect(texts()).toEqual([]);
+  });
+
+  it('Stop during the hold drops what was held: it never becomes a turn', async () => {
+    const mgr = streamManager();
+    const rec = mgr.create(identity);
+    const g = gate();
+    mgr.holdPrompts(rec.id, g.until, 10_000);
+    mgr.submitPrompt(rec.id, 'task');
+    expect(mgr.interrupt(rec.id)).toBe(true);
+    g.open();
+    await tick();
+    expect(texts()).toEqual([]);
+    expect(mgr.get(rec.id)!.status).not.toBe('working');
+    // the hold is over; the next prompt goes straight in
+    mgr.submitPrompt(rec.id, 'again');
+    expect(texts()).toEqual(['again']);
+  });
+
+  it('a handle that cannot take typed messages still answers false while held', () => {
+    const mgr = new SessionManager(
+      registryFor('stream'),
+      new ByteTransport(),
+      createLogger(new LogSink({ dir }), 'sessions'),
+      dir
+    );
+    const rec = mgr.create(identity);
+    mgr.holdPrompts(rec.id, new Promise<void>(() => undefined), 10_000);
+    expect(mgr.submitPrompt(rec.id, 'hello')).toBe(false);
+    expect(mgr.get(rec.id)!.status).toBe('starting');
+  });
+
+  it('no hold for a session that does not exist, and a second hold does not extend the first', async () => {
+    const mgr = streamManager();
+    mgr.holdPrompts('nope', new Promise<void>(() => undefined), 10_000);
+    expect(mgr.submitPrompt('nope', 'x')).toBe(false);
+
+    const rec = mgr.create(identity);
+    const first = gate();
+    mgr.holdPrompts(rec.id, first.until, 10_000);
+    mgr.holdPrompts(rec.id, new Promise<void>(() => undefined), 10_000);
+    mgr.submitPrompt(rec.id, 'task');
+    first.open();
+    await tick();
+    expect(texts()).toEqual(['task']);
   });
 });
 

@@ -2,6 +2,7 @@ import { parseClaudeVersion } from './providers/claude-detect';
 import { resolveCliPath } from './providers/claude-cli-path';
 import { runCapture } from './transport/run-capture';
 import { errorText } from '../shared/error-text';
+import { savedEffortIn } from '../shared/effort';
 import { applyBadge, parseBadgeRequest } from './app-badge';
 import { customProgramOk, detectEditors, editorPrefOf, launchEditor, realEditorEnv, resolveEditor } from './editor/editor-launch';
 import {
@@ -4135,6 +4136,8 @@ app
         on: () => workspace.getRemoteControlAuto(),
         setOn: (on: boolean) => workspace.setRemoteControlAuto(on),
       },
+      // the card's kept level, from the same persisted blob the window writes (issue 1875)
+      savedEffort: (cardId: string) => savedEffortIn(workspace.getUi(), cardId),
       streamFeed,
       hooks,
       bus: busHost,

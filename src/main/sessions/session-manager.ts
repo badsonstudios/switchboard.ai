@@ -124,6 +124,15 @@ export class SessionManager {
   private readonly sessionControls = new Map<string, { controls: SessionControls; ai: string }>();
   private readonly engineEventListeners = new Set<(sessionId: string, ev: EngineEvent) => void>();
   private readonly promptSentListeners = new Set<(sessionId: string) => void>();
+  /**
+   * Prompts accepted for a session while something it must take FIRST is
+   * still being set on it (issue 1875: the card's saved effort, put back at
+   * spawn). Written, in order, when the hold lifts. Absent = no hold.
+   */
+  private readonly heldPrompts = new Map<
+    string,
+    Array<{ text: string; attachments: readonly PromptAttachment[] }>
+  >();
   private permissionHoldSuppressor:
     | ((sessionId: string, ev: PermissionRequestEvent) => boolean)
     | null = null;
@@ -835,6 +844,8 @@ export class SessionManager {
     this.sessions.delete(id);
     this.turns.delete(id);
     this.handles.delete(id);
+    // a prompt still held for it has nowhere to go (issue 1875)
+    this.heldPrompts.delete(id);
     // …and its controls (#1287): anything still waiting on a reply hears
     // `session-gone` now, and nothing can write to the handle just dropped.
     this.forgetControls(id);
@@ -912,6 +923,14 @@ export class SessionManager {
    * are ONLY deliverable here: a PTY takes keystrokes, so a session on that
    * transport returns false for the whole submission rather than quietly
    * sending the text and dropping the picture the user attached to it.
+   *
+   * WHILE A HOLD IS ON (issue 1875, `holdPrompts`) `true` means ACCEPTED:
+   * the prompt is queued and written the moment the hold lifts. Only then is
+   * it a prompt that went in — the card turns `working` and the prompt-sent
+   * listeners hear it — so a Stop pressed meanwhile has no turn to stop and
+   * drops the queue instead (`interrupt`). A queued prompt whose write then
+   * fails (the process died during the hold) is logged as an error; it would
+   * have been lost in the dead process's input the same way.
    */
   submitPrompt(id: string, text: string, attachments: readonly PromptAttachment[] = []): boolean {
     const handle = this.handles.get(id);
@@ -922,13 +941,80 @@ export class SessionManager {
       this.log.warn('provider takes no prompt: nothing sent', { sessionId: id });
       return false;
     }
-    let sent = false;
+    const held = this.heldPrompts.get(id);
+    if (held) {
+      // Accepted, and written the moment the hold lifts (issue 1875). The
+      // session cannot run it any sooner than it answers the setting it is
+      // waiting on; its bookkeeping waits for the write.
+      held.push({ text, attachments });
+      return true;
+    }
+    if (!this.writePrompt(id, prompt, text, attachments)) return false;
+    this.promptAccepted(id);
+    return true;
+  }
+
+  /** Write one prompt frame; false when it did not go. */
+  private writePrompt(
+    id: string,
+    prompt: NonNullable<SessionControls['prompt']>,
+    text: string,
+    attachments: readonly PromptAttachment[]
+  ): boolean {
     try {
-      sent = prompt(text, attachments);
+      return prompt(text, attachments);
     } catch (err) {
       this.log.error('provider prompt control threw: nothing sent', { sessionId: id, error: errorText(err) });
+      return false;
     }
-    if (!sent) return false;
+  }
+
+  /**
+   * Hold this session's prompts until `until` settles or `capMs` passes,
+   * whichever is first, then write them in the order they came (issue 1875).
+   *
+   * For a setting the session must take BEFORE its first turn — the card's
+   * saved effort, put back at spawn. The setting's request is already in the
+   * session's input; this makes sure no prompt can overtake its answer.
+   *
+   * FAIL-OPEN BY CONSTRUCTION: the hold always lifts, at the cap if nothing
+   * else, and a rejection lifts it like a resolution. A session gone by then
+   * has its held prompts dropped with it (`remove()`). A second hold while one
+   * is in force does not extend it: the first one's prompts are the queue.
+   */
+  holdPrompts(id: string, until: Promise<unknown>, capMs: number): void {
+    if (this.heldPrompts.has(id) || !this.sessions.has(id)) return;
+    const queue: Array<{ text: string; attachments: readonly PromptAttachment[] }> = [];
+    this.heldPrompts.set(id, queue);
+    // `lift` is called only after this line has run: the timer's own callback,
+    // and a `then` that cannot fire synchronously
+    const timer = setTimeout(() => lift('cap'), capMs);
+    (timer as { unref?: () => void }).unref?.();
+    const lift = (why: 'settled' | 'cap'): void => {
+      clearTimeout(timer);
+      // removed meanwhile: what was held went with the session
+      if (this.heldPrompts.get(id) !== queue) return;
+      this.heldPrompts.delete(id);
+      if (why === 'cap' && queue.length > 0) {
+        this.log.warn('a held prompt went in before its setting answered', { sessionId: id });
+      }
+      const prompt = this.sessionControls.get(id)?.controls.prompt;
+      for (const p of queue) {
+        if (prompt && this.writePrompt(id, prompt, p.text, p.attachments)) {
+          this.promptAccepted(id);
+        } else {
+          this.log.error('a held prompt could not be written when its hold lifted', { sessionId: id });
+        }
+      }
+    };
+    until.then(
+      () => lift('settled'),
+      () => lift('settled')
+    );
+  }
+
+  /** The bookkeeping for a prompt that went in (or is queued to). */
+  private promptAccepted(id: string): void {
     // We know the turn began because WE started it — no round trip, unlike the
     // PTY path waiting on a UserPromptSubmit hook.
     this.apply(id, { kind: 'prompt-sent' });
@@ -939,7 +1025,6 @@ export class SessionManager {
         this.log.error('prompt-sent listener threw', { sessionId: id, error: errorText(err) });
       }
     }
-    return true;
   }
 
   /**
@@ -1068,6 +1153,14 @@ export class SessionManager {
   interrupt(id: string): boolean {
     const handle = this.handles.get(id);
     if (!handle?.send) return false;
+    // A prompt still held for this session (issue 1875) is not a turn yet:
+    // Stop means it never becomes one. The interrupt still goes out below,
+    // for anything the session itself has running.
+    const held = this.heldPrompts.get(id);
+    if (held && held.length > 0) {
+      held.length = 0;
+      this.log.info('held prompts dropped by an interrupt', { sessionId: id });
+    }
     const control = this.sessionControls.get(id)?.controls.interrupt;
     if (!control) {
       this.log.info('interrupt unavailable: the provider declares none', { sessionId: id });

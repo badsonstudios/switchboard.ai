@@ -1756,3 +1756,23 @@ describe('prompt suggestions (issue 1635)', () => {
     expect(out.some((m) => m.type === 'prompt_suggestion')).toBe(true);
   });
 });
+
+describe('!effort reports the level the turn ran on (issue 1875)', () => {
+  const setEffort = (level: string): void =>
+    proto.handle({
+      type: 'control_request',
+      request_id: `r-${level}`,
+      request: { subtype: 'apply_flag_settings', settings: { effortLevel: level } },
+    });
+
+  it('the usual level and no sets on a fresh process', () => {
+    proto.handle(userMsg('!effort'));
+    expect(assistantText()).toBe('EFFORT-IN-FORCE: medium (sets: 0)');
+  });
+
+  it('a set read ahead of the prompt is the level the turn runs on, and is counted', () => {
+    setEffort('xhigh');
+    proto.handle(userMsg('!effort'));
+    expect(assistantText()).toBe('EFFORT-IN-FORCE: xhigh (sets: 1)');
+  });
+});

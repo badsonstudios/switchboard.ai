@@ -194,6 +194,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   worker that stopped without reporting. Closing the worker now hands that
   news to the orchestrator's own session, which is given it once when it is
   next running. Closing the orchestrator drops what was waiting for it.
+- **A session's remembered effort is back before its first prompt, whatever
+  is on screen.** The effort a card remembers (picked by hand, or the one an
+  orchestrator started a worker on) used to be put back by the effort button,
+  which exists only while the card's conversation is showing. A session that
+  started again while its card showed another view, and was sent a message
+  straight away (by an orchestrator, say), ran that turn on your usual
+  effort. Switchboard now puts the level back as the session starts, and a
+  message that arrives in that moment waits for it (usually well under a
+  second; twenty seconds at most, for a session that is not answering). The
+  effort button only shows the level now; opening the card no
+  longer sets it a second time. Levels you picked before this version are
+  kept.
 
 ## 0.8.152 — 2026-12-12
 

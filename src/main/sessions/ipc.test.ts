@@ -152,6 +152,10 @@ function harness(
      *  half of #746's push is assertable rather than assumed */
     setModelVerdict?: unknown;
     effortVerdict?: unknown;
+    /** what `setEffort` answers (issue 1875); absent = it took */
+    setEffortVerdict?: unknown;
+    /** the level the card keeps (issue 1875); absent = the dep is not wired */
+    savedEffort?: (cardId: string) => string | undefined;
     /** the transport the manager reports for a live session (P2-E18-10) */
     transport?: TransportKind;
     // `preferredTransport` went with `SWITCHBOARD_TRANSPORT` (#952).
@@ -386,6 +390,8 @@ function harness(
   const engineListeners: Array<(sessionId: string, ev: EngineEvent) => void> = [];
   /** every prompt handed to the manager, in order (#883) */
   const submitted: Array<{ id: string; text: string }> = [];
+  /** the prompt holds the module put on sessions (issue 1875) */
+  const holds: Array<{ id: string; until: Promise<unknown>; capMs: number }> = [];
   /** every `dispatches.peek` / `dispatches.consume` the spawn path made (#948) */
   const peeked: unknown[] = [];
   const spent: unknown[] = [];
@@ -438,6 +444,8 @@ function harness(
       // (`control.forgetSession` until #1287, when the channel moved behind
       // the provider and the manager grew `forgetControls`.)
       forgetControls: controlForgot,
+      // issue 1875: recorded apart from `controlCalls`, whose exact lists other tests pin
+      holdPrompts: (id: string, until: Promise<unknown>, capMs: number) => void holds.push({ id, until, capMs }),
       // #1635: the switch pauses live sessions' suggestions; recorded like the verbs
       pausePromptSuggestions: (paused: boolean) => controlCalls.push(['pausePromptSuggestions', paused]),
       // Which controls a session's AI declared (#1287): Claude's full set.
@@ -475,7 +483,7 @@ function harness(
       },
       setEffort: (id: string, level: unknown) => {
         controlCalls.push(['setEffort', id, level]);
-        return Promise.resolve({ ok: true, response: { effort: level } });
+        return Promise.resolve(opts.setEffortVerdict ?? { ok: true, response: { effort: level } });
       },
       // Driven by the same set `get` answers from, so a test cannot be told two
       // different things about which sessions exist (#170 needs `list` — it is
@@ -742,6 +750,7 @@ function harness(
     streamCommands: opts.streamCommands,
     streamPermissions: opts.streamPermissions,
     startedSessions: opts.startedSessions as never,
+    savedEffort: opts.savedEffort,
     streamFeed: opts.streamFeed,
     streamModel: opts.streamModel,
     /**
@@ -810,6 +819,7 @@ function harness(
     spent,
     /** every prompt the module submitted into a session — #948's first turn */
     submitted,
+    holds,
     historyRepairs,
     nativeIdsSet,
     fireNativeId: (liveId: string, nativeId: string, cause?: 'clear') => {
@@ -5076,6 +5086,95 @@ describe('a refused sessions call answers null and says why — it never throws 
       expect(h.controlCalls).toContainEqual(['setEffort', rec.id, 'xhigh']);
       const sets = h.pushed.filter((p) => p.channel === 'sessions:effortSet');
       expect(sets.map((p) => p.payload)).toEqual([{ sessionId: rec.id, cardId: 'card-1', level: 'xhigh' }]);
+      // and its prompts waited for it, the task included (issue 1875)
+      expect(h.holds.map((x) => x.id)).toEqual([rec.id]);
+    });
+
+    // Issue 1875: main, not the chip, puts a card's kept level back when the
+    // card's session is spawned, so a worker restored in the background and
+    // prompted before its tab is ever opened runs on it.
+    describe('a card’s kept effort is put back by main at spawn (issue 1875)', () => {
+      it('the kept level is set before anything else, its prompts are held for it, and the window hears the level that took', async () => {
+        const asked: string[] = [];
+        const h = harness(undefined, dir, {
+          savedEffort: (cardId) => (asked.push(cardId), 'xhigh'),
+        });
+        const rec = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'worker' }) as { id: string };
+        expect(asked).toEqual(['card-1']);
+        // written synchronously, inside the spawn handler: nothing can be ahead of it
+        expect(h.controlCalls[0]).toEqual(['setEffort', rec.id, 'xhigh']);
+        expect(h.holds).toHaveLength(1);
+        expect(h.holds[0]).toMatchObject({ id: rec.id, capMs: 20_000 });
+        // the hold lifts when the set has answered
+        await expect(h.holds[0].until).resolves.toEqual([]);
+        await vi.waitFor(() =>
+          expect(h.pushed.filter((p) => p.channel === 'sessions:effortSet').map((p) => p.payload)).toEqual([
+            { sessionId: rec.id, cardId: 'card-1', level: 'xhigh' },
+          ])
+        );
+      });
+
+      it('a card that keeps no level is started exactly as before: no set, no hold', () => {
+        const h = harness(undefined, dir, { savedEffort: () => undefined });
+        h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'worker' });
+        expect(h.controlCalls.some((c) => c[0] === 'setEffort')).toBe(false);
+        expect(h.holds).toEqual([]);
+        expect(h.pushed.some((p) => p.channel === 'sessions:effortSet')).toBe(false);
+      });
+
+      it('a level the session refuses still lifts the hold, keeps nothing new and only tells the chip to read again', async () => {
+        const h = harness(undefined, dir, {
+          savedEffort: () => 'max',
+          setEffortVerdict: { ok: false, reason: 'refused', message: 'the session did not take "max"' },
+        });
+        const rec = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'worker' }) as { id: string };
+        const problems = (await h.holds[0].until) as string[];
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toContain('did NOT take the effort max');
+        const sets = h.pushed.filter((p) => p.channel === 'sessions:effortSet').map((p) => p.payload);
+        expect(sets).toEqual([{ sessionId: rec.id }]);
+        // `info`: a model without the level refuses it on every start
+        expect(h.logInfo).toHaveBeenCalledWith(
+          'the effort level this card keeps was not put back',
+          expect.objectContaining({ cardId: 'card-1', level: 'max' })
+        );
+      });
+
+      it('a store that throws costs the card its level, never its start', () => {
+        const h = harness(undefined, dir, {
+          savedEffort: () => {
+            throw new Error('blob unreadable');
+          },
+        });
+        const rec = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'worker' }) as { id: string } | null;
+        expect(rec?.id).toBeTruthy();
+        expect(h.controlCalls.some((c) => c[0] === 'setEffort')).toBe(false);
+        expect(h.holds).toEqual([]);
+      });
+
+      it('a started session runs on what its starter asked for; the card’s kept level is not consulted', async () => {
+        const asked: string[] = [];
+        const began: unknown[][] = [];
+        const h = harness(undefined, dir, {
+          savedEffort: (cardId) => (asked.push(cardId), 'low'),
+          startedSessions: {
+            peek: (...a: unknown[]) =>
+              a[0] === 'start-1' ? { startId: 'start-1', prompt: 'Do the ticket', settings: { effort: 'high' } } : undefined,
+            claim: () => undefined,
+            began: (...a: unknown[]) => void began.push(a),
+            statusChanged: () => undefined,
+            ended: () => undefined,
+          },
+        });
+        const rec = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'worker', startId: 'start-1' }) as {
+          id: string;
+        };
+        await vi.waitFor(() => expect(began).toHaveLength(1));
+        expect(asked).toEqual([]);
+        expect(h.controlCalls.filter((c) => c[0] === 'setEffort')).toEqual([['setEffort', rec.id, 'high']]);
+        // the task went in after the settings, as before
+        expect(h.submitted).toEqual([{ id: rec.id, text: 'Do the ticket' }]);
+      });
     });
 
     it('a start main does not know keeps what the window sent and gets no allow-all (issue 1824)', () => {

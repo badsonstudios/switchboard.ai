@@ -15,7 +15,7 @@ import { test, expect, Page, Locator } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { launchApp, LaunchedApp, pollAsync } from './fixtures/app';
+import { expectSaved, launchApp, LaunchedApp, pollAsync, uiValue } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -365,6 +365,90 @@ test.describe('sessions started by sessions (#1800)', () => {
 
     await workerRow.locator('[data-rail-title]').click();
     await expect(w.locator('[data-feed-block="user"]', { hasText: TASK }).first()).toBeVisible({ timeout: 20_000 });
+  });
+
+  // ── issue 1875: a worker's kept effort, put back by main with no effort chip on screen ──
+  //
+  // The chip lives in the Session view. A card that comes back on screen
+  // showing another view (here its Diff) has its session started, and nothing
+  // of the chip mounted, so before issue 1875 a prompt sent to it ran on the
+  // usual effort. The fake's `!effort` turn answers with the level THAT TURN
+  // ran on and how many effort sets its process was sent, so the turn itself
+  // is the evidence, read after the fact once the Session view is opened.
+  test('a restarted worker runs on its kept effort with no effort chip on screen: the level it was started on, then one picked by hand (issue 1875)', async () => {
+    test.setTimeout(240_000);
+    const ENV = { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' };
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'eff-repo');
+    const alpha = path.join(base, 'eff-wt-alpha');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '.');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/eff', alpha);
+
+    a = await launchApp({ seedFolder: repo, env: ENV });
+    let w = a.window;
+    await expect(row(w, 'eff-repo')).toBeVisible({ timeout: 25_000 });
+    const boss = await cardOf('eff-repo');
+    const started = await start(boss.liveId, { folder: alpha, prompt: 'first task', name: 'T-eff', effort: 'xhigh' });
+    expect(started.ok, started.reason).toBe(true);
+    let worker = await cardOf('T-eff');
+    const home = a.home;
+    // confirmed, so the card keeps it (issue 1860)
+    await expectSaved(home, (ws) => uiValue(ws, `effort.${worker.cardId}`) === 'xhigh', 'the started level');
+
+    const said = (text: string) => w.locator('[data-feed-block="assistant"]', { hasText: text });
+    const chip = () => w.getByTestId('composer-effort');
+    const view = (id: string) => w.locator(`[data-vtab="${id}"]`);
+    /** the worker on screen, on its Diff: its session runs, its effort chip does not exist */
+    const showWorkerDiff = async (): Promise<void> => {
+      await row(w, 'T-eff').locator('[data-rail-title]').click();
+      await expect(row(w, 'T-eff')).toHaveAttribute('data-selected', 'true');
+      await view('diff').click();
+      await expect(view('diff')).toHaveAttribute('aria-selected', 'true');
+      await expect(chip()).toHaveCount(0);
+    };
+    /** restart the app, and hand the worker `!effort` the moment it is live */
+    const restartAndPrompt = async (): Promise<void> => {
+      await expectSaved(
+        home,
+        (ws) => JSON.stringify(uiValue(ws, 'presentation') ?? {}).includes('"view":"diff"'),
+        'the Diff view'
+      );
+      await a!.close();
+      a = await launchApp({ home, env: ENV });
+      w = a.window;
+      worker = await cardOf('T-eff');
+      const sent = await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!effort'), worker.liveId);
+      expect(sent).toBe(true);
+      // it came back on its Diff: no effort chip was ever mounted for this session
+      await expect(row(w, 'T-eff')).toHaveAttribute('data-selected', 'true');
+      await expect(view('diff')).toHaveAttribute('aria-selected', 'true');
+      await expect(chip()).toHaveCount(0);
+    };
+
+    // ── the level it was started on ──
+    await showWorkerDiff();
+    await restartAndPrompt();
+    await view('feed').click();
+    await expect(said('EFFORT-IN-FORCE: xhigh (sets: 1)')).toHaveCount(1, { timeout: 20_000 });
+    // the chip shows it, and showing the chip sent no second set
+    await expect(chip()).toHaveValue('xhigh', { timeout: 15_000 });
+    await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!effort'), worker.liveId);
+    await expect(said('EFFORT-IN-FORCE: xhigh (sets: 1)')).toHaveCount(2, { timeout: 20_000 });
+
+    // ── a level picked by hand ──
+    await chip().selectOption('low');
+    await expectSaved(home, (ws) => uiValue(ws, `effort.${worker.cardId}`) === 'low', 'the hand-picked level');
+    await showWorkerDiff();
+    await restartAndPrompt();
+    await view('feed').click();
+    await expect(said('EFFORT-IN-FORCE: low (sets: 1)')).toHaveCount(1, { timeout: 20_000 });
+    await expect(chip()).toHaveValue('low', { timeout: 15_000 });
+    await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!effort'), worker.liveId);
+    await expect(said('EFFORT-IN-FORCE: low (sets: 1)')).toHaveCount(2, { timeout: 20_000 });
   });
 
   // ── issue 1844: tidying up after the sessions a session started ──
