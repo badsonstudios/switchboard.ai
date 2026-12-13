@@ -140,6 +140,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.153 — unreleased
 
+### Fixed
+
+- **Reopening the app no longer repeats "sat idle without reporting".** When
+  a session started by another session finished a turn and sat idle without
+  reporting, the session that started it was told once, but only until the app
+  closed. Every launch after that told it again, which cost it a turn per
+  worker each time. Switchboard now remembers on the worker that this was said,
+  and says it again only after the worker has done more work and gone quiet
+  again. A worker told before this version may be mentioned one last time on
+  the first launch after updating.
+
 ## 0.8.152 — 2026-12-12
 
 ### Added

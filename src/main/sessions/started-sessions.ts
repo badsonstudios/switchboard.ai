@@ -17,9 +17,11 @@
 //  * A started session reports ONCE, and only for itself: the caller comes from
 //    its bus token, so there is no argument through which it could report for
 //    another.
-//  * The starter is told by switchboard at most twice per worker without a
-//    report: once when the worker's process ends, once when its turn ended and
-//    it sat idle. A turn ending is not a report and is not announced as one.
+//  * The starter is told by switchboard about a worker without a report when
+//    its process ends, and when its turn ended and it sat idle: each once,
+//    recorded on the worker's card so a restart does not say it again, and
+//    said again only after the worker has run again. A turn ending is not a
+//    report and is not announced as one.
 //  * A starter may CLOSE a session it started (#1844), and only that: once it
 //    has reported or ended, never while a question or an approval waits on
 //    the user, never a card the user pinned. Nothing is closed by itself when
@@ -378,7 +380,7 @@ export interface StartedSessionsDeps {
 }
 
 /** A link with one of its optional marks taken off. */
-function without(link: StartedBy, mark: 'untold' | 'toldEnded'): StartedBy {
+function without(link: StartedBy, mark: 'untold' | 'toldEnded' | 'toldIdle'): StartedBy {
   const next = { ...link };
   delete next[mark];
   return next;
@@ -1435,10 +1437,13 @@ export class StartedSessions {
       if (to === 'done' || to === 'idle') this.armIdle(cardId, liveId, link);
       else {
         this.clearIdle(cardId);
-        // it is running again (the user restarted it): a later death is news
+        // it is running again (the user restarted it): a later death is news,
+        // and so is going quiet again after this work (issue 1864)
         if (to === 'working') {
           this.toldEnded.delete(cardId);
+          this.toldIdle.delete(cardId);
           if (link.toldEnded) this.relink(cardId, (l) => without(l, 'toldEnded'));
+          if (link.toldIdle) this.relink(cardId, (l) => without(l, 'toldIdle'));
         }
       }
     } catch (err) {
@@ -1475,14 +1480,20 @@ export class StartedSessions {
     }
   }
 
+  /**
+   * A started session finished a turn. If it is still idle and has not
+   * reported after `IDLE_NOTICE_MS`, its starter is told, once per idle spell.
+   * What was said is kept on the card (issue 1864): a worker restored idle
+   * when the app is reopened has had no turn since, and is not news again.
+   */
   private armIdle(cardId: string, liveId: string, link: StartedBy): void {
-    if (this.toldIdle.has(cardId) || this.idleTimers.has(cardId)) return;
+    if (link.toldIdle || this.toldIdle.has(cardId) || this.idleTimers.has(cardId)) return;
     const timer = setTimeout(() => {
       this.idleTimers.delete(cardId);
       try {
         const now = this.deps.store.cardStartedBy(cardId);
         const s = this.deps.resolve(liveId);
-        if (!now || now.reported || !s.ok || s.value.id !== liveId || s.value.exited) return;
+        if (!now || now.reported || now.toldIdle || !s.ok || s.value.id !== liveId || s.value.exited) return;
         if (s.value.status !== 'done' && s.value.status !== 'idle') return;
         this.toldIdle.add(cardId);
         this.tell(
@@ -1490,7 +1501,14 @@ export class StartedSessions {
           `[switchboard: ${label(s.value)}, which you started, finished a turn a while ago and has NOT reported. ` +
             'It is still open and idle, not ended. Read its output with get_session_output, then either send ' +
             'it what it needs with send_to_session or treat its work as unfinished. You will not be told ' +
-            'about this session being idle again.]'
+            'about this session being idle again unless it works again first.]',
+          // kept on the card once it has really been said, so reopening the
+          // app does not say it again; one that never got it still is. Not
+          // when it went in only after the worker worked again (it waited
+          // behind a question): that spell is over, and the next is news.
+          () => {
+            if (this.toldIdle.has(cardId)) this.relink(cardId, (l) => ({ ...l, toldIdle: true }));
+          }
         );
       } catch (err) {
         this.deps.log.warn('started-sessions: the idle check threw', { cardId, error: errorText(err) });

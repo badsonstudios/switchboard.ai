@@ -60,6 +60,12 @@ export interface StartedBy {
   untold?: string;
   /** its starter has been told this one ended without reporting (issue 1821) */
   toldEnded?: true;
+  /**
+   * Its starter has been told it finished a turn and sat idle without
+   * reporting (issue 1864). Cleared when it works again: only a new idle
+   * spell after new work is news.
+   */
+  toldIdle?: true;
 }
 
 /** A card's link, pushed when it is made or changes (`sessions:startedByChanged`). */
@@ -105,6 +111,7 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
     ...(isWorkerOutcome(r.reported) ? { reported: r.reported } : {}),
     ...(typeof r.untold === 'string' ? { untold: r.untold.slice(0, REPORT_SUMMARY_CAP) } : {}),
     ...(r.toldEnded === true ? { toldEnded: true as const } : {}),
+    ...(r.toldIdle === true ? { toldIdle: true as const } : {}),
   };
 }
 
