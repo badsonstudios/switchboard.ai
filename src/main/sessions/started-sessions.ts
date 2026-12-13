@@ -497,11 +497,17 @@ export class StartedSessions {
   private readonly waiting = new Map<string, (r: Began | null) => void>();
   private stopped = false;
   /** starter card → messages it was not ready for, oldest first */
-  private readonly outbox = new Map<string, { text: string; onSent?: () => void }[]>();
+  private readonly outbox = new Map<string, { text: string; onSent?: () => void; onLost?: () => void }[]>();
   /** worker cards whose starter has been told it ended without reporting */
   private readonly toldEnded = new Set<string>();
-  /** worker cards whose starter has been told it sat idle */
+  /** worker cards whose starter has been told it sat idle, or has it queued to be said */
   private readonly toldIdle = new Set<string>();
+  /**
+   * Worker cards whose idle notice could not be given (issue 1872): the
+   * starter was not running, or the notice waited for it and was dropped. The
+   * starter's next catch-up carries it. Gone when the quiet spell is over.
+   */
+  private readonly idleOwed = new Set<string>();
   private readonly idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** worker card → the timer for the wait it is in (issue 1824); one notice per wait */
   private readonly heldTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1505,7 +1511,10 @@ export class StartedSessions {
       this.seenReady.delete(liveId);
       const cardId = this.deps.cardIdFor(liveId);
       if (!cardId) return;
+      // what was waiting for this session (as a starter) is lost with it
+      const lost = this.outbox.get(cardId) ?? [];
       this.outbox.delete(cardId);
+      for (const e of lost) this.run(e.onLost, 'recording a lost notice');
       this.clearIdle(cardId);
       this.clearHeld(cardId);
       this.clearResume(cardId);
@@ -1603,9 +1612,14 @@ export class StartedSessions {
    * reported after `IDLE_NOTICE_MS`, its starter is told, once per idle spell.
    * What was said is kept on the card (issue 1864): a worker restored idle
    * when the app is reopened has had no turn since, and is not news again.
+   *
+   * A notice that could not be given (the starter was not running, or it
+   * waited for it and was dropped) is not marked as said in memory either
+   * (issue 1872): it is owed, and the starter's next catch-up carries it.
    */
   private armIdle(cardId: string, liveId: string, link: StartedBy): void {
-    if (link.toldIdle || this.toldIdle.has(cardId) || this.idleTimers.has(cardId)) return;
+    // owed already: the catch-up says it, and saying it here too would be twice
+    if (link.toldIdle || this.toldIdle.has(cardId) || this.idleOwed.has(cardId) || this.idleTimers.has(cardId)) return;
     const timer = setTimeout(() => {
       this.idleTimers.delete(cardId);
       try {
@@ -1614,7 +1628,7 @@ export class StartedSessions {
         if (!now || now.reported || now.toldIdle || !s.ok || s.value.id !== liveId || s.value.exited) return;
         if (s.value.status !== 'done' && s.value.status !== 'idle') return;
         this.toldIdle.add(cardId);
-        this.tell(
+        const given = this.tell(
           link.cardId,
           `[switchboard: ${label(s.value)}, which you started, finished a turn a while ago and has NOT reported. ` +
             'It is still open and idle, not ended. Read its output with get_session_output, then either send ' +
@@ -1626,8 +1640,10 @@ export class StartedSessions {
           // behind a question): that spell is over, and the next is news.
           () => {
             if (this.toldIdle.has(cardId)) this.relink(cardId, (l) => ({ ...l, toldIdle: true }));
-          }
+          },
+          () => this.idleLost(cardId)
         );
+        if (!given) this.idleLost(cardId);
       } catch (err) {
         this.deps.log.warn('started-sessions: the idle check threw', { cardId, error: errorText(err) });
       }
@@ -1704,10 +1720,21 @@ export class StartedSessions {
     this.heldTold.delete(cardId);
   }
 
+  /**
+   * An idle notice about `cardId` did not go in (issue 1872): take back the
+   * mark that stops it being said, and owe it to the starter's next catch-up.
+   * Nothing when that quiet spell is already over (it worked again).
+   */
+  private idleLost(cardId: string): void {
+    if (this.toldIdle.delete(cardId)) this.idleOwed.add(cardId);
+  }
+
+  /** The quiet spell is over (or the card is): no timer, and no notice owed for it. */
   private clearIdle(cardId: string): void {
     const t = this.idleTimers.get(cardId);
     if (t) clearTimeout(t);
     this.idleTimers.delete(cardId);
+    this.idleOwed.delete(cardId);
   }
 
   /** Stop every timer (app shutdown, tests). */
@@ -1740,16 +1767,28 @@ export class StartedSessions {
    *
    * WHAT IT COSTS, and why it is cut down to this: one prompt is one turn on
    * the user's subscription. So it is sent only when there is NEWS (a report
-   * the starter never got, or a session that is not running and never
-   * reported and that the starter has not been told about), and each piece
+   * the starter never got, a session that is not running and never
+   * reported and that the starter has not been told about, or one that sat
+   * idle while the starter was away and was never said; issue 1872), and each piece
    * of news is said once ever: what was said is recorded on the worker's
    * card, so reopening the app every morning does not replay it.
    */
   private armResume(cardId: string, liveId: string): void {
     if (this.seenReady.has(liveId)) return;
     this.seenReady.add(liveId);
-    if (this.owed(cardId).length === 0 && this.deps.store.keptNews(cardId).length === 0) return;
+    if (
+      this.owed(cardId).length === 0 &&
+      this.deps.store.keptNews(cardId).length === 0 &&
+      this.idleOwedTo(cardId).length === 0
+    ) {
+      return;
+    }
     this.scheduleResume(cardId, liveId);
+  }
+
+  /** The worker cards whose idle notice is owed to `starterCard` (issue 1872). */
+  private idleOwedTo(starterCard: string): string[] {
+    return [...this.idleOwed].filter((id) => this.deps.store.cardStartedBy(id)?.cardId === starterCard);
   }
 
   private scheduleResume(cardId: string, liveId: string): void {
@@ -1839,8 +1878,27 @@ export class StartedSessions {
       keptSaid.push(k.cardId);
       stoppedNames.push(`${named({ title: k.name || undefined })} (closed)`);
     }
+    // ...and workers that sat idle while it was away, whose notice was never
+    // given (issue 1872). Only those still running and quiet: one that has
+    // stopped is named above, and one that reported is not idle news.
+    const idleCards: string[] = [];
+    const idleNames: string[] = [];
+    for (const id of this.idleOwedTo(starterCard)) {
+      const link = this.deps.store.cardStartedBy(id);
+      if (!link || link.reported || link.toldIdle) {
+        this.idleOwed.delete(id);
+        continue;
+      }
+      const workerLive = this.deps.liveIdFor(id);
+      const s = workerLive ? this.deps.resolve(workerLive) : undefined;
+      if (!workerLive || !s?.ok || s.value.id !== workerLive || s.value.exited) continue;
+      if (s.value.status !== 'done' && s.value.status !== 'idle') continue;
+      idleCards.push(id);
+      idleNames.push(label(s.value));
+    }
     const stoppedCount = stoppedNames.length;
-    if (reports.length === 0 && stoppedCount === 0) return;
+    const idleCount = idleNames.length;
+    if (reports.length === 0 && stoppedCount === 0 && idleCount === 0) return;
     const parts: string[] = [];
     if (reports.length > 0) {
       parts.push(
@@ -1858,6 +1916,18 @@ export class StartedSessions {
           'unless the user starts it again. list_sessions shows what is open now.'
       );
     }
+    if (idleCount > 0) {
+      const one = idleCount === 1;
+      const shown = idleNames.slice(0, MAX_NAMED).join(', ');
+      const more = idleNames.length > MAX_NAMED ? ` and ${idleNames.length - MAX_NAMED} more` : '';
+      parts.push(
+        `Idle, and has not reported: ${shown}${more}. ${one ? 'It' : 'They'} finished a turn a while ago and ` +
+          `${one ? 'is' : 'are'} still open and idle, not ended. Read ${one ? 'its' : 'their'} output with ` +
+          'get_session_output, then either send what is needed with send_to_session or treat the work as ' +
+          `unfinished. You will not be told about ${one ? 'this session' : 'these sessions'} being idle again ` +
+          `unless ${one ? 'it works' : 'they work'} again first.`
+      );
+    }
     const head =
       '[switchboard: this session started other sessions, and this is what changed for them while it was not ' +
       `running. ${parts.join(' ')} You are told this once.]`;
@@ -1871,11 +1941,19 @@ export class StartedSessions {
         this.relink(id, (l) => ({ ...l, toldEnded: true }));
       }
       this.dropKept(starterCard, keptSaid);
+      // said, kept on the card so a relaunch does not say it again. Not when
+      // the worker worked again while this waited: that spell is over.
+      for (const id of idleCards) {
+        if (!this.idleOwed.delete(id)) continue;
+        this.toldIdle.add(id);
+        this.relink(id, (l) => ({ ...l, toldIdle: true }));
+      }
     });
     this.deps.log.info('a resumed starter was caught up', {
       cardId: starterCard,
       reports: reports.length,
       stopped: stoppedCount,
+      idle: idleCount,
       kept: keptSaid.length,
       told,
     });
@@ -1937,8 +2015,10 @@ export class StartedSessions {
    * Put `text` in front of the session on `starterCard` as a prompt: at once
    * when it is ready, queued in memory when it is waiting on the user. FALSE
    * when it is not running at all; then nobody is told and the caller says so.
+   * `onLost` runs for a queued message that is dropped instead (the starter
+   * ended, or the queue overflowed); not when this returns false.
    */
-  private tell(starterCard: string, text: string, onSent?: () => void): boolean {
+  private tell(starterCard: string, text: string, onSent?: () => void, onLost?: () => void): boolean {
     if (this.stopped) return false;
     const liveId = this.deps.liveIdFor(starterCard);
     const s = liveId ? this.deps.resolve(liveId) : undefined;
@@ -1947,24 +2027,25 @@ export class StartedSessions {
       return false;
     }
     if (READY.has(s.value.status) && this.send(liveId, text)) {
-      this.said(onSent);
+      this.run(onSent, 'recording a sent notice');
       return true;
     }
     // `onSent` runs when this really goes in, and NOT when it is dropped (the
     // starter ended, the app quit, or the queue overflowed): whatever it
     // records as said must not be recorded for a message nobody received.
     const q = this.outbox.get(starterCard) ?? [];
-    q.push({ text, ...(onSent ? { onSent } : {}) });
-    while (q.length > MAX_QUEUED_NOTICES) q.shift();
+    q.push({ text, ...(onSent ? { onSent } : {}), ...(onLost ? { onLost } : {}) });
+    while (q.length > MAX_QUEUED_NOTICES) this.run(q.shift()?.onLost, 'recording a lost notice');
     this.outbox.set(starterCard, q);
     return true;
   }
 
-  private said(onSent: (() => void) | undefined): void {
+  /** Run a notice's bookkeeping; what it throws is logged, never passed on. */
+  private run(fn: (() => void) | undefined, what: string): void {
     try {
-      onSent?.();
+      fn?.();
     } catch (err) {
-      this.deps.log.warn('started-sessions: recording a sent notice threw', { error: errorText(err) });
+      this.deps.log.warn(`started-sessions: ${what} threw`, { error: errorText(err) });
     }
   }
 
@@ -1974,7 +2055,7 @@ export class StartedSessions {
     // one prompt, so a starter that was away for five reports takes one turn
     if (!this.send(liveId, q.map((e) => e.text).join('\n\n'))) return;
     this.outbox.delete(starterCard);
-    for (const e of q) this.said(e.onSent);
+    for (const e of q) this.run(e.onSent, 'recording a sent notice');
   }
 
   private send(liveId: string, text: string): boolean {

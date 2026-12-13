@@ -140,6 +140,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.154 — unreleased
 
+### Fixed
+
+- **"Sat idle without reporting" is no longer lost when the orchestrator was
+  not running.** When a worker sat idle without reporting while the session
+  that started it was not running (or was closed while the notice waited for
+  it), nobody was told, and the orchestrator never heard about that worker
+  for the rest of that run of the app, even once it was running again. Now
+  the notice goes into the one catch-up message the orchestrator gets when it
+  is running again, and is still said only once: not again on a later
+  restart of the orchestrator or of the app.
+
 ## 0.8.153 — 2026-12-13
 
 ### Added
