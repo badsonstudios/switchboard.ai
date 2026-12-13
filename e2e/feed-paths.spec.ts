@@ -58,4 +58,40 @@ test.describe('a path the AI wrote is clickable (#1611)', () => {
       timeout: 30_000,
     });
   });
+
+  // #1795: what MSVC, dotnet and msbuild print in a build error. The column
+  // reaching the source pane is `DocumentViewer.test.tsx`'s; Monaco draws the
+  // line here, and that is what only the real app shows.
+  test('a build error naming src/Program.cs(3,5): click it, and the viewer opens at line 3', async () => {
+    test.setTimeout(120_000);
+    const folder = tempProjectFolder();
+    fs.mkdirSync(path.join(folder, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(folder, 'src', 'Program.cs'),
+      'class Program {\n  static void Main() {\n    Console.WriteLine(x);\n  }\n}\n'
+    );
+    a = await launchApp({ seedFolder: folder, env: DIRECT });
+    const w = a.window;
+    await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
+
+    await composer(w).click();
+    await composer(w).fill('BUILD src/Program.cs(3,5): error CS0103: The name x does not exist');
+    await composer(w).press('Enter');
+    const reply = w.locator('[data-feed-block="assistant"]').filter({ hasText: 'FAKE-REPLY: BUILD' });
+    await expect(reply).toBeVisible({ timeout: 60_000 });
+
+    // the path and its (3,5) are the link; the colon and the message are not
+    const link = reply.locator('[data-feed-path]');
+    await expect(link).toHaveCount(1, { timeout: 30_000 });
+    await expect(link).toHaveText('src/Program.cs(3,5)');
+    await expect(link).toHaveAttribute('data-feed-path-line', '3');
+    await expect(link).toHaveAttribute('data-feed-path-column', '5');
+    await expect(link).toHaveAttribute('title', 'Open Program.cs at line 3 in the document viewer');
+
+    await link.click();
+    await expect(w.locator('[data-testid="doc-name"]', { hasText: 'Program.cs' })).toBeVisible({ timeout: 30_000 });
+    const source = w.locator('[data-testid="doc-source"]');
+    await expect(source).toContainText('Console.WriteLine', { timeout: 30_000 });
+    await expect(source.locator('.active-line-number')).toHaveText('3', { timeout: 10_000 });
+  });
 });

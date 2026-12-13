@@ -47,10 +47,11 @@ export interface DocumentSourceProps {
   onEditor?: (editor: FindableEditor | null) => void;
   /**
    * Put this line in view and the cursor on it (#1384 — the diff panel's Open
-   * file). `seq` makes a second request for the SAME line a new request; each
-   * is applied once, after the text it refers to is in.
+   * file), at `column` when one was named (#1795 — a compiler's
+   * `Program.cs(12,25)` in a reply). `seq` makes a second request for the SAME
+   * line a new request; each is applied once, after the text it refers to is in.
    */
-  revealLine?: { line: number; seq: number } | null;
+  revealLine?: { line: number; column?: number; seq: number } | null;
   /**
    * Told once a reveal has been applied, so the parent can DROP it. The
    * parent holds the request, not this component: a Rendered/Source toggle
@@ -139,8 +140,10 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
     if (!editor || !model || !reveal || reveal.seq === revealed.current || props.text.length === 0) return;
     revealed.current = reveal.seq;
     const line = Math.max(1, Math.min(reveal.line, model.getLineCount()));
+    // a column past the line's end lands at its end, as Monaco's own Go to Line does
+    const column = Math.max(1, Math.min(reveal.column ?? 1, model.getLineMaxColumn(line)));
     const apply = (): void => {
-      editor.setPosition({ lineNumber: line, column: 1 });
+      editor.setPosition({ lineNumber: line, column });
       editor.revealLineInCenter(line);
     };
     apply();

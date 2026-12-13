@@ -151,6 +151,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   outside Switchboard. So a worktree an orchestrator just made for its next
   ticket no longer looks like a forgotten one. A worktree with no branch now
   shows its folder name first, e.g. **orch-docs · detached at 702da43**.
+- **A file path with a line number opens at that line, including the way
+  Windows compilers write it.** When an answer names a file with a line on the
+  end, clicking it now opens the file in the document viewer with the cursor
+  on that line (and column): `src/app.ts:42`, `src/app.ts:42:7`, and now also
+  the form MSVC, dotnet and msbuild print in build errors,
+  `C:\src\Program.cs(12,25)` and `Program.cs(12)`. A pasted build error such
+  as `Program.cs(12,25): error CS0103: …` is now one click from the broken
+  line; before, the line number was ignored and the `(12,25)` form was not a
+  link at all. A path without a line opens exactly as before.
 
 ### Changed
 
