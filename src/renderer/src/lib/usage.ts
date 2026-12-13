@@ -68,6 +68,18 @@ export function addUsage(a: Usage, b: Usage): Usage {
 export const ZERO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0 };
 
 /**
+ * A usage figure the window ASKED for, rather than was pushed (#1880): the
+ * side-call tally a reloaded window fetches once. It only fills a gap. A push
+ * for the same id that landed while the question was out is at least as new
+ * (the tally only grows), so it is kept and the answer is dropped. Answers
+ * `prev` itself when nothing changes, so React skips the render.
+ */
+export function seedUsageEntry<V>(prev: Map<string, V>, id: string, entry: V): Map<string, V> {
+  if (prev.has(id)) return prev;
+  return new Map(prev).set(id, entry);
+}
+
+/**
  * How much of a session's output was thinking, or `null` when there is nothing
  * honest to show (#789).
  *

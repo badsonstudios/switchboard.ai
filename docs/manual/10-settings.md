@@ -213,8 +213,10 @@ turning it back on restores everything instantly.
 
 **✨ AI labels** is the labels chip's **default** setting: switchboard asks
 Claude to read what each session has recently been doing and write its task
-label, refreshing it as the work moves on. It is the only setting in switchboard
-that spends your Claude subscription, and it is careful about when — only when a
+label, refreshing it as the work moves on. It spends your Claude subscription
+(the only other setting that does is the
+[note for idle sessions](03-session-view.md#a-note-for-a-session-you-left-idle)),
+and it is careful about when — only when a
 session finishes a turn, only when the conversation has actually grown, at most
 once every ten minutes per session. **An idle session costs you nothing.**
 
@@ -231,6 +233,10 @@ actually grown, at most once every ten minutes per session, and never more than
 one at a time per session — so idle sessions cost you nothing at all. The check
 runs with **no tools**: it cannot run commands, change files, or reach your
 other sessions.
+
+What each check spends is added to the usage total in the status bar at the
+bottom of the window, so you can see it
+([The total in the status bar](03-session-view.md#the-total-in-the-status-bar)).
 
 Turn it off and the spending stops at once. The full walk-through is in
 [Sessions › Letting Claude write the label instead](02-sessions.md#letting-claude-write-the-label-instead-and-keep-it-up-to-date).

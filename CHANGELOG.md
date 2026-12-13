@@ -151,6 +151,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   is running again, and is still said only once: not again on a later
   restart of the orchestrator or of the app.
 
+- **The usage total now counts everything switchboard itself spends.** The AI
+  task label (written when a turn finishes, with **✨ AI labels** on) asks
+  Claude a short question of its own, and what that costs was left out of the
+  total in the status bar. It is counted now, beside the notes written for
+  idle sessions. Those side requests also stayed out of the total after a
+  window reload until the next one ran; reloading now keeps them.
+
 ### Internal
 
 - The automated test for "a click in the conversation does not stop it

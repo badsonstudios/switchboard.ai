@@ -1208,6 +1208,17 @@ The bottom bar adds up every open session: `↓12k · ~$1.50 est` means 12,000
 tokens out, and an estimated $1.50 if those tokens had been paid for one by one.
 The estimate comes from each AI's own price list.
 
+**It also counts what switchboard itself spends.** Two features ask an AI a
+short question of their own, outside any session: the
+[AI task label](10-settings.md#ai-task-labels) written when a turn finishes,
+and the [note written for an idle session](#a-note-for-a-session-you-left-idle).
+Each of those requests uses a little of your plan, and the total adds it in, so
+the number at the bottom is what was really spent. Those requests are not
+sessions, so they have no card of their own; they only show up here. If the
+window is reloaded (from the developer tools, say), they stay in the total.
+Quitting and restarting switchboard starts the count again, the same as every
+other figure in this total.
+
 **A model with no known price gets no dollar figure.** switchboard does not
 guess one from a different model. That happens with a model released after
 your copy of switchboard, or an AI that does not publish prices. It shows in

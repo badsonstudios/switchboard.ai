@@ -162,7 +162,7 @@ import { WAITING_NOTE_CONTEXT, busNotes, registerNoteIpc, waitingNoteClearer } f
 import { IdleNoteHost, type IdleCard } from './sessions/idle-note-host';
 import { statusChangeIsActivity } from './sessions/idle-note';
 import { SideCallUsage } from './usage/side-call-usage';
-import type { ProviderCapabilities } from './extensibility/contributions';
+import type { OneShotUsage, ProviderCapabilities } from './extensibility/contributions';
 import { priceUsage } from './usage/price';
 import { conversationFile } from './transcripts/paths';
 import { cardStatusOf } from '../shared/sessions';
@@ -3407,7 +3407,22 @@ app
     // are `sessions/idle-note.ts`; the sweep is `sessions/idle-note-host.ts`.
     // Calm: the write is the same quiet `noteChanged` push a typed note sends.
     const idleNoteLog = createLogger(sink, 'idle-note');
+    // ONE tally for every side call the app makes on its own: this idle note
+    // and the AI task label (#1880). Priced per call by the AI that ran it.
     const sideCallUsage = new SideCallUsage();
+    const countSideCall = (usage: OneShotUsage, providerId: string, warn: (msg: string, meta?: Record<string, unknown>) => void): void => {
+      let caps: ProviderCapabilities | undefined;
+      try {
+        caps = registry.resolve('provider-adapter', providerId)?.capabilities;
+      } catch {
+        caps = undefined;
+      }
+      const usd = priceUsage(caps, usage.tokens, usage.model, warn);
+      broker.send(currentWindow, 'sessions:usage', sideCallUsage.absorb(usage.tokens, usage.model, usd));
+    };
+    // A reloaded window starts with an empty total and asks for this once
+    // (#1880); without it the side calls were missing until the next one ran.
+    broker.handle('sessions:sideCallUsage', () => sideCallUsage.current());
     // where a card's transcript is, cached: finding one that is not bound to
     // a live session lists the projects root, and the sweep runs every minute
     const idleTranscriptCache = new Map<string, string>();
@@ -3477,16 +3492,7 @@ app
         set: (cardId, at) => workspace.setCardIdleNoteStretch(cardId, at),
       },
       // counted in the status bar's total, priced by the AI that ran it
-      onUsage: (usage, providerId) => {
-        let caps: ProviderCapabilities | undefined;
-        try {
-          caps = registry.resolve('provider-adapter', providerId)?.capabilities;
-        } catch {
-          caps = undefined;
-        }
-        const usd = priceUsage(caps, usage.tokens, usage.model, (msg, meta) => idleNoteLog.warn(msg, meta));
-        broker.send(currentWindow, 'sessions:usage', sideCallUsage.absorb(usage.tokens, usage.model, usd));
-      },
+      onUsage: (usage, providerId) => countSideCall(usage, providerId, (msg, meta) => idleNoteLog.warn(msg, meta)),
     });
     // activity: a prompt, an answer given inside a turn, a turn starting or
     // ending, a question or approval arriving, the user starting the session
@@ -4117,6 +4123,8 @@ app
     });
     manager.onStatusChange((change) => handoffs.noteStatus(change));
     manager.onSessionExit((e) => handoffs.noteGone(e.sessionId));
+    // The labeler's own log subsystem: see `labelerFor` below.
+    const aiLabelLog = createLogger(sink, 'ai-label');
     const sessionIpc: SessionIpcHandle = registerSessionIpc({
       manager,
       streamPermissions,
@@ -4174,16 +4182,17 @@ app
       //
       // Through the card's own provider since #1288 (`labels` capability; Claude's
       // is the contained `claude -p` on haiku). An AI without one gets no AI label.
-      labelerFor: (() => {
-        // Built ONCE, not per call: a label run happens on every finished turn
-        // across every open session, and minting a logger each time is pure
-        // churn for the life of the app.
-        const aiLabelLog = createLogger(sink, 'ai-label');
-        return (providerId: string) => {
-          const labels = registry.resolve('provider-adapter', providerId)?.capabilities?.labels;
-          return labels ? (req: Parameters<typeof labels.run>[0]) => labels.run(req, { log: aiLabelLog }) : undefined;
-        };
-      })(),
+      //
+      // The logger is built ONCE, above, not per call: a label run happens on
+      // every finished turn across every open session, and minting a logger
+      // each time is pure churn for the life of the app.
+      labelerFor: (providerId: string) => {
+        const labels = registry.resolve('provider-adapter', providerId)?.capabilities?.labels;
+        return labels ? (req: Parameters<typeof labels.run>[0]) => labels.run(req, { log: aiLabelLog }) : undefined;
+      },
+      // ...and what each run spent goes into the status bar's total, in the
+      // same tally as the automatic idle note's (#1880)
+      onSideCallUsage: (usage, providerId) => countSideCall(usage, providerId, (msg, meta) => aiLabelLog.warn(msg, meta)),
       // #1419: the excerpt the labeler reads names the AI's replies the way
       // `get_session_output` does — the same function, not a copy of it.
       aiNameFor,

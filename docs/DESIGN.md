@@ -2590,7 +2590,10 @@ Consequences worth designing for, not discovering:
   - **Usage:** the request asks for `--output-format json` and the result's
     `usage` is added to an app-level tally sent on `sessions:usage` under a
     reserved id, so it lands in the status bar's total, priced by the
-    provider. (AI labels, the same kind of call, are not counted yet.)
+    provider. AI task labels, the same kind of call, go into the same tally
+    since #1880. The tally lives in main, so a window reload does not lose
+    it: the new window pulls it once (`sessions:sideCallUsage`), and a push
+    that beat the answer wins (the tally only grows).
 
 ### 5.12 Events — what needs the operator NOW
 
