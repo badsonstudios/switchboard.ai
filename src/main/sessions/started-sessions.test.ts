@@ -16,10 +16,12 @@ import type { AutonomyMode, SessionStatus, SessionSummary } from '../../shared/s
 import type {
   CloseCardRequest,
   CloseCardResult,
+  KeptNews,
   StartCardRequest,
   StartedBy,
   StartedByChange,
 } from '../../shared/started-sessions';
+import { MAX_KEPT_NEWS, REPORT_SUMMARY_CAP, keptNewsOf } from '../../shared/started-sessions';
 import type { NewWorktreeRequest, WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
 
@@ -32,6 +34,10 @@ interface World {
   links: Map<string, StartedBy>;
   /** card id -> the card's name, which outlives its process */
   titles: Map<string, string>;
+  /** starter card id -> what it keeps about closed workers (issue 1865) */
+  kept: Map<string, KeptNews[]>;
+  /** cards that have been closed for good: nothing can be written to them */
+  gone: Set<string>;
   max: number;
   submitted: { liveId: string; text: string }[];
   pushed: StartCardRequest[];
@@ -51,6 +57,8 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
     cards: new Map<string, string>([['sb-orch', 'card-orch']]),
     links: new Map<string, StartedBy>(),
     titles: new Map<string, string>(),
+    kept: new Map<string, KeptNews[]>(),
+    gone: new Set<string>(),
     max: 4,
     submitted: [] as { liveId: string; text: string }[],
     pushed: [] as StartCardRequest[],
@@ -77,6 +85,13 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
           const title = w.titles.get(cardId);
           return { cardId, startedBy, ...(title ? { title } : {}) };
         }),
+      keptNews: (cardId) => (w.kept.get(cardId) ?? []).map((e) => ({ ...e })),
+      setKeptNews: (cardId, list) => {
+        if (w.gone.has(cardId)) return false;
+        if (list.length > 0) w.kept.set(cardId, list.map((e) => ({ ...e })));
+        else w.kept.delete(cardId);
+        return true;
+      },
       maxStarted: () => w.max,
     },
     worktrees: () => Promise.resolve([{ path: '/repo' }, { path: '/wt/orch-1' }, { path: '/wt/orch-2' }]),
@@ -1855,5 +1870,258 @@ describe('close_session', () => {
     expect(w.starts.report('sb-w1', 'done', 'all merged').ok).toBe(true);
     w.starts.statusChanged('sb-w1', 'done');
     expect(w.closes).toHaveLength(0);
+  });
+});
+
+// ── issue 1865 ──────────────────────────────────────────────────────────────
+
+describe('news that outlives a closed worker card (issue 1865)', () => {
+  const quick: Partial<StartedSessionsDeps> = { startWaitMs: 5_000, resumeSummaryMs: 20 };
+  async function withOne(over: Partial<StartedSessionsDeps> = {}): Promise<World> {
+    const w = world({ ...quick, ...over });
+    const asked = w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it', name: 'T-1' });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    open(w, 'sb-w1', 'card-w1', 'T-1');
+    await asked;
+    w.submitted.length = 0;
+    return w;
+  }
+  const starterGone = (w: World, liveId = 'sb-orch'): void => {
+    w.starts.ended(liveId);
+    w.cards.delete(liveId);
+    w.sessions.delete(liveId);
+  };
+  const starterBack = (w: World, liveId: string): void => {
+    w.sessions.set(liveId, session(liveId, 'Orchestrator', 'idle'));
+    w.cards.set(liveId, 'card-orch');
+    w.starts.statusChanged(liveId, 'idle');
+  };
+  const starterHeld = (w: World, liveId = 'sb-orch'): void => {
+    w.sessions.set(liveId, session(liveId, 'Orchestrator', 'needs-input'));
+  };
+  /**
+   * `sessions:closeCard`, played: the live session torn down (its exit
+   * announced while the card is still bound), the news moved, the record gone.
+   */
+  const closeCard = (w: World, cardId: string): void => {
+    for (const [liveId, c] of [...w.cards]) {
+      if (c !== cardId) continue;
+      w.starts.ended(liveId);
+      w.cards.delete(liveId);
+      w.sessions.delete(liveId);
+    }
+    w.starts.cardClosing(cardId);
+    w.links.delete(cardId);
+    w.titles.delete(cardId);
+    w.kept.delete(cardId);
+    w.gone.add(cardId);
+  };
+  const quiet = (): Promise<void> => new Promise((r) => setTimeout(r, 80));
+
+  it('a report kept for an away starter survives its card being closed, and is handed over once', async () => {
+    const w = await withOne();
+    starterGone(w);
+    w.starts.report('sb-w1', 'done', 'Merged the pull request.');
+    closeCard(w, 'card-w1');
+    expect(w.kept.get('card-orch')).toEqual([
+      { cardId: 'card-w1', name: 'T-1', reported: 'done', untold: 'Merged the pull request.' },
+    ]);
+
+    starterBack(w, 'sb-orch-2');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    const text = w.submitted[0].text;
+    expect(w.submitted[0].liveId).toBe('sb-orch-2');
+    expect(text).toContain('One of them reported while you were not running');
+    expect(text).toContain('Report from "T-1", a session you started (its session has since been closed). Outcome: DONE.');
+    expect(text).toContain('Merged the pull request.');
+    expect(text).toMatch(/\[End of message \S+ from "T-1"\.\]$/);
+    // really given, so no longer kept
+    expect(w.kept.has('card-orch')).toBe(false);
+
+    starterGone(w, 'sb-orch-2');
+    starterBack(w, 'sb-orch-3');
+    await quiet();
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it('a worker that stopped without reporting and was closed while the starter was away is named once', async () => {
+    const w = await withOne();
+    starterGone(w);
+    // closing it ends it; the starter is not running, so nobody is told
+    closeCard(w, 'card-w1');
+    expect(w.submitted).toHaveLength(0);
+    expect(w.kept.get('card-orch')).toEqual([{ cardId: 'card-w1', name: 'T-1' }]);
+
+    starterBack(w, 'sb-orch-2');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].text).toContain('Not running, and never reported: "T-1" (closed). It was stopped');
+    expect(w.submitted[0].text).not.toContain('reported while you were not running');
+    expect(w.kept.has('card-orch')).toBe(false);
+
+    starterGone(w, 'sb-orch-2');
+    starterBack(w, 'sb-orch-3');
+    await quiet();
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it('kept news is dropped only once it has gone in, not when the catch-up is merely queued', async () => {
+    const w = await withOne();
+    starterGone(w);
+    w.starts.report('sb-w1', 'blocked', 'Need a key.');
+    closeCard(w, 'card-w1');
+    starterBack(w, 'sb-orch-2');
+    // before the catch-up, it asks the user something: the catch-up waits
+    starterHeld(w, 'sb-orch-2');
+    await quiet();
+    expect(w.submitted).toHaveLength(0);
+    expect(w.kept.get('card-orch')).toHaveLength(1);
+    // closed without answering: the queued catch-up is lost, and the news is not
+    starterGone(w, 'sb-orch-2');
+    expect(w.kept.get('card-orch')).toHaveLength(1);
+    starterBack(w, 'sb-orch-3');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].text).toContain('Need a key.');
+    expect(w.kept.has('card-orch')).toBe(false);
+  });
+
+  it('a live notice queued before the close is said once: going in, it drops what was kept', async () => {
+    // the report
+    const w = await withOne();
+    starterHeld(w);
+    w.starts.report('sb-w1', 'done', 'Merged.');
+    closeCard(w, 'card-w1');
+    expect(w.kept.get('card-orch')).toHaveLength(1);
+    w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'idle'));
+    w.starts.statusChanged('sb-orch', 'idle');
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0].text).toContain('Merged.');
+    expect(w.kept.has('card-orch')).toBe(false);
+    starterGone(w);
+    starterBack(w, 'sb-orch-2');
+    await quiet();
+    expect(w.submitted).toHaveLength(1);
+
+    // the "ended" notice that closing it produced
+    const e = await withOne();
+    starterHeld(e);
+    closeCard(e, 'card-w1');
+    expect(e.submitted).toHaveLength(0);
+    expect(e.kept.get('card-orch')).toEqual([{ cardId: 'card-w1', name: 'T-1' }]);
+    e.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'idle'));
+    e.starts.statusChanged('sb-orch', 'idle');
+    expect(e.submitted).toHaveLength(1);
+    expect(e.submitted[0].text).toContain('ENDED without reporting');
+    expect(e.kept.has('card-orch')).toBe(false);
+    starterGone(e);
+    starterBack(e, 'sb-orch-2');
+    await quiet();
+    expect(e.submitted).toHaveLength(1);
+  });
+
+  it('nothing is kept for a worker whose starter already has the news', async () => {
+    // it reported to a running starter, then was closed
+    const w = await withOne();
+    w.starts.report('sb-w1', 'done', 'ok');
+    closeCard(w, 'card-w1');
+    expect(w.kept.has('card-orch')).toBe(false);
+    // closed unreported while the starter was running: told live that it ended
+    const e = await withOne();
+    closeCard(e, 'card-w1');
+    expect(e.submitted).toHaveLength(1);
+    expect(e.kept.has('card-orch')).toBe(false);
+  });
+
+  it('a worker the starter closed itself is not news that it stopped; a report it never got still is', async () => {
+    const make = async (): Promise<World> => {
+      const w: World = await withOne({
+        resumeSummaryMs: 5_000,
+        closeWaitMs: 200,
+        pushClose: (req) => {
+          // the window closes the card, then answers
+          queueMicrotask(() => {
+            closeCard(w, req.cardId);
+            w.starts.closeDone({ requestId: req.requestId, closed: true });
+          });
+          return true;
+        },
+      });
+      return w;
+    };
+    // it ended while the starter was away; the starter is back and closes it
+    // before its catch-up
+    const w = await make();
+    starterGone(w);
+    w.starts.ended('sb-w1');
+    w.cards.delete('sb-w1');
+    w.sessions.delete('sb-w1');
+    starterBack(w, 'sb-orch-2');
+    expect((await w.starts.close('sb-orch-2', 'card-w1')).ok).toBe(true);
+    expect(w.kept.has('card-orch')).toBe(false);
+    w.starts.stop();
+
+    // it reported while the starter was away: closing it does not lose that
+    const r = await make();
+    starterGone(r);
+    r.sessions.set('sb-w1', session('sb-w1', 'T-1', 'idle', '/wt/orch-1'));
+    r.starts.report('sb-w1', 'done', 'Shipped.');
+    starterBack(r, 'sb-orch-2');
+    expect((await r.starts.close('sb-orch-2', 'sb-w1')).ok).toBe(true);
+    expect(r.kept.get('card-orch')).toMatchObject([{ cardId: 'card-w1', untold: 'Shipped.' }]);
+    r.starts.stop();
+  });
+
+  it('the cap holds: the oldest goes, and the rest are handed over once each, a few per message', async () => {
+    const w = world({ ...quick });
+    const n = MAX_KEPT_NEWS + 5;
+    for (let i = 1; i <= n; i++) {
+      w.links.set(`card-w${i}`, { cardId: 'card-orch', name: 'Orchestrator', at: 'x', reported: 'done', untold: `report ${i}.` });
+      w.titles.set(`card-w${i}`, `T-${i}`);
+    }
+    starterGone(w);
+    for (let i = 1; i <= n; i++) closeCard(w, `card-w${i}`);
+    const kept = w.kept.get('card-orch') ?? [];
+    expect(kept).toHaveLength(MAX_KEPT_NEWS);
+    expect(kept[0].cardId).toBe('card-w6');
+    expect(kept.at(-1)?.cardId).toBe(`card-w${n}`);
+
+    starterBack(w, 'sb-orch-2');
+    await vi.waitFor(() => expect(w.kept.has('card-orch')).toBe(false), { timeout: 3_000 });
+    const all = w.submitted.map((s) => s.text).join('\n');
+    for (let i = 1; i <= 5; i++) expect(all, `report ${i}`).not.toContain(`report ${i}.`);
+    for (let i = 6; i <= n; i++) expect(all.split(`report ${i}.`).length - 1, `report ${i}`).toBe(1);
+    await quiet();
+    expect(w.submitted).toHaveLength(Math.ceil(MAX_KEPT_NEWS / 5));
+  });
+
+  it('a kept summary is the capped summary: the cap that already exists holds', () => {
+    expect(keptNewsOf([{ cardId: 'c', name: 'n', untold: 'x'.repeat(REPORT_SUMMARY_CAP + 50) }])[0].untold).toHaveLength(
+      REPORT_SUMMARY_CAP
+    );
+  });
+
+  it('the starter’s own card being closed drops its list, and nothing is kept for a starter that is gone', async () => {
+    const w = await withOne();
+    starterGone(w);
+    w.starts.report('sb-w1', 'done', 'Merged.');
+    closeCard(w, 'card-w1');
+    expect(w.kept.get('card-orch')).toHaveLength(1);
+    w.starts.cardClosing('card-orch');
+    expect(w.kept.has('card-orch')).toBe(false);
+
+    // the starter's card is gone first: a worker closed later has nowhere to keep it
+    const g = await withOne();
+    starterGone(g);
+    g.starts.report('sb-w1', 'done', 'Merged.');
+    closeCard(g, 'card-orch');
+    closeCard(g, 'card-w1');
+    expect(g.kept.has('card-orch')).toBe(false);
+  });
+
+  it('a worker’s idle mark is not kept: only the report or the stop is', async () => {
+    const w = await withOne();
+    w.links.set('card-w1', { ...w.links.get('card-w1')!, toldIdle: true });
+    starterGone(w);
+    closeCard(w, 'card-w1');
+    expect(w.kept.get('card-orch')).toEqual([{ cardId: 'card-w1', name: 'T-1' }]);
   });
 });

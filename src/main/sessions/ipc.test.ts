@@ -4223,6 +4223,35 @@ describe('a teardown step that throws releases the rest anyway (#219)', () => {
     expect(resolved(h)).toEqual(['stream:live-1:req-1']);
   });
 
+  // Issue 1865: news a started card's starter is owed moves off the card AFTER
+  // the teardown (which announces its exit while the card is still bound) and
+  // BEFORE the record goes. A throw there must not keep the card either.
+  it('closing a card lets the started-sessions keeper move its news between the teardown and the forget', () => {
+    const order: string[] = [];
+    const h: ReturnType<typeof harness> = harness({ transcripts: { projectsRoot: () => '/root' } }, dir, {
+      prior: card(),
+      startedSessions: {
+        peek: () => undefined,
+        claim: () => undefined,
+        began: () => undefined,
+        statusChanged: () => undefined,
+        ended: (id: string) => order.push(`ended ${id}`),
+        cardClosing: (id: string) => {
+          order.push(`closing ${id}, removed ${h.removedCards.length}`);
+          throw new Error('boom');
+        },
+      },
+    });
+    start(h);
+
+    h.call('sessions:closeCard', CARD);
+
+    // (the exit is announced by the teardown and again by the process exit; it is idempotent)
+    expect(order[0]).toBe('ended live-1');
+    expect(order.at(-1)).toBe(`closing ${CARD}, removed 0`);
+    expect(h.removedCards).toEqual([CARD]);
+  });
+
   // No step depends on any other, so failing several is not a harder case than
   // failing one — it is the proof that the isolation is per STEP and not a
   // single catch that resumes at a fixed point.
