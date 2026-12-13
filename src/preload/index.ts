@@ -1113,7 +1113,8 @@ const api = {
       ipcRenderer.invoke('projects:open', opts),
     update: (
       id: string,
-      patch: { name?: string; color?: string; hiddenWorktrees?: string[] }
+      /** `worktreeOrder` (issue 1869): the worktree sections' order; [] = git's */
+      patch: { name?: string; color?: string; hiddenWorktrees?: string[]; worktreeOrder?: string[] }
     ): Promise<ProjectRecord | null> => ipcRenderer.invoke('projects:update', id, patch),
     /** take it off the sessions list; its sessions keep running */
     remove: (id: string): Promise<boolean> => ipcRenderer.invoke('projects:remove', id),

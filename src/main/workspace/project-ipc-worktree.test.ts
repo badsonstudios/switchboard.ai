@@ -166,11 +166,22 @@ describe('projects:configure', () => {
   it('survives a reload with the settings repaired, not the project dropped', async () => {
     const h = harness();
     const p = await openProject(h);
-    store.upsertProject({ ...p, copyFiles: ['ok.txt', '../evil'], made: ['x'] });
+    store.upsertProject({
+      ...p,
+      copyFiles: ['ok.txt', '../evil'],
+      made: ['x'],
+      // issue 1869: a hand-edited order is repaired, not the reason a project is lost
+      worktreeOrder: ['C:/Projects/WT-1', 7, 'c:/projects/wt-1', 'D:/wt-2'] as unknown as string[],
+    });
     store.save();
     const again = new WorkspaceStore(path.join(dir, 'workspace.json'));
     again.load();
-    expect(again.listProjects()[0]).toMatchObject({ id: p.id, copyFiles: ['ok.txt'], made: ['x'] });
+    expect(again.listProjects()[0]).toMatchObject({
+      id: p.id,
+      copyFiles: ['ok.txt'],
+      made: ['x'],
+      worktreeOrder: ['c:/projects/wt-1', 'd:/wt-2'],
+    });
   });
 });
 

@@ -104,7 +104,7 @@ import { tint } from '../lib/tint';
 import { uiGet, uiSet } from '../lib/ui-state';
 import { useHeldCounts } from '../lib/sibling-inbox';
 import { getDraggedCard, setDraggedCard } from '../lib/drag-context';
-import { DND_TYPE, GROUP_DND_TYPE, PROJECT_DND_TYPE } from '../lib/rail-dnd';
+import { DND_TYPE, GROUP_DND_TYPE, PROJECT_DND_TYPE, WORKTREE_DND_TYPE } from '../lib/rail-dnd';
 import { isLit, UrgencyMarks } from '../lib/urgency';
 import { MenuPlacement, placeMenu } from '../lib/menu-placement';
 import { applyGroupMove, dropGroup, GroupMove, stepGroup } from '../lib/group-order';
@@ -318,6 +318,11 @@ export function SessionsRail(props: {
     setHidden: (id: string, hiddenWorktrees: string[]) => void;
     remove: (id: string) => void;
     /**
+     * Save the order of a project's worktree sections (issue 1869): every
+     * section the user moves, by folder, in order. Absent: they do not move.
+     */
+    setWorktreeOrder?: (id: string, order: string[]) => void;
+    /**
      * Reorder the project cards (#1714): `id` just before `beforeId`, or last
      * on `null` — `onMoveGroup`'s contract. Absent offers neither the drag nor
      * Move up / Move down.
@@ -392,6 +397,12 @@ export function SessionsRail(props: {
    * the rail quietly answer a different question: there is simply no nesting.
    */
   lineage?: LineageMap;
+  /**
+   * Who started whom (#1800), card id -> starter card id: the store's mirror.
+   * Issue 1869 reads it to tell the worktree sections the app places from
+   * the ones the user moves. Absent: every section is the user's.
+   */
+  starters?: ReadonlyMap<string, string>;
   /** the whole of one group's new order, after a drag */
   onReorder: (bucketKey: string, orderedIds: string[]) => void;
 }): React.JSX.Element {
@@ -925,7 +936,8 @@ export function SessionsRail(props: {
     props.pinned,
     props.manualOrder,
     lineage,
-    props.projects ?? []
+    props.projects ?? [],
+    props.starters
   );
   const grouped = new Map(order.groups.map((g) => [g.id, g.members]));
   /** drawn in a project (#1637): group moves do not apply to it */
@@ -1309,6 +1321,9 @@ export function SessionsRail(props: {
         dragCard.current = s.id;
       }}
       onDragOver={(e) => {
+        // a worktree section in flight (issue 1869) is never a session, whatever
+        // an earlier drag left in `dragCard`
+        if (e.dataTransfer.types.includes(WORKTREE_DND_TYPE)) return;
         const edge = edgeAt(e.currentTarget, e.clientY);
         // no reorder to offer — let it bubble to the group card, whose
         // membership drop is what a cross-group drag has always meant
@@ -1318,6 +1333,7 @@ export function SessionsRail(props: {
         setDropAt({ bucket, rowId: s.id, edge });
       }}
       onDrop={(e) => {
+        if (e.dataTransfer.types.includes(WORKTREE_DND_TYPE)) return;
         const edge = edgeAt(e.currentTarget, e.clientY);
         const next = planRowDrop(bucket, s.id, edge);
         setDropAt(null);
@@ -2715,6 +2731,9 @@ export function SessionsRail(props: {
                 onRecolor={(color) => actions.recolor(op.id, color)}
                 onSetHidden={(h) => actions.setHidden(op.id, h)}
                 onRemove={() => actions.remove(op.id)}
+                {...(actions.setWorktreeOrder
+                  ? { onMoveWorktrees: (order: string[]) => actions.setWorktreeOrder?.(op.id, order) }
+                  : {})}
                 moveItems={projectMoveItems({ kind: 'project', id: op.id })}
                 groupItems={projectGroupItems(op.id)}
                 {...(canMoveProjects ? { reorder: projectReorder(op.id) } : {})}

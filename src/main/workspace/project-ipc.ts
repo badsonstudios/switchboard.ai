@@ -43,6 +43,7 @@ import {
   type ProjectWorktrees,
   type WorktreeInfo,
 } from '../../shared/projects';
+import { WORKTREE_ORDER_MAX, worktreeOrderOf } from '../../shared/worktree-order';
 import { isRev } from '../git/git-log';
 import { isAbsoluteLocal } from '../git/worktree-git';
 import { worktreeRootFor, type WorktreeJobs } from './worktree-jobs';
@@ -205,7 +206,11 @@ export function registerProjectIpc(
 
   broker.handle(
     'projects:update',
-    (_e, id: unknown, patch: { name?: unknown; color?: unknown; hiddenWorktrees?: unknown }) => {
+    (
+      _e,
+      id: unknown,
+      patch: { name?: unknown; color?: unknown; hiddenWorktrees?: unknown; worktreeOrder?: unknown }
+    ) => {
       if (typeof id !== 'string') return refuse('projects:update', 'id must be a string', null);
       const prior = store.listProjects().find((p) => p.id === id);
       if (!prior) {
@@ -242,6 +247,21 @@ export function registerProjectIpc(
             projectId: id,
           });
         next.hiddenWorktrees = [...new Set(h.map(pathKey))];
+      }
+      if (patch?.worktreeOrder !== undefined) {
+        // issue 1869: the user's order for the worktree sections. Paths are
+        // compared and never run, as `hiddenWorktrees` are; an empty list goes
+        // back to git's order.
+        const o = patch.worktreeOrder;
+        if (
+          !Array.isArray(o) ||
+          o.length > WORKTREE_ORDER_MAX ||
+          !o.every((x) => typeof x === 'string' && (path.win32.isAbsolute(x) || path.posix.isAbsolute(x)))
+        )
+          return refuse('projects:update', 'worktreeOrder must be a list of paths', null, { projectId: id });
+        const order = worktreeOrderOf(o);
+        if (order) next.worktreeOrder = order;
+        else delete next.worktreeOrder;
       }
       store.upsertProject(next);
       return next;

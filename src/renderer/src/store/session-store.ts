@@ -26,7 +26,7 @@ import {
   taskLabelSizeOf,
   type TaskLabelSize,
 } from '../../../shared/task-label-size';
-import { railOrder, RailOrderResult } from '../lib/groups';
+import { NO_STARTERS, railOrder, RailOrderResult } from '../lib/groups';
 import {
   LineageMap,
   NO_LINEAGE,
@@ -177,6 +177,14 @@ export interface SessionState {
    */
   readonly lineage: LineageMap;
   /**
+   * Who started whom (#1800): card id -> the starter's card id. A MIRROR, with
+   * one writer: `lib/started-sessions`, which owns the links, hands its map
+   * here on every change. In `state` for the reason `lineage` is: rail order
+   * is derived from it (issue 1869: a worktree holding only an open starter's
+   * workers is placed by the app, not by the saved order).
+   */
+  readonly starters: ReadonlyMap<string, string>;
+  /**
    * What happens to a dispatched session that owes nothing (#951, §5.15's
    * "ephemeral by default").
    *
@@ -272,6 +280,7 @@ const EMPTY: SessionState = {
   pinned: NO_PINS,
   manualOrder: NO_ORDER,
   lineage: NO_LINEAGE,
+  starters: NO_STARTERS,
   dispatchRetire: DEFAULT_DISPATCH_RETIRE,
   pendingPermissions: [],
   taskLabelSize: DEFAULT_TASK_LABEL_SIZE,
@@ -632,7 +641,8 @@ export class SessionStore {
       'projects' in patch ||
       'pinned' in patch ||
       'manualOrder' in patch ||
-      'lineage' in patch
+      'lineage' in patch ||
+      'starters' in patch
     ) {
       this.derivedRail = railOrder(
         this.state.sessions,
@@ -640,7 +650,8 @@ export class SessionStore {
         this.state.pinned,
         this.state.manualOrder,
         this.state.lineage,
-        this.state.projects
+        this.state.projects,
+        this.state.starters
       );
     }
     // The queue is derived from the SILENCED-FILTERED feed (P2-E9-10), so it
@@ -1517,6 +1528,18 @@ export class SessionStore {
 
   getLineage(): LineageMap {
     return this.state.lineage;
+  }
+
+  /** Who started whom (issue 1869's mirror of `lib/started-sessions`). */
+  getStarters(): ReadonlyMap<string, string> {
+    return this.state.starters;
+  }
+
+  /** The one writer is `lib/started-sessions`; an unchanged map changes nothing. */
+  setStarters(starters: ReadonlyMap<string, string>): void {
+    const now = this.state.starters;
+    if (now.size === starters.size && [...starters].every(([k, v]) => now.get(k) === v)) return;
+    this.set({ starters });
   }
 
   /** Seed from the ui blob at boot. Does not persist — it just read it. */

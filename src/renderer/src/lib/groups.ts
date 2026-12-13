@@ -1,6 +1,7 @@
 import { LineageMap, NO_LINEAGE } from './dispatch-lineage';
 import { NO_PINS, PinSet, sortPinnedFirst } from './pinning';
 import { pathKey, worktreeFor, type WorktreeInfo } from '../../../shared/projects';
+import { orderSections } from '../../../shared/worktree-order';
 import {
   applyManualOrder,
   autoBucket,
@@ -42,6 +43,8 @@ export interface ProjectForOrder {
   hiddenWorktrees: readonly string[];
   /** null when git could not be read: members still land, in `unplaced` */
   worktrees: readonly WorktreeInfo[] | null;
+  /** the user's order for the worktree sections (issue 1869); unset = git's */
+  worktreeOrder?: readonly string[];
 }
 
 /** One worktree section of a project card, in render order. */
@@ -52,6 +55,30 @@ export interface ProjectWorktreeRows<T> {
   /** the manual-order bucket these rows reorder within */
   bucket: string;
   members: T[];
+  /**
+   * The app places this section, not the user (issue 1869): every session in
+   * it was started by another session that is still open. It takes no slot in
+   * the saved order and cannot be moved by hand.
+   */
+  placed?: boolean;
+}
+
+/**
+ * Is a worktree section PLACED by the app (issue 1869)? It holds sessions, and
+ * each one was started by a session that is still open. An empty section, or
+ * one the user started a session of his own in, or one whose starter is gone,
+ * is his.
+ */
+export function isPlacedSection(
+  members: ReadonlyArray<{ id: string }>,
+  starters: ReadonlyMap<string, string>,
+  open: ReadonlySet<string>
+): boolean {
+  if (members.length === 0 || starters.size === 0) return false;
+  return members.every((m) => {
+    const by = starters.get(m.id);
+    return by !== undefined && by !== m.id && open.has(by);
+  });
 }
 
 /**
@@ -63,6 +90,10 @@ export const isProjectMember = (
   repoKey: string | undefined,
   projects: ReadonlyArray<{ commonDir: string }>
 ): boolean => !!repoKey && projects.some((p) => pathKey(p.commonDir) === repoKey);
+
+/** No session was started by another: the common case, and `railOrder`'s default. */
+export const NO_STARTERS: ReadonlyMap<string, string> = new Map();
+const NO_IDS: ReadonlySet<string> = new Set();
 
 /** A project's manual-order bucket for one worktree (`path` '' = unplaced). */
 export const projectBucket = (projectId: string, path: string): string =>
@@ -165,8 +196,15 @@ export function railOrder<T extends AutoGroupable>(
    * wins over a group the session is filed in (its `groupId` is kept, and used
    * again if the project is removed) and over the automatic folder group.
    */
-  projects: readonly ProjectForOrder[] = []
+  projects: readonly ProjectForOrder[] = [],
+  /**
+   * Who started whom (#1800), card id -> the starter's card id: the SIXTH
+   * input, read only to tell a worktree section the app places from one the
+   * user moves (issue 1869). Empty: every section is the user's.
+   */
+  starters: ReadonlyMap<string, string> = NO_STARTERS
 ): RailOrderResult<T> {
+  const openIds = starters.size > 0 ? new Set(sessions.map((s) => s.id)) : NO_IDS;
   // §5.8's "a pinned session sorts first" is applied PER BUCKET, and applied
   // LAST — after membership and after bucket order are both settled.
   //
@@ -272,7 +310,7 @@ export function railOrder<T extends AutoGroupable>(
     .map((p) => {
       const byWt = inProject.get(p.id) ?? new Map<string, T[]>();
       const hidden = new Set(p.hiddenWorktrees.map(pathKey));
-      const sections: Array<ProjectWorktreeRows<T>> = [];
+      const inGitOrder: Array<ProjectWorktreeRows<T>> = [];
       for (const info of p.worktrees ?? []) {
         // a bare repo's entry is its git dir, not a checkout: no section, or
         // its ⊕ would start a session inside .git (#1637 review)
@@ -280,8 +318,18 @@ export function railOrder<T extends AutoGroupable>(
         const members = byWt.get(info.path) ?? [];
         if (hidden.has(pathKey(info.path)) && members.length === 0) continue;
         const bucket = projectBucket(p.id, info.path);
-        sections.push({ path: info.path, info, bucket, members: settle(bucket, members) });
+        const placed = isPlacedSection(members, starters, openIds);
+        inGitOrder.push({
+          path: info.path,
+          info,
+          bucket,
+          members: settle(bucket, members),
+          ...(placed ? { placed } : {}),
+        });
       }
+      // issue 1869: the user's order over git's; none saved = git's, untouched.
+      // The "could not tell" section below is never in it and stays last.
+      const sections = orderSections(inGitOrder, p.worktreeOrder, (s) => !!s.placed);
       const unplaced = byWt.get('') ?? [];
       if (unplaced.length > 0) {
         const bucket = projectBucket(p.id, '');

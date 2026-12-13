@@ -19,6 +19,9 @@ import { sessionStore } from '../store/session-store';
 let byCard: ReadonlyMap<string, StartedBy> = new Map();
 const listeners = new Set<() => void>();
 const emit = (): void => {
+  // the session store keeps a copy of who started whom, because the list's
+  // order is derived from it (issue 1869); this module is its only writer
+  sessionStore.setStarters(new Map([...byCard].map(([card, by]) => [card, by.cardId])));
   for (const l of listeners) l();
 };
 const subscribe = (l: () => void): (() => void) => {

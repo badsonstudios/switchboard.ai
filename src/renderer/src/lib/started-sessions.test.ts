@@ -65,3 +65,25 @@ describe('the starter’s count after its cards are closed', () => {
     expect(startedCountsFor('orch', two, [open[0]])).toMatchObject({ total: 1, ended: 1 });
   });
 });
+
+// Issue 1869: the list's order reads who started whom, so the links are
+// mirrored into the session store, and a change re-derives the order.
+describe('the store’s mirror of who started whom', () => {
+  it('follows every link made and dropped', async () => {
+    const { initStarted, resetStartedForTest, setStartedBy } = await import('./started-sessions');
+    const { sessionStore } = await import('../store/session-store');
+    resetStartedForTest();
+    expect(sessionStore.getStarters().size).toBe(0);
+    initStarted([{ cardId: 'w1', startedBy: by() }]);
+    expect([...sessionStore.getStarters()]).toEqual([['w1', 'orch']]);
+    const before = sessionStore.getRailOrder();
+    setStartedBy({ cardId: 'w2', startedBy: by() });
+    expect(sessionStore.getStarters().get('w2')).toBe('orch');
+    // a new derive, so the worktree sections are placed again
+    expect(sessionStore.getRailOrder()).not.toBe(before);
+    setStartedBy({ cardId: 'w1', startedBy: undefined });
+    expect([...sessionStore.getStarters()]).toEqual([['w2', 'orch']]);
+    resetStartedForTest();
+    expect(sessionStore.getStarters().size).toBe(0);
+  });
+});

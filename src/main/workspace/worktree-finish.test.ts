@@ -544,11 +544,20 @@ describe('WorktreeFinisher', { timeout: 60_000 }, () => {
     it('forgets the app’s records of it (made, hidden, what it was for)', async () => {
       const wt = addWorktree('feat/rm-records');
       const k = pathKey(wt);
-      records[0] = { ...records[0], made: [k], hiddenWorktrees: [k], purposes: { [k]: 'Fix it' } };
+      const main = pathKey(repo);
+      records[0] = {
+        ...records[0],
+        made: [k],
+        hiddenWorktrees: [k],
+        purposes: { [k]: 'Fix it' },
+        worktreeOrder: [k, main],
+      };
       await finisher().remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
       expect(records[0].made).toBeUndefined();
       expect(records[0].hiddenWorktrees).toEqual([]);
       expect(records[0].purposes).toBeUndefined();
+      // issue 1869: it drops out of the user's order; the rest keep theirs
+      expect(records[0].worktreeOrder).toEqual([main]);
     });
   });
 
@@ -570,6 +579,17 @@ describe('WorktreeFinisher', { timeout: 60_000 }, () => {
     finisher().noticeGone('p1', (await gitSvc.worktreeList(repo)) as WorktreeInfo[], records[0]);
     expect(records[0].made).toBeUndefined();
     expect(records[0].purposes).toBeUndefined();
+  });
+
+  it('drops a worktree git no longer lists out of the user’s order (issue 1869), even one made outside the app', async () => {
+    const ghost = pathKey(path.join(base, 'wts', 'removed-in-a-terminal'));
+    // git's spelling, as the window saves it: the order's keys come from the
+    // sections, which come from this same worktree list. `repo` itself can be
+    // an 8.3 short name (`RUNNER~1` on CI) that git spells long.
+    const main = pathKey(gitPath(repo));
+    records[0] = { ...records[0], worktreeOrder: [ghost, main] };
+    finisher().noticeGone('p1', (await gitSvc.worktreeList(repo)) as WorktreeInfo[], records[0]);
+    expect(records[0].worktreeOrder).toEqual([main]);
   });
 
   it('never forgets a worktree recorded while the list was being read', async () => {
