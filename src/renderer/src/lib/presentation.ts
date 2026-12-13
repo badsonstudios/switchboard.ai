@@ -16,6 +16,8 @@
 //                            exists at all (#558): a card can be popped out
 //                            when the app quits, and the slot it must come back
 //                            to is the one it left BEFORE the window.
+//   • unopened             — persisted (issue 1892): a worker nobody has
+//                            opened must not gain a view at the next launch.
 //   • poppedOut, suspended — reflected only. dockview's own layout JSON already
 //                            round-trips popout location and geometry, and a
 //                            second copy of that in our blob is just two
@@ -73,6 +75,18 @@ export interface CardPresentation {
   readonly poppedOut: boolean;
   /** restored-but-not-resumed, or its popout window was closed (not persisted) */
   readonly suspended: boolean;
+  /**
+   * Started by another session and never opened by the user (issue 1892).
+   *
+   * Such a card is born on the `hidden` rung, with no panel: its row is in the
+   * Sessions list and nothing opens for it. What this flag adds is the
+   * attention half: a hidden card that needs you is normally brought back by
+   * the focus-stealing policy, and a worker finishing a turn must not put its
+   * view on screen. Cleared the moment the card's panel mounts, so a worker
+   * that has been opened once is an ordinary card from then on. Persisted, so
+   * a relaunch does not hand it a view either.
+   */
+  readonly unopened: boolean;
 }
 
 /** Frozen and shared: an unknown card must return the SAME object every call,
@@ -84,6 +98,7 @@ export const DEFAULT_PRESENTATION: CardPresentation = Object.freeze({
   home: null,
   poppedOut: false,
   suspended: false,
+  unopened: false,
 });
 
 /** The persisted subset — see the header for why it is a subset. */
@@ -92,6 +107,8 @@ export interface PersistedPresentation {
   ladder?: Ladder;
   slot?: SlotRef | null;
   home?: SlotRef | null;
+  /** only ever written as `true` (issue 1892) */
+  unopened?: boolean;
 }
 
 export const PRESENTATION_KEY = 'presentation';
@@ -140,6 +157,7 @@ export function fromPersisted(raw: unknown): CardPresentation {
     home: readSlot(r.home),
     poppedOut: false,
     suspended: false,
+    unopened: r.unopened === true,
   });
 }
 
@@ -186,6 +204,7 @@ export function persistablePresentation(
     if (p.ladder !== DEFAULT_PRESENTATION.ladder) entry.ladder = p.ladder;
     if (p.slot) entry.slot = p.slot;
     if (p.home) entry.home = p.home;
+    if (p.unopened) entry.unopened = true;
     if (Object.keys(entry).length > 0) out[cardId] = entry;
   }
   return out;
@@ -214,6 +233,7 @@ export function samePresentation(a: CardPresentation, b: CardPresentation): bool
     a.ladder === b.ladder &&
     a.poppedOut === b.poppedOut &&
     a.suspended === b.suspended &&
+    a.unopened === b.unopened &&
     sameSlot(a.slot, b.slot) &&
     sameSlot(a.home, b.home)
   );
@@ -224,6 +244,7 @@ export function persistedChanged(a: CardPresentation, b: CardPresentation): bool
   return (
     a.view !== b.view ||
     a.ladder !== b.ladder ||
+    a.unopened !== b.unopened ||
     !sameSlot(a.slot, b.slot) ||
     !sameSlot(a.home, b.home)
   );

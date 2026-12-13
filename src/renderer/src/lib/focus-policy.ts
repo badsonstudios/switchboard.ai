@@ -171,11 +171,17 @@ export type AttentionResponse = 'focus' | 'reveal' | 'mark' | 'ignore';
  *
  * i3's `smart` is "focus if the window is on an ACTIVE WORKSPACE, else set the
  * urgency hint". A dockview group's selected tab is our active workspace.
+ *
+ * `unopened` (issue 1892): a session another session started, which the user
+ * has never opened. It has no view, and none is put up for it by any policy:
+ * `mark`, so its row, the Events list and the notices carry it and the
+ * workspace is left alone. Opening it is the user's click.
  */
 export function attentionResponse(
   policy: FocusPolicy,
-  opts: { visible: boolean }
+  opts: { visible: boolean; unopened?: boolean }
 ): AttentionResponse {
+  if (opts.unopened) return 'mark';
   switch (policy) {
     case 'focus':
       return 'focus';

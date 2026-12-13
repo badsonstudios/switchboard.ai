@@ -8,9 +8,9 @@
 // worktree check in main, through the window adding a card, to the task going
 // in as the new session's first prompt is the production path.
 //
-// What only the real app can show: the new card starts BEHIND the one on
-// screen and still starts; its row says who started it; the report arrives in
-// the starter's conversation with nobody pressing Enter.
+// What only the real app can show: the new session starts with a row and NO
+// VIEW (issue 1892), and still starts; its row says who started it; the report
+// arrives in the starter's conversation with nobody pressing Enter.
 import { test, expect, Page, Locator } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
@@ -26,6 +26,9 @@ const git = (cwd: string, ...args: string[]): void => {
 
 const row = (w: Page, title: string): Locator =>
   w.locator('.rail-row').filter({ has: w.locator('[data-rail-title]', { hasText: title }) });
+
+/** a session's tab in the workspace: a started one has none until opened (issue 1892) */
+const tab = (w: Page, title: string): Locator => w.locator('.dv-tab').filter({ hasText: title });
 
 interface Answer {
   ok: boolean;
@@ -85,7 +88,7 @@ test.describe('sessions started by sessions (#1800)', () => {
       [from, ref, args] as const
     );
 
-  test('a session starts another in a worktree, behind the one on screen, and gets its report', async () => {
+  test('a session starts another in a worktree, with no view, and gets its report', async () => {
     test.setTimeout(150_000);
     const base = tempProjectFolder();
     const repo = path.join(base, 'boss-repo');
@@ -124,14 +127,19 @@ test.describe('sessions started by sessions (#1800)', () => {
     // the starter counts it
     const rollup = row(w, 'boss-repo').locator('[data-rail-started]');
     await expect(rollup).toContainText('1 session started:');
-    // it arrived BEHIND what was on screen: the starter is still the one shown
+    // it opened NO VIEW (issue 1892): the starter is still the one shown, and
+    // the worker has no tab
     await expect(row(w, 'boss-repo')).toHaveAttribute('data-selected', 'true');
+    await expect(tab(w, 'T-12')).toHaveCount(0);
+    await expect(tab(w, 'boss-repo')).toHaveCount(1);
 
     // ...and it has its task, with the contract after it, though nobody has
     // looked at it. The task leads the message, so it shows in the folded turn;
     // the fake CLI repeats the whole prompt in its reply, contract included.
     await workerRow.locator('[data-rail-title]').click();
     await expect(workerRow).toHaveAttribute('data-selected', 'true');
+    // the click is what opens its view
+    await expect(tab(w, 'T-12')).toHaveCount(1);
     await expect(w.locator('[data-feed-block="user"]', { hasText: TASK }).first()).toBeVisible({ timeout: 20_000 });
     await expect(w.getByText('report_to_orchestrator EXACTLY ONCE').first()).toBeVisible({ timeout: 20_000 });
 
@@ -455,6 +463,84 @@ test.describe('sessions started by sessions (#1800)', () => {
     await expect(chip()).toHaveValue('low', { timeout: 15_000 });
     await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!effort'), worker.liveId);
     await expect(said('EFFORT-IN-FORCE: low (sets: 1)')).toHaveCount(2, { timeout: 20_000 });
+  });
+
+  // ── issue 1892: a started session opens no view, and still reaches you ──
+  test('a worker with no view: its approval reaches you without opening it, a click opens it on the whole conversation, a relaunch does not', async () => {
+    test.setTimeout(240_000);
+    const ENV = { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' };
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'quiet-repo');
+    const alpha = path.join(base, 'quiet-wt-alpha');
+    const beta = path.join(base, 'quiet-wt-beta');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '.');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/ask', alpha);
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/quiet', beta);
+
+    a = await launchApp({ seedFolder: repo, env: ENV });
+    let w = a.window;
+    const home = a.home;
+    await expect(row(w, 'quiet-repo')).toBeVisible({ timeout: 25_000 });
+    const boss = await cardOf('quiet-repo');
+    await expect(tab(w, 'quiet-repo')).toHaveCount(1);
+
+    // ── two workers start; neither opens a view, and the starter stays in front ──
+    const TASK = `task-${Date.now()}: look around`;
+    const asks = await start(boss.liveId, { folder: alpha, prompt: TASK, name: 'T-ask' });
+    expect(asks.ok, asks.reason).toBe(true);
+    const quiet = await start(boss.liveId, { folder: beta, prompt: 'stay quiet', name: 'T-quiet' });
+    expect(quiet.ok, quiet.reason).toBe(true);
+    const worker = await cardOf('T-ask');
+    await cardOf('T-quiet');
+    await expect(row(w, 'T-ask')).toBeVisible();
+    await expect(row(w, 'T-quiet')).toBeVisible();
+    await expect(row(w, 'quiet-repo')).toHaveAttribute('data-selected', 'true');
+    await expect(w.locator('.dv-tab')).toHaveCount(1);
+
+    // ── it waits on an approval with no view open: the row says so, main holds it ──
+    const sent = await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!perm note.txt'), worker.liveId);
+    expect(sent).toBe(true);
+    await expect(row(w, 'T-ask')).toHaveAttribute('data-session-status', 'needs-permission', { timeout: 30_000 });
+    const held = await w.evaluate(() => window.switchboard.sessions.pendingPermissions());
+    expect(JSON.stringify(held)).toContain('note.txt');
+    // ...and the attention it raised did not put its view up. One more round
+    // trip to main first, so a reveal (which asks main for the card) has landed
+    await w.evaluate(() => window.switchboard.sessions.cards());
+    await expect(tab(w, 'T-ask')).toHaveCount(0);
+    await expect(row(w, 'quiet-repo')).toHaveAttribute('data-selected', 'true');
+
+    // ── a click opens it: the conversation so far, and the approval it holds ──
+    await row(w, 'T-ask').locator('[data-rail-title]').click();
+    await expect(tab(w, 'T-ask')).toHaveCount(1);
+    await expect(row(w, 'T-ask')).toHaveAttribute('data-selected', 'true');
+    await expect(w.locator('[data-feed-block="user"]', { hasText: TASK }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(w.locator('[data-approval-bar]')).toBeVisible({ timeout: 20_000 });
+    await w.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(row(w, 'T-ask')).not.toHaveAttribute('data-session-status', 'needs-permission', { timeout: 20_000 });
+    // T-quiet still has no view
+    await expect(tab(w, 'T-quiet')).toHaveCount(0);
+
+    // ── a relaunch: the opened worker comes back as it was, the other still has no view ──
+    await expectSaved(
+      home,
+      (ws) => JSON.stringify(uiValue(ws, 'presentation') ?? {}).includes('"unopened":true'),
+      'the unopened worker'
+    );
+    await a.close();
+    a = await launchApp({ home, env: ENV });
+    w = a.window;
+    await expect(row(w, 'T-quiet')).toBeVisible({ timeout: 25_000 });
+    await expect(row(w, 'T-ask')).toBeVisible();
+    await expect(tab(w, 'T-ask')).toHaveCount(1);
+    await expect(tab(w, 'T-quiet')).toHaveCount(0);
+    // and a click still opens it
+    await row(w, 'T-quiet').locator('[data-rail-title]').click();
+    await expect(tab(w, 'T-quiet')).toHaveCount(1);
+    await expect(row(w, 'T-quiet')).toHaveAttribute('data-selected', 'true');
   });
 
   // ── issue 1844: tidying up after the sessions a session started ──

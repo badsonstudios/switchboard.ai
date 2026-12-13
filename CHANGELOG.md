@@ -163,6 +163,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Changed
 
+- **A worker an orchestrator starts no longer opens on your screen.** Each one
+  gets its row in the Sessions list, under the orchestrator, and nothing else:
+  no tab opens for it and the session you are looking at stays in front, with
+  five workers as with one. Click a worker's row to open it, with the whole
+  conversation so far. A worker you have not opened does not open by itself
+  when it is waiting on you, or when it finishes a turn: its row, the Events
+  list and the usual notifications say so, and a click opens it to answer. It
+  also stays closed across a restart until you click it.
+
 - **An orchestrator's workers take two lines each, and you can read who they
   are.** When an orchestrator starts a worker in a worktree, the worker's box
   in the project card now arrives folded. A folded box is two lines: the

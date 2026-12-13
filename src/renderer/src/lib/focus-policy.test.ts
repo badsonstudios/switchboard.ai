@@ -274,3 +274,21 @@ describe('raisesHostWindow — the OS level rides on the same answer (#756)', ()
     expect(raises('quiet-card')).toBe(false);
   });
 });
+
+describe('a worker nobody has opened (issue 1892)', () => {
+  it('is only marked, under every policy and whether or not it is on screen', () => {
+    for (const p of FOCUS_POLICY_ORDER)
+      for (const visible of [true, false]) {
+        const r = attentionResponse(p, { visible, unopened: true });
+        expect(r).toBe('mark');
+        expect(revealsCard(r)).toBe(false);
+        expect(takesFocus(r)).toBe(false);
+        expect(raisesHostWindow(p, r)).toBe(false);
+      }
+  });
+
+  it('once opened it is an ordinary card again', () => {
+    expect(attentionResponse('smart', { visible: false, unopened: false })).toBe('reveal');
+    expect(attentionResponse('focus', { visible: false, unopened: false })).toBe('focus');
+  });
+});
