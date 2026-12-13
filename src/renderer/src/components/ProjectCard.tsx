@@ -39,6 +39,11 @@
 // card, so a section in flight from another card is simply not one of ours.
 // What a move means is `shared/worktree-order`'s answer; the card saves the
 // whole order it returns (`onMoveWorktrees`).
+//
+// Issue 1884: an EMPTY box says who made it ("Made by X, 4 min ago", the name
+// a link to that session) when a session in the app did, else how long since
+// it was last used; `shared/worktree-maker` is the rule. A detached worktree's
+// box leads with its folder name, which is what a pool folder is known by.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
@@ -57,7 +62,16 @@ import { edgeAtY } from '../lib/strip-drag';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
 import { useWorktreeJobs } from '../lib/worktree-jobs';
-import { useWorkersOf, workerRows } from '../lib/session-workers';
+import { useMinuteNow, useWorkersOf, workerRows } from '../lib/session-workers';
+import { useWorktreeClaims } from '../lib/worktree-claims';
+import { localDate } from '../lib/git-log-dto';
+import {
+  emptyWorktreeLine,
+  makerOf,
+  type Ago,
+  type CardClaims,
+  type EmptyWorktreeLine,
+} from '../../../shared/worktree-maker';
 import { useWorkerClock, WorkerCountsLine, WorkerRow } from './WorkerRow';
 import {
   approvalAttrs,
@@ -142,6 +156,11 @@ export interface ProjectCardProps {
    * section's folder, in order. Absent: the sections do not move.
    */
   onMoveWorktrees?: (order: string[]) => void;
+  // ── who made an empty worktree (issue 1884) ──
+  /** an open card's name and repo; undefined for a card that is gone */
+  sessionOf?: (cardId: string) => { title: string; repoKey?: string } | undefined;
+  /** go to a session (the maker's name on an empty box). Absent: the name is plain text */
+  onGoToSession?: (cardId: string) => void;
 }
 
 /** How far along each step is, for the bar under a worktree being built. */
@@ -204,6 +223,15 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     props.sections.map((s) => s.path)
   );
   const workerNow = useWorkerClock(workers.rows);
+  // issue 1884: the worktrees the open sessions said they made, as the rule reads them
+  const claims = useWorktreeClaims();
+  const claimCards: CardClaims[] = [];
+  if (props.sessionOf) {
+    for (const [cardId, list] of claims) {
+      const card = props.sessionOf(cardId);
+      if (card) claimCards.push({ cardId, ...(card.repoKey ? { repoKey: card.repoKey } : {}), claims: list });
+    }
+  }
   // only the hidden ones actually left out: a hidden worktree with a session
   // in it is still drawn, so "Show N hidden" must not promise it
   const shown = new Set(props.sections.map((s) => pathKey(s.path)));
@@ -689,8 +717,11 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           </div>
         )}
         {props.sections.map((s, i) => {
+          // a detached worktree leads with its folder (issue 1884): a pool
+          // folder such as orch-docs is known by that name, not by a commit
           const name = s.info
-            ? s.info.branch ?? t('projects.detached', { head: (s.info.head ?? '').slice(0, 7) })
+            ? s.info.branch ??
+              t('projects.detachedIn', { folder: leaf(s.path), head: (s.info.head ?? '').slice(0, 7) })
             : t('projects.unplaced');
           const isFolded = folded(s.path);
           const rowsId = `${bodyId}-wt-${i}`;
@@ -884,18 +915,22 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                   // paints what is really behind the rows in every group style
                   props.renderRows(s.members, s.bucket, 'var(--rail-surface, var(--rail-card))')
                 ) : sectionWorkers.length > 0 ? null : (
-                  <div
-                    data-worktree-empty
-                    style={{
-                      paddingBlock: '2px 3px',
-                      paddingInline: '9px 7px',
-                      fontSize: 11,
-                      color: 'var(--muted)',
-                      fontStyle: 'italic',
-                    }}
-                  >
-                    {t('projects.emptyWorktree')}
-                  </div>
+                  <EmptyLine
+                    known={
+                      s.info
+                        ? {
+                            maker: ((): { cardId: string; name: string; at: number } | null => {
+                              const m = makerOf(s.info, project.worktrees ?? [], claimCards, pathKey(project.commonDir));
+                              const title = m ? props.sessionOf?.(m.cardId)?.title : undefined;
+                              return m && title !== undefined ? { ...m, name: title } : null;
+                            })(),
+                            lastTouched: statsFor(s.path)?.lastTouched ?? null,
+                            found: !s.info.primary && !made.has(pathKey(s.path)),
+                          }
+                        : null
+                    }
+                    {...(props.onGoToSession ? { onGoTo: props.onGoToSession } : {})}
+                  />
                 )}
                 {sectionWorkers.map((row) => (
                   <WorkerRow
@@ -929,6 +964,86 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           testId="project-menu"
           onClose={() => setMenu(null)}
         />
+      )}
+    </div>
+  );
+}
+
+/** "4 min ago", "3 days ago", "on 2026-11-30" (issue 1884). */
+function useAgoWords(): (when: Ago) => string {
+  const { t } = useTranslation();
+  return (when) =>
+    when.unit === 'now'
+      ? t('projects.maker.ago.now')
+      : when.unit === 'date'
+        ? t('projects.maker.ago.date', { date: localDate(new Date(when.at)) })
+        : t(`projects.maker.ago.${when.unit}`, { count: when.count });
+}
+
+/**
+ * What an empty worktree box says (issue 1884): who made it, else how long
+ * since it was used, else the old words. Read-only: the one thing to click is
+ * the maker's name, which goes to that session.
+ */
+function EmptyLine(props: {
+  /** what is known about the worktree; null for the "could not tell" section */
+  known: Omit<Parameters<typeof emptyWorktreeLine>[0], 'now'> | null;
+  onGoTo?: (cardId: string) => void;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const ago = useAgoWords();
+  const { known } = props;
+  // its own clock, so "4 min ago" moves on without redrawing the whole card
+  const now = useMinuteNow(!!known && (!!known.maker || typeof known.lastTouched === 'number'));
+  const line: EmptyWorktreeLine = known ? emptyWorktreeLine({ ...known, now }) : { kind: 'empty' };
+  return (
+    <div
+      data-worktree-empty={line.kind}
+      style={{
+        paddingBlock: '2px 3px',
+        paddingInline: '9px 7px',
+        fontSize: 11,
+        color: 'var(--muted)',
+        fontStyle: 'italic',
+      }}
+    >
+      {line.kind === 'maker' ? (
+        <>
+          {t('projects.maker.by')}
+          {props.onGoTo ? (
+            <button
+              type="button"
+              data-worktree-maker={line.cardId}
+              title={t('projects.maker.goTo', { name: line.name })}
+              onClick={(e) => {
+                // the box's own clicks (fold, drag) are not this one's
+                e.stopPropagation();
+                props.onGoTo?.(line.cardId);
+              }}
+              style={{
+                font: 'inherit',
+                fontStyle: 'normal',
+                color: 'var(--text)',
+                textDecoration: 'underline',
+                background: 'transparent',
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+              }}
+            >
+              {line.name}
+            </button>
+          ) : (
+            <span data-worktree-maker={line.cardId} style={{ fontStyle: 'normal' }}>
+              {line.name}
+            </span>
+          )}
+          {t('projects.maker.when', { when: ago(line.when) })}
+        </>
+      ) : line.kind === 'idle' ? (
+        t(line.found ? 'projects.maker.idleFound' : 'projects.maker.idle', { when: ago(line.when) })
+      ) : (
+        t('projects.emptyWorktree')
       )}
     </div>
   );

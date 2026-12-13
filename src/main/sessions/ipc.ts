@@ -171,6 +171,8 @@ import {
   sanitizeWorkPlace,
   workFolderOf,
 } from './work-folder';
+import { WorktreeClaims } from './worktree-claims';
+import type { WorktreeClaim, WorktreeClaimsChange } from '../../shared/worktree-maker';
 
 /** One stat, false for anything that is not a folder we can see (#1616). */
 function isDirectorySync(p: string): boolean {
@@ -515,6 +517,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
    * the next switch, and dropped with the card.
    */
   const departedFeeds = new Map<string, { markId: string; blocks: readonly FeedBlock[] }>();
+  /** the worktrees each card's session made (issue 1884); dropped with the card */
+  const worktreeClaims = new WorktreeClaims();
 
   // when a session's native id is learned, persist it so the card can
   // --resume that conversation after an app restart
@@ -1406,6 +1410,24 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     send('sessions:workers', change);
   });
   manager.onSessionExit((e) => deps.streamWorkers?.forgetSession(e.sessionId));
+  // The worktrees each card's session made (issue 1884): its own successful
+  // `git worktree add`, or a `start_session` that built one. Kept by CARD, so
+  // a session that stopped is still the one that made it; the project card
+  // matches them to its worktrees and names the maker on an empty box.
+  manager.onEngineEvent((liveId, ev) => {
+    if (ev.type !== 'worktree-made') return;
+    const cardId = cardOfLive.get(liveId);
+    if (!cardId) return;
+    const claims = worktreeClaims.add(cardId, {
+      ...(ev.path !== undefined ? { path: ev.path } : {}),
+      ...(ev.branch !== undefined ? { branch: ev.branch } : {}),
+      // what a relative path in the command is read against: where it ran
+      ...(ev.path !== undefined ? { cwd: liveWorkFolder(liveId) } : {}),
+    });
+    log.info('a session made a worktree', { cardId, by: ev.branch !== undefined ? 'start_session' : 'git' });
+    const change: WorktreeClaimsChange = { cardId, claims };
+    send('sessions:worktreeClaims', change);
+  });
   manager.onSessionExit((e) => deps.startedSessions?.ended(e.sessionId));
   // The AI's suggested next prompt (#1635), keyed by LIVE id like the mode:
   // the composer that shows it holds the live id, and a restarted session is a
@@ -1956,6 +1978,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     }
     return out;
   });
+  /** Every card's worktree claims (issue 1884): the pull behind `sessions:worktreeClaims`. */
+  broker.handle('sessions:worktreeClaimsAll', (): Record<string, WorktreeClaim[]> => worktreeClaims.all());
   /** Every card another session started (#1800): the pull behind `sessions:startedByChanged`. */
   broker.handle('sessions:startedAll', (): StartedByChange[] =>
     deps.persist
@@ -4476,6 +4500,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       log.warn('could not keep a closed card\'s news for its starter', { cardId, error: errorText(err) });
     }
     deps.persist.remove(cardId);
+    // the worktrees it made (issue 1884): card ids are reused
+    if (worktreeClaims.forget(cardId)) {
+      const gone: WorktreeClaimsChange = { cardId, claims: [] };
+      send('sessions:worktreeClaims', gone);
+    }
     // …and what its AI switches kept (#1295): the Feed taken for a pending
     // briefing, and the briefings it was told. Card ids are reused (below).
     departedFeeds.delete(cardId);

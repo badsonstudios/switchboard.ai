@@ -27,7 +27,10 @@ under the project in the list; they keep running.
 - **The header:** the project's name and colour, how many worktrees and sessions
   it has, and how many of them need you. Click the dot to change the colour;
   double-click the name to rename it.
-- **One box per worktree**, named after its branch. Each worktree sits in a
+- **One box per worktree**, named after its branch, with its folder name after
+  it when the two differ (hover the name for the full folder). A worktree with
+  no branch (git calls it "detached") is named by its folder first, such as
+  **orch-docs · detached at 702da43**. Each worktree sits in a
   framed box of its own inside the card, so you can see at a glance which
   sessions belong to which worktree. The box's left edge is in the project's
   colour for the repo's main folder and grey for the other worktrees. The boxes
@@ -42,6 +45,20 @@ under the project in the list; they keep running.
     one chosen in Settings ▸ General ▸ Editor).
 - **The sessions in each worktree**, exactly as they look anywhere else in the
   list. You can drag them to reorder them within their worktree.
+- **An empty worktree says where it came from.** A box with no session in it
+  tells you which of these it is, so you can tell a worktree that is about to
+  be used from one that was forgotten:
+  - **Made by *session*, 4 min ago**: a session in Switchboard made this
+    worktree, with its own `git worktree add` or by asking Switchboard to build
+    one for a session it starts. Click the session's name to go to it.
+  - **Found, no session in it. Last used 3 days ago.**: nobody in Switchboard
+    is known to have made it, and this is when anything last changed in it (a
+    commit, a checkout, a file). Without **Found,** the worktree was made by
+    Switchboard itself.
+  - **No sessions here yet**: Switchboard knows neither.
+
+  This is for reading only. To get rid of a worktree you no longer need, use
+  its **⋯** menu or **Clean up finished worktrees…** (below).
 
 ![A project card with three worktree boxes inside it: the main folder with one session, and two worktrees with no sessions yet](img/project-worktree-boxes.png)
 
@@ -615,7 +632,8 @@ Good to know:
 - **Workers end with their orchestrator.** Close or restart that session and
   its worker rows go.
 - **Worktrees a worker made are tagged FOUND**, like any worktree made outside
-  Switchboard.
+  Switchboard. While no session is in one, its box says **Made by** the
+  orchestrator and how long ago.
 
 ## Picking up a removed worktree's conversation
 
@@ -681,6 +699,12 @@ Good to know:
   put them in).
 
 ## Good to know
+
+- **"Made by" lasts while the session that made the worktree is in your list**
+  and Switchboard is running. Close that session, or restart Switchboard, and
+  the box says how long since the worktree was last used instead. Only Claude
+  Code sessions are watched for this: a worktree another AI makes never says
+  who made it.
 
 - **A project wins over groups.** A session in a project's repo is shown in the
   project, even if you put it in a group. Remove the project and it goes back

@@ -416,7 +416,24 @@ export interface WorkdirEvent {
   branch?: string;
 }
 
+/**
+ * The session MADE a worktree (issue 1884), read off its own tool calls: a
+ * shell command that ran `git worktree add <path>` and did not fail (`path`, as
+ * written), or switchboard's `start_session` answering that it is building a
+ * worktree for `branch`. A subagent's calls count: it runs inside the session.
+ *
+ * Unvalidated and unresolved: the window matches it against git's own list
+ * (`shared/worktree-maker`) and says nothing when it names no worktree. Kept
+ * per card by `sessions/worktree-claims`; nothing else reads it.
+ */
+export interface WorktreeMadeEvent {
+  type: 'worktree-made';
+  path?: string;
+  branch?: string;
+}
+
 export type EngineEvent =
+  | WorktreeMadeEvent
   | ActivityEvent
   | ConversationEvent
   | ConversationResetEvent

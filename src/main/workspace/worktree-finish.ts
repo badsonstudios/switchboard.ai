@@ -137,14 +137,18 @@ async function lastWorkedIn(folder: string): Promise<number | null> {
       (s) => s.mtimeMs,
       () => null
     );
-  // a linked worktree's `.git` is a FILE naming git's folder for it
-  const gitDir = await fs.promises.readFile(path.join(folder, '.git'), 'utf8').then(
-    (text) => {
-      const m = /^gitdir:\s*(.+)$/m.exec(text);
-      return m ? path.resolve(folder, m[1].trim()) : null;
-    },
-    () => null
-  );
+  // a linked worktree's `.git` is a FILE naming git's folder for it; the
+  // main checkout's IS that folder (the card asks about it too, issue 1884)
+  const dotGit = path.join(folder, '.git');
+  const gitDir = (await isDirectory(dotGit))
+    ? dotGit
+    : await fs.promises.readFile(dotGit, 'utf8').then(
+        (text) => {
+          const m = /^gitdir:\s*(.+)$/m.exec(text);
+          return m ? path.resolve(folder, m[1].trim()) : null;
+        },
+        () => null
+      );
   const times = await Promise.all([
     when(folder),
     ...(gitDir ? [when(path.join(gitDir, 'HEAD')), when(path.join(gitDir, 'index'))] : []),
@@ -196,10 +200,15 @@ export class WorktreeFinisher {
     const live = list.filter((w) => !w.bare && !w.prunable && isAbsoluteLocal(w.path));
     const worktrees = await Promise.all(
       live.map(async (w): Promise<WorktreeStats> => {
-        if (!base) return { path: w.path, base: null, ahead: null, behind: null, added: null, removed: null };
-        const [ab, lines] = await Promise.all([
+        // how long an empty box has stood (issue 1884): three stats, no git
+        const touched = lastWorkedIn(w.path).catch(() => null);
+        if (!base) {
+          return { path: w.path, base: null, ahead: null, behind: null, added: null, removed: null, lastTouched: await touched };
+        }
+        const [ab, lines, lastTouched] = await Promise.all([
           this.deps.git.aheadBehind(w.path, base, STATS_BUDGET_MS).catch(() => null),
           this.deps.git.lineStats(w.path, base, STATS_BUDGET_MS).catch(() => null),
+          touched,
         ]);
         return {
           path: w.path,
@@ -208,6 +217,7 @@ export class WorktreeFinisher {
           behind: ab?.behind ?? null,
           added: lines?.added ?? null,
           removed: lines?.removed ?? null,
+          lastTouched,
         };
       })
     );

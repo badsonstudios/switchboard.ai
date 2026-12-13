@@ -24,6 +24,7 @@ import type { ContextMenuLabels } from '../shared/context-menu';
 import type { SessionNote, SessionNoteChange } from '../shared/session-note';
 import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
 import type { SessionWorker, SessionWorkersChange } from '../shared/session-workers';
+import type { WorktreeClaim, WorktreeClaimsChange } from '../shared/worktree-maker';
 import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange } from '../shared/started-sessions';
 import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
@@ -704,6 +705,17 @@ const api = {
      * pull a window makes once; `onWorkers` keeps it current.
      */
     workersAll: (): Promise<Record<string, SessionWorker[]>> => ipcRenderer.invoke('sessions:workersAll'),
+    /**
+     * The worktrees each card's session made (issue 1884), card id -> its
+     * claims. The pull a window makes once; `onWorktreeClaims` keeps it current.
+     */
+    worktreeClaimsAll: (): Promise<Record<string, WorktreeClaim[]>> => ipcRenderer.invoke('sessions:worktreeClaimsAll'),
+    /** A card's session made a worktree, or the card closed (issue 1884). Empty = it has none. */
+    onWorktreeClaims: (cb: (c: WorktreeClaimsChange) => void): (() => void) => {
+      const h = (_e: unknown, c: WorktreeClaimsChange) => cb(c);
+      ipcRenderer.on('sessions:worktreeClaims', h);
+      return () => ipcRenderer.removeListener('sessions:worktreeClaims', h);
+    },
     /** Every card another session started (#1800); `onStartedByChanged` keeps it current. */
     startedAll: (): Promise<StartedByChange[]> => ipcRenderer.invoke('sessions:startedAll'),
     /** A card's "started by" link was made or changed (#1800). */

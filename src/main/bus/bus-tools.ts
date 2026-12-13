@@ -45,6 +45,8 @@ import {
   START_PROMPT_CAP,
   WORKER_OUTCOMES,
 } from '../../shared/started-sessions';
+// Constant-only too: main reads a "building" answer by these words (issue 1884)
+import { START_BUILDING_WORDS } from '../../shared/start-building';
 import { askHost } from './pipe-client';
 import { Dispatch, ToolDescriptor, ToolResult, textResult } from './protocol';
 
@@ -897,7 +899,7 @@ export function renderStart(payload: unknown): string {
       );
     case 'building':
       return (
-        `switchboard is building a worktree for branch ${flat(p.branch)} at ${folder}. The session "${name}" is ` +
+        `${START_BUILDING_WORDS} ${flat(p.branch)} at ${folder}. The session "${name}" is ` +
         'NOT running yet: it starts by itself, with your prompt, when the worktree is ready, which can take ' +
         'minutes if the project has a setup command. You will be told if the build fails.' +
         `${willRunOn}${willBeIn}${count} Do not start it again.${wait}`

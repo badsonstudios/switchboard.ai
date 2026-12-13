@@ -93,6 +93,12 @@ export interface WorktreeStats {
   behind: number | null;
   added: number | null;
   removed: number | null;
+  /**
+   * When it was last worked in (ms since 1970), the clean-up list's measure
+   * (`CleanupWorktree.lastTouched`): an empty box says how long it has stood
+   * (issue 1884). Null when none could be read; absent from an older main.
+   */
+  lastTouched?: number | null;
 }
 
 /** A project's worktree numbers, and whether the repo can push anywhere (`projects:worktreeStats`). */
