@@ -213,7 +213,7 @@ export function relativeTime(timestampSeconds: number | null, now: number): stri
  * fixed-width, sortable-looking string in a monospace column and a locale-ordered
  * date (`3/4/25`) is ambiguous between two readers of the same screen.
  */
-function localDate(d: Date): string {
+export function localDate(d: Date): string {
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

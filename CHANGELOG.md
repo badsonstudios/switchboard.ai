@@ -140,6 +140,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.154 — unreleased
 
+### Added
+
+- **An empty worktree says where it came from.** A worktree box in a project
+  card with no session in it now tells you who made it and when: **Made by
+  *session*, 4 min ago** when a session in Switchboard made it (its own `git
+  worktree add`, or a worktree it asked Switchboard to build), with the
+  session's name a link to it. When nobody in the app is known to have made
+  it, the box says how long since it was last used, and **Found** for one made
+  outside Switchboard. So a worktree an orchestrator just made for its next
+  ticket no longer looks like a forgotten one. A worktree with no branch now
+  shows its folder name first, e.g. **orch-docs · detached at 702da43**.
+
 ### Fixed
 
 - **"Sat idle without reporting" is no longer lost when the orchestrator was

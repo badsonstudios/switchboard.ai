@@ -26,6 +26,7 @@ import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
 import { applyJob, setJobs } from './lib/worktree-jobs';
 import { initWorkers, setWorkers } from './lib/session-workers';
+import { initWorktreeClaims, setWorktreeClaims } from './lib/worktree-claims';
 import { initStarted, setFinishedCloser, setStartedBy, startedCloseBlock } from './lib/started-sessions';
 import { closeStartedCard, type StartedCloseDeps } from './lib/started-close';
 import { bulkClose } from './lib/pinning';
@@ -1920,6 +1921,24 @@ export function App(): React.JSX.Element {
       })
       .catch(() => {
         /* fail-open: no worker rows until the next push */
+      });
+    return off;
+  }, []);
+  // The worktrees each card's session made (issue 1884): an empty worktree
+  // box names its maker. Push, then the pull for a window that loaded late.
+  useEffect(() => {
+    const sessions = window.switchboard?.sessions;
+    const off = sessions?.onWorktreeClaims?.((c) => {
+      if (c && typeof c.cardId === 'string' && Array.isArray(c.claims)) setWorktreeClaims(c.cardId, c.claims);
+    });
+    void sessions
+      ?.worktreeClaimsAll?.()
+      .then((all) => {
+        const byCard = answered(all);
+        if (byCard && typeof byCard === 'object') initWorktreeClaims(byCard);
+      })
+      .catch(() => {
+        /* fail-open: no maker is named until the next push */
       });
     return off;
   }, []);

@@ -577,6 +577,8 @@ export const CHANNEL_CAPABILITIES = {
   // Pure app-side state: what each session has running in the background (#1752)
   'sessions:backgroundTasks': 'sessions.read',
   'sessions:workersAll': 'sessions.read',
+  // Pure app-side state: which worktrees each card's session made (issue 1884)
+  'sessions:worktreeClaimsAll': 'sessions.read',
   // Pure app-side state: which cards another session started (#1800)
   'sessions:startedAll': 'sessions.read',
   // Pure app-side state: the AI's suggested next prompt for a session (#1635)
@@ -846,6 +848,8 @@ export const CHANNEL_CAPABILITIES = {
   // a card's background-task list moved (#1752) — carries the new list
   'sessions:background': 'sessions.read',
   'sessions:workers': 'sessions.read',
+  // a card's session made a worktree, or the card closed (issue 1884)
+  'sessions:worktreeClaims': 'sessions.read',
   // a card's "started by" link was made or changed (#1800)
   'sessions:startedByChanged': 'sessions.read',
   // main asks the window to add a card for a session another session started (#1800)

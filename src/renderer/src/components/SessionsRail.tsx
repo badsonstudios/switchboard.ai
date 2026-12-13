@@ -472,6 +472,15 @@ export function SessionsRail(props: {
       return ok;
     });
   };
+  // issue 1884: an empty worktree box names the open session that made it
+  const sessionById = React.useMemo(() => new Map(props.sessions.map((s) => [s.id, s])), [props.sessions]);
+  const sessionOf = React.useCallback(
+    (cardId: string): { title: string; repoKey?: string } | undefined => {
+      const s = sessionById.get(cardId);
+      return s ? { title: s.title, ...(s.repoKey ? { repoKey: s.repoKey } : {}) } : undefined;
+    },
+    [sessionById]
+  );
   // #1202: the approval cue for a CLOSED group's header (the rows have their own)
   const approvalOf = useApprovalLookup(
     collapsed.size > 0 && waitingOnApproval(props.sessions, props.needing).length > 0
@@ -2724,6 +2733,8 @@ export function SessionsRail(props: {
                 onFoldSections={(fold) => foldMany(sectionKeysOf(op), fold)}
                 approvalOf={approvalOf}
                 onOpenWorker={openWorker}
+                sessionOf={sessionOf}
+                onGoToSession={props.onFocus}
                 needing={props.needing}
                 palette={props.palette}
                 onNewSessionIn={actions.newSessionIn}

@@ -525,6 +525,7 @@ export class StreamFeed {
       case 'permission-withdrawn':
       case 'background-work':
       case 'worker':
+      case 'worktree-made': // the session IPC's (issue 1884): who made which worktree, never a Feed line
       case 'commands':
       case 'model':
       case 'mode':

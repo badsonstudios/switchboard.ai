@@ -472,11 +472,25 @@
     "primaryHint": "The repo's main folder",
     "found": "FOUND",
     "foundHint": "A worktree made outside Switchboard",
-    "detached": "detached at {head}",
     "unplaced": "Somewhere in this repo",
     "unplacedHint": "These sessions are in this repo, but Switchboard could not tell which worktree",
     "unreadable": "Can't read this repo's worktrees right now",
     "emptyWorktree": "No sessions here yet",
+    "detachedIn": "{folder} · detached at {head}",
+    "maker": {
+      "by": "Made by ",
+      "when": ", {when}",
+      "goTo": "Go to {name}, the session that made this worktree",
+      "idle": "No session in it. Last used {when}.",
+      "idleFound": "Found, no session in it. Last used {when}.",
+      "ago": {
+        "now": "just now",
+        "minutes": "{count} min ago",
+        "hours": "{count, plural, one {# hour ago} other {# hours ago}}",
+        "days": "{count, plural, one {# day ago} other {# days ago}}",
+        "date": "on {date}"
+      }
+    },
     "newSessionHere": "New session in this worktree",
     "newSessionHereIcon": "⊕",
     "caret": "▼",
