@@ -158,6 +158,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   kept the window it has to land in from being met on the slower Windows test
   computer; the shorter one is still two screens tall, and the test now checks
   that it is.
+- The unit test that checks app quit lets Claude Code close by itself no
+  longer fails now and then on a slow build machine. A setting meant for other
+  tests in the same file ended a slow-starting stand-in early; the test now
+  has its own, includes a deliberately slow starter so it cannot pass by luck,
+  and reports whether the app stopped the process if it ever fails again.
 
 ## 0.8.153 — 2026-12-13
 

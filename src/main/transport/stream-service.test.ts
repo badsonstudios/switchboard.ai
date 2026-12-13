@@ -7,7 +7,7 @@
 // The stand-in CLI is `process.execPath` running a generated script, so the
 // suite needs no `claude` login and no network — the same property the PTY
 // fake gives the e2e suite.
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
@@ -841,16 +841,58 @@ describe('shutdownAll: what app quit waits on (#719)', () => {
     await svc.shutdownAll(600_000);
   });
 
+  /**
+   * Assert a child ended by its own exit, and make a failure name the cause
+   * (#1889). Exit 1 alone cannot say: it is both what one of our kills leaves
+   * (on Windows `taskkill /F` gives code 1 and no signal) and what a child
+   * that failed by itself returns. So the assertion carries whether a kill
+   * path ran (`kill()`'s backstop and `shutdownAll`'s both go through
+   * `killNow`), and the message carries the child's stderr. Stderr is shown,
+   * not asserted empty: a runner whose node prints a warning has not failed.
+   * Call it before the kill, so the spy sees it; it returns the check.
+   */
+  const expectOwnExit = (s: StreamSession): (() => void) => {
+    const killNow = vi.spyOn(s, 'killNow');
+    return () =>
+      expect(
+        { exitCode: s.exitCode, killPathRan: killNow.mock.calls.length > 0 },
+        `child '${s.id}' ended; its stderr: ${JSON.stringify(s.stderrSnapshot.trim())}`
+      ).toEqual({ exitCode: 0, killPathRan: false });
+  };
+
   it('lets CLIs that honour EOF end themselves, without waiting out the grace', async () => {
+    // Both graces are longer than the test. The file's 200 ms session grace
+    // used to apply here, and `kill()` arms that backstop when `shutdownAll`
+    // closes stdin: a child a loaded runner had not yet brought to its 'end'
+    // handler was tree-killed 200 ms later and exited 1, whatever grace
+    // `shutdownAll` was given. That reproduces the one sighting (#1889,
+    // release build of 0.8.153: exit 1, nothing else recorded) every time
+    // with a slow starter. With 30 s, nothing but the children's own EOF
+    // handling can end them in time.
+    svc = new StreamService({ killGraceMs: 30_000 });
     const a = run(exitsOnEof, 'a');
-    const b = run(exitsOnEof, 'b');
+    // The slow start, made certain rather than left to the runner: this one
+    // listens a second after it is spawned, long after its EOF has been sent.
+    const b = run(
+      `
+      setTimeout(() => {
+        process.stdin.on('end', () => process.exit(0));
+        process.stdin.resume();
+      }, 1000);
+      setInterval(() => {}, 1000);
+    `,
+      'b'
+    );
+    const checkA = expectOwnExit(a);
+    const checkB = expectOwnExit(b);
     await until(() => a.pid > 0 && b.pid > 0);
 
     // a ten-minute grace, for the reason the case above gives (#651)
     await svc.shutdownAll(600_000);
 
-    expect(a.exitCode).toBe(0); // their own exit, not a kill
-    expect(b.exitCode).toBe(0);
+    // their own exit, not a kill
+    checkA();
+    checkB();
   }, 20_000);
 
   it('ends one that ignores EOF once the grace is up', async () => {
