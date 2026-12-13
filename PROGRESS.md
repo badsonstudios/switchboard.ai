@@ -3,6 +3,16 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN, RUNNING: started 2026-12-12, a watched test run with workers as real sessions, on switchboard 0.8.152
+>
+> **Dan (2026-12-12):** *"This is a watched test run of orchestration with real sessions, on switchboard 0.8.152. I am at the keyboard."* Tickets: #1860, #1864 and #1618 in parallel, one worker each; **#1865 only after #1864 has merged** (same file). Every worker is started with `start_session` in a pool worktree (the Agent tool only if `start_session` is missing or refuses, and he is told what it said first); model and effort from the skill's table, no `mode` passed. A reply saying the folder was already in use stops the run. **Merge policy, his words:** *"Merge on green CI, user-facing included. No release."* At the end: `close_session` on the finished workers, pool worktrees and merged branches removed, **`orch-1` and `orch-2` left alone** (the two old suspended workers "1770 ..." and "1787 ..."). The final report carries a section "How the tooling behaved".
+>
+> **Single writer:** only the orchestrator session writes this file. Workers report through `C:\tmp\switchboard-orchestrator\<issue#>.md` and one `report_to_orchestrator`.
+>
+> **Workers (all `opus`, `high`):** #1860 → `orch-3` → `feature/1860-start-session-effort` · #1864 → `orch-4` → `feature/1864-idle-notice-once` · #1618 → `orch-5` → `feature/1618-idle-auto-note` · #1865 → waits for #1864's merge, then `orch-4`. **Tracks:** #1864 then #1865 are one serial track (`src/main/sessions/started-sessions.ts`); #1860 may meet that file too and rebases if so. **Merge queue:** empty. **Usage at dispatch:** weekly 69%, no 5-hour window (Ultra plan), resets 2026-12-16 01:00Z.
+>
+> **At the start:** the catch-up message arrived about a minute into the orchestrator's first turn and named the two old workers as not running and never reported; `list_sessions` did not show them, so `orch-1` and `orch-2` were not used and `orch-3` to `orch-5` were built instead.
+
 > # ✅ RELEASED: 0.8.152 (tag `v0.8.152` on `56b89049`, PR #1863, published 2026-12-13 01:39Z). It carries #1666, #1824 and #1821. Nothing is running
 >
 > **Dan (2026-12-12):** *"go ahead and get a release ready, and I'll update"*, to try the orchestration work in a real run. **Released, a normal release** (`prerelease=false`, `releases/latest` answers `v0.8.152`, `switchboard-Setup-0.8.152.exe` 105 MB plus `.sha256`; release workflow green; the release PR's CI green on its first run). Patch bump per policy; the `0.8.153` unreleased section is open and empty. **Nothing in it has been hand-tested.**
