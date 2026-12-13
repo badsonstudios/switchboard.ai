@@ -5795,8 +5795,18 @@ affordances it has left the case it was built for.
 
 ### 5.36 Review map — a change as a picture you can review
 
-*Added 2026-10-06 (issue #1116). **Designed and mocked up; not built, not
-scheduled.** This section is the summary that belongs in this repository. The full
+*As built, 2026-12-13 (issue 1116, the spike): a read-only **Review map** tab
+ships as an early version. The tree is folders → files → changed functions
+(TS/JS, plus test blocks), worked out locally from the uncommitted change with
+NO model call, and a click opens the Changes tab at the hunk. Purpose groups,
+risk, explanations, lines, comments, Ask Claude, posting, the pop-out and
+remembered progress are not built. `spike/findings/1116-review-map.md` has the
+measurements, the honest read on "does it beat the file list?", and the
+follow-ups; it was built from this section alone, without the external design
+below.*
+
+*Added 2026-10-06 (issue #1116). **Designed and mocked up; beyond the spike
+above, not built and not scheduled.** This section is the summary that belongs in this repository. The full
 design, the research behind it, and working clickable mockups live outside it, in
 the owner's `CodeReview` folder:*
 

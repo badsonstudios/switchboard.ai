@@ -160,6 +160,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   as `Program.cs(12,25): error CS0103: …` is now one click from the broken
   line; before, the line number was ignored and the `(12,25)` form was not a
   link at all. A path without a line opens exactly as before.
+- **A Review map tab (early version).** Every session card has a fifth tab,
+  **Review map**, after History. It draws the session's uncommitted change as a
+  tree you read left to right: the change, then its folders, then the files,
+  then the functions in each TypeScript or JavaScript file that changed (and
+  the `describe` / `test` blocks of a test file). Each box says whether it was
+  added, modified or removed, with its line counts. Click a file or a function
+  and the Changes tab opens on that file, scrolled to the change. The tab is
+  greyed while there is nothing uncommitted. The map is worked out on your
+  computer from git and the code, without asking Claude. It is a first try, to
+  find out whether it helps more than the file list; see the manual's Review
+  map page for what it does not do yet.
 
 ### Changed
 

@@ -3919,7 +3919,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                     // moment you arrow anywhere, and a stop left behind on the
                     // selected tab would lose your place on the way back in.
                     tabIndex={(tabFocus ?? active?.id) === p.id ? 0 : -1}
-                    title={on ? undefined : t('grid.viewSoon')}
+                    title={on ? undefined : t(p.disabledTitleKey ?? 'grid.viewSoon')}
                     style={vtabStyle(selected, !on, live.accent)}
                     onClick={() => on && setView(p.id)}
                   >

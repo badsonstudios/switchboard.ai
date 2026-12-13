@@ -744,6 +744,8 @@
     "viewFiles": "Files",
     "viewSession": "Session",
     "viewHistory": "History",
+    "viewReviewMap": "Review map",
+    "viewReviewMapDisabled": "Nothing to map yet: this session's folder has no uncommitted changes",
     "hideTerminal": "Hide Terminal",
     "viewSoon": "Coming soon",
     "viewTabs": "Views",
@@ -1282,6 +1284,45 @@
     "skippedOpenHint": "Open {file} in the app your computer uses for it. A program is shown in its folder instead, never run",
     "skippedRetry": "Try again",
     "skippedRetryHint": "Read {file} again, once the program holding it has let go or you have permission"
+  },
+  "reviewMap": {
+    "early": "Early version",
+    "earlyHint": "The Review map is a first try: folders, files and functions, worked out on this computer from the change alone. Tell us whether it helps more than the Changes list.",
+    "building": "Drawing the map…",
+    "clean": "Nothing to map: this folder has no uncommitted changes.",
+    "unavailable": "The map could not be drawn ({reason}). The Changes tab still shows every change.",
+    "why": {
+      "not-repo": "this folder is not a git repository",
+      "git": "git could not be read",
+      "timeout": "it took too long",
+      "worker": "something went wrong while reading the code"
+    },
+    "summary": "{files, plural, one {# file} other {# files}} in {groups, plural, one {# folder} other {# folders}}, {fns, plural, one {# function} other {# functions}}",
+    "timing": "Built in {total} ms: reading files {read} ms, comparing {diff} ms, reading code {parse} ms",
+    "omitted": "{count, plural, one {# more file is} other {# more files are}} not on the map. See the Changes tab.",
+    "refresh": "Draw again",
+    "refreshHint": "Read the change again and redraw the map",
+    "expandAll": "Unfold all",
+    "collapseAll": "Fold to folders",
+    "change": "This change",
+    "root": "(top level)",
+    "other": "Outside functions",
+    "otherCount": "{count, plural, one {# change} other {# changes}} outside any function: imports, types, top-level code",
+    "kind": {
+      "added": "added",
+      "modified": "modified",
+      "removed": "removed"
+    },
+    "noFunctions": {
+      "not-script": "Only TypeScript and JavaScript files are split into functions",
+      "unread": "This file is too large or not text, so it is not split into functions",
+      "unparsed": "This file could not be read as code, so it is not split into functions",
+      "late": "The map ran out of time before it reached this file. Open it in the Changes tab"
+    },
+    "fold": "Fold {name}",
+    "unfold": "Unfold {name}",
+    "openHint": "Click to open it in the Changes tab, at the change",
+    "hidden": "+{count}"
   },
   "history": {
     "branch": "⑂ {branch}",

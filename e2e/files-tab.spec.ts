@@ -118,13 +118,14 @@ test.describe('the Files tab (#521 layer 2)', () => {
     // rather than asserted one tab at a time, because the ORDER is the claim.
     // It used to read "Files ahead of the permanently disabled History tab";
     // History works as of E24 Git v2 item 2, so the order is now simply the
-    // order — working tree, then files, then the repository.
+    // order — working tree, then files, then the repository. The Review map
+    // (issue 1116) is fifth, where DESIGN §5.36 puts it.
     const order = await w.evaluate(() =>
       [...document.querySelectorAll('[data-testid="view-tabs"] [role="tab"]')].map(
         (el) => (el as HTMLElement).dataset.vtab
       )
     );
-    expect(order).toEqual(['feed', 'diff', 'files', 'history']);
+    expect(order).toEqual(['feed', 'diff', 'files', 'history', 'review-map']);
     await expect(filesTab(w).first()).toHaveAttribute('aria-selected', 'true');
 
     // …and it went through the REAL bridge: a wrong capability string would have
