@@ -12,6 +12,7 @@ import { FeedSurfaceContext } from '../lib/feed-surface';
 import type { FeedBlockDto } from '../lib/feed';
 import { resetLinkPathCacheForTests } from '../lib/link-path-cache';
 import { setDocumentOpener } from '../lib/document-open';
+import { resetDocumentLines, takeDocumentLine } from '../lib/document-reveal';
 import { FEED_PATH_ATTR } from '../lib/feed-paths';
 
 declare global {
@@ -25,6 +26,8 @@ const ON_DISK: Record<string, 'file' | 'dir'> = {
   'C:\\work\\app\\out\\data.csv': 'file',
   'C:\\work\\app\\tools\\setup.exe': 'file',
   'C:\\work\\app\\docs': 'dir',
+  'C:\\work\\app\\src\\Program.cs': 'file',
+  'C:\\work\\app\\shot.png': 'file',
 };
 let root: Root;
 let host: HTMLElement;
@@ -65,6 +68,7 @@ beforeEach(() => {
   root = createRoot(host);
   resetLinkPathCacheForTests();
   opened = [];
+  resetDocumentLines();
   setDocumentOpener((p) => opened.push(p));
   statForLinks = vi.fn(async (paths: readonly string[]) => paths.map((p) => ON_DISK[p] ?? null));
   openFromReply = vi.fn(async () => 'opened');
@@ -133,6 +137,43 @@ describe('a path the AI wrote, in its block (#1611)', () => {
       await new Promise((r) => setTimeout(r, 10));
     });
     expect(link('C:\\work\\app\\out\\data.csv')).toBeNull();
+  });
+
+  it('a compiler’s Program.cs(12,25) opens in the document viewer at line 12, column 25 (#1795)', async () => {
+    const CS = 'C:\\work\\app\\src\\Program.cs';
+    await mount('src/Program.cs(12,25): error CS0103: The name x does not exist');
+    const e = await click(link(CS));
+    expect(e.defaultPrevented).toBe(true);
+    expect(opened).toEqual([CS]);
+    // the line waits beside the open for the viewer of that path to take it
+    expect(takeDocumentLine(CS)).toEqual({ line: 12, column: 25 });
+    // not ALSO handed to the OS app
+    expect(openFromReply).not.toHaveBeenCalled();
+  });
+
+  it('Program.cs(12) and Enter: line 12, no column (#1795)', async () => {
+    const CS = 'C:\\work\\app\\src\\Program.cs';
+    await mount('Broken at `src/Program.cs(12)`.');
+    const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    await act(async () => {
+      link(CS)!.dispatchEvent(e);
+    });
+    expect(opened).toEqual([CS]);
+    expect(takeDocumentLine(CS)).toEqual({ line: 12 });
+  });
+
+  it('a file with a line that the viewer cannot show as text keeps its usual click (#1795)', async () => {
+    await mount('See `shot.png(3)`.');
+    await click(link('C:\\work\\app\\shot.png'));
+    expect(openFromReply).toHaveBeenCalledWith('C:\\work\\app\\shot.png');
+    expect(opened).toEqual([]);
+  });
+
+  it('with nowhere to open a document, a line falls back to the usual click (#1795)', async () => {
+    setDocumentOpener(null);
+    await mount('src/Program.cs(12,25): error');
+    await click(link('C:\\work\\app\\src\\Program.cs'));
+    expect(openFromReply).toHaveBeenCalledWith('C:\\work\\app\\src\\Program.cs');
   });
 
   it('nothing in a reply still arriving, and nothing in the user’s own words', async () => {

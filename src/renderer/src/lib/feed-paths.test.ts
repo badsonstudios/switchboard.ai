@@ -10,7 +10,9 @@ import { decorateFeedMarkdown } from './feed-markdown';
 import { renderMarkdown } from './markdown';
 import {
   FEED_PATH_ATTR,
+  FEED_PATH_COLUMN_ATTR,
   FEED_PATH_KIND_ATTR,
+  FEED_PATH_LINE_ATTR,
   MAX_PATHS_PER_REPLY,
   pathFromText,
   resolveFeedPath,
@@ -35,6 +37,7 @@ const LABELS: FeedPathLabels = {
   openInViewer: (n) => `Open ${n} in the document viewer`,
   openFolder: (n) => `Open the folder ${n}`,
   showInFolder: (n) => `Show ${n} in its folder`,
+  openAtLine: (n, l) => `Open ${n} at line ${l} in the document viewer`,
 };
 const FOLDER = 'C:\\work\\app';
 
@@ -65,7 +68,7 @@ describe('pathFromText: what looks like a path (#1611)', () => {
   it.each([
     ['.claude/work_files/x.md', '.claude/work_files/x.md', undefined],
     ['src/a.ts:42', 'src/a.ts', 42],
-    ['src/a.ts:42:7', 'src/a.ts', 42],
+    ['src/a.ts:42:7', 'src/a.ts', 42, 7],
     ['src/a.ts#L12', 'src/a.ts', 12],
     ['C:\\work\\app\\notes.md', 'C:\\work\\app\\notes.md', undefined],
     ['C:/work/app/notes.md', 'C:/work/app/notes.md', undefined],
@@ -75,8 +78,55 @@ describe('pathFromText: what looks like a path (#1611)', () => {
     ['.claude/work_files/', '.claude/work_files', undefined],
     ['docs/', 'docs', undefined],
     ['"C:\\My Docs\\a b.md"', 'C:\\My Docs\\a b.md', undefined],
-  ])('a code span %j is the path %j (line %j)', (raw, path, line) => {
-    expect(pathFromText(raw, false)).toEqual(line === undefined ? { path } : { path, line });
+  ])('a code span %j is the path %j (line %j, column %j)', (raw, path, line, column?: number) => {
+    const want = line === undefined ? { path } : column === undefined ? { path, line } : { path, line, column };
+    expect(pathFromText(raw, false)).toEqual(want);
+  });
+
+  // What MSVC, dotnet and msbuild print in a build error (#1795)
+  it.each<[string, boolean, string | null, number?, number?]>([
+    ['C:\\src\\Program.cs(12,25)', false, 'C:\\src\\Program.cs', 12, 25],
+    ['C:\\src\\Program.cs(12,25):', false, 'C:\\src\\Program.cs', 12, 25],
+    ['Program.cs(12)', false, 'Program.cs', 12],
+    ['Program.cs(12):', false, 'Program.cs', 12],
+    // msbuild's range: opens where it starts
+    ['src/Program.cs(12,25,12,30)', false, 'src/Program.cs', 12, 25],
+    ['C:\\src\\Program.cs(12,25):', true, 'C:\\src\\Program.cs', 12, 25],
+    ['Program.cs(12):', true, 'Program.cs', 12],
+    ['Program.cs(12,25).', true, 'Program.cs', 12, 25],
+    // the word after "(see": the compiler's `)`, then the sentence's
+    ['src/a.ts(12)).', true, 'src/a.ts', 12],
+    ['src/Program.cs(12,25,12,30):', true, 'src/Program.cs', 12, 25],
+    // a drive path with spaces: in code type, as every other path with spaces
+    ['C:\\My Docs\\Program.cs(3,9)', false, 'C:\\My Docs\\Program.cs', 3, 9],
+    ['"C:\\My Docs\\Program.cs(3,9)"', false, 'C:\\My Docs\\Program.cs', 3, 9],
+  ])('the compiler form %j (prose %j) is %j at line %j, column %j', (raw, prose, path, line, column) => {
+    const want = column === undefined ? { path, line } : { path, line, column };
+    expect(pathFromText(raw, prose)).toEqual(want);
+  });
+
+  // ...and what only looks like it
+  it.each<[string, boolean, string | null]>([
+    // a path in brackets is not a line number
+    ['(see', true, null],
+    ['src/a.ts)', true, 'src/a.ts'],
+    ['(src/a.ts)', true, 'src/a.ts'],
+    // the copy Windows names `(1)` keeps its whole name
+    ['notes(1).txt', true, 'notes(1).txt'],
+    ['notes(1).txt', false, 'notes(1).txt'],
+    // after a name with no extension it is part of the name, not a line
+    ['downloads/report(2)', false, 'downloads/report(2)'],
+    // after a space it is part of the name too: `Copy (2)` is a folder
+    ['C:\\Users\\me\\Copy (2)', false, 'C:\\Users\\me\\Copy (2)'],
+    // a bare call, and words in brackets, are not paths at all
+    ['foo(1)', true, null],
+    ['(1)', true, null],
+    // not numbers: no extension at the end, so not a path
+    ['a.cs(x,y)', false, null],
+  ])('%j (prose %j) is %j, with no line', (raw, prose, path) => {
+    const got = pathFromText(raw, prose);
+    expect(got?.path ?? null).toBe(path);
+    expect(got?.line).toBeUndefined();
   });
 
   it.each([
@@ -146,7 +196,88 @@ describe('decorateFeedPaths: only what main said is there is drawn (#1611)', () 
     // the words the reply wrote, `:42` and all, but not the full stop
     expect(link.textContent).toBe('src/a.ts:42');
     expect(host.textContent?.trim()).toBe('Look at src/a.ts:42. Then docs.');
-    expect(link.getAttribute('title')).toBe('Open a.ts');
+    // since #1795 a line is carried, and the click opens the viewer at it
+    expect(link.getAttribute('title')).toBe('Open a.ts at line 42 in the document viewer');
+  });
+
+  it('a :line suffix is carried on the link, with its column, and the title says where it opens (#1795)', () => {
+    const { host } = pass('Look at src/a.ts:42:7 and `src/a.ts:9`.', world({ [A]: 'file' }));
+    const [prose, code] = links(host);
+    expect(prose.textContent).toBe('src/a.ts:42:7');
+    expect(prose.getAttribute(FEED_PATH_LINE_ATTR)).toBe('42');
+    expect(prose.getAttribute(FEED_PATH_COLUMN_ATTR)).toBe('7');
+    expect(prose.getAttribute('title')).toBe('Open a.ts at line 42 in the document viewer');
+    expect(code.getAttribute(FEED_PATH_LINE_ATTR)).toBe('9');
+    expect(code.hasAttribute(FEED_PATH_COLUMN_ATTR)).toBe(false);
+  });
+
+  describe('what Windows compilers print: File.cs(12,25) and File.cs(12) (#1795)', () => {
+    const CS = 'C:\\src\\Program.cs';
+    const REL = 'C:\\work\\app\\src\\Program.cs';
+
+    it('a build error in a sentence: the path and its (12,25) are the link, the colon and the message are not', () => {
+      const { host } = pass("C:\\src\\Program.cs(12,25): error CS0103: The name 'x' does not exist", world({ [CS]: 'file' }));
+      const [link] = links(host);
+      expect(link.getAttribute(FEED_PATH_ATTR)).toBe(CS);
+      expect(link.textContent).toBe('C:\\src\\Program.cs(12,25)');
+      expect(link.getAttribute(FEED_PATH_LINE_ATTR)).toBe('12');
+      expect(link.getAttribute(FEED_PATH_COLUMN_ATTR)).toBe('25');
+      expect(link.getAttribute('title')).toBe('Open Program.cs at line 12 in the document viewer');
+      expect(host.textContent?.trim()).toBe("C:\\src\\Program.cs(12,25): error CS0103: The name 'x' does not exist");
+    });
+
+    it('the line-only form, relative, in code type and in prose', () => {
+      const { host } = pass('Broken at `src/Program.cs(12)` and src/Program.cs(30).', world({ [REL]: 'file' }));
+      const [code, prose] = links(host);
+      expect(code.getAttribute(FEED_PATH_LINE_ATTR)).toBe('12');
+      expect(code.hasAttribute(FEED_PATH_COLUMN_ATTR)).toBe(false);
+      expect(code.querySelector('code')?.textContent).toBe('src/Program.cs(12)');
+      expect(prose.textContent).toBe('src/Program.cs(30)');
+      expect(prose.getAttribute(FEED_PATH_LINE_ATTR)).toBe('30');
+    });
+
+    it("msbuild's range opens where it starts", () => {
+      const { host } = pass('See src/Program.cs(12,25,14,3): warning.', world({ [REL]: 'file' }));
+      const [link] = links(host);
+      expect(link.textContent).toBe('src/Program.cs(12,25,14,3)');
+      expect(link.getAttribute(FEED_PATH_LINE_ATTR)).toBe('12');
+      expect(link.getAttribute(FEED_PATH_COLUMN_ATTR)).toBe('25');
+    });
+
+    it('⚠️ a call in a sentence, foo.ts(1), is only drawn when main says foo.ts is a file there', () => {
+      const FOO = 'C:\\work\\app\\foo.ts';
+      const missing = pass('Then call foo.ts(1) again.', world({}));
+      expect(links(missing.host)).toEqual([]);
+      // asked about, as every candidate is, and answered "not there"
+      expect(missing.named).toEqual([FOO]);
+      const there = pass('Then call foo.ts(1) again.', world({ [FOO]: 'file' }));
+      expect(links(there.host)[0].getAttribute(FEED_PATH_LINE_ATTR)).toBe('1');
+    });
+
+    it('a path in brackets is still the path, with no line', () => {
+      const { host } = pass('Fixed it (see src/a.ts).', world({ [A]: 'file' }));
+      const [link] = links(host);
+      expect(link.textContent).toBe('src/a.ts');
+      expect(link.hasAttribute(FEED_PATH_LINE_ATTR)).toBe(false);
+      expect(link.getAttribute('title')).toBe('Open a.ts');
+    });
+
+    it('a folder, or a file the viewer cannot show as text, keeps its usual click: no line on the link', () => {
+      const PNG = 'C:\\work\\app\\shot.png';
+      const { host } = pass('See `shot.png(3)` and `docs/:4`.', world({ [PNG]: 'file', [DOCS]: 'dir' }));
+      const [png] = links(host);
+      expect(png.getAttribute(FEED_PATH_ATTR)).toBe(PNG);
+      expect(png.hasAttribute(FEED_PATH_LINE_ATTR)).toBe(false);
+      expect(png.getAttribute('title')).toBe('Open shot.png');
+    });
+
+    it('a script with a line opens in the viewer, which only reads it: the title says so', () => {
+      const PS1 = 'C:\\work\\app\\build.ps1';
+      const { host } = pass('Failed at `build.ps1(7,3)`; `build.ps1` itself is never run.', world({ [PS1]: 'file' }));
+      const [withLine, bare] = links(host);
+      expect(withLine.getAttribute('title')).toBe('Open build.ps1 at line 7 in the document viewer');
+      expect(bare.getAttribute('title')).toBe('Show build.ps1 in its folder');
+    });
   });
 
   it('absolute paths, in both spellings', () => {

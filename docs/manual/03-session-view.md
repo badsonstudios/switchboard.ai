@@ -514,10 +514,28 @@ open it.** That works however it was written: in code type
 (`` `.claude/work_files/plan.md` ``), in an ordinary sentence
 (`see docs/notes.md.`), or as a link to a file. A path can start
 from the session's own folder, which is how the AI usually writes them, or be a
-full one like `C:\Projects\app\notes.md`. A line number on the end
-(`src/app.ts:42`) is fine; the file still opens.
+full one like `C:\Projects\app\notes.md`.
 
-Where it opens:
+**A line number on the end takes you to that line.** Write it the way most
+tools do, `src/app.ts:42` (or `src/app.ts:42:7` with a column), or the way
+Windows compilers print it in a build error, `C:\src\Program.cs(12,25)` or
+`Program.cs(12)`. Clicking it opens the file in switchboard's own
+[document viewer](15-document-viewer.md), with the cursor on that line (and
+column, when one is given). So a build error the AI pastes, like
+`Program.cs(12,25): error CS0103: …`, takes you straight to the broken line.
+A few things to know:
+
+- Only the path and its line number are the link; the `: error …` after it
+  stays plain text.
+- msbuild sometimes prints a range, `Program.cs(12,25,12,30)`. That opens where
+  the range starts, line 12, column 25.
+- This works for anything the viewer shows as text, scripts included (the
+  viewer only shows them, it never runs them). A picture, a PDF, an Office file
+  and the like open the usual way below, at the top.
+- A name with brackets in it that is not a line number stays part of the name:
+  `notes(1).txt`, or a folder called `Copy (2)`.
+
+Without a line number, where it opens:
 
 - **A Markdown file** (`.md`) opens in switchboard's own
   [document viewer](15-document-viewer.md), beside the session.

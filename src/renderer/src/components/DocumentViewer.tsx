@@ -240,16 +240,16 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
    * Source to show it. AFTER the default-mode effect above, which would
    * otherwise switch it straight back on mount.
    */
-  const [revealLine, setRevealLine] = React.useState<{ line: number; seq: number } | null>(null);
+  const [revealLine, setRevealLine] = React.useState<{ line: number; column?: number; seq: number } | null>(null);
   const revealSeq = React.useRef(0);
   React.useEffect(() => {
     if (meta.kind === 'external') return;
     const take = (): void => {
-      const line = takeDocumentLine(current);
-      if (line === null) return;
+      const at = takeDocumentLine(current);
+      if (at === null) return;
       setMode('source');
       revealSeq.current += 1;
-      setRevealLine({ line, seq: revealSeq.current });
+      setRevealLine({ ...at, seq: revealSeq.current });
     };
     take();
     return subscribeDocumentLine(take);

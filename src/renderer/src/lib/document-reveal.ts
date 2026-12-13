@@ -24,16 +24,36 @@ export const REVEAL_TTL_MS = 10_000;
 
 interface Pending {
   line: number;
+  /** 1-based, when the request named one (#1795: `Program.cs(12,25)`, `a.ts:12:25`) */
+  column?: number;
   at: number;
+}
+
+/** Where the viewer puts the cursor. */
+export interface DocumentPosition {
+  readonly line: number;
+  readonly column?: number;
 }
 
 const pending = new Map<string, Pending>();
 const listeners = new Set<() => void>();
 
-/** Ask the viewer of `absolutePath` to put `line` in view. */
-export function requestDocumentLine(absolutePath: string, line: number, now: number = Date.now()): void {
+/**
+ * Ask the viewer of `absolutePath` to put `line` in view, with the cursor at
+ * `column` when one is given (#1795). A column that is not a whole number of 1
+ * or more is dropped, never the line: the line is the request.
+ */
+export function requestDocumentLine(
+  absolutePath: string,
+  line: number,
+  now: number = Date.now(),
+  column?: number
+): void {
   if (!absolutePath || !Number.isFinite(line) || line < 1) return;
-  pending.set(documentKey(absolutePath), { line: Math.floor(line), at: now });
+  const col = column !== undefined && Number.isFinite(column) && column >= 1 ? Math.floor(column) : undefined;
+  const request: Pending = { line: Math.floor(line), at: now };
+  if (col !== undefined) request.column = col;
+  pending.set(documentKey(absolutePath), request);
   for (const fn of [...listeners]) {
     try {
       fn();
@@ -44,12 +64,13 @@ export function requestDocumentLine(absolutePath: string, line: number, now: num
 }
 
 /** Take the request for this path, if there is a fresh one. One taker only. */
-export function takeDocumentLine(absolutePath: string, now: number = Date.now()): number | null {
+export function takeDocumentLine(absolutePath: string, now: number = Date.now()): DocumentPosition | null {
   const key = documentKey(absolutePath);
   const p = pending.get(key);
   if (!p) return null;
   pending.delete(key);
-  return now - p.at <= REVEAL_TTL_MS ? p.line : null;
+  if (now - p.at > REVEAL_TTL_MS) return null;
+  return p.column !== undefined ? { line: p.line, column: p.column } : { line: p.line };
 }
 
 /** Fires on every request; a viewer then tries `takeDocumentLine` for its path. */

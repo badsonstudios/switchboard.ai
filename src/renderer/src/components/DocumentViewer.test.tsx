@@ -1658,6 +1658,13 @@ describe('opening at a line (#1384, the diff panel’s Open file)', () => {
     expect(last().revealLine).toEqual({ line: 3, seq: 1 });
   });
 
+  it('a column named with the line reaches the source pane (#1795: Program.cs(12,25))', async () => {
+    answer = () => ok('a\nb\nc\n');
+    requestDocumentLine('/p/Program.cs', 2, Date.now(), 5);
+    await mount('/p/Program.cs');
+    expect(last().revealLine).toEqual({ line: 2, column: 5, seq: 1 });
+  });
+
   it('a viewer of ANOTHER file takes nothing', async () => {
     answer = () => ok('a\nb\n');
     await mount('/p/a.ts');

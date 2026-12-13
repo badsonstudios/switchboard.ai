@@ -21,6 +21,7 @@
 // NOT INSIDE A FENCE. A `<pre>` is code someone is reading; its paths are the
 // code's, and a link in the middle of it would get in the way of selecting it.
 import { classifyHref, resolveRelativePath } from './document-link';
+import { classifyDocument } from './document-kind';
 import type { KnownKind } from './link-path-cache';
 import { linkCodeWebAddresses } from './markdown-links';
 import { isMarkdownFile, isRunnableFile } from '../../../shared/runnable-file';
@@ -29,6 +30,10 @@ import { isMarkdownFile, isRunnableFile } from '../../../shared/runnable-file';
 export const FEED_PATH_ATTR = 'data-feed-path';
 /** 'file' or 'dir', as main answered when the link was drawn. */
 export const FEED_PATH_KIND_ATTR = 'data-feed-path-kind';
+/** The line the reply named (`:42`, `(12,25)`), when it named one (#1795). */
+export const FEED_PATH_LINE_ATTR = 'data-feed-path-line';
+/** The column the reply named (`:42:7`, `(12,25)`), when it named one (#1795). */
+export const FEED_PATH_COLUMN_ATTR = 'data-feed-path-column';
 
 /** The most distinct paths one reply asks about. A file listing is a list, not links. */
 export const MAX_PATHS_PER_REPLY = 100;
@@ -45,24 +50,38 @@ export interface FeedPathLabels {
   openFolder: (name: string) => string;
   /** "Show {name} in its folder…" — a program or a script */
   showInFolder: (name: string) => string;
+  /** "Open {name} at line {line} in the document viewer" — a file named with a line (#1795) */
+  openAtLine: (name: string, line: number) => string;
 }
 
 /** A path as a reply spelled it, cleaned for the lookup. */
 export interface PathCandidate {
   /** the path, without quotes, trailing punctuation or a `:line` suffix */
   readonly path: string;
-  /** the line a `:42` suffix named, when there was one */
+  /** the line a `:42` or `(42)` suffix named, when there was one */
   readonly line?: number;
+  /** the column a `:42:7` or `(42,7)` suffix named, when there was one (#1795) */
+  readonly column?: number;
 }
 
 // What no file name holds on Windows, and what no sentence-path holds anywhere.
 const NEVER_IN_A_PATH = /[<>|*?"]/;
 /** a control character: never in a path a reply means */
 const hasControl = (s: string): boolean => [...s].some((c) => c.charCodeAt(0) < 32);
-// `:42`, `:42:7`, `:42-50`, `#L42`, `#L42-L50`
-const LINE_SUFFIX = /(?::(\d+)(?:[:-]\d+)?|#L(\d+)(?:-L?\d+)?)$/;
+// `:42`, `:42:7`, `:42-50`, `#L42`, `#L42-L50`. Groups: 1 line, 2 column, 3 line.
+const LINE_SUFFIX = /(?::(\d+)(?::(\d+)|-\d+)?|#L(\d+)(?:-L?\d+)?)$/;
+// What MSVC, dotnet and msbuild print after a file in an error (#1795):
+// `Program.cs(12)`, `Program.cs(12,25)`, and msbuild's range
+// `Program.cs(12,25,12,30)`, which opens where the range starts. Straight after
+// the name, never after a space: `docs/Copy (2)` is a folder Windows named.
+// Groups: 1 line, 2 column.
+const COMPILER_SUFFIX = /(?<=\S)\((\d+)(?:,(\d+)(?:,\d+,\d+)?)?\)$/;
 // What a sentence puts after a path: `see foo.md.` `(in a/b.ts)` `"x.md",`
 const TRAILING_PUNCT = /[.,;:!?)\]}>'"`\u2019\u201d]+$/;
+// A compiler's `(12,25)` at the end of a word, with only sentence punctuation
+// after it (`Program.cs(12,25):`). Its `)` is the path's, not the sentence's,
+// so it is kept through the strip.
+const COMPILER_SUFFIX_IN_WORD = /(?<=\S)\(\d+(?:,\d+(?:,\d+,\d+)?)?\)(?=[.,;:!?)\]}>'"`\u2019\u201d]*$)/;
 const LEADING_PUNCT = /^[([{<'"`\u2018\u201c]+/;
 
 /** Does the last segment of `p` carry an extension (or is it a dotfile)? */
@@ -88,7 +107,9 @@ export function pathFromText(raw: string, prose: boolean): PathCandidate | null 
   let s = raw.trim();
   if (s.length === 0 || s.length > MAX_PATH_CHARS || /[\r\n]/.test(s)) return null;
   if (prose) {
-    s = s.replace(LEADING_PUNCT, '').replace(TRAILING_PUNCT, '');
+    s = s.replace(LEADING_PUNCT, '');
+    const compiler = COMPILER_SUFFIX_IN_WORD.exec(s);
+    s = compiler ? s.slice(0, compiler.index + compiler[0].length) : s.replace(TRAILING_PUNCT, '');
   } else {
     // a code span of a QUOTED path: `"C:\My Docs\a.md"`
     const q = /^(["'])(.*)\1$/.exec(s);
@@ -96,10 +117,19 @@ export function pathFromText(raw: string, prose: boolean): PathCandidate | null 
     s = s.replace(/[.,;:]+$/, '');
   }
   let line: number | undefined;
+  let column: number | undefined;
   const suffix = LINE_SUFFIX.exec(s);
+  const compiler = suffix ? null : COMPILER_SUFFIX.exec(s);
   if (suffix && suffix.index > 0) {
-    line = Number(suffix[1] ?? suffix[2]);
+    line = Number(suffix[1] ?? suffix[3]);
+    if (suffix[2] !== undefined) column = Number(suffix[2]);
     s = s.slice(0, suffix.index);
+  } else if (compiler && hasExtension(s.slice(0, compiler.index), false)) {
+    // only after a name with an extension: `report(2)` is a file Windows
+    // named, `Program.cs(12)` is a compiler pointing at line 12
+    line = Number(compiler[1]);
+    if (compiler[2] !== undefined) column = Number(compiler[2]);
+    s = s.slice(0, compiler.index);
   }
   // a folder named with its separator on the end: `.claude/work_files/`, `docs/`.
   // The separator still counts as one: it is what says "a folder".
@@ -117,7 +147,16 @@ export function pathFromText(raw: string, prose: boolean): PathCandidate | null 
   if (!separated && !hasExtension(s, prose)) return null;
   // `and/or`, `1/2`: a separator, but nothing that names a file or a folder
   if (separated && !/[A-Za-z]/.test(s)) return null;
-  return line === undefined ? { path: s } : { path: s, line };
+  if (line === undefined) return { path: s };
+  return column === undefined ? { path: s, line } : { path: s, line, column };
+}
+
+/** The part of a word after its path that named a line: `:42`, `#L12`, `(12,25)`. Kept in the link's text. */
+const LINE_SUFFIX_AT_START = /^(?::\d+(?:[:-]\d+)?|#L\d+(?:-L?\d+)?|\(\d+(?:,\d+(?:,\d+,\d+)?)?\))/;
+
+/** Where a link to `abs` with a line opens (#1795): a file the document viewer shows as text. */
+export function opensAtLine(abs: string, kind: 'file' | 'dir', line: number | undefined): boolean {
+  return kind === 'file' && line !== undefined && line >= 1 && classifyDocument(abs).kind !== 'external';
 }
 
 /** A file standing in for "somewhere in this folder", for the resolvers. */
@@ -139,9 +178,19 @@ function nameOf(abs: string): string {
   return abs.split(/[\\/]/).filter((s) => s.length > 0).pop() ?? abs;
 }
 
-/** What a click on this path will do, in words: the link's title. */
-export function pathLinkTitle(abs: string, kind: 'file' | 'dir', labels: FeedPathLabels): string {
+/** The line and column a link was named with (#1795). */
+type LinePosition = Pick<PathCandidate, 'line' | 'column'>;
+
+/**
+ * What a click on this path will do, in words: the link's title.
+ *
+ * A file named WITH a line opens in the document viewer at that line, when the
+ * viewer can show it as text (#1795) — a program or a script included: the
+ * viewer only reads it, so "never run" still holds, and the line is the point.
+ */
+export function pathLinkTitle(abs: string, kind: 'file' | 'dir', labels: FeedPathLabels, at: LinePosition = {}): string {
   const name = nameOf(abs);
+  if (at.line !== undefined && opensAtLine(abs, kind, at.line)) return labels.openAtLine(name, at.line);
   if (isRunnableFile(abs)) return labels.showInFolder(name);
   if (kind === 'dir') return labels.openFolder(name);
   if (isMarkdownFile(abs)) return labels.openInViewer(name);
@@ -149,18 +198,28 @@ export function pathLinkTitle(abs: string, kind: 'file' | 'dir', labels: FeedPat
 }
 
 /** Mark `el` as a link to `abs`. THE CONVERSATION IS ONE TAB STOP: arrow keys reach it. */
-function markLink(el: Element, abs: string, kind: 'file' | 'dir', labels: FeedPathLabels): void {
+function markLink(el: Element, abs: string, kind: 'file' | 'dir', labels: FeedPathLabels, at: LinePosition): void {
   el.setAttribute(FEED_PATH_ATTR, abs);
   el.setAttribute(FEED_PATH_KIND_ATTR, kind);
-  el.setAttribute('title', pathLinkTitle(abs, kind, labels));
+  if (at.line !== undefined && opensAtLine(abs, kind, at.line)) {
+    el.setAttribute(FEED_PATH_LINE_ATTR, String(at.line));
+    if (at.column !== undefined && at.column >= 1) el.setAttribute(FEED_PATH_COLUMN_ATTR, String(at.column));
+  }
+  el.setAttribute('title', pathLinkTitle(abs, kind, labels, at));
   el.setAttribute('tabindex', '-1');
 }
 
-function linkSpan(doc: Document, abs: string, kind: 'file' | 'dir', labels: FeedPathLabels): HTMLElement {
+function linkSpan(
+  doc: Document,
+  abs: string,
+  kind: 'file' | 'dir',
+  labels: FeedPathLabels,
+  at: LinePosition
+): HTMLElement {
   const span = doc.createElement('span');
   span.className = 'feed-path';
   span.setAttribute('role', 'link');
-  markLink(span, abs, kind, labels);
+  markLink(span, abs, kind, labels, at);
   return span;
 }
 
@@ -210,7 +269,7 @@ export function decorateFeedPaths(root: ParentNode, opts: DecorateFeedPathsOptio
     if (!cand) continue;
     const abs = resolveRelativePath(from, cand.path);
     const kind = lookup(abs);
-    if (kind) markLink(a, abs, kind, labels);
+    if (kind) markLink(a, abs, kind, labels, cand);
   }
 
   // ── inline code ─────────────────────────────────────────────────────────
@@ -221,7 +280,7 @@ export function decorateFeedPaths(root: ParentNode, opts: DecorateFeedPathsOptio
     const abs = resolveFeedPath(cand.path, folder);
     const kind = lookup(abs);
     if (!kind) continue;
-    const span = linkSpan(docOf(code), abs, kind, labels);
+    const span = linkSpan(docOf(code), abs, kind, labels, cand);
     code.replaceWith(span);
     span.append(code);
   }
@@ -239,7 +298,7 @@ export function decorateFeedPaths(root: ParentNode, opts: DecorateFeedPathsOptio
   for (const text of texts) {
     const value = text.data;
     if (!/[\\/.]/.test(value)) continue;
-    const pieces: Array<{ start: number; end: number; abs: string; kind: 'file' | 'dir' }> = [];
+    const pieces: Array<{ start: number; end: number; abs: string; kind: 'file' | 'dir'; pos: LinePosition }> = [];
     for (const m of value.matchAll(/\S+/g)) {
       const word = m[0];
       const cand = pathFromText(word, true);
@@ -248,23 +307,22 @@ export function decorateFeedPaths(root: ParentNode, opts: DecorateFeedPathsOptio
       const lead = word.length - word.replace(LEADING_PUNCT, '').length;
       const at = word.indexOf(cand.path, lead);
       if (at < 0) continue;
-      // the `:42` stays part of the link: it is what the reply said
+      // the `:42` or `(12,25)` stays part of the link: it is what the reply said
       let end = at + cand.path.length;
       if (cand.line !== undefined) {
-        const rest = word.slice(end);
-        const suffix = /^(?::\d+(?:[:-]\d+)?|#L\d+(?:-L?\d+)?)/.exec(rest);
+        const suffix = LINE_SUFFIX_AT_START.exec(word.slice(end));
         if (suffix) end += suffix[0].length;
       }
       const abs = resolveFeedPath(cand.path, folder);
       const kind = lookup(abs);
-      if (kind) pieces.push({ start: (m.index ?? 0) + at, end: (m.index ?? 0) + end, abs, kind });
+      if (kind) pieces.push({ start: (m.index ?? 0) + at, end: (m.index ?? 0) + end, abs, kind, pos: cand });
     }
     if (pieces.length === 0) continue;
     const frag = doc.createDocumentFragment();
     let last = 0;
     for (const p of pieces) {
       if (p.start > last) frag.append(doc.createTextNode(value.slice(last, p.start)));
-      const span = linkSpan(doc, p.abs, p.kind, labels);
+      const span = linkSpan(doc, p.abs, p.kind, labels, p.pos);
       span.textContent = value.slice(p.start, p.end);
       frag.append(span);
       last = p.end;

@@ -45,7 +45,14 @@ import { useFeedSurface } from '../lib/feed-surface';
 import { FEED_THUMB_HEIGHT, FEED_THUMB_WIDTH, feedPictureUrl } from '../../../shared/feed-picture';
 import { Markdown } from '../lib/markdown';
 import { handleMarkdownLinkClick, openExternalBridge } from '../lib/markdown-links';
-import { FEED_PATH_ATTR, FEED_PATH_KIND_ATTR, FEED_WEB_ADDRESS_ATTR, type FeedPathLabels } from '../lib/feed-paths';
+import {
+  FEED_PATH_ATTR,
+  FEED_PATH_COLUMN_ATTR,
+  FEED_PATH_KIND_ATTR,
+  FEED_PATH_LINE_ATTR,
+  FEED_WEB_ADDRESS_ATTR,
+  type FeedPathLabels,
+} from '../lib/feed-paths';
 import {
   askKinds,
   knownKind,
@@ -54,6 +61,7 @@ import {
   subscribeLinkPaths,
 } from '../lib/link-path-cache';
 import { openDocument } from '../lib/document-open';
+import { requestDocumentLine } from '../lib/document-reveal';
 import { isMarkdownFile } from '../../../shared/runnable-file';
 import { briefingRefOf, dividerCopy, earlierTurnsCopy } from '../lib/ai-switch-view';
 import { aiLook, getAisState, subscribeAis, type AiLook } from '../lib/ais-store';
@@ -186,6 +194,7 @@ function usePathLabels(): FeedPathLabels {
       openInViewer: (name: string) => t('feedView.pathOpenInViewer', { name }),
       openFolder: (name: string) => t('feedView.pathOpenFolder', { name }),
       showInFolder: (name: string) => t('feedView.pathShowInFolder', { name }),
+      openAtLine: (name: string, line: number) => t('feedView.pathOpenAtLine', { name, line }),
     }),
     [t]
   );
@@ -203,10 +212,21 @@ function useWebAddressTitle(): { title: (url: string) => string } {
  * (`fs:openFromReply`), which opens a folder or an ordinary file and only ever
  * SHOWS a program or a script in its folder. A path main refuses (it went
  * away since the link was drawn) stops being a link.
+ *
+ * A file named WITH a line (`src/a.ts:42`, `Program.cs(12,25)`) opens in the
+ * document viewer at that line and column (#1795): only the decorate pass
+ * writes the line attribute, and only for a file the viewer shows as text.
+ * The viewer reads; it never runs anything, programs and scripts included.
  */
 function openFeedPath(el: Element): void {
   const abs = el.getAttribute(FEED_PATH_ATTR) ?? '';
   if (abs === '') return;
+  const line = Number(el.getAttribute(FEED_PATH_LINE_ATTR) ?? '');
+  if (el.getAttribute(FEED_PATH_KIND_ATTR) === 'file' && Number.isInteger(line) && line >= 1) {
+    const column = Number(el.getAttribute(FEED_PATH_COLUMN_ATTR) ?? '');
+    requestDocumentLine(abs, line, Date.now(), Number.isInteger(column) && column >= 1 ? column : undefined);
+    if (openDocument(abs)) return;
+  }
   if (el.getAttribute(FEED_PATH_KIND_ATTR) === 'file' && isMarkdownFile(abs) && openDocument(abs)) return;
   const files = (
     window as unknown as {
