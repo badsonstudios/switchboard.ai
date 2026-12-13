@@ -150,6 +150,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   and says it again only after the worker has done more work and gone quiet
   again. A worker told before this version may be mentioned one last time on
   the first launch after updating.
+- **A worker keeps the effort it was started on.** When an orchestrator
+  starts a worker on a particular effort, the worker now goes back to that
+  effort after a restart (of the app, the session, or a suspend and resume),
+  the way an effort you pick by hand does. It used to fall back to your
+  usual one.
+- **An effort asked for without a model is no longer wrongly refused.**
+  Switchboard checked it against the model list's "default" entry, which is
+  not your usual model if you have set one in Claude Code's settings, so a
+  level your model takes could be refused. Now it is refused only when no
+  model you have takes it; the worker itself says if yours does not.
 
 ## 0.8.152 — 2026-12-12
 

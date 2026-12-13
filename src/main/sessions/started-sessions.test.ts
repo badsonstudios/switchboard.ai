@@ -342,13 +342,38 @@ describe('start_session: the model and effort (issue 1809)', () => {
     expect(w.jobs).toHaveLength(0); // nothing was built for a start that was refused
   });
 
-  it('checks an effort given alone against the default model', async () => {
+  it('checks an effort given alone only against what SOME offered model takes (issue 1860)', async () => {
     const w = world(offering());
     const bad = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'turbo' });
-    expect(!bad.ok && bad.reason).toContain('the default model takes');
-    const good = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'xhigh' });
+    expect(!bad.ok && bad.reason).toContain('"turbo" is not an effort level any model this install offers takes');
+    expect(!bad.ok && bad.reason).toContain('low, medium, high, xhigh');
+    const good = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'XHIGH' });
     expect(good).toMatchObject({ ok: true, value: { settings: { effort: 'xhigh' } } });
     expect(good.ok && good.value.settings?.model).toBeUndefined();
+  });
+
+  it('never refuses an effort given alone because the "default" entry lacks it (issue 1860)', async () => {
+    // the user pinned a model in Claude Code's settings: the list's "default"
+    // entry is not their default, and has no effort levels at all
+    const w = world(
+      offering([
+        { value: 'default', efforts: [] },
+        { value: 'opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+        { value: 'sonnet', efforts: ['low', 'medium', 'high'] },
+      ])
+    );
+    const got = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'max' });
+    expect(got).toMatchObject({ ok: true, value: { settings: { effort: 'max' } } });
+    // a level the default entry DOES list is not the only kind allowed either
+    const high = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'high' });
+    expect(high.ok).toBe(true);
+  });
+
+  it('refuses an effort given alone when no model the install offers has effort levels', async () => {
+    const w = world(offering([{ value: 'default', efforts: [] }, { value: 'haiku', efforts: [] }]));
+    const got = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'low' });
+    expect(!got.ok && got.reason).toContain('no model this install offers has effort levels');
+    expect(w.starts.runningFor('card-orch')).toBe(0);
   });
 
   it('refuses an effort for a model that has no effort levels', async () => {
@@ -438,10 +463,12 @@ describe('start_session: the model and effort (issue 1809)', () => {
     expect(got.ok && 'settings' in got.value).toBe(false);
   });
 
-  it('with no "default" entry, an effort given alone is checked against the first model', async () => {
-    const w = world(offering([{ value: 'sonnet', efforts: ['low', 'high'] }]));
-    const bad = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'max' });
-    expect(!bad.ok && bad.reason).toContain('low, high');
+  it('with no "default" entry, an effort given alone is checked against every model', async () => {
+    const w = world(offering([{ value: 'sonnet', efforts: ['low', 'high'] }, { value: 'opus', efforts: ['high', 'max'] }]));
+    const bad = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'medium' });
+    expect(!bad.ok && bad.reason).toContain('The ones its models take: low, high, max');
+    const good = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', effort: 'max' });
+    expect(good.ok).toBe(true);
   });
 
   it('tells the starter itself when nobody is waiting for a receipt and a setting did not take', async () => {
@@ -475,7 +502,7 @@ describe('applyStartSettings (issue 1809)', () => {
       setModel: (id, m) => (calls.push(`model ${id} ${m}`), answer(model)),
       setEffort: (id, l) => (calls.push(`effort ${id} ${l}`), answer(effort)),
       modelSet: (id, m) => void calls.push(`chip-model ${id} ${m}`),
-      effortTried: (id) => void calls.push(`chip-effort ${id}`),
+      effortTried: (id, took) => void calls.push(took ? `chip-effort ${id} kept ${took}` : `chip-effort ${id}`),
     };
     return { c, calls };
   };
@@ -484,7 +511,7 @@ describe('applyStartSettings (issue 1809)', () => {
   it('sets the model, then the effort, one after the other, and tells both chips', async () => {
     const { c, calls } = controls(OK, OK);
     expect(await applyStartSettings(c, 'sb-w1', { model: 'sonnet', effort: 'high' })).toEqual([]);
-    expect(calls).toEqual(['model sb-w1 sonnet', 'chip-model sb-w1 sonnet', 'effort sb-w1 high', 'chip-effort sb-w1']);
+    expect(calls).toEqual(['model sb-w1 sonnet', 'chip-model sb-w1 sonnet', 'effort sb-w1 high', 'chip-effort sb-w1 kept high']);
   });
 
   it('touches only what was asked for', async () => {
@@ -493,14 +520,14 @@ describe('applyStartSettings (issue 1809)', () => {
     expect(m.calls).toEqual(['model sb-w1 haiku', 'chip-model sb-w1 haiku']);
     const e = controls(OK, OK);
     await applyStartSettings(e.c, 'sb-w1', { effort: 'low' });
-    expect(e.calls).toEqual(['effort sb-w1 low', 'chip-effort sb-w1']);
+    expect(e.calls).toEqual(['effort sb-w1 low', 'chip-effort sb-w1 kept low']);
   });
 
   it('a refused model is said as NOT taken, the chip is not moved, and the effort is still set', async () => {
     const { c, calls } = controls({ ok: false, reason: 'refused', message: "Model 'x' not found" }, OK);
     const problems = await applyStartSettings(c, 'sb-w1', { model: 'x', effort: 'high' });
     expect(problems).toEqual(["it did NOT take the model x (Model 'x' not found) and is on its default for that"]);
-    expect(calls).toEqual(['model sb-w1 x', 'effort sb-w1 high', 'chip-effort sb-w1']);
+    expect(calls).toEqual(['model sb-w1 x', 'effort sb-w1 high', 'chip-effort sb-w1 kept high']);
   });
 
   it('a timeout is "could not confirm", never "did not take", and the chip is still told to look', async () => {
@@ -511,6 +538,19 @@ describe('applyStartSettings (issue 1809)', () => {
     expect(problems[0]).toContain('may or may not be on it');
     expect(problems[0]).not.toContain('NOT take');
     expect(calls).toContain('chip-effort sb-w1');
+    // not confirmed, so the card does not keep it (issue 1860)
+    expect(calls.some((c) => c.includes('kept'))).toBe(false);
+  });
+
+  it('a level the session confirmed goes to the card to keep; a refused or thrown one does not (issue 1860)', async () => {
+    const took = controls(OK, OK);
+    await applyStartSettings(took.c, 'sb-w1', { effort: 'xhigh' });
+    expect(took.calls).toContain('chip-effort sb-w1 kept xhigh');
+    for (const effort of [{ ok: false, reason: 'refused', message: 'not taken' } as Verdict, new Error('pipe closed')]) {
+      const no = controls(OK, effort);
+      await applyStartSettings(no.c, 'sb-w1', { effort: 'xhigh' });
+      expect(no.calls).toEqual(['effort sb-w1 xhigh', 'chip-effort sb-w1']);
+    }
   });
 
   it('never throws, and flattens and caps what the CLI said', async () => {

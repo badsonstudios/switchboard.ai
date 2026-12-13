@@ -5026,6 +5026,29 @@ describe('a refused sessions call answers null and says why — it never throws 
       expect(began).toHaveLength(1);
     });
 
+    // Issue 1860: the effort a started session was put on goes to the window
+    // with its card, for the card to keep like a hand-picked level.
+    it('a started session put on an effort tells the window its card and the level that took (issue 1860)', async () => {
+      const began: unknown[][] = [];
+      const h = harness(undefined, dir, {
+        startedSessions: {
+          peek: (...a: unknown[]) =>
+            a[0] === 'start-1' ? { startId: 'start-1', prompt: 'Do the ticket', settings: { effort: 'xhigh' } } : undefined,
+          claim: () => undefined,
+          began: (...a: unknown[]) => void began.push(a),
+          statusChanged: () => undefined,
+          ended: () => undefined,
+        },
+      });
+      const rec = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'worker', startId: 'start-1' }) as {
+        id: string;
+      };
+      await vi.waitFor(() => expect(began).toHaveLength(1));
+      expect(h.controlCalls).toContainEqual(['setEffort', rec.id, 'xhigh']);
+      const sets = h.pushed.filter((p) => p.channel === 'sessions:effortSet');
+      expect(sets.map((p) => p.payload)).toEqual([{ sessionId: rec.id, cardId: 'card-1', level: 'xhigh' }]);
+    });
+
     it('a start main does not know keeps what the window sent and gets no allow-all (issue 1824)', () => {
       const { perms } = streamPerms();
       const h = harness(undefined, dir, {

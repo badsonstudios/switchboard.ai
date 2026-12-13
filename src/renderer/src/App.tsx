@@ -14,6 +14,7 @@ import i18next from 'i18next';
 import { TitleBar, StatusBar } from './components/chrome';
 import { SessionsRail, RailGroup, RailSession } from './components/SessionsRail';
 import { OpenProjectDialog } from './components/OpenProjectDialog';
+import { rememberEffortSet } from './components/EffortChip';
 import { NewWorktreeDialog } from './components/NewWorktreeDialog';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
@@ -1951,6 +1952,14 @@ export function App(): React.JSX.Element {
       offStart?.();
     };
   }, [refreshProjects]);
+  // A started session's effort (issue 1860): main put it on the level its
+  // starter asked for, and the card keeps that level like a hand-picked one,
+  // so a restart of the worker puts it back. Here, not in the chip: the
+  // worker's tab is usually not open.
+  useEffect(() => {
+    const off = window.switchboard?.sessions?.onEffortSet?.((e) => void rememberEffortSet(e));
+    return off;
+  }, []);
 
   // ── reveal (and focus) on needs-attention (E9-05 + E9-10, §5.8) ──────────
   //

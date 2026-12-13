@@ -60,14 +60,20 @@ usual model and effort, as before.
 - Switchboard checks the names against what your Claude Code actually offers
   (the same list the model picker shows). A name it doesn't offer is refused,
   nothing is started, and the orchestrator is told which names it can use.
-  The same goes for an effort level the chosen model doesn't have.
+  The same goes for an effort level the chosen model doesn't have. An effort
+  asked for without a model is for your usual model, which Switchboard can't
+  see ahead of time, so it is only refused when no model you have takes it
+  (a misspelling, say).
 - Switchboard tells the orchestrator what the worker is running on. If a
   worker would not take the model or effort it was given, it still gets its
   task and runs on its usual one, and the orchestrator is told that it did
   not take it.
-- The choice is made once, when the worker starts. If you restart a worker
-  later it may go back to your usual model and effort; set them again from
-  its chips if it matters.
+- The worker keeps its effort when it is restarted (you restart the app, or
+  the session is suspended and resumed, or restarted), just like an effort you
+  pick by hand on a card: when the worker's session starts again, its effort
+  chip puts the level back. Its model is set once, when it starts, and after
+  a restart it may go back to your usual model; set it again from its chip if
+  it matters.
 - An orchestrator can put every worker on your most capable model at the
   highest effort without asking you. If you care what a run costs, say which
   model and effort to use when you start it.
