@@ -660,6 +660,40 @@ Claude.
 If a session's AI cannot reach switchboard's tools, the button says so and
 you can type the note yourself.
 
+### A note for a session you left idle
+
+When a session has sat untouched for an hour and has no note, switchboard has
+Claude write one for you: one line saying where the work was left off, such as
+"Login page built; waiting on you to decide whether to add tests." When you
+come back to a session you parked yesterday, the card already says what it was
+doing.
+
+- **It only fills an empty card.** If the session already has a note (yours or
+  Claude's) or a waiting note, nothing is written, and a note is never written
+  over.
+- **It is marked as automatic.** Under the note it says
+  **✦ Claude · auto, after 1 h idle** instead of a time. You edit it or delete it
+  with **×** like any other note; once you edit it, it is yours.
+- **Once per idle spell.** After a note has been written (or one was already
+  there), switchboard does not write again until the session has been used and
+  gone quiet again. So if you delete the note, it does not come straight back.
+- **Every session in your Sessions list counts**, running or not: one that is
+  suspended, not started yet, or ended but still listed gets a note too, timed
+  from the last time its conversation changed. A session that is working, or
+  waiting on an answer or an approval from you, is not idle.
+- **The conversation is not touched.** Claude does not get a prompt in the
+  session. Instead switchboard makes a short separate request on a small, fast
+  model, showing it the last few prompts and replies, and keeps the one line it
+  answers. That request cannot use any tools, is not saved in History, and its
+  cost is counted in the usage total at the bottom of the window.
+- **It is quiet.** Writing the note sets off no notification, sound or toast.
+  If the request fails, there is simply no note.
+
+It is on, at 60 minutes, until you change it under **Settings ▸ Appearance ▸
+Notes for idle sessions** (press **`Ctrl+,`**): untick it to turn it off, or
+type a different number of minutes. It works whether or not waiting notes are
+on.
+
 ### Waiting notes: Claude says what it needs
 
 Turn on **Settings ▸ Appearance ▸ Waiting notes ▸ The AI leaves a note when it

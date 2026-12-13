@@ -5,6 +5,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
+import i18n from 'i18next';
 import en from '../../../shared/i18n/locales/en.json';
 import type { SessionNote, SessionNoteChange } from '../../../shared/session-note';
 import {
@@ -602,5 +603,16 @@ describe('helpers', () => {
     const now = Date.parse(AT);
     expect(noteMeta({ text: 'x', by: 'user', at: AT }, t, now, 'en-US')).toMatch(/^sessionNote\.byYou · Today /);
     expect(noteMeta({ text: 'x', by: 'user', at: AT }, t, now + 3 * 86400000, 'en-US')).not.toContain('Today');
+  });
+
+  it('an automatic idle note says so in place of the time (#1618)', async () => {
+    await initI18nForTests();
+    const t = (k: string, v?: Record<string, string>): string => i18n.t(k, v);
+    const now = Date.parse(AT);
+    const auto = { text: 'x', by: 'ai' as const, at: AT, auto: { idleMinutes: 60 } };
+    expect(noteMeta(auto, t, now, 'en-US', 'Claude')).toBe('✦ Claude · auto, after 1 h idle');
+    expect(noteMeta({ ...auto, auto: { idleMinutes: 90 } }, t, now, 'en-US', 'Claude')).toBe(
+      '✦ Claude · auto, after 90 min idle'
+    );
   });
 });

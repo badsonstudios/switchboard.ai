@@ -13,6 +13,7 @@ import {
   type NotePlacement,
 } from '../../lib/session-notes';
 import { SettingCheckbox, SettingItem } from './controls';
+import { IdleNotesSection } from './IdleNotesSection';
 
 interface WaitingNotesApi {
   getWaitingNotes?: () => Promise<boolean>;
@@ -103,6 +104,7 @@ export function NotePlacementSection(): React.JSX.Element {
           {t('notePlacement.waiting')}
         </SettingCheckbox>
       </SettingItem>
+      <IdleNotesSection />
       <SettingItem item="note-placement" label={t('notePlacement.title')} blurb={t('notePlacement.blurb')}>
         <div
           data-settings-block="note-placement"

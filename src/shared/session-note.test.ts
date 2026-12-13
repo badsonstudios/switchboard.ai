@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SESSION_NOTE_MAX, cleanNoteText, sanitizeNote } from './session-note';
+import { SESSION_NOTE_MAX, cleanNoteText, idleNoteSettingsOf, sanitizeNote } from './session-note';
 
 describe('cleanNoteText (#1544)', () => {
   it('makes one line: breaks and tabs become single spaces, ends trimmed', () => {
@@ -48,5 +48,40 @@ describe('sanitizeNote', () => {
     expect(n.text).toBe('x'.repeat(SESSION_NOTE_MAX));
     expect(n.by).toBe('user');
     expect(Date.parse(n.at)).toBeGreaterThanOrEqual(before);
+  });
+});
+
+describe('the automatic idle note marker (#1618)', () => {
+  const base = { text: 'Left off on tests', by: 'ai', at: '2026-12-12T10:00:00.000Z' };
+
+  it('is kept on an AI note with a sane figure', () => {
+    expect(sanitizeNote({ ...base, auto: { idleMinutes: 60 } })).toEqual({ ...base, auto: { idleMinutes: 60 } });
+  });
+
+  it('is dropped from a user note, and when the figure is not a positive whole number', () => {
+    expect(sanitizeNote({ ...base, by: 'user', auto: { idleMinutes: 60 } })).toEqual({ ...base, by: 'user' });
+    for (const bad of [0, -5, 1.5, '60', null, 1e9]) {
+      expect(sanitizeNote({ ...base, auto: { idleMinutes: bad } })).toEqual(base);
+    }
+    expect(sanitizeNote({ ...base, auto: 'yes' })).toEqual(base);
+  });
+});
+
+describe('idleNoteSettingsOf (#1618)', () => {
+  it('defaults to on at an hour', () => {
+    expect(idleNoteSettingsOf(undefined)).toEqual({ on: true, minutes: 60 });
+    expect(idleNoteSettingsOf('junk')).toEqual({ on: true, minutes: 60 });
+  });
+
+  it('only a real boolean moves the switch; the minutes are rounded and clamped', () => {
+    expect(idleNoteSettingsOf({ on: 'no', minutes: 30 })).toEqual({ on: true, minutes: 30 });
+    expect(idleNoteSettingsOf({ on: false, minutes: 29.6 })).toEqual({ on: false, minutes: 30 });
+    expect(idleNoteSettingsOf({ minutes: 0 })).toEqual({ on: true, minutes: 5 });
+    expect(idleNoteSettingsOf({ minutes: 1e9 })).toEqual({ on: true, minutes: 1440 });
+    expect(idleNoteSettingsOf({ minutes: Number.NaN })).toEqual({ on: true, minutes: 60 });
+  });
+
+  it('keeps what a partial request does not name', () => {
+    expect(idleNoteSettingsOf({ on: false }, { on: true, minutes: 90 })).toEqual({ on: false, minutes: 90 });
   });
 });

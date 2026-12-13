@@ -53,7 +53,12 @@ import { buildEnv } from '../transport/env';
 import { killTree } from '../transport/kill-tree';
 import { trackChild } from '../diagnostics/live-children';
 import type { Logger } from '../log/logger';
-import type { OneShotFailure, OneShotRequest, OneShotResult } from '../extensibility/contributions';
+import type {
+  OneShotFailure,
+  OneShotRequest,
+  OneShotResult,
+  OneShotUsage,
+} from '../extensibility/contributions';
 
 /**
  * The containment posture, as one list so no caller can assemble a weaker one.
@@ -146,7 +151,15 @@ export function runContainedPrompt(
     return Promise.resolve({ ok: false, failure: 'no-cli', ms: ms() });
   }
 
-  const args = [...CONTAINED_ARGS, '--model', req.model ?? DEFAULT_ONESHOT_MODEL, '-p'];
+  const args = [
+    ...CONTAINED_ARGS,
+    '--model',
+    req.model ?? DEFAULT_ONESHOT_MODEL,
+    // #1618: the result as one JSON object, which carries what the run spent.
+    // Only when asked, so the labeler's argv is byte-for-byte what it was.
+    ...(req.usage ? ['--output-format', 'json'] : []),
+    '-p',
+  ];
 
   return new Promise<OneShotResult>((resolve) => {
     let spec: ReturnType<typeof execSpec>;
@@ -227,6 +240,16 @@ export function runContainedPrompt(
     });
 
     child.on('close', (code) => {
+      if (code === 0 && req.usage) {
+        const read = readJsonResult(out);
+        if (!read.ok) {
+          deps.log.warn('one-shot answer unreadable', { reason: read.reason, truncated });
+          finish({ ok: false, failure: 'cli-failed', ms: ms(), detail: read.reason });
+          return;
+        }
+        finish({ ok: true, text: read.text, ms: ms(), truncated, ...(read.usage ? { usage: read.usage } : {}) });
+        return;
+      }
       if (code === 0) {
         finish({ ok: true, text: out, ms: ms(), truncated });
         return;
@@ -245,4 +268,57 @@ export function runContainedPrompt(
     });
     child.stdin?.end(req.prompt);
   });
+}
+
+/** What `readJsonResult` makes of `--output-format json`'s stdout. */
+export type JsonResultRead = { ok: true; text: string; usage?: OneShotUsage } | { ok: false; reason: string };
+
+/** A token count, or 0: a field the CLI left out (or sent null) adds nothing. */
+function tokenCount(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0;
+}
+
+/**
+ * Read the ONE result object `-p --output-format json` prints (#1618).
+ *
+ * The shape is the CLI's own result message, read from the zod schema embedded
+ * in the PATH binary (2.1.337): `result` (the answer), `is_error`, `usage`
+ * (`input_tokens`, `output_tokens`, `cache_read_input_tokens`,
+ * `cache_creation_input_tokens`, the last two nullable) and `modelUsage`, keyed
+ * by the model id that was billed. One model per run here, so the first key
+ * names it; with more than one, the price would be a guess, so none is named.
+ *
+ * Untrusted output, read tolerantly: anything that is not that object is a
+ * refusal with a reason, and the caller treats it as a failed run.
+ */
+export function readJsonResult(stdout: string): JsonResultRead {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout.trim());
+  } catch {
+    return { ok: false, reason: 'not JSON' };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, reason: 'not an object' };
+  const r = parsed as Record<string, unknown>;
+  if (r.is_error === true) return { ok: false, reason: 'the CLI reported an error' };
+  if (typeof r.result !== 'string') return { ok: false, reason: 'no result text' };
+  const u = r.usage && typeof r.usage === 'object' ? (r.usage as Record<string, unknown>) : undefined;
+  if (!u) return { ok: true, text: r.result };
+  const models =
+    r.modelUsage && typeof r.modelUsage === 'object' && !Array.isArray(r.modelUsage)
+      ? Object.keys(r.modelUsage)
+      : [];
+  return {
+    ok: true,
+    text: r.result,
+    usage: {
+      tokens: {
+        input: tokenCount(u.input_tokens),
+        output: tokenCount(u.output_tokens),
+        cacheRead: tokenCount(u.cache_read_input_tokens),
+        cacheCreate: tokenCount(u.cache_creation_input_tokens),
+      },
+      ...(models.length === 1 ? { model: models[0] } : {}),
+    },
+  };
 }

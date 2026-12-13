@@ -2560,6 +2560,38 @@ Consequences worth designing for, not discovering:
     note tools only (as the Agent SDK's argument builder does), so neither
     raises a permission prompt. Every other bus tool still asks.
 
+  **The automatic idle note (#1618, decided by Dan 2026-11-17):** a card in
+  the sessions list, running or not, that has been idle past a threshold
+  (setting `idleNotes`, ON at 60 minutes, global) and has no note and no
+  waiting note gets one written as `by: 'ai'` with `auto: { idleMinutes }`
+  ("✦ Claude · auto, after 1 h idle").
+  - **Approach B, not "Let Claude write it":** a separate contained one-shot
+    (the `labels` capability: `--tools ""`, `--restricted`,
+    `--strict-mcp-config`, `--no-session-persistence`) over the last few
+    prompts and replies read from the transcript. The conversation is never
+    prompted, so writing the note is not activity and costs no re-read of a
+    cold context. Output is untrusted: `cleanAiLabel`'s boundary, then the
+    200-character cap.
+  - **Idle:** not starting, working, or waiting on an approval or question,
+    and no activity for N minutes. Activity is a prompt sent, an answer
+    given inside a turn, a status change into or out of working / waiting
+    (NOT `starting`: cards resume on their own at launch), or a newer turn
+    in the transcript: the newest `user`/`assistant` entry's timestamp, which
+    dates a card with no process. NOT the file's mtime: the CLI appends
+    `cost-state` and other bookkeeping after the last turn, apparently on
+    exit, so the mtime moves on every quit.
+  - **Once per stretch:** the stretch is spent when the threshold is reached
+    (note written, note already there, or the call failed) and stored per
+    card (`idleNoteStretch`), so a deleted note does not return, not even
+    after a restart, until new activity starts a new stretch.
+  - **Cadence:** a 60-second sweep; at most one side call in flight app-wide.
+    The landing re-checks everything (still listed, same conversation, still
+    no note, no activity meanwhile). Calm: the ordinary `noteChanged` push.
+  - **Usage:** the request asks for `--output-format json` and the result's
+    `usage` is added to an app-level tally sent on `sessions:usage` under a
+    reserved id, so it lands in the status bar's total, priced by the
+    provider. (AI labels, the same kind of call, are not counted yet.)
+
 ### 5.12 Events — what needs the operator NOW
 
 > **Revised 2026-07-22 (owner decision, hands-on E10 use).** Renamed

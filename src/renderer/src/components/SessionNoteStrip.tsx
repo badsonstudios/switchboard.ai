@@ -42,7 +42,10 @@ export function noteMeta(
   locale?: string,
   aiName?: string
 ): string {
-  const when = noteWhen(note, t, nowMs, locale);
+  // an automatic idle note (#1618) says so in place of the time: "auto, after 1 h idle"
+  const when = note.auto
+    ? t('sessionNote.autoIdle', { idle: idleSpan(note.auto.idleMinutes, t) })
+    : noteWhen(note, t, nowMs, locale);
   const who =
     note.by === 'ai'
       ? aiName
@@ -50,6 +53,13 @@ export function noteMeta(
         : t('sessionNote.byAiUnnamed')
       : t('sessionNote.byYou');
   return t('sessionNote.meta', { who, when });
+}
+
+/** "1 h", "90 min": how long the card sat idle before its automatic note. */
+export function idleSpan(minutes: number, t: (key: string, vars?: Record<string, string>) => string): string {
+  return minutes % 60 === 0
+    ? t('sessionNote.idleHours', { n: String(minutes / 60) })
+    : t('sessionNote.idleMinutes', { n: String(minutes) });
 }
 
 /** "Today 2:18 PM", or a date and time for an older note. */

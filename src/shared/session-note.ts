@@ -21,6 +21,18 @@ export interface SessionNote {
   by: SessionNoteAuthor;
   /** when it was last written, ISO 8601 */
   at: string;
+  /**
+   * Written by switchboard on its own after the session sat idle (#1618), not
+   * asked for by anyone: the card says "auto, after 1 h idle". Absent on every
+   * other note. Any later write (the user's, or the AI's own tool) drops it,
+   * because that write is no longer the automatic one.
+   */
+  auto?: { idleMinutes: number };
+}
+
+/** Is this a usable idle-minutes figure for an automatic note's marker? */
+function idleMinutesOf(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 100_000 ? v : undefined;
 }
 
 /**
@@ -80,7 +92,43 @@ export function sanitizeNote(raw: unknown): SessionNote | undefined {
   const by: SessionNoteAuthor = r.by === 'ai' ? 'ai' : 'user';
   // a bad time reads as "now" (the load), not as 1 January 1970
   const at = typeof r.at === 'string' && !Number.isNaN(Date.parse(r.at)) ? r.at : new Date().toISOString();
-  return { text, by, at };
+  // the automatic marker only on an AI note, and only with a sane figure
+  const auto = r.auto && typeof r.auto === 'object' ? idleMinutesOf((r.auto as Record<string, unknown>).idleMinutes) : undefined;
+  return { text, by, at, ...(by === 'ai' && auto !== undefined ? { auto: { idleMinutes: auto } } : {}) };
+}
+
+/**
+ * "Write a note when a session has been idle for [60] minutes" (#1618): the
+ * one global switch and its threshold. On by default, at an hour (the owner's
+ * ask).
+ */
+export interface IdleNoteSettings {
+  on: boolean;
+  minutes: number;
+}
+
+export const IDLE_NOTE_DEFAULT_MINUTES = 60;
+/** Below this the "idle" note would land on a session paused for coffee. */
+export const IDLE_NOTE_MIN_MINUTES = 5;
+/** A day. Past that the setting is effectively off, which the switch is for. */
+export const IDLE_NOTE_MAX_MINUTES = 24 * 60;
+export const IDLE_NOTE_DEFAULTS: IdleNoteSettings = { on: true, minutes: IDLE_NOTE_DEFAULT_MINUTES };
+
+/**
+ * A stored or requested setting, made usable: `on` only moves on a real
+ * boolean, and the minutes are a whole number clamped into range (anything
+ * unreadable is the default). The renderer is untrusted (§5.29) and the
+ * workspace file can be hand-edited, so both go through here.
+ */
+export function idleNoteSettingsOf(raw: unknown, base: IdleNoteSettings = IDLE_NOTE_DEFAULTS): IdleNoteSettings {
+  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const on = typeof r.on === 'boolean' ? r.on : base.on;
+  const m = r.minutes;
+  const minutes =
+    typeof m === 'number' && Number.isFinite(m)
+      ? Math.min(IDLE_NOTE_MAX_MINUTES, Math.max(IDLE_NOTE_MIN_MINUTES, Math.round(m)))
+      : base.minutes;
+  return { on, minutes };
 }
 
 /** The push main sends when a card's note changes: `note` absent = deleted. */

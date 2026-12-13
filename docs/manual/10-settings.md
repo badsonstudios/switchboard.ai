@@ -32,7 +32,7 @@ It is organised in **seven tabs** along the top:
 
 | Tab | Holds |
 |---|---|
-| **Appearance** | Theme, where the Sessions list goes, how groups look in it, how a working session looks, the context meter, task label size, where a session's note sits, and waiting notes |
+| **Appearance** | Theme, where the Sessions list goes, how groups look in it, how a working session looks, the context meter, task label size, where a session's note sits, waiting notes, and notes for idle sessions |
 | **General** | Language, automatic update checks and beta releases, AI status-page checks |
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, the voice that reads announcements out, quiet hours, phone push & webhooks |
@@ -435,6 +435,14 @@ you pick.
 leaves a short yellow note saying what it needs when it stops because it is
 waiting on you. See
 [The session view › Leaving yourself a note](03-session-view.md#leaving-yourself-a-note).
+
+**Notes for idle sessions**, next to it, is on until you untick it: **Write a
+note when a session has been idle for [60] minutes**. When a session has sat
+untouched that long and has no note, Claude reads the end of its conversation
+and writes one line saying where it was left off, marked "auto". It never
+writes over a note, and only once each time a session goes quiet. Type a number
+from 5 to 1440 and press Enter to change the wait. See
+[The session view › A note for a session you left idle](03-session-view.md#a-note-for-a-session-you-left-idle).
 
 **Note colours**, under that, picks the colour of the waiting note and of the
 session note, with **Reset to default** for each. See

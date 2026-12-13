@@ -146,7 +146,7 @@ import { GitService } from './git/git-service';
 import { isCommitRef, isLogQuery, isRev } from './git/git-log';
 import { type GitWriteResult, asPathList } from './git/git-write';
 import { BusHost, type BusNotes } from './bus/host-channel';
-import { SessionQueries, summariesFrom } from './sessions/queries';
+import { SessionQueries, assistantLabelFor, summariesFrom } from './sessions/queries';
 import { resolveMentionsWithHandoffs } from './sessions/mention-handoff';
 import { HandoffRequests } from './sessions/handoff-request';
 import { createMentionGitLookup, createMentionTreeLookup, MENTION_GIT_BUDGET_MS } from './sessions/mention-git';
@@ -158,6 +158,13 @@ import { Blackboard } from './sessions/blackboard';
 import { pushSiblingMessage, registerDeliveryIpc } from './sessions/delivery-ipc';
 import { registerDispatchIpc } from './sessions/dispatch-ipc';
 import { WAITING_NOTE_CONTEXT, busNotes, registerNoteIpc, waitingNoteClearer } from './sessions/note-ipc';
+import { IdleNoteHost, type IdleCard } from './sessions/idle-note-host';
+import { statusChangeIsActivity } from './sessions/idle-note';
+import { SideCallUsage } from './usage/side-call-usage';
+import type { ProviderCapabilities } from './extensibility/contributions';
+import { priceUsage } from './usage/price';
+import { conversationFile } from './transcripts/paths';
+import { cardStatusOf } from '../shared/sessions';
 import type { SessionNoteChange } from '../shared/session-note';
 import { DispatchResults } from './sessions/dispatch-results';
 import { runPreflight } from './preflight';
@@ -3392,6 +3399,106 @@ app
       cardFor: (id) => cardIdForLive(id),
       waiting: waitingNotes,
     });
+    // ── THE AUTOMATIC IDLE NOTE (#1618) ──────────────────────────────────
+    // A card in the sessions list that sits idle past the threshold, with no
+    // note and no waiting note, gets one written by a SEPARATE contained side
+    // call over its transcript (approach B, the owner's decision). The rules
+    // are `sessions/idle-note.ts`; the sweep is `sessions/idle-note-host.ts`.
+    // Calm: the write is the same quiet `noteChanged` push a typed note sends.
+    const idleNoteLog = createLogger(sink, 'idle-note');
+    const sideCallUsage = new SideCallUsage();
+    // where a card's transcript is, cached: finding one that is not bound to
+    // a live session lists the projects root, and the sweep runs every minute
+    const idleTranscriptCache = new Map<string, string>();
+    // ...and a miss is not looked for again for ten minutes (a card whose
+    // conversation was never written, or is filed somewhere we cannot see)
+    const idleTranscriptMiss = new Map<string, number>();
+    const idleTranscriptFor = (card: IdleCard): string | null => {
+      const liveId = liveIdForCard(card.id);
+      const bound = liveId ? transcripts.transcriptFile(liveId) : null;
+      if (bound) return bound;
+      const nativeId = card.nativeSessionId;
+      if (!nativeId) return null;
+      const persisted = workspace.listSessions().find((s) => s.id === card.id);
+      const root = registry.resolve('provider-adapter', card.providerId)?.capabilities?.transcripts?.projectsRoot();
+      if (!root) return null;
+      const key = `${root}|${nativeId}`;
+      const cached = idleTranscriptCache.get(key);
+      if (cached && fs.existsSync(cached)) return cached;
+      idleTranscriptCache.delete(key);
+      const missedAt = idleTranscriptMiss.get(key);
+      if (missedAt !== undefined && Date.now() - missedAt < 10 * 60_000) return null;
+      // filed under the folder the agent last worked in, else where it started
+      for (const folder of [persisted?.filedUnder, persisted?.workFolder, card.folder]) {
+        if (!folder) continue;
+        const file = conversationFile(root, folder, nativeId);
+        if (file) {
+          idleTranscriptCache.set(key, file);
+          idleTranscriptMiss.delete(key);
+          return file;
+        }
+      }
+      idleTranscriptMiss.set(key, Date.now());
+      return null;
+    };
+    const idleNotes = new IdleNoteHost({
+      log: idleNoteLog,
+      settings: () => workspace.getIdleNotes(),
+      cards: () =>
+        workspace.listSessions().map((s) => ({
+          id: s.id,
+          folder: s.identity.folder,
+          providerId: s.identity.providerId,
+          ...(s.nativeSessionId ? { nativeSessionId: s.nativeSessionId } : {}),
+        })),
+      statusOf: (cardId) => {
+        const liveId = liveIdForCard(cardId);
+        return cardStatusOf(liveId ? manager.get(liveId) : undefined);
+      },
+      transcriptFor: idleTranscriptFor,
+      // the card's OWN AI's contained one-shot, as the labeler uses: no
+      // conversation is sent to another AI to be summed up
+      runnerFor: (providerId) => {
+        const labels = registry.resolve('provider-adapter', providerId)?.capabilities?.labels;
+        return labels ? (req) => labels.run(req, { log: idleNoteLog }) : undefined;
+      },
+      speakerFor: (providerId) => assistantLabelFor(providerId, aiNameFor(providerId)),
+      notes: {
+        cardNote: (cardId) => workspace.cardNote(cardId),
+        cardWaitingNote: (cardId) => workspace.cardWaitingNote(cardId),
+        write: (cardId, note) => {
+          const stored = workspace.setCardNote(cardId, note);
+          pushNote({ cardId, ...(stored ? { note: stored } : {}) });
+        },
+      },
+      stretch: {
+        get: (cardId) => workspace.cardIdleNoteStretch(cardId),
+        set: (cardId, at) => workspace.setCardIdleNoteStretch(cardId, at),
+      },
+      // counted in the status bar's total, priced by the AI that ran it
+      onUsage: (usage, providerId) => {
+        let caps: ProviderCapabilities | undefined;
+        try {
+          caps = registry.resolve('provider-adapter', providerId)?.capabilities;
+        } catch {
+          caps = undefined;
+        }
+        const usd = priceUsage(caps, usage.tokens, usage.model, (msg, meta) => idleNoteLog.warn(msg, meta));
+        broker.send(currentWindow, 'sessions:usage', sideCallUsage.absorb(usage.tokens, usage.model, usd));
+      },
+    });
+    // activity: a prompt, an answer given inside a turn, a turn starting or
+    // ending, a question or approval arriving, the user starting the session
+    const idleActivity = (liveId: string): void => {
+      const cardId = cardIdForLive(liveId);
+      if (cardId) idleNotes.activity(cardId);
+    };
+    manager.onPromptSent(idleActivity);
+    streamPermissions.onPermissionAnswered((a) => idleActivity(a.sessionId));
+    manager.onStatusChange((change) => {
+      if (statusChangeIsActivity(change.from, change.to)) idleActivity(change.sessionId);
+    });
+    idleNotes.start();
     // ── SESSIONS STARTED BY SESSIONS (#1800) ─────────────────────────────
     // `start_session` and `report_to_orchestrator`. The window still owns
     // cards: main holds the task, asks the window for a card, and hands the
@@ -3530,6 +3637,11 @@ app
       knownCard: (cardId) => workspace.listSessions().some((s) => s.id === cardId),
       push: pushNote,
       waiting: waitingNotes,
+      // the idle note's switch and threshold (#1618)
+      idle: {
+        get: () => workspace.getIdleNotes(),
+        set: (next) => workspace.setIdleNotes(next),
+      },
       // "Let Claude write it": only a session whose AI has the switchboard tools
       ask: {
         cardFor: (liveId) => cardIdForLive(liveId),
