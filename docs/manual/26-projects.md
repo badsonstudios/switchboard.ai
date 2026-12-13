@@ -76,11 +76,32 @@ You can fold things away at three levels:
   **Expand all worktrees** opens them again. Each is dimmed when there is
   nothing for it to do.
 
-A folded worktree still tells you what it is hiding: how many sessions are in
-it, how many need you, and its ↑ahead ↓behind numbers. If a session in it is
-waiting for an approval, the worktree's top strip gets the same pulsing ring
-the session's row would have. A folded project card does the same on its
-header. A worktree that is still being built stays in view whatever is folded.
+A folded worktree still tells you what it is hiding, on two lines:
+
+- **The first line says whose it is.** With one session in it, that is the
+  session's full name, with its state at the right in the state's colour
+  (*working*, *question*, *waiting for you* and so on, the same word its row
+  uses). With several, it says how many (*2 sessions*) and how many need you;
+  hover the box to see their names.
+- **The second line is the rest, quieter:** the branch name, its ↑ahead
+  ↓behind and +added −removed numbers, the **PRIMARY** or **FOUND** tag, and
+  the box's **⊕** and **⋯** buttons. A long branch name is shortened here;
+  hover the box for the whole branch and folder.
+
+A folded box whose session needs you is lit the way its row would be: a bar in
+the state's colour at the box's edge, the name in bold. If a session in it is
+waiting for an approval, the worktree's top strip also gets the same pulsing
+ring the session's row would have. A folded project card does the same on its
+header. A folded worktree with no sessions keeps its branch name on top, with
+*no sessions* under it. A worktree that is still being built stays in view
+whatever is folded.
+
+**A worker's worktree starts folded.** When an orchestrator starts a worker in
+a worktree, that worktree's box arrives folded, so a run with several workers
+takes a few lines instead of filling the column. Click it to open it. Each box
+you open or fold yourself stays that way. When a different worker later starts
+in the same folder, its box starts folded again. See
+[Running an orchestrator](28-orchestrating.md).
 
 Folds are kept when you restart. If a worktree is removed, its fold is
 forgotten with it.
@@ -141,7 +162,9 @@ Good to know:
     last worker.
   - A worker that started workers of its own: those sit under the same
     orchestrator too, at the same depth. One level of indent is all there is.
-  - Folding the orchestrator's worktree folds only that box; its workers'
+  - A worker's worktree box starts folded, showing the worker's name and
+    state (see [Folding a project or a worktree](#folding-a-project-or-a-worktree)).
+    Folding the orchestrator's worktree folds only that box; its workers'
     boxes stay as they were, and each folds on its own.
   - A worktree holding workers of two different orchestrators, or a worker whose
     orchestrator is in another project, is not indented. It stays just after

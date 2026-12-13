@@ -141,7 +141,9 @@ import {
   foldKeys,
   type FoldState,
   projectFoldKey,
+  foldedIn,
   pruneWorktreeFolds,
+  sectionFoldKey,
   worktreeFoldKey,
 } from '../lib/rail-collapse';
 
@@ -2341,8 +2343,13 @@ export function SessionsRail(props: {
     ...arrangement.groups.map((g) => projectGroupFoldKey(g.id)),
     ...drawnProjects.map((op) => projectFoldKey(op.id)),
   ];
+  // a worker's box has a key of its own, which starts it folded (issue 1893)
   const sectionKeysOf = (op: (typeof order.projects)[number]): string[] =>
-    op.worktrees.map((s) => worktreeFoldKey(op.id, s.path));
+    op.worktrees.map((s) => sectionFoldKey(op.id, s));
+  const sectionKeyOf = (op: (typeof order.projects)[number], path: string): string => {
+    const s = op.worktrees.find((x) => x.path === path);
+    return s ? sectionFoldKey(op.id, s) : worktreeFoldKey(op.id, path);
+  };
   const sectionKeys = drawnProjects.flatMap(sectionKeysOf);
   // every group card with a header: yours, the automatic ones, and "No group"
   // when it has one (with nothing else in the list it is headerless)
@@ -2728,8 +2735,9 @@ export function SessionsRail(props: {
                 renderRows={bucketRows}
                 collapsed={collapsed.has(key)}
                 onToggle={() => toggleCollapsed(key)}
-                sectionFolded={(path) => collapsed.has(worktreeFoldKey(op.id, path))}
-                onToggleSection={(path) => toggleCollapsed(worktreeFoldKey(op.id, path))}
+                sectionFolded={(path) => foldedIn(sectionKeyOf(op, path), collapsed)}
+                onToggleSection={(path) => toggleCollapsed(sectionKeyOf(op, path))}
+                {...(props.finished ? { finished: props.finished } : {})}
                 onFoldSections={(fold) => foldMany(sectionKeysOf(op), fold)}
                 approvalOf={approvalOf}
                 onOpenWorker={openWorker}

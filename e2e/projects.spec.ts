@@ -477,8 +477,15 @@ test.describe('projects (#1637)', () => {
         [bossId, { folder: path.join(base, `sbw-${n}`), prompt: `do ${n}`, name: `T-${n}` }] as const
       );
       expect(asked.ok, asked.reason).toBe(true);
-      await expect(row(box(`u/${n}`), `T-${n}`)).toBeVisible({ timeout: 30_000 });
+      // issue 1893: a worker's box arrives folded, two lines, its name on top
+      await expect(box(`u/${n}`).locator('[data-worktree-session-name]')).toHaveText(`T-${n}`, { timeout: 30_000 });
+      await expect(box(`u/${n}`)).toHaveAttribute('data-collapsed', 'true');
+      await expect(row(box(`u/${n}`), `T-${n}`)).toBeHidden();
     }
+    // the name has line 1 to itself; the branch is on line 2
+    const titleLine = box('u/a1').locator('[data-worktree-title-line]');
+    await expect(titleLine.locator('[data-worktree-branch]')).toHaveCount(0);
+    await expect(box('u/a1').locator('[data-worktree-detail-line] [data-worktree-branch]')).toHaveCount(1);
 
     // the three sit directly under the orchestrator's section, its own, the
     // last ending the line. Among themselves they keep git's order, which is
@@ -545,9 +552,13 @@ test.describe('projects (#1637)', () => {
       }
     };
     const workersNow = await after('u/zboss');
+    // the workers' boxes start folded (issue 1893); open one, so folding the
+    // starter can be seen to leave it alone
+    await fold(['u/a1'], false);
     await fold(['u/zboss'], true);
     // folding the starter folds only the starter
-    for (const b of workerBranches) await expect(box(b)).not.toHaveAttribute('data-collapsed', 'true');
+    await expect(box('u/a1')).not.toHaveAttribute('data-collapsed', 'true');
+    for (const b of ['u/a2', 'u/a3']) await expect(box(b)).toHaveAttribute('data-collapsed', 'true');
     await fold(workerBranches, true);
     const [nextOne, lastOne] = (await order()).slice(4);
     await box(nextOne).scrollIntoViewIfNeeded();
@@ -778,7 +789,8 @@ test.describe('projects (#1637)', () => {
     await card(w).locator('[data-project-menu]').click();
     await menu.getByRole('menuitem', { name: 'Collapse all worktrees' }).click();
     await expect(row(w, 'fold-repo')).toBeHidden();
-    await expect(box(w, 'main').locator('[data-worktree-count]')).toHaveText('1 session');
+    // issue 1893: a folded box with one session leads with that session's name
+    await expect(box(w, 'main').locator('[data-worktree-session-name]')).toHaveText('fold-repo');
     await expect(card(w).locator('[data-worktree-head]')).toHaveCount(3);
     await card(w).locator('[data-project-menu]').click();
     await expect(menu.getByRole('menuitem', { name: 'Collapse all worktrees' })).toHaveAttribute('aria-disabled', 'true');

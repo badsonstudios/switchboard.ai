@@ -152,6 +152,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   ticket no longer looks like a forgotten one. A worktree with no branch now
   shows its folder name first, e.g. **orch-docs · detached at 702da43**.
 
+### Changed
+
+- **An orchestrator's workers take two lines each, and you can read who they
+  are.** When an orchestrator starts a worker in a worktree, the worker's box
+  in the project card now arrives folded. A folded box is two lines: the
+  session's full name on top with its state at the right (*working*,
+  *question*, *waiting for you*…), and the branch, its numbers and its tag
+  underneath. A worker that needs you is lit in that state's colour while
+  folded. Click a box to open it; a box you open stays open, also after a
+  restart. Any worktree you fold yourself reads the same way.
+
 ### Fixed
 
 - **"Sat idle without reporting" is no longer lost when the orchestrator was

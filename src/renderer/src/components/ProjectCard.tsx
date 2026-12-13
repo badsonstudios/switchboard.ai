@@ -44,6 +44,13 @@
 // a link to that session) when a session in the app did, else how long since
 // it was last used; `shared/worktree-maker` is the rule. A detached worktree's
 // box leads with its folder name, which is what a pool folder is known by.
+//
+// Issue 1893: a FOLDED box with sessions in it is two lines. Line 1 is whose
+// it is: the session's full name with its state word at the right (or "2
+// sessions" and how many need you), lit as the row would be. Line 2 is the
+// rest, quieter: branch, numbers, chip and the box's buttons. A worker's box
+// (one drawn under its starter's) starts folded; the rail owns that rule
+// (`lib/rail-collapse`, `sectionFoldKey`).
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
@@ -73,6 +80,8 @@ import {
   type EmptyWorktreeLine,
 } from '../../../shared/worktree-maker';
 import { useWorkerClock, WorkerCountsLine, WorkerRow } from './WorkerRow';
+import { attentionPaint, presentStatus } from '../lib/rail-view';
+import { useShownStatus } from '../lib/use-shown-status';
 import {
   approvalAttrs,
   approvalHint,
@@ -161,6 +170,9 @@ export interface ProjectCardProps {
   sessionOf?: (cardId: string) => { title: string; repoKey?: string } | undefined;
   /** go to a session (the maker's name on an empty box). Absent: the name is plain text */
   onGoToSession?: (cardId: string) => void;
+  // ── a folded box says whose it is (issue 1893) ──
+  /** finished and nobody has looked (#1219): lit like the row would be */
+  finished?: ReadonlySet<string>;
 }
 
 /** How far along each step is, for the bar under a worktree being built. */
@@ -753,6 +765,108 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               ? `${s.path}\n${t('projects.underHint', { name: headName })}`
               : s.path
             : t('projects.unplacedHint');
+          // issue 1893: folded with sessions in it, the box leads with whose
+          // it is, and the branch moves to a quieter second line where it may
+          // shorten; the tooltip carries it whole, and every session's name
+          const twoLine = isFolded && s.members.length > 0;
+          const branchWhole =
+            s.info && !s.info.primary && s.info.branch && leaf(s.path) !== s.info.branch
+              ? `${name}${t('projects.folderSuffix', { folder: leaf(s.path) })}`
+              : name;
+          const headHint = twoLine
+            ? [
+                ...(s.members.length > 1 ? s.members.map((m) => m.title) : []),
+                ...(s.info ? [branchWhole] : []),
+                pathHint,
+              ].join('\n')
+            : pathHint;
+          const caret = toggle && (
+            <button
+              className="rail-x"
+              data-worktree-toggle={s.path || 'unplaced'}
+              aria-expanded={!isFolded}
+              aria-controls={rowsId}
+              aria-label={t('projects.worktreeToggle', { name })}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggle();
+              }}
+              style={{
+                fontSize: 7,
+                width: 10,
+                flexShrink: 0,
+                transform: isFolded ? 'rotate(-90deg)' : undefined,
+              }}
+            >
+              {t('projects.caret')}
+            </button>
+          );
+          const branch = (
+            <span
+              data-worktree-branch
+              style={{
+                fontFamily: s.info ? 'var(--font-mono)' : 'var(--font-ui)',
+                flex: 1,
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                color: s.info && !twoLine ? undefined : 'var(--muted)',
+              }}
+            >
+              {name}
+              {s.info && !s.info.primary && s.info.branch && leaf(s.path) !== s.info.branch && (
+                <span style={{ color: 'var(--muted)' }}>{t('projects.folderSuffix', { folder: leaf(s.path) })}</span>
+              )}
+            </span>
+          );
+          const rest = (
+            <>
+              {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
+              {s.info?.primary && (
+                <span data-worktree-primary title={t('projects.primaryHint')} style={tagStyle(false)}>
+                  {t('projects.primary')}
+                </span>
+              )}
+              {s.info && !s.info.primary && !made.has(pathKey(s.path)) && (
+                // made outside Switchboard: the ones the app made are
+                // recorded on the project (#1506) and go without the tag
+                <span data-worktree-found title={t('projects.foundHint')} style={tagStyle(true)}>
+                  {t('projects.found')}
+                </span>
+              )}
+              {s.info && (
+                <>
+                  <button
+                    className="rail-x"
+                    data-worktree-new-session
+                    title={t('projects.newSessionHere')}
+                    aria-label={t('projects.newSessionHere')}
+                    disabled={!!s.info.prunable}
+                    onClick={(e) => {
+                      // the header folds on a click; this button only starts a session
+                      e.stopPropagation();
+                      props.onNewSessionIn(s.path);
+                    }}
+                    style={{ fontSize: 10 }}
+                  >
+                    {t('projects.newSessionHereIcon')}
+                  </button>
+                  <button
+                    className="rail-x"
+                    data-worktree-menu
+                    title={t('projects.worktreeMenuButton')}
+                    aria-label={t('projects.worktreeMenuButton')}
+                    aria-haspopup="menu"
+                    onClick={(e) => openMenuAt(e, t('projects.worktreeMenuLabel', { name }), worktreeItems(s))}
+                    style={{ fontSize: 11 }}
+                  >
+                    {t('projects.moreIcon')}
+                  </button>
+                </>
+              )}
+            </>
+          );
           return (
             <div
               key={s.bucket}
@@ -809,95 +923,31 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                     ? openMenuAt(e, t('projects.worktreeMenuLabel', { name }), worktreeItems(s))
                     : undefined
                 }
-                title={approval.active ? `${pathHint}\n${approvalHint(t, approval)}` : pathHint}
-                style={{ cursor: toggle ? 'pointer' : undefined }}
+                title={approval.active ? `${headHint}\n${approvalHint(t, approval)}` : headHint}
+                style={{ cursor: toggle ? 'pointer' : undefined, position: twoLine ? 'relative' : undefined }}
               >
-                <div data-worktree-line>
-                  {toggle && (
-                    <button
-                      className="rail-x"
-                      data-worktree-toggle={s.path || 'unplaced'}
-                      aria-expanded={!isFolded}
-                      aria-controls={rowsId}
-                      aria-label={t('projects.worktreeToggle', { name })}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggle();
-                      }}
-                      style={{
-                        fontSize: 7,
-                        width: 10,
-                        flexShrink: 0,
-                        transform: isFolded ? 'rotate(-90deg)' : undefined,
-                      }}
-                    >
-                      {t('projects.caret')}
-                    </button>
-                  )}
-                  <span
-                    data-worktree-branch
-                    style={{
-                      fontFamily: s.info ? 'var(--font-mono)' : 'var(--font-ui)',
-                      flex: 1,
-                      minWidth: 0,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      color: s.info ? undefined : 'var(--muted)',
-                    }}
-                  >
-                    {name}
-                    {s.info && !s.info.primary && s.info.branch && leaf(s.path) !== s.info.branch && (
-                      <span style={{ color: 'var(--muted)' }}>
-                        {t('projects.folderSuffix', { folder: leaf(s.path) })}
-                      </span>
-                    )}
-                  </span>
-                  {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
-                  {s.info?.primary && (
-                    <span data-worktree-primary title={t('projects.primaryHint')} style={tagStyle(false)}>
-                      {t('projects.primary')}
-                    </span>
-                  )}
-                  {s.info && !s.info.primary && !made.has(pathKey(s.path)) && (
-                    // made outside Switchboard: the ones the app made are
-                    // recorded on the project (#1506) and go without the tag
-                    <span data-worktree-found title={t('projects.foundHint')} style={tagStyle(true)}>
-                      {t('projects.found')}
-                    </span>
-                  )}
-                  {s.info && (
+                {/* the caret stays the same element folded and open, so a
+                    keyboard user's focus survives the fold */}
+                <div data-worktree-line data-worktree-title-line={twoLine ? 'true' : undefined}>
+                  {caret}
+                  {twoLine ? (
+                    // LINE 1, folded: whose box it is, the whole width (issue 1893)
+                    <FoldedTitle members={s.members} needing={props.needing} finished={props.finished} />
+                  ) : (
                     <>
-                      <button
-                        className="rail-x"
-                        data-worktree-new-session
-                        title={t('projects.newSessionHere')}
-                        aria-label={t('projects.newSessionHere')}
-                        disabled={!!s.info.prunable}
-                        onClick={(e) => {
-                          // the header folds on a click; this button only starts a session
-                          e.stopPropagation();
-                          props.onNewSessionIn(s.path);
-                        }}
-                        style={{ fontSize: 10 }}
-                      >
-                        {t('projects.newSessionHereIcon')}
-                      </button>
-                      <button
-                        className="rail-x"
-                        data-worktree-menu
-                        title={t('projects.worktreeMenuButton')}
-                        aria-label={t('projects.worktreeMenuButton')}
-                        aria-haspopup="menu"
-                        onClick={(e) => openMenuAt(e, t('projects.worktreeMenuLabel', { name }), worktreeItems(s))}
-                        style={{ fontSize: 11 }}
-                      >
-                        {t('projects.moreIcon')}
-                      </button>
+                      {branch}
+                      {rest}
                     </>
                   )}
                 </div>
-                {isFolded && (
+                {twoLine && (
+                  // LINE 2: everything else, quieter
+                  <div data-worktree-folded-line data-worktree-detail-line>
+                    {branch}
+                    {rest}
+                  </div>
+                )}
+                {isFolded && !twoLine && (
                   // a line of its own, so it never takes the branch name's room
                   <div data-worktree-folded-line>
                     <span data-worktree-count>{t('projects.sessionCount', { count: s.members.length })}</span>
@@ -1046,6 +1096,118 @@ function EmptyLine(props: {
         t('projects.emptyWorktree')
       )}
     </div>
+  );
+}
+
+/**
+ * Line 1 of a folded box with sessions in it (issue 1893): whose box it is.
+ *
+ * One session: its full name, and its state as the row's ONE SHORT WORD at the
+ * right, read through the row's own rules (`useShownStatus`, `presentStatus`,
+ * `attentionPaint`) so the two can never say different things. Lit as the
+ * row would be: a bar in the state's hue at the start edge, the name in bold
+ * and the word in its ink, so a folded worker that needs you still shows it.
+ *
+ * Several: "2 sessions" in place of a name (the names are in the box's
+ * tooltip), and how many need you, lit by the first of them that is.
+ *
+ * Issue 1898's "run by an orchestrator" mark, when it comes, goes before the
+ * name.
+ */
+function FoldedTitle(props: {
+  members: readonly RailSession[];
+  needing: ReadonlySet<string>;
+  finished: ReadonlySet<string> | undefined;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const { members, needing, finished } = props;
+  const one = members.length === 1 ? members[0] : undefined;
+  // a hook, so called for a box of several too; it reads nothing then
+  const shown = useShownStatus(one?.id, one?.status);
+  const paints = members.map((m) =>
+    attentionPaint(m === one ? shown : m.status, needing.has(m.id), !!finished?.has(m.id))
+  );
+  const litPaint = paints.find((p) => p.lit);
+  const paint = one ? paints[0] : litPaint;
+  const needs = members.filter((m) => needing.has(m.id)).length;
+  const lit = !!litPaint;
+  return (
+    <span
+      data-worktree-title
+      data-needs-you={lit ? 'true' : undefined}
+      style={{ display: 'flex', alignItems: 'baseline', gap: 6, flex: 1, minWidth: 0 }}
+    >
+      {lit && paint && (
+        // the row's 4px status bar, at the box's start edge
+        <span
+          aria-hidden
+          data-worktree-attention={paint.token}
+          style={{
+            position: 'absolute',
+            insetBlock: 2,
+            insetInlineStart: 0,
+            inlineSize: 3,
+            borderRadius: 2,
+            background: `var(--status-${paint.token})`,
+            pointerEvents: 'none',
+          }}
+        />
+      )}
+      {one ? (
+        <>
+          <span
+            data-worktree-session-name={one.id}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontWeight: lit ? 700 : 600,
+              color: 'var(--text)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {one.title}
+          </span>
+          <span
+            data-worktree-state={one.id}
+            style={{
+              flexShrink: 0,
+              fontSize: 9,
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+              color: paint?.stateInk ? `var(--status-${paint.token}-ink)` : 'var(--muted)',
+            }}
+          >
+            {t(presentStatus(shown).shortKey)}
+          </span>
+        </>
+      ) : (
+        <>
+          <span
+            data-worktree-count
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontWeight: lit ? 700 : 600,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {t('projects.sessionCount', { count: members.length })}
+          </span>
+          {needs > 0 && (
+            <span
+              data-worktree-need
+              style={{ flexShrink: 0, fontSize: 9, fontWeight: 700, color: 'var(--status-needs-input-ink)' }}
+            >
+              {t('urgency.needYou', { n: needs })}
+            </span>
+          )}
+        </>
+      )}
+    </span>
   );
 }
 
