@@ -230,7 +230,7 @@ test.describe('the feed has a way back to the tail — with a conversation (#442
         once: true,
       });
       // ⚠️ A DIGIT AFTER THE PREFIX, AND ONLY INSIDE THE CONVERSATION (review). The
-      // prompt is echoed into the feed as the user's own bubble — `!bulk 200
+      // prompt is echoed into the feed as the user's own bubble — `!bulk 20
       // PIN967_` — a mutation ahead of the reply, and a bare prefix match stopped
       // the clock on THAT. `PIN967_1` is something only the reply can say.
       const reply = new RegExp(`${prefix}\\d`);
@@ -260,6 +260,12 @@ test.describe('the feed has a way back to the tail — with a conversation (#442
     const region = await w.locator('[data-feed-region]').boundingBox();
     if (!region) throw new Error('the conversation region has no box to click in');
     await w.mouse.move(region.x + 5, region.y + 5);
+    // how tall the conversation and its pane are before the reply — read here, not
+    // inside the window, for the "far away" premise at the end
+    const before = await w.locator('[data-feed-region]').evaluate((el) => ({
+      height: el.scrollHeight,
+      pane: el.clientHeight,
+    }));
 
     // A click that is emphatically NOT a scroll. On the region itself rather than
     // a control, so nothing expands and the only thing this can be testing is the
@@ -281,22 +287,47 @@ test.describe('the feed has a way back to the tail — with a conversation (#442
     //
     // Now ONE round trip separates the gesture from the prompt.
     //
-    // 200 blocks, not one: the bug needs the tail to be FAR AWAY at the moment the
-    // scroll event is sampled, which is what "Claude is working constantly" means.
-    // One block lands and the pin catches up before anything can be misread —
-    // measured: the mutation test below passes with a single block, i.e. a
-    // one-block stimulus cannot tell the fix from its absence.
+    // A whole run of blocks, not one: the bug needs the tail to be FAR AWAY at the
+    // moment the scroll event is sampled, which is what "Claude is working
+    // constantly" means. One block lands and the pin catches up before anything
+    // can be misread — measured: the mutation test above passes with a single
+    // block, i.e. a one-block stimulus cannot tell the fix from its absence.
+    //
+    // ⚠️ AND NO MORE THAN THAT, BECAUSE THE REPLY'S SIZE IS ITS LATENCY (#1878).
+    // This was 200, and the window kept closing first on windows-latest. MEASURED
+    // (the run's own trace and app log, and locally with main's sends and the
+    // renderer's arrivals timed): the prompt reaches main ~13ms after the press,
+    // and main sends the reply's first block, text and all, a few ms later — the
+    // 50ms re-emit hold (#1063, #1079's suspect) is not on its path. What sits
+    // between the press and the window being read is the RENDERER digesting the
+    // reply: the fake emits a turn synchronously, so all of it is queued at once,
+    // and the first scroll waits behind it. 200 blocks is 401 feed messages and
+    // 180-600ms of long tasks: window read at 36-614ms on a dev machine, 2 of 30
+    // over the limit; 864ms on the runner. 20 blocks is still two whole panes of
+    // conversation (732px of a 366px pane, against the pin's 40px slack), and that
+    // much is asserted below rather than assumed.
+    const REPLY_BLOCKS = 20;
     await w.mouse.down();
     try {
-      await send(`!bulk 200 ${name}`);
+      await send(`!bulk ${REPLY_BLOCKS} ${name}`);
     } finally {
       // one app for the whole serial file: a refused prompt must not leave it
       // with a button held for every test after this one
       await w.mouse.up();
     }
-    await expect(w.getByText(`${name}200`, { exact: true })).toBeAttached({ timeout: 60_000 });
+    await expect(w.getByText(`${name}${REPLY_BLOCKS}`, { exact: true })).toBeAttached({ timeout: 60_000 });
     await w.waitForTimeout(700); // the pin lands on the next frame; give it several
     expect(await tailGap(w)).toBeLessThan(40);
+    // ⚠️ THE OTHER PREMISE, now that the reply is small (#1878): the turn (the
+    // echoed prompt and its reply) has to have put the tail more than a whole pane
+    // away from where the view was, or "it kept following" would be true of a turn
+    // the view never had to move for.
+    const grew = (await w.locator('[data-feed-region]').evaluate((el) => el.scrollHeight)) - before.height;
+    expect(
+      grew,
+      `the turn grew the conversation by ${grew}px, less than its ${before.pane}px pane, so ` +
+        'following it proved nothing. Make the reply longer.'
+    ).toBeGreaterThan(before.pane);
 
     // and a second one, because the failure is intermittent by nature and one block
     // landing right is the weaker half of the claim
