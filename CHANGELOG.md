@@ -151,6 +151,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   is running again, and is still said only once: not again on a later
   restart of the orchestrator or of the app.
 
+### Internal
+
+- The automated test for "a click in the conversation does not stop it
+  following" sends a 20-block reply instead of a 200-block one. The long reply
+  kept the window it has to land in from being met on the slower Windows test
+  computer; the shorter one is still two screens tall, and the test now checks
+  that it is.
+
 ## 0.8.153 — 2026-12-13
 
 ### Added
