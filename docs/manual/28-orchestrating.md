@@ -161,7 +161,11 @@ Switchboard also tells the orchestrator, by itself, in three cases:
 - a worker **finished a turn and then sat idle** for a minute and a half
   without reporting. This is said once each time the worker goes quiet after
   doing some work. Closing and reopening the app does not say it again: a
-  worker that comes back idle has done nothing new since;
+  worker that comes back idle has done nothing new since. If the
+  orchestrator's own session is not running at that moment, the notice is
+  not lost: it is in the catch-up message the orchestrator gets when it is
+  running again (see [Good to know](#good-to-know)), and is still said only
+  once;
 - a worktree **could not be built**, or its setup command failed.
 
 A finished turn on its own is never treated as a report. Only the worker's own
@@ -267,8 +271,10 @@ Choose **Off** and no session can start another.
   after an orchestrator's session is running again (after you reopen
   Switchboard, or restart or reopen that session), Switchboard sends it one
   message if anything changed while it was not running: the report of any
-  worker that reported while it was away, and the names of workers that are
-  not running and never reported. That message is one turn for the
+  worker that reported while it was away, the names of workers that are
+  not running and never reported, and the names of workers that sat idle
+  without reporting while it was away (and are still idle). That message is
+  one turn for the
   orchestrator. Each piece of news is sent once, so reopening Switchboard
   again does not repeat it, and an orchestrator with nothing new is sent
   nothing. Closing a worker before then does not lose its news: its report,

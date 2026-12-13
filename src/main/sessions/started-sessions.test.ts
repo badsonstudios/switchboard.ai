@@ -923,6 +923,178 @@ describe('the idle notice across a restart (issue 1864)', () => {
   });
 });
 
+describe('an idle notice the starter was not running for (issue 1872)', () => {
+  const quick: Partial<StartedSessionsDeps> = { resumeSummaryMs: 20 };
+  const quiet = (): Promise<void> => new Promise((r) => setTimeout(r, 80));
+  /** The starter's process is gone: its card has no live session. */
+  const starterGone = (w: World, liveId = 'sb-orch'): void => {
+    w.starts.ended(liveId);
+    w.cards.delete(liveId);
+    w.sessions.delete(liveId);
+  };
+  /** ...and comes back, in the same run of the app, as a new live session of the same card. */
+  const starterBack = (w: World, liveId: string, status: SessionStatus = 'idle'): void => {
+    w.sessions.set(liveId, session(liveId, 'Orchestrator', status));
+    w.cards.set(liveId, 'card-orch');
+    w.starts.statusChanged(liveId, status);
+  };
+  /** The worker finishes a turn and stays quiet. */
+  const workerQuiet = (w: World, liveId = 'sb-w1'): void => {
+    w.sessions.set(liveId, session(liveId, 'T-1', 'done', '/wt/orch-1'));
+    w.starts.statusChanged(liveId, 'done');
+  };
+  const idleNews = (w: World): string[] =>
+    w.submitted.map((s) => s.text).filter((t) => t.includes('has NOT reported') || t.includes('Idle, and has not reported'));
+
+  it('is given to the starter once when it is running again in the same run, and kept on the card', async () => {
+    const w = await withWorker(quick);
+    starterGone(w);
+    workerQuiet(w);
+    await quiet();
+    expect(w.submitted).toHaveLength(0);
+    expect(w.links.get('card-w1')?.toldIdle).toBeUndefined();
+
+    starterBack(w, 'sb-orch-2');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].liveId).toBe('sb-orch-2');
+    const text = w.submitted[0].text;
+    expect(text.indexOf('[switchboard:')).toBe(0);
+    expect(text).toContain('Idle, and has not reported: T-1 [id sb-w1].');
+    expect(text).toContain('It finished a turn a while ago and is still open and idle, not ended.');
+    expect(text).toContain('unless it works again first');
+    expect(text).not.toContain('Not running, and never reported');
+    expect(w.links.get('card-w1')?.toldIdle).toBe(true);
+    expect(w.changes.at(-1)).toMatchObject({ cardId: 'card-w1', startedBy: { toldIdle: true } });
+
+    // the worker settling from done to idle is the same quiet: nothing more
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'idle', '/wt/orch-1'));
+    w.starts.statusChanged('sb-w1', 'idle');
+    // the starter is restarted again: not said again
+    starterGone(w, 'sb-orch-2');
+    starterBack(w, 'sb-orch-3');
+    await quiet();
+    expect(w.submitted).toHaveLength(1);
+
+    // ...nor on the next launch of the app, the worker restored idle
+    w.starts.stop();
+    const fresh = world(quick);
+    for (const [k, v] of w.links) fresh.links.set(k, v);
+    for (const [k, v] of w.titles) fresh.titles.set(k, v);
+    fresh.sessions.set('sb-w1b', session('sb-w1b', 'T-1', 'idle', '/wt/orch-1'));
+    fresh.cards.set('sb-w1b', 'card-w1');
+    fresh.starts.statusChanged('sb-w1b', 'idle');
+    fresh.starts.statusChanged('sb-orch', 'idle');
+    await quiet();
+    expect(fresh.submitted).toHaveLength(0);
+  });
+
+  it('a notice queued for the starter and dropped when it ended is carried by the next catch-up, once', async () => {
+    const w = await withWorker(quick);
+    // the starter is on a question: the notice waits for it...
+    w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'needs-input'));
+    workerQuiet(w);
+    await quiet();
+    expect(w.submitted).toHaveLength(0);
+    // ...and it is closed without answering: the notice is gone with it
+    starterGone(w);
+    starterBack(w, 'sb-orch-2');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].text).toContain('Idle, and has not reported: T-1 [id sb-w1].');
+    expect(w.links.get('card-w1')?.toldIdle).toBe(true);
+    await quiet();
+    expect(idleNews(w)).toHaveLength(1);
+  });
+
+  it('is not said live as well: a worker already owed is not timed again', async () => {
+    const w = await withWorker(quick);
+    starterGone(w);
+    workerQuiet(w);
+    await quiet();
+    // done settles to idle while the starter is still away
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'idle', '/wt/orch-1'));
+    w.starts.statusChanged('sb-w1', 'idle');
+    starterBack(w, 'sb-orch-2');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    await quiet();
+    expect(idleNews(w)).toHaveLength(1);
+  });
+
+  it('a catch-up queued behind a question and lost still owes it; said once when the starter is back again', async () => {
+    const w = await withWorker(quick);
+    starterGone(w);
+    workerQuiet(w);
+    await quiet();
+    // back, but on a question before the catch-up: the catch-up waits
+    starterBack(w, 'sb-orch-2', 'needs-permission');
+    await quiet();
+    expect(w.submitted).toHaveLength(0);
+    // closed without answering
+    starterGone(w, 'sb-orch-2');
+    expect(w.links.get('card-w1')?.toldIdle).toBeUndefined();
+    starterBack(w, 'sb-orch-3');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].liveId).toBe('sb-orch-3');
+    expect(w.submitted[0].text).toContain('Idle, and has not reported: T-1 [id sb-w1].');
+    expect(w.links.get('card-w1')?.toldIdle).toBe(true);
+    await quiet();
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it('a worker that worked again before the starter came back is not idle news; its next quiet spell is told live, once', async () => {
+    const w = await withWorker(quick);
+    starterGone(w);
+    workerQuiet(w);
+    await quiet();
+    // the user types at the worker: it works, so that quiet spell is over
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'working', '/wt/orch-1'));
+    w.starts.statusChanged('sb-w1', 'working');
+    starterBack(w, 'sb-orch-2');
+    await quiet();
+    expect(w.submitted).toHaveLength(0);
+
+    workerQuiet(w);
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].text).toContain('has NOT reported');
+    expect(w.links.get('card-w1')?.toldIdle).toBe(true);
+    await quiet();
+    expect(idleNews(w)).toHaveLength(1);
+  });
+
+  it('a worker that reported, or ended, while the starter was away is not named as idle', async () => {
+    const r = await withWorker(quick);
+    starterGone(r);
+    workerQuiet(r);
+    await quiet();
+    r.starts.report('sb-w1', 'done', 'Merged.');
+    starterBack(r, 'sb-orch-2');
+    await vi.waitFor(() => expect(r.submitted).toHaveLength(1));
+    expect(r.submitted[0].text).toContain('Merged.');
+    expect(r.submitted[0].text).not.toContain('Idle, and has not reported');
+
+    const e = await withWorker(quick);
+    starterGone(e);
+    workerQuiet(e);
+    await quiet();
+    e.starts.ended('sb-w1');
+    e.cards.delete('sb-w1');
+    e.sessions.delete('sb-w1');
+    starterBack(e, 'sb-orch-2');
+    await vi.waitFor(() => expect(e.submitted).toHaveLength(1));
+    expect(e.submitted[0].text).toContain('Not running, and never reported: "T-1".');
+    expect(e.submitted[0].text).not.toContain('Idle, and has not reported');
+  });
+
+  it('a starter that is never back hears nothing', async () => {
+    const w = await withWorker(quick);
+    starterGone(w);
+    workerQuiet(w);
+    await quiet();
+    await quiet();
+    expect(w.submitted).toHaveLength(0);
+    expect(w.links.get('card-w1')?.toldIdle).toBeUndefined();
+  });
+});
+
 describe('start_session: the permission mode (issue 1824)', () => {
   const inMode = (mode: AutonomyMode | null, more: Partial<StartedSessionsDeps> = {}): Partial<StartedSessionsDeps> => ({
     modeOf: () => mode,
