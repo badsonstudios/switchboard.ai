@@ -10,7 +10,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
-import { EFFORT_RETRY_MS, EffortChip, effortKey, rememberEffortSet, resetEffortRestores } from './EffortChip';
+import { EFFORT_RETRY_MS, EffortChip, effortKey, rememberEffortSet } from './EffortChip';
 import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
 import type { ControlVerdict } from '../../../shared/control';
 
@@ -119,7 +119,6 @@ beforeEach(() => {
   calls = [];
   setAnswer = null;
   uiDelete([effortKey('card-1')]);
-  resetEffortRestores();
   installBridge();
 });
 
@@ -292,30 +291,56 @@ describe('choosing a level', () => {
   });
 });
 
-describe('putting a remembered level back when the card’s session starts again', () => {
-  it('sets the remembered level on the new session, once', async () => {
+describe('a remembered level is main’s to put back, not the chip’s (issue 1875)', () => {
+  it('a card with a kept level sends no set when it is shown: it shows what the session says', async () => {
     uiSet(effortKey('card-1'), 'high');
-    await mount({ liveId: 'live-2' }); // comes up on the default, `medium`
-    expect(calls).toContainEqual(['setEffort', 'live-2', 'high']);
+    // main has already put the new session on it
+    applied = 'high';
+    await mount({ liveId: 'live-2' });
     expect(chip()!.value).toBe('high');
-    // a re-read (the model chip repainting, say) does not set it again
-    await mount({ liveId: 'live-2', model: 'claude-opus-5-5[1m]' });
-    expect(calls.filter((c) => c[0] === 'setEffort')).toHaveLength(1);
-  });
-
-  it('does not fight a level this model does not have', async () => {
-    uiSet(effortKey('card-1'), 'xhigh');
-    levels = ['low', 'medium', 'high'];
-    await mount();
     expect(calls.some((c) => c[0] === 'setEffort')).toBe(false);
-    expect(chip()!.value).toBe('medium');
   });
 
-  it('a remembered level that will not go back is not shown as in force', async () => {
+  it('a session on another level than the kept one is shown as it is, and not moved', async () => {
+    // the session refused the kept level, or it was changed some other way
     uiSet(effortKey('card-1'), 'high');
-    setAnswer = { ok: false, reason: 'refused', message: 'no' };
+    applied = 'low';
+    await mount({ liveId: 'live-3' });
+    expect(chip()!.value).toBe('low');
+    // shown again (a tab switch): still no set
+    const r = root!;
+    root = null;
+    await act(async () => r.unmount());
+    await mount({ liveId: 'live-3' });
+    expect(chip()!.value).toBe('low');
+    expect(calls.some((c) => c[0] === 'setEffort')).toBe(false);
+  });
+
+  it('a level picked on the chip is still kept for the card, for main to put back', async () => {
     await mount();
+    await choose('xhigh');
+    expect(uiGet<string>(effortKey('card-1'), '')).toBe('xhigh');
+    expect(calls.filter((c) => c[0] === 'setEffort')).toEqual([['setEffort', 'live-1', 'xhigh']]);
+  });
+
+  it('main’s word that it set the level makes the chip read again, and show it', async () => {
+    let tell: ((e: { sessionId: string; cardId?: string; level?: string }) => void) | undefined;
+    (
+      window as unknown as {
+        switchboard: { sessions: { onEffortSet: (cb: NonNullable<typeof tell>) => () => void } };
+      }
+    ).switchboard.sessions.onEffortSet = (cb) => {
+      tell = cb;
+      return () => undefined;
+    };
+    // shown before main's set answered: the session is still on the usual level
+    await mount({ liveId: 'live-4' });
     expect(chip()!.value).toBe('medium');
+    applied = 'xhigh';
+    await act(async () => tell!({ sessionId: 'live-4', cardId: 'card-1', level: 'xhigh' }));
+    for (let i = 0; i < 4; i++) await act(async () => Promise.resolve());
+    expect(chip()!.value).toBe('xhigh');
+    expect(calls.some((c) => c[0] === 'setEffort')).toBe(false);
   });
 });
 
@@ -340,57 +365,6 @@ describe('a level main set on a started session (issue 1860)', () => {
       expect(rememberEffortSet(e)).toBe(false);
     }
     expect(uiGet(effortKey('card-1'), '')).toBe('low');
-  });
-
-  it('a worker restarted after it was started on a level comes back on that level, its tab never opened', async () => {
-    // main put the first process on `xhigh`; no chip was mounted to hear it
-    rememberEffortSet({ sessionId: 'live-1', cardId: 'card-1', level: 'xhigh' });
-    // the worker is restarted: the new process comes up on the usual level
-    applied = 'medium';
-    await mount({ liveId: 'live-2' });
-    expect(calls).toContainEqual(['setEffort', 'live-2', 'xhigh']);
-    expect(chip()!.value).toBe('xhigh');
-  });
-});
-
-describe('once per SESSION, not once per time the card is shown (found in review)', () => {
-  it('⚠️ a level changed some other way is not put back when the card is shown again', async () => {
-    uiSet(effortKey('card-1'), 'high');
-    await mount({ liveId: 'live-3' });
-    expect(calls.filter((c) => c[0] === 'setEffort')).toHaveLength(1);
-
-    // the card's tab is switched away from: the chip unmounts, the session lives on
-    const r = root!;
-    root = null;
-    await act(async () => r.unmount());
-    // meanwhile the level changes without the chip (the CLI's own command, say)
-    applied = 'low';
-
-    await mount({ liveId: 'live-3' });
-    expect(chip()!.value).toBe('low');
-    expect(calls.filter((c) => c[0] === 'setEffort')).toHaveLength(1);
-  });
-
-  it('a restore the session refused is not retried on every visit', async () => {
-    uiSet(effortKey('card-1'), 'high');
-    setAnswer = { ok: false, reason: 'refused', message: 'no' };
-    await mount({ liveId: 'live-4' });
-    const r = root!;
-    root = null;
-    await act(async () => r.unmount());
-    await mount({ liveId: 'live-4' });
-    expect(calls.filter((c) => c[0] === 'setEffort')).toHaveLength(1);
-  });
-
-  it('a NEW session for the same card does get it put back', async () => {
-    uiSet(effortKey('card-1'), 'high');
-    await mount({ liveId: 'live-5' });
-    applied = 'medium'; // the next process comes up on the default
-    await mount({ liveId: 'live-6' });
-    expect(calls.filter((c) => c[0] === 'setEffort')).toEqual([
-      ['setEffort', 'live-5', 'high'],
-      ['setEffort', 'live-6', 'high'],
-    ]);
   });
 });
 

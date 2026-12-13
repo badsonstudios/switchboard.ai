@@ -23,20 +23,27 @@
 // is a flag setting, not a saved one), so a resumed session comes up on the
 // model's default; the ticket asks for it to be restored, like any other
 // choice made on a card.
+//
+// MAIN PUTS IT BACK, NOT THIS CHIP (issue 1875). The chip exists only while
+// its card is on screen, so a worker restored in the background and handed a
+// prompt before anyone opened its tab ran on the usual level. Main reads the
+// kept level from the same persisted blob when it spawns the session and sets
+// it before the first turn (`sessions/ipc.ts`); the chip writes the choice and
+// shows what the session says. It never sets a level it did not just pick.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { answered } from '../../../shared/ipc/refusal';
-import type { EffortState } from '../../../shared/effort';
-import { uiGet, uiSet } from '../lib/ui-state';
+import { effortKey, type EffortState } from '../../../shared/effort';
+import { uiSet } from '../lib/ui-state';
 
-/** the ui-blob key a card's chosen level is kept under */
-export const effortKey = (cardId: string): string => `effort.${cardId}`;
+/** the ui-blob key a card's chosen level is kept under (shared: main reads it too) */
+export { effortKey };
 
 /**
  * Keep a level main set on a card's session and the session confirmed
  * (issue 1860: a session started by another session, on the effort its
- * starter asked for), exactly as a level picked on the chip is kept, so the
- * chip puts it back when that card's session starts again.
+ * starter asked for), exactly as a level picked on the chip is kept, so main
+ * puts it back when that card's session starts again (issue 1875).
  *
  * Called by the app, not by a chip: the started session's tab is usually not
  * open, and an unmounted chip hears nothing. Anything else in the event —
@@ -49,24 +56,6 @@ export function rememberEffortSet(e: unknown): boolean {
   if (typeof cardId !== 'string' || !cardId || typeof level !== 'string' || !level) return false;
   uiSet(effortKey(cardId), level);
   return true;
-}
-
-/**
- * The live sessions a remembered level has already been put back on.
- *
- * MODULE-LEVEL, not a ref (found in review). The card's panel unmounts on
- * every tab switch while the session lives on, so a ref meant "once per
- * mount": a level changed some other way (the CLI's own command, another
- * window) was quietly put back to the remembered one the next time the tab
- * was shown, and a restore the session refused was retried on every visit.
- * Live ids are never reused, so this only grows by one small string per
- * session started.
- */
-const restoredSessions = new Set<string>();
-
-/** for tests: forget which sessions have had their level put back */
-export function resetEffortRestores(): void {
-  restoredSessions.clear();
 }
 
 /** how long after a read nobody answered before asking once more */
@@ -135,8 +124,9 @@ export function EffortChip(props: {
   const inFlight = React.useRef(false);
 
   // Main set the level itself (#1809: a session started by another session on
-  // the effort its starter asked for). That can land after this chip's first
-  // read, and nothing else would make it look again.
+  // the effort its starter asked for; issue 1875: the card's kept level, put
+  // back at spawn). That can land after this chip's first read, and nothing
+  // else would make it look again.
   React.useEffect(() => {
     const sessions = window.switchboard?.sessions as Partial<typeof window.switchboard.sessions> | undefined;
     if (typeof sessions?.onEffortSet !== 'function') return;
@@ -164,7 +154,7 @@ export function EffortChip(props: {
     void sessions
       .effort(liveId)
       .catch(() => undefined)
-      .then(async (raw) => {
+      .then((raw) => {
       // `answered` launders a capability refusal into undefined; see the note
       // in ModelQuickMenu for the defect that reading `.ok` raw once caused
       const v = answered(raw);
@@ -188,28 +178,9 @@ export function EffortChip(props: {
       // the model moved while this was out, and not to what this answer says
       const now = latest.current;
       if (now && now !== sentWith && now !== told) setAgain((n) => n + 1);
-      let next = readState(v.response);
-      const saved = cardId ? uiGet<string>(effortKey(cardId), '') : '';
-      if (
-        saved &&
-        next.effort !== null &&
-        saved !== next.effort &&
-        next.levels.includes(saved) &&
-        !restoredSessions.has(liveId)
-      ) {
-        restoredSessions.add(liveId);
-        const put = answered(
-          await window.switchboard.sessions.setEffort(liveId, saved).catch(() => undefined)
-        );
-        if (!alive) return;
-        // a level that would not go back is simply not shown as in force; the
-        // chip says what the session is on
-        if (put?.ok) next = { ...next, effort: saved };
-      } else {
-        // answered, and nothing to put back: this session is settled
-        restoredSessions.add(liveId);
-      }
-      setState(next);
+      // what the session says, and nothing else: main put the card's kept
+      // level back at spawn, and tells this chip to read again when it lands
+      setState(readState(v.response));
     })
       // nothing in the chain may reach the composer as an unhandled rejection
       .catch(() => alive && setState(null));
@@ -218,7 +189,7 @@ export function EffortChip(props: {
       inFlight.current = false;
       if (retry) clearTimeout(retry);
     };
-  }, [liveId, cardId, again, attempt]);
+  }, [liveId, again, attempt]);
 
   // AFTER the effect above, on purpose: on mount that one has already marked
   // its read as out, so this does not send a second.

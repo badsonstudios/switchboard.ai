@@ -365,6 +365,8 @@ export class FakeStreamProtocol {
    * across a model switch (set `max`, go to Haiku, come back, still `max`).
    */
   private effortFlag: string | null = null;
+  /** how many effort levels this process has been asked to set (issue 1875: `!effort`) */
+  private effortSets = 0;
 
   /**
    * How full the context window says it is, 0 to 100 (#715). A cold real
@@ -763,6 +765,15 @@ export class FakeStreamProtocol {
           session_id: this.sessionId,
         });
       }
+      return;
+    }
+    // The effort level THIS TURN runs on, and how many sets this process has
+    // been sent (issue 1875): `!effort`. What a card's restored level is
+    // checked by, in a session nobody has opened: the turn records the level
+    // it ran on, and a second set after the tab is opened shows up as a count.
+    if (text === '!effort') {
+      this.emitAssistantText(`EFFORT-IN-FORCE: ${this.appliedEffort() ?? 'none'} (sets: ${this.effortSets})`);
+      this.emitResult();
       return;
     }
     // Start a turn and never finish it. The only way to hold a session in
@@ -1747,6 +1758,7 @@ export class FakeStreamProtocol {
     if (req?.subtype === 'apply_flag_settings') {
       const settings = (req as { settings?: unknown }).settings;
       if (settings && typeof settings === 'object' && 'effortLevel' in settings) {
+        this.effortSets++;
         const level = (settings as { effortLevel?: unknown }).effortLevel;
         if (level === null) this.effortFlag = null;
         else if (typeof level === 'string' && (FAKE_LEVELS as readonly string[]).includes(level)) {

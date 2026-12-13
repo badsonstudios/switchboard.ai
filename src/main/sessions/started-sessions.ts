@@ -159,6 +159,27 @@ export interface StartSettingsControls {
   effortTried(liveId: string, took?: string): void;
 }
 
+/**
+ * How long ONE settings round trip may take before a held prompt stops
+ * waiting for it (issue 1875). The same figure as Claude's control channel
+ * gives each request (`CONTROL_TIMEOUT_MS`, kept as a figure here because
+ * this layer is provider-neutral).
+ */
+export const SETTINGS_ROUND_TRIP_MS = 10_000;
+
+/**
+ * How long a session's prompts may wait for `applyStartSettings` before they
+ * go in anyway (issue 1875): one round trip for a model (the CLI's own answer
+ * is the evidence), two for an effort (the set, then the read-back), so a
+ * slow model set cannot end the hold before the effort was even written. A
+ * session that answers none of them in that time is not running turns
+ * either, so the wait costs it nothing; and the hold always lifts (fail-open).
+ */
+export function settingsHoldMs(want: StartSettings): number {
+  const trips = (want.model ? 1 : 0) + (want.effort ? 2 : 0);
+  return Math.max(1, trips) * SETTINGS_ROUND_TRIP_MS;
+}
+
 /** A CLI's reason, safe to put in front of another session: one line, capped. */
 function reasonText(message: string): string {
   return cleanSenderName(message).slice(0, 200);

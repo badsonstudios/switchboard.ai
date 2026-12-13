@@ -109,10 +109,12 @@ from your next prompt; you do not have to restart the session.
   to a model that has them and the button comes back, on the level you had
   chosen before.
 - **Your choice is remembered for that session's card.** Close the app, or
-  let the session stop and start again, and the level is put back **when the
-  card's conversation is next on screen**. A session that restarts while its
-  card is folded away, or behind another tab, is on the default level until
-  you look at it.
+  let the session stop and start again, and the level is put back **as the
+  session starts, before its first prompt runs**, whether or not you are
+  looking at the card. A message another session sends it straight away
+  waits the moment it takes to put the level back, then runs on it. If the
+  session will not take the level back (the model it is on now does not have
+  that level, say), it runs on the level it is on, and the button shows that.
 - **While the session is working the button is dimmed.** Change the level
   when the turn is over.
 - **From the keyboard:** `Tab` to the button, then the arrow keys change the

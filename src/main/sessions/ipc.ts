@@ -53,7 +53,12 @@ import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
 import type { StreamBackground } from './stream-background';
 import type { StreamWorkers } from './stream-workers';
-import { applyStartSettings, type StartedSessions, type StartSettingsControls } from './started-sessions';
+import {
+  applyStartSettings,
+  settingsHoldMs,
+  type StartedSessions,
+  type StartSettingsControls,
+} from './started-sessions';
 import type { StartedByChange } from '../../shared/started-sessions';
 import type { StreamSuggestions } from './stream-suggestions';
 import type { StreamRemoteControl } from './stream-remote-control';
@@ -215,6 +220,13 @@ export interface SessionIpcDeps {
   /** "Turn Remote Control on for every Claude session" (#1847): the
    *  workspace's switch. Absent (a harness with no workspace): never on. */
   remoteControlAuto?: { on(): boolean; setOn(on: boolean): void };
+  /**
+   * The effort level a card keeps (issue 1875): picked on its chip by hand,
+   * or the one a `start_session` asked for and the session confirmed (issue
+   * 1860). Put back by main when the card's session is spawned, whatever is on
+   * screen. Absent (a harness with no workspace), or no level: nothing is set.
+   */
+  savedEffort?: (cardId: string) => string | undefined;
   /** The Feed, built from a stream session's typed messages (P2-E18-10).
    *  Absent for a PTY-only wiring, where the transcript is the only source. */
   streamFeed?: StreamFeed;
@@ -3095,6 +3107,57 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         return null;
       }
       bindLive(record.id, opts.cardId);
+      // ── THE MODEL AND EFFORT IT MUST BE ON BEFORE ITS FIRST TURN ─────────
+      //
+      // One of two sources, never both. A session another session started
+      // runs on what its starter asked for (#1809); its card is always a new
+      // one, with no level of its own to keep yet. Any other card is put back
+      // on the effort level it keeps (issue 1875): picked on its chip, or the
+      // one a start confirmed (issue 1860). Main does it, not the chip,
+      // because the chip exists only while the card's Session view is on
+      // screen, and a session started with it off screen (the card showing
+      // its Diff, say) can be handed a prompt before anyone looks.
+      //
+      // (An ACP agent also puts back what it kept for the conversation it
+      // resumes, #1317; this set lands after that one and wins, exactly as
+      // the chip's did when it was the chip that put the level back.)
+      //
+      // FIRST, right after the bind: the request is written now (an async
+      // function runs to its first await), ahead of every prompt below, and
+      // `holdPrompts` keeps any prompt — the briefings below, the composer, a
+      // sibling's message — from overtaking its answer. The hold lifts when
+      // the setting answers, or at the cap, whichever is first; a level the
+      // session refuses or never confirms costs it nothing but the level
+      // (fail-open), and the chip shows what it is really on.
+      const startWants = started?.settings?.model || started?.settings?.effort ? started.settings : undefined;
+      let restore: string | undefined;
+      if (!started) {
+        try {
+          restore = deps.savedEffort?.(opts.cardId);
+        } catch (err) {
+          log.warn('could not read the effort level this card keeps; it starts on the usual one', {
+            cardId: opts.cardId,
+            error: errorText(err),
+          });
+        }
+      }
+      let settling: Promise<string[]> | undefined;
+      if (startWants || restore) {
+        settling = applyStartSettings(startSettingsControls, record.id, startWants ?? { effort: restore });
+        manager.holdPrompts(record.id, settling, settingsHoldMs(startWants ?? { effort: restore }));
+        if (restore) {
+          const level = restore;
+          void settling.then((problems) => {
+            // `info`, not `warn`: a model without that level refuses it on
+            // every start, and the chip already shows what is in force
+            if (problems.length > 0) {
+              log.info('the effort level this card keeps was not put back', { cardId: opts.cardId, level, problems });
+            } else {
+              log.info('effort level put back', { cardId: opts.cardId, level });
+            }
+          });
+        }
+      }
       // Remote Control by the setting (#1847). After the bind, so the badge's
       // push finds its card; it only writes a request and returns.
       remoteControlAuto.started(record.id);
@@ -3627,17 +3690,18 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           }
         };
         // THE MODEL AND EFFORT IT WAS ASKED TO RUN ON (#1809) GO IN BEFORE THE
-        // TASK, so its first turn is already on them. That takes control
-        // round-trips, so this is the one place the task is NOT handed over in
-        // the synchronous stretch: the start is claimed here (no second card
-        // can take it meanwhile), this handler returns as it always did, and
-        // the task follows when the settings have answered. Nothing above
-        // depends on the order: by now the Feed is wired and the card is bound.
-        // A setting that does not take never costs the session its task
+        // TASK, so its first turn is already on them. They were sent right
+        // after the bind (`settling`, above). That takes control round-trips,
+        // so this is the one place the task is NOT handed over in the
+        // synchronous stretch: the start is claimed here (no second card can
+        // take it meanwhile), this handler returns as it always did, and the
+        // task follows when the settings have answered. Nothing above depends
+        // on the order: by now the Feed is wired and the card is bound. A
+        // setting that does not take never costs the session its task
         // (fail-open): it runs on its default, and the starter is told.
-        if (started.settings?.model || started.settings?.effort) {
+        if (settling) {
           deps.startedSessions?.claim(started.startId);
-          void applyStartSettings(startSettingsControls, liveId, started.settings).then(hand, (err: unknown) => {
+          void settling.then(hand, (err: unknown) => {
             // unreachable (it never throws), and the task must go in regardless
             log.error('applying a started session\'s model and effort threw', { cardId, error: errorText(err) });
             hand(['switchboard could not set the model and effort you asked for, so it may or may not be on them']);

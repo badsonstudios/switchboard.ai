@@ -5,6 +5,8 @@ import {
   PENDING_START_TTL_MS,
   StartedSessions,
   applyStartSettings,
+  settingsHoldMs,
+  SETTINGS_ROUND_TRIP_MS,
   modeRank,
   nativeFolder,
   startOffersOf,
@@ -505,6 +507,15 @@ describe('start_session: the model and effort (issue 1809)', () => {
     await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', model: 'sonnet' });
     open(w, 'sb-w1', 'card-w1');
     expect(w.submitted).toHaveLength(0);
+  });
+});
+
+describe('settingsHoldMs: how long prompts wait for the settings (issue 1875)', () => {
+  it('one round trip for a model, two for an effort (the set and its read-back)', () => {
+    expect(settingsHoldMs({ model: 'sonnet' })).toBe(SETTINGS_ROUND_TRIP_MS);
+    expect(settingsHoldMs({ effort: 'high' })).toBe(2 * SETTINGS_ROUND_TRIP_MS);
+    expect(settingsHoldMs({ model: 'sonnet', effort: 'high' })).toBe(3 * SETTINGS_ROUND_TRIP_MS);
+    expect(settingsHoldMs({})).toBe(SETTINGS_ROUND_TRIP_MS);
   });
 });
 

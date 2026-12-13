@@ -81,10 +81,12 @@ usual model and effort, as before.
   not take it.
 - The worker keeps its effort when it is restarted (you restart the app, or
   the session is suspended and resumed, or restarted), just like an effort you
-  pick by hand on a card: when the worker's session starts again, its effort
-  chip puts the level back. Its model is set once, when it starts, and after
-  a restart it may go back to your usual model; set it again from its chip if
-  it matters.
+  pick by hand on a card: when the worker's session starts again, the level
+  is put back before its first prompt runs, even if nobody has its card open.
+  An orchestrator can send a restarted worker a message straight away and it
+  runs on the effort the worker was started with. Its model is set once, when
+  it starts, and after a restart it may go back to your usual model; set it
+  again from its chip if it matters.
 - An orchestrator can put every worker on your most capable model at the
   highest effort without asking you. If you care what a run costs, say which
   model and effort to use when you start it.
