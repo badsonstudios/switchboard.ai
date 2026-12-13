@@ -1,7 +1,7 @@
 import { LineageMap, NO_LINEAGE } from './dispatch-lineage';
 import { NO_PINS, PinSet, sortPinnedFirst } from './pinning';
 import { pathKey, worktreeFor, type WorktreeInfo } from '../../../shared/projects';
-import { orderSections } from '../../../shared/worktree-order';
+import { headsOf, orderSections } from '../../../shared/worktree-order';
 import {
   applyManualOrder,
   autoBucket,
@@ -61,6 +61,54 @@ export interface ProjectWorktreeRows<T> {
    * the saved order and cannot be moved by hand.
    */
   placed?: boolean;
+  /**
+   * The folder of the section this one is drawn under (issue 1868): the
+   * section of the session that started every session in it. Set only on a
+   * placed section that really is drawn there.
+   */
+  under?: string;
+}
+
+/**
+ * The session at the top of the "who started whom" chain above `id`, inside
+ * one project: walk up while the starter is open and sits in the project
+ * (issue 1868). A worker's own workers end at the same top, so nesting is one
+ * level deep. Undefined for a session nobody open in the project started.
+ */
+export function topStarterOf(
+  id: string,
+  starters: ReadonlyMap<string, string>,
+  open: ReadonlySet<string>,
+  inProject: (id: string) => boolean
+): string | undefined {
+  let at = id;
+  const seen = new Set([id]);
+  for (;;) {
+    const by = starters.get(at);
+    if (by === undefined || seen.has(by) || !open.has(by) || !inProject(by)) break;
+    seen.add(by);
+    at = by;
+  }
+  return at === id ? undefined : at;
+}
+
+/**
+ * The one top starter of every session in a section (issue 1868), or
+ * undefined when there is none, or more than one.
+ */
+export function sharedTopStarter(
+  members: ReadonlyArray<{ id: string }>,
+  starters: ReadonlyMap<string, string>,
+  open: ReadonlySet<string>,
+  inProject: (id: string) => boolean
+): string | undefined {
+  let top: string | undefined;
+  for (const m of members) {
+    const t = topStarterOf(m.id, starters, open, inProject);
+    if (t === undefined || (top !== undefined && t !== top)) return undefined;
+    top = t;
+  }
+  return top;
 }
 
 /**
@@ -327,9 +375,21 @@ export function railOrder<T extends AutoGroupable>(
           ...(placed ? { placed } : {}),
         });
       }
-      // issue 1869: the user's order over git's; none saved = git's, untouched.
-      // The "could not tell" section below is never in it and stays last.
-      const sections = orderSections(inGitOrder, p.worktreeOrder, (s) => !!s.placed);
+      // issue 1868: a placed section whose sessions share one top starter in
+      // this project is drawn under that starter's section
+      const sectionOfId = new Map<string, string>();
+      for (const s of inGitOrder) for (const m of s.members) sectionOfId.set(m.id, s.path);
+      const headOf = (s: ProjectWorktreeRows<T>): string | undefined => {
+        if (!s.placed) return undefined;
+        const top = sharedTopStarter(s.members, starters, openIds, (id) => sectionOfId.has(id));
+        return top === undefined ? undefined : sectionOfId.get(top);
+      };
+      const isPlaced = (s: ProjectWorktreeRows<T>): boolean => !!s.placed;
+      for (const [s] of headsOf(inGitOrder, isPlaced, headOf)) s.under = headOf(s);
+      // issue 1869: the user's order over git's; none saved and no workers
+      // under a starter = git's, untouched. The "could not tell" section below
+      // is never in it and stays last.
+      const sections = orderSections(inGitOrder, p.worktreeOrder, isPlaced, (s) => s.under);
       const unplaced = byWt.get('') ?? [];
       if (unplaced.length > 0) {
         const bucket = projectBucket(p.id, '');

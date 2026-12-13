@@ -13,7 +13,7 @@ import { test, expect, Page, Locator } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { expectSaved, launchApp, LaunchedApp, skipPopoutOnLinux, streamPrompter, uiValue } from './fixtures/app';
+import { expectSaved, launchApp, LaunchedApp, pollAsync, skipPopoutOnLinux, streamPrompter, uiValue } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -396,6 +396,213 @@ test.describe('projects (#1637)', () => {
     const w2 = a.window;
     await expect(card(w2).locator('[data-project-worktree]')).toHaveCount(3, { timeout: 25_000 });
     await expect.poll(() => order(w2)).toEqual([middle, top, last]);
+  });
+
+  // ── issue 1868: an orchestrator's workers' sections sit under its section ──
+  // The orchestrator's worktree is named to sort LAST, as in the run Dan
+  // watched. The fake CLI has no bus, so start_session is played through its
+  // production handler (start-session.spec.ts's seam). Where each worktree
+  // starts in git's order is not assumed; what is checked is the relation.
+  test('an orchestrator’s three workers sit under its section, move with it, and become ordinary when it closes', async () => {
+    test.setTimeout(240_000);
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'sbw-repo');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '.');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+    const boss = path.join(base, 'sbw-zboss');
+    git(repo, 'worktree', 'add', '-q', '-b', 'u/zboss', boss);
+    git(repo, 'worktree', 'add', '-q', '-b', 'u/plain', path.join(base, 'sbw-plain'));
+    const workers = ['a1', 'a2', 'a3'];
+    for (const n of workers) git(repo, 'worktree', 'add', '-q', '-b', `u/${n}`, path.join(base, `sbw-${n}`));
+
+    a = await launchApp({
+      seedFolder: boss,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' },
+    });
+    const w = a.window;
+    await expect(row(w, 'sbw-zboss')).toBeVisible({ timeout: 25_000 });
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, repo);
+    await w.locator('[data-rail-open-project]').click();
+    const open = w.getByTestId('open-project-dialog');
+    await open.locator('[data-open-project-browse]').click();
+    await expect(open.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', {
+      timeout: 15_000,
+    });
+    await open.locator('[data-open-project-ok]').click();
+    await expect(open).toBeHidden();
+
+    const card = w.locator('nav [data-project-card]');
+    // the branch exactly: the strip reads "branch · folder", and "main" alone
+    // must never match a box whose folder or branch merely contains it
+    const box = (branch: string): Locator =>
+      card.locator('[data-project-worktree]').filter({
+        has: w.locator('[data-worktree-branch]', { hasText: new RegExp(`^${branch}( · |$)`) }),
+      });
+    const order = async (): Promise<string[]> =>
+      (await card.locator('[data-worktree-branch]').allTextContents()).map((s) => s.replace(/ · .*$/, '').trim());
+    await expect(card.locator('[data-project-worktree]')).toHaveCount(6, { timeout: 15_000 });
+    // Deliberately short and CI-narrow, so this machine sees what the CI
+    // runners see. The window's own minimum may clamp it upward; that is fine.
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1008, 560);
+    });
+    // nobody started anything yet: nothing hangs under anything
+    await expect(card.locator('[data-worktree-under]')).toHaveCount(0);
+    const gitOrder = await order();
+    expect(gitOrder[0]).toBe('main');
+
+    // ── the orchestrator starts three workers, one per worktree ──
+    const bossId = await pollAsync(async () => {
+      const cards = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{
+        title: string;
+        liveId?: string;
+      }>;
+      return cards.find((c) => c.title === 'sbw-zboss')?.liveId ?? null;
+    }, 'no live session for the orchestrator');
+    for (const n of workers) {
+      const asked = await a.app.evaluate(
+        (_e, [caller, input]) =>
+          (
+            globalThis as unknown as {
+              __switchboardStartSession: (c: string, i: Record<string, unknown>) => Promise<{ ok: boolean; reason?: string }>;
+            }
+          ).__switchboardStartSession(caller, input),
+        [bossId, { folder: path.join(base, `sbw-${n}`), prompt: `do ${n}`, name: `T-${n}` }] as const
+      );
+      expect(asked.ok, asked.reason).toBe(true);
+      await expect(row(box(`u/${n}`), `T-${n}`)).toBeVisible({ timeout: 30_000 });
+    }
+
+    // the three sit directly under the orchestrator's section, its own, the
+    // last ending the line. Among themselves they keep git's order, which is
+    // not by name on every file system, so that is read, not assumed.
+    const workerBranches = workers.map((n) => `u/${n}`);
+    const after = async (branch: string): Promise<string[]> => {
+      const now = await order();
+      const i = now.indexOf(branch);
+      return now.slice(i + 1, i + 4);
+    };
+    const underBoss = async (): Promise<void> => {
+      await expect.poll(async () => [...(await after('u/zboss'))].sort()).toEqual(workerBranches);
+      for (const b of workerBranches) await expect(box(b)).toHaveAttribute('data-worktree-under', /sbw-zboss$/);
+      const last = (await after('u/zboss'))[2];
+      await expect(box(last)).toHaveAttribute('data-worktree-under-end', 'true');
+      await expect(card.locator('[data-worktree-under-end]')).toHaveCount(1);
+      await expect(box('u/zboss')).not.toHaveAttribute('data-worktree-under');
+    };
+    await underBoss();
+    // indented: the worker boxes start to the right of the orchestrator's
+    const bossX = (await box('u/zboss').boundingBox())!.x;
+    expect((await box('u/a1').boundingBox())!.x).toBeGreaterThan(bossX + 6);
+    // the main folder and the plain worktree are untouched, in git's order
+    expect((await order()).filter((b) => b === 'main' || b === 'u/plain')).toEqual(
+      gitOrder.filter((b) => b === 'main' || b === 'u/plain')
+    );
+
+    // ── BY THE MENU: Move worktree up until the top; the workers come along every step ──
+    const menu = w.getByTestId('project-menu');
+    for (let step = 0; step < 3; step++) {
+      await box('u/zboss').locator('[data-worktree-menu]').click();
+      const up = menu.getByRole('menuitem', { name: 'Move worktree up' });
+      if ((await up.getAttribute('aria-disabled')) === 'true') {
+        await w.keyboard.press('Escape');
+        break;
+      }
+      const before = (await order()).indexOf('u/zboss');
+      await up.click();
+      await expect.poll(async () => (await order()).indexOf('u/zboss')).toBeLessThan(before);
+      await underBoss();
+    }
+    await expect.poll(async () => (await order())[0]).toBe('u/zboss');
+    // a worker's section has no move items of its own
+    await box('u/a2').locator('[data-worktree-menu]').click();
+    await expect(menu.getByRole('menuitem', { name: 'Move worktree up' })).toHaveCount(0);
+    await w.keyboard.press('Escape');
+
+    // ── BY A DRAG: the orchestrator's header onto the lower half of the next
+    // section below its workers ──
+    // The pointer needs the orchestrator's strip and the drop spot on screen
+    // at once. Open, four tall boxes lie between them, which a short window
+    // (Linux CI's, Windows CI's 1008-wide one, the 560 set above) cannot show
+    // together: the drop spot fell below the list and nothing was under the
+    // pointer. So the orchestrator's and the workers' boxes are folded first.
+    // A fold moves nothing (each box folds on its own, the starter's fold
+    // hides none of its workers), and they are opened again after the drop.
+    const fold = async (branches: string[], folded: boolean): Promise<void> => {
+      for (const b of branches) {
+        if (((await box(b).getAttribute('data-collapsed')) === 'true') !== folded) {
+          await box(b).locator('[data-worktree-toggle]').click();
+        }
+        if (folded) await expect(box(b)).toHaveAttribute('data-collapsed', 'true');
+        else await expect(box(b)).not.toHaveAttribute('data-collapsed', 'true');
+      }
+    };
+    const workersNow = await after('u/zboss');
+    await fold(['u/zboss'], true);
+    // folding the starter folds only the starter
+    for (const b of workerBranches) await expect(box(b)).not.toHaveAttribute('data-collapsed', 'true');
+    await fold(workerBranches, true);
+    const [nextOne, lastOne] = (await order()).slice(4);
+    await box(nextOne).scrollIntoViewIfNeeded();
+    const from = (await box('u/zboss').locator('[data-worktree-branch]').boundingBox())!;
+    const grab = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+    const to = (await box(nextOne).boundingBox())!;
+    const at = { x: to.x + to.width / 2, y: to.y + to.height * 0.75 };
+    // the pointer is really over those two boxes, not past the list's edge
+    const boxAt = (p: { x: number; y: number }): Promise<string | null> =>
+      w.evaluate(
+        ([x, y]) =>
+          document
+            .elementFromPoint(x, y)
+            ?.closest('[data-project-worktree]')
+            ?.querySelector('[data-worktree-branch]')
+            ?.textContent?.replace(/ · .*$/, '')
+            .trim() ?? null,
+        [p.x, p.y] as const
+      );
+    expect(await boxAt(grab), JSON.stringify({ grab, size: w.viewportSize() })).toBe('u/zboss');
+    expect(await boxAt(at), JSON.stringify({ at, size: w.viewportSize() })).toBe(nextOne);
+    await w.mouse.move(grab.x, grab.y);
+    await w.mouse.down();
+    try {
+      await w.mouse.move(grab.x + 4, grab.y + 8, { steps: 4 });
+      await w.mouse.move(at.x, at.y, { steps: 12 });
+      // a browser repeats dragover while the pointer rests; Playwright sends one per move
+      await w.mouse.move(at.x + 1, at.y);
+      await expect(box(nextOne).locator('[data-worktree-drop-line="after"]')).toHaveCount(1);
+    } finally {
+      // never leave the button down for whatever runs next
+      await w.mouse.up();
+    }
+    await expect.poll(() => order()).toEqual([nextOne, 'u/zboss', ...workersNow, lastOne]);
+    await underBoss();
+    await fold(['u/zboss', ...workerBranches], false);
+
+    // ── the orchestrator's card closes: its workers' sections are ordinary again ──
+    await row(box('u/zboss'), 'sbw-zboss').locator('.rail-x').click();
+    const dlg = w.getByTestId('close-session-dialog');
+    await expect(dlg).toBeVisible();
+    await dlg.locator('[data-close-session-confirm]').click();
+    await expect(dlg).toBeHidden();
+    await expect(row(w, 'sbw-zboss')).toHaveCount(0, { timeout: 15_000 });
+    await expect(card.locator('[data-worktree-under]')).toHaveCount(0);
+    await expect(card.locator('[data-worktree-placed]')).toHaveCount(0);
+    // they join the END of the saved order, in git's order; the
+    // orchestrator's emptied worktree keeps the place it had
+    await expect.poll(async () => (await order()).slice(0, 3)).toEqual([nextOne, 'u/zboss', lastOne]);
+    expect((await order()).slice(3).sort()).toEqual(workerBranches);
+    for (const n of workers) await expect(row(box(`u/${n}`), `T-${n}`)).toBeVisible();
+    // and now they are the user's to move
+    await box('u/a1').locator('[data-worktree-menu]').click();
+    await expect(menu.getByRole('menuitem', { name: 'Move worktree up' })).toHaveAttribute('aria-disabled', 'false');
+    await w.keyboard.press('Escape');
   });
 
   // ── step 3 (#1638): where a worktree stands, and removing it safely ──

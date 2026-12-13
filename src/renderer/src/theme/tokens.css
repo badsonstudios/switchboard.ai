@@ -1936,6 +1936,38 @@ mark[data-feed-match-current] {
   padding: 2px 3px 3px;
 }
 
+/* Issue 1868: the box of a worktree holding a starter's workers hangs off the
+ * starter's box. Indented, and joined to it by a thin line in the box edge's
+ * grey that comes down the gutter and turns in at each worker box's header
+ * (the "tree" a file list draws). The last worker box ends the line. Every
+ * group style keeps it: it is drawn outside the box, in the indent. */
+[data-project-worktree][data-worktree-under] {
+  position: relative;
+  /* ProjectCard's drop line after the last worker reaches back by the same 12px */
+  margin-inline-start: 12px;
+}
+[data-project-worktree][data-worktree-under]::before,
+[data-project-worktree][data-worktree-under]:not([data-worktree-under-end])::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  /* from the padding box: past the 3px start edge, 4px more, mid-gutter */
+  inset-inline-start: -10px;
+  border-inline-start: 1px solid var(--wt-edge);
+}
+/* the turn in: from the gap above (top border + 5px gap) to the header's middle */
+[data-project-worktree][data-worktree-under]::before {
+  inset-block-start: -6px;
+  block-size: 16px;
+  inline-size: 7px;
+  border-block-end: 1px solid var(--wt-edge);
+  border-end-start-radius: 3px;
+}
+/* not the last: the line carries on down this box and the gap below it */
+[data-project-worktree][data-worktree-under]:not([data-worktree-under-end])::after {
+  inset-block: 0 -6px;
+}
+
 /* 1 · Frame, 3 · Solid header, 4 · Folder tab, 7 · Two outlines: the group is
  * outlined in its colour, so the box is outlined in a tint of the project's
  * and its band takes a little of it. Solid's band is the strongest of them

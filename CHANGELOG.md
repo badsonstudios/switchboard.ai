@@ -159,6 +159,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   is kept per project and across restarts; a new worktree goes at the bottom.
   A worktree that holds only an orchestrator's workers is placed for you and
   does not move. A project you never reorder looks as it always did.
+- **An orchestrator's workers sit under it in the project card.** The
+  worktree boxes of the sessions an orchestrator started now appear directly
+  under the orchestrator's own worktree box, indented and joined to it by a
+  thin line, instead of wherever git's list put them (often above it). The
+  orchestrator's box stays where you put it; move it and its workers' boxes
+  come along. Close the orchestrator and they become ordinary worktree boxes
+  again. A project with no workers looks exactly as before.
 
 ### Fixed
 

@@ -45,6 +45,17 @@ a folder, tell the orchestrator to give each one its own branch.
 Workers open as tabs **behind** the session you are looking at. Nothing on your
 screen changes except the Sessions list.
 
+In the project card, each worker's worktree box appears **directly under the
+orchestrator's worktree**, indented and joined to it by a thin line, in the
+order git lists them. The orchestrator's worktree is not moved to the top: it
+stays where you put it, and if you move it, its workers' boxes move with it.
+When you close the orchestrator, they become ordinary worktree boxes again.
+See [Putting worktrees in order inside a project](26-projects.md#putting-worktrees-in-order-inside-a-project).
+
+If the orchestrator runs in the project's main folder, the workers' boxes hang
+under the main folder's box. An orchestrator in another project leaves its
+workers' boxes where they would be anyway.
+
 ### Choosing the model and effort for a worker
 
 An orchestrator can ask for a worker to run on a particular model and effort,

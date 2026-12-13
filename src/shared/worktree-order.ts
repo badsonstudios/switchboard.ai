@@ -13,9 +13,15 @@
 //   is not there any more is skipped.
 // - A PLACED section takes no slot. It holds sessions and every one of them was
 //   started by a session that is still open (an orchestrator's workers): the
-//   app places it, the user does not. Today it stays just after the section it
-//   follows in git's order (`anchorOf`). The ticket that puts workers under
-//   their starter (issue 1868) replaces that one rule and nothing else.
+//   app places it, the user does not.
+// - UNDER ITS STARTER (issue 1868): a placed section whose sessions were all
+//   started by one session in this project (`headOf` names that session's
+//   section) is drawn directly under that section, wherever the user put it.
+//   Moving the starter's section carries its workers' along, because they
+//   take no slot of their own.
+// - Any other placed section (mixed starters, a starter in another project)
+//   stays just after the section it follows in git's order (`anchorOf`), as
+//   issue 1869 left it.
 //
 // CONSTANT-ONLY: main, the window and the tests all read it. `pathKey` is the
 // one import, and it is constant-only too.
@@ -62,8 +68,9 @@ export function worktreeOrderOf(raw: unknown): string[] | undefined {
 }
 
 /**
- * Where a placed section is drawn: the movable section it follows in git's
- * order, or null for "before every movable one". THE SEAM for issue 1868.
+ * Where a placed section with no starter's section to sit under is drawn: the
+ * movable section it follows in git's order, or null for "before every
+ * movable one" (issue 1869's rule, kept for the cases issue 1868 leaves).
  */
 function anchorOf<S extends OrderedSection>(
   gitOrder: readonly S[],
@@ -79,17 +86,43 @@ function anchorOf<S extends OrderedSection>(
 }
 
 /**
+ * The placed sections that sit under a head (issue 1868), each to its head's
+ * `pathKey`. A head must be another section in the list that does not sit
+ * under one itself: one level, and never a loop.
+ */
+export function headsOf<S extends OrderedSection>(
+  gitOrder: readonly S[],
+  placed: (s: S) => boolean,
+  headOf: (s: S) => string | undefined
+): Map<S, string> {
+  const keys = new Set(gitOrder.map((s) => pathKey(s.path)));
+  const wanted = new Map<S, string>();
+  for (const s of gitOrder) {
+    const h = headOf(s);
+    if (h === undefined || !placed(s)) continue;
+    const k = pathKey(h);
+    if (k !== pathKey(s.path) && keys.has(k)) wanted.set(s, k);
+  }
+  const under = new Set([...wanted.keys()].map((s) => pathKey(s.path)));
+  return new Map([...wanted].filter(([, k]) => !under.has(k)));
+}
+
+/**
  * The sections as they are drawn, from git's order and the saved one.
- * `placed` says which ones the app places (they take no slot).
+ * `placed` says which ones the app places (they take no slot); `headOf` names
+ * the section a placed one sits under (issue 1868), if any.
  */
 export function orderSections<S extends OrderedSection>(
   gitOrder: readonly S[],
   saved: readonly string[] | undefined,
-  placed: (s: S) => boolean
+  placed: (s: S) => boolean,
+  headOf: (s: S) => string | undefined = () => undefined
 ): S[] {
-  if (!saved || saved.length === 0) return [...gitOrder];
+  const heads = headsOf(gitOrder, placed, headOf);
+  // a project with no workers under a starter and never reordered: git's order
+  if ((!saved || saved.length === 0) && heads.size === 0) return [...gitOrder];
   const slot = new Map<string, number>();
-  saved.forEach((k, i) => {
+  (saved ?? []).forEach((k, i) => {
     const key = pathKey(k);
     if (!slot.has(key)) slot.set(key, i);
   });
@@ -104,9 +137,17 @@ export function orderSections<S extends OrderedSection>(
       return a.i - b.i;
     })
     .map((x) => x.s);
-  const anchors = anchorOf(gitOrder, placed);
-  const after = (anchor: S | null): S[] => gitOrder.filter((s) => anchors.has(s) && anchors.get(s) === anchor);
-  return [...after(null), ...movable.flatMap((s) => [s, ...after(s)])];
+  // a section under a head is drawn with its head ONLY: it is neither anchored
+  // nor an anchor, or what followed it in git's order would never be drawn
+  const anchors = anchorOf(
+    gitOrder.filter((s) => !heads.has(s)),
+    placed
+  );
+  // a section, then the workers' sections under it, in git's order
+  const withWorkers = (h: S): S[] => [h, ...gitOrder.filter((s) => heads.get(s) === pathKey(h.path))];
+  const after = (anchor: S | null): S[] =>
+    gitOrder.filter((s) => anchors.has(s) && anchors.get(s) === anchor).flatMap(withWorkers);
+  return [...after(null), ...movable.flatMap((s) => [...withWorkers(s), ...after(s)])];
 }
 
 /** The movable sections' paths, in the order they are drawn. */
