@@ -290,6 +290,20 @@ What changes, and nothing else does:
   behind your own turn.
 - **A dead worker** is one switchboard reported as ended without a report.
   Start a fresh session in the same worktree with the verify-then-keep brief.
+- **One worktree per ticket, not a pool of three** (run of 2026-12-12). A
+  finished worker's card stays open until the end of the run, so its
+  worktree is still "in use": starting the next ticket there draws the busy
+  folder reply. Build a new `orch-N` for each ticket; `close_session` removes
+  them all at the end.
+- **A worker reports once, so a worker sent back does not tell you it is
+  done** (same run, twice). After a `send_to_session` that asks for a rebase
+  or a fix, nothing arrives when it finishes, not even the idle notice. Wake
+  on the PR instead: note the head sha before sending, then poll
+  `gh run list --branch <branch>` for a run on a NEW head with a background
+  job, and read the handoff file, which the worker does update.
+- **You cannot read your own mode.** No tool says whether this session is in
+  ask mode or has allow-all; the first `start_session` reply does. If Dan
+  asks before a dispatch, say so.
 
 ## While workers run
 
