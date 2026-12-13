@@ -759,6 +759,104 @@ describe('what switchboard tells the starter itself', () => {
   });
 });
 
+describe('the idle notice across a restart (issue 1864)', () => {
+  /**
+   * The app is quit and reopened: a new StartedSessions over the same saved
+   * cards, and the worker restored as a new live session that is idle (it has
+   * had no turn in this run).
+   */
+  function reopen(w: World): World {
+    w.starts.stop();
+    const fresh = world();
+    for (const [k, v] of w.links) fresh.links.set(k, v);
+    for (const [k, v] of w.titles) fresh.titles.set(k, v);
+    fresh.sessions.set('sb-w1b', session('sb-w1b', 'T-1', 'idle', '/wt/orch-1'));
+    fresh.cards.set('sb-w1b', 'card-w1');
+    fresh.starts.statusChanged('sb-w1b', 'idle');
+    return fresh;
+  }
+  const quiet = (): Promise<void> => new Promise((r) => setTimeout(r, 60));
+
+  it('is said once, kept on the card, and not said again when the app is reopened', async () => {
+    const w = await withWorker();
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].text).toContain('has NOT reported');
+    expect(w.links.get('card-w1')?.toldIdle).toBe(true);
+    expect(w.changes.at(-1)).toMatchObject({ cardId: 'card-w1', startedBy: { toldIdle: true } });
+
+    const again = reopen(w);
+    await quiet();
+    expect(again.submitted).toHaveLength(0);
+    // ...nor on the next launch after that
+    const third = reopen(again);
+    await quiet();
+    expect(third.submitted).toHaveLength(0);
+  });
+
+  it('is said again only after the worker has worked again and gone idle again', async () => {
+    const w = await withWorker();
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].text).toContain('unless it works again first');
+
+    // the starter sends it something; it works, so the mark goes
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'working'));
+    w.starts.statusChanged('sb-w1', 'working');
+    expect(w.links.get('card-w1')?.toldIdle).toBeUndefined();
+
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(2));
+    expect(w.submitted[1].text).toContain('has NOT reported');
+    expect(w.links.get('card-w1')?.toldIdle).toBe(true);
+
+    // and after a restart, that second notice is not repeated either
+    const again = reopen(w);
+    await quiet();
+    expect(again.submitted).toHaveLength(0);
+  });
+
+  it('a notice that never went in is still owed after a restart', async () => {
+    const w = await withWorker();
+    // the starter is on a question: the notice waits for it, and the app quits first
+    w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'needs-input'));
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    await quiet();
+    expect(w.submitted).toHaveLength(0);
+    expect(w.links.get('card-w1')?.toldIdle).toBeUndefined();
+
+    const again = reopen(w);
+    await vi.waitFor(() => expect(again.submitted).toHaveLength(1));
+    expect(again.submitted[0].text).toContain('has NOT reported');
+    expect(again.links.get('card-w1')?.toldIdle).toBe(true);
+  });
+
+  it('a notice that went in only after the worker worked again does not mark the card', async () => {
+    const w = await withWorker();
+    w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'needs-input'));
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    await quiet();
+    // the worker is sent something and works before the starter takes the notice
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'working'));
+    w.starts.statusChanged('sb-w1', 'working');
+    w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'idle'));
+    w.starts.statusChanged('sb-orch', 'idle');
+    expect(w.submitted).toHaveLength(1);
+    expect(w.links.get('card-w1')?.toldIdle).toBeUndefined();
+
+    // its next idle spell is news
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(2));
+    w.starts.stop();
+  });
+});
+
 describe('start_session: the permission mode (issue 1824)', () => {
   const inMode = (mode: AutonomyMode | null, more: Partial<StartedSessionsDeps> = {}): Partial<StartedSessionsDeps> => ({
     modeOf: () => mode,

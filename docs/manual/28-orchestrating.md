@@ -140,7 +140,9 @@ Switchboard also tells the orchestrator, by itself, in three cases:
 
 - a worker's session **ended without reporting**;
 - a worker **finished a turn and then sat idle** for a minute and a half
-  without reporting (once per worker);
+  without reporting. This is said once each time the worker goes quiet after
+  doing some work. Closing and reopening the app does not say it again: a
+  worker that comes back idle has done nothing new since;
 - a worktree **could not be built**, or its setup command failed.
 
 A finished turn on its own is never treated as a report. Only the worker's own

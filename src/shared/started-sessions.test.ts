@@ -35,6 +35,11 @@ describe('startedByOf', () => {
     expect(startedByOf({ ...link, untold: 'x'.repeat(9_000) })?.untold).toHaveLength(4_000);
     expect(startedByOf({ ...link, untold: 7, toldEnded: 'yes' })).toEqual(link);
   });
+
+  it('keeps that a starter was told its worker sat idle (issue 1864)', () => {
+    expect(startedByOf({ ...link, toldIdle: true })).toEqual({ ...link, toldIdle: true });
+    expect(startedByOf({ ...link, toldIdle: 'yes' })).toEqual(link);
+  });
 });
 
 describe('maxStartedOf', () => {
