@@ -3,6 +3,12 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ✅ RELEASED: 0.8.152 (tag `v0.8.152` on `56b89049`, PR #1863, published 2026-12-13 01:39Z). It carries #1666, #1824 and #1821. Nothing is running
+>
+> **Dan (2026-12-12):** *"go ahead and get a release ready, and I'll update"*, to try the orchestration work in a real run. **Released, a normal release** (`prerelease=false`, `releases/latest` answers `v0.8.152`, `switchboard-Setup-0.8.152.exe` 105 MB plus `.sha256`; release workflow green; the release PR's CI green on its first run). Patch bump per policy; the `0.8.153` unreleased section is open and empty. **Nothing in it has been hand-tested.**
+>
+> **Next, his plan:** update, restart, and give the orchestrator session a prompt for a small watched `/orchestrate` run with workers as real sessions: #1860, #1864 and #1618 in parallel, #1865 after #1864 (same file). **Filed for that run from the review of #1821:** #1864 (a restored idle worker costs its orchestrator a turn on every launch) and #1865 (a report kept for an absent orchestrator is lost if the worker's card is closed first). **Usage:** weekly 69% at 2026-12-12 ~23:45Z, resets 2026-12-16 01:00Z; his global guard hook is still blind on the Ultra plan and untouched.
+
 > # ✅ DONE, 2026-12-12, merged, NOT released: #1824 a started session begins in its starter's permission mode (PR #1859, `7c8978ac`) · #1821 a resumed orchestrator is caught up, a busy folder is named, the row menu goes to the starter (PR #1861, `2a97c1de`). Nothing is running
 >
 > **Dan (2026-12-12), asked which orchestration ticket next and how:** *"1824 then 1821"* · a worker starts in **the starter's mode, and the starter can ask for a stricter one, never a looser one** · the starter is told **once per wait**, after two minutes, when a worker is held on the user.
