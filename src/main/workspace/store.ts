@@ -94,7 +94,14 @@ import {
   type IdleNoteSettings,
   type SessionNote,
 } from '../../shared/session-note';
-import { DEFAULT_MAX_STARTED, maxStartedOf, startedByOf, type StartedBy } from '../../shared/started-sessions';
+import {
+  DEFAULT_MAX_STARTED,
+  keptNewsOf,
+  maxStartedOf,
+  startedByOf,
+  type KeptNews,
+  type StartedBy,
+} from '../../shared/started-sessions';
 
 import { sanitizeWorkPlace } from '../sessions/work-folder';
 import {
@@ -298,6 +305,14 @@ export interface PersistedSession {
    * the once-only report survive a restart.
    */
   startedBy?: StartedBy;
+  /**
+   * News about sessions THIS card started whose own cards were closed before
+   * the news went in (issue 1865): a report it was never given, or that one
+   * stopped without reporting. Kept here so it outlives the worker's card and
+   * goes with this one; read by the catch-up when this card's session is next
+   * running, and dropped entry by entry once really given. Absent = none.
+   */
+  keptNews?: KeptNews[];
   /**
    * The conversations this card has with the AIs it is NOT on (E40 item 11,
    * #1294), keyed by provider id — parked by a switch, put back by switching
@@ -1196,7 +1211,10 @@ export class WorkspaceStore {
       // Who started it (#1800): a ragged link is dropped, silently.
       const withStarter =
         withNote.startedBy === undefined ? withNote : dropUndefinedStarter(withNote);
-      const withPlace = sanitizeWorkPlace(withStarter);
+      // ...and what it keeps for the sessions it started (issue 1865): ragged
+      // entries dropped, the list capped, an empty one removed. Silent.
+      const withKept = withStarter.keptNews === undefined ? withStarter : withKeptNews(withStarter);
+      const withPlace = sanitizeWorkPlace(withKept);
       if (!withPlace.groupId || groupIds.has(withPlace.groupId)) return withPlace;
       orphaned.push(withPlace.id);
       return { ...withPlace, groupId: undefined };
@@ -2353,6 +2371,26 @@ export class WorkspaceStore {
     return this.cardStartedBy(cardId);
   }
 
+  /** What this card keeps for the sessions it started (issue 1865); empty for none. */
+  cardKeptNews(cardId: string): KeptNews[] {
+    const k = this.state.sessions.find((s) => s.id === cardId)?.keptNews;
+    return k ? k.map((e) => ({ ...e })) : [];
+  }
+
+  /**
+   * Write the list (capped), or delete it with an empty one. FALSE when the
+   * card is not there: a starter whose card is gone has nobody to keep it for.
+   */
+  setCardKeptNews(cardId: string, list: readonly KeptNews[]): boolean {
+    const s = this.state.sessions.find((x) => x.id === cardId);
+    if (!s) return false;
+    if (list.length === 0 && !s.keptNews) return true;
+    if (list.length > 0) s.keptNews = keptNewsOf(list);
+    else delete s.keptNews;
+    this.saveSoon();
+    return true;
+  }
+
   /** The card's automatic waiting note (#1544 part 4), or undefined. */
   cardWaitingNote(cardId: string): SessionNote | undefined {
     const n = this.state.sessions.find((s) => s.id === cardId)?.waitingNote;
@@ -3465,6 +3503,15 @@ function sanitizeWindow(w: unknown): Repaired<PersistedWindow | null> {
     },
     repaired: [...repaired, ...arrangements.repaired],
   };
+}
+
+/** A card's saved `keptNews` as it reads back (issue 1865); none at all loses the field. */
+function withKeptNews<T extends { keptNews?: KeptNews[] }>(card: T): T {
+  const kept = keptNewsOf(card.keptNews);
+  if (kept.length > 0) return { ...card, keptNews: kept };
+  const rest = { ...card };
+  delete rest.keptNews;
+  return rest;
 }
 
 /** A card whose saved `startedBy` does not read back loses the field (#1800). */

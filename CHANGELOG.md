@@ -173,6 +173,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   not your usual model if you have set one in Claude Code's settings, so a
   level your model takes could be refused. Now it is refused only when no
   model you have takes it; the worker itself says if yours does not.
+- **Closing a worker no longer loses news its orchestrator has not had
+  yet.** If a worker reported while the session that started it was not
+  running, and you closed the worker before that session came back, the
+  report was lost: the orchestrator was never told. The same went for a
+  worker that stopped without reporting. Closing the worker now hands that
+  news to the orchestrator's own session, which is given it once when it is
+  next running. Closing the orchestrator drops what was waiting for it.
 
 ## 0.8.152 — 2026-12-12
 

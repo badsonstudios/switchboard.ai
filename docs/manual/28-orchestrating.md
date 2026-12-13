@@ -258,10 +258,11 @@ Choose **Off** and no session can start another.
   not running and never reported. That message is one turn for the
   orchestrator. Each piece of news is sent once, so reopening Switchboard
   again does not repeat it, and an orchestrator with nothing new is sent
-  nothing. A report waiting to be passed on is kept on the worker's own
-  session: if you close that worker before its orchestrator is running
-  again, the report is not passed on (it is still in the worker's
-  conversation, in History).
+  nothing. Closing a worker before then does not lose its news: its report,
+  or the fact that it stopped without one, is kept with the orchestrator and
+  is in the same message (the worker is marked as closed). Up to 20 closed
+  workers' news is kept for each orchestrator; past that, the oldest goes.
+  Closing the orchestrator itself drops what was waiting for it.
 - **If the project's setup command fails** in a new worktree, the worker is
   not started. The project card shows the failed row with **Start session
   anyway**, **Keep** and **Discard**, as usual. **Start session anyway** starts

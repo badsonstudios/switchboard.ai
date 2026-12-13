@@ -3,7 +3,10 @@ import {
   closeBlockOf,
   closeCardResultOf,
   DEFAULT_MAX_STARTED,
+  MAX_KEPT_NEWS,
   MAX_STARTED_LIMIT,
+  REPORT_SUMMARY_CAP,
+  keptNewsOf,
   maxStartedOf,
   startPrompt,
   startedByOf,
@@ -39,6 +42,24 @@ describe('startedByOf', () => {
   it('keeps that a starter was told its worker sat idle (issue 1864)', () => {
     expect(startedByOf({ ...link, toldIdle: true })).toEqual({ ...link, toldIdle: true });
     expect(startedByOf({ ...link, toldIdle: 'yes' })).toEqual(link);
+  });
+});
+
+describe('keptNewsOf (issue 1865)', () => {
+  it('reads back a report and a stop, and drops ragged entries and unknown outcomes', () => {
+    const report = { cardId: 'w1', name: 'T-1', reported: 'done' as const, untold: 'Merged.' };
+    expect(keptNewsOf([report, { cardId: 'w2', name: 'T-2' }])).toEqual([report, { cardId: 'w2', name: 'T-2' }]);
+    expect(keptNewsOf([null, 'x', [], { cardId: '', name: 'a' }, { cardId: 'w', name: 5 }])).toEqual([]);
+    expect(keptNewsOf([{ cardId: 'w', name: 'n', reported: 'maybe', untold: 3 }])).toEqual([{ cardId: 'w', name: 'n' }]);
+    for (const bad of [undefined, null, 'x', {}]) expect(keptNewsOf(bad)).toEqual([]);
+  });
+
+  it('caps the summary and the list; the newest are kept', () => {
+    expect(keptNewsOf([{ cardId: 'w', name: 'n', untold: 'x'.repeat(9_000) }])[0].untold).toHaveLength(REPORT_SUMMARY_CAP);
+    const many = Array.from({ length: MAX_KEPT_NEWS + 2 }, (_, i) => ({ cardId: `w${i}`, name: '' }));
+    const kept = keptNewsOf(many);
+    expect(kept).toHaveLength(MAX_KEPT_NEWS);
+    expect(kept[0].cardId).toBe('w2');
   });
 });
 

@@ -201,7 +201,9 @@ export interface SessionIpcDeps {
    * Optional for `dispatches`' reason: a wiring without it starts every card
    * as an ordinary session.
    */
-  startedSessions?: Pick<StartedSessions, 'peek' | 'claim' | 'began' | 'statusChanged' | 'ended'>;
+  startedSessions?: Pick<StartedSessions, 'peek' | 'claim' | 'began' | 'statusChanged' | 'ended'> &
+    // a card closing for good (issue 1865): news its starter is owed moves off it first
+    Partial<Pick<StartedSessions, 'cardClosing'>>;
   /** the AI's suggested next prompt per live session (#1635): the composer's
    *  ghost text */
   streamSuggestions?: StreamSuggestions;
@@ -4381,6 +4383,14 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // close a card: kill its live session AND forget it (won't come back)
   broker.handle('sessions:closeCard', (_e, cardId: string) => {
     dropLiveForCard(cardId);
+    // AFTER the teardown (a starter told live that its worker ended is not
+    // owed it again) and BEFORE the record goes: a report or an "it stopped"
+    // its starter never got moves to the starter's card (issue 1865)
+    try {
+      deps.startedSessions?.cardClosing?.(cardId);
+    } catch (err) {
+      log.warn('could not keep a closed card\'s news for its starter', { cardId, error: errorText(err) });
+    }
     deps.persist.remove(cardId);
     // …and what its AI switches kept (#1295): the Feed taken for a pending
     // briefing, and the briefings it was told. Card ids are reused (below).

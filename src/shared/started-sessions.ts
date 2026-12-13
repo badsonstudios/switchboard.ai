@@ -68,6 +68,49 @@ export interface StartedBy {
   toldIdle?: true;
 }
 
+/**
+ * The most news one starter keeps about workers whose cards were closed
+ * (issue 1865). The oldest goes first.
+ */
+export const MAX_KEPT_NEWS = 20;
+
+/**
+ * News its starter had not been given when a worker's card was closed (issue
+ * 1865), kept on the STARTER's card so it outlives the worker's: a report
+ * made while the starter was not running, or that the worker stopped without
+ * reporting. Dropped once it has really gone in, and with the starter's card.
+ */
+export interface KeptNews {
+  /** the closed worker's card id: what a later delivery of the same news matches on */
+  cardId: string;
+  /** the worker's name when its card was closed ('' when it had none) */
+  name: string;
+  /** its outcome, when it reported */
+  reported?: WorkerOutcome;
+  /** the report its starter was never given. Absent: it stopped without reporting. */
+  untold?: string;
+}
+
+/** A value read back from disk as a list of kept news, capped; ragged entries are dropped. */
+export function keptNewsOf(raw: unknown): KeptNews[] {
+  if (!Array.isArray(raw)) return [];
+  const out: KeptNews[] = [];
+  for (const r of raw as unknown[]) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
+    const e = r as Record<string, unknown>;
+    if (typeof e.cardId !== 'string' || e.cardId === '' || e.cardId.length > 200) continue;
+    if (typeof e.name !== 'string') continue;
+    const untold = typeof e.untold === 'string' ? e.untold.slice(0, REPORT_SUMMARY_CAP) : undefined;
+    out.push({
+      cardId: e.cardId,
+      name: e.name.slice(0, START_NAME_MAX * 2),
+      ...(isWorkerOutcome(e.reported) ? { reported: e.reported } : {}),
+      ...(untold !== undefined ? { untold } : {}),
+    });
+  }
+  return out.slice(-MAX_KEPT_NEWS);
+}
+
 /** A card's link, pushed when it is made or changes (`sessions:startedByChanged`). */
 export interface StartedByChange {
   cardId: string;

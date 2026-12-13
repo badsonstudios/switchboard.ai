@@ -3519,6 +3519,8 @@ app
           workspace
             .listSessions()
             .flatMap((s) => (s.startedBy ? [{ cardId: s.id, startedBy: s.startedBy, title: s.identity.title }] : [])),
+        keptNews: (starterCard) => workspace.cardKeptNews(starterCard),
+        setKeptNews: (starterCard, list) => workspace.setCardKeptNews(starterCard, list),
         maxStarted: () => workspace.getMaxStartedSessions(),
       },
       worktrees: async (folder) => {

@@ -22,6 +22,10 @@
 //    recorded on the worker's card so a restart does not say it again, and
 //    said again only after the worker has run again. A turn ending is not a
 //    report and is not announced as one.
+//  * News the starter has not been given (a report made while it was away, a
+//    worker that stopped without reporting) outlives the worker's card (issue
+//    1865): closing the card moves it to the starter's card, and it is dropped
+//    there only once it has really gone in.
 //  * A starter may CLOSE a session it started (#1844), and only that: once it
 //    has reported or ended, never while a question or an approval waits on
 //    the user, never a card the user pinned. Nothing is closed by itself when
@@ -47,6 +51,7 @@ import {
 } from '../../shared/sibling-message';
 import {
   CLOSE_REMOVE_ARG,
+  MAX_KEPT_NEWS,
   REPORT_SUMMARY_CAP,
   START_NAME_MAX,
   START_PROMPT_CAP,
@@ -57,6 +62,7 @@ import {
   startPrompt,
   type CloseCardRequest,
   type CloseCardResult,
+  type KeptNews,
   type StartCardRequest,
   type StartSettings,
   type StartedBy,
@@ -325,6 +331,10 @@ export interface StartedSessionsDeps {
     setCardStartedBy(cardId: string, by: StartedBy | undefined): StartedBy | undefined;
     /** every card that has a link; `title` is the card's name (#1844: a closed-down card has no live one) */
     startedCards(): { cardId: string; startedBy: StartedBy; title?: string }[];
+    /** what a starter's card keeps about workers whose cards were closed (issue 1865) */
+    keptNews(starterCard: string): KeptNews[];
+    /** write it, an empty list removing it; FALSE when the starter's card is gone */
+    setKeptNews(starterCard: string, list: readonly KeptNews[]): boolean;
     maxStarted(): number;
   };
   /** the repository's worktrees as git lists them, or null when it is not a repository */
@@ -1172,7 +1182,9 @@ export class StartedSessions {
       let owed = false;
       const told = this.tell(link.cardId, formatSiblingPrompt(from, body, 'report', markerRef(crypto.randomUUID())), () => {
         given = true;
-        if (owed) this.relink(cardId, (l) => without(l, 'untold'));
+        // ...wherever it is kept by then: the card closed while this waited
+        // moved it to the starter's card (issue 1865)
+        if (owed) this.given(cardId, link.cardId, 'report');
       });
       if (!given) {
         owed = true;
@@ -1487,12 +1499,82 @@ export class StartedSessions {
           'crashed, or the user closed or restarted it), so no report is coming unless the user starts it ' +
           'again. Its earlier output can still be read with get_session_output.]',
         // kept on the card once it has really been said, so a starter that is
-        // resumed later is not told again; one that never got it still is
-        () => this.relink(cardId, (l) => ({ ...l, toldEnded: true }))
+        // resumed later is not told again; one that never got it still is.
+        // (Closed while this waited, the news is on the starter's card.)
+        () => this.given(cardId, link.cardId, 'ended')
       );
     } catch (err) {
       this.deps.log.warn('started-sessions: an exit threw', { sessionId: liveId, error: errorText(err) });
     }
+  }
+
+  /**
+   * A card is about to leave the store for good (issue 1865): the user closed
+   * it, by hand or with "Close finished workers", or its starter asked for it.
+   * Called after its session was torn down (so `ended` has run) and before the
+   * card is removed, while its link can still be read.
+   *
+   * News its starter has not been GIVEN would go with the card: a report kept
+   * because the starter was away (`untold`), or that it stopped without
+   * reporting and the starter never heard (`toldEnded` unset). That news moves
+   * to the starter's own card, where the catch-up reads it. Not "it stopped"
+   * when the starter asked for this close itself: it knows. The idle mark is
+   * not news (issue 1864) and goes with the card.
+   *
+   * A starter's card takes its own kept list with it: nobody is left to tell.
+   */
+  cardClosing(cardId: string): void {
+    try {
+      this.clearIdle(cardId);
+      this.clearHeld(cardId);
+      if (this.deps.store.keptNews(cardId).length > 0) this.deps.store.setKeptNews(cardId, []);
+      const link = this.deps.store.cardStartedBy(cardId);
+      if (!link) return;
+      const askedFor = [...this.closing.values()].some((c) => c.cardId === cardId && c.byCard === link.cardId);
+      const report = link.untold !== undefined;
+      const stopped = !link.reported && !link.toldEnded && !askedFor;
+      if (!report && !stopped) return;
+      const title = this.deps.store.startedCards().find((c) => c.cardId === cardId)?.title ?? '';
+      const entry: KeptNews = {
+        cardId,
+        name: title,
+        ...(link.reported ? { reported: link.reported } : {}),
+        ...(report ? { untold: link.untold } : {}),
+      };
+      const list = this.deps.store.keptNews(link.cardId).filter((e) => e.cardId !== cardId);
+      list.push(entry);
+      const kept = this.deps.store.setKeptNews(link.cardId, list.slice(-MAX_KEPT_NEWS));
+      this.deps.log.info('a closed worker\'s news was kept for its starter', {
+        cardId,
+        starter: link.cardId,
+        report,
+        kept,
+      });
+    } catch (err) {
+      this.deps.log.warn('started-sessions: keeping a closed card\'s news threw', { cardId, error: errorText(err) });
+    }
+  }
+
+  /**
+   * A piece of news about `workerCard` has really gone in to its starter:
+   * take it off the worker's card, and off the starter's kept list if the
+   * worker's card was closed meanwhile (issue 1865). Each is a no-op when
+   * the news is not there.
+   */
+  private given(workerCard: string, starterCard: string, what: 'report' | 'ended'): void {
+    if (what === 'report') this.relink(workerCard, (l) => without(l, 'untold'));
+    else {
+      this.toldEnded.add(workerCard);
+      this.relink(workerCard, (l) => ({ ...l, toldEnded: true }));
+    }
+    this.dropKept(starterCard, [workerCard]);
+  }
+
+  /** Take entries for `workerCards` off a starter's kept list. */
+  private dropKept(starterCard: string, workerCards: readonly string[]): void {
+    const list = this.deps.store.keptNews(starterCard);
+    const left = list.filter((e) => !workerCards.includes(e.cardId));
+    if (left.length !== list.length) this.deps.store.setKeptNews(starterCard, left);
   }
 
   /**
@@ -1645,7 +1727,7 @@ export class StartedSessions {
   private armResume(cardId: string, liveId: string): void {
     if (this.seenReady.has(liveId)) return;
     this.seenReady.add(liveId);
-    if (this.owed(cardId).length === 0) return;
+    if (this.owed(cardId).length === 0 && this.deps.store.keptNews(cardId).length === 0) return;
     this.scheduleResume(cardId, liveId);
   }
 
@@ -1685,26 +1767,40 @@ export class StartedSessions {
     let moreReports = 0;
     const stoppedCards: string[] = [];
     const stoppedNames: string[] = [];
+    /** kept on the starter's card (issue 1865): their own cards are closed */
+    const keptSaid: string[] = [];
+    const addReport = (
+      cardId: string,
+      id: string,
+      title: string | undefined,
+      reported: WorkerOutcome | undefined,
+      untold: string,
+      closed: boolean
+    ): boolean => {
+      if (reports.length >= MAX_CATCHUP_REPORTS) {
+        moreReports++;
+        return false;
+      }
+      const outcome = reported ? reported.toUpperCase() : 'UNKNOWN';
+      // The live report's own framing: begin and end markers nobody can
+      // forge, and "@" made harmless. A summary is the worker's words, and
+      // must not read as switchboard's or pull a file into the prompt.
+      reports.push({
+        cardId,
+        text: formatSiblingPrompt(
+          { id, name: title ? cleanSenderName(title) : 'a session with no name' },
+          `Report from ${named({ title })}, a session you started` +
+            `${closed ? ' (its session has since been closed)' : ''}. Outcome: ${outcome}.\n\n${untold}`,
+          'report',
+          markerRef(crypto.randomUUID())
+        ),
+      });
+      return true;
+    };
     for (const c of this.owed(starterCard)) {
       const workerLive = this.deps.liveIdFor(c.cardId);
       if (c.startedBy.untold !== undefined) {
-        if (reports.length >= MAX_CATCHUP_REPORTS) {
-          moreReports++;
-          continue;
-        }
-        const outcome = c.startedBy.reported ? c.startedBy.reported.toUpperCase() : 'UNKNOWN';
-        // The live report's own framing: begin and end markers nobody can
-        // forge, and "@" made harmless. A summary is the worker's words, and
-        // must not read as switchboard's or pull a file into the prompt.
-        reports.push({
-          cardId: c.cardId,
-          text: formatSiblingPrompt(
-            { id: workerLive ?? c.cardId, name: c.title ? cleanSenderName(c.title) : 'a session with no name' },
-            `Report from ${named(c)}, a session you started. Outcome: ${outcome}.\n\n${c.startedBy.untold}`,
-            'report',
-            markerRef(crypto.randomUUID())
-          ),
-        });
+        addReport(c.cardId, workerLive ?? c.cardId, c.title, c.startedBy.reported, c.startedBy.untold, false);
         continue;
       }
       const s = workerLive ? this.deps.resolve(workerLive) : undefined;
@@ -1713,7 +1809,17 @@ export class StartedSessions {
       stoppedCards.push(c.cardId);
       stoppedNames.push(named(c));
     }
-    if (reports.length === 0 && stoppedCards.length === 0) return;
+    // ...and the news of workers whose cards were closed before it went in
+    for (const k of this.deps.store.keptNews(starterCard)) {
+      if (k.untold !== undefined) {
+        if (addReport(k.cardId, k.cardId, k.name || undefined, k.reported, k.untold, true)) keptSaid.push(k.cardId);
+        continue;
+      }
+      keptSaid.push(k.cardId);
+      stoppedNames.push(`${named({ title: k.name || undefined })} (closed)`);
+    }
+    const stoppedCount = stoppedNames.length;
+    if (reports.length === 0 && stoppedCount === 0) return;
     const parts: string[] = [];
     if (reports.length > 0) {
       parts.push(
@@ -1722,11 +1828,11 @@ export class StartedSessions {
           (moreReports > 0 ? ` ${moreReports} more will follow in a second message.` : '')
       );
     }
-    if (stoppedCards.length > 0) {
+    if (stoppedCount > 0) {
       const shown = stoppedNames.slice(0, MAX_NAMED).join(', ');
       const more = stoppedNames.length > MAX_NAMED ? ` and ${stoppedNames.length - MAX_NAMED} more` : '';
       parts.push(
-        `Not running, and never reported: ${shown}${more}. ${stoppedCards.length === 1 ? 'It was' : 'They were'} ` +
+        `Not running, and never reported: ${shown}${more}. ${stoppedCount === 1 ? 'It was' : 'They were'} ` +
           'stopped (the app was quit, or the user closed or restarted it, or it crashed), so no report is coming ' +
           'unless the user starts it again. list_sessions shows what is open now.'
       );
@@ -1743,11 +1849,13 @@ export class StartedSessions {
         this.toldEnded.add(id);
         this.relink(id, (l) => ({ ...l, toldEnded: true }));
       }
+      this.dropKept(starterCard, keptSaid);
     });
     this.deps.log.info('a resumed starter was caught up', {
       cardId: starterCard,
       reports: reports.length,
-      stopped: stoppedCards.length,
+      stopped: stoppedCount,
+      kept: keptSaid.length,
       told,
     });
     if (told && moreReports > 0) this.scheduleResume(starterCard, liveId);

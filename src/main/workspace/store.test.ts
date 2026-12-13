@@ -37,6 +37,7 @@ import {
 } from '../../shared/dispatch';
 import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 import type { TransportKind } from '../../shared/transport';
+import { MAX_KEPT_NEWS } from '../../shared/started-sessions';
 
 /**
  * vitest's asymmetric matchers are declared `any`. Same matcher, typed
@@ -962,6 +963,58 @@ describe('the automatic waiting note and its switch (#1544 part 4)', () => {
     b.setCardWaitingNote('one', undefined);
     expect(b.cardWaitingNote('one')).toBeUndefined();
     expect(b.cardNote('one')?.text).toBe('mine');
+  });
+});
+
+describe('news a starter card keeps about closed workers (issue 1865)', () => {
+  const entry = { cardId: 'w1', name: 'T-1', reported: 'done' as const, untold: 'Merged.' };
+
+  it('survives a relaunch, and an empty list removes it', () => {
+    const a = makeStore(file);
+    a.load();
+    a.upsertSession(sess('orch'));
+    expect(a.cardKeptNews('orch')).toEqual([]);
+    expect(a.setCardKeptNews('orch', [entry, { cardId: 'w2', name: 'T-2' }])).toBe(true);
+    a.save();
+    const b = makeStore(file);
+    b.load();
+    expect(b.cardKeptNews('orch')).toEqual([entry, { cardId: 'w2', name: 'T-2' }]);
+    // a copy: changing it does not change the store
+    b.cardKeptNews('orch')[0].name = 'x';
+    expect(b.cardKeptNews('orch')[0].name).toBe('T-1');
+    b.setCardKeptNews('orch', []);
+    expect(b.cardKeptNews('orch')).toEqual([]);
+    expect(b.listSessions().find((s) => s.id === 'orch')).not.toHaveProperty('keptNews');
+  });
+
+  it('is nowhere to be kept for a card that is gone, and goes with its card', () => {
+    const st = makeStore(file);
+    st.load();
+    expect(st.setCardKeptNews('nope', [entry])).toBe(false);
+    st.upsertSession(sess('orch'));
+    st.setCardKeptNews('orch', [entry]);
+    st.removeSession('orch');
+    st.upsertSession(sess('orch'));
+    expect(st.cardKeptNews('orch')).toEqual([]);
+  });
+
+  it('is capped, and a ragged saved list is cleaned at load', () => {
+    const st = makeStore(file);
+    st.load();
+    st.upsertSession(sess('orch'));
+    st.setCardKeptNews('orch', Array.from({ length: MAX_KEPT_NEWS + 3 }, (_, i) => ({ cardId: `w${i}`, name: `T-${i}` })));
+    expect(st.cardKeptNews('orch')).toHaveLength(MAX_KEPT_NEWS);
+    expect(st.cardKeptNews('orch')[0].cardId).toBe('w3');
+    st.upsertSession({
+      ...sess('ragged'),
+      keptNews: [null, { cardId: '', name: 'x' }, { cardId: 'w9', name: 7 }, { ...entry, reported: 'maybe' }] as never,
+    });
+    st.upsertSession({ ...sess('empty'), keptNews: 'nonsense' as never });
+    st.save();
+    const b = makeStore(file);
+    b.load();
+    expect(b.cardKeptNews('ragged')).toEqual([{ cardId: 'w1', name: 'T-1', untold: 'Merged.' }]);
+    expect(b.listSessions().find((s) => s.id === 'empty')).not.toHaveProperty('keptNews');
   });
 });
 
