@@ -301,6 +301,12 @@ What changes, and nothing else does:
   on the PR instead: note the head sha before sending, then poll
   `gh run list --branch <branch>` for a run on a NEW head with a background
   job, and read the handoff file, which the worker does update.
+- **No empty worktrees on Dan's screen** (run of 2026-12-13: he took two for
+  dead ones and asked whether it was a bug). Build a ticket's worktree in the
+  same turn its worker starts, never ahead for a held ticket. Make the
+  bookkeeping worktree (`orch-docs`) for each `PROGRESS.md` commit and remove
+  it when that PR has merged; it has no `node_modules`, so this costs
+  seconds.
 - **You cannot read your own mode.** No tool says whether this session is in
   ask mode or has allow-all; the first `start_session` reply does. If Dan
   asks before a dispatch, say so.
