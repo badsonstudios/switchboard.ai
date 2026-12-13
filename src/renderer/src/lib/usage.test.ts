@@ -6,9 +6,32 @@ import {
   costLine,
   sumCostUsd,
   thinkingPart,
+  seedUsageEntry,
   ZERO_USAGE,
   type CliCost,
 } from './usage';
+
+describe('seedUsageEntry (#1880): a pulled figure only fills a gap', () => {
+  const ID = 'switchboard:side-calls';
+  const pulled = { usage: { ...ZERO_USAGE, output: 10 }, estimateUsd: 0.01 };
+
+  it('adds the entry when the window has none for that id', () => {
+    const prev = new Map<string, { usage: typeof ZERO_USAGE; estimateUsd?: number }>([['live-1', { usage: ZERO_USAGE }]]);
+    const next = seedUsageEntry(prev, ID, pulled);
+    expect(next.get(ID)).toBe(pulled);
+    expect(next.get('live-1')).toEqual({ usage: ZERO_USAGE });
+    // a new map, so React sees the change
+    expect(next).not.toBe(prev);
+  });
+
+  it('a push that landed first wins: it is at least as new', () => {
+    const pushed = { usage: { ...ZERO_USAGE, output: 25 }, estimateUsd: 0.03 };
+    const prev = new Map([[ID, pushed]]);
+    const next = seedUsageEntry(prev, ID, pulled);
+    expect(next).toBe(prev);
+    expect(next.get(ID)).toBe(pushed);
+  });
+});
 
 describe('formatTokens', () => {
   it('scales to k / M', () => {

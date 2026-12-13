@@ -591,6 +591,10 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:setRemoteControl': 'sessions.write',
   'sessions:dismissRemoteControlError': 'sessions.write',
   'sessions:remoteControlAll': 'sessions.read',
+  // What the app's own side calls have spent so far (#1880): the pull a
+  // reloaded window makes, beside the `sessions:usage` pushes. A read of a
+  // figure main already shows; it spends nothing.
+  'sessions:sideCallUsage': 'sessions.read',
   // Pure app-side state: which controls the session's AI declared, and its
   // name (E40 item 04, #1287). Nothing is asked of the session itself.
   'sessions:controls': 'sessions.read',

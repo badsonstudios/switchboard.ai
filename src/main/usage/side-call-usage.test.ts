@@ -24,6 +24,15 @@ describe('SideCallUsage', () => {
     expect(r.usage.input).toBe(2);
   });
 
+  it('a reloaded window is handed nothing before the first call, then the running total (#1880)', () => {
+    const u = new SideCallUsage();
+    // no entry at all, rather than a zero one the window would add
+    expect(u.current()).toBeNull();
+    const sent = u.absorb({ input: 40, output: 3, cacheRead: 0, cacheCreate: 0 }, 'claude-haiku-4-5', 0.0002);
+    // the same figure the last push carried, so a reload loses nothing
+    expect(u.current()).toEqual(sent);
+  });
+
   it('the reserved id cannot be a live session id', () => {
     // live ids are uuids; this has a colon and letters past f
     expect(SIDE_CALLS_USAGE_ID).not.toMatch(/^[0-9a-f-]+$/i);

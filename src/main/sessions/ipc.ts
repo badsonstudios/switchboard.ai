@@ -142,7 +142,7 @@ import {
 // a hard import here would have made the one path that spends the owner's
 // subscription the one path no test could reach. The shapes are the
 // provider-neutral ones the `labels` capability declares (#1288).
-import type { OneShotRequest, OneShotResult } from '../extensibility/contributions';
+import type { OneShotRequest, OneShotResult, OneShotUsage } from '../extensibility/contributions';
 import { priceUsage } from '../usage/price';
 import { EventUsageLedger } from '../usage/event-usage';
 import type { UsageReport } from '../../shared/usage-report';
@@ -299,6 +299,13 @@ export interface SessionIpcDeps {
    * not exist.
    */
   labelerFor?: (providerId: string) => ((req: OneShotRequest) => Promise<OneShotResult>) | undefined;
+  /**
+   * What one label run spent, for the status bar's total (#1880). The labeler
+   * is a side call like the automatic idle note (#1618): no transcript, so the
+   * ledger never sees it, and it reports its own tokens instead. `providerId`
+   * is the AI that ran it, which prices it. Optional: absent = not counted.
+   */
+  onSideCallUsage?: (usage: OneShotUsage, providerId: string) => void;
   /**
    * The display name of the AI a provider id runs (#1419) — the SAME function
    * `SessionQueries` gets (#1365), so the labeler's excerpt and a sibling's
@@ -1225,12 +1232,25 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // in-flight latch and the status listener this runs inside is untouched.
     let run: Promise<OneShotResult>;
     try {
-      run = runOneShot({ prompt: buildLabelPrompt(excerpt), cwd: card.identity.folder });
+      // `usage: true` (#1880): the run hands back what it spent, as the idle
+      // note's does (#1618). The label text is the same answer either way.
+      run = runOneShot({ prompt: buildLabelPrompt(excerpt), cwd: card.identity.folder, usage: true });
     } catch (err) {
       run = Promise.resolve({ ok: false, failure: 'spawn-failed', ms: 0, detail: errorText(err) });
     }
     void run
       .then((res) => {
+        // COUNTED FIRST, before any of the reasons below to drop the label: a
+        // run whose label is thrown away (the card moved, the owner typed one,
+        // the card was closed) still spent. A counter that throws costs the
+        // count, never the label.
+        if (res.ok && res.usage && deps.onSideCallUsage) {
+          try {
+            deps.onSideCallUsage(res.usage, providerId);
+          } catch (err) {
+            log.warn('ai label usage could not be counted', { cardId, error: errorText(err) });
+          }
+        }
         // Re-read the card: the whole point of `acceptAiLabel` is that it may
         // have become the user's while we were waiting.
         const fresh = deps.persist.list().find((s) => s.id === cardId);

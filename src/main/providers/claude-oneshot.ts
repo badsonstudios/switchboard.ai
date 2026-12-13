@@ -112,8 +112,12 @@ export const DEFAULT_ONESHOT_TIMEOUT_MS = 45_000;
 
 /**
  * Enough for any label and its preamble, and a bound on a model that will not
- * stop talking. Not a failure: the label comes off the FIRST LINE anyway
- * (`sessions/ai-label.ts`), so a capped buffer still contains the answer.
+ * stop talking. Not a failure for a PLAIN run: the label comes off the FIRST
+ * LINE anyway (`sessions/ai-label.ts`), so a capped buffer still contains the
+ * answer. A run that asked for `usage` (the idle note, and the labeler since
+ * #1880) is one JSON object instead, and a capped one is unreadable: that run
+ * fails as `cli-failed`, writing nothing and counting nothing. A one-line
+ * answer on haiku is nowhere near the cap.
  */
 export const MAX_ONESHOT_OUTPUT = 64 * 1024;
 
@@ -156,7 +160,8 @@ export function runContainedPrompt(
     '--model',
     req.model ?? DEFAULT_ONESHOT_MODEL,
     // #1618: the result as one JSON object, which carries what the run spent.
-    // Only when asked, so the labeler's argv is byte-for-byte what it was.
+    // Only when asked (the idle note, and the labeler since #1880); a run that
+    // does not ask has the argv it always had.
     ...(req.usage ? ['--output-format', 'json'] : []),
     '-p',
   ];

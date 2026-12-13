@@ -44,7 +44,7 @@ import type { SwitchboardApi } from '../../preload';
 import type { HistoryRepairNotice } from '../../shared/history-repair';
 import { EventDto } from './components/EventsPanel';
 import { EventsDrawer } from './components/EventsDrawer';
-import { Usage, CliCost, addUsage, sumCostUsd, ZERO_USAGE } from './lib/usage';
+import { Usage, CliCost, addUsage, sumCostUsd, ZERO_USAGE, seedUsageEntry } from './lib/usage';
 import type { PlanLimitWindow } from '../../shared/usage-report';
 import { loadUiState, uiGet, uiSet } from './lib/ui-state';
 import { initNotePlacement } from './lib/session-notes';
@@ -965,7 +965,8 @@ export function App(): React.JSX.Element {
   }, []);
 
   useEffect(() => {
-    const offUsage = bridge.sessions?.onUsage?.((snap) => {
+    let alive = true;
+    const entryOf = (snap: unknown) => {
       const s = snap as {
         sessionId: string;
         usage: Usage;
@@ -975,15 +976,31 @@ export function App(): React.JSX.Element {
       };
       // `estimateUsd` is the PROVIDER's price, worked out in main (#1288);
       // absent means no price, and `sumCostUsd` counts it rather than guessing.
-      setUsageByLive((prev) =>
-        new Map(prev).set(s.sessionId, {
-          usage: s.usage,
-          estimateUsd: s.estimateUsd,
-          cliCost: s.cliCost,
-          limits: s.limits,
-        })
-      );
+      return {
+        id: s.sessionId,
+        entry: { usage: s.usage, estimateUsd: s.estimateUsd, cliCost: s.cliCost, limits: s.limits },
+      };
+    };
+    const offUsage = bridge.sessions?.onUsage?.((snap) => {
+      const { id, entry } = entryOf(snap);
+      setUsageByLive((prev) => new Map(prev).set(id, entry));
     });
+    // The app's own side calls (#1880): main keeps that tally across a window
+    // reload, but only PUSHES it when another side call runs, so a reloaded
+    // window asks for it once. Fail-open: no answer leaves the total as it
+    // was before this existed, short until the next side call.
+    void bridge.sessions
+      ?.sideCallUsage?.()
+      .then((reply) => {
+        // `answered` first (#650): a refused pull resolves an IpcRefusal
+        // object, which would otherwise read as a report
+        const snap = answered(reply);
+        if (!snap || !alive || typeof snap !== 'object') return;
+        const { id, entry } = entryOf(snap);
+        if (typeof id !== 'string' || !entry.usage) return;
+        setUsageByLive((prev) => seedUsageEntry(prev, id, entry));
+      })
+      .catch(() => {});
     // prune a dead live id so the workspace total doesn't double-count after a
     // resume (the resumed session re-reads the full conversation) or a close
     const offExit = bridge.sessions?.onExited?.((e) => {
@@ -996,6 +1013,7 @@ export function App(): React.JSX.Element {
       });
     });
     return () => {
+      alive = false;
       offUsage?.();
       offExit?.();
     };
