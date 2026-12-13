@@ -3,6 +3,14 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN, RUNNING: started 2026-12-13, a short follow-on to the run below. #1868 in progress, #1875 held for usage
+>
+> **Dan (2026-12-13), after the report of the run below:** *"Yes, I want option A. And do what you recommend here."* The recommendation was: run #1868, then #1875 soon after. **Merge policy:** carried from the run below, his words there: *"Merge on green CI, user-facing included. No release."* **Usage stop line, his words in that run:** *"When we hit 80% usage then stop."* Weekly 75% at dispatch, so the two are run one after the other, not side by side: #1875 starts only if the reading is under 80% when #1868 has landed.
+>
+> **Single writer:** only the orchestrator session writes this file. Workers report through `C:\tmp\switchboard-orchestrator\<issue#>.md` and one `report_to_orchestrator`.
+>
+> **Workers:** #1868 → `orch-1` → `feature/1868-workers-under-starter` (`opus`, `high`; real session, ask mode with allow-all), started. #1875 → `orch-2` → `feature/1875-effort-restored-in-main`, worktree built, NOT started. **#1868 as decided:** shape A (one box per worktree stays; the workers' boxes sit directly under their starter's box) and the starter is not forced to the top, it stays where the user put it. Recorded on the ticket. **Merge queue:** empty.
+
 > # ✅ ORCHESTRATION RUN ENDED 2026-12-13: five tickets merged, NOT released (#1864, #1860, #1618, #1865, #1869). A watched test run with workers as real sessions, on switchboard 0.8.152. Nothing is running
 >
 > **End state.** All five merged on green CI and every issue closed, none other closed with them: #1864 (PR #1870, `85440969`) · #1860 (PR #1874, `54f4c054`) · #1618 (PR #1877, `9342656d`) · #1865 (PR #1879, `a0376b73`) · #1869 (PR #1881, `9803ca05`). **No release** (Dan: none); `0.8.153 — unreleased` holds all five. **Nothing hand-tested;** five dogfood rows, all "not released yet". **Clean-up:** all five worker cards closed with `close_session` and their worktrees removed by it (`orch-3` to `orch-7`); merged branches deleted; `orch-docs` removed. `orch-1` and `orch-2` (the two old suspended workers) were found already gone from disk and from git during the run; the orchestrator did not remove them. **Usage:** weekly 74% at the end (69% at the start), Dan's stop line for the run was 80%.
