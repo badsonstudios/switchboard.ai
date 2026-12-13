@@ -356,7 +356,10 @@ contract differs in three ways, each deliberate:
   asks `locate` for the folder that id is filed under, checks the answer with
   `canResume`, and resumes it from there. The start's log line names every id
   the walk passed over, and each quit logs every card's bound conversation and
-  whether the save landed.
+  whether the save landed. Every change of a card's conversation is logged
+  against the card too (2026-12-13): a crash leaves no quit line, and the card's
+  save is debounced (about 0.5 s), so that line plus the next start's are what
+  tell "never reached the disk" from "not resumed".
 - **One conversation has exactly one card, and the host — not the adapter —
   decides which** *(#539, 2026-08-19)*. `findOrphaned`'s `claimed` set stops the
   repair CREATING a two-cards-one-conversation state; it cannot undo the pairs

@@ -202,6 +202,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   tests in the same file ended a slow-starting stand-in early; the test now
   has its own, includes a deliberately slow starter so it cannot pass by luck,
   and reports whether the app stopped the process if it ever fails again.
+- The log now says when a session's card moves to a new conversation
+  (`card conversation changed`, with the card, the conversation before and
+  after, and why when known, such as a `/clear`). Before, this showed only
+  indirectly, and not at all after a crash, which leaves no quit line. It is
+  the last piece needed to explain a session that comes back on an older
+  conversation after the app went away without quitting (part of issue 1664).
 
 ## 0.8.153 — 2026-12-13
 

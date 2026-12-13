@@ -546,7 +546,23 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // comes back in the pre-clear conversation, one keystroke from being
     // cleared again. The moment a single turn happens the new transcript exists
     // and the chain is never walked past its head.
-    if (existing) deps.persist.upsert({ ...existing, ...recordNativeId(existing, nativeId) });
+    if (!existing) return;
+    deps.persist.upsert({ ...existing, ...recordNativeId(existing, nativeId) });
+    // Said once per CHANGE of the card's conversation (#1664), keyed by the
+    // card. Without it the only trace was the transcript watcher's clear and
+    // mis-bind lines: keyed by the live session, and written only when the
+    // watcher had already bound a file. After a crash there is no `saved at
+    // quit` line, so this is what says the card had moved on; the next start's
+    // `session started for card` says whether that reached the disk.
+    if (existing.nativeSessionId !== nativeId) {
+      log.info('card conversation changed', {
+        cardId,
+        sessionId: liveId,
+        from: existing.nativeSessionId ?? null,
+        to: nativeId,
+        ...(cause ? { cause } : {}),
+      });
+    }
   });
 
   // An engine asked for settings to be KEPT with its conversation (#1317):
