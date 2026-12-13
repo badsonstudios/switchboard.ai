@@ -82,6 +82,131 @@ describe('orderSections', () => {
   });
 });
 
+describe('orderSections: workers under their starter (issue 1868)', () => {
+  // a section and the folder of the section it sits under
+  interface H extends S {
+    head?: string;
+  }
+  const h = (path: string, head?: string): H => ({ path, ...(head ? { placed: true, head } : {}) });
+  const headOf = (x: H): string | undefined => x.head;
+  const W2 = 'C:/wt/worker-2';
+  const W3 = 'C:/wt/worker-3';
+  // git's order puts the orchestrator's worktree LAST, below its own workers
+  const ZORCH = 'C:/wt/zz-orchestrate';
+  const list = (): H[] => [h(MAIN), h(W1, ZORCH), h(W2, ZORCH), h(W3, ZORCH), h(TICKETS), h(ZORCH)];
+
+  it('never reordered: the workers’ sections sit directly under the starter’s, in git’s order', () => {
+    expect(paths(orderSections(list(), undefined, isPlaced, headOf))).toEqual([MAIN, TICKETS, ZORCH, W1, W2, W3]);
+  });
+
+  it('the starter stays where the user put it, and its workers follow it there', () => {
+    expect(paths(orderSections(list(), ['c:/wt/zz-orchestrate', 'c:/repo', 'c:/wt/tickets'], isPlaced, headOf))).toEqual([
+      ZORCH,
+      W1,
+      W2,
+      W3,
+      MAIN,
+      TICKETS,
+    ]);
+    expect(paths(orderSections(list(), ['c:/repo', 'c:/wt/zz-orchestrate', 'c:/wt/tickets'], isPlaced, headOf))).toEqual([
+      MAIN,
+      ZORCH,
+      W1,
+      W2,
+      W3,
+      TICKETS,
+    ]);
+  });
+
+  it('moving the starter (a saved order of movable sections only) carries its workers', () => {
+    const drawn = orderSections(list(), undefined, isPlaced, headOf);
+    const up = stepSection(drawn, isPlaced, ZORCH, 'up')!;
+    const saved = moveSection(drawn, isPlaced, ZORCH, up)!;
+    expect(saved).toEqual(['c:/repo', 'c:/wt/zz-orchestrate', 'c:/wt/tickets']);
+    expect(paths(orderSections(list(), saved, isPlaced, headOf))).toEqual([MAIN, ZORCH, W1, W2, W3, TICKETS]);
+  });
+
+  it('the drop line is never drawn between a starter and its workers', () => {
+    const drawn = orderSections(list(), ['c:/wt/zz-orchestrate', 'c:/repo', 'c:/wt/tickets'], isPlaced, headOf);
+    // "after" the starter is after its last worker, where the drop lands
+    expect(shownSectionSpot(drawn, isPlaced, { path: ZORCH, edge: 'after' })).toEqual({ path: W3, edge: 'after' });
+    const to = dropSection(drawn, isPlaced, TICKETS, { path: ZORCH, edge: 'after' })!;
+    expect(paths(orderSections(list(), moveSection(drawn, isPlaced, TICKETS, to)!, isPlaced, headOf))).toEqual([
+      ZORCH,
+      W1,
+      W2,
+      W3,
+      TICKETS,
+      MAIN,
+    ]);
+    // a worker's section is no target, and moves by no hand
+    expect(dropSection(drawn, isPlaced, MAIN, { path: W2, edge: 'before' })).toBeNull();
+    expect(stepSection(drawn, isPlaced, W1, 'down')).toBeNull();
+  });
+
+  it('workers come straight under the starter, before a placed section that only follows it in git’s order', () => {
+    const odd = 'C:/wt/zz-orchestrate-odd';
+    const l = [h(MAIN), h(W1, ZORCH), h(ZORCH), { path: odd, placed: true } as H];
+    expect(paths(orderSections(l, undefined, isPlaced, headOf))).toEqual([MAIN, ZORCH, W1, odd]);
+  });
+
+  it('a placed section with no head, a head that is not there, or a head that is itself under one stays as issue 1869 placed it', () => {
+    // no head, and a head that is not there: after the movable section before them in git's order
+    const l = [h(MAIN), { path: W1, placed: true } as H, h(W2, 'C:/wt/gone'), h(TICKETS)];
+    expect(paths(orderSections(l, ['c:/wt/tickets', 'c:/repo'], isPlaced, headOf))).toEqual([TICKETS, MAIN, W1, W2]);
+    // W3's head W2 sits under tickets itself: one level only, so W3 falls back
+    // to following the movable section before it in git's order (main)
+    const chain = [h(MAIN), h(W3, W2), h(TICKETS), h(W1, TICKETS), h(W2, TICKETS)];
+    expect(paths(orderSections(chain, ['c:/wt/tickets', 'c:/repo'], isPlaced, headOf))).toEqual([
+      TICKETS,
+      W1,
+      W2,
+      MAIN,
+      W3,
+    ]);
+    // a section named as its own head
+    expect(paths(orderSections([h(MAIN), h(W1, W1)], undefined, isPlaced, headOf))).toEqual([MAIN, W1]);
+  });
+
+  it('a placed section after a worker’s section in git’s order is still drawn (review of issue 1868)', () => {
+    const odd = 'C:/wt/odd';
+    // the orchestrator in the main folder; a mixed-starters section after its worker
+    expect(paths(orderSections([h(MAIN), h(W1, MAIN), { path: odd, placed: true }], undefined, isPlaced, headOf))).toEqual(
+      [MAIN, W1, odd]
+    );
+    // the head is placed itself (its starter is in another project) and comes after its worker
+    expect(paths(orderSections([h(MAIN), h(W3, odd), { path: odd, placed: true }], undefined, isPlaced, headOf))).toEqual(
+      [MAIN, odd, W3]
+    );
+  });
+
+  it('every section is drawn exactly once, whatever the mix', () => {
+    // a small seeded generator, so a failure repeats
+    let seed = 1868;
+    const rand = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    const names = ['C:/a', 'C:/b', 'C:/c', 'C:/d', 'C:/e', 'C:/f', 'C:/g'];
+    for (let run = 0; run < 500; run++) {
+      const list: H[] = names.map((p) => {
+        const kind = rand(3);
+        if (kind === 0) return { path: p };
+        if (kind === 1) return { path: p, placed: true };
+        return { path: p, placed: true, head: names[rand(names.length)] };
+      });
+      const saved = rand(2) === 0 ? undefined : names.filter(() => rand(2) === 0).map((p) => p.toLowerCase());
+      const out = paths(orderSections(list, saved, isPlaced, headOf));
+      expect([...out].sort(), JSON.stringify({ list, saved })).toEqual([...names].sort());
+    }
+  });
+
+  it('a head only counts for a placed section', () => {
+    const l: H[] = [h(MAIN), { path: W1, head: ZORCH }, h(ZORCH)];
+    expect(paths(orderSections(l, undefined, isPlaced, headOf))).toEqual([MAIN, W1, ZORCH]);
+  });
+});
+
 describe('moveSection', () => {
   it('answers the whole order to save, the moved section in its new place', () => {
     expect(moveSection(git(), isPlaced, ORCH, { before: TICKETS })).toEqual([

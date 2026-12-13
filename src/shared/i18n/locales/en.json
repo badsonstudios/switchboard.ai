@@ -495,6 +495,7 @@
     "moveDown": "Move project down",
     "moveWorktreeUp": "Move worktree up",
     "moveWorktreeDown": "Move worktree down",
+    "underHint": "Started by a session in {name}: it sits under that worktree and moves with it",
     "reordered": "{name} is now project {position} of {count}",
     "renameHint": "{name}\nDouble-click to rename",
     "foldWorktrees": "Collapse all worktrees",

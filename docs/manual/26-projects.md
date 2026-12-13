@@ -113,10 +113,25 @@ Good to know:
 - A worktree can't be dragged into another project.
 - **Workers' worktrees are placed for you.** A worktree that holds only
   sessions another session started (an orchestrator's workers) has no Move
-  items and can't be dragged. It stays where it would have been, just after
-  the worktree it follows in git's list. Once the session that started them
-  is closed, or you start a session of your own in it, it becomes an ordinary
-  worktree: it goes to the bottom, and you can move it.
+  items and can't be dragged. It sits **directly under the orchestrator's
+  worktree**, a little indented, with a thin line joining it to the
+  orchestrator's box, so the card reads top-down as "this one runs those".
+  Hover a worker's worktree strip to see whose it is.
+  - The orchestrator's worktree stays wherever you put it. Move it (drag, or
+    **Move worktree up / down**) and its workers' worktrees come along.
+  - A line showing where a dragged worktree will land never falls between an
+    orchestrator and its workers: "below the orchestrator" means below its
+    last worker.
+  - A worker that started workers of its own: those sit under the same
+    orchestrator too, at the same depth. One level of indent is all there is.
+  - Folding the orchestrator's worktree folds only that box; its workers'
+    boxes stay as they were, and each folds on its own.
+  - A worktree holding workers of two different orchestrators, or a worker whose
+    orchestrator is in another project, is not indented. It stays just after
+    the worktree it follows in git's list.
+  - Once the session that started them is closed, or you start a session of
+    your own in a worker's worktree, it becomes an ordinary worktree: no
+    indent, it goes to the bottom, and you can move it.
 - With [the sessions across the top](07-workspace.md#listing-sessions-across-the-top-instead),
   a project is one pill with no worktree boxes inside, so there is nothing to
   drag there. Its sessions are listed in your worktree order.

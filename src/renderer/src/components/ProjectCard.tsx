@@ -32,7 +32,9 @@
 //
 // Issue 1869: the user's own sections move up and down inside the card, by
 // dragging a section's header or with Move worktree up / down on its ⋯ menu.
-// A section the app places (only an open starter's workers in it) does not.
+// A section the app places (only an open starter's workers in it) does not:
+// issue 1868 draws it under its starter's section, indented and joined to it
+// by a line, so moving the starter's section carries it along.
 // Unlike a card move, the CARD owns this drag: a section never leaves its
 // card, so a section in flight from another card is simply not one of ours.
 // What a move means is `shared/worktree-order`'s answer; the card saves the
@@ -709,6 +711,17 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           ];
           const movable = canMoveSections && !fixedSection(s);
           const dropEdge = sectionDropAt && pathKey(sectionDropAt.path) === pathKey(s.path) ? sectionDropAt.edge : null;
+          // issue 1868: a worker's section hangs off its starter's, indented
+          // and joined by a line (tokens.css); the last of them ends the line
+          const under = s.under !== undefined;
+          const underEnd = under && props.sections[i + 1]?.under !== s.under;
+          const head = under ? props.sections.find((x) => pathKey(x.path) === pathKey(s.under ?? '')) : undefined;
+          const headName = head?.info ? head.info.branch ?? leaf(head.path) : undefined;
+          const pathHint = s.info
+            ? headName !== undefined
+              ? `${s.path}\n${t('projects.underHint', { name: headName })}`
+              : s.path
+            : t('projects.unplacedHint');
           return (
             <div
               key={s.bucket}
@@ -716,6 +729,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               data-worktree-kind={!s.info ? 'unplaced' : s.info.primary ? 'primary' : 'linked'}
               data-collapsed={isFolded ? 'true' : undefined}
               data-worktree-placed={s.placed ? 'true' : undefined}
+              data-worktree-under={under ? s.under : undefined}
+              data-worktree-under-end={underEnd ? 'true' : undefined}
               {...(canMoveSections ? sectionDropZone(s) : {})}
               // for the drop line, which sits in the gap between boxes
               style={canMoveSections ? { position: 'relative' } : undefined}
@@ -726,7 +741,10 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                   data-worktree-drop-line={dropEdge}
                   style={{
                     position: 'absolute',
-                    insetInline: 0,
+                    // after a starter's last worker (issue 1868): out to the
+                    // starter's edge, or it reads as "join the workers"
+                    insetInlineStart: under ? -12 : 0,
+                    insetInlineEnd: 0,
                     [dropEdge === 'before' ? 'insetBlockStart' : 'insetBlockEnd']: -4,
                     blockSize: 2,
                     borderRadius: 1,
@@ -760,13 +778,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                     ? openMenuAt(e, t('projects.worktreeMenuLabel', { name }), worktreeItems(s))
                     : undefined
                 }
-                title={
-                  approval.active
-                    ? `${s.info ? s.path : t('projects.unplacedHint')}\n${approvalHint(t, approval)}`
-                    : s.info
-                      ? s.path
-                      : t('projects.unplacedHint')
-                }
+                title={approval.active ? `${pathHint}\n${approvalHint(t, approval)}` : pathHint}
                 style={{ cursor: toggle ? 'pointer' : undefined }}
               >
                 <div data-worktree-line>
