@@ -1932,6 +1932,15 @@ mark[data-feed-match-current] {
   font-size: 10.5px;
   color: var(--muted);
 }
+/* issue 1893: a folded box with sessions is two lines. Line 1 (a
+   [data-worktree-line]) is whose it is; this line 2 is the rest, quieter, on
+   one line so the branch is what shortens, never the buttons */
+[data-worktree-detail-line] {
+  flex-wrap: nowrap;
+  align-items: center;
+  column-gap: 6px;
+  padding-inline-start: 20px;
+}
 [data-worktree-rows] {
   padding: 2px 3px 3px;
 }

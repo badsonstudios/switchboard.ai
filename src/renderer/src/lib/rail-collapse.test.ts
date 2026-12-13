@@ -4,8 +4,11 @@ import {
   canFold,
   foldKeys,
   foldState,
+  foldedIn,
   projectFoldKey,
   pruneWorktreeFolds,
+  sectionFoldKey,
+  workerBoxOpenKey,
   worktreeFoldKey,
 } from './rail-collapse';
 
@@ -83,5 +86,54 @@ describe('pruneWorktreeFolds', () => {
   it('matches folders the way paths compare, whatever slashes and case git printed', () => {
     const folds = new Set(['worktree:p1:c:/wt/fix']);
     expect(pruneWorktreeFolds(folds, [{ id: 'p1', worktrees: [{ path: 'C:\\WT\\Fix' }] }])).toBeNull();
+  });
+});
+
+// Issue 1893: a worker's box starts folded, so its key reads the other way round.
+describe('a worker’s box: the key that means "opened"', () => {
+  const worker = { path: 'C:/wt/orch-1', under: 'C:/r', members: [{ id: 'w2' }, { id: 'w1' }] };
+
+  it('names the folder and the box’s sessions, in either order', () => {
+    expect(workerBoxOpenKey('p1', 'C:\\WT\\Orch-1', ['w2', 'w1'])).toBe('worktree-open:p1:c:/wt/orch-1|w1,w2');
+    expect(sectionFoldKey('p1', worker)).toBe(workerBoxOpenKey('p1', 'C:/wt/orch-1', ['w1', 'w2']));
+  });
+
+  it('is only for a box drawn under its starter with sessions in it; the rest keep the folder key', () => {
+    expect(sectionFoldKey('p1', { ...worker, under: undefined })).toBe(worktreeFoldKey('p1', 'C:/wt/orch-1'));
+    expect(sectionFoldKey('p1', { ...worker, members: [] })).toBe(worktreeFoldKey('p1', 'C:/wt/orch-1'));
+    expect(sectionFoldKey('p1', { path: '', members: [{ id: 'x' }] })).toBe(worktreeFoldKey('p1', ''));
+  });
+
+  it('is folded while it is NOT in the set, and open once it is', () => {
+    const k = sectionFoldKey('p1', worker);
+    expect(foldedIn(k, new Set())).toBe(true);
+    expect(foldedIn(k, new Set([k]))).toBe(false);
+    expect(foldedIn('g1', new Set())).toBe(false);
+    expect(foldedIn('g1', new Set(['g1']))).toBe(true);
+  });
+
+  it('counts the right way round in foldState and canFold', () => {
+    const k = sectionFoldKey('p1', worker);
+    expect(foldState([k, 'a'], new Set())).toBe('mixed');
+    expect(foldState([k, 'a'], new Set(['a']))).toBe('folded');
+    expect(foldState([k, 'a'], new Set([k]))).toBe('open');
+    expect(canFold([k], new Set(), true)).toBe(false);
+    expect(canFold([k], new Set(), false)).toBe(true);
+  });
+
+  it('foldKeys opens it by adding the key and folds it by removing it', () => {
+    const k = sectionFoldKey('p1', worker);
+    expect([...foldKeys(new Set(['a']), [k, 'a'], false)!]).toEqual([k]);
+    expect([...foldKeys(new Set([k]), [k, 'a'], true)!]).toEqual(['a']);
+    expect(foldKeys(new Set(), [k], true)).toBeNull();
+  });
+
+  it('is pruned with its folder, and kept while the folder is listed or git cannot be read', () => {
+    const live = { id: 'p1', worktrees: [{ path: 'C:/r' }, { path: 'C:/wt/orch-1' }] };
+    const kept = workerBoxOpenKey('p1', 'C:/wt/orch-1', ['w1']);
+    const gone = workerBoxOpenKey('p1', 'C:/wt/orch-9', ['w9']);
+    expect([...pruneWorktreeFolds(new Set([kept, gone, 'g1']), [live])!].sort()).toEqual([kept, 'g1'].sort());
+    expect(pruneWorktreeFolds(new Set([gone]), [{ id: 'p1', worktrees: null }])).toBeNull();
+    expect(pruneWorktreeFolds(new Set([gone]), [{ id: 'p2', worktrees: [] }])).toBeNull();
   });
 });

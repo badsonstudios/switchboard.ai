@@ -357,6 +357,12 @@ test.describe('sessions started by sessions (#1800)', () => {
       .locator('[data-project-worktree]')
       .filter({ has: w.locator('[data-worktree-branch]', { hasText: 'feat/t-13' }) });
     await expect(section).toBeVisible({ timeout: 30_000 });
+    // issue 1893: the worker's box, under the chief's, arrives folded with
+    // the worker's name on its first line; one click opens it
+    await expect(section.locator('[data-worktree-session-name]')).toHaveText('T-13', { timeout: 30_000 });
+    await expect(section).toHaveAttribute('data-collapsed', 'true');
+    await section.locator('[data-worktree-toggle]').click();
+    await expect(section).not.toHaveAttribute('data-collapsed', 'true');
     const workerRow = row(w, 'T-13');
     await expect(workerRow).toBeVisible({ timeout: 30_000 });
     await cardOf('T-13');
@@ -501,6 +507,9 @@ test.describe('sessions started by sessions (#1800)', () => {
       expect(asked.ok, asked.reason).toBe(true);
       folders[name] = String(asked.value?.folder);
       await expect(section(branch)).toBeVisible({ timeout: 30_000 });
+      // a worker's box arrives folded (issue 1893): open it to see the row
+      await expect(section(branch).locator('[data-worktree-session-name]')).toHaveText(name, { timeout: 30_000 });
+      await section(branch).locator('[data-worktree-toggle]').click();
       await expect(row(w, name)).toBeVisible({ timeout: 30_000 });
     }
     const one = await cardOf('T-21');

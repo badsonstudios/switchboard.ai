@@ -52,6 +52,13 @@ stays where you put it, and if you move it, its workers' boxes move with it.
 When you close the orchestrator, they become ordinary worktree boxes again.
 See [Putting worktrees in order inside a project](26-projects.md#putting-worktrees-in-order-inside-a-project).
 
+Each worker's box **arrives folded**, as two lines: the worker's name on top
+with its state at the right (*working*, *question*, *waiting for you*…), and
+its branch, changes and tags underneath. A worker that needs you is lit in that
+state's colour even while folded, so you don't have to open it to see it. Click
+a box to open it and see the worker's session; a box you opened stays open,
+also after a restart.
+
 If the orchestrator runs in the project's main folder, the workers' boxes hang
 under the main folder's box. An orchestrator in another project leaves its
 workers' boxes where they would be anyway.
