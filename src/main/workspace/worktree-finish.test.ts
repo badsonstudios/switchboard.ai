@@ -126,9 +126,14 @@ describe('WorktreeFinisher', { timeout: 60_000 }, () => {
     expect(s).toMatchObject({ base: 'origin/main', ahead: 1, behind: 1, added: 3, removed: 1 });
     // when it was last worked in, for an empty box's "last used" (issue 1884),
     // the main checkout too: its `.git` is a folder, and a commit moves it
-    for (const where of [wt, repo]) {
-      const touched = stats?.worktrees.find((x) => pathKey(x.path) === pathKey(where))?.lastTouched;
-      expect(typeof touched).toBe('number');
+    // git's own spelling of the main checkout: on a runner whose temp folder
+    // is an 8.3 short name (RUNNER~1), `repo` as made is not what git lists
+    for (const where of [wt, gitPath(repo)]) {
+      const row = stats?.worktrees.find((x) => pathKey(x.path) === pathKey(where));
+      const listed = (stats?.worktrees ?? []).map((x) => x.path).join(' | ');
+      expect(row, `no stats row for ${where}; listed: ${listed}`).toBeDefined();
+      const touched = row?.lastTouched;
+      expect(typeof touched, `lastTouched for ${where}`).toBe('number');
       expect(Math.abs((touched ?? 0) - Date.now())).toBeLessThan(10 * 60_000);
     }
   });
