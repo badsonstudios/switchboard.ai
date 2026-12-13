@@ -15,7 +15,12 @@
 // total, which is the truth.
 //
 // Not persisted, like every other figure in that total: a relaunch starts the
-// count again.
+// count again. A window RELOAD is not a relaunch (#1880): main still holds the
+// tally, and the new window asks for it (`current()`, over
+// `sessions:sideCallUsage`) rather than waiting for the next side call.
+//
+// Two side calls feed it: the automatic idle note (#1618) and the AI task
+// label (#758, counted since #1880).
 import type { UsageReport, UsageTokens } from '../../shared/usage-report';
 
 /** The reserved id. Not a live session id shape, so it cannot collide with one. */
@@ -26,9 +31,11 @@ export class SideCallUsage {
   private usd = 0;
   private unpriced = false;
   private model: string | undefined;
+  private calls = 0;
 
   /** Add one call; answers the report to send. `estimateUsd` undefined = no price. */
   absorb(tokens: UsageTokens, model: string | undefined, estimateUsd: number | undefined): UsageReport {
+    this.calls += 1;
     this.tokens.input += tokens.input;
     this.tokens.output += tokens.output;
     this.tokens.cacheRead += tokens.cacheRead;
@@ -38,6 +45,15 @@ export class SideCallUsage {
     else this.usd += estimateUsd;
     if (model) this.model = model;
     return this.report();
+  }
+
+  /**
+   * What a freshly loaded window is handed (#1880): the report, or `null` when
+   * no side call has been counted yet, so the window adds no entry at all
+   * rather than a zero one.
+   */
+  current(): UsageReport | null {
+    return this.calls === 0 ? null : this.report();
   }
 
   report(): UsageReport {

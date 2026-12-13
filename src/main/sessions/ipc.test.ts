@@ -12,7 +12,7 @@ import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 import { registerSessionIpc, SessionIpcDeps } from './ipc';
 import { MAX_PROMPT_CHARS } from '../../shared/prompt-attachments';
 import { MAX_GONE_CHECKS, MAX_HISTORY_ROWS } from '../../shared/session-history';
-import { ProviderCapabilities } from '../extensibility/contributions';
+import { ProviderCapabilities, type OneShotUsage } from '../extensibility/contributions';
 import { PersistedSession } from '../workspace/store';
 import { SessionIdentity } from './session-manager';
 import type { FeedDerivation } from '../transcripts/watcher';
@@ -104,7 +104,12 @@ function harness(
     /** make `submitPrompt` refuse, the way a PTY session or a dead handle does */
     submitAccepts?: boolean;
     /** what the injected one-shot answers; absent = a plain successful label */
-    oneShotResult?: { ok: true; text: string } | { ok: false; failure: string };
+    oneShotResult?: { ok: true; text: string; usage?: OneShotUsage } | { ok: false; failure: string };
+    /**
+     * Wire `onSideCallUsage` (#1880). Absent = not wired; `'throw'` plays a
+     * counter that breaks. Either way every count is in `sideCallUsage`.
+     */
+    sideCallUsage?: 'record' | 'throw';
     /**
      * Which providers offer a labeler (#1288). Absent = every one does, which
      * is how this harness behaved before labels were per provider. A function
@@ -383,7 +388,9 @@ function harness(
    */
   const statusListeners: Array<(c: { sessionId: string; to: string }) => void> = [];
   /** every contained one-shot the label path asked for, in order (#758) */
-  const oneShotCalls: Array<{ prompt: string; cwd: string }> = [];
+  const oneShotCalls: Array<{ prompt: string; cwd: string; usage?: boolean }> = [];
+  /** what the label path handed over to be counted (#1880), with its AI */
+  const sideCallUsage: Array<{ usage: OneShotUsage; providerId: string }> = [];
   /** which provider each label run asked for a labeler (#1288) */
   const labelersAskedFor: string[] = [];
   /** the IPC layer's `manager.onEngineEvent` subscribers (#1288's event usage) */
@@ -691,13 +698,21 @@ function harness(
     labelerFor: (providerId: string) => {
       labelersAskedFor.push(providerId);
       if (opts.labelerFor && !opts.labelerFor(providerId)) return undefined;
-      return (req: { prompt: string; cwd: string }) => {
+      return (req: { prompt: string; cwd: string; usage?: boolean }) => {
         if (opts.oneShotThrows) throw new Error('labeler exploded');
-        oneShotCalls.push({ prompt: req.prompt, cwd: req.cwd });
+        oneShotCalls.push({ prompt: req.prompt, cwd: req.cwd, ...(req.usage !== undefined ? { usage: req.usage } : {}) });
         const answer = opts.oneShotResult ?? { ok: true as const, text: 'Wire up the parser\n' };
         return Promise.resolve(answer);
       };
     },
+    ...(opts.sideCallUsage
+      ? {
+          onSideCallUsage: (usage: OneShotUsage, providerId: string) => {
+            sideCallUsage.push({ usage, providerId });
+            if (opts.sideCallUsage === 'throw') throw new Error('counter exploded');
+          },
+        }
+      : {}),
     // §5.5 Level 3 (P2-E11-12). OFF in the harness by default, matching the
     // shipped default — a fixture that defaulted it ON would let every fork
     // refusal test pass for the wrong reason, and would quietly stop covering
@@ -831,6 +846,7 @@ function harness(
     },
     /** what the injected one-shot was asked to run, in order (#758) */
     oneShotCalls,
+    sideCallUsage,
     labelersAskedFor,
     /** Play the session manager: an engine event from a live session (#1288). */
     fireEngineEvent: (sessionId: string, ev: EngineEvent) => {
@@ -5766,6 +5782,82 @@ describe('AI task labels — the cadence (#758, §5.11)', () => {
     await vi.waitFor(() => expect(stored(h).taskLabel).toBe('Wire up the parser'));
     expect(stored(h).labelSource).toBe('auto');
     expect(labels(h)).toEqual([{ cardId: 'card-1', label: 'Wire up the parser' }]);
+  });
+
+  describe('what a label run spends is counted (#1880)', () => {
+    const spent: OneShotUsage = {
+      tokens: { input: 812, output: 9, cacheRead: 0, cacheCreate: 4 },
+      model: 'claude-haiku-4-5-20251001',
+    };
+
+    it('asks the run for its usage, and hands it over with the AI that ran it', async () => {
+      const h = streamSession({
+        aiLabels: true,
+        sideCallUsage: 'record',
+        oneShotResult: { ok: true, text: 'Wire up the parser', usage: spent },
+      });
+      h.fireStatus('live-1', 'done');
+      expect(h.oneShotCalls[0].usage).toBe(true);
+      await vi.waitFor(() => expect(stored(h).taskLabel).toBe('Wire up the parser'));
+      expect(h.sideCallUsage).toEqual([{ usage: spent, providerId: 'generic' }]);
+    });
+
+    it('a run whose label is thrown away still spent, so it is still counted', async () => {
+      const h = streamSession({
+        aiLabels: true,
+        sideCallUsage: 'record',
+        oneShotResult: { ok: true, text: 'Wire up the parser', usage: spent },
+      });
+      h.fireStatus('live-1', 'done');
+      // the owner types a label while the run is out: theirs wins
+      h.call('sessions:setTaskLabel', 'card-1', 'mine');
+      await settle();
+      expect(stored(h).taskLabel).toBe('mine');
+      expect(h.sideCallUsage).toEqual([{ usage: spent, providerId: 'generic' }]);
+    });
+
+    it('…and so is one whose card was closed while it was out', async () => {
+      const h = streamSession({
+        aiLabels: true,
+        sideCallUsage: 'record',
+        oneShotResult: { ok: true, text: 'Wire up the parser', usage: spent },
+      });
+      h.fireStatus('live-1', 'done');
+      await h.call('sessions:closeCard', 'card-1');
+      await settle();
+      expect(h.cards.find((c) => c.id === 'card-1')).toBeUndefined();
+      expect(h.sideCallUsage).toEqual([{ usage: spent, providerId: 'generic' }]);
+    });
+
+    it('a failed run, or one that said nothing about usage, counts nothing', async () => {
+      const failed = streamSession({
+        aiLabels: true,
+        sideCallUsage: 'record',
+        oneShotResult: { ok: false, failure: 'cli-failed' },
+      });
+      failed.fireStatus('live-1', 'done');
+      await settle();
+      expect(failed.sideCallUsage).toEqual([]);
+
+      const silent = streamSession({ aiLabels: true, sideCallUsage: 'record' });
+      silent.fireStatus('live-1', 'done');
+      await vi.waitFor(() => expect(stored(silent).taskLabel).toBe('Wire up the parser'));
+      expect(silent.sideCallUsage).toEqual([]);
+    });
+
+    it('a counter that throws costs the count, never the label', async () => {
+      const h = streamSession({
+        aiLabels: true,
+        sideCallUsage: 'throw',
+        oneShotResult: { ok: true, text: 'Wire up the parser', usage: spent },
+      });
+      h.fireStatus('live-1', 'done');
+      await vi.waitFor(() => expect(stored(h).taskLabel).toBe('Wire up the parser'));
+      expect(h.warn).toHaveBeenCalledWith(
+        'ai label usage could not be counted',
+        expect.objectContaining({ cardId: 'card-1' })
+      );
+    });
   });
 
   describe('per AI (#1288): the card’s own AI names it, or nothing does', () => {

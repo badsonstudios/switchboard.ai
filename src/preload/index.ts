@@ -755,6 +755,12 @@ const api = {
       ipcRenderer.on('sessions:usage', h);
       return () => ipcRenderer.removeListener('sessions:usage', h);
     },
+    /**
+     * What the app's own side calls have spent so far (#1880), in the shape a
+     * `sessions:usage` push carries; `null` before the first one. Asked once
+     * when the window loads, so a reload does not drop them from the total.
+     */
+    sideCallUsage: (): Promise<unknown> => ipcRenderer.invoke('sessions:sideCallUsage'),
     onPermissionRequest: (cb: (r: PermissionRequestDto) => void): (() => void) => {
       const h = (_e: unknown, r: PermissionRequestDto) => cb(r);
       ipcRenderer.on('sessions:permissionRequest', h);
