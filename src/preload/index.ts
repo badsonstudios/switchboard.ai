@@ -668,10 +668,12 @@ const api = {
      * Main set a session's effort itself (#1809): a session another session
      * started, put on the level its starter asked for. The effort chip reads
      * the level when its card appears, which can be before this; it asks again
-     * on hearing it. Carries no level: the chip's own read is the one answer.
+     * on hearing it. The chip's own read is the one answer for what is in
+     * force; `cardId` and `level` come only when the session confirmed the
+     * level, for the card to keep it like a hand-picked one (issue 1860).
      */
-    onEffortSet: (cb: (e: { sessionId: string }) => void): (() => void) => {
-      const h = (_e: unknown, m: { sessionId: string }) => cb(m);
+    onEffortSet: (cb: (e: { sessionId: string; cardId?: string; level?: string }) => void): (() => void) => {
+      const h = (_e: unknown, m: { sessionId: string; cardId?: string; level?: string }) => cb(m);
       ipcRenderer.on('sessions:effortSet', h);
       return () => ipcRenderer.removeListener('sessions:effortSet', h);
     },

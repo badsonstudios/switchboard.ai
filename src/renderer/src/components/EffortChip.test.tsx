@@ -10,7 +10,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
-import { EFFORT_RETRY_MS, EffortChip, effortKey, resetEffortRestores } from './EffortChip';
+import { EFFORT_RETRY_MS, EffortChip, effortKey, rememberEffortSet, resetEffortRestores } from './EffortChip';
 import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
 import type { ControlVerdict } from '../../../shared/control';
 
@@ -316,6 +316,40 @@ describe('putting a remembered level back when the card’s session starts again
     setAnswer = { ok: false, reason: 'refused', message: 'no' };
     await mount();
     expect(chip()!.value).toBe('medium');
+  });
+});
+
+describe('a level main set on a started session (issue 1860)', () => {
+  it('is kept for the card when main says it took, under the same key as a hand-picked one', () => {
+    expect(rememberEffortSet({ sessionId: 'live-1', cardId: 'card-1', level: 'xhigh' })).toBe(true);
+    expect(uiGet(effortKey('card-1'), '')).toBe('xhigh');
+  });
+
+  it('a bare "read again" cue, or anything malformed, keeps nothing', () => {
+    uiSet(effortKey('card-1'), 'low');
+    for (const e of [
+      { sessionId: 'live-1' },
+      { sessionId: 'live-1', cardId: 'card-1' },
+      { sessionId: 'live-1', level: 'high' },
+      { sessionId: 'live-1', cardId: 'card-1', level: '' },
+      { sessionId: 'live-1', cardId: 7, level: 'high' },
+      { sessionId: 'live-1', cardId: 'card-1', level: ['high'] },
+      null,
+      'card-1',
+    ]) {
+      expect(rememberEffortSet(e)).toBe(false);
+    }
+    expect(uiGet(effortKey('card-1'), '')).toBe('low');
+  });
+
+  it('a worker restarted after it was started on a level comes back on that level, its tab never opened', async () => {
+    // main put the first process on `xhigh`; no chip was mounted to hear it
+    rememberEffortSet({ sessionId: 'live-1', cardId: 'card-1', level: 'xhigh' });
+    // the worker is restarted: the new process comes up on the usual level
+    applied = 'medium';
+    await mount({ liveId: 'live-2' });
+    expect(calls).toContainEqual(['setEffort', 'live-2', 'xhigh']);
+    expect(chip()!.value).toBe('xhigh');
   });
 });
 

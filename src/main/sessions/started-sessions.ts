@@ -145,8 +145,12 @@ export interface StartSettingsControls {
   setEffort(liveId: string, level: string): Promise<{ ok: true } | { ok: false; reason: string; message: string }>;
   /** the model took: the card's model chip should say so */
   modelSet(liveId: string, model: string): void;
-  /** an effort set was attempted: the card's effort chip should read again */
-  effortTried(liveId: string): void;
+  /**
+   * An effort set was attempted: the card's effort chip should read again.
+   * `took` is the level when the session confirmed it (issue 1860): the card
+   * keeps it, as it keeps a level picked by hand, so a restart puts it back.
+   */
+  effortTried(liveId: string, took?: string): void;
 }
 
 /** A CLI's reason, safe to put in front of another session: one line, capped. */
@@ -196,15 +200,18 @@ export async function applyStartSettings(
     }
   }
   if (want.effort) {
+    let took = false;
     try {
       const v = await controls.setEffort(liveId, want.effort);
-      if (!v.ok) problems.push(failed(`the effort ${want.effort}`, v));
+      if (v.ok) took = true;
+      else problems.push(failed(`the effort ${want.effort}`, v));
     } catch (err) {
       problems.push(failed(`the effort ${want.effort}`, { reason: 'failed', message: errorText(err) }));
     }
     // even after a failure: a level that lands late would leave the chip stale
     try {
-      controls.effortTried(liveId);
+      if (took) controls.effortTried(liveId, want.effort);
+      else controls.effortTried(liveId);
     } catch {
       // the chip is decoration
     }
@@ -876,11 +883,17 @@ export class StartedSessions {
    * nothing; `claude-effort.ts`.)
    *
    * The caller's list stands in for the new session's: a started session runs
-   * on the same install. The check for an effort given alone reads the list's
-   * `default` entry, which is not the user's default when they have pinned a
-   * model in Claude Code's settings. Where either guess is wrong, the session
-   * itself has the last word when it starts (`applyStartSettings`), and the
-   * starter is told.
+   * on the same install. Where that guess is wrong, the session itself has the
+   * last word when it starts (`applyStartSettings`), and the starter is told.
+   *
+   * AN EFFORT GIVEN ALONE IS NOT CHECKED AGAINST ANY ONE MODEL (issue 1860).
+   * It is for the user's default model, and the list cannot say which that is:
+   * its `default` entry is not it when the user has pinned a model in Claude
+   * Code's settings, and a refusal made on that guess is one nobody catches.
+   * So the level only has to be one SOME offered model takes, which still
+   * stops a misspelling before a worktree is built for it; whether the real
+   * default takes it is the session's to answer, and a level it lacks is
+   * reported as not taken.
    */
   private async settingsFor(
     callerId: string,
@@ -917,22 +930,24 @@ export class StartedSessions {
       }
     }
     if (!askedEffort) return { ok: true, value: entry ? { model: entry.value } : undefined };
-    // no model asked for: the level is for the default one
-    const on = entry ?? offers.find((o) => o.value === 'default') ?? offers[0];
-    const onName = entry ? `the model ${entry.value}` : 'the default model';
-    if (on.efforts.length === 0) {
+    // no model asked for: every level any offered model takes (issue 1860)
+    const efforts = entry ? entry.efforts : [...new Set(offers.flatMap((o) => o.efforts))];
+    const onName = entry ? `the model ${entry.value}` : 'any model this install offers';
+    if (efforts.length === 0) {
       return {
         ok: false,
-        reason: `${onName} has no effort levels, so an effort cannot be chosen for it. Leave "effort" out`,
+        reason: entry
+          ? `${onName} has no effort levels, so an effort cannot be chosen for it. Leave "effort" out`
+          : 'no model this install offers has effort levels, so an effort cannot be chosen. Leave "effort" out',
       };
     }
-    const level = on.efforts.find((l) => same(l, askedEffort));
+    const level = efforts.find((l) => same(l, askedEffort));
     if (!level) {
       return {
         ok: false,
         reason:
-          `"${cleanSenderName(askedEffort)}" is not an effort level ${onName} takes. The ones it takes: ` +
-          `${on.efforts.join(', ')}`,
+          `"${cleanSenderName(askedEffort)}" is not an effort level ${onName} takes. ` +
+          `${entry ? 'The ones it takes' : 'The ones its models take'}: ${efforts.join(', ')}`,
       };
     }
     return { ok: true, value: { ...(entry ? { model: entry.value } : {}), effort: level } };

@@ -1738,8 +1738,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     setModel: (liveId, model) => manager.setModel(liveId, model),
     setEffort: (liveId, level) => manager.setEffort(liveId, level),
     modelSet: (liveId, model) => streamModel?.noteSet(liveId, model),
-    // the card's effort chip may already have read the old level
-    effortTried: (liveId) => send('sessions:effortSet', { sessionId: liveId }),
+    // the card's effort chip may already have read the old level; a level that
+    // took goes with its card, which keeps it like a hand-picked one (issue 1860)
+    effortTried: (liveId, took) => {
+      const cardId = took ? cardOfLive.get(liveId) : undefined;
+      send('sessions:effortSet', { sessionId: liveId, ...(cardId && took ? { cardId, level: took } : {}) });
+    },
   };
   broker.handle('sessions:listModels', (_e, sessionId: string) => {
     if (typeof sessionId !== 'string') {

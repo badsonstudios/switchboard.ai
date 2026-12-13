@@ -33,6 +33,25 @@ import { uiGet, uiSet } from '../lib/ui-state';
 export const effortKey = (cardId: string): string => `effort.${cardId}`;
 
 /**
+ * Keep a level main set on a card's session and the session confirmed
+ * (issue 1860: a session started by another session, on the effort its
+ * starter asked for), exactly as a level picked on the chip is kept, so the
+ * chip puts it back when that card's session starts again.
+ *
+ * Called by the app, not by a chip: the started session's tab is usually not
+ * open, and an unmounted chip hears nothing. Anything else in the event —
+ * no card, no level, not strings — is the "read again" cue alone, and keeps
+ * nothing. Answers whether it kept a level.
+ */
+export function rememberEffortSet(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false;
+  const { cardId, level } = e as { cardId?: unknown; level?: unknown };
+  if (typeof cardId !== 'string' || !cardId || typeof level !== 'string' || !level) return false;
+  uiSet(effortKey(cardId), level);
+  return true;
+}
+
+/**
  * The live sessions a remembered level has already been put back on.
  *
  * MODULE-LEVEL, not a ref (found in review). The card's panel unmounts on
