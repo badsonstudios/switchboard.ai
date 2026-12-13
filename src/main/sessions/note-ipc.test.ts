@@ -526,3 +526,49 @@ describe('waitingNoteClearer: what takes the waiting note down (#1544 part 4, #1
     );
   });
 });
+
+describe('the idle note setting channels (#1618)', () => {
+  function idleRig(withIdle = true) {
+    let held = { on: true, minutes: 60 };
+    const handlers = new Map<string, Handler>();
+    const log: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, child: () => log };
+    registerNoteIpc({
+      broker: { handle: (c: string, fn: Handler) => handlers.set(c, fn) } as unknown as IpcBroker,
+      log,
+      store: { cardNote: () => undefined, setCardNote: () => undefined },
+      knownCard: () => true,
+      push: () => {},
+      ...(withIdle
+        ? {
+            idle: {
+              get: () => ({ ...held }),
+              set: (next: Partial<typeof held>) => {
+                held = { ...held, ...next };
+                return { ...held };
+              },
+            },
+          }
+        : {}),
+    });
+    return (ch: string, ...args: unknown[]): unknown => handlers.get(ch)!(null, ...args);
+  }
+
+  it('reads and writes what main holds, clamped', () => {
+    const call = idleRig();
+    expect(call('settings:getIdleNotes')).toEqual({ on: true, minutes: 60 });
+    expect(call('settings:setIdleNotes', { minutes: 2 })).toEqual({ on: true, minutes: 5 });
+    expect(call('settings:setIdleNotes', { on: false })).toEqual({ on: false, minutes: 5 });
+  });
+
+  it('refuses anything that is not an object, answering what is held', () => {
+    const call = idleRig();
+    expect(call('settings:setIdleNotes', false)).toEqual({ on: true, minutes: 60 });
+    expect(call('settings:setIdleNotes', 'off')).toEqual({ on: true, minutes: 60 });
+  });
+
+  it('a wiring without it answers the defaults', () => {
+    const call = idleRig(false);
+    expect(call('settings:getIdleNotes')).toEqual({ on: true, minutes: 60 });
+    expect(call('settings:setIdleNotes', { on: false })).toEqual({ on: true, minutes: 60 });
+  });
+});

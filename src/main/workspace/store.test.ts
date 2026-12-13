@@ -3921,3 +3921,46 @@ describe('Remote Control for every session (#1847)', () => {
     expect(odd.listSessions().map((s) => s.id)).toEqual(['one']);
   });
 });
+
+describe('the idle note setting and its spent stretch (#1618)', () => {
+  it('is on at 60 minutes on a fresh workspace, and a change survives a relaunch', () => {
+    const a = makeStore(file);
+    a.load();
+    expect(a.getIdleNotes()).toEqual({ on: true, minutes: 60 });
+    expect(a.setIdleNotes({ minutes: 90 })).toEqual({ on: true, minutes: 90 });
+    expect(a.setIdleNotes({ on: false })).toEqual({ on: false, minutes: 90 });
+    a.save();
+    const b = makeStore(file);
+    b.load();
+    expect(b.getIdleNotes()).toEqual({ on: false, minutes: 90 });
+  });
+
+  it('clamps the minutes into range', () => {
+    const a = makeStore(file);
+    a.load();
+    expect(a.setIdleNotes({ minutes: 1 }).minutes).toBe(5);
+    expect(a.setIdleNotes({ minutes: 99_999 }).minutes).toBe(1440);
+  });
+
+  it('the spent stretch is per card and survives a relaunch, with the auto marker on the note', () => {
+    const a = makeStore(file);
+    a.load();
+    a.upsertSession(sess('one'));
+    expect(a.cardIdleNoteStretch('one')).toBeUndefined();
+    a.setCardIdleNoteStretch('one', 1_765_530_000_000);
+    a.setCardNote('one', { text: 'Left off on tests', by: 'ai', at: '2026-12-12T10:00:00.000Z', auto: { idleMinutes: 60 } });
+    a.save();
+    const b = makeStore(file);
+    b.load();
+    expect(b.cardIdleNoteStretch('one')).toBe(1_765_530_000_000);
+    expect(b.cardNote('one')).toEqual({
+      text: 'Left off on tests',
+      by: 'ai',
+      at: '2026-12-12T10:00:00.000Z',
+      auto: { idleMinutes: 60 },
+    });
+    // an unknown card has none, and a write to it is a no-op
+    b.setCardIdleNoteStretch('ghost', 5);
+    expect(b.cardIdleNoteStretch('ghost')).toBeUndefined();
+  });
+});

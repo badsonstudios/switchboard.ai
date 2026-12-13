@@ -389,6 +389,15 @@ export function provisionalLabel(text: string): string | null {
  * that renders it.
  */
 export function cleanAiLabel(raw: string | undefined): string | null {
+  return cleanAiLine(raw, MAX_LABEL_LENGTH);
+}
+
+/**
+ * `cleanAiLabel`'s boundary at any cap: the idle note (#1618) is the same kind
+ * of untrusted model output about a transcript, landing on the same card, and
+ * gets the same rules at its own length.
+ */
+export function cleanAiLine(raw: string | undefined, max: number): string | null {
   if (!raw) return null;
   // First non-empty line only. A model asked for six words sometimes returns
   // the six words and then explains itself.
@@ -410,7 +419,7 @@ export function cleanAiLabel(raw: string | undefined): string | null {
   // this returns null.
   if (!stripped || /^[<{[#/\\]/.test(stripped)) return null;
 
-  const capped = clipCodeUnits(stripped, MAX_LABEL_LENGTH).trim();
+  const capped = clipCodeUnits(stripped, max).trim();
   return capped.length > 0 ? capped : null;
 }
 

@@ -22,6 +22,7 @@ import {
   CONTAINED_ARGS,
   DEFAULT_ONESHOT_MODEL,
   MAX_ONESHOT_OUTPUT,
+  readJsonResult,
   runContainedPrompt,
 } from './claude-oneshot';
 
@@ -314,5 +315,85 @@ describe('a model that will not stop talking', () => {
       expect(r.text.length).toBeLessThanOrEqual(MAX_ONESHOT_OUTPUT);
       expect(r.text.startsWith('first line')).toBe(true);
     }
+  });
+});
+
+describe('usage on request (#1618)', () => {
+  it('asks for the JSON result only when the caller wants usage, and keeps -p last', async () => {
+    const plain = runContainedPrompt({ prompt: 'x', cwd: 'C:/p' }, { log: log() });
+    fake.emit('close', 0);
+    await plain;
+    expect(containedArgs()).not.toContain('--output-format');
+
+    vi.mocked(spawn).mockClear();
+    fake = new FakeChild();
+    vi.mocked(spawn).mockReturnValue(fake as unknown as ReturnType<typeof spawn>);
+    const p = runContainedPrompt({ prompt: 'x', cwd: 'C:/p', usage: true }, { log: log() });
+    fake.stdout.emit(
+      'data',
+      JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'Left off fixing the login redirect.',
+        usage: { input_tokens: 812, output_tokens: 19, cache_read_input_tokens: null, cache_creation_input_tokens: 4 },
+        modelUsage: { 'claude-haiku-4-5-20251001': { inputTokens: 812, outputTokens: 19 } },
+        total_cost_usd: 0.0009,
+      })
+    );
+    fake.emit('close', 0);
+    await expect(p).resolves.toMatchObject({
+      ok: true,
+      text: 'Left off fixing the login redirect.',
+      usage: {
+        tokens: { input: 812, output: 19, cacheRead: 0, cacheCreate: 4 },
+        model: 'claude-haiku-4-5-20251001',
+      },
+    });
+    const args = containedArgs();
+    expect(args[args.indexOf('--output-format') + 1]).toBe('json');
+    // still the whole containment, and still no prompt in argv
+    for (const a of CONTAINED_ARGS) expect(args).toContain(a);
+    expect(args[args.length - 1]).toBe('-p');
+  });
+
+  it('an answer that is not the result object is a failed run, never text on a card', async () => {
+    const p = runContainedPrompt({ prompt: 'x', cwd: 'C:/p', usage: true }, { log: log() });
+    fake.stdout.emit('data', 'plain words, not JSON');
+    fake.emit('close', 0);
+    await expect(p).resolves.toMatchObject({ ok: false, failure: 'cli-failed' });
+  });
+});
+
+describe('readJsonResult (#1618)', () => {
+  it('reads the text and the tokens', () => {
+    expect(readJsonResult('{"result":"hi","usage":{"input_tokens":3,"output_tokens":1}}')).toEqual({
+      ok: true,
+      text: 'hi',
+      usage: { tokens: { input: 3, output: 1, cacheRead: 0, cacheCreate: 0 } },
+    });
+  });
+
+  it('names no model when more than one was billed: the price would be a guess', () => {
+    const out = readJsonResult(
+      JSON.stringify({ result: 'hi', usage: { input_tokens: 1, output_tokens: 1 }, modelUsage: { a: {}, b: {} } })
+    );
+    expect(out.ok && out.usage?.model).toBeFalsy();
+  });
+
+  it('text without usage is still an answer', () => {
+    expect(readJsonResult('{"result":"hi"}')).toEqual({ ok: true, text: 'hi' });
+  });
+
+  it('refuses an error result, a missing result, a non-object and garbage', () => {
+    expect(readJsonResult('{"is_error":true,"result":"rate limited"}')).toMatchObject({ ok: false });
+    expect(readJsonResult('{"usage":{}}')).toMatchObject({ ok: false });
+    expect(readJsonResult('[1,2]')).toMatchObject({ ok: false });
+    expect(readJsonResult('{"result":"cut off')).toMatchObject({ ok: false });
+  });
+
+  it('a negative or non-numeric count adds nothing', () => {
+    const out = readJsonResult('{"result":"x","usage":{"input_tokens":-5,"output_tokens":"7"}}');
+    expect(out).toMatchObject({ ok: true, usage: { tokens: { input: 0, output: 0 } } });
   });
 });

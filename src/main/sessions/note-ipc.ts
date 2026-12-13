@@ -15,6 +15,12 @@
 //   settings:getWaitingNotes /
 //   settings:setWaitingNotes        IN   the on/off switch
 //
+// and the automatic IDLE note's setting (#1618; the note itself is an ordinary
+// session note, written by `idle-note-host.ts` and pushed on `noteChanged`):
+//
+//   settings:getIdleNotes /
+//   settings:setIdleNotes           IN   { on, minutes }
+//
 // Same read/write-answering-the-truth shape as `delivery-ipc.ts`: a refused
 // write resolves what the store holds, so the card shows the truth rather than
 // what was typed.
@@ -29,7 +35,15 @@
 import { IpcBroker } from '../ipc/broker';
 import { errorText } from '../../shared/error-text';
 import { LogFields, Logger } from '../log/logger';
-import { cleanNoteText, noteWouldBeCut, type SessionNote, type SessionNoteChange } from '../../shared/session-note';
+import {
+  cleanNoteText,
+  IDLE_NOTE_DEFAULTS,
+  idleNoteSettingsOf,
+  noteWouldBeCut,
+  type IdleNoteSettings,
+  type SessionNote,
+  type SessionNoteChange,
+} from '../../shared/session-note';
 import type { BusNotes } from '../bus/host-channel';
 
 /**
@@ -81,6 +95,14 @@ export interface NoteIpcDeps {
    */
   /** The waiting note's half (#1544 part 4). Absent = its channels answer "none". */
   waiting?: WaitingNoteDeps;
+  /**
+   * The idle note's switch and threshold (#1618). Absent = its channels answer
+   * the defaults and refuse to move them.
+   */
+  idle?: {
+    get: () => IdleNoteSettings;
+    set: (next: Partial<IdleNoteSettings>) => IdleNoteSettings;
+  };
   ask?: {
     cardFor: (liveId: string) => string | null;
     hasBus: (liveId: string) => boolean;
@@ -358,6 +380,18 @@ export function registerNoteIpc(deps: NoteIpcDeps): void {
     deps.waiting.setOn(on);
     log.info('waiting notes switched', { on });
     return deps.waiting.on();
+  });
+
+  // The idle note's setting (#1618). Main's, because main runs the sweep.
+  broker.handle('settings:getIdleNotes', (): IdleNoteSettings => deps.idle?.get() ?? { ...IDLE_NOTE_DEFAULTS });
+  broker.handle('settings:setIdleNotes', (_e, next: unknown): IdleNoteSettings => {
+    if (!deps.idle) return { ...IDLE_NOTE_DEFAULTS };
+    // §5.29: only an object moves it, and `idleNoteSettingsOf` keeps whatever
+    // it does not name or cannot read
+    if (!next || typeof next !== 'object') return deps.idle.get();
+    const stored = deps.idle.set(idleNoteSettingsOf(next, deps.idle.get()));
+    log.info('idle notes set', { on: stored.on, minutes: stored.minutes });
+    return stored;
   });
 
   // "Let Claude write it" (#1544). The WINDOW decides whether to ask first

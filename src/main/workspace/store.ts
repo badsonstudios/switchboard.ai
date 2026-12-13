@@ -87,7 +87,13 @@ import { isUsableQuietWindow } from '../../shared/quiet-hours';
 import type { AutonomyMode } from '../../shared/sessions';
 import { DEFAULT_SESSION_TRANSPORT, type TransportKind } from '../../shared/transport';
 import type { NotificationPrefs } from '../../shared/notifications';
-import { sanitizeNote, type SessionNote } from '../../shared/session-note';
+import {
+  IDLE_NOTE_DEFAULTS,
+  idleNoteSettingsOf,
+  sanitizeNote,
+  type IdleNoteSettings,
+  type SessionNote,
+} from '../../shared/session-note';
 import { DEFAULT_MAX_STARTED, maxStartedOf, startedByOf, type StartedBy } from '../../shared/started-sessions';
 
 import { sanitizeWorkPlace } from '../sessions/work-folder';
@@ -277,6 +283,15 @@ export interface PersistedSession {
    */
   waitingNote?: SessionNote;
   /**
+   * The idle stretch the automatic note has already had its one look at
+   * (#1618): the epoch ms of that stretch's last activity. While the card's
+   * last activity is still at or before this, the stretch is spent, whether a
+   * note was written, one was already there, or the side call failed. Stored
+   * so a deleted automatic note does not come back after a restart. Absent =
+   * no stretch spent yet.
+   */
+  idleNoteStretch?: number;
+  /**
    * Who started this session (#1800): set when another session started it
    * through `start_session`, with its one report once it has made it. Absent
    * for every session a person started. Per CARD, so the "started by" chip and
@@ -451,6 +466,13 @@ export interface WorkspaceState {
    * what the AI is asked to do, and costs a little on every prompt.
    */
   waitingNotes: boolean;
+  /**
+   * "Write a note when a session has been idle for [60] minutes" (#1618). ON
+   * by default (the owner's ask). Global only. When on, a card that sits idle
+   * past the threshold with no note gets one written by a separate side call
+   * over its transcript; the conversation itself is never prompted.
+   */
+  idleNotes: IdleNoteSettings;
   /**
    * "Suggest my next prompt" (#1635). When on, each new session asks its AI
    * for a suggested next prompt, shown as ghost text in an empty composer. ON
@@ -782,6 +804,8 @@ const EMPTY: WorkspaceState = {
   aiLabels: true,
   // #1544 part 4: off until the owner turns it on
   waitingNotes: false,
+  // #1618: on, at an hour
+  idleNotes: { ...IDLE_NOTE_DEFAULTS },
   // #1635: on, as the VS Code extension has it
   promptSuggestions: true,
   remoteControlAuto: true,
@@ -1303,6 +1327,8 @@ export class WorkspaceStore {
       aiLabels: raw.aiLabels !== false,
       // only a literal true turns it on: it changes what the AI is asked to do
       waitingNotes: raw.waitingNotes === true,
+      // #1618: on at 60 unless the file says otherwise; a ragged value is the default
+      idleNotes: idleNoteSettingsOf(raw.idleNotes),
       // on unless a file says `false`: a file from before #1635 gets it
       promptSuggestions: raw.promptSuggestions !== false,
       remoteControlAuto: raw.remoteControlAuto !== false,
@@ -2242,6 +2268,31 @@ export class WorkspaceStore {
 
   setWaitingNotes(on: boolean): void {
     this.state.waitingNotes = on;
+    this.saveSoon();
+  }
+
+  /** The idle-note switch and threshold (#1618). */
+  getIdleNotes(): IdleNoteSettings {
+    return { ...this.state.idleNotes };
+  }
+
+  /** Answers what is now held: a ragged request keeps what it did not name. */
+  setIdleNotes(next: Partial<IdleNoteSettings>): IdleNoteSettings {
+    this.state.idleNotes = idleNoteSettingsOf(next, this.state.idleNotes);
+    this.saveSoon();
+    return this.getIdleNotes();
+  }
+
+  /** The idle stretch already spent on this card (#1618), or undefined. */
+  cardIdleNoteStretch(cardId: string): number | undefined {
+    const v = this.state.sessions.find((s) => s.id === cardId)?.idleNoteStretch;
+    return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+  }
+
+  setCardIdleNoteStretch(cardId: string, at: number): void {
+    const s = this.state.sessions.find((x) => x.id === cardId);
+    if (!s || !Number.isFinite(at) || s.idleNoteStretch === at) return;
+    s.idleNoteStretch = at;
     this.saveSoon();
   }
 

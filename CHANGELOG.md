@@ -140,6 +140,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.153 — unreleased
 
+### Added
+
+- **A note for sessions you left idle.** When a session has sat untouched for
+  an hour and has no note, Claude writes one line saying where it was left
+  off, marked **✦ Claude · auto, after 1 h idle**. It only fills an empty card
+  (no note and no waiting note), writes once each time a session goes quiet,
+  and covers every session in the Sessions list, running or not. The
+  conversation itself is not touched: a short separate request on a small
+  model reads its last few prompts and replies, uses no tools, is not saved in
+  History, and is counted in the usage total. No notification. Turn it off or
+  change the minutes under **Settings ▸ Appearance ▸ Notes for idle
+  sessions**.
+
 ### Fixed
 
 - **Reopening the app no longer repeats "sat idle without reporting".** When

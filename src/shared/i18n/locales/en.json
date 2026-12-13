@@ -833,6 +833,9 @@
     "byAiUnnamed": "✦ AI",
     "meta": "{who} · {when}",
     "today": "Today {time}",
+    "autoIdle": "auto, after {idle} idle",
+    "idleHours": "{n} h",
+    "idleMinutes": "{n} min",
     "pick": {
       "waiting": "Waiting on…",
       "review": "Need a PR review",
@@ -2669,7 +2672,12 @@
     "chipNote": "A small chip beside the 📝 button. Click it to read, change or delete the note. Takes no room, but is the easiest to miss.",
     "waitingTitle": "Waiting notes",
     "waiting": "The AI leaves a note when it is waiting on you",
-    "waitingBlurb": "When a session's AI stops because it needs something from you (an answer, a decision, a review), it leaves a short yellow note saying what, beside your own sticky note. It goes away by itself when you send the next prompt. This asks the AI to do a little extra at the end of such a turn."
+    "waitingBlurb": "When a session's AI stops because it needs something from you (an answer, a decision, a review), it leaves a short yellow note saying what, beside your own sticky note. It goes away by itself when you send the next prompt. This asks the AI to do a little extra at the end of such a turn.",
+    "idleTitle": "Notes for idle sessions",
+    "idleBefore": "Write a note when a session has been idle for",
+    "idleAfter": "minutes",
+    "idleMinutesLabel": "Minutes idle before a note is written",
+    "idleBlurb": "When a session has sat untouched for this long and has no note, its AI reads the end of the conversation and writes one line saying where it was left off, marked as automatic. It never writes over a note that is already there, and it does not write again until the session has been used and gone idle again. This is a short separate request on a small model, counted in the usage total; the conversation itself is not touched. Works whether or not waiting notes are on."
   },
   "newSessionMode": {
     "title": "New sessions start in",

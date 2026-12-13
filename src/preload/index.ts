@@ -1357,6 +1357,10 @@ const api = {
     /** Automatic waiting notes on/off (#1544 part 4). Resolves what main now holds. */
     getWaitingNotes: (): Promise<boolean> => ipcRenderer.invoke('settings:getWaitingNotes'),
     setWaitingNotes: (on: boolean): Promise<boolean> => ipcRenderer.invoke('settings:setWaitingNotes', on),
+    /** "Write a note when a session has been idle for N minutes" (#1618). Resolves what main now holds. */
+    getIdleNotes: (): Promise<{ on: boolean; minutes: number }> => ipcRenderer.invoke('settings:getIdleNotes'),
+    setIdleNotes: (next: { on?: boolean; minutes?: number }): Promise<{ on: boolean; minutes: number }> =>
+      ipcRenderer.invoke('settings:setIdleNotes', next),
     /** "Suggest my next prompt" on/off (#1635). Resolves what main now holds. */
     getPromptSuggestions: (): Promise<boolean> => ipcRenderer.invoke('settings:getPromptSuggestions'),
     /** How many sessions one session may start (#1800); 0 = off. */

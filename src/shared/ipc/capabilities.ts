@@ -689,6 +689,8 @@ export const CHANNEL_CAPABILITIES = {
   // waiting notes on/off (#1544 part 4)
   'settings:getWaitingNotes': 'settings.read',
   'settings:setWaitingNotes': 'settings.write',
+  'settings:getIdleNotes': 'settings.read',
+  'settings:setIdleNotes': 'settings.write',
   // "Suggest my next prompt" on/off (#1635)
   'settings:getPromptSuggestions': 'settings.read',
   'settings:getRemoteControlAuto': 'settings.read',

@@ -750,8 +750,17 @@ export type OneShotFailure =
   /** the program ran and exited non-zero (a bad model name, a rate limit) */
   | 'cli-failed';
 
+/**
+ * What one run spent (#1618), when the request asked for it and the AI said.
+ * `model` is the id the AI named for the tokens, for the provider's price list.
+ */
+export interface OneShotUsage {
+  tokens: UsageTokens;
+  model?: string;
+}
+
 export type OneShotResult =
-  | { ok: true; text: string; ms: number; truncated: boolean }
+  | { ok: true; text: string; ms: number; truncated: boolean; usage?: OneShotUsage }
   | { ok: false; failure: OneShotFailure; ms: number; detail?: string };
 
 export interface OneShotRequest {
@@ -761,6 +770,12 @@ export interface OneShotRequest {
   cwd: string;
   model?: string;
   timeoutMs?: number;
+  /**
+   * Hand back what the run spent, as `OneShotResult.usage` (#1618), so the
+   * caller can count it. Optional: a provider that cannot say just leaves the
+   * field off, and the answer text is the same either way.
+   */
+  usage?: boolean;
 }
 
 export interface LabelCapability {
