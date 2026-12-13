@@ -152,6 +152,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   History, and is counted in the usage total. No notification. Turn it off or
   change the minutes under **Settings ▸ Appearance ▸ Notes for idle
   sessions**.
+- **Put the worktrees inside a project in your own order.** Drag a worktree's
+  box by its top strip, or use its **⋯** ▸ **Move worktree up** / **Move
+  worktree down**, to move it inside its project card: for example the
+  worktree you orchestrate from above the one you work tickets in. The order
+  is kept per project and across restarts; a new worktree goes at the bottom.
+  A worktree that holds only an orchestrator's workers is placed for you and
+  does not move. A project you never reorder looks as it always did.
 
 ### Fixed
 

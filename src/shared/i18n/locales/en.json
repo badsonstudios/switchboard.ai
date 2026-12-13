@@ -493,6 +493,8 @@
     "removed": "Removed {name} from the list. Its sessions keep running.",
     "moveUp": "Move project up",
     "moveDown": "Move project down",
+    "moveWorktreeUp": "Move worktree up",
+    "moveWorktreeDown": "Move worktree down",
     "reordered": "{name} is now project {position} of {count}",
     "renameHint": "{name}\nDouble-click to rename",
     "foldWorktrees": "Collapse all worktrees",

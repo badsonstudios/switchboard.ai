@@ -70,6 +70,12 @@ export interface ProjectRecord {
    * new-worktree dialog's "What's it for?". It prefills the pull request title.
    */
   purposes?: Record<string, string>;
+  /**
+   * The order the user put the worktree sections in (issue 1869), `pathKey`
+   * form; unset = never reordered, and the card shows git's order. Only his own
+   * sections are named; `shared/worktree-order` derives the rest.
+   */
+  worktreeOrder?: string[];
 }
 
 // ── Finishing a worktree (E42 step 3, #1638; mockup screen D) ───────────────

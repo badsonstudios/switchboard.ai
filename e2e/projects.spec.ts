@@ -304,6 +304,100 @@ test.describe('projects (#1637)', () => {
     expect(await order(w2)).toEqual(['ord-two', 'ord-one']);
   });
 
+  // ── issue 1869: worktree sections move inside their card ──
+  // A real pointer drag of a section's header, then the section's ⋯ menu, then
+  // a relaunch. The starting order is read off the card rather than assumed:
+  // git lists linked worktrees in its own directory order, which is not the
+  // same on every file system.
+  test('worktree sections: drag one above another, Move worktree up / down from ⋯, and the order survives a relaunch', async () => {
+    test.setTimeout(180_000);
+    const base = tempProjectFolder();
+    const repo = path.join(base, 'wto-repo');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '.');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+    git(repo, 'worktree', 'add', '-q', '-b', 'wto/orchestrate', path.join(base, 'wto-orchestrate'));
+    git(repo, 'worktree', 'add', '-q', '-b', 'wto/tickets', path.join(base, 'wto-tickets'));
+
+    a = await launchApp({ seedFolder: repo });
+    const first = a;
+    const w = first.window;
+    await expect(row(w, 'wto-repo')).toBeVisible({ timeout: 25_000 });
+    await first.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, repo);
+    await w.locator('[data-rail-open-project]').click();
+    const open = w.getByTestId('open-project-dialog');
+    await open.locator('[data-open-project-browse]').click();
+    await expect(open.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', {
+      timeout: 15_000,
+    });
+    await open.locator('[data-open-project-ok]').click();
+    await expect(open).toBeHidden();
+
+    const card = (page: Page): Locator => page.locator('nav [data-project-card]');
+    const box = (page: Page, branch: string): Locator =>
+      card(page)
+        .locator('[data-project-worktree]')
+        .filter({ has: page.locator('[data-worktree-branch]', { hasText: branch }) });
+    const order = async (page: Page): Promise<string[]> =>
+      (await card(page).locator('[data-worktree-branch]').allTextContents()).map((s) => s.replace(/ · .*$/, '').trim());
+    await expect(card(w).locator('[data-project-worktree]')).toHaveCount(3, { timeout: 15_000 });
+    // never reordered: git's order, the main folder first
+    const start = await order(w);
+    expect(start[0]).toBe('main');
+    expect([...start].sort()).toEqual(['main', 'wto/orchestrate', 'wto/tickets']);
+    const [top, middle, last] = start;
+
+    // ── 1. BY A DRAG: the last section's header onto the top edge of the first ──
+    const from = (await box(w, last).locator('[data-worktree-branch]').boundingBox())!;
+    await w.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await w.mouse.down();
+    // the first short move is what starts the drag
+    await w.mouse.move(from.x + from.width / 2 + 4, from.y + from.height / 2 - 8, { steps: 4 });
+    const to = (await box(w, top).boundingBox())!;
+    const at = { x: to.x + to.width / 2, y: to.y + Math.min(6, to.height / 4) };
+    await w.mouse.move(at.x, at.y, { steps: 12 });
+    // a browser repeats dragover while the pointer rests; Playwright sends one per move
+    await w.mouse.move(at.x + 1, at.y);
+    await expect(box(w, top).locator('[data-worktree-drop-line="before"]')).toHaveCount(1);
+    await w.mouse.up();
+    await expect.poll(() => order(w)).toEqual([last, top, middle]);
+    await expect(w.locator('[data-worktree-drop-line]')).toHaveCount(0);
+    // a drag, not a click: nothing folded on the way
+    await expect(box(w, last)).not.toHaveAttribute('data-collapsed', 'true');
+
+    // ── 2. BY THE MENU: the first section's Move up is dimmed; Move down moves it ──
+    const menu = w.getByTestId('project-menu');
+    await box(w, last).locator('[data-worktree-menu]').click();
+    await expect(menu.getByRole('menuitem', { name: 'Move worktree up' })).toHaveAttribute('aria-disabled', 'true');
+    await menu.getByRole('menuitem', { name: 'Move worktree down' }).click();
+    await expect.poll(() => order(w)).toEqual([top, last, middle]);
+    // the keyboard stays with the section that moved
+    await expect(box(w, last).locator('[data-worktree-menu]')).toBeFocused();
+    await box(w, middle).locator('[data-worktree-menu]').click();
+    await expect(menu.getByRole('menuitem', { name: 'Move worktree down' })).toHaveAttribute('aria-disabled', 'true');
+    await menu.getByRole('menuitem', { name: 'Move worktree up' }).click();
+    await expect.poll(() => order(w)).toEqual([top, middle, last]);
+    await box(w, top).locator('[data-worktree-menu]').click();
+    await menu.getByRole('menuitem', { name: 'Move worktree down' }).click();
+    await expect.poll(() => order(w)).toEqual([middle, top, last]);
+
+    // ── 3. survives a relaunch ──
+    await expectSaved(
+      first.home,
+      (ws) => (ws.projects ?? [])[0]?.worktreeOrder?.length === 3,
+      'the worktree sections in their new order'
+    );
+    await first.close();
+    a = await launchApp({ home: first.home });
+    const w2 = a.window;
+    await expect(card(w2).locator('[data-project-worktree]')).toHaveCount(3, { timeout: 25_000 });
+    await expect.poll(() => order(w2)).toEqual([middle, top, last]);
+  });
+
   // ── step 3 (#1638): where a worktree stands, and removing it safely ──
   test('a worktree shows ↑ahead; Remove worktree… closes its session, keeps the unmerged branch, and the section goes', async () => {
     test.setTimeout(180_000);

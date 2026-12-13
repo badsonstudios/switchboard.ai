@@ -29,11 +29,29 @@
 // in. Issue 1725: each box's header folds just that worktree's sessions, and
 // the card's ⋯ folds or opens all of them. The rail owns the fold state (one
 // `collapsed` set for cards, sections and groups); the card only draws it.
+//
+// Issue 1869: the user's own sections move up and down inside the card, by
+// dragging a section's header or with Move worktree up / down on its ⋯ menu.
+// A section the app places (only an open starter's workers in it) does not.
+// Unlike a card move, the CARD owns this drag: a section never leaves its
+// card, so a section in flight from another card is simply not one of ours.
+// What a move means is `shared/worktree-order`'s answer; the card saves the
+// whole order it returns (`onMoveWorktrees`).
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
 import type { ProjectWorktreeRows } from '../lib/groups';
 import { baseBranchName, pathKey, type ProjectStats, type WorktreeJob } from '../../../shared/projects';
+import {
+  dropSection,
+  moveSection,
+  shownSectionSpot,
+  stepSection,
+  type SectionDropSpot,
+  type SectionMoveTarget,
+} from '../../../shared/worktree-order';
+import { WORKTREE_DND_TYPE } from '../lib/rail-dnd';
+import { edgeAtY } from '../lib/strip-drag';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
 import { useWorktreeJobs } from '../lib/worktree-jobs';
@@ -117,6 +135,11 @@ export interface ProjectCardProps {
    * card's own when it is collapsed, a section's when that is folded.
    */
   approvalOf?: (waitingCardIds: readonly string[]) => ApprovalWatch;
+  /**
+   * Save a new order for the worktree sections (issue 1869): every movable
+   * section's folder, in order. Absent: the sections do not move.
+   */
+  onMoveWorktrees?: (order: string[]) => void;
 }
 
 /** How far along each step is, for the bar under a worktree being built. */
@@ -135,6 +158,9 @@ const SURFACE = 'var(--rail-card)';
 function leaf(p: string): string {
   return p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
 }
+
+/** A section the app places, or the "could not tell" one: neither moves by hand (issue 1869). */
+const fixedSection = (s: ProjectWorktreeRows<RailSession>): boolean => !s.info || !!s.placed;
 
 const tagStyle = (dashed: boolean): React.CSSProperties => ({
   fontFamily: 'var(--font-ui)',
@@ -196,6 +222,113 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     props.collapsed && props.approvalOf
       ? props.approvalOf(waitingOnApproval(members, props.needing))
       : NO_APPROVAL;
+
+  // ── moving the sections (issue 1869) ──
+  const canMoveSections =
+    !!props.onMoveWorktrees && props.sections.filter((s) => !fixedSection(s)).length > 1;
+  const dragSection = React.useRef<string | null>(null);
+  const [sectionDropAt, setSectionDropAt] = React.useState<SectionDropSpot | null>(null);
+  // a keyboard move: where focus goes back to once the new order is drawn
+  const pendingSectionFocus = React.useRef<{ path: string; from: string; expect: string } | null>(null);
+  const sectionOrderNow = props.sections.map((s) => pathKey(s.path)).join('|');
+  const movableNow = (list: ReadonlyArray<ProjectWorktreeRows<RailSession>>): string =>
+    list
+      .filter((s) => !fixedSection(s))
+      .map((s) => pathKey(s.path))
+      .join('|');
+  const moveSectionTo = (path: string, to: SectionMoveTarget | null, fromKeyboard: boolean): void => {
+    const order = to ? moveSection(props.sections, fixedSection, path, to, project.worktreeOrder) : null;
+    if (!order || !props.onMoveWorktrees) return;
+    const drawnNow = new Set(props.sections.map((s) => pathKey(s.path)));
+    pendingSectionFocus.current = fromKeyboard
+      ? { path, from: sectionOrderNow, expect: order.filter((k) => drawnNow.has(k)).join('|') }
+      : null;
+    props.onMoveWorktrees(order);
+  };
+  const bodyRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    const p = pendingSectionFocus.current;
+    if (!p || p.from === sectionOrderNow) return;
+    pendingSectionFocus.current = null;
+    // a refused move, then somebody else's change: not this move
+    if (movableNow(props.sections) !== p.expect) return;
+    const doc = bodyRef.current?.ownerDocument;
+    const active = doc?.activeElement as HTMLElement | null | undefined;
+    // never pull focus back from somewhere the user has since gone
+    if (active && doc && active !== doc.body && !bodyRef.current?.closest('[data-project-card]')?.contains(active)) return;
+    const box = Array.from(bodyRef.current?.querySelectorAll<HTMLElement>('[data-project-worktree]') ?? []).find(
+      (el) => pathKey(el.getAttribute('data-project-worktree') ?? '') === pathKey(p.path)
+    );
+    box?.querySelector<HTMLElement>('[data-worktree-menu]')?.focus();
+    // keyed on the ORDER alone, as the project cards' is (#1714)
+  }, [sectionOrderNow]);
+  // a drag that ends anywhere, even after its section stopped being movable
+  // (its handlers are gone then): nothing is in flight, no line is left
+  React.useEffect(() => {
+    const win = bodyRef.current?.ownerDocument.defaultView;
+    if (!win) return;
+    const clear = (): void => {
+      dragSection.current = null;
+      setSectionDropAt(null);
+    };
+    win.addEventListener('dragend', clear);
+    win.addEventListener('drop', clear);
+    return () => {
+      win.removeEventListener('dragend', clear);
+      win.removeEventListener('drop', clear);
+    };
+  }, []);
+  const sectionMoveItems = (s: ProjectWorktreeRows<RailSession>): RailGroupMenuItem[] =>
+    canMoveSections && !fixedSection(s)
+      ? (['up', 'down'] as const).map((direction, i) => {
+          const to = stepSection(props.sections, fixedSection, s.path, direction);
+          return {
+            id: `move-worktree-${direction}`,
+            ...(i === 0 ? { divider: true } : {}),
+            label: t(direction === 'up' ? 'projects.moveWorktreeUp' : 'projects.moveWorktreeDown'),
+            can: to !== null,
+            run: () => moveSectionTo(s.path, to, true),
+          };
+        })
+      : [];
+  /** a section's box as a drop zone: it takes SECTION drags from this card only */
+  const sectionDropZone = (s: ProjectWorktreeRows<RailSession>) => {
+    const spotAt = (e: React.DragEvent<HTMLElement>): SectionDropSpot => ({
+      path: s.path,
+      edge: edgeAtY(e.currentTarget.getBoundingClientRect(), e.clientY),
+    });
+    return {
+      // CAPTURE: the session rows inside take drags of their own, and must
+      // never get the chance to read a section in flight as one of theirs
+      onDragOverCapture: (e: React.DragEvent<HTMLElement>) => {
+        if (!e.dataTransfer.types.includes(WORKTREE_DND_TYPE)) return;
+        e.stopPropagation();
+        const dragged = dragSection.current;
+        const spot = spotAt(e);
+        if (!dragged || !dropSection(props.sections, fixedSection, dragged, spot)) {
+          setSectionDropAt(null);
+          return;
+        }
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        // the line goes where it will LAND: past any placed sections that follow
+        const shown = shownSectionSpot(props.sections, fixedSection, spot);
+        setSectionDropAt((prev) => (prev && prev.path === shown.path && prev.edge === shown.edge ? prev : shown));
+      },
+      onDragLeave: (e: React.DragEvent<HTMLElement>) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSectionDropAt(null);
+      },
+      onDropCapture: (e: React.DragEvent<HTMLElement>) => {
+        if (!e.dataTransfer.types.includes(WORKTREE_DND_TYPE)) return;
+        e.stopPropagation();
+        e.preventDefault();
+        const dragged = dragSection.current;
+        dragSection.current = null;
+        setSectionDropAt(null);
+        if (dragged) moveSectionTo(dragged, dropSection(props.sections, fixedSection, dragged, spotAt(e)), false);
+      },
+    };
+  };
 
   const openMenuAt = (
     e: React.MouseEvent<HTMLElement>,
@@ -355,6 +488,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       run: () =>
         props.onSetHidden([...new Set([...project.hiddenWorktrees, pathKey(s.path)])]),
     },
+    ...sectionMoveItems(s),
     ...finishItems(s),
   ];
 
@@ -546,7 +680,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       {/* The look of the boxes below is CSS (tokens.css, "worktree boxes"),
           keyed on these data attributes and on the rail's group style
           (issue 1730), so a box and a group cannot drift apart. */}
-      <div id={bodyId} hidden={props.collapsed} data-project-body>
+      <div id={bodyId} ref={bodyRef} hidden={props.collapsed} data-project-body>
         {project.worktrees === null && (
           <div style={{ padding: '4px 7px', fontSize: 11, color: 'var(--muted)' }}>
             {t('projects.unreadable')}
@@ -573,16 +707,53 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             ...(s.path ? (workers.placed.get(pathKey(s.path)) ?? []) : []),
             ...s.members.flatMap((m) => workers.loose.get(m.id) ?? []),
           ];
+          const movable = canMoveSections && !fixedSection(s);
+          const dropEdge = sectionDropAt && pathKey(sectionDropAt.path) === pathKey(s.path) ? sectionDropAt.edge : null;
           return (
             <div
               key={s.bucket}
               data-project-worktree={s.path || 'unplaced'}
               data-worktree-kind={!s.info ? 'unplaced' : s.info.primary ? 'primary' : 'linked'}
               data-collapsed={isFolded ? 'true' : undefined}
+              data-worktree-placed={s.placed ? 'true' : undefined}
+              {...(canMoveSections ? sectionDropZone(s) : {})}
+              // for the drop line, which sits in the gap between boxes
+              style={canMoveSections ? { position: 'relative' } : undefined}
             >
+              {dropEdge && (
+                <span
+                  aria-hidden
+                  data-worktree-drop-line={dropEdge}
+                  style={{
+                    position: 'absolute',
+                    insetInline: 0,
+                    [dropEdge === 'before' ? 'insetBlockStart' : 'insetBlockEnd']: -4,
+                    blockSize: 2,
+                    borderRadius: 1,
+                    background: 'var(--status-working-ink)',
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
               <div
                 data-worktree-head
                 {...approvalAttrs(approval)}
+                draggable={movable}
+                {...(movable
+                  ? {
+                      onDragStart: (e: React.DragEvent<HTMLElement>) => {
+                        // its own type: rows, project cards and groups never read it
+                        e.stopPropagation();
+                        e.dataTransfer.setData(WORKTREE_DND_TYPE, s.path);
+                        e.dataTransfer.effectAllowed = 'move';
+                        dragSection.current = s.path;
+                      },
+                      onDragEnd: () => {
+                        dragSection.current = null;
+                        setSectionDropAt(null);
+                      },
+                    }
+                  : {})}
                 onClick={toggle}
                 onContextMenu={(e) =>
                   s.info

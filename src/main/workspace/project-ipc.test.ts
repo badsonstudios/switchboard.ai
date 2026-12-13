@@ -151,6 +151,20 @@ describe('projects:update and projects:remove', () => {
     expect(store.listProjects()[0].name).toBe('Renamed');
   });
 
+  it('keeps the worktree sections’ order in pathKey form, refuses one that is not paths, and clears it with [] (issue 1869)', async () => {
+    const h = harness();
+    const p = (await h.call('projects:open', { folder: repo })) as ProjectRecord;
+    const ordered = (await h.call('projects:update', p.id, {
+      worktreeOrder: ['C:\\Projects\\WT-2\\', 'c:/projects/wt-2', 'C:/Projects/wt-1'],
+    })) as ProjectRecord;
+    expect(ordered.worktreeOrder).toEqual(['c:/projects/wt-2', 'c:/projects/wt-1']);
+    expect(await h.call('projects:update', p.id, { worktreeOrder: ['relative/path'] })).toBeNull();
+    expect(await h.call('projects:update', p.id, { worktreeOrder: 'C:/x' })).toBeNull();
+    expect(store.listProjects()[0].worktreeOrder).toEqual(['c:/projects/wt-2', 'c:/projects/wt-1']);
+    const cleared = (await h.call('projects:update', p.id, { worktreeOrder: [] })) as ProjectRecord;
+    expect(cleared.worktreeOrder).toBeUndefined();
+  });
+
   it('removes the record and answers whether there was one', async () => {
     const h = harness();
     const p = (await h.call('projects:open', { folder: repo })) as ProjectRecord;

@@ -89,6 +89,38 @@ groups, or a group between your projects, and dragging a session inside a card
 still just reorders that session within its worktree. Projects gathered into a
 [project group](#grouping-projects) move as described there.
 
+## Putting worktrees in order inside a project
+
+Inside a project card, the worktree boxes start in the order git lists them:
+the main folder first, then the others. You can move your own worktrees up and
+down, for example to put the worktree you orchestrate from above the one you
+work tickets in:
+
+- **Drag a worktree by its top strip** (its branch name) and let go on the top
+  or bottom half of another worktree in the same card. A line shows where it
+  will land before you let go.
+- Use the worktree's **⋯** ▸ **Move worktree up** or **Move worktree down**.
+  They are dimmed at the top and the bottom. After a move the keyboard stays on
+  the worktree you moved.
+
+Good to know:
+
+- The order is kept per project, and kept when you restart. A project you have
+  never reordered looks exactly as it always did.
+- A worktree that appears later (one you make, or one found on disk) goes at
+  the bottom. A removed worktree simply drops out.
+- The main folder moves like any other worktree.
+- A worktree can't be dragged into another project.
+- **Workers' worktrees are placed for you.** A worktree that holds only
+  sessions another session started (an orchestrator's workers) has no Move
+  items and can't be dragged. It stays where it would have been, just after
+  the worktree it follows in git's list. Once the session that started them
+  is closed, or you start a session of your own in it, it becomes an ordinary
+  worktree: it goes to the bottom, and you can move it.
+- With [the sessions across the top](07-workspace.md#listing-sessions-across-the-top-instead),
+  a project is one pill with no worktree boxes inside, so there is nothing to
+  drag there. Its sessions are listed in your worktree order.
+
 ## Grouping projects
 
 Some products are several repos: one product, three projects. A **project

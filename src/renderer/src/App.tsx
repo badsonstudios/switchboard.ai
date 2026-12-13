@@ -601,6 +601,8 @@ export function App(): React.JSX.Element {
   // #951's dispatch lineage. From the store for the same three reasons, and the
   // rail nests from it — §5.15's "↳ Review of X".
   const lineage = useSyncExternalStore(subscribeStore, () => sessionStore.getLineage());
+  // who started whom (#1800): the order of a project's worktree sections reads it (issue 1869)
+  const starters = useSyncExternalStore(subscribeStore, () => sessionStore.getStarters());
   // §5.15's ephemerality setting (#951). Straight from the store, like the rail
   // order beside it: the settings screen renders it and the grid's retire effect
   // reads it synchronously, so there is one value and no local copy to fall behind.
@@ -3301,6 +3303,20 @@ export function App(): React.JSX.Element {
       void bridge.projects?.update?.(id, { color }).then(() => refreshProjects()),
     setHidden: (id: string, hiddenWorktrees: string[]) =>
       void bridge.projects?.update?.(id, { hiddenWorktrees }).then(() => refreshProjects()),
+    // issue 1869: the worktree sections' order. The card moves at once, for
+    // the reason `move` gives below; main's answer is the record as kept, and
+    // a refused one is put right by the re-read that follows either way.
+    ...(bridge.projects?.update
+      ? {
+          setWorktreeOrder: (id: string, worktreeOrder: string[]) => {
+            const now = sessionStore.getState().projects;
+            if (!now.some((p) => p.id === id)) return;
+            projectEdits.n++;
+            sessionStore.setProjects(now.map((p) => (p.id === id ? { ...p, worktreeOrder } : p)));
+            void bridge.projects?.update?.(id, { worktreeOrder }).then(() => refreshProjects());
+          },
+        }
+      : {}),
     // #1714: the order lives in main, like the groups'; the cards redraw from
     // what main answers, so a refused move leaves them where they were.
     // Main's answer IS the new order, so the cards move at once: the refresh
@@ -3921,6 +3937,7 @@ export function App(): React.JSX.Element {
             onTogglePin={togglePin}
             manualOrder={manualOrder}
             lineage={lineage}
+            starters={starters}
             onReorder={reorderBucket}
             onMoveToGroup={moveToGroup}
             onOpenInGroup={openInGroup}

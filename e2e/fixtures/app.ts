@@ -1943,7 +1943,7 @@ export interface PersistedWorkspaceFile {
     }>;
   }>;
   /** the project cards, in list order (`moveProject` reorders this array, #1714) */
-  projects?: Array<{ id?: string; name?: string }>;
+  projects?: Array<{ id?: string; name?: string; worktreeOrder?: string[] }>;
 }
 
 /** The workspace file for a launched app's home, parsed. */

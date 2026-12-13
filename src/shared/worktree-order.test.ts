@@ -1,0 +1,209 @@
+// The order of a project's worktree sections (issue 1869), as rules.
+import { describe, expect, it } from 'vitest';
+import {
+  dropSection,
+  moveSection,
+  orderSections,
+  shownSectionSpot,
+  stepSection,
+  WORKTREE_ORDER_MAX,
+  worktreeOrderOf,
+} from './worktree-order';
+
+interface S {
+  path: string;
+  placed?: boolean;
+}
+const s = (path: string, placed = false): S => ({ path, ...(placed ? { placed } : {}) });
+const isPlaced = (x: S): boolean => !!x.placed;
+const paths = (list: readonly S[]): string[] => list.map((x) => x.path);
+
+// git's order: the main folder, then by name
+const MAIN = 'C:/repo';
+const ORCH = 'C:/wt/orchestrate';
+const TICKETS = 'C:/wt/tickets';
+const W1 = 'C:/wt/worker-1';
+const git = (): S[] => [s(MAIN), s(TICKETS), s(ORCH)];
+
+describe('orderSections', () => {
+  it('a project never reordered is drawn in git’s order, untouched', () => {
+    const list = [s(MAIN), s(W1, true), s(TICKETS), s(ORCH)];
+    expect(paths(orderSections(list, undefined, isPlaced))).toEqual([MAIN, W1, TICKETS, ORCH]);
+    expect(paths(orderSections(list, [], isPlaced))).toEqual([MAIN, W1, TICKETS, ORCH]);
+  });
+
+  it('draws the saved order, matching paths however they are spelled', () => {
+    const saved = ['c:/wt/orchestrate', 'C:\\wt\\tickets\\', 'c:/repo'];
+    expect(paths(orderSections(git(), saved, isPlaced))).toEqual([ORCH, TICKETS, MAIN]);
+  });
+
+  it('a worktree the order does not name goes at the end, in git’s order', () => {
+    const list = [s(MAIN), s('C:/wt/aaa-new'), s(TICKETS), s(ORCH), s('C:/wt/zzz-new')];
+    expect(paths(orderSections(list, ['c:/wt/orchestrate', 'c:/repo'], isPlaced))).toEqual([
+      ORCH,
+      MAIN,
+      'C:/wt/aaa-new',
+      TICKETS,
+      'C:/wt/zzz-new',
+    ]);
+  });
+
+  it('a path the order names that is gone is skipped', () => {
+    expect(paths(orderSections(git(), ['c:/wt/removed', 'c:/wt/orchestrate'], isPlaced))).toEqual([
+      ORCH,
+      MAIN,
+      TICKETS,
+    ]);
+  });
+
+  it('a placed section takes no slot and stays after the section it follows in git’s order', () => {
+    const list = [s(MAIN), s(ORCH), s(W1, true), s(TICKETS)];
+    // the user put tickets first; the worker worktree keeps following orchestrate
+    expect(paths(orderSections(list, ['c:/wt/tickets', 'c:/repo', 'c:/wt/orchestrate'], isPlaced))).toEqual([
+      TICKETS,
+      MAIN,
+      ORCH,
+      W1,
+    ]);
+  });
+
+  it('a placed section with nothing movable before it in git’s order stays first', () => {
+    const list = [s(W1, true), s(MAIN), s(TICKETS)];
+    expect(paths(orderSections(list, ['c:/wt/tickets', 'c:/repo'], isPlaced))).toEqual([W1, TICKETS, MAIN]);
+  });
+
+  it('a placed section named in the order (it was the user’s once) still takes no slot', () => {
+    const list = [s(MAIN), s(ORCH, true), s(TICKETS)];
+    expect(paths(orderSections(list, ['c:/wt/orchestrate', 'c:/wt/tickets', 'c:/repo'], isPlaced))).toEqual([
+      TICKETS,
+      MAIN,
+      ORCH,
+    ]);
+  });
+});
+
+describe('moveSection', () => {
+  it('answers the whole order to save, the moved section in its new place', () => {
+    expect(moveSection(git(), isPlaced, ORCH, { before: TICKETS })).toEqual([
+      'c:/repo',
+      'c:/wt/orchestrate',
+      'c:/wt/tickets',
+    ]);
+    expect(moveSection(git(), isPlaced, MAIN, { before: null })).toEqual([
+      'c:/wt/tickets',
+      'c:/wt/orchestrate',
+      'c:/repo',
+    ]);
+  });
+
+  it('leaves placed sections out of the saved order', () => {
+    const drawn = [s(MAIN), s(TICKETS), s(W1, true), s(ORCH)];
+    expect(moveSection(drawn, isPlaced, ORCH, { before: MAIN })).toEqual([
+      'c:/wt/orchestrate',
+      'c:/repo',
+      'c:/wt/tickets',
+    ]);
+  });
+
+  it('keeps the saved place of a worktree not drawn now (hidden, folder missing), and drops a placed one', () => {
+    const hidden = 'c:/wt/hidden';
+    const saved = ['c:/wt/orchestrate', hidden, 'c:/wt/tickets', 'c:/repo', 'c:/wt/worker-1'];
+    const drawn = [s(ORCH), s(TICKETS), s(MAIN), s(W1, true)];
+    expect(moveSection(drawn, isPlaced, MAIN, { before: ORCH }, saved)).toEqual([
+      'c:/repo',
+      'c:/wt/orchestrate',
+      hidden,
+      'c:/wt/tickets',
+    ]);
+    // a hidden one last in the order stays last
+    expect(moveSection([s(MAIN), s(ORCH)], isPlaced, ORCH, { before: MAIN }, ['c:/repo', 'c:/wt/orchestrate', hidden])).toEqual([
+      'c:/wt/orchestrate',
+      'c:/repo',
+      hidden,
+    ]);
+  });
+
+  it('refuses a move that changes nothing, names a placed section, or one that is not there', () => {
+    expect(moveSection(git(), isPlaced, TICKETS, { before: ORCH })).toBeNull();
+    expect(moveSection(git(), isPlaced, ORCH, { before: null })).toBeNull();
+    expect(moveSection(git(), isPlaced, ORCH, { before: ORCH })).toBeNull();
+    expect(moveSection([...git(), s(W1, true)], isPlaced, W1, { before: MAIN })).toBeNull();
+    expect(moveSection([...git(), s(W1, true)], isPlaced, MAIN, { before: W1 })).toBeNull();
+    expect(moveSection(git(), isPlaced, 'C:/elsewhere', { before: MAIN })).toBeNull();
+  });
+});
+
+describe('stepSection (Move worktree up / down)', () => {
+  it('steps one place, and not past either end', () => {
+    expect(stepSection(git(), isPlaced, ORCH, 'up')).toEqual({ before: 'c:/wt/tickets' });
+    expect(stepSection(git(), isPlaced, MAIN, 'down')).toEqual({ before: 'c:/wt/orchestrate' });
+    expect(stepSection(git(), isPlaced, TICKETS, 'down')).toEqual({ before: null });
+    expect(stepSection(git(), isPlaced, MAIN, 'up')).toBeNull();
+    expect(stepSection(git(), isPlaced, ORCH, 'down')).toBeNull();
+  });
+
+  it('steps over a placed section, and a placed one has no step', () => {
+    const drawn = [s(MAIN), s(TICKETS), s(W1, true), s(ORCH)];
+    expect(stepSection(drawn, isPlaced, ORCH, 'up')).toEqual({ before: 'c:/wt/tickets' });
+    expect(stepSection(drawn, isPlaced, W1, 'up')).toBeNull();
+    const next = moveSection(drawn, isPlaced, ORCH, stepSection(drawn, isPlaced, ORCH, 'up')!);
+    expect(next).toEqual(['c:/repo', 'c:/wt/orchestrate', 'c:/wt/tickets']);
+  });
+});
+
+describe('dropSection', () => {
+  it('upper half lands before, lower half after', () => {
+    expect(dropSection(git(), isPlaced, ORCH, { path: TICKETS, edge: 'before' })).toEqual({ before: 'c:/wt/tickets' });
+    expect(dropSection(git(), isPlaced, MAIN, { path: ORCH, edge: 'after' })).toEqual({ before: null });
+    expect(dropSection(git(), isPlaced, ORCH, { path: MAIN, edge: 'after' })).toEqual({ before: 'c:/wt/tickets' });
+  });
+
+  it('is null where the drop would change nothing', () => {
+    expect(dropSection(git(), isPlaced, TICKETS, { path: TICKETS, edge: 'before' })).toBeNull();
+    expect(dropSection(git(), isPlaced, TICKETS, { path: MAIN, edge: 'after' })).toBeNull();
+    expect(dropSection(git(), isPlaced, TICKETS, { path: ORCH, edge: 'before' })).toBeNull();
+  });
+
+  it('is null on a placed section, for a placed one, and for a section from elsewhere', () => {
+    const drawn = [...git(), s(W1, true)];
+    expect(dropSection(drawn, isPlaced, MAIN, { path: W1, edge: 'after' })).toBeNull();
+    expect(dropSection(drawn, isPlaced, W1, { path: MAIN, edge: 'before' })).toBeNull();
+    expect(dropSection(drawn, isPlaced, 'D:/other-project/wt', { path: MAIN, edge: 'before' })).toBeNull();
+  });
+});
+
+describe('shownSectionSpot (where the drop line is drawn)', () => {
+  it('"after" a section with placed sections following it is drawn after the last of them, where it lands', () => {
+    const drawn = [s(MAIN), s(TICKETS), s(W1, true), s(ORCH)];
+    expect(shownSectionSpot(drawn, isPlaced, { path: TICKETS, edge: 'after' })).toEqual({ path: W1, edge: 'after' });
+    expect(shownSectionSpot(drawn, isPlaced, { path: TICKETS, edge: 'before' })).toEqual({ path: TICKETS, edge: 'before' });
+    expect(shownSectionSpot(drawn, isPlaced, { path: MAIN, edge: 'after' })).toEqual({ path: MAIN, edge: 'after' });
+    // and the landing agrees: dropped after tickets, main lands after the worker section
+    const to = dropSection(drawn, isPlaced, MAIN, { path: TICKETS, edge: 'after' })!;
+    const saved = moveSection(drawn, isPlaced, MAIN, to)!;
+    expect(paths(orderSections([s(MAIN), s(TICKETS), s(W1, true), s(ORCH)], saved, isPlaced))).toEqual([
+      TICKETS,
+      W1,
+      MAIN,
+      ORCH,
+    ]);
+  });
+});
+
+describe('worktreeOrderOf (repair off disk and off the channel)', () => {
+  it('keeps path strings in pathKey form, once each', () => {
+    expect(worktreeOrderOf(['C:\\Repo\\', 'c:/repo', 'D:/wt', 7, '', null])).toEqual(['c:/repo', 'd:/wt']);
+  });
+
+  it('nothing usable reads as never reordered', () => {
+    expect(worktreeOrderOf(undefined)).toBeUndefined();
+    expect(worktreeOrderOf('C:/repo')).toBeUndefined();
+    expect(worktreeOrderOf([])).toBeUndefined();
+    expect(worktreeOrderOf([1, {}])).toBeUndefined();
+  });
+
+  it('is capped', () => {
+    const many = Array.from({ length: WORKTREE_ORDER_MAX + 10 }, (_, i) => `C:/wt/${i}`);
+    expect(worktreeOrderOf(many)).toHaveLength(WORKTREE_ORDER_MAX);
+  });
+});

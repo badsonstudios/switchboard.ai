@@ -112,6 +112,7 @@ import {
   SETUP_COMMAND_MAX,
   type ProjectRecord,
 } from '../../shared/projects';
+import { worktreeOrderOf } from '../../shared/worktree-order';
 import {
   MAX_PIN_FOLDER_CHARS,
   MAX_PINNED_FOLDERS,
@@ -3086,6 +3087,7 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     baseRef: rawBase,
     worktreeRoot: rawRoot,
     purposes: rawPurposes,
+    worktreeOrder: rawOrder,
     ...rest
   } = p;
   const made = stringList(rawMade, (s) => s.length > 0 && s.length <= 1024);
@@ -3096,6 +3098,8 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
   const baseRef = typeof rawBase === 'string' && rawBase.trim() !== '' ? rawBase : undefined;
   const worktreeRoot = typeof rawRoot === 'string' && rawRoot.trim() !== '' ? rawRoot : undefined;
   const purposes = purposeMap(rawPurposes);
+  // issue 1869: a hand-edited order is repaired, never the reason a project is lost
+  const worktreeOrder = worktreeOrderOf(rawOrder);
   return {
     ...rest,
     ...(baseRef ? { baseRef } : {}),
@@ -3105,6 +3109,7 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     ...(sharedDirs ? { sharedDirs } : {}),
     ...(setupCommand ? { setupCommand } : {}),
     ...(purposes ? { purposes } : {}),
+    ...(worktreeOrder ? { worktreeOrder } : {}),
   };
 }
 
@@ -3127,6 +3132,7 @@ function copyProject(p: ProjectRecord): ProjectRecord {
     ...(p.copyFiles ? { copyFiles: [...p.copyFiles] } : {}),
     ...(p.sharedDirs ? { sharedDirs: [...p.sharedDirs] } : {}),
     ...(p.purposes ? { purposes: { ...p.purposes } } : {}),
+    ...(p.worktreeOrder ? { worktreeOrder: [...p.worktreeOrder] } : {}),
   };
 }
 

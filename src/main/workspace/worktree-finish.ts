@@ -570,7 +570,9 @@ export class WorktreeFinisher {
     if (!project) return list;
     const listed = new Set(list.map((w) => pathKey(w.path)));
     const snap = before ?? project;
-    const recorded = [...(snap.made ?? []), ...Object.keys(snap.purposes ?? {})];
+    // ...and a place in the user's order (issue 1869), which a worktree made
+    // outside the app can have too
+    const recorded = [...(snap.made ?? []), ...Object.keys(snap.purposes ?? {}), ...(snap.worktreeOrder ?? [])];
     const gone = [...new Set(recorded.map(pathKey))].filter((k) => !listed.has(k));
     if (gone.length > 0) {
       let next = project;

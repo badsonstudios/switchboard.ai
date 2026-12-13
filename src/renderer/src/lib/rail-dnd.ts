@@ -30,3 +30,11 @@ export const GROUP_DND_TYPE = 'application/x-switchboard-group';
  * sees a group or a session the same way.
  */
 export const PROJECT_DND_TYPE = 'application/x-switchboard-project';
+
+/**
+ * A WORKTREE SECTION being dragged by its header inside a project card (issue
+ * 1869). A fourth type for the third's reason: a section moves among its own
+ * card's sections only, and nothing else in the list may read it as a session,
+ * a group or a project.
+ */
+export const WORKTREE_DND_TYPE = 'application/x-switchboard-worktree';
