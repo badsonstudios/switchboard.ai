@@ -193,6 +193,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   tests in the same file ended a slow-starting stand-in early; the test now
   has its own, includes a deliberately slow starter so it cannot pass by luck,
   and reports whether the app stopped the process if it ever fails again.
+- The automated test for "only the top dialog is modal" opens About through
+  the command list one step at a time: it opens the list from its button,
+  waits for it, types into it, and presses Enter only once About is the
+  chosen row. It used to send the shortcut, the word and Enter blind, a
+  moment after the window first drew; on the Linux test computer the list
+  once never opened. That failure was not reproduced, so the cause is not
+  proven.
 
 ## 0.8.153 — 2026-12-13
 

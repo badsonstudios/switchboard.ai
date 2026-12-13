@@ -19,6 +19,8 @@ const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 const about = (w: Page) => w.getByRole('dialog', { name: 'About this build', includeHidden: true });
 const settings = (w: Page) => w.getByRole('dialog', { name: 'Settings', includeHidden: true });
 const modal = (w: Page) => w.locator('[aria-modal="true"]');
+const palette = (w: Page) => w.getByRole('dialog', { name: 'Command palette' });
+const paletteFilter = (w: Page) => w.getByPlaceholder('Type a command or a session name…');
 
 test.describe('only the top modal is modal (#1020)', () => {
   let a: LaunchedApp;
@@ -29,9 +31,18 @@ test.describe('only the top modal is modal (#1020)', () => {
     const w = a.window;
     await expect(w.getByText('switchboard.ai').first()).toBeVisible({ timeout: 25_000 });
 
-    await w.keyboard.press(`${MOD}+Shift+p`);
-    await w.keyboard.type('about');
-    await w.keyboard.press('Enter');
+    // About, through the palette, ONE STATE AT A TIME (issue 1902). This used
+    // to send the chord, the word and Enter blind, within ~60 ms of the first
+    // paint: on a Linux runner the palette never opened, twice in a row, and
+    // nothing in the trace showed why. The palette is opened from its own
+    // button, which Playwright clicks only once it can really take the click;
+    // the chord's job is the palette spec's (and the second test below).
+    await w.getByRole('button', { name: '▸ commands' }).click();
+    await expect(palette(w)).toBeVisible({ timeout: 15_000 });
+    await paletteFilter(w).fill('about');
+    // Enter runs the SELECTED row: wait until that is About's
+    await expect(w.locator('[data-palette-row="help.about"]')).toHaveAttribute('aria-selected', 'true');
+    await paletteFilter(w).press('Enter');
     await expect(about(w)).toBeVisible({ timeout: 15_000 });
     await expect(modal(w)).toHaveCount(1);
     await expect(about(w)).toHaveAttribute('aria-modal', 'true');
