@@ -140,6 +140,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.157 — unreleased
 
+### Added
+
+- **Lists and bold in the prompt box.** Start a line with `1. ` or `- ` and
+  Enter adds the next item instead of sending; Enter on an empty item ends the
+  list, and Enter outside a list still sends exactly as before. Tab and
+  Shift+Tab move a list item in and out, numbers stay in order when you add or
+  delete an item, and Ctrl+B / Ctrl+I (Cmd on a Mac) put `**` or `*` around
+  the selected words. Each is one Ctrl+Z to undo, and what is sent is still
+  plain Markdown text. Turn it off in Settings ▸ Sessions ▸ Lists and bold in
+  the prompt box. (Issue 1669)
+
 ## 0.8.156 — 2026-12-14
 
 ### Added

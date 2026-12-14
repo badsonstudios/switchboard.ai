@@ -79,6 +79,7 @@ import { AisSection } from './settings/AisSection';
 import { TestDisplaySection } from './settings/TestDisplaySection';
 import { QuickPhrasesSection } from './settings/QuickPhrasesSection';
 import { PasteFoldSection } from './settings/PasteFoldSection';
+import { ComposerListsSection } from './settings/ComposerListsSection';
 import { PromptSuggestionsSection } from './settings/PromptSuggestionsSection';
 import { RemoteControlAutoSection } from './settings/RemoteControlAutoSection';
 import { ApiKeyBadgeSection } from './settings/ApiKeyBadgeSection';
@@ -598,6 +599,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             {/* how long a paste must be before the prompt box folds it into a
                 chip (issue 1661). Self-contained: its own store. */}
             <PasteFoldSection />
+            <ComposerListsSection />
             {/* the AI's suggested next prompt in the prompt box (#1635). Main's
                 switch, read and written by the section itself. */}
             <PromptSuggestionsSection />
