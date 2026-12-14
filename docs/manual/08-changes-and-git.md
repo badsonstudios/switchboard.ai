@@ -683,6 +683,14 @@ untick **Settings ▸ General ▸ Fold lockfiles and generated files** (see
   when you want to keep one file in view while scrolling the rest.
 - **⧉** at the far right moves the whole panel into its own window.
 
+In a narrow panel (or a narrow popped-out window) this toolbar folds the way a
+diff panel's does (see [In a narrow panel](#in-a-narrow-panel--)): first
+**Hide comment-only changes** moves into a **…** menu, then **Side by side** /
+**Inline** join it. The line saying what is being compared shortens first. The
+title, the totals, **⊟ / ⊞** and **⧉** stay on the toolbar; only in a very
+narrow panel do the title and totals shorten too, so nothing is ever pushed out
+of the panel.
+
 ### Finding something in every file at once
 
 Press **`Ctrl+F`** with the panel in front of you and one find bar opens over

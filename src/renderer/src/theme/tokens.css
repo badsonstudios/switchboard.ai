@@ -2252,6 +2252,50 @@ mark[data-feed-match-current] {
   margin-inline-end: 0;
   white-space: nowrap;
 }
+/* The all-changes panel's toolbar (issue 1958). It folds into "…" by the same
+ * rule as the diff panel's (`lib/diff-toolbar-fit`): the scope line truncates,
+ * the title and totals hold their width, the groups above fold. Only when even
+ * everything folded does not fit does the component set `data-tight`, and then
+ * the scope empties first, the title next, the totals last — so a very narrow
+ * panel loses words, never a button pushed off its start edge. */
+.all-changes-title {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.all-changes-scope {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 10px;
+}
+.all-changes-totals {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.all-changes-toolbar[data-tight='true'] .all-changes-scope {
+  flex-shrink: 10000;
+}
+.all-changes-toolbar[data-tight='true'] .all-changes-title {
+  flex-shrink: 100;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.all-changes-toolbar[data-tight='true'] .all-changes-totals {
+  flex-shrink: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .diff-counter {
   color: var(--muted);
   font-family: var(--font-ui);
