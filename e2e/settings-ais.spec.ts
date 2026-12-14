@@ -158,4 +158,43 @@ test.describe('Settings → AIs (#1292)', () => {
     expect(ais).toContain('My fake agent');
     expect(ais).toContain('Fake ACP');
   });
+
+  test('extra Claude command-line options: a line Switchboard relies on is refused with its reason, the rest is saved and read back (issue 1651)', async () => {
+    test.setTimeout(90_000);
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder });
+    const w = a.window;
+    await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
+    // whatever size the window got (about 1008 wide on the Windows runner),
+    // the box has to be reachable in the tab
+    const size = await w.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    expect(size.width).toBeGreaterThan(0);
+
+    let d = await openSettingsTab(w, 'ais');
+    const box = d.locator('[data-settings-field="claudeExtraArgs"]');
+    await expect(box).toBeEnabled({ timeout: 15_000 });
+    await expect(box).toHaveValue(''); // empty by default
+    const save = d.locator('[data-settings-item="claude-extra-args"]').getByRole('button', { name: 'Save', exact: true });
+
+    await box.fill('--model opus\n--resume abc');
+    const refused = d.locator('[data-refused-line="--resume abc"]');
+    await expect(refused).toBeVisible();
+    await expect(refused).toHaveAttribute('data-refused-reason', 'conversation');
+    await expect(refused).toContainText('which conversation');
+    await expect(save).toBeDisabled();
+
+    await box.fill('--model opus\n--append-system-prompt Keep answers short.');
+    await expect(d.locator('[data-refused-line]')).toHaveCount(0);
+    await save.click();
+    await expect(d.locator('[data-claude-extra-args-status="saved"]')).toBeVisible({ timeout: 10_000 });
+    await closeSettings(w);
+
+    // read back from main, not from the dialog's own memory
+    d = await openSettingsTab(w, 'ais');
+    await expect(d.locator('[data-settings-field="claudeExtraArgs"]')).toHaveValue(
+      '--model opus\n--append-system-prompt Keep answers short.',
+      { timeout: 15_000 },
+    );
+    await closeSettings(w);
+  });
 });

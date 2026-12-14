@@ -28,7 +28,7 @@ import { readAiTitle } from '../providers/claude';
 import type { TransportKind } from '../../shared/transport';
 import { DEFAULT_TASK_LABEL_SIZE, type TaskLabelSize } from '../../shared/task-label-size';
 import type { ExpiredDispatch, PendingDispatch } from './dispatch-ipc';
-import { isSessionNotStarted, type TurnStopped } from '../../shared/sessions';
+import { isSessionNotStarted, type SessionExitWire, type TurnStopped } from '../../shared/sessions';
 import { BUILT_IN_TEMPLATES, type RoleTemplate } from '../../shared/dispatch';
 import { REPEAT_HEAVY, REVISED, titlesOf } from '../transcripts/fixtures/ai-title';
 import {
@@ -244,6 +244,10 @@ function harness(
     streamFastMode?: StreamFastMode;
     /** issue 1847: "Remote Control for every session", the workspace's switch */
     remoteControlAuto?: SessionIpcDeps['remoteControlAuto'];
+    /** issue 1651: Settings ▸ AIs ▸ Claude ▸ Extra command-line options */
+    claudeExtraArgs?: SessionIpcDeps['claudeExtraArgs'];
+    /** the AI a new card starts on; absent = `generic` (issue 1651 needs Claude's) */
+    defaultProviderId?: string;
   } = {}
 ) {
   const created: Array<{
@@ -263,6 +267,8 @@ function harness(
     transport?: string;
     /** the mode the session is started at (#1804) */
     autonomy?: string;
+    /** the person's own Claude options it was started with (issue 1651) */
+    extraArgs?: string[];
   }> = [];
   const upserted: PersistedSession[] = [];
   /** what the module asked the app to SAY about a card's history (#539) */
@@ -345,14 +351,13 @@ function harness(
   const knownIds = new Set(opts.liveIds ?? []);
   /** the IPC layer's `manager.onSessionExit` subscriber, so a test can kill a
    *  session the way the transport does — the self-exit path (#271) */
-  const exitListeners: Array<(e: { sessionId: string; code: number; crashed: boolean }) => void> =
-    [];
+  const exitListeners: Array<(e: SessionExitWire) => void> = [];
   /** ids whose process has already died — a corpse's transport does not fire
    *  `onExit` a second time when the manager later removes it */
   const alreadyExited = new Set<string>();
-  const fireExit = (sessionId: string, code = 0): void => {
+  const fireExit = (sessionId: string, code = 0, extra: Partial<SessionExitWire> = {}): void => {
     alreadyExited.add(sessionId);
-    for (const l of exitListeners) l({ sessionId, code, crashed: code !== 0 });
+    for (const l of exitListeners) l({ sessionId, code, crashed: code !== 0, ...extra });
   };
   /** the hook listener's held requests, keyed the way the real one holds them */
   /**
@@ -447,7 +452,7 @@ function harness(
         submitted.push({ id, text });
         return opts.submitAccepts ?? true;
       },
-      onSessionExit: (l: (e: { sessionId: string; code: number; crashed: boolean }) => void) => {
+      onSessionExit: (l: (e: SessionExitWire) => void) => {
         exitListeners.push(l);
       },
       onEngineEvent: (l: (sessionId: string, ev: EngineEvent) => void) => {
@@ -555,6 +560,7 @@ function harness(
           forkSessionId?: string;
           transport?: string;
           autonomy?: string;
+          extraArgs?: readonly string[];
         }
       ) => {
         if (opts.throwOnSpawn) throw new Error('spawn exploded');
@@ -571,6 +577,7 @@ function harness(
           forkSessionId: o?.forkSessionId,
           transport: o?.transport,
           ...(o?.autonomy ? { autonomy: o.autonomy } : {}),
+          ...(o?.extraArgs ? { extraArgs: [...o.extraArgs] } : {}),
         });
         const id = spawnIds.shift() ?? record.id;
         knownIds.add(id);
@@ -776,8 +783,9 @@ function harness(
       askedFor.push(id); // which provider was asked about is the wiring itself
       return capabilities;
     },
-    isRegisteredProvider: (id: string) => (opts.registered ?? ['generic']).includes(id),
-    defaultProviderId: () => 'generic',
+    isRegisteredProvider: (id: string) =>
+      (opts.registered ?? ['generic', ...(opts.defaultProviderId ? [opts.defaultProviderId] : [])]).includes(id),
+    defaultProviderId: () => opts.defaultProviderId ?? 'generic',
     repoRoot: async () => null,
     slashCommands: async () => opts.known ?? [],
     slashHints: opts.slashHintsDep ?? (opts.slashHints ? async () => opts.slashHints ?? [] : undefined),
@@ -826,6 +834,7 @@ function harness(
     streamApiKey: opts.streamApiKey,
     streamFastMode: opts.streamFastMode,
     remoteControlAuto: opts.remoteControlAuto,
+    claudeExtraArgs: opts.claudeExtraArgs,
   } as unknown as SessionIpcDeps;
 
   const ipc = registerSessionIpc(deps);
@@ -2772,6 +2781,29 @@ describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
       const h = harness(undefined, dir, {});
       expect(await h.call('settings:getRemoteControlAuto')).toBe(false);
       expect(await h.call('settings:setRemoteControlAuto', true)).toBe(false);
+    });
+
+    it('issue 1651: the extra Claude options are saved only when every line passes main’s own check', async () => {
+      let stored: string[] = [];
+      const h = harness(undefined, dir, {
+        claudeExtraArgs: { get: () => stored, set: (l: string[]) => void (stored = l) },
+      });
+      expect(await h.call('settings:getClaudeExtraArgs')).toEqual([]);
+      expect(await h.call('settings:setClaudeExtraArgs', ['  --model opus ', '', '--brief'])).toEqual({
+        ok: true,
+        lines: ['--model opus', '--brief'],
+      });
+      expect(stored).toEqual(['--model opus', '--brief']);
+      // one refused line refuses the save, says which and why, and changes nothing
+      expect(await h.call('settings:setClaudeExtraArgs', ['--chrome', '--resume abc'])).toEqual({
+        ok: false,
+        problems: [{ line: '--resume abc', reason: 'conversation' }],
+      });
+      expect(stored).toEqual(['--model opus', '--brief']);
+      // anything but a list of text is refused outright
+      expect(await h.call('settings:setClaudeExtraArgs', '--brief')).toEqual({ ok: false, problems: [] });
+      expect(await h.call('settings:setClaudeExtraArgs', ['--brief', 3])).toEqual({ ok: false, problems: [] });
+      expect(stored).toEqual(['--model opus', '--brief']);
     });
 
     it('the switch: off hides every session at once and pauses the live ones; only a boolean moves it', async () => {
@@ -5238,6 +5270,124 @@ describe('a refused sessions call answers null and says why — it never throws 
       h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x', autonomy: 'auto-edit' });
       expect(h.created[0]?.autonomy).toBe('ask');
       expect(h.upserted.at(-1)?.autonomy).toBe('ask');
+    });
+
+    // Issue 1651: the person's own Claude options. The card's own (kept for
+    // resume) beat what a new card was made with, which beats the setting;
+    // every source is checked here, and a refused line is dropped with a log
+    // line rather than refusing the start. The argv itself is `claude.test.ts`.
+    describe('extra Claude command-line options (issue 1651)', () => {
+      const setting = (lines: string[]) => ({ get: () => lines, set: () => undefined });
+      const claude = { defaultProviderId: 'claude-code' };
+
+      it('a card with none of its own starts with the setting, and keeps following it', () => {
+        const h = harness(undefined, dir, { ...claude, claudeExtraArgs: setting(['--model opus', '--brief']) });
+        h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x' });
+        expect(h.created[0]?.extraArgs).toEqual(['--model opus', '--brief']);
+        // nothing stored on the card: the next start reads the setting again
+        expect(h.upserted.at(-1)?.claudeExtraArgs).toBeUndefined();
+      });
+
+      it("a new card's own options beat the setting and are kept on the card", () => {
+        const h = harness(undefined, dir, { ...claude, claudeExtraArgs: setting(['--brief']) });
+        h.call('sessions:create', {
+          cardId: 'card-1',
+          folder: dir,
+          title: 'x',
+          claudeExtraArgs: ['--effort high'],
+        });
+        expect(h.created[0]?.extraArgs).toEqual(['--effort high']);
+        expect(h.upserted.at(-1)?.claudeExtraArgs).toEqual(['--effort high']);
+      });
+
+      it('an empty list of its own means none, whatever the setting says', () => {
+        const h = harness(undefined, dir, { ...claude, claudeExtraArgs: setting(['--brief']) });
+        h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x', claudeExtraArgs: [] });
+        expect(h.created[0]?.extraArgs).toBeUndefined();
+        expect(h.upserted.at(-1)?.claudeExtraArgs).toEqual([]);
+      });
+
+      it("a restored card starts with its own kept options, not the setting's or what the window sends", () => {
+        const h = harness(undefined, dir, {
+          ...claude,
+          prior: {
+            ...priorCard({ folder: dir }),
+            identity: { title: 'x', folder: dir, providerId: 'claude-code' },
+            claudeExtraArgs: ['--chrome'],
+          },
+          claudeExtraArgs: setting(['--brief']),
+        });
+        h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x', claudeExtraArgs: ['--effort low'] });
+        expect(h.created[0]?.extraArgs).toEqual(['--chrome']);
+        expect(h.upserted.at(-1)?.claudeExtraArgs).toEqual(['--chrome']);
+      });
+
+      it('checks every source again: a refused line is dropped and logged, and the session still starts', () => {
+        const h = harness(undefined, dir, {
+          ...claude,
+          // as a hand-edited workspace file could hold it
+          claudeExtraArgs: setting(['--permission-mode bypassPermissions', 'purge', '--brief']),
+        });
+        const rec = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x' });
+        expect(rec).toBeTruthy();
+        expect(h.created[0]?.extraArgs).toEqual(['--brief']);
+        expect(h.warn).toHaveBeenCalledWith(
+          'some extra Claude options were refused; the session starts without them',
+          expect.objectContaining({ refused: ['permissions: --permission-mode bypassPermissions', 'not-an-option: purge'] })
+        );
+        // ...and a refused line sent by the window is not kept on the card either
+        const h2 = harness(undefined, dir, claude);
+        h2.call('sessions:create', {
+          cardId: 'card-1',
+          folder: dir,
+          title: 'x',
+          claudeExtraArgs: ['--settings=x.json', '--chrome', 7],
+        });
+        expect(h2.created[0]?.extraArgs).toEqual(['--chrome']);
+        expect(h2.upserted.at(-1)?.claudeExtraArgs).toEqual(['--chrome']);
+      });
+
+      it("an option Claude Code refused is taken out of the card's OWN options, so Restart works", () => {
+        const h = harness(undefined, dir, claude);
+        h.call('sessions:create', {
+          cardId: 'card-1',
+          folder: dir,
+          title: 'x',
+          claudeExtraArgs: ['--brief', '--zz-nope'],
+        });
+        h.fireExit('live-1', 1, { extraArgs: ['--brief', '--zz-nope'], refusedExtraArg: '--zz-nope' });
+        expect(h.upserted.at(-1)?.claudeExtraArgs).toEqual(['--brief']);
+        expect(h.pushed.filter((p) => p.channel === 'sessions:exited').at(-1)?.payload).toEqual({
+          sessionId: 'live-1',
+          code: 1,
+          crashed: true,
+          extraArgs: ['--brief', '--zz-nope'],
+          refusedExtraArg: '--zz-nope',
+          refusedExtraArgDropped: true,
+        });
+      });
+
+      it('one from the setting is left alone: the card says where to take it out', () => {
+        let stored = ['--zz-nope'];
+        const h = harness(undefined, dir, {
+          ...claude,
+          claudeExtraArgs: { get: () => stored, set: (l: string[]) => void (stored = l) },
+        });
+        h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x' });
+        const writes = h.upserted.length;
+        h.fireExit('live-1', 1, { extraArgs: ['--zz-nope'], refusedExtraArg: '--zz-nope' });
+        expect(stored).toEqual(['--zz-nope']);
+        expect(h.upserted.length).toBe(writes);
+        expect(h.pushed.filter((p) => p.channel === 'sessions:exited').at(-1)?.payload).not.toHaveProperty(
+          'refusedExtraArgDropped'
+        );
+      });
+
+      it('only a Claude session gets them', () => {
+        const h = harness(undefined, dir, { claudeExtraArgs: setting(['--brief']) });
+        h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x' });
+        expect(h.created[0]?.extraArgs).toBeUndefined();
+      });
     });
 
     // Issue 1824: a session started by a session starts in the mode main

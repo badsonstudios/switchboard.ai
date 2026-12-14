@@ -55,6 +55,8 @@ import { SessionHistoryDialog, type HistoryPick } from './SessionHistoryDialog';
 import { goneFolderQuestion } from '../lib/history-gone';
 import { ContextHandoffPicker } from './ContextHandoffPicker';
 import { NameSessionDialog } from './NameSessionDialog';
+import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
+import { getAisState } from '../lib/ais-store';
 import { CloseSessionDialog, type CloseWorktreeFacts } from './CloseSessionDialog';
 import { BulkCloseDialog } from './BulkCloseDialog';
 import { pathKey } from '../../../shared/projects';
@@ -316,6 +318,14 @@ export interface CardParams {
    */
   startMode?: Autonomy;
   /**
+   * This new card's OWN command-line options for Claude (issue 1651), one per
+   * line, from the new-session dialog. Sent with the first start; main keeps
+   * them on the card from then on (and checks them), so they are SPENT on the
+   * first start main answers with a session, like `startMode`. Absent: the
+   * session follows Settings ▸ AIs.
+   */
+  claudeExtraArgs?: string[];
+  /**
    * This card's dispatch briefing EXPIRED before it started (#1378), as main
    * reported it. Written into the params the moment main says so, because main
    * only remembers an expired briefing for the life of the process: after a
@@ -420,7 +430,17 @@ interface Live {
  * manual's troubleshooting entry sends the user to.
  */
 export type CardEnded =
-  | { kind: 'exited'; code: number; crashed: boolean }
+  | {
+      kind: 'exited';
+      code: number;
+      crashed: boolean;
+      /** the person's own Claude options it was started with, on a crash (issue 1651) */
+      extraArgs?: readonly string[];
+      /** ...the one Claude Code's own error named */
+      refusedExtraArg?: string;
+      /** ...which main took out of the card's own options, so Restart works */
+      refusedExtraArgDropped?: boolean;
+    }
   | {
       kind: 'never-started';
       /**
@@ -569,6 +589,27 @@ export function endedCopy(ended: CardEnded): {
       // sends the reader looking in the wrong place (P2-E20-01, §5.33).
       detail: ended.pickRefused ? 'sessionHistory.openFailed' : 'grid.notStartedHint',
       action: 'grid.tryAgain',
+    };
+  }
+  // A crash of a session started with the person's own Claude options names
+  // them, and the one Claude Code refused when it said (issue 1651). Where
+  // to take it out is said too, with a button there when it is the setting.
+  if (ended.crashed && ended.refusedExtraArg) {
+    return {
+      heading: 'grid.sessionEnded',
+      detail: ended.refusedExtraArgDropped ? 'grid.exitRefusedExtraArgDropped' : 'grid.exitRefusedExtraArg',
+      detailVars: { code: ended.code, option: ended.refusedExtraArg },
+      action: 'grid.restart',
+      ...(ended.refusedExtraArgDropped ? {} : { aiSettings: 'grid.openAiSettings' }),
+    };
+  }
+  if (ended.crashed && ended.extraArgs?.length) {
+    return {
+      heading: 'grid.sessionEnded',
+      detail: 'grid.exitExtraArgs',
+      detailVars: { code: ended.code, options: ended.extraArgs.join('  ') },
+      action: 'grid.restart',
+      aiSettings: 'grid.openAiSettings',
     };
   }
   return {
@@ -1509,6 +1550,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   const cardSwitchBack = React.useSyncExternalStore(subscribeStore, () =>
     sessionStore.getCardSwitchBack(cardId)
   );
+  // the person's own Claude options its session was started with (issue 1651)
+  const cardExtraArgs = React.useSyncExternalStore(subscribeStore, () => sessionStore.getCardExtraArgs(cardId));
   const cardNeedsYou = React.useSyncExternalStore(subscribeStore, () =>
     cardId ? sessionStore.getNeedingCards().has(cardId) : false
   );
@@ -2130,6 +2173,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         // #1400: what it was dispatched as, for main's refusal after a relaunch
         ...(props.params?.dispatchedAs ? { dispatchedAs: props.params.dispatchedAs } : {}),
         ...(props.params?.startId ? { startId: props.params.startId } : {}),
+        ...(props.params?.claudeExtraArgs ? { claudeExtraArgs: props.params.claudeExtraArgs } : {}),
       })
       .then((answer) => {
         // main has answered: the start is spent (or was never held). Dropped
@@ -2152,6 +2196,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         // (#1804, see `CardParams.startMode`). Only on a start that happened,
         // so Try again after a failed one still starts at the chosen mode.
         if (props.params?.startMode) props.api.updateParameters({ startMode: undefined });
+        // ...and so are this card's own options: main keeps them now (issue 1651)
+        if (props.params?.claudeExtraArgs) props.api.updateParameters({ claudeExtraArgs: undefined });
         if (cardId) sessionStore.mapLiveToCard(record.id, cardId);
         setLive({
           id: record.id,
@@ -2218,7 +2264,15 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       if (e.sessionId !== live.id) return;
       // ended on purpose, by a pick from this card's history (#1090)
       if (e.sessionId === switchingFrom.current) return;
-      setEnded({ kind: 'exited', code: e.code, crashed: e.crashed });
+      setEnded({
+        kind: 'exited',
+        code: e.code,
+        crashed: e.crashed,
+        // issue 1651: a session started with the person's own options says so
+        ...(e.extraArgs?.length ? { extraArgs: e.extraArgs } : {}),
+        ...(e.refusedExtraArg ? { refusedExtraArg: e.refusedExtraArg } : {}),
+        ...(e.refusedExtraArgDropped ? { refusedExtraArgDropped: true } : {}),
+      });
       // The THIRD way a session's held requests stop being answerable, and the
       // one that reaches neither `forgetCardLiveIds` nor main's teardown (#239):
       // a session that dies on its own keeps its binding and its record until
@@ -3126,7 +3180,13 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             {/* WHICH AI, FIRST (#1293, the mockup's screen 1): the same icon and
                 ring the tab above draws, standing still — the pill at the end
                 of this row says the state in a word, as it always has. */}
-            <AiBadge providerId={headerProvider} status={shownStatus} needsYou={cardNeedsYou} spin={false} />
+            <AiBadge
+              providerId={headerProvider}
+              status={shownStatus}
+              needsYou={cardNeedsYou}
+              spin={false}
+              extraArgs={cardExtraArgs}
+            />
             {/* THE NAME, FIRST AND BOLD (#1405, reversing #905's "no name
                 here"): "<name> · <task label>", so the pane under a tab says
                 whose it is. */}
@@ -3512,9 +3572,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                       initial={cardNaming.initial}
                       check={checkNewSessionTitle}
                       onCancel={() => setCardNaming(null)}
-                      onConfirm={(name) => {
+                      claudeOptions={offersClaudeOptions()}
+                      onConfirm={(name, claudeExtraArgs) => {
                         setCardNaming(null);
-                        addNamedSessionCard(props.containerApi, cardNaming, name, setCardError);
+                        addNamedSessionCard(props.containerApi, cardNaming, name, setCardError, claudeExtraArgs);
                       }}
                     />
                   )}
@@ -4944,18 +5005,32 @@ function inDocument(doc: Document | null, dialog: React.JSX.Element): React.Reac
   return doc && doc !== document && doc.body ? createPortal(dialog, doc.body) : dialog;
 }
 
+/**
+ * Does the new-session dialog offer "Use different Claude options for this
+ * session" (issue 1651)? When a new session starts on Claude, or the AIs list
+ * has not said which AI that is yet (shown rather than hidden: main applies
+ * the options to a Claude session only, whatever the box held).
+ */
+function offersClaudeOptions(): boolean {
+  const id = getAisState().defaultId;
+  return id === null || id === CLAUDE_PROVIDER_ID;
+}
+
 /** The card a NAMED new session gets — the name exactly as the user OK'd it. */
 export function addNamedSessionCard(
   api: DockviewApi | null,
   ask: NamingAsk,
   name: string,
-  onError: (message: string) => void
+  onError: (message: string) => void,
+  /** this session's own Claude options, when the person chose some (issue 1651) */
+  claudeExtraArgs?: string[]
 ): void {
   addSessionCardTo(api, ask.folder, {
     into: ask.into,
     groupId: ask.groupId,
     title: name,
     ...(ask.duplicate ? { duplicate: true } : {}),
+    ...(claudeExtraArgs ? { claudeExtraArgs } : {}),
   }).catch((e) =>
     // fail-open, and visible: a card that could not be added says why
     onError(errorText(e))
@@ -5010,6 +5085,8 @@ export async function addSessionCardTo(
      * and the done-when asks for one that is "visibly not the author".
      */
     title?: string;
+    /** this new card's own Claude options (issue 1651); see `CardParams.claudeExtraArgs` */
+    claudeExtraArgs?: string[];
   } = {}
 ): Promise<string | null> {
   if (!api) return null;
@@ -5074,6 +5151,7 @@ export async function addSessionCardTo(
       dispatchId,
       dispatchedAs,
       ...(startMode ? { startMode } : {}),
+      ...(opts.claudeExtraArgs ? { claudeExtraArgs: opts.claudeExtraArgs } : {}),
     } satisfies CardParams,
     // (A session another session started used to arrive here as a tab behind
     // what the pane was showing, #1800. Since issue 1892 it gets no card in the
@@ -9185,9 +9263,10 @@ export function SessionGrid(props: {
             initial={naming.initial}
             check={checkNewSessionTitle}
             onCancel={() => setNaming(null)}
-            onConfirm={(name) => {
+            claudeOptions={offersClaudeOptions()}
+            onConfirm={(name, claudeExtraArgs) => {
               setNaming(null);
-              addNamedSessionCard(apiRef.current, naming, name, setError);
+              addNamedSessionCard(apiRef.current, naming, name, setError, claudeExtraArgs);
             }}
           />
         )}

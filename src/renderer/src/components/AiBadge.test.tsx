@@ -87,6 +87,19 @@ describe('the AI badge (#1293)', () => {
     expect(icon.getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('says on its hover which of your own options the session was started with (issue 1651)', async () => {
+    resetAisStoreForTests(WITH_LIST);
+    const badge = await render(
+      <AiBadge providerId="claude-code" status="idle" needsYou={false} extraArgs="--model opus  --brief" />
+    );
+    expect(badge.getAttribute('title')).toBe('Claude Code, calm\nStarted with: --model opus  --brief');
+    expect(badge.getAttribute('data-ai-extra-args')).toBe('--model opus  --brief');
+    // none: exactly the old name, and no attribute
+    const plain = await render(<AiBadge providerId="claude-code" status="idle" needsYou={false} extraArgs="" />);
+    expect(plain.getAttribute('title')).toBe('Claude Code, calm');
+    expect(plain.hasAttribute('data-ai-extra-args')).toBe(false);
+  });
+
   it('leaves a clear gap between the ring and the icon inside it', async () => {
     // every AI colour sits near some ramp position (Claude's coral and the
     // needs-permission orange, Codex and done, Gemini and working), so the

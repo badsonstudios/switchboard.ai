@@ -218,3 +218,92 @@ describe('NameSessionDialog (#1282)', () => {
     expect(behind).not.toHaveBeenCalled();
   });
 });
+
+// Issue 1651: "Use different Claude options for this session". Closed by
+// default; opened, it starts from the setting's options; OK sends what the box
+// holds, and waits while a line is refused. Main checks again and keeps them.
+describe('NameSessionDialog: options for this session (issue 1651)', () => {
+  let sent: Array<{ name: string; args?: string[] }>;
+
+  async function mountWithOptions(settings: Record<string, unknown> | undefined): Promise<void> {
+    (window as unknown as { switchboard: unknown }).switchboard = settings ? { settings } : undefined;
+    sent = [];
+    await act(async () => {
+      root.render(
+        <NameSessionDialog
+          folder="C:/work/app"
+          initial="app"
+          check={check}
+          claudeOptions
+          onConfirm={(name, args) => sent.push(args ? { name, args } : { name })}
+          onCancel={() => undefined}
+        />
+      );
+    });
+  }
+  const own = (): HTMLInputElement => host.querySelector<HTMLInputElement>('[data-name-session-own-args]')!;
+  const area = (): HTMLTextAreaElement | null =>
+    host.querySelector<HTMLTextAreaElement>('[data-settings-field="sessionClaudeExtraArgs"]');
+  async function typeArea(value: string): Promise<void> {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(area(), value);
+      area()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  afterEach(() => {
+    (window as unknown as { switchboard: unknown }).switchboard = undefined;
+  });
+
+  it('is not offered unless the caller says the session starts on Claude', async () => {
+    await mount();
+    expect(host.querySelector('[data-name-session-own-args]')).toBeNull();
+  });
+
+  it('closed, OK sends no options: the session follows the setting', async () => {
+    await mountWithOptions({ getClaudeExtraArgs: () => Promise.resolve(['--brief']) });
+    expect(own().checked).toBe(false);
+    expect(area()).toBeNull();
+    await click(ok());
+    expect(sent).toEqual([{ name: 'app' }]);
+  });
+
+  it("opened, it starts from the setting's options, and OK sends what the box holds", async () => {
+    await mountWithOptions({ getClaudeExtraArgs: () => Promise.resolve(['--brief', '--model opus']) });
+    await click(own());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(area()!.value).toBe('--brief\n--model opus');
+    await typeArea('--effort high\n\n');
+    await click(ok());
+    expect(sent).toEqual([{ name: 'app', args: ['--effort high'] }]);
+  });
+
+  it('an emptied box sends none, whatever the setting says', async () => {
+    await mountWithOptions({ getClaudeExtraArgs: () => Promise.resolve(['--brief']) });
+    await click(own());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await typeArea('');
+    await click(ok());
+    expect(sent).toEqual([{ name: 'app', args: [] }]);
+  });
+
+  it('a refused line is shown with its reason, and OK waits until it is fixed', async () => {
+    await mountWithOptions(undefined);
+    await click(own());
+    await typeArea('--resume 1234');
+    expect(host.querySelector('[data-refused-line]')?.getAttribute('data-refused-reason')).toBe('conversation');
+    expect(ok().disabled).toBe(true);
+    await click(ok());
+    expect(sent).toEqual([]);
+    await typeArea('--chrome');
+    expect(ok().disabled).toBe(false);
+    await click(ok());
+    expect(sent).toEqual([{ name: 'app', args: ['--chrome'] }]);
+  });
+});

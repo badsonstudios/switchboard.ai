@@ -74,6 +74,7 @@ import { UpdatePrefs } from '../../shared/update';
 import { ServiceHealthPrefs } from '../../shared/service-health';
 import { DEFAULT_PUSH_PREFS, PushPrefs } from '../../shared/push';
 import { WorkspaceSaveState } from '../../shared/workspace';
+import { storedExtraArgLines } from '../../shared/claude-extra-args';
 import { DEFAULT_SOUND, isSoundId, soundForIndex } from '../../shared/sounds';
 import {
   SUPPRESSED_CAP,
@@ -217,6 +218,14 @@ export interface PersistedSession {
   cliCost?: CliCost;
   /** autonomy mode this card runs at (stable across resumes) */
   autonomy?: AutonomyMode;
+  /**
+   * This card's OWN command-line options for Claude (issue 1651), one option
+   * per line, chosen in the new-session dialog. Kept across resumes like
+   * `autonomy`. Absent means "follow Settings ▸ AIs ▸ Claude" at each start,
+   * and an empty list means "none, whatever the setting says". Read through
+   * `storedExtraArgLines` and checked again before any of it reaches an argv.
+   */
+  claudeExtraArgs?: string[];
   /**
    * Which transport this card's sessions run on (P2-E18-08b). Stored per CARD,
    * not per live session, so the choice survives a resume the same way autonomy
@@ -508,6 +517,12 @@ export interface WorkspaceState {
    * (Dan, 2026-12-12: another tool of his reaches sessions only this way).
    */
   remoteControlAuto: boolean;
+  /**
+   * Settings ▸ AIs ▸ Claude ▸ Extra command-line options (issue 1651): one
+   * option per line, appended to every Claude session that has no options of
+   * its own. Empty by default. Stored as typed; checked before use.
+   */
+  claudeExtraArgs: string[];
   /**
    * Whether a session may start other sessions (#1800). On by default. Issue
    * 1922 removed the count it replaced (`maxStartedSessions`, read on load).
@@ -835,6 +850,8 @@ const EMPTY: WorkspaceState = {
   // #1635: on, as the VS Code extension has it
   promptSuggestions: true,
   remoteControlAuto: true,
+  // issue 1651: none
+  claudeExtraArgs: [],
   startedSessionsOn: true,
   // #1608: whatever editor is installed
   editor: { ...DEFAULT_EDITOR_PREF },
@@ -1363,6 +1380,8 @@ export class WorkspaceStore {
       // on unless a file says `false`: a file from before #1635 gets it
       promptSuggestions: raw.promptSuggestions !== false,
       remoteControlAuto: raw.remoteControlAuto !== false,
+      // issue 1651: only strings survive the read; the deny-list runs at use
+      claudeExtraArgs: storedExtraArgLines(raw.claudeExtraArgs),
       // issue 1922: the switch, or the count a file from 0.8.155 or older
       // holds (any count is on, its 0 is off). See the helper.
       startedSessionsOn: startedSessionsOnOf(
@@ -2358,6 +2377,17 @@ export class WorkspaceStore {
 
   setRemoteControlAuto(on: boolean): void {
     this.state.remoteControlAuto = on;
+    this.saveSoon();
+  }
+
+  /** Settings ▸ AIs ▸ Claude ▸ Extra command-line options (issue 1651). */
+  getClaudeExtraArgs(): string[] {
+    return [...this.state.claudeExtraArgs];
+  }
+
+  /** Stored as given: the caller (`settings:setClaudeExtraArgs`) has checked it. */
+  setClaudeExtraArgs(lines: readonly string[]): void {
+    this.state.claudeExtraArgs = [...lines];
     this.saveSoon();
   }
 

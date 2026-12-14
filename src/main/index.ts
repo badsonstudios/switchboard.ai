@@ -4219,6 +4219,11 @@ app
         on: () => workspace.getRemoteControlAuto(),
         setOn: (on: boolean) => workspace.setRemoteControlAuto(on),
       },
+      // Settings ▸ AIs ▸ Claude ▸ Extra command-line options (issue 1651)
+      claudeExtraArgs: {
+        get: () => workspace.getClaudeExtraArgs(),
+        set: (lines: string[]) => workspace.setClaudeExtraArgs(lines),
+      },
       // the card's kept level, from the same persisted blob the window writes (issue 1875)
       savedEffort: (cardId: string) => savedEffortIn(workspace.getUi(), cardId),
       streamFeed,

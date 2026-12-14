@@ -664,6 +664,46 @@ describe('endedCopy', () => {
     expect(clean.action).toBe('grid.restart');
   });
 
+  // Issue 1651: a crash of a session started with the person's own Claude
+  // options names them, and the one Claude Code refused when it said; where to
+  // take it out comes with a button when it is the setting.
+  it('names the option Claude Code refused, and where to take it out (issue 1651)', () => {
+    const fromSetting = endedCopy({
+      kind: 'exited',
+      code: 1,
+      crashed: true,
+      extraArgs: ['--brief', '--zz-nope'],
+      refusedExtraArg: '--zz-nope',
+    });
+    expect(fromSetting).toEqual({
+      heading: 'grid.sessionEnded',
+      detail: 'grid.exitRefusedExtraArg',
+      detailVars: { code: 1, option: '--zz-nope' },
+      action: 'grid.restart',
+      aiSettings: 'grid.openAiSettings',
+    });
+    expect(copyText(fromSetting.detail)).toContain('{option}');
+    // one of the card's own, which main has already taken out: Restart works
+    const dropped = endedCopy({
+      kind: 'exited',
+      code: 1,
+      crashed: true,
+      extraArgs: ['--zz-nope'],
+      refusedExtraArg: '--zz-nope',
+      refusedExtraArgDropped: true,
+    });
+    expect(dropped.detail).toBe('grid.exitRefusedExtraArgDropped');
+    expect(dropped.aiSettings).toBeUndefined();
+    // the CLI blamed none of them: they are still listed, as a lead
+    const listed = endedCopy({ kind: 'exited', code: 3, crashed: true, extraArgs: ['--brief', '--chrome'] });
+    expect(listed.detail).toBe('grid.exitExtraArgs');
+    expect(listed.detailVars).toEqual({ code: 3, options: '--brief  --chrome' });
+    // and an ordinary close says nothing about them
+    expect(endedCopy({ kind: 'exited', code: 0, crashed: false, extraArgs: ['--brief'] }).detail).toBe(
+      'grid.exitClean'
+    );
+  });
+
   it('names only keys that exist in en.json', () => {
     for (const ended of [
       { kind: 'never-started' },
@@ -671,9 +711,12 @@ describe('endedCopy', () => {
       { kind: 'never-started', briefingExpired: {} },
       { kind: 'exited', code: 0, crashed: false },
       { kind: 'exited', code: -1, crashed: true },
+      { kind: 'exited', code: 1, crashed: true, extraArgs: ['--x'] },
+      { kind: 'exited', code: 1, crashed: true, extraArgs: ['--x'], refusedExtraArg: '--x' },
+      { kind: 'exited', code: 1, crashed: true, refusedExtraArg: '--x', refusedExtraArgDropped: true },
     ] as const) {
       const copy = endedCopy(ended);
-      for (const key of [copy.heading, copy.detail, copy.action, copy.redispatch]) {
+      for (const key of [copy.heading, copy.detail, copy.action, copy.redispatch, copy.aiSettings]) {
         if (key === undefined) continue;
         expect(copyText(key).length).toBeGreaterThan(0);
       }
