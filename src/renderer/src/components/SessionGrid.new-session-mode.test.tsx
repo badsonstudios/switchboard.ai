@@ -83,7 +83,6 @@ describe('cards that keep what they did before the setting (ask)', () => {
     ['a conversation opened from history', { resumeConversationId: 'conv-1' }],
     ['a Fork', { forkFrom: { sourceSessionId: 'native-1', sourceFolder: 'C:/acme' } }],
     ['a dispatched session', { dispatchId: 'd-1' }],
-    ['a session another session started (start_session)', { startId: 'st-1' }],
     ['a Duplicate', { duplicate: true }],
   ])('%s is not stamped', async (_name, opts) => {
     await addSessionCardTo(api, 'C:/acme', { into: group, ...opts });

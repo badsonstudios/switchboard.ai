@@ -1222,6 +1222,12 @@ export class SessionStore {
     return this.getPresentation(cardId).ladder === 'hidden';
   }
 
+  /** Started by another session and never opened (issue 1892): see
+   *  `CardPresentation.unopened`. */
+  isUnopened(cardId: string | undefined): boolean {
+    return this.getPresentation(cardId).unopened;
+  }
+
   /** The card is gone for good — retire its record at that moment rather than
    *  waiting for the next boot's prune. */
   forgetPresentation(cardId: string): void {

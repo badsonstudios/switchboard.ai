@@ -11,8 +11,8 @@ own task. The session that hands the work out is the **orchestrator**; the
 ones it starts are its **workers**.
 
 A worker started this way is an ordinary session. It has its own row in the
-Sessions list and its own tab, you can read it, type to it, stop it and see its
-changes, and its approvals and questions come to **you**. It keeps running if
+Sessions list, and when you open it you can read it, type to it, stop it and
+see its changes. Its approvals and questions come to **you**. It keeps running if
 the orchestrator is interrupted or closed.
 
 This is different from the helpers Claude runs inside one session (its
@@ -42,8 +42,17 @@ is told which sessions were already in that folder, and that sessions sharing
 a folder can overwrite each other's changes. If you don't want workers sharing
 a folder, tell the orchestrator to give each one its own branch.
 
-Workers open as tabs **behind** the session you are looking at. Nothing on your
-screen changes except the Sessions list.
+**Workers do not open on your screen.** Each one gets its row in the Sessions
+list, under the orchestrator, and nothing else: no tab opens for it, and the
+session you are looking at stays in front. The worker runs anyway.
+
+To look at a worker, **click its row**. Its session opens like any other, with
+the whole conversation so far, including its task and anything it is waiting
+for you to answer. From then on it is an ordinary session tab.
+
+A worker you have never opened stays closed when you restart Switchboard. Like
+every session you are not looking at when the app starts, it waits to be
+resumed until you click it.
 
 In the project card, each worker's worktree box appears **directly under the
 orchestrator's worktree**, indented and joined to it by a thin line, in the
@@ -227,6 +236,14 @@ A worker's approvals and questions come to you, on the worker's own session,
 exactly as for a session you started yourself. The orchestrator can't answer
 them for its workers. The orchestrator's row shows **waiting on you** so you
 can tell which run is held up.
+
+A worker you have not opened **does not open by itself** when it needs you.
+Its row shows that it is waiting on you, it is in the Events list, and you get
+the usual sound and notifications. Click the row to open it and answer.
+This is so whatever its *needs you* setting says (see
+[What a session may do when it needs you](10-settings.md#what-a-session-may-do-when-it-needs-you)).
+Once you have opened a worker, that setting applies to it like any other
+session.
 
 If a worker has been waiting on you for **two minutes**, Switchboard tells the
 orchestrator once, naming the worker and what it is waiting for (which tool

@@ -30,7 +30,21 @@ describe('presentation — reading a ui blob (P2-E15-08)', () => {
       home: null,
       poppedOut: false,
       suspended: false,
+      unopened: false,
     });
+  });
+
+  it('a worker nobody has opened stays unopened across a relaunch (issue 1892)', () => {
+    const { map } = loadPresentation({ presentation: { w: { ladder: 'hidden', unopened: true } } });
+    expect(map.get('w')).toMatchObject({ ladder: 'hidden', unopened: true });
+    expect(persistablePresentation(map)).toEqual({ w: { ladder: 'hidden', unopened: true } });
+    // opening it is a change worth writing, and the cleared flag is not written
+    const opened = { ...map.get('w')!, ladder: 'expanded' as const, unopened: false };
+    expect(persistedChanged(map.get('w')!, { ...map.get('w')!, unopened: false })).toBe(true);
+    expect(samePresentation(map.get('w')!, { ...map.get('w')!, unopened: false })).toBe(false);
+    expect(persistablePresentation(new Map([['w', opened]]))).toEqual({});
+    // only a real `true` reads as unopened
+    expect(fromPersisted({ unopened: 'yes' }).unopened).toBe(false);
   });
 
   it('reads the dock-back home back out, and round-trips it (#558)', () => {

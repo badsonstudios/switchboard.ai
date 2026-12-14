@@ -2045,8 +2045,13 @@ export function App(): React.JSX.Element {
       // Read from the STORE, not from the rendered `focusPolicies`: this effect
       // runs on the events identity change, and a policy set in the same commit
       // must not be one render stale when a session calls.
+      // A worker nobody has opened (issue 1892) is only marked, whatever the
+      // policy: the view is the user's to open.
       respond: (cardId, onScreen) =>
-        attentionResponse(sessionStore.focusPolicyFor(cardId), { visible: onScreen }),
+        attentionResponse(sessionStore.focusPolicyFor(cardId), {
+          visible: onScreen,
+          unopened: sessionStore.isUnopened(cardId),
+        }),
       // a turn that ended with a job still running is not finished (#1764):
       // no jump, no raise; the turn after the job is what comes forward
       inBackground: (cardId) => sessionStore.isInBackground(cardId),

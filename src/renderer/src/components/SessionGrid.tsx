@@ -288,6 +288,10 @@ export interface CardParams {
    * without waiting to be shown (the session that asked is waiting on it), and
    * the card drops it once main has answered, so a relaunch does not start a
    * hidden card.
+   *
+   * Since issue 1892 no card is MADE with it: a started session is spawned with
+   * no card at all (`startCardUnopened`). It is still read, for a layout saved
+   * by an earlier version while a start was in flight.
    */
   startId?: string;
   /**
@@ -1966,7 +1970,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     const rung = sessionStore.getPresentation(cardId).ladder;
     sessionStore.setPresentation(
       cardId,
-      hasPanel(rung) ? { poppedOut } : { poppedOut, ladder: 'expanded' }
+      // ...and a card with a panel has been opened (issue 1892): a worker
+      // started with no view is an ordinary card from its first mount on
+      hasPanel(rung) ? { poppedOut, unopened: false } : { poppedOut, ladder: 'expanded', unopened: false }
     );
   }, [cardId, props.api]);
 
@@ -4913,8 +4919,6 @@ export async function addSessionCardTo(
     dispatchId?: string;
     /** what that dispatch was (#1400) — see `CardParams.dispatchedAs` */
     dispatchedAs?: DispatchFacts;
-    /** another session asked for this card (#1800) — see `CardParams.startId` */
-    startId?: string;
     /**
      * The ⋯ menu's Duplicate (#1804). It starts at ask whatever Settings ▸
      * Sessions says, which is what it did before that setting existed; the
@@ -4933,7 +4937,7 @@ export async function addSessionCardTo(
   } = {}
 ): Promise<string | null> {
   if (!api) return null;
-  const { groupId, into, resumeConversationId, filedUnder, forkFrom, dispatchId, dispatchedAs, startId } = opts;
+  const { groupId, into, resumeConversationId, filedUnder, forkFrom, dispatchId, dispatchedAs } = opts;
   const title = opts.title ?? folderTitle(folder);
   const cardId = crypto.randomUUID();
   // Settings ▸ Sessions ▸ New sessions start in (#1804), read once, here, for
@@ -4993,15 +4997,11 @@ export async function addSessionCardTo(
       forkFrom,
       dispatchId,
       dispatchedAs,
-      ...(startId ? { startId } : {}),
       ...(startMode ? { startMode } : {}),
     } satisfies CardParams,
-    // A session another session started (#1800) arrives as a tab BEHIND what
-    // the pane is showing: nobody asked to look at it, and four workers
-    // starting must not flip the screen four times. Only when the pane is
-    // already showing something; a tab over an empty pane is a blank rectangle
-    // (#1258).
-    ...(startId && (refGroup as { activePanel?: unknown } | undefined)?.activePanel != null ? { inactive: true } : {}),
+    // (A session another session started used to arrive here as a tab behind
+    // what the pane was showing, #1800. Since issue 1892 it gets no card in the
+    // workspace at all: `startCardUnopened`.)
     // NO `direction` — `within` (the default) is the only target dockview
     // resolves against the reference group itself. Any of the four directions
     // sends it through `getGridLocation(referenceGroup.element)` against the
@@ -5015,6 +5015,66 @@ export async function addSessionCardTo(
   // except by re-deriving it from the panel list a tick later. `null` means no
   // card was made (no api), which is the one case a caller must not treat as a
   // card id.
+  return cardId;
+}
+
+/**
+ * Start a session another session asked for, WITH NO VIEW (issue 1892).
+ *
+ * Dan, watching five workers start: "I see it in the session list, but you also
+ * open it over here as a full session window. Don't need that." So the card is
+ * born on the ladder's `hidden` rung — a row in the Sessions list and nothing in
+ * the workspace — and is marked `unopened`, which keeps the attention reveal
+ * from putting a view up when it finishes a turn or waits on you
+ * (`CardPresentation.unopened`). A click on its row is the reveal every hidden
+ * card already has: the panel is built from main's record, and the card's own
+ * `sessions:create` ADOPTS the running session (main's pass 2), so it opens on
+ * the whole conversation and on whatever approval is held.
+ *
+ * The spawn is made HERE rather than by a mounted card, which is the point:
+ * the card component starts its session when it is shown, and a worker is
+ * never shown. Everything a running session needs lives in main — the task
+ * (`began`), its model and effort (issue 1875), the stream, held approvals and
+ * questions, the attention rows and notices, the report — so the only
+ * window-side bookkeeping a start needs is the live-id binding below.
+ *
+ * Resolves to the card id, or null when there is no api.
+ */
+export async function startCardUnopened(
+  api: DockviewApi | null,
+  folder: string,
+  title: string,
+  startId: string
+): Promise<string | null> {
+  if (!api) return null;
+  const cardId = crypto.randomUUID();
+  // BEFORE the create: main lists the card as soon as it has a record, and a
+  // row that arrives meanwhile must already read as hidden and unopened
+  sessionStore.setPresentation(cardId, { ladder: 'hidden', slot: null, unopened: true });
+  try {
+    const answer = await window.switchboard.sessions.create({
+      cardId,
+      folder,
+      title,
+      // a started session's mode is decided in main (its starter's); the card's
+      // own answer is the one every card that does not follow the setting gives
+      autonomy: newSessionModeOf(undefined),
+      startId,
+    });
+    const record = answered(answer);
+    if (record && !isSessionNotStarted(record)) {
+      sessionStore.clearCardNotStarted(cardId);
+      sessionStore.mapLiveToCard(record.id, cardId);
+      return cardId;
+    }
+    console.warn(`[sessions] a started session did not start for ${cardId} — see the app log`);
+  } catch (err) {
+    console.warn(`[sessions] a started session did not start for ${cardId} — see the app log`, err);
+  }
+  // Not started. Main has told the starter (its start was never claimed, or
+  // failed); the row is what tells the user, as it does for any card that never
+  // started (#687), and a click on it builds the card to try again.
+  sessionStore.markCardNotStarted({ id: cardId, title, folder });
   return cardId;
 }
 
@@ -7293,6 +7353,10 @@ export interface GridController {
    * new-worktree dialog asked for has finished building, and the dialog
    * already said what the session is for. No naming dialog, no busy-folder
    * question (the worktree is new and empty).
+   *
+   * With a `startId`, ANOTHER SESSION asked for it (#1800) and no card is added
+   * to the workspace at all (issue 1892): the session starts with a row in the
+   * Sessions list and no view, until the row is clicked (`startCardUnopened`).
    */
   addNamedSessionCard: (folder: string, title: string, startId?: string) => Promise<void>;
   /**
@@ -7583,7 +7647,9 @@ export function SessionGrid(props: {
   // Add a NEW card in the main window's grid — the drag-drop / rail path,
   // where the folder is already known. `newSession` is the ⊕ gesture.
   const startTitledCard = useCallback(async (folder: string, title: string, startId?: string): Promise<void> => {
-    await addSessionCardTo(apiRef.current, folder, { title, ...(startId ? { startId } : {}) });
+    // a session another session started gets a row and no view (issue 1892)
+    if (startId) await startCardUnopened(apiRef.current, folder, title, startId);
+    else await addSessionCardTo(apiRef.current, folder, { title });
   }, []);
 
   const addSessionCard = useCallback(
