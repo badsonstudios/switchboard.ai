@@ -10,10 +10,26 @@ const MAP: Record<string, string> = {
   S: 'Š', T: 'Ţ', U: 'Ú', V: 'Ṽ', W: 'Ŵ', X: 'Ẋ', Y: 'Ý', Z: 'Ž',
 };
 
+/**
+ * A `<Trans>` component tag (`<maker/>`, `<0>`, `</link>`): its NAME is what
+ * the component is found by, so it is kept too (issue 1901).
+ */
+const TAG = /^<\/?[A-Za-z0-9_]+\s*\/?>/;
+
 export function pseudolocalize(s: string): string {
   let out = '';
   let depth = 0;
-  for (const ch of s) {
+  const chars = [...s];
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (ch === '<' && depth === 0) {
+      const tag = TAG.exec(chars.slice(i).join(''));
+      if (tag) {
+        out += tag[0];
+        i += [...tag[0]].length - 1;
+        continue;
+      }
+    }
     if (ch === '{') depth++;
     if (ch === '}') depth = Math.max(0, depth - 1);
     out += depth > 0 || ch === '{' || ch === '}' ? ch : (MAP[ch] ?? ch);

@@ -209,8 +209,9 @@ export interface SessionIpcDeps {
    * as an ordinary session.
    */
   startedSessions?: Pick<StartedSessions, 'peek' | 'claim' | 'began' | 'statusChanged' | 'ended'> &
-    // a card closing for good (issue 1865): news its starter is owed moves off it first
-    Partial<Pick<StartedSessions, 'cardClosing'>>;
+    // a card closing for good (issue 1865): news its starter is owed moves off it first;
+    // a start_session build's maker claim (issue 1901)
+    Partial<Pick<StartedSessions, 'cardClosing' | 'onBuildClaim'>>;
   /** the AI's suggested next prompt per live session (#1635): the composer's
    *  ghost text */
   streamSuggestions?: StreamSuggestions;
@@ -1430,19 +1431,29 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // `git worktree add`, or a `start_session` that built one. Kept by CARD, so
   // a session that stopped is still the one that made it; the project card
   // matches them to its worktrees and names the maker on an empty box.
+  const pushClaims = (cardId: string, claims: WorktreeClaim[]): void => {
+    const change: WorktreeClaimsChange = { cardId, claims };
+    send('sessions:worktreeClaims', change);
+  };
   manager.onEngineEvent((liveId, ev) => {
     if (ev.type !== 'worktree-made') return;
     const cardId = cardOfLive.get(liveId);
     if (!cardId) return;
-    const claims = worktreeClaims.add(cardId, {
-      ...(ev.path !== undefined ? { path: ev.path } : {}),
-      ...(ev.branch !== undefined ? { branch: ev.branch } : {}),
-      // what a relative path in the command is read against: where it ran
-      ...(ev.path !== undefined ? { cwd: liveWorkFolder(liveId) } : {}),
-    });
-    log.info('a session made a worktree', { cardId, by: ev.branch !== undefined ? 'start_session' : 'git' });
-    const change: WorktreeClaimsChange = { cardId, claims };
-    send('sessions:worktreeClaims', change);
+    // what a relative path in the command is read against: where it ran
+    const claims = worktreeClaims.add(cardId, { path: ev.path, cwd: liveWorkFolder(liveId) });
+    log.info('a session made a worktree', { cardId, by: 'git' });
+    pushClaims(cardId, claims);
+  });
+  // ...and a `start_session` build, from main's own start path (issue 1901):
+  // claimed when it is answered "building", taken back if it made nothing
+  deps.startedSessions?.onBuildClaim?.((b) => {
+    if (b.made) {
+      log.info('a session made a worktree', { cardId: b.cardId, by: 'start_session' });
+      pushClaims(b.cardId, worktreeClaims.add(b.cardId, { branch: b.branch }));
+      return;
+    }
+    const claims = worktreeClaims.dropBranch(b.cardId, b.branch);
+    if (claims) pushClaims(b.cardId, claims);
   });
   manager.onSessionExit((e) => deps.startedSessions?.ended(e.sessionId));
   // The AI's suggested next prompt (#1635), keyed by LIVE id like the mode:

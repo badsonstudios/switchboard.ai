@@ -194,6 +194,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Fixed
 
+- **A worktree build that failed no longer leaves its asker named as the
+  maker.** When a session asked Switchboard to build a worktree for a new
+  session and the build failed (or a build whose setup failed was discarded),
+  the session that asked stayed on record as having made a worktree on that
+  branch. A worktree made on the same branch later, some other way, would then
+  say **Made by** that session. Now the claim goes the moment the build fails
+  or is discarded, in the window as well. The **Made by *session*, 4 min ago**
+  line is also now one sentence for translators, with the name still a link.
+
 - **"Sat idle without reporting" is no longer lost when the orchestrator was
   not running.** When a worker sat idle without reporting while the session
   that started it was not running (or was closed while the notice waited for

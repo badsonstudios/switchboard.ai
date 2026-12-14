@@ -1,5 +1,7 @@
 // Which worktrees each card's session says it made (issue 1884), off the
-// neutral `worktree-made` events.
+// neutral `worktree-made` events, and the worktrees `start_session` builds for
+// it (`StartedSessions.onBuildClaim`; taken back when the build made nothing,
+// issue 1901).
 //
 // Kept per CARD, not per live process: the box says "made by X" for as long
 // as X's card is open, and a session that stopped is still the one that made
@@ -54,6 +56,21 @@ export class WorktreeClaims {
     const out: Record<string, WorktreeClaim[]> = {};
     for (const [cardId, list] of this.byCard) out[cardId] = [...list];
     return out;
+  }
+
+  /**
+   * A worktree the card claimed by its BRANCH was never made after all
+   * (issue 1901: a `start_session` build that failed, or was discarded).
+   * Answers the card's new list, or null when it had no such claim.
+   */
+  dropBranch(cardId: string, branch: string): WorktreeClaim[] | null {
+    const list = this.byCard.get(cardId);
+    const name = clipCodeUnits(branch.trim(), CLAIM_FIELD_MAX);
+    if (!list || !list.some((c) => c.branch === name)) return null;
+    const kept = list.filter((c) => c.branch !== name);
+    if (kept.length > 0) this.byCard.set(cardId, kept);
+    else this.byCard.delete(cardId);
+    return [...kept];
   }
 
   /** The card is closed (card ids are reused): true when it had any. */

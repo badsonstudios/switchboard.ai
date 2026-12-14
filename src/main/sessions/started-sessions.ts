@@ -136,6 +136,17 @@ export interface PendingStart {
   claimed?: boolean;
 }
 
+/**
+ * A starter's claim on a worktree `start_session` builds for it (issue 1901):
+ * `made` when `start` answers that it is building, not `made` when that build
+ * made nothing after all. `cardId` is the STARTER's card.
+ */
+export interface BuildClaimChange {
+  cardId: string;
+  branch: string;
+  made: boolean;
+}
+
 /** What `began` tells a `start` call that is still waiting. */
 interface Began {
   liveId: string;
@@ -523,8 +534,37 @@ export class StartedSessions {
   private readonly toldSetup = new Set<string>();
   /** request id → a close the window has been asked for (#1844) */
   private readonly closing = new Map<string, PendingClose>();
+  /**
+   * Builds `start` answered "building" for (issue 1901): job id → the
+   * starter's card and the branch, so the claim that card made the worktree
+   * can be taken back if the build never makes it. Gone when the job is.
+   */
+  private readonly builds = new Map<string, { cardId: string; branch: string; discarding?: boolean }>();
+  private readonly buildClaimListeners = new Set<(c: BuildClaimChange) => void>();
 
   constructor(private readonly deps: StartedSessionsDeps) {}
+
+  /**
+   * A starter claims the worktree it asked `start_session` to build, or the
+   * claim is taken back (issue 1901). Said HERE, not read off the starter's
+   * stream: a build can fail before the CLI has even written the "building"
+   * answer back, and the drop must never come before the claim.
+   */
+  onBuildClaim(cb: (c: BuildClaimChange) => void): () => void {
+    this.buildClaimListeners.add(cb);
+    return () => this.buildClaimListeners.delete(cb);
+  }
+
+  private buildClaim(c: BuildClaimChange): void {
+    for (const cb of this.buildClaimListeners) {
+      try {
+        cb(c);
+      } catch (err) {
+        // fail-open: a maker line is never worth a start
+        this.deps.log.warn('started-sessions: a build-claim listener threw', { error: errorText(err) });
+      }
+    }
+  }
 
   // ── start_session ─────────────────────────────────────────────────────────
 
@@ -789,6 +829,11 @@ export class StartedSessions {
     held.jobId = job.id;
     held.folder = job.path;
     this.deps.log.info('start_session: building a worktree', { from: callerId, jobId: job.id });
+    // the starter is the worktree's maker from now (issue 1884), until the
+    // build says otherwise (issue 1901, `jobChanged`)
+    this.builds.set(job.id, { cardId: byCard, branch });
+    while (this.builds.size > MAX_PENDING_STARTS) this.builds.delete(this.builds.keys().next().value as string);
+    this.buildClaim({ cardId: byCard, branch, made: true });
     return {
       ok: true,
       value: {
@@ -1117,8 +1162,51 @@ export class StartedSessions {
     }
   }
 
+  /**
+   * Whether a build `start` claimed still made its worktree (issue 1901).
+   * Failed: git made nothing, the claim goes. Discarded (a failed setup the
+   * user threw away): the worktree is gone, the claim goes. Ready, started,
+   * started anyway after a failed setup, or dismissed with its worktree kept:
+   * the worktree is there and the starter made it, the claim stays.
+   */
+  private buildEnded(job: WorktreeJob): void {
+    const b = this.builds.get(job.id);
+    if (!b) return;
+    const drop = (why: string): void => {
+      this.builds.delete(job.id);
+      this.deps.log.info('a worktree build made nothing; its starter is not its maker', { jobId: job.id, why });
+      this.buildClaim({ cardId: b.cardId, branch: b.branch, made: false });
+    };
+    switch (job.phase) {
+      case 'failed':
+        return drop('failed');
+      case 'discarding':
+        b.discarding = true;
+        return;
+      case 'setup-failed':
+        // a discard that stopped part-way leaves the worktree where it was
+        b.discarding = false;
+        return;
+      case 'done':
+        if (b.discarding) return drop('discarded');
+        this.builds.delete(job.id);
+        return;
+      case 'noted':
+        // started, with warnings kept on the card: the worktree is there
+        this.builds.delete(job.id);
+        return;
+      default:
+        return;
+    }
+  }
+
   /** A worktree job changed: a build that failed is news for whoever asked for it. */
   jobChanged(job: WorktreeJob): void {
+    try {
+      this.buildEnded(job);
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading a build for its maker threw', { error: errorText(err) });
+    }
     try {
       // by the start id the job carries, so a build that fails before `start`
       // has heard its job id is still found

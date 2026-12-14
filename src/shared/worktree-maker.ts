@@ -7,8 +7,10 @@
 // - WHO MADE IT. A session's own tool calls say so: a shell command that ran
 //   `git worktree add <path>` and did not fail, or switchboard's own
 //   `start_session` with a `branch` whose answer says a worktree is being
-//   built. Main reads those off the stream (`providers/claude-worktree-made`)
-//   and keeps them per card as CLAIMS (`sessions:worktreeClaims`); the window
+//   built. Main reads the first off the stream (`providers/claude-worktree-made`)
+//   and hears the second from its own start path, which takes it back when the
+//   build fails or is discarded (issue 1901, `StartedSessions.onBuildClaim`).
+//   It keeps them per card as CLAIMS (`sessions:worktreeClaims`); the window
 //   matches a claim to a worktree here, against git's own list. A claim that
 //   names no worktree, or names it ambiguously, says nothing: never a guess.
 // - HOW OLD IT IS. When it was last worked in (the clean-up list's measure:

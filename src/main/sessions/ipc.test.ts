@@ -4794,6 +4794,50 @@ describe('a card cannot be renamed to nothing (#294)', () => {
   });
 });
 
+// Issue 1901: a start_session build's maker claim comes from main's start path,
+// and a build that made nothing takes it back from main AND from the window.
+describe("a start_session build's maker claim (issue 1901)", () => {
+  let folder: string;
+  tempDirEach('sb-buildclaim-', (d) => (folder = d));
+
+  it('is pushed to the window when made, and pushed away again when the build made nothing', () => {
+    let tell: ((c: { cardId: string; branch: string; made: boolean }) => void) | undefined;
+    const h = harness(undefined, folder, {
+      startedSessions: {
+        peek: () => undefined,
+        claim: () => undefined,
+        began: () => undefined,
+        statusChanged: () => undefined,
+        ended: () => undefined,
+        onBuildClaim: (cb: typeof tell) => {
+          tell = cb;
+          return () => undefined;
+        },
+      },
+    });
+    expect(tell).toBeDefined();
+    const claimsPushed = () => h.pushed.filter((p) => p.channel === 'sessions:worktreeClaims').map((p) => p.payload);
+
+    tell!({ cardId: 'card-orch', branch: 'feature/x', made: true });
+    const made = claimsPushed() as { cardId: string; claims: { at: number; branch?: string }[] }[];
+    expect(made.map((c) => [c.cardId, c.claims.map((x) => [typeof x.at, x.branch])])).toEqual([
+      ['card-orch', [['number', 'feature/x']]],
+    ]);
+    // a window that loads late pulls the same
+    expect(Object.keys(h.call('sessions:worktreeClaimsAll') as object)).toEqual(['card-orch']);
+
+    tell!({ cardId: 'card-orch', branch: 'feature/x', made: false });
+    // the card's whole list, now empty: the window's copy drops it too
+    expect(claimsPushed().at(-1)).toEqual({ cardId: 'card-orch', claims: [] });
+    expect(h.call('sessions:worktreeClaimsAll')).toEqual({});
+
+    // nothing left to take back: nothing pushed
+    const before = claimsPushed().length;
+    tell!({ cardId: 'card-orch', branch: 'feature/x', made: false });
+    expect(claimsPushed()).toHaveLength(before);
+  });
+});
+
 // #319 — "Allow all (this session)" has to reach BOTH permission channels.
 //
 // It told `HookListener` and nothing else. That is the whole of the promise for

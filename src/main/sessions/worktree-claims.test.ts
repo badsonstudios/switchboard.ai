@@ -38,6 +38,28 @@ describe('WorktreeClaims (issue 1884)', () => {
     expect(list[0].path).toBe('../wt-5');
   });
 
+  it('drops a branch claim whose build never made the worktree (issue 1901), and only that', () => {
+    let now = 1;
+    const c = new WorktreeClaims(() => now);
+    c.add('card', { path: '../a', cwd: 'C:/r' });
+    now = 2;
+    c.add('card', { branch: 'feature/x' });
+    c.add('card', { branch: 'feature/y' });
+    c.add('other', { branch: 'feature/x' });
+    expect(c.dropBranch('card', 'feature/x')).toEqual([
+      { at: 1, path: '../a', cwd: 'C:/r' },
+      { at: 2, branch: 'feature/y' },
+    ]);
+    // nothing to drop: null, so nothing is pushed
+    expect(c.dropBranch('card', 'feature/x')).toBeNull();
+    expect(c.dropBranch('nobody', 'feature/x')).toBeNull();
+    // another card's claim on the same branch is its own
+    expect(c.forCard('other')).toEqual([{ at: 2, branch: 'feature/x' }]);
+    // the last claim going empties the card
+    expect(c.dropBranch('other', 'feature/x')).toEqual([]);
+    expect(Object.keys(c.all())).toEqual(['card']);
+  });
+
   it('forgets a closed card', () => {
     const c = new WorktreeClaims(() => 1);
     c.add('card', { path: '../a' });

@@ -5,6 +5,7 @@ import React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import i18next from 'i18next';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { ProjectCard, type ProjectCardProps } from './ProjectCard';
 import { resetWorktreeClaimsForTest, setWorktreeClaims } from '../lib/worktree-claims';
@@ -183,6 +184,53 @@ describe('an empty worktree box (issue 1884)', () => {
     const c = render(card());
     expect(emptyOf(c, POOL.path)!.getAttribute('data-worktree-empty')).toBe('empty');
     expect(emptyOf(c, POOL.path)!.textContent).toBe('No sessions here yet');
+  });
+
+  it("the window's copy losing the claim (a build that made nothing, issue 1901) takes the maker off the box", () => {
+    setWorktreeClaims('card-o', [{ at: NOW - 60_000, branch: 'feature/1875-effort' }]);
+    const c = render(card());
+    expect(emptyOf(c, POOL.path)!.getAttribute('data-worktree-empty')).toBe('maker');
+    // main's push for that card: its whole list, now empty
+    act(() => setWorktreeClaims('card-o', []));
+    expect(emptyOf(c, POOL.path)!.getAttribute('data-worktree-empty')).toBe('empty');
+    expect(emptyOf(c, POOL.path)!.textContent).toBe('No sessions here yet');
+  });
+
+  it('is ONE translated sentence; the name is a link named by the session, with the same hint (issue 1901)', () => {
+    setWorktreeClaims('card-o', [{ at: NOW - 4 * 60_000, path: 'C:/wt/orch-2' }]);
+    const c = render(card({ onGoToSession: () => {} }));
+    const pool = emptyOf(c, POOL.path)!;
+    const link = pool.querySelector<HTMLButtonElement>('button[data-worktree-maker="card-o"]');
+    if (!link) throw new Error('no maker link');
+    // the button's accessible name is its text: the session's name
+    expect(link.textContent).toBe('Orchestrator');
+    expect(link.title).toBe('Go to Orchestrator, the session that made this worktree');
+    // its pieces: text, the link, text; nothing left over as markup
+    expect(pool.childNodes).toHaveLength(3);
+    expect(pool.innerHTML).not.toContain('&lt;');
+    expect(pool.innerHTML).not.toContain('maker/');
+  });
+
+  it('in the pseudo-locale the sentence is translated around the link, which still renders', async () => {
+    setWorktreeClaims('card-o', [{ at: NOW - 4 * 60_000, path: 'C:/wt/orch-2' }]);
+    await i18next.changeLanguage('pseudo');
+    try {
+      const c = render(card({ onGoToSession: () => {} }));
+      const pool = emptyOf(c, POOL.path)!;
+      expect(pool.querySelector('button[data-worktree-maker="card-o"]')!.textContent).toBe('Orchestrator');
+      expect(pool.textContent.startsWith('⟦')).toBe(true);
+      expect(pool.textContent).not.toContain('Made by');
+    } finally {
+      await i18next.changeLanguage('en');
+    }
+  });
+
+  it('a name that looks like markup is shown as it is', () => {
+    const odd: RailSession = { ...ORCH, title: 'fix <b>bold</b> & <maker/>' };
+    setWorktreeClaims('card-o', [{ at: NOW - 4 * 60_000, path: 'C:/wt/orch-2' }]);
+    const c = render(card({}, [odd]));
+    expect(emptyOf(c, POOL.path)!.textContent).toBe('Made by fix <b>bold</b> & <maker/>, 4 min ago');
+    expect(emptyOf(c, POOL.path)!.querySelector('b')).toBeNull();
   });
 
   it('the line goes when a session opens in the box', () => {
