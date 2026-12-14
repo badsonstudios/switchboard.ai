@@ -148,6 +148,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   commit that touches many folders shows where the work landed at a glance.
   It is one choice shared with the Changes tab and remembered across restarts.
   Letters, line counts and the rename hover are the same in both forms.
+- **Lockfiles and generated files start folded in "Everything in one scroll".**
+  After an agent installs a package, the lockfile no longer fills the first
+  screen of the panel. `package-lock.json`, `yarn.lock`, `Cargo.lock` and other
+  lockfiles, and files your project marks generated in `.gitattributes`, start
+  folded with a line saying why, and they don't use up the panel's allowance
+  for opening files, so that goes to the real edits. One click opens one. Turn
+  it off in Settings ▸ General ▸ **Fold lockfiles and generated files**.
 
 ### Fixed
 
@@ -156,13 +163,6 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   that had just ended back into the figure at the bottom of the window, so
   the total read a little higher until the window was next reloaded. It now
   stays out, and the total is the same before and after a reload.
-- **Lockfiles and generated files start folded in "Everything in one scroll".**
-  After an agent installs a package, the lockfile no longer fills the first
-  screen of the panel. `package-lock.json`, `yarn.lock`, `Cargo.lock` and other
-  lockfiles, and files your project marks generated in `.gitattributes`, start
-  folded with a line saying why, and they don't use up the panel's allowance
-  for opening files, so that goes to the real edits. One click opens one. Turn
-  it off in Settings ▸ General ▸ **Fold lockfiles and generated files**.
 
 ## 0.8.154 — 2026-12-13
 
