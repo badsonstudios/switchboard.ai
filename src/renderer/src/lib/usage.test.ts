@@ -209,7 +209,7 @@ describe('sumCostUsd (the status-bar total)', () => {
   const spender = { input: 1e6, output: 1e6, cacheRead: 0, cacheCreate: 0 };
 
   it('is zero for an empty workspace', () => {
-    expect(sumCostUsd([])).toEqual({ usd: 0, unpriced: 0 });
+    expect(sumCostUsd([])).toEqual({ usd: 0, unpriced: 0, apiKeySessions: 0, apiKeyUsd: 0 });
   });
 
   it('MIXES the CLI’s exact figures with our estimates rather than ignoring either', () => {
@@ -240,7 +240,7 @@ describe('sumCostUsd (the status-bar total)', () => {
 
   it('a session with no tokens costs nothing on any price list, so it is not "unpriced"', () => {
     const total = sumCostUsd([{ usage: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0 } }]);
-    expect(total).toEqual({ usd: 0, unpriced: 0 });
+    expect(total).toEqual({ usd: 0, unpriced: 0, apiKeySessions: 0, apiKeyUsd: 0 });
   });
 
   it('a garbage persisted figure falls back to the estimate instead of poisoning the total', () => {
@@ -249,6 +249,28 @@ describe('sumCostUsd (the status-bar total)', () => {
     ]);
     expect(Number.isFinite(total.usd)).toBe(true);
     expect(total.usd).toBeCloseTo(30, 6);
+  });
+
+  // Issue 1932: a session billing an API key is billed per token, so the bar
+  // has to be able to say how many there are and how much of the total is theirs.
+  it('counts the sessions billing an API key, and their part of the total', () => {
+    const total = sumCostUsd([
+      { usage: spender, estimateUsd: 30 }, // subscription
+      { usage: spender, estimateUsd: 30, cliCost: cli(7), apiKey: true }, // API key, exact $7
+      { usage: spender, estimateUsd: 5, apiKey: true }, // API key, estimate $5
+      { usage: spender, apiKey: true }, // API key, no price: counted, adds nothing
+      { usage: spender, estimateUsd: 4, apiKey: false },
+    ]);
+    expect(total.apiKeySessions).toBe(3);
+    expect(total.apiKeyUsd).toBeCloseTo(12, 6);
+    expect(total.usd).toBeCloseTo(46, 6);
+    expect(total.unpriced).toBe(1);
+  });
+
+  it('an entry that says nothing about its key is not counted as one', () => {
+    const total = sumCostUsd([{ usage: spender, estimateUsd: 30 }]);
+    expect(total.apiKeySessions).toBe(0);
+    expect(total.apiKeyUsd).toBe(0);
   });
 });
 

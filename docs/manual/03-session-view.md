@@ -1280,8 +1280,11 @@ counts, so they will be there when the readout returns. Until then, type
 `/usage` or `/cost` into a session's prompt box to have Claude Code report its
 own figures in the conversation.
 
-**You are billed by your subscription, not per token**, so none of this is a
-bill.
+**On your subscription you are billed by the subscription, not per token**, so
+none of this is a bill. The exception is a session Claude Code reports as using
+an API key (it shows the [Billing an API key](10-settings.md#api-key-billing-badge)
+badge): that session *is* billed per token, to the API account, and its cost
+figure says so instead.
 
 ### The total in the status bar
 
@@ -1321,6 +1324,16 @@ two ways:
 
 (Before this change, an unknown model was priced as if it were Sonnet. That
 gave a confident number that nobody had actually reported.)
+
+**Sessions billing an API key are named in the total.** The total mixes every
+open session, and a session Claude Code reports as using an API key is billed
+per token to that API account rather than covered by your subscription. When
+any are open, hover the total: it says how many sessions use an API key and
+about how much of the total is theirs, for example "Claude Code reports that 1
+session uses an API key: it is billed per token to an API account, not to your
+Claude subscription. About $0.40 of this total is billed that way." With none
+open, the total looks and reads exactly as before. This shows even if you have
+hidden the badge, because it is a fact about the figure, not a warning.
 
 ## What happened to the Terminal tab
 

@@ -40,11 +40,16 @@ function Usage({
   tokens,
   cost,
   unpriced,
+  apiKeySessions,
+  apiKeyCost,
   limits,
 }: {
   tokens: number;
   cost: number;
   unpriced: number;
+  /** sessions billing an API key (issue 1932), and their part of `cost` */
+  apiKeySessions: number;
+  apiKeyCost: number;
   limits: PlanLimitWindow[];
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -55,7 +60,18 @@ function Usage({
       : cost > 0
         ? t('statusbar.usagePartial', { tokens: n, cost: formatUsd(cost) })
         : t('statusbar.usageNoPrice', { tokens: n });
+  // The label never says who pays, so a subscription-only workspace needs no
+  // line; one with an API-key session in it says how many are billed per
+  // token, and how much of the total is theirs when any of it is priced
+  // (issue 1932). No claim about the rest: a session that reported nothing
+  // (another AI, an older CLI) is not known to be on the subscription.
   const tip = [
+    ...(apiKeySessions > 0
+      ? [
+          t('statusbar.usageApiKeyTitle', { count: apiKeySessions }) +
+            (apiKeyCost > 0 ? ` ${t('statusbar.usageApiKeyCostTitle', { cost: formatUsd(apiKeyCost) })}` : ''),
+        ]
+      : []),
     ...(unpriced > 0 ? [t('statusbar.usageUnpricedTitle', { count: unpriced })] : []),
     ...limits.map((w) => limitLine(t, w)),
   ];
@@ -334,6 +350,8 @@ export const statusBarItems: StatusBarItemContribution[] = [
           tokens={ctx.totalOutputTokens}
           cost={ctx.totalCostUsd ?? 0}
           unpriced={ctx.unpricedSessions ?? 0}
+          apiKeySessions={ctx.apiKeySessions ?? 0}
+          apiKeyCost={ctx.apiKeyCostUsd ?? 0}
           limits={ctx.planLimits ?? []}
         />
       ) : null,

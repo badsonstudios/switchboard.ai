@@ -54,7 +54,7 @@ afterEach(() => {
   host.remove();
 });
 
-function render(props: { estimateUsd?: number; cliCost?: CliCost; usage?: Usage }): void {
+function render(props: { estimateUsd?: number; cliCost?: CliCost; usage?: Usage; apiKeySource?: string }): void {
   act(() => {
     root.render(<UsageStrip usage={USAGE} {...props} />);
   });
@@ -113,6 +113,61 @@ describe('UsageStrip cost figure', () => {
     // fell back to the key.
     render({ estimateUsd: 30, cliCost: cli() });
     expect(host.textContent).not.toMatch(/[{}]/);
+  });
+
+  // Issue 1932: the three priced tooltips say who pays, and a session the CLI
+  // reports on an API key is billed per token, not by the subscription.
+  describe('a session billing an API key (issue 1932)', () => {
+    const cases = [
+      { name: 'estimate', props: { estimateUsd: 30 }, key: 'costTitleEstimateApiKey' },
+      { name: 'CLI figure', props: { estimateUsd: 30, cliCost: cli() }, key: 'costTitleCliApiKey' },
+      {
+        name: 'CLI floor',
+        props: { estimateUsd: 30, cliCost: cli({ hasUnknownModelCost: true }) },
+        key: 'costTitleCliFloorApiKey',
+      },
+    ] as const;
+
+    for (const c of cases) {
+      it(`${c.name}: says billed per token to an API account, never "billed by your subscription"`, () => {
+        render({ ...c.props, apiKeySource: 'ANTHROPIC_API_KEY' });
+        const title = costSpan().getAttribute('title')!;
+        expect(title).toBe(en.usage[c.key]);
+        expect(title).toContain('billed per token to that API account');
+        expect(title).not.toContain('You are billed by your subscription');
+      });
+    }
+
+    it('a source word it does not know still reads as an API key (the badge rule)', () => {
+      render({ estimateUsd: 30, apiKeySource: 'a-future-word' });
+      expect(costSpan().getAttribute('title')).toBe(en.usage.costTitleEstimateApiKey);
+    });
+
+    it('`none` and no word at all keep the subscription wording exactly', () => {
+      for (const apiKeySource of ['none', undefined]) {
+        render({ estimateUsd: 30, cliCost: cli(), apiKeySource });
+        expect(costSpan().getAttribute('title')).toBe(en.usage.costTitleCli);
+        render({ estimateUsd: 30, apiKeySource });
+        expect(costSpan().getAttribute('title')).toBe(en.usage.costTitleEstimate);
+      }
+    });
+
+    it('no price says no price, whoever pays', () => {
+      render({ apiKeySource: 'ANTHROPIC_API_KEY' });
+      expect(costSpan().getAttribute('title')).toBe(en.usage.costTitleNone);
+    });
+
+    it('the API-key twins are three different strings, none of them a subscription one', () => {
+      const twins = new Set([
+        en.usage.costTitleEstimateApiKey,
+        en.usage.costTitleCliApiKey,
+        en.usage.costTitleCliFloorApiKey,
+      ]);
+      expect(twins.size).toBe(3);
+      for (const s of [en.usage.costTitleEstimate, en.usage.costTitleCli, en.usage.costTitleCliFloor]) {
+        expect(twins.has(s)).toBe(false);
+      }
+    });
   });
 
   it('renders the tokens beside the cost, so the exact signal is not lost', () => {

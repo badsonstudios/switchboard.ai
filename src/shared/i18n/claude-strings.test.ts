@@ -56,6 +56,12 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // Cost: the `cli` source is Claude's own transcript figure.
   'usage.costTitleCli': "the `cli` cost source is Claude Code's transcript figure",
   'usage.costTitleCliFloor': "the `cli` cost source is Claude Code's transcript figure",
+  // Cost, billed to an API key (issue 1932): chosen only for a session whose
+  // `apiKeySource` bills a key, which only Claude Code reports (issue 1920).
+  'usage.costTitleEstimateApiKey': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'usage.costTitleCliApiKey': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'usage.costTitleCliFloorApiKey': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'statusbar.usageApiKeyTitle': 'shown only when a session Claude Code reports an API key on is in the total (issue 1920)',
   // MCP Manager: everything past "unsupported" needs Claude's `mcpManager`
   // capability (an AI without one sees `mcp.unsupported`, which is neutral).
   // In a folder shared with a Claude session the rows ARE Claude Code's
