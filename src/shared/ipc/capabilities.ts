@@ -723,8 +723,8 @@ export const CHANNEL_CAPABILITIES = {
   'settings:getPromptSuggestions': 'settings.read',
   'settings:getRemoteControlAuto': 'settings.read',
   // how many sessions one session may start (#1800); 0 = off
-  'settings:getMaxStarted': 'settings.read',
-  'settings:setMaxStarted': 'settings.write',
+  'settings:getStartedSessionsOn': 'settings.read',
+  'settings:setStartedSessionsOn': 'settings.write',
   'settings:setPromptSuggestions': 'settings.write',
   // #1847: THE ONE `settings.write` CHANNEL THAT CHANGES WHO CAN REACH A
   // SESSION: on, every Claude session is made drivable from outside this

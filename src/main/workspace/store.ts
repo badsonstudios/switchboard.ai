@@ -95,10 +95,9 @@ import {
   type SessionNote,
 } from '../../shared/session-note';
 import {
-  DEFAULT_MAX_STARTED,
   keptNewsOf,
-  maxStartedOf,
   startedByOf,
+  startedSessionsOnOf,
   type KeptNews,
   type StartedBy,
 } from '../../shared/started-sessions';
@@ -509,8 +508,11 @@ export interface WorkspaceState {
    * (Dan, 2026-12-12: another tool of his reaches sessions only this way).
    */
   remoteControlAuto: boolean;
-  /** how many sessions one session may have started and still running (#1800); 0 = off */
-  maxStartedSessions: number;
+  /**
+   * Whether a session may start other sessions (#1800). On by default. Issue
+   * 1922 removed the count it replaced (`maxStartedSessions`, read on load).
+   */
+  startedSessionsOn: boolean;
   /**
    * Which editor "Open folder in editor" uses (#1608): detected (`auto`), a
    * known one, or a program of the user's own. Kept HERE, in main, because it
@@ -833,7 +835,7 @@ const EMPTY: WorkspaceState = {
   // #1635: on, as the VS Code extension has it
   promptSuggestions: true,
   remoteControlAuto: true,
-  maxStartedSessions: DEFAULT_MAX_STARTED,
+  startedSessionsOn: true,
   // #1608: whatever editor is installed
   editor: { ...DEFAULT_EDITOR_PREF },
   // #877: the owner asked for the space filled by default, with smaller sizes
@@ -1361,7 +1363,11 @@ export class WorkspaceStore {
       // on unless a file says `false`: a file from before #1635 gets it
       promptSuggestions: raw.promptSuggestions !== false,
       remoteControlAuto: raw.remoteControlAuto !== false,
-      maxStartedSessions: maxStartedOf(raw.maxStartedSessions),
+      // issue 1922: the switch, or the count a file from 0.8.155 or older
+      // holds (any count is on, its 0 is off). See the helper.
+      startedSessionsOn: startedSessionsOnOf(
+        raw.startedSessionsOn ?? (migrated as { maxStartedSessions?: unknown }).maxStartedSessions
+      ),
       editor: editorPrefOf(raw.editor),
       // Tolerant by design: an unreadable size is one nobody chose, so it
       // lands on the default rather than on the smallest. See the helper.
@@ -2365,13 +2371,13 @@ export class WorkspaceStore {
     this.saveSoon();
   }
 
-  /** How many sessions one session may have started and still running (#1800). */
-  getMaxStartedSessions(): number {
-    return this.state.maxStartedSessions;
+  /** Whether a session may start other sessions (#1800; a switch since issue 1922). */
+  getStartedSessionsOn(): boolean {
+    return this.state.startedSessionsOn;
   }
 
-  setMaxStartedSessions(n: number): void {
-    this.state.maxStartedSessions = maxStartedOf(n);
+  setStartedSessionsOn(on: boolean): void {
+    this.state.startedSessionsOn = on === true;
     this.saveSoon();
   }
 

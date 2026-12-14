@@ -3570,7 +3570,7 @@ app
             .flatMap((s) => (s.startedBy ? [{ cardId: s.id, startedBy: s.startedBy, title: s.identity.title }] : [])),
         keptNews: (starterCard) => workspace.cardKeptNews(starterCard),
         setKeptNews: (starterCard, list) => workspace.setCardKeptNews(starterCard, list),
-        maxStarted: () => workspace.getMaxStartedSessions(),
+        startingOn: () => workspace.getStartedSessionsOn(),
       },
       worktrees: async (folder) => {
         const list = await gitService.worktreeList(folder, 5_000);
@@ -3638,10 +3638,11 @@ app
     });
     // a quit ends every session; none of those exits is news for a starter
     app.once('will-quit', () => startedSessions.stop());
-    broker.handle('settings:getMaxStarted', (): number => workspace.getMaxStartedSessions());
-    broker.handle('settings:setMaxStarted', (_e, n: unknown): number => {
-      if (typeof n === 'number' && Number.isFinite(n)) workspace.setMaxStartedSessions(n);
-      return workspace.getMaxStartedSessions();
+    // "sessions may start sessions" (issue 1922: a switch; the count is gone)
+    broker.handle('settings:getStartedSessionsOn', (): boolean => workspace.getStartedSessionsOn());
+    broker.handle('settings:setStartedSessionsOn', (_e, on: unknown): boolean => {
+      if (typeof on === 'boolean') workspace.setStartedSessionsOn(on);
+      return workspace.getStartedSessionsOn();
     });
     if (!app.isPackaged && process.env.SWITCHBOARD_E2E_SIBLING_SEND) {
       const g = globalThis as {

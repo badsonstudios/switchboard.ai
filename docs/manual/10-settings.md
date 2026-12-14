@@ -441,16 +441,18 @@ is on to start with.
 
 ## Sessions started by sessions
 
-**Settings ▸ Sessions ▸ Sessions started by sessions** sets how many sessions
-one session may have running at once when it hands work out (see
-[Running an orchestrator](28-orchestrating.md)). It is 4 to start with.
+**Settings ▸ Sessions ▸ Sessions started by sessions** has one switch, **Let
+sessions start other sessions**, for a session that hands work out to others
+(see [Running an orchestrator](28-orchestrating.md)). It is on to start with.
 
-- It is counted **for each starting session**: the sessions it started that
-  are still running and have not reported back.
+- **On:** there is no number to set. A session can start as many as it
+  decides to.
 - **Off** means no session can start another. A session that tries is told
   so, and nothing else changes.
 - Changing it applies to the next session started. Sessions already running
   are left alone.
+- Up to version 0.8.155 this was a number (4 to start with). A number you had
+  set now reads as on; **Off** stays off.
 
 ## Group style
 

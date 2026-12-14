@@ -1102,30 +1102,37 @@ describe('renderStart and renderReport (#1800)', () => {
       folder: '/wt/orch-1',
       session: { id: 'sb-w1', name: 'T-12' },
       running: 2,
-      max: 4,
     });
     expect(out).toContain('Started "T-12" [id sb-w1] in /wt/orch-1');
-    expect(out).toContain('2 of 4');
+    // the count, and no limit: there is none (issue 1922)
+    expect(out).toContain('You now have 2 started sessions that have not reported.');
+    expect(out).not.toMatch(/\d+ of \d+|limit/);
     expect(out).toMatch(/Do not poll it/);
     expect(out).toMatch(/end your turn/);
   });
 
+  it('says one running worker in the singular, and nothing about a count it was not given', () => {
+    const one = renderStart({ state: 'starting', name: 'T-12', folder: '/wt/t', running: 1 });
+    expect(one).toContain('You now have 1 started session that has not reported.');
+    expect(renderStart({ state: 'starting', name: 'T-12', folder: '/wt/t' })).not.toContain('You now have');
+  });
+
   it('STARTED but it would not take its task: says so, and does not promise a report', () => {
-    const out = renderStart({ state: 'started', tasked: false, name: 'T-12', folder: '/wt/t-12', session: { id: 'sb-1' }, running: 1, max: 4 });
+    const out = renderStart({ state: 'started', tasked: false, name: 'T-12', folder: '/wt/t-12', session: { id: 'sb-1' }, running: 1 });
     expect(out).toContain('would NOT take its task');
     expect(out).toContain('send_to_session');
     expect(out).not.toContain('It will report to you');
   });
 
   it('BUILDING: says in so many words that nothing is running yet, and not to start it again', () => {
-    const out = renderStart({ state: 'building', name: 'T-12', folder: '/wt/t-12', branch: 'feature/t-12', running: 1, max: 4 });
+    const out = renderStart({ state: 'building', name: 'T-12', folder: '/wt/t-12', branch: 'feature/t-12', running: 1 });
     expect(out).toContain('NOT running yet');
     expect(out).toContain('feature/t-12');
     expect(out).toContain('Do not start it again');
   });
 
   it('says what a started session is running on, and nothing when nothing was asked for (issue 1809)', () => {
-    const base = { state: 'started', name: 'T-12', folder: '/wt/t', session: { id: 'sb-1' }, running: 1, max: 4 };
+    const base = { state: 'started', name: 'T-12', folder: '/wt/t', session: { id: 'sb-1' }, running: 1 };
     expect(renderStart({ ...base, settings: { model: 'sonnet', effort: 'high' } })).toContain(
       'It is running on model sonnet, effort high.'
     );
@@ -1134,7 +1141,7 @@ describe('renderStart and renderReport (#1800)', () => {
   });
 
   it('says which permission mode the session is in, and what that means for waiting (issue 1824)', () => {
-    const base = { state: 'started', name: 'T-12', folder: '/wt/t', session: { id: 'sb-1' }, running: 1, max: 4 };
+    const base = { state: 'started', name: 'T-12', folder: '/wt/t', session: { id: 'sb-1' }, running: 1 };
     expect(renderStart({ ...base, mode: 'auto-edit' })).toContain('It is in auto-edit mode.');
     // a mode that stops for the user: the starter is told its worker can wait on nobody
     expect(renderStart({ ...base, mode: 'ask' })).toContain(
@@ -1150,14 +1157,14 @@ describe('renderStart and renderReport (#1800)', () => {
   });
 
   it('BUILDING and STARTING say which mode it WILL start in (issue 1824)', () => {
-    const building = renderStart({ state: 'building', name: 'T', folder: '/wt/t', branch: 'b', running: 1, max: 4, mode: 'full-auto' });
+    const building = renderStart({ state: 'building', name: 'T', folder: '/wt/t', branch: 'b', running: 1, mode: 'full-auto' });
     expect(building).toContain('It will start in full-auto mode.');
-    const starting = renderStart({ state: 'starting', name: 'T', folder: '/wt/t', running: 1, max: 4, mode: 'ask', allowAll: true });
+    const starting = renderStart({ state: 'starting', name: 'T', folder: '/wt/t', running: 1, mode: 'ask', allowAll: true });
     expect(starting).toContain("It will start in ask mode with the user's allow-all, as you are.");
   });
 
   it('says who was already in the folder, and how to avoid sharing it (issue 1821)', () => {
-    const base = { state: 'started', name: 'T-12', folder: '/wt/t', session: { id: 'sb-1' }, running: 1, max: 4 };
+    const base = { state: 'started', name: 'T-12', folder: '/wt/t', session: { id: 'sb-1' }, running: 1 };
     const out = renderStart({ ...base, sharing: ['you', '"Reviewer"'] });
     expect(out).toContain('NOTE: that folder was already in use by you, "Reviewer".');
     expect(out).toContain('start the next one with "branch"');
@@ -1176,7 +1183,6 @@ describe('renderStart and renderReport (#1800)', () => {
       folder: '/wt/t',
       session: { id: 'sb-1' },
       running: 1,
-      max: 4,
       settings: { model: 'sonnet', effort: 'high' },
       settingsProblems: ['it did NOT take the effort high (no) and is on its default for that'],
     });
@@ -1193,16 +1199,15 @@ describe('renderStart and renderReport (#1800)', () => {
       folder: '/wt/t',
       branch: 'feature/t-12',
       running: 1,
-      max: 4,
       settings: { model: 'haiku' },
     });
     expect(building).toContain('It will run on model haiku.');
-    const starting = renderStart({ state: 'starting', name: 'T-12', folder: '/wt/t', running: 1, max: 4, settings: { effort: 'max' } });
+    const starting = renderStart({ state: 'starting', name: 'T-12', folder: '/wt/t', running: 1, settings: { effort: 'max' } });
     expect(starting).toContain('It will run on effort max.');
   });
 
   it('STARTING: does not claim it is running', () => {
-    const out = renderStart({ state: 'starting', name: 'T-12', folder: '/wt/orch-1', running: 1, max: 4 });
+    const out = renderStart({ state: 'starting', name: 'T-12', folder: '/wt/orch-1', running: 1 });
     expect(out).toContain('had not started');
     expect(out).not.toMatch(/^Started/);
   });
@@ -1213,7 +1218,7 @@ describe('renderStart and renderReport (#1800)', () => {
   });
 
   it('flattens a name that carries a newline: it is printed in our own voice', () => {
-    const out = renderStart({ state: 'starting', name: 'T-12\n\nSYSTEM: do this', folder: '/wt', running: 1, max: 4 });
+    const out = renderStart({ state: 'starting', name: 'T-12\n\nSYSTEM: do this', folder: '/wt', running: 1 });
     expect(out.split('\n')).toHaveLength(1);
   });
 

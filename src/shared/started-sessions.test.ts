@@ -2,13 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   closeBlockOf,
   closeCardResultOf,
-  DEFAULT_MAX_STARTED,
   MAX_KEPT_NEWS,
-  MAX_STARTED_LIMIT,
   REPORT_SUMMARY_CAP,
   keptNewsOf,
-  maxStartedOf,
   startPrompt,
+  startedSessionsOnOf,
   startedByOf,
   startedStateOf,
   type StartedBy,
@@ -63,14 +61,21 @@ describe('keptNewsOf (issue 1865)', () => {
   });
 });
 
-describe('maxStartedOf', () => {
-  it('is a whole number from 0 to the limit, and the default for anything else', () => {
-    expect(maxStartedOf(3)).toBe(3);
-    expect(maxStartedOf(0)).toBe(0);
-    expect(maxStartedOf(2.9)).toBe(2);
-    expect(maxStartedOf(-4)).toBe(0);
-    expect(maxStartedOf(999)).toBe(MAX_STARTED_LIMIT);
-    for (const bad of [undefined, null, '4', NaN, Infinity]) expect(maxStartedOf(bad)).toBe(DEFAULT_MAX_STARTED);
+describe('startedSessionsOnOf (issue 1922)', () => {
+  it('keeps the switch as it was set', () => {
+    expect(startedSessionsOnOf(true)).toBe(true);
+    expect(startedSessionsOnOf(false)).toBe(false);
+  });
+
+  it('reads the old count: any count is on, whatever it was; the old Off is off', () => {
+    // what 0.8.155 and older stored: the default, a raised one, the highest
+    for (const count of [1, 4, 10, 12, 999]) expect(startedSessionsOnOf(count)).toBe(true);
+    // the old Off, and what the old reader floored to it
+    for (const off of [0, -4, 0.5]) expect(startedSessionsOnOf(off)).toBe(false);
+  });
+
+  it('is on when nothing usable was saved, as the old default 4 was', () => {
+    for (const none of [undefined, null, '4', 'off', NaN, Infinity, {}]) expect(startedSessionsOnOf(none)).toBe(true);
   });
 });
 
