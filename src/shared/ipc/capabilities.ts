@@ -436,6 +436,8 @@ export const CHANNEL_CAPABILITIES = {
   // Update, abort, push & open a PR, local merge and removal change the repo
   // (or the remote, like `git:push`): `git.write`.
   'projects:worktreeStats': 'git.read',
+  // issue 1667: the card's PR label, one read-only `gh pr list` per repo
+  'projects:worktreePrs': 'git.read',
   'projects:prContext': 'git.read',
   'projects:updateWorktree': 'git.write',
   'projects:abortUpdate': 'git.write',

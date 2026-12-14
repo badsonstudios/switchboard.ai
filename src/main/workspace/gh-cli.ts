@@ -11,7 +11,8 @@
 // no prompts, and the body on stdin (a multi-line body with quotes in it is a
 // Windows quoting bug waiting to happen as an argument).
 import { spawn } from 'child_process';
-import type { PullRequestInfo } from '../../shared/projects';
+import fs from 'fs';
+import { isPullRequestUrl, type PullRequestInfo } from '../../shared/projects';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { killTree } from '../transport/kill-tree';
 
@@ -74,6 +75,33 @@ export const runGh: GhRunner = (args, cwd, opts = {}) =>
     child.stdin?.end(opts.input ?? '');
   });
 
+/**
+ * THE TEST SEAM (issue 1667). `SWITCHBOARD_FAKE_GH_PRS=<file>` on an unpackaged
+ * build swaps `gh` for a stand-in that answers `gh pr list` from that JSON file
+ * (filtered by `--head=` when asked) and refuses everything else: an e2e can
+ * draw the card's PR labels without a signed-in `gh`, the network or anyone's
+ * GitHub account, and can never write. A packaged build ignores it.
+ */
+export const FAKE_GH_ENV = 'SWITCHBOARD_FAKE_GH_PRS';
+
+export function fakeGhOf(env: NodeJS.ProcessEnv, packaged: boolean): GhRunner | null {
+  const file = env[FAKE_GH_ENV];
+  if (packaged || !file) return null;
+  return async (args) => {
+    if (args[0] !== 'pr' || args[1] !== 'list') return { ok: false, out: '', err: 'fake gh answers pr list only', failure: 'failed' };
+    let list: unknown;
+    try {
+      list = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+    } catch {
+      return { ok: false, out: '', err: '', failure: 'missing' };
+    }
+    const head = args.find((a) => a.startsWith('--head='))?.slice('--head='.length);
+    const rows = Array.isArray(list) ? list : [];
+    const out = head === undefined ? rows : rows.filter((r) => (r as { headRefName?: unknown })?.headRefName === head);
+    return { ok: true, out: JSON.stringify(out), err: '' };
+  };
+}
+
 /** `gh`'s last non-empty line, which is where it puts the reason. */
 export function ghSaid(r: GhRun): string {
   const lines = `${r.err}\n${r.out}`
@@ -100,11 +128,13 @@ function toInfo(x: unknown): PullRequestInfo | null {
 export async function prsForBranch(
   gh: GhRunner,
   cwd: string,
-  branch: string
+  branch: string,
+  budgetMs?: number
 ): Promise<{ prs: PullRequestInfo[] } | { failure: GhFailure; detail: string }> {
   const r = await gh(
     ['pr', 'list', `--head=${branch}`, '--state', 'all', '--limit', '20', '--json', 'number,url,state,isDraft,headRefOid'],
-    cwd
+    cwd,
+    ...(budgetMs !== undefined ? [{ budgetMs }] : [])
   );
   if (!r.ok) return { failure: r.failure ?? 'failed', detail: ghSaid(r) };
   try {
@@ -114,6 +144,81 @@ export async function prsForBranch(
   } catch {
     return { failure: 'failed', detail: 'gh answered something that is not a list of pull requests' };
   }
+}
+
+/** How many PRs the card's one list per repository asks for (issue 1667). */
+export const REPO_PR_LIMIT = 200;
+
+/**
+ * Every pull request in the repository, newest first, any state, keyed by its
+ * head branch (issue 1667, the card's label): ONE `gh` call per repository,
+ * not one per worktree. PRs from forks are left out (a fork's `patch-1` is not
+ * this repo's `patch-1`; `forked` names those branches, so the card can say
+ * nothing rather than a wrong "no PR"), and so is any whose URL is not a
+ * GitHub PR page. `full` says the list hit the limit, so a branch missing from
+ * it may still have an older PR. Read-only, and on the caller's (short) budget.
+ */
+export async function prsForRepo(
+  gh: GhRunner,
+  cwd: string,
+  budgetMs: number
+): Promise<
+  { byBranch: Map<string, PullRequestInfo[]>; forked: Set<string>; full: boolean } | { failure: GhFailure; detail: string }
+> {
+  const r = await gh(
+    [
+      'pr',
+      'list',
+      '--state',
+      'all',
+      '--limit',
+      String(REPO_PR_LIMIT),
+      '--json',
+      'number,url,state,isDraft,headRefOid,headRefName,isCrossRepository',
+    ],
+    cwd,
+    { budgetMs }
+  );
+  if (!r.ok) return { failure: r.failure ?? 'failed', detail: ghSaid(r) };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(r.out || '[]');
+  } catch {
+    return { failure: 'failed', detail: 'gh answered something that is not a list of pull requests' };
+  }
+  if (!Array.isArray(parsed)) return { failure: 'failed', detail: 'gh answered something that is not a list of pull requests' };
+  const byBranch = new Map<string, PullRequestInfo[]>();
+  const forked = new Set<string>();
+  for (const x of parsed) {
+    const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+    if (typeof o.headRefName !== 'string' || o.headRefName === '') continue;
+    if (o.isCrossRepository === true) {
+      forked.add(o.headRefName);
+      continue;
+    }
+    const info = toInfo(x);
+    if (!info || !isPullRequestUrl(info.url)) continue;
+    const list = byBranch.get(o.headRefName) ?? [];
+    list.push(info);
+    byBranch.set(o.headRefName, list);
+  }
+  for (const list of byBranch.values()) list.sort((a, b) => b.number - a.number);
+  return { byBranch, forked, full: parsed.length >= REPO_PR_LIMIT };
+}
+
+/**
+ * The one PR a branch's label speaks for: an open one if there is one (the
+ * Push & open dialog's rule: never two open); none at all is `null` ("no PR").
+ * A merged or closed one only when its head IS the branch's tip (`tip`, the
+ * removal check's rule): a branch name reused after its PR merged must not read
+ * "PR merged", and when the two differ we cannot tell, so `undefined` (no label).
+ */
+export function labelPr(prs: readonly PullRequestInfo[], tip: string | null): PullRequestInfo | null | undefined {
+  const open = prs.find((p) => p.state === 'OPEN');
+  if (open) return open;
+  const newest = prs[0];
+  if (!newest) return null;
+  return tip && newest.headSha === tip ? newest : undefined;
 }
 
 /**

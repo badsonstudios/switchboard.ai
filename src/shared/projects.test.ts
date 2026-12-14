@@ -4,6 +4,7 @@ import {
   baseBranchName,
   cleanupVerdict,
   isInside,
+  isPullRequestUrl,
   pathKey,
   prefillPullRequest,
   worktreeFor,
@@ -125,5 +126,33 @@ describe('cleanupVerdict (#1666)', () => {
     expect(cleanupVerdict(wt({ unmerged: null, mergedPr: null }), 0)).toEqual({ finished: false, why: 'unknown' });
     expect(cleanupVerdict(wt({ unmerged: null, mergedPr: false }), 0)).toEqual({ finished: false, why: 'unknown' });
     expect(cleanupVerdict(wt({ unmerged: 1, mergedPr: null }), 0)).toEqual({ finished: false, why: 'unmerged' });
+  });
+});
+
+describe('isPullRequestUrl (issue 1667)', () => {
+  it('takes an https GitHub pull-request page', () => {
+    expect(isPullRequestUrl('https://github.com/badsonstudios/switchboard.ai/pull/1667')).toBe(true);
+    expect(isPullRequestUrl('https://octo.ghe.com/o/r/pull/7')).toBe(true);
+  });
+  it('refuses anything else gh might be made to say', () => {
+    for (const bad of [
+      'http://github.com/o/r/pull/1',
+      'https://evil.example/o/r/pull/1',
+      'https://github.com.evil.example/o/r/pull/1',
+      'https://user:pw@github.com/o/r/pull/1',
+      'https://github.com:444/o/r/pull/1',
+      'https://github.com/o/r/pull/1?next=https://evil.example',
+      'https://github.com/o/r/pull/1#x',
+      'https://github.com/o/r/issues/1',
+      'https://github.com/o/r/pull/0',
+      'https://github.com/o/r/pull/1/files',
+      'javascript:alert(1)',
+      'file:///C:/x',
+      '',
+      7,
+      null,
+    ]) {
+      expect(isPullRequestUrl(bad)).toBe(false);
+    }
   });
 });

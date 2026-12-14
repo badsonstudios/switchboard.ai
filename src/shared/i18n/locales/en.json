@@ -184,6 +184,17 @@
         "lines": "+{added} −{removed}",
         "hint": "{ahead, plural, one {# commit} other {# commits}} not on {base}, {behind, plural, one {# commit} other {# commits}} on {base} not here. {added} lines added and {removed} removed since it left {base}, counting changes not committed yet."
       },
+      "prLabel": {
+        "none": "no PR",
+        "draft": "PR draft",
+        "open": "PR open",
+        "merged": "PR merged",
+        "closed": "PR closed",
+        "unpushedMark": "•",
+        "hint": "Pull request #{number} for {branch}: {state}. Click to open it in your browser.",
+        "hintNone": "No pull request for {branch} yet.",
+        "unpushedHint": "{count, plural, one {# commit} other {# commits}} not pushed yet."
+      },
       "update": {
         "working": "Updating {branch} from {base}…",
         "upToDate": "{branch} already has everything on {base}.",

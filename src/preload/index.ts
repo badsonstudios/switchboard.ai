@@ -17,6 +17,7 @@ import type {
   RemoveOutcome,
   RemoveRequest,
   UpdateOutcome,
+  ProjectPullRequests,
   ProjectStats,
 } from '../shared/projects';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
@@ -1264,6 +1265,8 @@ const api = {
     // ── step 3 (#1638): finish a worktree ──
     /** ahead/behind the base and lines changed, per worktree; NULL when git could not be read */
     worktreeStats: (id: string): Promise<ProjectStats | null> => ipcRenderer.invoke('projects:worktreeStats', id),
+    /** each worktree branch's pull request (issue 1667); NULL when `gh` is missing, signed out or slow */
+    worktreePrs: (id: string): Promise<ProjectPullRequests | null> => ipcRenderer.invoke('projects:worktreePrs', id),
     /** merge the base in; on conflicts the folder is LEFT mid-merge and the files are listed */
     updateWorktree: (id: string, folder: string): Promise<UpdateOutcome> =>
       ipcRenderer.invoke('projects:updateWorktree', id, folder),

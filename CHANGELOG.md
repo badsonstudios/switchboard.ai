@@ -162,6 +162,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   plain Markdown text. Turn it off in Settings ▸ Sessions ▸ Lists and bold in
   the prompt box. (Issue 1669)
 
+- **Each worktree on a project card says where its pull request stands.** One
+  small grey word beside the branch: **no PR**, **PR draft**, **PR open**,
+  **PR merged** or **PR closed**, with a dot when the branch has commits you
+  haven't pushed. Click it to open the pull request in your browser. It uses
+  the GitHub CLI (`gh`) you already signed in with, asked once per project when
+  the app starts and when you switch back to it, never in the background. When
+  `gh` isn't installed or signed in, there's simply no label: no error, no
+  prompt.
+
 ### Changed
 
 - **Code Reviewer follows your project's REVIEW.md.** If the repository has a
