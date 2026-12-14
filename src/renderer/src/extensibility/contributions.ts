@@ -278,6 +278,11 @@ export interface PanelContribution {
    * user the app is unpredictable, and a greyed one teaches them why.
    */
   enabled?(ctx: PanelContext): boolean;
+  /**
+   * The tooltip of the greyed tab, when the generic "Coming soon" would be
+   * false (issue 1116): the Review map is not coming, it has nothing to map yet.
+   */
+  disabledTitleKey?: string;
   /** a count shown next to the title (Changes shows changed-file count) */
   badge?(ctx: PanelContext): number | null;
   /**

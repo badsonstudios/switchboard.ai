@@ -160,6 +160,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   as `Program.cs(12,25): error CS0103: …` is now one click from the broken
   line; before, the line number was ignored and the `(12,25)` form was not a
   link at all. A path without a line opens exactly as before.
+- **A Review map tab (early version).** Every session card has a fifth tab,
+  **Review map**, after History. It draws the session's uncommitted change as a
+  tree you read left to right: the change, then its folders, then the files,
+  then the functions in each TypeScript or JavaScript file that changed (and
+  the `describe` / `test` blocks of a test file). Each box says whether it was
+  added, modified or removed, with its line counts. Click a file or a function
+  and the Changes tab opens on that file, scrolled to the change. The tab is
+  greyed while there is nothing uncommitted. The map is worked out on your
+  computer from git and the code, without asking Claude. It is a first try, to
+  find out whether it helps more than the file list; see the manual's Review
+  map page for what it does not do yet.
 
 ### Changed
 
@@ -211,6 +222,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   tests in the same file ended a slow-starting stand-in early; the test now
   has its own, includes a deliberately slow starter so it cannot pass by luck,
   and reports whether the app stopped the process if it ever fails again.
+- The automated test for "only the top dialog is modal" opens About through
+  the command list one step at a time: it opens the list from its button,
+  waits for it, types into it, and presses Enter only once About is the
+  chosen row. It used to send the shortcut, the word and Enter blind, a
+  moment after the window first drew; on the Linux test computer the list
+  once never opened. That failure was not reproduced, so the cause is not
+  proven.
+- The log now says when a session's card moves to a new conversation
+  (`card conversation changed`, with the card, the conversation before and
+  after, and why when known, such as a `/clear`). Before, this showed only
+  indirectly, and not at all after a crash, which leaves no quit line. It is
+  the last piece needed to explain a session that comes back on an older
+  conversation after the app went away without quitting (part of issue 1664).
 
 ## 0.8.153 — 2026-12-13
 

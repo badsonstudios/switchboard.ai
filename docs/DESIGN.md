@@ -356,7 +356,10 @@ contract differs in three ways, each deliberate:
   asks `locate` for the folder that id is filed under, checks the answer with
   `canResume`, and resumes it from there. The start's log line names every id
   the walk passed over, and each quit logs every card's bound conversation and
-  whether the save landed.
+  whether the save landed. Every change of a card's conversation is logged
+  against the card too (2026-12-13): a crash leaves no quit line, and the card's
+  save is debounced (about 0.5 s), so that line plus the next start's are what
+  tell "never reached the disk" from "not resumed".
 - **One conversation has exactly one card, and the host — not the adapter —
   decides which** *(#539, 2026-08-19)*. `findOrphaned`'s `claimed` set stops the
   repair CREATING a two-cards-one-conversation state; it cannot undo the pairs
@@ -5795,8 +5798,18 @@ affordances it has left the case it was built for.
 
 ### 5.36 Review map — a change as a picture you can review
 
-*Added 2026-10-06 (issue #1116). **Designed and mocked up; not built, not
-scheduled.** This section is the summary that belongs in this repository. The full
+*As built, 2026-12-13 (issue 1116, the spike): a read-only **Review map** tab
+ships as an early version. The tree is folders → files → changed functions
+(TS/JS, plus test blocks), worked out locally from the uncommitted change with
+NO model call, and a click opens the Changes tab at the hunk. Purpose groups,
+risk, explanations, lines, comments, Ask Claude, posting, the pop-out and
+remembered progress are not built. `spike/findings/1116-review-map.md` has the
+measurements, the honest read on "does it beat the file list?", and the
+follow-ups; it was built from this section alone, without the external design
+below.*
+
+*Added 2026-10-06 (issue #1116). **Designed and mocked up; beyond the spike
+above, not built and not scheduled.** This section is the summary that belongs in this repository. The full
 design, the research behind it, and working clickable mockups live outside it, in
 the owner's `CodeReview` folder:*
 
