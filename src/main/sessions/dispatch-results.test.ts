@@ -184,6 +184,35 @@ describe('finalReport — the extraction the probe chose (P2-E13-05)', () => {
     expect(r.headline).toBe('This change does not work.');
   });
 
+  // Issue 1703: the Code Reviewer opens with a REVIEW.md status line. As the
+  // headline it would make every row read "Followed REVIEW.md." and hide the
+  // verdict, so the row steps over it. The injected report keeps it.
+  it('steps over a leading REVIEW.md status line to the verdict', () => {
+    for (const status of [
+      'Followed REVIEW.md.',
+      '`No REVIEW.md in this project.`',
+      "**REVIEW.md wasn't followed:** it could not be read.",
+    ]) {
+      const report = `${status}\n\nThis change does not work.\n\n- one`;
+      const r = finalReport([block('tool'), block('assistant', report)]);
+      expect(r.headline).toBe('This change does not work.');
+      expect(r.text.startsWith(status)).toBe(true);
+    }
+  });
+
+  it('headlines the status line when it is the whole report', () => {
+    const r = finalReport([block('assistant', 'Followed REVIEW.md.\n\n')]);
+    expect(r.headline).toBe('Followed REVIEW.md.');
+  });
+
+  it('steps over only a LEADING status line, never one further down', () => {
+    const r = finalReport([block('assistant', 'Two problems.\nFollowed REVIEW.md.')]);
+    expect(r.headline).toBe('Two problems.');
+    // and a second status line after the first is the reviewer's own prose
+    const twice = finalReport([block('assistant', 'Followed REVIEW.md.\nNo REVIEW.md in this project.')]);
+    expect(twice.headline).toBe('No REVIEW.md in this project.');
+  });
+
   it('caps a runaway first line rather than putting a paragraph on a row', () => {
     const r = finalReport([block('assistant', 'y'.repeat(900))]);
     expect(r.headline!.length).toBeLessThan(200);
