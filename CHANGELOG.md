@@ -140,6 +140,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.155 — unreleased
 
+### Added
+
+- **A conversation text size, apart from the window zoom.** Make the
+  conversation and the prompt box bigger or smaller without the Sessions list,
+  the tabs and the panels growing too: **Settings ▸ Appearance ▸ Conversation
+  text size** has **Smaller**, **Bigger** and **Normal size**, and the same three
+  are shortcuts, `Ctrl+Alt+=`, `Ctrl+Alt+-` and `Ctrl+Alt+0` (window zoom's keys
+  with `Alt` added), and commands in the palette. It steps from 80% to 200%, is
+  remembered across restarts, and applies to popped-out windows straight away.
+  Window zoom still works on top of it. The normal size, 100%, is exactly how
+  the conversation looked before.
+
 ## 0.8.154 — 2026-12-13
 
 ### Added

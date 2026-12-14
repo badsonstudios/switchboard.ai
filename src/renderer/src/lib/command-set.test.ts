@@ -797,6 +797,10 @@ describe('a chord pressed in a popped-out session’s window (#1214)', () => {
       'session.pin',
       'session.reorder.down',
       'session.reorder.up',
+      // #1663: the conversation text size changes in the window it was pressed in
+      'view.conversationText.bigger',
+      'view.conversationText.reset',
+      'view.conversationText.smaller',
     ]);
     byId(cmds, 'session.ladder.down').run(inPopout('b'));
     expect(d.stepLadder).not.toHaveBeenCalled();
