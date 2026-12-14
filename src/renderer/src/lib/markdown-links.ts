@@ -119,7 +119,7 @@ export interface MarkdownLinkDeps {
 /** The parts of a click this needs, so a test does not have to build an Event. */
 export interface MarkdownLinkEvent {
   readonly target: EventTarget | null;
-  /** the mouse button, when it was a mouse event: 2 (right) never asks (#1658) */
+  /** the mouse button, when it was a mouse event: only 0 and 1 open anything (#1658, #1936) */
   readonly button?: number;
   preventDefault(): void;
 }
@@ -164,6 +164,12 @@ export async function handleMarkdownLinkClick(
   const href = hrefFrom(e.target);
   if (href === null) return 'ignored';
   e.preventDefault();
+  // Only the left button (a click) and the middle one open a link. Chromium
+  // sends `auxclick` for EVERY other button too — the right one, measured
+  // (#1936: mousedown, mouseup, auxclick, contextmenu, each with button 2), and
+  // the back/forward side buttons — and a right-click is for the context menu,
+  // not the browser. A keyboard Enter has no button and still opens.
+  if (e.button !== undefined && e.button !== 0 && e.button !== 1) return 'ignored';
 
   const url = href.trim();
   if (url.startsWith('#')) return 'fragment';
@@ -171,9 +177,9 @@ export async function handleMarkdownLinkClick(
     // the RAW attribute, not the trimmed one: what is shown and opened is
     // exactly what was written (the classifier refuses any whitespace)
     const app = classifyLink(href);
-    // a RIGHT button arrives here as `auxclick` too: that is the context
-    // menu's, and must not put a question on screen
-    if (app.kind === 'app') return e.button === 2 ? 'ignored' : openAppLink(href, app.scheme, e.target, deps);
+    // (a right-click never gets here: it was turned away above, and must not
+    // put a question on screen)
+    if (app.kind === 'app') return openAppLink(href, app.scheme, e.target, deps);
     warn(deps, `[links] refused a link that is not http(s), mailto, or a link to another app: ${clip(url)}`);
     return 'blocked';
   }

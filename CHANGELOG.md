@@ -140,6 +140,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.156 — unreleased
 
+### Changed
+
+- **An orchestrator can start as many sessions as it needs; the setting is now
+  one switch.** **Settings ▸ Sessions ▸ Sessions started by sessions** used to
+  be a number, how many sessions one session could have running at once (4
+  unless you changed it), and a start past it was refused. The number is gone:
+  the setting is a single tick box, **Let sessions start other sessions**, on
+  unless you turn it off. Off still refuses every start with a sentence saying
+  so. A number you had set reads as on; if you had chosen **Off**, it stays
+  off. The orchestrator is still told, after each start, how many of its
+  sessions are running and have not reported.
+
 ### Fixed
 
 - **The usage total no longer implies an API-key session is covered by your
@@ -150,6 +162,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   when any such session is open, hovering the usage total in the status bar
   says how many there are and about how much of the total is theirs. Sessions
   on your subscription read exactly as before.
+
+- **A right-click on a web link no longer opens your browser.** Right-clicking
+  a web link in an answer, or in a plan you are asked to approve, opened it in
+  the browser as if you had clicked it. Now only a click or a middle-click
+  opens a link; a right-click, and the back and forward buttons on the side of
+  some mice, open nothing. The same goes for links in the update notes.
 
 ### Internal
 

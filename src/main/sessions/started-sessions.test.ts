@@ -41,7 +41,8 @@ interface World {
   kept: Map<string, KeptNews[]>;
   /** cards that have been closed for good: nothing can be written to them */
   gone: Set<string>;
-  max: number;
+  /** the user's "sessions may start sessions" switch (issue 1922) */
+  on: boolean;
   submitted: { liveId: string; text: string }[];
   pushed: StartCardRequest[];
   changes: StartedByChange[];
@@ -62,7 +63,7 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
     titles: new Map<string, string>(),
     kept: new Map<string, KeptNews[]>(),
     gone: new Set<string>(),
-    max: 4,
+    on: true,
     submitted: [] as { liveId: string; text: string }[],
     pushed: [] as StartCardRequest[],
     changes: [] as StartedByChange[],
@@ -95,7 +96,7 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
         else w.kept.delete(cardId);
         return true;
       },
-      maxStarted: () => w.max,
+      startingOn: () => w.on,
     },
     worktrees: () => Promise.resolve([{ path: '/repo' }, { path: '/wt/orch-1' }, { path: '/wt/orch-2' }]),
     projectFor: () => Promise.resolve({ id: 'proj-1' }),
@@ -154,7 +155,7 @@ describe('start_session: an existing worktree', () => {
     expect(held?.prompt.startsWith('Do ticket 12\n\n[switchboard:')).toBe(true);
     open(w, 'sb-w1', 'card-w1', 'T-12');
     const got = await asked;
-    expect(got).toMatchObject({ ok: true, value: { state: 'started', session: { id: 'sb-w1' }, running: 1, max: 4 } });
+    expect(got).toMatchObject({ ok: true, value: { state: 'started', session: { id: 'sb-w1' }, running: 1 } });
     expect(w.links.get('card-w1')).toMatchObject({ cardId: 'card-orch', name: 'Orchestrator' });
     expect(w.changes).toHaveLength(1);
     // spent: a remounted card cannot be handed the task twice
@@ -249,31 +250,31 @@ describe('start_session: what is refused before anything happens', () => {
     expect(w.pushed).toHaveLength(0);
   });
 
-  it('is off at 0, and refuses a caller it cannot place', async () => {
+  it('refuses with a plain sentence when the switch is off, and refuses a caller it cannot place', async () => {
     const w = world();
-    w.max = 0;
+    w.on = false;
     const off = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
-    expect(!off.ok && off.reason).toContain('turned off');
-    w.max = 4;
+    expect(!off.ok && off.reason).toContain('the user has turned off sessions starting other sessions');
+    expect(!off.ok && off.reason).toContain('Settings');
+    expect(w.pushed).toHaveLength(0);
+    w.on = true;
     expect((await w.starts.start('sb-ghost', { folder: '/wt/orch-1', prompt: 'x' })).ok).toBe(false);
   });
 
-  it('holds the limit against calls made in the same breath', async () => {
-    // an AI starts its workers in one turn: every call is in flight before any has heard from git
+  it('has no count: thirteen starts in the same breath all go (issue 1922)', async () => {
+    // an AI starts its workers in one turn: every call is in flight before any
+    // has heard from git. Thirteen is one past the old setting's highest, 12.
     const w = world();
-    w.max = 2;
     const all = await Promise.all(
-      [1, 2, 1, 2, 1].map((n) => w.starts.start('sb-orch', { folder: `/wt/orch-${n}`, prompt: 'x' }))
+      Array.from({ length: 13 }, (_v, i) => w.starts.start('sb-orch', { folder: `/wt/orch-${(i % 2) + 1}`, prompt: 'x' }))
     );
-    expect(all.filter((r) => r.ok)).toHaveLength(2);
-    expect(all.filter((r) => !r.ok && r.reason.includes('the limit is 2'))).toHaveLength(3);
-    expect(w.pushed).toHaveLength(2);
-    expect(w.starts.runningFor('card-orch')).toBe(2);
+    expect(all.filter((r) => r.ok)).toHaveLength(13);
+    expect(w.pushed).toHaveLength(13);
+    expect(w.starts.runningFor('card-orch')).toBe(13);
   });
 
   it('a refused start gives its place back', async () => {
     const w = world();
-    w.max = 1;
     expect((await w.starts.start('sb-orch', { folder: '/nowhere', prompt: 'x' })).ok).toBe(false);
     expect(w.starts.runningFor('card-orch')).toBe(0);
     expect((await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' })).ok).toBe(true);
@@ -288,21 +289,19 @@ describe('start_session: what is refused before anything happens', () => {
     expect(w.pushed).toHaveLength(1);
   });
 
-  it('holds the limit: running and unreported count, reported and ended do not', async () => {
+  it('counts running and unreported, not reported or ended, and the count never refuses', async () => {
     const w = world();
-    w.max = 2;
     for (const n of [1, 2]) {
       const asked = w.starts.start('sb-orch', { folder: `/wt/orch-${n}`, prompt: 'x' });
       await vi.waitFor(() => expect(w.pushed).toHaveLength(n));
       open(w, `sb-w${n}`, `card-w${n}`);
       await asked;
     }
-    const third = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
-    expect(!third.ok && third.reason).toContain('the limit is 2');
-    // one reports: room again
+    expect(w.starts.runningFor('card-orch')).toBe(2);
+    // one reports: it no longer counts
     expect(w.starts.report('sb-w1', 'done', 'all good').ok).toBe(true);
     expect(w.starts.runningFor('card-orch')).toBe(1);
-    // the other's process goes: room again
+    // the other's process goes: nor does it
     w.sessions.set('sb-w2', { ...session('sb-w2', 'w2'), exited: true });
     expect(w.starts.runningFor('card-orch')).toBe(0);
   });
@@ -1888,7 +1887,7 @@ describe('owns', () => {
   it('is false for everyone while the feature is off', async () => {
     const w = await withWorker();
     expect(w.starts.owns('sb-orch', 'card-w1')).toBe(true);
-    w.max = 0;
+    w.on = false;
     expect(w.starts.owns('sb-orch', 'card-w1')).toBe(false);
   });
 

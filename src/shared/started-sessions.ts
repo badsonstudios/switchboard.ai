@@ -10,10 +10,6 @@ export const START_PROMPT_CAP = 20_000;
 export const REPORT_SUMMARY_CAP = 4_000;
 /** A started session's name, at most. */
 export const START_NAME_MAX = 80;
-/** Sessions one session may have running and unreported, when nobody has set it. */
-export const DEFAULT_MAX_STARTED = 4;
-/** The highest the setting goes. 0 turns starting off. */
-export const MAX_STARTED_LIMIT = 12;
 
 export const START_FOLDER_ARG = 'folder';
 export const START_BRANCH_ARG = 'branch';
@@ -158,10 +154,21 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
   };
 }
 
-/** The setting as a usable number: whole, 0 to `MAX_STARTED_LIMIT`. */
-export function maxStartedOf(raw: unknown): number {
-  if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_MAX_STARTED;
-  return Math.min(MAX_STARTED_LIMIT, Math.max(0, Math.floor(raw)));
+/**
+ * "Sessions may start sessions", from a value read back from disk or off a
+ * channel (issue 1922). There is no count any more, only the switch, and ON
+ * when nobody has set it.
+ *
+ * READS THE OLD SETTING TOO: up to 0.8.155 this was a number, how many one
+ * session could have running (default 4, highest 12, 0 = off), stored as
+ * `maxStartedSessions`. It maps exactly as the old reader did: a number it
+ * floored to 0 or below was the old Off; any other number was a count, so
+ * "on"; anything else was the default 4, so "on".
+ */
+export function startedSessionsOnOf(raw: unknown): boolean {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.floor(raw) > 0;
+  return true;
 }
 
 /**

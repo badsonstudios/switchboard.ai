@@ -88,6 +88,9 @@ function interceptLink(open: (url: string) => void) {
     const href = (e.target as HTMLElement | null)?.closest?.('a')?.getAttribute('href');
     if (!href) return;
     e.preventDefault();
+    // left and middle only: `auxclick` also fires for the right button and
+    // the side buttons, and a right-click is not a request to open (#1936)
+    if (e.button !== 0 && e.button !== 1) return;
     open(href);
   };
 }
