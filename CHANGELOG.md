@@ -140,6 +140,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.157 — unreleased
 
+### Internal
+
+- The Dispatch end-to-end test now scrolls a conversation up with the mouse wheel, the way a person does, before it opens a long message in it. It used to let the test tool scroll the button into view, which the conversation treats as layout movement rather than the reader's own scroll, so it jumped straight back to the newest reply and the click missed about half the time. The test also waits for the reviewer's turn to finish first (issue 1959).
+
 ## 0.8.156 — 2026-12-14
 
 ### Added
