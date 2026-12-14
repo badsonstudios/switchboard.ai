@@ -738,17 +738,23 @@ describe('denying at once when nobody can answer (#319)', () => {
       expect(applied).toEqual([{ sessionId: 's1', ev: { kind: 'permission-resolved', answer: 'allow' } }]);
     });
 
-    it('...and one of two timing out does not hide the other either', async () => {
-      // wide margins on purpose: real timers, and a loaded runner overshoots
-      const p = router({ holdTimeoutMs: 400 });
-      p.offer('s1', canUseTool('req-1'));
-      await new Promise((r) => setTimeout(r, 250));
-      p.offer('s1', canUseTool('req-2'));
-      await new Promise((r) => setTimeout(r, 250)); // req-1 is out, req-2 is not
-      expect(p.pendingRequests().map((r) => r.requestId)).toEqual(['stream:s1:req-2']);
-      expect(applied).toEqual([]);
-      await new Promise((r) => setTimeout(r, 300));
-      expect(applied).toEqual([{ sessionId: 's1', ev: { kind: 'permission-resolved', answer: 'deny' } }]);
+    it('...and one of two timing out does not hide the other either', () => {
+      // Fake timers (#1924): this used real ones with a 150 ms margin, and a
+      // loaded Windows runner overshot a sleep by more than that.
+      vi.useFakeTimers();
+      try {
+        const p = router({ holdTimeoutMs: 400 });
+        p.offer('s1', canUseTool('req-1'));
+        vi.advanceTimersByTime(250);
+        p.offer('s1', canUseTool('req-2'));
+        vi.advanceTimersByTime(250); // req-1 is out, req-2 is not
+        expect(p.pendingRequests().map((r) => r.requestId)).toEqual(['stream:s1:req-2']);
+        expect(applied).toEqual([]);
+        vi.advanceTimersByTime(300);
+        expect(applied).toEqual([{ sessionId: 's1', ev: { kind: 'permission-resolved', answer: 'deny' } }]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('a decision cancels it — no second answer arrives later', async () => {
