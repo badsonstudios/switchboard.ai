@@ -3440,6 +3440,23 @@ describe('the resume link degrades but is never destroyed (#484)', () => {
     expect(second.created[0].resumeSessionId).toBe(A);
   });
 
+  // #1664: a crash leaves no `saved at quit` line, so the log has to say on its
+  // own, keyed by the CARD, which conversation the card moved to and when.
+  it('a change of the card conversation is logged once, against the card', () => {
+    seedTranscript(A);
+    const h = start(priorCard({ folder: dir, id: 'card-1', nativeSessionId: A }));
+    const changed = () => h.logInfo.mock.calls.filter(([msg]) => msg === 'card conversation changed');
+
+    // the resumed conversation announcing itself is not a change
+    h.fireNativeId('live-1', A);
+    expect(changed()).toHaveLength(0);
+
+    h.fireNativeId('live-1', B, 'clear');
+    expect(changed()).toEqual([
+      ['card conversation changed', { cardId: 'card-1', sessionId: 'live-1', from: A, to: B, cause: 'clear' }],
+    ]);
+  });
+
   it('before the fix this exact sequence wiped the id — it now survives', () => {
     // the minimal statement of mechanism A, with no transcript anywhere: the
     // card had B, B is not on disk, and B must still be on the card afterwards
