@@ -73,7 +73,17 @@ const node = process.execPath;
 /** the fake keeps its history under HOME; point it at the temp dir */
 const env = (): Record<string, string> => ({ HOME: home, USERPROFILE: home });
 
-describe('probeAcpAgent: Test (initialize only)', () => {
+// ⏱ 30 s for every block that starts a real child (issue 1960), not vitest's
+// 5 s default. The probes here give the child up to 15 s (`timeoutMs`), so on
+// the 5 s default a slow start ran into vitest's timer long before the probe's
+// own deadline; a worker's loaded run saw this file fail once. Timed in seven full unit runs on the dev desktop
+// beside other workers' suites (22 to 323 node processes, CPU at 99 to 100% for
+// most of the heaviest runs), the slowest test took 2.0 to 2.4 s on the lighter
+// runs and 4.3 s on the heaviest, 87% of 5 s. 30 s is above the probe's own
+// 15 s plus the 2 s `goneSoon` wait, so the probe is what answers.
+const SPAWNS_MS = 30_000;
+
+describe('probeAcpAgent: Test (initialize only)', { timeout: SPAWNS_MS }, () => {
   it('starts the agent, reports what initialize said, and leaves nothing running', async () => {
     const r = await probeAcpAgent({ command: node, args: [agentJs], env: env(), timeoutMs: 15_000 });
     expect(r.error).toBeUndefined();
@@ -123,7 +133,7 @@ describe('probeAcpAgent: Test (initialize only)', () => {
   });
 });
 
-describe('probeAcpAgent: Log in (the agent’s own authenticate)', () => {
+describe('probeAcpAgent: Log in (the agent’s own authenticate)', { timeout: SPAWNS_MS }, () => {
   it('runs the one method the agent offers', async () => {
     const r = await probeAcpAgent({
       command: node,
@@ -180,7 +190,7 @@ describe('defaultAcpDetect.detect: a PATH scan, nothing started', () => {
   });
 });
 
-describe('testAcpCommand: the custom-AI Test result', () => {
+describe('testAcpCommand: the custom-AI Test result', { timeout: SPAWNS_MS }, () => {
   it('reports the agent and drops the pid', async () => {
     const r = await testAcpCommand({ command: node, args: [agentJs], env: env() }, { timeoutMs: 15_000 });
     expect(r).toMatchObject({ ok: true, agentName: 'fake-acp', agentVersion: '0.0.0', protocolVersion: 1, authMethods: ['fake-login'] });

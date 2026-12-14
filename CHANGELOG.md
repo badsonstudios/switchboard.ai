@@ -188,6 +188,21 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   plain Markdown text. Turn it off in Settings ▸ Sessions ▸ Lists and bold in
   the prompt box. (Issue 1669)
 
+### Internal
+
+- The last unit tests that failed only when several test runs share one
+  computer were measured on that computer under load (seven full test runs,
+  up to 323 node processes, the processor at 100% for most of the heaviest)
+  and given time limits sized from what was measured, with the numbers
+  written beside them (issue 1960). Six of them went past their old limit in
+  these runs: a worktree set-up step (18.8 s against 10 s), the "project's
+  own base" git test (39 s against 30 s), and four source-folder scans
+  (up to 9.2 s against 5 s). The others used 46% to 87% of their limits,
+  and each had run out once in an earlier loaded run. Two were left as they are, with the reason on the issue: the
+  process-count check, whose failures are Windows refusing to list processes
+  at all, and the feed and composer screen tests, which only slowed past 5 s
+  in 4 of 4,242 runs at the very heaviest load.
+
 ## 0.8.156 — 2026-12-14
 
 ### Added

@@ -476,7 +476,12 @@ describe('the composer path mentions none of this (#923)', () => {
     expect(tier1).not.toMatch(/^import .*perf-detail/m);
   });
 
-  it('nothing else in the renderer imports tier 2 directly', () => {
+  // ⏱ 30 s, not the 5 s default (issue 1960): it reads every renderer source
+  // file. Timed in seven full unit runs on the dev desktop beside other workers'
+  // suites (22 to 323 node processes, CPU at 99 to 100% for most of the heaviest
+  // runs), it took 0.6 to 1.8 s on the lighter runs and up to 5.7 s on the
+  // heaviest.
+  it('nothing else in the renderer imports tier 2 directly', { timeout: 30_000 }, () => {
     // A static import anywhere would put the module in the main bundle and
     // evaluate it at boot, which is the one thing the dynamic import buys.
     const base = path.join(process.cwd(), 'src/renderer/src');

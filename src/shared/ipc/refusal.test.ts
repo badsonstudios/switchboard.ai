@@ -148,7 +148,12 @@ describe('answered — the handler answer, or nothing', () => {
 });
 
 describe('the brand is unique in the tree', () => {
-  it('appears in no production source file except the contract itself', () => {
+  // ⏱ 30 s, not the 5 s default (issue 1960): it reads every source file under
+  // `src/`. Timed in seven full unit runs on the dev desktop beside other
+  // workers' suites (22 to 323 node processes, CPU at 99 to 100% for most of the
+  // heaviest runs), it took 1.2 to 2.9 s on the lighter runs and up to 6.6 s
+  // on the heaviest.
+  it('appears in no production source file except the contract itself', { timeout: 30_000 }, () => {
     // The whole shape rests on "no handler returns this". That is true today
     // by inspection, and this is what keeps it true: if someone puts the brand
     // in a payload, a refusal and an answer become confusable again and this

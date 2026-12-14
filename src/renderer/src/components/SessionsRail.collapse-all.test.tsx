@@ -161,7 +161,14 @@ const twoProjectsThreeGroups = {
 };
 
 describe('the Sessions list ⋯ menu (issue 1725)', () => {
-  it('"Collapse all projects" folds both project cards and leaves the groups alone', async () => {
+  // ⏱ 30 s, not the 5 s default (issue 1960). The FIRST test in this file pays
+  // for the file's first render; in seven full unit runs on the dev desktop
+  // beside other workers' suites (22 to 323 node processes, CPU at 99 to 100%
+  // for most of the heaviest runs) it was the slowest test every time, 0.8 to
+  // 3.2 s, while no other test here passed 0.9 s. A worker's loaded run timed
+  // this file out once. If the tests are reordered, the budget moves with the
+  // first one.
+  it('"Collapse all projects" folds both project cards and leaves the groups alone', { timeout: 30_000 }, async () => {
     await mount(twoProjectsThreeGroups);
     await runListItem('fold-projects');
     expect(cardBody('p').hidden).toBe(true);
