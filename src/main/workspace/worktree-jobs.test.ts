@@ -53,6 +53,10 @@ async function settle(jobs: WorktreeJobs, id: string): Promise<WorktreeJob> {
   throw new Error('job never settled');
 }
 
+// ⏱ 30 s, the same budget as the tests below, not vitest's 10 s hook default
+// (issue 1917, and issue 1770 for the nested one further down): three real git
+// processes. On the dev desktop with other workers' suites running it took a
+// median 2.6 s and at worst 9.1 s in 40 runs, which is too close to 10 s.
 beforeEach(() => {
   const base = tempDir('sb-wtjob-');
   repo = path.join(base, 'myrepo');
@@ -80,7 +84,7 @@ beforeEach(() => {
   };
   records = [project];
   events = [];
-});
+}, 30_000);
 
 describe('WorktreeJobs', { timeout: 30_000 }, () => {
   it('builds a new branch from the base, outside the repo, with copy and share, then hands it over once', async () => {
@@ -213,7 +217,11 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
       // (issue 1770): nine git processes, two of them pushes and one a clone,
       // and on the dev desktop with other suites running that passed 10 s.
       // The same call git-service.test.ts made for its setup.
-    }, 30_000);
+      // ⏱ Then 90 s (issue 1917): with the desktop's CPU at 100% under other
+      // workers' suites, this hook ran out of 30 s twice in one run. The
+      // top-level hook above never took more than 9.1 s in 40 timed runs, so
+      // the time was this hook's nine processes.
+    }, 90_000);
 
     it('fetches origin/develop, so the worktree starts at its tip, not the stale copy', async () => {
       const stale = git(repo, 'rev-parse', 'origin/develop');

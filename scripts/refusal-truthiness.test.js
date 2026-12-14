@@ -361,17 +361,25 @@ describe('the VALUE class it MUST catch (#650)', () => {
 });
 
 describe('the renderer itself', () => {
+  // ⏱ One scan of the whole renderer, shared by both checks, with its own
+  // budget (issue 1917). It took about a second with the file run alone; inside a
+  // full unit run on the dev desktop with other suites going, each of the two
+  // scans this used to make took 4.2–4.6 s against vitest's 5 s default, and
+  // tipped over it. 30 s is still far short of anything but a real hang.
+  let result;
+  beforeAll(() => {
+    result = scanTree(ROOT);
+  }, 30_000);
+
   // THE POINT OF THE FILE. Every site this found is listed in the #440 and
   // #650 handoffs; if it goes red, a new bridge answer is being used somewhere
   // without being laundered first, and the report says which line and how.
   it('uses no brokered bridge answer without laundering it first', () => {
-    const result = scanTree(ROOT);
     expect(formatReport(result).join('\n')).toContain('clean');
     expect(result.offenders).toEqual([]);
   });
 
   it('actually looked at the tree — a scan of nothing is not a clean scan', () => {
-    const result = scanTree(ROOT);
     expect(result.files.length).toBeGreaterThan(50);
     expect(result.files).toContain('src/renderer/src/App.tsx');
   });

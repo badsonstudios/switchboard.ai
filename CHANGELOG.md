@@ -202,6 +202,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   the total read a little higher until the window was next reloaded. It now
   stays out, and the total is the same before and after a reload.
 
+### Internal
+
+- Seven unit test files that failed only when several test runs share one
+  computer now have time limits sized from measurements taken on that
+  computer under load: the process-count check, three checks that read the
+  whole source tree (the renderer scan now reads it once for both of its
+  checks), and the setup steps and tests of three files that drive real git. The process-count check waits up to two minutes
+  for Windows to list processes, though the app itself still gives up at 30
+  seconds. Running those files one at a time was measured and rejected: it
+  took three times as long and still failed.
+
 ## 0.8.154 — 2026-12-13
 
 ### Added
