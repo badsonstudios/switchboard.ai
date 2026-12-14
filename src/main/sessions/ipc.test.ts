@@ -19,6 +19,7 @@ import type { FeedDerivation } from '../transcripts/watcher';
 import type { EngineEvent } from './engine-events';
 import { StreamSuggestions } from './stream-suggestions';
 import { StreamApiKey } from './stream-api-key';
+import { StreamFastMode } from './stream-fast-mode';
 import { ClaudeFedFeed } from '../feed/fixtures/claude-fed-feed';
 import { readClaudeTranscriptEntry } from '../providers/claude-transcript';
 import { Logger } from '../log/logger';
@@ -237,6 +238,8 @@ function harness(
     promptSuggestions?: SessionIpcDeps['promptSuggestions'];
     /** issue 1920: which credential each session says it bills */
     streamApiKey?: StreamApiKey;
+    /** issue 1793: whether fast mode serves each session */
+    streamFastMode?: StreamFastMode;
     /** issue 1847: "Remote Control for every session", the workspace's switch */
     remoteControlAuto?: SessionIpcDeps['remoteControlAuto'];
   } = {}
@@ -814,6 +817,7 @@ function harness(
     streamSuggestions: opts.streamSuggestions,
     promptSuggestions: opts.promptSuggestions,
     streamApiKey: opts.streamApiKey,
+    streamFastMode: opts.streamFastMode,
     remoteControlAuto: opts.remoteControlAuto,
   } as unknown as SessionIpcDeps;
 
@@ -2618,6 +2622,37 @@ describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
       streamApiKey.ingest('live-1', said('apiKeyHelper'));
       await h.call('sessions:dropLive', 'card-1');
       expect(streamApiKey.sourceFor('live-1')).toBeNull();
+    });
+  });
+
+  // Issue 1793: the footer's "Fast mode" badge, pushed on a change and pulled
+  // by a card that mounts later, the same way as the one above.
+  describe('whether fast mode serves a session (issue 1793)', () => {
+    const said = (state: string): EngineEvent => ({ type: 'fast-mode', state });
+
+    it('pushes a change keyed by live id, and the pull agrees', async () => {
+      const streamFastMode = new StreamFastMode();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], streamFastMode });
+      expect(await h.call('sessions:currentFastMode', 'live-1')).toBeNull();
+      streamFastMode.ingest('live-1', said('on'));
+      streamFastMode.ingest('live-1', said('on'));
+      streamFastMode.ingest('live-1', said('off'));
+      expect(h.pushed.filter((p) => p.channel === 'sessions:fastMode')).toEqual([
+        { channel: 'sessions:fastMode', payload: { sessionId: 'live-1', state: 'on' } },
+        { channel: 'sessions:fastMode', payload: { sessionId: 'live-1', state: 'off' } },
+      ]);
+      expect(await h.call('sessions:currentFastMode', 'live-1')).toBe('off');
+      // a bad argument is answered, not thrown
+      expect(await h.call('sessions:currentFastMode', 7)).toBeNull();
+    });
+
+    it('forgets it when the live session is dropped', async () => {
+      const streamFastMode = new StreamFastMode();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], known: curated, streamFastMode });
+      await h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' });
+      streamFastMode.ingest('live-1', said('on'));
+      await h.call('sessions:dropLive', 'card-1');
+      expect(streamFastMode.stateFor('live-1')).toBeNull();
     });
   });
 

@@ -713,6 +713,16 @@ const api = {
       return () => ipcRenderer.removeListener('sessions:apiKeySource', h);
     },
     /**
+     * Whether fast mode serves a session changed (issue 1793): `on`,
+     * `cooldown` or `off`, in the CLI's own word. Complements
+     * `currentFastMode`.
+     */
+    onFastMode: (cb: (e: { sessionId: string; state: string }) => void): (() => void) => {
+      const h = (_e: unknown, m: { sessionId: string; state: string }) => cb(m);
+      ipcRenderer.on('sessions:fastMode', h);
+      return () => ipcRenderer.removeListener('sessions:fastMode', h);
+    },
+    /**
      * What every card has running in the background right now (#1752), card
      * id -> its tasks. The pull a window makes once; `onBackground` keeps it
      * current.
@@ -930,6 +940,12 @@ const api = {
      */
     currentApiKeySource: (sessionId: string): Promise<string | null> =>
       ipcRenderer.invoke('sessions:currentApiKeySource', sessionId),
+    /**
+     * Whether fast mode serves this session, as its CLI last said (issue
+     * 1793), or `null` when it has said nothing.
+     */
+    currentFastMode: (sessionId: string): Promise<string | null> =>
+      ipcRenderer.invoke('sessions:currentFastMode', sessionId),
     /**
      * The AI's suggested next prompt for this live session (#1635), or
      * `null`. The pull a composer makes when it mounts; `onPromptSuggestion`

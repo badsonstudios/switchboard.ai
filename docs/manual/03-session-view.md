@@ -1338,6 +1338,35 @@ Claude subscription. About $0.40 of this total is billed that way." With none
 open, the total looks and reads exactly as before. This shows even if you have
 hidden the badge, because it is a fact about the figure, not a warning.
 
+### Fast mode
+
+Claude Code has a **fast mode** (its `/fast` command) that answers faster. On
+a Claude subscription, fast mode draws from your **usage credits**, so with
+several sessions open it helps to see which ones have it on.
+
+When Claude Code reports that fast mode is on for a session, the row under
+that session's prompt box shows a small grey **Fast mode** label, next to
+where **Billing an API key** would be. Hover it: "Claude Code reports that
+fast mode is on for this session. On a Claude subscription, fast mode draws
+from your usage credits." If fast mode is paused for a moment after a rate
+limit, the label stays and the hover says so; it picks up again by itself.
+
+- **Nothing shows when fast mode is off**, and nothing shows when Claude Code
+  has not said (an older Claude Code, or a session that has not replied yet).
+  Other AIs never show it.
+- **It is Claude Code's own answer, not your settings.** Claude Code says "on"
+  only when fast mode is really serving the session. If your Claude Code
+  settings turn fast mode on but Claude Code cannot use it in this session, no
+  label shows, because nothing is being drawn faster.
+- **A change mid-session shows when the reply ends.** Claude Code reports
+  fast mode at the end of every reply, so after you turn it on or off the
+  label follows at the end of the next reply.
+- **switchboard changes nothing.** It only shows what Claude Code reports.
+  Turn fast mode on or off with Claude Code's `/fast` command. The usage total
+  in the status bar is not changed by it.
+- There is no setting to hide it: it is quiet, and it only appears while fast
+  mode is actually on.
+
 ## What happened to the Terminal tab
 
 Cards used to have a fourth tab showing the real Claude Code terminal. **It has

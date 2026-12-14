@@ -152,6 +152,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   highlights. Ctrl+F pressed inside one of the files opens the same bar, and it
   works in a popped-out panel too.
 
+- **A session with fast mode on says so.** On a Claude subscription, Claude
+  Code's fast mode draws from your usage credits, and with several sessions
+  open there was no way to tell which had it on. When Claude Code reports
+  fast mode is on for a session, the row under its prompt box shows a small
+  grey **Fast mode** label; hovering it says fast mode is on for this session
+  and that on a subscription it draws from usage credits. Nothing shows when
+  fast mode is off. Switchboard only shows what Claude Code reports; `/fast`
+  is still how you turn it on or off.
+
 ### Changed
 
 - **An orchestrator can start as many sessions as it needs; the setting is now

@@ -3096,6 +3096,12 @@
       "blurb": "Claude Code says when a session runs on an API key (for example because ANTHROPIC_API_KEY is set) instead of your Claude login. Such a session is billed per token to that API account. With this on, the session's footer shows a small “Billing an API key” badge whose tooltip says where the key came from and how to go back to the subscription. Nothing shows for a session on your subscription."
     }
   },
+  "fastModeBadge": {
+    "label": "Fast mode",
+    "on": "Claude Code reports that fast mode is on for this session. On a Claude subscription, fast mode draws from your usage credits.",
+    "cooldown": "It is paused for the moment after a rate limit, so replies run at normal speed until it picks up again by itself.",
+    "footnote": "Switchboard only shows what Claude Code reports and changes nothing. Claude Code's /fast command turns fast mode on and off."
+  },
   "remoteControl": {
     "menu": "Remote Control",
     "menuConnecting": "Remote Control (turning on…)",

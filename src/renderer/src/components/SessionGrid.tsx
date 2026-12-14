@@ -2318,6 +2318,27 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       off?.();
     };
   }, [live]);
+  // WHETHER FAST MODE SERVES THE SESSION (issue 1793): `on`, `cooldown` or
+  // `off`, in the CLI's own word, off every turn's init and result. Push
+  // plus pull, cleared first, exactly as the API-key source above and for
+  // its reasons. `?.` on both: a preload without the channel shows no badge.
+  const [fastModeState, setFastModeState] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setFastModeState(null);
+    if (!live) return;
+    let alive = true;
+    void window.switchboard.sessions.currentFastMode?.(live.id).then((raw) => {
+      const s = answered(raw);
+      if (alive) setFastModeState((prev) => prev ?? (typeof s === 'string' ? s : null));
+    });
+    const off = window.switchboard.sessions.onFastMode?.((m) => {
+      if (m.sessionId === live.id && typeof m.state === 'string') setFastModeState(m.state);
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, [live]);
   const [model, setModel] = React.useState<string | null>(null);
   React.useEffect(() => {
     if (!live) {
@@ -2923,6 +2944,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     model: model ?? usage?.model,
     // what the CLI said it bills (issue 1920); the footer decides the badge
     apiKeySource: apiKeySource ?? undefined,
+    // whether fast mode serves it (issue 1793); the footer decides the badge
+    fastModeState: fastModeState ?? undefined,
     binding: binding?.binding,
     bindingDiag: binding?.bindingDiag ?? null,
     changed,
