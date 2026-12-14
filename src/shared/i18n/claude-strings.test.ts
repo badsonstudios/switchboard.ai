@@ -115,6 +115,11 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'apiKeyBadge.footnote': 'shown only for a session Claude Code reports an API key on (issue 1920)',
   'apiKeyBadge.setting.toggle': 'a Settings switch for the badge above, which only Claude Code sessions can show',
   'apiKeyBadge.setting.blurb': 'a Settings switch for the badge above, which only Claude Code sessions can show',
+  // Issue 1793: the "Fast mode" badge draws only from a `fast-mode` event,
+  // which only Claude's translator sends (Claude Code's `fast_mode_state`),
+  // and its cost is the Claude subscription's usage credits.
+  'fastModeBadge.on': 'shown only for a session Claude Code reports fast mode on for (issue 1793)',
+  'fastModeBadge.footnote': 'shown only for a session Claude Code reports fast mode on for (issue 1793)',
 };
 
 const NAMING = leaves(en).filter(([, v]) => NAMES_CLAUDE.test(v));

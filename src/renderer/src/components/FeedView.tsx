@@ -184,6 +184,7 @@ import { answered } from '../../../shared/ipc/refusal';
 import { srOnly } from './sr-only';
 import { formatBytes } from '../lib/format-bytes';
 import { apiKeyBadgeTooltip, billsApiKey, useApiKeyBadgeShown } from '../lib/api-key-billing';
+import { fastModeBadgeTooltip, fastModeOn } from '../lib/fast-mode';
 import type { TransportKind } from '../../../shared/transport';
 
 export type { FeedBlockDto } from '../lib/feed';
@@ -729,6 +730,12 @@ export function FeedView(props: {
    * badge; absent draws nothing. `lib/api-key-billing.ts` has the rule.
    */
   apiKeySource?: string;
+  /**
+   * Whether fast mode serves this session, in the CLI's own word (issue
+   * 1793): `on` and `cooldown` draw the footer's "Fast mode" badge; `off`,
+   * absent or an unknown word draw nothing. `lib/fast-mode.ts` has the rule.
+   */
+  fastModeState?: string;
   /** set this card's mode, from the mode chip's menu (#1462) */
   onSetAutonomy?: (mode: Autonomy) => void;
   /** this live session's standing grants (#974), for the mode chip (#1434) */
@@ -2109,6 +2116,7 @@ export function FeedView(props: {
         liveAutonomy={props.liveAutonomy}
         model={props.model}
         apiKeySource={props.apiKeySource}
+        fastModeState={props.fastModeState}
         status={props.status}
         // #1340: a held approval or question keeps Stop on screen — including
         // one the grouped prompt is showing instead of this card (P2-E9-11)
@@ -2733,6 +2741,7 @@ const Composer = React.memo(function Composer({
   liveAutonomy,
   model,
   apiKeySource,
+  fastModeState,
   status,
   requestHeld,
   answerDocked,
@@ -2775,6 +2784,12 @@ const Composer = React.memo(function Composer({
    * badge; absent draws nothing. `lib/api-key-billing.ts` has the rule.
    */
   apiKeySource?: string;
+  /**
+   * Whether fast mode serves this session, in the CLI's own word (issue
+   * 1793): `on` and `cooldown` draw the footer's "Fast mode" badge; `off`,
+   * absent or an unknown word draw nothing. `lib/fast-mode.ts` has the rule.
+   */
+  fastModeState?: string;
   status?: string;
   /**
    * An approval or a question is up on this card (#1340). Stop stays offered
@@ -5964,6 +5979,31 @@ const Composer = React.memo(function Composer({
             }}
           >
             {t('apiKeyBadge.label')}
+          </span>
+        )}
+        {/* "FAST MODE" (issue 1793): only when the CLI says fast mode is on
+            for this session (`on`, or `cooldown`: on, paused after a rate
+            limit), never when it is off and never when it has said nothing.
+            The API-key badge's shape beside it, in the row's muted ink: it
+            is information, not a warning (P3). A label, not a control;
+            no setting of its own (Dan, 2026-12-14). */}
+        {fastModeOn(fastModeState) && (
+          <span
+            data-testid="fast-mode-badge"
+            data-fast-mode-state={fastModeState.trim()}
+            title={fastModeBadgeTooltip(t, fastModeState)}
+            style={{
+              fontSize: 10,
+              lineHeight: '14px',
+              color: 'var(--muted)',
+              border: '1px solid currentColor',
+              borderRadius: 'var(--radius-chip)',
+              paddingInline: 5,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            {t('fastModeBadge.label')}
           </span>
         )}
         {/* Clear and Compact (#903). The SAME two actions the card's menu

@@ -52,6 +52,7 @@ import { StreamCommands } from './stream-commands';
 import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
 import type { StreamApiKey } from './stream-api-key';
+import type { StreamFastMode } from './stream-fast-mode';
 import type { StreamBackground } from './stream-background';
 import type { StreamWorkers } from './stream-workers';
 import {
@@ -201,6 +202,9 @@ export interface SessionIpcDeps {
   /** which credential each live session SAYS it bills (issue 1920): the
    *  subscription (`none`) or an API key's source, for the footer badge */
   streamApiKey?: StreamApiKey;
+  /** whether fast mode serves each live session, as it SAYS (issue 1793):
+   *  `on` / `cooldown` / `off`, for the footer badge */
+  streamFastMode?: StreamFastMode;
   /** what each live session has running in the background (#1752): the
    *  window's derived "background" word and its background note */
   streamBackground?: StreamBackground;
@@ -1022,6 +1026,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     tearDownStep(liveId, 'streamMode.forgetSession', () => deps.streamMode?.forgetSession(liveId));
     // …and the credential it reported (issue 1920): a restart is a new live id
     tearDownStep(liveId, 'streamApiKey.forgetSession', () => deps.streamApiKey?.forgetSession(liveId));
+    // …and its fast-mode state (issue 1793): a restart is a new live id
+    tearDownStep(liveId, 'streamFastMode.forgetSession', () => deps.streamFastMode?.forgetSession(liveId));
     // …and its background tasks (#1752). The exit path below empties them
     // first; this covers a session closed while its process still runs.
     tearDownStep(liveId, 'streamBackground.forgetSession', () => deps.streamBackground?.forgetSession(liveId));
@@ -1412,6 +1418,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   streamModel?.onChange((sessionId, model) => send('sessions:model', { sessionId, model }));
   deps.streamMode?.onChange((sessionId, mode) => send('sessions:mode', { sessionId, mode }));
   deps.streamApiKey?.onChange((sessionId, source) => send('sessions:apiKeySource', { sessionId, source }));
+  deps.streamFastMode?.onChange((sessionId, state) => send('sessions:fastMode', { sessionId, state }));
   // What a session has running in the background (#1752), keyed by CARD: the
   // window's surfaces all ask by card. A session with no card (it never had
   // one, or it was unbound first) has no surface to tell.
@@ -1979,6 +1986,16 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   broker.handle('sessions:currentApiKeySource', (_e, sessionId: unknown): string | null => {
     if (typeof sessionId !== 'string') return null;
     return deps.streamApiKey?.sourceFor(sessionId) ?? null;
+  });
+  /**
+   * Whether fast mode serves this session, as the CLI last said (issue 1793):
+   * `on`, `cooldown` or `off` in its own word, or `null` when it has said
+   * nothing. The pull for a card that mounts after the `sessions:fastMode`
+   * push went out: a reloaded window, a popout.
+   */
+  broker.handle('sessions:currentFastMode', (_e, sessionId: unknown): string | null => {
+    if (typeof sessionId !== 'string') return null;
+    return deps.streamFastMode?.stateFor(sessionId) ?? null;
   });
   /**
    * This live session's suggested next prompt (#1635), or null. The pull for a
