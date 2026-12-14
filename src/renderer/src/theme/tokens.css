@@ -467,6 +467,69 @@ body {
   font-family: var(--font-ui);
 }
 
+/* ---- What a drag can select (issue 1708) ----------------------------------
+ * A desktop app does not paint text-selection highlights over its own buttons.
+ * The app's CONTROLS are unselectable; CONTENT keeps the browser's default.
+ * Dan's call (2026-12-14): the conversation, the prompt box, the terminal, the
+ * document and diff viewers, copyable tooltips and error text stay selectable.
+ *
+ * An allow-list of controls, NOT a blanket `none` on the body with content
+ * opted back in: anything this list does not name keeps selecting exactly as
+ * before, so a surface nobody thought of fails towards "still copyable".
+ *
+ * BOTH HALVES ARE `:where()`, so they weigh nothing: a component's own class
+ * rule or inline `userSelect` always beats them, and the text half beats the
+ * none half on an element both name only because it comes second.
+ *
+ * `none` reaches the descendants of what it names (their `auto` resolves to
+ * the parent's `none`), which is why the opt-in half exists:
+ *  - `data-select="none"` makes any element a control: the title bar, the
+ *    status bar and the Settings item names carry it, and it is the hook for a
+ *    chip inside the prompt box or the feed. (A `<button>` needs nothing.)
+ *  - `data-select="text"` makes a region content again inside a control.
+ *  - inputs, text areas and editable regions are always selectable, wherever
+ *    they sit — the rename box inside a rail row or a tab, the Settings fields.
+ *  - dialogs and `role="alert"` (error text) are content even when one is drawn
+ *    inside a control.
+ * The composer's options row (model, mode, the "Billing an API key" badge,
+ * Compact and Clear) is named by its test id because the composer is owned
+ * elsewhere; an attribute of its own there would be the cleaner hook.
+ * Rendered markdown cannot forge either half: the sanitizer forbids `button`
+ * and `label` and strips data and ARIA attributes (`lib/markdown.tsx`).
+ *
+ * Popouts get this too: dockview copies the opener's stylesheets into the
+ * popout document. `tokens.selection.test.ts` pins the lists, and
+ * `e2e/control-selection.spec.ts` drags across both windows. */
+:where(
+  button,
+  label,
+  [role='tab'],
+  [role='tablist'],
+  [role='menuitem'],
+  [role='menuitemradio'],
+  [role='menuitemcheckbox'],
+  .rail-row,
+  .rail-head,
+  [data-project-header],
+  [data-project-group-head],
+  .dv-tabs-and-actions-container,
+  [data-testid='composer-options'],
+  [data-select='none']
+) {
+  user-select: none;
+}
+:where(
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable='false']),
+  [role='dialog'],
+  [role='alertdialog'],
+  [role='alert'],
+  [data-select='text']
+) {
+  user-select: text;
+}
+
 /* ---- Preflight banner (P1-E6-03, §5.25) -----------------------------------
  * "claude wasn't found" — the app's only surface that fills OPAQUELY with a
  * status hue and writes words on top of it, which is why it owns the only
@@ -1225,7 +1288,6 @@ mark[data-feed-match-current] {
 }
 .rail-head {
   cursor: pointer;
-  user-select: none;
 }
 /* The list of prompts you sent (#1203). A row is the prompt's first two lines
  * and when it was sent; the whole row is the button that goes to it. */

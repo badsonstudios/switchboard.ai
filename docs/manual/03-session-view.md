@@ -356,6 +356,14 @@ keyboard along with everything else (below). It works in a popped-out card too.
 The document viewer has had the same button on its code blocks since it
 shipped — it's the same affordance in both places, on purpose.
 
+**You can drag to select anything in the conversation, and nothing else lights
+up.** Text in the conversation, the prompt box, the terminal, the document and
+diff viewers, dialogs and error messages selects and copies the ordinary way.
+The app's own controls (tabs, buttons, the session list, the title and status
+bars, menu entries, the names in Settings) don't select, so dragging across
+them, or past them, leaves no blue highlight behind. The same goes for a
+popped-out card.
+
 ### Pictures in a reply
 
 When Claude saves a picture in your project and refers to it in its reply, the

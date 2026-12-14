@@ -593,7 +593,6 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           rowGap: 2,
           padding: '7px 9px',
           cursor: 'pointer',
-          userSelect: 'none',
           borderBlockEnd: props.collapsed ? undefined : '1px solid var(--border)',
           background: `color-mix(in srgb, ${color} 9%, ${SURFACE})`,
           borderStartEndRadius: 7,

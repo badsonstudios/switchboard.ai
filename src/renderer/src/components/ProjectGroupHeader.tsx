@@ -199,7 +199,6 @@ export function ProjectGroupHeader(props: ProjectGroupHeaderProps): React.JSX.El
     display: 'flex',
     alignItems: 'center',
     cursor: 'pointer',
-    userSelect: 'none',
     borderRadius: 5,
     position: 'relative',
     ...(props.drop === 'into' ? { boxShadow: 'inset 0 0 0 2px var(--status-working-ink)' } : {}),

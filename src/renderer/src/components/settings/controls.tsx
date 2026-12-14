@@ -67,7 +67,7 @@ export function SettingItem(props: {
   return (
     <div data-settings-item={props.item} style={{ display: 'grid', gap: 6 }}>
       {!props.unlabelled && (
-        <span style={{ fontSize: 12, fontWeight: 600 }}>{props.label}</span>
+        <span data-select="none" style={{ fontSize: 12, fontWeight: 600 }}>{props.label}</span>
       )}
       {props.blurb && (
         <span style={{ fontSize: 11, color: 'var(--muted)', maxInlineSize: '46em' }}>

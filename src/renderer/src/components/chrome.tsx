@@ -129,7 +129,8 @@ export function TitleBar(props: {
 }): React.JSX.Element {
   const { t } = useTranslation();
   return (
-    <header style={barStyle}>
+    // `data-select`: the bar is controls, not text to copy (issue 1708, tokens.css)
+    <header data-select="none" style={barStyle}>
       <strong style={{ fontWeight: 600 }}>{t('app.title')}</strong>
       <BuildStamp
         version={props.version}
@@ -366,7 +367,7 @@ export function StatusBar(props: {
       </ContributionBoundary>
     ));
   return (
-    <footer style={{ ...barStyle, borderBlockEnd: 'none', borderBlockStart: '1px solid var(--border)', fontSize: 11, color: 'var(--muted)' }}>
+    <footer data-select="none" style={{ ...barStyle, borderBlockEnd: 'none', borderBlockStart: '1px solid var(--border)', fontSize: 11, color: 'var(--muted)' }}>
       {render('start')}
       <span style={{ flex: 1 }} />
       {render('end')}
