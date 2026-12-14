@@ -8,12 +8,14 @@ import { manifestFor } from './contributions';
 import type { RendererRegistry } from './registry-instance';
 import { registerBuiltinContributions } from '../bootstrap';
 import {
+  allChangesFindProvider,
   changesFindProvider,
   gitDiffFindProvider,
   documentFindProvider,
   findMode,
   findProviderFor,
   findUnavailableKey,
+  hitsFromAllChanges,
   hitsFromTranscript,
   listFindProviders,
   sessionFindProvider,
@@ -24,6 +26,7 @@ import type {
   TranscriptSearchResult,
 } from '../../../shared/transcripts';
 import { ipcRefusal } from '../../../shared/ipc/refusal';
+import type { AllChangesHit, AllChangesSearch } from '../lib/allchanges-find';
 
 function fresh(): RendererRegistry {
   const r = new ContributionRegistry<RendererContributions>();
@@ -59,14 +62,15 @@ function hit(over: Partial<TranscriptSearchResult['hits'][number]> = {}): Transc
 }
 
 describe('the find-provider point (P2-E17-02, §5.23)', () => {
-  it('registers §5.31’s named registrants (#533, #952, #1054)', () => {
+  it('registers §5.31’s named registrants (#533, #952, #1054, issue 1656)', () => {
     // Four shipped at #533. `find-terminal` was UNREGISTERED with the Terminal
     // tab (#873) — find dispatches to the focused panel's provider, and there
     // was no Terminal panel left to focus — and DELETED with the transport
     // (#952), leaving three. #1054 made it four again: a diff in a panel of its
     // own publishes its own slot, and nothing was registered to read it.
+    // Issue 1656 made it five: the all-changes stack, searched as one surface.
     const ids = listFindProviders(fresh()).map((p) => p.manifest.id);
-    expect(ids).toEqual(['find-session', 'find-changes', 'find-gitdiff', 'find-document']);
+    expect(ids).toEqual(['find-session', 'find-changes', 'find-gitdiff', 'find-allchanges', 'find-document']);
   });
 
   it('resolves a provider BY PANEL, which is how one Ctrl+F serves every view', () => {
@@ -371,6 +375,111 @@ describe('a diff in a panel of its own has a provider too (#1054)', () => {
     expect(gitDiffFindProvider.unavailableKey({ sessionId: '', surface: notReady })).toBe(
       'find.unavailable.diffPanelNotReady',
     );
+  });
+});
+
+describe('the all-changes panel is searched as ONE surface (issue 1656)', () => {
+  const hitAt = (over: Partial<AllChangesHit> = {}): AllChangesHit => ({
+    fileKey: 'unstaged:a.ts',
+    path: 'a.ts',
+    side: 'modified',
+    line: 3,
+    anchor: 3,
+    column: 7,
+    length: 5,
+    kind: 'added',
+    text: 'const zebra = 1;',
+    ...over,
+  });
+  const search = (over: Partial<AllChangesSearch> = {}): AllChangesSearch => ({
+    hits: [hitAt()],
+    total: 1,
+    files: 1,
+    truncated: false,
+    unreadable: 0,
+    ...over,
+  });
+  const surface = (over: Record<string, unknown> = {}): FindSurface =>
+    ({
+      kind: 'allchanges',
+      ready: () => true,
+      search: () => Promise.resolve(search()),
+      reveal: () => true,
+      clear: () => undefined,
+      generation: () => 0,
+      ...over,
+    }) as FindSurface;
+
+  it('is registered under the panel’s own slot, and runs in OUR bar, not Monaco’s', () => {
+    expect(findProviderFor(fresh(), 'allchanges')?.manifest.id).toBe('find-allchanges');
+    // `bar`: Monaco's find would search one editor, and a folded file has none
+    expect(allChangesFindProvider.mode).toBe('bar');
+    expect('delegate' in allChangesFindProvider).toBe(false);
+  });
+
+  it('needs no session, and greys with a reason until the stack is there', () => {
+    expect(allChangesFindProvider.unavailableKey({ sessionId: '', surface: null })).toBe(
+      'find.unavailable.noAllChanges',
+    );
+    expect(
+      allChangesFindProvider.unavailableKey({ sessionId: '', surface: surface({ ready: () => false }) }),
+    ).toBe('find.unavailable.allChangesNotReady');
+    expect(allChangesFindProvider.unavailableKey({ sessionId: '', surface: surface() })).toBeNull();
+  });
+
+  it('the count says how many FILES — "3 of 17, in 5 files" is this detail', () => {
+    const res = hitsFromAllChanges(search({ total: 17, files: 5 }));
+    expect(res.detail).toEqual({ key: 'find.inFiles', params: { count: 5 } });
+    // and nothing is added to "No results"
+    expect(hitsFromAllChanges(search({ hits: [], total: 0, files: 0 })).detail).toBeUndefined();
+  });
+
+  it('a hit names its file, its kind and its line, and the match is where the snippet says', () => {
+    const [h] = hitsFromAllChanges(search()).hits;
+    expect(h.snippet.slice(h.matchStart, h.matchStart + h.matchLength)).toBe('zebra');
+    expect(h.metaKey).toBe('find.allChangesHitMeta');
+    expect(h.metaParams).toEqual({ path: 'a.ts', kind: 'added', line: 3 });
+    // folded or not, every file can be opened and scrolled to
+    expect(h.jumpable).toBe(true);
+  });
+
+  it('a file it could not read is SAID, and the cap outranks it', () => {
+    expect(hitsFromAllChanges(search({ unreadable: 2 })).notice?.key).toBe(
+      'find.notice.allChangesUnreadable',
+    );
+    expect(hitsFromAllChanges(search({ unreadable: 2, truncated: true, total: 5000 })).notice?.key).toBe(
+      'find.notice.truncated',
+    );
+  });
+
+  it('⚠️ "could not look" is an em dash, never a confident zero', async () => {
+    const res = await allChangesFindProvider.search!(
+      { sessionId: '', surface: surface({ search: () => Promise.resolve(null) }) },
+      { term: 'zebra' },
+    );
+    expect(res.totalUnknown).toBe(true);
+    expect(res.notice).toEqual({ key: 'find.notice.allChangesFailed', tone: 'error' });
+  });
+
+  it('its results key follows the panel’s generation, so a changed stack is searched again', () => {
+    let gen = 3;
+    const ctx = { sessionId: '', surface: surface({ generation: () => gen }) };
+    expect(allChangesFindProvider.resultsKey?.(ctx)).toBe('3');
+    gen = 4;
+    expect(allChangesFindProvider.resultsKey?.(ctx)).toBe('4');
+  });
+
+  it('reveal hands the SAME hit back to the panel, and clear reaches it', () => {
+    const reveal = vi.fn().mockReturnValue(true);
+    const clear = vi.fn();
+    const ctx = { sessionId: '', surface: surface({ reveal, clear }) };
+    const [h] = hitsFromAllChanges(search()).hits;
+    expect(allChangesFindProvider.reveal!(ctx, h, { term: 'zebra' })).toBe(true);
+    expect(reveal).toHaveBeenCalledWith(h.ref);
+    allChangesFindProvider.clear!(ctx);
+    expect(clear).toHaveBeenCalledTimes(1);
+    // a hit that is not one of ours goes nowhere
+    expect(allChangesFindProvider.reveal!(ctx, { ...h, ref: 7 }, { term: 'zebra' })).toBe(false);
   });
 });
 

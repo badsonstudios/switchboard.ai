@@ -683,6 +683,28 @@ untick **Settings ▸ General ▸ Fold lockfiles and generated files** (see
   when you want to keep one file in view while scrolling the rest.
 - **⧉** at the far right moves the whole panel into its own window.
 
+### Finding something in every file at once
+
+Press **`Ctrl+F`** with the panel in front of you and one find bar opens over
+it — one box for the whole stack, not one per file. It searches **every file in
+the panel, folded ones included**: added lines, removed lines and the
+unchanged lines around them.
+
+- The count says how many matches there are and how many files they're in —
+  **`3 of 17, in 5 files`**.
+- **`Enter`** and **`Shift+Enter`** step through the matches down the stack,
+  from one file into the next.
+- **A match in a folded file opens that file** and scrolls its heading into
+  view, so you can see where you've landed. It stays open afterwards, like a
+  file you opened yourself.
+- The match you're on is highlighted strongly, and the other matches in each
+  open file get a quieter highlight.
+- **`Esc`** closes the bar and takes every highlight with it.
+
+`Ctrl+F` typed while you're clicked into one of the files opens the same bar
+for the whole panel. It works in a popped-out panel too, in that window. See
+[Finding something](16-find.md#everything-in-one-scroll) for the details.
+
 **What isn't here yet:** the **＋ Stage** buttons the design sketches for each
 file. They need the ability to change your repository, which switchboard doesn't
 have yet, so they're left out rather than drawn and dead.

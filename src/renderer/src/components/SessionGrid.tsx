@@ -5568,23 +5568,43 @@ function AllChangesPanelHost(
     [api, containerApi]
   );
   const layoutPref = React.useSyncExternalStore(subscribeDiffLayout, getDiffLayout);
+  // Is the find bar open on THIS panel (issue 1656)? `GitDiffPanelHost`'s
+  // shape: the `allchanges-` panel id plays the cardId role.
+  const findBar = React.useSyncExternalStore(subscribeFindBar, findBarState);
   const folder = props.params?.folder;
   // Unreachable through `openAllChangesPanel`, which refuses a folderless card —
   // but a layout restored from disk hands `params` back verbatim, and an empty
   // panel is better than a throw that blanks the window.
   if (!folder) return <div />;
   return (
-    <ContributionBoundary id="all-changes-panel">
-      <AllChangesView
-        folder={folder}
-        colorScheme={props.params?.colorScheme === 'light' ? 'light' : 'dark'}
-        poppedOut={poppedOut}
-        onPopoutToggle={onPopoutToggle}
-        panelId={api.id}
-        layoutPref={layoutPref}
-        cardId={props.params?.sessionId}
-      />
-    </ContributionBoundary>
+    // POSITIONED, because the bar is absolute and must move nothing underneath
+    // it — the box `GitDiffPanelHost` and `DocumentViewerPanel` put it in.
+    <div style={{ position: 'relative', blockSize: '100%' }}>
+      <ContributionBoundary id="all-changes-panel">
+        <AllChangesView
+          folder={folder}
+          colorScheme={props.params?.colorScheme === 'light' ? 'light' : 'dark'}
+          poppedOut={poppedOut}
+          onPopoutToggle={onPopoutToggle}
+          panelId={api.id}
+          layoutPref={layoutPref}
+          cardId={props.params?.sessionId}
+        />
+      </ContributionBoundary>
+      {/* Find over every file in the stack (issue 1656, §5.31). A `bar`
+          provider, unlike the diff panel's: one box, one count, for all of
+          them. No `sessionId`, as for a diff panel — the Session group is not
+          one of this bar's. Outside the boundary, as the others are. */}
+      {findBar.openOn === api.id && (
+        <FindBar
+          cardId={api.id}
+          panelId="allchanges"
+          panelTitleKey="allChanges.title"
+          // clear of `.diff-toolbar`, whose controls are the only ones here
+          insetBlockStart={34}
+        />
+      )}
+    </div>
   );
 }
 
@@ -7506,9 +7526,10 @@ export interface GridController {
    */
   activeDocumentId: (sourceWindow?: Window) => string | null;
   /**
-   * The focused `gitdiff-` diff panel's id, or null (#1054). `activeDocumentId`
-   * for the other kind of panel that is neither a card nor a session's tab:
-   * the same rule, including which window the keystroke came from.
+   * The focused git panel's id — a `gitdiff-` diff panel (#1054) or the
+   * `allchanges-` stack (issue 1656) — or null. `activeDocumentId` for the
+   * other kind of panel that is neither a card nor a session's tab: the same
+   * rule, including which window the keystroke came from.
    */
   activeDiffPanelId: (sourceWindow?: Window) => string | null;
   /**
@@ -8359,8 +8380,12 @@ export function SessionGrid(props: {
       // either window and the window the keystroke came from is an argument.
       // A separate method rather than a wider `isDocumentPanelId`, because the
       // callers that close and count documents read that predicate too.
+      //
+      // BOTH git panel families since issue 1656: the all-changes stack has
+      // its own find bar now, reached exactly the way a diff panel's is. Only
+      // `find.open` reads this, so widening it widens nothing else.
       activeDiffPanelId: (sourceWindow) =>
-        activeStandalonePanelId(apiRef.current, sourceWindow, isDiffPanelId),
+        activeStandalonePanelId(apiRef.current, sourceWindow, isGitPanelId),
       // ONLY with a source window: without one this is the main window asking,
       // and its answer for a popped-out card is `activeCardId`'s null.
       popoutCardId: (sourceWindow) => {

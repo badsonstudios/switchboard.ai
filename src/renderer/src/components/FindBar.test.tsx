@@ -629,3 +629,83 @@ describe('the bar over a DOCUMENT viewer (#533)', () => {
     expect(q<HTMLInputElement>(host, 'find-input')!.disabled).toBe(true);
   });
 });
+
+describe('the bar over the ALL-CHANGES stack (issue 1656)', () => {
+  const at = (path: string, line: number) => ({
+    fileKey: `unstaged:${path}`,
+    path,
+    side: 'modified' as const,
+    line,
+    anchor: line,
+    column: 1,
+    length: 5,
+    kind: 'added' as const,
+    text: 'zebra',
+  });
+  const hits = [at('a.ts', 1), at('a.ts', 4), at('lock.json', 2)];
+
+  function publishStack(): { reveal: ReturnType<typeof vi.fn>; clear: ReturnType<typeof vi.fn> } {
+    const spies = { reveal: vi.fn().mockReturnValue(true), clear: vi.fn() };
+    publishFindSurface(findSurfaceKey('allchanges-card-1', 'allchanges'), {
+      kind: 'allchanges',
+      ready: () => true,
+      search: () => Promise.resolve({ hits, total: 3, files: 2, truncated: false, unreadable: 0 }),
+      generation: () => 0,
+      ...spies,
+    } as unknown as FindSurface);
+    return spies;
+  }
+
+  const stackBar = (): React.JSX.Element => (
+    <FindBar cardId="allchanges-card-1" panelId="allchanges" panelTitleKey="allChanges.title" />
+  );
+
+  beforeEach(() => {
+    openFindBar('allchanges-card-1');
+  });
+
+  it('counts matches AND files — "1 of 3, in 2 files" — and searches nothing else', async () => {
+    publishStack();
+    const host = await mount(stackBar());
+    await act(async () => setFindTerm('zebra'));
+    await settle();
+    expect(q<HTMLElement>(host, 'find-count')!.textContent).toBe('1 of 3, in 2 files');
+    // no session behind the panel, so the transcript engine is never asked
+    expect(search).not.toHaveBeenCalled();
+    expect(q(host, 'find-groups')).toBeNull();
+  });
+
+  it('Enter walks ACROSS files, handing each hit back to the panel', async () => {
+    const stack = publishStack();
+    const host = await mount(stackBar());
+    await act(async () => setFindTerm('zebra'));
+    await settle();
+    expect(stack.reveal).toHaveBeenLastCalledWith(hits[0]);
+    const input = q<HTMLInputElement>(host, 'find-input')!;
+    const enter = async (shiftKey = false): Promise<void> => {
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey, bubbles: true }));
+      });
+    };
+    await enter();
+    await enter();
+    expect(stack.reveal).toHaveBeenLastCalledWith(hits[2]);
+    expect(q<HTMLElement>(host, 'find-count')!.textContent).toBe('3 of 3, in 2 files');
+    await enter(true);
+    expect(stack.reveal).toHaveBeenLastCalledWith(hits[1]);
+  });
+
+  it('Escape closes the bar and clears the marks', async () => {
+    const stack = publishStack();
+    const host = await mount(stackBar());
+    await act(async () => setFindTerm('zebra'));
+    await settle();
+    await act(async () => {
+      q<HTMLInputElement>(host, 'find-input')!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    expect(stack.clear).toHaveBeenCalled();
+    expect(findBarState().openOn).toBeNull();
+  });
+});

@@ -39,6 +39,8 @@ export interface FindGroup {
   totalUnknown: boolean;
   hits: FindHit[];
   notice?: FindNotice;
+  /** the provider's second half of the count ("in 5 files"), if it has one */
+  detail?: FindResults['detail'];
 }
 
 /** One position in the flat walk Enter and Shift+Enter follow. */
@@ -74,6 +76,7 @@ export function buildFindGroups(inputs: FindGroupInput[]): FindGroupsView {
     totalIsFloor: !!input.results.totalIsFloor,
     totalUnknown: !!input.results.totalUnknown,
     notice: input.results.notice,
+    detail: input.results.detail,
     hits: input.results.hits.map((h) => ({ ...h, id: `${input.id}::${h.id}` })),
   }));
   const steps: FindStep[] = [];
