@@ -194,6 +194,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   for opening files, so that goes to the real edits. One click opens one. Turn
   it off in Settings ▸ General ▸ **Fold lockfiles and generated files**.
 
+### Changed
+
+- **Dragging across buttons, tabs and labels no longer highlights them.** The
+  app's own controls (tabs, buttons, the session list, the title and status
+  bars, menu entries, Settings names) can't be selected any more, so a drag
+  across them leaves no blue highlight behind. Everything you'd want to copy
+  still copies: the conversation, the prompt box, the terminal, the document
+  and diff viewers, the text in dialogs, and error messages. Popped-out cards
+  work the same way.
+
 ### Fixed
 
 - **A session that has ended stays out of the usage total.** Claude Code
