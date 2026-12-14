@@ -32,6 +32,8 @@ import {
 } from '../../../shared/ask-user-question';
 import { useRevealed } from '../lib/feed-reveal';
 import { ownWords } from '../lib/prompt-history';
+import { findPastes, getPasteMarks, promptParts, subscribePasteMarks } from '../lib/paste-fold';
+import { usePasteFoldLines } from '../lib/paste-fold-pref';
 import { FeedBlockRendererContribution, manifestFor } from './contributions';
 import { decorateFeedMarkdown } from '../lib/feed-markdown';
 import {
@@ -1717,6 +1719,83 @@ function InjectedContextRow({
   );
 }
 
+/**
+ * A long paste inside a sent prompt (issue 1661), folded the way the prompt
+ * box folded it: `[Pasted text · 240 lines]` in its place among the typed
+ * words, and one click opens the full text right there.
+ *
+ * THE SHAPE EVERY FOLD IN THE FEED HAS: a `FeedExpander` for the control (a
+ * real button, `aria-expanded`, the arrow keys), and an open body marked
+ * `NO_TOGGLE` because it is for READING: selecting a line of a log out of it
+ * must not fold it away under the pointer. The chip is a control; the text it
+ * opens is content, and stays selectable.
+ *
+ * Opened by find (`revealed`) like every other fold, so a match inside a
+ * paste is never hidden behind a chip (§5.31).
+ */
+function PastedText({
+  text,
+  lines,
+  revealed,
+}: {
+  text: string;
+  lines: number;
+  revealed: boolean;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = React.useState(false);
+  const open = expanded || revealed;
+  const bodyId = React.useId();
+  return (
+    <>
+      <FeedExpander
+        open={open}
+        onToggle={() => setExpanded(!open)}
+        controls={open ? bodyId : undefined}
+        title={open ? t('pasteFold.sentHintOpen') : t('pasteFold.sentHintShut')}
+        style={{
+          display: 'inline',
+          padding: '0 4px',
+          border: '1px solid var(--border)',
+          borderRadius: 'var(--radius-chip)',
+          background: 'var(--panel)',
+          color: 'var(--prompt-cap)',
+          fontFamily: 'var(--font-mono)',
+          fontSize: '0.92em',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        <span data-pasted-chip={String(lines)}>{t('pasteFold.sent', { lines })}</span>
+      </FeedExpander>
+      {open && (
+        <div
+          id={bodyId}
+          data-pasted-text=""
+          // content, not a control: it stays selectable whatever the rule for
+          // controls around it (the chip above is a real button, this is not in it)
+          data-select="text"
+          {...NO_TOGGLE}
+          style={{
+            margin: '2px 0',
+            padding: 6,
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 4,
+            fontFamily: 'var(--font-mono)',
+            fontSize: '0.92em',
+            maxBlockSize: 320,
+            overflow: 'auto',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+          }}
+        >
+          {text}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** About one line of a prompt at a normal session width (#717): longer folds. */
 export const ONE_LINE_CHARS = 100;
 
@@ -1781,7 +1860,25 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
   // rule main uses to skip these blocks; asking it first is what makes "one
   // rule, both readers" true rather than merely intended.
   const cmd = isCommandPlumbing(text) ? (commandInvocation(text) ?? undefined) : undefined;
-  const long = text.length > 500;
+  // FOLDED PASTES (issue 1661). The prompt box folded a long paste into a
+  // chip; the conversation has only the full text (after a reload, or a
+  // conversation resumed from its transcript, there is no token anywhere), so
+  // the pastes are FOUND in it by the fingerprints the box recorded at the
+  // send (`lib/paste-fold`, `findPastes`). Nothing found is the prompt exactly
+  // as it always rendered. "Never fold" in Settings turns these off as well.
+  const foldLines = usePasteFoldLines();
+  const marks = React.useSyncExternalStore(subscribePasteMarks, getPasteMarks);
+  const parts = React.useMemo(() => {
+    if (foldLines <= 0 || cmd || marks.length === 0) return null;
+    const ranges = findPastes(text, marks);
+    return ranges.length > 0 ? promptParts(text, ranges) : null;
+  }, [text, marks, foldLines, cmd]);
+  // what the pill reads as with each paste as its chip: the #717 rules below
+  // are asked of THIS, so a short question around a long paste is not folded
+  const shown = parts
+    ? parts.map((pt) => (pt.kind === 'text' ? pt.text : t('pasteFold.sent', { lines: pt.lines }))).join('')
+    : text;
+  const long = shown.length > 500;
   // MORE THAN ONE LINE FOLDS TO ITS FIRST (#717, the owner: "click on it to
   // read the full prompt if it's more than one line, and click again to
   // collapse it", like a command box). "More than one line" is a line break,
@@ -1796,9 +1893,14 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
   // narrow pane a prompt just under the limit wraps to two lines unfolded.
   // judged on the words without stray line breaks at either end, which would
   // otherwise fold a one-line prompt behind an empty first line (review)
-  const words = text.trim();
+  const words = shown.trim();
   const multiLine = words.includes(String.fromCharCode(10));
-  const expandable = !!(cmd || long || multiLine || words.length > ONE_LINE_CHARS);
+  // WITH A FOLDED PASTE, only a LONG prompt folds again: the paste's chip has
+  // already done what the one-line fold is for, and folding the typed words
+  // around it too would put the paste two clicks away instead of one
+  const expandable = parts
+    ? long
+    : !!(cmd || long || multiLine || words.length > ONE_LINE_CHARS);
   // a message forwarded from another session folds to WHO and WHAT, not to its
   // bracketed header line (the #830 lesson: a header must not hide the words)
   const forwarded = cmd ? null : siblingMessageParts(words);  const label =
@@ -1879,7 +1981,17 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
           the derivation only emits one for content that trims to something. */}
       {(!expandable || open) && text !== '' && (
         <div id={expandable ? bodyId : undefined} style={{ whiteSpace: 'pre-wrap' }}>
-          {text}
+          {parts
+            ? parts.map((pt) =>
+                // keyed by where each part starts, so a chip's open state stays
+                // with its paste if a newly recorded one splits the text anew
+                pt.kind === 'text' ? (
+                  <React.Fragment key={`t${pt.at}`}>{pt.text}</React.Fragment>
+                ) : (
+                  <PastedText key={`p${pt.at}`} text={pt.text} lines={pt.lines} revealed={revealed} />
+                )
+              )
+            : text}
         </div>
       )}
     </div>
