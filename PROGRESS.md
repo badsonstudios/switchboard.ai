@@ -3,6 +3,22 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # 🔄 ORCHESTRATION RUN of 2026-12-14 (second of the day) is RUNNING: nine workers started, one ticket held behind another. Single writer of this file: the orchestrator
+>
+> **Dan's instructions, in his words.** *"This is an orchestration run with real sessions, on switchboard 0.8.155. I am at the keyboard."* Tickets: #1922, #1924, #1932, #1935, #1936, #1937, #1793, #1662, #1656, #1706. *"Up to 10 workers at once; this overrides the skill's cap of 3."* *"Start every worker with start_session as a real session, one new worktree per ticket."* *"e2e in short mode"* (own area's specs only; the full local suite only for a fixture change). **Merge policy:** *"merge on green CI, user-facing included. When two or more finished pull requests are waiting, combine them into a train branch merged with a merge commit."* *"Stop starting new work at 90% weekly."* *"No real claude turns and no subscription tokens in any worker without asking me."* *"When everything is merged: cut a release, then close_session on each worker with its worktree removed, delete merged branches, leave nothing of this run on my screen."*
+>
+> **His decisions on the tickets.** #1793: *"build it. A quiet badge when a Claude session has fast mode on, saying it draws from usage credits; nothing when it is off. Same place and style as the API-key badge from #1920."* #1662: *"build it. In the slash menu, a skill that comes from an MCP server carries a small label naming that server."* #1656: *"build it. Find in the everything-in-one-scroll changes panel searches every file in it, folded ones included, and opens a folded file when a match is in it."* #1706: *"build it. When a turn is stopped, the session view says who stopped it: you, another session, or Claude Code itself."* #1922: *"remove the count limit altogether and keep only the on/off switch"*, and find out why the setting read 4. #1936: *"check it in the running app first. If a right-click on a web link opens nothing, close the ticket with that result and open no pull request."*
+>
+> **Workers (issue → worktree → branch → model).** All real sessions, in ask mode with Dan's allow-all; the start limit read 10. Handoff files: `C:\tmp\switchboard-orchestrator\<issue>.md`. #1932 → `orch-1932` → `feature/1932-usage-tooltip-api-key` → opus high. #1935 → `orch-1935` → `feature/1935-e2e-fake-power-default` → opus high (the only fixture change; full local e2e). #1922 → `orch-1922` → `feature/1922-remove-started-session-limit` → opus high. #1924 → `orch-1924` → `feature/1924-stream-permissions-timer-flake` → sonnet medium. #1937 → `orch-1937` → `feature/1937-unit-timeouts-under-load` → opus high. #1936 → `orch-1936` → `feature/1936-right-click-web-link` → opus high (check first; no PR if a right-click opens nothing). #1662 → `orch-1662` → `feature/1662-slash-menu-mcp-skill-label` → opus high. #1656 → `orch-1656` → `feature/1656-find-in-all-changes` → opus high. #1706 → `orch-1706` → `feature/1706-who-stopped-the-turn` → opus high.
+>
+> **Held.** #1793 starts when #1932 has merged (both change the billing wording and the session footer); its `needs-discussion` label comes off then.
+>
+> **Open question to Dan (asked once, before dispatch; nothing waits on it).** May #1706 or #1793 spend one short real turn to confirm what the CLI sends, if reading the binary is not conclusive? Until he says yes they read only and show nothing where unsure.
+>
+> **Usage at dispatch:** weekly 77% (resets 2026-12-16 01:00Z), no 5-hour figure on the Ultra plan. A watcher wakes the orchestrator at 90% weekly.
+>
+> **Merge queue:** empty.
+
 > # ✅ RELEASED: 0.8.155 (tag `v0.8.155` on `ec5be16a`, PR #1941, published 2026-12-14 15:35Z). ORCHESTRATION RUN of 2026-12-14 ENDED: ten of ten tickets worked, merged and released. Nothing is running
 >
 > **Dan, at the start (2026-12-14):** *"When everything is merged: cut a release."* **Released, a normal release** (`prerelease=false`, `releases/latest` answers `v0.8.155`, `switchboard-Setup-0.8.155.exe` 106 MB plus `.sha256`; the release PR's CI and the release workflow both green on their first run). Patch bump per policy; `0.8.156 — unreleased` is open and empty. **It carries ten tickets:** #1916, #1917, #1827, #1794, #1663, #1920, #1658, #1670, #1661, #1708. **Nothing in it has been hand-tested;** the nine dogfood rows read RELEASED in 0.8.155.
