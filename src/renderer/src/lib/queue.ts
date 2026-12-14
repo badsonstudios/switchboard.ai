@@ -15,7 +15,7 @@ export interface AttentionEvent {
   /** minted fresh by EventFeed on EVERY ingest — see visited-id note below */
   id: number;
   sessionId: string;
-  kind: 'done' | 'ready' | 'needs-input' | 'needs-permission' | 'crashed' | 'dispatch-result';
+  kind: 'done' | 'ready' | 'needs-input' | 'needs-permission' | 'crashed' | 'dispatch-result' | 'looping';
   /** ISO timestamp of the status change */
   at: string;
   /**
@@ -61,6 +61,11 @@ const PRIORITY: Readonly<Record<AttentionEvent['kind'], number>> = {
   'needs-input': 1,
   crashed: 2,
   'dispatch-result': 3,
+  // A session hitting the same failure again and again (#1668): in the same
+  // band as a returned review and for its reason, a row with buttons on it
+  // (Peek, Stop) and nothing blocked. Quiet, like it: `notifier.ts` leaves it
+  // out of `isAttention`, so it beeps, toasts and raises nothing.
+  looping: 3,
   done: 4,
   ready: -1, // never queued; see queueable()
 };

@@ -1520,7 +1520,25 @@
       "row": "{title} — {kind}"
     },
     "kind": {
-      "dispatch-result": "finished"
+      "dispatch-result": "finished",
+      "looping": "the same failure again and again"
+    },
+    "looping": {
+      "line": "Same failure {count, plural, one {# time} other {# times}} in the last {minutes} minutes",
+      "quoteLabel": "The error it keeps getting: {line}",
+      "peek": "Peek",
+      "peekNamed": "Peek at the last failure in {session}",
+      "peekHint": "Open the session at the last time it failed",
+      "stop": "Stop",
+      "stopNamed": "Stop {session}",
+      "stopHint": "Stop this session's turn, like its own Stop button. Nothing else is stopped.",
+      "settings": {
+        "title": "A session going in circles",
+        "check": "Tell me when a working session keeps hitting the same failure",
+        "timesLabel": "How many times in a row",
+        "times": "{count} times in a row, within {minutes} minutes",
+        "note": "One quiet item in Events, with Peek and Stop. No sound and no pop-up, and switchboard never stops the session itself."
+      }
     },
     "dispatch": {
       "reported": "{role} “{session}” finished and reported back",
@@ -2237,7 +2255,8 @@
       "needs-input": "needs input",
       "needs-permission": "needs permission",
       "crashed": "crashed",
-      "dispatch-result": "a dispatched session finished"
+      "dispatch-result": "a dispatched session finished",
+      "looping": "keeps hitting the same failure"
     },
     "speak": {
       "anonymous": "A session",

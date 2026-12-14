@@ -1449,6 +1449,11 @@ const api = {
     /** "Keep the computer awake while a session is working" (#1670). Resolves what main now holds. */
     getKeepAwake: (): Promise<boolean> => ipcRenderer.invoke('settings:getKeepAwake'),
     setKeepAwake: (on: boolean): Promise<boolean> => ipcRenderer.invoke('settings:setKeepAwake', on),
+    /** "Tell me when a session keeps hitting the same failure" (#1668). Resolves what main now holds. */
+    getRepeatedFailure: (): Promise<{ on: boolean; times: number }> =>
+      ipcRenderer.invoke('settings:getRepeatedFailure'),
+    setRepeatedFailure: (next: { on?: boolean; times?: number }): Promise<{ on: boolean; times: number }> =>
+      ipcRenderer.invoke('settings:setRepeatedFailure', next),
     /** "Suggest my next prompt" on/off (#1635). Resolves what main now holds. */
     getPromptSuggestions: (): Promise<boolean> => ipcRenderer.invoke('settings:getPromptSuggestions'),
     /** "Sessions may start sessions" on/off (#1800; no count since issue 1922). Resolves what main now holds. */

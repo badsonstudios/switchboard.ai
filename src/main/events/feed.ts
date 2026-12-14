@@ -11,6 +11,7 @@
 // rather than assumed.
 import { StatusChange } from '../sessions/session-manager';
 import type { DispatchResultDto } from '../../shared/dispatch-result';
+import type { LoopingDto } from '../../shared/repeated-failure';
 
 /**
  * The kinds a row can be.
@@ -25,7 +26,8 @@ export type FeedKind =
   | 'needs-input'
   | 'needs-permission'
   | 'crashed'
-  | 'dispatch-result';
+  | 'dispatch-result'
+  | 'looping';
 
 /**
  * Kinds that describe THIS session's latest attention state.
@@ -67,6 +69,8 @@ export interface FeedEvent {
   at: string;
   /** set on, and only on, `kind === 'dispatch-result'` */
   dispatch?: DispatchResultDto;
+  /** set on, and only on, `kind === 'looping'` (#1668) */
+  looping?: LoopingDto;
 }
 
 const ATTENTION: ReadonlySet<string> = new Set<FeedKind>([
@@ -203,6 +207,47 @@ export class EventFeed {
         e.sessionId === authorSessionId &&
         e.dispatch?.reviewer === reviewer
     );
+  }
+
+  /**
+   * The session keeps hitting the same failure (#1668): file its `looping` row.
+   *
+   * ITS OWN FAMILY, like `dispatch-result`: not a status, so a status change
+   * neither replaces nor clears it (a permission asked mid-loop must not take
+   * it away), and it never displaces the session's status row. One per
+   * session: a second episode replaces the first. The detector
+   * (`repeated-failure.ts`) decides when one starts and ends; this only keeps
+   * the row.
+   *
+   * QUIET BY CONSTRUCTION: `notifier.ts` leaves the kind out of `isAttention`,
+   * so it makes no sound, toast, flash or rule match, and `RAISE_EVENT_KINDS`
+   * leaves it out, so it raises no window. Like a returned review, it is on
+   * the list and in the queue, and its session counts as "needs you" (the
+   * Sessions list's lit row, the counts, the app icon's number).
+   */
+  fileLooping(sessionId: string, looping: LoopingDto): FeedEvent {
+    this.drop((e) => e.sessionId === sessionId && e.kind === 'looping');
+    return this.add({ sessionId, kind: 'looping', at: new Date().toISOString(), looping });
+  }
+
+  /**
+   * The same episode went on: the row's count and Peek target move, IN PLACE.
+   * Same id, so nothing that acts once per row acts again. Does nothing when
+   * the row is not there (the user dismissed it): a dismissed episode stays
+   * dismissed. True when a row was updated.
+   */
+  updateLooping(sessionId: string, looping: LoopingDto): boolean {
+    const i = this.events.findIndex((e) => e.sessionId === sessionId && e.kind === 'looping');
+    if (i < 0) return false;
+    this.events[i] = { ...this.events[i], looping };
+    // null: a change to the list, and nothing new to announce
+    this.notify(null);
+    return true;
+  }
+
+  /** The episode ended (the command worked, the turn ended): the row goes. */
+  clearLooping(sessionId: string): void {
+    if (this.drop((e) => e.sessionId === sessionId && e.kind === 'looping')) this.notify(null);
   }
 
   /**

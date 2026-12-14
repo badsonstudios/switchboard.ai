@@ -15,6 +15,7 @@
 import type { CardSwitchBack, ConversationHandle, RailCardStatus } from '../../../shared/sessions';
 import type { TransportKind } from '../../../shared/transport';
 import type { DispatchResultDto } from '../../../shared/dispatch-result';
+import type { LoopingDto } from '../../../shared/repeated-failure';
 import type { ProjectRecord, WorktreeInfo } from '../../../shared/projects';
 
 /** A session as the rail and the grid see it. */
@@ -104,8 +105,10 @@ export interface RailGroup {
 export interface EventDto {
   id: number;
   sessionId: string;
-  kind: 'done' | 'ready' | 'needs-input' | 'needs-permission' | 'crashed' | 'dispatch-result';
+  kind: 'done' | 'ready' | 'needs-input' | 'needs-permission' | 'crashed' | 'dispatch-result' | 'looping';
   at: string;
   /** set on, and only on, `kind === 'dispatch-result'` */
   dispatch?: DispatchResultDto;
+  /** set on, and only on, `kind === 'looping'`: the same failure again and again (#1668) */
+  looping?: LoopingDto;
 }

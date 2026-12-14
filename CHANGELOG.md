@@ -162,6 +162,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   plain Markdown text. Turn it off in Settings ▸ Sessions ▸ Lists and bold in
   the prompt box. (Issue 1669)
 
+- **Events tells you when a session is going in circles.** A session can stay
+  busy for an hour while it reruns the same failing command: the tests fail,
+  it changes a line, the tests fail the same way again. When a working session
+  hits the same failure 8 times in a row within 20 minutes, one quiet entry
+  appears in **Events**: "Same failure 8 times in the last 20 minutes", with
+  the error line it keeps getting. **Peek** opens the session at the last
+  failure; **Stop** is the session's own Stop. That is all it does:
+  switchboard never stops or redirects a session by itself, and the entry makes
+  no sound and no pop-up. It goes away when the command succeeds or fails
+  differently, or when the turn ends. Change the count (5, 8, 12 or 20) or turn
+  it off in **Settings ▸ Notifications ▸ A session going in circles**.
+
 ### Changed
 
 - **Code Reviewer follows your project's REVIEW.md.** If the repository has a

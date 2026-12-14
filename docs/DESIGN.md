@@ -2650,6 +2650,7 @@ applicable). Inline actions on the event itself where possible.
 | Needs input | preview of Claude's question · click → jump to terminal |
 | Error / crash | exit info · [Restart & resume] |
 | Stalled | no output for N min · [Peek] [Nudge] |
+| Going in circles (#1668, shipped) | same failure N times in 20 min, the error line quoted · [Peek] [Stop] |
 | Subagent started/finished | subagent name · click → watcher |
 | High usage | burn-rate threshold crossed (tokens/hr) |
 | Rate-limit warning | 5-hour window / weekly cap headroom low |
@@ -2661,6 +2662,41 @@ Feed mechanics: severity tiers (info / attention / warning) with visual weight;
 filter by session / severity / type; "group by session" toggle; attention-tier
 events also enter the attention queue (§5.8) — the feed is the log, the queue is
 the to-do list.
+
+> **Going in circles (#1668, shipped 0.8.157).** Owner, 2026-12-14: *"One quiet
+> Events item when a session hits the same failure many times; Peek and Stop
+> only, it never stops anything by itself."* A `looping` row, its own family
+> beside `dispatch-result` (a status change neither replaces nor clears it),
+> one per session.
+>
+> - **The rule.** A *command* is the tool's name plus its one-line summary (for
+>   a shell tool, the command line). A *failure* is a result the CLI marked
+>   `is_error`; its signature is the command plus the output's first error-ish
+>   line, normalised (lower case; dates, clock times, uuids, long hex ids,
+>   paths and every other number replaced by placeholders; whitespace
+>   collapsed). Per command, identical failures **in a row** are counted inside
+>   a sliding **20-minute** window. A success of that command, or a different
+>   failure of it, restarts the count; other tool calls in between (the edits
+>   between two runs) do not. At **N** (default **8**; Settings ▸ Notifications
+>   offers 5 / 8 / 12 / 20 or off) one row is filed; more identical failures
+>   update it in place (count, Peek target). It leaves when the command
+>   succeeds or fails differently, at turn end (Stop included), when the
+>   session goes, or on Dismiss; a dismissed episode does not come back.
+> - **Quiet.** Not in `notifier.ts`'s `isAttention` (no beep, flash, toast,
+>   rule, push, webhook) and not in `RAISE_EVENT_KINDS`. It is queued in the
+>   same band as a returned review and counts as "needs you", as that row does.
+> - **Host, don't reimplement / fail-open.** It reads the Feed blocks main
+>   already builds from the stream (`main/events/repeated-failure.ts`, wired to
+>   both Feed sources); no new CLI contract. Stop is the session's ordinary
+>   interrupt, on the user's click. A detector that throws forgets that
+>   session's count and logs once; the session is never touched.
+> - **Bounded.** Per session: at most 16 commands, hashes and timestamps only,
+>   and a ring of 64 counted block seqs. The one quoted line (control and
+>   direction characters stripped, 160 characters at most) lives only on the
+>   row, rendered as text. Results older than the window (a replayed
+>   transcript) are ignored.
+> - **Still open:** the *Stalled* row above ("no output for N min") has not
+>   shipped; when it does, the two belong under one Settings group.
 
 ### 5.13 Usage & cost tracking
 

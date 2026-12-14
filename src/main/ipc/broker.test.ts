@@ -150,6 +150,8 @@ describe('the IPC capability map (the done-when: no channel is untagged)', () =>
       // keep-awake (#1670): the setting, the state and the battery reading;
       // `power:keepAwakeChanged` is pushed from `index.ts`
       'src/main/power/keep-awake-wiring.ts',
+      // the going-in-circles setting (#1668)
+      'src/main/events/repeated-failure-wiring.ts',
     ]
       .map((f) => fs.readFileSync(path.join(process.cwd(), f), 'utf8'))
       .join(' ');

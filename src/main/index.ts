@@ -51,6 +51,7 @@ import { StreamService } from './transport/stream-service';
 import { createDiagnosticLogger } from './transport/diagnostics';
 import { CpuHeartbeat } from './diagnostics/cpu-heartbeat';
 import { wireKeepAwake } from './power/keep-awake-wiring';
+import { wireRepeatedFailure } from './events/repeated-failure-wiring';
 import { ProcessCensus } from './diagnostics/process-census';
 import { liveChildren } from './diagnostics/live-children';
 import { registerReportIpc } from './diagnostics/report-ipc';
@@ -2562,6 +2563,19 @@ app
     // the same question, asked a second time on purpose. See `EventFeed.ingest`.
     feed.setHeldRequestProbe((sessionId) => streamPermissions.holdsRequestFor(sessionId));
     streamPermissions.onPermissionResolved(() => feed.releaseHeld());
+    // "<session> has hit the same failure 8 times" (#1668): read from the Feed
+    // blocks main already builds; files one quiet row, never touches a session
+    wireRepeatedFailure({
+      feed,
+      sources: [streamFeed, transcripts],
+      manager,
+      setting: {
+        get: () => workspace.getRepeatedFailure(),
+        set: (next) => workspace.setRepeatedFailure(next),
+      },
+      broker,
+      log: createLogger(sink, 'events'),
+    });
 
     // ── the notification rules engine (P2-E14-03, §5.9) ──────────────────
     //
