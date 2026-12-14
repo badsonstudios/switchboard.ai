@@ -99,6 +99,12 @@ export interface WorktreeStats {
    * (issue 1884). Null when none could be read; absent from an older main.
    */
   lastTouched?: number | null;
+  /**
+   * Commits on its branch that are not pushed (issue 1667): ahead of its
+   * upstream, or, never pushed, ahead of the base. Null when git could not say,
+   * the repo has no remote, or the upstream is gone; absent from an older main.
+   */
+  unpushed?: number | null;
 }
 
 /** A project's worktree numbers, and whether the repo can push anywhere (`projects:worktreeStats`). */
@@ -155,6 +161,37 @@ export interface PullRequestInfo {
   draft: boolean;
   /** the commit the PR's branch pointed at (gh's `headRefOid`), when gh said */
   headSha?: string;
+}
+
+/**
+ * Each worktree branch's pull request, for the card's quiet label (issue 1667,
+ * `projects:worktreePrs`). A branch listed with `null` has no PR; a branch not
+ * listed is one `gh` could not say about, and gets no label. The whole answer
+ * is null when `gh` is missing, signed out, slow or the repo has no remote:
+ * the card then shows no label at all.
+ */
+export interface ProjectPullRequests {
+  projectId: string;
+  branches: Record<string, PullRequestInfo | null>;
+}
+
+/**
+ * Is this an https GitHub pull-request page (`https://github.com/o/r/pull/7`)?
+ * `gh` output is untrusted: only a URL of exactly this shape is ever opened
+ * from the card. github.com and GitHub Enterprise Cloud (`*.ghe.com`) only.
+ */
+export function isPullRequestUrl(url: unknown): url is string {
+  if (typeof url !== 'string' || url.length > 500) return false;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port || u.search || u.hash) return false;
+  const host = u.hostname.toLowerCase();
+  if (host !== 'github.com' && !/^[a-z0-9-]+\.ghe\.com$/.test(host)) return false;
+  return /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]{0,9}$/.test(u.pathname);
 }
 
 /** What the Push & open pull request dialog starts from (`projects:prContext`). */

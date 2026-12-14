@@ -134,6 +134,9 @@ describe('WorktreeFinisher', { timeout: 120_000 }, () => {
     expect(stats).toMatchObject({ projectId: 'p1', hasRemote: true, base: 'origin/main' });
     const s = stats?.worktrees.find((x) => pathKey(x.path) === pathKey(wt));
     expect(s).toMatchObject({ base: 'origin/main', ahead: 1, behind: 1, added: 3, removed: 1 });
+    // never pushed (issue 1667): its one commit is not pushed; main, pushed, has none
+    expect(s?.unpushed).toBe(1);
+    expect(stats?.worktrees.find((x) => pathKey(x.path) === pathKey(gitPath(repo)))?.unpushed).toBe(0);
     // when it was last worked in, for an empty box's "last used" (issue 1884),
     // the main checkout too: its `.git` is a folder, and a commit moves it
     // git's own spelling of the main checkout: on a runner whose temp folder

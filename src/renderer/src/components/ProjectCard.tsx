@@ -55,7 +55,15 @@ import React from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
 import type { ProjectWorktreeRows } from '../lib/groups';
-import { baseBranchName, pathKey, type ProjectStats, type WorktreeJob } from '../../../shared/projects';
+import {
+  baseBranchName,
+  isPullRequestUrl,
+  pathKey,
+  type ProjectPullRequests,
+  type ProjectStats,
+  type PullRequestInfo,
+  type WorktreeJob,
+} from '../../../shared/projects';
 import {
   dropSection,
   moveSection,
@@ -124,6 +132,10 @@ export interface ProjectCardProps {
   onOpenPr?: (folder: string) => void;
   onMergeLocal?: (folder: string) => void;
   onRemoveWorktree?: (folder: string) => void;
+  /** each worktree branch's pull request (issue 1667); absent or null: no labels */
+  pullRequests?: ProjectPullRequests | null;
+  /** open a PR page in the browser (the house external-link path) */
+  onOpenPullRequest?: (url: string) => void;
   // ── reorder (#1714) ──
   /** Move up / Move down for the ⋯ menu, already decided by the rail */
   moveItems?: readonly RailGroupMenuItem[];
@@ -822,6 +834,18 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           const rest = (
             <>
               {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
+              {s.info?.branch && props.pullRequests && (
+                <WorktreePrLabel
+                  branch={s.info.branch}
+                  pr={
+                    Object.prototype.hasOwnProperty.call(props.pullRequests.branches, s.info.branch)
+                      ? props.pullRequests.branches[s.info.branch]
+                      : undefined
+                  }
+                  unpushed={statsFor(s.path)?.unpushed}
+                  {...(props.onOpenPullRequest ? { onOpen: props.onOpenPullRequest } : {})}
+                />
+              )}
               {s.info?.primary && (
                 <span data-worktree-primary title={t('projects.primaryHint')} style={tagStyle(false)}>
                   {t('projects.primary')}
@@ -1252,6 +1276,81 @@ function WorktreeNumbers(props: {
       {ab && <span data-worktree-ahead-behind>{t('worktrees.finish.stats.aheadBehind', { ahead: s.ahead ?? 0, behind: s.behind ?? 0 })}</span>}
       {lines && <span data-worktree-lines>{t('worktrees.finish.stats.lines', { added: s.added ?? 0, removed: s.removed ?? 0 })}</span>}
     </span>
+  );
+}
+
+/**
+ * The quiet pull-request label on a worktree's row (issue 1667): `no PR`,
+ * `PR draft`, `PR open`, `PR merged` or `PR closed`, and a dot when commits
+ * are not pushed. Nothing at all when `gh` could not say for this branch
+ * (missing, signed out, slow), so there is never an error to read here. A PR
+ * opens in the browser on a click, and only a GitHub PR page ever does.
+ */
+export function WorktreePrLabel(props: {
+  branch: string;
+  /** undefined: gh could not say; null: no PR */
+  pr: PullRequestInfo | null | undefined;
+  unpushed: number | null | undefined;
+  onOpen?: (url: string) => void;
+}): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const { pr } = props;
+  if (pr === undefined) return null;
+  const state = !pr ? 'none' : pr.state === 'OPEN' ? (pr.draft ? 'draft' : 'open') : pr.state === 'MERGED' ? 'merged' : 'closed';
+  const unpushed = (props.unpushed ?? 0) > 0 ? (props.unpushed ?? 0) : 0;
+  const hintLines = [
+    pr
+      ? t('worktrees.finish.prLabel.hint', { number: pr.number, branch: props.branch, state: t(`worktrees.finish.prLabel.${state}`) })
+      : t('worktrees.finish.prLabel.hintNone', { branch: props.branch }),
+    ...(unpushed > 0 ? [t('worktrees.finish.prLabel.unpushedHint', { count: unpushed })] : []),
+  ];
+  const hint = hintLines.join('\n');
+  const words = (
+    <>
+      {t(`worktrees.finish.prLabel.${state}`)}
+      {unpushed > 0 && (
+        <span data-worktree-pr-unpushed aria-hidden style={{ marginInlineStart: 3 }}>
+          {t('worktrees.finish.prLabel.unpushedMark')}
+        </span>
+      )}
+    </>
+  );
+  const style: React.CSSProperties = {
+    fontFamily: 'var(--font-ui)',
+    fontSize: 9.5,
+    lineHeight: 1,
+    color: 'var(--muted)',
+    whiteSpace: 'nowrap',
+    flexShrink: 0,
+    background: 'transparent',
+    border: 'none',
+    padding: '2px 0',
+  };
+  const url = pr && isPullRequestUrl(pr.url) ? pr.url : null;
+  if (!url || !props.onOpen) {
+    return (
+      <span data-worktree-pr={state} title={hint} style={style}>
+        {words}
+      </span>
+    );
+  }
+  const open = props.onOpen;
+  return (
+    <button
+      type="button"
+      className="worktree-pr-label"
+      data-worktree-pr={state}
+      title={hint}
+      aria-label={hintLines.join(' ')}
+      onClick={(e) => {
+        // the box folds on a click; this only opens the PR
+        e.stopPropagation();
+        open(url);
+      }}
+      style={{ ...style, cursor: 'pointer' }}
+    >
+      {words}
+    </button>
   );
 }
 

@@ -1139,6 +1139,45 @@ export class GitService {
   }
 
   /**
+   * Where every local branch stands against its upstream (issue 1667, the
+   * card's "not pushed" mark), as of the last fetch: no network, and ONE git
+   * process per repository however many worktrees it has. Keyed by short
+   * branch name: `none` = no upstream (never pushed), `gone` = its upstream was
+   * deleted (typically after its PR merged), `set` = `ahead` commits are not
+   * pushed. Null when git could not say.
+   */
+  async upstreams(
+    folder: string,
+    budgetMs = STATS_BUDGET_MS
+  ): Promise<Map<string, { upstream: 'none' | 'gone' | 'set'; ahead: number }> | null> {
+    const r = await this.run(
+      folder,
+      ['for-each-ref', '--format=%(refname) %(upstream) %(upstream:track)', 'refs/heads/'],
+      budgetMs
+    );
+    if (!r.ok) return null;
+    const out = new Map<string, { upstream: 'none' | 'gone' | 'set'; ahead: number }>();
+    for (const line of r.out.split(/\r?\n/)) {
+      // ref names cannot hold a space, so the three fields split cleanly
+      const [ref = '', upstream = '', ...track] = line.split(' ');
+      if (!ref.startsWith('refs/heads/')) continue;
+      const branch = ref.slice('refs/heads/'.length);
+      if (upstream === '') {
+        out.set(branch, { upstream: 'none', ahead: 0 });
+        continue;
+      }
+      const t = track.join(' ');
+      if (/\bgone\b/.test(t)) {
+        out.set(branch, { upstream: 'gone', ahead: 0 });
+        continue;
+      }
+      const m = /ahead (\d+)/.exec(t);
+      out.set(branch, { upstream: 'set', ahead: m ? Number(m[1]) : 0 });
+    }
+    return out;
+  }
+
+  /**
    * Lines this worktree changes against where it left `base` (the merge base),
    * committed or not: what the branch would bring, plus what is not committed
    * yet. Tracked files only (an untracked file has no "before").

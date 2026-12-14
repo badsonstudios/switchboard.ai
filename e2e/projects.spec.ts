@@ -654,6 +654,8 @@ test.describe('projects (#1637)', () => {
     // no remote: compared with local main, one commit ahead, two lines added
     await expect(wt.locator('[data-worktree-ahead-behind]')).toHaveText('↑1 ↓0', { timeout: 15_000 });
     await expect(wt.locator('[data-worktree-lines]')).toHaveText('+2 −0');
+    // no remote, so `gh` is never asked: no pull-request label (issue 1667)
+    await expect(wt.locator('[data-worktree-pr]')).toHaveCount(0);
 
     // the menu: no remote, so Merge into main locally rather than a pull request
     await wt.locator('[data-worktree-menu]').click();
@@ -1199,5 +1201,126 @@ test.describe('projects (#1637)', () => {
     // done with the popout: close it the way the popout specs do
     await popout.evaluate(() => window.close());
     await expect.poll(() => a!.app.windows().length, { timeout: 15_000 }).toBe(1);
+  });
+
+  // ── issue 1667: each worktree's pull request, one quiet label per row ──
+  // `gh` is the e2e stand-in (`SWITCHBOARD_FAKE_GH_PRS`, unpackaged only): it
+  // answers `gh pr list` from a file, so this runs the same with or without a
+  // signed-in `gh` on the machine and never reaches GitHub. The remote is a
+  // bare repo on disk. The row is narrow: the label must not push the ⊕ and ⋯
+  // buttons out, at whatever size the window really got.
+  test('each worktree row says its pull request quietly, marks unpushed commits, and a click opens the PR', async () => {
+    test.setTimeout(150_000);
+    const base = tempProjectFolder();
+    const remote = path.join(base, 'pr-remote.git');
+    const repo = path.join(base, 'pr-repo');
+    const longBranch = 'feat/a-rather-long-branch-name-for-a-narrow-row';
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+    git(base, 'init', '-q', '--bare', '-b', 'main', remote);
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.name', 't');
+    git(repo, 'config', 'user.email', 't@t');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'init');
+    git(repo, 'remote', 'add', 'origin', remote);
+    git(repo, 'push', '-q', '-u', 'origin', 'main');
+    const wtOpen = path.join(base, 'pr-wt-open');
+    git(repo, 'worktree', 'add', '-q', '-b', longBranch, wtOpen);
+    git(wtOpen, 'push', '-q', '-u', 'origin', longBranch);
+    fs.writeFileSync(path.join(wtOpen, 'later.txt'), 'not pushed\n');
+    git(wtOpen, 'add', '.');
+    git(wtOpen, 'commit', '-q', '-m', 'not pushed yet');
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/merged', path.join(base, 'pr-wt-merged'));
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/none', path.join(base, 'pr-wt-none'));
+    // a merged PR counts only when its head IS the branch tip (a reused name otherwise)
+    const mergedTip = execFileSync('git', ['rev-parse', 'feat/merged'], { cwd: repo, encoding: 'utf8' }).trim();
+    const prs = path.join(base, 'fake-gh-prs.json');
+    fs.writeFileSync(
+      prs,
+      JSON.stringify([
+        { number: 41, url: 'https://github.com/o/r/pull/41', state: 'OPEN', isDraft: false, headRefName: longBranch, isCrossRepository: false },
+        { number: 40, url: 'https://github.com/o/r/pull/40', state: 'MERGED', isDraft: false, headRefName: 'feat/merged', headRefOid: mergedTip, isCrossRepository: false },
+      ])
+    );
+
+    a = await launchApp({ seedFolder: repo, env: { SWITCHBOARD_FAKE_GH_PRS: prs } });
+    const w = a.window;
+    await expect(row(w, 'pr-repo')).toBeVisible({ timeout: 25_000 });
+    // the label's click goes to main's external-link path: record it, open nothing
+    await a.app.evaluate(({ shell }) => {
+      const g = globalThis as unknown as { __opened: string[] };
+      g.__opened = [];
+      Object.defineProperty(shell, 'openExternal', {
+        configurable: true,
+        value: (url: string): Promise<void> => {
+          g.__opened.push(url);
+          return Promise.resolve();
+        },
+      });
+    });
+    // CI-narrow, so this machine sees what the runners see; the window's own
+    // minimum or the screen may clamp it, and the checks below read what it got
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1008, 700);
+    });
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, repo);
+    await w.locator('[data-rail-open-project]').click();
+    const open = w.getByTestId('open-project-dialog');
+    await open.locator('[data-open-project-browse]').click();
+    await expect(open.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', {
+      timeout: 15_000,
+    });
+    await open.locator('[data-open-project-ok]').click();
+
+    const card = w.locator('[data-project-card]');
+    await expect(card.locator('[data-project-worktree]')).toHaveCount(4, { timeout: 15_000 });
+    const box = (branch: string): Locator =>
+      card.locator('[data-project-worktree]').filter({
+        has: w.locator('[data-worktree-branch]', { hasText: new RegExp(`^${branch}( · |$)`) }),
+      });
+    const openBox = box(longBranch);
+    await expect(openBox.locator('[data-worktree-pr]')).toHaveText(/^PR open/, { timeout: 20_000 });
+    await expect(openBox.locator('[data-worktree-pr-unpushed]')).toHaveCount(1, { timeout: 15_000 });
+    await expect(box('feat/merged').locator('[data-worktree-pr]')).toHaveText('PR merged');
+    await expect(box('feat/none').locator('[data-worktree-pr]')).toHaveText('no PR');
+    // the branch PRs go into gets none
+    await expect(box('main').locator('[data-worktree-pr]')).toHaveCount(0);
+
+    // ── the narrow row: the label sits before ⊕ and ⋯, which stay inside the card ──
+    const width = await w.evaluate(() => window.innerWidth);
+    test.info().annotations.push({ type: 'window width', description: String(width) });
+    const rect = async (l: Locator): Promise<{ x: number; right: number; y: number; bottom: number }> => {
+      const b = await l.boundingBox();
+      expect(b, `no box at window width ${width}`).not.toBeNull();
+      return { x: b!.x, right: b!.x + b!.width, y: b!.y, bottom: b!.y + b!.height };
+    };
+    const cardBox = await rect(card);
+    for (const branch of [longBranch, 'feat/merged', 'feat/none']) {
+      const head = box(branch).locator('[data-worktree-head]');
+      const label = await rect(head.locator('[data-worktree-pr]'));
+      const plus = await rect(head.locator('[data-worktree-new-session]'));
+      const more = await rect(head.locator('[data-worktree-menu]'));
+      const at = `${branch} at window width ${width}`;
+      expect(label.right, at).toBeLessThanOrEqual(plus.x + 0.5);
+      expect(plus.right, at).toBeLessThanOrEqual(more.x + 0.5);
+      expect(more.right, at).toBeLessThanOrEqual(cardBox.right + 0.5);
+      // one line: the label did not wrap the row
+      expect(Math.abs((label.y + label.bottom) / 2 - (more.y + more.bottom) / 2), at).toBeLessThan(6);
+      await expect(head.locator('[data-worktree-menu]')).toBeVisible();
+    }
+
+    // ── a click opens the PR, and does not fold the box ──
+    await openBox.locator('[data-worktree-pr]').click();
+    await expect
+      .poll(() => a!.app.evaluate(() => (globalThis as unknown as { __opened?: string[] }).__opened ?? []))
+      .toEqual(['https://github.com/o/r/pull/41']);
+    await expect(openBox).not.toHaveAttribute('data-collapsed', 'true');
+    // "no PR" is not a link
+    await expect(box('feat/none').locator('button[data-worktree-pr]')).toHaveCount(0);
   });
 });

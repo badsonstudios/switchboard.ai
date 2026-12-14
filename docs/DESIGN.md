@@ -1322,6 +1322,15 @@ parent's — not into the parent's transcript (corrected 2026-09-15, #807; see
   moved it on EnterWorktree), a bounded tail read takes the newest `relocatedCwd` /
   `worktreePath` / `cwd` whose slug is that directory, so a conversation left in a
   removed worktree is marked and reopened like any other. The card shows ahead/behind and lines changed per worktree.
+  **Each worktree's pull request** (issue 1667) is one quiet grey label on its row
+  (no PR / draft / open / merged / closed, a dot for unpushed commits; a click opens
+  the PR through the house external-link path, only for an https GitHub PR URL):
+  one read-only `gh pr list` per repo, its own channel (`projects:worktreePrs`) so
+  it never holds the stats back, time-boxed to 10 s and reused for 60 s, asked on
+  start, focus and after a finish action, never polled. No `gh`, signed out, slow
+  or no remote: no label, no error. A merged or closed PR counts only when its head is
+  the branch's tip (a reused branch name otherwise), and a branch only a fork has a PR
+  for gets no label: never a wrong one.
   **A worktree the AI enters by itself** (Claude's own `EnterWorktree` /
   `ExitWorktree`, #1616) is followed, never driven: the tool result moves the card's
   *work folder* (stored beside, not instead of, the folder it starts in), which the

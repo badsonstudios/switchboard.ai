@@ -207,10 +207,12 @@ import { openFileStartFolder, rememberOpenedFile } from './lib/open-file-start';
 import { isDocumentPanelId } from './lib/document-panels';
 import { isGitPanelId } from './lib/diff-panels';
 import {
+  isPullRequestUrl,
   pathKey,
   prefillPullRequest,
   worktreeFor,
   type CheckoutInfo,
+  type ProjectPullRequests,
   type ProjectStats,
   type RemoveOutcome,
   type UpdateOutcome,
@@ -319,6 +321,9 @@ export function App(): React.JSX.Element {
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   // step 3 (#1638): numbers per worktree, and the finish dialog that is open
   const [projectStats, setProjectStats] = useState<ReadonlyMap<string, ProjectStats>>(() => new Map());
+  // each worktree branch's pull request (issue 1667), and when to ask again
+  const [projectPrs, setProjectPrs] = useState<ReadonlyMap<string, ProjectPullRequests>>(() => new Map());
+  const [prReads, setPrReads] = useState(0);
   const [finishing, setFinishing] = useState<
     | { kind: 'remove' | 'pr'; projectId: string; folder: string }
     | {
@@ -1788,6 +1793,44 @@ export function App(): React.JSX.Element {
     };
   }, [projects]);
 
+  // Each worktree's pull request (issue 1667): one `gh pr list` per project,
+  // asked on app start, on coming back to the window, after a finish action
+  // and when a project is added. NOT on every list refresh (a turn ending is
+  // not a reason to ask GitHub) and never polled. Its own read, so a slow or
+  // missing `gh` never holds the card back; a project gh cannot answer for
+  // simply has no labels.
+  useEffect(() => {
+    const onFocus = (): void => setPrReads((n) => n + 1);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+  // the ids, as one string: a list refresh makes a new array of the same projects
+  const prProjectKey = JSON.stringify(projects.map((p) => p.id));
+  useEffect(() => {
+    const ids = JSON.parse(prProjectKey) as string[];
+    if (!bridge.projects?.worktreePrs || ids.length === 0) return;
+    let live = true;
+    // each project's labels as its answer lands: one slow repo holds back no other
+    for (const id of ids) {
+      void bridge.projects
+        .worktreePrs(id)
+        .catch(() => null)
+        .then((got) => {
+          if (!live) return;
+          const x = answered(got) ?? null;
+          setProjectPrs((prev) => {
+            const next = new Map([...prev].filter(([k]) => ids.includes(k)));
+            if (x) next.set(id, x);
+            else next.delete(id);
+            return next;
+          });
+        });
+    }
+    return () => {
+      live = false;
+    };
+  }, [prProjectKey, prReads]);
+
   useEffect(() => {
     void refreshGroups();
     // #440: a refusal is truthy, so it would become `palette: string[]` — and
@@ -3146,7 +3189,11 @@ export function App(): React.JSX.Element {
       projects.find((p) => p.id === projectId)?.worktrees ?? null,
       folder
     );
-  const afterFinish = (): void => void refreshProjects();
+  const afterFinish = (): void => {
+    void refreshProjects();
+    // a PR opened or a worktree removed: its label is news
+    setPrReads((n) => n + 1);
+  };
   const tr = (k: string, o?: Record<string, unknown>): string => String(i18next.t(k, o));
   const updateWorktree = (projectId: string, folder: string): void => {
     const branch = branchOf(projectId, folder);
@@ -3419,6 +3466,15 @@ export function App(): React.JSX.Element {
           mergeLocal,
           openPr: (projectId: string, folder: string) => setFinishing({ kind: 'pr', projectId, folder }),
           removeWorktree: (projectId: string, folder: string) => setFinishing({ kind: 'remove', projectId, folder }),
+        }
+      : {}),
+    // issue 1667: the label's click. gh's answer is untrusted, so only a
+    // GitHub PR page goes on to the house external-link path
+    ...(bridge.files?.openExternal
+      ? {
+          openPullRequest: (url: string) => {
+            if (isPullRequestUrl(url)) void bridge.files?.openExternal?.(url)?.catch(() => false);
+          },
         }
       : {}),
     rename: (id: string, name: string) =>
@@ -4076,6 +4132,7 @@ export function App(): React.JSX.Element {
             projectGroups={projectGroups}
             projectActions={bridge.projects ? projectActions : undefined}
             projectStats={projectStats}
+            projectPrs={projectPrs}
           />
         )}
         {openingProject && (

@@ -40,6 +40,9 @@ under the project in the list; they keep running.
   - **PRIMARY** marks the repo's main folder.
   - **FOUND** marks a worktree made outside Switchboard. Worktrees Switchboard
     made itself don't have it.
+  - **no PR**, **PR open**, **PR merged** and the like say where the branch's
+    pull request stands, when the GitHub CLI is signed in. See
+    [the pull request label](#the-pull-request-label).
   - **⊕** starts a new session in that worktree's folder.
   - **⋯** ▸ **Open folder in editor** opens that worktree in your editor (the
     one chosen in Settings ▸ General ▸ Editor).
@@ -409,6 +412,42 @@ that aren't on main yet and three on main that this worktree doesn't have, and
 **+120 −8** is the lines it changes (counting what isn't committed yet). Hover
 for the same in words. The numbers are refreshed whenever you switch back to the
 app.
+
+### The pull request label
+
+Each worktree's box also says, in one small grey word, where its branch's pull
+request stands, so you can see which worktrees are still in progress, waiting on
+review or done without opening GitHub:
+
+- **no PR**: nobody has opened a pull request for this branch yet.
+- **PR draft**, **PR open**: a pull request is open (as a draft, or ready for
+  review).
+- **PR merged**: its work is in. This worktree is probably ready to
+  [clean up](#clean-up-finished-worktrees).
+- **PR closed**: it was closed without merging.
+
+A dot after the word (**PR open •**) means the branch has commits you haven't
+pushed yet, so the pull request doesn't have them. Hover the label for the pull
+request's number and how many commits aren't pushed. **Click the label** to open
+the pull request in your browser.
+
+Some things to know:
+
+- The label needs the GitHub CLI (`gh`), installed and signed in, the same one
+  **Push & open pull request…** uses. Without it the label simply isn't shown:
+  no error and no prompt. Run `gh auth login` in a terminal if you want it.
+- Switchboard asks GitHub once per project when the app starts, when you switch
+  back to it, and after you use a worktree's **⋯** menu to update, open a pull
+  request, merge or remove. It doesn't keep checking in the background, so a pull request
+  merged on GitHub shows up the next time you come back to the app (it asks at
+  most once a minute, so give it a minute if you just merged).
+- When Switchboard can't be sure, it shows nothing rather than a wrong word. For
+  example, a new branch that reuses the name of an old, merged one gets no label
+  until it has a pull request of its own.
+- The main folder's box has no label: it's on the branch pull requests go into.
+  A repo with no remote has no labels at all.
+- It only ever reads. Nothing on the label pushes, opens or changes anything on
+  GitHub; it only opens the page.
 
 ### Update from main
 
