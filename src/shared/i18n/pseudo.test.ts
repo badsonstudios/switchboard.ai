@@ -24,6 +24,21 @@ describe('pseudolocalize', () => {
     expect(out).toContain('{count, number}');
   });
 
+  it('keeps a <Trans> component tag, which the component is found by (issue 1901)', () => {
+    const out = pseudolocalize('Made by <maker/>, {when}; <0>see</0> and <link>more</link>');
+    expect(out).toContain('<maker/>');
+    expect(out).toContain('<0>');
+    expect(out).toContain('</0>');
+    expect(out).toContain('<link>');
+    expect(out).toContain('</link>');
+    expect(out).toContain('{when}');
+    // the words around them are still mangled
+    expect(out).not.toContain('Made');
+    expect(out).not.toContain('see');
+    // a `<` that opens no tag is text
+    expect(pseudolocalize('<{count}m')).toBe('⟦<{count}ɱ⟧');
+  });
+
   it('mangles EVERY leaf string of the real en.json (the done-when)', () => {
     const pseudo = pseudolocalizeResource(en);
     const before = leafStrings(en);

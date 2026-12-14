@@ -10,6 +10,7 @@ import {
   modeRank,
   nativeFolder,
   startOffersOf,
+  type BuildClaimChange,
   type StartOffer,
   type StartSettingsControls,
   type StartedSessionsDeps,
@@ -672,6 +673,88 @@ describe('start_session: a new worktree', () => {
     w.cards.set('sb-w1', 'card-w1');
     w.starts.began(startId, 'card-w1', 'sb-w1', true);
     expect(w.links.get('card-w1')?.cardId).toBe('card-orch');
+  });
+});
+
+describe("start_session: the starter's claim on the worktree it asked for (issue 1901)", () => {
+  const jobAt = (phase: WorktreeJob['phase']): WorktreeJob => ({
+    id: 'job-1',
+    projectId: 'proj-1',
+    branch: 'b-new',
+    path: '/wt/b-new',
+    title: 'b-new',
+    phase,
+    warnings: [],
+  });
+  async function building(): Promise<{ w: World; claims: BuildClaimChange[] }> {
+    const w = world();
+    const claims: BuildClaimChange[] = [];
+    w.starts.onBuildClaim((c) => claims.push(c));
+    const got = await w.starts.start('sb-orch', { branch: 'b-new', prompt: 'x' });
+    expect(got).toMatchObject({ ok: true, value: { state: 'building' } });
+    return { w, claims };
+  }
+
+  it('is made when the answer says it is building, by the STARTER\'s card', async () => {
+    const { claims } = await building();
+    expect(claims).toEqual([{ cardId: 'card-orch', branch: 'b-new', made: true }]);
+  });
+
+  it('is taken back when the build fails, once', async () => {
+    const { w, claims } = await building();
+    w.starts.jobChanged({ ...jobAt('failed'), detail: 'fatal: bad ref' });
+    w.starts.jobChanged({ ...jobAt('failed'), detail: 'fatal: bad ref' });
+    expect(claims.slice(1)).toEqual([{ cardId: 'card-orch', branch: 'b-new', made: false }]);
+  });
+
+  it('is taken back when a failed setup is discarded, and only once the worktree is really gone', async () => {
+    const { w, claims } = await building();
+    w.starts.jobChanged(jobAt('setup-failed'));
+    w.starts.jobChanged(jobAt('discarding'));
+    // the discard stopped part-way: the worktree is still there
+    w.starts.jobChanged(jobAt('setup-failed'));
+    w.starts.jobChanged(jobAt('done'));
+    expect(claims).toHaveLength(1);
+    // (a second build, discarded for real)
+    const second = await building();
+    second.w.starts.jobChanged(jobAt('setup-failed'));
+    second.w.starts.jobChanged(jobAt('discarding'));
+    second.w.starts.jobChanged(jobAt('done'));
+    expect(second.claims.slice(1)).toEqual([{ cardId: 'card-orch', branch: 'b-new', made: false }]);
+  });
+
+  it('stays when the worktree was made: ready and started, started with warnings, or a failed setup kept', async () => {
+    for (const ending of [['ready', 'done'], ['ready', 'noted', 'done'], ['setup-failed', 'done']] as const) {
+      const { w, claims } = await building();
+      for (const phase of ending) w.starts.jobChanged(jobAt(phase));
+      // and the job is forgotten: a later phase for it says nothing
+      w.starts.jobChanged(jobAt('failed'));
+      expect(claims).toHaveLength(1);
+    }
+  });
+
+  it('is never made for a build that failed before the answer', async () => {
+    const claims: BuildClaimChange[] = [];
+    const w: World = world({
+      startJob: (req) => {
+        const job: WorktreeJob = { ...jobAt('failed'), branch: req.branch, startId: req.startId, detail: 'fatal: x' };
+        w.starts.jobChanged(job);
+        return Promise.resolve(job);
+      },
+    });
+    w.starts.onBuildClaim((c) => claims.push(c));
+    const got = await w.starts.start('sb-orch', { branch: 'b-new', prompt: 'x' });
+    expect(got.ok).toBe(false);
+    expect(claims).toEqual([]);
+  });
+
+  it('a listener that throws costs the start nothing', async () => {
+    const w = world();
+    w.starts.onBuildClaim(() => {
+      throw new Error('boom');
+    });
+    const got = await w.starts.start('sb-orch', { branch: 'b-new', prompt: 'x' });
+    expect(got).toMatchObject({ ok: true, value: { state: 'building' } });
   });
 });
 

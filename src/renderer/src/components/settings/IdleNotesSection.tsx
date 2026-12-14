@@ -5,6 +5,12 @@
 // the value, and the section shows what main answered. Until main has
 // answered, both controls are disabled rather than showing a guess a click
 // could act on.
+//
+// A REFUSED OR FAILED READ IS SAID, not papered over (#1897). It used to show
+// the defaults, which read as "this is your setting" and offered to save over
+// whatever main really holds; now the controls stay disabled and a line says
+// the read failed. A refused WRITE puts back what was held, as a failed one
+// always did, instead of showing the defaults.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -14,6 +20,7 @@ import {
   idleNoteSettingsOf,
   type IdleNoteSettings,
 } from '../../../../shared/session-note';
+import { answered } from '../../../../shared/ipc/refusal';
 import { SettingCheckbox, SettingItem } from './controls';
 
 interface IdleNotesApi {
@@ -30,6 +37,8 @@ export function IdleNotesSection(): React.JSX.Element {
   const [held, setHeld] = React.useState<IdleNoteSettings | null>(null);
   // what is typed in the box, committed on Enter or leaving it
   const [draft, setDraft] = React.useState('');
+  // main refused the read, or it failed: nothing to show, and the words say so
+  const [readFailed, setReadFailed] = React.useState(false);
   const show = (s: IdleNoteSettings): void => {
     setHeld(s);
     setDraft(String(s.minutes));
@@ -43,11 +52,16 @@ export function IdleNotesSection(): React.JSX.Element {
       return;
     }
     void read()
-      .then((s) => {
-        if (alive) show(idleNoteSettingsOf(s));
+      .then((raw) => {
+        if (!alive) return;
+        // `answered` first (#650): a refusal RESOLVES, and read as settings
+        // it would have shown the defaults
+        const s = answered(raw);
+        if (s) show(idleNoteSettingsOf(s));
+        else setReadFailed(true);
       })
       .catch(() => {
-        if (alive) show({ ...IDLE_NOTE_DEFAULTS });
+        if (alive) setReadFailed(true);
       });
     return () => {
       alive = false;
@@ -62,7 +76,10 @@ export function IdleNotesSection(): React.JSX.Element {
     if (typeof write !== 'function') return;
     void write(next)
       // what main now holds, so a refused or clamped write shows the truth
-      .then((now) => show(idleNoteSettingsOf(now)))
+      .then((raw) => {
+        const now = answered(raw);
+        show(now ? idleNoteSettingsOf(now) : before);
+      })
       .catch(() => show(before));
   };
   const commitMinutes = (): void => {
@@ -109,6 +126,11 @@ export function IdleNotesSection(): React.JSX.Element {
         />
         <span>{t('notePlacement.idleAfter')}</span>
       </div>
+      {readFailed ? (
+        <span role="alert" data-idle-notes-problem style={{ fontSize: 11, color: 'var(--status-crashed-ink)' }}>
+          {t('notePlacement.idleReadFailed')}
+        </span>
+      ) : null}
     </SettingItem>
   );
 }

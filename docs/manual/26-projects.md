@@ -725,9 +725,11 @@ Good to know:
 
 - **"Made by" lasts while the session that made the worktree is in your list**
   and Switchboard is running. Close that session, or restart Switchboard, and
-  the box says how long since the worktree was last used instead. Only Claude
-  Code sessions are watched for this: a worktree another AI makes never says
-  who made it.
+  the box says how long since the worktree was last used instead. A worktree a
+  session makes itself with git is only noticed for Claude Code sessions. One a
+  session asks Switchboard to build for a new session names the session that
+  asked, unless the build fails or you discard it. Then that request names
+  nobody, even if a worktree on that branch is made later some other way.
 
 - **A project wins over groups.** A session in a project's repo is shown in the
   project, even if you put it in a group. Remove the project and it goes back

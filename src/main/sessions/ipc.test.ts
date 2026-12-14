@@ -124,6 +124,8 @@ function harness(
     oneShotThrows?: boolean;
     /** transcript size the watcher reports, for the staleness gates (#758) */
     transcriptLines?: number;
+    /** what else the watcher's snapshot of a session carries, by live id (#1897) */
+    snapshotExtra?: Record<string, Record<string, unknown>>;
     /** the watcher refuses a root it cannot poll safely */
     watchAccepts?: boolean;
     /** live session ids the manager should claim to know (P2-E18-08b) */
@@ -616,7 +618,11 @@ function harness(
       // #758's staleness gates read the line count off the snapshot. Big enough
       // by default to clear the "too thin" floor, so a test that cares about a
       // DIFFERENT gate does not have to set it.
-      snapshot: (id: string) => ({ sessionId: id, lines: opts.transcriptLines ?? 500 }),
+      snapshot: (id: string) => ({
+        sessionId: id,
+        lines: opts.transcriptLines ?? 500,
+        ...opts.snapshotExtra?.[id],
+      }),
       /**
        * P2-E15-10's "a conversation started" signal.
        *
@@ -4794,6 +4800,50 @@ describe('a card cannot be renamed to nothing (#294)', () => {
   });
 });
 
+// Issue 1901: a start_session build's maker claim comes from main's start path,
+// and a build that made nothing takes it back from main AND from the window.
+describe("a start_session build's maker claim (issue 1901)", () => {
+  let folder: string;
+  tempDirEach('sb-buildclaim-', (d) => (folder = d));
+
+  it('is pushed to the window when made, and pushed away again when the build made nothing', () => {
+    let tell: ((c: { cardId: string; branch: string; made: boolean }) => void) | undefined;
+    const h = harness(undefined, folder, {
+      startedSessions: {
+        peek: () => undefined,
+        claim: () => undefined,
+        began: () => undefined,
+        statusChanged: () => undefined,
+        ended: () => undefined,
+        onBuildClaim: (cb: typeof tell) => {
+          tell = cb;
+          return () => undefined;
+        },
+      },
+    });
+    expect(tell).toBeDefined();
+    const claimsPushed = () => h.pushed.filter((p) => p.channel === 'sessions:worktreeClaims').map((p) => p.payload);
+
+    tell!({ cardId: 'card-orch', branch: 'feature/x', made: true });
+    const made = claimsPushed() as { cardId: string; claims: { at: number; branch?: string }[] }[];
+    expect(made.map((c) => [c.cardId, c.claims.map((x) => [typeof x.at, x.branch])])).toEqual([
+      ['card-orch', [['number', 'feature/x']]],
+    ]);
+    // a window that loads late pulls the same
+    expect(Object.keys(h.call('sessions:worktreeClaimsAll') as object)).toEqual(['card-orch']);
+
+    tell!({ cardId: 'card-orch', branch: 'feature/x', made: false });
+    // the card's whole list, now empty: the window's copy drops it too
+    expect(claimsPushed().at(-1)).toEqual({ cardId: 'card-orch', claims: [] });
+    expect(h.call('sessions:worktreeClaimsAll')).toEqual({});
+
+    // nothing left to take back: nothing pushed
+    const before = claimsPushed().length;
+    tell!({ cardId: 'card-orch', branch: 'feature/x', made: false });
+    expect(claimsPushed()).toHaveLength(before);
+  });
+});
+
 // #319 — "Allow all (this session)" has to reach BOTH permission channels.
 //
 // It told `HookListener` and nothing else. That is the whole of the promise for
@@ -7311,6 +7361,84 @@ describe('usage, per AI (#1288)', () => {
       // no transcript, no usage event: the provider declares and reports nothing
       h.fireStatus('live-1', 'done');
       expect(usagePushes(h)).toEqual([]);
+    });
+  });
+
+  // #1897: both paths only PUSH, and only when something new is counted, so a
+  // window that reloads asks once for what each live session has spent.
+  describe('sessions:usageAll — the pull a reloaded window makes', () => {
+    const CLI_COST = { totalCostUSD: 0.5, modelUsage: {} };
+
+    it('a transcript session: its snapshot, priced, with the CLI’s own figure beside it', () => {
+      const h = harness(
+        {
+          transcripts: { projectsRoot: () => '/roots/claude' },
+          usage: { estimateCostUsd: (u, model) => (model === 'known' ? u.output / 1e6 : undefined) },
+        },
+        dir,
+        {
+          prior: card(),
+          snapshotExtra: { 'live-1': { usage: SPENT, model: 'known', cliCost: CLI_COST, title: 'not usage' } },
+        }
+      );
+      start(h);
+      expect(h.call('sessions:usageAll')).toEqual([
+        { sessionId: 'live-1', usage: SPENT, model: 'known', cliCost: CLI_COST, estimateUsd: 1 },
+      ]);
+    });
+
+    it('an AI that reports per turn: the same report its last push carried, plan limits included', () => {
+      const h = harness({ usage: { estimateCostUsd: (u) => u.input / 1e6 } }, dir, { prior: card() });
+      start(h);
+      h.fireEngineEvent('live-1', {
+        type: 'usage',
+        inputTokens: 1e6,
+        outputTokens: 5,
+        model: 'm1',
+        limits: [{ id: 'primary', usedPercent: 3, windowMinutes: 300 }],
+      });
+      const pulled = h.call('sessions:usageAll') as unknown[];
+      expect(pulled).toEqual([usagePushes(h).at(-1)]);
+      expect(pulled[0]).toMatchObject({ estimateUsd: 1, limits: [{ id: 'primary', usedPercent: 3 }] });
+    });
+
+    it('a session that exited is left out, as the window drops it from the total', () => {
+      const h = harness({}, dir, { prior: card() });
+      start(h);
+      h.fireEngineEvent('live-1', { type: 'usage', inputTokens: 7 });
+      expect(h.call('sessions:usageAll')).toHaveLength(1);
+      h.fireExit('live-1');
+      expect(h.call('sessions:usageAll')).toEqual([]);
+    });
+
+    it('a transcript session that EXITED is left out too, though its watch may still be up', () => {
+      // A session that exits by itself keeps its watch until it is torn down,
+      // and the manager still lists it: only the exit mark keeps it out.
+      const h = harness({ transcripts: { projectsRoot: () => '/roots/claude' } }, dir, {
+        prior: card(),
+        snapshotExtra: { 'live-1': { usage: SPENT } },
+      });
+      start(h);
+      expect(h.call('sessions:usageAll')).toHaveLength(1);
+      h.fireExit('live-1');
+      expect(h.call('sessions:usageAll')).toEqual([]);
+    });
+
+    it('nothing to report sends nothing: no invented zeroes', () => {
+      // no usage event, and a snapshot that carries no usage
+      const h = harness({}, dir, { prior: card() });
+      start(h);
+      expect(h.call('sessions:usageAll')).toEqual([]);
+    });
+
+    it('a watched session that has counted nothing yet (all zeroes) is not reported', () => {
+      const ZERO = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, thinking: 0 };
+      const h = harness({ transcripts: { projectsRoot: () => '/roots/claude' } }, dir, {
+        prior: card(),
+        snapshotExtra: { 'live-1': { usage: ZERO } },
+      });
+      start(h);
+      expect(h.call('sessions:usageAll')).toEqual([]);
     });
   });
 });

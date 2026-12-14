@@ -773,6 +773,12 @@ const api = {
      * when the window loads, so a reload does not drop them from the total.
      */
     sideCallUsage: (): Promise<unknown> => ipcRenderer.invoke('sessions:sideCallUsage'),
+    /**
+     * Every live session's usage as it stands (#1897), each in the shape a
+     * `sessions:usage` push carries. Asked once when the window loads, so a
+     * reload does not empty the total until each session spends again.
+     */
+    usageAll: (): Promise<unknown> => ipcRenderer.invoke('sessions:usageAll'),
     onPermissionRequest: (cb: (r: PermissionRequestDto) => void): (() => void) => {
       const h = (_e: unknown, r: PermissionRequestDto) => cb(r);
       ipcRenderer.on('sessions:permissionRequest', h);

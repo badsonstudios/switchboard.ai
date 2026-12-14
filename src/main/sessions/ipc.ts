@@ -88,7 +88,7 @@ import { searchTranscripts } from '../transcripts/search';
 import { listHistory, pinnedRowsElsewhere, type HistoryDeps } from '../transcripts/history';
 import { isConversationId } from '../transcripts/paths';
 import { findConversations } from '../transcripts/locate';
-import type { TranscriptQuery, TranscriptSearchRequest } from '../../shared/transcripts';
+import type { CliCost, TranscriptQuery, TranscriptSearchRequest } from '../../shared/transcripts';
 import {
   MAX_GONE_CHECKS,
   MAX_PIN_FOLDER_CHARS,
@@ -144,8 +144,8 @@ import {
 // provider-neutral ones the `labels` capability declares (#1288).
 import type { OneShotRequest, OneShotResult, OneShotUsage } from '../extensibility/contributions';
 import { priceUsage } from '../usage/price';
-import { EventUsageLedger } from '../usage/event-usage';
-import type { UsageReport } from '../../shared/usage-report';
+import { EventUsageLedger, type EventUsage } from '../usage/event-usage';
+import { isZeroUsage, type UsageReport } from '../../shared/usage-report';
 import { renderBlockAs } from './transcript-blocks';
 // #877: the size vocabulary, shared so main's guard and the dialog's options
 // cannot drift apart.
@@ -209,8 +209,9 @@ export interface SessionIpcDeps {
    * as an ordinary session.
    */
   startedSessions?: Pick<StartedSessions, 'peek' | 'claim' | 'began' | 'statusChanged' | 'ended'> &
-    // a card closing for good (issue 1865): news its starter is owed moves off it first
-    Partial<Pick<StartedSessions, 'cardClosing'>>;
+    // a card closing for good (issue 1865): news its starter is owed moves off it first;
+    // a start_session build's maker claim (issue 1901)
+    Partial<Pick<StartedSessions, 'cardClosing' | 'onBuildClaim'>>;
   /** the AI's suggested next prompt per live session (#1635): the composer's
    *  ghost text */
   streamSuggestions?: StreamSuggestions;
@@ -1430,19 +1431,29 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // `git worktree add`, or a `start_session` that built one. Kept by CARD, so
   // a session that stopped is still the one that made it; the project card
   // matches them to its worktrees and names the maker on an empty box.
+  const pushClaims = (cardId: string, claims: WorktreeClaim[]): void => {
+    const change: WorktreeClaimsChange = { cardId, claims };
+    send('sessions:worktreeClaims', change);
+  };
   manager.onEngineEvent((liveId, ev) => {
     if (ev.type !== 'worktree-made') return;
     const cardId = cardOfLive.get(liveId);
     if (!cardId) return;
-    const claims = worktreeClaims.add(cardId, {
-      ...(ev.path !== undefined ? { path: ev.path } : {}),
-      ...(ev.branch !== undefined ? { branch: ev.branch } : {}),
-      // what a relative path in the command is read against: where it ran
-      ...(ev.path !== undefined ? { cwd: liveWorkFolder(liveId) } : {}),
-    });
-    log.info('a session made a worktree', { cardId, by: ev.branch !== undefined ? 'start_session' : 'git' });
-    const change: WorktreeClaimsChange = { cardId, claims };
-    send('sessions:worktreeClaims', change);
+    // what a relative path in the command is read against: where it ran
+    const claims = worktreeClaims.add(cardId, { path: ev.path, cwd: liveWorkFolder(liveId) });
+    log.info('a session made a worktree', { cardId, by: 'git' });
+    pushClaims(cardId, claims);
+  });
+  // ...and a `start_session` build, from main's own start path (issue 1901):
+  // claimed when it is answered "building", taken back if it made nothing
+  deps.startedSessions?.onBuildClaim?.((b) => {
+    if (b.made) {
+      log.info('a session made a worktree', { cardId: b.cardId, by: 'start_session' });
+      pushClaims(b.cardId, worktreeClaims.add(b.cardId, { branch: b.branch }));
+      return;
+    }
+    const claims = worktreeClaims.dropBranch(b.cardId, b.branch);
+    if (claims) pushClaims(b.cardId, claims);
   });
   manager.onSessionExit((e) => deps.startedSessions?.ended(e.sessionId));
   // The AI's suggested next prompt (#1635), keyed by LIVE id like the mode:
@@ -1528,22 +1539,28 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // after the exit must not start a fresh count from zero and push a smaller
   // number over the real one (found in review). Ids are never reused.
   const usageEnded = new Set<string>();
-  manager.onEngineEvent((sessionId, ev) => {
-    if (ev.type !== 'usage' || usageEnded.has(sessionId)) return;
-    const caps = capsOfLive(sessionId);
-    if (caps?.transcripts) return;
-    const totals = eventUsage.absorb(sessionId, ev);
+  /** One event-counted session's totals as a `sessions:usage` report, priced. */
+  const eventReport = (
+    sessionId: string,
+    caps: ProviderCapabilities | undefined,
+    totals: EventUsage
+  ): UsageReport => {
     const estimateUsd = priceUsage(caps, totals.usage, totals.model, (msg, meta) =>
       log.warn(msg, { sessionId, ...meta })
     );
-    const report: UsageReport = {
+    return {
       sessionId,
       usage: totals.usage,
       ...(totals.model ? { model: totals.model } : {}),
       ...(estimateUsd !== undefined ? { estimateUsd } : {}),
       ...(totals.limits ? { limits: totals.limits } : {}),
     };
-    send('sessions:usage', report);
+  };
+  manager.onEngineEvent((sessionId, ev) => {
+    if (ev.type !== 'usage' || usageEnded.has(sessionId)) return;
+    const caps = capsOfLive(sessionId);
+    if (caps?.transcripts) return;
+    send('sessions:usage', eventReport(sessionId, caps, eventUsage.absorb(sessionId, ev)));
   });
   manager.onSessionExit((e) => {
     usageEnded.add(e.sessionId);
@@ -1605,6 +1622,45 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     }
     deps.persist.upsert(next);
     if (label !== null) publishLabel(cardId, label);
+  });
+
+  // Every live session's usage as it stands (#1897): the pull a window makes
+  // when it LOADS. Both paths above only PUSH, and only when something new is
+  // counted, so a reloaded window had an empty total until each session spent
+  // again (measured: the bar showed nothing for 8 s after a reload, with the
+  // session idle). The same report each push would carry, by the same rule —
+  // one path per provider: the event ledger for an AI that reports usage per
+  // turn, else the transcript snapshot. Plan-limit windows ride on the event
+  // reports, so they come back with them. A session that exited is left out,
+  // as the window drops it from the total on the exit.
+  //
+  // `cliCost` beside the report, as the transcript push carries it: the CLI's
+  // own figure, which the total prefers to our estimate (#787).
+  broker.handle('sessions:usageAll', (): Array<UsageReport & { cliCost?: CliCost }> => {
+    const out: Array<UsageReport & { cliCost?: CliCost }> = [];
+    for (const rec of manager.list()) {
+      const sessionId = rec.id;
+      if (usageEnded.has(sessionId)) continue;
+      const caps = capsOfLive(sessionId);
+      const totals = caps?.transcripts ? undefined : eventUsage.current(sessionId);
+      if (totals) {
+        out.push(eventReport(sessionId, caps, totals));
+        continue;
+      }
+      const snap = transcripts.snapshot(sessionId);
+      // A watched session that has counted nothing yet has nothing to say:
+      // its snapshot is all zeroes until the first usage line
+      if (!snap?.usage || (isZeroUsage(snap.usage) && !snap.cliCost)) continue;
+      const estimateUsd = priceOfLive(sessionId, snap.usage, snap.model);
+      out.push({
+        sessionId,
+        usage: snap.usage,
+        ...(snap.model ? { model: snap.model } : {}),
+        ...(snap.cliCost ? { cliCost: snap.cliCost } : {}),
+        ...(estimateUsd !== undefined ? { estimateUsd } : {}),
+      });
+    }
+    return out;
   });
 
   broker.handle('events:list', () => deps.feed.list());
