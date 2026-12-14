@@ -381,8 +381,9 @@ export class SessionManager {
 
   /**
    * How full this session's context window is, by the engine's own count
-   * (#715). ONLY THE NUMBERS LEAVE the provider; an answer with no usable fill
-   * is `refused`, not a success carrying zero.
+   * (#715). Only the numbers and a trimmed instruction-file list (#1739) leave
+   * the provider; an answer with no usable fill is `refused`, not a success
+   * carrying zero.
    */
   async contextUsage(id: string): Promise<ControlVerdict> {
     return this.ask(id, 'contextUsage', (c) => c.contextUsage?.get());

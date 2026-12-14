@@ -21,14 +21,30 @@
 // HOST, DON'T REIMPLEMENT: the percentage shown is the CLI's own. Nothing here
 // counts tokens or knows a model's window size.
 //
-// ONLY THE NUMBERS CROSS IPC. The full answer carries file paths from the
-// user's machine and is fifty times the size; `readContextUsage` picks the
-// four fields and drops the rest in main.
+// THE NUMBERS AND THE INSTRUCTION-FILE LIST CROSS IPC, NOTHING ELSE (#1739).
+// The full answer is fifty times the size; `readContextUsage` picks the four
+// numbers and a trimmed copy of `memoryFiles` and drops the rest (tools,
+// agents, skills, the grid) in main. Until #1739 the file list stayed in main
+// too; Dan decided (2026-12-14) "the context meter lists the instruction files
+// the session loaded; a click opens one".
+//
+// `memoryFiles`, READ OFF THE PATH BINARY (2.1.337, 2026-12-14, no turn run):
+// the answer's zod schema is `memoryFiles: array({ path: string, type: string,
+// tokens: int })`. The `type` words the CLI writes are `User`, `Project`,
+// `Local`, `Managed` and `AutoMem`; the schema says only "string". The CLI
+// sends an EMPTY list on purpose in some modes. The paths are untrusted
+// display data: bounded here, and the renderer prints them as text.
 //
 // CLAUDE'S HALF (E40 item 04, #1287): the verb and the reader of its answer.
 // The neutral shape the renderer draws, `ContextUsage`, stays in
 // `shared/context-usage.ts`; reaching this is `SessionControls.contextUsage`.
-import type { ContextUsage } from '../../shared/context-usage';
+import {
+  MAX_INSTRUCTION_FILES,
+  MAX_INSTRUCTION_PATH,
+  MAX_INSTRUCTION_TYPE,
+  type ContextUsage,
+  type InstructionFile,
+} from '../../shared/context-usage';
 import { controlRequest, StreamControlRequest } from './claude-protocol';
 
 /** `get_context_usage` — what is in the session's context window. */
@@ -57,10 +73,56 @@ export function readContextUsage(response: Record<string, unknown>): ContextUsag
   }
   if (percentage === null) return null;
   const threshold = count(response.autoCompactThreshold);
-  return {
+  const usage: ContextUsage = {
     percentage: Math.max(0, Math.min(100, Math.round(percentage))),
     totalTokens,
     maxTokens,
     autoCompactAt: response.isAutoCompactEnabled === true && threshold ? threshold : null,
   };
+  const files = readInstructionFiles(response.memoryFiles);
+  if (files) {
+    usage.instructionFiles = files.files;
+    if (files.more > 0) usage.instructionFilesMore = files.more;
+  }
+  return usage;
+}
+
+/** a C0 or C1 control character anywhere in it: no real path carries one */
+function hasControl(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) return true;
+  }
+  return false;
+}
+
+/**
+ * The CLI's `memoryFiles`, trimmed to what the meter shows, or `null` when
+ * there is no list to show (missing, not an array, empty, or no row usable).
+ *
+ * FAIL OPEN, ROW BY ROW: a row with no usable path is dropped and the rest
+ * still show; an odd `type` or `tokens` is blanked, not fatal. Only the first
+ * `MAX_INSTRUCTION_FILES` usable rows cross; the rest are counted in `more`.
+ */
+export function readInstructionFiles(raw: unknown): { files: InstructionFile[]; more: number } | null {
+  if (!Array.isArray(raw)) return null;
+  const files: InstructionFile[] = [];
+  let more = 0;
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') continue;
+    const { path, type, tokens } = row as Record<string, unknown>;
+    if (typeof path !== 'string' || path.length === 0 || path.length > MAX_INSTRUCTION_PATH) continue;
+    if (hasControl(path)) continue;
+    if (files.length >= MAX_INSTRUCTION_FILES) {
+      more++;
+      continue;
+    }
+    files.push({
+      path,
+      type:
+        typeof type === 'string' && type.length <= MAX_INSTRUCTION_TYPE && !hasControl(type) ? type : '',
+      tokens: typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? Math.round(tokens) : null,
+    });
+  }
+  return files.length > 0 ? { files, more } : null;
 }

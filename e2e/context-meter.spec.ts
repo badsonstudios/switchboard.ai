@@ -6,8 +6,9 @@
 // `!context <n>`. What only the real app can show: the meter is at the
 // right-hand end of the composer's row with no turn taken, it moves when a turn
 // ends, the three states are drawn in the right inks (and none of them is
-// yellow), the choice of form in Settings changes what is drawn, and nothing
-// but the four numbers crosses to the window.
+// yellow), the choice of form in Settings changes what is drawn, nothing but
+// the four numbers and the instruction-file list crosses to the window, and a
+// click on the meter lists those files and opens one in the viewer (#1739).
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
 import {
@@ -17,6 +18,7 @@ import {
   tempProjectFolder,
   expectSaved,
   uiValue,
+  onTestDisplay,
 } from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
@@ -171,7 +173,7 @@ test.describe('the context meter (#715)', () => {
     await expect(bar(w)).toBeVisible();
   });
 
-  test('only the numbers cross to the window: no path from the CLI’s answer', async () => {
+  test('only the numbers and the instruction-file list cross to the window (#1739)', async () => {
     const folder = tempProjectFolder();
     a = await launchApp({ seedFolder: folder, env: DIRECT });
     const w = a.window;
@@ -180,9 +182,65 @@ test.describe('the context meter (#715)', () => {
       const live = (await window.switchboard.sessions.list()) as Array<{ id: string }>;
       return window.switchboard.sessions.contextUsage(live[0].id);
     });
+    // the stand-in's answer also carries a grid, a model and the rest: none of it crosses
     expect(answer).toEqual({
       ok: true,
-      response: { percentage: 4, totalTokens: 8000, maxTokens: 200000, autoCompactAt: 167000 },
+      response: {
+        percentage: 4,
+        totalTokens: 8000,
+        maxTokens: 200000,
+        autoCompactAt: 167000,
+        instructionFiles: [{ path: '/fake/home/.claude/CLAUDE.md', type: 'User', tokens: 1 }],
+      },
     });
+  });
+
+  test('a click on the meter lists the files the session loaded, inside a CI-sized window, and opens one (#1739)', async () => {
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder, env: DIRECT });
+    const w = a.window;
+    await expect(meter(w)).toBeVisible({ timeout: 25_000 });
+    // THE CI WINDOW: Windows CI opens at about 1008 wide, Linux CI is the
+    // shortest. Ask for that, then READ what was given and assert against it.
+    const box = onTestDisplay(a, { x: 20, y: 20, width: 1008, height: 700 });
+    await a.app.evaluate(({ BrowserWindow }, b) => BrowserWindow.getAllWindows()[0]?.setBounds(b), box);
+    await expect.poll(() => w.evaluate(() => window.innerWidth), { timeout: 10_000 }).toBeLessThanOrEqual(1024);
+    const view = await w.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+
+    await expect(meter(w)).toHaveAttribute('title', /Instruction files loaded: 1\. Click to see them\./);
+    await expect(meter(w)).toHaveAttribute('aria-expanded', 'false');
+    await meter(w).click();
+    const pop = w.getByTestId('context-files');
+    await expect(pop).toBeVisible();
+    const row = pop.getByTestId('context-file');
+    await expect(row).toHaveCount(1);
+    await expect(row.getByTestId('context-file-scope')).toHaveText('User');
+    await expect(row.getByTestId('context-file-name')).toHaveText('CLAUDE.md');
+    await expect(row.getByTestId('context-file-path')).toHaveText('/fake/home/.claude/CLAUDE.md');
+    await expect(row.getByTestId('context-file-tokens')).toHaveText('about 1 tokens');
+
+    // the whole popover is on screen at the size the window actually got
+    const r = (await pop.boundingBox())!;
+    expect(r.x, `left edge, window ${view.width}x${view.height}`).toBeGreaterThanOrEqual(0);
+    expect(r.y, `top edge, window ${view.width}x${view.height}`).toBeGreaterThanOrEqual(0);
+    expect(r.x + r.width, `right edge, window ${view.width}x${view.height}`).toBeLessThanOrEqual(view.width);
+    expect(r.y + r.height, `bottom edge, window ${view.width}x${view.height}`).toBeLessThanOrEqual(view.height);
+
+    // Escape closes it, and the meter is still the meter
+    await w.keyboard.press('Escape');
+    await expect(pop).toBeHidden();
+    await expect(meter(w)).toHaveText('context 4%');
+
+    // a click on the row opens THAT path in a document viewer. (The stand-in's
+    // path is not on disk, so the viewer says so; what is under test is that
+    // the click reaches the viewer with the CLI's own path.)
+    await meter(w).click();
+    await pop.getByTestId('context-file').click();
+    await expect(pop).toBeHidden();
+    await expect(w.locator('[data-testid="doc-name"]', { hasText: 'CLAUDE.md' })).toBeVisible({ timeout: 15_000 });
+    await expect(w.locator('[data-testid="doc-name"]', { hasText: 'CLAUDE.md' })).toHaveAttribute(
+      'title',
+      /fake[\\/]home[\\/]\.claude[\\/]CLAUDE\.md$/
+    );
   });
 });

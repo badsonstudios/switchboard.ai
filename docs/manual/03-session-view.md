@@ -1447,6 +1447,34 @@ You can show it as **a number**, **a bar**, or **both**: see
 [Settings › Context meter](10-settings.md#context-meter). With the bar on its
 own, the number appears beside it once the context reaches 60%.
 
+### Which instruction files the session loaded
+
+Claude Code reads instruction files when a session starts: your own
+`CLAUDE.md`, the project's `CLAUDE.md` (and `CLAUDE.local.md`), any file those
+pull in, and its auto-memory. They shape everything Claude does, and they take
+up part of the context too.
+
+- **Hover over the meter** and the tooltip ends with how many instruction
+  files the session loaded.
+- **Click the meter** (or Tab to it and press Enter) for the list. Each row
+  shows where the file comes from (**User** is yours and applies to every
+  project, **Project** belongs to this project, **Local** is your private
+  file for this project, **Memory** is auto-memory, **Managed** is set by an
+  organisation), the file's name and full path, and roughly how many tokens it
+  takes.
+- **Click a row** to open that file in the [document viewer](15-document-viewer.md),
+  even when it lives outside the project folder (your own `CLAUDE.md` does).
+  The app lets the viewer open exactly the files Claude Code listed, one file
+  at a time, and nothing else next to them.
+- **Esc**, or a click anywhere else, closes the list.
+
+The list is Claude Code's own answer, so a file that is **not** on it is a file
+this session did not load. That is often the answer to "why isn't Claude
+following my rule?". If Claude Code gives no list, the meter just shows the
+percentage and clicking it does nothing.
+
+TODO: screenshot of the open list.
+
 There is no meter on a session that has stopped, and none for a moment while
 a session is starting. If Claude Code does not answer, the app shows nothing
 rather than a guess.

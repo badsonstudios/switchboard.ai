@@ -164,6 +164,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   then **Side by side** / **Inline**. The title, the totals, **⊟ / ⊞** and the
   pop-out button stay on the toolbar.
 
+### Added
+
+- **The context meter lists the instruction files the session loaded.** Hover
+  over the meter under the prompt box and the tooltip says how many
+  instruction files Claude Code loaded for this session (your own and the
+  project's `CLAUDE.md`, the files they pull in, auto-memory). Click the meter
+  for the list. Each row shows where the file comes from (User, Project,
+  Local, Memory), its path, and roughly how many tokens it takes. Click a row
+  to open that file in the document viewer, even when it is outside the
+  project folder. The list is Claude Code's own, so a file missing from it is
+  a file the session did not load. If Claude Code gives no list, nothing
+  changes.
+
 ## 0.8.156 — 2026-12-14
 
 ### Added

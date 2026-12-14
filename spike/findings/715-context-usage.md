@@ -75,6 +75,12 @@ when it can be asked.
 
 ## What the app does with it
 
+> **Changed by #1739 (2026-12-14):** a trimmed `memoryFiles` list (path, type,
+> tokens; bounded) now crosses as well, so the meter can list the instruction
+> files and open one. Finding 8 above was the rule until then. The schema was
+> re-read off the PATH binary (2.1.337): `memoryFiles: array({ path, type,
+> tokens })`, with `type` in `User`, `Project`, `Local`, `Managed`, `AutoMem`.
+
 - `SessionManager.contextUsage()` sends the verb and returns
   `{percentage, totalTokens, maxTokens, autoCompactAt}`; `autoCompactAt` is the
   threshold when auto-compact is on, else `null`.

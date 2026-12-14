@@ -146,7 +146,16 @@ export interface ReadScopeDeps {
    * tests, which resolves the POSIX way, runs the same rule on a Windows box.
    */
   physicalDotDot?: boolean;
+  /**
+   * Is this RESOLVED path a regular file? Asked only by `addReported` (#1739),
+   * which grants single files and never a folder. Injectable for the tests'
+   * in-memory filesystem; defaults to `statSync(p).isFile()`.
+   */
+  isFile?: (p: string) => boolean;
 }
+
+/** at most this many reported instruction files are granted in one run (#1739) */
+export const MAX_REPORTED_FILES = 500;
 
 /**
  * The longest path `resolve` will look at, in characters (#1028).
@@ -272,6 +281,9 @@ export class ReadScope {
   private readonly picked = new Set<string>();
   /** folders the APP ships and granted itself — see `addBundled` */
   private readonly bundled = new Set<string>();
+  /** single files a session's CLI reported loading (#1739) — see `addReported` */
+  private readonly reported = new Set<string>();
+  private readonly isFile: (p: string) => boolean;
   private readonly realpath: (p: string) => string;
   private readonly lstat: (p: string) => { isSymbolicLink(): boolean };
   private readonly readlink: (p: string) => string;
@@ -279,6 +291,7 @@ export class ReadScope {
 
   constructor(private readonly deps: ReadScopeDeps) {
     this.realpath = deps.realpath ?? ((p: string) => fs.realpathSync.native(p));
+    this.isFile = deps.isFile ?? ((p: string) => fs.statSync(p).isFile());
     this.lstat = deps.lstat ?? ((p: string) => fs.lstatSync(p));
     this.readlink = deps.readlink ?? ((p: string) => fs.readlinkSync(p));
     this.physicalDotDot = deps.physicalDotDot ?? process.platform !== 'win32';
@@ -336,6 +349,44 @@ export class ReadScope {
   }
 
   /**
+   * Add the instruction files a session's OWN CLI said it loaded (#1739):
+   * the user and project `CLAUDE.md`, what they import, auto-memory.
+   *
+   * Why this widening is not the one the "picked file" note declines: Dan's
+   * decision (2026-12-14) is "the context meter lists the instruction files
+   * the session loaded; a click opens one", and the user's `CLAUDE.md` and
+   * auto-memory live under `~/.claude`, outside every session folder. Each is
+   * a file the CLI has ALREADY read and put in the agent's context, so showing
+   * it to the user is not a new way out.
+   *
+   * THE RENDERER CANNOT NAME A PATH HERE. The only caller is main's
+   * `sessions:contextUsage` handler, with the list out of the CLI's own answer.
+   * Each grant is ONE REGULAR FILE, stored resolved, exactly as a pick is:
+   * never its folder, so a relative link out of a granted `CLAUDE.md` is still
+   * refused. A path that does not resolve, or resolves to anything but a file,
+   * is not granted. Bounded: at most `MAX_REPORTED_FILES` grants for the run.
+   * A SEPARATE SET, so `pickedPaths()` stays a true statement about the user.
+   */
+  addReported(targets: readonly string[]): void {
+    if (!Array.isArray(targets)) return;
+    for (const target of targets) {
+      if (this.reported.size >= MAX_REPORTED_FILES) return;
+      if (typeof target !== 'string' || target.length === 0) continue;
+      const real = this.tryRealpath(path.resolve(target));
+      if (!real || this.reported.has(real)) continue;
+      let isFile = false;
+      try {
+        isFile = this.isFile(real);
+      } catch {
+        isFile = false;
+      }
+      if (!isFile) continue;
+      this.reported.add(real);
+      this.deps.log.info('fs read scope includes an instruction file the session loaded', { path: real });
+    }
+  }
+
+  /**
    * Every root, RESOLVED — realpath'd session folders plus the picked and
    * bundled sets, which are stored resolved already.
    *
@@ -359,7 +410,7 @@ export class ReadScope {
       const real = this.tryRealpath(resolved);
       if (real) out.push(real);
     }
-    out.push(...this.picked, ...this.bundled);
+    out.push(...this.picked, ...this.bundled, ...this.reported);
     return out;
   }
 

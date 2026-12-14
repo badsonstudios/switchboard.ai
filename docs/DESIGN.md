@@ -2802,9 +2802,25 @@ and knows no model's window size. Rules:
   Stream sessions only; an ended session has no meter.
 - **Nothing rather than a guess.** No answer, or an answer with no usable
   figure, draws no meter. Never 0%.
-- **Only four numbers cross IPC** (`percentage`, `totalTokens`, `maxTokens`,
-  the auto-compact threshold). The CLI's answer lists memory files by path;
-  that stays in main.
+- **Four numbers and the instruction-file list cross IPC, nothing else**
+  (`percentage`, `totalTokens`, `maxTokens`, the auto-compact threshold, and
+  since #1739 a trimmed copy of the answer's `memoryFiles`). Until #1739 the
+  file list stayed in main; the owner's decision (2026-12-14) was "the
+  context meter lists the instruction files the session loaded; a click opens
+  one". Each row is `{path, type, tokens}` only, at most 50 rows (the rest are
+  counted), a path at most 4,096 characters with no control characters. The
+  rest of the answer (tools, agents, skills, the grid) still stays in main.
+  No list, or an empty one, means no list is shown and the meter is not
+  clickable. Clicking the meter opens a popover of the rows, and clicking a
+  row opens the file in the §5.30 viewer.
+- **The viewer may read exactly the files the CLI listed (#1739).** The user's
+  `CLAUDE.md` and auto-memory sit outside every session folder, so §5.30's
+  scope would refuse them. Main's `sessions:contextUsage` handler adds each
+  listed path to the read scope as a one-FILE grant: resolved, regular files
+  only, never the folder, at most 500 for the run. The grant comes from the
+  CLI's own answer, and the renderer cannot name a path to it. These are
+  files the CLI has already put in the agent's context. **Owner may
+  overrule.**
 - **Three states, none of them yellow.** The ticket asked for yellow from
   about 60%. §5.32's later rule (#1165) reserves yellow and orange for "a
   session needs you", and a full window is not that. So: plain ink below 60,
