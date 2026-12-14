@@ -83,3 +83,38 @@ describe('slashHintsFor (#1328)', () => {
     expect(warn).toHaveBeenCalledWith('skill layout check threw', { error: expect.stringContaining('disk gone') as unknown });
   });
 });
+
+describe('slashHintsFor: MCP server skills not listed yet (issue 1662)', () => {
+  const LOOSE: MisplacedSkills = { scope: 'user', shownDir: '~/.claude/skills', files: ['b.md'] };
+  const scan = async (): Promise<SlashCommand[]> => [];
+  const LATER = { kind: 'mcp-skills-later' };
+
+  it('says so while the list is still ours, for an AI whose servers can serve skills', async () => {
+    const files = { scan, mcpSkillsInLiveList: true };
+    expect(await slashHintsFor({ capabilities: { commandFiles: files } }, '/p', vi.fn(), { liveList: false })).toEqual([
+      LATER,
+    ]);
+    // once the AI's own list is on screen, there is nothing to say
+    expect(await slashHintsFor({ capabilities: { commandFiles: files } }, '/p', vi.fn(), { liveList: true })).toEqual([]);
+    // and a caller that does not say is taken to be showing the live list
+    expect(await slashHintsFor({ capabilities: { commandFiles: files } }, '/p', vi.fn())).toEqual([]);
+  });
+
+  it('an AI that does not declare it never gets the line', async () => {
+    expect(await slashHintsFor({ capabilities: { commandFiles: { scan } } }, '/p', vi.fn(), { liveList: false })).toEqual(
+      []
+    );
+  });
+
+  it('comes after the misplaced-file lines, and survives a check that throws', async () => {
+    const ok = { scan, mcpSkillsInLiveList: true, misplaced: async () => [LOOSE] };
+    expect(await slashHintsFor({ capabilities: { commandFiles: ok } }, '/p', vi.fn(), { liveList: false })).toEqual([
+      LOOSE,
+      LATER,
+    ]);
+    const broken = { scan, mcpSkillsInLiveList: true, misplaced: () => Promise.reject(new Error('x')) };
+    expect(await slashHintsFor({ capabilities: { commandFiles: broken } }, '/p', vi.fn(), { liveList: false })).toEqual([
+      LATER,
+    ]);
+  });
+});

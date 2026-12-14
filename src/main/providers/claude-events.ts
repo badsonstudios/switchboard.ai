@@ -43,7 +43,7 @@ import { asDisplayString } from '../../shared/display-string';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { workerFrames } from './claude-workers';
 import { worktreeMakes } from './claude-worktree-made';
-import type { CliCommand } from '../../shared/slash-commands';
+import type { CliCommand, CommandOrigins } from '../../shared/slash-commands';
 import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/background-tasks';
 import { autonomyFromPermissionMode } from './claude-modes';
 import { readPromptSuggestion } from './claude-prompt-suggestions';
@@ -51,6 +51,7 @@ import { WORK_SECRET_REQUEST, workSecretRequestId } from './claude-remote-contro
 import type { EventCapability } from '../extensibility/contributions';
 import type {
   ChunkKind,
+  CommandsEvent,
   EngineEvent,
   EngineTranslator,
   TranslatorHooks,
@@ -402,7 +403,11 @@ export function translateClaudeFrame(
         const id = typeof m.session_id === 'string' ? m.session_id : '';
         if (id) out.push({ type: 'conversation', id });
         const commands = commandsEvent(m.slash_commands);
-        if (commands) out.push(commands);
+        // Whose commands these can be (issue 1662): `init` is the only frame
+        // that names the session's MCP servers and plugins, and neither command
+        // list says which command is whose.
+        const origins = commands ? originsOf(m) : undefined;
+        if (commands) out.push(origins ? { ...commands, origins } : commands);
         else skipped?.('stream command list ignored: not an array', { subtype: 'init', got: kind(m.slash_commands) });
         if (typeof m.model === 'string' && m.model.trim()) out.push({ type: 'model', id: m.model });
         else skipped?.('stream init model ignored', { got: kind(m.model) });
@@ -624,10 +629,32 @@ function permissionRequest(m: Record<string, unknown>, req: Record<string, unkno
  * in `system:init`, `{name, description, argumentHint}` in `commands_changed`.
  * An unreadable entry is dropped and counted rather than failing the list.
  */
-function commandsEvent(list: unknown): EngineEvent | null {
+function commandsEvent(list: unknown): CommandsEvent | null {
   if (!Array.isArray(list)) return null;
   const commands = list.map(parseCommand).filter((c): c is CliCommand => c !== null);
   return { type: 'commands', commands, dropped: list.length - commands.length };
+}
+
+/**
+ * The session's MCP server and plugin names off `system:init` (issue 1662),
+ * or `undefined` when it carries no server list at all (an older CLI: the
+ * store keeps what it had).
+ *
+ * READ OFF THE PATH CLI 2.1.337's init schema: `mcp_servers` is a required
+ * array of `{name, status, source?}` and `plugins` an array of
+ * `{name, path, source?, version?}`. Every server counts whatever its status:
+ * one still connecting at `init` serves its skills later, through
+ * `commands_changed`, and the next turn's `init` says so again anyway.
+ */
+function originsOf(m: Record<string, unknown>): CommandOrigins | undefined {
+  if (!Array.isArray(m.mcp_servers)) return undefined;
+  const names = (list: unknown): string[] =>
+    Array.isArray(list)
+      ? list
+          .map((e) => (e && typeof e === 'object' ? (e as Record<string, unknown>).name : undefined))
+          .filter((n): n is string => typeof n === 'string' && n.trim() !== '')
+      : [];
+  return { mcpServers: names(m.mcp_servers), plugins: names(m.plugins) };
 }
 
 function parseCommand(entry: unknown): CliCommand | null {

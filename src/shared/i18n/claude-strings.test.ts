@@ -53,6 +53,10 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'contextMeter.hoverCompacts': "auto-compact threshold comes from Claude's context report only",
   // Skills: Claude's `commandFiles` capability and its `.claude/skills` layout.
   'feedView.completion.misplacedSkills': "Claude Code's skills folder layout",
+  // Issue 1662: shown only for an AI whose `commandFiles` declares
+  // `mcpSkillsInLiveList`, which only Claude's does; it is about Claude Code's
+  // own advertised list
+  'feedView.completion.mcpSkillsLater': "only Claude's commandFiles declares MCP server skills",
   // Cost: the `cli` source is Claude's own transcript figure.
   'usage.costTitleCli': "the `cli` cost source is Claude Code's transcript figure",
   'usage.costTitleCliFloor': "the `cli` cost source is Claude Code's transcript figure",

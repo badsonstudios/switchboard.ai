@@ -140,6 +140,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.156 — unreleased
 
+### Added
+
+- **The slash list says which MCP server a skill comes from.** Claude Code
+  can now offer skills from your MCP servers, listed as `server:skill`. In
+  the **`/`** list each of those rows now carries a small tag with that
+  server's name, where other rows say **CLI**, **project** or **skill**, and
+  typing the server's name narrows the list to its skills. A row Switchboard
+  can't place for certain (for example a plugin command with the same shape)
+  keeps its usual tag. Before your first message in a session the list is
+  the one Switchboard builds itself, which can't include these skills; a
+  line under the list now says they appear after your first message.
+
 ### Changed
 
 - **An orchestrator can start as many sessions as it needs; the setting is now

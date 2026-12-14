@@ -33,7 +33,7 @@
 // MAIN-ONLY. Nothing here crosses IPC: `message.derive` is a function, and the
 // Feed's blocks, not these, are what the renderer receives.
 import type { BlockIntent, DerivationCaps, DerivationContext } from '../feed/blocks';
-import type { CliCommand } from '../../shared/slash-commands';
+import type { CliCommand, CommandOrigins } from '../../shared/slash-commands';
 import type { AutonomyMode } from '../../shared/sessions';
 import type { BackgroundTask } from '../../shared/background-tasks';
 import type { PlanLimitWindow } from '../../shared/usage-report';
@@ -315,6 +315,13 @@ export interface CommandsEvent {
   type: 'commands';
   commands: CliCommand[];
   dropped: number;
+  /**
+   * Whose commands these can be (issue 1662): the session's MCP servers and
+   * plugins, when the frame said. Absent means "this frame does not say", and
+   * the store keeps what it had: Claude's `commands_changed` carries no such
+   * list, only its `init` does.
+   */
+  origins?: CommandOrigins;
 }
 
 /** The model the engine says this session is running. Never empty. */

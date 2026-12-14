@@ -336,6 +336,36 @@ describe('control frames — what the CLI announces (#1287)', () => {
     expect(translateClaudeFrame({ type: 'system', subtype: 'init', model: '  ' })).toEqual([]);
   });
 
+  // issue 1662: shape read off the PATH CLI 2.1.337's init schema
+  it("system:init's MCP servers and plugins ride on its command list, whatever their status", () => {
+    const [ev] = translateClaudeFrame({
+      type: 'system',
+      subtype: 'init',
+      slash_commands: ['DeepWiki:ask'],
+      mcp_servers: [
+        { name: 'DeepWiki', status: 'connected' },
+        { name: 'claude.ai Gmail', status: 'pending', source: 'claudeai' },
+        { name: '' },
+        'not-an-object',
+      ],
+      plugins: [{ name: 'code-review', path: '/p' }, { path: '/no-name' }],
+    })!;
+    expect(ev).toEqual({
+      type: 'commands',
+      commands: [{ name: 'DeepWiki:ask' }],
+      dropped: 0,
+      origins: { mcpServers: ['DeepWiki', 'claude.ai Gmail'], plugins: ['code-review'] },
+    });
+    // no server list at all (an older CLI): no origins, so the store keeps what it had
+    expect(translateClaudeFrame({ type: 'system', subtype: 'init', slash_commands: [] })).toEqual([
+      { type: 'commands', commands: [], dropped: 0 },
+    ]);
+    // a server list with no plugin list is still a server list
+    expect(translateClaudeFrame({ type: 'system', subtype: 'init', slash_commands: [], mcp_servers: [] })).toEqual([
+      { type: 'commands', commands: [], dropped: 0, origins: { mcpServers: [], plugins: [] } },
+    ]);
+  });
+
   // issue 1920: the CLI's own word, passed on; the renderer decides what it means
   it('system:init says which credential bills — any non-empty word, unknown ones included', () => {
     const init = (apiKeySource: unknown) =>

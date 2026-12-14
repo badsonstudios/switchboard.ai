@@ -29,7 +29,7 @@ import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChan
 import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
 import type { KeepAwakeState } from '../shared/keep-awake';
-import type { MisplacedSkills, SlashCommand } from '../shared/slash-commands';
+import type { SlashCommand, SlashHint } from '../shared/slash-commands';
 import type { MentionPrompt } from '../shared/mention-prompt';
 import type { ContextOffer } from '../shared/context-drop';
 import type {
@@ -488,8 +488,9 @@ const api = {
     /** composer autocomplete data (E10-07): builtins + project/user commands */
     slashCommands: (liveId: string): Promise<SlashCommand[]> =>
       ipcRenderer.invoke('sessions:slashCommands', liveId),
-    /** why some skills are not in that list (#1328): loose files the AI ignores */
-    slashHints: (liveId: string): Promise<MisplacedSkills[]> =>
+    /** why some skills are not in that list: loose files the AI ignores (#1328),
+     *  and MCP server skills not listed yet (issue 1662) */
+    slashHints: (liveId: string): Promise<SlashHint[]> =>
       ipcRenderer.invoke('sessions:slashHints', liveId),
     /** the composer's `@` popup list (P2-E11-07) — the bus's own `summariesFrom` */
     summaries: (): Promise<SessionSummary[]> => ipcRenderer.invoke('sessions:summaries'),

@@ -190,6 +190,24 @@ describe('commands_changed (P2-E18-09)', () => {
   });
 });
 
+// issue 1662: an MCP server's skill, as the PATH CLI 2.1.337 names one
+describe('!mcp-skills (issue 1662)', () => {
+  it("off by default; on, the NEXT turn's init names the server, its skill and a plugin", () => {
+    proto.handle(userMsg('hello'));
+    const first = out.find((m) => m.subtype === 'init') as Record<string, unknown>;
+    expect(first.mcp_servers).toEqual([]);
+    expect(first.slash_commands).not.toContain('fake_docs:lookup');
+
+    proto.handle(userMsg('!mcp-skills'));
+    out.length = 0;
+    proto.handle(userMsg('hello again'));
+    const init = out.find((m) => m.subtype === 'init') as Record<string, unknown>;
+    expect(init.mcp_servers).toEqual([{ name: 'fake docs', status: 'connected' }]);
+    expect(init.slash_commands).toEqual(expect.arrayContaining(['fake_docs:lookup', 'fake-plugin:tidy']));
+    expect(init.plugins).toEqual([{ name: 'fake-plugin', path: '/fake/plugins/fake-plugin' }]);
+  });
+});
+
 describe('the can_use_tool round trip (P2-E18-04)', () => {
   it('!perm raises a control_request and does NOT finish the turn', () => {
     proto.handle(userMsg('!perm .claude/scripts/coverage.sh'));

@@ -37,7 +37,8 @@ press.
 The list covers Claude Code's built-in commands *and* your own — project
 commands and skills from the folder this session is running in, plus your
 personal ones. Each row is tagged with where it came from: **CLI**,
-**project**, **user**, or **skill**.
+**project**, **user**, or **skill**. A skill that one of your MCP servers
+provides is tagged with **that server's name** instead (see below).
 
 The same keys work in the **`@`** list of other sessions — see
 [Talking to the session](03-session-view.md#talking-to-the-session).
@@ -74,6 +75,30 @@ can't see. Two things to expect:
 If Claude Code's commands change while a session is running — you install a
 plugin, say — the next time you open the list it's up to date. (A list that's
 already open on screen doesn't change under you.)
+
+### Skills from MCP servers
+
+Claude Code (version 2.1.332 and later) can offer skills that come from your
+MCP servers rather than from files on your computer. They appear in the list
+as `server:skill`, for example `/DeepWiki:ask`.
+
+- **Each one is tagged with the server's name**, at the right of its row,
+  where other rows say **CLI** or **skill**. Hover over the tag to read
+  "A skill from the MCP server …".
+- **Typing the server's name finds its skills.** `/deep` narrows the list to
+  the DeepWiki server's skills. For a server whose name has a space or a dot
+  in it, Claude Code writes those as `_` in the command (`claude.ai Gmail`
+  becomes `/claude_ai_Gmail:…`); typing the start of the name as you know it,
+  `/claude.ai`, finds them too.
+- **They show up only after your first message.** These skills aren't files
+  switchboard can find on disk, so the list switchboard builds for a new
+  session can't include them. Until Claude Code sends its own list, a line
+  under the commands says so: *Skills from your MCP servers are added to this
+  list after your first message, when Claude Code sends its own list.*
+- **A row switchboard can't place for certain keeps its usual tag.** A
+  plugin's commands look the same (`plugin:command`), so when a plugin and an
+  MCP server share a name, switchboard leaves the tag as **CLI** rather than
+  guess. The command works either way.
 
 ## When the list is empty, or a skill is missing
 

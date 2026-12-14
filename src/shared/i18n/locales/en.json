@@ -1914,7 +1914,8 @@
       "user-command": "user",
       "project-skill": "skill",
       "user-skill": "skill · user",
-      "app": "switchboard"
+      "app": "switchboard",
+      "mcp": "MCP"
     },
     "mentionExited": "exited",
     "completion": {
@@ -1924,7 +1925,9 @@
       "sessionListOpen": "Sessions you can mention, {count} available",
       "noMatch": "No commands match “/{token}”",
       "misplacedSkills": "Claude Code ignores loose .md files in {dir} ({count} here). A skill must be {dir}/<name>/SKILL.md.",
-      "misplacedSkillsFiles": "Not loaded: {files}"
+      "misplacedSkillsFiles": "Not loaded: {files}",
+      "mcpServerBadge": "A skill from the MCP server {server}",
+      "mcpSkillsLater": "Skills from your MCP servers are added to this list after your first message, when Claude Code sends its own list."
     },
     "mention": {
       "refused": "Not sent, and nothing has been cleared. {reasons}",
