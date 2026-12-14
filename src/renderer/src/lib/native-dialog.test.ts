@@ -119,7 +119,12 @@ describe('no bare window.confirm / alert / prompt in the renderer (#909)', () =>
       expect(BARE.test(ok), ok).toBe(false);
   });
 
-  it('only lib/native-dialog.ts calls them', () => {
+  // ⏱ 30 s, not the 5 s default (issue 1960): it reads and strips every
+  // renderer source file. Timed in seven full unit runs on the dev desktop beside
+  // other workers' suites (22 to 323 node processes, CPU at 99 to 100% for most
+  // of the heaviest runs), it took 0.8 to 2.2 s on the lighter runs and up to
+  // 5.1 s on the heaviest.
+  it('only lib/native-dialog.ts calls them', { timeout: 30_000 }, () => {
     const offenders = files
       .filter((f) => !f.endsWith(path.join('lib', 'native-dialog.ts')))
       .filter((f) => BARE.test(code(f)));

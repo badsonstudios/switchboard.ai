@@ -189,10 +189,16 @@ describe('WorktreeFinisher', { timeout: 120_000 }, () => {
   });
 
   describe("the project's own base (#1709)", () => {
+    // ⏱ 60 s, the top-level hook's budget, not vitest's 10 s hook default
+    // (issue 1960): a branch and a push, run after the top-level hook's eleven
+    // git processes. Timed on the dev desktop in seven full unit runs beside
+    // other workers' suites (22 to 323 node processes, CPU at 99 to 100% for
+    // most of the heaviest runs), it took over 10 s in 19 of 35 runs and 18.8 s
+    // at worst, which is the "Hook timed out in 10000ms" four workers saw.
     beforeEach(() => {
       git(repo, 'branch', 'develop');
       git(repo, 'push', '-q', 'origin', 'develop');
-    });
+    }, 60_000);
 
     it('a setting of develop means origin/develop: the numbers, Update and the PR target all follow it', async () => {
       records = [{ ...records[0], baseRef: 'develop' }];
