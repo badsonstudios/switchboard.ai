@@ -19,15 +19,16 @@ import type { FeedDerivation } from '../transcripts/watcher';
 import type { EngineEvent } from './engine-events';
 import { StreamSuggestions } from './stream-suggestions';
 import { StreamApiKey } from './stream-api-key';
+import { StreamFastMode } from './stream-fast-mode';
 import { ClaudeFedFeed } from '../feed/fixtures/claude-fed-feed';
 import { readClaudeTranscriptEntry } from '../providers/claude-transcript';
 import { Logger } from '../log/logger';
-import { MisplacedSkills, SlashCommand } from '../../shared/slash-commands';
+import { MisplacedSkills, SlashCommand, SlashHint } from '../../shared/slash-commands';
 import { readAiTitle } from '../providers/claude';
 import type { TransportKind } from '../../shared/transport';
 import { DEFAULT_TASK_LABEL_SIZE, type TaskLabelSize } from '../../shared/task-label-size';
 import type { ExpiredDispatch, PendingDispatch } from './dispatch-ipc';
-import { isSessionNotStarted } from '../../shared/sessions';
+import { isSessionNotStarted, type TurnStopped } from '../../shared/sessions';
 import { BUILT_IN_TEMPLATES, type RoleTemplate } from '../../shared/dispatch';
 import { REPEAT_HEAVY, REVISED, titlesOf } from '../transcripts/fixtures/ai-title';
 import {
@@ -137,6 +138,8 @@ function harness(
     known?: SlashCommand[];
     /** skills the provider will not load (#1328); absent = the dep is not wired */
     slashHints?: MisplacedSkills[];
+    /** the hint dep itself, to see what it was asked (issue 1662); wins over `slashHints` */
+    slashHintsDep?: (folder: string, providerId: string, o: { liveList: boolean }) => Promise<SlashHint[]>;
     /** the CLI's own list, off the stream (P2-E18-09) — the real class, so the
      *  test exercises the real wiring rather than a stand-in for it */
     streamCommands?: ClaudeFedCommands;
@@ -237,6 +240,8 @@ function harness(
     promptSuggestions?: SessionIpcDeps['promptSuggestions'];
     /** issue 1920: which credential each session says it bills */
     streamApiKey?: StreamApiKey;
+    /** issue 1793: whether fast mode serves each session */
+    streamFastMode?: StreamFastMode;
     /** issue 1847: "Remote Control for every session", the workspace's switch */
     remoteControlAuto?: SessionIpcDeps['remoteControlAuto'];
   } = {}
@@ -392,6 +397,8 @@ function harness(
    * subscription would otherwise be the one signal no test could send.
    */
   const statusListeners: Array<(c: { sessionId: string; to: string }) => void> = [];
+  /** the IPC layer's `manager.onTurnStopped` subscribers (issue 1706) */
+  const stopListeners: Array<(s: TurnStopped) => void> = [];
   /** every contained one-shot the label path asked for, in order (#758) */
   const oneShotCalls: Array<{ prompt: string; cwd: string; usage?: boolean }> = [];
   /** what the label path handed over to be counted (#1880), with its AI */
@@ -423,6 +430,9 @@ function harness(
       },
       onStatusChange: (l: (c: { sessionId: string; to: string }) => void) => {
         statusListeners.push(l);
+      },
+      onTurnStopped: (l: (s: TurnStopped) => void) => {
+        stopListeners.push(l);
       },
       /**
        * A prompt going out (#883's instant label reads the text here).
@@ -770,7 +780,7 @@ function harness(
     defaultProviderId: () => 'generic',
     repoRoot: async () => null,
     slashCommands: async () => opts.known ?? [],
-    slashHints: opts.slashHints ? async () => opts.slashHints ?? [] : undefined,
+    slashHints: opts.slashHintsDep ?? (opts.slashHints ? async () => opts.slashHints ?? [] : undefined),
     streamCommands: opts.streamCommands,
     streamPermissions: opts.streamPermissions,
     startedSessions: opts.startedSessions as never,
@@ -814,6 +824,7 @@ function harness(
     streamSuggestions: opts.streamSuggestions,
     promptSuggestions: opts.promptSuggestions,
     streamApiKey: opts.streamApiKey,
+    streamFastMode: opts.streamFastMode,
     remoteControlAuto: opts.remoteControlAuto,
   } as unknown as SessionIpcDeps;
 
@@ -853,6 +864,10 @@ function harness(
     /** Play the session manager: a live session reached a status (#758). */
     fireStatus: (sessionId: string, to: string) => {
       for (const l of statusListeners) l({ sessionId, to });
+    },
+    /** Play the session manager: a live session's turn was stopped (issue 1706). */
+    fireStopped: (s: TurnStopped) => {
+      for (const l of stopListeners) l(s);
     },
     /** what the injected one-shot was asked to run, in order (#758) */
     oneShotCalls,
@@ -2482,6 +2497,31 @@ describe('registerSessionIpc — skills the AI will not load (#1328)', () => {
     expect(await h.call('sessions:slashHints', 'live-1')).toEqual([]);
     expect(h.logInfo.mock.calls.some(([msg]) => String(msg).startsWith('skills not loaded'))).toBe(false);
   });
+
+  // issue 1662: the "MCP server skills come later" line belongs only on the list we built
+  it('tells the provider whether the AI has sent its own list yet, by the same test the list uses', async () => {
+    const asked: boolean[] = [];
+    const later: SlashHint = { kind: 'mcp-skills-later' };
+    const streamCommands = new ClaudeFedCommands();
+    const h = harness(undefined, dir, {
+      liveIds: ['live-1'],
+      streamCommands,
+      slashHintsDep: async (_f, _p, o) => {
+        asked.push(o.liveList);
+        return o.liveList ? [] : [later];
+      },
+    });
+    // nothing yet: the list on screen is ours
+    expect(await h.call('sessions:slashHints', 'live-1')).toEqual([later]);
+    // an EMPTY advertised list still falls back to ours, so the line stays
+    streamCommands.offer('live-1', { type: 'system', subtype: 'init', slash_commands: [] });
+    expect(await h.call('sessions:slashHints', 'live-1')).toEqual([later]);
+    streamCommands.offer('live-1', { type: 'system', subtype: 'init', slash_commands: ['clear'] });
+    expect(await h.call('sessions:slashHints', 'live-1')).toEqual([]);
+    expect(asked).toEqual([false, false, true]);
+    // and it is not a misplaced-file line, so it is never logged as one
+    expect(h.logInfo.mock.calls.some(([msg]) => String(msg).startsWith('skills not loaded'))).toBe(false);
+  });
 });
 
 describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
@@ -2529,6 +2569,34 @@ describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
     });
     // a name we cannot classify still shows up — that is the point of asking
     expect(list.find((c) => c.name === 'cli-only')!.source).toBe('builtin');
+  });
+
+  // issue 1662: the servers `init` names reach the list, and survive a `commands_changed`
+  it("labels an MCP server's skills with the server init named", async () => {
+    const streamCommands = new ClaudeFedCommands();
+    const h = harness(undefined, dir, { liveIds: ['live-1'], known: curated, streamCommands });
+
+    streamCommands.offer('live-1', {
+      ...init(['clear', 'DeepWiki:ask', 'code-review:review']),
+      mcp_servers: [{ name: 'DeepWiki', status: 'connected' }],
+      plugins: [{ name: 'code-review', path: '/p' }],
+    });
+    let list = (await h.call('sessions:slashCommands', 'live-1')) as SlashCommand[];
+    expect(list.find((c) => c.name === 'DeepWiki:ask')).toEqual({
+      name: 'DeepWiki:ask',
+      source: 'mcp',
+      server: 'DeepWiki',
+      description: undefined,
+    });
+    expect(list.find((c) => c.name === 'code-review:review')!.source).toBe('builtin');
+
+    streamCommands.offer('live-1', {
+      type: 'system',
+      subtype: 'commands_changed',
+      commands: [{ name: 'DeepWiki:read', description: 'Read a wiki page' }],
+    });
+    list = (await h.call('sessions:slashCommands', 'live-1')) as SlashCommand[];
+    expect(list).toEqual([{ name: 'DeepWiki:read', source: 'mcp', server: 'DeepWiki', description: 'Read a wiki page' }]);
   });
 
   it('a session with no stream list is unaffected by another session that has one', async () => {
@@ -2618,6 +2686,37 @@ describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
       streamApiKey.ingest('live-1', said('apiKeyHelper'));
       await h.call('sessions:dropLive', 'card-1');
       expect(streamApiKey.sourceFor('live-1')).toBeNull();
+    });
+  });
+
+  // Issue 1793: the footer's "Fast mode" badge, pushed on a change and pulled
+  // by a card that mounts later, the same way as the one above.
+  describe('whether fast mode serves a session (issue 1793)', () => {
+    const said = (state: string): EngineEvent => ({ type: 'fast-mode', state });
+
+    it('pushes a change keyed by live id, and the pull agrees', async () => {
+      const streamFastMode = new StreamFastMode();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], streamFastMode });
+      expect(await h.call('sessions:currentFastMode', 'live-1')).toBeNull();
+      streamFastMode.ingest('live-1', said('on'));
+      streamFastMode.ingest('live-1', said('on'));
+      streamFastMode.ingest('live-1', said('off'));
+      expect(h.pushed.filter((p) => p.channel === 'sessions:fastMode')).toEqual([
+        { channel: 'sessions:fastMode', payload: { sessionId: 'live-1', state: 'on' } },
+        { channel: 'sessions:fastMode', payload: { sessionId: 'live-1', state: 'off' } },
+      ]);
+      expect(await h.call('sessions:currentFastMode', 'live-1')).toBe('off');
+      // a bad argument is answered, not thrown
+      expect(await h.call('sessions:currentFastMode', 7)).toBeNull();
+    });
+
+    it('forgets it when the live session is dropped', async () => {
+      const streamFastMode = new StreamFastMode();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], known: curated, streamFastMode });
+      await h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' });
+      streamFastMode.ingest('live-1', said('on'));
+      await h.call('sessions:dropLive', 'card-1');
+      expect(streamFastMode.stateFor('live-1')).toBeNull();
     });
   });
 
@@ -8373,5 +8472,24 @@ describe('sessions:cards carries the conversation the session menu copies (#1694
     const cards = (await h.call('sessions:cards')) as Array<{ cardId: string; conversation?: unknown }>;
     expect(cards.map((c) => c.cardId)).toEqual(['card-1']);
     expect(cards[0].conversation).toBeUndefined();
+  });
+});
+
+// Issue 1706: a stopped turn draws one quiet line, and the card hears who.
+describe('a stopped turn reaches the Feed and the card (issue 1706)', () => {
+  let dir: string;
+  tempDirEach('sb-1706-ipc-', (d) => (dir = d));
+
+  it('places one stopped line on that session and pushes sessions:stopped', () => {
+    const feed = new ClaudeFedFeed();
+    const h = harness(undefined, dir, { streamFeed: feed, spawnIds: ['live-1'] });
+    h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' });
+    const told: TurnStopped = { sessionId: 'live-1', by: 'session', at: '2026-12-14T10:00:00.000Z' };
+    h.fireStopped(told);
+    const lines = feed.blocks('live-1').filter((b) => b.kind === 'stopped');
+    expect(lines).toHaveLength(1);
+    expect(lines[0].stopped).toEqual({ by: 'session' });
+    expect(lines[0].ts).toBe(told.at);
+    expect(h.pushed.filter((p) => p.channel === 'sessions:stopped').map((p) => p.payload)).toEqual([told]);
   });
 });

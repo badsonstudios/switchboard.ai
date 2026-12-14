@@ -140,6 +140,36 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.156 — unreleased
 
+### Added
+
+- **A session with fast mode on says so.** On a Claude subscription, Claude
+  Code's fast mode draws from your usage credits, and with several sessions
+  open there was no way to tell which had it on. When Claude Code reports
+  fast mode is on for a session, the row under its prompt box shows a small
+  grey **Fast mode** label; hovering it says fast mode is on for this session
+  and that on a subscription it draws from usage credits. Nothing shows when
+  fast mode is off. Switchboard only shows what Claude Code reports; `/fast`
+  is still how you turn it on or off.
+
+- **The slash list says which MCP server a skill comes from.** Claude Code
+  can now offer skills from your MCP servers, listed as `server:skill`. In
+  the **`/`** list each of those rows now carries a small tag with that
+  server's name, where other rows say **CLI**, **project** or **skill**, and
+  typing the server's name narrows the list to its skills. A row Switchboard
+  can't place for certain (for example a plugin command with the same shape)
+  keeps its usual tag. Before your first message in a session the list is
+  the one Switchboard builds itself, which can't include these skills; a
+  line under the list now says they appear after your first message.
+
+- **A stopped turn says who stopped it.** When a turn ends because it was
+  stopped rather than finished, the conversation shows one quiet line where it
+  ended — **Stopped by you**, **Stopped by another session** or **Stopped by
+  Claude Code** — and the card's status says the same instead of "waiting for
+  you". So a session that went quiet because something else halted it no
+  longer looks like one that finished. "Stopped by you" works on every Claude
+  Code; the other two need Claude Code 2.1.335 or later, and an older one shows
+  nothing new.
+
 ### Changed
 
 - **An orchestrator can start as many sessions as it needs; the setting is now
@@ -172,6 +202,23 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 ### Internal
 
 - The stream-permissions test "one of two timing out does not hide the other" now runs on fake timers instead of a real 150 ms margin that a loaded Windows runner could overshoot (issue 1924).
+- The end-to-end tests no longer keep the computer awake. Every test that
+  started a working session used to ask the operating system not to sleep
+  for as long as its copy of the app ran; the shared test setup now gives
+  every launch a pretend power source and a pretend sleep blocker instead,
+  so the operating system is never asked. A test can still choose battery,
+  or the real thing.
+
+- Four more unit test files that failed only when several test runs share one
+  computer were measured on that computer under load (CPU at 100%, up to five
+  full test runs at once) and fixed. Two of them were never slow, only racing
+  the clock: the update "cancel" test now waits for the download to say it is
+  listening instead of a fixed 20 ms, and a transcript test now counts the
+  watcher's own polling steps instead of timing a 120 ms window. The other two
+  do real work, so they got time limits sized from what was measured, with the
+  numbers written beside them: the git tests (whose worst took over 70 s
+  against 60 s, and whose clean-up at the end ran past 10 s once), and the
+  waits for a stopped test program to finish exiting.
 
 ## 0.8.155 — 2026-12-14
 

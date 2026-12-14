@@ -31,6 +31,7 @@ import type { PictureData } from './picture-data';
 import type { McpCall, WebCall } from '../../shared/tool-fold';
 import type { AiSwitchMark } from '../../shared/ai-switch';
 import type { CompactionMark } from '../../shared/compaction';
+import type { TurnStopper } from '../../shared/sessions';
 
 /**
  * What rode along with a prompt (#491, P2-E10-09/10).
@@ -90,12 +91,28 @@ export interface ClashMark {
   otherFolder: string;
 }
 
+/** Who stopped the turn that ended here (issue 1706), for the Feed's `stopped` line. */
+export interface StoppedMark {
+  by: TurnStopper;
+}
+
+/**
+ * A line the HOST placed (#1616, #1507, issue 1706): never a transcript line,
+ * so a find, a transcript alignment and a reviewer's reply skip it, and it does
+ * not break a compaction from its summary. One list, so a new host line cannot
+ * be added to three of the four readers.
+ */
+export function isHostLine(b: { kind: string }): boolean {
+  return b.kind === 'moved' || b.kind === 'clash' || b.kind === 'stopped';
+}
+
 export interface FeedBlock {
   seq: number;
   /** `ai-switch`: the divider an AI switch draws (#1294) — see `aiSwitch`.
    *  `compaction`: the divider where the conversation was compacted (#1259)
    *  `moved`: the agent moved into or out of a worktree (#1616) — see `moved`
-   *  `clash`: another session uses the same port or database (#1507) — see `clash` */
+   *  `clash`: another session uses the same port or database (#1507) — see `clash`
+   *  `stopped`: who stopped the turn that ended here (issue 1706) — see `stopped` */
   kind:
     | 'user'
     | 'assistant'
@@ -106,7 +123,14 @@ export interface FeedBlock {
     | 'ai-switch'
     | 'compaction'
     | 'moved'
-    | 'clash';
+    | 'clash'
+    | 'stopped';
+  /**
+   * `stopped`: who stopped the turn (issue 1706). Placed by the host when the
+   * turn was stopped rather than finished; never from a transcript line, and
+   * not kept across a restart (the `moved` line is not either). One quiet line.
+   */
+  stopped?: StoppedMark;
   /** `clash`: what two sessions would fight over (#1507). One quiet line. */
   clash?: ClashMark;
   /**

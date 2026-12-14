@@ -31,6 +31,8 @@ import type {
   SessionIdentity,
   SessionRecordWire,
   StatusChange,
+  TurnStopped,
+  TurnStopper,
 } from '../../shared/sessions';
 import {
   removeSessionStateDir,
@@ -146,6 +148,26 @@ export class SessionManager {
    * `get()`/`list()` hand out, and this is bookkeeping. Dropped in `remove()`.
    */
   private readonly turns = new Map<string, 'open' | 'closed'>();
+  /**
+   * WHO STOPPED THE TURN (issue 1706), bookkeeping beside `turns`.
+   *
+   * `stopSent`: the app's own interrupt went out while a main turn was running
+   * (`interrupt`). The app knows the sender, so it needs no CLI to say "you";
+   * cleared at the turn's end.
+   *
+   * `stopTold`: this turn's stop has been attributed already. Once per turn,
+   * because there are two witnesses and either may come first: the turn's end
+   * (on the stream) and the CLI's `Interrupt` hook (on the hook listener),
+   * which the CLI spawns at the end of the turn without waiting on it, so it
+   * usually lands just AFTER the `result`. Cleared when a new turn opens.
+   */
+  private readonly stopSent = new Set<string>();
+  private readonly stopTold = new Set<string>();
+  /** this turn's `Interrupt` hook already arrived, while the app's Stop was out */
+  private readonly stopHookSeen = new Set<string>();
+  /** an app-stopped turn ended before its hook came: when (see `stopperFor`) */
+  private readonly stopHookOwed = new Map<string, number>();
+  private readonly stopListeners = new Set<(s: TurnStopped) => void>();
 
   constructor(
     private readonly registry: ContributionRegistry<MainContributions>,
@@ -843,6 +865,10 @@ export class SessionManager {
     // first version of that test asserted the wrong one of the two.)
     this.sessions.delete(id);
     this.turns.delete(id);
+    this.stopSent.delete(id);
+    this.stopTold.delete(id);
+    this.stopHookSeen.delete(id);
+    this.stopHookOwed.delete(id);
     this.handles.delete(id);
     // a prompt still held for it has nowhere to go (issue 1875)
     this.heldPrompts.delete(id);
@@ -1173,7 +1199,12 @@ export class SessionManager {
       this.log.error('provider interrupt control threw', { sessionId: id, error: errorText(err) });
       return false;
     }
-    if (sent) this.log.info('interrupt requested', { sessionId: id });
+    if (sent) {
+      this.log.info('interrupt requested', { sessionId: id });
+      // Only a running turn can be stopped: a Stop on a calm session ends
+      // nothing, and must not label the NEXT turn's end (issue 1706).
+      if (this.turns.get(id) === 'open') this.stopSent.add(id);
+    }
     return sent;
   }
 
@@ -1449,20 +1480,111 @@ export class SessionManager {
     });
     // Whether or not the status moved: a prompt sent while a request pins the
     // card still opens a turn (#1340).
+    const wasOpen = this.turns.get(id) === 'open';
     this.trackTurn(id, ev);
+    // a NEW turn: the last one's stop, if it had one, is history (issue 1706)
+    if (!wasOpen && this.turns.get(id) === 'open') {
+      this.stopTold.delete(id);
+      delete r.stoppedBy;
+    }
+    const stopper = this.stopperFor(id, ev);
     // ...and not logged per frame: a held request sits under a stream of them
     if (result.note && result.note !== 'request-still-held') {
       this.log.debug('session event note', { sessionId: id, note: result.note });
     }
-    if (!result.changed) return;
+    if (result.changed) this.changeStatus(id, r, result.status, ev);
+    // AFTER the status change: the turn ended, then who ended it
+    if (stopper) this.tellStop(id, r, stopper);
+  }
+
+  /**
+   * Who stopped this turn, if `ev` is the moment to say so (issue 1706).
+   *
+   *  - The CLI's `Interrupt` hook: the app's own Stop if it sent one this turn
+   *    (the app knows the sender), else the CLI's `source`. A source this
+   *    build does not know says nothing — fail open.
+   *  - The turn's END, when the app sent a Stop this turn: "you", on any CLI,
+   *    including one that sends no `Interrupt` at all.
+   *
+   * Once per turn (`stopTold`), whichever comes first. An ordinary finished
+   * turn has neither, so nothing is said.
+   *
+   * ⚠️ A HOOK IS MATCHED TO ITS TURN, NOT TO WHATEVER IS RUNNING WHEN IT LANDS.
+   * The CLI keeps queued prompts across a stop, so the next turn can start —
+   * and even finish — before the stopped turn's hook reaches us. Two guards:
+   * a turn the app stopped whose hook has not come yet leaves one hook OWED
+   * (`stopHookOwed`), and the next one within `STOP_HOOK_OWED_MS` is absorbed
+   * silently; and a hook landing while a turn runs that the app did not stop
+   * is taken as the previous turn's, late, and dropped.
+   */
+  private stopperFor(id: string, ev: SessionEvent): TurnStopper | undefined {
+    const turnEnded = (ev.kind === 'stream' && ev.signal === 'turn-end') || ev.kind === 'exit';
+    const sent = this.stopSent.has(id);
+    if (turnEnded) {
+      // this turn's own hook is still to come: the next one is it
+      if (sent && !this.stopHookSeen.has(id)) this.stopHookOwed.set(id, Date.now());
+      this.stopSent.delete(id);
+      this.stopHookSeen.delete(id);
+    }
+    if (ev.kind === 'hook' && ev.event === 'Interrupt') {
+      const owed = this.stopHookOwed.get(id);
+      if (owed !== undefined) {
+        this.stopHookOwed.delete(id);
+        // an earlier, already-told turn's hook, landing late
+        if (Date.now() - owed <= STOP_HOOK_OWED_MS) return undefined;
+      }
+      if (sent) this.stopHookSeen.add(id);
+    }
+    if (this.stopTold.has(id)) return undefined;
+    if (ev.kind === 'hook' && ev.event === 'Interrupt') {
+      if (sent) return 'you';
+      // A hook landing while a turn is RUNNING, and the app sent no Stop, is
+      // taken to be the PREVIOUS turn's, late: the CLI keeps queued prompts
+      // across a stop and can start the next turn before the hook (a process
+      // it spawns without waiting) reaches us. Said then, it would be drawn
+      // inside the new turn and leave that turn's card saying "stopped".
+      // Dropped instead: the cost is a CLI-attributed stop whose hook beat its
+      // own `result`, which the binary's code says is not the order (findings
+      // note, section 4) — and that fails open.
+      if (this.turns.get(id) === 'open') return undefined;
+      return stopperFromCli(ev.source);
+    }
+    if (ev.kind === 'stream' && ev.signal === 'turn-end' && sent) return 'you';
+    return undefined;
+  }
+
+  private tellStop(id: string, r: SessionRecord, by: TurnStopper): void {
+    this.stopTold.add(id);
+    r.stoppedBy = by;
+    const told: TurnStopped = { sessionId: id, by, at: new Date().toISOString() };
+    this.log.info('turn stopped', { sessionId: id, by });
+    for (const l of this.stopListeners) {
+      try {
+        l(told);
+      } catch (err) {
+        this.log.error('stop listener threw', { sessionId: id, error: errorText(err) });
+      }
+    }
+  }
+
+  /**
+   * A turn was stopped, and this is who stopped it (issue 1706). Fires at most
+   * once per turn, and never for a turn that finished on its own.
+   */
+  onTurnStopped(l: (s: TurnStopped) => void): () => void {
+    this.stopListeners.add(l);
+    return () => this.stopListeners.delete(l);
+  }
+
+  private changeStatus(id: string, r: SessionRecord, to: SessionRecord['status'], ev: SessionEvent): void {
     const change: StatusChange = {
       sessionId: id,
       from: r.status,
-      to: result.status,
+      to,
       cause: describeCause(ev),
       at: new Date().toISOString(),
     };
-    r.status = result.status;
+    r.status = to;
     this.history.push(change);
     if (this.history.length > 1000) this.history.splice(0, this.history.length - 1000);
     this.log.info('session status', { sessionId: id, from: change.from, to: change.to, cause: change.cause });
@@ -1562,6 +1684,30 @@ export class SessionManager {
   private noSuchSession(op: string, id: string): void {
     this.log.warn(`${op} for an unknown session — ignored`, { sessionId: id });
   }
+}
+
+/**
+ * How long a turn the app stopped waits for its own late `Interrupt` hook
+ * (issue 1706). The CLI spawns the hook at the turn's end without waiting on
+ * it, so it lands a beat after the `result`: tens of milliseconds, seconds on a
+ * machine whose antivirus taxes every spawn. Past this, a hook is a new stop.
+ * Generous on purpose: a session on a CLI that never sends the hook gets no
+ * hook to swallow, so the window costs nothing there.
+ */
+const STOP_HOOK_OWED_MS = 10_000;
+
+/**
+ * The CLI's `Interrupt` `source` in the app's words (issue 1706), read from the
+ * PATH binary's schema on 2.1.337: `user` is a person (and any client request
+ * that does not say who sent it), `session` is another session's Claude,
+ * `system` is a hook, a plugin, a permission check, or a service acting by
+ * itself. Anything else is a value this build does not know: nothing is said.
+ */
+export function stopperFromCli(source: string | undefined): TurnStopper | undefined {
+  if (source === 'user') return 'you';
+  if (source === 'session') return 'session';
+  if (source === 'system') return 'claude-code';
+  return undefined;
 }
 
 function describeCause(ev: SessionEvent): string {

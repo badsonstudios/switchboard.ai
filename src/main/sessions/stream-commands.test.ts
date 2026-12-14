@@ -112,3 +112,46 @@ describe('ClaudeFedCommands (P2-E18-09)', () => {
     expect(s.commandsFor('a')).toBeNull();
   });
 });
+
+// issue 1662: whose commands they can be — the MCP servers and plugins `init` names
+describe('StreamCommands origins (issue 1662)', () => {
+  const initWith = (mcp: string[], plugins: string[] = []): Record<string, unknown> => ({
+    type: 'system',
+    subtype: 'init',
+    slash_commands: ['clear'],
+    mcp_servers: mcp.map((name) => ({ name, status: 'connected' })),
+    plugins: plugins.map((name) => ({ name, path: `/plugins/${name}` })),
+  });
+
+  it('null until a frame names them, then what init said', () => {
+    const s = new ClaudeFedCommands();
+    expect(s.originsFor('a')).toBeNull();
+    s.offer('a', init(['clear'])); // no mcp_servers: an older CLI
+    expect(s.originsFor('a')).toBeNull();
+    s.offer('a', initWith(['DeepWiki'], ['code-review']));
+    expect(s.originsFor('a')).toEqual({ mcpServers: ['DeepWiki'], plugins: ['code-review'] });
+  });
+
+  it('a later init replaces them; commands_changed, which carries none, keeps them', () => {
+    const s = new ClaudeFedCommands();
+    s.offer('a', initWith(['DeepWiki', 'gone']));
+    s.offer('a', initWith(['DeepWiki']));
+    expect(s.originsFor('a')!.mcpServers).toEqual(['DeepWiki']);
+    s.offer('a', { type: 'system', subtype: 'commands_changed', commands: [{ name: 'DeepWiki:ask' }] });
+    expect(s.originsFor('a')!.mcpServers).toEqual(['DeepWiki']);
+    expect(s.commandsFor('a')!.map((c) => c.name)).toEqual(['DeepWiki:ask']);
+  });
+
+  it('per session, copies out, and forgotten with the session', () => {
+    const s = new ClaudeFedCommands();
+    s.offer('a', initWith(['DeepWiki']));
+    s.offer('b', initWith(['Other']));
+    const o = s.originsFor('a')!;
+    o.mcpServers.push('mutated');
+    expect(s.originsFor('a')!.mcpServers).toEqual(['DeepWiki']);
+    expect(s.originsFor('b')!.mcpServers).toEqual(['Other']);
+    s.forgetSession('a');
+    expect(s.originsFor('a')).toBeNull();
+    expect(s.originsFor('b')).not.toBeNull();
+  });
+});

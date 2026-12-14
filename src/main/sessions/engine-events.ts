@@ -33,7 +33,7 @@
 // MAIN-ONLY. Nothing here crosses IPC: `message.derive` is a function, and the
 // Feed's blocks, not these, are what the renderer receives.
 import type { BlockIntent, DerivationCaps, DerivationContext } from '../feed/blocks';
-import type { CliCommand } from '../../shared/slash-commands';
+import type { CliCommand, CommandOrigins } from '../../shared/slash-commands';
 import type { AutonomyMode } from '../../shared/sessions';
 import type { BackgroundTask } from '../../shared/background-tasks';
 import type { PlanLimitWindow } from '../../shared/usage-report';
@@ -315,6 +315,13 @@ export interface CommandsEvent {
   type: 'commands';
   commands: CliCommand[];
   dropped: number;
+  /**
+   * Whose commands these can be (issue 1662): the session's MCP servers and
+   * plugins, when the frame said. Absent means "this frame does not say", and
+   * the store keeps what it had: Claude's `commands_changed` carries no such
+   * list, only its `init` does.
+   */
+  origins?: CommandOrigins;
 }
 
 /** The model the engine says this session is running. Never empty. */
@@ -333,6 +340,18 @@ export interface ModelEvent {
 export interface ApiKeyEvent {
   type: 'api-key';
   source: string;
+}
+
+/**
+ * Whether fast mode is serving this session's requests, as the engine said it
+ * (issue 1793). `state` is the engine's own word, never empty; for Claude
+ * `on`, `cooldown` (on, paused after a rate limit) or `off`. Only an engine
+ * that reports it sends one, and an announcement with no usable value sends
+ * nothing. Values and where they ride: `spike/findings/1793-fast-mode-state.md`.
+ */
+export interface FastModeEvent {
+  type: 'fast-mode';
+  state: string;
 }
 
 /**
@@ -464,6 +483,7 @@ export type EngineEvent =
   | CommandsEvent
   | ModelEvent
   | ApiKeyEvent
+  | FastModeEvent
   | ModeEvent
   | SettingsEvent
   | CompactionEvent

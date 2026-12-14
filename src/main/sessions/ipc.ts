@@ -52,6 +52,7 @@ import { StreamCommands } from './stream-commands';
 import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
 import type { StreamApiKey } from './stream-api-key';
+import type { StreamFastMode } from './stream-fast-mode';
 import type { StreamBackground } from './stream-background';
 import type { StreamWorkers } from './stream-workers';
 import {
@@ -161,7 +162,7 @@ import { catalogEntryForProvider } from '../ai-catalog/catalog';
 import type { DispatchRegistry, PendingDispatch } from './dispatch-ipc';
 import type { DispatchResults } from './dispatch-results';
 import { buildDispatchPrompt } from './dispatch-prompt';
-import { commandsFromCli, MisplacedSkills, SlashCommand } from '../../shared/slash-commands';
+import { commandsFromCli, isMisplacedHint, SlashCommand, SlashHint } from '../../shared/slash-commands';
 import { DEFAULT_SESSION_TRANSPORT } from '../transport/transport';
 import { isPromptTooLong, sanitizePromptAttachments } from '../../shared/prompt-attachments';
 import {
@@ -201,6 +202,9 @@ export interface SessionIpcDeps {
   /** which credential each live session SAYS it bills (issue 1920): the
    *  subscription (`none`) or an API key's source, for the footer badge */
   streamApiKey?: StreamApiKey;
+  /** whether fast mode serves each live session, as it SAYS (issue 1793):
+   *  `on` / `cooldown` / `off`, for the footer badge */
+  streamFastMode?: StreamFastMode;
   /** what each live session has running in the background (#1752): the
    *  window's derived "background" word and its background note */
   streamBackground?: StreamBackground;
@@ -441,9 +445,10 @@ export interface SessionIpcDeps {
   /** slash-command discovery for the composer popup (E10-07, §5.17) — async:
    *  the scan must never stall the main process on a slow disk */
   slashCommands: (folder: string, providerId: string) => Promise<SlashCommand[]>;
-  /** why some skills are missing from that popup (#1328). Optional: a host
-   *  that leaves it out simply never shows the hint */
-  slashHints?: (folder: string, providerId: string) => Promise<MisplacedSkills[]>;
+  /** why some skills are missing from that popup (#1328, issue 1662). Optional:
+   *  a host that leaves it out simply never shows the hint. `liveList`: the
+   *  popup is showing the AI's own advertised list rather than ours */
+  slashHints?: (folder: string, providerId: string, opts: { liveList: boolean }) => Promise<SlashHint[]>;
   // `preferredTransport` went with `SWITCHBOARD_TRANSPORT` (#952). It was the
   // env-level override of which transport a session asked its adapter for,
   // sitting below the card's own setting and above the default — the only way to
@@ -686,6 +691,18 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   const send = (channel: Channel, payload: unknown): void => {
     deps.broker.send(deps.getWindow(), channel, payload);
   };
+
+  // WHO STOPPED THE TURN (issue 1706): one quiet Feed line where the turn
+  // ended, and a push so the card's pill can say it too. Once per stopped
+  // turn, from the manager; a turn that finished on its own says nothing.
+  manager.onTurnStopped((stopped) => {
+    deps.streamFeed?.placeMarker(
+      stopped.sessionId,
+      { kind: 'stopped', stopped: { by: stopped.by }, ts: stopped.at },
+      'live'
+    );
+    send('sessions:stopped', stopped);
+  });
 
   /**
    * Say no: `null` to the caller, one line in the log (#347).
@@ -1022,6 +1039,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     tearDownStep(liveId, 'streamMode.forgetSession', () => deps.streamMode?.forgetSession(liveId));
     // …and the credential it reported (issue 1920): a restart is a new live id
     tearDownStep(liveId, 'streamApiKey.forgetSession', () => deps.streamApiKey?.forgetSession(liveId));
+    // …and its fast-mode state (issue 1793): a restart is a new live id
+    tearDownStep(liveId, 'streamFastMode.forgetSession', () => deps.streamFastMode?.forgetSession(liveId));
     // …and its background tasks (#1752). The exit path below empties them
     // first; this covers a session closed while its process still runs.
     tearDownStep(liveId, 'streamBackground.forgetSession', () => deps.streamBackground?.forgetSession(liveId));
@@ -1412,6 +1431,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   streamModel?.onChange((sessionId, model) => send('sessions:model', { sessionId, model }));
   deps.streamMode?.onChange((sessionId, mode) => send('sessions:mode', { sessionId, mode }));
   deps.streamApiKey?.onChange((sessionId, source) => send('sessions:apiKeySource', { sessionId, source }));
+  deps.streamFastMode?.onChange((sessionId, state) => send('sessions:fastMode', { sessionId, state }));
   // What a session has running in the background (#1752), keyed by CARD: the
   // window's surfaces all ask by card. A session with no card (it never had
   // one, or it was unbound first) has no surface to tell.
@@ -1979,6 +1999,16 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   broker.handle('sessions:currentApiKeySource', (_e, sessionId: unknown): string | null => {
     if (typeof sessionId !== 'string') return null;
     return deps.streamApiKey?.sourceFor(sessionId) ?? null;
+  });
+  /**
+   * Whether fast mode serves this session, as the CLI last said (issue 1793):
+   * `on`, `cooldown` or `off` in its own word, or `null` when it has said
+   * nothing. The pull for a card that mounts after the `sessions:fastMode`
+   * push went out: a reloaded window, a popout.
+   */
+  broker.handle('sessions:currentFastMode', (_e, sessionId: unknown): string | null => {
+    if (typeof sessionId !== 'string') return null;
+    return deps.streamFastMode?.stateFor(sessionId) ?? null;
   });
   /**
    * This live session's suggested next prompt (#1635), or null. The pull for a
@@ -4337,6 +4367,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         return [] as SlashCommand[];
       });
     const cli = streamCommands?.commandsFor(liveId);
+    // Whose those commands can be (issue 1662): the MCP servers and plugins
+    // the CLI named on `init`, so a skill a server serves carries its name.
+    const origins = streamCommands?.originsFor(liveId) ?? null;
     // An EMPTY advertised list falls back too, not just a missing one. The
     // store keeps the two apart because they are different facts; here they
     // deserve the same answer. The done-when is "falls back … rather than
@@ -4344,7 +4377,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // whichever fact produced it — while a real CLI always has builtins, so an
     // empty list means something went wrong upstream far more often than it
     // means this session genuinely has no commands.
-    return cli?.length ? commandsFromCli(cli, known) : known;
+    return cli?.length ? commandsFromCli(cli, known, origins) : known;
   });
 
   // Why some of the user's skills are not in that popup (#1328). A separate
@@ -4359,15 +4392,19 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     if (typeof liveId !== 'string' || !deps.slashHints) return [];
     const rec = manager.get(liveId);
     if (!rec) return [];
+    // The same test the list above uses to fall back (issue 1662): no list, or
+    // an empty one, means the popup is showing the one we built.
+    const liveList = (streamCommands?.commandsFor(liveId)?.length ?? 0) > 0;
     const hints = await deps
-      .slashHints(rec.identity.folder, rec.identity.providerId)
+      .slashHints(rec.identity.folder, rec.identity.providerId, { liveList })
       .catch((err) => {
         log.warn('skill layout check failed', { sessionId: liveId, error: errorText(err) });
-        return [] as MisplacedSkills[];
+        return [] as SlashHint[];
       });
-    if (hints.length > 0 && !slashHintsLogged.has(liveId)) {
+    const misplaced = hints.filter(isMisplacedHint);
+    if (misplaced.length > 0 && !slashHintsLogged.has(liveId)) {
       slashHintsLogged.add(liveId);
-      for (const h of hints) {
+      for (const h of misplaced) {
         log.info('skills not loaded: loose .md files in a skills folder', {
           sessionId: liveId,
           folder: h.scope === 'project' ? rec.identity.folder : '~',

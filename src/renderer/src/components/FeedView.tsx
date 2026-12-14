@@ -168,8 +168,9 @@ import {
   filterCommands,
   insertCommand,
   isCompleteCommand,
-  MisplacedSkills,
+  isMisplacedHint,
   SlashCommand,
+  SlashHint,
   slashToken,
 } from '../../../shared/slash-commands';
 import {
@@ -184,6 +185,7 @@ import { answered } from '../../../shared/ipc/refusal';
 import { srOnly } from './sr-only';
 import { formatBytes } from '../lib/format-bytes';
 import { apiKeyBadgeTooltip, billsApiKey, useApiKeyBadgeShown } from '../lib/api-key-billing';
+import { fastModeBadgeTooltip, fastModeOn } from '../lib/fast-mode';
 import type { TransportKind } from '../../../shared/transport';
 
 export type { FeedBlockDto } from '../lib/feed';
@@ -729,6 +731,12 @@ export function FeedView(props: {
    * badge; absent draws nothing. `lib/api-key-billing.ts` has the rule.
    */
   apiKeySource?: string;
+  /**
+   * Whether fast mode serves this session, in the CLI's own word (issue
+   * 1793): `on` and `cooldown` draw the footer's "Fast mode" badge; `off`,
+   * absent or an unknown word draw nothing. `lib/fast-mode.ts` has the rule.
+   */
+  fastModeState?: string;
   /** set this card's mode, from the mode chip's menu (#1462) */
   onSetAutonomy?: (mode: Autonomy) => void;
   /** this live session's standing grants (#974), for the mode chip (#1434) */
@@ -2109,6 +2117,7 @@ export function FeedView(props: {
         liveAutonomy={props.liveAutonomy}
         model={props.model}
         apiKeySource={props.apiKeySource}
+        fastModeState={props.fastModeState}
         status={props.status}
         // #1340: a held approval or question keeps Stop on screen — including
         // one the grouped prompt is showing instead of this card (P2-E9-11)
@@ -2733,6 +2742,7 @@ const Composer = React.memo(function Composer({
   liveAutonomy,
   model,
   apiKeySource,
+  fastModeState,
   status,
   requestHeld,
   answerDocked,
@@ -2775,6 +2785,12 @@ const Composer = React.memo(function Composer({
    * badge; absent draws nothing. `lib/api-key-billing.ts` has the rule.
    */
   apiKeySource?: string;
+  /**
+   * Whether fast mode serves this session, in the CLI's own word (issue
+   * 1793): `on` and `cooldown` draw the footer's "Fast mode" badge; `off`,
+   * absent or an unknown word draw nothing. `lib/fast-mode.ts` has the rule.
+   */
+  fastModeState?: string;
   status?: string;
   /**
    * An approval or a question is up on this card (#1340). Stop stays offered
@@ -3812,8 +3828,8 @@ const Composer = React.memo(function Composer({
   // from (`summariesFrom`, the bus's own list, over `sessions:summaries`).
   const [caret, setCaret] = React.useState(0);
   const [commands, setCommands] = React.useState<SlashCommand[] | null>(null);
-  /** skills the AI will not load, and so are not in `commands` (#1328) */
-  const [slashHints, setSlashHints] = React.useState<MisplacedSkills[]>([]);
+  /** skills the AI will not load (#1328), or that are not listed yet (issue 1662), and so are not in `commands` */
+  const [slashHints, setSlashHints] = React.useState<SlashHint[]>([]);
   const [summaries, setSummaries] = React.useState<SessionSummary[] | null>(null);
   const [selected, setSelected] = React.useState(0);
   const [dismissed, setDismissed] = React.useState(false);
@@ -3881,6 +3897,8 @@ const Composer = React.memo(function Composer({
     label: string;
     detail: string;
     badge: string;
+    /** what the badge means, on hover, where the badge alone does not say (issue 1662: an MCP server's name) */
+    badgeTitle?: string;
     /** a session's colour; `?? 'var(--faint)'` is the same backstop every row that paints a session uses */
     accent?: string;
     /** what gets inserted: the command name, or the session's display name */
@@ -3895,7 +3913,11 @@ const Composer = React.memo(function Composer({
             key: `${c.source}:${c.name}`,
             label: '/' + c.name,
             detail: c.description ?? '',
-            badge: t(`feedView.slashSource.${c.source}`),
+            // A skill an MCP server serves is tagged with THAT SERVER'S NAME
+            // (issue 1662, Dan's call), not a bare "MCP"
+            badge: c.source === 'mcp' && c.server ? c.server : t(`feedView.slashSource.${c.source}`),
+            ...(c.source === 'mcp' &&
+              c.server && { badgeTitle: t('feedView.completion.mcpServerBadge', { server: c.server }) }),
             name: c.name,
           }))
       : mention !== null && summaries !== null
@@ -5211,7 +5233,22 @@ const Composer = React.memo(function Composer({
               >
                 {row.detail}
               </span>
-              <span style={{ fontSize: 9, color: 'var(--muted)', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+              <span
+                data-completion-badge=""
+                title={row.badgeTitle}
+                style={{
+                  fontSize: 9,
+                  color: 'var(--muted)',
+                  fontFamily: 'var(--font-mono)',
+                  flexShrink: 0,
+                  // an MCP server's name is the user's own and can be long
+                  // (issue 1662); the description gives way first, then this
+                  maxInlineSize: '16ch',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
                 {row.badge}
               </span>
             </div>
@@ -5236,16 +5273,24 @@ const Composer = React.memo(function Composer({
           {slashNotice.noMatch && (
             <span data-slash-no-match="">{t('feedView.completion.noMatch', { token: slash ?? '' })}</span>
           )}
-          {slashNotice.hints.map((h) => (
-            <span
-              key={h.scope}
-              data-slash-misplaced={h.scope}
-              // the file names, for the person who wants to know WHICH files
-              title={t('feedView.completion.misplacedSkillsFiles', { files: h.files.join(', ') })}
-            >
-              {t('feedView.completion.misplacedSkills', { dir: h.shownDir, count: h.files.length })}
-            </span>
-          ))}
+          {slashNotice.hints.map((h) =>
+            isMisplacedHint(h) ? (
+              <span
+                key={h.scope}
+                data-slash-misplaced={h.scope}
+                // the file names, for the person who wants to know WHICH files
+                title={t('feedView.completion.misplacedSkillsFiles', { files: h.files.join(', ') })}
+              >
+                {t('feedView.completion.misplacedSkills', { dir: h.shownDir, count: h.files.length })}
+              </span>
+            ) : (
+              // issue 1662: the list is still ours, so an MCP server's skills
+              // are not in it yet
+              <span key={h.kind} data-slash-mcp-later="">
+                {t('feedView.completion.mcpSkillsLater')}
+              </span>
+            )
+          )}
         </div>
       )}
         </div>
@@ -5964,6 +6009,31 @@ const Composer = React.memo(function Composer({
             }}
           >
             {t('apiKeyBadge.label')}
+          </span>
+        )}
+        {/* "FAST MODE" (issue 1793): only when the CLI says fast mode is on
+            for this session (`on`, or `cooldown`: on, paused after a rate
+            limit), never when it is off and never when it has said nothing.
+            The API-key badge's shape beside it, in the row's muted ink: it
+            is information, not a warning (P3). A label, not a control;
+            no setting of its own (Dan, 2026-12-14). */}
+        {fastModeOn(fastModeState) && (
+          <span
+            data-testid="fast-mode-badge"
+            data-fast-mode-state={fastModeState.trim()}
+            title={fastModeBadgeTooltip(t, fastModeState)}
+            style={{
+              fontSize: 10,
+              lineHeight: '14px',
+              color: 'var(--muted)',
+              border: '1px solid currentColor',
+              borderRadius: 'var(--radius-chip)',
+              paddingInline: 5,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            {t('fastModeBadge.label')}
           </span>
         )}
         {/* Clear and Compact (#903). The SAME two actions the card's menu

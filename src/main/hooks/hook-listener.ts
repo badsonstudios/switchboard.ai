@@ -81,6 +81,18 @@ const ASYNC_EVENTS: ReadonlySet<string> = new Set(['PostToolUse', 'SubagentStop'
  */
 export const EXEC_FORM_MIN_CLI = '2.1.322';
 
+/**
+ * The first CLI with the `Interrupt` hook event (issue 1706). Its input carries
+ * `source` (`user` | `session` | `system`: who stopped the turn), `reason` and
+ * an optional `via`, read from the PATH binary's zod schema on 2.1.337
+ * (`spike/findings/1706-interrupt-hook.md`).
+ *
+ * Registered only once the CLI has answered this version or later. An older
+ * CLI is never shown the key, so the settings file it reads is the one it read
+ * before; a settings file it cannot parse would cost the session every hook.
+ */
+export const INTERRUPT_HOOK_MIN_CLI = '2.1.335';
+
 // `versionAtLeast` moved to `providers/claude-cli-version.ts` (#1629), where the
 // MCP add route uses it too; re-exported so this module's importers keep working.
 export { versionAtLeast };
@@ -208,6 +220,8 @@ export class HookListener {
   private nodeExec: string | null = null;
   /** the CLI is new enough for exec form and `async` (#1612); off until known */
   private execForm = false;
+  /** the CLI sends `Interrupt` (issue 1706); off until known */
+  private interruptHook = false;
   /** settles when the version check has answered (tests wait on it) */
   versionChecked: Promise<void> = Promise.resolve();
   /** per session, when the last SYNCHRONOUS hook's forwarder started (#1612) */
@@ -230,7 +244,12 @@ export class HookListener {
         .cliVersion()
         .then((v) => {
           this.execForm = !!v && versionAtLeast(v, EXEC_FORM_MIN_CLI);
-          this.opts.log.info('hook form', { cli: v ?? 'unknown', exec: this.execForm });
+          this.interruptHook = !!v && versionAtLeast(v, INTERRUPT_HOOK_MIN_CLI);
+          this.opts.log.info('hook form', {
+            cli: v ?? 'unknown',
+            exec: this.execForm,
+            interrupt: this.interruptHook,
+          });
         })
         .catch(() => {
           /* fail-open: the shell form every CLI understands */
@@ -497,6 +516,10 @@ export class HookListener {
     for (const ev of STATUS_EVENTS) {
       hooks[ev] = [{ hooks: [exec && ASYNC_EVENTS.has(ev) ? { ...base, async: true } : base] }];
     }
+    // Who stopped a turn (issue 1706). Synchronous like `Stop`, so `ingest`
+    // orders it against the turn's other synchronous hooks; the CLI ignores its
+    // output, and the listener acks at once.
+    if (this.interruptHook) hooks.Interrupt = [{ hooks: [base] }];
     // NO `PreToolUse` ENTRY SINCE #952, and this is the line that makes the
     // deletion real rather than merely unreachable: the CLI is no longer asked to
     // call us before a tool runs, so there is no round trip to ignore. It used to

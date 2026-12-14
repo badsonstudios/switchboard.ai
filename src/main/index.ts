@@ -64,6 +64,7 @@ import { StreamCommands } from './sessions/stream-commands';
 import { StreamModel } from './sessions/stream-model';
 import { StreamMode } from './sessions/stream-mode';
 import { StreamApiKey } from './sessions/stream-api-key';
+import { StreamFastMode } from './sessions/stream-fast-mode';
 import { StreamBackground } from './sessions/stream-background';
 import { StreamWorkers } from './sessions/stream-workers';
 import type { PlaceCandidate } from '../shared/session-workers';
@@ -1923,6 +1924,10 @@ app
     // API key and where it came from. Shown as a quiet footer badge.
     const streamApiKey = new StreamApiKey(createLogger(sink, 'sessions'));
     manager.onEngineEvent((sessionId, ev) => streamApiKey.ingest(sessionId, ev));
+    // Whether fast mode serves each session (issue 1793): on a subscription it
+    // draws from usage credits. Shown as a quiet footer badge beside the one above.
+    const streamFastMode = new StreamFastMode(createLogger(sink, 'sessions'));
+    manager.onEngineEvent((sessionId, ev) => streamFastMode.ingest(sessionId, ev));
     // What each session has running in the BACKGROUND (#1752): the list the
     // CLI re-sends whenever it changes. The window paints a finished turn with
     // something still running as "background" rather than "waiting for you".
@@ -4200,6 +4205,7 @@ app
       streamModel,
       streamMode,
       streamApiKey,
+      streamFastMode,
       streamBackground,
       streamWorkers,
       startedSessions,
@@ -4329,9 +4335,12 @@ app
         ),
       // why some skills are missing from that popup (#1328) — the provider's to
       // say, through the same capability that scans them
-      slashHints: (folder, providerId) =>
-        slashHintsFor(registry.resolve('provider-adapter', providerId), folder, (msg, meta) =>
-          log.app.warn(msg, meta)
+      slashHints: (folder, providerId, opts) =>
+        slashHintsFor(
+          registry.resolve('provider-adapter', providerId),
+          folder,
+          (msg, meta) => log.app.warn(msg, meta),
+          opts
         ),
       // NO `preferredTransport` (#952). `SWITCHBOARD_TRANSPORT` was the app-wide
       // override — below a card's own choice, above the default (#381) — and it

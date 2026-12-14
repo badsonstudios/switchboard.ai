@@ -11,13 +11,80 @@ export type SlashCommandSource =
   | 'project-skill'
   | 'user-skill'
   /** switchboard's own, answered by the app and never sent (#1782: `/remote-control`) */
-  | 'app';
+  | 'app'
+  /** served by one of the session's MCP servers (issue 1662); `server` names it */
+  | 'mcp';
 
 export interface SlashCommand {
   /** command name WITHOUT the leading slash, e.g. "clear" or "frontend:component" */
   name: string;
   description?: string;
   source: SlashCommandSource;
+  /**
+   * The MCP server this command comes from, by the name the user gave it
+   * (`claude.ai Gmail`, `DeepWiki`). Set only on `source: 'mcp'` rows.
+   */
+  server?: string;
+}
+
+/**
+ * Where a CLI-advertised command can have come from (issue 1662), off the
+ * CLI's own `system:init`: the session's MCP servers (`mcp_servers[].name`)
+ * and installed plugins (`plugins[].name`). Neither command list says which
+ * command is whose, so this is what `mcpServerOf` reads to tell them apart.
+ */
+export interface CommandOrigins {
+  mcpServers: string[];
+  plugins: string[];
+}
+
+/**
+ * The prefix Claude Code puts on a skill an MCP server serves: the server's
+ * name with anything outside `[A-Za-z0-9_-]` turned into `_`, and for a
+ * `claude.ai …` connector the runs of `_` collapsed and the ends trimmed.
+ *
+ * READ OFF THE PATH CLI 2.1.337, not guessed: its MCP skill loader names each
+ * skill `${prefix}:${skill}`, and the prefix comes from the CLI's MCP name
+ * normaliser, which is exactly this. It is the same normaliser that turns a
+ * server's tools into `mcp__<prefix>__<tool>`.
+ */
+export function mcpNamePrefix(server: string): string {
+  let r = server.replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (server.startsWith('claude.ai ')) r = r.replace(/_+/g, '_').replace(/^_|_$/g, '');
+  return r;
+}
+
+/**
+ * Which MCP server a CLI-advertised command comes from, or `undefined` when
+ * that cannot be said with confidence (issue 1662).
+ *
+ * The CLI marks an MCP skill internally (`source: "mcp"`) but neither list it
+ * sends us carries that: `init.slash_commands` is bare names, and a
+ * `commands_changed` row has no source field. What it does carry is the NAME,
+ * `<prefix>:<skill>`, plus the session's server and plugin names on `init`.
+ *
+ * A plugin's command has the same `<plugin>:<command>` shape, so a colon alone
+ * proves nothing. The rule, from what the CLI says:
+ *  - the part before the first `:` is the prefix of EXACTLY ONE of the
+ *    session's MCP servers (two servers sharing a prefix → no label), and
+ *  - it is NOT the name of an installed plugin (a plugin called `github` and a
+ *    server called `github` → no label).
+ * An MCP prompt, `mcp__<prefix>__<prompt>` in `init` and `<prefix>:<prompt>
+ * (MCP)` in `commands_changed`, comes from that server too and is matched the
+ * same way. Anything else is no label: none beats a wrong one.
+ */
+export function mcpServerOf(name: string, origins: CommandOrigins | null | undefined): string | undefined {
+  if (!origins || origins.mcpServers.length === 0) return undefined;
+  const colon = name.indexOf(':');
+  const prefix = colon > 0 ? name.slice(0, colon) : undefined;
+  const hits = new Set<string>();
+  for (const server of origins.mcpServers) {
+    const p = mcpNamePrefix(server);
+    if (prefix !== undefined ? prefix === p : name.startsWith(`mcp__${p}__`)) hits.add(server);
+  }
+  if (hits.size !== 1) return undefined;
+  if (prefix !== undefined && origins.plugins.includes(prefix)) return undefined;
+  return [...hits][0];
 }
 
 /**
@@ -43,6 +110,23 @@ export interface MisplacedSkills {
 }
 
 /**
+ * The list on screen is still the one switchboard built itself (issue 1662),
+ * so it cannot hold the skills an MCP server serves: those are not files on
+ * disk, and only the CLI's own list carries them. A Claude Code session sends
+ * that list with its first turn, so this is the state before the first prompt.
+ */
+export interface McpSkillsLaterHint {
+  kind: 'mcp-skills-later';
+}
+
+/** One line under the `/` popup's commands: why something is, or is not yet, in it. */
+export type SlashHint = MisplacedSkills | McpSkillsLaterHint;
+
+export function isMisplacedHint(h: SlashHint): h is MisplacedSkills {
+  return !('kind' in h);
+}
+
+/**
  * The token the popup should complete, or null when no popup belongs on
  * screen. CLI semantics: a slash command is LINE-INITIAL — the draft's first
  * character must be '/' and the caret must still be inside that first token
@@ -59,14 +143,20 @@ export function slashToken(draft: string, caret: number): string | null {
 /**
  * Filter + rank for the popup: case-insensitive substring match,
  * prefix matches first, then alphabetical.
+ *
+ * A row from an MCP server also matches on the SERVER'S OWN NAME (issue 1662):
+ * the command reads `claude_ai_Gmail:…`, but the user knows the server as
+ * `claude.ai Gmail`, so typing `claude.ai` finds its skills too.
  */
 export function filterCommands(list: SlashCommand[], token: string): SlashCommand[] {
   const q = token.toLowerCase();
+  const startsWith = (c: SlashCommand): boolean =>
+    c.name.toLowerCase().startsWith(q) || (c.server?.toLowerCase().startsWith(q) ?? false);
   return list
-    .filter((c) => c.name.toLowerCase().includes(q))
+    .filter((c) => c.name.toLowerCase().includes(q) || (c.server?.toLowerCase().includes(q) ?? false))
     .sort((a, b) => {
-      const ap = a.name.toLowerCase().startsWith(q) ? 0 : 1;
-      const bp = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+      const ap = startsWith(a) ? 0 : 1;
+      const bp = startsWith(b) ? 0 : 1;
       return ap - bp || a.name.localeCompare(b.name);
     });
 }
@@ -117,9 +207,12 @@ const SOURCE_RANK: Record<SlashCommandSource, number> = {
   'user-command': 2,
   'project-skill': 3,
   'user-skill': 4,
+  // only ever set by `commandsFromCli`, which does not merge; ranked after the
+  // files so a scan that somehow listed the same name would keep its own tag
+  mcp: 5,
   // the app's own never reach this merge (they are added in the window), and
   // would lose to anything the CLI or a folder listed under the same name
-  app: 5,
+  app: 6,
 };
 
 export function mergeCommands(...lists: SlashCommand[][]): SlashCommand[] {
@@ -172,8 +265,17 @@ export interface CliCommand {
  * A CLI-supplied description beats ours (it is ground truth for that version);
  * ours fills in when the CLI gave only a name, which is the `init` case and
  * therefore the common one.
+ *
+ * `origins` (issue 1662) labels a command an MCP server serves with that
+ * server, when `mcpServerOf` can say so with confidence. A command our own
+ * scan knows keeps the scan's tag: a file on disk is a fact, a name match is
+ * an inference.
  */
-export function commandsFromCli(cli: CliCommand[], known: SlashCommand[]): SlashCommand[] {
+export function commandsFromCli(
+  cli: CliCommand[],
+  known: SlashCommand[],
+  origins?: CommandOrigins | null
+): SlashCommand[] {
   const byName = new Map<string, SlashCommand>();
   for (const k of known) byName.set(k.name.toLowerCase(), k);
 
@@ -191,11 +293,13 @@ export function commandsFromCli(cli: CliCommand[], known: SlashCommand[]): Slash
     // mirroring that rule is the fix if it ever bites.
     if (out.has(key)) continue;
     const k = byName.get(key);
+    const server = k ? undefined : mcpServerOf(name, origins);
     out.set(key, {
       // the CLI's own spelling is what you type
       name,
-      source: k?.source ?? 'builtin',
+      source: k?.source ?? (server !== undefined ? 'mcp' : 'builtin'),
       description: c.description ?? k?.description,
+      ...(server !== undefined && { server }),
     });
   }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
