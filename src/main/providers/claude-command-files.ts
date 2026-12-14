@@ -76,6 +76,9 @@ export const claudeCommandFiles: CommandFilesCapability = {
     scanSlashCommands({ cwd: folder, userClaudeDir: path.join(os.homedir(), '.claude') }, [], log),
   misplaced: (folder, log) =>
     findMisplacedSkills({ cwd: folder, userClaudeDir: path.join(os.homedir(), '.claude') }, log),
+  // Claude Code 2.1.332+ serves skills from MCP servers as `<server>:<skill>`
+  // (issue 1662); they reach us only on the CLI's own list.
+  mcpSkillsInLiveList: true,
 };
 
 /**

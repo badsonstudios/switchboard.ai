@@ -168,8 +168,9 @@ import {
   filterCommands,
   insertCommand,
   isCompleteCommand,
-  MisplacedSkills,
+  isMisplacedHint,
   SlashCommand,
+  SlashHint,
   slashToken,
 } from '../../../shared/slash-commands';
 import {
@@ -3827,8 +3828,8 @@ const Composer = React.memo(function Composer({
   // from (`summariesFrom`, the bus's own list, over `sessions:summaries`).
   const [caret, setCaret] = React.useState(0);
   const [commands, setCommands] = React.useState<SlashCommand[] | null>(null);
-  /** skills the AI will not load, and so are not in `commands` (#1328) */
-  const [slashHints, setSlashHints] = React.useState<MisplacedSkills[]>([]);
+  /** skills the AI will not load (#1328), or that are not listed yet (issue 1662), and so are not in `commands` */
+  const [slashHints, setSlashHints] = React.useState<SlashHint[]>([]);
   const [summaries, setSummaries] = React.useState<SessionSummary[] | null>(null);
   const [selected, setSelected] = React.useState(0);
   const [dismissed, setDismissed] = React.useState(false);
@@ -3896,6 +3897,8 @@ const Composer = React.memo(function Composer({
     label: string;
     detail: string;
     badge: string;
+    /** what the badge means, on hover, where the badge alone does not say (issue 1662: an MCP server's name) */
+    badgeTitle?: string;
     /** a session's colour; `?? 'var(--faint)'` is the same backstop every row that paints a session uses */
     accent?: string;
     /** what gets inserted: the command name, or the session's display name */
@@ -3910,7 +3913,11 @@ const Composer = React.memo(function Composer({
             key: `${c.source}:${c.name}`,
             label: '/' + c.name,
             detail: c.description ?? '',
-            badge: t(`feedView.slashSource.${c.source}`),
+            // A skill an MCP server serves is tagged with THAT SERVER'S NAME
+            // (issue 1662, Dan's call), not a bare "MCP"
+            badge: c.source === 'mcp' && c.server ? c.server : t(`feedView.slashSource.${c.source}`),
+            ...(c.source === 'mcp' &&
+              c.server && { badgeTitle: t('feedView.completion.mcpServerBadge', { server: c.server }) }),
             name: c.name,
           }))
       : mention !== null && summaries !== null
@@ -5226,7 +5233,22 @@ const Composer = React.memo(function Composer({
               >
                 {row.detail}
               </span>
-              <span style={{ fontSize: 9, color: 'var(--muted)', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+              <span
+                data-completion-badge=""
+                title={row.badgeTitle}
+                style={{
+                  fontSize: 9,
+                  color: 'var(--muted)',
+                  fontFamily: 'var(--font-mono)',
+                  flexShrink: 0,
+                  // an MCP server's name is the user's own and can be long
+                  // (issue 1662); the description gives way first, then this
+                  maxInlineSize: '16ch',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
                 {row.badge}
               </span>
             </div>
@@ -5251,16 +5273,24 @@ const Composer = React.memo(function Composer({
           {slashNotice.noMatch && (
             <span data-slash-no-match="">{t('feedView.completion.noMatch', { token: slash ?? '' })}</span>
           )}
-          {slashNotice.hints.map((h) => (
-            <span
-              key={h.scope}
-              data-slash-misplaced={h.scope}
-              // the file names, for the person who wants to know WHICH files
-              title={t('feedView.completion.misplacedSkillsFiles', { files: h.files.join(', ') })}
-            >
-              {t('feedView.completion.misplacedSkills', { dir: h.shownDir, count: h.files.length })}
-            </span>
-          ))}
+          {slashNotice.hints.map((h) =>
+            isMisplacedHint(h) ? (
+              <span
+                key={h.scope}
+                data-slash-misplaced={h.scope}
+                // the file names, for the person who wants to know WHICH files
+                title={t('feedView.completion.misplacedSkillsFiles', { files: h.files.join(', ') })}
+              >
+                {t('feedView.completion.misplacedSkills', { dir: h.shownDir, count: h.files.length })}
+              </span>
+            ) : (
+              // issue 1662: the list is still ours, so an MCP server's skills
+              // are not in it yet
+              <span key={h.kind} data-slash-mcp-later="">
+                {t('feedView.completion.mcpSkillsLater')}
+              </span>
+            )
+          )}
         </div>
       )}
         </div>

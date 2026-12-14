@@ -4335,9 +4335,12 @@ app
         ),
       // why some skills are missing from that popup (#1328) — the provider's to
       // say, through the same capability that scans them
-      slashHints: (folder, providerId) =>
-        slashHintsFor(registry.resolve('provider-adapter', providerId), folder, (msg, meta) =>
-          log.app.warn(msg, meta)
+      slashHints: (folder, providerId, opts) =>
+        slashHintsFor(
+          registry.resolve('provider-adapter', providerId),
+          folder,
+          (msg, meta) => log.app.warn(msg, meta),
+          opts
         ),
       // NO `preferredTransport` (#952). `SWITCHBOARD_TRANSPORT` was the app-wide
       // override — below a card's own choice, above the default (#381) — and it

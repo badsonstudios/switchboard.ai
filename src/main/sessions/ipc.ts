@@ -162,7 +162,7 @@ import { catalogEntryForProvider } from '../ai-catalog/catalog';
 import type { DispatchRegistry, PendingDispatch } from './dispatch-ipc';
 import type { DispatchResults } from './dispatch-results';
 import { buildDispatchPrompt } from './dispatch-prompt';
-import { commandsFromCli, MisplacedSkills, SlashCommand } from '../../shared/slash-commands';
+import { commandsFromCli, isMisplacedHint, SlashCommand, SlashHint } from '../../shared/slash-commands';
 import { DEFAULT_SESSION_TRANSPORT } from '../transport/transport';
 import { isPromptTooLong, sanitizePromptAttachments } from '../../shared/prompt-attachments';
 import {
@@ -445,9 +445,10 @@ export interface SessionIpcDeps {
   /** slash-command discovery for the composer popup (E10-07, §5.17) — async:
    *  the scan must never stall the main process on a slow disk */
   slashCommands: (folder: string, providerId: string) => Promise<SlashCommand[]>;
-  /** why some skills are missing from that popup (#1328). Optional: a host
-   *  that leaves it out simply never shows the hint */
-  slashHints?: (folder: string, providerId: string) => Promise<MisplacedSkills[]>;
+  /** why some skills are missing from that popup (#1328, issue 1662). Optional:
+   *  a host that leaves it out simply never shows the hint. `liveList`: the
+   *  popup is showing the AI's own advertised list rather than ours */
+  slashHints?: (folder: string, providerId: string, opts: { liveList: boolean }) => Promise<SlashHint[]>;
   // `preferredTransport` went with `SWITCHBOARD_TRANSPORT` (#952). It was the
   // env-level override of which transport a session asked its adapter for,
   // sitting below the card's own setting and above the default — the only way to
@@ -4354,6 +4355,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         return [] as SlashCommand[];
       });
     const cli = streamCommands?.commandsFor(liveId);
+    // Whose those commands can be (issue 1662): the MCP servers and plugins
+    // the CLI named on `init`, so a skill a server serves carries its name.
+    const origins = streamCommands?.originsFor(liveId) ?? null;
     // An EMPTY advertised list falls back too, not just a missing one. The
     // store keeps the two apart because they are different facts; here they
     // deserve the same answer. The done-when is "falls back … rather than
@@ -4361,7 +4365,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // whichever fact produced it — while a real CLI always has builtins, so an
     // empty list means something went wrong upstream far more often than it
     // means this session genuinely has no commands.
-    return cli?.length ? commandsFromCli(cli, known) : known;
+    return cli?.length ? commandsFromCli(cli, known, origins) : known;
   });
 
   // Why some of the user's skills are not in that popup (#1328). A separate
@@ -4376,15 +4380,19 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     if (typeof liveId !== 'string' || !deps.slashHints) return [];
     const rec = manager.get(liveId);
     if (!rec) return [];
+    // The same test the list above uses to fall back (issue 1662): no list, or
+    // an empty one, means the popup is showing the one we built.
+    const liveList = (streamCommands?.commandsFor(liveId)?.length ?? 0) > 0;
     const hints = await deps
-      .slashHints(rec.identity.folder, rec.identity.providerId)
+      .slashHints(rec.identity.folder, rec.identity.providerId, { liveList })
       .catch((err) => {
         log.warn('skill layout check failed', { sessionId: liveId, error: errorText(err) });
-        return [] as MisplacedSkills[];
+        return [] as SlashHint[];
       });
-    if (hints.length > 0 && !slashHintsLogged.has(liveId)) {
+    const misplaced = hints.filter(isMisplacedHint);
+    if (misplaced.length > 0 && !slashHintsLogged.has(liveId)) {
       slashHintsLogged.add(liveId);
-      for (const h of hints) {
+      for (const h of misplaced) {
         log.info('skills not loaded: loose .md files in a skills folder', {
           sessionId: liveId,
           folder: h.scope === 'project' ? rec.identity.folder : '~',

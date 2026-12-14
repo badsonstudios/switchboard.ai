@@ -17,7 +17,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { launchApp, LaunchedApp, retype, tempProjectFolder } from './fixtures/app';
+import { expectTurnCompleted, launchApp, LaunchedApp, retype, tempProjectFolder } from './fixtures/app';
 
 function findFile(root: string, name: string, depth = 6): string | null {
   if (depth < 0) return null;
@@ -274,5 +274,56 @@ test.describe('composer slash commands (E10-07)', () => {
 
     await box.press('Escape');
     await expect(notice).toHaveCount(0);
+  });
+
+  // Issue 1662 (Dan, 2026-12-14): "a skill that comes from an MCP server
+  // carries a small label naming that server". The fake CLI's `!mcp-skills`
+  // makes the next turn's `init` name a server, `fake docs`, and list its
+  // skill the way the PATH CLI 2.1.337 does, `fake_docs:lookup`, beside a
+  // plugin command of the same shape, `fake-plugin:tidy`, that is no server's.
+  test("an MCP server's skill carries the server's name, and typing that name finds it (issue 1662)", async () => {
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream' } });
+    const w = a.window;
+    await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
+    const box = w.getByPlaceholder(/^Message .+…$/);
+    const row = (label: string) =>
+      w.locator('[data-completion-list] [role="option"]').filter({
+        has: w.locator('[data-completion-label]', { hasText: new RegExp(`^${label}$`) }),
+      });
+
+    // Before the first prompt the list is the one switchboard built, and says
+    // the server's skills come later
+    await box.click();
+    await box.pressSequentially('/');
+    await expect(w.locator('[data-slash-mcp-later]')).toBeVisible({ timeout: 15_000 });
+    await box.press('Escape');
+
+    // each wait reads the fake's own reply, so the next step never starts on
+    // a turn that has not run yet
+    await box.fill('!mcp-skills');
+    await box.press('Enter');
+    await expect(w.getByText('mcp skills on')).toBeVisible({ timeout: 30_000 });
+    await expectTurnCompleted(w);
+    await box.fill('hello mcp');
+    await box.press('Enter');
+    await expect(w.getByText('FAKE-REPLY: hello mcp')).toBeVisible({ timeout: 30_000 });
+    await expectTurnCompleted(w);
+
+    await box.click();
+    await box.pressSequentially('/');
+    await expect(row('/fake_docs:lookup')).toHaveCount(1, { timeout: 15_000 });
+    await expect(row('/fake_docs:lookup').locator('[data-completion-badge]')).toHaveText('fake docs');
+    // the plugin's command, same shape, reads as it always did
+    await expect(row('/fake-plugin:tidy').locator('[data-completion-badge]')).toHaveText('CLI');
+    // and Claude Code's own list is on screen now, so the note is gone
+    await expect(w.locator('[data-slash-mcp-later]')).toHaveCount(0);
+
+    // typing the server's name narrows the list to its skills (the name has
+    // a space, which ends a slash command, so the typeable spelling is the
+    // CLI's; the renderer test covers a name you can type as the user wrote it)
+    await box.pressSequentially('fake_docs');
+    await expect(w.locator('[data-completion-list] [role="option"]')).toHaveCount(1);
+    await expect(row('/fake_docs:lookup')).toHaveCount(1);
   });
 });

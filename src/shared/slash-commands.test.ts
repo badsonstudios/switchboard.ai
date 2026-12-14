@@ -4,6 +4,9 @@ import {
   filterCommands,
   insertCommand,
   isCompleteCommand,
+  isMisplacedHint,
+  mcpNamePrefix,
+  mcpServerOf,
   mergeCommands,
   SlashCommand,
   slashToken,
@@ -53,6 +56,82 @@ describe('filterCommands', () => {
 
   it('is case-insensitive and drops non-matches', () => {
     expect(filterCommands(list, 'CLE').map((c) => c.name)).toEqual(['clear']);
+  });
+
+  // issue 1662: typing the server's name finds its skills
+  it("a server's skills match on the server's own name as well as the command's", () => {
+    const withMcp: SlashCommand[] = [
+      ...list,
+      { name: 'claude_ai_Gmail:triage', source: 'mcp', server: 'claude.ai Gmail' },
+      { name: 'DeepWiki:ask', source: 'mcp', server: 'DeepWiki' },
+    ];
+    // `claude.ai` is in no command name (the CLI wrote `claude_ai_`), only in the server's
+    expect(filterCommands(withMcp, 'claude.ai').map((c) => c.name)).toEqual(['claude_ai_Gmail:triage']);
+    expect(filterCommands(withMcp, 'deepwiki').map((c) => c.name)).toEqual(['DeepWiki:ask']);
+    // a server-name prefix ranks with the name prefixes
+    expect(filterCommands(withMcp, 'cl').map((c) => c.name)).toEqual(['claude_ai_Gmail:triage', 'clear']);
+  });
+});
+
+describe('mcpNamePrefix (the CLI 2.1.337 MCP name normaliser)', () => {
+  it('turns anything outside [A-Za-z0-9_-] into _', () => {
+    expect(mcpNamePrefix('DeepWiki')).toBe('DeepWiki');
+    expect(mcpNamePrefix('my server.v2')).toBe('my_server_v2');
+    expect(mcpNamePrefix('plugin:docs:search')).toBe('plugin_docs_search');
+  });
+
+  it('a claude.ai connector also loses its runs of _ and its trimmed ends', () => {
+    expect(mcpNamePrefix('claude.ai Google Drive')).toBe('claude_ai_Google_Drive');
+    expect(mcpNamePrefix('claude.ai  Odd  (beta)')).toBe('claude_ai_Odd_beta');
+    // only a claude.ai name is collapsed
+    expect(mcpNamePrefix('a  b')).toBe('a__b');
+  });
+});
+
+describe('mcpServerOf (issue 1662: which server a command comes from)', () => {
+  const origins = { mcpServers: ['DeepWiki', 'claude.ai Gmail', 'my docs'], plugins: ['code-review'] };
+
+  it('names the server whose prefix the command carries', () => {
+    expect(mcpServerOf('DeepWiki:ask', origins)).toBe('DeepWiki');
+    expect(mcpServerOf('claude_ai_Gmail:triage', origins)).toBe('claude.ai Gmail');
+    expect(mcpServerOf('my_docs:search', origins)).toBe('my docs');
+  });
+
+  it("an MCP prompt is that server's too, in either spelling the CLI uses", () => {
+    expect(mcpServerOf('mcp__DeepWiki__summarise', origins)).toBe('DeepWiki');
+    expect(mcpServerOf('DeepWiki:summarise (MCP)', origins)).toBe('DeepWiki');
+  });
+
+  it('a plugin command, a builtin, and an unknown prefix get no server', () => {
+    expect(mcpServerOf('code-review:review', origins)).toBeUndefined();
+    expect(mcpServerOf('clear', origins)).toBeUndefined();
+    expect(mcpServerOf('somebody:else', origins)).toBeUndefined();
+    expect(mcpServerOf(':ask', origins)).toBeUndefined();
+  });
+
+  it('a prefix a plugin ALSO has is ambiguous, so no label rather than a wrong one', () => {
+    expect(mcpServerOf('github:review', { mcpServers: ['github'], plugins: ['github'] })).toBeUndefined();
+  });
+
+  it('two servers that normalise to the same prefix are ambiguous too', () => {
+    expect(mcpServerOf('my_docs:search', { mcpServers: ['my docs', 'my.docs'], plugins: [] })).toBeUndefined();
+  });
+
+  it('is case-sensitive, as the CLI is', () => {
+    expect(mcpServerOf('deepwiki:ask', origins)).toBeUndefined();
+  });
+
+  it('no origins, or no servers: nothing to name', () => {
+    expect(mcpServerOf('DeepWiki:ask', null)).toBeUndefined();
+    expect(mcpServerOf('DeepWiki:ask', undefined)).toBeUndefined();
+    expect(mcpServerOf('DeepWiki:ask', { mcpServers: [], plugins: [] })).toBeUndefined();
+  });
+});
+
+describe('isMisplacedHint', () => {
+  it('tells the two kinds of popup hint apart', () => {
+    expect(isMisplacedHint({ scope: 'project', shownDir: '.claude/skills', files: ['a.md'] })).toBe(true);
+    expect(isMisplacedHint({ kind: 'mcp-skills-later' })).toBe(false);
   });
 });
 
@@ -168,6 +247,44 @@ describe('commandsFromCli (P2-E18-09: the CLI advertises its own commands)', () 
     );
     expect(out.map((c) => c.name)).toEqual(['a', 'b']);
     expect(out.find((c) => c.name === 'b')!.description).toBeUndefined(); // first won
+  });
+
+  it('labels a skill an MCP server serves with that server, and leaves the rest as they were (issue 1662)', () => {
+    const origins = { mcpServers: ['DeepWiki', 'claude.ai Gmail'], plugins: ['code-review'] };
+    const out = commandsFromCli(
+      [
+        { name: 'DeepWiki:ask', description: 'Ask a repo' },
+        { name: 'claude_ai_Gmail:triage' },
+        { name: 'code-review:review' },
+        { name: 'startup' },
+        { name: 'clear' },
+      ],
+      known,
+      origins
+    );
+    expect(out).toEqual([
+      { name: 'claude_ai_Gmail:triage', source: 'mcp', server: 'claude.ai Gmail', description: undefined },
+      { name: 'clear', source: 'builtin', description: 'Clear conversation history' },
+      { name: 'code-review:review', source: 'builtin', description: undefined },
+      { name: 'DeepWiki:ask', source: 'mcp', server: 'DeepWiki', description: 'Ask a repo' },
+      { name: 'startup', source: 'project-skill', description: 'Load project context' },
+    ]);
+  });
+
+  it('a name our own scan knows keeps the scan tag, even when it looks like a server skill', () => {
+    // a file on disk is a fact; the name match is an inference
+    const out = commandsFromCli(
+      [{ name: 'frontend:component' }],
+      [{ name: 'frontend:component', source: 'project-command', description: 'Make one' }],
+      { mcpServers: ['frontend'], plugins: [] }
+    );
+    expect(out).toEqual([{ name: 'frontend:component', source: 'project-command', description: 'Make one' }]);
+  });
+
+  it('with no origins at all, nothing is labelled (as before issue 1662)', () => {
+    expect(commandsFromCli([{ name: 'DeepWiki:ask' }], [])).toEqual([
+      { name: 'DeepWiki:ask', source: 'builtin', description: undefined },
+    ]);
   });
 
   it('an empty CLI list means an empty popup, not a silent fallback', () => {
