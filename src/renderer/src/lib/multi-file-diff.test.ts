@@ -207,3 +207,49 @@ describe('the toolbar’s totals', () => {
     expect(stackTotals([])).toEqual({ files: 0, insertions: 0, deletions: 0, partial: false });
   });
 });
+
+describe('lockfiles and generated files (issue 1827)', () => {
+  const kinds = (map: Record<string, 'lockfile' | 'generated'>) => (r: ScmRow) => map[r.path] ?? null;
+
+  it('start folded with their OWN reason, checked before size', () => {
+    const plan = planStack(
+      [sized('package-lock.json', 4000), sized('gen/api.ts', 20), sized('src/a.ts', 10)],
+      undefined,
+      undefined,
+      kinds({ 'package-lock.json': 'lockfile', 'gen/api.ts': 'generated' })
+    );
+    expect(plan.files.map((f) => [f.row.path, f.collapsed, f.reason])).toEqual([
+      // bigger than the whole budget, and still a lockfile rather than "huge"
+      ['package-lock.json', true, 'lockfile'],
+      ['gen/api.ts', true, 'generated'],
+      ['src/a.ts', false, null],
+    ]);
+    expect(plan.expanded).toBe(1);
+  });
+
+  it('⚠️ SPEND NONE OF THE ALLOWANCE — neither lines nor editor slots', () => {
+    // a 300-line lockfile ahead of a 300-line edit: counted, the edit would be
+    // a budget casualty; and ten more edits after it still all fit the cap
+    const edits = Array.from({ length: MAX_EXPANDED_FILES - 1 }, (_, i) => sized(`src/f${i}.ts`, 5));
+    const plan = planStack(
+      [sized('yarn.lock', 300), sized('src/big.ts', 300), ...edits],
+      undefined,
+      undefined,
+      kinds({ 'yarn.lock': 'lockfile' })
+    );
+    expect(plan.files.filter((f) => !f.collapsed)).toHaveLength(MAX_EXPANDED_FILES);
+    expect(plan.files[0].reason).toBe('lockfile');
+  });
+
+  it('no classifier, or one that answers null, is the budget alone', () => {
+    const rows = [sized('package-lock.json', 10)];
+    expect(planStack(rows).files[0].collapsed).toBe(false);
+    expect(planStack(rows, undefined, undefined, () => null).files[0].collapsed).toBe(false);
+  });
+
+  it('a toggle opens one, and the reason is kept for when it is folded again', () => {
+    const plan = planStack([sized('Cargo.lock', 10)], undefined, undefined, kinds({ 'Cargo.lock': 'lockfile' }));
+    const opened = applyToggles(plan, new Set([plan.files[0].key]));
+    expect(opened.files[0]).toMatchObject({ collapsed: false, reason: 'lockfile' });
+  });
+});

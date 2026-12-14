@@ -140,6 +140,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.155 — unreleased
 
+### Added
+
+- **Lockfiles and generated files start folded in "Everything in one scroll".**
+  After an agent installs a package, the lockfile no longer fills the first
+  screen of the panel. `package-lock.json`, `yarn.lock`, `Cargo.lock` and other
+  lockfiles, and files your project marks generated in `.gitattributes`, start
+  folded with a line saying why, and they don't use up the panel's allowance
+  for opening files, so that goes to the real edits. One click opens one. Turn
+  it off in Settings ▸ General ▸ **Fold lockfiles and generated files**.
+
 ## 0.8.154 — 2026-12-13
 
 ### Added

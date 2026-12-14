@@ -63,6 +63,7 @@ import type { ContextMeterForm } from '../lib/context-meter';
 import { QuietHoursSection } from './settings/QuietHoursSection';
 import { AppBadgeSection } from './settings/AppBadgeSection';
 import { EditorSection } from './settings/EditorSection';
+import { ChangesFoldSection } from './settings/ChangesFoldSection';
 import { ProjectsSection } from './settings/ProjectsSection';
 import { NeedsYouSoundSection } from './settings/NeedsYouSoundSection';
 import { SpeakVoiceSection } from './settings/SpeakVoiceSection';
@@ -516,6 +517,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
               onLang={props.onLang}
             />
             <EditorSection open={props.open} />
+            <ChangesFoldSection />
             <ProjectsSection open={props.open} />
             <AdvancedSection
               show="network"

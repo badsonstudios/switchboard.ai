@@ -24,6 +24,7 @@ import { resetDiffPanels } from '../lib/diff-panels';
 import { setDiffOpener } from '../lib/diff-open';
 import type { GitFileDto, GitStatusDto } from '../lib/git-status';
 import { getDiffViewToggle, setDiffViewToggle } from '../lib/diff-view-prefs';
+import { setChangesFoldGenerated } from '../lib/changes-fold-pref';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -326,6 +327,149 @@ describe('the all-changes panel', () => {
     await mount(null);
     expect(all('.all-changes-file')).toHaveLength(0);
     expect(mounted).toEqual([]);
+  });
+});
+
+describe('lockfiles and generated files start folded (issue 1827)', () => {
+  /** what the panel asked main, per call */
+  const asked: Array<readonly string[]> = [];
+
+  /** Put a `generatedPaths` bridge where the panel looks for it. */
+  function bridge(answer: (paths: readonly string[]) => Promise<unknown>): void {
+    (globalThis as { switchboard?: unknown }).switchboard = {
+      git: {
+        generatedPaths: (_folder: string, paths: readonly string[]) => {
+          asked.push(paths);
+          return answer(paths);
+        },
+      },
+    };
+  }
+
+  /** let the bridge's promise settle and React draw what it said */
+  async function settle(): Promise<void> {
+    await act(async () => {
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    });
+  }
+
+  /** each path the panel mounted an editor for, once (the stub counts renders) */
+  const opened = (): string[] => [...new Set(mounted)].sort();
+
+  const reason = (path: string): string | null =>
+    one(`.all-changes-file[data-path="${path}"] .all-changes-folded`)?.textContent ?? null;
+
+  beforeEach(async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    document.body.innerHTML = '';
+    mounted.length = 0;
+    asked.length = 0;
+    setChangesFoldGenerated(true);
+    resetGitStatusStore();
+    resetDiffPanels();
+    await initI18nForTests();
+  });
+
+  afterEach(async () => {
+    if (root) {
+      const r = root;
+      root = null;
+      await act(async () => r.unmount());
+    }
+    document.body.innerHTML = '';
+    resetGitStatusStore();
+    delete (globalThis as { switchboard?: unknown }).switchboard;
+    setChangesFoldGenerated(true);
+  });
+
+  it('a lockfile starts folded with its own reason, and spends none of the allowance', async () => {
+    // Ten ordinary files is exactly the editor cap. If the lockfile took one of
+    // the ten slots, the last source file would be folded "enough files open".
+    const sources = Array.from({ length: 10 }, (_, i): [string, number] => [`src/f${i}.ts`, 5]);
+    await mount(status([['package-lock.json', 30], ...sources]));
+    expect(reason('package-lock.json')).toBe('Lockfile, folded — click to read it');
+    expect(mounted).not.toContain('package-lock.json');
+    expect(opened()).toEqual(sources.map(([p]) => p).sort());
+    // the heading, letter and numbers are still there
+    expect(one('.all-changes-file[data-path="package-lock.json"] .scm-letter')?.textContent).toBe('M');
+    expect(one('.all-changes-file[data-path="package-lock.json"] .all-changes-stat')?.textContent).toContain('+30');
+  });
+
+  it('a lockfile bigger than the whole budget says "lockfile", not "too large"', async () => {
+    await mount(status([['yarn.lock', 4000], ['src/a.ts', 10]]));
+    expect(reason('yarn.lock')).toContain('Lockfile');
+    expect(mounted).toEqual(['src/a.ts']);
+  });
+
+  it('a file .gitattributes marks generated folds with ITS reason, and never mounts an editor first', async () => {
+    bridge(() => Promise.resolve(['gen/api.ts']));
+    await mount(status([['gen/api.ts', 20], ['src/a.ts', 10]]));
+    await settle();
+    // one ask, for every changed path at once
+    expect(asked).toEqual([['gen/api.ts', 'src/a.ts']]);
+    expect(reason('gen/api.ts')).toBe('Marked generated in .gitattributes, folded — click to read it');
+    // ⚠️ NOT EVEN BRIEFLY: the stack waits for the first answer, so a generated
+    // file is never mounted and then folded
+    expect(mounted).toEqual(['src/a.ts']);
+  });
+
+  it('a status refresh that changed nothing asks nothing', async () => {
+    bridge(() => Promise.resolve([]));
+    await mount(status([['src/a.ts', 10]]));
+    await settle();
+    await act(async () => putGitStatus(FOLDER, status([['src/a.ts', 12]])));
+    await settle();
+    expect(asked).toHaveLength(1);
+  });
+
+  it('⚠️ FAIL-OPEN: git could not say, and the filename list still applies', async () => {
+    for (const failing of [() => Promise.reject(new Error('git died')), () => Promise.resolve(null)]) {
+      bridge(failing);
+      await mount(status([['Cargo.lock', 10], ['gen/api.ts', 10], ['src/a.ts', 10]]));
+      await settle();
+      expect(reason('Cargo.lock')).toContain('Lockfile');
+      // nothing else changes: the would-be generated file is an ordinary one
+      expect(reason('gen/api.ts')).toBeNull();
+      expect(opened()).toEqual(['gen/api.ts', 'src/a.ts']);
+      const r = root!;
+      root = null;
+      await act(async () => r.unmount());
+      mounted.length = 0;
+    }
+  });
+
+  it('the setting OFF folds by size alone, and asks git nothing', async () => {
+    bridge(() => Promise.resolve(['gen/api.ts']));
+    setChangesFoldGenerated(false);
+    await mount(status([['package-lock.json', 10], ['gen/api.ts', 10]]));
+    await settle();
+    expect(asked).toEqual([]);
+    expect(opened()).toEqual(['gen/api.ts', 'package-lock.json']);
+  });
+
+  it('one click opens a lockfile, and it STAYS open across a refresh (your folding sticks)', async () => {
+    await mount(status([['package-lock.json', 10], ['src/a.ts', 10]]));
+    await click(one('.all-changes-file[data-path="package-lock.json"] .all-changes-folded'));
+    expect(mounted).toContain('package-lock.json');
+    await act(async () => putGitStatus(FOLDER, status([['package-lock.json', 12], ['src/a.ts', 10]])));
+    expect(
+      one('.all-changes-file[data-path="package-lock.json"] .all-changes-toggle')?.getAttribute('aria-expanded')
+    ).toBe('true');
+    // turning the setting off under it does not close it either
+    await act(async () => setChangesFoldGenerated(false));
+    expect(
+      one('.all-changes-file[data-path="package-lock.json"] .all-changes-toggle')?.getAttribute('aria-expanded')
+    ).toBe('true');
+  });
+
+  it('⊞ / ⊟ work on lockfiles like any other file', async () => {
+    await mount(status([['package-lock.json', 10], ['src/a.ts', 10]]));
+    // one open, one folded: the button offers to fold everything
+    await click(one('[data-testid="all-changes-fold"]'));
+    expect(all('.all-changes-folded')).toHaveLength(2);
+    await click(one('[data-testid="all-changes-fold"]'));
+    expect(all('.all-changes-folded')).toHaveLength(0);
+    expect(mounted).toContain('package-lock.json');
   });
 });
 
