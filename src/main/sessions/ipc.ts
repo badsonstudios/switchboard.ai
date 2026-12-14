@@ -88,7 +88,7 @@ import { searchTranscripts } from '../transcripts/search';
 import { listHistory, pinnedRowsElsewhere, type HistoryDeps } from '../transcripts/history';
 import { isConversationId } from '../transcripts/paths';
 import { findConversations } from '../transcripts/locate';
-import type { TranscriptQuery, TranscriptSearchRequest } from '../../shared/transcripts';
+import type { CliCost, TranscriptQuery, TranscriptSearchRequest } from '../../shared/transcripts';
 import {
   MAX_GONE_CHECKS,
   MAX_PIN_FOLDER_CHARS,
@@ -144,8 +144,8 @@ import {
 // provider-neutral ones the `labels` capability declares (#1288).
 import type { OneShotRequest, OneShotResult, OneShotUsage } from '../extensibility/contributions';
 import { priceUsage } from '../usage/price';
-import { EventUsageLedger } from '../usage/event-usage';
-import type { UsageReport } from '../../shared/usage-report';
+import { EventUsageLedger, type EventUsage } from '../usage/event-usage';
+import { isZeroUsage, type UsageReport } from '../../shared/usage-report';
 import { renderBlockAs } from './transcript-blocks';
 // #877: the size vocabulary, shared so main's guard and the dialog's options
 // cannot drift apart.
@@ -1539,22 +1539,28 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // after the exit must not start a fresh count from zero and push a smaller
   // number over the real one (found in review). Ids are never reused.
   const usageEnded = new Set<string>();
-  manager.onEngineEvent((sessionId, ev) => {
-    if (ev.type !== 'usage' || usageEnded.has(sessionId)) return;
-    const caps = capsOfLive(sessionId);
-    if (caps?.transcripts) return;
-    const totals = eventUsage.absorb(sessionId, ev);
+  /** One event-counted session's totals as a `sessions:usage` report, priced. */
+  const eventReport = (
+    sessionId: string,
+    caps: ProviderCapabilities | undefined,
+    totals: EventUsage
+  ): UsageReport => {
     const estimateUsd = priceUsage(caps, totals.usage, totals.model, (msg, meta) =>
       log.warn(msg, { sessionId, ...meta })
     );
-    const report: UsageReport = {
+    return {
       sessionId,
       usage: totals.usage,
       ...(totals.model ? { model: totals.model } : {}),
       ...(estimateUsd !== undefined ? { estimateUsd } : {}),
       ...(totals.limits ? { limits: totals.limits } : {}),
     };
-    send('sessions:usage', report);
+  };
+  manager.onEngineEvent((sessionId, ev) => {
+    if (ev.type !== 'usage' || usageEnded.has(sessionId)) return;
+    const caps = capsOfLive(sessionId);
+    if (caps?.transcripts) return;
+    send('sessions:usage', eventReport(sessionId, caps, eventUsage.absorb(sessionId, ev)));
   });
   manager.onSessionExit((e) => {
     usageEnded.add(e.sessionId);
@@ -1616,6 +1622,45 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     }
     deps.persist.upsert(next);
     if (label !== null) publishLabel(cardId, label);
+  });
+
+  // Every live session's usage as it stands (#1897): the pull a window makes
+  // when it LOADS. Both paths above only PUSH, and only when something new is
+  // counted, so a reloaded window had an empty total until each session spent
+  // again (measured: the bar showed nothing for 8 s after a reload, with the
+  // session idle). The same report each push would carry, by the same rule —
+  // one path per provider: the event ledger for an AI that reports usage per
+  // turn, else the transcript snapshot. Plan-limit windows ride on the event
+  // reports, so they come back with them. A session that exited is left out,
+  // as the window drops it from the total on the exit.
+  //
+  // `cliCost` beside the report, as the transcript push carries it: the CLI's
+  // own figure, which the total prefers to our estimate (#787).
+  broker.handle('sessions:usageAll', (): Array<UsageReport & { cliCost?: CliCost }> => {
+    const out: Array<UsageReport & { cliCost?: CliCost }> = [];
+    for (const rec of manager.list()) {
+      const sessionId = rec.id;
+      if (usageEnded.has(sessionId)) continue;
+      const caps = capsOfLive(sessionId);
+      const totals = caps?.transcripts ? undefined : eventUsage.current(sessionId);
+      if (totals) {
+        out.push(eventReport(sessionId, caps, totals));
+        continue;
+      }
+      const snap = transcripts.snapshot(sessionId);
+      // A watched session that has counted nothing yet has nothing to say:
+      // its snapshot is all zeroes until the first usage line
+      if (!snap?.usage || (isZeroUsage(snap.usage) && !snap.cliCost)) continue;
+      const estimateUsd = priceOfLive(sessionId, snap.usage, snap.model);
+      out.push({
+        sessionId,
+        usage: snap.usage,
+        ...(snap.model ? { model: snap.model } : {}),
+        ...(snap.cliCost ? { cliCost: snap.cliCost } : {}),
+        ...(estimateUsd !== undefined ? { estimateUsd } : {}),
+      });
+    }
+    return out;
   });
 
   broker.handle('events:list', () => deps.feed.list());

@@ -91,6 +91,15 @@ export class EventUsageLedger {
     return next;
   }
 
+  /**
+   * The session's running totals as they stand, without adding anything;
+   * `undefined` before its first report. For the pull a reloaded window makes
+   * (#1897).
+   */
+  current(sessionId: string): EventUsage | undefined {
+    return this.bySession.get(sessionId);
+  }
+
   forget(sessionId: string): void {
     this.bySession.delete(sessionId);
   }

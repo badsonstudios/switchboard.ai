@@ -447,7 +447,10 @@ note when a session has been idle for [60] minutes**. When a session has sat
 untouched that long and has no note, Claude reads the end of its conversation
 and writes one line saying where it was left off, marked "auto". It never
 writes over a note, and only once each time a session goes quiet. Type a number
-from 5 to 1440 and press Enter to change the wait. See
+from 5 to 1440 and press Enter to change the wait. If switchboard cannot read
+this setting, the controls stay greyed out and a red line under them says
+**Couldn't read this setting, so it can't be changed here**; close and reopen
+Settings to try again, and the log has the reason. See
 [The session view › A note for a session you left idle](03-session-view.md#a-note-for-a-session-you-left-idle).
 
 **Note colours**, under that, picks the colour of the waiting note and of the
