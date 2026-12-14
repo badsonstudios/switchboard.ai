@@ -151,6 +151,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   says how many there are and about how much of the total is theirs. Sessions
   on your subscription read exactly as before.
 
+- **A right-click on a web link no longer opens your browser.** Right-clicking
+  a web link in an answer, or in a plan you are asked to approve, opened it in
+  the browser as if you had clicked it. Now only a click or a middle-click
+  opens a link; a right-click, and the back and forward buttons on the side of
+  some mice, open nothing. The same goes for links in the update notes.
+
 ### Internal
 
 - The stream-permissions test "one of two timing out does not hide the other" now runs on fake timers instead of a real 150 ms margin that a loaded Windows runner could overshoot (issue 1924).

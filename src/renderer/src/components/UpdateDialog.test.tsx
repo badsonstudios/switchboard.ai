@@ -182,6 +182,18 @@ describe('the new-release dialog', () => {
     expect(event.defaultPrevented).toBe(true);
     expect(handlers.onOpenUrl).toHaveBeenCalledWith('https://github.com/x/y/pull/1');
   });
+
+  it('a RIGHT-click on a note link opens nothing (#1936)', async () => {
+    // Chromium sends `auxclick` for the right button as well (measured in the
+    // real app), and a right-click is not a request to open the link
+    await render(true, status());
+    const link = host.querySelector('.feed-md a')!;
+    const event = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 2 });
+    await act(async () => {
+      link.dispatchEvent(event);
+    });
+    expect(handlers.onOpenUrl).not.toHaveBeenCalled();
+  });
 });
 
 describe('the two faces a MANUAL check can produce', () => {

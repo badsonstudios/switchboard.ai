@@ -410,3 +410,42 @@ describe('a right-click on a link to another app (#1658)', () => {
     expect(calls).toEqual([]);
   });
 });
+
+// #1936, measured in the real app: Chromium sends a right-click on a link as
+// mousedown, mouseup, AUXCLICK and contextmenu, all with button 2, so the
+// reply's `onAuxClick` saw it and the web link opened in the browser. The side
+// buttons (3 back, 4 forward) arrive as `auxclick` too.
+describe('only the left and middle buttons open a web link (#1936)', () => {
+  async function press(button: number | undefined): Promise<{ verdict: LinkClickVerdict; opened: string[]; prevented: boolean }> {
+    const host = document.createElement('div');
+    host.innerHTML = renderMarkdown('[docs](https://example.test/docs)');
+    const opened: string[] = [];
+    let prevented = false;
+    const verdict = await handleMarkdownLinkClick(
+      { target: host.querySelector('a'), button, preventDefault: () => (prevented = true) },
+      { openExternal: async (url) => (opened.push(url), true), warn: () => {} }
+    );
+    return { verdict, opened, prevented };
+  }
+
+  it.each([
+    { button: 2, name: 'right' },
+    { button: 3, name: 'back' },
+    { button: 4, name: 'forward' },
+  ])('button $button ($name) opens nothing, and still never navigates the window', async ({ button }) => {
+    const r = await press(button);
+    expect(r.verdict).toBe('ignored');
+    expect(r.opened).toEqual([]);
+    expect(r.prevented).toBe(true);
+  });
+
+  it.each<{ button: number | undefined; name: string }>([
+    { button: 0, name: 'left' },
+    { button: 1, name: 'middle' },
+    { button: undefined, name: 'a keyboard Enter, which has no button' },
+  ])('button $button ($name) opens it', async ({ button }) => {
+    const r = await press(button);
+    expect(r.verdict).toBe('opened');
+    expect(r.opened).toEqual(['https://example.test/docs']);
+  });
+});
