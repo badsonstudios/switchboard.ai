@@ -108,7 +108,12 @@ describe('hostile hrefs are inert — the real payloads, through the real pipeli
     ['a UNC path as a file URL', '<a href="file://attacker.test/share/x.exe">x</a>'],
     ['vbscript:', '<a href="vbscript:msgbox(1)">x</a>'],
     ['a scheme nobody has thought of yet', '<a href="ms-settings:windowsupdate">x</a>'],
-    ['an app-protocol deep link', '<a href="steam://run/1">x</a>'],
+    // a `scheme://` link to another app SURVIVES now (#1658) and is asked about;
+    // the hard-denied ones in that shape must still lose their href
+    ['a hard-denied handler written as scheme://', '<a href="search-ms://query=x">x</a>'],
+    ['a hard-denied handler in mixed case', '<a href="MS-MSDT://id/PCWDiagnostic">x</a>'],
+    ['javascript as scheme://', '<a href="javascript://%0aalert(1)">x</a>'],
+    ['file as scheme://, with whitespace inside', '<a href="fi le://host/x.exe">x</a>'],
   ];
 
   for (const [what, markdown] of hostile) {
@@ -173,8 +178,11 @@ describe('the handler refuses them ON ITS OWN, without the sanitizer', () => {
     'file:///C:/Windows/System32/calc.exe',
     'vbscript:msgbox(1)',
     'ms-settings:windowsupdate',
-    'steam://run/1',
     'chrome://settings',
+    // the hard-deny list in its `scheme://` shape (#1658): refused before main is asked
+    'search-ms://query=x',
+    'MS-MSDT://id',
+    'javascript://%0aalert(1)',
     // `mailto` is allowed, `mailto2` must not ride in on a prefix match.
     'mailto2:dan@example.test',
     // Neither may an allowlisted scheme appearing somewhere other than the front.
@@ -269,5 +277,136 @@ describe('a refusal is not a success (#440)', () => {
     expect(verdict).toBe('refused');
     expect(prevented).toBe(true);
     expect(warned).toHaveLength(1);
+  });
+});
+
+describe('a link to another app asks first (#1658)', () => {
+  /** Render for real, click the first anchor, with a scripted main and prompt. */
+  async function clickApp(
+    markdown: string,
+    script: { main: (url: string, choice?: string) => unknown; answer?: 'once' | 'always' | 'cancel' }
+  ) {
+    const host = document.createElement('div');
+    host.innerHTML = renderMarkdown(markdown);
+    const anchor = host.querySelector('a');
+    const calls: Array<[string, string | undefined]> = [];
+    const asked: Array<[string, string]> = [];
+    const opened: string[] = [];
+    let prevented = false;
+    const verdict = await handleMarkdownLinkClick(
+      { target: anchor, preventDefault: () => (prevented = true) },
+      {
+        openExternal: async (u) => (opened.push(u), true),
+        openAppLink: async (u, choice) => (calls.push([u, choice]), script.main(u, choice)),
+        ask: async (u, scheme) => (asked.push([u, scheme]), script.answer ?? 'cancel'),
+        warn: () => {},
+      }
+    );
+    return { verdict, prevented, calls, asked, opened, href: anchor?.getAttribute('href') ?? null };
+  }
+
+  it('the sanitizer keeps the href of a vscode:// link, exactly as written', async () => {
+    const r = await clickApp('[open it](vscode://file/C:/repo/src/a.ts:12)', { main: () => 'ask' });
+    expect(r.href).toBe('vscode://file/C:/repo/src/a.ts:12');
+  });
+
+  it('a first click asks main, then the prompt, and Cancel opens nothing', async () => {
+    const r = await clickApp('[note](obsidian://open?vault=work&file=x)', { main: () => 'ask', answer: 'cancel' });
+    expect(r.verdict).toBe('cancelled');
+    expect(r.prevented).toBe(true);
+    // one call, with no choice: "open it if it is already allowed"
+    expect(r.calls).toEqual([['obsidian://open?vault=work&file=x', undefined]]);
+    expect(r.asked).toEqual([['obsidian://open?vault=work&file=x', 'obsidian']]);
+    expect(r.opened).toEqual([]);
+  });
+
+  it('Open sends the SAME string back with "once"; Always with "always"', async () => {
+    const once = await clickApp('[x](vscode://file/a)', {
+      main: (_u, c) => (c ? 'opened' : 'ask'),
+      answer: 'once',
+    });
+    expect(once.verdict).toBe('opened');
+    expect(once.calls).toEqual([
+      ['vscode://file/a', undefined],
+      ['vscode://file/a', 'once'],
+    ]);
+    const always = await clickApp('[x](vscode://file/a)', {
+      main: (_u, c) => (c ? 'opened' : 'ask'),
+      answer: 'always',
+    });
+    expect(always.calls[1]).toEqual(['vscode://file/a', 'always']);
+  });
+
+  it('a kind already allowed opens on the first call, with no prompt', async () => {
+    const r = await clickApp('[x](slack://channel?id=1)', { main: () => 'opened' });
+    expect(r.verdict).toBe('opened');
+    expect(r.asked).toEqual([]);
+    expect(r.calls).toHaveLength(1);
+  });
+
+  it('a refusal from main (or the broker) is not a prompt and not a success', async () => {
+    const refused = await clickApp('[x](vscode://file/a)', { main: () => 'refused' });
+    expect(refused.verdict).toBe('refused');
+    expect(refused.asked).toEqual([]);
+    const broker = await clickApp('[x](vscode://file/a)', {
+      main: () => ipcRefusal('links:openApp', 'capability-not-held'),
+    });
+    expect(broker.verdict).toBe('refused');
+    expect(broker.asked).toEqual([]);
+  });
+
+  it('with no prompt available the answer is Cancel, never Open', async () => {
+    const host = document.createElement('div');
+    host.innerHTML = renderMarkdown('[x](vscode://file/a)');
+    const calls: unknown[] = [];
+    const verdict = await handleMarkdownLinkClick(
+      { target: host.querySelector('a'), preventDefault: () => {} },
+      { openAppLink: async (...a) => (calls.push(a), 'ask'), warn: () => {} }
+    );
+    expect(verdict).toBe('cancelled');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('a hard-denied scheme:// link forced past the sanitizer never reaches main', async () => {
+    for (const href of ['ms-msdt://x', 'Search-MS://q', 'file://host/x', 'shell://startup']) {
+      const a = document.createElement('a');
+      a.setAttribute('href', href);
+      const calls: unknown[] = [];
+      const verdict = await handleMarkdownLinkClick(
+        { target: a, preventDefault: () => {} },
+        { openAppLink: async (...x) => (calls.push(x), 'opened'), ask: async () => 'once', warn: () => {} }
+      );
+      expect(verdict, href).toBe('blocked');
+      expect(calls, href).toEqual([]);
+    }
+  });
+
+  it('the prompt is asked in the document the link is in (a popout is a second one)', async () => {
+    const other = document.implementation.createHTMLDocument('popout');
+    const a = other.createElement('a');
+    a.setAttribute('href', 'vscode://file/a');
+    other.body.append(a);
+    let where: Document | null = null;
+    await handleMarkdownLinkClick(
+      { target: a, preventDefault: () => {} },
+      { openAppLink: async () => 'ask', ask: async (_u, _s, d) => ((where = d), 'cancel'), warn: () => {} }
+    );
+    expect(where).toBe(other);
+  });
+});
+
+describe('a right-click on a link to another app (#1658)', () => {
+  it('asks nothing and opens nothing: the right button is the context menu', async () => {
+    const host = document.createElement('div');
+    host.innerHTML = renderMarkdown('[x](vscode://file/a)');
+    const calls: unknown[] = [];
+    let prevented = false;
+    const verdict = await handleMarkdownLinkClick(
+      { target: host.querySelector('a'), button: 2, preventDefault: () => (prevented = true) },
+      { openAppLink: async (...a) => (calls.push(a), 'ask'), ask: async () => 'once', warn: () => {} }
+    );
+    expect(verdict).toBe('ignored');
+    expect(prevented).toBe(true);
+    expect(calls).toEqual([]);
   });
 });

@@ -93,6 +93,7 @@ import {
 // `LiveRegion` is the words a screen reader reads.
 import { LiveRegion } from './components/LiveRegion';
 import { PopoutSurfaces } from './components/PopoutSurfaces';
+import { AppLinkPromptHost } from './components/AppLinkPrompt';
 import { announce, holdAnnouncements } from './lib/live-region';
 import {
   sayPinToggled,
@@ -3505,6 +3506,9 @@ export function App(): React.JSX.Element {
       {/* ...and the same again in each popped-out window, with the last-prompt
           box: a popout is a document of its own (#1022) */}
       <PopoutSurfaces />
+      {/* "Open this link in another app?" (#1658), drawn in whichever window
+          the link was clicked in */}
+      <AppLinkPromptHost />
       <TitleBar
         version={bridge.appVersion}
         identity={BUILD_IDENTITY}

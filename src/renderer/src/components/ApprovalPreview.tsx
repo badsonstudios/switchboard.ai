@@ -45,6 +45,7 @@ import React from 'react';
 import { ContributionBoundary } from '../extensibility/boundary';
 import { APPROVAL_DIFF_BLOCK_SIZE, approvalDiff } from '../lib/approval-diff';
 import { Markdown } from '../lib/markdown';
+import { feedLinkDeps, handleMarkdownLinkClick } from '../lib/markdown-links';
 import { EXIT_PLAN_MODE_TOOL } from '../../../shared/plan-mode';
 import { ToolInputPreview } from './ToolInputPreview';
 
@@ -101,6 +102,13 @@ export function ApprovalPreview(props: {
     return (
       <div
         data-approval-plan=""
+        // A LINK IN THE PLAN is the AI's text, like a link in a reply, and gets
+        // the reply's handler (#1658): web links to the browser, a link to
+        // another app asks first, anything else is inert. Before, nothing here
+        // handled a click, which was safe only while the sanitizer dropped
+        // every app link's href.
+        onClick={(e) => void handleMarkdownLinkClick(e, feedLinkDeps())}
+        onAuxClick={(e) => void handleMarkdownLinkClick(e, feedLinkDeps())}
         style={{
           // the part of the bar that gives when the column is short — Allow
           // and Deny never do (#972) — and scrolls rather than clips

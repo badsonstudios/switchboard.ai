@@ -142,6 +142,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **Links to other apps in an answer open that app, after you allow it.** A
+  link like `vscode://file/…`, `obsidian://open?…`, `jetbrains://…` or
+  `slack://…` in a reply used to do nothing. Clicking one now asks **"Open
+  this link in another app?"**, showing the whole link exactly as it will be
+  opened, with **Open** (this once), **Always open *kind* links** and
+  **Cancel**. Nothing opens without asking the first time. The kinds you
+  chose **Always** for are listed in **Settings ▸ General ▸ Links to other
+  apps**, where you can remove one. Links that can run programs or reach your
+  files (`file:`, `javascript:`, `ms-msdt:`, `search-ms:` and similar) are
+  never offered and can never be allowed. Web links open as before.
 - **The computer stays awake while a session is working.** While any session
   is in the middle of a turn, or has something still running in the
   background, switchboard asks the computer not to go to sleep, and lets it

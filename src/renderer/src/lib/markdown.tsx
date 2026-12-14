@@ -20,6 +20,7 @@ import { marked, Renderer } from 'marked';
 import type { Tokens } from 'marked';
 import DOMPurify from 'dompurify';
 import type { Config as SanitizeConfig } from 'dompurify';
+import { appLinkHrefPattern } from '../../../shared/app-links';
 
 /**
  * The "still typing" cue. A glyph, not copy — nothing here to translate.
@@ -798,6 +799,18 @@ Object.freeze(MARKED_OPTIONS);
  * owning them here. What we choose is the PROFILE; what is safe inside it is
  * theirs.
  */
+/**
+ * DOMPurify's default URI rule (3.x `IS_ALLOWED_URI`, copied with its classes'
+ * hyphens moved to the end, which is the same set), OR a `scheme://` address
+ * whose scheme is not hard-denied. DOMPurify strips whitespace and controls
+ * from the value before testing it, so `java script://` is judged as
+ * `javascript://` and refused here. Case-insensitive like the default.
+ */
+export function appLinkAwareUriPattern(): RegExp {
+  const DEFAULT_RULE = '^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))';
+  return new RegExp(`${DEFAULT_RULE}|${appLinkHrefPattern()}`, 'i');
+}
+
 export const SANITIZE_CONFIG: SanitizeConfig = {
   USE_PROFILES: { html: true },
   // Everything after `style` rides here rather than in a flag because no flag
@@ -881,6 +894,14 @@ export const SANITIZE_CONFIG: SanitizeConfig = {
   ],
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
+  // #1658: which link addresses survive. DOMPurify's own default rule, plus
+  // ONE addition: a `scheme://` address whose scheme is not on the hard-deny
+  // list (`shared/app-links.ts`), so a `vscode://…` or `obsidian://…` link in
+  // a reply keeps its `href` and can be asked about on click. Without this the
+  // sanitizer dropped the href and the link was dead before any handler ran.
+  // A survivor is NOT an opened link: the feed asks first and main re-checks;
+  // the viewer and the update dialog refuse every scheme but their own.
+  ALLOWED_URI_REGEXP: appLinkAwareUriPattern(),
 };
 
 // FROZEN, because "one configuration" is this module's entire thesis and an
