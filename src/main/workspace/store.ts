@@ -490,6 +490,12 @@ export interface WorkspaceState {
    */
   idleNotes: IdleNoteSettings;
   /**
+   * Keep the computer awake while a session is working (#1670), with its
+   * indicator and its one battery warning. ON by default (Dan, 2026-12-14);
+   * this one switch turns all of it off.
+   */
+  keepAwake: boolean;
+  /**
    * "Suggest my next prompt" (#1635). When on, each new session asks its AI
    * for a suggested next prompt, shown as ghost text in an empty composer. ON
    * by default (Dan's approval). Each suggestion is an extra model request the
@@ -822,6 +828,8 @@ const EMPTY: WorkspaceState = {
   waitingNotes: false,
   // #1618: on, at an hour
   idleNotes: { ...IDLE_NOTE_DEFAULTS },
+  // #1670: on
+  keepAwake: true,
   // #1635: on, as the VS Code extension has it
   promptSuggestions: true,
   remoteControlAuto: true,
@@ -1348,6 +1356,8 @@ export class WorkspaceStore {
       waitingNotes: raw.waitingNotes === true,
       // #1618: on at 60 unless the file says otherwise; a ragged value is the default
       idleNotes: idleNoteSettingsOf(raw.idleNotes),
+      // #1670: on unless a file says `false`
+      keepAwake: raw.keepAwake !== false,
       // on unless a file says `false`: a file from before #1635 gets it
       promptSuggestions: raw.promptSuggestions !== false,
       remoteControlAuto: raw.remoteControlAuto !== false,
@@ -2300,6 +2310,16 @@ export class WorkspaceStore {
     this.state.idleNotes = idleNoteSettingsOf(next, this.state.idleNotes);
     this.saveSoon();
     return this.getIdleNotes();
+  }
+
+  /** "Keep the computer awake while a session is working" (#1670). */
+  getKeepAwake(): boolean {
+    return this.state.keepAwake;
+  }
+
+  setKeepAwake(on: boolean): void {
+    this.state.keepAwake = on;
+    this.saveSoon();
   }
 
   /** The idle stretch already spent on this card (#1618), or undefined. */

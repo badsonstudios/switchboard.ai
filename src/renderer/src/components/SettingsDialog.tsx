@@ -63,9 +63,11 @@ import { ContextMeterSection } from './settings/ContextMeterSection';
 import type { ContextMeterForm } from '../lib/context-meter';
 import { QuietHoursSection } from './settings/QuietHoursSection';
 import { AppBadgeSection } from './settings/AppBadgeSection';
+import { KeepAwakeSection } from './settings/KeepAwakeSection';
 import { EditorSection } from './settings/EditorSection';
 import { ChangesFoldSection } from './settings/ChangesFoldSection';
 import { ProjectsSection } from './settings/ProjectsSection';
+import { AppLinksSection } from './settings/AppLinksSection';
 import { NeedsYouSoundSection } from './settings/NeedsYouSoundSection';
 import { SpeakVoiceSection } from './settings/SpeakVoiceSection';
 import { PushSection } from './settings/PushSection';
@@ -78,6 +80,7 @@ import { TestDisplaySection } from './settings/TestDisplaySection';
 import { QuickPhrasesSection } from './settings/QuickPhrasesSection';
 import { PromptSuggestionsSection } from './settings/PromptSuggestionsSection';
 import { RemoteControlAutoSection } from './settings/RemoteControlAutoSection';
+import { ApiKeyBadgeSection } from './settings/ApiKeyBadgeSection';
 import { StartedSessionsSection } from './settings/StartedSessionsSection';
 import { NewSessionModeSection } from './settings/NewSessionModeSection';
 
@@ -521,6 +524,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             <EditorSection open={props.open} />
             <ChangesFoldSection />
             <ProjectsSection open={props.open} />
+            <AppLinksSection open={props.open} />
             <AdvancedSection
               show="network"
               experimentalFork={props.experimentalFork}
@@ -556,6 +560,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
           <>
             <NeedsYouSoundSection open={props.open} />
             <AppBadgeSection />
+            <KeepAwakeSection />
             <SpeakVoiceSection open={props.open} />
             <QuietHoursSection
               open={props.open}
@@ -593,6 +598,9 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
                 switch, read and written by the section itself. */}
             <PromptSuggestionsSection />
             <RemoteControlAutoSection />
+            {/* the footer's "Billing an API key" badge (issue 1920). Self-contained:
+                its own store, no props here. */}
+            <ApiKeyBadgeSection />
             {/* how many sessions a session may start (#1800); 0 = off */}
             <StartedSessionsSection />
           </div>

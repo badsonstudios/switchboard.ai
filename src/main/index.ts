@@ -13,6 +13,7 @@ import {
   net,
   Notification,
   powerMonitor,
+  powerSaveBlocker,
   protocol,
   safeStorage,
   screen,
@@ -49,6 +50,7 @@ import { registry } from './extensibility';
 import { StreamService } from './transport/stream-service';
 import { createDiagnosticLogger } from './transport/diagnostics';
 import { CpuHeartbeat } from './diagnostics/cpu-heartbeat';
+import { wireKeepAwake } from './power/keep-awake-wiring';
 import { ProcessCensus } from './diagnostics/process-census';
 import { liveChildren } from './diagnostics/live-children';
 import { registerReportIpc } from './diagnostics/report-ipc';
@@ -61,6 +63,7 @@ import type { PermissionRequest } from '../shared/ipc/permissions';
 import { StreamCommands } from './sessions/stream-commands';
 import { StreamModel } from './sessions/stream-model';
 import { StreamMode } from './sessions/stream-mode';
+import { StreamApiKey } from './sessions/stream-api-key';
 import { StreamBackground } from './sessions/stream-background';
 import { StreamWorkers } from './sessions/stream-workers';
 import type { PlaceCandidate } from '../shared/session-workers';
@@ -86,6 +89,7 @@ import { runGh } from './workspace/gh-cli';
 import { registerMcpIpc } from './mcp/ipc';
 import { samePath } from './project-key';
 import { registerFsIpc } from './fs/ipc';
+import { fileAppLinkStore, permissionAllowed, registerAppLinksIpc } from './app-links';
 import { registerDocImageProtocol } from './fs/doc-image';
 import { createPageShots, electronPageRenderer } from './fs/page-snapshot';
 import { feedPictures } from './feed/pictures';
@@ -984,6 +988,8 @@ function createWindow(): BrowserWindow {
         },
       };
     }
+    // http(s) ONLY, on purpose, also since #1658: a link to another app must be
+    // asked about first, and only the feed's own click handler can ask
     if (isSafeExternalUrl(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
@@ -996,6 +1002,18 @@ function createWindow(): BrowserWindow {
   // authoritative and fire regardless of focus, so drive the save from those.
   win.webContents.on('did-create-window', (child, details) => {
     if (!isPopoutUrl(details.url)) return;
+    // #1658: the main window's two doors, on the popout too. A click no
+    // handler caught must not navigate the popout off our own page (an app
+    // link's href survives the sanitizer now), and a window it asks to open
+    // follows the main window's rule: http(s) to the browser, nothing else.
+    child.webContents.on('will-navigate', (event, url) => {
+      const origin = rendererOrigin();
+      if (!origin || !url.startsWith(origin)) event.preventDefault();
+    });
+    child.webContents.setWindowOpenHandler(({ url }) => {
+      if (isSafeExternalUrl(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
     const entry = { win: child, groupId: groupIdFromFrameName(details.frameName) };
     popoutWindows.push(entry);
     foreground.track(child); // #1379: seeded, it was activated before we got it
@@ -1901,6 +1919,10 @@ app
     // message nothing used to read. Its own subscription, like the others.
     const streamMode = new StreamMode(createLogger(sink, 'sessions'));
     manager.onEngineEvent((sessionId, ev) => streamMode.ingest(sessionId, ev));
+    // Which credential each session bills (issue 1920): the subscription, or an
+    // API key and where it came from. Shown as a quiet footer badge.
+    const streamApiKey = new StreamApiKey(createLogger(sink, 'sessions'));
+    manager.onEngineEvent((sessionId, ev) => streamApiKey.ingest(sessionId, ev));
     // What each session has running in the BACKGROUND (#1752): the list the
     // CLI re-sends whenever it changes. The window paints a finished turn with
     // something still running as "background" rather than "waiting for you".
@@ -2997,6 +3019,25 @@ app
     manager.onStatusChange((c) => backgroundDone.statusChanged(c.sessionId, c.to));
     manager.onSessionExit((e) => backgroundDone.forget(e.sessionId));
     app.once('will-quit', () => backgroundDone.dispose());
+    // Keep the computer awake while a session works, and one battery warning
+    // per discharge (#1670). The rules and the wiring are `power/`; the
+    // blocker is always released on quit.
+    const keepAwake = wireKeepAwake({
+      manager,
+      background: streamBackground,
+      powerMonitor,
+      powerSaveBlocker,
+      setting: { on: () => workspace.getKeepAwake(), setOn: (on) => workspace.setKeepAwake(on) },
+      notificationPrefs: () => workspace.getNotificationPrefs(),
+      showToast: (title, body) => void showOsToast(new Notification({ title, body }), { muted: toastMuted }),
+      t: i18n.t,
+      push: (state) => pushToRenderer?.(currentWindow, 'power:keepAwakeChanged', state),
+      broker,
+      env: process.env,
+      packaged: app.isPackaged,
+      log: createLogger(sink, 'power'),
+    });
+    app.once('will-quit', () => keepAwake.dispose());
     feed.onEvent((e) => {
       if (e && RAISE_EVENT_KINDS.includes(e.kind)) {
         const card = cardIdForLive(e.sessionId);
@@ -3915,6 +3956,23 @@ app
           appPath: app.getAppPath(),
         }),
     });
+    // Links to other apps in a reply (#1658): asked the first time, then only
+    // the kinds the user said "Always" to. `shell.openExternal` looked up per
+    // call, never captured, so the e2e suite's stub in main is what runs.
+    registerAppLinksIpc({
+      broker,
+      log: createLogger(sink, 'links'),
+      store: fileAppLinkStore(app.getPath('userData')),
+      openExternal: (url) => shell.openExternal(url),
+    });
+    // …and the backstop: Chromium's OWN way of handing a link to another app
+    // (a navigation to an unknown scheme that no handler prevented) asks this
+    // permission, and Electron grants it when nobody answers. Refused, so the
+    // only road to another app is `links:openApp` above. Every other
+    // permission is answered exactly as before (granted).
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) =>
+      callback(permissionAllowed(permission))
+    );
     // Pictures inside a rendered document (#1080, §5.30): the one scheme
     // `img-src` allows beyond our own origin, answered from the SAME read scope
     // `fs:read` uses. On the default session's protocol, which is the session
@@ -4140,6 +4198,7 @@ app
       streamCommands,
       streamModel,
       streamMode,
+      streamApiKey,
       streamBackground,
       streamWorkers,
       startedSessions,

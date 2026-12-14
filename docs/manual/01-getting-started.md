@@ -22,6 +22,12 @@ Then run `claude` once in a terminal and sign in. If switchboard can't find it,
 a banner appears along the top of the window and new sessions are disabled
 until it's sorted.
 
+Sign in with your Claude account. If Claude Code finds an API key instead (an
+`ANTHROPIC_API_KEY` left in your environment, say), it bills that key per
+token rather than using your subscription, and the session's footer shows a
+small **Billing an API key** badge; hover it to see how to switch back. See
+[API key billing badge](10-settings.md#api-key-billing-badge).
+
 ## Installing switchboard
 
 **Windows:** download `switchboard-Setup-<version>.exe` from the

@@ -50,6 +50,7 @@ page at a time.
 | [Projects](26-projects.md) | Opening a git repo as a project: its worktrees (a branch in its own folder) and the sessions in each, making a new worktree, project settings (copy, share, setup), the "already in use" question, hiding a worktree, removing a worktree (also when closing its last session), watching an orchestrator's workers, removing a project |
 | [Keyboard & commands](06-keyboard.md) | Shortcuts, the command list, the palette |
 | [Notifications & events](09-notifications.md) | Sounds, the Events drawer, who needs you, the announcement voice, when you get told what |
+| [Keeping the computer awake](30-keep-awake.md) | The cup in the status bar while sessions work and which sessions it names, why it does not on battery, the one warning at 15%, and the setting that turns it all off |
 | [Settings](10-settings.md) | The Settings window (`Ctrl+,`) and what is on each of its seven tabs, the chips that stayed on the title bar, and why |
 | [Settings → AIs](24-ais.md) | Which AI new sessions start on, the AIs found on this computer and whether they are signed in, Log in, installing the ones not found, and adding another AI |
 | [MCP servers](17-mcp-servers.md) | `/mcp`: what tools a session is wired to, which scope each comes from, adding and removing them, and why one is waiting on you |

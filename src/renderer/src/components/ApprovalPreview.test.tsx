@@ -258,3 +258,30 @@ describe('a plan is shown as the document it is (#1071)', () => {
     expect((window as unknown as { pwned?: number }).pwned).toBeUndefined();
   });
 });
+
+describe('a link in a plan gets the reply rule (#1658)', () => {
+  afterEach(() => {
+    (window as unknown as { switchboard?: unknown }).switchboard = undefined;
+  });
+
+  it('a link to another app asks main and never navigates; a hard-denied one is not a link', async () => {
+    const calls: unknown[] = [];
+    (window as unknown as { switchboard: unknown }).switchboard = {
+      files: { openAppLink: async (...a: unknown[]) => (calls.push(a), 'refused'), openExternal: async () => true },
+    };
+    const host = await mount(
+      { plan: '# Plan\n\nOpen [the file](vscode://file/a) or [this](ms-msdt://id)' },
+      'dark',
+      'ExitPlanMode'
+    );
+    const link = host.querySelector<HTMLAnchorElement>('a[href="vscode://file/a"]')!;
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    await act(async () => {
+      link.dispatchEvent(click);
+      await Promise.resolve();
+    });
+    expect(click.defaultPrevented).toBe(true);
+    expect(calls).toEqual([['vscode://file/a']]);
+    expect([...host.querySelectorAll('a')].find((a) => a.textContent === 'this')?.hasAttribute('href')).toBe(false);
+  });
+});

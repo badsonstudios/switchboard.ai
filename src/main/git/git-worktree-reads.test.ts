@@ -19,6 +19,9 @@ const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore' });
 };
 
+// ⏱ 30 s, the budget of this file's slowest test, not vitest's 10 s hook
+// default (issue 1917): three real git processes. On the dev desktop with
+// other workers' suites running it took 9.2 s and 10.1 s in two full runs.
 beforeAll(() => {
   const root = tempDir('sb-wtread-');
   repo = path.join(root, 'repo');
@@ -28,7 +31,7 @@ beforeAll(() => {
   git(repo, 'init', '-q', '-b', 'main');
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
   git(repo, 'worktree', 'add', '-q', '-b', 'feat/x', linked);
-});
+}, 30_000);
 
 describe('GitService worktree reads', () => {
   it('gives the primary checkout and a linked worktree the same common dir', async () => {

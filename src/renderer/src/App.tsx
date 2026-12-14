@@ -93,6 +93,7 @@ import {
 // `LiveRegion` is the words a screen reader reads.
 import { LiveRegion } from './components/LiveRegion';
 import { PopoutSurfaces } from './components/PopoutSurfaces';
+import { AppLinkPromptHost } from './components/AppLinkPrompt';
 import { announce, holdAnnouncements } from './lib/live-region';
 import {
   sayPinToggled,
@@ -128,6 +129,7 @@ import {
 import { initNoteColours } from './lib/note-colours';
 import { initQuickPhrases } from './lib/quick-phrases';
 import { initNewSessionMode } from './lib/new-session-mode';
+import { initApiKeyBadge } from './lib/api-key-billing';
 import {
   CONTEXT_METER_KEY,
   DEFAULT_CONTEXT_METER_FORM,
@@ -840,6 +842,7 @@ export function App(): React.JSX.Element {
       initNoteColours(); // the notes' picked colours (#1601)
       initQuickPhrases(); // the composer's one-click phrases (#1712)
       initNewSessionMode(); // the mode a brand-new session starts at (#1804)
+      initApiKeyBadge(); // whether the footer shows "Billing an API key" (issue 1920)
       initAppBadge(); // the count on the app icon (#1605)
       void refreshEditor(); // is there an editor to open folders in (#1608)
       setContextMeter(contextMeterFormOf(uiGet<unknown>(CONTEXT_METER_KEY, undefined)));
@@ -3503,6 +3506,9 @@ export function App(): React.JSX.Element {
       {/* ...and the same again in each popped-out window, with the last-prompt
           box: a popout is a document of its own (#1022) */}
       <PopoutSurfaces />
+      {/* "Open this link in another app?" (#1658), drawn in whichever window
+          the link was clicked in */}
+      <AppLinkPromptHost />
       <TitleBar
         version={bridge.appVersion}
         identity={BUILD_IDENTITY}

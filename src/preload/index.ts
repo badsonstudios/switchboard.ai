@@ -28,6 +28,7 @@ import type { WorktreeClaim, WorktreeClaimsChange } from '../shared/worktree-mak
 import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange } from '../shared/started-sessions';
 import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
+import type { KeepAwakeState } from '../shared/keep-awake';
 import type { MisplacedSkills, SlashCommand } from '../shared/slash-commands';
 import type { MentionPrompt } from '../shared/mention-prompt';
 import type { ContextOffer } from '../shared/context-drop';
@@ -54,6 +55,7 @@ import type {
 } from '../shared/transcripts';
 import type { PermissionRequestDto, StandingGrants } from '../shared/ipc/permissions';
 import type { DirListResult, FileReadResult, FileWatchNotice } from '../shared/ipc/fs';
+import type { AppLinkChoice, OpenAppLinkResult } from '../shared/app-links';
 import type {
   McpAddRequest,
   McpHealthWire,
@@ -306,6 +308,19 @@ const api = {
    */
   setAttentionBadge: (req: { count: number; png?: string; label?: string }): Promise<boolean> =>
     ipcRenderer.invoke('app:setAttentionBadge', req),
+  /**
+   * Keep-awake (#1670): whether the computer is being kept awake for working
+   * sessions and which ones (`keepAwake`, pushed on every change through
+   * `onKeepAwake`), and the battery level this window can read and main
+   * cannot (`reportBattery`, a level from 0 to 1, or null for none).
+   */
+  keepAwake: (): Promise<KeepAwakeState> => ipcRenderer.invoke('power:keepAwake'),
+  onKeepAwake: (cb: (s: KeepAwakeState) => void): (() => void) => {
+    const h = (_e: unknown, s: KeepAwakeState): void => cb(s);
+    ipcRenderer.on('power:keepAwakeChanged', h);
+    return () => ipcRenderer.removeListener('power:keepAwakeChanged', h);
+  },
+  reportBattery: (level: number | null): Promise<boolean> => ipcRenderer.invoke('power:battery', level),
   /**
    * "Open folder in editor" (#1608). `get` answers the choice and which known
    * editors this machine has; `set` stores a choice; `openFolder` opens the
@@ -688,6 +703,16 @@ const api = {
       return () => ipcRenderer.removeListener('sessions:mode', h);
     },
     /**
+     * Where a session's billing credential came from changed (issue 1920):
+     * `none` is the subscription, anything else an API key's source, in the
+     * CLI's own word. Complements `currentApiKeySource`.
+     */
+    onApiKeySource: (cb: (e: { sessionId: string; source: string }) => void): (() => void) => {
+      const h = (_e: unknown, m: { sessionId: string; source: string }) => cb(m);
+      ipcRenderer.on('sessions:apiKeySource', h);
+      return () => ipcRenderer.removeListener('sessions:apiKeySource', h);
+    },
+    /**
      * What every card has running in the background right now (#1752), card
      * id -> its tasks. The pull a window makes once; `onBackground` keeps it
      * current.
@@ -899,6 +924,12 @@ const api = {
      */
     currentMode: (sessionId: string): Promise<AutonomyMode | null> =>
       ipcRenderer.invoke('sessions:currentMode', sessionId),
+    /**
+     * Where this session's billing credential came from, as its CLI last said
+     * (issue 1920), or `null` when it has said nothing.
+     */
+    currentApiKeySource: (sessionId: string): Promise<string | null> =>
+      ipcRenderer.invoke('sessions:currentApiKeySource', sessionId),
     /**
      * The AI's suggested next prompt for this live session (#1635), or
      * `null`. The pull a composer makes when it mounts; `onPromptSuggestion`
@@ -1386,6 +1417,9 @@ const api = {
     getIdleNotes: (): Promise<{ on: boolean; minutes: number }> => ipcRenderer.invoke('settings:getIdleNotes'),
     setIdleNotes: (next: { on?: boolean; minutes?: number }): Promise<{ on: boolean; minutes: number }> =>
       ipcRenderer.invoke('settings:setIdleNotes', next),
+    /** "Keep the computer awake while a session is working" (#1670). Resolves what main now holds. */
+    getKeepAwake: (): Promise<boolean> => ipcRenderer.invoke('settings:getKeepAwake'),
+    setKeepAwake: (on: boolean): Promise<boolean> => ipcRenderer.invoke('settings:setKeepAwake', on),
     /** "Suggest my next prompt" on/off (#1635). Resolves what main now holds. */
     getPromptSuggestions: (): Promise<boolean> => ipcRenderer.invoke('settings:getPromptSuggestions'),
     /** How many sessions one session may start (#1800); 0 = off. */
@@ -1577,6 +1611,20 @@ const api = {
      * or `file:` href does nothing at all.
      */
     openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke('fs:openExternal', url),
+    /**
+     * A link to ANOTHER APP in a reply (#1658): `vscode://…`, `obsidian://…`.
+     * Without a choice, main opens it only if the user already said "Always"
+     * for its kind and otherwise answers `'ask'`; `'once'` and `'always'` are
+     * the prompt's two Open buttons. Hard-denied schemes are refused on every
+     * path, whatever is stored.
+     */
+    openAppLink: (url: string, choice?: AppLinkChoice): Promise<OpenAppLinkResult> =>
+      ipcRenderer.invoke('links:openApp', url, choice),
+    /** The kinds of app link the user said "Always" to (Settings ▸ General). */
+    appLinkKinds: (): Promise<string[]> => ipcRenderer.invoke('links:appKinds'),
+    /** Take one back: the next link of that kind asks again. Answers the new list. */
+    forgetAppLinkKind: (scheme: string): Promise<string[]> =>
+      ipcRenderer.invoke('links:forgetAppKind', scheme),
     /**
      * §5.30's escape hatch: hand the file to whatever the OS has registered for
      * it. Scope-checked in main against the same roots as `read`, so this can

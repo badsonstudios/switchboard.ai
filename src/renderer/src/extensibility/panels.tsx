@@ -82,6 +82,8 @@ export const sessionPanels: PanelContribution[] = [
         autonomy={ctx.autonomy}
         liveAutonomy={ctx.liveAutonomy}
         model={ctx.model}
+        // issue 1920's footer badge, and #261's lesson: absent without this
+        apiKeySource={ctx.apiKeySource}
         approval={ctx.approval}
         approvalQueued={ctx.approvalQueued}
         // #972's Monaco diff in the approval body, and #261's lesson one more

@@ -35,7 +35,7 @@ It is organised in **seven tabs** along the top:
 | **Appearance** | Theme, where the Sessions list goes, how groups look in it, how a working session looks, the context meter, task label size, conversation text size, where a session's note sits, waiting notes, and notes for idle sessions |
 | **General** | Language, automatic update checks and beta releases, AI status-page checks |
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
-| **Notifications** | The needs-you sound, the voice that reads announcements out, quiet hours, phone push & webhooks |
+| **Notifications** | The needs-you sound, keeping the computer awake while sessions work, the voice that reads announcements out, quiet hours, phone push & webhooks |
 | **Sessions** | The mode [new sessions start in](#new-sessions-start-in), what happens to a finished dispatched session, the [quick phrases](#quick-phrases) under the prompt box, and how many sessions a session may [start](#sessions-started-by-sessions) |
 | **Diagnostics** | Detailed performance capture, and the file it writes — see [When it feels slow](19-performance.md) |
 | **Advanced** | Fork sessions (experimental), and which screen switchboard's own automated tests use — see [Testing](#testing-which-screen-the-automated-tests-use) |
@@ -101,6 +101,21 @@ your phone or a webhook all follow this chip, and they change on the very next
 notification with nothing to restart. What is *not* translated is anything that
 came from Claude Code or from you — a command, a file path, a session name. See
 [Notifications › Pop-ups follow the language you picked](09-notifications.md#pop-ups-follow-the-language-you-picked).
+
+## Links to other apps
+
+**Settings ▸ General ▸ Links to other apps** lists the kinds of link that open
+their app without asking, like `vscode` or `obsidian`. A kind only gets here
+one way: you clicked such a link in an answer, were asked **"Open this link in
+another app?"**, and chose **Always open … links**. There is no way to add one
+from Settings, on purpose: you always see a real link first.
+
+Click **Remove** next to a kind and the next link of that kind asks again. With
+nothing allowed, the list says **None yet**. Some kinds of link can never be
+allowed, whatever you click, because they can run programs or reach files
+(`file:`, `javascript:`, `ms-msdt:`, `search-ms:` and similar); those never
+open and are never offered. See
+[The session view › Opening a link a session gives you](03-session-view.md#opening-a-link-a-session-gives-you).
 
 ## Editor
 
@@ -366,6 +381,27 @@ ticked to start with.
 - It only applies to Claude Code sessions. Other AIs don't have Remote
   Control and are left alone.
 
+## API key billing badge
+
+Switchboard is meant to run on your Claude subscription. But if Claude Code
+finds an API key, for example because `ANTHROPIC_API_KEY` is set in your
+environment, it uses that key instead, and the session is billed per token to
+that API account. When Claude Code reports this, the session's footer (the
+row under the prompt box) shows a small **Billing an API key** badge. Hover it
+to see where the key came from and how to get back on the subscription:
+usually, remove the key or unset the variable, then restart the session. If
+the variable was set before Switchboard started, quit and reopen Switchboard
+too, because sessions get their environment from it.
+
+**Settings ▸ Sessions ▸ API key billing badge** hides the badge, for when you
+bill an API key on purpose. It is ticked to start with.
+
+- Nothing shows for a session on your subscription, or for one that has not
+  replied yet (Claude Code says which it is on at the start of each reply).
+- Switchboard only shows what Claude Code reports. It never unsets a key or
+  changes anything for you.
+- Only Claude Code sessions report this. Other AIs never show the badge.
+
 ## Suggest my next prompt
 
 **Settings ▸ Sessions ▸ Suggest my next prompt** turns Claude Code's suggested
@@ -542,6 +578,15 @@ switchboard, a session you're not in that asks for permission or asks you a
 question plays a sound of its own, and an approval plays it once more with a
 minute left. **Play it** lets you hear it. Full walk-through in
 [Notifications](09-notifications.md#when-another-session-needs-you).
+
+## Keep the computer awake
+
+**Settings ▸ Notifications.** On unless you turn it off. While a session is
+working and the computer is plugged in, switchboard asks it not to go to
+sleep, and shows a small cup in the status bar naming the sessions. On
+battery it does not, and you get one warning when the charge drops below 15%
+with sessions still working. Unticking it turns off all three. Full
+walk-through in [Keeping the computer awake](30-keep-awake.md).
 
 ## Announcement voice
 

@@ -16,6 +16,7 @@ import { CLAUDE_AI_ID } from '../../../shared/ais';
 import type { EventDto } from '../model/types';
 import type { PlanLimitWindow } from '../../../shared/usage-report';
 import { AiIcon } from '../components/AiIcon';
+import { KeepAwakeIndicator } from '../components/KeepAwakeIndicator';
 import { aiLook, getAisState, subscribeAis, type AiLook, type AisState } from '../lib/ais-store';
 
 const MONO: React.CSSProperties = { fontFamily: 'var(--font-mono)', fontSize: 10 };
@@ -336,6 +337,14 @@ export const statusBarItems: StatusBarItemContribution[] = [
           limits={ctx.planLimits ?? []}
         />
       ) : null,
+  },
+  {
+    // Keep-awake (#1670): a quiet cup while switchboard is keeping the computer
+    // awake for working sessions; nothing otherwise. Reads its own store.
+    manifest: manifest('status-keep-awake', 'Keep-awake indicator'),
+    align: 'start',
+    order: 25,
+    render: () => <KeepAwakeIndicator />,
   },
   {
     // §5.14's dot. FIRST on the right-hand side, ahead of the CLI version and

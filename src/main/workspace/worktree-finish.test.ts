@@ -74,6 +74,13 @@ function addWorktree(branch: string, from = 'origin/main'): string {
   return gitPath(p);
 }
 
+// ⏱ 60 s, not vitest's 10 s hook default (issue 1917): eleven real git
+// processes, one a push. On the dev desktop with other workers' suites
+// running, this hook timed out at 10 s seven times in two runs: once with this
+// suite's other real-git files running beside it, and six times with those
+// files run one after another. So the load is the machine, not this suite's
+// own pool. Timed with the longer budget, it took a median 6.6 s, and over
+// 10 s in 18 of 74 runs, the slowest 17.3 s.
 beforeEach(() => {
   base = tempDir('sb-wtfin-');
   remote = path.join(base, 'remote.git');
@@ -105,7 +112,7 @@ beforeEach(() => {
   ];
   ghCalls = [];
   ghAnswer = () => ({ ok: true, out: '[]', err: '' });
-});
+}, 60_000);
 
 /** move main on (in the primary checkout) and publish it */
 function advanceMain(file = 'b.txt', text = 'bee\n'): void {
@@ -113,7 +120,10 @@ function advanceMain(file = 'b.txt', text = 'bee\n'): void {
   git(repo, 'push', '-q', 'origin', 'main');
 }
 
-describe('WorktreeFinisher', { timeout: 60_000 }, () => {
+// ⏱ 120 s (issue 1917): with the desktop's CPU at 100% under other workers'
+// suites, the slowest test here took 53.5 s against the 60 s it had. A real
+// hang still fails, just later.
+describe('WorktreeFinisher', { timeout: 120_000 }, () => {
   it('counts ahead / behind and the lines a worktree changes, committed or not', async () => {
     const wt = addWorktree('feat/stats');
     commit(wt, 'c.txt', 'x\ny\n', 'two lines');

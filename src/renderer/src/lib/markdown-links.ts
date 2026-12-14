@@ -45,8 +45,18 @@
 // the sanitizer has already removed the hrefs that matter (`javascript:`,
 // `data:`, `file:`, `vbscript:` are all outside DOMPurify's URI regexp). We do
 // not RELY on that, which is what the scheme check below is for.
+//
+// A LINK TO ANOTHER APP (#1658) — `vscode://…`, `obsidian://…` — is the one
+// exception to "anything not on the web list is inert". It is offered only
+// when it is a well-formed `scheme://` link whose scheme is not hard-denied
+// (`shared/app-links.ts`), and it is asked about: main opens it without a
+// question only for a kind the user already said "Always" to, and otherwise
+// answers `ask`, and the prompt (`components/AppLinkPrompt`) shows the full
+// link with Open / Always / Cancel. Main re-checks everything on each call.
 import { isIpcRefusal } from '../../../shared/ipc/refusal';
 import { isAllowedLinkUrl } from '../../../shared/link-schemes';
+import { classifyLink, type AppLinkChoice } from '../../../shared/app-links';
+import { askAboutAppLink, type AppLinkPromptAnswer } from './app-link-prompt';
 
 /**
  * The bridge's opener, or undefined in a window that has no bridge.
@@ -64,6 +74,21 @@ export function openExternalBridge(): ((url: string) => Promise<unknown>) | unde
   return typeof open === 'function' ? (open as (url: string) => Promise<unknown>).bind(files) : undefined;
 }
 
+/** The bridge's app-link opener (#1658), looked up per click like the one above. */
+export function openAppLinkBridge(): ((url: string, choice?: AppLinkChoice) => Promise<unknown>) | undefined {
+  const files = (window as unknown as { switchboard?: { files?: Record<string, unknown> } })
+    .switchboard?.files;
+  const open = files?.openAppLink;
+  return typeof open === 'function'
+    ? (open as (url: string, choice?: AppLinkChoice) => Promise<unknown>).bind(files)
+    : undefined;
+}
+
+/** What the feed hands `handleMarkdownLinkClick`: the real bridge and the real prompt. */
+export function feedLinkDeps(): MarkdownLinkDeps {
+  return { openExternal: openExternalBridge(), openAppLink: openAppLinkBridge(), ask: askAboutAppLink };
+}
+
 /** What happened to a click on a rendered-markdown surface. */
 export type LinkClickVerdict =
   /** not a link at all — the surface's other handlers get their turn */
@@ -75,12 +100,18 @@ export type LinkClickVerdict =
   /** handed to main, which said it opened it */
   | 'opened'
   /** handed to main, which did NOT open it — or refused the call outright */
-  | 'refused';
+  | 'refused'
+  /** a link to another app the user was asked about and said Cancel to (#1658) */
+  | 'cancelled';
 
 /** The one thing this needs from the app: the bridge, and somewhere to warn. */
 export interface MarkdownLinkDeps {
   /** `window.switchboard.files.openExternal` — absent in a window without it */
   openExternal?: (url: string) => Promise<unknown>;
+  /** `window.switchboard.files.openAppLink` (#1658) — absent, app links are inert */
+  openAppLink?: (url: string, choice?: AppLinkChoice) => Promise<unknown>;
+  /** the prompt (#1658): resolves with the user's answer; absent means Cancel */
+  ask?: (url: string, scheme: string, where: Document) => Promise<AppLinkPromptAnswer>;
   /** defaults to `console.warn`, which main copies into the app log */
   warn?: (message: string) => void;
 }
@@ -88,6 +119,8 @@ export interface MarkdownLinkDeps {
 /** The parts of a click this needs, so a test does not have to build an Event. */
 export interface MarkdownLinkEvent {
   readonly target: EventTarget | null;
+  /** the mouse button, when it was a mouse event: 2 (right) never asks (#1658) */
+  readonly button?: number;
   preventDefault(): void;
 }
 
@@ -135,7 +168,13 @@ export async function handleMarkdownLinkClick(
   const url = href.trim();
   if (url.startsWith('#')) return 'fragment';
   if (!isAllowedLinkUrl(url)) {
-    warn(deps, `[links] refused a link that is not http(s) or mailto: ${clip(url)}`);
+    // the RAW attribute, not the trimmed one: what is shown and opened is
+    // exactly what was written (the classifier refuses any whitespace)
+    const app = classifyLink(href);
+    // a RIGHT button arrives here as `auxclick` too: that is the context
+    // menu's, and must not put a question on screen
+    if (app.kind === 'app') return e.button === 2 ? 'ignored' : openAppLink(href, app.scheme, e.target, deps);
+    warn(deps, `[links] refused a link that is not http(s), mailto, or a link to another app: ${clip(url)}`);
     return 'blocked';
   }
 
@@ -152,6 +191,42 @@ export async function handleMarkdownLinkClick(
       : `[links] main did not open the link — nothing happened (the reason is in the app log)`
   );
   return 'refused';
+}
+
+/**
+ * A link to another app (#1658). Main first: it opens a kind the user already
+ * allowed and answers `ask` for any other. Then the prompt, in the window the
+ * link was clicked in, and main again with the answer. Nothing here opens
+ * anything: every path to the OS is main's, and main re-checks the hard-deny
+ * list on each one.
+ */
+async function openAppLink(
+  url: string,
+  scheme: string,
+  target: EventTarget | null,
+  deps: MarkdownLinkDeps
+): Promise<LinkClickVerdict> {
+  const first = await deps.openAppLink?.(url);
+  if (first === 'opened') return 'opened';
+  if (first !== 'ask') {
+    warn(deps, refusedLine(first));
+    return 'refused';
+  }
+  // `ownerDocument`, not `document`: a popped-out card is a second document
+  // and the question belongs in the window the click was in
+  const where = (target as Node | null)?.ownerDocument ?? document;
+  const answer = (await deps.ask?.(url, scheme, where)) ?? 'cancel';
+  if (answer === 'cancel') return 'cancelled';
+  const second = await deps.openAppLink?.(url, answer);
+  if (second === 'opened') return 'opened';
+  warn(deps, refusedLine(second));
+  return 'refused';
+}
+
+function refusedLine(result: unknown): string {
+  return isIpcRefusal(result)
+    ? `[links] opening a link was refused by the broker (${result.reason}) — nothing happened`
+    : `[links] main did not open the link — nothing happened (the reason is in the app log)`;
 }
 
 function warn(deps: MarkdownLinkDeps, message: string): void {

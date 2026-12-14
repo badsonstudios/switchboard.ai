@@ -603,7 +603,14 @@ const EVENT_PATH = [
 
 const TRANSLATOR = /(^|\/)providers\/claude-events$|^\.\/claude-events$/;
 
-describe('the grep: nothing on the event path reads Claude', () => {
+// ⏱ Each "grep" test below walks the source tree, so the four blocks that do
+// get 30 s instead of vitest's 5 s default (issue 1917). In four full unit
+// runs on the loaded dev desktop they took 0.3–2.7 s, and in another worker's
+// run on the same day some passed 5 s. Thirty seconds still fails a walk that
+// never ends.
+const TREE_WALK = { timeout: 30_000 };
+
+describe('the grep: nothing on the event path reads Claude', TREE_WALK, () => {
   it('the detector itself can fail (planted violations are caught, comments are not)', () => {
     expect(wireHits("if (m.type === 'stream_event') return;")).toEqual(['stream_event']);
     expect(wireHits('if (msg.parent_tool_use_id != null) return;')).toEqual(['parent_tool_use_id']);
@@ -691,7 +698,7 @@ const READS_CLAUDE_TRANSCRIPTS = [
   'src/main/transcripts/watcher.ts',
 ];
 
-describe('the grep: the Feed replays history through the PROVIDER (#1303)', () => {
+describe('the grep: the Feed replays history through the PROVIDER (#1303)', TREE_WALK, () => {
   it('the detector itself can fail', () => {
     expect(transcriptHits("const at = typeof e.timestamp === 'string' ? 1 : 0;")).toEqual(['timestamp']);
     expect(transcriptHits('const o = { sidechain: e.isSidechain === true };')).toEqual(['isSidechain']);
@@ -760,7 +767,7 @@ function controlWireHits(src: string): string[] {
   return CONTROL_WIRE.filter((w) => new RegExp(`(?<![A-Za-z0-9_])${w}(?![A-Za-z0-9_])`).test(code));
 }
 
-describe('the grep: the control path speaks no provider wire (#1287)', () => {
+describe('the grep: the control path speaks no provider wire (#1287)', TREE_WALK, () => {
   it('the detector itself can fail', () => {
     expect(controlWireHits("if (m.type === 'control_request') return;")).toEqual(['control_request']);
     expect(controlWireHits("// a `can_use_tool` request\nconst ok = 1;")).toEqual([]);
@@ -795,9 +802,9 @@ describe('the grep: the control path speaks no provider wire (#1287)', () => {
     expect(stripComments(read('src/main/sessions/session-manager.ts'))).not.toMatch(/\bonStreamMessage\b/);
   });
 
-  it('the router and the command, model and mode stores hear NEUTRAL events', () => {
+  it('the router and the command, model, mode and api-key stores hear NEUTRAL events', () => {
     const code = stripComments(read('src/main/index.ts'));
-    for (const store of ['streamPermissions', 'streamCommands', 'streamModel', 'streamMode']) {
+    for (const store of ['streamPermissions', 'streamCommands', 'streamModel', 'streamMode', 'streamApiKey']) {
       expect(code).toMatch(new RegExp(`manager\\.onEngineEvent\\(\\(sessionId, ev\\) => ${store}\\.ingest\\(sessionId, ev\\)\\)`));
     }
     // …and the router answers through the provider, not the transport
@@ -829,7 +836,7 @@ function acpWireHits(src: string): string[] {
   return ACP_WIRE.filter((w) => code.includes(w));
 }
 
-describe('the grep: nothing outside the providers speaks ACP (#1289)', () => {
+describe('the grep: nothing outside the providers speaks ACP (#1289)', TREE_WALK, () => {
   it('the detector itself can fail', () => {
     expect(acpWireHits("if (u.sessionUpdate === 'agent_message_chunk') return;")).toEqual(['sessionUpdate', 'agent_message_chunk']);
     expect(acpWireHits('// a `session/update` notification\nconst ok = 1;')).toEqual([]);

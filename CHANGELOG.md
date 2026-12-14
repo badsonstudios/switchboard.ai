@@ -142,6 +142,35 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **Links to other apps in an answer open that app, after you allow it.** A
+  link like `vscode://file/…`, `obsidian://open?…`, `jetbrains://…` or
+  `slack://…` in a reply used to do nothing. Clicking one now asks **"Open
+  this link in another app?"**, showing the whole link exactly as it will be
+  opened, with **Open** (this once), **Always open *kind* links** and
+  **Cancel**. Nothing opens without asking the first time. The kinds you
+  chose **Always** for are listed in **Settings ▸ General ▸ Links to other
+  apps**, where you can remove one. Links that can run programs or reach your
+  files (`file:`, `javascript:`, `ms-msdt:`, `search-ms:` and similar) are
+  never offered and can never be allowed. Web links open as before.
+- **The computer stays awake while a session is working.** While any session
+  is in the middle of a turn, or has something still running in the
+  background, switchboard asks the computer not to go to sleep, and lets it
+  sleep again once every session is finished or waiting for you. A small cup
+  in the status bar shows while it does, and hovering it names the sessions.
+  On battery it does not keep the computer awake; instead you get one warning
+  per discharge when the charge drops below 15% with sessions still working
+  ("On battery at 12%: 3 sessions are still working."), which follows your
+  notification switch and quiet hours. One setting, **Settings ▸
+  Notifications ▸ Keep the computer awake**, turns all of it off.
+- **A session billing an API key says so.** Switchboard is meant to run on
+  your Claude subscription, but if Claude Code finds an API key (a stray
+  `ANTHROPIC_API_KEY` in your environment, an `apiKeyHelper` in its settings,
+  or a Console key saved by `/login`), it bills that key per token instead,
+  and nothing on screen said so. Now the session's footer shows a small
+  **Billing an API key** badge; hover it to see where the key came from and
+  how to get back on the subscription. Nothing shows for a session on your
+  subscription. Switchboard only shows what Claude Code reports and changes
+  nothing. **Settings ▸ Sessions ▸ API key billing badge** hides it.
 - **A conversation text size, apart from the window zoom.** Make the
   conversation and the prompt box bigger or smaller without the Sessions list,
   the tabs and the panels growing too: **Settings ▸ Appearance ▸ Conversation
@@ -172,6 +201,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   that had just ended back into the figure at the bottom of the window, so
   the total read a little higher until the window was next reloaded. It now
   stays out, and the total is the same before and after a reload.
+
+### Internal
+
+- Seven unit test files that failed only when several test runs share one
+  computer now have time limits sized from measurements taken on that
+  computer under load: the process-count check, three checks that read the
+  whole source tree (the renderer scan now reads it once for both of its
+  checks), and the setup steps and tests of three files that drive real git. The process-count check waits up to two minutes
+  for Windows to list processes, though the app itself still gives up at 30
+  seconds. Running those files one at a time was measured and rejected: it
+  took three times as long and still failed.
 
 ## 0.8.154 — 2026-12-13
 

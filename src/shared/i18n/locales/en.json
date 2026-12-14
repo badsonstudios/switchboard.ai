@@ -1370,6 +1370,18 @@
     "incoming": "↓ {count, plural, one {# commit to pull} other {# commits to pull}}",
     "outgoing": "↑ {count, plural, one {# commit to push} other {# commits to push}}"
   },
+  "appLinks": {
+    "title": "Open this link in another app?",
+    "explain": "This is a “{kind}” link. It opens another app on this computer, not a web page. The full link:",
+    "open": "Open",
+    "always": "Always open {kind} links",
+    "cancel": "Cancel",
+    "settingTitle": "Links to other apps",
+    "settingBlurb": "Kinds of link (like vscode or obsidian) that open their app without asking, because you chose “Always open” for them. Remove one and the next link of that kind asks again.",
+    "none": "None yet. A link to another app asks before it opens.",
+    "remove": "Remove",
+    "removeLabel": "Stop opening {kind} links without asking"
+  },
   "document": {
     "rendered": "Rendered",
     "source": "Source",
@@ -2641,6 +2653,15 @@
     "check": "Show how many sessions need you on switchboard's taskbar icon",
     "note": "The same number as \"N need you\" in the window. It goes away when nothing needs you."
   },
+  "keepAwake": {
+    "title": "Keep the computer awake",
+    "check": "Keep the computer awake while a session is working",
+    "note": "On mains power, switchboard asks your computer not to go to sleep while any session is working, and lets it sleep again when they are all finished or waiting for you. On battery it does not, and you get one warning when the charge drops below 15% with sessions still working. Turn this off and none of it happens.",
+    "indicator": "Keeping the computer awake",
+    "tooltip": "Keeping the computer awake while {count, plural, one {this session works} other {these sessions work}}: {list}",
+    "batteryTitle": "Battery low",
+    "batteryBody": "On battery at {percent}%: {count, plural, one {# session is} other {# sessions are}} still working."
+  },
   "groupColours": {
     "title": "Group colours",
     "label": "Show each group in its own colour",
@@ -3025,6 +3046,27 @@
     "title": "Remote Control for every session",
     "toggle": "Turn Remote Control on for every Claude session when it starts",
     "blurb": "Remote Control makes a session reachable from the Claude app on your phone, from claude.ai/code, and from other tools that work through your Claude account. With this on, every Claude Code session gets it the moment it starts, new or reopened, and shows the phone badge. Anyone signed in to your Claude account can then read those sessions and send them prompts. You can still turn one session off from its ⋯ menu; it stays off until that session restarts. Switching this on reaches the sessions that are already open, including any you turned off by hand. Switching it off stops it for sessions you start afterwards, and leaves the ones that already have it on until you turn them off or they end."
+  },
+  "apiKeyBadge": {
+    "label": "Billing an API key",
+    "from": {
+      "envVar": "Claude Code reports that this session uses an API key from the ANTHROPIC_API_KEY environment variable. It is billed per token to that API account, not to your Claude subscription.",
+      "helper": "Claude Code reports that this session gets its API key from the apiKeyHelper command in your Claude Code settings. It is billed per token to that API account, not to your Claude subscription.",
+      "consoleLogin": "Claude Code reports that this session uses an API key that /login saved for an Anthropic Console account. It is billed per token to that account, not to your Claude subscription.",
+      "other": "Claude Code reports that this session uses an API key (where it came from, in Claude Code's words: “{source}”). It is billed per token, not to your Claude subscription."
+    },
+    "fix": {
+      "envVar": "To go back to the subscription, remove ANTHROPIC_API_KEY from wherever it is set: your shell profile, your system's environment variables, or the env block of a Claude Code settings file. Sessions get their environment from Switchboard, so if it was set before Switchboard started, quit and reopen Switchboard. Then restart this session.",
+      "helper": "To go back to the subscription, remove the apiKeyHelper setting from your Claude Code settings, then restart this session.",
+      "consoleLogin": "To go back to the subscription, run claude in a terminal, type /login and sign in with your Claude account instead of the Console one, then restart this session.",
+      "other": "To go back to the subscription, remove the API key Claude Code is using (most often ANTHROPIC_API_KEY in your environment, or a key in your Claude Code settings), then restart this session."
+    },
+    "footnote": "Switchboard only shows what Claude Code reports and changes nothing. You can hide this badge in Settings ▸ Sessions.",
+    "setting": {
+      "title": "API key billing badge",
+      "toggle": "Show a badge on a session that is billing an API key instead of your Claude subscription",
+      "blurb": "Claude Code says when a session runs on an API key (for example because ANTHROPIC_API_KEY is set) instead of your Claude login. Such a session is billed per token to that API account. With this on, the session's footer shows a small “Billing an API key” badge whose tooltip says where the key came from and how to go back to the subscription. Nothing shows for a session on your subscription."
+    }
   },
   "remoteControl": {
     "menu": "Remote Control",

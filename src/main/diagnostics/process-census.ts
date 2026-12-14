@@ -105,19 +105,33 @@ export function summarize(names: string[], enumMs: number, top = CENSUS_TOP): Ce
   };
 }
 
-const defaultEnumerate: Enumerate = (cb) => {
-  const win = process.platform === 'win32';
-  const [file, args] = win ? ['tasklist', ['/fo', 'csv', '/nh']] : ['ps', ['-A', '-o', 'comm=']];
-  // `tasklist` and `ps` are real binaries, not launchers, so execFile's own
-  // timeout genuinely ends them. `killTree` exists for launchers (see
-  // `transport/kill-tree.ts`).
-  execFile(
-    file,
-    args,
-    { windowsHide: true, timeout: CENSUS_TIMEOUT_MS, maxBuffer: 8 << 20, encoding: 'utf8' },
-    (err, stdout) => cb(err, stdout ?? '')
-  );
-};
+/**
+ * The platform's real process lister, abandoned after `timeoutMs`.
+ *
+ * The app always uses the default. The timeout is a parameter only so the test
+ * that runs the real lister can wait longer than the app does (issue 1917): on
+ * the dev desktop with several unit suites running, `tasklist` ran past 30 s
+ * in 15 of 82 samples (the slowest 86 s), so a test bound by the app's 30 s
+ * failed on how busy the machine was, not on how the output was read, which
+ * is the thing it checks.
+ */
+export function systemEnumerate(timeoutMs = CENSUS_TIMEOUT_MS): Enumerate {
+  return (cb) => {
+    const win = process.platform === 'win32';
+    const [file, args] = win ? ['tasklist', ['/fo', 'csv', '/nh']] : ['ps', ['-A', '-o', 'comm=']];
+    // `tasklist` and `ps` are real binaries, not launchers, so execFile's own
+    // timeout genuinely ends them. `killTree` exists for launchers (see
+    // `transport/kill-tree.ts`).
+    execFile(
+      file,
+      args,
+      { windowsHide: true, timeout: timeoutMs, maxBuffer: 8 << 20, encoding: 'utf8' },
+      (err, stdout) => cb(err, stdout ?? '')
+    );
+  };
+}
+
+const defaultEnumerate: Enumerate = systemEnumerate();
 
 export interface ProcessCensusDeps {
   enumerate?: Enumerate;

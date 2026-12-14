@@ -199,6 +199,11 @@ export const CHANNEL_CAPABILITIES = {
   // click; main gates it (master switch, quiet hours, reachability).
   'app:attentionRaise': 'app.window',
   'app:setAttentionBadge': 'app.window',
+  // keep-awake (#1670): the indicator's state (it names sessions, so
+  // `sessions.read`), and a battery level the window read for main, which has
+  // none of its own (`app.window`, the same kind of report as the badge above)
+  'power:keepAwake': 'sessions.read',
+  'power:battery': 'app.window',
   'editor:get': 'sessions.read',
   'editor:set': 'shell.openPath',
   'editor:openFolder': 'shell.openPath',
@@ -292,6 +297,12 @@ export const CHANNEL_CAPABILITIES = {
   'fs:manual': 'fs.read',
   // a link inside a rendered document, handed to the browser (P2-E16-02)
   'fs:openExternal': 'shell.openExternal',
+  // a link to ANOTHER APP in a reply (#1658): `vscode://`, `obsidian://`. Main
+  // re-checks the hard-deny list and the user's allow list on every call
+  'links:openApp': 'shell.openExternal',
+  // …and the kinds the user said "Always" to, listed and removable in Settings
+  'links:appKinds': 'settings.read',
+  'links:forgetAppKind': 'settings.write',
   // the §5.30 escape hatch: the file itself, in the user's own tools
   'fs:openPath': 'shell.openPath',
   // a picture or a page a reply offered (#1235): the same hand-off, type-checked in main
@@ -577,6 +588,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:currentModel': 'sessions.read',
   // Pure app-side state too: the mode the session last announced (#1072).
   'sessions:currentMode': 'sessions.read',
+  // Pure app-side state: which credential the session last said it bills (issue 1920)
+  'sessions:currentApiKeySource': 'sessions.read',
   // Pure app-side state: what each session has running in the background (#1752)
   'sessions:backgroundTasks': 'sessions.read',
   'sessions:workersAll': 'sessions.read',
@@ -703,6 +716,9 @@ export const CHANNEL_CAPABILITIES = {
   'settings:setWaitingNotes': 'settings.write',
   'settings:getIdleNotes': 'settings.read',
   'settings:setIdleNotes': 'settings.write',
+  // keep the computer awake while a session works (#1670)
+  'settings:getKeepAwake': 'settings.read',
+  'settings:setKeepAwake': 'settings.write',
   // "Suggest my next prompt" on/off (#1635)
   'settings:getPromptSuggestions': 'settings.read',
   'settings:getRemoteControlAuto': 'settings.read',
@@ -808,6 +824,9 @@ export const CHANNEL_CAPABILITIES = {
   // the AIs list, the default or a detection answer changed (#1291) — the
   // same facts `ais:list` / `ais:default` read
   'ais:changed': 'settings.read',
+  // keep-awake turned on or off, or its sessions changed (#1670); the same
+  // fact `power:keepAwake` reads
+  'power:keepAwakeChanged': 'sessions.read',
   // a screen was plugged in, unplugged or rearranged (#1331) — the same facts
   // `testDisplay:get` reads, so the Testing picker never lists a dead screen
   'testDisplay:changed': 'settings.read',
@@ -851,6 +870,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:effortSet': 'sessions.read',
   // which MODE a session says it is in, the moment the CLI changes it (#1072)
   'sessions:mode': 'sessions.read',
+  // which credential a session says it bills, the moment it changes (issue 1920)
+  'sessions:apiKeySource': 'sessions.read',
   // a card's background-task list moved (#1752) — carries the new list
   'sessions:background': 'sessions.read',
   'sessions:workers': 'sessions.read',
