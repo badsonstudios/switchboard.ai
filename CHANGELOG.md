@@ -140,6 +140,28 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.157 — unreleased
 
+### Added
+
+- **The context meter lists the instruction files the session loaded.** Hover
+  over the meter under the prompt box and the tooltip says how many
+  instruction files Claude Code loaded for this session (your own and the
+  project's `CLAUDE.md`, the files they pull in, auto-memory). Click the meter
+  for the list. Each row shows where the file comes from (User, Project,
+  Local, Memory), its path, and roughly how many tokens it takes. Click a row
+  to open that file in the document viewer, even when it is outside the
+  project folder. The list is Claude Code's own, so a file missing from it is
+  a file the session did not load. If Claude Code gives no list, nothing
+  changes.
+
+- **Lists and bold in the prompt box.** Start a line with `1. ` or `- ` and
+  Enter adds the next item instead of sending; Enter on an empty item ends the
+  list, and Enter outside a list still sends exactly as before. Tab and
+  Shift+Tab move a list item in and out, numbers stay in order when you add or
+  delete an item, and Ctrl+B / Ctrl+I (Cmd on a Mac) put `**` or `*` around
+  the selected words. Each is one Ctrl+Z to undo, and what is sent is still
+  plain Markdown text. Turn it off in Settings ▸ Sessions ▸ Lists and bold in
+  the prompt box. (Issue 1669)
+
 ### Changed
 
 - **Code Reviewer follows your project's REVIEW.md.** If the repository has a
@@ -164,30 +186,6 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   then **Side by side** / **Inline**. The title, the totals, **⊟ / ⊞** and the
   pop-out button stay on the toolbar.
 
-### Added
-
-- **The context meter lists the instruction files the session loaded.** Hover
-  over the meter under the prompt box and the tooltip says how many
-  instruction files Claude Code loaded for this session (your own and the
-  project's `CLAUDE.md`, the files they pull in, auto-memory). Click the meter
-  for the list. Each row shows where the file comes from (User, Project,
-  Local, Memory), its path, and roughly how many tokens it takes. Click a row
-  to open that file in the document viewer, even when it is outside the
-  project folder. The list is Claude Code's own, so a file missing from it is
-  a file the session did not load. If Claude Code gives no list, nothing
-  changes.
-
-### Added
-
-- **Lists and bold in the prompt box.** Start a line with `1. ` or `- ` and
-  Enter adds the next item instead of sending; Enter on an empty item ends the
-  list, and Enter outside a list still sends exactly as before. Tab and
-  Shift+Tab move a list item in and out, numbers stay in order when you add or
-  delete an item, and Ctrl+B / Ctrl+I (Cmd on a Mac) put `**` or `*` around
-  the selected words. Each is one Ctrl+Z to undo, and what is sent is still
-  plain Markdown text. Turn it off in Settings ▸ Sessions ▸ Lists and bold in
-  the prompt box. (Issue 1669)
-
 ### Internal
 
 - The last unit tests that failed only when several test runs share one
@@ -202,8 +200,6 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   process-count check, whose failures are Windows refusing to list processes
   at all, and the feed and composer screen tests, which only slowed past 5 s
   in 4 of 4,242 runs at the very heaviest load.
-
-### Internal
 
 - The Dispatch end-to-end test now scrolls a conversation up with the mouse wheel, the way a person does, before it opens a long message in it. It used to let the test tool scroll the button into view, which the conversation treats as layout movement rather than the reader's own scroll, so it jumped straight back to the newest reply and the click missed about half the time. The test also waits for the reviewer's turn to finish first (issue 1959).
 
@@ -3650,7 +3646,6 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   the app archive. Installs are smaller and faster, and a class of
   "failed to load native module" startup failure is now impossible.
 
-
 - **Groundwork for handing a job to a fresh session.** switchboard now knows what
   a *role* is: a saved target you will later be able to hand work to — a name, the
   instruction it starts with, how much freedom it runs with, its own colour, and,
@@ -5583,7 +5578,6 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 ## 0.4.0 — 2026-08-13
 
 ### Added
-
 
 - **Answer a permission from the desktop pop-up.** When a session asks
   permission while you are in another app, the pop-up now carries **Allow** and
