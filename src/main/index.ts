@@ -13,6 +13,7 @@ import {
   net,
   Notification,
   powerMonitor,
+  powerSaveBlocker,
   protocol,
   safeStorage,
   screen,
@@ -49,6 +50,7 @@ import { registry } from './extensibility';
 import { StreamService } from './transport/stream-service';
 import { createDiagnosticLogger } from './transport/diagnostics';
 import { CpuHeartbeat } from './diagnostics/cpu-heartbeat';
+import { wireKeepAwake } from './power/keep-awake-wiring';
 import { ProcessCensus } from './diagnostics/process-census';
 import { liveChildren } from './diagnostics/live-children';
 import { registerReportIpc } from './diagnostics/report-ipc';
@@ -3002,6 +3004,25 @@ app
     manager.onStatusChange((c) => backgroundDone.statusChanged(c.sessionId, c.to));
     manager.onSessionExit((e) => backgroundDone.forget(e.sessionId));
     app.once('will-quit', () => backgroundDone.dispose());
+    // Keep the computer awake while a session works, and one battery warning
+    // per discharge (#1670). The rules and the wiring are `power/`; the
+    // blocker is always released on quit.
+    const keepAwake = wireKeepAwake({
+      manager,
+      background: streamBackground,
+      powerMonitor,
+      powerSaveBlocker,
+      setting: { on: () => workspace.getKeepAwake(), setOn: (on) => workspace.setKeepAwake(on) },
+      notificationPrefs: () => workspace.getNotificationPrefs(),
+      showToast: (title, body) => void showOsToast(new Notification({ title, body }), { muted: toastMuted }),
+      t: i18n.t,
+      push: (state) => pushToRenderer?.(currentWindow, 'power:keepAwakeChanged', state),
+      broker,
+      env: process.env,
+      packaged: app.isPackaged,
+      log: createLogger(sink, 'power'),
+    });
+    app.once('will-quit', () => keepAwake.dispose());
     feed.onEvent((e) => {
       if (e && RAISE_EVENT_KINDS.includes(e.kind)) {
         const card = cardIdForLive(e.sessionId);

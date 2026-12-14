@@ -35,7 +35,7 @@ It is organised in **seven tabs** along the top:
 | **Appearance** | Theme, where the Sessions list goes, how groups look in it, how a working session looks, the context meter, task label size, conversation text size, where a session's note sits, waiting notes, and notes for idle sessions |
 | **General** | Language, automatic update checks and beta releases, AI status-page checks |
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
-| **Notifications** | The needs-you sound, the voice that reads announcements out, quiet hours, phone push & webhooks |
+| **Notifications** | The needs-you sound, keeping the computer awake while sessions work, the voice that reads announcements out, quiet hours, phone push & webhooks |
 | **Sessions** | The mode [new sessions start in](#new-sessions-start-in), what happens to a finished dispatched session, the [quick phrases](#quick-phrases) under the prompt box, and how many sessions a session may [start](#sessions-started-by-sessions) |
 | **Diagnostics** | Detailed performance capture, and the file it writes — see [When it feels slow](19-performance.md) |
 | **Advanced** | Fork sessions (experimental), and which screen switchboard's own automated tests use — see [Testing](#testing-which-screen-the-automated-tests-use) |
@@ -563,6 +563,15 @@ switchboard, a session you're not in that asks for permission or asks you a
 question plays a sound of its own, and an approval plays it once more with a
 minute left. **Play it** lets you hear it. Full walk-through in
 [Notifications](09-notifications.md#when-another-session-needs-you).
+
+## Keep the computer awake
+
+**Settings ▸ Notifications.** On unless you turn it off. While a session is
+working and the computer is plugged in, switchboard asks it not to go to
+sleep, and shows a small cup in the status bar naming the sessions. On
+battery it does not, and you get one warning when the charge drops below 15%
+with sessions still working. Unticking it turns off all three. Full
+walk-through in [Keeping the computer awake](30-keep-awake.md).
 
 ## Announcement voice
 

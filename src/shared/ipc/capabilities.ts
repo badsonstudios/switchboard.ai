@@ -199,6 +199,11 @@ export const CHANNEL_CAPABILITIES = {
   // click; main gates it (master switch, quiet hours, reachability).
   'app:attentionRaise': 'app.window',
   'app:setAttentionBadge': 'app.window',
+  // keep-awake (#1670): the indicator's state (it names sessions, so
+  // `sessions.read`), and a battery level the window read for main, which has
+  // none of its own (`app.window`, the same kind of report as the badge above)
+  'power:keepAwake': 'sessions.read',
+  'power:battery': 'app.window',
   'editor:get': 'sessions.read',
   'editor:set': 'shell.openPath',
   'editor:openFolder': 'shell.openPath',
@@ -705,6 +710,9 @@ export const CHANNEL_CAPABILITIES = {
   'settings:setWaitingNotes': 'settings.write',
   'settings:getIdleNotes': 'settings.read',
   'settings:setIdleNotes': 'settings.write',
+  // keep the computer awake while a session works (#1670)
+  'settings:getKeepAwake': 'settings.read',
+  'settings:setKeepAwake': 'settings.write',
   // "Suggest my next prompt" on/off (#1635)
   'settings:getPromptSuggestions': 'settings.read',
   'settings:getRemoteControlAuto': 'settings.read',
@@ -810,6 +818,9 @@ export const CHANNEL_CAPABILITIES = {
   // the AIs list, the default or a detection answer changed (#1291) — the
   // same facts `ais:list` / `ais:default` read
   'ais:changed': 'settings.read',
+  // keep-awake turned on or off, or its sessions changed (#1670); the same
+  // fact `power:keepAwake` reads
+  'power:keepAwakeChanged': 'sessions.read',
   // a screen was plugged in, unplugged or rearranged (#1331) — the same facts
   // `testDisplay:get` reads, so the Testing picker never lists a dead screen
   'testDisplay:changed': 'settings.read',

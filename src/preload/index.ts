@@ -28,6 +28,7 @@ import type { WorktreeClaim, WorktreeClaimsChange } from '../shared/worktree-mak
 import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange } from '../shared/started-sessions';
 import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
+import type { KeepAwakeState } from '../shared/keep-awake';
 import type { MisplacedSkills, SlashCommand } from '../shared/slash-commands';
 import type { MentionPrompt } from '../shared/mention-prompt';
 import type { ContextOffer } from '../shared/context-drop';
@@ -306,6 +307,19 @@ const api = {
    */
   setAttentionBadge: (req: { count: number; png?: string; label?: string }): Promise<boolean> =>
     ipcRenderer.invoke('app:setAttentionBadge', req),
+  /**
+   * Keep-awake (#1670): whether the computer is being kept awake for working
+   * sessions and which ones (`keepAwake`, pushed on every change through
+   * `onKeepAwake`), and the battery level this window can read and main
+   * cannot (`reportBattery`, a level from 0 to 1, or null for none).
+   */
+  keepAwake: (): Promise<KeepAwakeState> => ipcRenderer.invoke('power:keepAwake'),
+  onKeepAwake: (cb: (s: KeepAwakeState) => void): (() => void) => {
+    const h = (_e: unknown, s: KeepAwakeState): void => cb(s);
+    ipcRenderer.on('power:keepAwakeChanged', h);
+    return () => ipcRenderer.removeListener('power:keepAwakeChanged', h);
+  },
+  reportBattery: (level: number | null): Promise<boolean> => ipcRenderer.invoke('power:battery', level),
   /**
    * "Open folder in editor" (#1608). `get` answers the choice and which known
    * editors this machine has; `set` stores a choice; `openFolder` opens the
@@ -1402,6 +1416,9 @@ const api = {
     getIdleNotes: (): Promise<{ on: boolean; minutes: number }> => ipcRenderer.invoke('settings:getIdleNotes'),
     setIdleNotes: (next: { on?: boolean; minutes?: number }): Promise<{ on: boolean; minutes: number }> =>
       ipcRenderer.invoke('settings:setIdleNotes', next),
+    /** "Keep the computer awake while a session is working" (#1670). Resolves what main now holds. */
+    getKeepAwake: (): Promise<boolean> => ipcRenderer.invoke('settings:getKeepAwake'),
+    setKeepAwake: (on: boolean): Promise<boolean> => ipcRenderer.invoke('settings:setKeepAwake', on),
     /** "Suggest my next prompt" on/off (#1635). Resolves what main now holds. */
     getPromptSuggestions: (): Promise<boolean> => ipcRenderer.invoke('settings:getPromptSuggestions'),
     /** How many sessions one session may start (#1800); 0 = off. */

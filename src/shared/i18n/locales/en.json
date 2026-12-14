@@ -2641,6 +2641,15 @@
     "check": "Show how many sessions need you on switchboard's taskbar icon",
     "note": "The same number as \"N need you\" in the window. It goes away when nothing needs you."
   },
+  "keepAwake": {
+    "title": "Keep the computer awake",
+    "check": "Keep the computer awake while a session is working",
+    "note": "On mains power, switchboard asks your computer not to go to sleep while any session is working, and lets it sleep again when they are all finished or waiting for you. On battery it does not, and you get one warning when the charge drops below 15% with sessions still working. Turn this off and none of it happens.",
+    "indicator": "Keeping the computer awake",
+    "tooltip": "Keeping the computer awake while {count, plural, one {this session works} other {these sessions work}}: {list}",
+    "batteryTitle": "Battery low",
+    "batteryBody": "On battery at {percent}%: {count, plural, one {# session is} other {# sessions are}} still working."
+  },
   "groupColours": {
     "title": "Group colours",
     "label": "Show each group in its own colour",

@@ -142,6 +142,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **The computer stays awake while a session is working.** While any session
+  is in the middle of a turn, or has something still running in the
+  background, switchboard asks the computer not to go to sleep, and lets it
+  sleep again once every session is finished or waiting for you. A small cup
+  in the status bar shows while it does, and hovering it names the sessions.
+  On battery it does not keep the computer awake; instead you get one warning
+  per discharge when the charge drops below 15% with sessions still working
+  ("On battery at 12%: 3 sessions are still working."), which follows your
+  notification switch and quiet hours. One setting, **Settings ▸
+  Notifications ▸ Keep the computer awake**, turns all of it off.
 - **A session billing an API key says so.** Switchboard is meant to run on
   your Claude subscription, but if Claude Code finds an API key (a stray
   `ANTHROPIC_API_KEY` in your environment, an `apiKeyHelper` in its settings,
