@@ -172,6 +172,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 ### Internal
 
 - The stream-permissions test "one of two timing out does not hide the other" now runs on fake timers instead of a real 150 ms margin that a loaded Windows runner could overshoot (issue 1924).
+- The end-to-end tests no longer keep the computer awake. Every test that
+  started a working session used to ask the operating system not to sleep
+  for as long as its copy of the app ran; the shared test setup now gives
+  every launch a pretend power source and a pretend sleep blocker instead,
+  so the operating system is never asked. A test can still choose battery,
+  or the real thing.
 
 ## 0.8.155 — 2026-12-14
 
