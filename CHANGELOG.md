@@ -140,6 +140,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.156 — unreleased
 
+### Internal
+
+- The stream-permissions test "one of two timing out does not hide the other" now runs on fake timers instead of a real 150 ms margin that a loaded Windows runner could overshoot (issue 1924).
+
 ## 0.8.155 — 2026-12-14
 
 ### Added
