@@ -1232,10 +1232,15 @@ short question of their own, outside any session: the
 and the [note written for an idle session](#a-note-for-a-session-you-left-idle).
 Each of those requests uses a little of your plan, and the total adds it in, so
 the number at the bottom is what was really spent. Those requests are not
-sessions, so they have no card of their own; they only show up here. If the
-window is reloaded (from the developer tools, say), they stay in the total.
-Quitting and restarting switchboard starts the count again, the same as every
-other figure in this total.
+sessions, so they have no card of their own; they only show up here.
+
+**A window reload keeps the total.** If the window is reloaded (from the
+developer tools, say), the total comes back as soon as the window does: each
+open session's own figure, the plan-limit percentages an AI reported, and
+what switchboard itself spent. A session that is sitting idle does not have to
+do anything first. Quitting and restarting switchboard starts the count of
+switchboard's own requests again, the same as every other figure in this
+total.
 
 **A model with no known price gets no dollar figure.** switchboard does not
 guess one from a different model. That happens with a model released after

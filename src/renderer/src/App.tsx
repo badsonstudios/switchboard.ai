@@ -1002,6 +1002,28 @@ export function App(): React.JSX.Element {
         setUsageByLive((prev) => seedUsageEntry(prev, id, entry));
       })
       .catch(() => {});
+    // ...and every live session's own figure (#1897), for the same reason:
+    // main pushes a session's usage only when it counts something new, so a
+    // reloaded window's total stayed empty until each session spent again.
+    // Same rules: a push that beat the answer wins, and no answer leaves the
+    // total to the pushes.
+    void bridge.sessions
+      ?.usageAll?.()
+      .then((reply) => {
+        const list = answered(reply);
+        if (!alive || !Array.isArray(list)) return;
+        setUsageByLive((prev) => {
+          let next = prev;
+          for (const snap of list) {
+            if (!snap || typeof snap !== 'object') continue;
+            const { id, entry } = entryOf(snap);
+            if (typeof id !== 'string' || !entry.usage) continue;
+            next = seedUsageEntry(next, id, entry);
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
     // prune a dead live id so the workspace total doesn't double-count after a
     // resume (the resumed session re-reads the full conversation) or a close
     const offExit = bridge.sessions?.onExited?.((e) => {

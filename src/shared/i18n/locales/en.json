@@ -2695,6 +2695,7 @@
     "idleBefore": "Write a note when a session has been idle for",
     "idleAfter": "minutes",
     "idleMinutesLabel": "Minutes idle before a note is written",
+    "idleReadFailed": "Couldn't read this setting, so it can't be changed here. The log has the reason.",
     "idleBlurb": "When a session has sat untouched for this long and has no note, its AI reads the end of the conversation and writes one line saying where it was left off, marked as automatic. It never writes over a note that is already there, and it does not write again until the session has been used and gone idle again. This is a short separate request on a small model, counted in the usage total; the conversation itself is not touched. Works whether or not waiting notes are on."
   },
   "newSessionMode": {

@@ -199,6 +199,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   idle sessions. Those side requests also stayed out of the total after a
   window reload until the next one ran; reloading now keeps them.
 
+- **A window reload no longer empties the usage total.** After a reload, the
+  total in the status bar left out every session until that session did
+  something new, so with your sessions sitting idle it showed nothing at all.
+  Now each open session's figure, and any plan-limit percentages an AI
+  reported, are back as soon as the window is.
+
+- **Settings no longer shows made-up values for "Notes for idle sessions"
+  when it cannot read them.** If the setting could not be read, the controls
+  showed the defaults (on, 60 minutes) as if they were your setting, and a
+  click could save over it. Now they stay greyed out with a line saying the
+  setting couldn't be read. A change that could not be saved puts back what
+  you had, rather than the defaults.
+
 ### Internal
 
 - The automated test for "a click in the conversation does not stop it

@@ -597,6 +597,9 @@ export const CHANNEL_CAPABILITIES = {
   // reloaded window makes, beside the `sessions:usage` pushes. A read of a
   // figure main already shows; it spends nothing.
   'sessions:sideCallUsage': 'sessions.read',
+  // Every live session's usage as it stands (#1897): the same pull, for the
+  // sessions' own figures. A read of what main already pushed; spends nothing.
+  'sessions:usageAll': 'sessions.read',
   // Pure app-side state: which controls the session's AI declared, and its
   // name (E40 item 04, #1287). Nothing is asked of the session itself.
   'sessions:controls': 'sessions.read',
