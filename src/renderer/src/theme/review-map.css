@@ -1,0 +1,157 @@
+/* The Review map tab (issue 1116, DESIGN §5.36). Its own file rather than the
+ * end of tokens.css, which every parallel branch appends to. Imported by
+ * `ReviewMapPane`, the only thing that draws these classes.
+ *
+ * The tree reads LEFT TO RIGHT: each box is followed by a column of its
+ * children, joined by a line down the column's start edge and a short tick into
+ * each child. Plain flexbox, no layout library: a box's place is where the
+ * browser puts it, so the tree scrolls, zooms and re-flows like any document. */
+.rmap {
+  block-size: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--card-bg);
+  min-inline-size: 0;
+}
+.rmap-toolbar {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.rmap-early {
+  /* muted, NOT the amber of "needs you": that hue is reserved (#1165) */
+  color: var(--muted);
+  border: 1px solid var(--control-edge);
+  border-radius: 4px;
+  padding: 0 5px;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.rmap-summary {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-inline-size: 0;
+}
+.rmap-scroll {
+  flex: 1;
+  min-block-size: 0;
+  overflow: auto;
+  padding: 10px 12px 24px;
+}
+.rmap-note {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  padding: 4px 0;
+}
+.rmap-node {
+  display: flex;
+  align-items: flex-start;
+}
+.rmap-children {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-inline-start: 10px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--border);
+}
+.rmap-children > .rmap-node {
+  position: relative;
+}
+/* the tick from the column's line into this child's box */
+.rmap-children > .rmap-node::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -14px;
+  inset-block-start: 13px;
+  inline-size: 12px;
+  border-block-start: 1px solid var(--border);
+}
+.rmap-box {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  min-inline-size: 140px;
+  max-inline-size: 300px;
+  background: var(--chip);
+  border: 1px solid var(--control-edge);
+  /* the change kind, at a glance: added / modified / removed. The words are in
+   * the box too — a colour is never the only signal. */
+  border-inline-start-width: 4px;
+  border-radius: 4px;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  color: var(--text);
+}
+.rmap-node[data-level='function'] > .rmap-box,
+.rmap-node[data-level='other'] > .rmap-box {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.rmap-toggle {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px 2px 2px 4px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.rmap-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  padding: 4px 8px 4px 4px;
+  min-inline-size: 0;
+  flex: 1;
+}
+button.rmap-open {
+  cursor: pointer;
+}
+button.rmap-open:hover {
+  background: var(--card-bg);
+}
+.rmap-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-inline-size: 0;
+}
+.rmap-node[data-level='change'] > .rmap-box .rmap-label,
+.rmap-node[data-level='group'] > .rmap-box .rmap-label {
+  font-weight: 600;
+}
+.rmap-ext {
+  color: var(--muted);
+  font-size: 9px;
+  border: 1px solid var(--control-edge);
+  border-radius: 3px;
+  padding: 0 3px;
+  flex-shrink: 0;
+}
+.rmap-meta {
+  display: flex;
+  gap: 5px;
+  margin-inline-start: auto;
+  font-size: 10px;
+  flex-shrink: 0;
+  font-family: var(--font-ui);
+}
+.rmap-hidden {
+  color: var(--muted);
+  font-size: 10px;
+  padding-inline-end: 6px;
+  flex-shrink: 0;
+}

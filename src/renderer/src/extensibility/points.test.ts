@@ -16,6 +16,7 @@ import { listPanels, panelBadge, panelEnabled } from './panels';
 import { listStatusBarItems } from './status-bar-items';
 import { renderFeedBlock } from './feed-render';
 import { FeedBlockDto } from '../lib/feed';
+import { markMapShowing } from '../lib/review-map/showing';
 
 function ctx(over: Partial<PanelContext> = {}): PanelContext {
   return {
@@ -39,7 +40,7 @@ function ctx(over: Partial<PanelContext> = {}): PanelContext {
 // would have stayed green while the strip drifted.
 
 describe('the built-in renderer points', () => {
-  it('ships four panels in a fixed order', () => {
+  it('ships five panels in a fixed order', () => {
     // Terminal was a fifth, deliberately last. It went with the tab (#873);
     // the PTY code behind it stayed. `files` arrived with #521 layer 2.
     //
@@ -47,9 +48,10 @@ describe('the built-in renderer points', () => {
     // disabled placeholder, and a working tab behind a dead one reads as the strip
     // trailing off." History works as of E24 Git v2 item 2, so the order is now
     // simply the order: the conversation, then the working tree, then the files in
-    // it, then the repository behind them.
+    // it, then the repository behind them. The Review map (issue 1116) is fifth,
+    // where DESIGN §5.36 puts it: "after Session, Changes, Files and History".
     const ids = listPanels(createRendererRegistry()).map((p) => p.id);
-    expect(ids).toEqual(['feed', 'diff', 'files', 'history']);
+    expect(ids).toEqual(['feed', 'diff', 'files', 'history', 'review-map']);
   });
 
   it('a tab is never HIDDEN, only greyed — §5.8: you can see what exists', () => {
@@ -58,7 +60,7 @@ describe('the built-in renderer points', () => {
     // also keeps `view.changes` from selecting a tab that isn't there.
     const r = createRendererRegistry();
     const folderless = ctx({ folder: undefined });
-    expect(listPanels(r).map((p) => p.id)).toEqual(['feed', 'diff', 'files', 'history']);
+    expect(listPanels(r).map((p) => p.id)).toEqual(['feed', 'diff', 'files', 'history', 'review-map']);
     // The SAME rule for Files (#521 layer 2): a session with no folder has
     // nothing to browse, and the tab greys rather than vanishing.
     for (const id of ['diff', 'files']) {
@@ -97,6 +99,28 @@ describe('the built-in renderer points', () => {
     // Two meanings, one shape, on one strip.
     const history = listPanels(createRendererRegistry()).find((p) => p.id === 'history')!;
     expect(panelBadge(history, ctx({ changed: 7 }))).toBeNull();
+  });
+
+  it('the Review map is greyed until there is a change to map (§5.36), and says why', () => {
+    // "A tab, always shown, disabled until the session has changed something."
+    // It reads the Changes tab's own count, so the two cannot disagree.
+    const map = listPanels(createRendererRegistry()).find((p) => p.id === 'review-map')!;
+    expect(panelEnabled(map, ctx({ changed: 0 }))).toBe(false);
+    expect(panelEnabled(map, ctx({ changed: 3 }))).toBe(true);
+    expect(panelEnabled(map, ctx({ changed: 3, folder: undefined }))).toBe(false);
+    // ...but a map ON SCREEN keeps its tab when the count drops to 0 (a commit,
+    // one failed poll): greying it would throw the reader off mid-read
+    markMapShowing('c1', true);
+    try {
+      expect(panelEnabled(map, ctx({ changed: 0 }))).toBe(true);
+    } finally {
+      markMapShowing('c1', false);
+    }
+    expect(panelEnabled(map, ctx({ changed: 0 }))).toBe(false);
+    // its greyed tab does not claim to be "Coming soon": it is here, with nothing to show
+    expect(map.disabledTitleKey).toBe('grid.viewReviewMapDisabled');
+    // and no badge: the count is the Changes tab's
+    expect(panelBadge(map, ctx({ changed: 7 }))).toBeNull();
   });
 
   it('a panel whose enabled() THROWS is greyed, not fatal', () => {
@@ -237,6 +261,7 @@ describe('the done-when: extending needs no edit to the consumers', () => {
       'files',
       'notes',
       'history',
+      'review-map',
     ]);
   });
 

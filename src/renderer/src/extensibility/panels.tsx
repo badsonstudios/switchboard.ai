@@ -15,7 +15,10 @@ import { FeedView } from '../components/FeedView';
 import { FileTree } from '../components/FileTree';
 import { TAB_WIDTH as EVENTS_TAB_WIDTH } from '../components/EventsDrawer';
 import { HistoryPane } from '../components/HistoryPane';
+import { ReviewMapPane } from '../components/ReviewMapPane';
 import { openDocument } from '../lib/document-open';
+import { openAtChange } from '../lib/review-map/open-at';
+import { isMapShowing } from '../lib/review-map/showing';
 
 const manifest = (id: string, displayName: string) => manifestFor(id, displayName, 'panel.render');
 
@@ -240,6 +243,35 @@ export const sessionPanels: PanelContribution[] = [
           // have been the fourth surface to attribute nothing.
           cardId={ctx.cardId}
           attributionCardId={ctx.cardId}
+        />
+      ) : null,
+  },
+  {
+    // The Review map (issue 1116, DESIGN §5.36) — the spike: the change as a
+    // collapsible tree of folders, files and functions, with a click opening
+    // the Changes tab at that change. Three lines again: everything real is in
+    // `ReviewMapPane` and `lib/review-map/`, neither of which knows what a tab
+    // is.
+    manifest: manifest('panel-review-map', 'Review map'),
+    id: 'review-map',
+    titleKey: 'grid.viewReviewMap',
+    // after History: §5.36 puts it fifth, "after Session, Changes, Files and
+    // History"
+    order: 40,
+    // §5.36: "always shown, disabled until the session has changed something".
+    // `ctx.changed` is the Changes tab's own count, so the two tabs cannot
+    // disagree about whether there is anything to look at. ...EXCEPT while the
+    // map is on screen: a commit, or one failed poll, would otherwise throw the
+    // reader off the tab mid-read (`lib/review-map/showing.ts`).
+    enabled: (ctx) => !!ctx.folder && (ctx.changed > 0 || isMapShowing(ctx.cardId)),
+    disabledTitleKey: 'grid.viewReviewMapDisabled',
+    // NO BADGE: it would be the Changes tab's number a second time.
+    render: (ctx) =>
+      ctx.folder ? (
+        <ReviewMapPane
+          folder={ctx.folder}
+          cardId={ctx.cardId}
+          onOpen={(path, line) => openAtChange(ctx.cardId, ctx.setView, path, line)}
         />
       ) : null,
   },

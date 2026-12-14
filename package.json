@@ -32,6 +32,7 @@
     "check:codex": "node scripts/run-electron-node.js out/main/codex-check.js"
   },
   "dependencies": {
+    "@babel/parser": "^7.29.7",
     "dockview-react": "^7.0.2",
     "dompurify": "^3.4.12",
     "i18next": "^26.3.6",
