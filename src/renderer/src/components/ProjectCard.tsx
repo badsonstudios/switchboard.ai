@@ -52,7 +52,7 @@
 // (one drawn under its starter's) starts folded; the rail owns that rule
 // (`lib/rail-collapse`, `sectionFoldKey`).
 import React from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
 import type { ProjectWorktreeRows } from '../lib/groups';
 import { baseBranchName, pathKey, type ProjectStats, type WorktreeJob } from '../../../shared/projects';
@@ -1058,38 +1058,43 @@ function EmptyLine(props: {
       }}
     >
       {line.kind === 'maker' ? (
-        <>
-          {t('projects.maker.by')}
-          {props.onGoTo ? (
-            <button
-              type="button"
-              data-worktree-maker={line.cardId}
-              title={t('projects.maker.goTo', { name: line.name })}
-              onClick={(e) => {
-                // the box's own clicks (fold, drag) are not this one's
-                e.stopPropagation();
-                props.onGoTo?.(line.cardId);
-              }}
-              style={{
-                font: 'inherit',
-                fontStyle: 'normal',
-                color: 'var(--text)',
-                textDecoration: 'underline',
-                background: 'transparent',
-                border: 'none',
-                padding: 0,
-                cursor: 'pointer',
-              }}
-            >
-              {line.name}
-            </button>
-          ) : (
-            <span data-worktree-maker={line.cardId} style={{ fontStyle: 'normal' }}>
-              {line.name}
-            </span>
-          )}
-          {t('projects.maker.when', { when: ago(line.when) })}
-        </>
+        // ONE sentence for a translator to reorder (issue 1901): "Made by
+        // <maker/>, {when}", the name its own component. Self-closing, so the
+        // name is never parsed as markup (a name can hold a `<`).
+        <Trans
+          i18nKey="projects.maker.madeBy"
+          values={{ when: ago(line.when) }}
+          components={{
+            maker: props.onGoTo ? (
+              <button
+                type="button"
+                data-worktree-maker={line.cardId}
+                title={t('projects.maker.goTo', { name: line.name })}
+                onClick={(e) => {
+                  // the box's own clicks (fold, drag) are not this one's
+                  e.stopPropagation();
+                  props.onGoTo?.(line.cardId);
+                }}
+                style={{
+                  font: 'inherit',
+                  fontStyle: 'normal',
+                  color: 'var(--text)',
+                  textDecoration: 'underline',
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                }}
+              >
+                {line.name}
+              </button>
+            ) : (
+              <span data-worktree-maker={line.cardId} style={{ fontStyle: 'normal' }}>
+                {line.name}
+              </span>
+            ),
+          }}
+        />
       ) : line.kind === 'idle' ? (
         t(line.found ? 'projects.maker.idleFound' : 'projects.maker.idle', { when: ago(line.when) })
       ) : (

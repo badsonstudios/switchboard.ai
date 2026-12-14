@@ -478,8 +478,7 @@
     "emptyWorktree": "No sessions here yet",
     "detachedIn": "{folder} · detached at {head}",
     "maker": {
-      "by": "Made by ",
-      "when": ", {when}",
+      "madeBy": "Made by <maker/>, {when}",
       "goTo": "Go to {name}, the session that made this worktree",
       "idle": "No session in it. Last used {when}.",
       "idleFound": "Found, no session in it. Last used {when}.",

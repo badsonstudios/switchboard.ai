@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { START_BUILDING_WORDS } from '../../shared/start-building';
 import { worktreeMakes } from './claude-worktree-made';
 import { claudeEvents } from './claude-events';
 
@@ -61,18 +60,12 @@ describe('worktreeMakes (issue 1884)', () => {
     expect(t(result('b', 'x'))).toEqual([]);
   });
 
-  it('start_session with a branch made the worktree only when switchboard is building it', () => {
+  it("start_session's build is not read here: main's start path claims it (issue 1901)", () => {
     const t = worktreeMakes();
     t(call('s1', 'mcp__switchboard__start_session', { branch: 'feature/1875-effort', prompt: 'go' }));
-    expect(t(result('s1', [{ type: 'text', text: `${START_BUILDING_WORDS} feature/1875-effort at C:/wt/x.` }]))).toEqual([
-      { type: 'worktree-made', branch: 'feature/1875-effort' },
-    ]);
-    // a start in a worktree that already exists made nothing
-    t(call('s2', 'mcp__switchboard__start_session', { branch: 'feature/old', prompt: 'go' }));
-    expect(t(result('s2', 'Started "x" [id 3] in C:/wt/old, and it has its task.'))).toEqual([]);
-    // no branch: a start in a folder, nothing made
-    t(call('s3', 'mcp__switchboard__start_session', { folder: 'C:/wt/old', prompt: 'go' }));
-    expect(t(result('s3', `${START_BUILDING_WORDS} y`))).toEqual([]);
+    expect(
+      t(result('s1', [{ type: 'text', text: 'switchboard is building a worktree for branch feature/1875-effort at C:/wt/x.' }]))
+    ).toEqual([]);
   });
 
   it('is wired into the Claude translator', () => {
