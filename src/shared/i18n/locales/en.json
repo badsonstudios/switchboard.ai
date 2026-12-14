@@ -458,9 +458,8 @@
     "settings": {
       "title": "Sessions started by sessions",
       "body": "A session can start other sessions in the worktrees of its own repo and hand each one a task, when you ask it to run work in parallel. Each one is a normal session: it uses your subscription, and its approvals and questions come to you.",
-      "label": "Sessions one session may have running at once",
-      "off": "Off: sessions cannot start sessions",
-      "hint": "Counted per starting session: the ones it started that are still running and have not reported back."
+      "toggle": "Let sessions start other sessions",
+      "hint": "Off: a session that tries to start one is told you have turned this off. Sessions already started keep running."
     }
   },
   "projects": {

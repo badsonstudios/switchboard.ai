@@ -12,8 +12,8 @@
 //  * A session can only be started inside the CALLER'S OWN REPOSITORY: an
 //    existing worktree of it, or a new one built by the worktree job. Never an
 //    arbitrary folder.
-//  * At most `maxStarted` sessions per starter that are running and have not
-//    reported. 0 turns starting off.
+//  * The user's switch (`startingOn`) can turn starting off. There is no
+//    count (issue 1922): the receipt says how many are running and unreported.
 //  * A started session reports ONCE, and only for itself: the caller comes from
 //    its bus token, so there is no argument through which it could report for
 //    another.
@@ -296,7 +296,6 @@ export type StartReceipt =
       folder: string;
       session: { id: string; name: string };
       running: number;
-      max: number;
       /** what was asked for (#1809); absent when nothing was */
       settings?: StartSettings;
       /** what it would not take, in plain words; absent when everything took */
@@ -314,7 +313,6 @@ export type StartReceipt =
       name: string;
       folder: string;
       running: number;
-      max: number;
       settings?: StartSettings;
       mode?: AutonomyMode;
       allowAll?: boolean;
@@ -327,7 +325,6 @@ export type StartReceipt =
       folder: string;
       branch: string;
       running: number;
-      max: number;
       settings?: StartSettings;
       mode?: AutonomyMode;
       allowAll?: boolean;
@@ -367,7 +364,8 @@ export interface StartedSessionsDeps {
     keptNews(starterCard: string): KeptNews[];
     /** write it, an empty list removing it; FALSE when the starter's card is gone */
     setKeptNews(starterCard: string, list: readonly KeptNews[]): boolean;
-    maxStarted(): number;
+    /** "sessions may start sessions" (issue 1922: a switch, no count) */
+    startingOn(): boolean;
   };
   /** the repository's worktrees as git lists them, or null when it is not a repository */
   worktrees(folder: string): Promise<readonly { path: string }[] | null>;
@@ -578,11 +576,12 @@ export class StartedSessions {
   }
 
   private async startInner(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt>> {
-    const max = this.deps.store.maxStarted();
-    if (max <= 0) {
+    if (!this.deps.store.startingOn()) {
       return {
         ok: false,
-        reason: 'the user has turned off sessions starting other sessions (Settings, Sessions started by sessions)',
+        reason:
+          'the user has turned off sessions starting other sessions (Settings, Sessions, "Sessions started by ' +
+          'sessions"). Do the work in this session, or ask the user to turn it back on',
       };
     }
     const me = this.deps.resolve(callerId);
@@ -639,8 +638,9 @@ export class StartedSessions {
       }
     }
 
-    // One level only. A started session that could start its own would turn a
-    // limit of 4 into 4, 16, 64 sessions with nobody in the loop.
+    // One level only. A started session that could start its own would turn
+    // the sessions the user sees started into sessions starting sessions
+    // without end, with nobody in the loop.
     if (this.deps.store.cardStartedBy(byCard)) {
       return {
         ok: false,
@@ -650,15 +650,6 @@ export class StartedSessions {
       };
     }
 
-    const running = this.runningFor(byCard);
-    if (running >= max) {
-      return {
-        ok: false,
-        reason:
-          `you already have ${running} started session${running === 1 ? '' : 's'} that have not reported, and the ` +
-          `limit is ${max}. Wait for one to report (you will be told) before starting another`,
-      };
-    }
     this.sweep();
     if (this.pending.size >= MAX_PENDING_STARTS) {
       return { ok: false, reason: 'too many sessions are being started at once; try again shortly' };
@@ -671,8 +662,8 @@ export class StartedSessions {
 
     // The slot is taken HERE, before the first await. An AI starts its workers
     // in one breath: ten calls that each awaited git before counting would all
-    // read "0 running" and all start. An unplaced entry (no folder) counts
-    // toward the limit and cannot be claimed by a card.
+    // read "0 running" in their receipts, and slip past the in-flight cap. An
+    // unplaced entry (no folder) counts as running and cannot be claimed by a card.
     const held: PendingStart = {
       startId,
       byCard,
@@ -685,7 +676,7 @@ export class StartedSessions {
     this.pending.set(startId, held);
     let placed: QueryResult<StartReceipt>;
     try {
-      placed = await this.place(held, caller, args, hasFolder, named, max);
+      placed = await this.place(held, caller, args, hasFolder, named);
     } catch (err) {
       this.pending.delete(startId);
       throw err;
@@ -700,8 +691,7 @@ export class StartedSessions {
     caller: SessionSummary,
     args: Record<string, unknown>,
     hasFolder: boolean,
-    named: string,
-    max: number
+    named: string
   ): Promise<QueryResult<StartReceipt>> {
     const { startId, byCard } = held;
     const callerId = caller.id;
@@ -773,14 +763,13 @@ export class StartedSessions {
             folder: hit.path,
             session: { id: began.liveId, name: s.ok ? s.value.name : title },
             running: count,
-            max,
             ...asked,
             ...shared,
             ...(began.problems.length > 0 ? { settingsProblems: began.problems } : {}),
           },
         };
       }
-      return { ok: true, value: { state: 'starting', name: title, folder: hit.path, running: count, max, ...asked, ...shared } };
+      return { ok: true, value: { state: 'starting', name: title, folder: hit.path, running: count, ...asked, ...shared } };
     }
 
     // ── a new worktree ──
@@ -842,7 +831,6 @@ export class StartedSessions {
         folder: job.path,
         branch,
         running: this.runningFor(byCard),
-        max,
         ...asked,
       },
     };
@@ -1550,8 +1538,8 @@ export class StartedSessions {
   /** Does `callerId` (a live session) own the session on `targetCardId`? */
   owns(callerId: string, targetCardId: string): boolean {
     try {
-      // off means off: with the setting at 0 a starter's messages are held like anyone's
-      if (this.deps.store.maxStarted() <= 0) return false;
+      // off means off: with the switch off a starter's messages are held like anyone's
+      if (!this.deps.store.startingOn()) return false;
       const mine = this.deps.cardIdFor(callerId);
       return !!mine && this.deps.store.cardStartedBy(targetCardId)?.cardId === mine;
     } catch {

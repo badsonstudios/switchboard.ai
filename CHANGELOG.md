@@ -140,6 +140,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.156 — unreleased
 
+### Changed
+
+- **An orchestrator can start as many sessions as it needs; the setting is now
+  one switch.** **Settings ▸ Sessions ▸ Sessions started by sessions** used to
+  be a number, how many sessions one session could have running at once (4
+  unless you changed it), and a start past it was refused. The number is gone:
+  the setting is a single tick box, **Let sessions start other sessions**, on
+  unless you turn it off. Off still refuses every start with a sentence saying
+  so. A number you had set reads as on; if you had chosen **Off**, it stays
+  off. The orchestrator is still told, after each start, how many of its
+  sessions are running and have not reported.
+
 ## 0.8.155 — 2026-12-14
 
 ### Added

@@ -352,8 +352,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'YOUR permission mode; give "mode" only to start it in a stricter one. The session reports back to you once, by itself, when it finishes, and ' +
       'switchboard tells you if it ends without reporting. Do not poll it: when you have nothing ' +
       'else to do, end your turn and the report will arrive as your next prompt. Its approvals and ' +
-      'questions go to the user, not to you. There is a limit on how many unreported sessions you ' +
-      'may have at once; the reply says how many are running.',
+      'questions go to the user, not to you. The user can turn starting sessions off in Settings; the ' +
+      'reply says how many of yours are running and have not reported.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -829,10 +829,10 @@ export function renderStart(payload: unknown): string {
   const name = flat(p.name);
   const folder = asText(p.folder, '(unknown folder)');
   const running = typeof p.running === 'number' ? p.running : null;
-  const max = typeof p.max === 'number' ? p.max : null;
+  // how many are running and unreported: no limit is named, there is none (issue 1922)
   const count =
-    running !== null && max !== null
-      ? ` You now have ${running} of ${max} started session${max === 1 ? '' : 's'} that have not reported.`
+    running !== null
+      ? ` You now have ${running} started session${running === 1 ? '' : 's'} that ${running === 1 ? 'has' : 'have'} not reported.`
       : '';
   const wait =
     ' It will report to you once when it is finished, and switchboard will tell you if it ends without ' +

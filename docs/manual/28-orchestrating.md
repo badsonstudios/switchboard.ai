@@ -130,8 +130,8 @@ it**. If your orchestrator is in **auto-edit**, so are its workers; if it is in
   minutes to build), Switchboard checks again at that moment. If you took
   **Allow all** back from the orchestrator in between, or it is in a stricter
   mode by then, the worker gets the stricter of the two.
-- An orchestrator in **full-auto** starts **full-auto** workers, up to the
-  limit, without asking you about any of them. Put an orchestrator in
+- An orchestrator in **full-auto** starts **full-auto** workers, as many as
+  it decides to, without asking you about any of them. Put an orchestrator in
   full-auto only when you mean that for the whole run.
 - A worker's mode is its own after that. Change it on the worker's chip like
   in any session; changing the orchestrator's mode later does not change
@@ -268,15 +268,25 @@ it. This applies only in that direction and only to sessions it started:
 The usual limit on automatic messages still applies, so two sessions can't
 message each other in a loop.
 
-## The limit, and turning it off
+## Turning it off
 
-**Settings → Sessions → Sessions started by sessions** sets how many sessions
-one session may have running at once. The default is 4. It counts, for each
-orchestrator, the sessions it started that are still running and have not
-reported. When the limit is reached the orchestrator is told to wait for a
-report before starting another.
+**Settings → Sessions → Sessions started by sessions** has one switch, **Let
+sessions start other sessions**. It is on unless you turn it off.
 
-Choose **Off** and no session can start another.
+- **On:** an orchestrator can start as many workers as it decides to. There is
+  no number to set. Each time it starts one, Switchboard tells it how many of
+  its workers are still running and have not reported, so it can keep count.
+- **Off:** no session can start another. A session that tries is told that
+  you have turned this off, and does the work itself or asks you. Workers
+  that were already running keep running.
+
+The change takes effect at once, without restarting anything, and it is kept
+when you close and reopen Switchboard.
+
+Before version 0.8.156 this setting was a number, how many workers one
+orchestrator could have running at once (4 unless you changed it). If you had
+set a number, it now reads as **on**; if you had chosen **Off**, it is still
+off.
 
 ## Good to know
 
@@ -286,11 +296,11 @@ Choose **Off** and no session can start another.
   of its worktrees, or in a new worktree Switchboard builds for it. It can't
   start a session in some other folder.
 - **A worker can't start workers of its own.** Only a session you started
-  yourself can start others, so the limit above is the most one orchestrator
-  can ever have running.
+  yourself can start others, so every worker can be traced back to a session
+  you started.
 - **Quitting Switchboard stops a run.** When you reopen it, sessions come back
-  the way they always do. Workers that are not running don't count toward the
-  limit until they are running again.
+  the way they always do. Workers that are not running are left out of the
+  count the orchestrator is told until they are running again.
 - **An orchestrator is caught up when it comes back.** About half a minute
   after an orchestrator's session is running again (after you reopen
   Switchboard, or restart or reopen that session), Switchboard sends it one

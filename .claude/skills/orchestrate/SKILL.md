@@ -282,9 +282,16 @@ What changes, and nothing else does:
   for a resume or an answer the docs give.
 - **A worker's approvals and questions go to Dan**, on the worker's session.
   You are not asked and cannot answer them.
-- **The limit:** switchboard refuses a start past its limit (default 4
-  running and unreported). The pool is 3, so a refusal means an earlier
-  worker has not reported: sweep it before anything else.
+- **No count limit** (issue 1922, from 0.8.156). Switchboard no longer caps
+  how many workers you may have running; how many to run is this skill's
+  usage table and Dan's word, nothing else. Each `start_session` reply ends
+  "You now have N started sessions that have not reported": use N to check
+  your own bookkeeping, not as a ceiling. The one refusal left is the switch:
+  if Dan has turned **Settings → Sessions → Sessions started by sessions**
+  off, every start is refused with a sentence saying so. Stop and ask him;
+  do not work around it. (An older build answers "N of LIMIT" and refuses
+  past its number; on such a build, a refusal means an earlier worker has
+  not reported: sweep it first.)
 - **An interrupt no longer kills workers.** They are sessions of their own.
   The ground-truth sweep still applies after one: a report can be queued
   behind your own turn.

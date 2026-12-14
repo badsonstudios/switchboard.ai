@@ -1,71 +1,62 @@
-// "Sessions started by sessions" (#1800): how many sessions one session may
-// have started and still running. 0 turns it off. Main's number, read and
-// written by the section itself, like `PromptSuggestionsSection`.
+// Settings ▸ Sessions ▸ "Sessions started by sessions" (#1800): whether a
+// session may start other sessions and hand each one a task.
+//
+// A SWITCH, NOT A COUNT (issue 1922): this was a number, how many one session
+// could have running (default 4, highest 12, 0 = off). Dan removed the count:
+// the user decides whether sessions may start sessions, not how many.
+//
+// MAIN'S SWITCH, like "Remote Control for every session" beside it: main is
+// what `start_session` asks. Read on mount; the box shows what main answered,
+// and is disabled until it has.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { DEFAULT_MAX_STARTED, MAX_STARTED_LIMIT, maxStartedOf } from '../../../../shared/started-sessions';
-import { SettingItem } from './controls';
+import { SettingCheckbox, SettingItem } from './controls';
 
 interface StartedApi {
-  getMaxStarted?: () => Promise<number>;
-  setMaxStarted?: (n: number) => Promise<number>;
+  getStartedSessionsOn?: () => Promise<boolean>;
+  setStartedSessionsOn?: (on: boolean) => Promise<boolean>;
 }
 
 function api(): StartedApi | undefined {
   return (globalThis as { window?: { switchboard?: { settings?: StartedApi } } }).window?.switchboard?.settings;
 }
 
-const CHOICES = Array.from({ length: MAX_STARTED_LIMIT + 1 }, (_v, i) => i);
-
 export function StartedSessionsSection(): React.JSX.Element {
   const { t } = useTranslation();
-  const [max, setMax] = React.useState<number | null>(null);
+  // null until main has answered: disabled rather than a guess a click acts on
+  const [on, setOn] = React.useState<boolean | null>(null);
   React.useEffect(() => {
     let alive = true;
-    const read = api()?.getMaxStarted;
+    const read = api()?.getStartedSessionsOn;
+    // no bridge: shown on and usable, which is main's default too
     if (typeof read !== 'function') {
-      setMax(DEFAULT_MAX_STARTED);
+      setOn(true);
       return;
     }
     void read()
       .then((value) => {
-        if (alive) setMax(maxStartedOf(value));
+        if (alive) setOn(value !== false);
       })
       .catch(() => {
-        if (alive) setMax(DEFAULT_MAX_STARTED);
+        if (alive) setOn(true);
       });
     return () => {
       alive = false;
     };
   }, []);
-  const choose = (next: number): void => {
-    const before = max;
-    setMax(next);
+  const flip = (next: boolean): void => {
+    setOn(next);
     void api()
-      ?.setMaxStarted?.(next)
+      ?.setStartedSessionsOn?.(next)
       // what main now holds, so a refused write shows the truth
-      .then((now) => setMax(maxStartedOf(now)))
-      .catch(() => setMax(before));
+      .then((now) => setOn(now !== false))
+      .catch(() => setOn(!next));
   };
   return (
     <SettingItem item="started-sessions" label={t('started.settings.title')} blurb={t('started.settings.body')}>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
-        <span>{t('started.settings.label')}</span>
-        <select
-          data-settings-field="maxStarted"
-          aria-label={t('started.settings.label')}
-          value={max ?? DEFAULT_MAX_STARTED}
-          disabled={max === null}
-          onChange={(e) => choose(Number(e.currentTarget.value))}
-          style={{ fontSize: 12 }}
-        >
-          {CHOICES.map((n) => (
-            <option key={n} value={n}>
-              {n === 0 ? t('started.settings.off') : String(n)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SettingCheckbox field="startedSessionsOn" checked={on === true} disabled={on === null} onChange={flip}>
+        {t('started.settings.toggle')}
+      </SettingCheckbox>
       <div style={{ color: 'var(--muted)', fontSize: 11, marginBlockStart: 4 }}>{t('started.settings.hint')}</div>
     </SettingItem>
   );
