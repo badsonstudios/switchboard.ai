@@ -62,6 +62,14 @@ export interface UsageReport {
   estimateUsd?: number;
   /** plan-limit windows, when the AI reports them (last report wins) */
   limits?: PlanLimitWindow[];
+  /**
+   * The session has EXITED (#1916). Its transcript can still drain after the
+   * exit (the CLI writes its cost line as it goes), so a report can arrive for
+   * a session the window has already dropped from its total. The report is
+   * still true for that session's own surfaces; the workspace total leaves it
+   * out, as the load-time pull does. Absent on every live session's report.
+   */
+  ended?: true;
 }
 
 /** Zero tokens cost nothing on any price list, so they need no price list. */

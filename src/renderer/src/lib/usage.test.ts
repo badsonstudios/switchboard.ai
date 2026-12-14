@@ -7,6 +7,7 @@ import {
   sumCostUsd,
   thinkingPart,
   seedUsageEntry,
+  applyUsagePush,
   ZERO_USAGE,
   type CliCost,
 } from './usage';
@@ -30,6 +31,37 @@ describe('seedUsageEntry (#1880): a pulled figure only fills a gap', () => {
     const next = seedUsageEntry(prev, ID, pulled);
     expect(next).toBe(prev);
     expect(next.get(ID)).toBe(pushed);
+  });
+});
+
+describe('applyUsagePush (#1916): a pushed figure lands on the total', () => {
+  const live = { usage: { ...ZERO_USAGE, output: 10 } };
+  const later = { usage: { ...ZERO_USAGE, output: 25 } };
+
+  it('a live session’s push sets or replaces its entry', () => {
+    const prev = new Map([['live-1', live]]);
+    const next = applyUsagePush(prev, 'live-1', later, false);
+    expect(next.get('live-1')).toBe(later);
+    expect(next).not.toBe(prev);
+    expect(applyUsagePush(new Map(), 'live-2', live, false).get('live-2')).toBe(live);
+  });
+
+  it('a push for a session that EXITED does not put it back in the total', () => {
+    // the exit already pruned it: the late cost line changes nothing
+    const prev = new Map([['other', live]]);
+    const next = applyUsagePush(prev, 'live-1', later, true);
+    expect(next).toBe(prev);
+    expect(next.has('live-1')).toBe(false);
+  });
+
+  it('...and drops the entry if the exit has not pruned it yet', () => {
+    const prev = new Map([
+      ['live-1', live],
+      ['other', live],
+    ]);
+    const next = applyUsagePush(prev, 'live-1', later, true);
+    expect(next.has('live-1')).toBe(false);
+    expect(next.get('other')).toBe(live);
   });
 });
 

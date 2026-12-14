@@ -1572,7 +1572,18 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // renderer used to price every session off one table and charge an unknown
     // model at Sonnet's rate; `estimateUsd` absent now means "no price".
     const estimateUsd = priceOfLive(snap.sessionId, snap.usage, snap.model);
-    send('sessions:usage', estimateUsd === undefined ? snap : { ...snap, estimateUsd });
+    // A session that has EXITED is out of the window's total (it pruned the
+    // id on the exit, and the load-time pull below leaves it out), but its
+    // transcript can still move: the CLI writes its cost line AS it exits, and
+    // that drain lands after the exit (#1916). The push still goes, for the
+    // card and the binding panel, marked `ended` so the total leaves it out.
+    // Not persisted differently: the card keeps the final figure either way.
+    const ended = usageEnded.has(snap.sessionId);
+    send('sessions:usage', {
+      ...snap,
+      ...(estimateUsd !== undefined ? { estimateUsd } : {}),
+      ...(ended ? { ended: true as const } : {}),
+    });
     // A snapshot that has ingested nothing has nothing to SAY about usage, and
     // since P2-E15-10 these fire on binding transitions too — including the
     // zeroed snapshot a /clear or a corrected mis-bind installs before the
