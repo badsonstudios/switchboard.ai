@@ -51,6 +51,12 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // Context meter: `autoCompactAt` is only ever set from Claude's context
   // report; the ACP engine reports null.
   'contextMeter.hoverCompacts': "auto-compact threshold comes from Claude's context report only",
+  // Who stopped a turn (issue 1706): "another session" and "Claude Code" come
+  // only from Claude Code's own `Interrupt` hook, so only a Claude card shows them.
+  'feedView.stopped.claude-code': "only Claude Code's Interrupt hook says Claude Code stopped a turn",
+  'feedView.stopped.hint.session': "only Claude Code's Interrupt hook says another session stopped a turn",
+  'feedView.stopped.hint.claude-code': "only Claude Code's Interrupt hook says Claude Code stopped a turn",
+  'status.stoppedBy.claude-code': "only Claude Code's Interrupt hook says Claude Code stopped a turn",
   // Skills: Claude's `commandFiles` capability and its `.claude/skills` layout.
   'feedView.completion.misplacedSkills': "Claude Code's skills folder layout",
   // Cost: the `cli` source is Claude's own transcript figure.

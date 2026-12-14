@@ -856,6 +856,8 @@ export const CHANNEL_CAPABILITIES = {
   // can make it act — `shared/sibling-message.ts` is built so that it cannot.
   'sessions:siblingMessage': 'sessions.read',
   'sessions:status': 'sessions.read',
+  // who stopped a session's turn (issue 1706) — the card's pill says it
+  'sessions:stopped': 'sessions.read',
   // a card's task label moved, and the renderer did not do it (P2-E7-06) —
   // carries the new value, because its two readers have nothing to re-read
   'sessions:taskLabel': 'sessions.read',

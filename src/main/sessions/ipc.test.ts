@@ -27,7 +27,7 @@ import { readAiTitle } from '../providers/claude';
 import type { TransportKind } from '../../shared/transport';
 import { DEFAULT_TASK_LABEL_SIZE, type TaskLabelSize } from '../../shared/task-label-size';
 import type { ExpiredDispatch, PendingDispatch } from './dispatch-ipc';
-import { isSessionNotStarted } from '../../shared/sessions';
+import { isSessionNotStarted, type TurnStopped } from '../../shared/sessions';
 import { BUILT_IN_TEMPLATES, type RoleTemplate } from '../../shared/dispatch';
 import { REPEAT_HEAVY, REVISED, titlesOf } from '../transcripts/fixtures/ai-title';
 import {
@@ -392,6 +392,8 @@ function harness(
    * subscription would otherwise be the one signal no test could send.
    */
   const statusListeners: Array<(c: { sessionId: string; to: string }) => void> = [];
+  /** the IPC layer's `manager.onTurnStopped` subscribers (issue 1706) */
+  const stopListeners: Array<(s: TurnStopped) => void> = [];
   /** every contained one-shot the label path asked for, in order (#758) */
   const oneShotCalls: Array<{ prompt: string; cwd: string; usage?: boolean }> = [];
   /** what the label path handed over to be counted (#1880), with its AI */
@@ -423,6 +425,9 @@ function harness(
       },
       onStatusChange: (l: (c: { sessionId: string; to: string }) => void) => {
         statusListeners.push(l);
+      },
+      onTurnStopped: (l: (s: TurnStopped) => void) => {
+        stopListeners.push(l);
       },
       /**
        * A prompt going out (#883's instant label reads the text here).
@@ -853,6 +858,10 @@ function harness(
     /** Play the session manager: a live session reached a status (#758). */
     fireStatus: (sessionId: string, to: string) => {
       for (const l of statusListeners) l({ sessionId, to });
+    },
+    /** Play the session manager: a live session's turn was stopped (issue 1706). */
+    fireStopped: (s: TurnStopped) => {
+      for (const l of stopListeners) l(s);
     },
     /** what the injected one-shot was asked to run, in order (#758) */
     oneShotCalls,
@@ -8373,5 +8382,24 @@ describe('sessions:cards carries the conversation the session menu copies (#1694
     const cards = (await h.call('sessions:cards')) as Array<{ cardId: string; conversation?: unknown }>;
     expect(cards.map((c) => c.cardId)).toEqual(['card-1']);
     expect(cards[0].conversation).toBeUndefined();
+  });
+});
+
+// Issue 1706: a stopped turn draws one quiet line, and the card hears who.
+describe('a stopped turn reaches the Feed and the card (issue 1706)', () => {
+  let dir: string;
+  tempDirEach('sb-1706-ipc-', (d) => (dir = d));
+
+  it('places one stopped line on that session and pushes sessions:stopped', () => {
+    const feed = new ClaudeFedFeed();
+    const h = harness(undefined, dir, { streamFeed: feed, spawnIds: ['live-1'] });
+    h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' });
+    const told: TurnStopped = { sessionId: 'live-1', by: 'session', at: '2026-12-14T10:00:00.000Z' };
+    h.fireStopped(told);
+    const lines = feed.blocks('live-1').filter((b) => b.kind === 'stopped');
+    expect(lines).toHaveLength(1);
+    expect(lines[0].stopped).toEqual({ by: 'session' });
+    expect(lines[0].ts).toBe(told.at);
+    expect(h.pushed.filter((p) => p.channel === 'sessions:stopped').map((p) => p.payload)).toEqual([told]);
   });
 });

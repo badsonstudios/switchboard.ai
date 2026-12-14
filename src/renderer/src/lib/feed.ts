@@ -3,13 +3,15 @@
 import type { SettledQuestion } from '../../../shared/ask-user-question';
 import type { AiSwitchMark } from '../../../shared/ai-switch';
 import type { CompactionMark } from '../../../shared/compaction';
+import type { TurnStopper } from '../../../shared/sessions';
 
 export interface FeedBlockDto {
   seq: number;
   /** `ai-switch`: the divider an AI switch draws (#1294) — see `aiSwitch`.
    *  `compaction`: where the conversation was compacted (#1259)
    *  `moved`: the agent moved into or out of a worktree (#1616)
-   *  `clash`: another session uses the same port or database (#1507) */
+   *  `clash`: another session uses the same port or database (#1507)
+   *  `stopped`: who stopped the turn that ended here (issue 1706) */
   kind:
     | 'user'
     | 'assistant'
@@ -20,7 +22,10 @@ export interface FeedBlockDto {
     | 'ai-switch'
     | 'compaction'
     | 'moved'
-    | 'clash';
+    | 'clash'
+    | 'stopped';
+  /** `stopped`: who stopped the turn (issue 1706). Main's twin is `main/feed/blocks.ts`. */
+  stopped?: { by: TurnStopper };
   /** `clash`: what two sessions would fight over (#1507). Main's twin is `main/feed/blocks.ts`. */
   clash?: {
     resource: 'port' | 'database';
@@ -178,6 +183,9 @@ export function blockVisible(b: FeedBlockDto, v: Verbosity): boolean {
   if (b.kind === 'ai-switch') return true;
   // ...and a port or database clash warning (#1507): rare, and worth seeing
   if (b.kind === 'clash') return true;
+  // ...and who stopped a turn (issue 1706): it is why the conversation ends
+  // where it does, and one line
+  if (b.kind === 'stopped') return true;
   // ...and so is where it was compacted (#1259), for the reason the cleared
   // marker is: what the model still remembers is part of the conversation.
   // The MAIN conversation's, that is: a subagent compacting its own context
