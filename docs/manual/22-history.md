@@ -104,6 +104,30 @@ file, with a letter for what happened to it and the lines added and removed.
 - **An empty commit** says *"This commit changed no files"* rather than showing an
   empty space, which would look like something that failed to load.
 
+### A flat list, or grouped by folder
+
+At the top of an opened commit's file list are the same two small buttons the
+Changes tab has: **☰** for a flat list and **⊟** for the files grouped by folder.
+A commit that touches a dozen folders is much easier to read the second way — you
+see *where* the work landed before you read a single file name.
+
+- **It is one choice, shared with the Changes tab.** Pick folders here and the
+  Changes tab shows folders too, and the other way round. The choice is remembered
+  for the whole app, so it is still there after a restart. The flat list is the
+  default until you change it.
+- **Folders with only one thing in them are joined into one row**, exactly as in
+  the Changes tab: `src/renderer/src/components` is one row, not four. The number
+  on the right of a folder is how many of the commit's files are inside it.
+- **Click a folder to fold it.** The number stays, so a folded folder never hides
+  how much changed. Which folders you folded is forgotten when you close the
+  commit.
+- **Each file row says the same things in both forms** — the letter, the lines
+  added and removed, and the old name when you hover a renamed file. The only
+  difference is that in the grouped form the row shows just the file's name,
+  because the folder is the row above it.
+- The buttons only appear when the commit has files to show; an empty commit, or
+  one that could not be read, has nothing to switch.
+
 ## Commits to pull, commits to push
 
 If the branch you are on tracks a branch on a remote, two rows can appear above

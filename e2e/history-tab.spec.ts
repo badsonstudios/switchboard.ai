@@ -113,6 +113,41 @@ function renamedFileRepo(): { folder: string; pinned: string } {
   return { folder, pinned: 'only-here.txt' };
 }
 
+/**
+ * A repository whose newest commit spans folders (#1794), left dirty so the
+ * Changes tab has a list (and so its ☰ / ⊟ control) to read the shared choice off.
+ *
+ *   newest commit: `src/main/a.ts`, `src/main/b.ts`, `docs/guide.md`, `README.md`
+ *
+ * so grouped by folder it is `docs` (1), `src/main` (2 — `src` alone holds
+ * nothing but `main`, so the two compress into one row) and `README.md` at the root.
+ */
+function foldersRepo(): string {
+  const folder = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-hist-dirs-')));
+  const git = (...args: string[]): void => {
+    execFileSync('git', args, { cwd: folder, stdio: 'ignore' });
+  };
+  git('init', '-b', 'main');
+  git('config', 'user.email', 'e2e@test');
+  git('config', 'user.name', 'E2E Tester');
+  git('config', 'commit.gpgsign', 'false');
+  // The same global-hooks neutralisation `seededRepo` explains above.
+  const commit = (...args: string[]): void => git('-c', 'core.hooksPath=', 'commit', ...args);
+  fs.writeFileSync(path.join(folder, 'README.md'), '# dirs\n');
+  git('add', '.');
+  commit('-m', 'DIRS_E2E_FIRST the readme');
+  fs.mkdirSync(path.join(folder, 'src', 'main'), { recursive: true });
+  fs.mkdirSync(path.join(folder, 'docs'));
+  fs.writeFileSync(path.join(folder, 'src', 'main', 'a.ts'), 'export const a = 1;\n');
+  fs.writeFileSync(path.join(folder, 'src', 'main', 'b.ts'), 'export const b = 2;\n');
+  fs.writeFileSync(path.join(folder, 'docs', 'guide.md'), '# guide\n');
+  fs.writeFileSync(path.join(folder, 'README.md'), '# dirs\n\nmore\n');
+  git('add', '.');
+  commit('-m', 'DIRS_E2E_SPREAD a commit across folders');
+  fs.writeFileSync(path.join(folder, 'README.md'), '# dirs\n\nmore\n\ndirty\n');
+  return folder;
+}
+
 const viewTabs = (w: Page) => w.locator('[data-testid="view-tabs"]');
 const historyTab = (w: Page) => viewTabs(w).locator('[data-vtab="history"]');
 const changesTab = (w: Page) => viewTabs(w).locator('[data-vtab="diff"]');
@@ -261,6 +296,52 @@ test.describe('the History tab (E24 Git v2 item 2)', () => {
     // Every file in a root commit is an ADDITION against the empty tree.
     await expect(files.first().locator('.history-file-letter')).toHaveText('A');
     await expect(w.getByText('changed no files')).toHaveCount(0);
+  });
+
+  test('⚠️ an opened commit groups BY FOLDER with the Changes tab’s ☰ / ⊟, and the choice is shared', async () => {
+    // #1794. The unit tests own the grouping and the row facts against an
+    // injected reader; what only this can say is that the REAL commit-file read
+    // feeds the tree, and that the choice made here is the one the Changes tab
+    // then shows — one preference, across two tabs that are never mounted at once.
+    const folder = foldersRepo();
+    const w = await openHistory(folder);
+    const spread = w.locator('.history-row').filter({ hasText: 'DIRS_E2E_SPREAD' });
+    await expect(spread).toHaveCount(1, { timeout: 20_000 });
+    await spread.click();
+    const files = w.locator('.history-files .history-file');
+    await expect(files).toHaveCount(4, { timeout: 20_000 });
+
+    // Flat by default: no folder rows, full paths.
+    const flat = w.locator('[data-testid="history-mode-flat"]');
+    const tree = w.locator('[data-testid="history-mode-tree"]');
+    await expect(flat).toHaveAttribute('aria-checked', 'true');
+    await expect(w.locator('.history-files .scm-tree-folder')).toHaveCount(0);
+
+    await tree.click();
+    await expect(tree).toHaveAttribute('aria-checked', 'true');
+    const folders = w.locator('.history-files .scm-tree-folder');
+    await expect(folders).toHaveCount(2);
+    await expect(folders.nth(0)).toHaveAttribute('data-path', 'docs');
+    await expect(folders.nth(1)).toHaveAttribute('data-path', 'src/main');
+    await expect(folders.nth(1).locator('.scm-tree-count')).toHaveText('2');
+    // Still the same four files, the letters still real, the folder off the name.
+    await expect(files).toHaveCount(4);
+    const a = w.locator('.history-files .history-file[data-path="src/main/a.ts"]');
+    await expect(a.locator('.history-file-letter')).toHaveText('A');
+    await expect(a.locator('.history-file-name')).not.toContainText('src/');
+    // Folding a folder hides its files and keeps its count.
+    await folders.nth(1).click();
+    await expect(folders.nth(1)).toHaveAttribute('aria-expanded', 'false');
+    await expect(files).toHaveCount(2);
+
+    // ⭐ THE SHARED CHOICE: the Changes tab comes up grouped by folder too.
+    await changesTab(w).first().click();
+    await expect(changesTab(w).first()).toHaveAttribute('aria-selected', 'true', {
+      timeout: 10_000,
+    });
+    await expect(w.locator('[data-testid="scm-mode-tree"]')).toHaveAttribute('aria-checked', 'true', {
+      timeout: 20_000,
+    });
   });
 
   test('⚠️ ⏱ ON A CHANGED ROW CROSSES FROM ONE TAB TO THE OTHER, and `--follow` is live', async () => {

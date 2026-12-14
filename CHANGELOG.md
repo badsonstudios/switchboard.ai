@@ -140,6 +140,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.155 — unreleased
 
+### Added
+
+- **A commit's files can be grouped by folder in the History tab.** Open a
+  commit and its file list now has the same two small buttons as the Changes
+  tab: **☰** for a flat list and **⊟** for the files grouped by folder, so a
+  commit that touches many folders shows where the work landed at a glance.
+  It is one choice shared with the Changes tab and remembered across restarts.
+  Letters, line counts and the rename hover are the same in both forms.
+
 ### Fixed
 
 - **A session that has ended stays out of the usage total.** Claude Code
