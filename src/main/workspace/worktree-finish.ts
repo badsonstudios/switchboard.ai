@@ -27,6 +27,7 @@ import fs from 'fs';
 import path from 'path';
 import {
   baseBranchName,
+  isPullRequestUrl,
   pathKey,
   PR_BODY_MAX,
   PR_TITLE_MAX,
@@ -36,8 +37,10 @@ import {
   type LocalMergeOutcome,
   type ProjectBranches,
   type ProjectRecord,
+  type ProjectPullRequests,
   type ProjectStats,
   type PullRequestContext,
+  type PullRequestInfo,
   type PullRequestOutcome,
   type PullRequestRequest,
   type RemoveCheck,
@@ -52,7 +55,7 @@ import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
 import type { Logger } from '../log/logger';
 import { errorText } from '../../shared/error-text';
 import { clipCodeUnits } from '../../shared/clip-text';
-import { createPr, prsForBranch, type GhFailure, type GhRunner } from './gh-cli';
+import { createPr, labelPr, prsForBranch, prsForRepo, type GhFailure, type GhRunner } from './gh-cli';
 import { forgetWorktree } from './worktree-jobs';
 import { findLinks, isLink, linkDir, removeWorktreeFolder } from './worktree-links';
 import { RepoGitQueue } from './repo-git-queue';
@@ -65,6 +68,12 @@ const BASE_TTL_MS = 60_000;
 const CLEANUP_PARALLEL = 4;
 /** How many dirty files a refusal lists. */
 const FILES_MAX = 50;
+/** The card's PR labels (issue 1667) get this long, all `gh` calls together; past it, no labels. */
+export const PR_LABEL_BUDGET_MS = 10_000;
+/** A project's PR labels are reused this long: coming back to the window often asks `gh` once a minute at most. */
+export const PR_LABEL_TTL_MS = 60_000;
+/** When the repo's list hit its limit, at most this many branches are asked about one by one. */
+const PR_LABEL_SINGLES = 8;
 
 export interface FinishGit {
   worktreeList(folder: string, budgetMs?: number): Promise<WorktreeInfo[] | null>;
@@ -77,6 +86,10 @@ export interface FinishGit {
   ): Promise<{ branch?: string; files: ReadonlyArray<{ path: string }>; unreadable?: string }>;
   aheadBehind(folder: string, base: unknown, budgetMs?: number): Promise<{ ahead: number; behind: number } | null>;
   lineStats(folder: string, base: unknown, budgetMs?: number): Promise<{ added: number; removed: number } | null>;
+  upstreams(
+    folder: string,
+    budgetMs?: number
+  ): Promise<Map<string, { upstream: 'none' | 'gone' | 'set'; ahead: number }> | null>;
   mergeInProgress(folder: string): Promise<boolean | null>;
   unmergedFiles(folder: string): Promise<string[] | null>;
   mergeRef(folder: string, ref: unknown, opts?: { noFf?: boolean }): Promise<GitWriteResult>;
@@ -165,6 +178,19 @@ async function isDirectory(p: string): Promise<boolean> {
   }
 }
 
+/**
+ * Commits not pushed (issue 1667): ahead of the upstream; never pushed, every
+ * commit not on the base; upstream gone (its PR merged and the branch was
+ * deleted), unknown, so no mark rather than a wrong one.
+ */
+export function unpushedOf(
+  up: { upstream: 'none' | 'gone' | 'set'; ahead: number } | null,
+  aheadOfBase: number | null
+): number | null {
+  if (!up || up.upstream === 'gone') return null;
+  return up.upstream === 'set' ? up.ahead : aheadOfBase;
+}
+
 function ghCode(f: GhFailure): 'gh-missing' | 'gh-auth' | 'gh-failed' {
   return f === 'missing' ? 'gh-missing' : f === 'auth' ? 'gh-auth' : 'gh-failed';
 }
@@ -180,6 +206,8 @@ export class WorktreeFinisher {
   /** worktrees with an action running: a second one on the same folder waits its turn by refusing */
   private readonly busy = new Set<string>();
   private readonly bases = new Map<string, { base: string | null; at: number; setting: string | undefined }>();
+  /** each project's last PR read for the card's labels (issue 1667) */
+  private readonly prLabels = new Map<string, { at: number; answer: Promise<ProjectPullRequests['branches'] | null> }>();
   private readonly gitQueue: RepoGitQueue;
 
   constructor(private readonly deps: WorktreeFinishDeps) {
@@ -198,6 +226,11 @@ export class WorktreeFinisher {
     const base = await this.baseOf(project, repo);
     const remotes = await this.deps.git.remoteNames(repo).catch(() => null);
     const live = list.filter((w) => !w.bare && !w.prunable && isAbsoluteLocal(w.path));
+    // not pushed (issue 1667): ONE read for every branch, only in a repo that can push
+    const ups =
+      base && remotes && remotes.length > 0
+        ? await this.deps.git.upstreams(repo, STATS_BUDGET_MS).catch(() => null)
+        : null;
     const worktrees = await Promise.all(
       live.map(async (w): Promise<WorktreeStats> => {
         // how long an empty box has stood (issue 1884): three stats, no git
@@ -210,6 +243,7 @@ export class WorktreeFinisher {
           this.deps.git.lineStats(w.path, base, STATS_BUDGET_MS).catch(() => null),
           touched,
         ]);
+        const up = w.branch && ups ? (ups.get(w.branch) ?? null) : null;
         return {
           path: w.path,
           base,
@@ -218,10 +252,78 @@ export class WorktreeFinisher {
           added: lines?.added ?? null,
           removed: lines?.removed ?? null,
           lastTouched,
+          unpushed: unpushedOf(up, ab?.ahead ?? null),
         };
       })
     );
     return { projectId: project.id, hasRemote: remotes === null ? null : remotes.length > 0, base, worktrees };
+  }
+
+  // ── each worktree's pull request, for the card's label (issue 1667) ────────
+
+  /**
+   * The PR for each worktree's branch: ONE `gh pr list` per repository,
+   * matched to the branches here. Its own call, never part of `stats`, so a
+   * slow `gh` holds nothing back; time-boxed, and null (no labels at all) when
+   * `gh` is missing, signed out, slow or failing, or the repo has no remote.
+   * An answer is reused for a minute so coming back to the window often asks
+   * GitHub at most once a minute; a finish action drops it.
+   */
+  async pullRequests(projectId: unknown): Promise<ProjectPullRequests | null> {
+    const project = this.find(projectId);
+    if (!project) return null;
+    const hit = this.prLabels.get(project.id);
+    const fresh = hit && Date.now() - hit.at < PR_LABEL_TTL_MS ? hit : null;
+    const answer = fresh?.answer ?? this.readPrLabels(project).catch(() => null);
+    if (!fresh) this.prLabels.set(project.id, { at: Date.now(), answer });
+    const branches = await answer;
+    return branches ? { projectId: project.id, branches } : null;
+  }
+
+  private async readPrLabels(project: ProjectRecord): Promise<ProjectPullRequests['branches'] | null> {
+    const deadline = Date.now() + PR_LABEL_BUDGET_MS;
+    const left = (): number => Math.max(1, deadline - Date.now());
+    const repo = await repoFolder(project);
+    const remotes = await this.deps.git.remoteNames(repo).catch(() => null);
+    if (!remotes || remotes.length === 0) return null;
+    const list = await this.deps.git.worktreeList(repo, STATS_BUDGET_MS);
+    if (!list) return null;
+    const base = await this.baseOf(project, repo);
+    // the base's own checkout (main on the primary) is where PRs go, not one
+    const into = base ? prTarget(base, remotes) : null;
+    // each branch and the commit it is at (a worktree's HEAD is its branch's tip)
+    const tips = new Map<string, string | null>();
+    for (const w of list) {
+      if (w.bare || w.prunable || !isAbsoluteLocal(w.path) || !w.branch || w.branch === into) continue;
+      tips.set(w.branch, w.head);
+    }
+    if (tips.size === 0) return Object.create(null) as ProjectPullRequests['branches'];
+    const found = await prsForRepo(this.deps.gh, repo, left());
+    if ('failure' in found) return null;
+    // no prototype: a branch may legally be called `__proto__`
+    const out = Object.create(null) as ProjectPullRequests['branches'];
+    const say = (b: string, pr: PullRequestInfo | null | undefined): void => {
+      if (pr !== undefined) out[b] = pr;
+    };
+    const older: string[] = [];
+    for (const [b, tip] of tips) {
+      const prs = found.byBranch.get(b);
+      if (prs && prs.length > 0) say(b, labelPr(prs, tip));
+      // only a fork's PR by this name: not ours, and "no PR" could be wrong
+      else if (found.forked.has(b)) continue;
+      // the list hit its limit: no PR in it may still mean an older one
+      else if (found.full) older.push(b);
+      else say(b, null);
+    }
+    // past the limit, the dialog's own per-branch lookup; any it cannot
+    // answer in time stay unlisted, and get no label
+    await Promise.all(
+      older.slice(0, PR_LABEL_SINGLES).map(async (b) => {
+        const one = await prsForBranch(this.deps.gh, repo, b, left()).catch(() => null);
+        if (one && 'prs' in one) say(b, labelPr(one.prs.filter((p) => isPullRequestUrl(p.url)), tips.get(b) ?? null));
+      })
+    );
+    return out;
   }
 
   // ── update from main ───────────────────────────────────────────────────────
@@ -326,6 +428,8 @@ export class WorktreeFinisher {
       });
       if ('failure' in made) return refused(ghCode(made.failure), made.detail);
       log.info('pull request opened for a worktree', { projectId: project.id, pr: made.pr.number });
+      // the card's label should say so on its next read, not a reused "no PR"
+      this.prLabels.delete(project.id);
       return { kind: 'opened', pr: made.pr };
     });
   }

@@ -76,6 +76,7 @@ import { DispatchRetireSection } from './settings/DispatchRetireSection';
 import type { DispatchRetirePolicy } from '../lib/dispatch-ephemeral';
 import { DiagnosticsSection } from './settings/DiagnosticsSection';
 import { AisSection } from './settings/AisSection';
+import { ClaudeExtraArgsSection } from './settings/ClaudeExtraArgsSection';
 import { TestDisplaySection } from './settings/TestDisplaySection';
 import { QuickPhrasesSection } from './settings/QuickPhrasesSection';
 import { PasteFoldSection } from './settings/PasteFoldSection';
@@ -555,7 +556,14 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
         {/* Which AI new sessions start on, and which AIs are here (E40 item
             09, #1292). Self-contained: it reads `switchboard.ais` itself, so
             nothing new is threaded through this dialog's props. */}
-        {heading('ais', <AisSection open={props.open} />)}
+        {heading(
+          'ais',
+          <>
+            <AisSection open={props.open} />
+            {/* issue 1651: Claude's own extra command-line options */}
+            <ClaudeExtraArgsSection />
+          </>
+        )}
 
         {heading(
           'attention',

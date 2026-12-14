@@ -29,6 +29,7 @@ import { SessionEvent, transition } from './state-machine';
 import type {
   AutonomyMode,
   SessionIdentity,
+  SessionExitWire,
   SessionRecordWire,
   StatusChange,
   TurnStopped,
@@ -40,6 +41,7 @@ import {
   SweepResult,
 } from './session-state';
 import { streamStatusEvent } from './stream-status';
+import { refusedExtraArg } from '../../shared/claude-extra-args';
 import type { EngineEvent, EngineTranslator, PermissionRequestEvent } from './engine-events';
 import type { ControlVerdict } from '../../shared/control';
 
@@ -93,10 +95,23 @@ export interface SessionRecord extends SessionRecordWire {
  */
 export type PtyLike = SessionTransport;
 
-export interface SessionExit {
-  sessionId: string;
-  code: number;
-  crashed: boolean;
+// The `sessions:exited` push, sent verbatim, so it is declared once in
+// `shared/sessions.ts` (issue 1651 added the two option fields).
+export type SessionExit = SessionExitWire;
+
+/** What a crash of a session with the person's own options says (issue 1651). */
+function extraArgsAtExit(
+  lines: readonly string[],
+  proc: TransportSession
+): Pick<SessionExit, 'extraArgs' | 'refusedExtraArg'> {
+  let stderr = '';
+  try {
+    stderr = proc.lastStderr?.() ?? '';
+  } catch {
+    /* no tail: the options are still listed */
+  }
+  const refused = refusedExtraArg(lines, stderr);
+  return { extraArgs: [...lines], ...(refused ? { refusedExtraArg: refused } : {}) };
 }
 
 export class SessionManager {
@@ -483,6 +498,12 @@ export class SessionManager {
        *  anything else rather than spawning an unpinned fork. */
       forkSessionId?: string;
       autonomy?: AutonomyMode;
+      /**
+       * The person's own options (issue 1651), already checked by the caller;
+       * the adapter checks them again. Recorded on the session, so its card
+       * can show what it was started with.
+       */
+      extraArgs?: readonly string[];
       settings?: Record<string, unknown>;
       /** Which transport to ASK the adapter for (P2-E18-08a). The adapter
        *  answers in the recipe; a provider that cannot speak it returns a PTY
@@ -564,6 +585,8 @@ export class SessionManager {
         forkSession: opts?.forkSession,
         forkSessionId: opts?.forkSessionId,
         autonomy: opts?.autonomy,
+        // only when there are some: an adapter sees exactly what it saw before
+        ...(opts?.extraArgs?.length ? { extraArgs: opts.extraArgs } : {}),
         settings: Object.keys(settings).length > 0 ? settings : undefined,
         // Undefined when there is no bus, no `mcp` capability, or the adapter
         // declined — and the adapter then passes no `--mcp-config` at all, so
@@ -592,6 +615,7 @@ export class SessionManager {
       exitCode: null,
       autonomy: opts?.autonomy,
       transport: kind,
+      ...(opts?.extraArgs?.length ? { extraArgs: [...opts.extraArgs] } : {}),
     };
     let proc;
     try {
@@ -800,9 +824,13 @@ export class SessionManager {
       // reports nonzero codes)
       const crashed = !record.killRequested && code !== 0;
       this.apply(id, { kind: 'exit', code: record.killRequested ? 0 : code });
+      // A crash of a session started with the person's own options says which
+      // ones, and which one the CLI named if it did (issue 1651). The CLI
+      // refuses a bad option on stderr and exits 1 before anything else.
+      const extra = crashed && record.extraArgs?.length ? extraArgsAtExit(record.extraArgs, proc) : {};
       for (const l of this.exitListeners) {
         try {
-          l({ sessionId: id, code, crashed });
+          l({ sessionId: id, code, crashed, ...extra });
         } catch (err) {
           this.log.error('exit listener threw', { sessionId: id, error: errorText(err) });
         }

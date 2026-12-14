@@ -130,6 +130,23 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // and its cost is the Claude subscription's usage credits.
   'fastModeBadge.on': 'shown only for a session Claude Code reports fast mode on for (issue 1793)',
   'fastModeBadge.footnote': 'shown only for a session Claude Code reports fast mode on for (issue 1793)',
+  // Extra command-line options (issue 1651): the setting is Claude Code's argv
+  // and nothing else's (main passes it only when the AI is `claude-code`), the
+  // per-session box shows only when new sessions start on Claude, and the ended
+  // card's lines need an exit that carries those options, which only a Claude
+  // session's can.
+  'claudeExtraArgs.title': "the setting is Claude Code's command line only",
+  'claudeExtraArgs.blurb': "the setting is Claude Code's command line only",
+  'claudeExtraArgs.label': "the setting is Claude Code's command line only",
+  'claudeExtraArgs.saved': "the setting is Claude Code's command line only",
+  'claudeExtraArgs.savedNone': "the setting is Claude Code's command line only",
+  'claudeExtraArgs.reason.badName': "a statement about Claude Code's option names",
+  'claudeExtraArgs.reason.exits': 'a statement about what those Claude Code options do',
+  'claudeExtraArgs.forSession': 'the new-session box shows it only when new sessions start on Claude',
+  'claudeExtraArgs.forSessionLabel': 'the new-session box shows it only when new sessions start on Claude',
+  'grid.exitExtraArgs': "needs an exit carrying extra options, which only a Claude Code session's does",
+  'grid.exitRefusedExtraArg': "needs an exit carrying extra options, which only a Claude Code session's does",
+  'grid.exitRefusedExtraArgDropped': "needs an exit carrying extra options, which only a Claude Code session's does",
 };
 
 const NAMING = leaves(en).filter(([, v]) => NAMES_CLAUDE.test(v));

@@ -630,6 +630,14 @@ export interface SpawnOptions {
   forkSessionId?: string;
   /** autonomy profile (§5.9): how much the session may do unprompted */
   autonomy?: AutonomyMode;
+  /**
+   * The person's own command-line options (issue 1651), one option per line,
+   * as Settings ▸ AIs ▸ Claude or the new-session dialog holds them. Only the
+   * Claude adapter reads them; it appends them after its own and checks them
+   * AGAIN against `shared/claude-extra-args.ts`, whatever the caller did.
+   * Absent or empty: the argv is exactly what it was before the feature.
+   */
+  extraArgs?: readonly string[];
   /** extra settings to inject at spawn (S-02 mechanism); hooks land in E2-05 */
   settings?: Record<string, unknown>;
   /**

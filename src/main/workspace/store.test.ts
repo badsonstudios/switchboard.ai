@@ -3975,6 +3975,35 @@ describe('Remote Control for every session (#1847)', () => {
   });
 });
 
+describe('extra Claude command-line options (issue 1651)', () => {
+  it('are empty until set, and survive a relaunch', () => {
+    const a = makeStore(file);
+    a.load();
+    expect(a.getClaudeExtraArgs()).toEqual([]);
+    a.setClaudeExtraArgs(['--model opus', '--brief']);
+    a.save();
+    const b = makeStore(file);
+    b.load();
+    expect(b.getClaudeExtraArgs()).toEqual(['--model opus', '--brief']);
+  });
+
+  it('a hand-edited file keeps only its text lines (the deny-list runs where they are used)', () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ version: CURRENT_VERSION, sessions: [sess('one')], claudeExtraArgs: ['--brief', 7, ' '] })
+    );
+    const odd = makeStore(file);
+    odd.load();
+    expect(odd.getClaudeExtraArgs()).toEqual(['--brief']);
+    fs.writeFileSync(file, JSON.stringify({ version: CURRENT_VERSION, sessions: [sess('one')], claudeExtraArgs: 'x' }));
+    const worse = makeStore(file);
+    worse.load();
+    expect(worse.getClaudeExtraArgs()).toEqual([]);
+    expect(worse.listSessions().map((s) => s.id)).toEqual(['one']);
+  });
+});
+
 describe('sessions may start sessions: a switch, no count (issue 1922)', () => {
   const oldFile = (extra: Record<string, unknown>): void => {
     fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -1206,6 +1206,8 @@ mark[data-feed-match-current] {
 .rail-head-toggle:focus-visible,
 .rail-dot:focus-visible,
 .rail-x:focus-visible,
+/* a worktree's pull-request label (issue 1667) */
+.worktree-pr-label:focus-visible,
 .rail-menu-item:focus-visible,
 /* the footer model chip's quick-switch menu (#747) — the same rows in the same
  * shape as the rail's menu, so they get the same ring rather than Chromium's
@@ -1995,6 +1997,10 @@ mark[data-feed-match-current] {
   padding-block: 3px;
   padding-inline: 4px 5px;
   font-size: 11px;
+}
+/* issue 1667: the PR label is quiet until you reach for it */
+.worktree-pr-label:hover {
+  text-decoration: underline;
 }
 /* what a folded box hides, on a line of its own under the branch */
 [data-worktree-folded-line] {

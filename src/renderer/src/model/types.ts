@@ -75,6 +75,8 @@ export interface RailSession {
   switchBack?: CardSwitchBack;
   /** the conversation the session menu copies (#1694); absent = none yet */
   conversation?: ConversationHandle;
+  /** the person's own Claude options the live session was started with (issue 1651) */
+  extraArgs?: string[];
 }
 
 /**

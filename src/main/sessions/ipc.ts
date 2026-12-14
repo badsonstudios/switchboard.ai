@@ -114,7 +114,7 @@ import { HistoryRepair } from './history-repair-log';
 import { planSessionStart } from './start-plan';
 import { ResourceClashes } from './resource-clash';
 import { MAX_SESSION_TITLE, uniqueSessionTitle } from './session-title';
-import type { SessionNotStarted, SuggestedTitle } from '../../shared/sessions';
+import type { SessionExitWire, SessionNotStarted, SuggestedTitle } from '../../shared/sessions';
 import { dispatchFactsOf } from '../../shared/sessions';
 import { pathKey } from '../../shared/projects';
 import { heldNativeIds, recordNativeId, resumeCandidates } from './lineage';
@@ -175,6 +175,12 @@ import {
   workFolderOf,
 } from './work-folder';
 import { WorktreeClaims } from './worktree-claims';
+import {
+  CLAUDE_PROVIDER_ID,
+  checkExtraArgs,
+  storedExtraArgLines,
+  type ClaudeExtraArgsSave,
+} from '../../shared/claude-extra-args';
 import type { WorktreeClaim, WorktreeClaimsChange } from '../../shared/worktree-maker';
 
 /** One stat, false for anything that is not a folder we can see (#1616). */
@@ -240,6 +246,11 @@ export interface SessionIpcDeps {
   /** "Turn Remote Control on for every Claude session" (#1847): the
    *  workspace's switch. Absent (a harness with no workspace): never on. */
   remoteControlAuto?: { on(): boolean; setOn(on: boolean): void };
+  /**
+   * Settings ▸ AIs ▸ Claude ▸ Extra command-line options (issue 1651): the
+   * workspace's value. Absent (a harness with no workspace): none.
+   */
+  claudeExtraArgs?: { get(): string[]; set(lines: string[]): void };
   /**
    * The effort level a card keeps (issue 1875): picked on its chip by hand,
    * or the one a `start_session` asked for and the session confirmed (issue
@@ -1425,8 +1436,33 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     tearDownStep(e.sessionId, 'transcripts.noteSessionExited', () =>
       transcripts.noteSessionExited(e.sessionId)
     );
-    send('sessions:exited', e);
+    send('sessions:exited', withRefusedExtraArgDropped(e));
   });
+  /**
+   * Claude Code refused one of the person's own options at start (issue 1651).
+   * When it was one of the CARD's own (chosen in the new-session dialog), take
+   * it out of the card, so Restart starts without it: nothing else on screen
+   * can edit a card's own options, and a card that fails the same way on every
+   * Restart is the opposite of fail-open. One from the SETTING is left alone:
+   * the card says where to take it out, and changing the setting behind the
+   * person's back would change every later session too. Guarded: a failure
+   * here costs only the tidy-up, never the push.
+   */
+  const withRefusedExtraArgDropped = (e: SessionExitWire): SessionExitWire => {
+    if (!e.refusedExtraArg) return e;
+    try {
+      const cardId = cardOfLive.get(e.sessionId);
+      const card = cardId ? deps.persist.list().find((c) => c.id === cardId) : undefined;
+      const own = card?.claudeExtraArgs;
+      if (!card || !Array.isArray(own) || !own.includes(e.refusedExtraArg)) return e;
+      deps.persist.upsert({ ...card, claudeExtraArgs: own.filter((l) => l !== e.refusedExtraArg) });
+      log.info('took an option Claude Code refused out of the card', { cardId, option: e.refusedExtraArg });
+      return { ...e, refusedExtraArgDropped: true };
+    } catch (err) {
+      log.warn('could not take the refused option out of the card', { error: errorText(err) });
+      return e;
+    }
+  };
   // Which model a session is running, pushed the moment it moves (#746).
   //
   // The footer used to read this off the usage snapshot's `model`, which is the
@@ -2102,6 +2138,30 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     if (on) remoteControlAuto.switchedOn([...cardOfLive.keys()]);
     return deps.remoteControlAuto.on();
   });
+  /**
+   * Settings ▸ AIs ▸ Claude ▸ Extra command-line options (issue 1651).
+   *
+   * CHECKED HERE, not only in the form: anything that reaches this handler is
+   * renderer input (§5.29). A set with ANY refused line is not saved at all,
+   * and the answer lists each refused line with its reason, so the form can
+   * say what to change. Saving half a set would start sessions with options
+   * the person never saw together.
+   */
+  broker.handle('settings:getClaudeExtraArgs', (): string[] => deps.claudeExtraArgs?.get() ?? []);
+  broker.handle(
+    'settings:setClaudeExtraArgs',
+    (_e, raw: unknown): ClaudeExtraArgsSave => {
+      if (!Array.isArray(raw) || raw.some((l) => typeof l !== 'string')) {
+        return { ok: false, problems: [] };
+      }
+      const check = checkExtraArgs(raw as string[]);
+      if (check.problems.length > 0) return { ok: false, problems: check.problems };
+      if (!deps.claudeExtraArgs) return { ok: true, lines: [] };
+      deps.claudeExtraArgs.set(check.lines);
+      log.info('extra Claude command-line options saved', { count: check.lines.length });
+      return { ok: true, lines: deps.claudeExtraArgs.get() };
+    }
+  );
   /** The window dismissed the last Remote Control error for a session (#1782). */
   broker.handle('sessions:dismissRemoteControlError', (_e, liveId: unknown) => {
     if (typeof liveId === 'string') deps.streamRemoteControl?.dismissError(liveId);
@@ -2481,6 +2541,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
          * `dispatchId`; an id main does not know starts an ordinary session.
          */
         startId?: unknown;
+        /**
+         * This new card's OWN command-line options for Claude (issue 1651),
+         * one per line, from the new-session dialog. Untrusted and checked
+         * below; only read for a card that has none of its own yet.
+         */
+        claudeExtraArgs?: unknown;
       }
     ) => {
       // Validate untrusted renderer input (§5.29). REFUSED, not thrown (#347):
@@ -3158,6 +3224,39 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       }
       const autonomy = prior?.autonomy ?? dispatch?.template.autonomy ?? started?.mode ?? wireAutonomy;
 
+      // ── THE PERSON'S OWN CLAUDE OPTIONS (issue 1651) ─────────────────────
+      //
+      // The card's own, kept across resumes like its autonomy; else, for a
+      // brand-new card, what the new-session dialog sent; else the setting,
+      // read NOW, so a card with none of its own follows the setting at each
+      // start. Untrusted at every source (the workspace file is hand-editable),
+      // so checked here; a refused line is DROPPED with a log line rather than
+      // refusing the start (P6), the same posture as `autonomy` above. The
+      // adapter checks again at the argv. Claude only.
+      const wireExtra =
+        !prior?.claudeExtraArgs && Array.isArray(opts.claudeExtraArgs) ? storedExtraArgLines(opts.claudeExtraArgs) : undefined;
+      const ownExtra = prior?.claudeExtraArgs !== undefined ? storedExtraArgLines(prior.claudeExtraArgs) : wireExtra;
+      let extraArgs: string[] = [];
+      if (plan.providerId === CLAUDE_PROVIDER_ID) {
+        let source = ownExtra;
+        if (source === undefined) {
+          try {
+            source = deps.claudeExtraArgs?.get() ?? [];
+          } catch (err) {
+            log.warn('could not read the extra Claude options; starting without them', { error: errorText(err) });
+            source = [];
+          }
+        }
+        const check = checkExtraArgs(source);
+        if (check.problems.length > 0) {
+          log.warn('some extra Claude options were refused; the session starts without them', {
+            cardId: opts.cardId,
+            refused: check.problems.map((p) => `${p.reason}: ${p.line}`),
+          });
+        }
+        extraArgs = check.usable;
+      }
+
       // WHICH TRANSPORT THIS SPAWN ASKS FOR, most specific first:
       //
       //  1. the CARD's own stored choice (P2-E18-08b) — an explicit answer
@@ -3265,6 +3364,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           // token per failed start).
           releaseMcpFor: plan.releaseMcpConfig,
           autonomy,
+          // issue 1651: checked above, and again by the adapter
+          ...(extraArgs.length > 0 ? { extraArgs } : {}),
           resumeSessionId: plan.resumeSessionId,
           // What this card kept for THAT conversation (#1317) — the model and
           // effort an ACP `session/load` would otherwise reset. Never handed to
@@ -3577,6 +3678,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
             }),
         suspendedAt: prior?.suspendedAt ?? '',
         autonomy,
+        // the card's OWN options (issue 1651): kept, or the ones this new card
+        // was made with; absent keeps following the setting
+        ...(ownExtra !== undefined ? { claudeExtraArgs: checkExtraArgs(ownExtra).usable } : {}),
         // an existing card keeps its membership; a new card takes the caller's
         groupId: prior?.groupId ?? (typeof opts.groupId === 'string' ? opts.groupId : undefined),
         // the switch this start was waiting for has now arrived (#1294) — so a
@@ -4619,6 +4723,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           // `providerId` is set ONCE, above (#1293's live-else-card answer), and
           // the AI chip (#1294) reads that same field — the train kept one.
           switchBack: switchBackOf(card),
+          // what the live session was started with (issue 1651)
+          ...(rec?.extraArgs?.length ? { extraArgs: [...rec.extraArgs] } : {}),
         };
       })
     );

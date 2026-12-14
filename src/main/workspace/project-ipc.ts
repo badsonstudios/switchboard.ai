@@ -586,6 +586,10 @@ function registerWorktreeIpc(
         }
       };
     broker.handle('projects:worktreeStats', (_e, id: unknown) => safe('projects:worktreeStats', null, () => fin.stats(id))());
+    // issue 1667: each worktree's PR for the card's label, read-only `gh`
+    broker.handle('projects:worktreePrs', (_e, id: unknown) =>
+      safe('projects:worktreePrs', null, () => fin.pullRequests(id))()
+    );
     broker.handle('projects:updateWorktree', (_e, id: unknown, folder: unknown) => fin.update(id, folder));
     broker.handle('projects:abortUpdate', (_e, id: unknown, folder: unknown) => fin.abortUpdate(id, folder));
     broker.handle('projects:prContext', (_e, id: unknown, folder: unknown) =>

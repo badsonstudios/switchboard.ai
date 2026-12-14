@@ -182,6 +182,37 @@ export interface SessionRecordWire {
    * nobody could attribute (an older CLI, a stop the app did not send).
    */
   stoppedBy?: TurnStopper;
+  /**
+   * The person's own command-line options this session was started with
+   * (issue 1651), one option per line, as they typed them. Only the lines that
+   * passed the check; absent when there were none.
+   */
+  extraArgs?: string[];
+}
+
+/**
+ * A session's process ended — the `sessions:exited` push payload. Main's
+ * `SessionManager` emits it and `sessions/ipc.ts` sends it verbatim.
+ */
+export interface SessionExitWire {
+  /** the LIVE session id */
+  sessionId: string;
+  code: number;
+  /** a nonzero exit nobody asked for */
+  crashed: boolean;
+  /**
+   * The person's own options this session was started with (issue 1651), on
+   * a CRASH only: the card says so, so a session that would not start points
+   * at them. Absent when it had none, or ended on purpose.
+   */
+  extraArgs?: string[];
+  /** ...and the one the CLI's own error named, when it named one of them */
+  refusedExtraArg?: string;
+  /**
+   * ...which main then took out of the CARD's own options (they came from the
+   * new-session dialog, not the setting), so Restart starts without it.
+   */
+  refusedExtraArgDropped?: boolean;
 }
 
 /**
@@ -440,6 +471,12 @@ export interface SessionCardWire {
    * same resume check a start makes (`main/sessions/resume-command.ts`).
    */
   conversation?: ConversationHandle;
+  /**
+   * The person's own command-line options the LIVE session was started with
+   * (issue 1651): what the card header's AI icon lists on hover. Absent with
+   * no live session, or one started without any.
+   */
+  extraArgs?: string[];
 }
 
 /** A card's conversation, as the session menu copies it (#1694). */

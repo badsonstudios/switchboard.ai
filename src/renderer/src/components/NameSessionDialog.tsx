@@ -22,10 +22,18 @@
 // top modal is modal — is `ModelPickerDialog`'s. The field's behaviour is
 // `StripRenameBox`'s: the whole name selected on open so typing replaces it,
 // Enter is OK, Escape is Cancel, and a blank name is not a name.
+//
+// OPTIONS FOR THIS SESSION (issue 1651): a box, closed by default, for Claude
+// command-line options this one session starts with instead of the ones in
+// Settings ▸ AIs. Opening it fills it with those, so the change is an edit
+// rather than a retype. OK waits while a line is refused. Main checks again
+// and keeps them on the card for its restarts.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useModalLayer } from '../lib/modal-layer';
 import { MAX_SESSION_TITLE } from '../../../shared/sessions';
+import { extraArgLinesOf } from '../../../shared/claude-extra-args';
+import { ClaudeExtraArgsField, problemsOf, readClaudeExtraArgs } from './settings/ClaudeExtraArgsSection';
 
 /** How long typing must pause before the name is checked with main. */
 export const NAME_CHECK_MS = 150;
@@ -40,8 +48,17 @@ export interface NameSessionDialogProps {
    * cannot say. Asked as the user types; a null is simply "no warning".
    */
   check: (name: string) => Promise<string | null>;
-  /** OK, with a trimmed, non-blank name */
-  onConfirm: (name: string) => void;
+  /**
+   * OK, with a trimmed, non-blank name — and, when the person chose options
+   * for this session (issue 1651), those, one per line (possibly none).
+   * Absent: the session follows Settings ▸ AIs.
+   */
+  onConfirm: (name: string, claudeExtraArgs?: string[]) => void;
+  /**
+   * Offer "Use different Claude options for this session" (issue 1651). The
+   * caller says so when the new session will start on Claude, or cannot tell.
+   */
+  claudeOptions?: boolean;
   /** Cancel, Escape, click-away: no session is started */
   onCancel: () => void;
 }
@@ -70,6 +87,15 @@ export function NameSessionDialog(props: NameSessionDialogProps): React.JSX.Elem
   const noteId = React.useId();
   const { check } = props;
   const name = draft.trim();
+  // issue 1651: null = follow the setting; text = this session's own options
+  const [ownArgs, setOwnArgs] = React.useState<string | null>(null);
+  const argsBlocked = ownArgs !== null && problemsOf(ownArgs).length > 0;
+  const toggleOwnArgs = (on: boolean): void => {
+    if (!on) return setOwnArgs(null);
+    setOwnArgs('');
+    // start from the setting's, so changing one line is not a retype
+    void readClaudeExtraArgs().then((lines) => setOwnArgs((cur) => (cur === '' ? lines.join('\n') : cur)));
+  };
 
   // a LAYOUT effect: focused (and selected) in the commit that shows it
   React.useLayoutEffect(() => {
@@ -107,7 +133,9 @@ export function NameSessionDialog(props: NameSessionDialogProps): React.JSX.Elem
     view.requestAnimationFrame(() => el?.focus?.());
   };
   const accept = (): void => {
-    if (name) props.onConfirm(name);
+    if (!name || argsBlocked) return;
+    if (ownArgs === null) props.onConfirm(name);
+    else props.onConfirm(name, extraArgLinesOf(ownArgs));
   };
 
   /** the name main will give instead, when that is not what was typed */
@@ -238,6 +266,31 @@ export function NameSessionDialog(props: NameSessionDialogProps): React.JSX.Elem
                 ? t('nameSession.blank')
                 : ''}
           </div>
+          {props.claudeOptions && (
+            <div data-name-session-claude-options style={{ display: 'grid', gap: 6 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
+                <input
+                  type="checkbox"
+                  data-name-session-own-args
+                  checked={ownArgs !== null}
+                  onChange={(e) => toggleOwnArgs(e.currentTarget.checked)}
+                />
+                {t('claudeExtraArgs.forSession')}
+              </label>
+              {ownArgs !== null && (
+                <>
+                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>{t('claudeExtraArgs.forSessionHint')}</span>
+                  <ClaudeExtraArgsField
+                    field="sessionClaudeExtraArgs"
+                    label={t('claudeExtraArgs.forSessionLabel')}
+                    text={ownArgs}
+                    rows={3}
+                    onChange={setOwnArgs}
+                  />
+                </>
+              )}
+            </div>
+          )}
         </div>
         <div
           style={{
@@ -254,12 +307,12 @@ export function NameSessionDialog(props: NameSessionDialogProps): React.JSX.Elem
           <button
             type="button"
             data-name-session-ok
-            disabled={!name}
+            disabled={!name || argsBlocked}
             onClick={accept}
             style={{
               ...button,
-              color: name ? 'var(--text)' : 'var(--muted)',
-              cursor: name ? 'pointer' : 'default',
+              color: name && !argsBlocked ? 'var(--text)' : 'var(--muted)',
+              cursor: name && !argsBlocked ? 'pointer' : 'default',
               fontWeight: 600,
               padding: '4px 14px',
             }}

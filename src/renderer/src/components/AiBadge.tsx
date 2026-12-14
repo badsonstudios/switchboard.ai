@@ -87,6 +87,12 @@ export function AiBadge(props: {
    * it: the ring's status ink keeps the surface its contrast was measured on.
    */
   accent?: string;
+  /**
+   * The person's own Claude options the session was started with (issue
+   * 1651), already joined: said on a second line of the hover, so the card
+   * shows what it runs with (P9). '' or absent: nothing more is said.
+   */
+  extraArgs?: string;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const ais = React.useSyncExternalStore(subscribeAis, getAisState);
@@ -94,7 +100,10 @@ export function AiBadge(props: {
   const p = presentStatus(props.status);
   const paint = attentionPaint(props.status, props.needsYou);
   const ink = `var(--status-${paint.token}-ink)`;
-  const label = t('aiBadge.label', { ai: look.name, status: t(p.shortKey) });
+  const base = t('aiBadge.label', { ai: look.name, status: t(p.shortKey) });
+  const label = props.extraArgs
+    ? `${base}\n${t('claudeExtraArgs.startedWith', { options: props.extraArgs })}`
+    : base;
   const spinning = p.spinner && props.spin !== false;
   return (
     // ONE box for the badge and look 6's bars, side by side: the rail row
@@ -108,6 +117,7 @@ export function AiBadge(props: {
         className="ai-badge"
         data-ai-badge={props.providerId ?? ''}
         data-ai-name={look.name}
+        {...(props.extraArgs ? { 'data-ai-extra-args': props.extraArgs } : {})}
         // the ramp position the ring is painted in — what a spec asserts
         data-ring={paint.token}
         data-ring-spin={spinning ? 'true' : 'false'}

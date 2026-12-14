@@ -162,6 +162,27 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   plain Markdown text. Turn it off in Settings ▸ Sessions ▸ Lists and bold in
   the prompt box. (Issue 1669)
 
+- **Your own command-line options for Claude sessions.** Settings ▸ AIs has a
+  new box, **Extra command-line options for Claude**: one option per line
+  (`--add-dir C:/notes`, `--append-system-prompt Keep answers short.`), added
+  every time a Claude Code session starts. A value with spaces needs no quotes.
+  Options Switchboard sets itself (how it talks to Claude Code, which
+  conversation, permissions, its MCP and settings wiring) are refused with the
+  reason, and so are the characters Windows would act on. The new-session box
+  can give one session its own options instead; the session keeps them when it
+  restarts. Hover a session's AI icon to see what it was started with. If
+  Claude Code refuses an option, the ended card names it, and a session's own
+  bad option is taken out so **Restart** works. Empty by default (issue 1651).
+
+- **Each worktree on a project card says where its pull request stands.** One
+  small grey word beside the branch: **no PR**, **PR draft**, **PR open**,
+  **PR merged** or **PR closed**, with a dot when the branch has commits you
+  haven't pushed. Click it to open the pull request in your browser. It uses
+  the GitHub CLI (`gh`) you already signed in with, asked once per project when
+  the app starts and when you switch back to it, never in the background. When
+  `gh` isn't installed or signed in, there's simply no label: no error, no
+  prompt.
+
 ### Changed
 
 - **Code Reviewer follows your project's REVIEW.md.** If the repository has a

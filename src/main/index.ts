@@ -86,7 +86,7 @@ import { closeCardResultOf, type StartedByChange } from '../shared/started-sessi
 import type { WorktreeJob } from '../shared/projects';
 import { WorktreeFinisher } from './workspace/worktree-finish';
 import { RepoGitQueue } from './workspace/repo-git-queue';
-import { runGh } from './workspace/gh-cli';
+import { fakeGhOf, runGh } from './workspace/gh-cli';
 import { registerMcpIpc } from './mcp/ipc';
 import { samePath } from './project-key';
 import { registerFsIpc } from './fs/ipc';
@@ -3299,7 +3299,8 @@ app
     const worktreeFinisher = new WorktreeFinisher({
       queue: worktreeGitQueue,
       git: gitService,
-      gh: runGh,
+      // the e2e seam (issue 1667): a stand-in that only lists PRs, unpackaged only
+      gh: fakeGhOf(process.env, app.isPackaged) ?? runGh,
       store: workspace,
       log: projectLog,
     });
@@ -4220,6 +4221,11 @@ app
       remoteControlAuto: {
         on: () => workspace.getRemoteControlAuto(),
         setOn: (on: boolean) => workspace.setRemoteControlAuto(on),
+      },
+      // Settings ▸ AIs ▸ Claude ▸ Extra command-line options (issue 1651)
+      claudeExtraArgs: {
+        get: () => workspace.getClaudeExtraArgs(),
+        set: (lines: string[]) => workspace.setClaudeExtraArgs(lines),
       },
       // the card's kept level, from the same persisted blob the window writes (issue 1875)
       savedEffort: (cardId: string) => savedEffortIn(workspace.getUi(), cardId),

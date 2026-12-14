@@ -135,6 +135,76 @@ them is in the way.
 **What Test does not tell you:** Test does not open a conversation with the
 AI, so it cannot list the AI's models.
 
+## Extra command-line options for Claude
+
+Claude Code has options you can only switch on when it starts, such as
+`--add-dir` (another folder it may use), `--append-system-prompt` (text added
+to its instructions) or a newer one you read about in its release notes. You
+can have Switchboard add them every time it starts a Claude Code session.
+
+Near the bottom of the **AIs** tab, under **Extra command-line options for
+Claude**, type them **one per line**, then press **Save**. It is empty to begin
+with, and nothing changes until you put something there.
+
+```
+--model opus
+--add-dir C:/Shared/notes
+--append-system-prompt Keep answers short.
+```
+
+- **A value goes on the same line as its option.** Put a space or an `=`
+  between them: `--model opus` and `--model=opus` are the same. A value with
+  spaces in it needs no quotes; everything after the option's name is its
+  value.
+- **A line that is not an option is refused.** Every line starts with `--`
+  (or a single `-` and one letter, on its own, such as `-d`). A word on a line
+  of its own would be read by Claude Code as a command or a prompt.
+- **Some options are refused, with the reason under the box.** Switchboard
+  sets some options itself to host the session, and an extra copy would break
+  it or replace Switchboard's. These include the ones that choose how
+  Switchboard talks to Claude Code (`--output-format`, `--input-format`,
+  `--verbose`, `--permission-prompt-tool`), which conversation the session is
+  in (`--resume`, `--continue`, `--session-id`, `--worktree`), how it asks
+  permission (`--permission-mode`, `--dangerously-skip-permissions`,
+  `--allowedTools`; use the session's mode instead), how it connects to
+  Switchboard (`--settings`, `--mcp-config`, `--bare`, `--safe-mode`), and
+  options that make Claude Code print something and stop (`--help`,
+  `--version`, `--print`).
+- **Some characters are refused**, the same ones as for an AI you add
+  yourself: `( ) % ! ^ " < > & |`. On Windows they would be acted on before
+  Claude Code ever saw them.
+- **Save waits** until every line is accepted, so a set you saved always
+  starts.
+- At most 32 options, of up to 1,000 characters each.
+
+**Which sessions get them.** Claude Code sessions you start after you save.
+Sessions already running are not changed; they get the new options the next
+time they start (for example when you press **Restart** after one ends). Other
+AIs never get them.
+
+**Options for one session.** When you start a new session, the box that asks
+for its name has **Use different Claude options for this session**. Tick it
+and a box opens with the options from Settings already in it; change them for
+this one session. Leave the box empty for none at all. The session keeps its
+own options when it restarts, and they do not change when you change the
+setting. (The tick box only shows when new sessions start on Claude.)
+
+**Seeing what a session runs with.** Hover the AI icon at the start of a
+session's header. Under the AI's name it says **Started with:** and the
+options, when the session has any.
+
+**When Claude Code refuses one.** If Claude Code does not know an option, or
+its value is wrong, the session stops as it starts. The card says **Claude
+Code refused the option …** and names it.
+
+- If the option came from Settings, the card has a **Settings → AIs** button.
+  Take the line out, Save, then press **Restart**.
+- If it was one of the session's own options, Switchboard takes it out of
+  that session's options for you, so **Restart** starts without it.
+
+If a session with extra options stops for some other reason, the card lists
+the options it was started with, in case one of them is the cause.
+
 ## Good to know
 
 - Switchboard never asks for a password or an API key. Each AI keeps its own

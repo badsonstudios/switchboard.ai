@@ -1193,6 +1193,16 @@ export class SessionStore {
     return this.state.sessions.find((s) => s.id === cardId)?.switchBack;
   }
 
+  /**
+   * The person's own Claude options a card's live session was started with
+   * (issue 1651), one line each, joined for the hover. A STRING, so
+   * `useSyncExternalStore` settles on equal values; '' when there are none.
+   */
+  getCardExtraArgs(cardId: string | undefined): string {
+    if (!cardId) return '';
+    return (this.state.sessions.find((s) => s.id === cardId)?.extraArgs ?? []).join('  ');
+  }
+
   /** One card's status as the rail sees it (#1293: the tab's ring), or
    *  undefined. Scalar, like the accent and provider above. */
   getCardStatus(cardId: string | undefined): string | undefined {
