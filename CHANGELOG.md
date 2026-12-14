@@ -140,6 +140,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.156 — unreleased
 
+### Fixed
+
+- **A right-click on a web link no longer opens your browser.** Right-clicking
+  a web link in an answer, or in a plan you are asked to approve, opened it in
+  the browser as if you had clicked it. Now only a click or a middle-click
+  opens a link; a right-click, and the back and forward buttons on the side of
+  some mice, open nothing. The same goes for links in the update notes.
+
 ## 0.8.155 — 2026-12-14
 
 ### Added

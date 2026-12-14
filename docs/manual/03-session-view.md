@@ -479,6 +479,9 @@ they are larger. Hover the box for the reason in full.
 **Click a link in an answer and it opens in your normal web browser.** It never
 opens inside switchboard.ai — the app doesn't turn into a web page, and you
 don't lose the session you were reading. It works in a popped-out card too.
+A middle-click (pressing the mouse wheel) opens it the same way. A right-click
+opens nothing, and neither do the back and forward buttons on the side of some
+mice.
 
 Ordinary web links (`http`, `https` and `mailto` addresses) open straight away.
 A link that runs a program, opens a file on your disk, or uses one of Windows'
