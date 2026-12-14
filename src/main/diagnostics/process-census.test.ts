@@ -11,6 +11,7 @@ import {
   CENSUS_BACKOFF_STEP,
   CENSUS_MAX_MS,
   CENSUS_TIMEOUT_MS,
+  systemEnumerate,
 } from './process-census';
 
 describe('parsing the platform listers', () => {
@@ -229,12 +230,29 @@ describe('ProcessCensus', () => {
 
   // The real lister, once, so a platform whose output the parser misreads
   // fails here rather than as a silent zero on the owner's laptop.
+  //
+  // ⏱ Its budget comes from measurement, not from the app (issue 1917). On
+  // the dev desktop with other workers' unit suites running, 82 `tasklist`
+  // samples over 42 minutes had a median of 3.7 s; 15 ran past 30 s and the
+  // slowest finished in 86 s (a quiet machine answers in about 1 s). The app
+  // abandons a count at `CENSUS_TIMEOUT_MS` (30 s) and reports it as a failed
+  // field, which is right for a diagnostic and wrong for this check: a timeout
+  // says the machine was busy, not that the parser misread anything. So the
+  // test runs the SAME lister with a longer leash. A lister that truly hangs is
+  // still ended, at `LISTER_MS`, and fails here as `sysEnumError`.
+  //
+  // Not covered, on purpose: one sample ran past 120 s, and four in a row
+  // answered `ERROR: Call cancelled` within three minutes at peak load. Both
+  // are Windows failing to list processes at all. A longer budget or a retry
+  // inside one test does not outlast a window that long, and accepting the
+  // error would let this check pass without parsing anything.
+  const LISTER_MS = 120_000;
   it('counts this machine for real', async () => {
-    const c = new ProcessCensus();
+    const c = new ProcessCensus({ enumerate: systemEnumerate(LISTER_MS) });
     c.sample();
     const t0 = Date.now();
     while (c.fields().sysProcs === undefined && c.fields().sysEnumError === undefined) {
-      if (Date.now() - t0 > 20_000) throw new Error('census never finished');
+      if (Date.now() - t0 > LISTER_MS + 5_000) throw new Error('census never finished');
       await new Promise((r) => setTimeout(r, 50));
     }
     c.stop();
@@ -242,5 +260,5 @@ describe('ProcessCensus', () => {
     expect(f.sysEnumError).toBeUndefined();
     expect(f.sysProcs as number).toBeGreaterThan(3);
     expect(Object.keys(f.sysTop as object).length).toBeGreaterThan(0);
-  }, 30_000);
+  }, LISTER_MS + 15_000);
 });

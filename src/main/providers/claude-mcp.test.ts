@@ -361,7 +361,10 @@ function flagOffenders(root: string): string[] {
 
 const EXEMPT = ['mcp-attach-check.ts', 'claude-oneshot.ts'];
 
-describe('the --strict-mcp-config source guard (P2-E11-03)', () => {
+// ⏱ 30 s instead of vitest's 5 s default (issue 1917): the first test walks
+// every shipping source file. It took 0.2–1.7 s in four full unit runs on the
+// loaded dev desktop and passed 5 s in another worker's run the same day.
+describe('the --strict-mcp-config source guard (P2-E11-03)', { timeout: 30_000 }, () => {
   it('the flag appears in no shipping source file', () => {
     // "We just will not add it" is not a mechanism; this is. The flag evicts
     // every MCP server the user configured, and the failure is silent and total
