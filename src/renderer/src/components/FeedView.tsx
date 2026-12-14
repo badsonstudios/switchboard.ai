@@ -54,7 +54,24 @@ import { resolveFeedBlock } from '../extensibility/feed-render';
 import { ContributionBoundary } from '../extensibility/boundary';
 import { FeedExpander, ToolBox } from '../extensibility/feed-blocks';
 import { uiFlush, uiGet, uiSet } from '../lib/ui-state';
-import { clearDraft, loadDraft, saveDraft } from '../lib/composer-draft';
+import { clearDraft, loadDraft, loadDraftPastes, saveDraft } from '../lib/composer-draft';
+import {
+  expandPastes,
+  getPasteMarks,
+  livePastes,
+  nextPasteId,
+  normalisePaste,
+  pasteLines,
+  recordPastes,
+  refold,
+  shouldFold,
+  snapEdit,
+  spanInside,
+  tokenSpans,
+  tokenToDelete,
+  type FoldedPaste,
+} from '../lib/paste-fold';
+import { getPasteFoldLines, usePasteFoldLines } from '../lib/paste-fold-pref';
 import {
   loadStashedAttachments,
   lostAttachmentNames,
@@ -81,6 +98,7 @@ import { remoteControlCommand, useRemoteControl, withRemoteControlCommand } from
 import { RemoteControlNotice } from './RemoteControl';
 import { sessionStore } from '../store/session-store';
 import { ComposerAttachments } from './ComposerAttachments';
+import { ComposerPastes } from './ComposerPastes';
 import { SiblingMessages } from './SiblingMessages';
 import { ContextDropDialog } from './ContextDropDialog';
 import {
@@ -2844,13 +2862,33 @@ const Composer = React.memo(function Composer({
   // tab unmounts this panel, the stranded-popout rescue rebuilds the card, and
   // quitting ends it. `composer-draft.ts` has the whole argument.
   const [draft, setDraftState] = React.useState(() => loadDraft(cardId));
+  // THE FOLDED PASTES behind the draft's tokens (issue 1661), saved with it.
+  // EVERY paste of this draft, not only those still in the box: an undo that
+  // brings a deleted token back must bring back what it stands for. Only the
+  // live ones are saved. A ref beside the state, because a paste is inserted
+  // with the browser's own edit (`replaceInBox`), and the change handler that
+  // edit fires runs before React has rendered the new list.
+  const [pastes, setPastesState] = React.useState<FoldedPaste[]>(() => loadDraftPastes(cardId));
+  const pastesRef = React.useRef(pastes);
+  const setPastes = React.useCallback((next: FoldedPaste[]): void => {
+    pastesRef.current = next;
+    setPastesState(next);
+  }, []);
+  /** the paste threshold in Settings, in lines; 0 is "never fold" */
+  const pasteFoldLines = usePasteFoldLines();
   const setDraft = React.useCallback(
     (text: string): void => {
       setDraftState(text);
-      saveDraft(cardId, text);
+      saveDraft(cardId, text, livePastes(text, pastesRef.current));
     },
     [cardId]
   );
+  /**
+   * The box is making this edit itself (a folded paste going in, a chip's
+   * Expand or Remove), so the change it fires is not a person's edit to snap:
+   * see `snapEdit`, and `replaceInBox`, which sets it.
+   */
+  const ownEdit = React.useRef(false);
   const box = React.useRef<HTMLTextAreaElement | null>(null);
   // THE GRANT WENT (#1434, review) — from the menu's ticked row, the card menu
   // or anywhere else. The menu closes; and if focus was in it, or its allow-all
@@ -2886,7 +2924,17 @@ const Composer = React.memo(function Composer({
   React.useEffect(() => {
     if (!recall) return;
     recall.current = (text: string): void => {
-      const next = recallInto(box.current?.value ?? '', text);
+      // A prompt that was sent with folded pastes comes back folded the same
+      // way (issue 1661): its pastes are found by the fingerprints recorded at
+      // the send, and become tokens again. Nothing is found, nothing changes.
+      const again =
+        getPasteFoldLines() > 0
+          ? refold(text, getPasteMarks(), nextPasteId(pastesRef.current), (n, lines) =>
+              t('pasteFold.token', { n, lines })
+            )
+          : { draft: text, pastes: [] };
+      if (again.pastes.length > 0) setPastes([...pastesRef.current, ...again.pastes]);
+      const next = recallInto(box.current?.value ?? '', again.draft);
       // THE SAME THREE STEPS a picked completion takes (`pick`, below), and
       // for its reasons. `setPendingCaret` is what moves the caret, takes the
       // keyboard and tells the rest of this component where the caret is; a
@@ -2900,7 +2948,7 @@ const Composer = React.memo(function Composer({
     return () => {
       recall.current = null;
     };
-  }, [recall, setDraft]);
+  }, [recall, setDraft, setPastes, t]);
   // THE AI'S SUGGESTED NEXT PROMPT (#1635): what Claude Code guesses you will
   // send next, sent after a turn ends. Main keeps one per live session and
   // clears it on a send, when the session goes busy, and on exit; this box
@@ -3038,10 +3086,13 @@ const Composer = React.memo(function Composer({
   // `HandoffWait` for what went wrong while it was a `useState` here.
   const handoffKey = cardId ?? sessionId;
   const handoffWait = React.useSyncExternalStore(subscribeHandoffWaits, () => handoffWaitOf(handoffKey));
-  const couldMention = !draft.startsWith('/') && mayMention(draft);
+  // ON THE PROMPT AS IT WILL GO (issue 1661): an `@Name` inside a folded
+  // paste is resolved at the send, so the handoff switch must see it too
+  const expandedDraft = React.useMemo(() => expandPastes(draft, pastes), [draft, pastes]);
+  const couldMention = !expandedDraft.startsWith('/') && mayMention(expandedDraft);
   const namedSessions = React.useMemo(
-    () => (mentionable ? namedOtherSessions(draft, mentionable, sessionId) : []),
-    [draft, mentionable, sessionId]
+    () => (mentionable ? namedOtherSessions(expandedDraft, mentionable, sessionId) : []),
+    [expandedDraft, mentionable, sessionId]
   );
   const namesSomeone = namedSessions.length > 0;
   const handoffHintId = React.useId();
@@ -3387,16 +3438,121 @@ const Composer = React.memo(function Composer({
     })();
   };
 
+  /**
+   * A long paste folds into a token (issue 1661). True when it took the text.
+   *
+   * The text never goes in as typed: the default paste is stopped and the
+   * box gets the token instead, by the browser's own edit (`replaceInBox`), so
+   * Ctrl+Z takes the token back out like any other paste. The full text is in
+   * `pastes`, normalised the way the textarea would have stored it, which is
+   * what makes the sent prompt identical to an unfolded one.
+   */
+  const foldPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>): boolean => {
+    if (pasteFoldLines <= 0) return false;
+    let raw = '';
+    try {
+      raw = e.clipboardData?.getData('text/plain') ?? '';
+    } catch {
+      return false; // fail-open: an unreadable clipboard pastes as it always did
+    }
+    const text = normalisePaste(raw);
+    if (!shouldFold(text, pasteFoldLines)) return false;
+    e.preventDefault();
+    const id = nextPasteId(pastesRef.current);
+    const paste: FoldedPaste = { id, token: t('pasteFold.token', { n: id, lines: pasteLines(text) }), text };
+    setPastes([...pastesRef.current, paste]);
+    replaceInBox(paste.token);
+    return true;
+  };
+
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>): void => {
     const files = filesFrom(e.clipboardData);
+    const folded = foldPaste(e);
     if (files.length === 0) return; // plain text â€” untouched, as if we did not exist
     // Nothing to insert, so suppress the default paste (which would otherwise
     // drop a file NAME into the box on some platforms). BEFORE the transport
     // check, deliberately: a Terminal-mode session cannot take the picture, but
     // the words on the same clipboard are still the user's and still belong in
-    // the box.
-    if (!hasPlainText(e.clipboardData)) e.preventDefault();
+    // the box. A folded paste has already stopped it.
+    if (!folded && !hasPlainText(e.clipboardData)) e.preventDefault();
     addFiles(files, 'paste');
+  };
+
+  /**
+   * Put `insert` in the box over `from`..`to` (the selection, by default),
+   * as an EDIT THE BROWSER MAKES: `execCommand` keeps the box's own undo
+   * history, so Ctrl+Z undoes a folded paste, an expanded chip or a removed
+   * one exactly as it undoes typing, and it fires the change handler like a
+   * keystroke. Where the engine will not (jsdom has no editing), the draft is
+   * set directly, which loses only the undo step.
+   */
+  const replaceInBox = (insert: string, from?: number, to?: number): void => {
+    const el = box.current;
+    if (!el) return;
+    const start = from ?? el.selectionStart ?? el.value.length;
+    const end = to ?? el.selectionEnd ?? start;
+    el.focus();
+    el.setSelectionRange(start, end);
+    const expected = el.value.slice(0, start) + insert + el.value.slice(end);
+    let done = false;
+    ownEdit.current = true;
+    try {
+      done =
+        insert === ''
+          ? start < end && el.ownerDocument.execCommand('delete', false)
+          : el.ownerDocument.execCommand('insertText', false, insert);
+    } catch {
+      done = false;
+    } finally {
+      ownEdit.current = false;
+    }
+    if (done && el.value === expected) return;
+    setDraft(expected);
+    markInUse(true);
+    setDismissed(false);
+    setPendingCaret({ pos: start + insert.length });
+  };
+
+  /**
+   * Copy or cut a selection that holds a token: the clipboard gets the FULL
+   * text (issue 1661), because what you copy out of the box should be what
+   * the box would send. A selection with no whole token in it is the
+   * browser's own copy, untouched.
+   */
+  const copyExpanded = (e: React.ClipboardEvent<HTMLTextAreaElement>, cut: boolean): void => {
+    const el = e.currentTarget;
+    let from = el.selectionStart ?? 0;
+    let to = el.selectionEnd ?? from;
+    if (from === to) return;
+    // a selection that ends INSIDE a token takes the whole token, as a cut of
+    // it would (the token is one piece), so its text is on the clipboard too
+    let widened = false;
+    for (const sp of tokenSpans(el.value, pastesRef.current)) {
+      if (sp.start < from && sp.end > from) {
+        from = sp.start;
+        widened = true;
+      }
+      if (sp.start < to && sp.end > to) {
+        to = sp.end;
+        widened = true;
+      }
+    }
+    const part = el.value.slice(from, to);
+    const full = expandPastes(part, pastesRef.current);
+    if (full === part && !widened) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', full);
+    if (cut) replaceInBox('', from, to);
+  };
+
+  /** the pastes still in the box, in order: the chips under it */
+  const livePasteList = React.useMemo(() => livePastes(draft, pastes), [draft, pastes]);
+  /** a chip's Expand (`replace` = the full text) or Remove (`replace` = '') */
+  const replaceToken = (paste: FoldedPaste, replace: string): void => {
+    const el = box.current;
+    if (!el) return;
+    const span = tokenSpans(el.value, pastesRef.current).find((sp) => sp.paste.id === paste.id);
+    if (span) replaceInBox(replace, span.start, span.end);
   };
 
   /**
@@ -4249,6 +4405,8 @@ const Composer = React.memo(function Composer({
     folded,
     // a new text size (#1663) is a new line height, so a new floor and cap
     textScale,
+    // the folded-paste chips (issue 1661) are a row in the same strip
+    livePasteList.length,
     remeasure,
   ]);
   // A SHORTER panel has less to spare â€” dragging a splitter or resizing the
@@ -4393,6 +4551,7 @@ const Composer = React.memo(function Composer({
    */
   const clearComposerDraft = (): void => {
     setDraftState('');
+    setPastes([]);
     clearDraft(cardId);
   };
 
@@ -4414,7 +4573,18 @@ const Composer = React.memo(function Composer({
    */
   const clearSentDraft = (sent: string): void => {
     let left = '';
-    setDraftState((current) => {
+    // FROM THE BOX ITSELF while it is there (issue 1661 review): the updater
+    // below is not guaranteed to run before the lines after it, and reading
+    // `left` too early would forget a paste folded while the send was out.
+    // The updater stays for a box that has gone (nothing reads `left` then
+    // but the saved draft, which is what it always did).
+    const live = box.current;
+    if (live) {
+      const normalised = live.value.replace(/\r\n/g, '\n');
+      const rest = normalised.startsWith(sent) ? normalised.slice(sent.length) : null;
+      left = rest === null ? live.value : rest.trim() === '' ? '' : rest;
+      setDraftState(left);
+    } else setDraftState((current) => {
       // WHAT WAS SENT IS THE TRIMMED, NEWLINE-NORMALISED DRAFT (see `submit`),
       // so the box legitimately holds trailing whitespace that did go: picking a
       // slash command inserts `/clear ` WITH its trailing space, and CI caught
@@ -4431,8 +4601,11 @@ const Composer = React.memo(function Composer({
     // `clearDraft` is immediate where `saveDraft` is debounced (see
     // `composer-draft.ts`), so the two branches are not symmetrical and must not
     // be collapsed: forget the sent prompt at once, but PERSIST what is left.
+    // ...and the folded pastes (issue 1661) go with the prompt they were in;
+    // anything pasted after Enter stays with what is left
+    setPastes(livePastes(left, pastesRef.current));
     if (left === '') clearDraft(cardId);
-    else saveDraft(cardId, left);
+    else saveDraft(cardId, left, livePastes(left, pastesRef.current));
   };
 
   const submit = (): void => {
@@ -4442,7 +4615,14 @@ const Composer = React.memo(function Composer({
     // Sent: the box is done with until the user comes back to it (#1777), even
     // though it keeps focus. The question this send provokes may fold it.
     markInUse(false);
-    const text = draft.replace(/\r\n/g, '\n').trimEnd();
+    // FOLDED PASTES GO WORD FOR WORD (issue 1661, P7). Every token becomes its
+    // full text HERE, before anything else reads the prompt, so every step
+    // below (the intercepts, mentions, forwarded messages, the length check)
+    // sees exactly the string an unfolded box would have held. `folded` is the
+    // box as it reads, for `clearSentDraft` to compare against.
+    const folded = draft.replace(/\r\n/g, '\n').trimEnd();
+    const sentPastes = livePastes(draft, pastesRef.current);
+    const text = expandPastes(draft, pastesRef.current).replace(/\r\n/g, '\n').trimEnd();
     // `/mcp` IS OURS TO ANSWER (Â§5.17, #632). Its CLI form opens an interactive
     // picker in the TUI, and a Direct-mode session has no terminal for that
     // picker to appear in â€” so sending it is a dead end that eats the command
@@ -4534,6 +4714,10 @@ const Composer = React.memo(function Composer({
     const forwarding = text.startsWith('/') ? [] : settledMessages(held, seenAt.current);
     if (!text && attachments.length === 0 && forwarding.length === 0) return;
     const forwardedIds = forwarding.map((m) => m.id);
+    /** the prompt went: its sent turn folds the same pastes, after a reload too (`findPastes`) */
+    const remember = (): void => {
+      if (sentPastes.length > 0) recordPastes(sentPastes.map((sp) => sp.text));
+    };
 
     // `@Name` MENTIONS (P2-E11-08, §5.2 Tier 2). A draft that may mention
     // another session is resolved in MAIN before it goes — the same query core
@@ -4634,7 +4818,8 @@ const Composer = React.memo(function Composer({
             setAttachNotice(t('feedView.attach.notSent'));
             return;
           }
-          clearSentDraft(text);
+          remember();
+          clearSentDraft(folded);
           removeHeldMessages(cardId, forwardedIds);
           setDismissed(false);
           setAttachNotice(notice);
@@ -4671,7 +4856,8 @@ const Composer = React.memo(function Composer({
           setAttachNotice(t('feedView.attach.notSent'));
           return;
         }
-        clearSentDraft(text);
+        remember();
+        clearSentDraft(folded);
         // Only once it WENT, like the draft: a refused send keeps the sibling's
         // messages on screen with everything else the user was about to send.
         removeHeldMessages(cardId, forwardedIds);
@@ -5089,6 +5275,11 @@ const Composer = React.memo(function Composer({
         notice={attachNotice}
         onRemove={removeAttachment}
       />
+      <ComposerPastes
+        pastes={livePasteList}
+        onExpand={(paste) => replaceToken(paste, paste.text)}
+        onRemove={(paste) => replaceToken(paste, '')}
+      />
       {/* "Ask it to write the handoff" (#1126) — only while the draft names
           another session, and replaced by the wait (with its Cancel) while a
           send is out. A real checkbox in a real label: it is a setting for
@@ -5220,17 +5411,36 @@ const Composer = React.memo(function Composer({
             }
           : {})}
         onPaste={onPaste}
+        onCopy={(e) => copyExpanded(e, false)}
+        onCut={(e) => copyExpanded(e, true)}
         onChange={(e) => {
-          setDraft(e.target.value);
+          // A FOLDED PASTE'S TOKEN IS ONE PIECE (issue 1661): an edit that cut
+          // into one takes all of it, and words typed inside one land after it
+          const el = e.target;
+          const snapped = ownEdit.current
+            ? null
+            : snapEdit(draft, el.value, el.selectionStart ?? el.value.length, pastesRef.current);
+          setDraft(snapped ? snapped.value : el.value);
+          if (snapped) setPendingCaret({ pos: snapped.caret });
           // the words changing is using the box however they changed — a
           // paste from a context menu, an IME, a test's `fill` (#1777)
           markInUse(true);
           setDismissed(false);
-          setCaret(e.target.selectionStart ?? 0);
+          setCaret(snapped ? snapped.caret : (el.selectionStart ?? 0));
           // typing anything replaces the suggestion (#1635)
           if (suggestion !== null && e.target.value !== '') dismissSuggestion();
         }}
-        onClick={syncCaret}
+        onClick={(e) => {
+          // a click inside a folded paste's token puts the caret just after it:
+          // the token is one piece, and a caret inside it would only invite
+          // typing into it
+          const el = e.currentTarget;
+          if (el.selectionStart === el.selectionEnd) {
+            const inside = spanInside(tokenSpans(el.value, pastesRef.current), el.selectionStart);
+            if (inside) el.setSelectionRange(inside.end, inside.end);
+          }
+          syncCaret();
+        }}
         onKeyUp={syncCaret}
         // Leaving the box is the moment waiting stops being an economy (#485):
         // clicking anywhere else in the app, or alt-tabbing away, sends the
@@ -5248,6 +5458,19 @@ const Composer = React.memo(function Composer({
           // confirming an IME candidate (CJK input) also fires Enter â€” never
           // submit a half-composed draft (keyCode 229 covers WebKit quirks)
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          // Backspace at a folded paste's token (issue 1661) selects the whole
+          // token and lets the key's own delete take it, so Ctrl+Z puts it back
+          if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            const el = e.currentTarget;
+            if (el.selectionStart === el.selectionEnd) {
+              const hit = tokenToDelete(
+                tokenSpans(el.value, pastesRef.current),
+                el.selectionStart,
+                e.key === 'Backspace'
+              );
+              if (hit) el.setSelectionRange(hit.start, hit.end);
+            }
+          }
           // fetch still in flight for a wanted popup: swallow Enter/Tab so a
           // fast "/âŽ" can't submit a bare slash before the list arrives
           // ...and the same for the `@` list (#797): a fast "@Tra⏎" must not

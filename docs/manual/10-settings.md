@@ -362,6 +362,25 @@ popped-out window, and are remembered when you restart. The list is the same
 in every project. Deleting them all is allowed: the button's list then only
 offers **Edit phrases…**.
 
+## Fold long pastes
+
+**Settings ▸ Sessions ▸ Fold long pastes** sets how long a paste must be before
+the prompt box folds it into a chip such as `[Pasted text #1 · 240 lines]`
+(see [A long paste folds into a chip](03-session-view.md#a-long-paste-folds-into-a-chip)).
+The choices are 10, 20, 50, 100 or 200 lines or more, and **Never fold**. The
+default is **20 lines**: a short stack trace stays readable in the box, and a
+log or a whole file folds.
+
+A paste also folds when it has as many characters as that many full lines (100
+characters a line, so 2,000 characters at the default), even with few line
+breaks. That catches one very long line, such as minified code or a JSON blob,
+which is just as much text but has no lines to count.
+
+**Never fold** turns folding off in the prompt box and in the conversation:
+prompts you already sent show their pastes in full. Whatever you choose, the
+full text of a paste is always what is sent. The setting is the same in every
+project and takes effect at once.
+
 ## Remote Control for every session
 
 **Settings ▸ Sessions ▸ Remote Control for every session** decides whether

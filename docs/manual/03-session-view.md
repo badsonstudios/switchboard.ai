@@ -356,6 +356,14 @@ keyboard along with everything else (below). It works in a popped-out card too.
 The document viewer has had the same button on its code blocks since it
 shipped — it's the same affordance in both places, on purpose.
 
+**You can drag to select anything in the conversation, and nothing else lights
+up.** Text in the conversation, the prompt box, the terminal, the document and
+diff viewers, dialogs and error messages selects and copies the ordinary way.
+The app's own controls (tabs, buttons, the session list, the title and status
+bars, menu entries, the names in Settings) don't select, so dragging across
+them, or past them, leaves no blue highlight behind. The same goes for a
+popped-out card.
+
 ### Pictures in a reply
 
 When Claude saves a picture in your project and refers to it in its reply, the
@@ -1015,6 +1023,44 @@ quitting the app, because their contents are never written to disk (see
 If you quit with files attached, the next launch gives you your words back and a
 line under the box naming the files it could not restore, so you can attach them
 again. It never empties itself quietly.
+
+### A long paste folds into a chip
+
+Paste something long, such as a log, a stack trace or a whole file, and it does
+not fill the box. It shows as a short chip in its place, such as
+`[Pasted text #1 · 240 lines]`, so the words you typed before and after it stay
+in view and you can keep editing them. Under the box, each folded paste has a
+chip of its own with two buttons:
+
+- **Expand** puts the full text back in the box, where the chip was, so you
+  can read or edit it.
+- **✕** removes the paste.
+
+**The full text is still sent, word for word.** Claude gets exactly what it
+would have got if the paste had never folded, in the same place among your
+words. Folding only changes what you see.
+
+The chip in the box behaves as one piece. Clicking inside it puts the cursor
+just after it, Backspace or Delete next to it removes all of it, and Ctrl+Z
+brings it back.
+Copying or cutting a part of the box that holds a chip puts the full text on
+the clipboard. Several pastes in one prompt get chips numbered #1, #2 and so on.
+A folded paste is kept with the rest of your unsent prompt, so switching tabs,
+popping the card out or restarting the app keeps it. A very large unsent prompt
+(over about 100,000 characters in all) is not saved across a restart, but it
+does survive tab switches and pop-outs.
+
+**In the conversation**, the prompt you sent shows the same chip,
+`[Pasted text · 240 lines]`, between the words you typed. Click it to open the
+full text right there, and click again to fold it. You can select and copy the
+opened text. This still works after you reload the window or come back to the
+conversation later, because switchboard.ai recognises the paste from its text.
+"Use again" in [prompt history](#going-back-to-a-prompt-you-sent) puts a
+prompt back in the box with its pastes folded the same way.
+
+How long a paste has to be before it folds, or whether it folds at all, is set
+in [Settings → Sessions → Fold long pastes](10-settings.md#fold-long-pastes).
+A shorter paste goes in as normal text.
 
 ### Right-click menus
 

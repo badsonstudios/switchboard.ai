@@ -193,6 +193,25 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   folded with a line saying why, and they don't use up the panel's allowance
   for opening files, so that goes to the real edits. One click opens one. Turn
   it off in Settings ▸ General ▸ **Fold lockfiles and generated files**.
+- **A long paste folds into a chip.** Paste a log, a stack trace or a whole
+  file into the prompt box and it shows as a short chip such as
+  `[Pasted text #1 · 240 lines]`, so the words you typed around it stay in view.
+  The chip under the box has **Expand** (the full text back in the box) and
+  **✕**. The full text is still sent, word for word, in its place. The sent
+  prompt in the conversation shows the same chip, and one click opens the full
+  text; that still works after a reload. **Settings ▸ Sessions ▸ Fold long
+  pastes** sets how long a paste must be (20 lines by default) or **Never
+  fold**.
+
+### Changed
+
+- **Dragging across buttons, tabs and labels no longer highlights them.** The
+  app's own controls (tabs, buttons, the session list, the title and status
+  bars, menu entries, Settings names) can't be selected any more, so a drag
+  across them leaves no blue highlight behind. Everything you'd want to copy
+  still copies: the conversation, the prompt box, the terminal, the document
+  and diff viewers, the text in dialogs, and error messages. Popped-out cards
+  work the same way.
 
 ### Fixed
 

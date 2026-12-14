@@ -32,8 +32,20 @@
 // setting, while a draft is written by TYPING — everyone, on every card — and
 // its payload is whatever they pasted.
 import { uiAll, uiDelete, uiGet, uiSetSoon } from './ui-state';
+import type { FoldedPaste } from './paste-fold';
 
 const PREFIX = 'composerDraft.';
+/**
+ * The folded pastes behind a draft's tokens (issue 1661), one key per card
+ * beside the draft itself. A sibling key rather than a new draft format, so a
+ * draft an older build wrote still loads, and so is everything pruned with it.
+ */
+const PASTES_PREFIX = 'composerPastes.';
+
+/** The pastes key for one card. */
+export function pastesKey(cardId: string): string {
+  return `${PASTES_PREFIX}${cardId}`;
+}
 
 /** One key per card. Namespaced, like every other per-card ui key. */
 export function draftKey(cardId: string): string {
@@ -65,12 +77,45 @@ export function staleDraftKeys(
   known: ReadonlySet<string>
 ): string[] {
   if (known.size === 0) return [];
-  return Object.keys(blob).filter((k) => k.startsWith(PREFIX) && !known.has(k.slice(PREFIX.length)));
+  return Object.keys(blob).filter(
+    (k) =>
+      (k.startsWith(PREFIX) && !known.has(k.slice(PREFIX.length))) ||
+      (k.startsWith(PASTES_PREFIX) && !known.has(k.slice(PASTES_PREFIX.length)))
+  );
 }
 
 /** Retire the drafts of cards that no longer exist. */
 export function pruneDrafts(known: ReadonlySet<string>): void {
   uiDelete(staleDraftKeys(uiAll(), known));
+  if (known.size > 0) for (const id of [...held.keys()]) if (!known.has(id)) held.delete(id);
+}
+
+/**
+ * A draft WITH folded pastes that is too big for the workspace file, held in
+ * memory for the life of the window (issue 1661).
+ *
+ * A folded paste is exactly the kind of text that passes the ceiling below (a
+ * whole file, a long log), and a draft that is not persisted is lost the next
+ * time the box remounts: a tab switch, a popout. This map is what the box
+ * reads back in those cases. A popout is a second document in the SAME
+ * renderer, so it sees this map too. Only a restart loses an over-ceiling
+ * draft, which is what the ceiling has always meant.
+ *
+ * Only drafts with pastes are held, so the draft behaviour pinned before this
+ * existed is unchanged.
+ */
+const held = new Map<string, { text: string; pastes: FoldedPaste[] }>();
+
+function isPaste(v: unknown): v is FoldedPaste {
+  const p = v as FoldedPaste;
+  return (
+    !!p &&
+    typeof p === 'object' &&
+    typeof p.id === 'number' &&
+    typeof p.token === 'string' &&
+    p.token !== '' &&
+    typeof p.text === 'string'
+  );
 }
 
 /**
@@ -82,6 +127,8 @@ export function pruneDrafts(known: ReadonlySet<string>): void {
  */
 export function loadDraft(cardId: string | undefined): string {
   if (!cardId) return '';
+  const mem = held.get(cardId);
+  if (mem) return mem.text;
   const v = uiGet<unknown>(draftKey(cardId), '');
   return typeof v === 'string' ? v : '';
 }
@@ -100,10 +147,36 @@ export function loadDraft(cardId: string | undefined): string {
  * there is no durable name to file it under, and inventing one would put a
  * draft on the wrong card after a restart.
  */
-export function saveDraft(cardId: string | undefined, text: string): void {
+export function saveDraft(
+  cardId: string | undefined,
+  text: string,
+  pastes: readonly FoldedPaste[] = []
+): void {
   if (!cardId) return;
-  const keep = text.trim().length > 0 && text.length <= MAX_DRAFT_CHARS;
+  // THE PASTES COUNT TOWARD THE CEILING, and the two keys are kept or dropped
+  // TOGETHER: a saved draft whose pastes were not saved would come back with
+  // tokens that stand for nothing, and send the token's words.
+  const size = text.length + pastes.reduce((n, p) => n + p.text.length + p.token.length, 0);
+  const keep = text.trim().length > 0 && size <= MAX_DRAFT_CHARS;
   uiSetSoon(draftKey(cardId), keep ? text : undefined);
+  uiSetSoon(pastesKey(cardId), keep && pastes.length > 0 ? pastes.map((p) => ({ ...p })) : undefined);
+  if (!keep && pastes.length > 0 && text.trim().length > 0) {
+    held.set(cardId, { text, pastes: [...pastes] });
+  } else {
+    held.delete(cardId);
+  }
+}
+
+/**
+ * The folded pastes behind this card's draft, or none. Anything malformed is
+ * dropped: its token then stays in the box as the words it is.
+ */
+export function loadDraftPastes(cardId: string | undefined): FoldedPaste[] {
+  if (!cardId) return [];
+  const mem = held.get(cardId);
+  if (mem) return [...mem.pastes];
+  const v = uiGet<unknown>(pastesKey(cardId), []);
+  return Array.isArray(v) ? v.filter(isPaste) : [];
 }
 
 /**
@@ -116,5 +189,6 @@ export function saveDraft(cardId: string | undefined, text: string): void {
  */
 export function clearDraft(cardId: string | undefined): void {
   if (!cardId) return;
-  uiDelete([draftKey(cardId)]);
+  held.delete(cardId);
+  uiDelete([draftKey(cardId), pastesKey(cardId)]);
 }

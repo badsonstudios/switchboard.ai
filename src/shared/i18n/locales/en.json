@@ -2701,6 +2701,23 @@
     "add": "Add",
     "restore": "Restore defaults"
   },
+  "pasteFold": {
+    "token": "[Pasted text #{n} · {lines, plural, one {# line} other {# lines}}]",
+    "chip": "Pasted text #{n} · {lines, plural, one {# line} other {# lines}}",
+    "sent": "[Pasted text · {lines, plural, one {# line} other {# lines}}]",
+    "sentHintOpen": "Fold the pasted text",
+    "sentHintShut": "Show the pasted text",
+    "stripLabel": "Folded pastes",
+    "expand": "Expand",
+    "expandName": "Expand {label}",
+    "expandHint": "Put the full text back in the box, to read or edit it",
+    "remove": "Remove {label}",
+    "settingTitle": "Fold long pastes",
+    "settingBlurb": "A long paste (a log, a stack trace, a whole file) shows as a short chip in the prompt box and in the conversation, so the words you typed around it stay in view. The full text is still sent, word for word, and is one click away. A paste folds at this many lines, or at about as many characters as that many full lines (100 per line), so one very long line folds too.",
+    "settingLabel": "Fold a paste of",
+    "never": "Never fold",
+    "lines": "{lines} lines or more"
+  },
   "projectGroups": {
     "term": "project group",
     "toggle": "{name}, project group",

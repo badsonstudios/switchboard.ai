@@ -10,7 +10,9 @@ import {
   clearDraft,
   draftKey,
   loadDraft,
+  loadDraftPastes,
   MAX_DRAFT_CHARS,
+  pastesKey,
   pruneDrafts,
   saveDraft,
   staleDraftKeys,
@@ -196,5 +198,51 @@ describe('loadDraft', () => {
     bridge({ [draftKey('card-7')]: { not: 'a string' } });
     await loadUiState();
     expect(loadDraft('card-7')).toBe('');
+  });
+});
+
+describe('folded pastes behind the draft (issue 1661)', () => {
+  const paste = { id: 1, token: '[Pasted text #1 · 30 lines]', text: `line${String.fromCharCode(10)}`.repeat(30) };
+
+  afterEach(() => clearDraft('card-p'));
+
+  it('are saved and read back with the draft — the relaunch case', async () => {
+    saveDraft('card-p', `see ${paste.token}`, [paste]);
+    vi.advanceTimersByTime(UI_PUSH_DELAY_MS);
+    expect(persisted(pastesKey('card-p'))).toEqual([paste]);
+    bridge({ [draftKey('card-p')]: `see ${paste.token}`, [pastesKey('card-p')]: [paste] });
+    await loadUiState();
+    expect(loadDraft('card-p')).toBe(`see ${paste.token}`);
+    expect(loadDraftPastes('card-p')).toEqual([paste]);
+  });
+
+  it('count toward the ceiling, and are kept or dropped TOGETHER with the draft', () => {
+    const huge = { ...paste, text: 'x'.repeat(MAX_DRAFT_CHARS) };
+    saveDraft('card-p', `see ${huge.token}`, [huge]);
+    vi.advanceTimersByTime(UI_PUSH_DELAY_MS);
+    // not in the workspace file: neither half...
+    expect(persisted(draftKey('card-p'))).toBeUndefined();
+    expect(persisted(pastesKey('card-p'))).toBeUndefined();
+    // ...but held for the life of the window, so a remount still gets both
+    expect(loadDraft('card-p')).toBe(`see ${huge.token}`);
+    expect(loadDraftPastes('card-p')).toEqual([huge]);
+  });
+
+  it('go with the draft when it is sent, held copy included', () => {
+    saveDraft('card-p', `see ${paste.token}`, [{ ...paste, text: 'x'.repeat(MAX_DRAFT_CHARS) }]);
+    clearDraft('card-p');
+    expect(loadDraft('card-p')).toBe('');
+    expect(loadDraftPastes('card-p')).toEqual([]);
+  });
+
+  it('are pruned with the draft when the card is gone', () => {
+    const blob = { [pastesKey('gone')]: [paste], [pastesKey('alive')]: [paste] };
+    expect(staleDraftKeys(blob, new Set(['alive']))).toEqual([pastesKey('gone')]);
+  });
+
+  it('shrug off a malformed saved list', async () => {
+    bridge({ [pastesKey('card-p')]: [{ id: 'x' }, null, paste, { id: 2, token: '', text: 'y' }] });
+    await loadUiState();
+    expect(loadDraftPastes('card-p')).toEqual([paste]);
   });
 });
