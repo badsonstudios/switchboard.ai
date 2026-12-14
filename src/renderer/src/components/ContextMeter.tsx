@@ -25,7 +25,16 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { answered } from '../../../shared/ipc/refusal';
-import { contextLevel, type ContextUsage } from '../../../shared/context-usage';
+import {
+  contextLevel,
+  MAX_INSTRUCTION_FILES,
+  MAX_INSTRUCTION_PATH,
+  MAX_INSTRUCTION_TYPE,
+  type ContextUsage,
+  type InstructionFile,
+} from '../../../shared/context-usage';
+import type { AnchorBox } from '../lib/menu-placement';
+import { ContextFilesPopover } from './ContextFilesPopover';
 
 /** how long after a read nobody answered before asking once more */
 export const CONTEXT_RETRY_MS = 4000;
@@ -39,12 +48,40 @@ function readUsage(response: Record<string, unknown>): ContextUsage | null {
   const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const percentage = n(response.percentage);
   if (percentage === null) return null;
-  return {
+  const usage: ContextUsage = {
     percentage: Math.max(0, Math.min(100, Math.round(percentage))),
     totalTokens: n(response.totalTokens),
     maxTokens: n(response.maxTokens),
     autoCompactAt: n(response.autoCompactAt),
   };
+  const files = readFiles(response.instructionFiles);
+  if (files.length > 0) {
+    usage.instructionFiles = files;
+    const more = n(response.instructionFilesMore);
+    if (more !== null && more > 0) usage.instructionFilesMore = Math.round(more);
+  }
+  return usage;
+}
+
+/**
+ * The instruction-file list as it crossed (#1739), checked again on this side
+ * of the bridge: main bounds it, and the renderer still takes nothing on
+ * trust. A row without a string path is dropped; an odd field is blanked.
+ */
+function readFiles(raw: unknown): InstructionFile[] {
+  if (!Array.isArray(raw)) return [];
+  const out: InstructionFile[] = [];
+  for (const row of raw.slice(0, MAX_INSTRUCTION_FILES)) {
+    if (!row || typeof row !== 'object') continue;
+    const { path, type, tokens } = row as Record<string, unknown>;
+    if (typeof path !== 'string' || path.length === 0 || path.length > MAX_INSTRUCTION_PATH) continue;
+    out.push({
+      path,
+      type: typeof type === 'string' && type.length <= MAX_INSTRUCTION_TYPE ? type : '',
+      tokens: typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? Math.round(tokens) : null,
+    });
+  }
+  return out;
 }
 
 /**
@@ -93,12 +130,29 @@ export const ContextMeter = React.memo(function ContextMeter(props: {
   /** bumped to ask again; the effect below is the only thing that asks */
   const [ask, setAsk] = React.useState(0);
   const retried = React.useRef(false);
+  /** the instruction-file popover (#1739): open, hung off the meter's box */
+  const [filesAt, setFilesAt] = React.useState<AnchorBox | null>(null);
+  const meterRef = React.useRef<HTMLSpanElement | null>(null);
+  const filesId = React.useId();
 
   // a new session is a new window: nothing carried over from the last one
   React.useEffect(() => {
     setUsage(null);
+    setFilesAt(null);
     retried.current = false;
   }, [liveId]);
+
+  // a list that went away takes its popover with it, and it does not come back by itself
+  const listed = (usage?.instructionFiles?.length ?? 0) > 0;
+  React.useEffect(() => {
+    if (!listed) setFilesAt(null);
+  }, [listed]);
+
+  const closeFiles = React.useCallback((returnFocus = true): void => {
+    setFilesAt(null);
+    // the keyboard goes back where it came from, unless a viewer just took it
+    if (returnFocus) meterRef.current?.focus();
+  }, []);
 
   React.useEffect(() => {
     let alive = true;
@@ -173,27 +227,70 @@ export const ContextMeter = React.memo(function ContextMeter(props: {
     lines.push(t('contextMeter.hoverCompacts', { at: number(usage.autoCompactAt) }));
   }
   if (level !== 'normal') lines.push(t(`contextMeter.hover.${level}`));
+  // THE CLI'S OWN LIST, or nothing (#1739): no list, no popover, no change
+  const files = usage.instructionFiles ?? [];
+  const hasFiles = files.length > 0;
+  if (hasFiles) {
+    lines.push(t('contextMeter.hoverFiles', { count: files.length + (usage.instructionFilesMore ?? 0) }));
+  }
   const hover = lines.join(' ');
 
+  const toggleFiles = (): void => {
+    if (filesAt) return closeFiles();
+    const r = meterRef.current?.getBoundingClientRect();
+    if (r) setFilesAt({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  };
+
   return (
-    <span
-      data-testid="composer-context"
-      data-context-level={level}
-      className="context-meter"
-      role="meter"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={usage.percentage}
-      aria-valuetext={t('contextMeter.valueText', { percent: usage.percentage })}
-      aria-label={t('contextMeter.label')}
-      title={hover}
-    >
-      <span className="context-meter-bar" aria-hidden>
-        <span className="context-meter-fill" style={{ inlineSize: `${usage.percentage}%` }} />
+    <>
+      <span
+        ref={meterRef}
+        data-testid="composer-context"
+        data-context-level={level}
+        className="context-meter"
+        role="meter"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={usage.percentage}
+        aria-valuetext={t('contextMeter.valueText', { percent: usage.percentage })}
+        aria-label={t('contextMeter.label')}
+        title={hover}
+        // With a list it opens one: a click, or Enter or Space from the keyboard.
+        // Without one it is the plain read-out it always was.
+        data-has-files={hasFiles ? 'yes' : undefined}
+        tabIndex={hasFiles ? 0 : undefined}
+        aria-expanded={hasFiles ? filesAt !== null : undefined}
+        aria-controls={hasFiles && filesAt ? filesId : undefined}
+        onClick={hasFiles ? toggleFiles : undefined}
+        onKeyDown={
+          hasFiles
+            ? (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                // the composer around it must not take this Enter as "send"
+                e.preventDefault();
+                e.stopPropagation();
+                toggleFiles();
+              }
+            : undefined
+        }
+      >
+        <span className="context-meter-bar" aria-hidden>
+          <span className="context-meter-fill" style={{ inlineSize: `${usage.percentage}%` }} />
+        </span>
+        <span className="context-meter-number">
+          {t('contextMeter.percent', { percent: usage.percentage })}
+        </span>
       </span>
-      <span className="context-meter-number">
-        {t('contextMeter.percent', { percent: usage.percentage })}
-      </span>
-    </span>
+      {hasFiles && filesAt && (
+        <ContextFilesPopover
+          anchor={filesAt}
+          files={files}
+          more={usage.instructionFilesMore ?? 0}
+          number={number}
+          id={filesId}
+          onClose={closeFiles}
+        />
+      )}
+    </>
   );
 });

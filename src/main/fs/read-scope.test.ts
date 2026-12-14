@@ -21,6 +21,7 @@ import {
   MAX_DANGLING_HOPS,
   MAX_MISSING_LOOKUPS,
   MAX_ROUTE_LINKS,
+  MAX_REPORTED_FILES,
   MAX_ROUTE_STEPS,
   MAX_SCOPE_PATH_CHARS,
   isWithinRoot,
@@ -357,6 +358,60 @@ describe('the picked set — the seam for the native dialog (§5.30)', () => {
     scope.addPicked(outside('vanished'));
     scope.addPicked('');
     expect(scope.pickedPaths()).toEqual([]);
+  });
+});
+
+describe('the reported set — instruction files the session loaded (#1739)', () => {
+  /** a scope whose only FILES are the ones listed; every other path is a folder */
+  function scopeOf(files: string[], missing: string[] = []): ReadScope {
+    return new ReadScope({
+      sessionFolders: () => [ROOT],
+      log,
+      realpath: fakeRealpath({}, missing),
+      isFile: (q) => files.includes(path.resolve(q)),
+      lstat: () => ({ isSymbolicLink: () => false }),
+    });
+  }
+
+  it('a reported FILE outside every session folder becomes readable, and only it', () => {
+    const file = outside('CLAUDE.md');
+    const scope = scopeOf([file]);
+    expect(scope.resolve(file)).toEqual({ ok: false, reason: 'out-of-scope' });
+    scope.addReported([file]);
+    expect(scope.resolve(file)).toEqual({ ok: true, path: file });
+    // never its folder: a sibling, or a link out of it, is still refused
+    expect(scope.resolve(outside('id_rsa'))).toEqual({ ok: false, reason: 'out-of-scope' });
+    // and it is not something the USER picked
+    expect(scope.pickedPaths()).toEqual([]);
+  });
+
+  it('a reported FOLDER, a missing file, or anything that is not a path grants nothing', () => {
+    const scope = scopeOf([], [outside('gone.md')]);
+    scope.addReported([OUTSIDE, outside('gone.md'), '', 42 as unknown as string]);
+    scope.addReported('not a list' as unknown as string[]);
+    expect(scope.resolve(outside('a.md'))).toEqual({ ok: false, reason: 'out-of-scope' });
+    expect(scope.resolve(outside('gone.md')).ok).toBe(false);
+  });
+
+  it('a stat that THROWS grants nothing and throws nothing', () => {
+    const scope = new ReadScope({
+      sessionFolders: () => [ROOT],
+      log,
+      realpath: fakeRealpath(),
+      isFile: () => {
+        throw new Error('EPERM');
+      },
+    });
+    expect(() => scope.addReported([outside('CLAUDE.md')])).not.toThrow();
+    expect(scope.resolve(outside('CLAUDE.md'))).toEqual({ ok: false, reason: 'out-of-scope' });
+  });
+
+  it('is bounded: at most MAX_REPORTED_FILES grants for the run', () => {
+    const many = Array.from({ length: MAX_REPORTED_FILES + 3 }, (_, i) => outside(`f${i}.md`));
+    const scope = scopeOf(many);
+    scope.addReported(many);
+    expect(scope.resolve(many[MAX_REPORTED_FILES - 1]).ok).toBe(true);
+    expect(scope.resolve(many[MAX_REPORTED_FILES])).toEqual({ ok: false, reason: 'out-of-scope' });
   });
 });
 

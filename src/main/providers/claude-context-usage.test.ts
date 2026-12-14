@@ -2,10 +2,12 @@
 //
 // The payloads are cut down from captures against the real CLI (2.1.288; see
 // spike/findings/715-context-usage.md). What is pinned here is what the app
-// does with them: the CLI's own percentage is used, only the numbers survive,
-// and an answer with no usable fill is NOTHING rather than zero.
+// does with them: the CLI's own percentage is used, only the numbers and a
+// bounded instruction-file list survive (#1739), and an answer with no usable
+// fill is NOTHING rather than zero.
 import { describe, it, expect } from 'vitest';
-import { getContextUsageRequest, readContextUsage } from './claude-context-usage';
+import { getContextUsageRequest, readContextUsage, readInstructionFiles } from './claude-context-usage';
+import { MAX_INSTRUCTION_FILES, MAX_INSTRUCTION_PATH, MAX_INSTRUCTION_TYPE } from '../../shared/context-usage';
 
 /** a cold Opus session, as captured: the scalars, and two of the bulky keys */
 const COLD = {
@@ -33,24 +35,42 @@ describe('the request', () => {
 });
 
 describe('reading a get_context_usage answer', () => {
-  it('takes the CLI’s own percentage and the three counts', () => {
+  it('takes the CLI’s own percentage, the three counts and the instruction files', () => {
     expect(readContextUsage(COLD)).toEqual({
       percentage: 4,
       totalTokens: 36198,
       maxTokens: 1000000,
       autoCompactAt: 967000,
+      instructionFiles: [{ path: 'C:\\Users\\someone\\.claude\\CLAUDE.md', type: 'User', tokens: 742 }],
     });
   });
 
-  it('carries ONLY the numbers: no file path from the user’s machine crosses', () => {
-    const read = readContextUsage(COLD)!;
+  it('carries the numbers and the trimmed file list, NOTHING ELSE from the answer (#1739)', () => {
+    const read = readContextUsage({
+      ...COLD,
+      mcpTools: [{ name: 'secret_tool', serverName: 'srv', tokens: 9 }],
+      memoryFiles: [{ path: '/home/x/CLAUDE.md', type: 'Project', tokens: 5, content: 'the rules', extra: 1 }],
+    })!;
     expect(Object.keys(read).sort()).toEqual([
       'autoCompactAt',
+      'instructionFiles',
       'maxTokens',
       'percentage',
       'totalTokens',
     ]);
-    expect(JSON.stringify(read)).not.toContain('CLAUDE.md');
+    // each row is path, type, tokens: a file's content or any other field stays
+    expect(read.instructionFiles).toEqual([{ path: '/home/x/CLAUDE.md', type: 'Project', tokens: 5 }]);
+    expect(JSON.stringify(read)).not.toContain('secret_tool');
+    expect(JSON.stringify(read)).not.toContain('the rules');
+  });
+
+  it('no list, an empty one, or one with nothing usable: no field at all (no section)', () => {
+    for (const memoryFiles of [undefined, null, [], 'CLAUDE.md', {}, [null, 3, { path: '' }, { type: 'User' }]]) {
+      const read = readContextUsage({ ...COLD, memoryFiles })!;
+      expect(read.percentage).toBe(4);
+      expect('instructionFiles' in read).toBe(false);
+      expect('instructionFilesMore' in read).toBe(false);
+    }
   });
 
   it('follows the window of the model the session is on', () => {
@@ -98,5 +118,49 @@ describe('reading a get_context_usage answer', () => {
       maxTokens: null,
       autoCompactAt: null,
     });
+  });
+});
+
+describe('the instruction-file list is bounded and checked (#1739)', () => {
+  const row = (i: number): Record<string, unknown> => ({ path: `/p/${i}/CLAUDE.md`, type: 'Project', tokens: i });
+
+  it('at most MAX_INSTRUCTION_FILES rows cross; the rest are COUNTED, not hidden', () => {
+    const many = Array.from({ length: MAX_INSTRUCTION_FILES + 7 }, (_, i) => row(i));
+    const out = readInstructionFiles(many)!;
+    expect(out.files).toHaveLength(MAX_INSTRUCTION_FILES);
+    expect(out.more).toBe(7);
+    expect(readContextUsage({ percentage: 1, memoryFiles: many })!.instructionFilesMore).toBe(7);
+    // under the cap there is no "more" field at all
+    expect('instructionFilesMore' in readContextUsage({ percentage: 1, memoryFiles: [row(1)] })!).toBe(false);
+  });
+
+  it('a path that is too long, empty, not a string, or carries a control character is dropped; the rest still show', () => {
+    const out = readInstructionFiles([
+      { path: 'x'.repeat(MAX_INSTRUCTION_PATH + 1), type: 'User', tokens: 1 },
+      { path: '', type: 'User', tokens: 1 },
+      { path: 42, type: 'User', tokens: 1 },
+      { path: `/a${String.fromCharCode(10)}b/CLAUDE.md`, type: 'User', tokens: 1 },
+      { path: `/a${String.fromCharCode(0x85)}b/CLAUDE.md`, type: 'User', tokens: 1 },
+      row(3),
+    ])!;
+    expect(out.files.map((f) => f.path)).toEqual(['/p/3/CLAUDE.md']);
+    // a path exactly at the limit is a path
+    expect(readInstructionFiles([{ path: 'y'.repeat(MAX_INSTRUCTION_PATH) }])!.files).toHaveLength(1);
+  });
+
+  it('an odd type or token count is blanked, not fatal', () => {
+    const out = readInstructionFiles([
+      { path: '/a', type: 'z'.repeat(MAX_INSTRUCTION_TYPE + 1), tokens: -1 },
+      { path: '/b', type: 7, tokens: 'lots' },
+      { path: '/c', type: 'Something new', tokens: 12.6 },
+      { path: '/d', tokens: Infinity },
+    ])!;
+    expect(out.files).toEqual([
+      { path: '/a', type: '', tokens: null },
+      { path: '/b', type: '', tokens: null },
+      // a scope word the CLI may add later is KEPT, as written
+      { path: '/c', type: 'Something new', tokens: 13 },
+      { path: '/d', type: '', tokens: null },
+    ]);
   });
 });

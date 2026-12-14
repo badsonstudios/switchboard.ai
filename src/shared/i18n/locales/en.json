@@ -1686,6 +1686,21 @@
       "filling": "It is filling up: Compact or Clear, on this row, make room.",
       "nearly-full": "It is nearly full: Compact or Clear, on this row, make room."
     },
+    "hoverFiles": "Instruction files loaded: {count}. Click to see them.",
+    "files": {
+      "title": "Instruction files this session loaded",
+      "open": "Open {path}",
+      "tokens": "about {tokens} tokens",
+      "more": "…and {count} more the session listed",
+      "cannotOpen": "It cannot be opened here right now.",
+      "scope": {
+        "User": "User",
+        "Project": "Project",
+        "Local": "Local",
+        "Managed": "Managed",
+        "AutoMem": "Memory"
+      }
+    },
     "setting": "Context meter",
     "settingBlurb": "How the meter under each prompt box shows how full that session's context is. It turns blue from 60% and red from 80%.",
     "form": {

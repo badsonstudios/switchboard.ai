@@ -47,6 +47,7 @@ import { BrowserWindow, dialog } from 'electron';
 import fs from 'fs';
 import { SessionManager, SessionRecord } from './session-manager';
 import type { ControlVerdict } from '../../shared/control';
+import type { InstructionFile } from '../../shared/context-usage';
 import { StreamPermissions } from './stream-permissions';
 import { StreamCommands } from './stream-commands';
 import { StreamModel } from './stream-model';
@@ -187,6 +188,14 @@ function isDirectorySync(p: string): boolean {
 
 export interface SessionIpcDeps {
   manager: SessionManager;
+  /**
+   * Let the document viewer read the instruction files a session's CLI just
+   * reported loading (#1739): the read scope's `addReported`. Called from
+   * `sessions:contextUsage` with the paths out of the CLI's own answer, never
+   * with a path the renderer sent. Absent: the list still shows, and a file
+   * outside every session folder is refused by the viewer as before.
+   */
+  grantInstructionFiles?: (paths: string[]) => void;
   /** Stream-transport permission router (P2-E18-07). Absent until a stream
    *  session can exist, which keeps every PTY-only wiring path unchanged. */
   streamPermissions?: StreamPermissions;
@@ -1958,12 +1967,26 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     return manager.setEffort(sessionId, level);
   });
   // How full the context window is (#715). The same read-only shape as
-  // `sessions:effort`. The manager hands back the numbers alone.
-  broker.handle('sessions:contextUsage', (_e, sessionId: string) => {
+  // `sessions:effort`. The manager hands back the numbers and, since #1739, the
+  // instruction files the CLI reported loading, which the viewer may then open.
+  broker.handle('sessions:contextUsage', async (_e, sessionId: string) => {
     if (typeof sessionId !== 'string') {
       return { ok: false, reason: 'invalid', message: 'no session' } satisfies ControlVerdict;
     }
-    return manager.contextUsage(sessionId);
+    const verdict = await manager.contextUsage(sessionId);
+    // FAIL OPEN: a grant that throws costs the click, never the meter
+    try {
+      const files: unknown = verdict.ok ? verdict.response.instructionFiles : undefined;
+      if (Array.isArray(files) && files.length > 0) {
+        const paths = (files as Partial<InstructionFile>[])
+          .map((f) => f?.path)
+          .filter((p): p is string => typeof p === 'string');
+        deps.grantInstructionFiles?.(paths);
+      }
+    } catch {
+      /* the list is still shown; the viewer refuses what it was not granted */
+    }
+    return verdict;
   });
   /**
    * Which model this session is running, or `null` for "it has not said yet".

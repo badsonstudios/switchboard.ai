@@ -39,7 +39,11 @@ Two more ways in:
 Files inside a folder you already have a session open in can be opened
 directly. Anything else has to come through **Open file…** — that dialog is how
 you tell switchboard.ai it may read a file, and it will not go looking anywhere
-you have not pointed it.
+you have not pointed it. One exception: the instruction files a session
+loaded (your own `CLAUDE.md`, auto-memory) can be opened from the
+[context meter's list](03-session-view.md#which-instruction-files-the-session-loaded),
+because Claude Code itself named them. That opens exactly those files and
+nothing next to them.
 
 The viewer opens **beside** your sessions, in its own part of the workspace —
 never as a tab on top of a session card. Reading a file never costs you sight of
