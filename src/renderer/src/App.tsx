@@ -129,7 +129,7 @@ import {
 import { initNoteColours } from './lib/note-colours';
 import { initQuickPhrases } from './lib/quick-phrases';
 import { initNewSessionMode } from './lib/new-session-mode';
-import { initApiKeyBadge } from './lib/api-key-billing';
+import { billsApiKey, initApiKeyBadge } from './lib/api-key-billing';
 import {
   CONTEXT_METER_KEY,
   DEFAULT_CONTEXT_METER_FORM,
@@ -1049,6 +1049,54 @@ export function App(): React.JSX.Element {
     // eslint's exhaustive-deps plugin isn't installed; bridge is stable
   }, []);
 
+  // WHICH CREDENTIAL EACH SESSION IN THE TOTAL BILLS (issue 1932): the CLI's
+  // `apiKeySource`, by the card's own route (issue 1920). The push, plus one
+  // pull per live id the total has not asked about yet, because the CLI says
+  // it only on a turn's init and a reloaded window missed that. A push that
+  // landed while the question was out is at least as new, so it wins.
+  // Fail-open: a preload without either channel leaves the total as it was.
+  const [apiKeyByLive, setApiKeyByLive] = useState<Map<string, string>>(new Map());
+  const askedApiKey = React.useRef(new Set<string>());
+  useEffect(() => {
+    const offSource = bridge.sessions?.onApiKeySource?.((m) => {
+      if (typeof m.sessionId !== 'string' || typeof m.source !== 'string') return;
+      setApiKeyByLive((prev) =>
+        prev.get(m.sessionId) === m.source ? prev : new Map(prev).set(m.sessionId, m.source)
+      );
+    });
+    // the usage effect above drops an exited id from the total; drop its
+    // word too, so the map does not grow for the life of the window
+    const offExit = bridge.sessions?.onExited?.((e) => {
+      const id = (e as { sessionId: string }).sessionId;
+      askedApiKey.current.delete(id);
+      setApiKeyByLive((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Map(prev);
+        next.delete(id);
+        return next;
+      });
+    });
+    return () => {
+      offSource?.();
+      offExit?.();
+    };
+  }, []);
+  useEffect(() => {
+    for (const id of usageByLive.keys()) {
+      if (askedApiKey.current.has(id)) continue;
+      askedApiKey.current.add(id);
+      void bridge.sessions
+        ?.currentApiKeySource?.(id)
+        .then((raw) => {
+          const s = answered(raw);
+          // not a string: no word yet; not asked any more: it exited meanwhile
+          if (typeof s !== 'string' || !askedApiKey.current.has(id)) return;
+          setApiKeyByLive((prev) => (prev.has(id) ? prev : new Map(prev).set(id, s)));
+        })
+        .catch(() => {});
+    }
+  }, [usageByLive]);
+
   const workspaceUsage = [...usageByLive.values()].reduce(
     (acc, v) => addUsage(acc, v.usage),
     ZERO_USAGE
@@ -1059,7 +1107,9 @@ export function App(): React.JSX.Element {
   // session whose card showed Claude Code's exact figure still contributed our
   // guess to the total. The rule lives in `usage.ts` now, where a test reaches
   // it — inlined here, a mutation round showed nothing could.
-  const workspaceCost = sumCostUsd(usageByLive.values());
+  const workspaceCost = sumCostUsd(
+    [...usageByLive].map(([id, v]) => ({ ...v, apiKey: billsApiKey(apiKeyByLive.get(id)) }))
+  );
   // Plan-limit windows are ACCOUNT-wide, so they are never summed: for each
   // window id, the session latest in `usageByLive`'s order (roughly the newest
   // session, since a Map keeps first-insertion order) speaks for it (#1288).
@@ -4243,6 +4293,8 @@ export function App(): React.JSX.Element {
         totalOutputTokens={workspaceUsage.output}
         totalCostUsd={workspaceCost.usd}
         unpricedSessions={workspaceCost.unpriced}
+        apiKeySessions={workspaceCost.apiKeySessions}
+        apiKeyCostUsd={workspaceCost.apiKeyUsd}
         {...(workspaceLimits.length ? { planLimits: workspaceLimits } : {})}
         attentionCount={attentionDepth}
         attentionHottest={attentionHottest}

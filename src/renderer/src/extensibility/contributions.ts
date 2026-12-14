@@ -348,6 +348,12 @@ export interface StatusBarContext {
    * rate (#1288). Absent or 0: every session with tokens was priced.
    */
   unpricedSessions?: number;
+  /**
+   * Live sessions the CLI reports as billing an API key (issue 1932), and the
+   * part of `totalCostUsd` they make up. Absent or 0: none known.
+   */
+  apiKeySessions?: number;
+  apiKeyCostUsd?: number;
   /** plan-limit windows an AI reported (#1288) — account-wide, never summed */
   planLimits?: PlanLimitWindow[];
   /**

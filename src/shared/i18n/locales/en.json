@@ -1955,6 +1955,8 @@
     "usagePartial": "↓{tokens} · ≥{cost} est",
     "usageNoPrice": "↓{tokens} · no price",
     "usageUnpricedTitle": "{count, plural, one {# session uses a model with no known price, so it is not in this total.} other {# sessions use a model with no known price, so they are not in this total.}} Token counts are exact.",
+    "usageApiKeyTitle": "{count, plural, one {Claude Code reports that # session uses an API key: it is billed per token to an API account, not to your Claude subscription.} other {Claude Code reports that # sessions use an API key: they are billed per token to an API account, not to your Claude subscription.}}",
+    "usageApiKeyCostTitle": "About {cost} of this total is billed that way.",
     "limit": "{label}: {pct}% used",
     "limitResets": "{label}: {pct}% used, resets {time}",
     "attention": "{count, plural, =0 {none waiting} other {# waiting}}",
@@ -1976,7 +1978,10 @@
     "costTitleEstimate": "An estimate, from this AI's public per-model rates — a floor, since not every billed detail is in what the AI reports. Some AIs write their own exact figure when the session ends. You are billed by your subscription, not per token.",
     "costTitleCli": "Claude Code's own figure for this session, read from its transcript after the session ended. You are billed by your subscription, not per token.",
     "costTitleCliFloor": "Claude Code's own figure for this session — at least this much. It used a model it could not price, so its own total is short. You are billed by your subscription, not per token.",
-    "costTitleNone": "No price: this AI did not give one for this model, so none is shown rather than a guess. The token counts are exact."
+    "costTitleNone": "No price: this AI did not give one for this model, so none is shown rather than a guess. The token counts are exact.",
+    "costTitleEstimateApiKey": "An estimate, from this AI's public per-model rates — a floor, since not every billed detail is in what the AI reports. Some AIs write their own exact figure when the session ends. Claude Code reports that this session uses an API key, so it is billed per token to that API account, not to your Claude subscription.",
+    "costTitleCliApiKey": "Claude Code's own figure for this session, read from its transcript after the session ended. Claude Code reports that this session uses an API key, so it is billed per token to that API account, not to your Claude subscription.",
+    "costTitleCliFloorApiKey": "Claude Code's own figure for this session — at least this much. It used a model it could not price, so its own total is short. Claude Code reports that this session uses an API key, so it is billed per token to that API account, not to your Claude subscription."
   },
   "report": {
     "title": "Report a problem",
