@@ -183,20 +183,32 @@ describe('re-entrancy — one install at a time', () => {
 
 describe('cancel', () => {
   it('reports a CANCEL rather than a network failure, and leaves nothing behind', async () => {
+    // The download says when it is listening for the abort, and the cancel
+    // waits for exactly that (issue 1937). It used to wait a fixed 20 ms.
+    // Before it listens, the download makes three real file-system calls,
+    // and on a loaded machine those took longer than 20 ms: the abort landed
+    // on a signal nobody was listening to yet, the download never ended, and
+    // the test hung until vitest's 5 s. Delaying the download by 50 ms
+    // reproduces that every time. A bigger budget would not have helped: the
+    // test was stuck, not slow.
+    let listening!: () => void;
+    const underWay = new Promise<void>((r) => (listening = r));
     const h = make({
       downloadImpl: async (o: { dest: string; signal?: AbortSignal }) => {
         await fs.promises.mkdir(path.dirname(o.dest), { recursive: true });
         await fs.promises.writeFile(o.dest, 'half');
-        await new Promise<void>((_r, reject) =>
-          o.signal?.addEventListener('abort', () => reject(new DownloadError('network', 'cancelled')))
-        );
+        await new Promise<void>((_r, reject) => {
+          o.signal?.addEventListener('abort', () => reject(new DownloadError('network', 'cancelled')));
+          listening();
+        });
         return 0;
       },
     });
     const p = h.installer.install(offer());
-    // one turn of the loop, so the download is genuinely under way rather than
-    // cancelled before it started (which would prove nothing)
-    await new Promise((r) => setTimeout(r, 20));
+    // the download is genuinely under way, its half file written and the abort
+    // listened for, rather than cancelled before it started (which would prove
+    // nothing)
+    await underWay;
     expect(h.installer.busy()).toBe(true);
     h.installer.cancel();
     const final = await p;

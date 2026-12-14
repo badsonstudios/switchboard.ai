@@ -184,6 +184,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 - The stream-permissions test "one of two timing out does not hide the other" now runs on fake timers instead of a real 150 ms margin that a loaded Windows runner could overshoot (issue 1924).
 
+- Four more unit test files that failed only when several test runs share one
+  computer were measured on that computer under load (CPU at 100%, up to five
+  full test runs at once) and fixed. Two of them were never slow, only racing
+  the clock: the update "cancel" test now waits for the download to say it is
+  listening instead of a fixed 20 ms, and a transcript test now counts the
+  watcher's own polling steps instead of timing a 120 ms window. The other two
+  do real work, so they got time limits sized from what was measured, with the
+  numbers written beside them: the git tests (whose worst took over 70 s
+  against 60 s, and whose clean-up at the end ran past 10 s once), and the
+  waits for a stopped test program to finish exiting.
+
 ## 0.8.155 — 2026-12-14
 
 ### Added
