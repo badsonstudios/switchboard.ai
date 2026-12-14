@@ -86,6 +86,7 @@ import { runGh } from './workspace/gh-cli';
 import { registerMcpIpc } from './mcp/ipc';
 import { samePath } from './project-key';
 import { registerFsIpc } from './fs/ipc';
+import { fileAppLinkStore, permissionAllowed, registerAppLinksIpc } from './app-links';
 import { registerDocImageProtocol } from './fs/doc-image';
 import { createPageShots, electronPageRenderer } from './fs/page-snapshot';
 import { feedPictures } from './feed/pictures';
@@ -983,6 +984,8 @@ function createWindow(): BrowserWindow {
         },
       };
     }
+    // http(s) ONLY, on purpose, also since #1658: a link to another app must be
+    // asked about first, and only the feed's own click handler can ask
     if (isSafeExternalUrl(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
@@ -995,6 +998,18 @@ function createWindow(): BrowserWindow {
   // authoritative and fire regardless of focus, so drive the save from those.
   win.webContents.on('did-create-window', (child, details) => {
     if (!isPopoutUrl(details.url)) return;
+    // #1658: the main window's two doors, on the popout too. A click no
+    // handler caught must not navigate the popout off our own page (an app
+    // link's href survives the sanitizer now), and a window it asks to open
+    // follows the main window's rule: http(s) to the browser, nothing else.
+    child.webContents.on('will-navigate', (event, url) => {
+      const origin = rendererOrigin();
+      if (!origin || !url.startsWith(origin)) event.preventDefault();
+    });
+    child.webContents.setWindowOpenHandler(({ url }) => {
+      if (isSafeExternalUrl(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
     const entry = { win: child, groupId: groupIdFromFrameName(details.frameName) };
     popoutWindows.push(entry);
     foreground.track(child); // #1379: seeded, it was activated before we got it
@@ -3906,6 +3921,23 @@ app
           appPath: app.getAppPath(),
         }),
     });
+    // Links to other apps in a reply (#1658): asked the first time, then only
+    // the kinds the user said "Always" to. `shell.openExternal` looked up per
+    // call, never captured, so the e2e suite's stub in main is what runs.
+    registerAppLinksIpc({
+      broker,
+      log: createLogger(sink, 'links'),
+      store: fileAppLinkStore(app.getPath('userData')),
+      openExternal: (url) => shell.openExternal(url),
+    });
+    // …and the backstop: Chromium's OWN way of handing a link to another app
+    // (a navigation to an unknown scheme that no handler prevented) asks this
+    // permission, and Electron grants it when nobody answers. Refused, so the
+    // only road to another app is `links:openApp` above. Every other
+    // permission is answered exactly as before (granted).
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) =>
+      callback(permissionAllowed(permission))
+    );
     // Pictures inside a rendered document (#1080, §5.30): the one scheme
     // `img-src` allows beyond our own origin, answered from the SAME read scope
     // `fs:read` uses. On the default session's protocol, which is the session

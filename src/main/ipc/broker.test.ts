@@ -111,6 +111,8 @@ describe('the IPC capability map (the done-when: no channel is untagged)', () =>
       'src/main/sessions/ipc.ts',
       'src/main/workspace/group-ipc.ts',
       'src/main/fs/ipc.ts',
+      // links to other apps (#1658): open, list, forget
+      'src/main/app-links.ts',
       'src/main/events/rules-ipc.ts',
       'src/main/events/push-ipc.ts',
       // the report dialog's three channels (#815)

@@ -44,7 +44,7 @@ import { rememberImageSize } from '../lib/document-render';
 import { useFeedSurface } from '../lib/feed-surface';
 import { FEED_THUMB_HEIGHT, FEED_THUMB_WIDTH, feedPictureUrl } from '../../../shared/feed-picture';
 import { Markdown } from '../lib/markdown';
-import { handleMarkdownLinkClick, openExternalBridge } from '../lib/markdown-links';
+import { feedLinkDeps, handleMarkdownLinkClick, openExternalBridge } from '../lib/markdown-links';
 import {
   FEED_PATH_ATTR,
   FEED_PATH_COLUMN_ATTR,
@@ -2006,7 +2006,7 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
       // A link in a reply goes to the OS browser (#527). `void`, because the
       // answer is a log line either way: this handler has nothing to tell the
       // user that main's own refusal line does not already say.
-      void handleMarkdownLinkClick(e, { openExternal: openExternalBridge() });
+      void handleMarkdownLinkClick(e, feedLinkDeps());
     },
     [labels]
   );
@@ -2015,7 +2015,7 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
   // main's much broader window-open rule (#527). The update dialog's notes
   // learned this first; the same two listeners, for the same reason.
   const onAuxClick = React.useCallback((e: React.MouseEvent<HTMLDivElement>): void => {
-    void handleMarkdownLinkClick(e, { openExternal: openExternalBridge() });
+    void handleMarkdownLinkClick(e, feedLinkDeps());
   }, []);
   // Enter on a path the AI wrote (#1611). It is a `role="link"` span, which
   // the browser does not activate; an `<a href>` it does, and that click is
@@ -2035,7 +2035,7 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
         e.preventDefault();
         return;
       }
-      void handleMarkdownLinkClick(e, { openExternal: openExternalBridge() });
+      void handleMarkdownLinkClick(e, feedLinkDeps());
       return;
     }
     const named = (e.target as Element | null)?.closest?.<HTMLElement>(`[${FEED_PATH_ATTR}]`);

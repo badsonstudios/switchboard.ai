@@ -292,6 +292,12 @@ export const CHANNEL_CAPABILITIES = {
   'fs:manual': 'fs.read',
   // a link inside a rendered document, handed to the browser (P2-E16-02)
   'fs:openExternal': 'shell.openExternal',
+  // a link to ANOTHER APP in a reply (#1658): `vscode://`, `obsidian://`. Main
+  // re-checks the hard-deny list and the user's allow list on every call
+  'links:openApp': 'shell.openExternal',
+  // …and the kinds the user said "Always" to, listed and removable in Settings
+  'links:appKinds': 'settings.read',
+  'links:forgetAppKind': 'settings.write',
   // the §5.30 escape hatch: the file itself, in the user's own tools
   'fs:openPath': 'shell.openPath',
   // a picture or a page a reply offered (#1235): the same hand-off, type-checked in main

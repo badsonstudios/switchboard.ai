@@ -1279,6 +1279,7 @@ describe('legacy presentational attributes and focus order (#466, #598)', () => 
       expect(SANITIZE_CONFIG.FORBID_ATTR).toContain(attr);
     }
     expect(Object.keys(SANITIZE_CONFIG).sort()).toEqual([
+      'ALLOWED_URI_REGEXP',
       'ALLOW_ARIA_ATTR',
       'ALLOW_DATA_ATTR',
       'FORBID_ATTR',
@@ -2327,6 +2328,10 @@ describe('content cannot NAME one of the app’s own controls (#654)', () => {
     // test's shape: NOT `toEqual([])`, because a bare zero would have to be
     // maintained by deleting the rule.
     expect(offenders.sort()).toEqual([
+      // #1658: the boundary around the "open this link in another app?" prompt,
+      // which sits at the renderer root (and draws into popouts) like
+      // `popout-surfaces` below, for the same reason.
+      'components/AppLinkPrompt.tsx: id="app-link-prompt"',
       // All three of these are a React PROP called `id`, not a DOM attribute —
       // `ContributionBoundary` uses it to name a contribution point in its error
       // messages, and nothing it is given reaches the document. Content cannot
@@ -2441,5 +2446,58 @@ describe('the SANITIZER never lets a document-picture address through (#1080, #1
     expect(renderMarkdown('<img src="x.png" srcset="y.png 2x" sizes="50vw">')).not.toMatch(
       /srcset|sizes/
     );
+  });
+});
+
+describe('which link addresses survive the sanitizer (#1658)', () => {
+  /** The href the ONE pipeline leaves on the first anchor, or null. */
+  const hrefOf = (markdown: string): string | null => {
+    const host = document.createElement('div');
+    host.innerHTML = renderMarkdown(markdown);
+    return host.querySelector('a')?.getAttribute('href') ?? null;
+  };
+
+  it('keeps a scheme:// link to another app, so a click can ask about it', () => {
+    expect(hrefOf('[a](vscode://file/C:/repo/a.ts:3)')).toBe('vscode://file/C:/repo/a.ts:3');
+    expect(hrefOf('<a href="obsidian://open?vault=x">n</a>')).toBe('obsidian://open?vault=x');
+    expect(hrefOf('<jetbrains://idea/navigate/reference?project=x>')).toBe('jetbrains://idea/navigate/reference?project=x');
+  });
+
+  it('still keeps what it kept before', () => {
+    expect(hrefOf('[a](https://example.test/x)')).toBe('https://example.test/x');
+    expect(hrefOf('[a](mailto:a@example.test)')).toBe('mailto:a@example.test');
+    expect(hrefOf('[a](./docs/plan.md)')).toBe('./docs/plan.md');
+  });
+
+  it('drops a hard-denied scheme in the scheme:// shape, whatever its case or spacing', () => {
+    for (const href of [
+      'javascript://%0aalert(1)',
+      'JavaScript://x',
+      'java script://x',
+      'file://host/share/x.exe',
+      'FILE:///C:/x.exe',
+      'ms-msdt://id',
+      'Search-MS://query=x',
+      'ms-officecmd://x',
+      'shell://startup',
+      'data://text/html,x',
+      'vbscript://x',
+      'sb-doc-image://x',
+      'C://Windows/System32/calc.exe',
+      'c://x',
+      'ie.http://x',
+    ]) {
+      expect(hrefOf(`<a href="${href}">x</a>`), href).toBeNull();
+    }
+  });
+
+  it('does not widen anything that is not scheme:// (no bare scheme: forms)', () => {
+    for (const href of ['vscode:file/a', 'ms-settings:windowsupdate', 'shell:startup']) {
+      expect(hrefOf(`<a href="${href}">x</a>`), href).toBeNull();
+    }
+  });
+
+  it('is part of the frozen config', () => {
+    expect(SANITIZE_CONFIG.ALLOWED_URI_REGEXP).toBeInstanceOf(RegExp);
   });
 });

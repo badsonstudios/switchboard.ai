@@ -54,6 +54,7 @@ import type {
 } from '../shared/transcripts';
 import type { PermissionRequestDto, StandingGrants } from '../shared/ipc/permissions';
 import type { DirListResult, FileReadResult, FileWatchNotice } from '../shared/ipc/fs';
+import type { AppLinkChoice, OpenAppLinkResult } from '../shared/app-links';
 import type {
   McpAddRequest,
   McpHealthWire,
@@ -1577,6 +1578,20 @@ const api = {
      * or `file:` href does nothing at all.
      */
     openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke('fs:openExternal', url),
+    /**
+     * A link to ANOTHER APP in a reply (#1658): `vscode://…`, `obsidian://…`.
+     * Without a choice, main opens it only if the user already said "Always"
+     * for its kind and otherwise answers `'ask'`; `'once'` and `'always'` are
+     * the prompt's two Open buttons. Hard-denied schemes are refused on every
+     * path, whatever is stored.
+     */
+    openAppLink: (url: string, choice?: AppLinkChoice): Promise<OpenAppLinkResult> =>
+      ipcRenderer.invoke('links:openApp', url, choice),
+    /** The kinds of app link the user said "Always" to (Settings ▸ General). */
+    appLinkKinds: (): Promise<string[]> => ipcRenderer.invoke('links:appKinds'),
+    /** Take one back: the next link of that kind asks again. Answers the new list. */
+    forgetAppLinkKind: (scheme: string): Promise<string[]> =>
+      ipcRenderer.invoke('links:forgetAppKind', scheme),
     /**
      * §5.30's escape hatch: hand the file to whatever the OS has registered for
      * it. Scope-checked in main against the same roots as `read`, so this can

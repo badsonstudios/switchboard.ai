@@ -472,14 +472,31 @@ they are larger. Hover the box for the reason in full.
 opens inside switchboard.ai — the app doesn't turn into a web page, and you
 don't lose the session you were reading. It works in a popped-out card too.
 
-Only ordinary web links work: `http`, `https` and `mailto` addresses. Anything
-else in a link — a scheme that would run a program, open a file on your disk, or
-launch another app — does **nothing at all** when clicked, and isn't painted as
-a link in the first place: it reads as the plain words it always was. That's
-deliberate:
-the text of an answer is written by whatever the session was reading, so a link
-in it is not automatically something worth trusting, and "nothing happened" is
-the right answer for anything that isn't plainly a web page.
+Ordinary web links (`http`, `https` and `mailto` addresses) open straight away.
+A link that runs a program, opens a file on your disk, or uses one of Windows'
+risky built-in link types (such as `ms-msdt:` or `search-ms:`) does **nothing
+at all** when clicked, and isn't painted as a link in the first place: it reads
+as the plain words it always was. That's deliberate: the text of an answer is
+written by whatever the session was reading, so a link in it is not
+automatically something worth trusting.
+
+**A link to another app asks first.** Agents often write links that open
+another program, like `vscode://file/…` (open a file in VS Code),
+`obsidian://open?…`, `jetbrains://…` or `slack://…`. The first time you click
+one, switchboard.ai asks **"Open this link in another app?"** and shows you the
+whole link, exactly as it will be opened (you can select it and copy it, and a
+very long one scrolls inside its box). You then choose:
+
+- **Open** opens it this once. The next link of that kind asks again.
+- **Always open vscode links** (with that link's kind in the name) opens it and
+  stops asking for that kind of link from now on.
+- **Cancel** (or `Esc`, or clicking outside the box) does nothing.
+
+Nothing opens without asking the first time. The kinds you chose **Always** for
+are listed in **Settings ▸ General ▸ Links to other apps**, where you can remove
+one to be asked again. This works in a popped-out card too, and for a link in a
+plan you are asked to approve. The document viewer does not do this: a link to
+another app inside a file you open there stays plain text.
 
 **A web address written in code type is a link too.** When the AI tells you
 where something is running, like `` `http://localhost:3000` ``, the address
