@@ -22,10 +22,13 @@ class FakePtys implements PtyLike {
   spawned: Array<{ id: string; command: string; args: string[] }> = [];
   exitHandlers = new Map<string, (code: number) => void>();
   removed: string[] = [];
+  /** what every spawned process "wrote to stderr" (issue 1651) */
+  stderr = '';
   spawn(opts: { id: string; command: string; args: string[] }) {
     this.spawned.push(opts);
     return {
       pid: 1000 + this.spawned.length,
+      lastStderr: () => this.stderr,
       onExit: (l: (code: number) => void) => {
         this.exitHandlers.set(opts.id, l);
         return () => {};
@@ -259,6 +262,54 @@ describe('SessionManager (done-when: observable transitions through the cycle)',
     const b = mgr.create(identity);
     ptys.exitHandlers.get(b.id)!(1); // spontaneous nonzero exit = a crash
     expect(exits.at(-1)).toEqual({ crashed: true, code: 1 });
+  });
+
+  it("issue 1651: records the person's own options, hands them to the adapter, and a crash names them", () => {
+    const seen: Array<readonly string[] | undefined> = [];
+    const reg = new ContributionRegistry<MainContributions>();
+    reg.register('provider-adapter', {
+      manifest: { id: 'fake', displayName: 'Fake', version: '0', capabilities: ['sessions.spawn'] },
+      buildSpawn: (o) => {
+        seen.push(o.extraArgs);
+        return { command: 'fake-cli', args: [], env: {} };
+      },
+    });
+    const m = new SessionManager(reg, ptys, createLogger(new LogSink({ dir }), 'sessions'), dir);
+    const exits: unknown[] = [];
+    m.onSessionExit((e) => exits.push(e));
+
+    // none: the adapter sees no field at all, and the record carries none
+    const plain = m.create(identity);
+    expect(seen.at(-1)).toBeUndefined();
+    expect(plain.extraArgs).toBeUndefined();
+    ptys.exitHandlers.get(plain.id)!(1);
+    expect(exits.at(-1)).toEqual({ sessionId: plain.id, code: 1, crashed: true });
+
+    // some: on the record (what the card shows) and handed to the adapter
+    const a = m.create(identity, { extraArgs: ['--model opus', '--zz-nope'] });
+    expect(seen.at(-1)).toEqual(['--model opus', '--zz-nope']);
+    expect(m.get(a.id)?.extraArgs).toEqual(['--model opus', '--zz-nope']);
+    // the CLI refused one: the exit lists them and names that one
+    ptys.stderr = "error: unknown option '--zz-nope'\n";
+    ptys.exitHandlers.get(a.id)!(1);
+    expect(exits.at(-1)).toEqual({
+      sessionId: a.id,
+      code: 1,
+      crashed: true,
+      extraArgs: ['--model opus', '--zz-nope'],
+      refusedExtraArg: '--zz-nope',
+    });
+
+    // a crash the CLI did not blame on any of them: listed, none named
+    ptys.stderr = 'something else broke';
+    const b2 = m.create(identity, { extraArgs: ['--brief'] });
+    ptys.exitHandlers.get(b2.id)!(3);
+    expect(exits.at(-1)).toEqual({ sessionId: b2.id, code: 3, crashed: true, extraArgs: ['--brief'] });
+
+    // an ending nobody would call a crash says nothing about them
+    const c = m.create(identity, { extraArgs: ['--brief'] });
+    m.kill(c.id);
+    expect(exits.at(-1)).toEqual({ sessionId: c.id, code: 0, crashed: false });
   });
 
   it('remove drops the record so it leaves the list (card closed)', () => {

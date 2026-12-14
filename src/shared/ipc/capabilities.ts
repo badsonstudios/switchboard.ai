@@ -733,6 +733,12 @@ export const CHANNEL_CAPABILITIES = {
   // computer as it starts. If `settings.write` is ever granted more narrowly
   // or to anything but the first-party window, this one does not go with it.
   'settings:setRemoteControlAuto': 'settings.write',
+  // Extra command-line options for Claude sessions (issue 1651). The write
+  // puts typed text on a future session's command line, so main checks it
+  // against the deny-list here and again before the argv; it can never name
+  // an option Switchboard relies on, nor a character cmd.exe acts on.
+  'settings:getClaudeExtraArgs': 'settings.read',
+  'settings:setClaudeExtraArgs': 'settings.write',
   // How much task label is shown (#877) — a rendering preference; nothing on
   // this channel can start, reach or read a session.
   'settings:getTaskLabelSize': 'settings.read',

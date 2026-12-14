@@ -158,6 +158,51 @@ describe('claudeAdapter.buildSpawn', () => {
     });
     expect(recipe.args).not.toContain('--settings');
   });
+
+  describe('the person’s own options (issue 1651)', () => {
+    const build = (extraArgs?: readonly string[]) =>
+      claudeAdapter.buildSpawn({
+        cwd: tmp,
+        sessionId: 's',
+        stateDir: path.join(tmp, 'st'),
+        resumeSessionId: 'native-1',
+        ...(extraArgs ? { extraArgs } : {}),
+      }).args;
+
+    it('appends them after every option of its own, one argv element per line', () => {
+      withCliOnPath();
+      const plain = build();
+      const args = build(['--model opus', '--append-system-prompt Be brief and kind.', '--brief']);
+      // ours first and unchanged, theirs last: the CLI keeps the last value of
+      // an option, so nothing of ours can be overridden by order either
+      expect(args.slice(0, plain.length)).toEqual(plain);
+      expect(args.slice(plain.length)).toEqual([
+        '--model=opus',
+        '--append-system-prompt=Be brief and kind.',
+        '--brief',
+      ]);
+    });
+
+    it('checks them again: a refused line never reaches the argv, whoever sent it', () => {
+      withCliOnPath();
+      const plain = build();
+      const args = build([
+        '--permission-mode bypassPermissions',
+        '--settings=C:/elsewhere.json',
+        '--resume other',
+        'purge',
+        '--chrome',
+      ]);
+      expect(args.slice(plain.length)).toEqual(['--chrome']);
+      expect(args.filter((a) => a.startsWith('--permission-mode'))).toEqual(['--permission-mode']);
+      expect(args.filter((a) => a === 'purge')).toEqual([]);
+    });
+
+    it('leaves the argv byte-identical when there are none', () => {
+      withCliOnPath();
+      expect(build([])).toEqual(build());
+    });
+  });
 });
 
 // P2-E7-06: the `titles` capability. Claude's is the ONLY place in the tree

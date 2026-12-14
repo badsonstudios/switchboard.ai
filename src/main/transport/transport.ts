@@ -90,6 +90,13 @@ export interface TransportSession {
    * raise asynchronously (the S-01 lesson).
    */
   send?(msg: unknown): void;
+  /**
+   * The last few KB the process wrote to stderr (issue 1651): read at exit,
+   * so a session that would not start can say which of the person's own
+   * options the CLI refused. Optional: a transport that keeps none says
+   * nothing, and the card shows its plain exit line.
+   */
+  lastStderr?(): string;
 }
 
 /**

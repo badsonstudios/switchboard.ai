@@ -40,6 +40,7 @@ import { AUTONOMY_PERMISSION_MODE } from './claude-modes';
 import { claudeControls } from './claude-controls';
 import { claudeSurfaces } from './claude-surfaces';
 import { claudeDetect } from './claude-detect';
+import { checkExtraArgs } from '../../shared/claude-extra-args';
 
 // S-01's absolute-path lookup. Its own module since #1288 (see there); re-exported
 // so every importer of the adapter module keeps working.
@@ -569,6 +570,14 @@ export const claudeAdapter: ProviderAdapter = {
     // §5.9 autonomy profiles -> CLI permission modes. EVERY profile names its
     // mode explicitly, including `ask`; see the note on AUTONOMY_PERMISSION_MODE.
     args.push('--permission-mode', AUTONOMY_PERMISSION_MODE[options.autonomy ?? 'ask']);
+    // THE PERSON'S OWN OPTIONS (issue 1651), LAST, the way the Agent SDK's own
+    // argument builder appends its `extraArgs`. Checked AGAIN here, whoever
+    // checked them before: this is the last door before the argv, and a value
+    // that came from a hand-edited workspace file meets the same deny-list as
+    // one typed into the form. A refused line is dropped, not the session (P6);
+    // `sessions:create` already logged it and recorded only the usable ones.
+    // Each is one argv element, never a shell string.
+    args.push(...checkExtraArgs(options.extraArgs ?? []).argv);
     return {
       command: cli,
       args,

@@ -29,6 +29,7 @@ import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChan
 import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
 import type { KeepAwakeState } from '../shared/keep-awake';
+import type { ClaudeExtraArgsSave } from '../shared/claude-extra-args';
 import type { SlashCommand, SlashHint } from '../shared/slash-commands';
 import type { MentionPrompt } from '../shared/mention-prompt';
 import type { ContextOffer } from '../shared/context-drop';
@@ -74,6 +75,7 @@ import type {
   AutonomyMode,
   DispatchFacts,
   SessionCardWire,
+  SessionExitWire,
   SwitchConversationResult,
   SessionNotStarted,
   SessionRecordWire,
@@ -451,6 +453,11 @@ const api = {
       dispatchedAs?: DispatchFacts;
       /** a start main is holding for this card (#1800): opaque, single use */
       startId?: string;
+      /**
+       * This new card's own command-line options for Claude, one per line
+       * (issue 1651). Main checks them and keeps them on the card.
+       */
+      claudeExtraArgs?: string[];
       /**
        * Open this card as a FORK of another session's conversation (§5.5
        * Level 3, P2-E11-12) — it starts carrying that conversation's whole
@@ -1096,8 +1103,8 @@ const api = {
       ipcRenderer.on('sessions:noteChanged', h);
       return () => ipcRenderer.removeListener('sessions:noteChanged', h);
     },
-    onExited: (cb: (e: { sessionId: string; code: number; crashed: boolean }) => void): (() => void) => {
-      const h = (_e: unknown, x: { sessionId: string; code: number; crashed: boolean }) => cb(x);
+    onExited: (cb: (e: SessionExitWire) => void): (() => void) => {
+      const h = (_e: unknown, x: SessionExitWire) => cb(x);
       ipcRenderer.on('sessions:exited', h);
       return () => ipcRenderer.removeListener('sessions:exited', h);
     },
@@ -1460,6 +1467,11 @@ const api = {
     getRemoteControlAuto: (): Promise<boolean> => ipcRenderer.invoke('settings:getRemoteControlAuto'),
     setRemoteControlAuto: (on: boolean): Promise<boolean> =>
       ipcRenderer.invoke('settings:setRemoteControlAuto', on),
+    /** Extra command-line options for Claude sessions, one per line (issue 1651). */
+    getClaudeExtraArgs: (): Promise<string[]> => ipcRenderer.invoke('settings:getClaudeExtraArgs'),
+    /** Saved only when every line passes; otherwise the refused lines and why. */
+    setClaudeExtraArgs: (lines: string[]): Promise<ClaudeExtraArgsSave> =>
+      ipcRenderer.invoke('settings:setClaudeExtraArgs', lines),
     setAiLabels: (on: boolean): Promise<boolean> =>
       ipcRenderer.invoke('settings:setAiLabels', on),
     /**

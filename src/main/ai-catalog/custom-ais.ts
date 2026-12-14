@@ -16,17 +16,14 @@
 // than mangled at spawn time.
 import type { CustomAi, CustomAiDraft } from '../../shared/ais';
 import { clipCodeUnits } from '../../shared/clip-text';
+// shared with the extra Claude options (issue 1651), which take typed argv too
+import { CMD_META, CONTROL_CHAR as CONTROL } from '../../shared/command-line-chars';
 
 export const CUSTOM_PREFIX = 'custom:';
 const MAX_NAME = 60;
 const MAX_ARGS = 32;
 const MAX_ARG_LEN = 1000;
 
-const CONTROL = new RegExp(`[${String.fromCharCode(0)}-${String.fromCharCode(31)}${String.fromCharCode(127)}]`);
-/** cmd.exe's metacharacters (`win-cmd.ts` `escapeForCmd`), refused everywhere.
- *  Parentheses too, in the command: `cmd /c` drops the quotes round a path
- *  that holds one (`C:/Program Files (x86)/…`) and the launch breaks. */
-const CMD_META = /[()%!^"<>&|]/;
 const WHITESPACE = /[ \t]/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

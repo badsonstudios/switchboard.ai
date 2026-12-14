@@ -1670,6 +1670,8 @@ export function App(): React.JSX.Element {
             transport: c.transport,
             switchBack: c.switchBack,
             ...(c.conversation ? { conversation: c.conversation } : {}),
+            // issue 1651: the options the live session was started with
+            ...(c.extraArgs?.length ? { extraArgs: c.extraArgs } : {}),
           }))
         )
     )

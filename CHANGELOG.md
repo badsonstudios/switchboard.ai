@@ -162,6 +162,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   plain Markdown text. Turn it off in Settings ▸ Sessions ▸ Lists and bold in
   the prompt box. (Issue 1669)
 
+- **Your own command-line options for Claude sessions.** Settings ▸ AIs has a
+  new box, **Extra command-line options for Claude**: one option per line
+  (`--add-dir C:/notes`, `--append-system-prompt Keep answers short.`), added
+  every time a Claude Code session starts. A value with spaces needs no quotes.
+  Options Switchboard sets itself (how it talks to Claude Code, which
+  conversation, permissions, its MCP and settings wiring) are refused with the
+  reason, and so are the characters Windows would act on. The new-session box
+  can give one session its own options instead; the session keeps them when it
+  restarts. Hover a session's AI icon to see what it was started with. If
+  Claude Code refuses an option, the ended card names it, and a session's own
+  bad option is taken out so **Restart** works. Empty by default (issue 1651).
+
 ### Changed
 
 - **Code Reviewer follows your project's REVIEW.md.** If the repository has a

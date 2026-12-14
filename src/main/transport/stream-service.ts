@@ -307,6 +307,11 @@ export class StreamSession {
     return this.stderrTail;
   }
 
+  /** `TransportSession.lastStderr` (issue 1651): the same tail, for the manager. */
+  lastStderr(): string {
+    return this.stderrTail;
+  }
+
   /**
    * Subscribe to parsed messages. Refused after `detach` (#700): this session
    * has stopped reading, so accepting the listener and returning a working
