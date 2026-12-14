@@ -325,6 +325,14 @@ export function FindBar(props: {
   // providers are grouped would hand one of them another's tokens, so the
   // results go when the set does.
   const groupKey = groupProviders.map(({ p }) => p.manifest.id).join('|');
+  // A surface whose content changed under the open bar says so here, and the
+  // search runs again (issue 1656: the agent edited a file in the all-changes
+  // stack). Only those that define it: the rest never re-search on their own.
+  const resultsKey = groupProviders
+    .map(({ p, groupCtx }) =>
+      p.resultsKey ? safely(p.manifest.id, 'resultsKey()', () => p.resultsKey?.(groupCtx) ?? '', '') : ''
+    )
+    .join('|');
   React.useEffect(() => {
     // and UNDO what the previous set painted before forgetting it: switching to
     // Changes (or onto a panel with no provider) empties the set, and the
@@ -456,7 +464,7 @@ export function FindBar(props: {
       clearTimeout(id);
       setBusy(false);
     };
-  }, [groupKey, term, caseSensitive, wholeWord, revealStep, focusedPanelId, clearAll]);
+  }, [groupKey, resultsKey, term, caseSensitive, wholeWord, revealStep, focusedPanelId, clearAll]);
 
   /**
    * Move to a hit — and make sure SOMETHING happens.
@@ -531,17 +539,22 @@ export function FindBar(props: {
     if (allFailed) return '';
     if (!view.any) return t('find.noResults');
     if (!at) return '';
-    if (at.total > at.shown) {
-      return t(at.totalIsFloor ? 'find.countTruncatedAtLeast' : 'find.countTruncated', {
-        index: at.position,
-        shown: at.shown,
-        total: at.total,
-      });
-    }
-    return t(at.totalIsFloor ? 'find.countAtLeast' : 'find.count', {
-      index: at.position,
-      total: at.total,
-    });
+    const count =
+      at.total > at.shown
+        ? t(at.totalIsFloor ? 'find.countTruncatedAtLeast' : 'find.countTruncated', {
+            index: at.position,
+            shown: at.shown,
+            total: at.total,
+          })
+        : t(at.totalIsFloor ? 'find.countAtLeast' : 'find.count', {
+            index: at.position,
+            total: at.total,
+          });
+    // The group's own second half, when it has one (issue 1656): the
+    // all-changes panel's "3 of 17, in 5 files". Inside the same status
+    // region, so a screen reader hears where the matches are with the count.
+    const detail = view.groups[at.groupIndex]?.detail;
+    return detail ? t('find.countWithDetail', { count, detail: t(detail.key, detail.params) }) : count;
   })();
 
   // Drawn once there are two of them, and then ALWAYS — including the zeros.

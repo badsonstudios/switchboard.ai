@@ -205,7 +205,7 @@ import { setAllChangesOpener } from './lib/allchanges-open';
 import { setFileHistoryOpener } from './lib/file-history';
 import { openFileStartFolder, rememberOpenedFile } from './lib/open-file-start';
 import { isDocumentPanelId } from './lib/document-panels';
-import { isDiffPanelId } from './lib/diff-panels';
+import { isGitPanelId } from './lib/diff-panels';
 import {
   pathKey,
   prefillPullRequest,
@@ -2477,9 +2477,11 @@ export function App(): React.JSX.Element {
             // already keeps a popped-out session's window in front, #1214.)
             //
             // A `gitdiff-` DIFF PANEL is the same case (#1054): its id is a
-            // panel id too, and Monaco's find opens in the window the panel is in.
+            // panel id too, and Monaco's find opens in the window the panel is
+            // in. So is the `allchanges-` stack (issue 1656), whose bar renders
+            // inside the panel wherever dockview put it.
             if (
-              (isDocumentPanelId(targetId) || isDiffPanelId(targetId)) &&
+              (isDocumentPanelId(targetId) || isGitPanelId(targetId)) &&
               grid.current?.isPanelPoppedOut(targetId)
             ) {
               raisedOtherWindowRef.current = true;

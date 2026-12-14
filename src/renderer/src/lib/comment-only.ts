@@ -158,6 +158,8 @@ export interface CommentFold {
   /** the real lines it hides on the modified side (end exclusive; empty for a deletion) */
   readonly modifiedStart: number;
   readonly modifiedEnd: number;
+  /** the real ORIGINAL line it starts at (issue 1656: a find match on a removed line inside it) */
+  readonly originalStart: number;
   /** the same lines' place in the DRAWN original (same length as the modified range) */
   readonly displayStart: number;
   readonly displayEnd: number;
@@ -219,6 +221,7 @@ export function planCommentFolds(
       key: k,
       modifiedStart: h.modifiedStart,
       modifiedEnd: h.modifiedEnd,
+      originalStart: h.originalStart,
       displayStart,
       displayEnd: out.length + 1,
       removed: h.originalEnd - h.originalStart,

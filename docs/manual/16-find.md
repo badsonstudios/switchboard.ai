@@ -112,6 +112,43 @@ window, over the diff you are reading.
 If the diff is still loading, a small bar says so instead of opening a find box
 over nothing. Press `Ctrl+F` again once the diff is on screen.
 
+## Everything in one scroll
+
+The panel that stacks [every changed file in one scroll](08-changes-and-git.md#everything-in-one-scroll--)
+gets `Ctrl+F` of its own, and it works differently from a single diff panel:
+instead of handing you to one file's find box, **one bar searches every file in
+the panel**.
+
+1. Click the panel's title (or anywhere in it), then press **`Ctrl+F`**.
+2. Type what you're looking for. The count says where you are and how many
+   files the matches are spread over — **`3 of 17, in 5 files`**.
+3. **`Enter`** and **`Shift+Enter`** step through the matches in reading order,
+   top file to bottom, crossing from one file into the next.
+4. **`Esc`** closes the bar and clears the highlights.
+
+What it searches, and what happens when you land on a match:
+
+- **Every file, folded ones included.** A lockfile or a huge file the panel
+  folded to stay quick is still searched. When a match lands in one, **that
+  file opens** and its heading scrolls into view. It stays open afterwards.
+- **Added, removed and unchanged lines.** A removed line is found on the left
+  (old) side; an unchanged line is counted once, not once per side. In the
+  **Inline** layout a match on a removed line takes you to where the line was
+  removed, but the word itself isn't highlighted there — switch to **Split**
+  to see it marked.
+- **If the agent changes a file while the bar is open**, the search runs again
+  by itself, so the count and the highlights match what's on screen.
+- **The match is highlighted in the file**, with the other matches in that file
+  highlighted more quietly. Press **`▸`** for the list: each row names the file,
+  whether the line was added, removed or unchanged, and its line number.
+- **`Ctrl+F` inside one of the files** opens this same bar, not a second find box
+  for just that file.
+- **Files that can't be read aren't silently skipped.** A file too large to
+  show, a binary file or one that can't be opened is left out of the search, and
+  the bar says how many were.
+
+It works in a popped-out panel too: the bar opens in that window.
+
 ## Documents
 
 A [document tab](15-document-viewer.md) gets the same `Ctrl+F` — press it with
@@ -157,8 +194,8 @@ tab, press `Ctrl+F`, and the bar opens over that session in its own window.
 
 ## If something goes wrong
 
-- **`Ctrl+F` does nothing** — check that a session card, a document or a diff
-  panel actually has focus (click it). `Ctrl+Shift+P` → **Find in session** always works.
+- **`Ctrl+F` does nothing** — check that a session card, a document, a diff
+  panel or the everything-in-one-scroll panel actually has focus (click it). `Ctrl+Shift+P` → **Find in session** always works.
 - **"Nothing to search yet"** — the session hasn't written anything down. That
   happens before the first prompt; ask it something and try again.
 - **"This match is earlier than the conversation on screen"** — that one match

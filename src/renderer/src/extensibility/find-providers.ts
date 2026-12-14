@@ -45,10 +45,12 @@ import type {
 } from './contributions';
 import { manifestFor } from './contributions';
 import type {
+  AllChangesFindSurface,
   DocumentFindSurface,
   FeedFindSurface,
   MonacoFindSurface,
 } from '../lib/find-surfaces';
+import type { AllChangesHit, AllChangesSearch } from '../lib/allchanges-find';
 import { snippetAround } from '../lib/find-snippet';
 import type { RendererRegistry } from './registry-instance';
 import { safely } from './boundary';
@@ -285,6 +287,101 @@ export const gitDiffFindProvider: FindProviderContribution = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// All changes — every file in the stack, through OUR bar (issue 1656)
+// ---------------------------------------------------------------------------
+
+function allChangesSurface(ctx: FindContext): AllChangesFindSurface | null {
+  return ctx.surface?.kind === 'allchanges' ? (ctx.surface as AllChangesFindSurface) : null;
+}
+
+/** One line of a diff as the results list shows it: tabs as spaces, so offsets hold. */
+const TAB = String.fromCharCode(9);
+
+/** A search's answer, in the bar's vocabulary. Exported for its own tests. */
+export function hitsFromAllChanges(res: AllChangesSearch): FindResults {
+  const hits: FindHit[] = res.hits.map((h, i) => {
+    const { snippet, matchStart } = snippetAround(h.text.split(TAB).join(' '), h.column - 1, h.length);
+    return {
+      // POSITIONAL, like the document's: `reveal` routes through `ref`
+      id: `a${i}`,
+      snippet,
+      matchStart,
+      matchLength: h.length,
+      // every file in the stack can be opened and scrolled to, folded or not
+      jumpable: true,
+      earlierThanLoaded: false,
+      metaKey: 'find.allChangesHitMeta',
+      metaParams: { path: h.path, kind: h.kind, line: h.line },
+      ref: h,
+    };
+  });
+  // the loudest true thing wins the one line, as in `hitsFromTranscript`
+  const notice: FindResults['notice'] = res.truncated
+    ? { key: 'find.notice.truncated', params: { shown: hits.length }, tone: 'info' }
+    : res.unreadable > 0
+      ? { key: 'find.notice.allChangesUnreadable', params: { count: res.unreadable }, tone: 'info' }
+      : undefined;
+  return {
+    hits,
+    total: res.total,
+    truncated: res.truncated,
+    notice,
+    // "3 of 17, in 5 files" — only once something matched; "no results" needs no tail
+    detail: res.total > 0 ? { key: 'find.inFiles', params: { count: res.files } } : undefined,
+  };
+}
+
+/**
+ * The all-changes panel (`allchanges-`), searched as ONE surface.
+ *
+ * `bar`, not `delegated`, and that is the item: the panel is N Monaco editors
+ * plus folded files that have no editor, so handing Ctrl+F to Monaco would
+ * search one file. Our bar owns the term and the count across all of them;
+ * each editor is only handed the marks for its own file.
+ *
+ * Reached the way `find-gitdiff` is: the panel's id plays the card role, and
+ * `GridController.activeDiffPanelId()` answers for both git panel families.
+ */
+export const allChangesFindProvider: FindProviderContribution = {
+  manifest: manifest('find-allchanges', 'All changes find'),
+  panelId: 'allchanges',
+  labelKey: 'allChanges.title',
+  order: 35,
+  mode: 'bar',
+  unavailableKey: (ctx) => {
+    const surface = allChangesSurface(ctx);
+    if (!surface) return 'find.unavailable.noAllChanges';
+    return surface.ready() ? null : 'find.unavailable.allChangesNotReady';
+  },
+  async search(ctx: FindContext, query: FindQuery): Promise<FindResults> {
+    const surface = allChangesSurface(ctx);
+    const res = surface ? await surface.search(query) : null;
+    // null is "could not look", never "no matches": the em dash, not a zero
+    if (!res) {
+      return {
+        hits: [],
+        total: 0,
+        truncated: false,
+        totalUnknown: true,
+        notice: { key: 'find.notice.allChangesFailed', tone: 'error' },
+      };
+    }
+    return hitsFromAllChanges(res);
+  },
+  reveal(ctx: FindContext, hit: FindHit): boolean {
+    const ref = hit.ref as AllChangesHit | undefined;
+    if (!ref || typeof ref.fileKey !== 'string') return false;
+    return allChangesSurface(ctx)?.reveal(ref) ?? false;
+  },
+  clear(ctx: FindContext): void {
+    allChangesSurface(ctx)?.clear();
+  },
+  // The agent changed a file under the open bar: the lines the hits name have
+  // moved, so the bar searches again rather than marking the wrong text.
+  resultsKey: (ctx) => String(allChangesSurface(ctx)?.generation() ?? 0),
+};
+
 // ── THE TERMINAL PROVIDER IS GONE (#952) ────────────────────────────────────
 //
 // `terminalFindProvider` searched xterm's scrollback (P2-E17-03) and, after
@@ -416,13 +513,15 @@ export const documentFindProvider: FindProviderContribution = {
   },
 };
 
-// Four registrants since #1054 gave the `gitdiff-` panel its own. (Three after
-// #952: `terminalFindProvider` was unregistered by #873 and deleted there — see
-// the note where it used to be.)
+// Five registrants since issue 1656 gave the all-changes panel its own, and
+// four since #1054 gave the `gitdiff-` panel one. (Three after #952:
+// `terminalFindProvider` was unregistered by #873 and deleted there — see the
+// note where it used to be.)
 export const findProviders: FindProviderContribution[] = [
   sessionFindProvider,
   changesFindProvider,
   gitDiffFindProvider,
+  allChangesFindProvider,
   documentFindProvider,
 ];
 

@@ -77,8 +77,11 @@ function escapeRegExp(s: string): string {
  * the flag, and `\b--force\b` matches nothing at all. Asserting "no letter,
  * digit or underscore on either side" is what a user means by whole word, and
  * it degrades to the same answer as `\b` for an ordinary word.
+ *
+ * Exported since issue 1656: the all-changes panel's find matches lines of
+ * text rather than DOM, and "whole word" must mean the same thing in both.
  */
-function matcher(term: string, opts?: DocumentSearchOptions): RegExp | null {
+export function matcher(term: string, opts?: DocumentSearchOptions): RegExp | null {
   if (term.trim().length === 0) return null;
   const body = escapeRegExp(term);
   const source = opts?.wholeWord ? `(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])` : body;

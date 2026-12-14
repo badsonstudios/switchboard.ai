@@ -70,7 +70,8 @@ export interface CommandContext {
    */
   activeDocumentId?: string | null;
   /**
-   * Panel id of the focused `gitdiff-` DIFF panel, if any (#1054).
+   * Panel id of the focused `gitdiff-` DIFF panel, if any (#1054) — or of the
+   * `allchanges-` stack since issue 1656, which `find.open` reaches the same way.
    *
    * A third answer, and deliberately not folded into either of the two above:
    * a diff panel is neither a card nor a document, and a field whose name says
