@@ -40,6 +40,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'components/SessionGrid.tsx': [1, 'a card-header button while it is disabled'],
   'components/SessionsRail.tsx': [1, 'a menu item that cannot be used right now'],
   'components/settings/controls.tsx': [1, 'a settings button while it is disabled'],
+  'components/settings/ConversationTextSizeSection.tsx': [1, 'a Bigger / Smaller / Normal size button at a bound, while it is disabled'],
 };
 
 function sources(dir: string, out: string[] = []): string[] {

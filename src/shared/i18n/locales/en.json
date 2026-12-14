@@ -2130,7 +2130,10 @@
       "noFindTarget": "Nothing that can be searched is focused — click a session, a document or a single diff",
       "emptyQueue": "Nothing is waiting on you",
       "noActiveGroup": "The focused session is not in a group",
-      "noHandoff": "Needs a running session focused, and another session to hand its context to"
+      "noHandoff": "Needs a running session focused, and another session to hand its context to",
+      "conversationTextBiggest": "Conversation text is already as big as it goes",
+      "conversationTextSmallest": "Conversation text is already as small as it goes",
+      "conversationTextDefault": "Conversation text is already at its normal size"
     },
     "checkForUpdates": "Check for updates…",
     "focusPolicy": {
@@ -2147,6 +2150,9 @@
       "default": "This session when it needs you: follow the default"
     },
     "taskLabelSize": "Task label size… — how many lines a session's label may use",
+    "conversationTextBigger": "Conversation text: bigger",
+    "conversationTextSmaller": "Conversation text: smaller",
+    "conversationTextReset": "Conversation text: normal size",
     "newSessionMode": "New sessions start in… — the mode (ask, plan or auto-edit) a new session begins at"
   },
   "palette": {
@@ -2593,6 +2599,16 @@
     "mediumNote": "Up to two lines. A compromise when you are running a lot of sessions.",
     "compact": "Compact",
     "compactNote": "One line, trimmed with an ellipsis — exactly how labels looked before this setting existed."
+  },
+  "conversationTextSize": {
+    "title": "Conversation text size",
+    "blurb": "How big the conversation and the prompt box are drawn, without changing the rest of the window. Window zoom still makes everything bigger or smaller on top of this.",
+    "smaller": "Smaller",
+    "bigger": "Bigger",
+    "reset": "Normal size",
+    "current": "Conversation text size {size}%",
+    "percent": "{size}%",
+    "shortcut": "{label} ({keys})"
   },
   "editor": {
     "openFolder": "Open folder in editor",

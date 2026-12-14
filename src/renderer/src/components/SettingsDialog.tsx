@@ -54,6 +54,7 @@ import { GroupStyleSection } from './settings/GroupStyleSection';
 import { ProjectGroupStyleSection } from './settings/ProjectGroupStyleSection';
 import { NoteColoursSection } from './settings/NoteColoursSection';
 import { TaskLabelSizeSection } from './settings/TaskLabelSizeSection';
+import { ConversationTextSizeSection } from './settings/ConversationTextSizeSection';
 import { SessionsPlacementSection } from './settings/SessionsPlacementSection';
 import type { SessionsPlacement } from '../lib/sessions-placement';
 import { WorkingLookSection } from './settings/WorkingLookSection';
@@ -498,6 +499,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
               size={props.taskLabelSize}
               onSet={props.onSetTaskLabelSize}
             />
+            <ConversationTextSizeSection />
             <NotePlacementSection />
             <NoteColoursSection />
           </div>

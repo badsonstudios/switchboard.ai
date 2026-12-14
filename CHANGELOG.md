@@ -142,6 +142,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **A conversation text size, apart from the window zoom.** Make the
+  conversation and the prompt box bigger or smaller without the Sessions list,
+  the tabs and the panels growing too: **Settings ▸ Appearance ▸ Conversation
+  text size** has **Smaller**, **Bigger** and **Normal size**, and the same three
+  are shortcuts, `Ctrl+Alt+=`, `Ctrl+Alt+-` and `Ctrl+Alt+0` (window zoom's keys
+  with `Alt` added), and commands in the palette. It steps from 80% to 200%, is
+  remembered across restarts, and applies to popped-out windows straight away.
+  Window zoom still works on top of it. The normal size, 100%, is exactly how
+  the conversation looked before.
 - **A commit's files can be grouped by folder in the History tab.** Open a
   commit and its file list now has the same two small buttons as the Changes
   tab: **☰** for a flat list and **⊟** for the files grouped by folder, so a

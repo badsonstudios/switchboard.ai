@@ -122,6 +122,9 @@ back to the first.
 | `Ctrl+=` | Make everything bigger. `Ctrl+Shift+=` (that is, `Ctrl` and `+`) and the keypad's `+` do the same |
 | `Ctrl+-` | Make everything smaller |
 | `Ctrl+0` | Back to the normal size |
+| `Ctrl+Alt+=` | Make only the conversation and the prompt box bigger |
+| `Ctrl+Alt+-` | Make only the conversation and the prompt box smaller |
+| `Ctrl+Alt+0` | Conversation and prompt box back to their normal size |
 
 **Zoom** scales the whole window — every panel, every menu, all the text —
 and it works wherever the keyboard happens to be, including while you're
@@ -130,6 +133,18 @@ typing a prompt or reading a file. The three commands are also in the
 switchboard, and pop-out windows use the same size as the main one. It stops
 at roughly half size and double size, so you can't zoom the app out of reach;
 `Ctrl+0` always brings it back.
+
+**Conversation text size** is the same idea for the conversation alone: add
+`Alt` and only the conversation and the prompt box change size, while the
+Sessions list, the tabs and the panels stay as they are. It steps from 80% to
+200%, is remembered, applies to pop-out windows too, and is in
+[Settings ▸ Appearance](10-settings.md#conversation-text-size) as three buttons.
+The two add up — window zoom multiplies whatever conversation size you chose.
+Unlike window zoom, these three do **not** work while you're typing in the
+prompt box or a terminal (on many keyboards `Ctrl+Alt` is the `AltGr` key, and
+`AltGr`+`0` types a character there). Click the conversation first. In the
+palette they are **Conversation text: bigger**, **…: smaller** and **…: normal
+size**.
 
 `Ctrl+W` asks before it closes, because closing a session ends it and removes
 its card — the same confirmation you get from the tab's **✕**.
@@ -297,10 +312,11 @@ that window:
 | `Ctrl+Alt+P` | Pins or unpins that session |
 | `Ctrl+F` | Opens find over that session, in its own window |
 | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Moves that session up or down the Sessions list |
+| `Ctrl+Alt+=` / `Ctrl+Alt+-` / `Ctrl+Alt+0` | Changes the conversation text size — for every window, this one included |
 | `Ctrl+W` | Closes that session. It asks first, as always, and asks in that window |
 | `Ctrl+Shift+O` | Brings that session back into the main window |
 
-The first three leave you in the pop-out. Every other shortcut is handed back
+The first four leave you in the pop-out. Every other shortcut is handed back
 to the main window and acts there. What happens next is **said in the window
 you end up in**. If the shortcut did something, the main window comes forward
 and says it. If it could not be used, you stay in the pop-out and the reason is
