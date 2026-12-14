@@ -795,9 +795,9 @@ describe('the grep: the control path speaks no provider wire (#1287)', () => {
     expect(stripComments(read('src/main/sessions/session-manager.ts'))).not.toMatch(/\bonStreamMessage\b/);
   });
 
-  it('the router and the command, model and mode stores hear NEUTRAL events', () => {
+  it('the router and the command, model, mode and api-key stores hear NEUTRAL events', () => {
     const code = stripComments(read('src/main/index.ts'));
-    for (const store of ['streamPermissions', 'streamCommands', 'streamModel', 'streamMode']) {
+    for (const store of ['streamPermissions', 'streamCommands', 'streamModel', 'streamMode', 'streamApiKey']) {
       expect(code).toMatch(new RegExp(`manager\\.onEngineEvent\\(\\(sessionId, ev\\) => ${store}\\.ingest\\(sessionId, ev\\)\\)`));
     }
     // …and the router answers through the provider, not the transport

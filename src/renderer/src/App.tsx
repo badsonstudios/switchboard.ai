@@ -128,6 +128,7 @@ import {
 import { initNoteColours } from './lib/note-colours';
 import { initQuickPhrases } from './lib/quick-phrases';
 import { initNewSessionMode } from './lib/new-session-mode';
+import { initApiKeyBadge } from './lib/api-key-billing';
 import {
   CONTEXT_METER_KEY,
   DEFAULT_CONTEXT_METER_FORM,
@@ -840,6 +841,7 @@ export function App(): React.JSX.Element {
       initNoteColours(); // the notes' picked colours (#1601)
       initQuickPhrases(); // the composer's one-click phrases (#1712)
       initNewSessionMode(); // the mode a brand-new session starts at (#1804)
+      initApiKeyBadge(); // whether the footer shows "Billing an API key" (issue 1920)
       initAppBadge(); // the count on the app icon (#1605)
       void refreshEditor(); // is there an editor to open folders in (#1608)
       setContextMeter(contextMeterFormOf(uiGet<unknown>(CONTEXT_METER_KEY, undefined)));

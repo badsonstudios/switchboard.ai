@@ -164,6 +164,7 @@ import type { SessionSummary } from '../../../shared/sessions';
 import { answered } from '../../../shared/ipc/refusal';
 import { srOnly } from './sr-only';
 import { formatBytes } from '../lib/format-bytes';
+import { apiKeyBadgeTooltip, billsApiKey, useApiKeyBadgeShown } from '../lib/api-key-billing';
 import type { TransportKind } from '../../../shared/transport';
 
 export type { FeedBlockDto } from '../lib/feed';
@@ -703,6 +704,12 @@ export function FeedView(props: {
    */
   liveAutonomy?: string;
   model?: string;
+  /**
+   * Where the credential this session bills came from, in the CLI's own word
+   * (issue 1920). Anything but `none` draws the footer's "Billing an API key"
+   * badge; absent draws nothing. `lib/api-key-billing.ts` has the rule.
+   */
+  apiKeySource?: string;
   /** set this card's mode, from the mode chip's menu (#1462) */
   onSetAutonomy?: (mode: Autonomy) => void;
   /** this live session's standing grants (#974), for the mode chip (#1434) */
@@ -2074,6 +2081,7 @@ export function FeedView(props: {
         autonomy={props.autonomy}
         liveAutonomy={props.liveAutonomy}
         model={props.model}
+        apiKeySource={props.apiKeySource}
         status={props.status}
         // #1340: a held approval or question keeps Stop on screen — including
         // one the grouped prompt is showing instead of this card (P2-E9-11)
@@ -2697,6 +2705,7 @@ const Composer = React.memo(function Composer({
   autonomy,
   liveAutonomy,
   model,
+  apiKeySource,
   status,
   requestHeld,
   answerDocked,
@@ -2733,6 +2742,12 @@ const Composer = React.memo(function Composer({
    */
   liveAutonomy?: string;
   model?: string;
+  /**
+   * Where the credential this session bills came from, in the CLI's own word
+   * (issue 1920). Anything but `none` draws the footer's "Billing an API key"
+   * badge; absent draws nothing. `lib/api-key-billing.ts` has the rule.
+   */
+  apiKeySource?: string;
   status?: string;
   /**
    * An approval or a question is up on this card (#1340). Stop stays offered
@@ -2780,6 +2795,8 @@ const Composer = React.memo(function Composer({
   dockedChrome?: string;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  // Settings ▸ Sessions can hide the "Billing an API key" badge (issue 1920)
+  const apiKeyBadgeShown = useApiKeyBadgeShown();
   // The mode the session has MOVED to, when that is not what the chip sets
   // (#1072): approve a plan and the CLI leaves plan mode by itself. Null in
   // every other case, so the chip reads exactly as it always has.
@@ -5686,6 +5703,30 @@ const Composer = React.memo(function Composer({
             onClose={closeModelMenu}
             onBusyChange={noteModelBusy}
           />
+        )}
+        {/* "BILLING AN API KEY" (issue 1920): only when the CLI says this
+            session's credential is an API key, never on the subscription and
+            never when it has said nothing. A label, not a control: it changes
+            nothing, and the tooltip says how the user gets back to the
+            subscription. Settings ▸ Sessions hides it. */}
+        {apiKeyBadgeShown && billsApiKey(apiKeySource) && (
+          <span
+            data-testid="api-key-badge"
+            data-api-key-source={apiKeySource}
+            title={apiKeyBadgeTooltip(t, apiKeySource)}
+            style={{
+              fontSize: 10,
+              lineHeight: '14px',
+              color: 'var(--status-needs-permission-ink)',
+              border: '1px solid currentColor',
+              borderRadius: 'var(--radius-chip)',
+              paddingInline: 5,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            {t('apiKeyBadge.label')}
+          </span>
         )}
         {/* Clear and Compact (#903). The SAME two actions the card's menu
             offers, through the same module -- what gets sent is still `/clear`

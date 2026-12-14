@@ -356,6 +356,27 @@ ticked to start with.
 - It only applies to Claude Code sessions. Other AIs don't have Remote
   Control and are left alone.
 
+## API key billing badge
+
+Switchboard is meant to run on your Claude subscription. But if Claude Code
+finds an API key, for example because `ANTHROPIC_API_KEY` is set in your
+environment, it uses that key instead, and the session is billed per token to
+that API account. When Claude Code reports this, the session's footer (the
+row under the prompt box) shows a small **Billing an API key** badge. Hover it
+to see where the key came from and how to get back on the subscription:
+usually, remove the key or unset the variable, then restart the session. If
+the variable was set before Switchboard started, quit and reopen Switchboard
+too, because sessions get their environment from it.
+
+**Settings ▸ Sessions ▸ API key billing badge** hides the badge, for when you
+bill an API key on purpose. It is ticked to start with.
+
+- Nothing shows for a session on your subscription, or for one that has not
+  replied yet (Claude Code says which it is on at the start of each reply).
+- Switchboard only shows what Claude Code reports. It never unsets a key or
+  changes anything for you.
+- Only Claude Code sessions report this. Other AIs never show the badge.
+
 ## Suggest my next prompt
 
 **Settings ▸ Sessions ▸ Suggest my next prompt** turns Claude Code's suggested

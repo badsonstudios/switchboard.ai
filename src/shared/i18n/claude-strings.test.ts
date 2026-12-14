@@ -94,6 +94,21 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'remoteControl.badgeOn': 'shown only when the AI declares `remoteControl` (Claude only)',
   'remoteControlAuto.toggle': 'a Settings switch about Claude Code sessions only: no other AI declares `remoteControl`',
   'remoteControlAuto.blurb': 'a Settings switch about Claude Code sessions only: no other AI declares `remoteControl`',
+  // Issue 1920: the "Billing an API key" badge draws only from an `api-key`
+  // event, which only Claude's translator sends (Claude Code's
+  // `system:init.apiKeySource`), and the whole point is "not your Claude
+  // subscription". The setting is about that badge alone.
+  'apiKeyBadge.from.envVar': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'apiKeyBadge.from.helper': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'apiKeyBadge.from.consoleLogin': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'apiKeyBadge.from.other': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'apiKeyBadge.fix.envVar': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'apiKeyBadge.fix.helper': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'apiKeyBadge.fix.consoleLogin': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'apiKeyBadge.fix.other': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'apiKeyBadge.footnote': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  'apiKeyBadge.setting.toggle': 'a Settings switch for the badge above, which only Claude Code sessions can show',
+  'apiKeyBadge.setting.blurb': 'a Settings switch for the badge above, which only Claude Code sessions can show',
 };
 
 const NAMING = leaves(en).filter(([, v]) => NAMES_CLAUDE.test(v));

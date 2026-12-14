@@ -183,6 +183,11 @@ export interface PanelContext {
    */
   liveAutonomy?: string;
   model?: string;
+  /**
+   * Where the credential this session bills came from, in the CLI's own word
+   * (issue 1920): `none` is the subscription. Absent = it has not said.
+   */
+  apiKeySource?: string;
   /** transcript binding state and what the watcher observed getting there
    *  (P2-E15-10). On the context rather than inside the Session panel because
    *  it describes the SESSION, not one view of it — a future panel that also

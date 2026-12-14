@@ -574,6 +574,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:currentModel': 'sessions.read',
   // Pure app-side state too: the mode the session last announced (#1072).
   'sessions:currentMode': 'sessions.read',
+  // Pure app-side state: which credential the session last said it bills (issue 1920)
+  'sessions:currentApiKeySource': 'sessions.read',
   // Pure app-side state: what each session has running in the background (#1752)
   'sessions:backgroundTasks': 'sessions.read',
   'sessions:workersAll': 'sessions.read',
@@ -848,6 +850,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:effortSet': 'sessions.read',
   // which MODE a session says it is in, the moment the CLI changes it (#1072)
   'sessions:mode': 'sessions.read',
+  // which credential a session says it bills, the moment it changes (issue 1920)
+  'sessions:apiKeySource': 'sessions.read',
   // a card's background-task list moved (#1752) — carries the new list
   'sessions:background': 'sessions.read',
   'sessions:workers': 'sessions.read',

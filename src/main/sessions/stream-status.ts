@@ -60,6 +60,7 @@ export function streamStatusEvent(e: EngineEvent): SessionEvent | null {
     case 'worktree-made': // who made which worktree (issue 1884), never the session's status
     case 'commands':
     case 'model':
+    case 'api-key': // issue 1920: which credential bills, never the lifecycle
     case 'mode':
     case 'settings':
     case 'conversation':

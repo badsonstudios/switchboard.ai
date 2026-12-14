@@ -406,6 +406,20 @@ export function translateClaudeFrame(
         else skipped?.('stream command list ignored: not an array', { subtype: 'init', got: kind(m.slash_commands) });
         if (typeof m.model === 'string' && m.model.trim()) out.push({ type: 'model', id: m.model });
         else skipped?.('stream init model ignored', { got: kind(m.model) });
+        // Which credential this session bills (issue 1920): `none` on the
+        // subscription login, else where the API key came from. Read off the
+        // PATH CLI 2.1.337's init schema, a REQUIRED enum there
+        // (`spike/findings/1920-api-key-source.md`). Passed on as the CLI's
+        // own word, unknown values included; what it means is the renderer's
+        // decision. Absent or unusable says nothing, so a store keeps what it
+        // had: an older CLI's silence is not "back on the subscription".
+        if (typeof m.apiKeySource === 'string' && m.apiKeySource.trim()) {
+          out.push({ type: 'api-key', source: m.apiKeySource.trim() });
+        } else if (m.apiKeySource !== undefined) {
+          // absent is an older CLI and not worth a line per turn; present but
+          // unusable is a contract change, and is said
+          skipped?.('stream init apiKeySource ignored', { got: kind(m.apiKeySource) });
+        }
         // Where the CLI is working this turn (#1616): measured, a session
         // resumed from its starting folder reports the WORKTREE it was last in
         // here, because the CLI restores that itself. Only a restatement — the

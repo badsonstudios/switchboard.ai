@@ -688,6 +688,16 @@ const api = {
       return () => ipcRenderer.removeListener('sessions:mode', h);
     },
     /**
+     * Where a session's billing credential came from changed (issue 1920):
+     * `none` is the subscription, anything else an API key's source, in the
+     * CLI's own word. Complements `currentApiKeySource`.
+     */
+    onApiKeySource: (cb: (e: { sessionId: string; source: string }) => void): (() => void) => {
+      const h = (_e: unknown, m: { sessionId: string; source: string }) => cb(m);
+      ipcRenderer.on('sessions:apiKeySource', h);
+      return () => ipcRenderer.removeListener('sessions:apiKeySource', h);
+    },
+    /**
      * What every card has running in the background right now (#1752), card
      * id -> its tasks. The pull a window makes once; `onBackground` keeps it
      * current.
@@ -899,6 +909,12 @@ const api = {
      */
     currentMode: (sessionId: string): Promise<AutonomyMode | null> =>
       ipcRenderer.invoke('sessions:currentMode', sessionId),
+    /**
+     * Where this session's billing credential came from, as its CLI last said
+     * (issue 1920), or `null` when it has said nothing.
+     */
+    currentApiKeySource: (sessionId: string): Promise<string | null> =>
+      ipcRenderer.invoke('sessions:currentApiKeySource', sessionId),
     /**
      * The AI's suggested next prompt for this live session (#1635), or
      * `null`. The pull a composer makes when it mounts; `onPromptSuggestion`

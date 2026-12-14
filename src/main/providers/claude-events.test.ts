@@ -336,6 +336,30 @@ describe('control frames — what the CLI announces (#1287)', () => {
     expect(translateClaudeFrame({ type: 'system', subtype: 'init', model: '  ' })).toEqual([]);
   });
 
+  // issue 1920: the CLI's own word, passed on; the renderer decides what it means
+  it('system:init says which credential bills — any non-empty word, unknown ones included', () => {
+    const init = (apiKeySource: unknown) =>
+      translateClaudeFrame({ type: 'system', subtype: 'init', ...(apiKeySource !== undefined && { apiKeySource }) });
+    expect(init('none')).toEqual([{ type: 'api-key', source: 'none' }]);
+    expect(init('ANTHROPIC_API_KEY')).toEqual([{ type: 'api-key', source: 'ANTHROPIC_API_KEY' }]);
+    expect(init('/login managed key')).toEqual([{ type: 'api-key', source: '/login managed key' }]);
+    expect(init('  apiKeyHelper ')).toEqual([{ type: 'api-key', source: 'apiKeyHelper' }]);
+    expect(init('a-future-source')).toEqual([{ type: 'api-key', source: 'a-future-source' }]);
+    // absent, empty or not a string: no event, so a store keeps what it had
+    expect(init(undefined)).toEqual([]);
+    expect(init('  ')).toEqual([]);
+    expect(init(7)).toEqual([]);
+  });
+
+  it('an unusable apiKeySource is said for the debug log; an absent one is not (an older CLI)', () => {
+    const said: string[] = [];
+    const skipped = (what: string): void => void said.push(what);
+    translateClaudeFrame({ type: 'system', subtype: 'init', model: 'm', slash_commands: [] }, skipped);
+    expect(said).toEqual([]);
+    translateClaudeFrame({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], apiKeySource: null }, skipped);
+    expect(said).toEqual(['stream init apiKeySource ignored']);
+  });
+
   it('commands_changed re-advertises the whole list, with descriptions', () => {
     expect(
       translateClaudeFrame({

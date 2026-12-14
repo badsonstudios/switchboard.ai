@@ -528,6 +528,7 @@ export class StreamFeed {
       case 'worktree-made': // the session IPC's (issue 1884): who made which worktree, never a Feed line
       case 'commands':
       case 'model':
+      case 'api-key': // `StreamApiKey`'s (issue 1920): the footer badge, never a Feed line
       case 'mode':
       case 'settings':
       case 'usage':
