@@ -1191,6 +1191,28 @@ test.describe('Changes tab (Monaco diff pane)', () => {
     return on;
   }
 
+  /**
+   * The all-changes panel's "Hide comment-only changes" — on its toolbar, or
+   * folded into its "…" (issue 1958), which one depending on the panel's width.
+   * Call once the stack is drawn: the totals arriving is what can fold it.
+   */
+  async function allChangesHideOn(all: Locator, w: Page): Promise<boolean> {
+    const inline = all.locator('[data-testid="all-changes-toggle-hideCommentOnly"]');
+    if ((await inline.count()) > 0) return (await inline.getAttribute('aria-pressed')) === 'true';
+    await all.locator('[data-testid="all-changes-more"]').click();
+    const menu = all.locator('[data-testid="all-changes-menu"]');
+    const on = (await menu.locator('[data-group-menu-item="hideCommentOnly"]').getAttribute('aria-checked')) === 'true';
+    await w.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    return on;
+  }
+  async function allChangesHideToggle(all: Locator): Promise<void> {
+    const inline = all.locator('[data-testid="all-changes-toggle-hideCommentOnly"]');
+    if ((await inline.count()) > 0) return inline.click();
+    await all.locator('[data-testid="all-changes-more"]').click();
+    await all.locator('[data-testid="all-changes-menu"] [data-group-menu-item="hideCommentOnly"]').click();
+  }
+
   test('↑ / ↓ walk the changes, wrap at the ends, and Alt+F5 does the same — in both layouts (#1384)', async () => {
     const { w, panel } = await openDiffPanel();
     const counter = panel.locator('[data-testid="git-diff-counter"]');
@@ -1549,12 +1571,14 @@ test.describe('Changes tab (Monaco diff pane)', () => {
     await w.locator('[data-testid="scm-all-changes"]').first().click();
     const all = w.locator('.all-changes-view');
     await expect(all).toBeVisible({ timeout: 20_000 });
-    const button = all.locator('[data-testid="all-changes-toggle-hideCommentOnly"]');
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
     const notes = all.locator(`.all-changes-file[data-path="${NOTES_ONLY}"]`);
     await expect(notes.locator('[data-testid="all-changes-comments-only"]')).toHaveText('comments only', {
       timeout: 20_000,
     });
+    // pressed — read once the stack (and its totals) are drawn, since in a
+    // narrow panel the toggle lives in "…" (issue 1958)
+    await expect(all.locator('.all-changes-totals')).toBeVisible();
+    expect(await allChangesHideOn(all, w)).toBe(true);
     // the MODIFIED side's marker: it is the one drawn in both layouts (inline
     // keeps the original side's as a hidden twin — found on Windows CI, where
     // this panel is narrow enough to draw inline)
@@ -1569,9 +1593,9 @@ test.describe('Changes tab (Monaco diff pane)', () => {
     await expect(switchedOn.locator('[data-testid="all-changes-comments-only"]')).toHaveCount(0);
     await expect(w.locator(`.scm-row[data-path="${SWITCHED_ON}"] [data-testid="scm-row-comments-only"]`)).toHaveCount(0);
     // and off from here is off everywhere
-    await button.click();
-    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await allChangesHideToggle(all);
     await expect(all.locator('[data-testid="diff-comment-fold"]')).toHaveCount(0);
+    expect(await allChangesHideOn(all, w)).toBe(false);
     await expect(tag).toHaveCount(0);
   });
 

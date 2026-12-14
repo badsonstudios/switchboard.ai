@@ -3277,7 +3277,10 @@ transfer + role templates, all already in the design.
 > back-reference inside a maintenance bullet — which would have printed "2" for a
 > review that made four. **The row therefore counts nothing.** It names the role
 > and the session, and shows the first line the reviewer wrote, which is true by
-> construction.
+> construction. *(Issue 1703, 2026-12-14: the built-in Code Reviewer now follows
+> the repository-root `REVIEW.md` the way the CLI's `/code-review` does, and opens
+> with a line saying whether it did. The row steps over that one leading line,
+> since it would otherwise be every row's headline.)*
 >
 > **⚠️ §5.12's "one item per session" NEEDED A SCOPE, AND THIS ITEM IS WHERE IT
 > GOT ONE.** The rule reads *"the session's LATEST ATTENTION STATE"*, and every

@@ -62,6 +62,7 @@ import {
 } from '../../shared/dispatch-result';
 import { capText, TRUNCATION_MARKER_LEN } from './context-package';
 import { stripUnsafeControls } from '../../shared/sibling-message';
+import { isReviewMdStatusLine } from '../../shared/dispatch';
 import type { QueryResult } from './queries';
 import type { DeliveryReceipt } from './delivery';
 
@@ -237,8 +238,18 @@ export function finalReport(blocks: readonly FeedBlock[]): {
  * reason. What is NOT done is any attempt to find "the important line" — the
  * first line is the first line, which is the only claim about it that is true by
  * construction.
+ *
+ * ONE EXCEPTION, AND IT IS OURS (issue 1703): the built-in Code Reviewer is told
+ * to open with a REVIEW.md status line ("Followed REVIEW.md." and its two
+ * siblings, `REVIEW_MD_STATUS_LINES`). Taken as the headline, every row would
+ * read "Followed REVIEW.md." and none would say what the review found — so a
+ * LEADING status line is stepped over and the next line is the headline. Only
+ * the leading one: a status line further down is the reviewer's prose. A report
+ * that is nothing but the status line still headlines it, because something true
+ * beats nothing. The injected report is untouched; it still opens with the line.
  */
 function firstLine(text: string): string | undefined {
+  let status: string | undefined;
   for (const raw of text.split('\n')) {
     const line = raw
       .replace(/^\s{0,3}#{1,6}\s+/, '')
@@ -246,9 +257,15 @@ function firstLine(text: string): string | undefined {
       .replace(/^\s{0,3}\d+[.)]\s+/, '')
       .replace(/\*\*|__|`/g, '')
       .trim();
-    if (line !== '') return capText(line, HEADLINE_CHAR_CAP).text;
+    if (line === '') continue;
+    // Reaching here with `status` unset means this is the first non-empty line.
+    if (status === undefined && isReviewMdStatusLine(line)) {
+      status = line;
+      continue;
+    }
+    return capText(line, HEADLINE_CHAR_CAP).text;
   }
-  return undefined;
+  return status === undefined ? undefined : capText(status, HEADLINE_CHAR_CAP).text;
 }
 
 export class DispatchResults {
