@@ -832,6 +832,29 @@ name, then the keys below.
 - **Enter** sends. **Shift+Enter** starts a new line. Only a fresh press of
   Enter sends: holding the key down, or an Enter still held from a button you
   pressed a moment before, does not.
+- **Lists type themselves.** Start a line with `1. ` or `- ` (also `* `, `+ `
+  or `1) `) and you are in a list:
+  - **Enter** adds the next item (`2. `, `3. ` …, or another `- `) instead of
+    sending. **Enter on an empty item** ends the list, and the Enter after
+    that sends as usual. Enter anywhere outside a list still sends.
+  - **Tab** moves an item in under the one above it; **Shift+Tab** moves it
+    back out. Outside a list, Tab does what it always did, and so does Tab on
+    a list's first item (there is nothing above it to go under) and Shift+Tab
+    on an item that is already at the left edge.
+  - Numbers stay in order: add an item in the middle, delete one, or move one
+    in or out, and the numbers below it follow. A list inside another list
+    counts from 1. If you change the first number yourself (say to `5.`), the
+    rest count on from there.
+  - **Shift+Enter** is still a plain new line, and **Ctrl+Enter** sends from
+    anywhere, inside a list too.
+- **Ctrl+B** puts `**` around the selected words (bold) and **Ctrl+I** puts `*`
+  around them (italic); on a Mac, **Cmd+B** and **Cmd+I**. Press it again on
+  the same words to take the stars off. With nothing selected you get a pair
+  of stars with the cursor between them.
+- Every one of these is a normal edit: **Ctrl+Z** takes it back. What is sent
+  is the plain text you see in the box, stars and numbers included; Claude
+  reads it as Markdown. To turn all of it off, untick **Settings ▸ Sessions ▸
+  Lists and bold in the prompt box**.
 - The box grows to fit what you have written — including long text that wraps
   onto several lines by itself, so a pasted paragraph is never half-hidden. It
   stops growing at twelve lines and scrolls inside itself after that, and it
