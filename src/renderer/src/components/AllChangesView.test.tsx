@@ -27,6 +27,7 @@ import { getDiffViewToggle, setDiffViewToggle } from '../lib/diff-view-prefs';
 import { setChangesFoldGenerated } from '../lib/changes-fold-pref';
 import { findSurfaceFor, findSurfaceKey, type AllChangesFindSurface } from '../lib/find-surfaces';
 import { findBarState, resetFindBarState } from '../lib/find-bar-state';
+import { getDiffLayout, setDiffLayout } from '../lib/diff-layout';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -648,5 +649,171 @@ describe('how tall a file editor is', () => {
     // There is nothing to scale by, and guessing large would spend the most space
     // on the least information.
     expect(editorHeightPx(null)).toBe(140);
+  });
+});
+
+// --- the toolbar folds into "…" in a narrow panel (issue 1958) --------------
+//
+// jsdom has no layout, so every box is 0×0 — which the rule reads as "not a
+// measurement" and folds nothing (every other test in this file is that case).
+// Here the boxes are STUBBED, by class, so the decision can be driven: the
+// rule itself is `diff-toolbar-fit.test.ts`'s, and what this owns is that the
+// panel measures the right parts, folds the right groups in the right order,
+// and that a folded control is still reachable from "…" and still works. The
+// real layout, at CI's window size and in a popout, is `e2e/allchanges-toolbar.spec.ts`'s.
+describe('the toolbar folds into "…" in a narrow panel (issue 1958)', () => {
+  let pane = 0;
+  const widthOf = (el: Element): number => {
+    if (el.classList.contains('all-changes-toolbar')) return pane;
+    if (el.classList.contains('all-changes-title')) return 57;
+    if (el.classList.contains('all-changes-totals')) return 90;
+    if (el.classList.contains('diff-group')) {
+      // the layout pair and the comment-only toggle, told apart by what they hold
+      return el.querySelector('[data-testid="all-changes-layout-inline"]') ? 130 : 150;
+    }
+    if (el.matches('[data-testid="all-changes-more"]')) return 26;
+    if (el.matches('[data-testid="all-changes-fold"], [data-testid="all-changes-popout"]')) return 22;
+    return 0;
+  };
+  const restore: Array<() => void> = [];
+
+  beforeEach(async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    document.body.innerHTML = '';
+    pane = 0;
+    setDiffViewToggle('hideCommentOnly', false);
+    setDiffLayout('side-by-side');
+    resetGitStatusStore();
+    resetDiffPanels();
+    await initI18nForTests();
+    const rect = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element) {
+        const width = widthOf(this);
+        return { width, height: 20, top: 0, left: 0, right: width, bottom: 20, x: 0, y: 0 } as DOMRect;
+      });
+    restore.push(() => rect.mockRestore());
+    for (const prop of ['clientWidth', 'scrollWidth'] as const) {
+      Object.defineProperty(HTMLElement.prototype, prop, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return widthOf(this);
+        },
+      });
+      restore.push(() => {
+        delete (HTMLElement.prototype as unknown as Record<string, unknown>)[prop];
+      });
+    }
+  });
+
+  afterEach(async () => {
+    while (restore.length) restore.pop()!();
+    if (root) {
+      const r = root;
+      root = null;
+      await act(async () => r.unmount());
+    }
+    document.body.innerHTML = '';
+    resetGitStatusStore();
+    setDiffViewToggle('hideCommentOnly', false);
+    setDiffLayout('side-by-side');
+  });
+
+  /** Mount at a panel width: the layout effect measures on every render. */
+  const at = async (width: number): Promise<void> => {
+    pane = width;
+    await mount(status([['src/a.ts', 4], ['src/b.ts', 2]]));
+  };
+  const more = (): HTMLElement | null => one('[data-testid="all-changes-more"]');
+  const menuItem = (id: string): HTMLElement | null =>
+    one(`[data-testid="all-changes-menu"] [data-group-menu-item="${id}"]`);
+  const menuIds = (): string[] =>
+    all('[data-testid="all-changes-menu"] [data-group-menu-item]').map(
+      (el) => el.getAttribute('data-group-menu-item') ?? ''
+    );
+  const tight = (): string | null => one('.all-changes-toolbar')?.getAttribute('data-tight') ?? null;
+
+  // title 57 + totals 90 + ⊟ 22 + pop-out 22 + the scope's floor 60 = 251 that
+  // never folds; the toggle 150, the layout pair 130, "…" 26, slack 8 — so
+  // everything on the row needs 539, the toggle folded 415, both folded 285.
+
+  it('a wide panel folds nothing: every control on the row, no "…"', async () => {
+    await at(600);
+    expect(one('[data-testid="all-changes-toggle-hideCommentOnly"]')).not.toBeNull();
+    expect(one('[data-testid="all-changes-layout-inline"]')).not.toBeNull();
+    expect(more()).toBeNull();
+    expect(tight()).toBeNull();
+  });
+
+  it('⚠️ A HIDDEN TAB (0×0) IS NOT A MEASUREMENT, and folds nothing', async () => {
+    await at(0);
+    expect(one('[data-testid="all-changes-toggle-hideCommentOnly"]')).not.toBeNull();
+    expect(more()).toBeNull();
+  });
+
+  it('the comment-only toggle folds FIRST, and still works from "…"', async () => {
+    await at(450);
+    expect(one('[data-testid="all-changes-toggle-hideCommentOnly"]')).toBeNull();
+    // the layout pair is still on the row
+    expect(one('[data-testid="all-changes-layout-inline"]')).not.toBeNull();
+    await click(more());
+    expect(more()?.getAttribute('aria-expanded')).toBe('true');
+    expect(menuIds()).toEqual(['hideCommentOnly']);
+    // a checkbox with the preference's state, not a plain command
+    expect(menuItem('hideCommentOnly')?.getAttribute('role')).toBe('menuitemcheckbox');
+    expect(menuItem('hideCommentOnly')?.getAttribute('aria-checked')).toBe('false');
+    await click(menuItem('hideCommentOnly'));
+    expect(getDiffViewToggle('hideCommentOnly')).toBe(true);
+    // focus goes back to "…", not to <body>
+    expect(document.activeElement).toBe(more());
+  });
+
+  it('the layout pair folds SECOND, and a choice from the menu sets the layout', async () => {
+    await at(300);
+    expect(one('[data-testid="all-changes-toggle-hideCommentOnly"]')).toBeNull();
+    expect(one('[data-testid="all-changes-layout-inline"]')).toBeNull();
+    // never folded: the title, the totals, ⊟ and pop-out
+    expect(one('.all-changes-title')?.textContent).toBe('All changes');
+    expect(one('.all-changes-totals')).not.toBeNull();
+    expect(one('[data-testid="all-changes-fold"]')).not.toBeNull();
+    expect(one('[data-testid="all-changes-popout"]')).not.toBeNull();
+    expect(tight()).toBeNull();
+    await click(more());
+    expect(menuIds()).toEqual(['hideCommentOnly', 'layout-side-by-side', 'layout-inline']);
+    expect(menuItem('layout-side-by-side')?.getAttribute('aria-checked')).toBe('true');
+    await click(menuItem('layout-inline'));
+    expect(getDiffLayout()).toBe('inline');
+  });
+
+  it('⚠️ EVEN EVERYTHING FOLDED DOES NOT FIT: the words give way (tight), never a button', async () => {
+    await at(250);
+    expect(more()).not.toBeNull();
+    expect(tight()).toBe('true');
+    // the buttons are all still there
+    expect(one('[data-testid="all-changes-fold"]')).not.toBeNull();
+    expect(one('[data-testid="all-changes-popout"]')).not.toBeNull();
+  });
+
+  it('widening the panel unfolds again, in the reverse order, and drops tight', async () => {
+    await at(250);
+    expect(tight()).toBe('true');
+    // any re-render measures (the layout effect runs on every render); a
+    // preference change is one, and it changes no width this test stubs
+    const rerenderAt = async (width: number, hide: boolean): Promise<void> => {
+      pane = width;
+      await act(async () => {
+        setDiffViewToggle('hideCommentOnly', hide);
+      });
+    };
+    await rerenderAt(300, true);
+    expect(tight()).toBeNull();
+    expect(one('[data-testid="all-changes-layout-inline"]')).toBeNull();
+    await rerenderAt(450, false);
+    // the layout pair comes back first, the toggle still in "…"
+    expect(one('[data-testid="all-changes-layout-inline"]')).not.toBeNull();
+    expect(one('[data-testid="all-changes-toggle-hideCommentOnly"]')).toBeNull();
+    await rerenderAt(600, true);
+    expect(one('[data-testid="all-changes-toggle-hideCommentOnly"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(more()).toBeNull();
   });
 });

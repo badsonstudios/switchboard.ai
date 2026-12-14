@@ -154,6 +154,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   and shows the line after it. With no `REVIEW.md` the review is as before,
   apart from that first line. Your own roles are not changed.
 
+### Fixed
+
+- **The "everything in one scroll" panel's toolbar stays inside a narrow
+  panel.** When the panel was narrow, its toolbar ran off the left edge: the
+  **All changes** title and the line totals were drawn under the panel beside
+  it, or outside a popped-out window. It now folds the way a diff panel's
+  toolbar does: **Hide comment-only changes** moves into a **…** menu first,
+  then **Side by side** / **Inline**. The title, the totals, **⊟ / ⊞** and the
+  pop-out button stay on the toolbar.
+
 ## 0.8.156 — 2026-12-14
 
 ### Added

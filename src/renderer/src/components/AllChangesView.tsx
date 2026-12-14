@@ -38,7 +38,9 @@ import { getDiffViewToggle, subscribeDiffViewPrefs, toggleDiffViewToggle } from 
 import type { CommentFoldState } from '../lib/comment-only';
 import { foldKind, parseGeneratedPaths } from '../lib/fold-classify';
 import { getChangesFoldGenerated, subscribeChangesFoldGenerated } from '../lib/changes-fold-pref';
+import { foldedGroups, toolbarNeed } from '../lib/diff-toolbar-fit';
 import { MonacoDiff, type DiffFindMark, type DiffLayoutState } from './MonacoDiff';
+import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
 import { LETTER_INKS } from './ScmSidebar';
 import { answered } from '../../../shared/ipc/refusal';
 import {
@@ -81,6 +83,15 @@ export function editorHeightPx(lines: number | null): number {
   // a one-line box.
   return Math.min(MAX_EDITOR_PX, Math.max(MIN_EDITOR_PX, (lines + 6) * ROW_PX));
 }
+
+/**
+ * The least the scope line ("working tree vs HEAD on main") is squeezed to
+ * before a toolbar group folds into "…" instead (issue 1958) — the diff
+ * panel's path floor, for the same reason: below it the words say nothing.
+ */
+const SCOPE_MIN_PX = 60;
+/** "…" before it has ever been on screen to measure (one glyph and padding). */
+const MORE_FALLBACK_PX = 26;
 
 export function AllChangesView(props: {
   folder: string;
@@ -353,6 +364,145 @@ export function AllChangesView(props: {
   const panelId = props.panelId;
   const onFindKey = React.useCallback(() => openFindBar(panelId), [panelId]);
 
+  // ── FOLDING INTO "…" IN A NARROW PANEL (issue 1958) ─────────────────────
+  //
+  // The single-file diff toolbar's rule (`lib/diff-toolbar-fit`, #1384), so the
+  // two diff surfaces behave alike. Before this the row had no fit at all: it
+  // is end-aligned and does not wrap, so in a narrow panel it overflowed off
+  // its START edge and the title and totals were drawn under the neighbouring
+  // panel (or outside a popped-out window).
+  //
+  // FOLD, NOT WRAP, for a second reason too: the find bar (issue 1656) is
+  // placed at a fixed offset under a one-row toolbar.
+  //
+  // Groups, in fold order: the comment-only toggle, then the layout pair.
+  // Never folded: the title, the totals, ⊟ / ⊞ and pop-out. The scope line is
+  // the part that truncates, as the path does in the diff panel. When even
+  // everything folded does not fit, `tight` lets the title and the totals give
+  // way too — the document header's last resort (#1408) — so nothing is ever
+  // pushed out of the panel.
+  //
+  // The component only MEASURES; each group's width is remembered from the last
+  // time it was on screen, because a folded group cannot be measured.
+  const barRef = React.useRef<HTMLDivElement | null>(null);
+  const titleRef = React.useRef<HTMLSpanElement | null>(null);
+  const totalsRef = React.useRef<HTMLSpanElement | null>(null);
+  const toggleGroupRef = React.useRef<HTMLSpanElement | null>(null);
+  const layoutGroupRef = React.useRef<HTMLSpanElement | null>(null);
+  const foldAllRef = React.useRef<HTMLButtonElement | null>(null);
+  const popRef = React.useRef<HTMLButtonElement | null>(null);
+  const moreRef = React.useRef<HTMLButtonElement | null>(null);
+  // The layout pair's width is remembered PER STATE OF ITS NOTE (review): the
+  // too-narrow note comes and goes with the files' width, so one number
+  // measured with the note would keep the pair folded after the note has gone.
+  // Never measured in a state = 0, which unfolds it so this same layout pass
+  // can measure it, and a wrong guess folds back before paint.
+  const groupWidths = React.useRef({ toggle: 0, layout: { note: 0, plain: 0 }, more: 0 });
+  const narrowedRef = React.useRef(body.narrowed);
+  narrowedRef.current = body.narrowed;
+  const [folded, setFolded] = React.useState(0);
+  const [tight, setTight] = React.useState(false);
+  const measureBar = React.useCallback((): void => {
+    const bar = barRef.current;
+    const view = bar?.ownerDocument.defaultView;
+    if (!bar || !view) return;
+    // A hidden dockview tab observes 0×0: not a measurement, and remembering
+    // its zeros would tell the rule a folded group costs nothing to unfold.
+    if (!(bar.clientWidth > 0)) return;
+    const cs = view.getComputedStyle(bar);
+    const px = (v: string): number => Number.parseFloat(v) || 0;
+    const w = (el: HTMLElement | null): number => (el ? el.getBoundingClientRect().width : 0);
+    // The WANTED width of a part that `tight` lets truncate, not its box: once
+    // it shrinks its box is whatever was left, and deciding from that would
+    // un-tighten, overflow, and tighten again on every frame.
+    const wanted = (el: HTMLElement | null): number => (el ? Math.max(w(el), el.scrollWidth) : 0);
+    const widths = groupWidths.current;
+    if (toggleGroupRef.current) widths.toggle = w(toggleGroupRef.current);
+    const noteState = narrowedRef.current ? 'note' : 'plain';
+    if (layoutGroupRef.current) widths.layout[noteState] = w(layoutGroupRef.current);
+    if (moreRef.current) widths.more = w(moreRef.current);
+    const present = [titleRef.current, totalsRef.current, foldAllRef.current, popRef.current].filter(
+      (el): el is HTMLElement => el !== null
+    );
+    const input = {
+      room: bar.clientWidth - px(cs.paddingInlineStart) - px(cs.paddingInlineEnd),
+      fixed: present.reduce((n, el) => n + wanted(el), 0),
+      fixedCount: present.length,
+      groups: [widths.toggle, widths.layout[noteState]],
+      more: widths.more || MORE_FALLBACK_PX,
+      gap: px(cs.columnGap),
+      pathMin: SCOPE_MIN_PX,
+    };
+    const next = foldedGroups(input);
+    if (next === null) return;
+    setFolded(next);
+    // Everything folded and the scope already at its floor still too wide: the
+    // scope empties, then the title, then the totals, before a button moves.
+    setTight(next === input.groups.length && toolbarNeed(input, next) > input.room);
+  }, []);
+  // Every render: the totals, the narrow note and a pressed toggle going bold
+  // all change widths without changing the toolbar's box, so a ResizeObserver
+  // alone would miss them. Cheap, and the setters bail on an equal value.
+  React.useLayoutEffect(() => {
+    measureBar();
+  });
+  React.useEffect(() => {
+    const bar = barRef.current;
+    if (!bar || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measureBar());
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [measureBar]);
+
+  const [menuAt, setMenuAt] = React.useState<{ x: number; y: number } | null>(null);
+  const closeMenu = React.useCallback((restoreFocus: boolean): void => {
+    setMenuAt(null);
+    if (restoreFocus) moreRef.current?.focus();
+  }, []);
+  // Unfolding while the menu is open would leave it listing the wrong things.
+  React.useEffect(() => {
+    if (folded === 0) setMenuAt(null);
+  }, [folded]);
+
+  // The menu hands focus placement to its caller: back to "…", or a keyboard
+  // user who pressed Enter on an item is left on <body> (#1384's review). If
+  // the choice unfolded the row and "…" is gone, the toolbar's first button.
+  const refocus = (): void => {
+    (moreRef.current ?? barRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus();
+  };
+  const menuItems: RailGroupMenuItem[] = [];
+  if (folded >= 1) {
+    menuItems.push({
+      id: 'hideCommentOnly',
+      label: t('diff.hideCommentOnly'),
+      title: t('diff.hideCommentOnlyHint'),
+      can: true,
+      checked: hideCommentOnly,
+      toggle: true,
+      run: () => {
+        toggleDiffViewToggle('hideCommentOnly');
+        refocus();
+      },
+    });
+  }
+  if (folded >= 2) {
+    (['side-by-side', 'inline'] as const).forEach((mode: DiffLayout, i) => {
+      menuItems.push({
+        id: `layout-${mode}`,
+        label: t(mode === 'side-by-side' ? 'diff.sideBySide' : 'diff.inline'),
+        can: true,
+        checked: props.layoutPref === mode,
+        // the too-narrow note travels with the pair it explains
+        ...(i === 0 && body.narrowed ? { heading: t('diff.tooNarrowNote') } : {}),
+        ...(i === 0 && !body.narrowed ? { divider: true } : {}),
+        run: () => {
+          setDiffLayout(mode);
+          refocus();
+        },
+      });
+    });
+  }
+
   return (
     <div
       className="all-changes-view"
@@ -364,37 +514,28 @@ export function AllChangesView(props: {
         minInlineSize: 0,
       }}
     >
-      <div className="diff-toolbar" role="group" aria-label={t('diff.layoutLabel')}>
-        <span
-          className="all-changes-title"
-          style={{ flexShrink: 0, color: 'var(--text)', fontSize: 11, fontWeight: 600 }}
-        >
+      <div
+        ref={barRef}
+        className="diff-toolbar all-changes-toolbar"
+        role="group"
+        aria-label={t('diff.layoutLabel')}
+        data-tight={tight ? 'true' : undefined}
+      >
+        {/* Layout (what shrinks, and when) is in `tokens.css`, not inline: the
+            `tight` state below has to be able to override it (issue 1958). */}
+        <span ref={titleRef} className="all-changes-title">
           {t('allChanges.title')}
         </span>
         {/* What is being compared, said in words. A panel called "All changes"
             that did not say WHICH changes would be the same ambiguity the History
             tab's empty states were corrected for. */}
-        <span
-          className="all-changes-scope"
-          style={{
-            flex: '1 1 auto',
-            minInlineSize: 0,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            color: 'var(--muted)',
-            fontSize: 10,
-          }}
-        >
+        <span className="all-changes-scope">
           {status?.branch
             ? t('allChanges.scopeBranch', { branch: status.branch })
             : t('allChanges.scope')}
         </span>
         {paneState?.kind === 'files' && (
-          <span
-            className="all-changes-totals"
-            style={{ flexShrink: 0, color: 'var(--muted)', fontFamily: 'var(--font-mono)', fontSize: 10 }}
-          >
+          <span ref={totalsRef} className="all-changes-totals">
             {/* ⚠️ ABSENT IS NOT ZERO, the standing rule: with nothing countable the
                 bar draws the FILE count and no line numbers, rather than `+0 −0`
                 over a stack full of binaries. */}
@@ -411,39 +552,72 @@ export function AllChangesView(props: {
                 t(totals.partial ? 'scm.filesAtLeast' : 'scm.files', { count: totals.files })}
           </span>
         )}
-        {body.narrowed && <span className="diff-narrow-note">{t('diff.tooNarrowNote')}</span>}
-        {(['side-by-side', 'inline'] as const).map((mode: DiffLayout) => {
-          const reason = mode === 'side-by-side' && body.narrowed ? t('diff.tooNarrow') : undefined;
-          return (
+        {/* The layout pair and its too-narrow note: folds SECOND. */}
+        {folded < 2 && (
+          <span ref={layoutGroupRef} className="diff-group">
+            {body.narrowed && <span className="diff-narrow-note">{t('diff.tooNarrowNote')}</span>}
+            {(['side-by-side', 'inline'] as const).map((mode: DiffLayout) => {
+              const reason = mode === 'side-by-side' && body.narrowed ? t('diff.tooNarrow') : undefined;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  className="diff-btn"
+                  data-testid={`all-changes-layout-${mode}`}
+                  aria-pressed={props.layoutPref === mode}
+                  aria-label={reason}
+                  title={reason}
+                  onClick={() => setDiffLayout(mode)}
+                >
+                  {t(mode === 'side-by-side' ? 'diff.sideBySide' : 'diff.inline')}
+                </button>
+              );
+            })}
+          </span>
+        )}
+        {/* The view toggle: folds FIRST, as the diff panel's toggles do. */}
+        {folded < 1 && (
+          <span ref={toggleGroupRef} className="diff-group">
             <button
-              key={mode}
               type="button"
               className="diff-btn"
-              data-testid={`all-changes-layout-${mode}`}
-              aria-pressed={props.layoutPref === mode}
-              aria-label={reason}
-              title={reason}
-              onClick={() => setDiffLayout(mode)}
+              data-testid="all-changes-toggle-hideCommentOnly"
+              aria-pressed={hideCommentOnly}
+              title={t('diff.hideCommentOnlyHint')}
+              onClick={() => toggleDiffViewToggle('hideCommentOnly')}
             >
-              {t(mode === 'side-by-side' ? 'diff.sideBySide' : 'diff.inline')}
+              {t('diff.hideCommentOnly')}
             </button>
-          );
-        })}
-        <button
-          type="button"
-          className="diff-btn"
-          data-testid="all-changes-toggle-hideCommentOnly"
-          aria-pressed={hideCommentOnly}
-          title={t('diff.hideCommentOnlyHint')}
-          onClick={() => toggleDiffViewToggle('hideCommentOnly')}
-        >
-          {t('diff.hideCommentOnly')}
-        </button>
+          </span>
+        )}
+        {folded > 0 && (
+          <button
+            ref={moreRef}
+            type="button"
+            className="diff-btn"
+            data-testid="all-changes-more"
+            title={t('diff.more')}
+            aria-label={t('diff.more')}
+            aria-haspopup="menu"
+            aria-expanded={menuAt !== null}
+            // the menu closes itself on any pointerdown in its window; without
+            // this the press that opened it would be the press that shut it
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              if (menuAt) return closeMenu(false);
+              const r = e.currentTarget.getBoundingClientRect();
+              setMenuAt({ x: r.left, y: r.bottom });
+            }}
+          >
+            {t('diff.moreIcon')}
+          </button>
+        )}
         {/* ⊟ / ⊞ — one control, two directions, like the pop-out below it. Absent
             with nothing to fold, because a control that does nothing is the thing
             this epic keeps refusing to draw. */}
         {plan.files.length > 0 && (
           <button
+            ref={foldAllRef}
             type="button"
             className="diff-btn"
             data-testid="all-changes-fold"
@@ -455,6 +629,7 @@ export function AllChangesView(props: {
           </button>
         )}
         <button
+          ref={popRef}
           type="button"
           className="diff-btn"
           data-testid="all-changes-popout"
@@ -465,6 +640,16 @@ export function AllChangesView(props: {
           {props.poppedOut ? t('document.icon.dockBack') : t('document.icon.popOut')}
         </button>
       </div>
+      {menuAt && menuItems.length > 0 && (
+        <RailGroupMenu
+          x={menuAt.x}
+          y={menuAt.y}
+          label={t('diff.more')}
+          items={menuItems}
+          onClose={closeMenu}
+          testId="all-changes-menu"
+        />
+      )}
 
       <div
         ref={bodyRef}
