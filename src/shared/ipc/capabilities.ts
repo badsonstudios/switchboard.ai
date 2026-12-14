@@ -723,6 +723,9 @@ export const CHANNEL_CAPABILITIES = {
   // keep the computer awake while a session works (#1670)
   'settings:getKeepAwake': 'settings.read',
   'settings:setKeepAwake': 'settings.write',
+  // "a session keeps hitting the same failure" threshold and switch (#1668)
+  'settings:getRepeatedFailure': 'settings.read',
+  'settings:setRepeatedFailure': 'settings.write',
   // "Suggest my next prompt" on/off (#1635)
   'settings:getPromptSuggestions': 'settings.read',
   'settings:getRemoteControlAuto': 'settings.read',

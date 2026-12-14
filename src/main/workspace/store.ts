@@ -89,6 +89,11 @@ import type { AutonomyMode } from '../../shared/sessions';
 import { DEFAULT_SESSION_TRANSPORT, type TransportKind } from '../../shared/transport';
 import type { NotificationPrefs } from '../../shared/notifications';
 import {
+  REPEATED_FAILURE_DEFAULTS,
+  repeatedFailureSettingsOf,
+  type RepeatedFailureSettings,
+} from '../../shared/repeated-failure';
+import {
   IDLE_NOTE_DEFAULTS,
   idleNoteSettingsOf,
   sanitizeNote,
@@ -504,6 +509,11 @@ export interface WorkspaceState {
    */
   keepAwake: boolean;
   /**
+   * "Tell me when a session keeps hitting the same failure" (#1668): on, at 8
+   * identical failures in a row inside 20 minutes, by default.
+   */
+  repeatedFailure: RepeatedFailureSettings;
+  /**
    * "Suggest my next prompt" (#1635). When on, each new session asks its AI
    * for a suggested next prompt, shown as ghost text in an empty composer. ON
    * by default (Dan's approval). Each suggestion is an extra model request the
@@ -847,6 +857,8 @@ const EMPTY: WorkspaceState = {
   idleNotes: { ...IDLE_NOTE_DEFAULTS },
   // #1670: on
   keepAwake: true,
+  // #1668: on, at 8
+  repeatedFailure: { ...REPEATED_FAILURE_DEFAULTS },
   // #1635: on, as the VS Code extension has it
   promptSuggestions: true,
   remoteControlAuto: true,
@@ -1377,6 +1389,8 @@ export class WorkspaceStore {
       idleNotes: idleNoteSettingsOf(raw.idleNotes),
       // #1670: on unless a file says `false`
       keepAwake: raw.keepAwake !== false,
+      // #1668: the defaults unless a file says otherwise; a ragged value keeps them
+      repeatedFailure: repeatedFailureSettingsOf(raw.repeatedFailure),
       // on unless a file says `false`: a file from before #1635 gets it
       promptSuggestions: raw.promptSuggestions !== false,
       remoteControlAuto: raw.remoteControlAuto !== false,
@@ -2345,6 +2359,18 @@ export class WorkspaceStore {
   setKeepAwake(on: boolean): void {
     this.state.keepAwake = on;
     this.saveSoon();
+  }
+
+  /** "Tell me when a session keeps hitting the same failure" (#1668). */
+  getRepeatedFailure(): RepeatedFailureSettings {
+    return { ...this.state.repeatedFailure };
+  }
+
+  /** Answers what is now held: a ragged request keeps what it did not name. */
+  setRepeatedFailure(next: unknown): RepeatedFailureSettings {
+    this.state.repeatedFailure = repeatedFailureSettingsOf(next, this.state.repeatedFailure);
+    this.saveSoon();
+    return this.getRepeatedFailure();
   }
 
   /** The idle stretch already spent on this card (#1618), or undefined. */

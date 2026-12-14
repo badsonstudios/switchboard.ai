@@ -110,6 +110,8 @@ const BADGE_INK: Record<EventDto['kind'], string> = {
   crashed: 'var(--status-crashed-ink)',
   // A returned dispatch is finished work, so it reads as `done` (P2-E13-05).
   'dispatch-result': 'var(--status-done-ink)',
+  // the waiting ramp a lit row uses for a working session (#1668)
+  looping: 'var(--status-waiting-ink)',
 };
 
 export interface EventsDrawerProps extends EventsPanelProps {

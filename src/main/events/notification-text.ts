@@ -45,6 +45,9 @@ export const NOTIFICATION_KIND_KEYS: Readonly<Record<FeedKind, string>> = {
   // same fact is the duplicate #948's review argued against). A key rather than
   // a placeholder, so the day something does reach it there is a sentence.
   'dispatch-result': 'notification.kind.dispatch-result',
+  // The same, for the same reason: a `looping` row (#1668) is quiet by Dan's
+  // decision, and `isAttention` leaves it out, so nothing builds a toast from it.
+  looping: 'notification.kind.looping',
 };
 
 /**
