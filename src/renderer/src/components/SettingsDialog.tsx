@@ -62,6 +62,7 @@ import { ContextMeterSection } from './settings/ContextMeterSection';
 import type { ContextMeterForm } from '../lib/context-meter';
 import { QuietHoursSection } from './settings/QuietHoursSection';
 import { AppBadgeSection } from './settings/AppBadgeSection';
+import { KeepAwakeSection } from './settings/KeepAwakeSection';
 import { EditorSection } from './settings/EditorSection';
 import { ProjectsSection } from './settings/ProjectsSection';
 import { NeedsYouSoundSection } from './settings/NeedsYouSoundSection';
@@ -552,6 +553,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
           <>
             <NeedsYouSoundSection open={props.open} />
             <AppBadgeSection />
+            <KeepAwakeSection />
             <SpeakVoiceSection open={props.open} />
             <QuietHoursSection
               open={props.open}

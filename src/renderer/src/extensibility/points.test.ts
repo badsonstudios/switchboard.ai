@@ -182,6 +182,8 @@ describe('the built-in renderer points', () => {
       // it was always spec'd between
       'status-attention-count',
       'status-usage',
+      // keep-awake (#1670): next to the usage, shown only while active
+      'status-keep-awake',
     ]);
     expect(listStatusBarItems(r, 'end').map((i) => i.manifest.id)).toEqual([
       'status-service-health',

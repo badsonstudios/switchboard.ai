@@ -145,6 +145,9 @@ describe('the IPC capability map (the done-when: no channel is untagged)', () =>
       'src/main/test-display.ts',
       // projects (E42, #1637): the record edits and the two git reads
       'src/main/workspace/project-ipc.ts',
+      // keep-awake (#1670): the setting, the state and the battery reading;
+      // `power:keepAwakeChanged` is pushed from `index.ts`
+      'src/main/power/keep-awake-wiring.ts',
     ]
       .map((f) => fs.readFileSync(path.join(process.cwd(), f), 'utf8'))
       .join(' ');
