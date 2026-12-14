@@ -140,6 +140,20 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.157 — unreleased
 
+### Changed
+
+- **Code Reviewer follows your project's REVIEW.md.** If the repository has a
+  `REVIEW.md` at its top level, a dispatched Code Reviewer now reads it and
+  reviews the way it says: what to check, what to leave out, how serious a
+  kind of problem is. It is the same file Claude Code's own `/code-review`
+  follows, read the same way: the copy on your default branch, never one the
+  change under review has just edited, and it cannot be used to hide a
+  security problem or silence the review. The review's first line says which
+  happened: *Followed REVIEW.md.*, *No REVIEW.md in this project.*, or
+  *REVIEW.md wasn't followed:* and why. The row in **Events** skips that line
+  and shows the line after it. With no `REVIEW.md` the review is as before,
+  apart from that first line. Your own roles are not changed.
+
 ## 0.8.156 — 2026-12-14
 
 ### Added

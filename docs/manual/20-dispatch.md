@@ -150,6 +150,26 @@ doesn't say out loud.
 The other two do get a briefing, because you can't write documentation or a pull
 request from a diff alone.
 
+### Code Reviewer follows your REVIEW.md
+
+If your project has a file called `REVIEW.md` at the top of the repository,
+Code Reviewer reads it and reviews the way it says: what to look for, what to
+leave alone (generated files, say), and how serious each kind of problem is.
+It is the same file Claude Code's own `/code-review` command follows, so you
+write your house rules once. Code Reviewer reads the copy on your main branch.
+If the change it is reviewing edits `REVIEW.md` itself, it goes by the version
+from before the change: a change does not get to set the rules it is judged
+by. The file can narrow a review, but it cannot hide a security problem, tell
+the reviewer to report nothing, or treat a change differently depending on who
+wrote it.
+
+**The review's first line tells you what happened:** *Followed REVIEW.md.*,
+*No REVIEW.md in this project.*, or *REVIEW.md wasn't followed:* followed by
+the reason. The row in **Events** skips that line and shows the next one, so it
+still tells you what the review found. With no `REVIEW.md`, the review is the
+same as it always was apart from that first line. Roles you wrote yourself are not changed; if you want
+one of them to follow the file, say so in its instructions.
+
 ### Your own roles
 
 These three are built into the app, so they improve when you update. You can add
@@ -228,7 +248,8 @@ reply, you still get the whole reply, both halves of it, as one report.
 **The row does not count the findings.** A review is prose, and different runs
 number their points in different ways — or don't number them at all — so any
 count printed here would sometimes be wrong. You get the reviewer's own opening
-line instead, which is always true.
+line instead, which is always true. (A Code Reviewer's line about `REVIEW.md` is
+skipped, and the row shows the line after it; see above.)
 
 You'll get a row even when there is nothing to inject. If the session stopped
 before it finished, or finished without writing anything, the row says that
