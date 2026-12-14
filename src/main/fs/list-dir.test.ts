@@ -447,7 +447,13 @@ describe('listDirectory — the bounds', () => {
     if (result.ok) expect(result.entries).toHaveLength(30);
   });
 
-  it('closes the directory handle even when it walks away at the cap', async () => {
+  // ⏱ 30 s, not the 5 s default (issue 1960): two hundred real directory reads.
+  // A worker's loaded run timed it out at 5 s once. Timed in seven full unit
+  // runs on the dev desktop beside other workers' suites (22 to 323 node
+  // processes, CPU at 99 to 100% for most of the heaviest runs), it took 0.6 to
+  // 1.4 s on the lighter runs and up to 2.3 s on the heaviest; the run that
+  // timed out was busier still.
+  it('closes the directory handle even when it walks away at the cap', { timeout: 30_000 }, async () => {
     // Asserted through behaviour rather than through a descriptor count, which
     // is not portable: 200 capped reads of the same folder would exhaust the
     // process's handles if the `finally` were missing.

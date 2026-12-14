@@ -159,9 +159,9 @@ export function createClaudeControls(
     },
 
     contextUsage: {
-      // ONLY THE NUMBERS LEAVE: the answer lists every memory file by path and
-      // every tool by name. An answer with no usable fill is `refused`, not a
-      // success carrying zero.
+      // THE NUMBERS AND A TRIMMED INSTRUCTION-FILE LIST LEAVE (#1739); every
+      // tool, agent and skill name in the answer stays here. An answer with
+      // no usable fill is `refused`, not a success carrying zero.
       async get(): Promise<ControlVerdict> {
         const answer = await ask(getContextUsageRequest);
         if (!answer.ok) return answer;

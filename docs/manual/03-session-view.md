@@ -832,6 +832,29 @@ name, then the keys below.
 - **Enter** sends. **Shift+Enter** starts a new line. Only a fresh press of
   Enter sends: holding the key down, or an Enter still held from a button you
   pressed a moment before, does not.
+- **Lists type themselves.** Start a line with `1. ` or `- ` (also `* `, `+ `
+  or `1) `) and you are in a list:
+  - **Enter** adds the next item (`2. `, `3. ` …, or another `- `) instead of
+    sending. **Enter on an empty item** ends the list, and the Enter after
+    that sends as usual. Enter anywhere outside a list still sends.
+  - **Tab** moves an item in under the one above it; **Shift+Tab** moves it
+    back out. Outside a list, Tab does what it always did, and so does Tab on
+    a list's first item (there is nothing above it to go under) and Shift+Tab
+    on an item that is already at the left edge.
+  - Numbers stay in order: add an item in the middle, delete one, or move one
+    in or out, and the numbers below it follow. A list inside another list
+    counts from 1. If you change the first number yourself (say to `5.`), the
+    rest count on from there.
+  - **Shift+Enter** is still a plain new line, and **Ctrl+Enter** sends from
+    anywhere, inside a list too.
+- **Ctrl+B** puts `**` around the selected words (bold) and **Ctrl+I** puts `*`
+  around them (italic); on a Mac, **Cmd+B** and **Cmd+I**. Press it again on
+  the same words to take the stars off. With nothing selected you get a pair
+  of stars with the cursor between them.
+- Every one of these is a normal edit: **Ctrl+Z** takes it back. What is sent
+  is the plain text you see in the box, stars and numbers included; Claude
+  reads it as Markdown. To turn all of it off, untick **Settings ▸ Sessions ▸
+  Lists and bold in the prompt box**.
 - The box grows to fit what you have written — including long text that wraps
   onto several lines by itself, so a pasted paragraph is never half-hidden. It
   stops growing at twelve lines and scrolls inside itself after that, and it
@@ -1446,6 +1469,34 @@ clears for you; Claude Code does its own compacting, as it always has.
 You can show it as **a number**, **a bar**, or **both**: see
 [Settings › Context meter](10-settings.md#context-meter). With the bar on its
 own, the number appears beside it once the context reaches 60%.
+
+### Which instruction files the session loaded
+
+Claude Code reads instruction files when a session starts: your own
+`CLAUDE.md`, the project's `CLAUDE.md` (and `CLAUDE.local.md`), any file those
+pull in, and its auto-memory. They shape everything Claude does, and they take
+up part of the context too.
+
+- **Hover over the meter** and the tooltip ends with how many instruction
+  files the session loaded.
+- **Click the meter** (or Tab to it and press Enter) for the list. Each row
+  shows where the file comes from (**User** is yours and applies to every
+  project, **Project** belongs to this project, **Local** is your private
+  file for this project, **Memory** is auto-memory, **Managed** is set by an
+  organisation), the file's name and full path, and roughly how many tokens it
+  takes.
+- **Click a row** to open that file in the [document viewer](15-document-viewer.md),
+  even when it lives outside the project folder (your own `CLAUDE.md` does).
+  The app lets the viewer open exactly the files Claude Code listed, one file
+  at a time, and nothing else next to them.
+- **Esc**, or a click anywhere else, closes the list.
+
+The list is Claude Code's own answer, so a file that is **not** on it is a file
+this session did not load. That is often the answer to "why isn't Claude
+following my rule?". If Claude Code gives no list, the meter just shows the
+percentage and clicking it does nothing.
+
+TODO: screenshot of the open list.
 
 There is no meter on a session that has stopped, and none for a moment while
 a session is starting. If Claude Code does not answer, the app shows nothing

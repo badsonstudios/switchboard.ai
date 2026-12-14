@@ -4200,6 +4200,8 @@ app
     const aiLabelLog = createLogger(sink, 'ai-label');
     const sessionIpc: SessionIpcHandle = registerSessionIpc({
       manager,
+      // the context meter's instruction-file list opens in the viewer (#1739)
+      grantInstructionFiles: (paths) => readScope.addReported(paths),
       streamPermissions,
       streamCommands,
       streamModel,

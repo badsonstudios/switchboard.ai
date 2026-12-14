@@ -167,6 +167,10 @@ function harness(
     setEffortVerdict?: unknown;
     /** the level the card keeps (issue 1875); absent = the dep is not wired */
     savedEffort?: (cardId: string) => string | undefined;
+    /** what `contextUsage` answers (#1739); absent = the four numbers alone */
+    contextUsageVerdict?: unknown;
+    /** the read-scope grant for reported instruction files (#1739) */
+    grantInstructionFiles?: (paths: string[]) => void;
     /** the transport the manager reports for a live session (P2-E18-10) */
     transport?: TransportKind;
     // `preferredTransport` went with `SWITCHBOARD_TRANSPORT` (#952).
@@ -498,10 +502,12 @@ function harness(
       },
       contextUsage: (id: string) => {
         controlCalls.push(['contextUsage', id]);
-        return Promise.resolve({
-          ok: true,
-          response: { percentage: 42, totalTokens: 84000, maxTokens: 200000, autoCompactAt: 167000 },
-        });
+        return Promise.resolve(
+          opts.contextUsageVerdict ?? {
+            ok: true,
+            response: { percentage: 42, totalTokens: 84000, maxTokens: 200000, autoCompactAt: 167000 },
+          }
+        );
       },
       setEffort: (id: string, level: unknown) => {
         controlCalls.push(['setEffort', id, level]);
@@ -785,6 +791,7 @@ function harness(
     streamPermissions: opts.streamPermissions,
     startedSessions: opts.startedSessions as never,
     savedEffort: opts.savedEffort,
+    grantInstructionFiles: opts.grantInstructionFiles,
     streamFeed: opts.streamFeed,
     streamModel: opts.streamModel,
     /**
@@ -2955,6 +2962,49 @@ describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
         });
       }
       expect(h.controlCalls).toEqual([]); // nothing reached the manager
+    });
+
+    it('the instruction files the CLI reported are granted to the viewer, and only those (#1739)', async () => {
+      const granted: string[][] = [];
+      const files = [
+        { path: '/home/u/.claude/CLAUDE.md', type: 'User', tokens: 9 },
+        { path: '/work/app/CLAUDE.md', type: 'Project', tokens: 3 },
+      ];
+      const verdict = { ok: true, response: { percentage: 5, totalTokens: 1, maxTokens: 2, autoCompactAt: null, instructionFiles: files } };
+      const h = harness(undefined, dir, {
+        liveIds: ['live-1'],
+        known: curated,
+        contextUsageVerdict: verdict,
+        grantInstructionFiles: (p) => granted.push(p),
+      });
+      // the verdict crosses unchanged, list and all
+      expect(await h.call('sessions:contextUsage', 'live-1')).toEqual(verdict);
+      expect(granted).toEqual([['/home/u/.claude/CLAUDE.md', '/work/app/CLAUDE.md']]);
+    });
+
+    it('no list, a refusal, or a grant that THROWS: nothing granted, the verdict still answers (#1739)', async () => {
+      let calls = 0;
+      const plain = harness(undefined, dir, { liveIds: ['live-1'], known: curated, grantInstructionFiles: () => calls++ });
+      expect(await plain.call('sessions:contextUsage', 'live-1')).toMatchObject({ ok: true });
+      const refused = { ok: false, reason: 'refused', message: 'no' };
+      const no = harness(undefined, dir, {
+        liveIds: ['live-1'],
+        known: curated,
+        contextUsageVerdict: refused,
+        grantInstructionFiles: () => calls++,
+      });
+      expect(await no.call('sessions:contextUsage', 'live-1')).toEqual(refused);
+      expect(calls).toBe(0);
+      const verdict = { ok: true, response: { percentage: 5, instructionFiles: [{ path: '/a', type: 'User', tokens: 1 }] } };
+      const throws = harness(undefined, dir, {
+        liveIds: ['live-1'],
+        known: curated,
+        contextUsageVerdict: verdict,
+        grantInstructionFiles: () => {
+          throw new Error('scope broke');
+        },
+      });
+      expect(await throws.call('sessions:contextUsage', 'live-1')).toEqual(verdict);
     });
 
     it('the context-usage channel reaches the manager, and refuses a bad session id (#715)', async () => {

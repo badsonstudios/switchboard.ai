@@ -58,7 +58,12 @@ describe('GitService worktree reads', () => {
   });
 
   // about forty git processes: the 5 s default is for one-call tests
-  it("resolves the project's own base against the branches that exist (#1709)", { timeout: 30_000 }, async () => {
+  // ⏱ 120 s, not 30 s (issue 1960). Timed in seven full unit runs on the dev
+  // desktop beside other workers' suites (22 to 323 node processes, CPU at 99
+  // to 100% for most of the heaviest runs): 6.1 to 16.6 s on the lighter
+  // runs, and 31.1, 35.3 and 39.0 s on three of the four heaviest, each past
+  // 30 s. 120 s is three times the worst measured.
+  it("resolves the project's own base against the branches that exist (#1709)", { timeout: 120_000 }, async () => {
     const r = path.join(tempDir('sb-base-'), 'repo');
     fs.mkdirSync(r);
     git(r, 'init', '-q', '-b', 'main');

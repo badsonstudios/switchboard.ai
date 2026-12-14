@@ -892,6 +892,18 @@ button[data-dismiss-waiting]:focus-visible {
 .context-meter[data-context-level='nearly-full'] .context-meter-fill {
   background: var(--status-crashed-ink);
 }
+/* with an instruction-file list it opens one (#1739) */
+.context-meter[data-has-files='yes'] {
+  cursor: pointer;
+}
+/* the popover's rows: the footer menus' hover, so one menu idiom, not two */
+.context-file-row {
+  background: transparent;
+}
+.context-file-row:hover,
+.context-file-row:focus-visible {
+  background: var(--rail-row-hover);
+}
 /* only a comfortable window can lose its number: from 60% it is always said */
 .context-meter[data-context-level='normal'] .context-meter-number {
   display: var(--context-meter-number, inline);

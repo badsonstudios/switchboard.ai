@@ -72,6 +72,8 @@ import {
   type FoldedPaste,
 } from '../lib/paste-fold';
 import { getPasteFoldLines, usePasteFoldLines } from '../lib/paste-fold-pref';
+import { composerKeyEdit, renumberAfterDelete, smallestChange, type ComposerEdit } from '../lib/composer-lists';
+import { useComposerLists } from '../lib/composer-lists-pref';
 import {
   loadStashedAttachments,
   lostAttachmentNames,
@@ -2892,6 +2894,8 @@ const Composer = React.memo(function Composer({
   }, []);
   /** the paste threshold in Settings, in lines; 0 is "never fold" */
   const pasteFoldLines = usePasteFoldLines();
+  /** lists and bold in the box (issue 1669), Settings ▸ Sessions; on by default */
+  const composerLists = useComposerLists();
   const setDraft = React.useCallback(
     (text: string): void => {
       setDraftState(text);
@@ -3530,6 +3534,19 @@ const Composer = React.memo(function Composer({
   };
 
   /**
+   * A list or bold edit (issue 1669, `lib/composer-lists`): only the span that
+   * changed goes through `replaceInBox`, so it is one undo step, and the
+   * selection the rule chose is put back after.
+   */
+  const applyComposerEdit = (from: string, edit: ComposerEdit): void => {
+    if (edit.text !== from) {
+      const change = smallestChange(from, edit.text);
+      replaceInBox(change.insert, change.at, change.at + change.remove);
+    }
+    setPendingCaret({ pos: edit.start, end: edit.end });
+  };
+
+  /**
    * Copy or cut a selection that holds a token: the clipboard gets the FULL
    * text (issue 1661), because what you copy out of the box should be what
    * the box would send. A selection with no whole token in it is the
@@ -4146,15 +4163,30 @@ const Composer = React.memo(function Composer({
   // A fresh OBJECT per pick, not a bare number: it makes the effect run once per
   // PICK rather than per distinct value, so an insert that happens to produce
   // the identical draft still places the caret.
-  const [pendingCaret, setPendingCaret] = React.useState<{ pos: number } | null>(null);
+  // `end` keeps a selection (issue 1669: Ctrl+B leaves the bolded words selected)
+  const [pendingCaret, setPendingCaret] = React.useState<{ pos: number; end?: number } | null>(null);
   React.useLayoutEffect(() => {
     if (!pendingCaret) return;
     const el = box.current;
     el?.focus();
-    el?.setSelectionRange(pendingCaret.pos, pendingCaret.pos);
-    setCaret(pendingCaret.pos);
+    el?.setSelectionRange(pendingCaret.pos, pendingCaret.end ?? pendingCaret.pos);
+    setCaret(pendingCaret.end ?? pendingCaret.pos);
     setPendingCaret(null);
   }, [pendingCaret]);
+
+  // NUMBERS CLOSE UP AFTER A DELETE (issue 1669). The change handler notes the
+  // text before a person's delete; once the box shows the result, the list
+  // around the caret is renumbered as a second edit, so the first Ctrl+Z gives
+  // back exactly what the delete left and the second restores the delete.
+  const renumberFrom = React.useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    const before = renumberFrom.current;
+    renumberFrom.current = null;
+    const el = box.current;
+    if (before === null || !el) return;
+    const fix = renumberAfterDelete(before, el.value, el.selectionStart ?? el.value.length);
+    if (fix) applyComposerEdit(el.value, fix);
+  }, [draft]);
 
   const pick = (row: CompletionRow): void => {
     if (row.kind === 'mention' && mention !== null) {
@@ -5467,6 +5499,13 @@ const Composer = React.memo(function Composer({
             : snapEdit(draft, el.value, el.selectionStart ?? el.value.length, pastesRef.current);
           setDraft(snapped ? snapped.value : el.value);
           if (snapped) setPendingCaret({ pos: snapped.caret });
+          // a person's delete in a numbered list renumbers it (issue 1669);
+          // not the first half of a drag-move, whose drop is still to come
+          const inputType = (e.nativeEvent as InputEvent).inputType ?? '';
+          renumberFrom.current =
+            composerLists && !ownEdit.current && inputType.startsWith('delete') && inputType !== 'deleteByDrag'
+              ? draft
+              : null;
           // the words changing is using the box however they changed — a
           // paste from a context menu, an IME, a test's `fill` (#1777)
           markInUse(true);
@@ -5598,6 +5637,24 @@ const Composer = React.memo(function Composer({
             if (e.key === 'Escape') {
               e.preventDefault();
               dismissSuggestion();
+              return;
+            }
+          }
+          // LISTS AND BOLD (issue 1669), after every list and suggestion above
+          // has had its keys. `null` is "not ours": Enter outside a list still
+          // sends just below, Tab outside one still moves focus. A held Enter
+          // is never a list's (#1237): it falls through and sends nothing.
+          if (composerLists && !(e.key === 'Enter' && e.repeat)) {
+            const el = e.currentTarget;
+            const edit = composerKeyEdit(el.value, el.selectionStart, el.selectionEnd, {
+              key: e.key,
+              shift: e.shiftKey,
+              mod: e.ctrlKey || e.metaKey,
+              alt: e.altKey,
+            });
+            if (edit) {
+              e.preventDefault();
+              applyComposerEdit(el.value, edit);
               return;
             }
           }

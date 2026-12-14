@@ -20,7 +20,7 @@
 // Direct transport, the fake stream CLI: a dispatched session's briefing goes in
 // through `SessionManager.submitPrompt`, which needs a typed-message transport —
 // main refuses a dispatch on a PTY rather than starting one it cannot brief.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -111,6 +111,40 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
     return norm(a) === norm(b);
   };
 
+  /**
+   * Open a collapsed turn the way a person reaches it: wheel the conversation
+   * up until the turn's expander is on screen, then click it (issue 1959).
+   *
+   * ⚠️ A PLAIN `expander.click()` IS NOT THAT, and it is what flaked. The turn
+   * sits at the top of a conversation whose long reply has filled the pane, so
+   * the feed is following the tail. Playwright brings the button into view with
+   * a programmatic scroll, which has no gesture behind it, and the feed's pin
+   * rule reads a gesture-less scroll as the layout moving the view and puts a
+   * pinned feed back on the tail (`feed-pin.ts`, #112). The click then landed
+   * on the reply, or found the button out of the viewport, for 30 seconds. It
+   * passed only when it happened to beat the pin's restore. Measured: with the
+   * turn settled first and a plain click, 5 of 10 runs failed this way.
+   *
+   * A real wheel-up over the conversation is a gesture that can scroll up, so
+   * the feed takes it as the reader's and lets go of the tail — the path a
+   * user takes, which `feed.spec.ts` and `feed-tail-pin.spec.ts` drive the
+   * same way. Hovered near the region's top-left corner rather than its centre:
+   * the centre can sit over a block with its own scroller, which would take
+   * the wheel instead of the conversation.
+   */
+  async function openTurn(w: Page, region: Locator, turn: Locator): Promise<void> {
+    const expander = turn.locator('[data-feed-expander]').first();
+    await region.hover({ position: { x: 12, y: 12 } });
+    await w.mouse.wheel(0, -100_000);
+    if ((await expander.count()) === 0) {
+      await expect(turn).toBeInViewport({ timeout: 10_000 });
+      await turn.click();
+      return;
+    }
+    await expect(expander).toBeInViewport({ timeout: 10_000 });
+    await expander.click();
+  }
+
   test('spawns a peer whose first turn carries the diff, the task and the role', async () => {
     test.setTimeout(240_000);
     const folder = tempGitProject();
@@ -197,21 +231,41 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
     // The handle is the feed region's own `aria-label`, which carries the session's
     // title (`feedView.regionLabelNamed`) — the same hook `feed-restore-position`
     // uses to tell two cards' feeds apart.
-    const reviewerFeed = w.locator(
-      '[data-feed-region][aria-label*="Code Reviewer"] [data-feed-block="user"]'
-    );
+    const reviewerRegion = w.locator('[data-feed-region][aria-label*="Code Reviewer"]');
+    const reviewerFeed = reviewerRegion.locator('[data-feed-block="user"]');
     await pollAsync(
       async () => (await reviewerFeed.count()) >= 1,
       'the dispatched session never received a first turn',
       60_000
     );
     const first = reviewerFeed.first();
+    // LET THE REVIEWER'S TURN SETTLE FIRST (issue 1959). The fake answers the
+    // briefing at once with the whole briefing echoed back, a reply thousands of
+    // characters long under the turn this spec is about to open. Two real
+    // conditions: main has filed the reviewer's result on the author (it does
+    // that when, and only when, the reviewer's turn closes), and the reply is
+    // rendered in the reviewer's own feed. After both, nothing else arrives in
+    // this feed until the inject below. Settling alone did NOT fix the flake —
+    // see `openTurn` for the part that did.
+    await pollAsync(
+      async () =>
+        await w.evaluate(async (reviewerId) => {
+          const list = (await window.switchboard.events.list()) as Array<{
+            kind: string;
+            dispatch?: { reviewer?: string };
+          }>;
+          return list.some((e) => e.kind === 'dispatch-result' && e.dispatch?.reviewer === reviewerId);
+        }, reviewer!.id),
+      "the reviewer's turn never closed — no result was filed for it",
+      90_000
+    );
+    await expect(reviewerRegion.locator('[data-feed-block="assistant"]')).not.toHaveCount(0, {
+      timeout: 30_000,
+    });
     // A briefing is thousands of characters, so the feed collapses the turn and the
     // body is not in the DOM until it is opened — `context-drop.spec.ts` learned
     // this by asserting against `▸…click to expand`.
-    const expander = first.locator('[data-feed-expander]').first();
-    if ((await expander.count()) > 0) await expander.click();
-    else await first.click();
+    await openTurn(w, reviewerRegion, first);
 
     const text = (await first.innerText()).replace(/\s+/g, ' ');
     // 1. It knows it is clean-room, which is the honesty rule stated to the reader
@@ -364,8 +418,12 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
     await box.press('Enter');
     await expect(authorTurns).toHaveCount(1, { timeout: 30_000 });
     const sent = authorTurns.first();
-    const sentExpander = sent.locator('[data-feed-expander]').first();
-    if ((await sentExpander.count()) > 0) await sentExpander.click();
+    // The same settle as the briefing's: the fake echoes this long turn back at
+    // once, and it is the only reply the author has had.
+    await expect(authorFeed.locator('[data-feed-block="assistant"]')).not.toHaveCount(0, {
+      timeout: 30_000,
+    });
+    if ((await sent.locator('[data-feed-expander]').count()) > 0) await openTurn(w, authorFeed, sent);
     const sentText = (await sent.innerText()).replace(/\s+/g, ' ');
     // The reviewer's words, in the author's conversation.
     expect(sentText).toContain(MARKER);

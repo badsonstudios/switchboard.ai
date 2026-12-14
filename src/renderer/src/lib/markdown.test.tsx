@@ -2227,7 +2227,12 @@ describe('content cannot NAME one of the app’s own controls (#654)', () => {
     expect(host.textContent).toContain('<label for="x">y</label>');
   });
 
-  it('no INLINE LITERAL id survives in the renderer, and the removed namespaces stay gone', () => {
+  // ⏱ 30 s, like the pipeline scan below (issue 1960): it reads every renderer
+  // source file. Timed in seven full unit runs on the dev desktop beside other
+  // workers' suites (22 to 323 node processes, CPU at 99 to 100% for most of the
+  // heaviest runs), it took 2.1 to 3.8 s on the lighter runs and 5.0 to 9.2 s
+  // on the heaviest, past the 5 s default it had.
+  it('no INLINE LITERAL id survives in the renderer, and the removed namespaces stay gone', { timeout: 30_000 }, () => {
     // THE OTHER HALF, and it is not in `markdown.tsx` because a tag list cannot
     // reach it: `id` survives the profile, so content can PLANT one of the
     // app's names even with `<label>` gone. An IDREF resolves to the FIRST
@@ -2360,7 +2365,8 @@ describe('content cannot NAME one of the app’s own controls (#654)', () => {
 
 describe('there is exactly one markdown pipeline', () => {
   // reads every production source file, so its time is the disk's, and a busy
-  // machine took it past the 5 s default once (#651)
+  // machine took it past the 5 s default once (#651). Measured for issue 1960
+  // in seven loaded full unit runs: 9.5 s at worst, inside the 30 s.
   it('no other production file imports marked or dompurify', { timeout: 30_000 }, () => {
     // §5.30 states the shared renderer as a REQUIREMENT: "The viewer uses the
     // same module and the same sanitizer configuration — stated as a

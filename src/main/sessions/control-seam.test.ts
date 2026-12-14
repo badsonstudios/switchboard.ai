@@ -307,19 +307,25 @@ describe('driven against the fake provider’s own implementation', () => {
     });
   });
 
-  it('reads how full the context window is, and hands back ONLY the numbers (#715)', async () => {
+  it('reads how full the context window is: the numbers and the instruction files, nothing else (#715, #1739)', async () => {
     const t = new DrivableTransport(true);
     const m = managerOn('stream', t);
     const rec = m.create(identity);
 
     // the stand-in answers the way the real CLI was measured to, with a
-    // memory file path in it. None of that may come back.
+    // memory file in it. Since #1739 that list crosses, trimmed to path, type
+    // and tokens; every other key of the answer still stays in main.
     const v = await m.contextUsage(rec.id);
     expect(v).toEqual({
       ok: true,
-      response: { percentage: 4, totalTokens: 8000, maxTokens: 200000, autoCompactAt: 167000 },
+      response: {
+        percentage: 4,
+        totalTokens: 8000,
+        maxTokens: 200000,
+        autoCompactAt: 167000,
+        instructionFiles: [{ path: '/fake/home/.claude/CLAUDE.md', type: 'User', tokens: 1 }],
+      },
     });
-    expect(JSON.stringify(v)).not.toContain('CLAUDE.md');
     await expect(m.contextUsage('nope')).resolves.toMatchObject({ ok: false, reason: 'session-gone' });
   });
 

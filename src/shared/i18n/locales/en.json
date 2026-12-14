@@ -1686,6 +1686,21 @@
       "filling": "It is filling up: Compact or Clear, on this row, make room.",
       "nearly-full": "It is nearly full: Compact or Clear, on this row, make room."
     },
+    "hoverFiles": "Instruction files loaded: {count}. Click to see them.",
+    "files": {
+      "title": "Instruction files this session loaded",
+      "open": "Open {path}",
+      "tokens": "about {tokens} tokens",
+      "more": "…and {count} more the session listed",
+      "cannotOpen": "It cannot be opened here right now.",
+      "scope": {
+        "User": "User",
+        "Project": "Project",
+        "Local": "Local",
+        "Managed": "Managed",
+        "AutoMem": "Memory"
+      }
+    },
     "setting": "Context meter",
     "settingBlurb": "How the meter under each prompt box shows how full that session's context is. It turns blue from 60% and red from 80%.",
     "form": {
@@ -2746,6 +2761,11 @@
     "settingLabel": "Fold a paste of",
     "never": "Never fold",
     "lines": "{lines} lines or more"
+  },
+  "composerLists": {
+    "settingTitle": "Lists and bold in the prompt box",
+    "settingBlurb": "Type \"1. \" or \"- \" at the start of a line and Enter adds the next item; Enter on an empty item ends the list, and Enter anywhere else still sends. Tab and Shift+Tab move a list item in and out, numbers stay in order, and Ctrl+B or Ctrl+I (Cmd on a Mac) makes the selected words bold or italic. What is sent is still plain Markdown text.",
+    "settingLabel": "Help with lists, bold and italic"
   },
   "projectGroups": {
     "term": "project group",

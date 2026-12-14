@@ -221,7 +221,13 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
       // workers' suites, this hook ran out of 30 s twice in one run. The
       // top-level hook above never took more than 9.1 s in 40 timed runs, so
       // the time was this hook's nine processes.
-    }, 90_000);
+      // ⏱ Then 180 s (issue 1960): it ran out of 90 s once in a later run.
+      // Timed in seven full unit runs beside other workers' suites (22 to 323
+      // node processes, CPU at 99 to 100% for most of the heaviest runs), it
+      // took 10 to 50 s on the lighter runs and 51 to 78.1 s on the heaviest:
+      // 87% of 90 s. 180 s is 2.3 times the worst measured, the same budget
+      // git-service.test.ts gives every real-git block (issue 1937).
+    }, 180_000);
 
     it('fetches origin/develop, so the worktree starts at its tip, not the stale copy', async () => {
       const stale = git(repo, 'rev-parse', 'origin/develop');

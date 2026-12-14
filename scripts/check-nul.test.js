@@ -45,11 +45,19 @@ const ROOT = path.join(import.meta.dirname, '..');
  * signature of a test whose runtime is the runner's mood, not the code's.
  *
  * This is NOT a performance budget. The scope-regression smoke test in `run`
- * below carries its own and ASSERTS it; keeping the ceiling above that is what
- * lets the assertion be the thing that fails on a slow machine, instead of an
- * opaque "test timed out" that names nothing.
+ * below asks the scope question directly (#651), so nothing here needs to be
+ * fast to be right.
+ *
+ * ⏱ 90 s, not 30 s (issue 1960). The `run` block reads the whole working
+ * tree three times over, and the CLI case once more in a child node, so under
+ * load these are the slow cases, not the git ones. "finds no NUL byte anywhere
+ * in this repo" timed out at 30 s once in a worker's loaded run. Timed in seven
+ * full unit runs on the dev desktop beside other workers' suites (22 to 323
+ * node processes, CPU at 99 to 100% for most of the heaviest runs), the
+ * slowest cases took 4 to 10 s on the lighter runs and up to 21.3 s on the
+ * heaviest. 90 s is three times the 30 s it once ran past.
  */
-const SUBPROCESS_TIMEOUT_MS = 30_000;
+const SUBPROCESS_TIMEOUT_MS = 90_000;
 
 /** A buffer from text, with `@` standing in for the byte no source may contain. */
 const buf = (text) => Buffer.from(text.replace(/@/g, '\0'), 'utf8');

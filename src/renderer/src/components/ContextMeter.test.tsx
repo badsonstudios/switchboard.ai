@@ -7,10 +7,11 @@
 // colour; and when the session gives no answer there is no meter, never 0%.
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, onTestFinished as afterTest, vi } from 'vitest';
 import { initI18nForTests } from '../i18n/test-i18n';
 import type { ControlVerdict } from '../../../shared/control';
 import { CONTEXT_POLL_MS, CONTEXT_RETRY_MS, CONTEXT_SETTLE_MS, ContextMeter, formatCount } from './ContextMeter';
+import { setDocumentOpener } from '../lib/document-open';
 
 /** every render of the meter, counted through the one hook it calls first */
 const drawn = vi.hoisted(() => ({ n: 0 }));
@@ -326,5 +327,186 @@ describe('it does not redraw with the composer (#716)', () => {
     await draw();
     expect(drawn.n).toBe(settled);
     expect(meter()!.textContent).toBe('context 19%');
+  });
+});
+
+describe('the instruction files the session loaded (#1739)', () => {
+  const FILES = [
+    { path: 'C:/Users/u/.claude/CLAUDE.md', type: 'User', tokens: 742 },
+    { path: 'C:/work/app/CLAUDE.md', type: 'Project', tokens: 1204 },
+    { path: 'C:/Users/u/.claude/projects/app/memory/MEMORY.md', type: 'AutoMem', tokens: 88 },
+    { path: 'C:/work/app/odd.md', type: 'Brand new scope', tokens: null },
+  ];
+  const popover = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-testid="context-files"]');
+  const rows = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="context-file"]'));
+  const click = async (el: Element): Promise<void> => {
+    await act(async () => {
+      (el as HTMLElement).click();
+    });
+  };
+  let opened: string[];
+
+  beforeEach(() => {
+    opened = [];
+    setDocumentOpener((p) => opened.push(p));
+  });
+  afterEach(() => setDocumentOpener(null));
+
+  it('with no list the meter is the plain read-out it was: no popup, no tab stop, click does nothing', async () => {
+    await mount();
+    expect(meter()!.hasAttribute('tabindex')).toBe(false);
+    expect(meter()!.hasAttribute('aria-expanded')).toBe(false);
+    expect(meter()!.hasAttribute('data-has-files')).toBe(false);
+    expect(meter()!.getAttribute('title')).not.toContain('Instruction files');
+    await click(meter()!);
+    expect(popover()).toBeNull();
+  });
+
+  it('an EMPTY list, or one with no usable row, is no list', async () => {
+    answer = { ...USAGE, instructionFiles: [] };
+    await mount();
+    expect(meter()!.hasAttribute('data-has-files')).toBe(false);
+    answer = { ...USAGE, instructionFiles: [{ path: 3 }, null, 'x'] };
+    await mount({ refresh: 1 });
+    expect(meter()!.hasAttribute('data-has-files')).toBe(false);
+  });
+
+  it('the hover says how many, and a click lists each with scope, name, path and tokens', async () => {
+    answer = { ...USAGE, instructionFiles: FILES };
+    await mount();
+    expect(meter()!.getAttribute('title')).toContain('Instruction files loaded: 4. Click to see them.');
+    expect(meter()!.getAttribute('tabindex')).toBe('0');
+    expect(meter()!.getAttribute('aria-expanded')).toBe('false');
+    await click(meter()!);
+    expect(popover()).not.toBeNull();
+    expect(meter()!.getAttribute('aria-expanded')).toBe('true');
+    // the meter names the list it opened
+    expect(meter()!.getAttribute('aria-controls')).toBe(popover()!.id);
+    expect(popover()!.getAttribute('role')).toBe('group');
+    expect(popover()!.textContent).toContain('Instruction files this session loaded');
+    const r = rows();
+    expect(r).toHaveLength(4);
+    const text = (el: HTMLElement, id: string): string | null =>
+      el.querySelector(`[data-testid="${id}"]`)?.textContent ?? null;
+    expect(text(r[0], 'context-file-scope')).toBe('User');
+    expect(text(r[0], 'context-file-name')).toBe('CLAUDE.md');
+    expect(text(r[0], 'context-file-path')).toBe('C:/Users/u/.claude/CLAUDE.md');
+    expect(text(r[0], 'context-file-tokens')).toBe('about 742 tokens');
+    expect(text(r[1], 'context-file-scope')).toBe('Project');
+    expect(text(r[1], 'context-file-tokens')).toBe('about 1,204 tokens');
+    expect(text(r[2], 'context-file-scope')).toBe('Memory');
+    expect(text(r[2], 'context-file-name')).toBe('MEMORY.md');
+    // a scope word the CLI may add later is shown as the CLI wrote it; no count, no claim
+    expect(text(r[3], 'context-file-scope')).toBe('Brand new scope');
+    expect(text(r[3], 'context-file-tokens')).toBeNull();
+  });
+
+  it('a click on a row opens THAT file in the document viewer and closes the list', async () => {
+    answer = { ...USAGE, instructionFiles: FILES };
+    await mount();
+    await click(meter()!);
+    await click(rows()[1]);
+    expect(opened).toEqual(['C:/work/app/CLAUDE.md']);
+    expect(popover()).toBeNull();
+  });
+
+  it('with nowhere to open it, the list stays and says so', async () => {
+    setDocumentOpener(null);
+    answer = { ...USAGE, instructionFiles: FILES };
+    await mount();
+    await click(meter()!);
+    await click(rows()[0]);
+    expect(popover()).not.toBeNull();
+    expect(popover()!.textContent).toContain('It cannot be opened here right now.');
+  });
+
+  it('Escape closes it and gives the keyboard back to the meter; Enter opens it again', async () => {
+    answer = { ...USAGE, instructionFiles: FILES };
+    await mount();
+    await click(meter()!);
+    expect(document.activeElement).toBe(rows()[0]);
+    await act(async () => {
+      popover()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(popover()).toBeNull();
+    expect(document.activeElement).toBe(meter());
+    await act(async () => {
+      meter()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(popover()).not.toBeNull();
+  });
+
+  it('a click away closes it', async () => {
+    answer = { ...USAGE, instructionFiles: FILES };
+    await mount();
+    await click(meter()!);
+    const scrim = document.querySelector('[data-context-files-scrim]')!;
+    await act(async () => {
+      scrim.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
+    });
+    expect(popover()).toBeNull();
+  });
+
+  it('says how many MORE the session listed than crossed', async () => {
+    answer = { ...USAGE, instructionFiles: FILES.slice(0, 1), instructionFilesMore: 12 };
+    await mount();
+    expect(meter()!.getAttribute('title')).toContain('Instruction files loaded: 13.');
+    await click(meter()!);
+    expect(document.querySelector('[data-testid="context-files-more"]')!.textContent).toBe(
+      '…and 12 more the session listed'
+    );
+  });
+
+  it('a path is TEXT, never markup', async () => {
+    const hostile = 'C:/x/<img src=x onerror="window.__pwned=1">.md';
+    answer = { ...USAGE, instructionFiles: [{ path: hostile, type: 'Project', tokens: 1 }] };
+    await mount();
+    await click(meter()!);
+    expect(popover()!.querySelector('img')).toBeNull();
+    expect(rows()[0].querySelector('[data-testid="context-file-path"]')!.textContent).toBe(hostile);
+  });
+
+  it('a different session closes the list and starts from nothing', async () => {
+    answer = { ...USAGE, instructionFiles: FILES };
+    await mount({ liveId: 'live-1' });
+    await click(meter()!);
+    expect(popover()).not.toBeNull();
+    answer = { ...USAGE };
+    await mount({ liveId: 'live-2' });
+    expect(popover()).toBeNull();
+    expect(meter()!.hasAttribute('data-has-files')).toBe(false);
+  });
+});
+
+describe('the list and the composer around it (#1739)', () => {
+  it('Enter on the meter opens the list and does not reach the composer (no send)', async () => {
+    answer = { ...USAGE, instructionFiles: [{ path: '/a/CLAUDE.md', type: 'User', tokens: 1 }] };
+    await mount();
+    // ABOVE the React root: React listens on the root itself, so a listener
+    // there always hears it; anything outside the meter's own handler must not
+    const heard: string[] = [];
+    const hear = (e: KeyboardEvent): number => heard.push(e.key);
+    document.body.addEventListener('keydown', hear);
+    afterTest(() => document.body.removeEventListener('keydown', hear));
+    await act(async () => {
+      meter()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(document.querySelector('[data-testid="context-files"]')).not.toBeNull();
+    expect(heard).toEqual([]);
+  });
+
+  it('a list that goes away closes the popover, and it does not reopen when the list comes back', async () => {
+    const files = [{ path: '/a/CLAUDE.md', type: 'User', tokens: 1 }];
+    answer = { ...USAGE, instructionFiles: files };
+    await mount();
+    await act(async () => meter()!.click());
+    expect(document.querySelector('[data-testid="context-files"]')).not.toBeNull();
+    answer = { ...USAGE };
+    await mount({ refresh: 1 });
+    expect(document.querySelector('[data-testid="context-files"]')).toBeNull();
+    answer = { ...USAGE, instructionFiles: files };
+    await mount({ refresh: 2 });
+    expect(meter()!.getAttribute('data-has-files')).toBe('yes');
+    expect(document.querySelector('[data-testid="context-files"]')).toBeNull();
   });
 });
