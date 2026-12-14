@@ -78,6 +78,19 @@ function until(check: () => boolean, ms = 4_000): Promise<void> {
 }
 
 /**
+ * How long to wait for a KILLED child's exit to arrive (issue 1937).
+ *
+ * Each kill that uses it rides the backstop: a 200 ms grace, then the tree
+ * kill, which on Windows is a `taskkill` process of its own. Under load that
+ * is the slow part. Timed on the dev desktop in seven unit runs with other
+ * suites going (CPU up to 100%, up to 240 node processes), these waits took
+ * at most 2.3 s against `until`'s 4 s default, and another worker on the same
+ * machine saw a kill backstop test here time out once. 10 s is four times the
+ * worst measured, and still well inside the 30 s every test that uses it has.
+ */
+const KILLED_MS = 10_000;
+
+/**
  * Kill every child this file started and WAIT for the OS to finish reaping it.
  *
  * `kill()` only *asks*. On Windows a process holds a lock on its `cwd` — which
@@ -281,7 +294,7 @@ describe('StreamService — a real child over real pipes (P2-E18-03)', () => {
     await until(() => s.pid > 0);
     s.kill();
 
-    await until(() => exited);
+    await until(() => exited, KILLED_MS);
     expect(s.exitCode).not.toBeNull();
   });
 
@@ -469,7 +482,7 @@ describe('StreamService bookkeeping (P2-E18-03)', () => {
 
     svc.remove('gone');
 
-    await until(() => s.exitCode !== null);
+    await until(() => s.exitCode !== null, KILLED_MS);
     expect(svc.get('gone')).toBeUndefined();
   });
   // Both cases spawn; same ceiling and same reason as above (#512).
@@ -550,7 +563,7 @@ describe('a retired session stops talking: detach (#700)', () => {
 
     svc.remove('chatty3');
 
-    await until(() => exits.length === 1);
+    await until(() => exits.length === 1, KILLED_MS);
     expect(s.exitCode).not.toBeNull();
   });
 
@@ -677,7 +690,7 @@ describe('the exit summary (#593)', () => {
 
     s.kill();
 
-    await until(() => s.exitCode !== null);
+    await until(() => s.exitCode !== null, KILLED_MS);
     await new Promise((r) => setTimeout(r, 50));
     expect(s.exitCode).toBe(1); // the code that would have made this noisy
     expect(summary()).toBeUndefined();
@@ -737,7 +750,7 @@ describe('kill(): graceful first, the tree after a grace (#719)', () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(s.exitCode).toBeNull(); // still inside the grace
 
-    await until(() => s.exitCode !== null);
+    await until(() => s.exitCode !== null, KILLED_MS);
     expect(Date.now() - t0).toBeGreaterThanOrEqual(400);
     expect(s.exitCode).toBe(1); // what the #593 summary gate expects of a kill
   });
@@ -749,7 +762,7 @@ describe('kill(): graceful first, the tree after a grace (#719)', () => {
       s.kill();
       s.kill(); // must not re-arm or double the backstop
     }).not.toThrow();
-    await until(() => s.exitCode !== null);
+    await until(() => s.exitCode !== null, KILLED_MS);
 
     const done = run(`process.exit(0);`, 'done');
     await until(() => done.exitCode !== null);
@@ -792,14 +805,14 @@ describe('kill(): graceful first, the tree after a grace (#719)', () => {
 
         s.kill();
 
-        await until(() => s.exitCode !== null);
+        await until(() => s.exitCode !== null, KILLED_MS);
         await until(() => !alive(pid), 5_000);
       } finally {
         // never leave one on the machine, whatever the assertions said
         if (alive(pid)) process.kill(pid);
       }
     },
-    20_000
+    30_000
   );
 }, 30_000);
 
@@ -831,7 +844,7 @@ describe('shutdownAll: what app quit waits on (#719)', () => {
     svc.remove('h'); // out of the map, still inside its grace
     expect(svc.hasLive()).toBe(true);
     s.killNow();
-    await until(() => s.exitCode !== null);
+    await until(() => s.exitCode !== null, KILLED_MS);
     expect(svc.hasLive()).toBe(false);
   });
 

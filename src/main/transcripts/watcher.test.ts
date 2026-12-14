@@ -1751,8 +1751,18 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
     // flag the bind had just raised. The retraction mechanism was dead in the
     // only path that raises it, and the sibling waited out the ladder instead.
     //
-    // Timing is what makes this discriminate: with the defect the sibling
-    // re-sweeps at backoff[1] = 500ms, so a 120ms window fails.
+    // Counted in poll TICKS, not milliseconds (issue 1937). With the defect the
+    // sibling re-sweeps at backoff[1] = 500 ms, which at this file's 25 ms poll
+    // is about 20 ticks; fixed, the retraction is the tick after the bind. This
+    // used to be a fixed 120 ms window, and on the dev desktop with several
+    // unit suites running, the timer ticks themselves came too late for it and
+    // the test failed with the code right. A tick count does not depend on how
+    // late the ticks are. (On a loaded machine the defect could now pass, since
+    // fewer late ticks cover 500 ms; on an ordinary one it still fails.)
+    // Measured: 2 ticks in five runs as the code is; 17 and 18 with the defect
+    // put back (`noteSwept` re-committed after the session loop).
+    const TICKS_TO_RETRACT = 5;
+    const ticks = vi.spyOn(watcher as unknown as { poll: () => void }, 'poll');
     watcher.watch('s1', { cwd });
     watcher.watch('s2', { cwd }); // same folder => ambiguous, neither can claim yet
     writeLines(path.join(projectDir(), 'native-A.jsonl'), [entry({ sessionId: 'native-A' })]);
@@ -1764,10 +1774,10 @@ describe('discovery I/O is off the hot thread (P2-E15-11 / AR-P1-8)', () => {
 
     // Hooks name the owner; s2 binds it and s1's evidence must retract.
     watcher.setNativeSessionId('s2', 'native-A');
-    // Deliberately a fixed 120 ms: the defect re-sweeps at 500 ms, so the window is the test.
-    await sleep(120);
+    const from = ticks.mock.calls.length;
+    await waitFor(() => !watcher.snapshot('s1')!.bindingDiag.candidateSeen);
     expect(watcher.snapshot('s2')!.bound).toBe(true);
-    expect(watcher.snapshot('s1')!.bindingDiag.candidateSeen).toBe(false);
+    expect(ticks.mock.calls.length - from).toBeLessThanOrEqual(TICKS_TO_RETRACT);
   });
 
   it('a permanently-unbound session does not starve its sibling of sweeps', async () => {
