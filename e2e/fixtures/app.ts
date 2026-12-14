@@ -852,6 +852,7 @@ export async function launchSecondInstance(
   env.SWITCHBOARD_NO_AUTO_REMOTE_CONTROL = '1'; // the same as `launchApp` (issue 1847)
   env.SWITCHBOARD_MUTE_AUDIO = '1'; // the same scrub `launchApp` does (P2-E14-05a)
   env.SWITCHBOARD_MUTE_TOASTS = '1'; // the same as `launchApp` (#1338)
+  env.SWITCHBOARD_FAKE_POWER = 'ac'; // the same as `launchApp` (issue 1935)
   env.SWITCHBOARD_FAKE_PROVIDER = '1';
   applyActivationMode(env); // the same as `launchApp`, so the env matches (#1332)
   applyMonitorSetting(env); // and the same screen (#1353)
@@ -1023,6 +1024,16 @@ export async function launchApp(opts: LaunchOptions = {}): Promise<LaunchedApp> 
   // `service-health.spec.ts` points it at its own local stub; set BEFORE
   // `opts.env` so it can.
   env.SWITCHBOARD_STATUS_FEED = 'off';
+  // No spec may take a real OS sleep blocker either (issue 1935). Any working
+  // session asks keep-awake (#1670) to hold `powerSaveBlocker` for as long as
+  // the app lives, so a full local run kept the developer's machine awake and
+  // made a real OS call no spec needs. `ac` swaps in a power source that always
+  // says "on mains" and a blocker that only counts
+  // (`src/main/power/keep-awake-wiring.ts`): the indicator behaves as it does
+  // on a desktop or a CI runner, and the OS is never asked. BEFORE `opts.env`,
+  // so `keep-awake.spec.ts` can pass `battery`, and a spec that genuinely wants
+  // the real source and blocker passes `SWITCHBOARD_FAKE_POWER: ''`.
+  env.SWITCHBOARD_FAKE_POWER = 'ac';
   if (opts.realClaude) {
     // The one env var that would make "realClaude" a lie (#384). It is set in
     // the `else` branch below and never here, so nothing in this file turns the

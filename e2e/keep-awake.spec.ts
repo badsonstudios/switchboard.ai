@@ -2,10 +2,12 @@
 // indicator appears while a session is mid-turn, names it on hover, and goes
 // when the turn stops; the one setting turns it off.
 //
-// NO REAL OS POWER BLOCKER: every launch here sets `SWITCHBOARD_FAKE_POWER`,
-// which swaps in a fixed power source and a blocker that only counts
-// (`src/main/power/keep-awake-wiring.ts`). The decisions themselves are
-// `keep-awake.test.ts`'s; this is what a glance at the bar shows.
+// NO REAL OS POWER BLOCKER: `SWITCHBOARD_FAKE_POWER` swaps in a fixed power
+// source and a blocker that only counts (`src/main/power/keep-awake-wiring.ts`).
+// Since issue 1935 the fixture sets it to `ac` on EVERY launch, so the two
+// "on mains" tests below run on that default and prove it shows the indicator;
+// the battery test overrides it, which proves a spec still can. The decisions
+// themselves are `keep-awake.test.ts`'s; this is what a glance at the bar shows.
 //
 // The session is held in `working` with the fake CLI's `!hang`, and released
 // with the Stop button (the shape `approval-stays-counted.spec.ts` uses).
@@ -28,7 +30,8 @@ test.describe('keep-awake (#1670)', () => {
   test('on mains: the indicator shows while a session works, names it, and goes when it stops', async () => {
     test.setTimeout(120_000);
     const folder = tempProjectFolder();
-    a = await launchApp({ seedFolder: folder, env: { SWITCHBOARD_FAKE_POWER: 'ac' } });
+    // the fixture's default fake power source: mains
+    a = await launchApp({ seedFolder: folder });
     const w = a.window;
     const title = path.basename(folder);
     await expect(row(w, title)).toBeVisible({ timeout: 25_000 });
@@ -58,7 +61,7 @@ test.describe('keep-awake (#1670)', () => {
   test('the one setting turns it off while a session is still working', async () => {
     test.setTimeout(120_000);
     const folder = tempProjectFolder();
-    a = await launchApp({ seedFolder: folder, env: { SWITCHBOARD_FAKE_POWER: 'ac' } });
+    a = await launchApp({ seedFolder: folder });
     const w = a.window;
     const title = path.basename(folder);
     await expect(row(w, title)).toBeVisible({ timeout: 25_000 });
