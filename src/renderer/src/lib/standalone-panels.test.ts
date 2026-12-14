@@ -6,7 +6,7 @@
 // pinned on Windows only.
 import { describe, it, expect } from 'vitest';
 import { activeStandalonePanelId, type DockShape, type GroupShape } from './standalone-panels';
-import { isDiffPanelId } from './diff-panels';
+import { isDiffPanelId, isGitPanelId } from './diff-panels';
 import { isDocumentPanelId } from './document-panels';
 
 const win = (name: string): Window => ({ name }) as unknown as Window;
@@ -90,6 +90,24 @@ describe('activeStandalonePanelId', () => {
     };
     const api = dock(undefined, [dying, popout(w, 'gitdiff-2')]);
     expect(activeStandalonePanelId(api, w, isDiffPanelId)).toBe('gitdiff-2');
+  });
+
+  it('the all-changes stack is a git panel too, in either window (issue 1656)', () => {
+    // `find.open` asks with `isGitPanelId` since issue 1656, so Ctrl+F reaches
+    // the stack's own find bar — in the main window AND in a popout, where
+    // Playwright cannot hold focus between windows and this is the proof.
+    const main = dock('allchanges-card-1', [grid('allchanges-card-1')]);
+    expect(activeStandalonePanelId(main, undefined, isGitPanelId)).toBe('allchanges-card-1');
+    const w = win('stack-window');
+    const out = dock('session-abc', [grid('session-abc'), popout(w, 'allchanges-card-1')]);
+    expect(activeStandalonePanelId(out, w, isGitPanelId)).toBe('allchanges-card-1');
+    expect(activeStandalonePanelId(out, undefined, isGitPanelId)).toBeNull();
+    // the single-file diff panel still answers, exactly as before
+    expect(activeStandalonePanelId(dock('gitdiff-1', [grid('gitdiff-1')]), undefined, isGitPanelId)).toBe(
+      'gitdiff-1'
+    );
+    // and a document is still not a git panel
+    expect(activeStandalonePanelId(dock('doc-1', [grid('doc-1')]), undefined, isGitPanelId)).toBeNull();
   });
 
   it('answers null with no dockview at all', () => {

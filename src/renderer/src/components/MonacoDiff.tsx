@@ -61,6 +61,11 @@ import {
   wholeFileCommentOnly,
   type CommentOnlyAnswer,
 } from '../lib/comment-only-monaco';
+import type { CommentFoldPlan } from '../lib/comment-only';
+import type { DiffLineMatch } from '../lib/allchanges-find';
+
+/** Where a find match is in this diff — what the all-changes panel hands an editor (issue 1656). */
+export type DiffFindMark = Pick<DiffLineMatch, 'side' | 'line' | 'anchor' | 'column' | 'length'>;
 
 /**
  * `setHiddenAreas` is on every code editor but not in monaco's public typings —
@@ -221,6 +226,24 @@ export function MonacoDiff(props: {
   hideCommentOnly?: boolean;
   /** told how many hunks are folded, and whether the whole file is comments */
   onCommentFolds?: (state: CommentFoldState) => void;
+  /**
+   * The panel's find matches in THIS file (issue 1656), drawn as Monaco's own
+   * find marks. Absent (or empty) draws none. A host searching across several
+   * editors owns the search; this only paints its answer.
+   */
+  findMatches?: readonly DiffFindMark[];
+  /** the match the host's bar is ON, if it is in this file — marked strongly and scrolled to */
+  findCurrent?: DiffFindMark | null;
+  /** bumped on every step, so stepping back onto the same match scrolls to it again */
+  findNonce?: number;
+  /**
+   * Ctrl+F inside this editor goes to the HOST instead of Monaco's own find
+   * (issue 1656). The all-changes panel has one find bar for every file; a
+   * second, per-editor widget over one of them would be two finds with two
+   * counts. Absent leaves Monaco's find alone, which is right for a host with
+   * one editor.
+   */
+  onFindKey?: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -276,6 +299,8 @@ export function MonacoDiff(props: {
   const [loaded, setLoaded] = useState<LoadedSides | null>(null);
   /** what the original model holds right now, so a fold rewrites it only on a change */
   const originalShown = useRef<string | null>(null);
+  /** the comment folds as last drawn, or `null` with none — read by the find marks */
+  const foldPlan = useRef<CommentFoldPlan | null>(null);
 
   /**
    * The LINE to put back once the model is in (#562).
@@ -473,6 +498,8 @@ export function MonacoDiff(props: {
           )
         : null;
     const folds: readonly CommentFold[] = plan?.folds ?? [];
+    // the find marks below need the drawn original's line numbers (issue 1656)
+    foldPlan.current = plan && folds.length > 0 ? plan : null;
     const wholeFile = wholeFileCommentOnly(live);
     // How many folds the CURRENT answer drew, on the host — absent while the
     // toggle is off or the answer is still coming. What lets a test tell "checked,
@@ -586,6 +613,141 @@ export function MonacoDiff(props: {
       origEd.updateOptions({ lineNumbers: 'on' });
     };
   }, [loaded, answer, revealed, hideComments, foldIgnoresWs, t]);
+
+  // --- The host's find marks (issue 1656) -------------------------------------
+  // AFTER the comment folds, deliberately: that effect may rewrite the original
+  // side and moves its line numbers, and it runs first in the same commit, so
+  // `foldPlan` here is the one on screen.
+  const findMatches = props.findMatches;
+  const findCurrent = props.findCurrent ?? null;
+  const findNonce = props.findNonce ?? 0;
+  /** the step last scrolled to, so a re-render does not scroll the reader back */
+  const revealedNonce = useRef(0);
+  useEffect(() => {
+    const ed = editorRef.current;
+    if (!ed || !loaded) return;
+    if ((!findMatches || findMatches.length === 0) && !findCurrent) return;
+    const origEd = ed.getOriginalEditor();
+    const modEd = ed.getModifiedEditor();
+    const plan = foldPlan.current;
+    // The ORIGINAL model may carry the folded text, whose line numbers are not
+    // the file's: map a real line to the line drawn, or null inside a fold.
+    let drawnAt: ((real: number) => number | null) | null = null;
+    if (plan) {
+      const inverse = new Map<number, number>();
+      for (let d = 1; d <= plan.displayOriginal.length; d += 1) {
+        const real = plan.originalLineAt(d);
+        if (real !== null) inverse.set(real, d);
+      }
+      drawnAt = (real) => inverse.get(real) ?? null;
+    }
+    const lineOf = (m: DiffFindMark): number | null => {
+      if (m.side === 'original' && drawnAt) return drawnAt(m.line);
+      if (m.side === 'modified' && plan) {
+        // a modified line under a fold is hidden: there is nothing to mark
+        const under = plan.folds.some((f) => m.line >= f.modifiedStart && m.line < f.modifiedEnd);
+        if (under) return null;
+      }
+      return m.line;
+    };
+    const same = (a: DiffFindMark, b: DiffFindMark | null): boolean =>
+      !!b && a.side === b.side && a.line === b.line && a.column === b.column;
+    const origMarks: monaco.editor.IModelDeltaDecoration[] = [];
+    const modMarks: monaco.editor.IModelDeltaDecoration[] = [];
+    const add = (m: DiffFindMark, current: boolean): void => {
+      const line = lineOf(m);
+      if (line === null) return;
+      // Monaco's OWN find classes, so the marks look like its find in every
+      // theme — and like the single-file panel's, which delegates to it
+      (m.side === 'original' ? origMarks : modMarks).push({
+        range: new monaco.Range(line, m.column, line, m.column + m.length),
+        options: {
+          className: current ? 'currentFindMatch' : 'findMatch',
+          stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+          zIndex: current ? 13 : 10,
+        },
+      });
+    };
+    for (const m of findMatches ?? []) if (!same(m, findCurrent)) add(m, false);
+    if (findCurrent) add(findCurrent, true);
+    const origSet = origEd.createDecorationsCollection(origMarks);
+    const modSet = modEd.createDecorationsCollection(modMarks);
+
+    let once: monaco.IDisposable | null = null;
+    if (findCurrent && revealedNonce.current !== findNonce) {
+      const cur = findCurrent;
+      const line = lineOf(cur);
+      if (line === null && plan) {
+        // Inside a comment fold: open THAT fold, and come back here once it
+        // is drawn — this nonce is not consumed until the match is on screen.
+        const fold = plan.folds.find((f) =>
+          cur.side === 'modified'
+            ? cur.line >= f.modifiedStart && cur.line < f.modifiedEnd
+            : cur.line >= f.originalStart && cur.line < f.originalStart + f.removed
+        );
+        if (fold) setRevealed((prev) => new Set(prev).add(fold.key));
+      } else {
+        revealedNonce.current = findNonce;
+        const go = (): void => {
+          if (editorRef.current !== ed) return;
+          const immediate = monaco.editor.ScrollType.Immediate;
+          if (cur.side === 'modified' && line !== null) {
+            modEd.revealRangeInCenterIfOutsideViewport(
+              new monaco.Range(line, cur.column, line, cur.column + cur.length),
+              immediate
+            );
+          } else if (layout === 'side-by-side' && line !== null) {
+            origEd.revealRangeInCenterIfOutsideViewport(
+              new monaco.Range(line, cur.column, line, cur.column + cur.length),
+              immediate
+            );
+          } else {
+            // inline: the removed line is drawn inside the modified editor,
+            // above the line it was removed from
+            modEd.revealLineInCenterIfOutsideViewport(cur.anchor, immediate);
+          }
+        };
+        // a frame for the layout, and again when the diff lands: its alignment
+        // zones move every line below them
+        const id = requestAnimationFrame(go);
+        rafs.current.push(id);
+        once = ed.onDidUpdateDiff(() => {
+          once?.dispose();
+          once = null;
+          go();
+        });
+      }
+    }
+    return () => {
+      once?.dispose();
+      // at unmount the editor (and its decorations) are already gone
+      if (!editorRef.current) return;
+      origSet.clear();
+      modSet.clear();
+    };
+  }, [loaded, answer, revealed, findMatches, findCurrent, findNonce, layout]);
+
+  // Ctrl+F goes to the host's bar (issue 1656). CAPTURE, on the host: Monaco's
+  // keybinding service listens on the editor's container below it, so this
+  // runs first and Monaco's own find widget never opens.
+  const onFindKey = useRef(props.onFindKey);
+  onFindKey.current = props.onFindKey;
+  const routesFind = !!props.onFindKey;
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host || !routesFind) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      // the KEY's position as well as its letter, so a non-Latin layout's
+      // Ctrl+F is caught too
+      if (e.code !== 'KeyF' && e.key !== 'f' && e.key !== 'F') return;
+      e.preventDefault();
+      e.stopPropagation();
+      onFindKey.current?.();
+    };
+    host.addEventListener('keydown', onKey, true);
+    return () => host.removeEventListener('keydown', onKey, true);
+  }, [routesFind]);
 
   // ↑ / ↓ and the counter (#1384). The callback through a ref, so a host that
   // passes an inline arrow does not re-subscribe on every render.

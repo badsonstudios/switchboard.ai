@@ -2267,6 +2267,9 @@
     "countTruncated": "{index} of {shown} shown ({total} found)",
     "countAtLeast": "{index} of {total}+",
     "countTruncatedAtLeast": "{index} of {shown} shown ({total}+ found)",
+    "countWithDetail": "{count}, {detail}",
+    "inFiles": "in {count, plural, one {# file} other {# files}}",
+    "allChangesHitMeta": "{path} · {kind, select, added {added line} removed {removed line} other {unchanged line}} {line}",
     "groupCount": "{total} in {group}",
     "groupCountAtLeast": "{total}+ in {group}",
     "groupCountUnknown": "— in {group}",
@@ -2304,6 +2307,8 @@
       "diffPanelNotReady": "This diff hasn't finished loading, so there's nothing to search yet.",
       "noDocument": "There is no document here to search.",
       "documentNotReady": "This document hasn't finished opening, so there's nothing to search yet.",
+      "noAllChanges": "There are no changes here to search.",
+      "allChangesNotReady": "The changes haven't loaded yet, so there's nothing to search.",
       "failed": "Find isn't available on this tab right now."
     },
     "notice": {
@@ -2312,7 +2317,9 @@
       "noTranscript": "Nothing to search yet — this session hasn't written anything down.",
       "cannotJump": "These matches can be read here, but this session can't be scrolled to them.",
       "truncated": "Showing the first {shown} matches.",
-      "failed": "The search couldn't run. The session is untouched."
+      "failed": "The search couldn't run. The session is untouched.",
+      "allChangesUnreadable": "{count, plural, one {# file} other {# files}} couldn't be searched — too large, not text, or unreadable.",
+      "allChangesFailed": "The changes couldn't be read, so nothing was searched."
     }
   },
   "focusPolicy": {

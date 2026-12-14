@@ -25,6 +25,8 @@ import { setDiffOpener } from '../lib/diff-open';
 import type { GitFileDto, GitStatusDto } from '../lib/git-status';
 import { getDiffViewToggle, setDiffViewToggle } from '../lib/diff-view-prefs';
 import { setChangesFoldGenerated } from '../lib/changes-fold-pref';
+import { findSurfaceFor, findSurfaceKey, type AllChangesFindSurface } from '../lib/find-surfaces';
+import { findBarState, resetFindBarState } from '../lib/find-bar-state';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -43,6 +45,10 @@ const skippedPaths = new Set<string>();
 const commentOnlyPaths = new Set<string>();
 /** what each stand-in editor was last told about hiding comment-only hunks */
 const hideSeen = new Map<string, boolean | undefined>();
+/** what each stand-in editor was last handed by the panel's find (issue 1656) */
+const findSeen = new Map<string, { matches: unknown; current: unknown; nonce: number | undefined }>();
+/** each stand-in editor's Ctrl+F route back to the panel */
+const findKeys = new Map<string, (() => void) | undefined>();
 vi.mock('./MonacoDiff', async () => {
   const { useEffect } = await import('react');
   return {
@@ -51,10 +57,16 @@ vi.mock('./MonacoDiff', async () => {
       onSkipped?: (s: unknown) => void;
       hideCommentOnly?: boolean;
       onCommentFolds?: (s: { hidden: number; wholeFile: boolean }) => void;
+      findMatches?: unknown;
+      findCurrent?: unknown;
+      findNonce?: number;
+      onFindKey?: () => void;
     }) => {
       const path = props.source.path ?? '';
       mounted.push(path);
       hideSeen.set(path, props.hideCommentOnly);
+      findSeen.set(path, { matches: props.findMatches, current: props.findCurrent, nonce: props.findNonce });
+      findKeys.set(path, props.onFindKey);
       const onSkipped = props.onSkipped;
       useEffect(() => {
         if (skippedPaths.has(path)) onSkipped?.({ reason: 'binary', side: 'modified', bytes: 10 });
@@ -327,6 +339,153 @@ describe('the all-changes panel', () => {
     await mount(null);
     expect(all('.all-changes-file')).toHaveLength(0);
     expect(mounted).toEqual([]);
+  });
+});
+
+describe('find across every file in the stack (issue 1656)', () => {
+  /** what the panel asked main to read, per call */
+  const reads: string[] = [];
+  const SIDES: Record<string, { original: string; modified: string } | { skipped: object }> = {
+    'a.ts': { original: 'const zebra = 1;\n', modified: 'const zebra = 2;\n' },
+    'huge.ts': { original: 'nothing\n', modified: 'nothing\nzebra at the bottom\n' },
+    'model.bin': { skipped: { reason: 'binary', side: 'modified', bytes: 10 } },
+  };
+
+  const surface = (): AllChangesFindSurface =>
+    findSurfaceFor(findSurfaceKey('allchanges-card-1', 'allchanges')) as AllChangesFindSurface;
+
+  beforeEach(async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    document.body.innerHTML = '';
+    mounted.length = 0;
+    reads.length = 0;
+    findSeen.clear();
+    findKeys.clear();
+    resetGitStatusStore();
+    resetDiffPanels();
+    resetFindBarState();
+    (globalThis as { switchboard?: unknown }).switchboard = {
+      git: {
+        fileVersions: (_folder: string, path: string) => {
+          reads.push(path);
+          return Promise.resolve(SIDES[path]);
+        },
+      },
+    };
+    await initI18nForTests();
+  });
+
+  afterEach(async () => {
+    if (root) {
+      const r = root;
+      root = null;
+      await act(async () => r.unmount());
+    }
+    document.body.innerHTML = '';
+    resetGitStatusStore();
+    resetFindBarState();
+    delete (globalThis as { switchboard?: unknown }).switchboard;
+  });
+
+  it('publishes ONE surface for the panel, ready once the stack is drawn', async () => {
+    await mount(status([['a.ts', 10]]));
+    expect(surface()?.kind).toBe('allchanges');
+    expect(surface().ready()).toBe(true);
+  });
+
+  it('⚠️ searches FOLDED files too, and counts the files the matches are in', async () => {
+    // huge.ts is bigger than the whole budget, so it is folded with no editor —
+    // the file Monaco's own find could never have reached
+    await mount(status([['a.ts', 10], ['huge.ts', 9000]]));
+    expect(mounted).not.toContain('huge.ts');
+    let res: Awaited<ReturnType<AllChangesFindSurface['search']>> = null;
+    await act(async () => {
+      res = await surface().search({ term: 'zebra' });
+    });
+    // a.ts: the unchanged-side `zebra` is on a changed line both sides, so one
+    // removed + one added; huge.ts: one added
+    expect(res!.total).toBe(3);
+    expect(res!.files).toBe(2);
+    expect(reads.sort()).toEqual(['a.ts', 'huge.ts']);
+    // the open editor is handed ITS matches, and only its own
+    expect(findSeen.get('a.ts')?.matches).toHaveLength(2);
+  });
+
+  it('⚠️ A MATCH IN A FOLDED FILE OPENS IT, and its editor is handed the match', async () => {
+    await mount(status([['a.ts', 10], ['huge.ts', 9000]]));
+    let res: Awaited<ReturnType<AllChangesFindSurface['search']>> = null;
+    await act(async () => {
+      res = await surface().search({ term: 'zebra' });
+    });
+    const inHuge = res!.hits.find((h) => h.path === 'huge.ts')!;
+    const head = (): HTMLElement | null => one('.all-changes-file[data-path="huge.ts"] .all-changes-toggle');
+    expect(head()?.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => {
+      expect(surface().reveal(inHuge)).toBe(true);
+    });
+    expect(head()?.getAttribute('aria-expanded')).toBe('true');
+    expect(mounted).toContain('huge.ts');
+    const seen = findSeen.get('huge.ts');
+    expect(seen?.current).toBe(inHuge);
+    expect(seen?.nonce).toBeGreaterThan(0);
+    // ⚠️ a second step onto the same file must not toggle it shut again
+    await act(async () => {
+      surface().reveal(inHuge);
+    });
+    expect(head()?.getAttribute('aria-expanded')).toBe('true');
+    // the step moved on, so the editor scrolls again
+    expect(findSeen.get('huge.ts')?.nonce).toBeGreaterThan(seen!.nonce!);
+  });
+
+  it('a file git could not load is counted as unsearched, not as "no match"', async () => {
+    await mount(status([['a.ts', 10], ['model.bin', 4]]));
+    let res: Awaited<ReturnType<AllChangesFindSurface['search']>> = null;
+    await act(async () => {
+      res = await surface().search({ term: 'zebra' });
+    });
+    expect(res!.unreadable).toBe(1);
+  });
+
+  it('⚠️ with nothing readable at all, it says it could not look (null), not zero', async () => {
+    delete (globalThis as { switchboard?: unknown }).switchboard;
+    await mount(status([['a.ts', 10]]));
+    let res: unknown = 'unset';
+    await act(async () => {
+      res = await surface().search({ term: 'zebra' });
+    });
+    expect(res).toBeNull();
+  });
+
+  it('clear drops every mark', async () => {
+    await mount(status([['a.ts', 10]]));
+    await act(async () => {
+      await surface().search({ term: 'zebra' });
+    });
+    expect(findSeen.get('a.ts')?.matches).toHaveLength(2);
+    await act(async () => {
+      surface().clear();
+    });
+    expect(findSeen.get('a.ts')?.matches).toBeUndefined();
+    expect(findSeen.get('a.ts')?.current).toBeNull();
+  });
+
+  it('⚠️ the agent changing a file under the open bar bumps the generation, so the bar searches again', async () => {
+    await mount(status([['a.ts', 10]]));
+    const before = surface().generation();
+    // a refresh that changed nothing is not a change
+    await act(async () => putGitStatus(FOLDER, status([['a.ts', 10]])));
+    expect(surface().generation()).toBe(before);
+    // a file's counts moved: the hits name lines that may have moved too
+    await act(async () => putGitStatus(FOLDER, status([['a.ts', 12]])));
+    expect(surface().generation()).toBe(before + 1);
+  });
+
+  it('Ctrl+F inside an editor opens THIS panel’s bar', async () => {
+    await mount(status([['a.ts', 10]]));
+    await act(async () => {
+      findKeys.get('a.ts')?.();
+    });
+    expect(findBarState().openOn).toBe('allchanges-card-1');
   });
 });
 

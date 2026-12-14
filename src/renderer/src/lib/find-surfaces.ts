@@ -22,6 +22,7 @@
 // directly — the one rule `docs/extensibility.md` opens with.
 import type { FindQuery, FindSurface } from '../extensibility/contributions';
 import type { DocumentSearchResult } from './document-find';
+import type { AllChangesHit, AllChangesSearch } from './allchanges-find';
 
 /**
  * The registry key.
@@ -130,6 +131,33 @@ export interface DocumentFindSurface extends FindSurface {
   clear(): void;
   /** source only: focus the editor and open Monaco's own find, seeded */
   openFind(term: string): boolean;
+}
+
+/**
+ * What `AllChangesView` publishes — one find over every file in the stack
+ * (issue 1656).
+ *
+ * ONE SURFACE FOR N EDITORS, which is why it is not N `MonacoFindSurface`s: the
+ * panel stacks one Monaco diff per file and folds the ones it cannot afford, so
+ * Monaco's own find would search one file and never a folded one. The panel
+ * searches the files' TEXT (`lib/allchanges-find`) and our bar steps through
+ * the answer; `reveal` opens a folded file and hands its editor the match.
+ *
+ * The KEY is `findSurfaceKey(<the allchanges- panel id>, 'allchanges')` — the
+ * panel id plays the cardId role, as a `gitdiff-` or `doc-` panel's does.
+ */
+export interface AllChangesFindSurface extends FindSurface {
+  kind: 'allchanges';
+  /** is there a stack to search (a repository with changes, its plan drawn)? */
+  ready(): boolean;
+  /** search every file in the stack, folded ones included, and mark the matches */
+  search(query: FindQuery): Promise<AllChangesSearch | null>;
+  /** open the hit's file if it is folded, bring it into view and mark the hit */
+  reveal(hit: AllChangesHit): boolean;
+  /** drop every mark */
+  clear(): void;
+  /** bumped when the stack's changes changed, so an open bar searches again */
+  generation(): number;
 }
 
 const surfaces = new Map<string, FindSurface>();

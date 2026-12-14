@@ -38,8 +38,22 @@ import { getDiffViewToggle, subscribeDiffViewPrefs, toggleDiffViewToggle } from 
 import type { CommentFoldState } from '../lib/comment-only';
 import { foldKind, parseGeneratedPaths } from '../lib/fold-classify';
 import { getChangesFoldGenerated, subscribeChangesFoldGenerated } from '../lib/changes-fold-pref';
-import { MonacoDiff, type DiffLayoutState } from './MonacoDiff';
+import { MonacoDiff, type DiffFindMark, type DiffLayoutState } from './MonacoDiff';
 import { LETTER_INKS } from './ScmSidebar';
+import { answered } from '../../../shared/ipc/refusal';
+import {
+  findSurfaceChanged,
+  findSurfaceKey,
+  publishFindSurface,
+  type AllChangesFindSurface,
+} from '../lib/find-surfaces';
+import { openFindBar } from '../lib/find-bar-state';
+import {
+  hitsByFile,
+  searchChanges,
+  type AllChangesHit,
+  type SearchableFile,
+} from '../lib/allchanges-find';
 
 /**
  * How tall one file's editor is.
@@ -188,6 +202,157 @@ export function AllChangesView(props: {
     setToggled(next);
   };
 
+  // ── FIND ACROSS EVERY FILE (issue 1656) ─────────────────────────────────
+  //
+  // ONE bar for the whole stack. The editors publish NO find surface of their
+  // own (see the note on `MonacoDiff` below): this panel publishes one for all
+  // of them, searches every file's TEXT — folded files included, which have no
+  // editor — and hands each editor only the marks for its own file.
+  //
+  // Everything the surface reads, it reads through a ref: it is published once
+  // per panel, and a provider holding a stale plan would open the wrong file.
+  const planRef = React.useRef(plan);
+  planRef.current = plan;
+  const basePlanRef = React.useRef(basePlan);
+  basePlanRef.current = basePlan;
+  const statusRef = React.useRef(status);
+  statusRef.current = status;
+  const searchable = paneState?.kind === 'files' && attrs.ready && plan.files.length > 0;
+  const searchableRef = React.useRef(searchable);
+  searchableRef.current = searchable;
+  const bodyRef = React.useRef<HTMLDivElement | null>(null);
+  const [marks, setMarks] = React.useState<FindMarks | null>(null);
+  /** which file to bring into view, after the render that may have opened it */
+  const [scrollTo, setScrollTo] = React.useState<{ key: string; nonce: number } | null>(null);
+  const searchRound = React.useRef(0);
+  const stepNonce = React.useRef(0);
+  /**
+   * What the stack's changes look like — every file and its counts. When it
+   * changes under an open bar the agent has edited something, the hits name
+   * lines that have moved, and `generation` tells the bar to search again.
+   */
+  const changeKey = React.useMemo(
+    () =>
+      plan.files
+        .map((f) => [f.key, f.row.stat?.insertions ?? '', f.row.stat?.deletions ?? ''].join(SEP))
+        .join(SEP + SEP),
+    [plan.files]
+  );
+  const generation = React.useRef(0);
+  const lastChangeKey = React.useRef(changeKey);
+  React.useEffect(() => {
+    if (lastChangeKey.current === changeKey) return;
+    lastChangeKey.current = changeKey;
+    generation.current += 1;
+    findSurfaceChanged();
+  }, [changeKey]);
+  /**
+   * Each file's two sides, read once per STATUS: typing a word is several
+   * searches, and none of them should re-read forty files. A new status (the
+   * agent changed something) starts the cache over.
+   */
+  const texts = React.useRef<{ status: unknown; byPath: Map<string, Promise<LoadedSides>> }>({
+    status: null,
+    byPath: new Map(),
+  });
+  const folder = props.folder;
+
+  React.useEffect(() => {
+    const surface: AllChangesFindSurface = {
+      kind: 'allchanges',
+      ready: () => searchableRef.current,
+      search: async (query) => {
+        const mine = ++searchRound.current;
+        const files = planRef.current.files;
+        if (texts.current.status !== statusRef.current) {
+          texts.current = { status: statusRef.current, byPath: new Map() };
+        }
+        const cache = texts.current.byPath;
+        const read = (path: string): Promise<LoadedSides> => {
+          let p = cache.get(path);
+          if (!p) {
+            p = loadSides(folder, path);
+            cache.set(path, p);
+          }
+          return p;
+        };
+        const loaded = await mapLimited(files, READS_AT_ONCE, (f) => read(f.row.path));
+        // a newer search (or a close) has taken over; its answer is the one
+        if (mine !== searchRound.current) return null;
+        // nothing could be read at all is "could not look", not "no matches"
+        if (files.length > 0 && loaded.every((l) => l === 'failed')) return null;
+        const input: SearchableFile[] = files.map((f, i) => {
+          const l = loaded[i];
+          return { key: f.key, path: f.row.path, sides: typeof l === 'string' ? null : l };
+        });
+        const res = searchChanges(input, query);
+        setMarks({ byFile: hitsByFile(res.hits), current: null, nonce: 0 });
+        return res;
+      },
+      reveal: (hit: AllChangesHit) => {
+        const shown = planRef.current.files.find((f) => f.key === hit.fileKey);
+        if (!shown) return false; // the file left the stack since the search
+        if (shown.collapsed) {
+          // OPEN it, idempotently against the plan: two quick steps into one
+          // folded file must not toggle it open and then shut again
+          setToggled((prev) => {
+            const planned = basePlanRef.current.files.find((f) => f.key === hit.fileKey);
+            if (!planned) return prev;
+            const needsToggle = planned.collapsed;
+            if (prev.has(hit.fileKey) === needsToggle) return prev;
+            const next = new Set(prev);
+            if (needsToggle) next.add(hit.fileKey);
+            else next.delete(hit.fileKey);
+            return next;
+          });
+        }
+        stepNonce.current += 1;
+        const nonce = stepNonce.current;
+        setMarks((prev) => ({ byFile: prev?.byFile ?? new Map<string, AllChangesHit[]>(), current: hit, nonce }));
+        setScrollTo({ key: hit.fileKey, nonce });
+        return true;
+      },
+      clear: () => {
+        searchRound.current += 1;
+        setMarks(null);
+        setScrollTo(null);
+      },
+      generation: () => generation.current,
+    };
+    return publishFindSurface(findSurfaceKey(props.panelId, 'allchanges'), surface);
+  }, [props.panelId, folder]);
+
+  // `ready()` is a plain read nobody subscribes to — a bar opened while the
+  // status was loading would stay greyed (#1054's lesson). This is the nudge.
+  React.useEffect(() => {
+    findSurfaceChanged();
+  }, [searchable]);
+
+  // Bring the file's STICKY HEADING into view, after the render that opened it.
+  // Only when it is not already wholly on screen, so stepping between matches
+  // in one file leaves the stack where it is and the editor does the moving.
+  React.useEffect(() => {
+    const body = bodyRef.current;
+    if (!scrollTo || !body) return;
+    // by data attribute rather than a selector built from the key: a path can
+    // hold any character a selector would need escaped
+    const block = [...body.querySelectorAll<HTMLElement>('.all-changes-file')].find(
+      (el) => el.dataset.key === scrollTo.key
+    );
+    if (!block) return;
+    const view = body.getBoundingClientRect();
+    const at = block.getBoundingClientRect();
+    // the NEAREST move: a block starting above the view is brought to its top;
+    // one running off the bottom is raised just enough, never past its own
+    // heading — so stepping inside one tall file leaves the stack still
+    if (at.top < view.top) body.scrollTop += at.top - view.top;
+    else if (at.bottom > view.bottom) body.scrollTop += Math.min(at.top - view.top, at.bottom - view.bottom);
+  }, [scrollTo]);
+
+  // Ctrl+F inside one of the editors opens THIS bar, not Monaco's per-file one
+  const panelId = props.panelId;
+  const onFindKey = React.useCallback(() => openFindBar(panelId), [panelId]);
+
   return (
     <div
       className="all-changes-view"
@@ -302,6 +467,7 @@ export function AllChangesView(props: {
       </div>
 
       <div
+        ref={bodyRef}
         className="all-changes-body"
         style={{ flex: 1, minBlockSize: 0, overflowY: 'auto', overflowX: 'hidden' }}
       >
@@ -349,11 +515,73 @@ export function AllChangesView(props: {
               onToggle={() => toggle(f.key)}
               onLayout={setBody}
               hideCommentOnly={hideCommentOnly}
+              findMatches={marks?.byFile.get(f.key)}
+              findCurrent={marks?.current?.fileKey === f.key ? marks.current : null}
+              findNonce={marks?.current?.fileKey === f.key ? marks.nonce : 0}
+              onFindKey={onFindKey}
             />
           ))}
       </div>
     </div>
   );
+}
+
+/** The panel's find answer, as the editors are handed it (issue 1656). */
+interface FindMarks {
+  byFile: Map<string, AllChangesHit[]>;
+  /** the match the bar is on, or null before the first step */
+  current: AllChangesHit | null;
+  /** bumped per step, so the editor scrolls to a match it is already on */
+  nonce: number;
+}
+
+/** One file's two sides, or why there are none: too large / not text, or no answer at all. */
+type LoadedSides = { original: string; modified: string } | 'skipped' | 'failed';
+
+/** NUL: the one character a path cannot hold, so no two stacks share a key */
+const SEP = String.fromCharCode(0);
+
+/** How many files are read at once — enough to be quick, few enough not to flood main. */
+const READS_AT_ONCE = 4;
+
+/**
+ * Read one file's two sides through the same call its editor uses, so what is
+ * searched is what is drawn. Fail-open: no bridge, a refusal or a throw is
+ * `failed`, and the search counts the file instead of throwing.
+ */
+async function loadSides(folder: string, path: string): Promise<LoadedSides> {
+  const git = (
+    globalThis as {
+      switchboard?: { git?: { fileVersions?: (folder: string, path: string) => Promise<unknown> } };
+    }
+  ).switchboard?.git;
+  if (typeof git?.fileVersions !== 'function') return 'failed';
+  try {
+    const v = answered(await git.fileVersions(folder, path)) as
+      | { original?: unknown; modified?: unknown; skipped?: unknown }
+      | undefined;
+    if (!v || typeof v !== 'object') return 'failed';
+    if (v.skipped) return 'skipped';
+    if (typeof v.original !== 'string' || typeof v.modified !== 'string') return 'failed';
+    return { original: v.original, modified: v.modified };
+  } catch {
+    return 'failed';
+  }
+}
+
+/** `items.map(fn)` with at most `limit` in flight, answers in input order. */
+async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 /** What the panel knows about generated files in this change set (issue 1827). */
@@ -428,6 +656,11 @@ function FileBlock(props: {
   onToggle: () => void;
   onLayout: (s: DiffLayoutState) => void;
   hideCommentOnly: boolean;
+  /** this file's find matches, the one the bar is on, and its step (issue 1656) */
+  findMatches?: readonly DiffFindMark[];
+  findCurrent?: DiffFindMark | null;
+  findNonce?: number;
+  onFindKey: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const f = props.file;
@@ -443,7 +676,7 @@ function FileBlock(props: {
   const [skipped, setSkipped] = React.useState(false);
   const onSkipped = React.useCallback((skip: unknown) => setSkipped(skip !== null), []);
   return (
-    <div className="all-changes-file" data-path={row.path} data-group={row.group}>
+    <div className="all-changes-file" data-path={row.path} data-group={row.group} data-key={f.key}>
       {/* STICKY, which is screen 5's own word for it: scrolling through a long
           diff must never leave you unable to see which file you are in. */}
       <div
@@ -628,10 +861,11 @@ function FileBlock(props: {
               OVERSIGHT.** `MonacoDiff` publishes itself as a card's find surface
               under one slot key; N editors in one panel sharing a key means the
               last to mount silently wins and `Ctrl+F` reaches a file the user is
-              not looking at. Item 5 already records that find is inert in these
-              panels at all (the provider only knows `session-` and `doc-` ids), so
-              publishing nothing here costs nothing today and avoids shipping a
-              collision that would surface the day the provider lands.
+              not looking at. FIND REACHES THIS PANEL SINCE ISSUE 1656, and the
+              rule above is why it is ONE surface published by the panel rather
+              than one per editor: the panel searches every file (folded ones
+              too) and hands this editor only its own marks, and `onFindKey`
+              sends Ctrl+F typed inside it to the panel's bar.
               `placeKey` is per file, so each editor remembers its own place. */}
           <MonacoDiff
             source={{ kind: 'working-tree', folder: props.folder, path: row.path }}
@@ -641,6 +875,10 @@ function FileBlock(props: {
             onSkipped={onSkipped}
             hideCommentOnly={props.hideCommentOnly}
             onCommentFolds={setFolds}
+            findMatches={props.findMatches}
+            findCurrent={props.findCurrent}
+            findNonce={props.findNonce}
+            onFindKey={props.onFindKey}
           />
         </div>
       )}

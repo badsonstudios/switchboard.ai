@@ -142,6 +142,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **Find works in the "everything in one scroll" changes panel.** Press
+  **Ctrl+F** with the panel (the **⧉** in the Changes tab) in front of you and
+  one find bar searches every file in it, folded ones included: added, removed
+  and unchanged lines. The count says how many matches and how many files they
+  are in (*"3 of 17, in 5 files"*), **Enter** and **Shift+Enter** step through
+  them from one file into the next, and a match in a folded file opens that
+  file and scrolls its heading into view. **Esc** closes the bar and clears the
+  highlights. Ctrl+F pressed inside one of the files opens the same bar, and it
+  works in a popped-out panel too.
+
 - **A session with fast mode on says so.** On a Claude subscription, Claude
   Code's fast mode draws from your usage credits, and with several sessions
   open there was no way to tell which had it on. When Claude Code reports

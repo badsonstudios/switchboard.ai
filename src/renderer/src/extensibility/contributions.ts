@@ -523,6 +523,12 @@ export interface FindResults {
    */
   totalUnknown?: boolean;
   notice?: FindNotice;
+  /**
+   * More about WHERE the matches are, said after the count (issue 1656): the
+   * all-changes panel's "3 of 17, in 5 files". An i18n key and its params;
+   * absent for every surface whose count needs no second half.
+   */
+  detail?: { key: string; params?: Record<string, string | number> };
 }
 
 /**
@@ -645,4 +651,11 @@ export interface FindProviderContribution {
   reveal?(ctx: FindContext, hit: FindHit, query: FindQuery): boolean;
   /** `bar` only: drop highlights when the bar closes */
   clear?(ctx: FindContext): void;
+  /**
+   * `bar` only, optional: a token that changes when the surface's CONTENT
+   * changed under an open bar, so the answer it gave is stale (issue 1656).
+   * The bar searches again when it does. Absent means the bar only re-searches
+   * when the query does — right for a surface whose hits stay valid.
+   */
+  resultsKey?(ctx: FindContext): string;
 }
