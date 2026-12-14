@@ -12,7 +12,7 @@
 //      the match with its own find marks;
 //   4. Ctrl+F typed INSIDE one of the stacked editors opens the panel's bar,
 //      not Monaco's per-file widget.
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, Locator, Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -61,6 +61,20 @@ function tempGitProject(): string {
   return dir;
 }
 
+/**
+ * Give the panel the user's attention without giving Monaco the keyboard: a
+ * click on the source file's `+N −M`, inside the STACK.
+ *
+ * NOT the toolbar's "All changes" title. At CI's window size (about 1024 wide)
+ * the panel is about 350 px, and the toolbar is end-aligned with no wrap, so
+ * what does not fit overflows off its START edge: the title sits under the
+ * session card beside it (Linux: the card's ⋯ takes the click) or outside the
+ * popped-out window altogether (Windows). The stack's own headings always fit.
+ */
+async function activate(panel: Locator): Promise<void> {
+  await panel.locator(`.all-changes-file[data-path="${SOURCE}"] .all-changes-stat`).click();
+}
+
 test.describe('find in the all-changes panel (issue 1656)', () => {
   let a: LaunchedApp | undefined;
 
@@ -95,9 +109,9 @@ test.describe('find in the all-changes panel (issue 1656)', () => {
     const source = panel.locator(`.all-changes-file[data-path="${SOURCE}"]`);
     const lock = panel.locator(`.all-changes-file[data-path="${LOCK}"]`);
 
-    // THE TITLE, NOT AN EDITOR: it is not a control, so the panel becomes the
-    // active one and focus stays outside Monaco — the route that was dead.
-    await panel.locator('.all-changes-title').click();
+    // A file's line counts, not an editor: not a control, so the panel becomes
+    // the active one and focus stays outside Monaco — the route that was dead.
+    await activate(panel);
     await w.keyboard.press('Control+f');
     const bar = w.locator('[data-testid="find-bar"]');
     await expect(bar).toBeVisible({ timeout: 10_000 });
@@ -162,8 +176,8 @@ test.describe('find in the all-changes panel (issue 1656)', () => {
     });
 
     // a popout Page that has never been interacted with receives no key
-    // presses (`document-find.spec`'s note), so click the title first
-    await panel.locator('.all-changes-title').click();
+    // presses (`document-find.spec`'s note), so click inside the stack first
+    await activate(panel);
     await win.keyboard.press('Control+f');
     await expect(win.locator('[data-testid="find-bar"]')).toBeVisible({ timeout: 10_000 });
     // nothing opened back in the main window
