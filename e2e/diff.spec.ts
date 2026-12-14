@@ -1051,6 +1051,50 @@ test.describe('Changes tab (Monaco diff pane)', () => {
     await expect(w.locator('.all-changes-view')).toHaveCount(1);
   });
 
+  test('a lockfile and a generated file start folded with their reasons, and the source file opens (issue 1827)', async () => {
+    // The classifier is unit-tested; this is the half only the real app can
+    // say: main's `git check-attr` really reads the repo's .gitattributes, and
+    // the panel draws its answer with real editors only where they belong.
+    const { w } = await openChanges((folder) => {
+      const git = (args: string[]): void => {
+        execFileSync('git', args, { cwd: folder, stdio: 'ignore', windowsHide: true });
+      };
+      fs.mkdirSync(path.join(folder, 'gen'));
+      fs.writeFileSync(path.join(folder, '.gitattributes'), 'gen/** linguist-generated\n');
+      fs.writeFileSync(path.join(folder, 'package-lock.json'), '{\n  "lockfileVersion": 3\n}\n');
+      fs.writeFileSync(path.join(folder, 'gen', 'client.ts'), 'export const v = 1;\n');
+      // only these three: the fixture's own edits must stay uncommitted
+      git(['add', '--', '.gitattributes', 'package-lock.json', 'gen/client.ts']);
+      git(['commit', '-m', 'lockfile and generated client']);
+      // a lockfile CHANGE and a regenerated client, beside the fixture's edits
+      fs.writeFileSync(path.join(folder, 'package-lock.json'), '{\n  "lockfileVersion": 3,\n  "packages": {}\n}\n');
+      fs.writeFileSync(path.join(folder, 'gen', 'client.ts'), 'export const v = 2;\n');
+    });
+    await w.locator('[data-testid="scm-all-changes"]').first().click();
+    const panel = w.locator('.all-changes-view');
+    await expect(panel).toBeVisible({ timeout: 20_000 });
+    const lock = panel.locator('.all-changes-file[data-path="package-lock.json"]');
+    const gen = panel.locator('.all-changes-file[data-path="gen/client.ts"]');
+    const source = panel.locator(`.all-changes-file[data-path="${FILE}"]`);
+
+    await expect(lock.locator('.all-changes-folded')).toHaveText('Lockfile, folded — click to read it', {
+      timeout: 20_000,
+    });
+    await expect(gen.locator('.all-changes-folded')).toHaveText(
+      'Marked generated in .gitattributes, folded — click to read it'
+    );
+    // the heading still says what changed and by how much
+    await expect(lock.locator('.all-changes-stat')).toContainText('+');
+    // the source file is open, with a real editor
+    await expect(source.locator('.monaco-diff-editor')).toHaveCount(1, { timeout: 25_000 });
+    await expect(lock.locator('.monaco-diff-editor')).toHaveCount(0);
+    await expect(gen.locator('.monaco-diff-editor')).toHaveCount(0);
+
+    // one click opens it
+    await lock.locator('.all-changes-folded').click();
+    await expect(lock.locator('.monaco-diff-editor')).toHaveCount(1, { timeout: 20_000 });
+  });
+
   test('a file in the stack opens its OWN panel, rather than being a second route', async () => {
     const folder = tempGitProject();
     a = await launchApp({ seedFolder: folder });

@@ -54,6 +54,7 @@ import { GroupStyleSection } from './settings/GroupStyleSection';
 import { ProjectGroupStyleSection } from './settings/ProjectGroupStyleSection';
 import { NoteColoursSection } from './settings/NoteColoursSection';
 import { TaskLabelSizeSection } from './settings/TaskLabelSizeSection';
+import { ConversationTextSizeSection } from './settings/ConversationTextSizeSection';
 import { SessionsPlacementSection } from './settings/SessionsPlacementSection';
 import type { SessionsPlacement } from '../lib/sessions-placement';
 import { WorkingLookSection } from './settings/WorkingLookSection';
@@ -63,6 +64,7 @@ import type { ContextMeterForm } from '../lib/context-meter';
 import { QuietHoursSection } from './settings/QuietHoursSection';
 import { AppBadgeSection } from './settings/AppBadgeSection';
 import { EditorSection } from './settings/EditorSection';
+import { ChangesFoldSection } from './settings/ChangesFoldSection';
 import { ProjectsSection } from './settings/ProjectsSection';
 import { NeedsYouSoundSection } from './settings/NeedsYouSoundSection';
 import { SpeakVoiceSection } from './settings/SpeakVoiceSection';
@@ -497,6 +499,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
               size={props.taskLabelSize}
               onSet={props.onSetTaskLabelSize}
             />
+            <ConversationTextSizeSection />
             <NotePlacementSection />
             <NoteColoursSection />
           </div>
@@ -516,6 +519,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
               onLang={props.onLang}
             />
             <EditorSection open={props.open} />
+            <ChangesFoldSection />
             <ProjectsSection open={props.open} />
             <AdvancedSection
               show="network"

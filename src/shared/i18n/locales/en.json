@@ -1224,6 +1224,8 @@
     "foldedHuge": "{count, plural, other {# changed lines}} — too large to open with everything else; click to read it",
     "foldedBudget": "Folded to keep this panel quick to open — click to read it",
     "foldedCount": "Folded because enough files were already open — click to read it",
+    "foldedLockfile": "Lockfile, folded — click to read it",
+    "foldedGenerated": "Marked generated in .gitattributes, folded — click to read it",
     "foldedByYou": "Click to read it"
   },
   "diff": {
@@ -2128,7 +2130,10 @@
       "noFindTarget": "Nothing that can be searched is focused — click a session, a document or a single diff",
       "emptyQueue": "Nothing is waiting on you",
       "noActiveGroup": "The focused session is not in a group",
-      "noHandoff": "Needs a running session focused, and another session to hand its context to"
+      "noHandoff": "Needs a running session focused, and another session to hand its context to",
+      "conversationTextBiggest": "Conversation text is already as big as it goes",
+      "conversationTextSmallest": "Conversation text is already as small as it goes",
+      "conversationTextDefault": "Conversation text is already at its normal size"
     },
     "checkForUpdates": "Check for updates…",
     "focusPolicy": {
@@ -2145,6 +2150,9 @@
       "default": "This session when it needs you: follow the default"
     },
     "taskLabelSize": "Task label size… — how many lines a session's label may use",
+    "conversationTextBigger": "Conversation text: bigger",
+    "conversationTextSmaller": "Conversation text: smaller",
+    "conversationTextReset": "Conversation text: normal size",
     "newSessionMode": "New sessions start in… — the mode (ask, plan or auto-edit) a new session begins at"
   },
   "palette": {
@@ -2592,6 +2600,16 @@
     "compact": "Compact",
     "compactNote": "One line, trimmed with an ellipsis — exactly how labels looked before this setting existed."
   },
+  "conversationTextSize": {
+    "title": "Conversation text size",
+    "blurb": "How big the conversation and the prompt box are drawn, without changing the rest of the window. Window zoom still makes everything bigger or smaller on top of this.",
+    "smaller": "Smaller",
+    "bigger": "Bigger",
+    "reset": "Normal size",
+    "current": "Conversation text size {size}%",
+    "percent": "{size}%",
+    "shortcut": "{label} ({keys})"
+  },
   "editor": {
     "openFolder": "Open folder in editor",
     "noEditor": "No editor found. Pick one in Settings ▸ General ▸ Editor.",
@@ -2611,6 +2629,11 @@
     "customBad": "That isn't a program switchboard can start. It has to be the full path to an .exe (on a Mac or Linux, to a program file).",
     "willOpen": "Opens with: {path}",
     "pick": "Choose program\u2026"
+  },
+  "changesFold": {
+    "title": "Fold lockfiles and generated files",
+    "blurb": "In \"Everything in one scroll\", lockfiles (package-lock.json, yarn.lock, Cargo.lock and the like) and files your project marks generated in .gitattributes start folded, each with a line saying why. They still show that they changed and by how much, and one click opens them.",
+    "toggle": "Start lockfiles and generated files folded"
   },
   "appBadge": {
     "title": "Count on the app icon",

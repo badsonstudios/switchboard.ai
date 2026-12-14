@@ -140,6 +140,39 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.155 — unreleased
 
+### Added
+
+- **A conversation text size, apart from the window zoom.** Make the
+  conversation and the prompt box bigger or smaller without the Sessions list,
+  the tabs and the panels growing too: **Settings ▸ Appearance ▸ Conversation
+  text size** has **Smaller**, **Bigger** and **Normal size**, and the same three
+  are shortcuts, `Ctrl+Alt+=`, `Ctrl+Alt+-` and `Ctrl+Alt+0` (window zoom's keys
+  with `Alt` added), and commands in the palette. It steps from 80% to 200%, is
+  remembered across restarts, and applies to popped-out windows straight away.
+  Window zoom still works on top of it. The normal size, 100%, is exactly how
+  the conversation looked before.
+- **A commit's files can be grouped by folder in the History tab.** Open a
+  commit and its file list now has the same two small buttons as the Changes
+  tab: **☰** for a flat list and **⊟** for the files grouped by folder, so a
+  commit that touches many folders shows where the work landed at a glance.
+  It is one choice shared with the Changes tab and remembered across restarts.
+  Letters, line counts and the rename hover are the same in both forms.
+- **Lockfiles and generated files start folded in "Everything in one scroll".**
+  After an agent installs a package, the lockfile no longer fills the first
+  screen of the panel. `package-lock.json`, `yarn.lock`, `Cargo.lock` and other
+  lockfiles, and files your project marks generated in `.gitattributes`, start
+  folded with a line saying why, and they don't use up the panel's allowance
+  for opening files, so that goes to the real edits. One click opens one. Turn
+  it off in Settings ▸ General ▸ **Fold lockfiles and generated files**.
+
+### Fixed
+
+- **A session that has ended stays out of the usage total.** Claude Code
+  writes its last cost line as it exits, and that line could put a session
+  that had just ended back into the figure at the bottom of the window, so
+  the total read a little higher until the window was next reloaded. It now
+  stays out, and the total is the same before and after a reload.
+
 ## 0.8.154 — 2026-12-13
 
 ### Added

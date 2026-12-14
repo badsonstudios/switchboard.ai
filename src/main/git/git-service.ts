@@ -15,6 +15,7 @@ import path from 'path';
 // that module's header for the second measured launcher case.
 import { killTree } from '../transport/kill-tree';
 import { trackChild } from '../diagnostics/live-children';
+import { CHECK_ATTR_ARGS, checkAttrInput, parseCheckAttr } from './git-attributes';
 import {
   type GitCommit,
   type GitLogQuery,
@@ -1057,6 +1058,26 @@ export class GitService {
     if (!r.ok) return null;
     const want = rel.replace(/\\/g, '/').replace(/\/+$/, '');
     return r.out.split('\0').some((l) => l.replace(/\/+$/, '') === want);
+  }
+
+  /**
+   * Which of `paths` this repository marks generated in `.gitattributes`
+   * (issue 1827): `linguist-generated`, or `-diff`. One `check-attr` for the
+   * whole list, paths on stdin; see `git-attributes.ts`.
+   *
+   * `null` when git could not say — the caller folds by filename alone then,
+   * and nothing else changes (fail-open). An empty list asks git nothing.
+   */
+  async generatedPaths(
+    folder: string,
+    paths: readonly string[],
+    budgetMs = DIFF_BUDGET_MS
+  ): Promise<string[] | null> {
+    if (paths.length === 0) return [];
+    const r = await this.run(folder, [...CHECK_ATTR_ARGS], budgetMs, undefined, {
+      input: checkAttrInput(paths),
+    });
+    return r.ok ? parseCheckAttr(r.out) : null;
   }
 
   /**

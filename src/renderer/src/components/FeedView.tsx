@@ -130,6 +130,7 @@ import {
   resolveLineHeight,
   type ComposerBounds,
 } from '../lib/composer-size';
+import { conversationTextScale, useConversationTextSize } from '../lib/conversation-text-size';
 import { foldsForAnswer, measureAnswerRoom } from '../lib/composer-fold';
 import { argumentSummary } from '../lib/permission-batches';
 import {
@@ -753,6 +754,8 @@ export function FeedView(props: {
   onAllowFile?: (filePath: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  // the conversation text size (#1663): applied below, on the content only
+  const textScale = conversationTextScale(useConversationTextSize());
   // Which controls this session's AI declared (#1287), asked ONCE here and
   // handed to the composer: its `ai` is also the fallback name the working
   // strip and Stop share (#1316), so the two can never name different AIs.
@@ -1154,7 +1157,8 @@ export function FeedView(props: {
    * browser clamps, and then clears `owesRestore` so nothing ever retries it.
    * That is #555 and Dan's 2026-07-26 bug, reproduced exactly.
    */
-  useFeedSkipping(scroller, content, conversation);
+  // `textScale` (#1663): a new text size re-measures every block, as a new width does
+  useFeedSkipping(scroller, content, conversation, textScale);
   // Self-healing pin (Dan round 5: cards you SWITCH to sat at the top after
   // app start): a one-shot pin can land while the panel has no layout yet â€”
   // dockview shows background panels a frame later, restore relayouts, and
@@ -1817,6 +1821,11 @@ export function FeedView(props: {
       >
         <div
           ref={content}
+          // The conversation text size (#1663). `zoom`, because the feed's type
+          // is dozens of fixed px sizes and this scales all of them together; on
+          // the CONTENT, not the scroller, so the scroller's own scrollTop maths
+          // stays in one unit. Absent at 100%, which is today's DOM exactly.
+          style={textScale === 1 ? undefined : { zoom: textScale }}
           // capture, so it is recorded whatever the row itself does with the
           // event — see `keepUnfolded`
           onClickCapture={(e) => keepUnfolded(e.target)}
@@ -2780,6 +2789,8 @@ const Composer = React.memo(function Composer({
   dockedChrome?: string;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  // the conversation text size (#1663) reaches the prompt box as its font size
+  const textScale = conversationTextScale(useConversationTextSize());
   // The mode the session has MOVED to, when that is not what the chip sets
   // (#1072): approve a plan and the CLI leaves plan mode by itself. Null in
   // every other case, so the chip reads exactly as it always has.
@@ -4219,6 +4230,8 @@ const Composer = React.memo(function Composer({
     // folding hides the options row and halves the padding (#1777): the room
     // left for the box moves, in the same commit, for the same reason as above
     folded,
+    // a new text size (#1663) is a new line height, so a new floor and cap
+    textScale,
     remeasure,
   ]);
   // A SHORTER panel has less to spare â€” dragging a splitter or resizing the
@@ -5348,7 +5361,9 @@ const Composer = React.memo(function Composer({
           border: '1px solid var(--control-edge)',
           borderRadius: 8,
           padding: '7px 10px',
-          fontSize: COMPOSER_FONT_SIZE,
+          // the font, not `zoom` (#1663): the cap below is measured against
+          // the panel's room, and a zoomed box would measure in another unit
+          fontSize: COMPOSER_FONT_SIZE * textScale,
           fontFamily: 'var(--font-ui)',
           lineHeight: COMPOSER_LINE_RATIO,
           outline: 'none',

@@ -78,11 +78,17 @@ function keyOf(el: Element): string | null {
  * every height, and a skipped block or group whose children look the same
  * never reports a change. (Found in review of #716; true of blocks since
  * #740, and forty times the error once a group could carry it.)
+ *
+ * `scale` is the conversation text size (#1663), the `zoom` on `content`.
+ * A new one is a width change the scroller never sees: the blocks reflow
+ * at width/scale and draw scale times bigger, so every stored height is a
+ * lie in exactly the way `setWidth` describes. Same remedy as `conversation`.
  */
 export function useFeedSkipping(
   scroller: React.RefObject<HTMLElement | null>,
   content: React.RefObject<HTMLElement | null>,
-  conversation: unknown = 0
+  conversation: unknown = 0,
+  scale = 1
 ): void {
   /**
    * Every height we have, and the width they were measured at.
@@ -333,5 +339,6 @@ export function useFeedSkipping(
     // `conversation` is read by nobody in here: it is a dependency so that the
     // cleanup above — forget everything, unstyle everything — runs when the
     // list is replaced, and the next pass measures what is there now.
-  }, [content, scroller, conversation]);
+    // `scale` likewise, when the text size changes (#1663).
+  }, [content, scroller, conversation, scale]);
 }

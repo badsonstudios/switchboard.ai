@@ -32,7 +32,7 @@ It is organised in **seven tabs** along the top:
 
 | Tab | Holds |
 |---|---|
-| **Appearance** | Theme, where the Sessions list goes, how groups look in it, how a working session looks, the context meter, task label size, where a session's note sits, waiting notes, and notes for idle sessions |
+| **Appearance** | Theme, where the Sessions list goes, how groups look in it, how a working session looks, the context meter, task label size, conversation text size, where a session's note sits, waiting notes, and notes for idle sessions |
 | **General** | Language, automatic update checks and beta releases, AI status-page checks |
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, the voice that reads announcements out, quiet hours, phone push & webhooks |
@@ -116,6 +116,16 @@ The editor is started with the folder and nothing else. switchboard never runs
 it through a command prompt, so the program has to be a real program file: on
 Windows, an `.exe`. The program can only be chosen with **Choose program…**,
 never typed in, so nothing but you can point it at something else.
+
+## Fold lockfiles and generated files
+
+**Settings ▸ General ▸ Fold lockfiles and generated files** is **on** by
+default. While it's on, the **Everything in one scroll** panel starts
+lockfiles (`package-lock.json`, `yarn.lock`, `Cargo.lock` and the like) and
+files your project marks generated in `.gitattributes` folded, each with a
+line saying why, and they don't count toward how much the panel opens at once.
+Untick it and those files are treated like any other: folded only if they are
+large. See [Changes and git › Lockfiles and generated files start folded too](08-changes-and-git.md#lockfiles-and-generated-files-start-folded-too).
 
 ## Themes
 
@@ -478,10 +488,41 @@ and it is still read out in full to a screen reader; you are only choosing how
 many lines of it are drawn. The change takes effect immediately, on sessions
 that are already open.
 
+## Conversation text size
+
+*This makes the conversation and the prompt box bigger or smaller, and leaves
+the rest of the window alone: the Sessions list, the tabs, the panels and the
+buttons stay the size they were. To make **everything** bigger, zoom the window
+instead (`Ctrl+=`, `Ctrl+-`, `Ctrl+0`). The two add up: window zoom multiplies
+whatever conversation size you pick here.*
+
+**Settings ▸ Appearance ▸ Conversation text size.** Three buttons and the size
+you are at now:
+
+| Button | Shortcut | What it does |
+|---|---|---|
+| **Smaller** | `Ctrl+Alt+-` | One step smaller, down to 80% |
+| **Bigger** | `Ctrl+Alt+=` | One step bigger, up to 200% |
+| **Normal size** | `Ctrl+Alt+0` | Back to 100%, which is exactly how the conversation looked before this setting existed |
+
+The steps are 80, 90, 100, 110, 125, 150, 175 and 200%. The conversation behind
+the Settings window changes as you press, so you can see the size before you
+close it. Everything in the conversation grows together — the AI's replies,
+your own prompts, tool boxes and code — and the prompt box's text grows with
+it, still growing to twelve lines before it scrolls.
+
+It applies to every session at once, including ones in
+[pop-out windows](07-workspace.md#pop-out-windows), and it is remembered across restarts.
+The shortcuts work wherever the keyboard is except while you are typing in a
+text box or a terminal, like the app's other shortcuts — click the
+conversation first. At the largest or smallest size, the shortcut tells you
+it can't go further rather than doing nothing.
+
 ## What's remembered
 
 Your theme, language, notification setting, auto-label setting, **AI-label
-setting** (on unless you turn it off), **task label size**, group style, where
+setting** (on unless you turn it off), **task label size**, **conversation text
+size**, group style, where
 notes sit, what a session may do when it needs you (global
 and per session), layout, groups, sessions, each session's note, per-session
 detail level, and window position all persist across restarts, stored on your

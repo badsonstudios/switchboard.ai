@@ -14,6 +14,12 @@ import { FOCUS_POLICY_ORDER, FocusPolicy } from './focus-policy';
 import { LAYOUT_MODES, LayoutMode } from './layout-mode';
 import { LAYOUT_PRESETS, LayoutPreset } from './layout-presets';
 import type { SettingsSection } from './settings-sections';
+import {
+  CONVERSATION_TEXT_BINDINGS,
+  canChangeConversationText,
+  getConversationTextSize,
+  stepConversationTextSize,
+} from './conversation-text-size';
 
 export interface CommandDeps {
   /** focus the session card with this card id */
@@ -370,6 +376,35 @@ export function buildCommands(deps: CommandDeps): Command[] {
       scope: 'app',
       run: () => deps.openSettings('appearance'),
     },
+    // The conversation text size (#1663), apart from window zoom. The chords
+    // are window zoom's three keys WITH Alt (`CONVERSATION_TEXT_BINDINGS` says
+    // why they cannot collide). `app` scope like every chord here: AltGr is
+    // Ctrl+Alt on Windows, and AltGr+0 TYPES `}` (German) or `@` (French) — in
+    // a text box that keystroke is the user's. At a bound the command is
+    // disabled with a reason, so the chord says why rather than doing nothing.
+    // `actsInPopout`: pressed in a popped-out window it changes the size there
+    // too, and the main window has no reason to come forward.
+    ...(
+      [
+        ['bigger', 'conversationTextBigger', 'conversationTextBiggest'],
+        ['smaller', 'conversationTextSmaller', 'conversationTextSmallest'],
+        ['reset', 'conversationTextReset', 'conversationTextDefault'],
+      ] as const
+    ).map(
+      ([action, title, reason]): Command => ({
+        id: `view.conversationText.${action}`,
+        titleKey: `commands.${title}`,
+        categoryKey: CATEGORY_VIEW,
+        binding: CONVERSATION_TEXT_BINDINGS[action],
+        scope: 'app',
+        enabled: () => canChangeConversationText(getConversationTextSize(), action),
+        disabledReasonKey: `commands.disabled.${reason}`,
+        actsInPopout: true,
+        run: () => {
+          stepConversationTextSize(action);
+        },
+      })
+    ),
     {
       // Settings ▸ Sessions ▸ New sessions start in (#1804). Found by typing
       // "new sessions start in" (or "mode"); it is the first thing on the

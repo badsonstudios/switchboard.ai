@@ -144,6 +144,7 @@ import { PushActions } from './events/push-actions';
 import { registerPushIpc } from './events/push-ipc';
 import { SecretStore } from './secrets/store';
 import { GitService } from './git/git-service';
+import { attrPathList } from './git/git-attributes';
 import { isCommitRef, isLogQuery, isRev } from './git/git-log';
 import { type GitWriteResult, asPathList } from './git/git-write';
 import { BusHost, type BusNotes } from './bus/host-channel';
@@ -3685,6 +3686,14 @@ app
             files: [],
           }
     );
+    // Which changed files `.gitattributes` marks generated (issue 1827), so the
+    // all-changes panel can start them folded. Scoped like `git:status`; a
+    // folder it may not read, a list it will not take, or a git that could not
+    // say all answer `null`, and the panel folds by filename alone (fail-open).
+    broker.handle('git:generatedPaths', (_e, folder: string, paths: unknown) => {
+      const list = attrPathList(paths);
+      return knownFolder(folder) && list ? gitService.generatedPaths(folder, list) : null;
+    });
     // The commit history (E24 Git v2 item 1, §5.7) — the History tab's engine.
     //
     // Scoped by `knownFolder` like `git:status`, and it REFUSES WITH A REASON for

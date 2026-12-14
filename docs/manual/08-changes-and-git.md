@@ -135,7 +135,9 @@ repository** if that's the situation.
 
 Beside the filter box are two small buttons: **☰** for a flat list and **⊟** for a
 folder tree. The flat list is the default, and the choice is remembered for the
-whole app, not just the one session.
+whole app, not just the one session. It is the same choice the History tab uses
+for an opened commit's files (see the History page, "A flat list, or grouped by
+folder"): change it in either place and both follow.
 
 The tree groups the changed files by folder, and it **collapses folders that have
 only one thing in them** — so you get one row reading
@@ -646,6 +648,31 @@ folds everything at once, and becomes **⊞** to open it all again.
 **Your folding sticks.** If you fold a huge file away and the panel notices the
 project changed underneath it, that file stays folded — it won't spring back
 open.
+
+### Lockfiles and generated files start folded too
+
+Some files change in bulk and are almost never read line by line. After an
+agent installs a package, the lockfile alone can be thousands of lines, enough
+to fill the first screen and push the code you actually need to read below it.
+So two kinds of file start folded, whatever their size:
+
+- **Lockfiles** — `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`,
+  `Cargo.lock`, `poetry.lock`, `go.sum` and their cousins from other package
+  managers. They say *"Lockfile, folded"*.
+- **Files your project marks generated** in its `.gitattributes`, with
+  `linguist-generated` (the same marker GitHub folds by) or with `-diff`. They
+  say *"Marked generated in .gitattributes, folded"*.
+
+These files **don't use up the allowance** above: the 400 lines and ten files
+go to the real edits. Everything else works as for any folded file — the
+heading, status letter and line counts stay visible, one click opens it, a
+file you open stays open, and **⊟ / ⊞** fold and open them along with
+everything else.
+
+If switchboard can't ask git about `.gitattributes` for some reason, lockfiles
+are still folded by name and nothing else changes. To turn the whole thing off,
+untick **Settings ▸ General ▸ Fold lockfiles and generated files** (see
+[Settings](10-settings.md#fold-lockfiles-and-generated-files)).
 
 ### The rest of the toolbar
 

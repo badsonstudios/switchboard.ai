@@ -67,12 +67,14 @@ interface Conversation {
   /** group key -> the seqs in it */
   groups: Array<[number, number[]]>;
   conversation?: number;
+  /** the conversation text size's zoom (#1663) */
+  scale?: number;
 }
 
-function Feed({ groups, conversation = 0 }: Conversation): React.JSX.Element {
+function Feed({ groups, conversation = 0, scale = 1 }: Conversation): React.JSX.Element {
   const scroller = React.useRef<HTMLDivElement | null>(null);
   const content = React.useRef<HTMLDivElement | null>(null);
-  useFeedSkipping(scroller, content, conversation);
+  useFeedSkipping(scroller, content, conversation, scale);
   return (
     <div ref={scroller}>
       <div ref={content}>
@@ -240,6 +242,24 @@ describe('useFeedSkipping — groups (#716)', () => {
     // ...and what it is measured at next is what it stands on
     report(g, 200);
     expect(g.style.containIntrinsicSize).toBe('auto 200.00px');
+  });
+
+  it('throws every height away when the conversation TEXT SIZE changes (#1663)', async () => {
+    // the zoom on the content reflows every block at another width, and the
+    // scroller's own width -- the signal `setWidth` listens to -- never moves
+    await render({ groups: [[0, [1, 2]], [1, [40]]], scale: 1 });
+    report(group(0), 64);
+    const g = group(0);
+    expect(skipped(g)).toBe(true);
+
+    await render({ groups: [[0, [1, 2]], [1, [40]]], scale: 1.25 });
+    expect(group(0)).toBe(g);
+    expect(skipped(g)).toBe(false);
+    expect(g.style.containIntrinsicSize).toBe('');
+
+    // the height measured at the new size is the one it stands on
+    report(g, 80);
+    expect(g.style.containIntrinsicSize).toBe('auto 80.00px');
   });
 
   it('leaves no styling behind when the feed goes away', async () => {

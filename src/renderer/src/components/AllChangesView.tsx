@@ -36,6 +36,8 @@ import { getGitStatus, refreshGitStatus, subscribeGitStatus } from '../lib/git-s
 import { gitPaneState } from '../lib/git-status';
 import { getDiffViewToggle, subscribeDiffViewPrefs, toggleDiffViewToggle } from '../lib/diff-view-prefs';
 import type { CommentFoldState } from '../lib/comment-only';
+import { foldKind, parseGeneratedPaths } from '../lib/fold-classify';
+import { getChangesFoldGenerated, subscribeChangesFoldGenerated } from '../lib/changes-fold-pref';
 import { MonacoDiff, type DiffLayoutState } from './MonacoDiff';
 import { LETTER_INKS } from './ScmSidebar';
 
@@ -120,11 +122,45 @@ export function AllChangesView(props: {
     return buildGroups(status).flatMap((g) => g.rows);
   }, [status]);
 
-  const plan: StackPlan = React.useMemo(
-    () => applyToggles(planStack(rows), toggled),
-    [rows, toggled]
+  // ── LOCKFILES AND GENERATED FILES START FOLDED (issue 1827) ─────────────
+  //
+  // The setting (on by default), and main's answer about which changed paths
+  // `.gitattributes` marks generated. Lockfiles need no answer: they are known
+  // by name, so they fold even when git could not say (fail-open).
+  const foldOn = React.useSyncExternalStore(subscribeChangesFoldGenerated, getChangesFoldGenerated);
+  // one string, so a status refresh that changed nothing asks nothing
+  const pathsKey = React.useMemo(() => [...new Set(rows.map((r) => r.path))].sort().join('\0'), [rows]);
+  const attrs = useGeneratedPaths(props.folder, pathsKey, foldOn);
+  const kindOf = React.useMemo(
+    () => (foldOn ? (row: ScmRow) => foldKind(row.path, attrs.generated) : undefined),
+    [foldOn, attrs.generated]
   );
+  /** the plan before the user's own folds — also what ⊟ / ⊞ computes against */
+  const basePlan: StackPlan = React.useMemo(
+    () => planStack(rows, undefined, undefined, kindOf),
+    [rows, kindOf]
+  );
+  const plan: StackPlan = React.useMemo(() => applyToggles(basePlan, toggled), [basePlan, toggled]);
   const totals = React.useMemo(() => stackTotals(plan.files), [plan.files]);
+
+  // ⚠️ THE SETTING CHANGED UNDER AN OPEN PANEL: every lockfile's and generated
+  // file's PLANNED state just flipped, and a toggle flips the plan — so a file
+  // the user had opened by hand would close. Their toggles on exactly those
+  // files are dropped, which leaves each where the user put it as far as the
+  // new plan allows; every other fold of theirs stands.
+  const lastFoldOn = React.useRef(foldOn);
+  React.useEffect(() => {
+    if (lastFoldOn.current === foldOn) return;
+    lastFoldOn.current = foldOn;
+    setToggled((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set(prev);
+      for (const row of rows) {
+        if (foldKind(row.path, attrs.generated) !== null) next.delete(`${row.group}:${row.path}`);
+      }
+      return next;
+    });
+  }, [foldOn, rows, attrs.generated]);
 
   const toggle = (key: string): void =>
     setToggled((prev) => {
@@ -143,10 +179,11 @@ export function AllChangesView(props: {
    */
   const setAll = (collapse: boolean): void => {
     const next = new Set<string>();
-    for (const f of plan.files) {
-      // a toggle is needed only where the PLAN's answer differs from the target
-      const planned = planStack(rows).files.find((p) => p.key === f.key);
-      if (planned && planned.collapsed !== collapse) next.add(f.key);
+    // a toggle is needed only where the PLAN's answer differs from the target —
+    // the same classified plan the panel draws (issue 1827), so ⊞ opens a
+    // folded lockfile like any other file
+    for (const planned of basePlan.files) {
+      if (planned.collapsed !== collapse) next.add(planned.key);
     }
     setToggled(next);
   };
@@ -271,7 +308,11 @@ export function AllChangesView(props: {
         {/* The same four states the sidebar and the History tab draw, in the same
             order and from the same one decision in `lib/git-status` — an unreadable
             repository must never read as a clean one. */}
-        {paneState === null && (
+        {/* Also while the FIRST answer about generated files is out (issue
+            1827): drawing the stack before it would mount an editor for a
+            generated file and then fold it. Later refreshes keep the last
+            answer instead, so this is once per panel, and short. */}
+        {(paneState === null || (paneState.kind === 'files' && !attrs.ready)) && (
           <div style={{ padding: 10, color: 'var(--muted)', fontSize: 11 }}>{t('diff.loading')}</div>
         )}
         {paneState?.kind === 'unreadable' && (
@@ -288,7 +329,7 @@ export function AllChangesView(props: {
         {/* ⚠️ A STACK OF NOTHING BUT CLOSED HEADERS LOOKS BROKEN, so it says why
             once, at the top. Reachable with a single file bigger than the whole
             budget, which is an ordinary generated-file commit. */}
-        {paneState?.kind === 'files' && plan.allCollapsed && (
+        {paneState?.kind === 'files' && attrs.ready && plan.allCollapsed && (
           <div
             className="all-changes-all-folded"
             style={{ padding: '6px 8px', color: 'var(--muted)', fontSize: 10.5 }}
@@ -297,6 +338,7 @@ export function AllChangesView(props: {
           </div>
         )}
         {paneState?.kind === 'files' &&
+          attrs.ready &&
           plan.files.map((f) => (
             <FileBlock
               key={f.key}
@@ -312,6 +354,69 @@ export function AllChangesView(props: {
       </div>
     </div>
   );
+}
+
+/** What the panel knows about generated files in this change set (issue 1827). */
+interface GeneratedAnswer {
+  /** the paths `.gitattributes` marks generated, as of the last answer */
+  generated: ReadonlySet<string>;
+  /** the first answer is in (or there is nothing to ask), so the stack may draw */
+  ready: boolean;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * Ask main which changed paths are marked generated — once per change set,
+ * and only while the setting is on.
+ *
+ * FAIL-OPEN at every step: no bridge, a refusal, a rejection or a `null` (git
+ * could not say) all leave an empty set, so lockfiles still fold by name and
+ * nothing else changes. A superseded answer is dropped, not written over a
+ * fresher one. The LAST answer stands while a new one is out, so a status
+ * refresh never puts the stack back behind "Loading".
+ */
+function useGeneratedPaths(
+  folder: string,
+  /** the changed paths, NUL-joined (NUL is the one byte a path cannot hold) */
+  pathsKey: string,
+  on: boolean
+): GeneratedAnswer {
+  const [state, setState] = React.useState<{ folder: string; generated: ReadonlySet<string>; answered: boolean }>(
+    () => ({ folder, generated: NONE, answered: false })
+  );
+  const round = React.useRef(0);
+  React.useEffect(() => {
+    const mine = ++round.current;
+    const settle = (generated: ReadonlySet<string> | null): void => {
+      if (round.current !== mine) return;
+      setState((prev) => ({
+        folder,
+        // `null` = learned nothing: keep what this folder already knew
+        generated: generated ?? (prev.folder === folder ? prev.generated : NONE),
+        answered: true,
+      }));
+    };
+    const bridge = (
+      globalThis as {
+        switchboard?: { git?: { generatedPaths?: (folder: string, paths: readonly string[]) => Promise<unknown> } };
+      }
+    ).switchboard?.git;
+    const paths = pathsKey === '' ? [] : pathsKey.split('\0');
+    if (!on || paths.length === 0 || typeof bridge?.generatedPaths !== 'function') {
+      settle(null);
+      return;
+    }
+    void bridge
+      .generatedPaths(folder, paths)
+      .then((raw) => settle(Array.isArray(raw) ? parseGeneratedPaths(raw) : null))
+      .catch(() => settle(null));
+  }, [folder, pathsKey, on]);
+  const mineNow = state.folder === folder;
+  return {
+    generated: mineNow ? state.generated : NONE,
+    ready: !on || (mineNow && state.answered),
+  };
 }
 
 /** One file in the stack: a sticky header, and its diff if it is open. */
@@ -480,6 +585,7 @@ function FileBlock(props: {
         <button
           type="button"
           className="all-changes-folded"
+          data-reason={f.reason ?? 'you'}
           onClick={props.onToggle}
           style={{
             inlineSize: '100%',
@@ -497,13 +603,17 @@ function FileBlock(props: {
               above you" are not the same fact about the user's project, and a
               single "collapsed" would make the budget look arbitrary. A file the
               USER folded gets no explanation, because none is owed. */}
-          {f.reason === 'huge'
-            ? t('allChanges.foldedHuge', { count: f.lines ?? 0 })
-            : f.reason === 'budget'
-              ? t('allChanges.foldedBudget')
-              : f.reason === 'count'
-                ? t('allChanges.foldedCount')
-                : t('allChanges.foldedByYou')}
+          {f.reason === 'lockfile'
+            ? t('allChanges.foldedLockfile')
+            : f.reason === 'generated'
+              ? t('allChanges.foldedGenerated')
+              : f.reason === 'huge'
+                ? t('allChanges.foldedHuge', { count: f.lines ?? 0 })
+                : f.reason === 'budget'
+                  ? t('allChanges.foldedBudget')
+                  : f.reason === 'count'
+                    ? t('allChanges.foldedCount')
+                    : t('allChanges.foldedByYou')}
         </button>
       ) : (
         <div

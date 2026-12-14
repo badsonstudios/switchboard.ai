@@ -45,7 +45,7 @@ import type { SwitchboardApi } from '../../preload';
 import type { HistoryRepairNotice } from '../../shared/history-repair';
 import { EventDto } from './components/EventsPanel';
 import { EventsDrawer } from './components/EventsDrawer';
-import { Usage, CliCost, addUsage, sumCostUsd, ZERO_USAGE, seedUsageEntry } from './lib/usage';
+import { Usage, CliCost, addUsage, sumCostUsd, ZERO_USAGE, seedUsageEntry, applyUsagePush } from './lib/usage';
 import type { PlanLimitWindow } from '../../shared/usage-report';
 import { loadUiState, uiGet, uiSet } from './lib/ui-state';
 import { initNotePlacement } from './lib/session-notes';
@@ -982,9 +982,12 @@ export function App(): React.JSX.Element {
         entry: { usage: s.usage, estimateUsd: s.estimateUsd, cliCost: s.cliCost, limits: s.limits },
       };
     };
+    // A push for a session that has exited (`ended`, #1916) stays out of the
+    // total, as the exit below and the load-time pull keep it out
     const offUsage = bridge.sessions?.onUsage?.((snap) => {
       const { id, entry } = entryOf(snap);
-      setUsageByLive((prev) => new Map(prev).set(id, entry));
+      const ended = (snap as { ended?: unknown }).ended === true;
+      setUsageByLive((prev) => applyUsagePush(prev, id, entry, ended));
     });
     // The app's own side calls (#1880): main keeps that tally across a window
     // reload, but only PUSHES it when another side call runs, so a reloaded
