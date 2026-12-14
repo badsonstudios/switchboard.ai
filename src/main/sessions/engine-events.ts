@@ -336,6 +336,18 @@ export interface ApiKeyEvent {
 }
 
 /**
+ * Whether fast mode is serving this session's requests, as the engine said it
+ * (issue 1793). `state` is the engine's own word, never empty; for Claude
+ * `on`, `cooldown` (on, paused after a rate limit) or `off`. Only an engine
+ * that reports it sends one, and an announcement with no usable value sends
+ * nothing. Values and where they ride: `spike/findings/1793-fast-mode-state.md`.
+ */
+export interface FastModeEvent {
+  type: 'fast-mode';
+  state: string;
+}
+
+/**
  * The mode the engine says this session is in, already in the host's own
  * vocabulary. An engine mode with no host name is not sent: a stale chip
  * beats a wrong one (P6).
@@ -464,6 +476,7 @@ export type EngineEvent =
   | CommandsEvent
   | ModelEvent
   | ApiKeyEvent
+  | FastModeEvent
   | ModeEvent
   | SettingsEvent
   | CompactionEvent

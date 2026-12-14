@@ -385,6 +385,16 @@ export class FakeStreamProtocol {
   private apiKeySource: string | undefined = 'none';
 
   /**
+   * What `fast_mode_state` reports on `system:init` and every `result` (issue
+   * 1793), or `undefined` to leave it out the way an older CLI would. `off` is
+   * the real CLI's answer with fast mode off, so it is the default.
+   * `!fast-mode <value>` changes it, and that turn's own `result` already
+   * carries the new value: the real CLI computes the field from its live state
+   * at every turn end, which is how a mid-session `/fast` reaches the host.
+   */
+  private fastModeState: string | undefined = 'off';
+
+  /**
    * The host asked for suggested next prompts (#1635): `initialize` carried
    * `promptSuggestions: true`. Only then does `!suggest` send one, as only then
    * does the real CLI.
@@ -765,6 +775,16 @@ export class FakeStreamProtocol {
       const v = text.slice(9).trim();
       this.apiKeySource = v === 'absent' ? undefined : v;
       this.emitAssistantText('api key source set');
+      this.emitResult();
+      return;
+    }
+    // Fast mode turned on or off mid-session (issue 1793): `!fast-mode on`,
+    // `!fast-mode cooldown`, `!fast-mode off`, or `!fast-mode absent` to leave
+    // the field out. Any other word is passed through as the CLI's own.
+    if (text.startsWith('!fast-mode ')) {
+      const v = text.slice(11).trim();
+      this.fastModeState = v === 'absent' ? undefined : v;
+      this.emitAssistantText('fast mode state set');
       this.emitResult();
       return;
     }
@@ -2110,6 +2130,7 @@ export class FakeStreamProtocol {
       permissionMode: 'default',
       slash_commands: ['clear', 'compact', 'cost', 'fake-only'],
       ...(this.apiKeySource !== undefined && { apiKeySource: this.apiKeySource }),
+      ...(this.fastModeState !== undefined && { fast_mode_state: this.fastModeState }),
       claude_code_version: '0.0.0-fake',
       output_style: 'default',
       agents: [],
@@ -2390,6 +2411,7 @@ export class FakeStreamProtocol {
       is_error: isError,
       session_id: this.sessionId,
       usage: { input_tokens: 2, output_tokens: 6, cache_read_input_tokens: 0 },
+      ...(this.fastModeState !== undefined && { fast_mode_state: this.fastModeState }),
     });
   }
 }

@@ -1804,3 +1804,34 @@ describe('`apiKeySource` on init, and `!api-key` (issue 1920)', () => {
     expect('apiKeySource' in inits().at(-1)!).toBe(false);
   });
 });
+
+// Issue 1793: the fake reports `fast_mode_state` on init and every result,
+// the way the real CLI does, and `!fast-mode` lets a spec turn it on.
+describe('`fast_mode_state` on init and result, and `!fast-mode` (issue 1793)', () => {
+  const inits = (): Record<string, unknown>[] => out.filter((m) => m.type === 'system' && m.subtype === 'init');
+  const results = (): Record<string, unknown>[] => out.filter((m) => m.type === 'result');
+
+  it('says `off` by default on both frames', () => {
+    proto.handle(userMsg('hello'));
+    expect(inits().at(-1)!.fast_mode_state).toBe('off');
+    expect(results().at(-1)!.fast_mode_state).toBe('off');
+  });
+
+  it('`!fast-mode <word>` shows on that turn`s result, and the next init', () => {
+    proto.handle(userMsg('!fast-mode on'));
+    // this turn's init was already out; its result is computed at the end
+    expect(inits().at(-1)!.fast_mode_state).toBe('off');
+    expect(results().at(-1)!.fast_mode_state).toBe('on');
+    proto.handle(userMsg('hello'));
+    expect(inits().at(-1)!.fast_mode_state).toBe('on');
+    proto.handle(userMsg('!fast-mode cooldown'));
+    expect(results().at(-1)!.fast_mode_state).toBe('cooldown');
+  });
+
+  it('`!fast-mode absent` leaves the field out, as an older CLI would', () => {
+    proto.handle(userMsg('!fast-mode absent'));
+    expect('fast_mode_state' in results().at(-1)!).toBe(false);
+    proto.handle(userMsg('hello'));
+    expect('fast_mode_state' in inits().at(-1)!).toBe(false);
+  });
+});

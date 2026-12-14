@@ -420,6 +420,9 @@ export function translateClaudeFrame(
           // unusable is a contract change, and is said
           skipped?.('stream init apiKeySource ignored', { got: kind(m.apiKeySource) });
         }
+        // Whether fast mode serves this session (issue 1793), the first of the
+        // two places the CLI says it; `result` below is the other.
+        out.push(...fastModeEvent('init', m, skipped));
         // Where the CLI is working this turn (#1616): measured, a session
         // resumed from its starting folder reports the WORKTREE it was last in
         // here, because the CLI restores that itself. Only a restatement — the
@@ -557,7 +560,14 @@ export function translateClaudeFrame(
       // has no cache-write split, no thinking share and no subagent files;
       // Claude's usage is its transcript ledger, which has all three. One
       // usage path per provider — see `UsageEvent`.
-      return [{ type: 'turn-end', failed: turnOutcome(m) === true, label: labelOf(type, m) }];
+      //
+      // Fast mode's state as the turn ended (issue 1793): the only frame that
+      // follows a mid-session `/fast`, so it comes BEFORE the turn-end, and
+      // the footer is right by the time the turn reads as over.
+      return [
+        ...fastModeEvent('result', m, skipped),
+        { type: 'turn-end', failed: turnOutcome(m) === true, label: labelOf(type, m) },
+      ];
 
     case 'control_request': {
       // `can_use_tool` is the CLI handing us a decision. Other control
@@ -589,6 +599,28 @@ export function translateClaudeFrame(
     default:
       return UNDERSTOOD_SILENT.has(type) ? [] : null;
   }
+}
+
+/**
+ * Whether fast mode is serving this session (issue 1793), off `system:init`
+ * or `result`. Read off the PATH CLI 2.1.337's schemas
+ * (`spike/findings/1793-fast-mode-state.md`): `fast_mode_state`, an OPTIONAL
+ * enum `off` | `cooldown` | `on` on both frames, computed from the session's
+ * live state each time (so a mid-session `/fast` shows on the next `result`).
+ * Passed on as the CLI's own word; what it means is the renderer's decision.
+ * Absent says nothing (an older CLI, or a result path that leaves it out), so
+ * a store keeps what it had; present but unusable is a contract change and
+ * is said.
+ */
+function fastModeEvent(
+  frame: 'init' | 'result',
+  m: Record<string, unknown>,
+  skipped?: TranslatorHooks['onSkipped']
+): EngineEvent[] {
+  const v = m.fast_mode_state;
+  if (typeof v === 'string' && v.trim()) return [{ type: 'fast-mode', state: v.trim() }];
+  if (v !== undefined) skipped?.('stream fast_mode_state ignored', { frame, got: kind(v) });
+  return [];
 }
 
 /**
