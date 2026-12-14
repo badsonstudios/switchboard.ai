@@ -23,7 +23,7 @@ import { isZeroContext, parseDiff, patchFor } from './git-hunks';
 import { lineKey, selectedLinesPatch } from '../../shared/git-line-patch';
 // `DIFF_BUDGET_MS`'s place in the bus's deadline cascade is pinned in
 // `bus-tools.test.ts`, beside the rest of the cascade.
-import { tempDir } from '../../test-temp-dirs';
+import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 
 let repo: string;
 let plain: string;
@@ -87,6 +87,32 @@ beforeAll(() => {
   // in well under a second locally.
 }, 30_000);
 
+// ⏱ Budgets measured under load (issue 1937), after issue 1917 did the same for
+// the worktree files. On the dev desktop (32 cores) with up to five full unit
+// suites running at once beside other workers, CPU at 100% and 240 node
+// processes, a full unit run took 1,090 to 1,218 s instead of about 300 s, and
+// every block in this file got close to its budget or past it:
+//   - four #776 tests ran out of their 60 s (the worst one had run 71.9 s when
+//     it was stopped); on other runs the worst of them took 43.8 s;
+//   - a 30 s block reached 24.6 s, a 60 s block 38.9 s, the 120 s one 57.6 s;
+//   - both 10 s setup hooks below timed out once (3.3 to 5.6 s on other runs).
+// Every block here runs real git, so they share one budget: 180 s, two and a
+// half times the worst seen. A real hang still fails, just later. The few
+// tests with a smaller budget of their own keep it: the slowest of them took
+// 4 s of its 30 s.
+const REAL_GIT_MS = 180_000;
+// The setup hooks that build a repo: the slowest took 17.9 s against its 60 s.
+const SETUP_MS = 60_000;
+
+// Every repo above lives until the end of the FILE, so the last pass in
+// `test-setup.ts` deletes them all at once, under vitest's 10 s hook default.
+// Loaded, that took 4.1 and 4.4 s, and once ran out of the 10 s and failed the
+// file with no failing test (issue 1937). This file's own `afterAll` runs
+// first (vitest runs same-level `afterAll`s in reverse order of registration,
+// see `test-setup.ts`), with a budget it can spend; the net then has nothing
+// left to do.
+afterAll(() => cleanupTempDirs(), SETUP_MS);
+
 describe('GitService.status', () => {
   it('is graceful for non-repos (the done-when)', async () => {
     const s = await svc.status(plain);
@@ -107,9 +133,9 @@ describe('GitService.status', () => {
     expect(by['b.txt']).toMatchObject({ untracked: true });
     expect(by['c.txt']).toMatchObject({ staged: true, unstaged: false });
   });
-  // Same ceiling as the hook, for the same reason (#512): every case in this
-  // suite runs git in a child process.
-}, 30_000);
+  // `REAL_GIT_MS`, for the reason #512 found first: every case in this suite
+  // runs git in a child process.
+}, REAL_GIT_MS);
 
 describe('GitService.diff (P2-E11-01)', () => {
   it('is graceful for non-repos, like the rest of this service', async () => {
@@ -267,9 +293,9 @@ describe('GitService.diff (P2-E11-01)', () => {
     expect(d.text).toContain('rename to new-name.ts');
     expect(d.text).not.toContain('deleted file mode');
   });
-  // Same ceiling as the hook, for the same reason (#512): every case in this
-  // suite runs git in a child process.
-}, 30_000);
+  // `REAL_GIT_MS`, for the reason #512 found first: every case in this suite
+  // runs git in a child process.
+}, REAL_GIT_MS);
 
 describe('GitService.diff is BOUNDED (#772)', () => {
   // A stand-in for git, because the only portable way to make real git hang
@@ -713,7 +739,7 @@ describe('GitService.diff is BOUNDED (#772)', () => {
     );
     expect(await settled).toBeInstanceOf(Error);
   });
-}, 30_000);
+}, REAL_GIT_MS);
 
 describe('GitService.fileVersions', () => {
   it('yields HEAD vs working contents for a modified file', async () => {
@@ -734,9 +760,9 @@ describe('GitService.fileVersions', () => {
     const v = await svc.fileVersions(repo, 'a.txt');
     expect(v.skipped).toBeUndefined();
   });
-  // Same ceiling as the hook, for the same reason (#512): every case in this
-  // suite runs git in a child process.
-}, 30_000);
+  // `REAL_GIT_MS`, for the reason #512 found first: every case in this suite
+  // runs git in a child process.
+}, REAL_GIT_MS);
 
 // #1655 — a huge or binary file is SAID, never loaded whole. The working-tree
 // side used to be `readFileSync` with no limit, on the main process, so a 400 MB
@@ -762,7 +788,7 @@ describe('GitService.fileVersions — huge and binary files (#1655)', () => {
     fs.writeFileSync(path.join(r, 'shrinks.log'), 'small now\n');
     fs.writeFileSync(path.join(r, 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x09]));
     fs.rmSync(path.join(r, 'gone.bin'));
-  });
+  }, SETUP_MS);
 
   it('a new file over the limit is a SIZE, not its contents', async () => {
     const v = await svc.fileVersions(r, 'dump.log');
@@ -819,7 +845,7 @@ describe('GitService.fileVersions — huge and binary files (#1655)', () => {
     });
     expect((await svc.fileVersionsAt(r, 'gone.bin', empty, sha)).skipped?.reason).toBe('binary');
   });
-}, 60_000);
+}, REAL_GIT_MS);
 
 // #1744 — a working file that EXISTS but could not be read is said, never drawn
 // as a deletion. The disk side used to answer `absent` for every failure, and an
@@ -838,7 +864,7 @@ describe('GitService.fileVersions — a working file that could not be read (#17
     sh(r, ['commit', '-m', 'one']);
     fs.writeFileSync(path.join(r, 'held.txt'), 'one\nTWO\nthree\n');
     fs.rmSync(path.join(r, 'gone.txt'));
-  });
+  }, SETUP_MS);
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -998,7 +1024,7 @@ describe('GitService.fileVersions — a working file that could not be read (#17
     },
     10_000
   );
-}, 60_000);
+}, REAL_GIT_MS);
 
 // ---------------------------------------------------------------------------
 // #776 — the repository's OWN config must not make us run a command.
@@ -1550,7 +1576,7 @@ describe('a repo cannot make us RUN a command while we read it (#776)', () => {
     expect(bad).not.toMatch(/too old/);
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 describe('#776 leaves a legitimately configured filter working', () => {
   /**
@@ -1668,7 +1694,7 @@ describe('#776 leaves a legitimately configured filter working', () => {
     // at the last line of `diff()` while `status()` was already quoting it.
     await expect(svc.diff(dir)).rejects.toThrow(/onlylocal/);
   });
-}, 60_000);
+}, REAL_GIT_MS);
 // ---------------------------------------------------------------------------
 // #785: a failed `git status` used to render as "Not a git repository" — every
 // failure looked like the same one, and the one it looked like was a confident
@@ -2157,7 +2183,7 @@ describe('a git switchboard could not READ is not a folder without git (#785)', 
     }
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 // The other half of E24 Git v2 item 1. `git-log.test.ts` owns the FRAMING,
 // against fixture bytes; this suite owns the one thing fixtures cannot prove —
@@ -2588,7 +2614,7 @@ describe('GitService.log (E24 Git v2 item 1)', () => {
     expect(l).toEqual({ isRepo: false, commits: [] });
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 // The per-file `+/−` against REAL git (E24 Git v2 item 7). `git-numstat.test.ts`
 // owns the framing against fixture bytes; this owns the half fixtures cannot
@@ -2963,7 +2989,7 @@ describe('GitService.status with stats (E24 Git v2 item 7)', () => {
     });
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 describe('GitService.status and a MERGE CONFLICT (E24 Git v2 item 6)', () => {
   it('⚠️ lists a conflicted file at all — it used to be invisible', async () => {
@@ -3015,7 +3041,7 @@ describe('GitService.status and a MERGE CONFLICT (E24 Git v2 item 6)', () => {
     expect(s.files.every((f) => !f.conflicted)).toBe(true);
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 describe('GitService.status from a SUBDIRECTORY (E24 Git v2 item 7)', () => {
   it('⚠️ the stats still match their rows — two commands, two path bases', async () => {
@@ -3086,7 +3112,7 @@ describe('GitService.status from a SUBDIRECTORY (E24 Git v2 item 7)', () => {
     expect(s.stats?.['g.txt']).toBeDefined();
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 // What one commit changed, against REAL git (E24 Git v2 item 4).
 // `git-commit-files.test.ts` owns the framing against fixture bytes; this owns
@@ -3195,7 +3221,7 @@ describe('GitService.commitFiles (E24 Git v2 item 4)', () => {
     expect(unreadable).toBeTruthy();
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 describe('GitService.fileVersionsAt (E24 Git v2 item 4)', () => {
   it('returns both sides of a file at two revisions', async () => {
@@ -3257,7 +3283,7 @@ describe('GitService.fileVersionsAt (E24 Git v2 item 4)', () => {
     expect(v.modified).toContain('the very first line');
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 // A FILENAME IS NOT A PATTERN (found in review of E24 Git v2 item 10).
 //
@@ -3346,7 +3372,7 @@ describe('a filename is not a pattern (E24 Git v2 item 10)', () => {
     expect(l.pathRefused).toBeUndefined();
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 // The write half against REAL git (E24 Git v2 item 12).
 //
@@ -3530,7 +3556,7 @@ describe('GitService write half (E24 Git v2 item 12)', () => {
     expect(fs.existsSync(sentinel)).toBe(false);
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 // Making a commit, against REAL git (E24 Git v2 item 13).
 //
@@ -3726,7 +3752,7 @@ describe('GitService.commit (E24 Git v2 item 13)', () => {
     expect(r.reason).toBeTruthy();
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 // Partial staging against REAL git (E24 Git v2 item 14).
 //
@@ -3892,7 +3918,7 @@ describe('GitService partial staging (E24 Git v2 item 14)', () => {
     expect(fs.existsSync(sentinel)).toBe(false);
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 // Line-level staging against REAL git (issue 1056).
 //
@@ -4052,7 +4078,7 @@ describe('GitService line-level staging (issue 1056)', () => {
     expect(staged(dir)).toBe('one\ntwo\nthree\n');
   });
   // Real git in a child process, several times per case (#512).
-}, 60_000);
+}, REAL_GIT_MS);
 
 // Branch and sync against REAL git, with a REAL remote (E24 Git v2 item 15).
 //
@@ -4251,4 +4277,4 @@ describe('GitService branch and sync (E24 Git v2 item 15)', () => {
     expect(branchOf(work)).toBe('main');
   });
   // Real git in a child process, several times per case (#512).
-}, 120_000);
+}, REAL_GIT_MS);

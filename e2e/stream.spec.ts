@@ -311,6 +311,15 @@ test.describe('the stop button actually stops (#154)', () => {
 
     // the fake reports an interrupted turn rather than running on for ever
     await expect(w.getByText('INTERRUPTED')).toBeVisible({ timeout: 30_000 });
+
+    // Issue 1706: the conversation says who stopped it, and so does the card.
+    // The app sent the Stop, so it knows the sender without the CLI's
+    // `Interrupt` hook (which the fake never sends).
+    const line = w.locator('[data-stopped-line]');
+    await expect(line).toHaveCount(1, { timeout: 15_000 });
+    await expect(line).toHaveAttribute('data-stopped-by', 'you');
+    await expect(line).toHaveText('Stopped by you');
+    await expect(w.getByText('stopped by you', { exact: true }).first()).toBeVisible();
   });
 });
 

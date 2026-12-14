@@ -43,7 +43,7 @@ import { asDisplayString } from '../../shared/display-string';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { workerFrames } from './claude-workers';
 import { worktreeMakes } from './claude-worktree-made';
-import type { CliCommand } from '../../shared/slash-commands';
+import type { CliCommand, CommandOrigins } from '../../shared/slash-commands';
 import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/background-tasks';
 import { autonomyFromPermissionMode } from './claude-modes';
 import { readPromptSuggestion } from './claude-prompt-suggestions';
@@ -51,6 +51,7 @@ import { WORK_SECRET_REQUEST, workSecretRequestId } from './claude-remote-contro
 import type { EventCapability } from '../extensibility/contributions';
 import type {
   ChunkKind,
+  CommandsEvent,
   EngineEvent,
   EngineTranslator,
   TranslatorHooks,
@@ -402,7 +403,11 @@ export function translateClaudeFrame(
         const id = typeof m.session_id === 'string' ? m.session_id : '';
         if (id) out.push({ type: 'conversation', id });
         const commands = commandsEvent(m.slash_commands);
-        if (commands) out.push(commands);
+        // Whose commands these can be (issue 1662): `init` is the only frame
+        // that names the session's MCP servers and plugins, and neither command
+        // list says which command is whose.
+        const origins = commands ? originsOf(m) : undefined;
+        if (commands) out.push(origins ? { ...commands, origins } : commands);
         else skipped?.('stream command list ignored: not an array', { subtype: 'init', got: kind(m.slash_commands) });
         if (typeof m.model === 'string' && m.model.trim()) out.push({ type: 'model', id: m.model });
         else skipped?.('stream init model ignored', { got: kind(m.model) });
@@ -420,6 +425,9 @@ export function translateClaudeFrame(
           // unusable is a contract change, and is said
           skipped?.('stream init apiKeySource ignored', { got: kind(m.apiKeySource) });
         }
+        // Whether fast mode serves this session (issue 1793), the first of the
+        // two places the CLI says it; `result` below is the other.
+        out.push(...fastModeEvent('init', m, skipped));
         // Where the CLI is working this turn (#1616): measured, a session
         // resumed from its starting folder reports the WORKTREE it was last in
         // here, because the CLI restores that itself. Only a restatement — the
@@ -557,7 +565,14 @@ export function translateClaudeFrame(
       // has no cache-write split, no thinking share and no subagent files;
       // Claude's usage is its transcript ledger, which has all three. One
       // usage path per provider — see `UsageEvent`.
-      return [{ type: 'turn-end', failed: turnOutcome(m) === true, label: labelOf(type, m) }];
+      //
+      // Fast mode's state as the turn ended (issue 1793): the only frame that
+      // follows a mid-session `/fast`, so it comes BEFORE the turn-end, and
+      // the footer is right by the time the turn reads as over.
+      return [
+        ...fastModeEvent('result', m, skipped),
+        { type: 'turn-end', failed: turnOutcome(m) === true, label: labelOf(type, m) },
+      ];
 
     case 'control_request': {
       // `can_use_tool` is the CLI handing us a decision. Other control
@@ -589,6 +604,28 @@ export function translateClaudeFrame(
     default:
       return UNDERSTOOD_SILENT.has(type) ? [] : null;
   }
+}
+
+/**
+ * Whether fast mode is serving this session (issue 1793), off `system:init`
+ * or `result`. Read off the PATH CLI 2.1.337's schemas
+ * (`spike/findings/1793-fast-mode-state.md`): `fast_mode_state`, an OPTIONAL
+ * enum `off` | `cooldown` | `on` on both frames, computed from the session's
+ * live state each time (so a mid-session `/fast` shows on the next `result`).
+ * Passed on as the CLI's own word; what it means is the renderer's decision.
+ * Absent says nothing (an older CLI, or a result path that leaves it out), so
+ * a store keeps what it had; present but unusable is a contract change and
+ * is said.
+ */
+function fastModeEvent(
+  frame: 'init' | 'result',
+  m: Record<string, unknown>,
+  skipped?: TranslatorHooks['onSkipped']
+): EngineEvent[] {
+  const v = m.fast_mode_state;
+  if (typeof v === 'string' && v.trim()) return [{ type: 'fast-mode', state: v.trim() }];
+  if (v !== undefined) skipped?.('stream fast_mode_state ignored', { frame, got: kind(v) });
+  return [];
 }
 
 /**
@@ -624,10 +661,32 @@ function permissionRequest(m: Record<string, unknown>, req: Record<string, unkno
  * in `system:init`, `{name, description, argumentHint}` in `commands_changed`.
  * An unreadable entry is dropped and counted rather than failing the list.
  */
-function commandsEvent(list: unknown): EngineEvent | null {
+function commandsEvent(list: unknown): CommandsEvent | null {
   if (!Array.isArray(list)) return null;
   const commands = list.map(parseCommand).filter((c): c is CliCommand => c !== null);
   return { type: 'commands', commands, dropped: list.length - commands.length };
+}
+
+/**
+ * The session's MCP server and plugin names off `system:init` (issue 1662),
+ * or `undefined` when it carries no server list at all (an older CLI: the
+ * store keeps what it had).
+ *
+ * READ OFF THE PATH CLI 2.1.337's init schema: `mcp_servers` is a required
+ * array of `{name, status, source?}` and `plugins` an array of
+ * `{name, path, source?, version?}`. Every server counts whatever its status:
+ * one still connecting at `init` serves its skills later, through
+ * `commands_changed`, and the next turn's `init` says so again anyway.
+ */
+function originsOf(m: Record<string, unknown>): CommandOrigins | undefined {
+  if (!Array.isArray(m.mcp_servers)) return undefined;
+  const names = (list: unknown): string[] =>
+    Array.isArray(list)
+      ? list
+          .map((e) => (e && typeof e === 'object' ? (e as Record<string, unknown>).name : undefined))
+          .filter((n): n is string => typeof n === 'string' && n.trim() !== '')
+      : [];
+  return { mcpServers: names(m.mcp_servers), plugins: names(m.plugins) };
 }
 
 function parseCommand(entry: unknown): CliCommand | null {

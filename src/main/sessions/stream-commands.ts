@@ -39,11 +39,13 @@
 // falls back to the curated list.
 // ---------------------------------------------------------------------------
 import { Logger } from '../log/logger';
-import { CliCommand } from '../../shared/slash-commands';
+import { CliCommand, CommandOrigins } from '../../shared/slash-commands';
 import type { EngineEvent } from './engine-events';
 
 export class StreamCommands {
   private readonly bySession = new Map<string, CliCommand[]>();
+  /** whose commands they can be (issue 1662), off the frames that say: Claude's `init` */
+  private readonly originsBySession = new Map<string, CommandOrigins>();
 
   /** Optional so a test can construct one bare; the app always passes it. */
   constructor(private readonly log?: Logger) {}
@@ -72,6 +74,20 @@ export class StreamCommands {
       });
     }
     this.bySession.set(sessionId, ev.commands.map((c) => ({ ...c })));
+    // Replaced when the frame says, KEPT when it does not: `commands_changed`
+    // re-sends the list without the servers, and they have not gone anywhere.
+    if (ev.origins) {
+      this.originsBySession.set(sessionId, {
+        mcpServers: [...ev.origins.mcpServers],
+        plugins: [...ev.origins.plugins],
+      });
+    }
+  }
+
+  /** The session's MCP servers and plugins (issue 1662), or `null` before any frame named them. */
+  originsFor(sessionId: string): CommandOrigins | null {
+    const o = this.originsBySession.get(sessionId);
+    return o ? { mcpServers: [...o.mcpServers], plugins: [...o.plugins] } : null;
   }
 
   /**
@@ -94,5 +110,6 @@ export class StreamCommands {
    */
   forgetSession(sessionId: string): void {
     this.bySession.delete(sessionId);
+    this.originsBySession.delete(sessionId);
   }
 }

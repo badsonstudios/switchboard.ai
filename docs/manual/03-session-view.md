@@ -848,6 +848,21 @@ name, then the keys below.
   **Stop Claude Code**, **Stop Codex**. It is also there while an approval or a
   question is waiting for you: pressing it then stops the turn and closes the
   bar without answering it.
+- **A stopped turn says who stopped it.** Where the turn ended, the
+  conversation shows one small grey line, and the status at the top of the card
+  says the same thing instead of "waiting for you":
+  - **Stopped by you** — you pressed **■ stop** (or stopped it some other way
+    yourself, such as from your phone).
+  - **Stopped by another session** — another session's Claude stopped it.
+    Claude Code does not say which session, so neither can the line.
+  - **Stopped by Claude Code** — Claude Code stopped it by itself, for example
+    a hook, a plugin or a permission check.
+
+  A turn that simply finished shows nothing new. "Stopped by you" works with
+  every version of Claude Code; the other two need Claude Code 2.1.335 or later
+  (older versions never say who stopped a turn, so nothing is shown). The line
+  is not kept when the app restarts. The card's status goes back to normal as
+  soon as the session starts its next turn.
 - Typing `/` at the start of a line opens command autocomplete — see
   [Slash commands](05-slash-commands.md).
 - Typing **`@`** opens a list of your other open sessions, anywhere in your
@@ -1337,6 +1352,35 @@ session uses an API key: it is billed per token to an API account, not to your
 Claude subscription. About $0.40 of this total is billed that way." With none
 open, the total looks and reads exactly as before. This shows even if you have
 hidden the badge, because it is a fact about the figure, not a warning.
+
+### Fast mode
+
+Claude Code has a **fast mode** (its `/fast` command) that answers faster. On
+a Claude subscription, fast mode draws from your **usage credits**, so with
+several sessions open it helps to see which ones have it on.
+
+When Claude Code reports that fast mode is on for a session, the row under
+that session's prompt box shows a small grey **Fast mode** label, next to
+where **Billing an API key** would be. Hover it: "Claude Code reports that
+fast mode is on for this session. On a Claude subscription, fast mode draws
+from your usage credits." If fast mode is paused for a moment after a rate
+limit, the label stays and the hover says so; it picks up again by itself.
+
+- **Nothing shows when fast mode is off**, and nothing shows when Claude Code
+  has not said (an older Claude Code, or a session that has not replied yet).
+  Other AIs never show it.
+- **It is Claude Code's own answer, not your settings.** Claude Code says "on"
+  only when fast mode is really serving the session. If your Claude Code
+  settings turn fast mode on but Claude Code cannot use it in this session, no
+  label shows, because nothing is being drawn faster.
+- **A change mid-session shows when the reply ends.** Claude Code reports
+  fast mode at the end of every reply, so after you turn it on or off the
+  label follows at the end of the next reply.
+- **switchboard changes nothing.** It only shows what Claude Code reports.
+  Turn fast mode on or off with Claude Code's `/fast` command. The usage total
+  in the status bar is not changed by it.
+- There is no setting to hide it: it is quiet, and it only appears while fast
+  mode is actually on.
 
 ## What happened to the Terminal tab
 

@@ -829,4 +829,10 @@ export interface CommandFilesCapability {
    * near-miss leaves it out. NEVER REJECTS.
    */
   misplaced?: (folder: string, log?: (msg: string) => void) => Promise<MisplacedSkills[]>;
+  /**
+   * The AI can offer skills its MCP servers serve (issue 1662), which are not
+   * files on disk, so only its own advertised list carries them. Set, the
+   * popup says so while it is still showing the list switchboard built.
+   */
+  mcpSkillsInLiveList?: boolean;
 }

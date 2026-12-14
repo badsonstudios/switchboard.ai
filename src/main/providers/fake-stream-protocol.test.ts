@@ -190,6 +190,24 @@ describe('commands_changed (P2-E18-09)', () => {
   });
 });
 
+// issue 1662: an MCP server's skill, as the PATH CLI 2.1.337 names one
+describe('!mcp-skills (issue 1662)', () => {
+  it("off by default; on, the NEXT turn's init names the server, its skill and a plugin", () => {
+    proto.handle(userMsg('hello'));
+    const first = out.find((m) => m.subtype === 'init') as Record<string, unknown>;
+    expect(first.mcp_servers).toEqual([]);
+    expect(first.slash_commands).not.toContain('fake_docs:lookup');
+
+    proto.handle(userMsg('!mcp-skills'));
+    out.length = 0;
+    proto.handle(userMsg('hello again'));
+    const init = out.find((m) => m.subtype === 'init') as Record<string, unknown>;
+    expect(init.mcp_servers).toEqual([{ name: 'fake docs', status: 'connected' }]);
+    expect(init.slash_commands).toEqual(expect.arrayContaining(['fake_docs:lookup', 'fake-plugin:tidy']));
+    expect(init.plugins).toEqual([{ name: 'fake-plugin', path: '/fake/plugins/fake-plugin' }]);
+  });
+});
+
 describe('the can_use_tool round trip (P2-E18-04)', () => {
   it('!perm raises a control_request and does NOT finish the turn', () => {
     proto.handle(userMsg('!perm .claude/scripts/coverage.sh'));
@@ -1802,5 +1820,36 @@ describe('`apiKeySource` on init, and `!api-key` (issue 1920)', () => {
     proto.handle(userMsg('!api-key absent'));
     proto.handle(userMsg('hello'));
     expect('apiKeySource' in inits().at(-1)!).toBe(false);
+  });
+});
+
+// Issue 1793: the fake reports `fast_mode_state` on init and every result,
+// the way the real CLI does, and `!fast-mode` lets a spec turn it on.
+describe('`fast_mode_state` on init and result, and `!fast-mode` (issue 1793)', () => {
+  const inits = (): Record<string, unknown>[] => out.filter((m) => m.type === 'system' && m.subtype === 'init');
+  const results = (): Record<string, unknown>[] => out.filter((m) => m.type === 'result');
+
+  it('says `off` by default on both frames', () => {
+    proto.handle(userMsg('hello'));
+    expect(inits().at(-1)!.fast_mode_state).toBe('off');
+    expect(results().at(-1)!.fast_mode_state).toBe('off');
+  });
+
+  it('`!fast-mode <word>` shows on that turn`s result, and the next init', () => {
+    proto.handle(userMsg('!fast-mode on'));
+    // this turn's init was already out; its result is computed at the end
+    expect(inits().at(-1)!.fast_mode_state).toBe('off');
+    expect(results().at(-1)!.fast_mode_state).toBe('on');
+    proto.handle(userMsg('hello'));
+    expect(inits().at(-1)!.fast_mode_state).toBe('on');
+    proto.handle(userMsg('!fast-mode cooldown'));
+    expect(results().at(-1)!.fast_mode_state).toBe('cooldown');
+  });
+
+  it('`!fast-mode absent` leaves the field out, as an older CLI would', () => {
+    proto.handle(userMsg('!fast-mode absent'));
+    expect('fast_mode_state' in results().at(-1)!).toBe(false);
+    proto.handle(userMsg('hello'));
+    expect('fast_mode_state' in inits().at(-1)!).toBe(false);
   });
 });

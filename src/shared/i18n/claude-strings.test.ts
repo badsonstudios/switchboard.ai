@@ -51,8 +51,18 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // Context meter: `autoCompactAt` is only ever set from Claude's context
   // report; the ACP engine reports null.
   'contextMeter.hoverCompacts': "auto-compact threshold comes from Claude's context report only",
+  // Who stopped a turn (issue 1706): "another session" and "Claude Code" come
+  // only from Claude Code's own `Interrupt` hook, so only a Claude card shows them.
+  'feedView.stopped.claude-code': "only Claude Code's Interrupt hook says Claude Code stopped a turn",
+  'feedView.stopped.hint.session': "only Claude Code's Interrupt hook says another session stopped a turn",
+  'feedView.stopped.hint.claude-code': "only Claude Code's Interrupt hook says Claude Code stopped a turn",
+  'status.stoppedBy.claude-code': "only Claude Code's Interrupt hook says Claude Code stopped a turn",
   // Skills: Claude's `commandFiles` capability and its `.claude/skills` layout.
   'feedView.completion.misplacedSkills': "Claude Code's skills folder layout",
+  // Issue 1662: shown only for an AI whose `commandFiles` declares
+  // `mcpSkillsInLiveList`, which only Claude's does; it is about Claude Code's
+  // own advertised list
+  'feedView.completion.mcpSkillsLater': "only Claude's commandFiles declares MCP server skills",
   // Cost: the `cli` source is Claude's own transcript figure.
   'usage.costTitleCli': "the `cli` cost source is Claude Code's transcript figure",
   'usage.costTitleCliFloor': "the `cli` cost source is Claude Code's transcript figure",
@@ -115,6 +125,11 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'apiKeyBadge.footnote': 'shown only for a session Claude Code reports an API key on (issue 1920)',
   'apiKeyBadge.setting.toggle': 'a Settings switch for the badge above, which only Claude Code sessions can show',
   'apiKeyBadge.setting.blurb': 'a Settings switch for the badge above, which only Claude Code sessions can show',
+  // Issue 1793: the "Fast mode" badge draws only from a `fast-mode` event,
+  // which only Claude's translator sends (Claude Code's `fast_mode_state`),
+  // and its cost is the Claude subscription's usage credits.
+  'fastModeBadge.on': 'shown only for a session Claude Code reports fast mode on for (issue 1793)',
+  'fastModeBadge.footnote': 'shown only for a session Claude Code reports fast mode on for (issue 1793)',
 };
 
 const NAMING = leaves(en).filter(([, v]) => NAMES_CLAUDE.test(v));

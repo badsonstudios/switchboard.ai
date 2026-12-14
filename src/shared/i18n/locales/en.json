@@ -1015,7 +1015,12 @@
     "ended": "ended",
     "crashed": "crashed",
     "suspended": "suspended",
-    "notStarted": "not started"
+    "notStarted": "not started",
+    "stoppedBy": {
+      "you": "stopped by you",
+      "session": "stopped by another session",
+      "claude-code": "stopped by Claude Code"
+    }
   },
   "aiBadge": {
     "label": "{ai}, {status}",
@@ -1807,6 +1812,16 @@
       "folder": "Back in {name} ({path})",
       "hint": "The AI moved this session itself. Its Changes, History and diffs now show this folder."
     },
+    "stopped": {
+      "you": "Stopped by you",
+      "session": "Stopped by another session",
+      "claude-code": "Stopped by Claude Code",
+      "hint": {
+        "you": "This turn did not finish: you stopped it.",
+        "session": "This turn did not finish: another session's Claude stopped it. Claude Code did not say which one.",
+        "claude-code": "This turn did not finish: Claude Code stopped it by itself, for example a hook, a plugin or a permission check."
+      }
+    },
     "clash": {
       "portInUse": "Port {port} is already in use, and {other} ({folder}) is using it too. Give this worktree its own port (PORT in .env, or --port).",
       "portInUseSetting": "Port {port} is already in use, and {other} ({folder}) has {setting}={port} in its {file}. Give this worktree its own {setting} in {file}.",
@@ -1914,7 +1929,8 @@
       "user-command": "user",
       "project-skill": "skill",
       "user-skill": "skill · user",
-      "app": "switchboard"
+      "app": "switchboard",
+      "mcp": "MCP"
     },
     "mentionExited": "exited",
     "completion": {
@@ -1924,7 +1940,9 @@
       "sessionListOpen": "Sessions you can mention, {count} available",
       "noMatch": "No commands match “/{token}”",
       "misplacedSkills": "Claude Code ignores loose .md files in {dir} ({count} here). A skill must be {dir}/<name>/SKILL.md.",
-      "misplacedSkillsFiles": "Not loaded: {files}"
+      "misplacedSkillsFiles": "Not loaded: {files}",
+      "mcpServerBadge": "A skill from the MCP server {server}",
+      "mcpSkillsLater": "Skills from your MCP servers are added to this list after your first message, when Claude Code sends its own list."
     },
     "mention": {
       "refused": "Not sent, and nothing has been cleared. {reasons}",
@@ -3095,6 +3113,12 @@
       "toggle": "Show a badge on a session that is billing an API key instead of your Claude subscription",
       "blurb": "Claude Code says when a session runs on an API key (for example because ANTHROPIC_API_KEY is set) instead of your Claude login. Such a session is billed per token to that API account. With this on, the session's footer shows a small “Billing an API key” badge whose tooltip says where the key came from and how to go back to the subscription. Nothing shows for a session on your subscription."
     }
+  },
+  "fastModeBadge": {
+    "label": "Fast mode",
+    "on": "Claude Code reports that fast mode is on for this session. On a Claude subscription, fast mode draws from your usage credits.",
+    "cooldown": "It is paused for the moment after a rate limit, so replies run at normal speed until it picks up again by itself.",
+    "footnote": "Switchboard only shows what Claude Code reports and changes nothing. Claude Code's /fast command turns fast mode on and off."
   },
   "remoteControl": {
     "menu": "Remote Control",

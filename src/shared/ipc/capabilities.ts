@@ -590,6 +590,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:currentMode': 'sessions.read',
   // Pure app-side state: which credential the session last said it bills (issue 1920)
   'sessions:currentApiKeySource': 'sessions.read',
+  // Pure app-side state: whether fast mode serves the session, as it last said (issue 1793)
+  'sessions:currentFastMode': 'sessions.read',
   // Pure app-side state: what each session has running in the background (#1752)
   'sessions:backgroundTasks': 'sessions.read',
   'sessions:workersAll': 'sessions.read',
@@ -856,6 +858,8 @@ export const CHANNEL_CAPABILITIES = {
   // can make it act — `shared/sibling-message.ts` is built so that it cannot.
   'sessions:siblingMessage': 'sessions.read',
   'sessions:status': 'sessions.read',
+  // who stopped a session's turn (issue 1706) — the card's pill says it
+  'sessions:stopped': 'sessions.read',
   // a card's task label moved, and the renderer did not do it (P2-E7-06) —
   // carries the new value, because its two readers have nothing to re-read
   'sessions:taskLabel': 'sessions.read',
@@ -872,6 +876,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:mode': 'sessions.read',
   // which credential a session says it bills, the moment it changes (issue 1920)
   'sessions:apiKeySource': 'sessions.read',
+  // whether fast mode serves a session, the moment that changes (issue 1793)
+  'sessions:fastMode': 'sessions.read',
   // a card's background-task list moved (#1752) — carries the new list
   'sessions:background': 'sessions.read',
   'sessions:workers': 'sessions.read',

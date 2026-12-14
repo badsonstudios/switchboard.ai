@@ -667,6 +667,30 @@ describe('launchApp — the quiet-launch variable in the child env (#1332)', () 
     expect(childEnv().SWITCHBOARD_MUTE_TOASTS).toBe('');
     await launched.cleanup();
   });
+
+  // issue 1935 — no spec takes a real OS sleep blocker unless it asks for one
+  it('gives every launch the fake mains power source, even if the shell exported another', async () => {
+    vi.stubEnv(E2E_MONITOR_ENV, '');
+    vi.stubEnv('SWITCHBOARD_FAKE_POWER', 'battery');
+    launchable();
+    const launched = await launchApp();
+    expect(childEnv().SWITCHBOARD_FAKE_POWER).toBe('ac');
+    await launched.cleanup();
+  });
+
+  it('lets a spec pick battery, or the real power source, through opts.env', async () => {
+    vi.stubEnv(E2E_MONITOR_ENV, '');
+    launchable();
+    const onBattery = await launchApp({ env: { SWITCHBOARD_FAKE_POWER: 'battery' } });
+    expect(childEnv().SWITCHBOARD_FAKE_POWER).toBe('battery');
+    await onBattery.cleanup();
+
+    h.launch.mockClear();
+    launchable();
+    const real = await launchApp({ env: { SWITCHBOARD_FAKE_POWER: '' } });
+    expect(childEnv().SWITCHBOARD_FAKE_POWER).toBe('');
+    await real.cleanup();
+  });
 });
 
 describe('translateToDisplay — shift, do not re-centre (#479)', () => {
