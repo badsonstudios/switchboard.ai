@@ -205,6 +205,7 @@ import type {
   SwitchBusyState,
   SwitchConversationRefusal,
   SwitchConversationResult,
+  TurnStopper,
 } from '../../../shared/sessions';
 import { srOnly } from './sr-only';
 import { popoutWindowKey } from '../lib/popout-window-key';
@@ -382,6 +383,8 @@ interface Live {
    *  (reveal, P2-E15-08) must not claim 'starting': no further push is coming
    *  for an idle session, and the card would sit there lying about it */
   status?: SessionStatus;
+  /** who stopped its last turn, at bind time (issue 1706) — see `headerPillFor` */
+  stoppedBy?: TurnStopper;
   /** which transport hosts it (P2-E18-08b) — the Terminal tab needs to know.
    *  Not optional: a live session always has one (#445), and an optional field
    *  here is an invitation to invent a default for it. */
@@ -636,10 +639,17 @@ export function endedPill(ended: CardEnded): { status: string; labelKey: string 
  */
 export function headerPillFor(
   ended: CardEnded | null,
-  shownStatus: string
+  shownStatus: string,
+  stoppedBy?: TurnStopper
 ): { status: string; labelKey: string } {
   if (ended?.kind === 'exited' && shownStatus !== 'crashed') {
     return endedPill({ kind: 'exited', code: ended.code, crashed: false });
+  }
+  // A turn that was STOPPED rather than finished (issue 1706) says who
+  // stopped it, in the waiting colour: it is still the user's move. Only while
+  // it is shown as `done` — a dismissed card is calm, and says nothing.
+  if (shownStatus === 'done' && stoppedBy) {
+    return { status: shownStatus, labelKey: `status.stoppedBy.${stoppedBy}` };
   }
   return { status: shownStatus, labelKey: `status.${shownStatus}` };
 }
@@ -1326,6 +1336,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // selection again.
   const [tabFocus, setTabFocus] = React.useState<string | null>(null);
   const [status, setStatus] = React.useState<SessionStatus>('starting');
+  // who stopped the last turn, when one was stopped (issue 1706)
+  const [stoppedBy, setStoppedBy] = React.useState<TurnStopper | undefined>(undefined);
   // The session-history picker, open over THIS card (P2-E20-01, §5.33).
   // Component-local because it is a gesture rather than presentation state:
   // nothing outside this card opens it, and a card that unmounts while it is up
@@ -1516,7 +1528,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // ...and a session whose process has gone says "ended", not the "waiting"
   // its leftover `done` status would read as (#1351) — by the rule the tab,
   // the row and the pill follow (#1362, `headerPillFor`)
-  const headerPill = headerPillFor(ended, shownStatus);
+  const headerPill = headerPillFor(ended, shownStatus, stoppedBy);
   const headerBackground = useBackgroundTasks(cardId);
   const view = presentation.view;
   const poppedOut = presentation.poppedOut;
@@ -2147,6 +2159,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           providerId: record.identity.providerId,
           autonomy: record.autonomy,
           status: record.status,
+          stoppedBy: record.stoppedBy,
           transport: record.transport,
           // §5.5 Level 3 — what a fork would be forked FROM. Often undefined
           // here: a session that has just spawned has not been told its
@@ -2434,9 +2447,24 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   React.useEffect(() => {
     if (!live) return;
     setStatus(live.status ?? 'starting');
-    return window.switchboard.sessions.onStatus((change) => {
-      if (change.sessionId === live.id) setStatus(change.to);
+    setStoppedBy(live.stoppedBy);
+    const offStatus = window.switchboard.sessions.onStatus((change) => {
+      if (change.sessionId !== live.id) return;
+      setStatus(change.to);
+      // leaving `done` is the next thing happening: the stop is history
+      if (change.from === 'done') setStoppedBy(undefined);
     });
+    // Who stopped the turn (issue 1706), often a beat after the `done` it
+    // explains. Read as optional: the unit harnesses install partial bridges,
+    // and a missing method must cost the card a word, never the card.
+    const api = window.switchboard.sessions as Partial<typeof window.switchboard.sessions>;
+    const offStopped = api.onStopped?.((stopped) => {
+      if (stopped.sessionId === live.id) setStoppedBy(stopped.by);
+    });
+    return () => {
+      offStatus();
+      offStopped?.();
+    };
   }, [live]);
 
   // inline approvals (E10-04): held PreToolUse requests for THIS card queue

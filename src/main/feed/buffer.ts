@@ -12,7 +12,7 @@
 // `seq` — the renderer's `upsertBlock` is keyed on it (see `lib/feed.ts`), so
 // re-emitting a block with a new field is how OUT sections, thinking durations
 // and streamed text all reach the view.
-import { BLOCK_CAP, BlockOrigin, DerivedBlock, FeedBlock, originOf, stamp } from './blocks';
+import { BLOCK_CAP, BlockOrigin, DerivedBlock, FeedBlock, isHostLine, originOf, stamp } from './blocks';
 import type { PictureData } from './picture-data';
 import { feedPictures, type FeedPictureStore } from './pictures';
 import { compactionSummaries, type CompactionSummaryStore } from './compaction-summaries';
@@ -178,10 +178,10 @@ export class FeedBuffer {
     const block = stamp(b, ++this.seq, origin);
     if (pictures && pictures.length > 0) block.pictures = this.pictures.keep(this, pictures);
     this.items.push(block);
-    // A host line (#1616, #1507) landing between a compaction and its summary
-    // must not break the pair: it is not a transcript line.
+    // A host line (#1616, #1507, issue 1706) landing between a compaction and
+    // its summary must not break the pair: it is not a transcript line.
     if (block.kind === 'compaction') this.awaitingSummary = block;
-    else if (block.kind !== 'moved' && block.kind !== 'clash') this.awaitingSummary = undefined;
+    else if (!isHostLine(block)) this.awaitingSummary = undefined;
     if (this.items.length > this.cap) {
       // A block past the cap takes its pictures with it (#1240). Nothing can
       // show them again, and left in the store they would be NEWER than

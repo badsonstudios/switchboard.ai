@@ -948,6 +948,33 @@ function MovedLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
 }
 
 /**
+ * Who stopped the turn that ended here (issue 1706): ONE quiet line — you,
+ * another session, or Claude Code itself. Main places it only for a turn that
+ * was stopped; a turn that finished on its own has none.
+ */
+function StoppedLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const by = b.stopped?.by;
+  if (by !== 'you' && by !== 'session' && by !== 'claude-code') return null;
+  return (
+    <div
+      data-stopped-line
+      data-stopped-by={by}
+      title={t(`feedView.stopped.hint.${by}`)}
+      style={{
+        marginBlock: 4,
+        marginInline: 10,
+        color: 'var(--muted)',
+        fontSize: 11,
+        fontFamily: 'var(--font-ui)',
+      }}
+    >
+      {t(`feedView.stopped.${by}`)}
+    </div>
+  );
+}
+
+/**
  * Another live session uses the same port or local database (#1507): ONE quiet
  * warning line, with the fix in words. Main places it; nothing was stopped or
  * changed, which the hover says.
@@ -2247,6 +2274,12 @@ export const feedBlockRenderers: FeedBlockRendererContribution[] = [
     order: 58,
     matches: (b) => b.kind === 'clash',
     render: (b) => <ClashLine b={b} />,
+  },
+  {
+    manifest: manifest('feed-block-stopped', 'Who stopped the turn line'),
+    order: 59,
+    matches: (b) => b.kind === 'stopped',
+    render: (b) => <StoppedLine b={b} />,
   },
   {
     manifest: manifest('feed-block-moved', 'Moved into a worktree line'),

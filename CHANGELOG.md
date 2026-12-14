@@ -161,6 +161,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   the one Switchboard builds itself, which can't include these skills; a
   line under the list now says they appear after your first message.
 
+- **A stopped turn says who stopped it.** When a turn ends because it was
+  stopped rather than finished, the conversation shows one quiet line where it
+  ended — **Stopped by you**, **Stopped by another session** or **Stopped by
+  Claude Code** — and the card's status says the same instead of "waiting for
+  you". So a session that went quiet because something else halted it no
+  longer looks like one that finished. "Stopped by you" works on every Claude
+  Code; the other two need Claude Code 2.1.335 or later, and an older one shows
+  nothing new.
+
 ### Changed
 
 - **An orchestrator can start as many sessions as it needs; the setting is now

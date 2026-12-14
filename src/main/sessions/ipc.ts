@@ -692,6 +692,18 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     deps.broker.send(deps.getWindow(), channel, payload);
   };
 
+  // WHO STOPPED THE TURN (issue 1706): one quiet Feed line where the turn
+  // ended, and a push so the card's pill can say it too. Once per stopped
+  // turn, from the manager; a turn that finished on its own says nothing.
+  manager.onTurnStopped((stopped) => {
+    deps.streamFeed?.placeMarker(
+      stopped.sessionId,
+      { kind: 'stopped', stopped: { by: stopped.by }, ts: stopped.at },
+      'live'
+    );
+    send('sessions:stopped', stopped);
+  });
+
   /**
    * Say no: `null` to the caller, one line in the log (#347).
    *

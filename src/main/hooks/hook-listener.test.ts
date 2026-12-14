@@ -378,6 +378,55 @@ describe('buildHookSettings', () => {
   });
 });
 
+describe('the Interrupt hook says who stopped a turn (issue 1706)', () => {
+  type Settings = { hooks: Record<string, Array<{ hooks: HookEntry[] }>> };
+  async function settingsFor(version: Promise<string | undefined>): Promise<Settings> {
+    const d = tempDir('sb-hooks-int-');
+    const l = new HookListener({
+      stateDir: d,
+      cliVersion: () => version,
+      log: createLogger(new LogSink({ dir: d }), 'hooks'),
+      manager: { apply: () => {}, setNativeSessionId: () => {} },
+    });
+    try {
+      await l.start();
+      await l.versionChecked;
+      return l.buildHookSettings('i1') as Settings;
+    } finally {
+      l.stop();
+    }
+  }
+
+  it('is registered, synchronously, on a CLI that sends it (2.1.335 and later)', async () => {
+    for (const v of ['2.1.335', '2.1.337', '2.2.0']) {
+      const s = await settingsFor(Promise.resolve(v));
+      expect(Object.keys(s.hooks)).toContain('Interrupt');
+      expect(s.hooks.Interrupt[0].hooks[0].async).toBeUndefined();
+      expect(argvOf(s.hooks.Interrupt[0].hooks[0])).toContain('hook-forwarder.cjs');
+    }
+  });
+
+  it('an older or unknown CLI is never shown the key: its settings are what they were', async () => {
+    for (const v of [Promise.resolve('2.1.334'), Promise.resolve(undefined), Promise.reject(new Error('no cli'))]) {
+      const s = await settingsFor(v);
+      expect(Object.keys(s.hooks)).not.toContain('Interrupt');
+      expect(Object.keys(s.hooks).sort()).toEqual(
+        ['Notification', 'PostToolUse', 'SessionStart', 'Stop', 'SubagentStop', 'UserPromptSubmit']
+      );
+    }
+  });
+
+  it("passes the CLI's stopper through as the event's source", async () => {
+    const t = tokenFor('s-int');
+    await post(
+      JSON.stringify({ hook_event_name: 'Interrupt', session_id: 'n1', source: 'session', reason: 'stop', via: 'client' }),
+      { 'x-switchboard-token': t }
+    );
+    await until('Interrupt applied', () => applied.length === 1);
+    expect(applied[0].ev).toMatchObject({ kind: 'hook', event: 'Interrupt', source: 'session' });
+  });
+});
+
 describe('a background hook that started before the last synchronous one is dropped (#1612)', () => {
   const body = (ev: string): string => JSON.stringify({ hook_event_name: ev, session_id: 'n1' });
   it('a late PostToolUse cannot turn a finished session back to working', async () => {

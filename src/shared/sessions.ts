@@ -175,6 +175,32 @@ export interface SessionRecordWire {
    * transport change waits for a restart the two legitimately disagree.
    */
   transport: TransportKind;
+  /**
+   * Who stopped the last turn, when it was stopped rather than finished (issue
+   * 1706). Set once per turn by `SessionManager`; gone when the session
+   * starts its next turn. Absent for a turn that finished on its own, and for a stop
+   * nobody could attribute (an older CLI, a stop the app did not send).
+   */
+  stoppedBy?: TurnStopper;
+}
+
+/**
+ * Who stopped a turn (issue 1706).
+ *
+ *  - `you`: the app's own Stop button, or the CLI's `source: "user"` (a
+ *    person, wherever they pressed it);
+ *  - `session`: the CLI's `source: "session"` — another session's Claude;
+ *  - `claude-code`: the CLI's `source: "system"` — a hook, a plugin, a
+ *    permission check, or a service acting by itself.
+ */
+export type TurnStopper = 'you' | 'session' | 'claude-code';
+
+/** The `sessions:stopped` push payload (issue 1706). `sessionId` is the LIVE id. */
+export interface TurnStopped {
+  sessionId: string;
+  by: TurnStopper;
+  /** ISO timestamp */
+  at: string;
 }
 
 /**

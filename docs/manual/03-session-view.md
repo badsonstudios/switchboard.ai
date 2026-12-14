@@ -848,6 +848,21 @@ name, then the keys below.
   **Stop Claude Code**, **Stop Codex**. It is also there while an approval or a
   question is waiting for you: pressing it then stops the turn and closes the
   bar without answering it.
+- **A stopped turn says who stopped it.** Where the turn ended, the
+  conversation shows one small grey line, and the status at the top of the card
+  says the same thing instead of "waiting for you":
+  - **Stopped by you** — you pressed **■ stop** (or stopped it some other way
+    yourself, such as from your phone).
+  - **Stopped by another session** — another session's Claude stopped it.
+    Claude Code does not say which session, so neither can the line.
+  - **Stopped by Claude Code** — Claude Code stopped it by itself, for example
+    a hook, a plugin or a permission check.
+
+  A turn that simply finished shows nothing new. "Stopped by you" works with
+  every version of Claude Code; the other two need Claude Code 2.1.335 or later
+  (older versions never say who stopped a turn, so nothing is shown). The line
+  is not kept when the app restarts. The card's status goes back to normal as
+  soon as the session starts its next turn.
 - Typing `/` at the start of a line opens command autocomplete — see
   [Slash commands](05-slash-commands.md).
 - Typing **`@`** opens a list of your other open sessions, anywhere in your

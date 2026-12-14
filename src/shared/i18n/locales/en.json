@@ -1015,7 +1015,12 @@
     "ended": "ended",
     "crashed": "crashed",
     "suspended": "suspended",
-    "notStarted": "not started"
+    "notStarted": "not started",
+    "stoppedBy": {
+      "you": "stopped by you",
+      "session": "stopped by another session",
+      "claude-code": "stopped by Claude Code"
+    }
   },
   "aiBadge": {
     "label": "{ai}, {status}",
@@ -1806,6 +1811,16 @@
       "worktree": "Moved to worktree {name} ({path})",
       "folder": "Back in {name} ({path})",
       "hint": "The AI moved this session itself. Its Changes, History and diffs now show this folder."
+    },
+    "stopped": {
+      "you": "Stopped by you",
+      "session": "Stopped by another session",
+      "claude-code": "Stopped by Claude Code",
+      "hint": {
+        "you": "This turn did not finish: you stopped it.",
+        "session": "This turn did not finish: another session's Claude stopped it. Claude Code did not say which one.",
+        "claude-code": "This turn did not finish: Claude Code stopped it by itself, for example a hook, a plugin or a permission check."
+      }
     },
     "clash": {
       "portInUse": "Port {port} is already in use, and {other} ({folder}) is using it too. Give this worktree its own port (PORT in .env, or --port).",

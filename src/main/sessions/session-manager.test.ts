@@ -87,6 +87,21 @@ describe('state machine vs the recorded real cycle (S-06 artifact)', () => {
     });
   });
 
+  // Issue 1706: the Interrupt hook says WHO stopped the turn, not that it
+  // ended. The stream's turn end is still the done authority, and a held
+  // request still pins its wait (1268, 1340): the manager reads `source`.
+  it('Interrupt never moves the status, from any status', () => {
+    for (const from of ['working', 'needs-permission', 'needs-input', 'idle', 'done'] as const) {
+      const r = transition(from, { kind: 'hook', event: 'Interrupt', source: 'user' });
+      expect(r.changed).toBe(false);
+      expect(r.status).toBe(from);
+    }
+    expect(transition('working', { kind: 'hook', event: 'Interrupt', source: 'session' }).note).toBe('interrupted');
+    expect(
+      transition('needs-permission', { kind: 'hook', event: 'Interrupt', source: 'user' }, { held: true }).note
+    ).toBe('request-still-held');
+  });
+
   it('exit codes: 0 -> done, nonzero -> crashed, after done -> done', () => {
     expect(transition('working', { kind: 'exit', code: 1 }).status).toBe('crashed');
     expect(transition('working', { kind: 'exit', code: 0 }).status).toBe('done');

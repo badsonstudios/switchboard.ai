@@ -80,6 +80,7 @@ import type {
   SessionSummary,
   StatusChange,
   SuggestedTitle,
+  TurnStopped,
 } from '../shared/sessions';
 import type { BriefingTextResult, SwitchAiResult } from '../shared/ai-switch';
 import type { CompactionSummaryResult } from '../shared/compaction';
@@ -620,6 +621,17 @@ const api = {
       const h = (_e: unknown, c: StatusChange) => cb(c);
       ipcRenderer.on('sessions:status', h);
       return () => ipcRenderer.removeListener('sessions:status', h);
+    },
+    /**
+     * A live session's turn was STOPPED, and this is who stopped it (issue
+     * 1706): you, another session, or Claude Code. At most once per turn, and
+     * often just after the `done` it explains (the CLI's own word arrives on
+     * the hook listener, a beat behind the stream). `sessionId` is the LIVE id.
+     */
+    onStopped: (cb: (stopped: TurnStopped) => void): (() => void) => {
+      const h = (_e: unknown, s: TurnStopped) => cb(s);
+      ipcRenderer.on('sessions:stopped', h);
+      return () => ipcRenderer.removeListener('sessions:stopped', h);
     },
     /**
      * A card gained or lost its live session (#170) — re-read `cards()`.

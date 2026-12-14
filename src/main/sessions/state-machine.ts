@@ -22,7 +22,12 @@ export type SessionEvent =
       notificationType?: string;
       message?: string;
       tool?: string;
-      /** SessionStart source: startup | resume | clear | compact */
+      /**
+       * SessionStart source: startup | resume | clear | compact.
+       * Interrupt source (issue 1706): who stopped the turn — user | session |
+       * system. The manager reads it (`SessionManager.stopperFor`); the
+       * status does not move on it.
+       */
       source?: string;
     }
   | { kind: 'permission-held' } // our PreToolUse round-trip is pending (E2-05+)
@@ -445,6 +450,12 @@ export function transition(
           return to('done');
         case 'SubagentStop':
           return stay('subagent-done');
+        case 'Interrupt':
+          // Who stopped the turn (issue 1706), not that it ended: the turn's
+          // own end (the stream's `turn-end`) stays the done authority, and a
+          // held request is still let go only by the router (1268, 1340). The
+          // manager reads `source` off this event to say who stopped it.
+          return stay('interrupted');
         default:
           return stay(`unknown-hook:${ev.event}`);
       }
