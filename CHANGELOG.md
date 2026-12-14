@@ -140,6 +140,21 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.156 — unreleased
 
+### Fixed
+
+- **The usage total no longer implies an API-key session is covered by your
+  subscription.** A session that Claude Code reports as using an API key is
+  billed per token to that API account, but the cost wording said "You are
+  billed by your subscription, not per token" for every session. Now that
+  session's cost explanation says it is billed per token to an API account, and
+  when any such session is open, hovering the usage total in the status bar
+  says how many there are and about how much of the total is theirs. Sessions
+  on your subscription read exactly as before.
+
+### Internal
+
+- The stream-permissions test "one of two timing out does not hide the other" now runs on fake timers instead of a real 150 ms margin that a loaded Windows runner could overshoot (issue 1924).
+
 ## 0.8.155 — 2026-12-14
 
 ### Added

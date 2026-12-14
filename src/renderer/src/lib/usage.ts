@@ -216,6 +216,14 @@ export interface CostTotal {
   usd: number;
   /** sessions with tokens and no price: they are not in `usd`, at any rate */
   unpriced: number;
+  /**
+   * Sessions the CLI reports as billing an API key (issue 1920), priced or
+   * not: they are billed per token, so the bar must not read as all
+   * subscription (issue 1932).
+   */
+  apiKeySessions: number;
+  /** the part of `usd` those sessions make up */
+  apiKeyUsd: number;
 }
 
 /**
@@ -236,16 +244,26 @@ export interface CostTotal {
  *
  * The status-bar label stays "est", honestly: the total mixes exact figures with
  * estimates, and every estimate in it is a floor.
+ *
+ * `apiKey` is the caller's reading of the CLI's `apiKeySource`
+ * (`billsApiKey`, issue 1920); absent means not known to bill a key. Kept a
+ * boolean so this module stays free of where that word comes from.
  */
 export function sumCostUsd(
-  entries: Iterable<{ usage: Usage; estimateUsd?: number; cliCost?: CliCost }>
+  entries: Iterable<{ usage: Usage; estimateUsd?: number; cliCost?: CliCost; apiKey?: boolean }>
 ): CostTotal {
   let usd = 0;
   let unpriced = 0;
+  let apiKeySessions = 0;
+  let apiKeyUsd = 0;
   for (const e of entries) {
     const line = costLine(e.usage, e.estimateUsd, e.cliCost);
     if (line.usd === undefined) unpriced += 1;
     else usd += line.usd;
+    if (e.apiKey === true) {
+      apiKeySessions += 1;
+      if (line.usd !== undefined) apiKeyUsd += line.usd;
+    }
   }
-  return { usd, unpriced };
+  return { usd, unpriced, apiKeySessions, apiKeyUsd };
 }

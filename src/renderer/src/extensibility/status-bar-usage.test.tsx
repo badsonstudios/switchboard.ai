@@ -74,11 +74,55 @@ describe('the status-bar usage total', () => {
     expect(el.getAttribute('title')).toContain('5h limit: 3% used');
   });
 
+  // Issue 1932: the label never says who pays, so it stays as it was; the
+  // tooltip says when any of the total is billed per token to an API key.
+  it('a session billing an API key: same label, and the tooltip says how many and how much', () => {
+    const el = render({
+      totalOutputTokens: 12_300,
+      totalCostUsd: 1.5,
+      unpricedSessions: 0,
+      apiKeySessions: 1,
+      apiKeyCostUsd: 0.4,
+    });
+    expect(el.textContent).toBe('↓12k · ~$1.50 est');
+    const title = el.getAttribute('title')!;
+    expect(title).toContain('1 session uses an API key');
+    expect(title).toContain('billed per token to an API account');
+    expect(title).toContain('$0.40 of this total is billed that way');
+  });
+
+  it('API-key sessions with no price: the count, and no $0.00 share', () => {
+    const el = render({
+      totalOutputTokens: 942,
+      totalCostUsd: 1,
+      unpricedSessions: 2,
+      apiKeySessions: 2,
+      apiKeyCostUsd: 0,
+    });
+    const title = el.getAttribute('title')!;
+    expect(title).toContain('2 sessions use an API key');
+    expect(title).not.toContain('of this total is billed');
+    expect(title).toContain('2 sessions use a model with no known price');
+  });
+
+  it('no API-key session: no API-key line, exactly as before', () => {
+    const el = render({
+      totalOutputTokens: 12_300,
+      totalCostUsd: 1.5,
+      unpricedSessions: 0,
+      apiKeySessions: 0,
+      apiKeyCostUsd: 0,
+    });
+    expect(el.hasAttribute('title')).toBe(false);
+  });
+
   it('never renders a raw interpolation brace', () => {
     for (const over of [
       { unpricedSessions: 0 },
       { unpricedSessions: 1 },
       { unpricedSessions: 1, totalCostUsd: 0 },
+      { unpricedSessions: 0, apiKeySessions: 1, apiKeyCostUsd: 0.5 },
+      { unpricedSessions: 1, apiKeySessions: 3, apiKeyCostUsd: 0 },
     ]) {
       const el = render({ totalOutputTokens: 100, totalCostUsd: 2, ...over });
       expect(el.textContent).not.toMatch(/[{}]/);

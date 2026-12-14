@@ -344,6 +344,9 @@ export function StatusBar(props: {
   totalCostUsd?: number;
   /** live sessions with tokens and NO price, so not in `totalCostUsd` (#1288) */
   unpricedSessions?: number;
+  /** live sessions billing an API key, and their part of the total (issue 1932) */
+  apiKeySessions?: number;
+  apiKeyCostUsd?: number;
   /** plan-limit windows an AI reported (#1288) — account-wide, never summed */
   planLimits?: PlanLimitWindow[];
   /** §5.14's attention-queue count (P2-E14-01) — the queue's depth */
