@@ -1242,6 +1242,10 @@ do anything first. Quitting and restarting switchboard starts the count of
 switchboard's own requests again, the same as every other figure in this
 total.
 
+**A session that ends leaves the total.** When a session exits, its figure
+comes out of the bar at once, and stays out even though Claude Code writes its
+last cost line on the way out.
+
 **A model with no known price gets no dollar figure.** switchboard does not
 guess one from a different model. That happens with a model released after
 your copy of switchboard, or an AI that does not publish prices. It shows in

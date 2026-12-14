@@ -7424,6 +7424,25 @@ describe('usage, per AI (#1288)', () => {
       expect(h.call('sessions:usageAll')).toEqual([]);
     });
 
+    it('a transcript push AFTER the exit is marked `ended`, still goes, and is still stored (#1916)', () => {
+      // The CLI writes its cost line as it exits, so the drain that reads it
+      // lands after the exit. The window dropped the session from its total on
+      // the exit and the pull above leaves it out; the mark is what keeps the
+      // push from putting it back, so the total agrees across a reload.
+      const h = harness({ transcripts: { projectsRoot: () => '/roots/claude' } }, dir, { prior: card() });
+      start(h);
+      h.fireSnapshot({ sessionId: 'live-1', usage: SPENT });
+      expect('ended' in usagePushes(h).at(-1)!).toBe(false); // a live session's push is unmarked
+      h.fireExit('live-1');
+      const LAST = { ...SPENT, output: 2e6 };
+      h.fireSnapshot({ sessionId: 'live-1', usage: LAST });
+      expect(usagePushes(h).at(-1)).toMatchObject({ sessionId: 'live-1', usage: LAST, ended: true });
+      // the pull agrees: nothing for it
+      expect(h.call('sessions:usageAll')).toEqual([]);
+      // ...and the card keeps the final figure, as it did before
+      expect(h.cards.find((c) => c.id === 'card-1')?.usage).toEqual(LAST);
+    });
+
     it('nothing to report sends nothing: no invented zeroes', () => {
       // no usage event, and a snapshot that carries no usage
       const h = harness({}, dir, { prior: card() });

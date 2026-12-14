@@ -140,6 +140,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.155 — unreleased
 
+### Fixed
+
+- **A session that has ended stays out of the usage total.** Claude Code
+  writes its last cost line as it exits, and that line could put a session
+  that had just ended back into the figure at the bottom of the window, so
+  the total read a little higher until the window was next reloaded. It now
+  stays out, and the total is the same before and after a reload.
+
 ## 0.8.154 — 2026-12-13
 
 ### Added

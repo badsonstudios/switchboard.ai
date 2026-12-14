@@ -80,6 +80,22 @@ export function seedUsageEntry<V>(prev: Map<string, V>, id: string, entry: V): M
 }
 
 /**
+ * A PUSHED usage figure (`sessions:usage`) landing on the workspace total. A
+ * live session's report replaces its entry. A report marked `ended` is for a
+ * session that has exited (#1916): the window dropped it from the total on the
+ * exit, and the load-time pull leaves it out, so a late push (the CLI writes
+ * its cost line as it exits) must not put it back, or the total would drop
+ * again on the next reload. Answers `prev` itself when nothing changes.
+ */
+export function applyUsagePush<V>(prev: Map<string, V>, id: string, entry: V, ended: boolean): Map<string, V> {
+  if (!ended) return new Map(prev).set(id, entry);
+  if (!prev.has(id)) return prev;
+  const next = new Map(prev);
+  next.delete(id);
+  return next;
+}
+
+/**
  * How much of a session's output was thinking, or `null` when there is nothing
  * honest to show (#789).
  *
