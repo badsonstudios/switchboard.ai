@@ -1776,3 +1776,31 @@ describe('!effort reports the level the turn ran on (issue 1875)', () => {
     expect(assistantText()).toBe('EFFORT-IN-FORCE: xhigh (sets: 1)');
   });
 });
+
+// Issue 1920: the fake reports `apiKeySource` the way the real CLI does
+// (`none` on a subscription login), and `!api-key` lets a spec show a key.
+describe('`apiKeySource` on init, and `!api-key` (issue 1920)', () => {
+  const inits = (): Record<string, unknown>[] => out.filter((m) => m.type === 'system' && m.subtype === 'init');
+
+  it('says `none` by default, the real CLI`s answer on a Claude login', () => {
+    proto.handle(userMsg('hello'));
+    expect(inits().at(-1)!.apiKeySource).toBe('none');
+  });
+
+  it('`!api-key <word>` changes what the NEXT turn`s init says', () => {
+    proto.handle(userMsg('!api-key ANTHROPIC_API_KEY'));
+    // this turn's init was already out, before the verb ran
+    expect(inits().at(-1)!.apiKeySource).toBe('none');
+    proto.handle(userMsg('hello'));
+    expect(inits().at(-1)!.apiKeySource).toBe('ANTHROPIC_API_KEY');
+    proto.handle(userMsg('!api-key none'));
+    proto.handle(userMsg('hello'));
+    expect(inits().at(-1)!.apiKeySource).toBe('none');
+  });
+
+  it('`!api-key absent` leaves the field out, as an older CLI would', () => {
+    proto.handle(userMsg('!api-key absent'));
+    proto.handle(userMsg('hello'));
+    expect('apiKeySource' in inits().at(-1)!).toBe(false);
+  });
+});

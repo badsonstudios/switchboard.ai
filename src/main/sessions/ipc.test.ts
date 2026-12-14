@@ -18,6 +18,7 @@ import { SessionIdentity } from './session-manager';
 import type { FeedDerivation } from '../transcripts/watcher';
 import type { EngineEvent } from './engine-events';
 import { StreamSuggestions } from './stream-suggestions';
+import { StreamApiKey } from './stream-api-key';
 import { ClaudeFedFeed } from '../feed/fixtures/claude-fed-feed';
 import { readClaudeTranscriptEntry } from '../providers/claude-transcript';
 import { Logger } from '../log/logger';
@@ -234,6 +235,8 @@ function harness(
     /** issue 1635: the suggested-next-prompt store and its switch */
     streamSuggestions?: StreamSuggestions;
     promptSuggestions?: SessionIpcDeps['promptSuggestions'];
+    /** issue 1920: which credential each session says it bills */
+    streamApiKey?: StreamApiKey;
     /** issue 1847: "Remote Control for every session", the workspace's switch */
     remoteControlAuto?: SessionIpcDeps['remoteControlAuto'];
   } = {}
@@ -810,6 +813,7 @@ function harness(
     conversationPins: opts.conversationPins,
     streamSuggestions: opts.streamSuggestions,
     promptSuggestions: opts.promptSuggestions,
+    streamApiKey: opts.streamApiKey,
     remoteControlAuto: opts.remoteControlAuto,
   } as unknown as SessionIpcDeps;
 
@@ -2586,6 +2590,35 @@ describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
     await h.call('sessions:dropLive', 'card-1');
 
     expect(h.controlForgot).toHaveBeenCalledWith('live-1');
+  });
+
+  // Issue 1920: the footer's "Billing an API key" badge is pushed on a change
+  // and pulled by a card that mounts later (a reloaded window, a popout).
+  describe('which credential a session bills (issue 1920)', () => {
+    const said = (source: string): EngineEvent => ({ type: 'api-key', source });
+
+    it('pushes a change keyed by live id, and the pull agrees', async () => {
+      const streamApiKey = new StreamApiKey();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], streamApiKey });
+      expect(await h.call('sessions:currentApiKeySource', 'live-1')).toBeNull();
+      streamApiKey.ingest('live-1', said('ANTHROPIC_API_KEY'));
+      streamApiKey.ingest('live-1', said('ANTHROPIC_API_KEY'));
+      expect(h.pushed.filter((p) => p.channel === 'sessions:apiKeySource')).toEqual([
+        { channel: 'sessions:apiKeySource', payload: { sessionId: 'live-1', source: 'ANTHROPIC_API_KEY' } },
+      ]);
+      expect(await h.call('sessions:currentApiKeySource', 'live-1')).toBe('ANTHROPIC_API_KEY');
+      // a bad argument is answered, not thrown
+      expect(await h.call('sessions:currentApiKeySource', 7)).toBeNull();
+    });
+
+    it('forgets it when the live session is dropped', async () => {
+      const streamApiKey = new StreamApiKey();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], known: curated, streamApiKey });
+      await h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' });
+      streamApiKey.ingest('live-1', said('apiKeyHelper'));
+      await h.call('sessions:dropLive', 'card-1');
+      expect(streamApiKey.sourceFor('live-1')).toBeNull();
+    });
   });
 
   // The control channel's two handlers (#721). They are the first `sessions:*`

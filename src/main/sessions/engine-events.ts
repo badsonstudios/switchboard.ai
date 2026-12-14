@@ -324,6 +324,18 @@ export interface ModelEvent {
 }
 
 /**
+ * Where the credential this session bills came from, as the engine said it
+ * (issue 1920). `source` is the engine's own word, never empty; `none` means
+ * no API key (for Claude: the subscription login). Only an engine that reports
+ * it sends one, and an announcement with no usable value sends nothing.
+ * Values and their meaning: `spike/findings/1920-api-key-source.md`.
+ */
+export interface ApiKeyEvent {
+  type: 'api-key';
+  source: string;
+}
+
+/**
  * The mode the engine says this session is in, already in the host's own
  * vocabulary. An engine mode with no host name is not sent: a stale chip
  * beats a wrong one (P6).
@@ -451,6 +463,7 @@ export type EngineEvent =
   | RemoteControlEvent
   | CommandsEvent
   | ModelEvent
+  | ApiKeyEvent
   | ModeEvent
   | SettingsEvent
   | CompactionEvent

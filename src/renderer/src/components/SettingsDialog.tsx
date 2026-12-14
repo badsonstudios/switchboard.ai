@@ -78,6 +78,7 @@ import { TestDisplaySection } from './settings/TestDisplaySection';
 import { QuickPhrasesSection } from './settings/QuickPhrasesSection';
 import { PromptSuggestionsSection } from './settings/PromptSuggestionsSection';
 import { RemoteControlAutoSection } from './settings/RemoteControlAutoSection';
+import { ApiKeyBadgeSection } from './settings/ApiKeyBadgeSection';
 import { StartedSessionsSection } from './settings/StartedSessionsSection';
 import { NewSessionModeSection } from './settings/NewSessionModeSection';
 
@@ -593,6 +594,9 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
                 switch, read and written by the section itself. */}
             <PromptSuggestionsSection />
             <RemoteControlAutoSection />
+            {/* the footer's "Billing an API key" badge (issue 1920). Self-contained:
+                its own store, no props here. */}
+            <ApiKeyBadgeSection />
             {/* how many sessions a session may start (#1800); 0 = off */}
             <StartedSessionsSection />
           </div>

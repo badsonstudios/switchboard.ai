@@ -376,6 +376,15 @@ export class FakeStreamProtocol {
   private contextPercent = 4;
 
   /**
+   * What `system:init.apiKeySource` reports (issue 1920), or `undefined` to
+   * leave the field out the way an older CLI would. `none` is the real CLI's
+   * answer on a subscription login, so it is the default. `!api-key <value>`
+   * changes it from the NEXT turn's init on; the real CLI reads it once at
+   * spawn, but a verb lets one card show both cases without a relaunch.
+   */
+  private apiKeySource: string | undefined = 'none';
+
+  /**
    * The host asked for suggested next prompts (#1635): `initialize` carried
    * `promptSuggestions: true`. Only then does `!suggest` send one, as only then
    * does the real CLI.
@@ -745,6 +754,17 @@ export class FakeStreamProtocol {
       const n = Number(text.slice(9).trim());
       if (Number.isFinite(n)) this.contextPercent = Math.max(0, Math.min(100, Math.round(n)));
       this.emitAssistantText('context set');
+      this.emitResult();
+      return;
+    }
+    // What the next init says about the billing credential (issue 1920):
+    // `!api-key ANTHROPIC_API_KEY`, `!api-key none`, or `!api-key absent` to
+    // leave the field out. Any other word is passed through as the CLI's own,
+    // so a spec can show a value the host does not know.
+    if (text.startsWith('!api-key ')) {
+      const v = text.slice(9).trim();
+      this.apiKeySource = v === 'absent' ? undefined : v;
+      this.emitAssistantText('api key source set');
       this.emitResult();
       return;
     }
@@ -2089,7 +2109,7 @@ export class FakeStreamProtocol {
       model: this.model,
       permissionMode: 'default',
       slash_commands: ['clear', 'compact', 'cost', 'fake-only'],
-      apiKeySource: 'none',
+      ...(this.apiKeySource !== undefined && { apiKeySource: this.apiKeySource }),
       claude_code_version: '0.0.0-fake',
       output_style: 'default',
       agents: [],

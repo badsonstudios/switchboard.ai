@@ -61,6 +61,7 @@ import type { PermissionRequest } from '../shared/ipc/permissions';
 import { StreamCommands } from './sessions/stream-commands';
 import { StreamModel } from './sessions/stream-model';
 import { StreamMode } from './sessions/stream-mode';
+import { StreamApiKey } from './sessions/stream-api-key';
 import { StreamBackground } from './sessions/stream-background';
 import { StreamWorkers } from './sessions/stream-workers';
 import type { PlaceCandidate } from '../shared/session-workers';
@@ -1901,6 +1902,10 @@ app
     // message nothing used to read. Its own subscription, like the others.
     const streamMode = new StreamMode(createLogger(sink, 'sessions'));
     manager.onEngineEvent((sessionId, ev) => streamMode.ingest(sessionId, ev));
+    // Which credential each session bills (issue 1920): the subscription, or an
+    // API key and where it came from. Shown as a quiet footer badge.
+    const streamApiKey = new StreamApiKey(createLogger(sink, 'sessions'));
+    manager.onEngineEvent((sessionId, ev) => streamApiKey.ingest(sessionId, ev));
     // What each session has running in the BACKGROUND (#1752): the list the
     // CLI re-sends whenever it changes. The window paints a finished turn with
     // something still running as "background" rather than "waiting for you".
@@ -4140,6 +4145,7 @@ app
       streamCommands,
       streamModel,
       streamMode,
+      streamApiKey,
       streamBackground,
       streamWorkers,
       startedSessions,

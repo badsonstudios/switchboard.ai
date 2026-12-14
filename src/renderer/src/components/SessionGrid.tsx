@@ -2295,6 +2295,29 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       off?.();
     };
   }, [live]);
+  // WHICH CREDENTIAL THE SESSION SAYS IT BILLS (issue 1920): `none` on the
+  // subscription, else where an API key came from, in the CLI's own word.
+  // Push plus pull, cleared first, for the mode effect's reasons above: the
+  // pull is what makes a reloaded window or a popout right, since the CLI
+  // only says it on a turn's init. `?.` on both: a preload without the
+  // channel shows no badge (fail-open, and quiet).
+  const [apiKeySource, setApiKeySource] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setApiKeySource(null);
+    if (!live) return;
+    let alive = true;
+    void window.switchboard.sessions.currentApiKeySource?.(live.id).then((raw) => {
+      const s = answered(raw);
+      if (alive) setApiKeySource((prev) => prev ?? (typeof s === 'string' ? s : null));
+    });
+    const off = window.switchboard.sessions.onApiKeySource?.((m) => {
+      if (m.sessionId === live.id && typeof m.source === 'string') setApiKeySource(m.source);
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, [live]);
   const [model, setModel] = React.useState<string | null>(null);
   React.useEffect(() => {
     if (!live) {
@@ -2898,6 +2921,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     // `sessions:setModel` handler, so a switch has already pushed before any
     // usage snapshot could answer, and the stale value can never win.
     model: model ?? usage?.model,
+    // what the CLI said it bills (issue 1920); the footer decides the badge
+    apiKeySource: apiKeySource ?? undefined,
     binding: binding?.binding,
     bindingDiag: binding?.bindingDiag ?? null,
     changed,

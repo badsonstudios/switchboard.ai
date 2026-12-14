@@ -51,6 +51,7 @@ import { StreamPermissions } from './stream-permissions';
 import { StreamCommands } from './stream-commands';
 import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
+import type { StreamApiKey } from './stream-api-key';
 import type { StreamBackground } from './stream-background';
 import type { StreamWorkers } from './stream-workers';
 import {
@@ -197,6 +198,9 @@ export interface SessionIpcDeps {
   /** which mode each live session SAYS it is in (#1072) — the CLI changes it
    *  by itself when a plan is approved, and the chip has to follow */
   streamMode?: StreamMode;
+  /** which credential each live session SAYS it bills (issue 1920): the
+   *  subscription (`none`) or an API key's source, for the footer badge */
+  streamApiKey?: StreamApiKey;
   /** what each live session has running in the background (#1752): the
    *  window's derived "background" word and its background note */
   streamBackground?: StreamBackground;
@@ -1016,6 +1020,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // …and the mode it announced (#1072). A restart is a new live id, so this
     // is also what puts the chip back on the configured mode at the next start.
     tearDownStep(liveId, 'streamMode.forgetSession', () => deps.streamMode?.forgetSession(liveId));
+    // …and the credential it reported (issue 1920): a restart is a new live id
+    tearDownStep(liveId, 'streamApiKey.forgetSession', () => deps.streamApiKey?.forgetSession(liveId));
     // …and its background tasks (#1752). The exit path below empties them
     // first; this covers a session closed while its process still runs.
     tearDownStep(liveId, 'streamBackground.forgetSession', () => deps.streamBackground?.forgetSession(liveId));
@@ -1405,6 +1411,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // per-turn firehose despite `system:init` arriving every turn.
   streamModel?.onChange((sessionId, model) => send('sessions:model', { sessionId, model }));
   deps.streamMode?.onChange((sessionId, mode) => send('sessions:mode', { sessionId, mode }));
+  deps.streamApiKey?.onChange((sessionId, source) => send('sessions:apiKeySource', { sessionId, source }));
   // What a session has running in the background (#1752), keyed by CARD: the
   // window's surfaces all ask by card. A session with no card (it never had
   // one, or it was unbound first) has no surface to tell.
@@ -1962,6 +1969,16 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   broker.handle('sessions:currentMode', (_e, sessionId: string) => {
     if (typeof sessionId !== 'string') return null;
     return deps.streamMode?.modeFor(sessionId) ?? null;
+  });
+  /**
+   * Where the credential this session bills came from, as the CLI last said
+   * (issue 1920), or `null` when it has said nothing. The pull for a card that
+   * mounts after the `sessions:apiKeySource` push went out: a reloaded window,
+   * a popout. The CLI's own word; the renderer decides what it shows.
+   */
+  broker.handle('sessions:currentApiKeySource', (_e, sessionId: unknown): string | null => {
+    if (typeof sessionId !== 'string') return null;
+    return deps.streamApiKey?.sourceFor(sessionId) ?? null;
   });
   /**
    * This live session's suggested next prompt (#1635), or null. The pull for a

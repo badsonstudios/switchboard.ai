@@ -142,6 +142,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **A session billing an API key says so.** Switchboard is meant to run on
+  your Claude subscription, but if Claude Code finds an API key (a stray
+  `ANTHROPIC_API_KEY` in your environment, an `apiKeyHelper` in its settings,
+  or a Console key saved by `/login`), it bills that key per token instead,
+  and nothing on screen said so. Now the session's footer shows a small
+  **Billing an API key** badge; hover it to see where the key came from and
+  how to get back on the subscription. Nothing shows for a session on your
+  subscription. Switchboard only shows what Claude Code reports and changes
+  nothing. **Settings ▸ Sessions ▸ API key billing badge** hides it.
 - **A conversation text size, apart from the window zoom.** Make the
   conversation and the prompt box bigger or smaller without the Sessions list,
   the tabs and the panels growing too: **Settings ▸ Appearance ▸ Conversation
