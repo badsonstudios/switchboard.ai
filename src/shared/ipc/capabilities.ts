@@ -375,6 +375,9 @@ export const CHANNEL_CAPABILITIES = {
   'health:getPrefs': 'settings.read',
   'health:setPrefs': 'settings.write',
   'git:status': 'git.read',
+  // which changed files `.gitattributes` marks generated (issue 1827): the
+  // attribute names only, strictly less than `git:fileVersions` hands over
+  'git:generatedPaths': 'git.read',
   'groups:create': 'groups.write',
   'groups:createWithSessions': 'groups.write',
   'groups:delete': 'groups.write',

@@ -1224,6 +1224,8 @@
     "foldedHuge": "{count, plural, other {# changed lines}} — too large to open with everything else; click to read it",
     "foldedBudget": "Folded to keep this panel quick to open — click to read it",
     "foldedCount": "Folded because enough files were already open — click to read it",
+    "foldedLockfile": "Lockfile, folded — click to read it",
+    "foldedGenerated": "Marked generated in .gitattributes, folded — click to read it",
     "foldedByYou": "Click to read it"
   },
   "diff": {
@@ -2611,6 +2613,11 @@
     "customBad": "That isn't a program switchboard can start. It has to be the full path to an .exe (on a Mac or Linux, to a program file).",
     "willOpen": "Opens with: {path}",
     "pick": "Choose program\u2026"
+  },
+  "changesFold": {
+    "title": "Fold lockfiles and generated files",
+    "blurb": "In \"Everything in one scroll\", lockfiles (package-lock.json, yarn.lock, Cargo.lock and the like) and files your project marks generated in .gitattributes start folded, each with a line saying why. They still show that they changed and by how much, and one click opens them.",
+    "toggle": "Start lockfiles and generated files folded"
   },
   "appBadge": {
     "title": "Count on the app icon",

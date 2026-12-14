@@ -19,6 +19,7 @@
 // letter, the same name-first split and the same `+/−` as a sidebar row, and a
 // second shape for it would be a second place for those to drift.
 import type { ScmRow } from './scm-groups';
+import type { FoldKind } from './fold-classify';
 
 /**
  * How many changed LINES the panel will mount editors for before it starts
@@ -51,6 +52,10 @@ export type CollapseReason =
   | 'huge'
   /** the panel had already opened as many editors as it will */
   | 'count'
+  /** a lockfile (issue 1827) — by its file name */
+  | 'lockfile'
+  /** the repository marks it generated in `.gitattributes` (issue 1827) */
+  | 'generated'
   | null;
 
 export interface StackedFile {
@@ -108,13 +113,27 @@ export function changedLines(row: ScmRow): number | null {
 export function planStack(
   rows: readonly ScmRow[],
   budget = COLLAPSE_BUDGET_LINES,
-  maxFiles = MAX_EXPANDED_FILES
+  maxFiles = MAX_EXPANDED_FILES,
+  /**
+   * What KIND of file a row is (issue 1827): a lockfile or a generated file
+   * starts folded whatever its size. Absent, or answering `null`, is the
+   * budget alone — which is also what the setting being off means.
+   */
+  kindOf?: (row: ScmRow) => FoldKind | null
 ): StackPlan {
   let spent = 0;
   let open = 0;
   const files = rows.map((row): StackedFile => {
     const lines = changedLines(row);
     const key = `${row.group}:${row.path}`;
+    // ⚠️ FIRST OF ALL, AND IT SPENDS NOTHING (issue 1827). A lockfile or a
+    // generated file is folded for what it IS, not for its size, so it says
+    // that rather than "too large"; and it takes neither lines nor an editor
+    // slot, so the allowance goes to the edits a person wrote.
+    const kind = kindOf?.(row) ?? null;
+    if (kind !== null) {
+      return { key, row, lines, collapsed: true, reason: kind };
+    }
     // ⚠️ CHECKED FIRST, because a file bigger than the whole budget must read as
     // "this one is enormous" rather than as "the panel ran out above you" — and
     // those are different sentences for the user.

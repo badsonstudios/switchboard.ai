@@ -1665,6 +1665,12 @@ const api = {
     status: (folder: string, withStats?: boolean): Promise<unknown> =>
       ipcRenderer.invoke('git:status', folder, withStats === true),
     /**
+     * Which of `paths` `.gitattributes` marks generated (issue 1827) — a list,
+     * or `null` when git could not say. `Promise<unknown>` for #650.
+     */
+    generatedPaths: (folder: string, paths: readonly string[]): Promise<unknown> =>
+      ipcRenderer.invoke('git:generatedPaths', folder, paths),
+    /**
      * The commit history (E24 Git v2 item 1, §5.7).
      *
      * `Promise<unknown>` for the same reason `status` above is (#650): a channel

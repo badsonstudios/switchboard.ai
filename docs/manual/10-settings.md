@@ -117,6 +117,16 @@ it through a command prompt, so the program has to be a real program file: on
 Windows, an `.exe`. The program can only be chosen with **Choose program…**,
 never typed in, so nothing but you can point it at something else.
 
+## Fold lockfiles and generated files
+
+**Settings ▸ General ▸ Fold lockfiles and generated files** is **on** by
+default. While it's on, the **Everything in one scroll** panel starts
+lockfiles (`package-lock.json`, `yarn.lock`, `Cargo.lock` and the like) and
+files your project marks generated in `.gitattributes` folded, each with a
+line saying why, and they don't count toward how much the panel opens at once.
+Untick it and those files are treated like any other: folded only if they are
+large. See [Changes and git › Lockfiles and generated files start folded too](08-changes-and-git.md#lockfiles-and-generated-files-start-folded-too).
+
 ## Themes
 
 **Settings ▸ Appearance.** Five buttons, and they are the whole picker:
