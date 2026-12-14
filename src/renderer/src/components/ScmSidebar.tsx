@@ -31,8 +31,9 @@ import {
   type ScmGroupKind,
   type ScmRow,
 } from '../lib/scm-groups';
-import { buildScmTree, type ScmTreeFolder } from '../lib/scm-tree';
+import { buildScmTree } from '../lib/scm-tree';
 import { getScmViewMode, setScmViewMode, subscribeScmViewMode } from '../lib/scm-view-mode';
+import { ScmFolderRow, ScmModeToggle, indentPx, toggleKey } from './ScmViewParts';
 import {
   SCM_WIDTH_DEFAULT,
   SCM_WIDTH_MAX,
@@ -657,46 +658,9 @@ export function ScmSidebar(props: {
             }}
           />
           {/* ☰ / ⊟ — flat list or folder tree (item 8), screen 2's own control in
-              screen 2's own place.
-
-              ⚠️ **A RADIO GROUP, NOT TWO BUTTONS AND NOT A CHECKBOX.** Two
-              buttons would leave a screen reader with no way to hear which one is
-              in force, and §5.32 rule 1 is that a composite role goes on only
-              where it is true — this is exactly one of two, which is what
-              `radiogroup` means. `aria-checked` is the state; the lit background
-              is the same fact drawn. */}
-          <span
-            className="scm-mode"
-            role="radiogroup"
-            aria-label={t('scm.modeLabel')}
-            style={{ display: 'flex', flexShrink: 0, gap: 1 }}
-          >
-            {(['flat', 'tree'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                className="scm-mode-btn"
-                data-testid={`scm-mode-${m}`}
-                aria-checked={mode === m}
-                title={t(`scm.mode.${m}`)}
-                aria-label={t(`scm.mode.${m}`)}
-                onClick={() => setScmViewMode(m)}
-                style={{
-                  background: mode === m ? 'var(--rail-row-selected)' : 'transparent',
-                  border: '1px solid var(--control-edge)',
-                  borderRadius: 3,
-                  color: mode === m ? 'var(--text)' : 'var(--muted)',
-                  cursor: 'pointer',
-                  fontSize: 10,
-                  lineHeight: 1,
-                  padding: '3px 4px',
-                }}
-              >
-                {t(`scm.modeIcon.${m}`)}
-              </button>
-            ))}
-          </span>
+              screen 2's own place. Shared with the History tab's opened commit
+              (#1794), which is why it lives in `ScmViewParts`. */}
+          <ScmModeToggle mode={mode} onChange={setScmViewMode} />
           {/* ⧉ — every change in one scrollable panel (item 9), in screen 2's own
               place for it. ABSENT without a card to open it for or anywhere to
               open it, which is the owner's rule about a control that does
@@ -903,17 +867,10 @@ export function ScmSidebar(props: {
                   mode === 'tree' &&
                   buildScmTree(group.rows, closedDirs, `${group.kind}:`).map((node) =>
                     node.type === 'folder' ? (
-                      <FolderRow
+                      <ScmFolderRow
                         key={node.key}
                         node={node}
-                        onToggle={() =>
-                          setClosedDirs((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(node.key)) next.delete(node.key);
-                            else next.add(node.key);
-                            return next;
-                          })
-                        }
+                        onToggle={() => setClosedDirs((prev) => toggleKey(prev, node.key))}
                       />
                     ) : (
                       <Row
@@ -993,93 +950,6 @@ export function ScmSidebar(props: {
         }}
       />
     </div>
-  );
-}
-
-/**
- * How far in a row at this depth sits.
- *
- * ⚠️ **CAPPED, because a tree in a 240px rail runs out of room before a monorepo
- * runs out of nesting.** Past the cap the rows stop moving right rather than
- * squeezing the filename — which is the thing design §1.2 cause 2 says must never
- * be the part that is lost. The folder row above still says where you are.
- */
-const INDENT_PX = 9;
-const MAX_INDENT_DEPTH = 6;
-function indentPx(depth: number | undefined): number {
-  if (depth === undefined) return 0;
-  return Math.min(depth, MAX_INDENT_DEPTH) * INDENT_PX;
-}
-
-/**
- * One folder, in tree mode.
- *
- * A real `<button>` with `aria-expanded`, for the reason the file row below gives
- * at length: a clickable `div` means reimplementing Enter, Space, focus and the
- * announcement, and the group headings above already learned that lesson.
- *
- * ⚠️ **IT CARRIES ITS COUNT, which is what makes folding it safe** — a collapsed
- * folder still says how much is hidden, so a folded tree never understates a
- * change set. And the LABEL is the compressed path, which can be several segments:
- * `src/renderer/src/components` is one row here rather than four.
- */
-function FolderRow(props: { node: ScmTreeFolder; onToggle: () => void }): React.JSX.Element {
-  const { t } = useTranslation();
-  const node = props.node;
-  return (
-    <button
-      type="button"
-      className="scm-tree-folder"
-      data-path={node.path}
-      data-depth={node.depth}
-      aria-expanded={node.open}
-      aria-label={t('scm.folderLabel', { path: node.path, count: node.count })}
-      title={node.path}
-      onClick={props.onToggle}
-      style={{
-        display: 'flex',
-        gap: 5,
-        alignItems: 'center',
-        inlineSize: '100%',
-        background: 'transparent',
-        border: 'none',
-        borderRadius: 4,
-        color: 'var(--text)',
-        cursor: 'pointer',
-        padding: '3px 4px',
-        paddingInlineStart: 4 + indentPx(node.depth),
-        fontSize: 10.5,
-        textAlign: 'left',
-        minInlineSize: 0,
-      }}
-    >
-      <span aria-hidden="true" style={{ flexShrink: 0, color: 'var(--muted)' }}>
-        {node.open ? t('scm.caretOpen') : t('scm.caretClosed')}
-      </span>
-      {/* The compressed path, truncated from the FRONT — the tail of
-          `src/renderer/src/components` is the part that locates you, exactly as
-          with a file row's directory. */}
-      <span
-        className="scm-tree-name"
-        style={{
-          flex: 1,
-          minInlineSize: 0,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-          direction: 'rtl',
-          textAlign: 'left',
-        }}
-      >
-        {t('diff.pathIsolated', { path: node.label })}
-      </span>
-      <span
-        className="scm-tree-count"
-        style={{ flexShrink: 0, color: 'var(--muted)', fontFamily: 'var(--font-mono)', fontSize: 10 }}
-      >
-        {node.count}
-      </span>
-    </button>
   );
 }
 

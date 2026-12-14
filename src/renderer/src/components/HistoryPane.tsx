@@ -27,6 +27,7 @@ import {
   isDetached,
   relativeTime,
   syncCounts,
+  type CommitFileDto,
   type CommitFilesDto,
   type GitCommitDto,
   type GitLogDto,
@@ -42,7 +43,10 @@ export { HISTORY_PAGE, MAX_HISTORY };
 import type { GitStatusDto } from '../lib/git-status';
 import { allocateLanes, type LaneRow } from '../lib/git-lanes';
 import { LETTER_INKS } from './ScmSidebar';
-import { letterKey } from '../lib/scm-groups';
+import { letterKey, splitPath } from '../lib/scm-groups';
+import { buildScmTree } from '../lib/scm-tree';
+import { getScmViewMode, setScmViewMode, subscribeScmViewMode } from '../lib/scm-view-mode';
+import { ScmFolderRow, ScmModeToggle, indentPx, toggleKey } from './ScmViewParts';
 import { openDiff } from '../lib/diff-open';
 import { clearFileHistory, fileHistoryRequest, subscribeFileHistory } from '../lib/file-history';
 import { canSync, createBranch } from '../lib/git-sync';
@@ -895,6 +899,40 @@ function CommitFiles(props: {
    * this is the renderer half, for the panel the row opens.
    */
   const base = props.commit.parentIds[0] ?? EMPTY_TREE;
+  /**
+   * Flat list or grouped by folder (#1794) — THE CHANGES TAB'S OWN PREFERENCE,
+   * shared rather than copied.
+   *
+   * ⚠️ **ONE CHOICE FOR BOTH LISTS, DELIBERATELY.** It is the same ☰ / ⊟ control
+   * doing the same thing to a list of changed files, so a user who asked for
+   * folders once has asked for folders — a second, independent preference would
+   * be a second thing to set and a control that looks the same but remembers
+   * differently. Read through `useSyncExternalStore` for the reason the Changes
+   * tab gives: flipping it in one list redraws the other.
+   */
+  const mode = React.useSyncExternalStore(subscribeScmViewMode, getScmViewMode);
+  /**
+   * Which folders are folded. Component state, as in the Changes tab: it resets
+   * when the commit is closed, because this list is remounted per commit.
+   */
+  const [closedDirs, setClosedDirs] = React.useState<Set<string>>(() => new Set());
+  const list = props.files && !props.files.unreadable ? props.files.files : [];
+  const fileRow = (f: CommitFileDto, depth?: number): React.JSX.Element => (
+    <CommitFileRow
+      key={f.path}
+      file={f}
+      depth={depth}
+      onOpen={() =>
+        openDiff({
+          folder: props.folder,
+          path: f.path,
+          left: base,
+          right: props.commit.id,
+          attributionCardId: props.attributionCardId,
+        })
+      }
+    />
+  );
   return (
     <div
       className="history-files"
@@ -929,93 +967,137 @@ function CommitFiles(props: {
           {t('history.filesNone')}
         </div>
       )}
-      {props.files?.files.map((f) => (
-        <button
-          key={f.path}
-          type="button"
-          className="history-file"
-          data-path={f.path}
-          title={f.from ? t('history.renamedFrom', { from: f.from }) : f.path}
-          aria-label={t('history.fileLabel', {
-            name: f.path,
-            status: t(`scm.letter.${letterKey(f.letter)}`),
-          })}
-          onClick={() =>
-            openDiff({
-              folder: props.folder,
-              path: f.path,
-              left: base,
-              right: props.commit.id,
-              attributionCardId: props.attributionCardId,
-            })
-          }
-          style={{
-            display: 'flex',
-            gap: 5,
-            alignItems: 'baseline',
-            inlineSize: '100%',
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--text)',
-            cursor: 'pointer',
-            padding: '2px 6px',
-            fontSize: 10.5,
-            textAlign: 'left',
-          }}
+      {/* ☰ / ⊟ — the Changes tab's control, on the list it switches. Only when
+          there is a list: on an empty or unreadable commit it would switch
+          nothing, which is the owner's rule about a control that does nothing. */}
+      {list.length > 0 && (
+        <div
+          className="history-files-bar"
+          style={{ display: 'flex', justifyContent: 'flex-end', padding: '2px 6px 1px' }}
         >
-          <span
-            className={`history-file-letter scm-letter-${letterKey(f.letter)}`}
-            aria-hidden="true"
-            style={{
-              flexShrink: 0,
-              inlineSize: 10,
-              textAlign: 'center',
-              color: `var(${LETTER_INKS[f.letter] ?? '--muted'})`,
-              fontFamily: 'var(--font-mono)',
-              fontWeight: 600,
-              fontSize: 9.5,
-            }}
-          >
-            {f.letter}
-          </span>
-          <span
-            style={{
-              flex: 1,
-              minInlineSize: 0,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              direction: 'rtl',
-              textAlign: 'left',
-            }}
-          >
-            {t('diff.pathIsolated', { path: f.path })}
-          </span>
-          {/* ⚠️ BINARY SAYS SO; ZERO-AND-ZERO IS NOT DRAWN AT ALL. A pure mode
-              change has no lines either way, and `+0 −0` on it would be a number
-              about nothing. */}
-          <span
-            className="history-file-stat"
-            style={{ flexShrink: 0, fontFamily: 'var(--font-mono)', fontSize: 9.5 }}
-          >
-            {f.binary ? (
-              <span style={{ color: 'var(--muted)' }}>{t('scm.binary')}</span>
-            ) : f.insertions === 0 && f.deletions === 0 ? (
-              ''
-            ) : (
-              <>
-                <span style={{ color: 'var(--diff-added)' }}>
-                  {t('scm.plus', { n: f.insertions })}
-                </span>{' '}
-                <span style={{ color: 'var(--diff-removed)' }}>
-                  {t('scm.minus', { n: f.deletions })}
-                </span>
-              </>
-            )}
-          </span>
-        </button>
-      ))}
+          <ScmModeToggle mode={mode} onChange={setScmViewMode} testIdPrefix="history-mode" />
+        </div>
+      )}
+      {/* ⚠️ THE TWO FORMS SHARE `CommitFileRow`, as the Changes tab's two forms
+          share its `Row`: the letter, the numbers and the rename hover are drawn
+          in one place, so they cannot drift between the list and the folders. */}
+      {mode === 'flat' && list.map((f) => fileRow(f))}
+      {mode === 'tree' &&
+        buildScmTree(
+          list.map((f) => ({ ...splitPath(f.path), path: f.path, file: f })),
+          closedDirs
+        ).map((node) =>
+          node.type === 'folder' ? (
+            <ScmFolderRow
+              key={node.key}
+              node={node}
+              onToggle={() => setClosedDirs((prev) => toggleKey(prev, node.key))}
+            />
+          ) : (
+            fileRow(node.row.file, node.depth)
+          )
+        )}
     </div>
+  );
+}
+
+/**
+ * One file of an opened commit.
+ *
+ * `depth` is `undefined` in the flat list and set in the folder tree, and — as in
+ * the Changes tab's row — its presence is also what drops the folder from the
+ * name: in a tree the folder is the row above, so repeating it is noise. The
+ * `title` (the full path, or where a rename came from) and the spoken label keep
+ * the FULL path in both forms, so nothing the flat row told you is lost.
+ */
+function CommitFileRow(props: {
+  file: CommitFileDto;
+  depth?: number;
+  onOpen: () => void;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const f = props.file;
+  const inTree = props.depth !== undefined;
+  return (
+    <button
+      type="button"
+      className="history-file"
+      data-path={f.path}
+      data-depth={props.depth}
+      title={f.from ? t('history.renamedFrom', { from: f.from }) : f.path}
+      aria-label={t('history.fileLabel', {
+        name: f.path,
+        status: t(`scm.letter.${letterKey(f.letter)}`),
+      })}
+      onClick={props.onOpen}
+      style={{
+        display: 'flex',
+        gap: 5,
+        alignItems: 'baseline',
+        inlineSize: '100%',
+        background: 'transparent',
+        border: 'none',
+        color: 'var(--text)',
+        cursor: 'pointer',
+        padding: '2px 6px',
+        // the folder row's caret sits 4px in; a file under it lines up past it
+        paddingInlineStart: 6 + indentPx(props.depth),
+        fontSize: 10.5,
+        textAlign: 'left',
+      }}
+    >
+      <span
+        className={`history-file-letter scm-letter-${letterKey(f.letter)}`}
+        aria-hidden="true"
+        style={{
+          flexShrink: 0,
+          inlineSize: 10,
+          textAlign: 'center',
+          color: `var(${LETTER_INKS[f.letter] ?? '--muted'})`,
+          fontFamily: 'var(--font-mono)',
+          fontWeight: 600,
+          fontSize: 9.5,
+        }}
+      >
+        {f.letter}
+      </span>
+      <span
+        className="history-file-name"
+        style={{
+          flex: 1,
+          minInlineSize: 0,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          direction: 'rtl',
+          textAlign: 'left',
+        }}
+      >
+        {t('diff.pathIsolated', { path: inTree ? splitPath(f.path).name : f.path })}
+      </span>
+      {/* ⚠️ BINARY SAYS SO; ZERO-AND-ZERO IS NOT DRAWN AT ALL. A pure mode
+          change has no lines either way, and `+0 −0` on it would be a number
+          about nothing. */}
+      <span
+        className="history-file-stat"
+        style={{ flexShrink: 0, fontFamily: 'var(--font-mono)', fontSize: 9.5 }}
+      >
+        {f.binary ? (
+          <span style={{ color: 'var(--muted)' }}>{t('scm.binary')}</span>
+        ) : f.insertions === 0 && f.deletions === 0 ? (
+          ''
+        ) : (
+          <>
+            <span style={{ color: 'var(--diff-added)' }}>
+              {t('scm.plus', { n: f.insertions })}
+            </span>{' '}
+            <span style={{ color: 'var(--diff-removed)' }}>
+              {t('scm.minus', { n: f.deletions })}
+            </span>
+          </>
+        )}
+      </span>
+    </button>
   );
 }
 

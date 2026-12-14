@@ -24,7 +24,21 @@
 //
 // So: a pure transform, `ScmRow[] → ScmTreeRow[]`, in the same shape as
 // `scm-groups.ts` beside it — no React, no bridge, no clock.
+//
+// ⚠️ **GENERIC OVER THE ROW SINCE #1794, AND THAT IS THE WHOLE CHANGE.** The
+// History tab's commit file list groups by folder with this same transform; its
+// rows are not `ScmRow`s (no group, no working-tree flags), and the tree never
+// read anything but `path`, `name` and `dir`. The default keeps every Changes
+// caller exactly as it was.
 import type { ScmRow } from './scm-groups';
+
+/** What the tree needs from a row: where it lives, split the way `splitPath` splits. */
+export interface ScmTreeLeaf {
+  readonly path: string;
+  readonly name: string;
+  /** the directory WITH its trailing slash, or '' at the root */
+  readonly dir: string;
+}
 
 /** A directory row. The label can span several segments — see the compression rule. */
 export interface ScmTreeFolder {
@@ -54,25 +68,25 @@ export interface ScmTreeFolder {
   readonly open: boolean;
 }
 
-export interface ScmTreeFile {
+export interface ScmTreeFile<T extends ScmTreeLeaf = ScmRow> {
   readonly type: 'file';
   /** `scope` + the file's path — the same shape as a folder's key, and unique */
   readonly key: string;
   readonly depth: number;
-  readonly row: ScmRow;
+  readonly row: T;
 }
 
-export type ScmTreeRow = ScmTreeFolder | ScmTreeFile;
+export type ScmTreeRow<T extends ScmTreeLeaf = ScmRow> = ScmTreeFolder | ScmTreeFile<T>;
 
 /** A directory while the tree is being built. */
-interface Node {
+interface Node<T extends ScmTreeLeaf> {
   /** child directories, by their own single segment */
-  readonly dirs: Map<string, Node>;
+  readonly dirs: Map<string, Node<T>>;
   /** the files directly in this directory */
-  readonly files: ScmRow[];
+  readonly files: T[];
 }
 
-const node = (): Node => ({ dirs: new Map(), files: [] });
+const node = <T extends ScmTreeLeaf>(): Node<T> => ({ dirs: new Map(), files: [] });
 
 /**
  * Folders before files, each A→Z, case-insensitively.
@@ -89,7 +103,7 @@ function byName(a: string, b: string): number {
 }
 
 /** Count the files under a node, at any depth. */
-function countUnder(n: Node): number {
+function countUnder<T extends ScmTreeLeaf>(n: Node<T>): number {
   let total = n.files.length;
   for (const child of n.dirs.values()) total += countUnder(child);
   return total;
@@ -111,7 +125,10 @@ function countUnder(n: Node): number {
  *
  * Returns the joined label and the node the row actually stands for.
  */
-function compress(name: string, n: Node): { label: string; path: string[]; node: Node } {
+function compress<T extends ScmTreeLeaf>(
+  name: string,
+  n: Node<T>
+): { label: string; path: string[]; node: Node<T> } {
   const path = [name];
   let current = n;
   while (current.files.length === 0 && current.dirs.size === 1) {
@@ -134,12 +151,12 @@ function compress(name: string, n: Node): { label: string; path: string[]; node:
  * the recursion simply stops, so there is no way for a nested folder row to
  * survive its parent being shut.
  */
-export function buildScmTree(
-  rows: readonly ScmRow[],
+export function buildScmTree<T extends ScmTreeLeaf = ScmRow>(
+  rows: readonly T[],
   closed: ReadonlySet<string> = new Set(),
   scope = ''
-): ScmTreeRow[] {
-  const root = node();
+): ScmTreeRow<T>[] {
+  const root = node<T>();
   for (const row of rows) {
     // `dir` arrives with its trailing slash from `splitPath`, and an empty string
     // for a root-level file. Both shapes have to land in the root.
@@ -156,8 +173,8 @@ export function buildScmTree(
     current.files.push(row);
   }
 
-  const out: ScmTreeRow[] = [];
-  const walk = (n: Node, prefix: string, depth: number): void => {
+  const out: ScmTreeRow<T>[] = [];
+  const walk = (n: Node<T>, prefix: string, depth: number): void => {
     for (const name of [...n.dirs.keys()].sort(byName)) {
       const child = n.dirs.get(name);
       if (!child) continue;
@@ -193,7 +210,7 @@ export function buildScmTree(
  * Collapsing from the visible rows would only reach the folders whose parents
  * happened to be open, so pressing it twice would collapse more the second time.
  */
-export function allFolderKeys(rows: readonly ScmRow[], scope = ''): string[] {
+export function allFolderKeys(rows: readonly ScmTreeLeaf[], scope = ''): string[] {
   return buildScmTree(rows, new Set(), scope)
     .filter((r): r is ScmTreeFolder => r.type === 'folder')
     .map((r) => r.key);

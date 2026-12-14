@@ -28,6 +28,7 @@ import {
   type ReadStatus,
 } from './HistoryPane';
 import type { GitCommitDto, GitLogDto } from '../lib/git-log-dto';
+import { getScmViewMode, setScmViewMode } from '../lib/scm-view-mode';
 import { ipcRefusal } from '../../../shared/ipc/refusal';
 import {
   requestFileHistory,
@@ -691,6 +692,153 @@ describe('the History tab', () => {
       // inventing a parent.
       expect(asked[0].parentIds).toEqual([]);
       expect(asked[0].id).toMatch(/^[0-9a-f]{40}$/);
+    });
+  });
+
+  // #1794 — an opened commit's files, flat or grouped by folder, with the Changes
+  // tab's own ☰ / ⊟ control and the Changes tab's own remembered choice.
+  // `lib/scm-tree.test.ts` owns the grouping rules; this owns that the History
+  // list really uses them and that its rows draw the same facts in both forms.
+  describe('an opened commit, flat or by folder (#1794)', () => {
+    const files = {
+      files: [
+        { path: 'src/renderer/src/components/A.tsx', letter: 'M', insertions: 12, deletions: 3 },
+        { path: 'src/renderer/src/components/B.tsx', letter: 'A', insertions: 4, deletions: 0 },
+        { path: 'src/main/git/new.ts', letter: 'R', from: 'src/main/old.ts', insertions: 0, deletions: 0 },
+        { path: 'logo.png', letter: 'M', insertions: 0, deletions: 0, binary: true },
+      ],
+    };
+    // The preference is module state shared with the Changes tab, so every test
+    // here starts and ends on the default rather than leaking a choice.
+    beforeEach(() => {
+      setScmViewMode('flat');
+    });
+    afterEach(() => {
+      setScmViewMode('flat');
+    });
+
+    async function openOne(): Promise<void> {
+      const { readLog } = recorder(logOf([commit()]));
+      await mount(readLog, { readCommitFiles: async () => files });
+      await click(one('.history-row'));
+    }
+    const fileNames = (): string[] =>
+      all('.history-file .history-file-name').map((n) => n.textContent ?? '');
+
+    it('shows the Changes tab\'s two buttons, flat by default, with full paths in git\'s order', async () => {
+      await openOne();
+      expect(one('[data-testid="history-mode-flat"]')?.getAttribute('aria-checked')).toBe('true');
+      expect(one('[data-testid="history-mode-tree"]')?.getAttribute('aria-checked')).toBe('false');
+      expect(one('.history-files [role="radiogroup"]')).not.toBeNull();
+      expect(all('.history-files .scm-tree-folder')).toHaveLength(0);
+      expect(all('.history-file').map((f) => f.dataset.path)).toEqual(files.files.map((f) => f.path));
+      expect(fileNames()[0]).toContain('src/renderer/src/components/A.tsx');
+      expect(one('.history-file')?.hasAttribute('data-depth')).toBe(false);
+    });
+
+    it('⊟ groups the files by folder, compressing single-child chains, with counts', async () => {
+      await openOne();
+      await click(one('[data-testid="history-mode-tree"]'));
+      expect(one('[data-testid="history-mode-tree"]')?.getAttribute('aria-checked')).toBe('true');
+      const folders = all('.history-files .scm-tree-folder');
+      expect(folders.map((f) => f.dataset.path)).toEqual([
+        'src',
+        'src/main/git',
+        'src/renderer/src/components',
+      ]);
+      const count = (p: string): string | undefined =>
+        one(`.scm-tree-folder[data-path="${p}"] .scm-tree-count`)?.textContent ?? undefined;
+      expect(count('src')).toBe('3');
+      expect(count('src/renderer/src/components')).toBe('2');
+      // folders first, then the root-level file, and each file sits one level in
+      expect(all('.history-file').map((f) => f.dataset.path)).toEqual([
+        'src/main/git/new.ts',
+        'src/renderer/src/components/A.tsx',
+        'src/renderer/src/components/B.tsx',
+        'logo.png',
+      ]);
+      expect(one('.history-file[data-path="logo.png"]')?.dataset.depth).toBe('0');
+      expect(one('.history-file[data-path="src/main/git/new.ts"]')?.dataset.depth).toBe('2');
+    });
+
+    it('⚠️ the rows draw the SAME facts in both forms — letter, numbers, rename hover', async () => {
+      await openOne();
+      type Facts = { letter: string; stat: string; title: string; label: string };
+      const facts = (): Record<string, Facts> => {
+        const out: Record<string, Facts> = {};
+        for (const f of all('.history-file')) {
+          out[f.dataset.path ?? ''] = {
+            letter: f.querySelector('.history-file-letter')?.textContent ?? '',
+            stat: f.querySelector('.history-file-stat')?.textContent?.trim() ?? '',
+            title: f.getAttribute('title') ?? '',
+            label: f.getAttribute('aria-label') ?? '',
+          };
+        }
+        return out;
+      };
+      const flat = facts();
+      await click(one('[data-testid="history-mode-tree"]'));
+      const tree = facts();
+      expect(tree).toEqual(flat);
+      expect(tree['src/main/git/new.ts'].title).toContain('src/main/old.ts');
+      expect(tree['src/renderer/src/components/A.tsx'].stat).toContain('+12');
+      expect(tree['logo.png'].stat).toContain('binary');
+      // …and only the NAME changes: in a tree the folder is the row above
+      // (`includes`, because the name is wrapped in bidi isolation marks)
+      expect(fileNames().some((n) => n.includes('A.tsx'))).toBe(true);
+      expect(fileNames().some((n) => n.includes('/'))).toBe(false);
+    });
+
+    it('a folder folds and unfolds, and still says how many files it hides', async () => {
+      await openOne();
+      await click(one('[data-testid="history-mode-tree"]'));
+      await click(one('.scm-tree-folder[data-path="src"]'));
+      expect(one('.scm-tree-folder[data-path="src"]')?.getAttribute('aria-expanded')).toBe('false');
+      expect(one('.scm-tree-folder[data-path="src"] .scm-tree-count')?.textContent).toBe('3');
+      expect(all('.history-file').map((f) => f.dataset.path)).toEqual(['logo.png']);
+      await click(one('.scm-tree-folder[data-path="src"]'));
+      expect(all('.history-file')).toHaveLength(4);
+    });
+
+    it('⚠️ the choice IS the Changes tab\'s — shared, remembered, and live in both directions', async () => {
+      await openOne();
+      await click(one('[data-testid="history-mode-tree"]'));
+      // picking folders here is picking folders for the Changes list too
+      expect(getScmViewMode()).toBe('tree');
+      // and a choice made over there redraws this list without a remount
+      await act(async () => {
+        setScmViewMode('flat');
+      });
+      expect(all('.history-files .scm-tree-folder')).toHaveLength(0);
+      await act(async () => {
+        setScmViewMode('tree');
+      });
+      // a fresh mount — closing the tab, a relaunch's restored cache — comes back in it
+      const r = root;
+      root = null;
+      await act(async () => r?.unmount());
+      document.body.innerHTML = '';
+      await openOne();
+      expect(one('[data-testid="history-mode-tree"]')?.getAttribute('aria-checked')).toBe('true');
+      expect(all('.history-files .scm-tree-folder').length).toBeGreaterThan(0);
+    });
+
+    it('no buttons on a commit with nothing to switch — empty or unreadable', async () => {
+      const { readLog } = recorder(logOf([commit({ stats: null })]));
+      await mount(readLog, { readCommitFiles: async () => ({ files: [] }) });
+      await click(one('.history-row'));
+      expect(text()).toContain('changed no files');
+      expect(one('[data-testid="history-mode-flat"]')).toBeNull();
+      const r = root;
+      root = null;
+      await act(async () => r?.unmount());
+      document.body.innerHTML = '';
+      await mount(recorder(logOf([commit()])).readLog, {
+        readCommitFiles: async () => ({ files: [], unreadable: 'that object is corrupt' }),
+      });
+      await click(one('.history-row'));
+      expect(one('.history-files-unreadable')).not.toBeNull();
+      expect(one('[data-testid="history-mode-flat"]')).toBeNull();
     });
   });
 

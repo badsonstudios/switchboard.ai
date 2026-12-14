@@ -135,7 +135,9 @@ repository** if that's the situation.
 
 Beside the filter box are two small buttons: **☰** for a flat list and **⊟** for a
 folder tree. The flat list is the default, and the choice is remembered for the
-whole app, not just the one session.
+whole app, not just the one session. It is the same choice the History tab uses
+for an opened commit's files (see the History page, "A flat list, or grouped by
+folder"): change it in either place and both follow.
 
 The tree groups the changed files by folder, and it **collapses folders that have
 only one thing in them** — so you get one row reading
