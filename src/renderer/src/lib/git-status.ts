@@ -58,6 +58,12 @@ export interface GitFileDto {
    * all until that item; see `GitFileStatus.conflicted` in main.
    */
   conflicted?: boolean;
+  /**
+   * This row is a git submodule, not a file (issue 1615) — see
+   * `GitFileStatus.submodule` in main. What is inside it is read separately, on
+   * demand, through `git:submodule`.
+   */
+  submodule?: { commitChanged: boolean; modified: boolean; untracked: boolean };
 }
 
 /**

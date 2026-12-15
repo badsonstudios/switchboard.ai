@@ -140,6 +140,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.158 — unreleased
 
+### Added
+
+- **The Changes tab shows what changed inside git submodules.** A submodule
+  with changes used to be one row with an empty diff. Now it is a row you can
+  open: it lists the files changed inside the submodule, each with a real diff,
+  and says when the submodule's commit has moved. A submodule that isn't checked
+  out says so in one quiet line. It is read-only (stage and commit inside a
+  submodule from a session in its folder), a submodule inside a submodule is
+  listed but not opened, and the same safety rules that stop a project's git
+  settings running programs apply inside the submodule. Projects without
+  submodules see no change. (issue 1615)
+
 ### Changed
 
 - **A message to a session that has ended now waits on its card.** Before,

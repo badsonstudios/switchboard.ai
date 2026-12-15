@@ -389,6 +389,9 @@ export const CHANNEL_CAPABILITIES = {
   // which changed files `.gitattributes` marks generated (issue 1827): the
   // attribute names only, strictly less than `git:fileVersions` hands over
   'git:generatedPaths': 'git.read',
+  // what changed inside one submodule (issue 1615): a status read of a
+  // repository inside the folder `git:status` already reads, read-only
+  'git:submodule': 'git.read',
   'groups:create': 'groups.write',
   'groups:createWithSessions': 'groups.write',
   'groups:delete': 'groups.write',
