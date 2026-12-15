@@ -2926,6 +2926,51 @@ and knows no model's window size. Rules:
 - Out of scope, as the ticket says: a rules-engine event at a threshold, and
   wiring §5.6's "window drained" trigger to this number.
 
+**Prompt cache countdown on the card (#1613, 2026-12-15).** Owner, 2026-12-14:
+*"build it, off by default. A quiet cache countdown from the transcript's own
+timestamps, never guessed from idleness."* A muted readout at the end of the
+card's tab-strip readouts: **cache warm · 3m**, then **cache cold**. Setting
+**Sessions ▸ Prompt cache countdown**: Off (default) / a clock glyph with the
+sentence on hover / always visible. Rules:
+
+- **The rule is the CLI's own, read from the PATH binary (2.1.337, read
+  only).** It already judges this for itself: `EAt(usage)` is `"5m"` when
+  `cache_creation.ephemeral_5m_input_tokens > 0`, else `"1h"` when
+  `ephemeral_1h_input_tokens > 0`; a newest-first walk takes the TTL of the
+  newest response that WROTE cache (300000 / 3600000 ms); "expired" is
+  `now − lastAssistant.timestamp ≥ ttl`.
+- **Start:** the timestamp of the last MAIN-conversation response that
+  touched the cache (`cache_read_input_tokens > 0` or any creation tokens),
+  from the FIRST transcript copy of that response (closest to the request;
+  streaming writes one line per content block, sometimes minutes apart).
+  Stricter than the CLI, which runs from any last assistant line.
+- **A read-only response** restarts the clock (a read refreshes the entry)
+  and keeps the TTL of the newest write. **Both buckets on one response** →
+  5 minutes, as the CLI chooses: the 5-minute part expires first, and that is
+  when re-writing starts.
+- **Nothing shown** when: the setting is Off; the session's process has
+  exited; no response has written cache yet in this conversation (only reads:
+  the TTL is not in the transcript, and the CLI falls back to config we cannot
+  read); a write carries no per-TTL split; a timestamp is missing, does not
+  parse, or is earlier than the previous touch; the start is more than a
+  minute in the future; after a compaction boundary, until the next response
+  (the next turn writes a new prefix whatever the clock says); a non-Claude
+  AI (only Claude's transcript is watched).
+- **Never moved by** subagent files, sidechain lines or `<synthetic>` lines:
+  a subagent's prompt is a different prefix with its own cache.
+- **Known limit: an early "cold", never a wrong "warm".** The CLI keeps an
+  in-memory journal of main-thread requests (`lastMainThreadCacheRenewedAt`)
+  that includes calls it never writes to the transcript, and can renew the
+  cache through them.
+- **One shared clock** (`lib/prompt-cache-clock.ts`). Minutes are whole and
+  rounded down, so each card's next change is a known instant; the clock
+  holds ONE timeout for the earliest across all watching cards, wakes only
+  the cards whose instant came, and holds none when nothing is warm ("cache
+  cold" never changes). No per-card timer, no per-second tick.
+- **No colour, no notification.** Muted ink in both states (P3); it shrinks
+  before the branch name on a narrow card. The fact rides `sessions:usage`
+  (the transcript snapshot's `promptCache`) and the reload pull.
+
 ### 5.14 Provider service status
 
 - Poll Anthropic's Statuspage JSON (`status.anthropic.com/api/v2/status.json`,

@@ -680,6 +680,51 @@ rest of the app's picture of it: its row or pill in
 stops saying
 "suspended" the moment it restarts, without you clicking anything else.
 
+### Is it cheap to come back to? The prompt cache countdown
+
+Between replies, Claude keeps a session's conversation in a short-lived
+**prompt cache**, usually for 5 minutes, sometimes for an hour. Send your next
+message while it is still there and Claude reuses it. Come back after it has
+expired and the next reply has to write the whole conversation into the cache
+again, which uses noticeably more of your plan. Claude Code does not show you
+when that happens; switchboard can.
+
+It is **off** until you turn it on: **Settings ▸ Sessions ▸ Prompt cache
+countdown**. You have three choices:
+
+- **Off** (the default): nothing is shown.
+- **As a small clock, with the details on hover:** a small clock icon on the
+  session card, at the right-hand end of the row with the Session and Changes
+  tabs. Hover it to read how long is left.
+- **Always visible:** the same place shows the words, for example
+  **cache warm · 3m**, which turns into **cache cold** once the time is up.
+
+What you should know about it:
+
+- **It is worked out from facts, never guessed.** The clock starts at
+  Claude's last reply that actually used the cache, using the time written
+  in the session's own record, and runs for the lifetime that reply's record
+  says the cache has (5 minutes or 1 hour). A session sitting there doing
+  nothing does not start or reset it; only a reply does.
+- **The minutes are rounded down.** "3m" means at least three minutes are
+  left. Under a minute it says **<1m**.
+- **"cache cold" is not a warning.** It is the same quiet grey as the rest of
+  the row: nothing turns red and nothing notifies you. It only tells you the
+  next reply will cost more than a reply right now would have.
+- **When it shows nothing.** On a session that has ended, on an AI other than
+  Claude, before the first reply that used the cache, right after a
+  conversation was compacted (the next reply writes a new cache whatever
+  happens), and whenever the record's times look wrong (missing, or going
+  backwards). Showing nothing is deliberate: it would rather say nothing than
+  tell you the cache is warm when it may not be.
+- **It can say "cold" a little early, never "warm" wrongly.** Claude Code
+  sometimes refreshes the cache with requests it does not write into the
+  session's record. switchboard cannot see those, so the countdown can run
+  out while the cache is in fact still warm.
+- **A narrow card hides it first.** When the card is too narrow for
+  everything in that row, the countdown gives way before the branch name
+  and the tabs do.
+
 ## Restarting a dead session
 
 If a session ends or crashes, the card stays put and shows **Session ended**

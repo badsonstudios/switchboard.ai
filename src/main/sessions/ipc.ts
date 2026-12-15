@@ -92,6 +92,7 @@ import { listHistory, pinnedRowsElsewhere, type HistoryDeps } from '../transcrip
 import { isConversationId } from '../transcripts/paths';
 import { findConversations } from '../transcripts/locate';
 import type { CliCost, TranscriptQuery, TranscriptSearchRequest } from '../../shared/transcripts';
+import type { PromptCacheFact } from '../../shared/prompt-cache';
 import {
   MAX_GONE_CHECKS,
   MAX_PIN_FOLDER_CHARS,
@@ -1719,8 +1720,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   //
   // `cliCost` beside the report, as the transcript push carries it: the CLI's
   // own figure, which the total prefers to our estimate (#787).
-  broker.handle('sessions:usageAll', (): Array<UsageReport & { cliCost?: CliCost }> => {
-    const out: Array<UsageReport & { cliCost?: CliCost }> = [];
+  broker.handle('sessions:usageAll', (): Array<UsageReport & { cliCost?: CliCost; promptCache?: PromptCacheFact }> => {
+    const out: Array<UsageReport & { cliCost?: CliCost; promptCache?: PromptCacheFact }> = [];
     for (const rec of manager.list()) {
       const sessionId = rec.id;
       if (usageEnded.has(sessionId)) continue;
@@ -1740,6 +1741,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         usage: snap.usage,
         ...(snap.model ? { model: snap.model } : {}),
         ...(snap.cliCost ? { cliCost: snap.cliCost } : {}),
+        // the card's cache countdown after a reload (#1613), as the push carries it
+        ...(snap.promptCache ? { promptCache: snap.promptCache } : {}),
         ...(estimateUsd !== undefined ? { estimateUsd } : {}),
       });
     }
