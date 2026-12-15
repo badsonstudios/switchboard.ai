@@ -3,6 +3,14 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN of 2026-12-15 RUNNING (continues the third run of 2026-12-14 on its held tickets): five workers started 12:20 to 12:50 UTC. Orchestrator = single writer of this file
+>
+> **Dan (2026-12-15, about 12:15 UTC):** *"Let's do 5 tickets at a time because I'm at 91% usage. I reset in 13 hours, so when we hit 96%, maybe we stop."* Every other rule of the 2026-12-14 run stands (block below): real sessions from `start_session`, one new worktree per ticket built right before its worker, `opus` / `high`, e2e in short mode, new specs at about 1008 by 700, **merge on green CI, user-facing included**, trains with merge commits matched by commit, no real `claude` turns, a release and a full clean-up when everything is merged. **Usage:** weekly **91% at 12:16 UTC** (resets 2026-12-16 01:00Z); no new start at 96% or above; a watcher exits at 96%.
+>
+> **Workers (all `opus`, `high`, ask mode with Dan's allow-all; his decision copied onto each ticket and `needs-discussion` removed):** #1634 → `orch-1` → `feature/1634-message-waits-on-closed-card` (session `95d74b30`) · #1609 → `orch-2` → `feature/1609-fold-reply-under-prompt` (`e9338cfc`) · #1705 → `orch-3` → `feature/1705-mention-chip-in-sent-message` (`e6009131`) · #1660 → `orch-4` → `feature/1660-unsaved-and-missing-history-notices` (`99978588`; contract read from the 2.1.337 binary only, each notice built only if its shape is clear) · #1615 → `orch-5` → `feature/1615-submodule-rows-in-changes` (`1d278f1f`). Handoff files: `C:\tmp\switchboard-orchestrator\<issue#>.md`. **Merge queue:** empty. `0.8.158 — unreleased` is open and empty.
+>
+> **Next, five at a time, as slots free and the reading allows:** #1613 (card lane; #1710 ahead of it is blocked) · #1871 after #1609 · #1693 after #1705 (reuses its session-link helper) · #1707 after #1660 and #1613 · #1607 after #1707. **Still Dan's:** #1961 (delete the unmounted `UsageStrip` or mount it; recommended: delete) · #1710 (needs Claude Code 2.1.339; PATH has 2.1.337) · #1764 (the 30-minute gold question).
+
 > # ✅ RELEASED: 0.8.157 (tag `v0.8.157` on `89148cd5`, PR #1981, 2026-12-14 local, 2026-12-15 UTC). ORCHESTRATION RUN of 2026-12-14 (third of the day) ENDED: nine of twenty-two tickets worked, merged and released; thirteen held. Nothing is running
 >
 > **Why nine.** Weekly usage read 84% at the start and Dan's stop line was 90%: *"If the list will not fit under that line, tell me how many will and start those, smallest first."* Six were started, then three more one at a time while the reading held at 86%. It read **88% at 23:23 UTC** with one worker left and the release still to cut, and nothing more was started. Resets 2026-12-16 01:00Z.
