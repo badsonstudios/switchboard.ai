@@ -74,10 +74,14 @@ export const FEED_COPY_ATTR = 'data-feed-copy';
 // separate question this did not reopen.
 // And since issue 1609 so is "Fold all earlier replies" (and "Unfold all")
 // beside a prompt. Not an expander: it folds many replies, and shows none.
+// And since issue 1705 so is a session chip (a mention in a sent message):
+// Enter goes to that session. Only the BUTTON form: a chip for a session that
+// is no longer open is text, and nothing to stop on.
 export const FEED_STOP_SELECTOR =
   `[${FEED_EXPANDER_ATTR}], [${FEED_COPY_ATTR}], ` +
   'button[data-feed-open-path], button[data-doc-external], button[data-feed-picture], ' +
-  'button[data-ai-switch-see-briefing], [data-feed-path], a[data-feed-web-address], button[data-reply-fold-all]';
+  'button[data-ai-switch-see-briefing], [data-feed-path], a[data-feed-web-address], ' +
+  'button[data-reply-fold-all], button[data-session-chip]';
 
 /** What a keystroke inside the conversation region means. */
 export type FeedKeyAction =
