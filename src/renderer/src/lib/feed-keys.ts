@@ -72,10 +72,14 @@ export const FEED_COPY_ATTR = 'data-feed-copy';
 // And since #1665 so is a web address the AI wrote in code type. Only THAT
 // kind of link: an ordinary link in a reply is still not a stop, which is a
 // separate question this did not reopen.
+// And since issue 1705 so is a session chip (a mention in a sent message):
+// Enter goes to that session. Only the BUTTON form: a chip for a session that
+// is no longer open is text, and nothing to stop on.
 export const FEED_STOP_SELECTOR =
   `[${FEED_EXPANDER_ATTR}], [${FEED_COPY_ATTR}], ` +
   'button[data-feed-open-path], button[data-doc-external], button[data-feed-picture], ' +
-  'button[data-ai-switch-see-briefing], [data-feed-path], a[data-feed-web-address]';
+  'button[data-ai-switch-see-briefing], [data-feed-path], a[data-feed-web-address], ' +
+  'button[data-session-chip]';
 
 /** What a keystroke inside the conversation region means. */
 export type FeedKeyAction =

@@ -28,6 +28,7 @@ import { applyJob, setJobs } from './lib/worktree-jobs';
 import { initWorkers, setWorkers } from './lib/session-workers';
 import { initWorktreeClaims, setWorktreeClaims } from './lib/worktree-claims';
 import { initStarted, setFinishedCloser, setStartedBy, startedCloseBlock } from './lib/started-sessions';
+import { setSessionOpener } from './lib/session-link';
 import { closeStartedCard, type StartedCloseDeps } from './lib/started-close';
 import { bulkClose } from './lib/pinning';
 import { getBusyFolder, initBusyFolder, liveInCheckout, recommendWorktree, setBusyFolder } from './lib/busy-folder';
@@ -2350,6 +2351,12 @@ export function App(): React.JSX.Element {
     if (raised) raisedOtherWindowRef.current = true;
     return raised;
   }, []);
+  // issue 1705: a session named in the conversation (a mention chip) is
+  // brought forward by this same action, popped-out windows included
+  useEffect(() => {
+    // the unregister is the cleanup, on purpose
+    return setSessionOpener((cardId, via) => void focusSession(cardId, { via }));
+  }, [focusSession]);
 
 
   // The mouse path for the layout mode (E9-07) — the titlebar chip. It cycles

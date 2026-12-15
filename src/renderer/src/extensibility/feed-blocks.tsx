@@ -72,6 +72,8 @@ import { AiIcon } from '../components/AiIcon';
 import { compactionCopy } from '../lib/compaction-view';
 import { BriefingDialog } from '../components/BriefingDialog';
 import { baseName } from '../lib/document-kind';
+import { MentionProse } from '../components/MentionProse';
+import { mentionBriefs, mentionParts, mentionsAsNames } from '../lib/mention-chips';
 
 /**
  * Marks a subtree that owns its own clicks (#91). `ToolBox` walks up from the
@@ -1844,10 +1846,11 @@ export const ONE_LINE_CHARS = 100;
  * Nothing changes for a block with no ranges: the prose IS the text, byte for
  * byte, and every pinned shape in the suite still holds.
  *
- * THE ROWS RENDER FIRST, not interleaved. Every injected section is built ahead
- * of the prose (`buildMentionPrompt`), so in practice this IS document order;
- * the flattening would only show if a future caller injected mid-prose, and it
- * would cost ordering rather than content.
+ * THE ROWS RENDER UNDER THE PROSE (issue 1705), not interleaved: each one is
+ * the brief on a session the message mentions, and the mention itself is drawn
+ * as a chip in the prose (`MentionProse`), so the message reads first and its
+ * briefs fold under it. What was SENT has the briefs ahead of the prose
+ * (`buildMentionPrompt`); this is display order only.
  */
 function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
   const { t } = useTranslation();
@@ -1864,6 +1867,13 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
     if (sections === undefined || sections.length === 0) return full;
     return ownWords(full, sections);
   }, [full, sections]);
+  // who those briefs are about: a mention of one of them is drawn as a chip (issue 1705)
+  const briefs = React.useMemo(() => mentionBriefs(full, sections), [full, sections]);
+  // ...and whether the words have one. Without one the body stays a LONE
+  // STRING child, as it always was: find's marks may then rewrite that text
+  // node, which is only safe while React holds no reference to it
+  // (`lib/feed-marks.ts`, `acceptsMark`).
+  const chipped = React.useMemo(() => mentionParts(text, briefs) !== null, [text, briefs]);
   const [expanded, setExpanded] = React.useState(false);
   // find jumped here — a long prompt (a skill body dumped as a user message)
   // unfolds (§5.31). See lib/feed-reveal. (This used to take a bare `text` and
@@ -1938,7 +1948,7 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
             name: forwarded.name,
             text: forwarded.text.trim().split(String.fromCharCode(10))[0],
           })
-        : words.split(String.fromCharCode(10))[0],
+        : mentionsAsNames(words, briefs).split(String.fromCharCode(10))[0],
       300
     );
   return (
@@ -1954,15 +1964,6 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
           }
         />
       )}
-      {/* Injected context (#830), each stretch in its own collapsed row. Keyed
-          by the ref, which is unique per section by construction — an index key
-          would hand a row's open/shut state to whatever section landed in its
-          slot when the block was re-emitted. */}
-      {sections?.map((s) => (
-        <div key={s.ref} style={{ marginBlockEnd: 4 }}>
-          <InjectedContextRow name={s.name} body={full.slice(s.start, s.end)} revealed={revealed} />
-        </div>
-      ))}
       {/* The header line is the ONLY expand target now (#174). It used to be
           the whole pill, in both states — which meant an expanded prompt
           collapsed under the pointer the moment you tried to select a line out
@@ -2013,14 +2014,26 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
                 // keyed by where each part starts, so a chip's open state stays
                 // with its paste if a newly recorded one splits the text anew
                 pt.kind === 'text' ? (
-                  <React.Fragment key={`t${pt.at}`}>{pt.text}</React.Fragment>
+                  <MentionProse key={`t${pt.at}`} text={pt.text} briefs={briefs} />
                 ) : (
                   <PastedText key={`p${pt.at}`} text={pt.text} lines={pt.lines} revealed={revealed} />
                 )
               )
-            : text}
+            : chipped
+              ? <MentionProse text={text} briefs={briefs} />
+              : text}
         </div>
       )}
+      {/* Injected context (#830): the brief on each mentioned session, folded
+          in its own row under the message (issue 1705). Keyed by the ref,
+          which is unique per section by construction — an index key would
+          hand a row's open/shut state to whatever section landed in its slot
+          when the block was re-emitted. */}
+      {sections?.map((s) => (
+        <div key={s.ref} style={{ marginBlockStart: 4 }}>
+          <InjectedContextRow name={s.name} body={full.slice(s.start, s.end)} revealed={revealed} />
+        </div>
+      ))}
     </div>
   );
 }

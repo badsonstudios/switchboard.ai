@@ -1769,8 +1769,15 @@
       }
     },
     "injectedContext": {
-      "label": "Context from {name}",
+      "label": "Brief on {name}",
       "hint": "sent with your prompt"
+    },
+    "sessionLink": {
+      "go": "Go to {name}.",
+      "goExited": "Go to {name}. Its session has exited.",
+      "gone": "No open session is {name}, or more than one has that name.",
+      "sentAs": "Sent as {sent}.",
+      "exited": "exited"
     },
     "thinking": "thinking…",
     "thoughtFor": "Thought for {s}s",

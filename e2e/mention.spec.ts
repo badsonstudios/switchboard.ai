@@ -137,9 +137,11 @@ test.describe('@-mention resolution at send (#798)', () => {
     // content without opening it would be asserting against the old shape.
     const context = sent.locator('[data-feed-box="context"]');
     await expect(context).toHaveCount(1);
-    await expect(context).toContainText(`Context from ${alpha}`);
+    // "Brief on <name>" since issue 1705
+    await expect(context).toContainText(`Brief on ${alpha}`);
     await expect(sent).toContainText("'s work and apply it here");
-    await expect(sent).not.toContainText('Brief on');
+    // the brief's own heading is behind the fold until asked for
+    await expect(sent).not.toContainText(`Brief on "${alpha}" (session)`);
     await context.locator('[data-feed-expander]').click();
     // The attributed header, the fence, the FACTS ahead of the conversation
     // (#1092 — a mention hands over a brief, not the raw tail), the actual
@@ -153,7 +155,13 @@ test.describe('@-mention resolution at send (#798)', () => {
     await expect(sent).toContainText('get_session_output');
     // …and the mention itself is no longer `@`-shaped, because the CLI would
     // read `@Name` as a file path (measured: spike/findings/e11-798-cli-at-mention.md).
-    await expect(sent).toContainText(`"${alpha}" (session)'s work and apply it here`);
+    // Since issue 1705 the message DRAWS it as a chip, and the chip's hover
+    // says what was sent in its place.
+    const chip = sent.locator('[data-session-chip]');
+    await expect(chip).toHaveCount(1);
+    await expect(chip).toHaveText(alpha);
+    await expect(chip).toHaveAttribute('title', new RegExp(`Sent as "${alpha}" \\(session\\)\\.$`));
+    await expect(sent.locator('.feed-prompt')).toContainText(`${alpha}'s work and apply it here`);
     expect(await sent.innerText()).not.toContain(`@${alpha}`);
     // The composer emptied, so the send was not refused.
     await expect(box(w)).toHaveValue('');
@@ -178,6 +186,7 @@ test.describe('@-mention resolution at send (#798)', () => {
   async function twoSessions(): Promise<{
     w: Page;
     alpha: string;
+    beta: string;
     alphaLive: string;
     betaLive: string;
     marker: string;
@@ -229,7 +238,7 @@ test.describe('@-mention resolution at send (#798)', () => {
     // ...and Alpha's turn is OVER. The handoff switch only asks a session that
     // is free, and "its output is readable" is true a moment before "done".
     await pollAsync(async () => ((await sessionStatuses(a)).get(alpha) === 'done' ? true : null), 'alpha to finish its turn');
-    return { w, alpha, alphaLive, betaLive, marker, resolveFromBeta };
+    return { w, alpha, beta, alphaLive, betaLive, marker, resolveFromBeta };
   }
 
   const handoffSwitch = (w: Page) => w.locator('[data-handoff-switch]');
@@ -314,6 +323,70 @@ test.describe('@-mention resolution at send (#798)', () => {
     // …and nothing was sent to Alpha. It is still on the turn it was on.
     expect((await sessionStatuses(a)).get(alpha)).toBe('working');
     expect((await resolveFromBeta(`@${alpha}`))?.prompt ?? '').not.toContain('[switchboard: handoff request]');
+  });
+
+  test('the mention is a chip that goes to the session, with its brief folded under the message (issue 1705)', async () => {
+    test.setTimeout(180_000);
+    const { w, alpha, beta, marker } = await twoSessions();
+    // THE CI WINDOW: Windows CI opens at about 1008 wide, Linux CI is shorter.
+    // Put it there and read back what we got, so this cannot pass only on a
+    // big desktop.
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1008, 700);
+    });
+    // the resize reaches the page a moment after it is asked for
+    await expect.poll(() => w.evaluate(() => window.innerWidth)).toBeLessThan(1100);
+    const size = await w.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    test.info().annotations.push({ type: 'window', description: `${size.width}x${size.height}` });
+    console.log(`[issue 1705] window ${size.width}x${size.height}`);
+
+    await box(w).click();
+    await box(w).fill(`take @${alpha}'s fix and apply it here`);
+    await box(w).press('Enter');
+    const sent = userTurns(w).filter({ hasText: 'fix and apply it here' });
+    await expect(sent).toBeVisible({ timeout: 30_000 });
+    // Alpha's OWN turn — not Beta's message, whose opened brief quotes it
+    const alphaTurn = userTurns(w)
+      .filter({ hasText: `remember ${marker}` })
+      .filter({ hasNotText: 'fix and apply it here' });
+
+    // the message reads as typed, with the mention as a chip…
+    const chip = sent.locator('button[data-session-chip="open"]');
+    await expect(chip).toHaveText(alpha);
+    // …and the brief folded in ONE row UNDER it, shut
+    const brief = sent.locator('[data-feed-box="context"]');
+    await expect(brief).toHaveCount(1);
+    await expect(brief.locator('[data-feed-expander]')).toHaveAttribute('aria-expanded', 'false');
+    await expect(sent).not.toContainText(marker);
+    const chipBox = await chip.boundingBox();
+    const briefBox = await brief.boundingBox();
+    expect(chipBox && briefBox && briefBox.y > chipBox.y).toBe(true);
+    // one click opens it, and it is the brief that was sent
+    await brief.locator('[data-feed-expander]').click();
+    await expect(sent).toContainText(marker);
+
+    // THE KEYBOARD: Enter on the chip brings Alpha's card forward. The two
+    // cards share one tab group, so Alpha's conversation replaces Beta's.
+    await chip.press('Enter');
+    await expect(alphaTurn).toBeVisible({ timeout: 15_000 });
+    await expect(sent).toHaveCount(0);
+
+    // …and back to Beta, then THE MOUSE: a click does the same.
+    // from the Sessions list (`composer-draft.spec.ts`'s `focusCard`): the
+    // name alone also matches tabs and titles that are not a way back
+    await w.locator('nav').getByText(beta).first().click();
+    await expect(sent).toBeVisible({ timeout: 15_000 });
+    // #1983: the feed sticks to its bottom, and Playwright's own scroll into
+    // view is a scroll with no gesture behind it. A real wheel-up first, then
+    // wait for the chip to be on screen.
+    await w.locator('[data-feed-region]').first().hover({ position: { x: 12, y: 12 } });
+    await w.mouse.wheel(0, -100_000);
+    await expect(chip).toBeInViewport({ timeout: 10_000 });
+    await chip.click();
+    await expect(alphaTurn).toBeVisible({ timeout: 15_000 });
+    await expect(sent).toHaveCount(0);
   });
 
   test('a session whose process has ENDED is not asked — and is not left looking busy (#1126)', async () => {

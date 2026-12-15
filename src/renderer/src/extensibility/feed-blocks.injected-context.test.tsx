@@ -78,7 +78,8 @@ describe('injected context folds, the user’s own question does not', () => {
     const [box, ...rest] = boxes(host);
     expect(rest).toEqual([]);
     expect(box).toBeDefined();
-    expect(expanderIn(box).textContent).toContain('Context from TradingApp');
+    // "Brief on", since issue 1705: it is the brief the mention brought
+    expect(expanderIn(box).textContent).toContain('Brief on TradingApp');
     // The other session's words are nowhere on screen until asked for — the ask.
     expect(host.textContent).not.toContain('the build went green');
   });
