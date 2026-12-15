@@ -620,9 +620,14 @@ async function main(): Promise<void> {
     name: 'send_to_session',
     arguments: { session: 'Gone', message: 'are you there?' },
   }, 20_000);
-  check('an exited session (status "done") is refused, not delivered to',
-    isError(toGone) && /has exited/.test(resultText(toGone)), resultText(toGone));
-  check('…and nothing was pushed or submitted for it', pushed.length === 1 && submitted.length === 1);
+  // #1634: an exited session's message WAITS on its card instead of being
+  // refused — held, never submitted, and the sender is told it waits for a resume.
+  check('an exited session (status "done") holds the message, and says it waits for a resume',
+    !isError(toGone) && /will wait until the user resumes it/.test(resultText(toGone)) &&
+    /NOT been sent/.test(resultText(toGone)), resultText(toGone));
+  check('…pushed to the window to hold, and never submitted',
+    pushed.length === 2 && pushed[1].cardId === 'card-sb-gone' && submitted.length === 1,
+    `${pushed.length} pushed, ${submitted.length} submitted`);
 
   // ── #1544: the caller's own note, end to end over the real pipe ──────────
   const noteSet = await peer.request('tools/call', {

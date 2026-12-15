@@ -1815,7 +1815,12 @@
       "fromHint": "Sent by the session “{name}” (session id {id})",
       "hint": "Not sent yet. Press Enter to send it to this session, with anything you type — or dismiss it.",
       "dismiss": "Dismiss the message from {name}",
-      "dismissIcon": "×"
+      "dismissIcon": "×",
+      "waitingOnCard": "{count, plural, one {# message waiting from {names}} other {# messages waiting from {names}}}",
+      "waitingOnCardMore": "{names} and {more, plural, one {# other} other {# others}}",
+      "waitingOnCardHint": "Not sent. Resume this session and {count, plural, one {it waits} other {they wait}} in its prompt box until you press Enter.",
+      "discardWaiting": "{count, plural, one {Discard it} other {Discard them}}",
+      "discardWaitingLabel": "{count, plural, one {Discard the message waiting on this session} other {Discard the # messages waiting on this session}}"
     },
     "context": {
       "label": "Context from other sessions",

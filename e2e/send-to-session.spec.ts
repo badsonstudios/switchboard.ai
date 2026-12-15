@@ -25,7 +25,7 @@ test.describe.configure({ mode: 'serial' });
 
 interface Receipt {
   ok: boolean;
-  value?: { outcome: string; shown?: boolean; session: { name: string } };
+  value?: { outcome: string; shown?: boolean; exited?: boolean; session: { name: string } };
   reason?: string;
 }
 
@@ -85,6 +85,23 @@ test.describe('send_to_session — the delivery policy, end to end (#765)', () =
         ).__switchboardSendToSession(from, ref, text),
       [fromLiveId, to, message] as const
     );
+  }
+
+  /**
+   * AT CI'S WINDOW SIZE (#1634): Windows CI opens at about 1008 wide, and the
+   * exited card is half of that — its waiting note must fit under the panel's
+   * buttons. Reads back the size it got rather than assuming it.
+   */
+  async function atCiWindowSize(w: Page): Promise<void> {
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1008, 700);
+    });
+    const size = await w.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    console.log(`window ${size.width}x${size.height}`);
+    test.info().annotations.push({ type: 'window', description: `${size.width}x${size.height}` });
+    expect(size.width).toBeLessThan(1100);
   }
 
   const heldBlock = (w: Page, text: string) => w.locator('[data-sibling-message]', { hasText: text });
@@ -152,6 +169,76 @@ test.describe('send_to_session — the delivery policy, end to end (#765)', () =
     await expect(userTurn(w, MESSAGE)).toContainText('delivered automatically');
     // …and it never passed through the composer.
     await expect(heldBlock(w, MESSAGE)).toHaveCount(0);
+  });
+
+  // #1634 — Dan: "A message to a closed session waits on its card; nothing is
+  // sent and nothing resumes by itself." Accept-automatically is ON for the
+  // target, so this also proves the switch does not apply to an exited session.
+  test('to a session that has EXITED: it waits on the card, survives the Restart, and still needs Enter (#1634)', async () => {
+    const { w, alpha, beta } = await twoDirectSessions();
+    const from = await cardOf(alpha);
+    const to = await cardOf(beta);
+    expect(
+      await w.evaluate((cardId) => window.switchboard.sessions.setAcceptFromSiblings(cardId, true), to.cardId)
+    ).toBe(true);
+    await atCiWindowSize(w);
+    // Beta's own CLI exits cleanly (the stream fake's `!exit <code>`)
+    const betaBox = w.getByPlaceholder(`Message ${beta}…`);
+    await betaBox.click();
+    await betaBox.fill('!exit 0');
+    await betaBox.press('Enter');
+    const overlay = w.getByTestId('card-overlay');
+    await expect(overlay.getByText('Session ended')).toBeVisible({ timeout: 25_000 });
+
+    const MESSAGE = `while-you-were-out-${Date.now()}`;
+    const receipt = await send(from.liveId, beta, MESSAGE);
+    expect(receipt).toMatchObject({ ok: true, value: { outcome: 'held', exited: true, session: { name: beta } } });
+
+    // the card says what is waiting, and nothing reached the dead CLI or resumed it
+    const note = overlay.getByTestId('card-waiting-messages');
+    await expect(note).toContainText(`1 message waiting from ${alpha}`, { timeout: 10_000 });
+    await expect(w.locator(`[data-rail-waiting="${to.cardId}"]`)).toHaveText('1', { timeout: 10_000 });
+    await w.waitForTimeout(1_500);
+    await expect(overlay).toBeVisible();
+    expect((await cardOf(beta)).liveId).toBe(to.liveId);
+
+    // The user's Restart brings the message into the composer — still NOT sent
+    await overlay.getByRole('button', { name: 'Restart' }).click();
+    await expect(overlay).toHaveCount(0, { timeout: 25_000 });
+    await expect(heldBlock(w, MESSAGE)).toBeVisible({ timeout: 15_000 });
+    await expect(heldBlock(w, MESSAGE)).toContainText(`From @${alpha}`);
+    await pollAsync(async () => ((await sessionStatuses(a)).get(beta) === 'idle' ? true : null), 'beta idle after restart');
+    await w.waitForTimeout(1_500);
+    await expect(userTurn(w, MESSAGE)).toHaveCount(0);
+
+    // …and the user's Enter is what sends it, under the "reviewed" header
+    const box = w.locator('[data-composer-dropzone]', { has: w.locator('[data-sibling-message]') }).locator('textarea');
+    await box.click();
+    await box.press('Enter');
+    await expect(userTurn(w, MESSAGE)).toBeVisible({ timeout: 20_000 });
+    await userTurn(w, MESSAGE).locator('[data-feed-expander]').click();
+    await expect(userTurn(w, MESSAGE)).toContainText('The user reviewed it and sent it on to you');
+  });
+
+  test('a message waiting on an exited card can be discarded from the card (#1634)', async () => {
+    const { w, alpha, beta } = await twoDirectSessions();
+    const from = await cardOf(alpha);
+    const betaBox = w.getByPlaceholder(`Message ${beta}…`);
+    await betaBox.click();
+    await betaBox.fill('!exit 0');
+    await betaBox.press('Enter');
+    const overlay = w.getByTestId('card-overlay');
+    await expect(overlay.getByText('Session ended')).toBeVisible({ timeout: 25_000 });
+    await atCiWindowSize(w);
+    await send(from.liveId, beta, 'one');
+    await send(from.liveId, beta, 'two');
+    const note = overlay.getByTestId('card-waiting-messages');
+    await expect(note).toContainText(`2 messages waiting from ${alpha}`, { timeout: 10_000 });
+    await expect(note.getByTestId('card-waiting-discard')).toBeInViewport();
+    await note.getByTestId('card-waiting-discard').click();
+    await expect(note).toHaveCount(0);
+    const to = await cardOf(beta);
+    await expect(w.locator(`[data-rail-waiting="${to.cardId}"]`)).toHaveCount(0, { timeout: 10_000 });
   });
 
   test('the refusals reach the sender with a reason — self, and a session that does not exist', async () => {

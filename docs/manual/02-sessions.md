@@ -680,6 +680,11 @@ If a session ends or crashes, the card stays put and shows **Session ended**
 with two buttons: **Restart** starts it again in the same folder, **Close**
 removes the card. Nothing vanishes on its own.
 
+If another session sent this one a message after it ended, the panel also says
+how many are waiting, with a **Discard** button. Restart brings them into the
+prompt box for your Enter — see
+[a message to a session that has ended](#a-message-to-a-session-that-has-ended).
+
 A session that closed cleanly says **ended** everywhere: on its card's header,
 its tab, its row in the Sessions list and its pill on the strip. One that
 crashed says **crashed**, in red. If Claude Code closes with an error code
@@ -1006,12 +1011,42 @@ Even when it's on, a message is held for you instead of sent when:
 A message sent automatically is marked that way, so the session receiving it
 knows nobody reviewed it.
 
+### A message to a session that has ended
+
+If the other session has **ended** — it finished, stopped, or crashed, and its
+card says **Session ended** — a message sent to it isn't turned away. It waits
+on that session's card instead. The card says so under its buttons:
+
+> **1 message waiting from api-refactor**
+> Not sent. Resume this session and it waits in its prompt box until you press Enter.
+
+Nothing happens to it by itself. switchboard doesn't restart the session
+because a message arrived, and doesn't send the message for you:
+
+- **Press Restart** (or **Resume**, on a card switchboard paused when you last
+  closed the window) when you're ready. The message is then waiting in the
+  session's prompt box, under the usual **From @** heading, exactly like any
+  other message from a session. **Press Enter** to send it, or click its **×**.
+- **Click Discard** on the card to throw the waiting messages away without
+  restarting anything.
+
+This is true even for a session you've set to **accept messages from other
+sessions automatically**: a message that arrived while it had ended still
+waits for your Enter after you restart it.
+
+Waiting messages are kept if you quit switchboard, and the same limit of 10
+applies. When you open switchboard again, sessions on screen start up again
+as they always do; the message is then in that session's prompt box, still
+waiting for your Enter. A session that stays paused shows the waiting line on
+its card. The **Sessions list** shows the waiting count on the row as usual.
+
 ### What the sending session is told
 
 The sending session always finds out what happened: whether the message is
-waiting for you, was sent, or couldn't be delivered (the other session has
-ended, was closed while the message was on its way, or there's no window open
-to show it). It's told not to wait for a reply
+waiting for you, was sent, or couldn't be delivered (it was closed while the
+message was on its way, or there's no window open to show it). If the other
+session has ended, the sender is told its message will wait until you resume
+that session, and that it has not been sent. It's told not to wait for a reply
 — nothing comes back automatically. If you want the answer, look at the other
 session, or ask the first one to read what the other has been doing.
 

@@ -181,6 +181,7 @@ import { strandedByGroup } from '../lib/popout-rescue';
 import { uiGet, uiSet } from '../lib/ui-state';
 import { loadDraft, pruneDrafts } from '../lib/composer-draft';
 import { pruneInboxes, useHeldCount } from '../lib/sibling-inbox';
+import { WaitingOnClosedCard } from './SiblingMessages';
 import { AUTO_ACCEPT_LIMIT, AUTO_ACCEPT_WINDOW_MS } from '../../../shared/sibling-message';
 import { pruneAttachmentDrafts } from '../lib/composer-attachment-draft';
 import { setDraggedCard } from '../lib/drag-context';
@@ -2915,6 +2916,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           {switchBackNotice}
         </div>
       )}
+      {/* messages another session sent after it ended (#1634): they wait here
+          until a Restart, then in the composer for the user's Enter */}
+      <WaitingOnClosedCard cardId={cardId} />
     </div>
   ) : null;
   const suspendedOverlay = suspended ? (
@@ -2933,6 +2937,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           {t('grid.close')}
         </button>
       </div>
+      {/* messages other sessions sent while it was closed (#1634) */}
+      <WaitingOnClosedCard cardId={cardId} />
     </div>
   ) : null;
   // ...and what the card's live region says about whichever of them is up

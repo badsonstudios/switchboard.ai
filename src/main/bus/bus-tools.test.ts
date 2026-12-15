@@ -411,7 +411,7 @@ describe('renderSessions', () => {
     // and an agent would reasonably try to send it work.
     const gone = { ...SESSIONS[1], status: 'done', exited: true };
     expect(renderSessions([gone], null)).toBe(
-      '1 session open in switchboard:\n- Beta [id sb-b] — exited — /p/beta — claude-code'
+      '1 session open in switchboard:\n- Beta [id sb-b] — exited (your message will wait until the user resumes it) — /p/beta — claude-code'
     );
     // …and a finished turn that is still ALIVE keeps saying done.
     expect(renderSessions([{ ...gone, exited: false }], null)).toContain('— done —');
@@ -1251,6 +1251,19 @@ describe('renderSend (#765)', () => {
 
   it('never says "delivered" on the held path — that is the word an agent waits on', () => {
     expect(renderSend({ session: beta, outcome: 'held', shown: true })).not.toMatch(/delivered/i);
+  });
+
+  it('HELD FOR AN EXITED SESSION (#1634): waits until the user resumes it, then for their Enter — exactly', () => {
+    const out = renderSend({ session: beta, outcome: 'held', shown: true, exited: true });
+    expect(out).toBe(
+      'Beta has exited: your message will wait until the user resumes it. It is held on ' +
+        "Beta [id sb-b]'s card and has NOT been sent. switchboard does not resume a session by itself, and " +
+        'after the user resumes it the message is only sent when the user reads it and presses Enter, ' +
+        'which may be much later or not at all. Do not wait for a reply.'
+    );
+    expect(out).not.toMatch(/delivered/i);
+    // the composer-on-screen sentence is not about an exited card
+    expect(renderSend({ session: beta, outcome: 'held', shown: false, exited: true })).not.toMatch(/on screen/);
   });
 
   it('says when the target is not on screen — and ONLY then', () => {
