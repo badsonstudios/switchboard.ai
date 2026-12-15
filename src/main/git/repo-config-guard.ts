@@ -372,7 +372,23 @@ export function overrideEnv(
  * the index says is a gitlink, so that is what we ask.
  */
 export function gitlinkPaths(lsFilesZ: string): string[] {
-  const paths: string[] = [];
+  return gitlinks(lsFilesZ).map((g) => g.path);
+}
+
+/**
+ * The commit the index records for the gitlink at exactly `p`, or `null` when
+ * the listing has no gitlink there (issue 1615).
+ *
+ * The same source `gitlinkPaths` reads, and for the same reason: it is how the
+ * submodule read decides that a path the renderer handed over really IS a
+ * submodule, rather than an ordinary folder an agent put a `.git` in.
+ */
+export function gitlinkSha(lsFilesZ: string, p: string): string | null {
+  return gitlinks(lsFilesZ).find((g) => g.path === p)?.sha ?? null;
+}
+
+function gitlinks(lsFilesZ: string): { path: string; sha: string }[] {
+  const found: { path: string; sha: string }[] = [];
   for (const record of lsFilesZ.split('\0')) {
     if (!record.startsWith('160000 ')) continue;
     const tab = record.indexOf('\t');
@@ -381,7 +397,8 @@ export function gitlinkPaths(lsFilesZ: string): string[] {
     // git's index cannot hold `..` or an absolute path; refusing them anyway
     // keeps this honest if it is ever fed something that is not git's output.
     if (p === '' || p.startsWith('/') || p.split('/').includes('..')) continue;
-    paths.push(p);
+    // `160000 <sha> <stage>\t<path>`
+    found.push({ path: p, sha: record.slice('160000 '.length).split(' ')[0] ?? '' });
   }
-  return paths;
+  return found;
 }

@@ -161,6 +161,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   saved, is sent only to its own editor and desktop apps, so Switchboard
   cannot show that one.
 
+- **The Changes tab shows what changed inside git submodules.** A submodule
+  with changes used to be one row with an empty diff. Now it is a row you can
+  open: it lists the files changed inside the submodule, each with a real diff,
+  and says when the submodule's commit has moved. A submodule that isn't checked
+  out says so in one quiet line. It is read-only (stage and commit inside a
+  submodule from a session in its folder), a submodule inside a submodule is
+  listed but not opened, and the same safety rules that stop a project's git
+  settings running programs apply inside the submodule. Projects without
+  submodules see no change. (issue 1615)
+
 ### Changed
 
 - **A message to a session that has ended now waits on its card.** Before,
@@ -172,6 +182,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   accept messages automatically. The sending session is told the message
   will wait until you resume that session. Waiting messages are kept when
   you quit, and the usual limit of 10 applies. (issue 1634)
+
+- **A session you mention shows as a chip in your message, with its brief
+  folded under it.** When you send "take `@TradingApp`'s fix and apply it
+  here", your message now reads that way in the conversation, with
+  TradingApp drawn as a small chip in its colour. Click the chip, or press
+  Enter on it, to go to TradingApp (a popped-out window comes to the front).
+  A session that has stopped running says **exited**; one whose card is
+  closed shows a plain chip that does nothing. The brief switchboard.ai
+  attached sits folded under the message as **Brief on TradingApp** (it was
+  "Context from TradingApp", above the message), and opens in one click.
+  What was sent is unchanged. As before, this is only for messages sent
+  while the app has been running; older ones show in full.
 
 ## 0.8.157 — 2026-12-14
 

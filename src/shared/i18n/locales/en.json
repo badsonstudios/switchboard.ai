@@ -1226,6 +1226,22 @@
       "conflicted": "conflicted",
       "untracked": "untracked",
       "typechange": "type changed"
+    },
+    "submodule": {
+      "tag": "submodule",
+      "tagTitle": "A git submodule: a separate repository inside this project",
+      "expand": "{name}, submodule, {status} — show the changes inside it",
+      "collapse": "{name}, submodule, {status} — hide the changes inside it",
+      "loading": "Reading the submodule…",
+      "pointer": "Pointer moved: {from} → {to}",
+      "pointerNew": "Pointer set to {to}",
+      "pointerTitle": "The commit this project records for the submodule is no longer the one checked out in it",
+      "clean": "No uncommitted changes inside",
+      "uninitialised": "Not checked out here, so its files cannot be shown",
+      "unreadable": "Could not read this submodule: {reason}",
+      "unreadableFallback": "switchboard did not get an answer",
+      "nested": "{name} — a submodule inside this one, not opened here",
+      "readOnly": "Read-only here: to stage or commit inside a submodule, open a session in its folder"
     }
   },
   "allChanges": {
@@ -1769,8 +1785,15 @@
       }
     },
     "injectedContext": {
-      "label": "Context from {name}",
+      "label": "Brief on {name}",
       "hint": "sent with your prompt"
+    },
+    "sessionLink": {
+      "go": "Go to {name}.",
+      "goExited": "Go to {name}. Its session has exited.",
+      "gone": "No open session is {name}, or more than one has that name.",
+      "sentAs": "Sent as {sent}.",
+      "exited": "exited"
     },
     "thinking": "thinking…",
     "thoughtFor": "Thought for {s}s",

@@ -1821,3 +1821,215 @@ describe('the file list is resizable, and a name gets its room (#1142)', () => {
     }
   });
 });
+
+describe('a submodule row expands to show what changed inside it (issue 1615)', () => {
+  let asked: Array<{ folder: string; sub: string }>;
+  let answer: unknown;
+
+  function bridge(): void {
+    (window as unknown as { switchboard: unknown }).switchboard = {
+      workspace: { getUi: async () => ({}), setUi: () => undefined },
+      git: {
+        stage: async () => ({ ok: true, applied: 1 }),
+        unstage: async () => ({ ok: true, applied: 1 }),
+        discard: async () => ({ ok: true, applied: 1 }),
+        hunks: async () => ({ hunks: [] }),
+        applyPatch: async () => ({ ok: true, applied: 1 }),
+        submodule: (folder: string, sub: string): Promise<unknown> => {
+          asked.push({ folder, sub });
+          return Promise.resolve(answer);
+        },
+      },
+    };
+  }
+
+  async function mountSub(status: GitStatusDto, sel: string | null = null): Promise<void> {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <ScmSidebar
+          folder={FOLDER}
+          status={status}
+          selected={sel}
+          onSelect={(p) => selected.push(p)}
+          onRefresh={() => undefined}
+          cardId="card-1"
+        />
+      );
+    });
+  }
+
+  const SHA_A = 'a'.repeat(40);
+  const SHA_B = 'b'.repeat(40);
+  const withSub: GitStatusDto = {
+    isRepo: true,
+    files: [
+      file({ path: 'top.ts', xy: '.M' }),
+      file({ path: 'libs/core', xy: '.M', submodule: { commitChanged: true, modified: true, untracked: false } }),
+    ],
+  };
+  const subRow = (): HTMLElement | null => one('.scm-submodule[data-path="libs/core"] .scm-row-open');
+
+  beforeEach(async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    document.body.innerHTML = '';
+    selected.length = 0;
+    asked = [];
+    answer = {
+      state: 'files',
+      files: [
+        { path: 'src/a.ts', xy: '.M', staged: false, unstaged: true, untracked: false },
+        { path: 'b.txt', xy: '??', staged: false, unstaged: true, untracked: true },
+      ],
+      stats: { 'src/a.ts': { unstaged: { insertions: 3, deletions: 1 } } },
+      pointer: { from: SHA_A, to: SHA_B },
+    };
+    bridge();
+    await initI18nForTests();
+  });
+
+  afterEach(async () => {
+    if (root) {
+      const r = root;
+      root = null;
+      await act(async () => r.unmount());
+    }
+  });
+
+  it('is a closed disclosure with a tag, and asks main NOTHING until it is opened', async () => {
+    await mountSub(withSub);
+    expect(subRow()?.getAttribute('aria-expanded')).toBe('false');
+    expect(one('.scm-submodule .scm-submodule-tag')?.textContent).toBe('submodule');
+    expect(one('[data-testid="scm-submodule-detail"]')).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it('opens to the pointer and the files inside, read once, with their own numbers', async () => {
+    await mountSub(withSub);
+    await click(subRow());
+    expect(subRow()?.getAttribute('aria-expanded')).toBe('true');
+    expect(asked).toEqual([{ folder: FOLDER, sub: 'libs/core' }]);
+    const detail = one('[data-testid="scm-submodule-detail"]');
+    expect(detail?.dataset.state).toBe('files');
+    expect(detail?.textContent).toContain('Pointer moved: aaaaaaa → bbbbbbb');
+    // rows carry the SUPERPROJECT path — what a diff asks main for
+    const paths = all('[data-testid="scm-submodule-detail"] .scm-row').map((r) => r.dataset.path);
+    expect(paths).toEqual(['libs/core/src/a.ts', 'libs/core/b.txt']);
+    expect(detail?.textContent).toContain('+3');
+    // opening the row selected nothing: it is a disclosure, not a file
+    expect(selected).toEqual([]);
+    await click(one('[data-testid="scm-submodule-detail"] .scm-row[data-path="libs/core/src/a.ts"] .scm-row-open'));
+    expect(selected).toEqual(['libs/core/src/a.ts']);
+  });
+
+  it('⚠️ is READ-ONLY inside: no stage, discard, hunks or history on a submodule file', async () => {
+    await mountSub(withSub);
+    await click(subRow());
+    for (const id of ['scm-row-stage', 'scm-row-unstage', 'scm-row-discard', 'scm-row-hunks', 'scm-row-history']) {
+      expect(one(`[data-testid="scm-submodule-detail"] [data-testid="${id}"]`)).toBeNull();
+    }
+    // the submodule's own row stages its POINTER (a superproject change) and
+    // offers no discard or hunks, which would never touch the files inside
+    const own = one('.scm-submodule[data-path="libs/core"] > .scm-row');
+    expect(own?.querySelector('[data-testid="scm-row-stage"]')).not.toBeNull();
+    expect(own?.querySelector('[data-testid="scm-row-discard"]')).toBeNull();
+    expect(own?.querySelector('[data-testid="scm-row-hunks"]')).toBeNull();
+    // an ordinary file keeps every verb it had
+    expect(one('.scm-row[data-path="top.ts"] [data-testid="scm-row-discard"]')).not.toBeNull();
+  });
+
+  it('says quietly when it is not checked out, could not be read, or has a nested submodule', async () => {
+    answer = { state: 'uninitialised' };
+    await mountSub(withSub);
+    await click(subRow());
+    expect(text()).toContain('Not checked out here, so its files cannot be shown');
+
+    await click(subRow());
+    answer = { state: 'unreadable', reason: 'git did not finish reading this submodule in time' };
+    await click(subRow());
+    expect(text()).toContain('Could not read this submodule: git did not finish reading this submodule in time');
+
+    await click(subRow());
+    answer = {
+      state: 'files',
+      files: [{ path: 'deep', xy: '.M', staged: false, unstaged: true, untracked: false, submodule: { commitChanged: false, modified: true, untracked: false } }],
+    };
+    await click(subRow());
+    expect(one('.scm-submodule-nested')?.textContent).toContain('deep — a submodule inside this one, not opened here');
+    expect(one('[data-testid="scm-submodule-detail"] .scm-row')).toBeNull();
+  });
+
+  it('⚠️ an answer of the wrong shape is "could not read", never "nothing changed"', async () => {
+    answer = { what: 'is this' };
+    await mountSub(withSub);
+    await click(subRow());
+    expect(one('[data-testid="scm-submodule-detail"]')?.dataset.state).toBe('unreadable');
+    expect(text()).not.toContain('No uncommitted changes inside');
+  });
+
+  it('opens by itself once when the remembered selection is a file inside it', async () => {
+    await mountSub(withSub, 'libs/core/src/a.ts');
+    expect(subRow()?.getAttribute('aria-expanded')).toBe('true');
+    expect(one('.scm-row[data-path="libs/core/src/a.ts"]')?.dataset.selected).toBe('true');
+  });
+
+  it('a repository without submodules never asks', async () => {
+    await mountSub({ isRepo: true, files: [file({ path: 'top.ts', xy: '.M' })] });
+    expect(one('.scm-submodule')).toBeNull();
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('submodule rows, the edges (issue 1615, found in review)', () => {
+  let asked: number;
+  beforeEach(async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    document.body.innerHTML = '';
+    selected.length = 0;
+    asked = 0;
+    (window as unknown as { switchboard: unknown }).switchboard = {
+      workspace: { getUi: async () => ({}), setUi: () => undefined },
+      git: {
+        submodule: (): Promise<unknown> => {
+          asked += 1;
+          return Promise.resolve({
+            state: 'files',
+            files: [{ path: 'a.ts', xy: 'MM', staged: true, unstaged: true, untracked: false }],
+            stats: { 'a.ts': { staged: { insertions: 1, deletions: 0 }, unstaged: { insertions: 2, deletions: 0 } } },
+          });
+        },
+      },
+    };
+    await initI18nForTests();
+  });
+  afterEach(async () => {
+    if (root) {
+      const r = root;
+      root = null;
+      await act(async () => r.unmount());
+    }
+  });
+
+  it('a submodule OUTSIDE the session folder is a plain row, not one that opens to a refusal', async () => {
+    await mount({
+      isRepo: true,
+      files: [file({ path: '../libs/core', xy: '.M', submodule: { commitChanged: false, modified: true, untracked: false } })],
+    });
+    expect(one('.scm-submodule')).toBeNull();
+    expect(one('.scm-row[data-path="../libs/core"]')).not.toBeNull();
+    expect(asked).toBe(0);
+  });
+
+  it('a file both staged and edited inside is ONE row, with no one-sided number', async () => {
+    await mount({
+      isRepo: true,
+      files: [file({ path: 'sub', xy: '.M', submodule: { commitChanged: false, modified: true, untracked: false } })],
+    });
+    await click(one('.scm-submodule[data-path="sub"] .scm-row-open'));
+    const rows = all('[data-testid="scm-submodule-detail"] .scm-row');
+    expect(rows.map((r) => r.dataset.path)).toEqual(['sub/a.ts']);
+    expect(rows[0].querySelector('.scm-row-stat')?.textContent).toBe('');
+  });
+});

@@ -20,6 +20,7 @@ import {
 } from '../lib/diff-layout';
 import { forgetDiffPlace, placeIsStillThere, readDiffPlace } from '../lib/diff-places';
 import { type GitStatusDto } from '../lib/git-status';
+import { insideChangedSubmodule } from '../lib/git-submodule';
 import { MonacoDiff, type DiffLayoutState } from './MonacoDiff';
 import { ScmSidebar } from './ScmSidebar';
 import { putGitStatus } from '../lib/git-status-store';
@@ -195,6 +196,10 @@ export function DiffPane(props: {
         if (!cur) return cur;
         const paths = next.files.map((f) => f.path);
         if (placeIsStillThere({ selected: cur, line: 1 }, paths)) return cur;
+        // A file inside a changed submodule (issue 1615) is never in the
+        // superproject's list — only the submodule's own row is — so it stays
+        // while that submodule still has changes.
+        if (insideChangedSubmodule(cur, next)) return cur;
         // ⚠️ `pendingLine.current = null` stood here and MOVED WITH THE EDITOR
         // (E24 Git v2 item 5). `forgetDiffPlace` is what the body reads its
         // remembered line from, so clearing the record is what clears the

@@ -1019,13 +1019,27 @@ name, then the keys below.
 
   If your message names several sessions, the switch asks all of them, side by
   side.
-  - **It arrives folded up.** In the conversation, what came from TradingApp
-    shows as a single **Context from TradingApp** row — click it to read the
-    whole thing, click again to fold it away. Your own question sits underneath,
-    in full, where you can actually see it. Only context switchboard.ai added is
-    folded: if you paste or type something that merely looks like it, it stays on
-    screen exactly as you sent it. Folding lasts for as long as the app is
-    running — quit and reopen, and older messages like this show in full again.
+  - **It arrives folded up, and the name is a link.** In the conversation, your
+    message reads the way you typed it, with **TradingApp shown as a small chip**
+    in its colour. Click the chip (or reach it with the arrow keys and press
+    **Enter**) to go to TradingApp — if it is in a popped-out window, that
+    window comes to the front. If TradingApp has stopped running but its card is
+    still open, the chip is greyed and says **exited**, and still takes you
+    there. If its card has been closed, the chip is plain and does nothing.
+    Hover the chip to see what was actually sent in its place
+    (`"TradingApp" (session)`).
+
+    Under your message, the brief sits folded in a single **Brief on
+    TradingApp** row — click it (or press Enter on it) to read the whole thing,
+    click again to fold it away. **Ctrl+F** still finds words inside a folded
+    brief and opens it for you. Nothing about what was sent changes; this is
+    only how it is shown.
+
+    Only a brief switchboard.ai added gets the chip and the fold: if you paste
+    or type something that merely looks like one, it stays on screen exactly as
+    you sent it. This lasts for as long as the app is running — quit and reopen,
+    resume the session, or look at it in History, and older messages like this
+    show in full again, exactly as they were sent.
   - **Anything that looks like a file name in the other session's text is
     defused.** Claude reads `@`-words in a message as files to open, and it would
     look for them in *your* folder — so a stray `@types/node` in somebody else's

@@ -99,6 +99,7 @@ import {
   configListForScope,
   filterGuardOverrides,
   gitlinkPaths,
+  gitlinkSha,
   type GuardOpts,
   guardArgs,
   overrideEnv,
@@ -127,6 +128,16 @@ export interface GitFileStatus {
    * to each of those questions on its own.
    */
   conflicted?: boolean;
+  /**
+   * This row is a git SUBMODULE — a gitlink, not a file (issue 1615) — and what
+   * porcelain v2 says about it: its checked-out commit moved, it has tracked
+   * changes, it has untracked files. Absent on every ordinary file.
+   *
+   * Read from the status line git already printed, so a repository without
+   * submodules pays nothing for it. What is INSIDE the submodule is a separate,
+   * on-demand read: `GitService.submoduleChanges`.
+   */
+  submodule?: { commitChanged: boolean; modified: boolean; untracked: boolean };
 }
 
 export interface GitStatus {
@@ -1311,7 +1322,27 @@ export class GitService {
      */
     withStats = false
   ): Promise<GitStatus> {
-    const probe = await this.run(folder, ['rev-parse', '--is-inside-work-tree']);
+    return this.readStatus(folder, guardBudgetMs, withStats);
+  }
+
+  /**
+   * `status()`'s body, with the bound a SUBMODULE read needs and the
+   * superproject's deliberately does not have (issue 1615).
+   *
+   * `bound`, when given, is what is left of ONE deadline, and it bounds every
+   * invocation here — the probe, the status read and the `--numstat` reads.
+   * `status()` passes none: its read stays unbounded, for the reason its own
+   * note gives. A submodule's read is the opposite case: it is a decoration the
+   * user asked for by expanding a row, so a slow one must become a quiet "could
+   * not be read" rather than a spinner that never ends.
+   */
+  private async readStatus(
+    folder: string,
+    guardBudgetMs: number,
+    withStats: boolean,
+    bound?: () => number
+  ): Promise<GitStatus> {
+    const probe = await this.run(folder, ['rev-parse', '--is-inside-work-tree'], bound?.() ?? 0);
     if (!probe.ok) {
       // git never started: no stderr to read, and the error cannot say whether
       // it was git or the folder that was missing.
@@ -1360,7 +1391,7 @@ export class GitService {
         '--branch',
         '--untracked-files=all',
       ],
-      0,
+      bound?.() ?? 0,
       guard.env
     );
     if (!r.ok) {
@@ -1372,7 +1403,9 @@ export class GitService {
           ? `git status produced more than the ${MAX_GIT_OUTPUT / 1024 / 1024} MB switchboard reads in one go`
           : r.failure === 'no-exec'
             ? await spawnReason(folder)
-            : (gitSaid(r.err) ?? 'git status did not succeed, and said nothing about why');
+            : r.failure === 'timeout'
+              ? 'git status did not finish in time (the repository may be very large, or its disk slow to respond)'
+              : (gitSaid(r.err) ?? 'git status did not succeed, and said nothing about why');
       return { isRepo: true, unreadable: why, files: [] };
     }
 
@@ -1398,7 +1431,7 @@ export class GitService {
       // note exists for, `deadline - Date.now()` is negative by the time we get
       // here and `Math.max(1, …)` turned "no budget left" into a 1 ms timeout: a
       // guaranteed failure dressed up as an attempt.
-      const statsDeadline = Date.now() + STATS_BUDGET_MS;
+      const statsDeadline = Date.now() + (bound ? bound() : STATS_BUDGET_MS);
       const left = (): number => Math.max(1, statsDeadline - Date.now());
       const [unstaged, staged] = await Promise.all([
         this.run(folder, numstatArgs('unstaged'), left(), guard.env),
@@ -1864,11 +1897,185 @@ export class GitService {
    * `fs:read` is: a slow disk must not hang the bridge.
    */
   async fileVersions(folder: string, file: string): Promise<FileVersions> {
+    // A file INSIDE a submodule (issue 1615) has its committed version in the
+    // submodule's own repository: asked of the superproject, `HEAD:sub/a.txt`
+    // does not exist and every line would read as new.
+    const routed = await this.submoduleOf(folder, file);
     const [head, disk] = await Promise.all([
-      this.blobSide(folder, 'HEAD', file),
-      workingTreeSide(path.join(folder, file)),
+      routed ? this.blobSide(routed.dir, 'HEAD', routed.rest) : this.blobSide(folder, 'HEAD', file),
+      workingTreeSide(routed ? path.join(routed.dir, routed.rest) : path.join(folder, file)),
     ]);
     return versionsOf(head, disk);
+  }
+
+  /**
+   * The submodule a changed file lives in, or `null` for an ordinary file
+   * (issue 1615). ONE level: a file inside a submodule of a submodule is not
+   * routed further, because nested submodules are shown and not opened.
+   *
+   * ⚠️ **THE FIRST `.git` ON THE WAY DOWN IS THE BOUNDARY, AND THE INDEX DECIDES
+   * WHAT IT IS.** A folder with a `.git` in it is only a submodule if the
+   * superproject's index records a gitlink there — anything else is an ordinary
+   * folder an agent can create, and reading "its" HEAD would be reading whatever
+   * repository that `.git` points at. Such a file keeps the answer it always had.
+   */
+  private async submoduleOf(folder: string, file: string): Promise<{ dir: string; rest: string } | null> {
+    const parts = file.split('/');
+    const root = path.resolve(folder);
+    const deadline = Date.now() + DIFF_BUDGET_MS;
+    const left = (): number => Math.max(1, deadline - Date.now());
+    for (let i = 1; i < parts.length && i <= MAX_SUBMODULE_ROUTE_DEPTH; i++) {
+      const prefix = parts.slice(0, i).join('/');
+      if (!plainRelative(prefix)) return null;
+      if (!(await exists(path.join(root, prefix, '.git')))) continue;
+      // the SAME checks the expanded row makes, so a click cannot be steered
+      // anywhere the row itself would have refused to read
+      const sub = await this.resolveSubmodule(folder, prefix, left);
+      const rest = parts.slice(i).join('/');
+      return sub.kind === 'ok' && plainRelative(rest) ? { dir: sub.real, rest } : null;
+    }
+    return null;
+  }
+
+  /**
+   * Decide whether `subPath` is a checked-out submodule of `folder` whose
+   * repository is its OWN (issue 1615) — the checks every submodule read makes
+   * before git runs inside it, in one place so the expanded row and a click on
+   * a file inside it cannot disagree.
+   *
+   *  1. A plain relative path inside the folder, that the superproject's INDEX
+   *     records as a gitlink (`gitlinkSha`, the #776 guard's own source).
+   *  2. No `.git` there: not checked out (`uninitialised`).
+   *  3. Its real path, links resolved, inside the folder's real path.
+   *  4. git agrees its top level IS that folder — a `.git` git does not accept
+   *     sends git walking up to the superproject, and a `core.worktree` sends it
+   *     anywhere — AND its git directory lives where a submodule's does: under
+   *     the superproject's `modules/` (either of a linked worktree's two roots),
+   *     or inside the submodule folder for an old-style embedded one. A `.git`
+   *     FILE reading `gitdir: <some other repository>` passes the top-level
+   *     check (git takes the folder holding the file as the work tree) and is
+   *     what the second half is for (found in review).
+   */
+  private async resolveSubmodule(
+    folder: string,
+    subPath: string,
+    left: () => number
+  ): Promise<
+    | { kind: 'ok'; real: string; indexSha: string }
+    | { kind: 'uninitialised'; indexSha: string }
+    | { kind: 'refused'; reason: string }
+  > {
+    const root = path.resolve(folder);
+    const dir = path.resolve(root, subPath);
+    if (!plainRelative(subPath) || !isInside(dir, root)) return { kind: 'refused', reason: NOT_A_SUBMODULE };
+    const listed = await this.run(folder, ['ls-files', '--stage', '-z', '--', subPath], left());
+    const indexSha = listed.ok ? gitlinkSha(listed.out, subPath) : null;
+    if (indexSha === null) return { kind: 'refused', reason: NOT_A_SUBMODULE };
+    if (!(await exists(path.join(dir, '.git')))) return { kind: 'uninitialised', indexSha };
+    const real = await realInside(dir, root);
+    if (!real) return { kind: 'refused', reason: NOT_A_SUBMODULE };
+
+    const [own, sup] = await Promise.all([
+      this.run(real, ['rev-parse', '--show-toplevel', '--absolute-git-dir'], left()),
+      this.run(folder, ['rev-parse', '--absolute-git-dir', '--git-common-dir'], left()),
+    ]);
+    if (!own.ok) return { kind: 'refused', reason: gitSaid(own.err) ?? SUBMODULE_NOT_ITS_OWN };
+    if (!sup.ok) return { kind: 'refused', reason: SUBMODULE_NOT_ITS_OWN };
+    const [top = '', gitDir = ''] = own.out.split(/\r?\n/);
+    const [supGitDir = '', supCommon = ''] = sup.out.split(/\r?\n/);
+    const realOf = (p: string): Promise<string | null> =>
+      p === '' ? Promise.resolve(null) : fs.promises.realpath(p).catch(() => null);
+    // `--git-common-dir` may answer relative to the folder git ran in
+    const [topReal, gitReal, supGitReal, supCommonReal] = await Promise.all([
+      realOf(top),
+      realOf(gitDir),
+      realOf(supGitDir),
+      realOf(supCommon === '' ? '' : path.resolve(folder, supCommon)),
+    ]);
+    if (!topReal || !gitReal || !supGitReal || !supCommonReal || !samePath(topReal, real)) {
+      return { kind: 'refused', reason: SUBMODULE_NOT_ITS_OWN };
+    }
+    const homes = [path.join(supGitReal, 'modules'), path.join(supCommonReal, 'modules'), real];
+    if (!homes.some((home) => isInside(gitReal, home))) return { kind: 'refused', reason: SUBMODULE_NOT_ITS_OWN };
+    return { kind: 'ok', real, indexSha };
+  }
+
+  /**
+   * What is inside ONE submodule (issue 1615): the Changes tab's expanded row.
+   *
+   * Asked for when the user expands the row — never on the status path — so a
+   * repository without submodules, and a Changes tab nobody expands, pays
+   * nothing. Bounded by ONE deadline across every invocation, and fail-open: a
+   * slow, broken or hostile submodule answers `unreadable` with a reason and the
+   * superproject's list, which was read separately, is untouched.
+   *
+   * ⚠️ **A SUBMODULE IS UNTRUSTED CONTENT, AND EVERY STEP BELOW IS #776's GUARD
+   * OR A CHECK THAT KEEPS IT POINTED AT THE RIGHT FOLDER.** An agent that can
+   * edit files can write the submodule's `.git` file, its config, its hooks and
+   * the superproject's `.gitmodules`.
+   *
+   *  1-3. `subPath` comes from the renderer, so it is a claim, and
+   *     `resolveSubmodule` decides it: a gitlink in the superproject's INDEX,
+   *     real path inside the folder, not checked out answered as
+   *     `uninitialised`, and a repository of its OWN — git's top level is that
+   *     folder and its git directory is where a submodule's lives — so a broken
+   *     `.git`, a `core.worktree` or a `gitdir:` aimed elsewhere cannot have git
+   *     answer about some OTHER tree.
+   *  4. The read is `readStatus` itself, rooted at the submodule: `guardEnv`
+   *     enumerates THE SUBMODULE's own config and its nested submodules' and
+   *     neutralises every repo-authored filter driver; `guardArgs` rides on every
+   *     invocation (fsmonitor off, an empty absolute hooks path, literal
+   *     pathspecs); `--numstat` runs `--no-ext-diff --no-textconv`. Nothing here
+   *     runs `git submodule` or `--recurse-submodules`, so nothing `.gitmodules`
+   *     names (an `update = !command`, a URL) is ever reached.
+   *  5. Every path git answers with must stay inside the submodule's folder.
+   *
+   * Nested submodules come back as rows carrying their own `submodule` field and
+   * are NOT read further — shown, not opened.
+   */
+  async submoduleChanges(
+    folder: string,
+    subPath: unknown,
+    budgetMs = SUBMODULE_BUDGET_MS
+  ): Promise<GitSubmoduleChanges> {
+    const deadline = Date.now() + budgetMs;
+    const left = (): number => Math.max(1, deadline - Date.now());
+    // ONE sentence for a spent budget, whichever step it ran out in: a killed
+    // git otherwise surfaces as whatever that step says about a failure ("not a
+    // submodule", "could not tell whether this is a repository"), which would
+    // be a confident wrong answer about a submodule that is merely slow.
+    const refuse = (reason: string): GitSubmoduleChanges => ({
+      state: 'unreadable',
+      reason: Date.now() >= deadline ? SUBMODULE_TIMED_OUT : reason,
+    });
+    if (!plainRelative(subPath)) return { state: 'unreadable', reason: NOT_A_SUBMODULE };
+    const sub = await this.resolveSubmodule(folder, subPath, left);
+    if (sub.kind === 'refused') return refuse(sub.reason);
+    // `./` makes the path relative to the folder git runs in, as `subPath` is,
+    // rather than to the repository's top level. Unborn HEAD, or a submodule
+    // added since the last commit: no `from`.
+    const recorded = commitOf(await this.run(folder, ['rev-parse', '--verify', '-q', `HEAD:./${subPath}`], left()));
+    if (Date.now() >= deadline) return refuse('');
+    if (sub.kind === 'uninitialised') {
+      return { state: 'uninitialised', ...pointerOf(recorded, commitOf(sub.indexSha)) };
+    }
+    const real = sub.real;
+    // BEFORE the status read: that one may spend the rest of the budget on its
+    // `--numstat`s, and a pointer note silently missing because a later read
+    // got 1 ms would say "the commit has not moved" when it has (found in review)
+    const checked = await this.run(real, ['rev-parse', '--verify', '-q', 'HEAD'], left());
+    if (Date.now() >= deadline) return refuse('');
+    const checkedOut = commitOf(checked);
+
+    const s = await this.readStatus(real, left(), true, left);
+    if (s.unreadable !== undefined || !s.isRepo) return refuse(s.unreadable ?? SUBMODULE_NOT_ITS_OWN);
+    const files = s.files.filter((f) => isInside(path.resolve(real, f.path), real));
+    const stats: Record<string, FileStats> = {};
+    for (const f of files) {
+      const st = s.stats?.[f.path];
+      if (st) stats[f.path] = st;
+    }
+    return { state: 'files', files, stats, ...pointerOf(recorded, checkedOut) };
   }
 
   /**
@@ -2375,6 +2582,113 @@ function logTimedOut(budgetMs: number): string {
  */
 const MAX_SUBMODULES = 512;
 const MAX_SUBMODULE_DEPTH = 10;
+
+// ── Submodules in the Changes tab (issue 1615) ──────────────────────────────
+
+/**
+ * How long ONE submodule's read gets, every invocation together — the index
+ * check, the guard's config enumeration, the status and its two `--numstat`
+ * reads. A healthy submodule measures in the low hundreds of milliseconds on
+ * this machine; five seconds is the "something is badly wrong" bound, after
+ * which the row says it could not be read and the rest of the tab carries on.
+ */
+export const SUBMODULE_BUDGET_MS = 5_000;
+
+/**
+ * How many folders down `submoduleOf` looks for the submodule a file is in.
+ * Deeper than any real layout; it exists so a path of thousands of segments
+ * costs a bounded number of `lstat`s.
+ */
+const MAX_SUBMODULE_ROUTE_DEPTH = 32;
+
+/**
+ * One submodule's changes (issue 1615), as `submoduleChanges` answers them.
+ *
+ * Shaped like `GitStatus` — a failure goes in a FIELD — because it answers a
+ * pane. `files` paths are relative to the SUBMODULE's folder; the renderer puts
+ * the submodule's own path in front to make the superproject path a diff asks
+ * for. A row whose own `submodule` field is set is a NESTED submodule: shown,
+ * and not read further.
+ */
+export type GitSubmoduleChanges =
+  | ({ state: 'files'; files: GitFileStatus[]; stats: Record<string, FileStats> } & SubmodulePointer)
+  | ({ state: 'uninitialised' } & SubmodulePointer)
+  | { state: 'unreadable'; reason: string };
+
+/**
+ * Where the superproject's last commit left the submodule (`from`, `null` when
+ * that commit has no record of it) and where it is now (`to`) — present only
+ * when the two differ.
+ */
+interface SubmodulePointer {
+  pointer?: { from: string | null; to: string };
+}
+
+const NOT_A_SUBMODULE = 'that path is not a submodule of this repository';
+const SUBMODULE_TIMED_OUT =
+  'git did not finish reading this submodule in time (it may be very large, or its disk slow to respond)';
+const SUBMODULE_NOT_ITS_OWN = "this submodule's .git does not point at a repository of its own";
+
+/**
+ * A path the renderer handed over, before anything is resolved from it: plain,
+ * relative and forward-slashed, as git prints one — no empty, `.` or `..`
+ * segment, no drive, no backslash, no control character. Anything else is not
+ * a shape git's own output produces, so it is refused rather than interpreted.
+ */
+function plainRelative(p: unknown): p is string {
+  if (typeof p !== 'string' || p === '' || p.length > 4096) return false;
+  if (p.search(CONTROL_CHARS) !== -1) return false;
+  if (p.startsWith('/') || p.includes('\\') || /^[A-Za-z]:/.test(p)) return false;
+  return !p.split('/').some((s) => s === '' || s === '.' || s === '..');
+}
+
+/** `child` is strictly below `parent` (both already resolved). */
+function isInside(child: string, parent: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel !== '' && !path.isAbsolute(rel) && rel.split(path.sep)[0] !== '..';
+}
+
+/** Two real paths name the same folder: case-blind on Windows, as its disks are. */
+function samePath(a: string, b: string): boolean {
+  const norm = (p: string): string => {
+    const r = path.resolve(p);
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  return norm(a) === norm(b);
+}
+
+/**
+ * `dir`'s real path when it is still inside `root`'s real path, links resolved,
+ * or `null`. The lexical check alone would pass a submodule folder that is a
+ * link to somewhere else on the disk.
+ */
+async function realInside(dir: string, root: string): Promise<string | null> {
+  try {
+    const [realDir, realRoot] = await Promise.all([fs.promises.realpath(dir), fs.promises.realpath(root)]);
+    return isInside(realDir, realRoot) ? realDir : null;
+  } catch {
+    return null;
+  }
+}
+
+async function exists(p: string): Promise<boolean> {
+  try {
+    await fs.promises.lstat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A full commit id from a `rev-parse` run or a bare string, or `null`. */
+function commitOf(r: GitRun | string): string | null {
+  const text = typeof r === 'string' ? r : r.ok ? r.out.trim() : '';
+  return /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(text) ? text : null;
+}
+
+function pointerOf(from: string | null, to: string | null): SubmodulePointer {
+  return to !== null && to !== from ? { pointer: { from, to } } : {};
+}
 
 /**
  * The environment #776's guard built, or why it refused to build one.

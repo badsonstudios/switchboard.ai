@@ -111,6 +111,23 @@ function restAfter(line: string, count: number): string {
   return line.slice(at);
 }
 
+/**
+ * porcelain v2's `<sub>` field (issue 1615): `N...` for an ordinary entry,
+ * `S<c><m><u>` for a submodule — `C` its checked-out commit moved, `M` it has
+ * tracked changes, `U` it has untracked files, `.` for each that is not so.
+ *
+ * Measured on git 2.51: a submodule with an edited file and a new one reads
+ * `S.MU`; after committing inside it, `SC.U`; a submodule that is not checked
+ * out but whose pointer was staged reads `S...` (git cannot look inside it).
+ * Anything that is not exactly that shape is not a submodule to us.
+ */
+function submoduleField(
+  field: string
+): { commitChanged: boolean; modified: boolean; untracked: boolean } | null {
+  if (!/^S[C.][M.][U.]$/.test(field)) return null;
+  return { commitChanged: field[1] === 'C', modified: field[2] === 'M', untracked: field[3] === 'U' };
+}
+
 export function parseStatusV2(out: string): ParsedStatus {
   const status: ParsedStatus = { files: [] };
   for (const line of out.split('\n')) {
@@ -130,12 +147,14 @@ export function parseStatusV2(out: string): ParsedStatus {
       const rest = restAfter(line, rename ? 9 : 8);
       const p = unquoteGitPath(rename ? rest.split('\t')[0] : rest);
       if (!p) continue;
+      const submodule = submoduleField(line.slice(5, 9));
       status.files.push({
         path: p,
         xy,
         staged: xy[0] !== '.',
         unstaged: xy[1] !== '.',
         untracked: false,
+        ...(submodule ? { submodule } : {}),
       });
     } else if (line.startsWith('u ')) {
       // ⚠️ **AN UNMERGED ENTRY, AND IT WAS ONCE DROPPED ON THE FLOOR (E24 Git v2
