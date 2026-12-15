@@ -163,6 +163,49 @@ answering "what did the agent just change?", and a flat list answers that at a
 glance where a tree asks you to expand things first. The tree earns its keep on a
 big change set, which is exactly when you'll want to reach for it.
 
+### Submodules: the changes inside them
+
+Some projects include other git repositories inside them, called **submodules**.
+git itself only reports a submodule as a single entry, not the files inside it,
+so a session that edits files in a submodule used to leave you one row with an
+empty diff.
+
+Now a submodule with changes is a row with a **▸** and a small **submodule**
+tag. Click it to open it:
+
+- **The files changed inside it** are listed underneath, with their letters and
+  `+/−` numbers like any other row. Click one to see its diff. The "before" side
+  comes from the submodule's own last commit, so the diff is right.
+- **"Pointer moved: abc1234 → def5678"** appears when somebody committed inside
+  the submodule. Your project records which commit of the submodule it uses, and
+  this line says that commit is no longer the one checked out.
+- **"Not checked out here, so its files cannot be shown"** appears for a
+  submodule whose files were never fetched into this folder. There is nothing
+  inside it to list.
+- **"Could not read this submodule: …"** appears if reading it failed or took
+  longer than five seconds. The rest of the list is not affected.
+
+A few things worth knowing:
+
+- **It is read-only.** You can read every change inside a submodule here, but
+  you can't stage, discard or commit inside it from this tab. Those buttons
+  would act on your main project rather than on the submodule. To work inside
+  a submodule, open a session in its folder. On the submodule's own row, ＋ and
+  − still stage and unstage the **pointer** (which commit your project uses).
+  Discard and ⊞ are not offered there, because they would not touch the files
+  inside.
+- **A submodule inside a submodule** is listed as one quiet line and not opened.
+  Open a session in the outer submodule's folder to see inside it.
+- **Nothing is read until you open the row**, and nothing changes at all in a
+  project without submodules.
+- **The all-changes panel (⧉, below) does not include files inside
+  submodules.** The submodule appears there as a single entry, the same as
+  before. Read the files inside a submodule here in the Changes tab.
+- **The same safety rules apply inside a submodule.** Nothing in the
+  submodule's own settings can make switchboard run a program while it reads
+  the submodule. See "When the tab says it couldn't read your project's git",
+  below.
+
 ## Staging, unstaging and discarding
 
 Hover a row and you get up to five buttons. Three of them just show you things

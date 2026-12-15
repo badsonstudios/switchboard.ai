@@ -112,3 +112,25 @@ describe('parseStatusV2', () => {
     expect(parseStatusV2('').files).toEqual([]);
   });
 });
+
+describe('the submodule field (issue 1615)', () => {
+  // Shapes measured on git 2.51 in a superproject with one submodule.
+  const gitlink = (xy: string, sub: string, path: string): string =>
+    `1 ${xy} ${sub} 160000 160000 160000 ${HASH} ${HASH} ${path}`;
+
+  it('reads S<c><m><u> onto the row, and leaves an ordinary file without one', () => {
+    const files = parseStatusV2(
+      lines(gitlink('.M', 'S.MU', 'sub'), gitlink('.M', 'SC..', 'libs/core'), gitlink('M.', 'S...', 'un'), ordinary('.M', 'a.txt'))
+    ).files;
+    expect(files[0]).toMatchObject({ path: 'sub', submodule: { commitChanged: false, modified: true, untracked: true } });
+    expect(files[1]).toMatchObject({ path: 'libs/core', submodule: { commitChanged: true, modified: false, untracked: false } });
+    // not checked out, pointer staged: still a submodule, with nothing git could look inside
+    expect(files[2]).toMatchObject({ path: 'un', submodule: { commitChanged: false, modified: false, untracked: false } });
+    expect(files[3]).not.toHaveProperty('submodule');
+  });
+
+  it('a field that is not exactly that shape is not a submodule', () => {
+    const files = parseStatusV2(lines(gitlink('.M', 'SXYZ', 'odd'), gitlink('.M', 'N...', 'plain'))).files;
+    expect(files.map((f) => f.submodule)).toEqual([undefined, undefined]);
+  });
+});

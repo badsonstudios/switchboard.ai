@@ -32,6 +32,8 @@ import {
   type ScmRow,
 } from '../lib/scm-groups';
 import { buildScmTree } from '../lib/scm-tree';
+import { answered } from '../../../shared/ipc/refusal';
+import { inSubmodule, isExpandableSubmodule, shortSha, submodulePaneState } from '../lib/git-submodule';
 import { getScmViewMode, setScmViewMode, subscribeScmViewMode } from '../lib/scm-view-mode';
 import { ScmFolderRow, ScmModeToggle, indentPx, toggleKey } from './ScmViewParts';
 import {
@@ -227,6 +229,33 @@ export function ScmSidebar(props: {
    * seam to move it to is `lib/scm-view-mode`, beside the mode itself.
    */
   const [closedDirs, setClosedDirs] = React.useState<Set<string>>(() => new Set());
+  /**
+   * The submodule rows that are expanded (issue 1615), keyed `group:path` like
+   * the rows themselves — a submodule with a staged pointer AND edits inside is
+   * a row in two groups, and expanding one must not draw its list twice.
+   *
+   * CLOSED BY DEFAULT: what is inside is read only when somebody asks, so a
+   * Changes tab nobody expands costs the submodule nothing. The one exception
+   * is a remembered selection inside a submodule (#562): its row opens once,
+   * so the file being shown is also a file you can see in the list.
+   */
+  const [openSubs, setOpenSubs] = React.useState<Set<string>>(() => new Set());
+  const autoOpened = React.useRef(false);
+  // another folder is another project: nothing it had open carries over
+  React.useEffect(() => {
+    autoOpened.current = false;
+    setOpenSubs(new Set());
+  }, [props.folder]);
+  React.useEffect(() => {
+    const sel = props.selected;
+    if (autoOpened.current || !sel || !props.status) return;
+    const sub = props.status.files.find((f) => isExpandableSubmodule(f) && sel.startsWith(`${f.path}/`));
+    if (!sub) return;
+    autoOpened.current = true;
+    // content edits inside a submodule are the UNSTAGED row; a submodule whose
+    // only change is a staged pointer has only the staged one
+    setOpenSubs((prev) => new Set(prev).add(`${sub.unstaged ? 'unstaged' : 'staged'}:${sub.path}`));
+  }, [props.selected, props.status]);
   /**
    * Run a write, then refresh — in that order, always.
    *
@@ -849,7 +878,22 @@ export function ScmSidebar(props: {
                     History tab's own item was shaped to avoid. */}
                 {!isClosed &&
                   mode === 'flat' &&
-                  group.rows.map((row) => (
+                  group.rows.map((row) =>
+                    isExpandableSubmodule(row.file) ? (
+                      <SubmoduleEntry
+                        key={`${group.kind}:${row.path}`}
+                        row={row}
+                        folder={props.folder}
+                        attributionCardId={props.attributionCardId}
+                        selected={props.selected}
+                        onSelect={props.onSelect}
+                        cardId={props.cardId}
+                        onWrite={onWrite}
+                        open={openSubs.has(`${group.kind}:${row.path}`)}
+                        onToggle={() => setOpenSubs((prev) => toggleKey(prev, `${group.kind}:${row.path}`))}
+                        refreshKey={props.status}
+                      />
+                    ) : (
                     <Row
                       key={`${group.kind}:${row.path}`}
                       row={row}
@@ -862,7 +906,8 @@ export function ScmSidebar(props: {
                       onHunks={onHunks}
                       commentOnly={props.commentOnly?.has(row.path) ?? false}
                     />
-                  ))}
+                    )
+                  )}
                 {!isClosed &&
                   mode === 'tree' &&
                   buildScmTree(group.rows, closedDirs, `${group.kind}:`).map((node) =>
@@ -871,6 +916,21 @@ export function ScmSidebar(props: {
                         key={node.key}
                         node={node}
                         onToggle={() => setClosedDirs((prev) => toggleKey(prev, node.key))}
+                      />
+                    ) : isExpandableSubmodule(node.row.file) ? (
+                      <SubmoduleEntry
+                        key={node.key}
+                        row={node.row}
+                        folder={props.folder}
+                        attributionCardId={props.attributionCardId}
+                        selected={props.selected}
+                        onSelect={props.onSelect}
+                        cardId={props.cardId}
+                        depth={node.depth}
+                        onWrite={onWrite}
+                        open={openSubs.has(`${group.kind}:${node.row.path}`)}
+                        onToggle={() => setOpenSubs((prev) => toggleKey(prev, `${group.kind}:${node.row.path}`))}
+                        refreshKey={props.status}
                       />
                     ) : (
                       <Row
@@ -954,6 +1014,175 @@ export function ScmSidebar(props: {
 }
 
 /**
+ * A submodule's row and, when expanded, what is inside it (issue 1615).
+ *
+ * The row is `Row` itself in its submodule mode — same letter, same name-first
+ * split, same staging of the pointer — so the two cannot drift apart.
+ */
+function SubmoduleEntry(props: {
+  row: ScmRow;
+  folder: string;
+  attributionCardId?: string;
+  /** the path the diff body is showing, which may be a file inside this submodule */
+  selected: string | null;
+  onSelect: (path: string) => void;
+  cardId?: string;
+  depth?: number;
+  onWrite?: (verb: 'stage' | 'unstage' | 'discard', paths: readonly string[]) => void;
+  open: boolean;
+  onToggle: () => void;
+  /** the superproject status this row came from: a new one re-reads the inside */
+  refreshKey: unknown;
+}): React.JSX.Element {
+  return (
+    <div className="scm-submodule" data-path={props.row.path}>
+      <Row
+        row={props.row}
+        folder={props.folder}
+        attributionCardId={props.attributionCardId}
+        selected={false}
+        onSelect={props.onToggle}
+        cardId={props.cardId}
+        depth={props.depth}
+        onWrite={props.onWrite}
+        submodule={{ open: props.open }}
+      />
+      {props.open && (
+        <SubmoduleDetail
+          folder={props.folder}
+          subPath={props.row.path}
+          depth={props.depth}
+          selected={props.selected}
+          onSelect={props.onSelect}
+          attributionCardId={props.attributionCardId}
+          refreshKey={props.refreshKey}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The inside of one expanded submodule row (issue 1615): its pointer, its
+ * changed files, or one quiet line saying why there are none to show.
+ *
+ * ⚠️ **READ-ONLY, AND THE ROWS SAY SO BY WHAT THEY LACK.** The file rows are
+ * `Row` with no `onWrite`, no `onHunks` and no `cardId`: staging, discarding,
+ * partial staging and ⏱ history all run in the SUPERPROJECT, so on a file inside
+ * a submodule each would act on the wrong repository. What stays is what reads
+ * the right file — the diff (main routes it to the submodule's own repository),
+ * ⧉ and the viewer.
+ *
+ * ⚠️ **FAIL-OPEN, AND ON ITS OWN.** This is a separate, bounded read in main;
+ * the superproject's list above it was drawn before this asked anything, and a
+ * slow or broken submodule costs only this one line.
+ */
+function SubmoduleDetail(props: {
+  folder: string;
+  subPath: string;
+  depth?: number;
+  selected: string | null;
+  onSelect: (path: string) => void;
+  attributionCardId?: string;
+  refreshKey: unknown;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  /** `undefined` until the first answer; kept while a refresh re-reads, so the list does not flash */
+  const [answer, setAnswer] = React.useState<unknown>(undefined);
+  React.useEffect(() => {
+    let cancelled = false;
+    const git = window.switchboard?.git;
+    if (typeof git?.submodule !== 'function') {
+      setAnswer(null);
+      return;
+    }
+    git.submodule(props.folder, props.subPath).then(
+      (a) => {
+        if (!cancelled) setAnswer(answered(a) ?? null);
+      },
+      () => {
+        if (!cancelled) setAnswer(null);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [props.folder, props.subPath, props.refreshKey]);
+
+  const state = submodulePaneState(answer, t('scm.submodule.unreadableFallback'));
+  const quiet: React.CSSProperties = { color: 'var(--muted)', fontSize: 10.5, padding: '2px 4px' };
+  const pointer = state.kind === 'files' || state.kind === 'uninitialised' ? state.pointer : undefined;
+  // ONE row per file. The groups are not drawn in here, so a file both staged
+  // and edited again inside the submodule would be two identical rows; it is one,
+  // and with no number, because either side's count alone would understate what
+  // its diff (last commit against the disk) shows (found in review).
+  const rows: ScmRow[] = [];
+  if (state.kind === 'files') {
+    const at = new Map<string, number>();
+    for (const r of buildGroups(state.status).flatMap((g) => g.rows)) {
+      const seen = at.get(r.path);
+      if (seen === undefined) {
+        at.set(r.path, rows.length);
+        rows.push(r);
+      } else {
+        rows[seen] = { ...rows[seen], stat: null };
+      }
+    }
+  }
+  return (
+    <div
+      className="scm-submodule-detail"
+      data-testid="scm-submodule-detail"
+      data-state={state.kind}
+      role="group"
+      aria-label={props.subPath}
+      title={t('scm.submodule.readOnly')}
+      // indented one step past the row it belongs to; the rows inside keep their
+      // directory (no `depth`), because they are not part of the folder tree
+      style={{ paddingInlineStart: indentPx((props.depth ?? 0) + 1) }}
+    >
+      {pointer && (
+        <div className="scm-submodule-pointer" title={t('scm.submodule.pointerTitle')} style={quiet}>
+          {pointer.from
+            ? t('scm.submodule.pointer', { from: shortSha(pointer.from), to: shortSha(pointer.to) })
+            : t('scm.submodule.pointerNew', { to: shortSha(pointer.to) })}
+        </div>
+      )}
+      {state.kind === 'loading' && <div style={quiet}>{t('scm.submodule.loading')}</div>}
+      {state.kind === 'uninitialised' && <div style={quiet}>{t('scm.submodule.uninitialised')}</div>}
+      {state.kind === 'unreadable' && (
+        <div className="scm-submodule-unreadable" style={quiet}>
+          {t('scm.submodule.unreadable', { reason: state.reason })}
+        </div>
+      )}
+      {state.kind === 'files' && rows.length === 0 && <div style={quiet}>{t('scm.submodule.clean')}</div>}
+      {rows.map((r) => {
+        const full = inSubmodule(props.subPath, r.path);
+        // A submodule INSIDE this one: shown, and not opened — its own files
+        // would need a third repository's read, which this does not do.
+        if (r.file.submodule) {
+          return (
+            <div key={`${r.group}:${r.path}`} className="scm-submodule-nested" data-path={full} style={quiet}>
+              {t('scm.submodule.nested', { name: r.path })}
+            </div>
+          );
+        }
+        return (
+          <Row
+            key={`${r.group}:${r.path}`}
+            row={{ ...r, path: full }}
+            folder={props.folder}
+            attributionCardId={props.attributionCardId}
+            selected={props.selected === full}
+            onSelect={props.onSelect}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+/**
  * One file.
  *
  * ⚠️ **A `<button>`, NOT A CLICKABLE `<div>` — §5.32 rule 1.** The old row was a
@@ -994,11 +1223,24 @@ function Row(props: {
   onHunks?: (path: string) => void;
   /** every change in this file is to comments (issue 1652): draw the tag */
   commentOnly?: boolean;
+  /**
+   * This row is a SUBMODULE (issue 1615): a click expands it instead of
+   * selecting a diff, and it carries a caret and a tag.
+   *
+   * ⚠️ **AND ONLY THE VERBS THAT ACT ON THE RIGHT REPOSITORY.** Every verb here
+   * runs in the superproject. ＋/− stage the submodule's POINTER, which is a real
+   * superproject change, so they stay; ⏱ is the pointer's history, also real.
+   * ↶ discard and ⊞ hunks would run in the superproject and never touch the
+   * files inside, on a row that now lists those files — so they are absent. ⧉
+   * and the viewer have no file to open on a folder.
+   */
+  submodule?: { open: boolean };
 }): React.JSX.Element {
   const { t } = useTranslation();
   const row = props.row;
   const statusWord = t(`scm.letter.${letterKey(row.letter)}`);
   const inTree = props.depth !== undefined;
+  const sub = props.submodule;
   return (
     <div
       className="scm-row"
@@ -1028,13 +1270,17 @@ function Row(props: {
         // version interpolated the empty string: "README.md in , modified"
         // (review). The visible span was already omitted; the label was not.
         aria-label={
-          row.dir === ''
-            ? t('scm.rowLabelRoot', { name: row.name, status: statusWord })
-            : t('scm.rowLabel', { name: row.name, dir: row.dir, status: statusWord })
+          sub
+            ? t(sub.open ? 'scm.submodule.collapse' : 'scm.submodule.expand', { name: row.path, status: statusWord })
+            : row.dir === ''
+              ? t('scm.rowLabelRoot', { name: row.name, status: statusWord })
+              : t('scm.rowLabel', { name: row.name, dir: row.dir, status: statusWord })
         }
         // `aria-current`, not `aria-pressed`: this row is not a toggle, it is the
-        // one being shown — which is what `current` means (review).
+        // one being shown — which is what `current` means (review). A submodule
+        // row IS a disclosure, so it says `aria-expanded` instead.
         aria-current={props.selected ? 'true' : undefined}
+        aria-expanded={sub ? sub.open : undefined}
         onClick={() => props.onSelect(row.path)}
         style={{
           flex: 1,
@@ -1051,6 +1297,11 @@ function Row(props: {
           textAlign: 'left',
         }}
       >
+        {sub && (
+          <span aria-hidden="true" className="scm-submodule-caret" style={{ flexShrink: 0, color: 'var(--muted)' }}>
+            {sub.open ? t('scm.caretOpen') : t('scm.caretClosed')}
+          </span>
+        )}
         <span
           // ⚠️ KEYED ON THE WORD, NOT THE GLYPH. `!` is not a valid CSS class
           // character, so `scm-letter-!` was an invalid selector — found the
@@ -1081,6 +1332,15 @@ function Row(props: {
         >
           {row.name}
         </span>
+        {sub && (
+          <span
+            className="scm-submodule-tag"
+            title={t('scm.submodule.tagTitle')}
+            style={{ flexShrink: 0, color: 'var(--muted)', fontSize: 9.5 }}
+          >
+            {t('scm.submodule.tag')}
+          </span>
+        )}
         {/* "comments only" (issue 1652) — after the NAME and before the
             directory, so it is the directory that gives way for it, the same
             rule the name itself follows. */}
@@ -1160,7 +1420,7 @@ function Row(props: {
           {/* ⧉ — item 5's panel, from the row rather than from the toolbar, which
               is where screen 1 draws it. ABSENT when there is nowhere to open one;
               the owner's rule about a control that does nothing. */}
-          {canOpenDiffs() && (
+          {!sub && canOpenDiffs() && (
             <button
               type="button"
               className="scm-act"
@@ -1212,15 +1472,17 @@ function Row(props: {
               {t('scm.fileHistoryIcon')}
             </button>
           )}
-          <button
-            type="button"
-            className="scm-act"
-            title={t('diff.openInViewer', { file: row.path })}
-            aria-label={t('diff.openInViewer', { file: row.path })}
-            onClick={() => openDocument(joinFolderPath(props.folder, row.path), props.attributionCardId)}
-          >
-            {t('diff.openInViewerIcon')}
-          </button>
+          {!sub && (
+            <button
+              type="button"
+              className="scm-act"
+              title={t('diff.openInViewer', { file: row.path })}
+              aria-label={t('diff.openInViewer', { file: row.path })}
+              onClick={() => openDocument(joinFolderPath(props.folder, row.path), props.attributionCardId)}
+            >
+              {t('diff.openInViewerIcon')}
+            </button>
+          )}
           {/* ⚠️ **↶ AND ＋ — THE SLOT IS FULL AT LAST (item 12).** This comment
               used to say they were absent *"because a row with a `＋` that does
               nothing is worse than a row with no `＋`"*, which is the owner's own
@@ -1250,21 +1512,23 @@ function Row(props: {
                 </button>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    className="scm-act"
-                    data-testid="scm-row-discard"
-                    title={t('scm.discard', { file: row.path })}
-                    aria-label={t('scm.discard', { file: row.path })}
-                    onClick={() => props.onWrite?.('discard', [row.path])}
-                  >
-                    {t('scm.discardIcon')}
-                  </button>
+                  {!sub && (
+                    <button
+                      type="button"
+                      className="scm-act"
+                      data-testid="scm-row-discard"
+                      title={t('scm.discard', { file: row.path })}
+                      aria-label={t('scm.discard', { file: row.path })}
+                      onClick={() => props.onWrite?.('discard', [row.path])}
+                    >
+                      {t('scm.discardIcon')}
+                    </button>
+                  )}
                   {/* ⊞ — stage PART of this file (item 14). Only on an unstaged
                       TRACKED row: git has no hunks for a file it has never seen,
                       so an untracked row would offer to split something that has
                       no parts. Absent when the build cannot do it at all. */}
-                  {props.onHunks && row.group === 'unstaged' && (
+                  {!sub && props.onHunks && row.group === 'unstaged' && (
                     <button
                       type="button"
                       className="scm-act"

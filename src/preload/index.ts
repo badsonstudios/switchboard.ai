@@ -1768,6 +1768,12 @@ const api = {
     generatedPaths: (folder: string, paths: readonly string[]): Promise<unknown> =>
       ipcRenderer.invoke('git:generatedPaths', folder, paths),
     /**
+     * What changed inside one submodule (issue 1615), for the Changes tab's
+     * expanded row. `Promise<unknown>` for #650.
+     */
+    submodule: (folder: string, subPath: string): Promise<unknown> =>
+      ipcRenderer.invoke('git:submodule', folder, subPath),
+    /**
      * The commit history (E24 Git v2 item 1, §5.7).
      *
      * `Promise<unknown>` for the same reason `status` above is (#650): a channel

@@ -1419,6 +1419,266 @@ describe('a repo cannot make us RUN a command while we read it (#776)', () => {
   });
 
   // -------------------------------------------------------------------------
+  // Issue 1615: the Changes tab now reads INSIDE a submodule — its own status,
+  // its own `--numstat`, and the committed side of a file's diff from its own
+  // repository. Every vector above that a submodule can carry is armed in the
+  // SUBMODULE here, each with its control, and must stay inert through both
+  // reads. `submoduleChanges` is the expanded row; `fileVersions` of
+  // `sub/<file>` is a click on one of its files.
+  // -------------------------------------------------------------------------
+
+  /** What `git show HEAD:<file>` says inside the submodule — the expected committed side. */
+  function committedInSub(outer: string, file: string): string {
+    return execFileSync('git', ['show', `HEAD:${file}`], { cwd: path.join(outer, 'sub'), encoding: 'utf8' });
+  }
+
+  const SUB_VECTORS: {
+    name: string;
+    arm: (subDir: string, configPath: string, marker: string) => void;
+    /** what plain git runs for the control — `status` refreshes the index, `diff` draws a patch */
+    control: string[];
+    /** stat-dirty only (a filter or a hook needs git to re-hash) or a real content change */
+    edit: 'bump' | 'content';
+  }[] = [
+    {
+      name: 'a filter driver in its own config',
+      arm: (s, _c, m) => sh(s, ['config', 'filter.inner.clean', `sh -c "touch '${m}'; cat"`]),
+      control: ['status', '--porcelain=v2'],
+      edit: 'bump',
+    },
+    {
+      name: 'a filter driver hidden behind include.path',
+      arm: (s, c, m) => {
+        const hidden = path.join(path.dirname(c), 'hidden.cfg');
+        sh(s, ['config', '--file', hidden, 'filter.inner.clean', `sh -c "touch '${m}'; cat"`]);
+        sh(s, ['config', 'include.path', 'hidden.cfg']);
+      },
+      control: ['status', '--porcelain=v2'],
+      edit: 'bump',
+    },
+    {
+      name: 'core.fsmonitor',
+      arm: (s, _c, m) => sh(s, ['config', 'core.fsmonitor', `touch '${m}'; false`]),
+      control: ['status', '--porcelain=v2'],
+      edit: 'bump',
+    },
+    {
+      name: 'a post-index-change hook',
+      arm: (s, c, m) => {
+        const hooks = path.join(path.dirname(c), 'hooks');
+        fs.mkdirSync(hooks, { recursive: true });
+        // pinned for the reason the superproject's HOOK vector gives: a global
+        // `core.hooksPath` on the developer's machine would mask the control
+        sh(s, ['config', 'core.hooksPath', posix(hooks)]);
+        fs.writeFileSync(path.join(hooks, 'post-index-change'), `#!/bin/sh\ntouch '${m}'\n`, { mode: 0o755 });
+      },
+      control: ['status', '--porcelain=v2'],
+      edit: 'bump',
+    },
+    {
+      name: 'diff.external',
+      arm: (s, _c, m) => sh(s, ['config', 'diff.external', `sh -c "touch '${m}'"`]),
+      control: ['diff'],
+      edit: 'content',
+    },
+    {
+      name: 'a textconv driver selected by its own info/attributes',
+      arm: (s, c, m) => {
+        const info = path.join(path.dirname(c), 'info');
+        fs.mkdirSync(info, { recursive: true });
+        fs.writeFileSync(path.join(info, 'attributes'), '* diff=probe\n');
+        sh(s, ['config', 'diff.probe.textconv', `sh -c "touch '${m}'; cat"`]);
+      },
+      control: ['diff'],
+      edit: 'content',
+    },
+  ];
+
+  for (const vector of SUB_VECTORS) {
+    it(`issue 1615: ${vector.name} in a SUBMODULE does not run when the Changes tab reads inside it`, async () => {
+      const marker = posix(path.join(marks, `s1615-${++markCount}`));
+      const outer = superprojectWithArmedSubmodule(marker, (subDir, cfg) => vector.arm(subDir, cfg, marker));
+      const subDir = path.join(outer, 'sub');
+      const edit = (): void => {
+        if (vector.edit === 'bump') bumpSubmoduleFile(outer);
+        else fs.appendFileSync(path.join(subDir, 's.txt'), `more ${Date.now()}\n`);
+      };
+      // An untracked file too, so there is always something to list.
+      fs.writeFileSync(path.join(subDir, 'n.txt'), 'new\n');
+
+      fs.rmSync(marker, { force: true });
+      edit();
+      try {
+        sh(subDir, vector.control);
+      } catch {
+        /* exit code is not the point; whether it ran is */
+      }
+      expect(fs.existsSync(marker)).toBe(true); // THE CONTROL
+
+      fs.rmSync(marker, { force: true });
+      edit();
+      const changes = await svc.submoduleChanges(outer, 'sub');
+      expect(fs.existsSync(marker)).toBe(false);
+      // and the read still WORKED — green for a failed read would prove nothing
+      expect(changes.state).toBe('files');
+      if (changes.state !== 'files') return;
+      expect(changes.files.map((f) => f.path)).toContain('n.txt');
+
+      fs.rmSync(marker, { force: true });
+      edit();
+      const v = await svc.fileVersions(outer, 'sub/s.txt');
+      expect(fs.existsSync(marker)).toBe(false);
+      // the committed side came from the SUBMODULE's repository, not an empty
+      // "every line is new" from the superproject's
+      expect(v.original).toBe(committedInSub(outer, 's.txt'));
+    });
+  }
+
+  it('issue 1615: the superproject status marks a changed submodule row, and lists nothing from inside it', async () => {
+    const outer = superprojectWithArmedSubmodule('', () => {});
+    fs.writeFileSync(path.join(outer, 'sub', 'n.txt'), 'new\n');
+    fs.appendFileSync(path.join(outer, 'sub', 's.txt'), 'more\n');
+    const s = await svc.status(outer, undefined, true);
+    const row = s.files.find((f) => f.path === 'sub');
+    expect(row?.submodule).toEqual({ commitChanged: false, modified: true, untracked: true });
+    expect(s.files.some((f) => f.path.startsWith('sub/'))).toBe(false);
+    // an ordinary file carries no submodule field at all
+    fs.appendFileSync(path.join(outer, 'top.txt'), 'x\n');
+    const t = await svc.status(outer);
+    expect(t.files.find((f) => f.path === 'top.txt')).not.toHaveProperty('submodule');
+  });
+
+  it('issue 1615: the files inside, their numbers, and the pointer when it moved', async () => {
+    const outer = superprojectWithArmedSubmodule('', () => {});
+    const subDir = path.join(outer, 'sub');
+    const before = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: subDir, encoding: 'utf8' }).trim();
+
+    fs.writeFileSync(path.join(subDir, 'n.txt'), 'new\n');
+    let c = await svc.submoduleChanges(outer, 'sub');
+    expect(c.state).toBe('files');
+    if (c.state !== 'files') return;
+    expect(c.files).toEqual([expect.objectContaining({ path: 'n.txt', untracked: true })]);
+    expect(c.pointer).toBeUndefined(); // nothing committed inside: the pointer has not moved
+
+    sh(subDir, ['add', 'n.txt']);
+    sh(subDir, ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-m', 'inner']);
+    const after = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: subDir, encoding: 'utf8' }).trim();
+    fs.writeFileSync(path.join(subDir, 's.txt'), 'changed\n');
+    c = await svc.submoduleChanges(outer, 'sub');
+    expect(c.state).toBe('files');
+    if (c.state !== 'files') return;
+    expect(c.pointer).toEqual({ from: before, to: after });
+    expect(c.files.map((f) => f.path)).toEqual(['s.txt']);
+    expect(c.stats['s.txt']?.unstaged).toBeDefined();
+  });
+
+  it('issue 1615: a submodule that is not checked out is a quiet fact, not an error', async () => {
+    const outer = superprojectWithArmedSubmodule('', () => {});
+    sh(outer, ['submodule', 'deinit', '-q', '-f', 'sub']);
+    const c = await svc.submoduleChanges(outer, 'sub');
+    expect(c).toEqual({ state: 'uninitialised' });
+  });
+
+  it('issue 1615: a NESTED submodule is listed as a row and not read into', async () => {
+    const outer = superprojectWithArmedSubmodule('', () => {});
+    const subDir = path.join(outer, 'sub');
+    const deep = tempDir('sb-1615-deep-');
+    sh(deep, ['init', '-b', 'main']);
+    fs.writeFileSync(path.join(deep, 'd.txt'), 'deep\n');
+    sh(deep, ['add', '-A']);
+    sh(deep, ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-m', 'd']);
+    sh(subDir, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', posix(deep), 'nested']);
+    sh(subDir, ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-m', 'n']);
+    fs.appendFileSync(path.join(subDir, 'nested', 'd.txt'), 'edited\n');
+
+    const c = await svc.submoduleChanges(outer, 'sub');
+    expect(c.state).toBe('files');
+    if (c.state !== 'files') return;
+    const nested = c.files.find((f) => f.path === 'nested');
+    expect(nested?.submodule?.modified).toBe(true);
+    expect(c.files.some((f) => f.path.startsWith('nested/'))).toBe(false);
+  });
+
+  it('issue 1615: a path that is not a gitlink in the index is refused, whatever is on disk', async () => {
+    const outer = superprojectWithArmedSubmodule('', () => {});
+    // An ordinary folder with a repository in it that the superproject never
+    // recorded — something any agent can create. Its HEAD must not be read.
+    const fake = path.join(outer, 'fake');
+    fs.mkdirSync(fake);
+    sh(fake, ['init', '-b', 'main']);
+    fs.writeFileSync(path.join(fake, 'x.txt'), 'from the fake repository\n');
+    sh(fake, ['add', '-A']);
+    sh(fake, ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-m', 'f']);
+
+    for (const bad of ['fake', 'top.txt', '../x', 'sub/..', '', '.', 'sub/', '/sub', 'C:/sub', 'sub\\x', 42, null]) {
+      const c = await svc.submoduleChanges(outer, bad);
+      expect(c.state).toBe('unreadable');
+      expect(c.state === 'unreadable' ? c.reason : '').toMatch(/not a submodule/);
+    }
+    // and its file is not routed there: the committed side is what it always was
+    expect((await svc.fileVersions(outer, 'fake/x.txt')).original).toBe('');
+  });
+
+  it('issue 1615: a .git that points somewhere else is refused rather than read', async () => {
+    // A `.git` file pointing nowhere would have git walk UP and answer for the
+    // superproject; a `core.worktree` pointing elsewhere would have it answer
+    // for that folder. Either way the rows would be about some other tree.
+    const outer = superprojectWithArmedSubmodule('', () => {});
+    const subDir = path.join(outer, 'sub');
+    const elsewhere = tempDir('sb-1615-elsewhere-');
+    fs.writeFileSync(path.join(elsewhere, 'planted.txt'), 'x\n');
+    sh(subDir, ['config', 'core.worktree', posix(elsewhere)]);
+    const viaWorktree = await svc.submoduleChanges(outer, 'sub');
+    expect(viaWorktree.state).toBe('unreadable');
+
+    // removed first: git marks `.git` hidden on Windows, and writing over a
+    // hidden file is EPERM there
+    fs.rmSync(path.join(subDir, '.git'), { force: true });
+    fs.writeFileSync(path.join(subDir, '.git'), 'gitdir: ../nowhere\n');
+    const viaDotGit = await svc.submoduleChanges(outer, 'sub');
+    expect(viaDotGit.state).toBe('unreadable');
+  });
+
+  it('issue 1615: a .git git does not accept, or one aimed at ANOTHER repository, never feeds a diff (found in review)', async () => {
+    // Both shapes pass a top-level check alone or route a click somewhere else:
+    // an empty `.git/` makes git walk UP and read the superproject's HEAD, and
+    // `gitdir: <another repo>` has git take the submodule folder as the work
+    // tree of a repository that is not the submodule's at all.
+    const outer = superprojectWithArmedSubmodule('', () => {});
+    fs.writeFileSync(path.join(outer, 's.txt'), 'from the superproject\n');
+    sh(outer, ['add', 's.txt']);
+    sh(outer, ['commit', '-m', 'a root s.txt with the same name']);
+    const other = tempDir('sb-1615-other-');
+    sh(other, ['init', '-b', 'main']);
+    fs.writeFileSync(path.join(other, 's.txt'), 'from another repository\n');
+    sh(other, ['add', '-A']);
+    sh(other, ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-m', 'o']);
+    const dotGit = path.join(outer, 'sub', '.git');
+
+    // control: a healthy submodule reads its own committed side
+    expect((await svc.fileVersions(outer, 'sub/s.txt')).original).toBe(committedInSub(outer, 's.txt'));
+
+    fs.rmSync(dotGit, { force: true });
+    fs.mkdirSync(dotGit);
+    expect((await svc.submoduleChanges(outer, 'sub')).state).toBe('unreadable');
+    expect((await svc.fileVersions(outer, 'sub/s.txt')).original).not.toContain('from the superproject');
+
+    fs.rmSync(dotGit, { recursive: true, force: true });
+    fs.writeFileSync(dotGit, `gitdir: ${posix(path.join(other, '.git'))}\n`);
+    expect((await svc.submoduleChanges(outer, 'sub')).state).toBe('unreadable');
+    expect((await svc.fileVersions(outer, 'sub/s.txt')).original).not.toContain('from another repository');
+  });
+
+  it('issue 1615: a submodule read that runs out of time says so and does not hang', async () => {
+    const outer = superprojectWithArmedSubmodule('', () => {});
+    fs.writeFileSync(path.join(outer, 'sub', 'n.txt'), 'new\n');
+    // 1 ms: no git invocation finishes inside it, so the first one is killed
+    const c = await svc.submoduleChanges(outer, 'sub', 1);
+    expect(c.state).toBe('unreadable');
+    expect(c.state === 'unreadable' ? c.reason : '').toMatch(/did not finish/);
+  });
+
+  // -------------------------------------------------------------------------
   // The two paths real git on this machine cannot reach: a `git config` that
   // does not understand `--show-scope` (Ubuntu 20.04 still ships 2.25.1, one
   // release below it) and one that fails outright. A stand-in is the only way

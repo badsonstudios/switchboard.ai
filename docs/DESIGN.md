@@ -1489,6 +1489,38 @@ parent's — not into the parent's transcript (corrected 2026-09-15, #807; see
 > a decision that deserves its own evidence rather than being carried along
 > inside a fifteen-item epic. Squash-merge and the conflict warnings remain
 > layer 3, behind the OQ #9 spike.
+>
+> **ADDED 2026-12-15 (issue 1615): submodules expand in the Changes tab, and the
+> #776 config guard goes with them.** A changed submodule was one gitlink row
+> with a blank diff; it now expands, on demand, to the files changed inside it,
+> a "pointer moved" note, or a quiet line (not checked out / could not be read).
+> Read-only: stage, discard, hunks and history are absent on files inside,
+> because each runs in the superproject. The guard rules for this read, which
+> any later submodule work must keep:
+>
+> - **A submodule is untrusted content.** The path the renderer names is a claim:
+>   it is read only if the superproject's INDEX records a gitlink there (the
+>   same `ls-files --stage` source `submoduleConfig` uses) and its real path,
+>   links resolved, stays inside the folder. git must also agree the
+>   submodule's top level is that folder, so a broken `.git` or a hostile
+>   `core.worktree` cannot make it answer for another tree.
+> - **The same guard, rooted at the submodule.** `guardEnv(submodule)` enumerates
+>   its own config and its nested submodules' and neutralises repo-authored
+>   filter drivers; `guardArgs` (fsmonitor off, empty absolute hooks path,
+>   literal pathspecs) rides on every invocation; `--numstat` runs
+>   `--no-ext-diff --no-textconv`. No `git submodule` command and no
+>   `--recurse-submodules`, so nothing `.gitmodules` names is ever reached. The
+>   #776 test block arms each vector (filter, include.path, fsmonitor,
+>   post-index-change hook, diff.external, textconv) inside a submodule, with a
+>   control.
+> - **Bounded and fail-open.** One 5 s budget for the whole read, git killed past
+>   it; nothing runs until a row is expanded, so a project without submodules
+>   pays nothing and the superproject's list never waits on one.
+> - **Nested submodules are shown, not opened** (one level). A file's diff is
+>   routed to the submodule's own repository for its committed side, one level
+>   only, for the same reason.
+> - **The all-changes panel does not include files inside submodules**; the
+>   manual says so.
 
 ### 5.8 Attention-driven layout
 

@@ -3756,6 +3756,14 @@ app
       const list = attrPathList(paths);
       return knownFolder(folder) && list ? gitService.generatedPaths(folder, list) : null;
     });
+    // What changed inside ONE submodule (issue 1615), asked when the Changes
+    // tab's submodule row is expanded. Scoped like `git:status`; the path is a
+    // claim the service checks against the index, and it refuses with a reason.
+    broker.handle('git:submodule', (_e, folder: string, subPath: unknown) =>
+      knownFolder(folder)
+        ? gitService.submoduleChanges(folder, subPath)
+        : { state: 'unreadable', reason: 'switchboard only reads git for folders it has open as a session' }
+    );
     // The commit history (E24 Git v2 item 1, §5.7) — the History tab's engine.
     //
     // Scoped by `knownFolder` like `git:status`, and it REFUSES WITH A REASON for
