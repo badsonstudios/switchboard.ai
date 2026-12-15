@@ -2017,6 +2017,10 @@
     "copySection": "Copy {section}",
     "jumpLatest": "↓ Jump to latest",
     "jumpLatestHint": "Go back to the newest message and follow the conversation again",
+    "leftOffLine": "New since you last looked",
+    "leftOffJump": "↑ Where I left off",
+    "leftOffJumpDown": "↓ Where I left off",
+    "leftOffHint": "Go back to where you stopped reading, at the \"New since you last looked\" line",
     "slashSource": {
       "builtin": "CLI",
       "project-command": "project",
@@ -2780,6 +2784,11 @@
     "customBad": "That isn't a program switchboard can start. It has to be the full path to an .exe (on a Mac or Linux, to a program file).",
     "willOpen": "Opens with: {path}",
     "pick": "Choose program\u2026"
+  },
+  "leftOff": {
+    "title": "Mark where I left off",
+    "blurb": "When a session writes more while you are looking at something else, coming back to it draws a thin \"New since you last looked\" line where you stopped reading, and a \"Where I left off\" button next to \"Jump to latest\" takes you there. The line goes once you scroll past it or send your next message. Nothing is drawn when nothing new arrived.",
+    "toggle": "Mark where I left off in a session"
   },
   "changesFold": {
     "title": "Fold lockfiles and generated files",

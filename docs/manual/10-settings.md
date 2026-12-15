@@ -32,7 +32,7 @@ It is organised in **seven tabs** along the top:
 
 | Tab | Holds |
 |---|---|
-| **Appearance** | Theme, where the Sessions list goes, how groups look in it, how a working session looks, the context meter, task label size, conversation text size, where a session's note sits, waiting notes, and notes for idle sessions |
+| **Appearance** | Theme, where the Sessions list goes, how groups look in it, how a working session looks, the context meter, task label size, conversation text size, marking where you left off in a session, where a session's note sits, waiting notes, and notes for idle sessions |
 | **General** | Language, automatic update checks and beta releases, AI status-page checks |
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, keeping the computer awake while sessions work, the voice that reads announcements out, quiet hours, phone push & webhooks |
@@ -588,6 +588,15 @@ The shortcuts work wherever the keyboard is except while you are typing in a
 text box or a terminal, like the app's other shortcuts — click the
 conversation first. At the largest or smallest size, the shortcut tells you
 it can't go further rather than doing nothing.
+
+## Mark where I left off
+
+**Settings ▸ Appearance ▸ Mark where I left off.** On by default. When a
+session writes more while you're looking at something else, coming back to it
+draws a thin **New since you last looked** line where you stopped reading, and
+an **`↑ Where I left off`** button next to `↓ Jump to latest` takes you there
+— see [the Session view](03-session-view.md). Untick it and neither appears:
+the conversation behaves exactly as it did before this setting existed.
 
 ## What's remembered
 

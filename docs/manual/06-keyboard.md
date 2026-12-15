@@ -240,6 +240,14 @@ bottom and new output won't move you. Two ways back, both keyboard-only:
   comes straight back to the conversation afterwards, so the next `Tab` is the
   prompt box as usual.
 
+**Getting back to where you stopped reading.** When a session wrote more while
+you were away, an **`↑ Where I left off`** button sits in the same strip, just
+before `↓ Jump to latest` — see
+[Coming back to a session that kept working](03-session-view.md). `Esc`, then
+one `Tab` reaches it, and `Enter` scrolls to the "New since you last looked"
+line; focus comes back to the conversation, as with Jump to latest. When both
+buttons are showing, a second `Tab` reaches `↓ Jump to latest`.
+
 Note that `End` *inside* the walk goes to the last **box**, which is not the
 same as the end of the conversation — a session whose latest activity is plain
 text has no box down there to land on. That's what the button is for.
