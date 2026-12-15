@@ -125,6 +125,11 @@ export type DeliveryReceipt =
       held?: HeldReason;
       /** the breaker's numbers, when `held` is 'limit' */
       limit?: { count: number; minutes: number };
+      /**
+       * the session has exited: the message waits on its card until the user
+       * resumes it, and is then sent only by the user's Enter (#1634)
+       */
+      exited?: true;
     }
   | { session: SessionSummary; outcome: 'unconfirmed' };
 
@@ -228,14 +233,7 @@ export class SiblingDelivery {
     // a clean exit is `status: 'done'` — the same word as a finished turn. See
     // `SessionSummary.exited`. `crashed` is checked too because it is terminal
     // by construction, and a belt costs nothing here.
-    if (target.exited || target.status === 'crashed') {
-      return {
-        ok: false,
-        reason:
-          `${label(target)} has exited, so it cannot receive messages. Its earlier output can ` +
-          'still be read with get_session_output; the user would have to restart it first.',
-      };
-    }
+    if (target.exited || target.status === 'crashed') return this.holdForExited(callerId, target, message);
     const cardId = this.deps.cardIdFor(target.id);
     if (!cardId) {
       // Not reachable through the UI — every live session is bound to a card
@@ -285,6 +283,51 @@ export class SiblingDelivery {
     // into the receipt the agent is shown.
     const why = verdict.held ? { held: verdict.held, ...(verdict.limit ? { limit: verdict.limit } : {}) } : {};
     return this.hold(target, cardId, from, message, why);
+  }
+
+  /**
+   * A message to a session that has EXITED waits on its card (#1634).
+   *
+   * Dan's rule for this, in his words: "a message to a closed session waits on
+   * its card; nothing is sent and nothing resumes by itself." So this goes
+   * through `hold` and NEVER through `autoSubmitVerdict`: neither the card's
+   * accept-automatically switch nor "the sender started that session" (#1800)
+   * applies to a session that is not running. The renderer files it in the
+   * card's inbox, which is keyed by card and persisted, so it outlives the
+   * resume that gives the card a new live id and an app restart in between;
+   * after the user resumes, the composer shows it and only the user's Enter
+   * sends it. Nothing here, and nothing in the renderer, reads the inbox on a
+   * resume.
+   *
+   * FAIL-OPEN TO THE OLD ANSWER: with no card to hold it on, this is the
+   * refusal an exited session always gave. The caps are the live card's, and a
+   * window that is not there is refused exactly as for a live session.
+   */
+  private async holdForExited(
+    callerId: string,
+    target: SessionSummary,
+    message: string
+  ): Promise<QueryResult<DeliveryReceipt>> {
+    let cardId: string | null = null;
+    try {
+      cardId = this.deps.cardIdFor(target.id);
+    } catch {
+      // no card is the answer, and it is the refusal below
+    }
+    if (!cardId) {
+      return {
+        ok: false,
+        reason:
+          `${label(target)} has exited, so it cannot receive messages. Its earlier output can ` +
+          'still be read with get_session_output; the user would have to restart it first.',
+      };
+    }
+    const r = await this.hold(target, cardId, this.sender(callerId), message, {});
+    if (r.ok && r.value.outcome === 'held') {
+      this.deps.log.info('sibling message held for an exited session', { from: callerId, to: target.id });
+      return { ok: true, value: { ...r.value, exited: true } };
+    }
+    return r;
   }
 
   /**

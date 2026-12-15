@@ -18,7 +18,7 @@ import { sessionStore } from '../store/session-store';
 import { registerBuiltinContributions } from '../bootstrap';
 import { rendererRegistry } from '../extensibility/registry-instance';
 import { AUTO_ACCEPT_LIMIT, AUTO_ACCEPT_WINDOW_MS } from '../../../shared/sibling-message';
-import { receiveSiblingMessage, removeHeldMessages, resetInboxCacheForTests } from '../lib/sibling-inbox';
+import { heldMessages, receiveSiblingMessage, removeHeldMessages, resetInboxCacheForTests } from '../lib/sibling-inbox';
 import { loadUiState } from '../lib/ui-state';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { SessionGrid, type CardParams } from './SessionGrid';
@@ -288,5 +288,46 @@ describe('the entry', () => {
     await openMenu();
     expect(entry()).toBeNull();
     expect(menuButton()).toBeTruthy();
+  });
+});
+
+// #1634 — a message to a session that is not running waits on its card. The
+// card's panel says so and can throw them away; it never shows a way to send.
+describe('a closed card says what is waiting on it (#1634)', () => {
+  const note = (): HTMLElement | null => host.querySelector<HTMLElement>('[data-testid="card-waiting-messages"]');
+  const hold = (id: string, name: string): ReturnType<typeof receiveSiblingMessage> => {
+    let ack: ReturnType<typeof receiveSiblingMessage> = null;
+    act(() => {
+      ack = receiveSiblingMessage({ deliveryId: id, cardId: 'c1', from: { id: `live-${name}`, name }, text: 'hi', at: 'T' });
+    });
+    return ack;
+  };
+
+  it('a suspended card shows "1 message waiting from …", and Discard takes them all off', async () => {
+    sessionStore.setPresentation('c1', { suspended: true });
+    await mountCard();
+    expect(host.textContent).toContain(en.grid.suspended);
+    expect(note()).toBeNull();
+    // the line is an OBSERVER: it must not tell the sender the composer is on screen
+    expect(hold('d1', 'api-refactor')).toEqual({ placed: true, shown: false });
+    expect(note()?.textContent).toContain('1 message waiting from api-refactor');
+    expect(note()?.textContent).toContain('Resume this session and it waits in its prompt box until you press Enter');
+    hold('d2', 'api-refactor');
+    hold('d3', 'docs');
+    hold('d4', 'tests');
+    expect(note()?.textContent).toContain('4 messages waiting from api-refactor, docs and 1 other');
+    // nothing on it sends: Discard is its only button
+    expect([...note()!.querySelectorAll('button')].map((b) => b.dataset.testid)).toEqual(['card-waiting-discard']);
+    await click(host.querySelector<HTMLElement>('[data-testid="card-waiting-discard"]')!);
+    expect(note()).toBeNull();
+    expect(heldMessages('c1')).toEqual([]);
+  });
+
+  it('a sender name is shown as text, never as markup', async () => {
+    sessionStore.setPresentation('c1', { suspended: true });
+    await mountCard();
+    hold('d1', '<img src=x onerror=alert(1)>');
+    expect(note()?.querySelector('img')).toBeNull();
+    expect(note()?.textContent).toContain('<img src=x onerror=alert(1)>');
   });
 });

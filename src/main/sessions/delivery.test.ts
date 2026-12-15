@@ -421,28 +421,92 @@ describe('refusals — each one says the message did not go, and why', () => {
     expect(h.pushed).toEqual([]);
   });
 
-  it('an EXITED session is refused — including a clean exit whose status reads "done"', async () => {
-    // The case the handoff warned about: `list()` keeps an exited session until
-    // the reap, and a clean exit is `status: 'done'` — the same word as a
-    // finished turn. Membership says yes; status says "done"; only `exited`
-    // tells the truth.
-    const gone = S({ id: 'live-b', name: 'Beta', status: 'done', exited: true });
-    const h = harness({ sessions: [ALPHA, gone], accepts: ['card-live-b'] });
-    expect(reason(await h.delivery.send('live-a', 'Beta', 'x'))).toMatch(/has exited/);
+  it('a session that finished its TURN (done, not exited) is delivered to', async () => {
+    const h = harness({ sessions: [ALPHA, S({ id: 'live-b', name: 'Beta', status: 'done' })] });
+    const r = value(await h.delivery.send('live-a', 'Beta', 'x'));
+    expect(r.outcome).toBe('held');
+    // a live hold is not marked as one waiting for a resume
+    expect(r).not.toHaveProperty('exited');
+  });
+});
+
+// #1634 — Dan: "A message to a closed session waits on its card; nothing is
+// sent and nothing resumes by itself." Counting `submit` calls, as above.
+describe('an EXITED session — the message waits on its card (#1634)', () => {
+  const GONE = S({ id: 'live-b', name: 'Beta', status: 'done', exited: true });
+
+  it('is HELD on its card, marked exited, and never submitted — including a clean exit whose status reads "done"', async () => {
+    // `list()` keeps an exited session until the reap, and a clean exit is
+    // `status: 'done'` — the same word as a finished turn. Only `exited` tells.
+    const h = harness({ sessions: [ALPHA, GONE] });
+    const r = value(await h.delivery.send('live-a', 'Beta', 'pick this up when you are back'));
+    expect(r).toMatchObject({ outcome: 'held', exited: true });
+    expect(h.submitted).toEqual([]);
+    expect(h.pushed).toHaveLength(1);
+    expect(h.pushed[0]).toMatchObject({ cardId: 'card-live-b', text: 'pick this up when you are back' });
+    // the same five keys as every other push: nothing on the wire can mean "send"
+    expect(Object.keys(h.pushed[0]).sort()).toEqual(['at', 'cardId', 'deliveryId', 'from', 'text']);
+  });
+
+  it('is NEVER submitted, even when the card accepts automatically and the sender started it', async () => {
+    // The live rule would submit here; an exited session is not running, so
+    // neither switch applies and the message waits for the user's Enter.
+    const startedBy = vi.fn(() => true);
+    const acceptsSiblings = vi.fn(() => true);
+    const h = harness({ sessions: [ALPHA, GONE], accepts: ['card-live-b'] }, { startedBy, acceptsSiblings });
+    const r = value(await h.delivery.send('live-a', 'Beta', 'x'));
+    expect(r).toMatchObject({ outcome: 'held', exited: true });
+    expect(r).not.toHaveProperty('held');
+    expect(h.submitted).toEqual([]);
+    // not even ASKED — the switches are never consulted for an exited session
+    expect(startedBy).not.toHaveBeenCalled();
+    expect(acceptsSiblings).not.toHaveBeenCalled();
+  });
+
+  it('a crashed session is held the same way, even if the exited flag somehow disagrees', async () => {
+    const h = harness({ sessions: [ALPHA, S({ id: 'live-b', name: 'Beta', status: 'crashed' })], accepts: ['card-live-b'] });
+    expect(value(await h.delivery.send('live-a', 'Beta', 'x'))).toMatchObject({ outcome: 'held', exited: true });
+    expect(h.submitted).toEqual([]);
+  });
+
+  it('FAIL-OPEN: with no card to hold it on, it is the old refusal', async () => {
+    const h = harness({ sessions: [ALPHA, GONE] }, { cardIdFor: () => null });
+    expect(reason(await h.delivery.send('live-a', 'Beta', 'x'))).toMatch(/has exited, so it cannot receive messages/);
     expect(h.pushed).toEqual([]);
     expect(h.submitted).toEqual([]);
   });
 
-  it('a session that finished its TURN (done, not exited) is delivered to', async () => {
-    const h = harness({ sessions: [ALPHA, S({ id: 'live-b', name: 'Beta', status: 'done' })] });
-    expect(value(await h.delivery.send('live-a', 'Beta', 'x')).outcome).toBe('held');
-  });
-
-  it('a crashed session is refused even if the flag somehow disagrees', async () => {
-    const h = harness({ sessions: [ALPHA, S({ id: 'live-b', name: 'Beta', status: 'crashed' })] });
+  it('…and a card lookup that THROWS is the same refusal, not a crash', async () => {
+    const h = harness({ sessions: [ALPHA, GONE] }, { cardIdFor: () => { throw new Error('boom'); } });
     expect(reason(await h.delivery.send('live-a', 'Beta', 'x'))).toMatch(/has exited/);
+    expect(h.pushed).toEqual([]);
   });
 
+  it('shares the live card cap: a full card refuses with the "already has messages waiting" reason', async () => {
+    const h = harness({ sessions: [ALPHA, GONE], ack: { placed: false, reason: 'full' } });
+    expect(reason(await h.delivery.send('live-a', 'Beta', 'x'))).toMatch(/already has messages waiting/);
+    expect(h.submitted).toEqual([]);
+  });
+
+  it('no window is still an explicit refusal, never a silent drop', async () => {
+    const h = harness({ sessions: [ALPHA, GONE], window: false });
+    expect(reason(await h.delivery.send('live-a', 'Beta', 'x'))).toMatch(/no switchboard window is open/);
+  });
+
+  it('a window that does not answer is the hedged "unconfirmed", not "held"', async () => {
+    const h = harness({ sessions: [ALPHA, GONE], ack: 'none', ackTimeoutMs: 10 });
+    expect(value(await h.delivery.send('live-a', 'Beta', 'x')).outcome).toBe('unconfirmed');
+  });
+
+  it('the size and control-character checks run first, as for a live session', async () => {
+    const h = harness({ sessions: [ALPHA, GONE] });
+    expect(reason(await h.delivery.send('live-a', 'Beta', 'x'.repeat(SIBLING_MESSAGE_CHAR_CAP + 1)))).toMatch(/limit/);
+    expect(reason(await h.delivery.send('live-a', 'Beta', `a${String.fromCodePoint(0x1b)}[201~b`))).toMatch(/control characters/);
+    expect(h.pushed).toEqual([]);
+  });
+});
+
+describe('refusals and attribution, continued', () => {
   it('the sender is named by ID ONLY — a caller missing from the list is never credited with a namesake’s title', async () => {
     // `resolve` falls back to matching by name. A caller whose live id is
     // absent from the list (exiting, say) but equals some card's TITLE would

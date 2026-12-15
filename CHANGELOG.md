@@ -140,6 +140,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.158 — unreleased
 
+### Changed
+
+- **A message to a session that has ended now waits on its card.** Before,
+  a session that sent a message to one that had ended was simply told no.
+  Now the message is kept on that card, which says "1 message waiting from
+  api-refactor" with a Discard button. When you press Restart (or Resume),
+  the message is waiting in the prompt box as usual, and only your Enter
+  sends it. Nothing restarts or sends by itself, even for a session set to
+  accept messages automatically. The sending session is told the message
+  will wait until you resume that session. Waiting messages are kept when
+  you quit, and the usual limit of 10 applies. (issue 1634)
+
 ## 0.8.157 — 2026-12-14
 
 ### Added

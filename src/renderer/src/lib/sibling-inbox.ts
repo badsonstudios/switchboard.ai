@@ -479,6 +479,19 @@ export function useHeldCount(cardId: string | undefined): number {
 }
 
 /**
+ * What is waiting on a card, for chrome that must NOT count as the composer
+ * (#1634: the "N messages waiting from …" line on a card whose session has
+ * ended or is suspended). An OBSERVER subscription like `useHeldCount`, so the
+ * line never tells a sender the card's composer is on screen.
+ */
+export function useWaitingMessages(cardId: string | undefined): readonly HeldMessage[] {
+  return useSyncExternalStore(
+    (cb) => (cardId ? subscribe(observers, cardId, cb) : () => {}),
+    () => heldMessages(cardId)
+  );
+}
+
+/**
  * How many messages are waiting on EACH of these cards — for a surface that
  * shows many cards at once (the sessions rail, #774).
  *

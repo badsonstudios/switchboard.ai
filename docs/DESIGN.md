@@ -966,7 +966,23 @@ for deliberate pipeline setups. This prevents runaway agent-to-agent loops.
 > - **Liveness is `exited`, not `status`.** `'done'` is the state machine's word
 >   for both a finished turn and a clean exit, so `SessionSummary` gained an
 >   `exited` flag from the record's `exitCode`; exited sessions stay listable and
->   readable (#187) but refuse delivery, and `list_sessions` now says "exited".
+>   readable (#187), and `list_sessions` now says "exited". *(This read "but
+>   refuse delivery" until #1634, 2026-12-15 — Dan: "a message to a closed
+>   session waits on its card; nothing is sent and nothing resumes by itself.")*
+>   An exited (or
+>   crashed) session's message is now HELD, not refused: `holdForExited` pushes
+>   it through the same `hold` path to the card's inbox, which is keyed by card
+>   and persisted, so it outlives the resume that changes the live id and an app
+>   restart between. It never reaches `autoSubmitVerdict` — the card's
+>   auto-accept switch and #1800's started-by rule do not apply to a session that
+>   is not running, so after a resume it still waits for the user's Enter. The
+>   receipt carries `exited: true` and the sender is told "exited: your message
+>   will wait until the user resumes it", never "delivered"; `list_sessions` says
+>   the same after "exited". Same cap of 10, same size limits, same push payload
+>   (its key set is unchanged). The ended and suspended card panels say how many
+>   are waiting and from whom, with a Discard button. **Fail-open:** an exited
+>   session with no card is refused as before, and no window is refused as for
+>   a live one.
 > - **Never silently dropped.** No window → explicit refusal. The window
 >   acknowledges each delivery (`sessions:siblingMessageAck`, with whether a
 >   composer for that card is mounted); no ack within 8 s → a hedged

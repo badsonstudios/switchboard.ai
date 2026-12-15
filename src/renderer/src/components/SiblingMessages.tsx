@@ -11,7 +11,80 @@
 // textarea's height clamp measures against the room actually left.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { HeldMessage } from '../lib/sibling-inbox';
+import { removeHeldMessages, useWaitingMessages, type HeldMessage } from '../lib/sibling-inbox';
+
+/** Sender names shown before "and N others" on the waiting line. */
+const NAMES_SHOWN = 2;
+
+/**
+ * "1 message waiting from api-refactor", on a card whose session is not
+ * running (#1634: an ended card's panel, a suspended card's panel).
+ *
+ * The messages themselves are NOT shown here and nothing here can send them:
+ * after the user resumes the session they appear in its composer, through the
+ * component above, and only the user's Enter sends them. This line says they
+ * are there, and offers the one thing that makes sense without a running
+ * session — throwing them away.
+ *
+ * Observer-subscribed (`useWaitingMessages`), so it never tells a sender the
+ * card's composer is on screen. Sender names are rendered as React text, never
+ * markup: they came from another session.
+ */
+export function WaitingOnClosedCard({ cardId }: { cardId: string | undefined }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const waiting = useWaitingMessages(cardId);
+  if (!cardId || waiting.length === 0) return null;
+  const names = [...new Set(waiting.map((m) => m.from.name))];
+  const shown = names.slice(0, NAMES_SHOWN).join(', ');
+  const who =
+    names.length > NAMES_SHOWN
+      ? t('feedView.sibling.waitingOnCardMore', { names: shown, more: names.length - NAMES_SHOWN })
+      : shown;
+  const count = waiting.length;
+  return (
+    <div
+      data-testid="card-waiting-messages"
+      style={{
+        border: '1px solid var(--link)',
+        borderRadius: 8,
+        background: 'color-mix(in srgb, var(--link) 10%, var(--panel))',
+        padding: '6px 10px',
+        marginBlockStart: 12,
+        maxInlineSize: 260,
+        marginInline: 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 4,
+        alignItems: 'center',
+      }}
+    >
+      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', overflowWrap: 'anywhere' }}>
+        {t('feedView.sibling.waitingOnCard', { count, names: who })}
+      </div>
+      <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+        {t('feedView.sibling.waitingOnCardHint', { count })}
+      </div>
+      <button
+        data-testid="card-waiting-discard"
+        onClick={() => removeHeldMessages(cardId, waiting.map((m) => m.id))}
+        aria-label={t('feedView.sibling.discardWaitingLabel', { count })}
+        title={t('feedView.sibling.discardWaitingLabel', { count })}
+        style={{
+          background: 'transparent',
+          // a fill-less button's edge is how you find it (#1209)
+          border: '1px solid var(--control-edge)',
+          borderRadius: 6,
+          color: 'var(--muted)',
+          cursor: 'pointer',
+          fontSize: 11,
+          padding: '2px 10px',
+        }}
+      >
+        {t('feedView.sibling.discardWaiting', { count })}
+      </button>
+    </div>
+  );
+}
 
 export function SiblingMessages({
   messages,
