@@ -3,6 +3,20 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN of 2026-12-15 (second of the day): RUNNING since 17:30 UTC. This block is the resume point
+>
+> **Dan (2026-12-15):** *"Orchestrate these tickets now. Still open from your 22"*, then mid-setup: *"Don't let our weekly usage run out. Stop at 98%."* The list is what the block below left open: #1871, #1693, #1707, #1607 (his decisions are in his prompt of 2026-12-14 and are copied onto each ticket when it starts, `needs-discussion` removed then), #1961, #1710, #1764. **Rules carried from the run he is continuing:** real sessions from `start_session`, one new worktree per ticket built right before its worker starts, model and effort from the skill's table, **merge on green CI, user-facing included**, trains for two or more finished PRs, e2e in short mode. **No release was asked for in this run.**
+>
+> **Usage.** Weekly **95%** at 17:31 and 17:50 UTC (no 5-hour figure on his plan); resets 2026-12-16 01:00Z. A watcher wakes the orchestrator at 97%: nothing new starts from there. At 98% everything stops: workers are told to commit what they have and end. Two were started, not three, because six tickets cost about four points yesterday.
+>
+> **Workers (real sessions, `opus`, `high`).** **#1871** → `orch-1` → `feature/1871-where-i-left-off` → session `8d06719e` · **#1707** → `orch-2` → `feature/1707-auto-compact-gave-up` → session `c79d17ce`. Handoff files: `C:\tmp\switchboard-orchestrator\<issue>.md`.
+>
+> **Tracks.** Feed, reading position: #1871 · feed notices and session card: #1707 → #1607 · feed, session names: #1693 (alone; reuses `lib/session-link.ts`). **Waiting for room:** #1693 starts when a worker reports and the weekly reading is still 96% or under, otherwise after the reset; #1607 after #1707 merges.
+>
+> **Dan's.** **#1961:** delete the unmounted `UsageStrip` and its strings, or mount it (recommended: delete); the three wording fixes wait with it so the ticket is one PR. **#1710:** needs Claude Code 2.1.339; `claude --version` still says 2.1.337. **#1764:** nothing to build; the 30-minute gold question is his.
+>
+> **Merge queue.** Empty. **Single writer:** only the orchestrator writes this file.
+
 > # ✅ RELEASED: 0.8.158 (tag `v0.8.158` on `fdf7acd3`, PR #1999, 2026-12-15). ORCHESTRATION RUN of 2026-12-15 ENDED: six tickets worked, merged and released; seven of Dan's list of 22 remain. Nothing is running
 >
 > **Why six.** Dan: *"Let's do 5 tickets at a time because I'm at 91% usage ... when we hit 96%, maybe we stop."* Five were started at 91%, a sixth (#1613) at 94% when four had finished. Weekly read **95% at 13:46 UTC and still 95% at 15:17 UTC**; nothing more was started so the release and clean-up fit. Resets 2026-12-16 01:00Z.
