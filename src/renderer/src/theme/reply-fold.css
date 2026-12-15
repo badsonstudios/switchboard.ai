@@ -1,0 +1,56 @@
+/* Folding a whole reply under its prompt (issue 1609): see
+ * components/ReplyFoldRow.tsx. Here rather than inline because the control
+ * appears on HOVER of the prompt above it, which only a stylesheet can say. */
+
+/* Under a prompt whose reply is shown: no height of its own, so the default
+ * view is exactly what it was. The bar hangs over the prompt box's lower edge,
+ * at its end, and is shown while the prompt (or the bar) is hovered, or while
+ * the keyboard is on one of its buttons. Hidden, it takes no clicks: the top of
+ * the block below must stay clickable. */
+.reply-fold {
+  position: relative;
+}
+.reply-fold:not([data-reply-fold-folded]) {
+  block-size: 0;
+}
+.reply-fold:not([data-reply-fold-folded]) .reply-fold-bar {
+  position: absolute;
+  inset-inline-end: 20px;
+  inset-block-start: -15px;
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-feed-block='user']:hover + .reply-fold .reply-fold-bar,
+.reply-fold:hover .reply-fold-bar,
+.reply-fold:focus-within .reply-fold-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.reply-fold-bar {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+/* Folded: an ordinary row in the conversation, under the prompt. "Unfold all"
+ * waits for a hover, as the fold control did. */
+.reply-fold[data-reply-fold-folded] {
+  display: flex;
+  gap: 8px;
+  padding: 2px 8px 4px;
+}
+.reply-fold[data-reply-fold-folded] .reply-fold-bar {
+  flex: 1;
+  min-inline-size: 0;
+}
+.reply-fold[data-reply-fold-folded] [data-reply-fold-all] {
+  opacity: 0;
+  pointer-events: none;
+}
+.reply-fold[data-reply-fold-folded]:hover [data-reply-fold-all],
+.reply-fold[data-reply-fold-folded]:focus-within [data-reply-fold-all] {
+  opacity: 1;
+  pointer-events: auto;
+}

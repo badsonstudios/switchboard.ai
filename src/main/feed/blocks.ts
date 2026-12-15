@@ -31,6 +31,7 @@ import type { PictureData } from './picture-data';
 import type { McpCall, WebCall } from '../../shared/tool-fold';
 import type { AiSwitchMark } from '../../shared/ai-switch';
 import type { CompactionMark } from '../../shared/compaction';
+import type { CliNotice } from '../../shared/cli-notice';
 import type { TurnStopper } from '../../shared/sessions';
 
 /**
@@ -101,9 +102,22 @@ export interface StoppedMark {
  * so a find, a transcript alignment and a reviewer's reply skip it, and it does
  * not break a compaction from its summary. One list, so a new host line cannot
  * be added to three of the four readers.
+ *
+ * A `cli-notice` (issue 1660) is the engine's words, not the host's, but it is
+ * placed from the STREAM only and never read from a transcript line, so every
+ * one of those readers must skip it for the same reason.
  */
 export function isHostLine(b: { kind: string }): boolean {
-  return b.kind === 'moved' || b.kind === 'clash' || b.kind === 'stopped';
+  return b.kind === 'moved' || b.kind === 'clash' || b.kind === 'stopped' || b.kind === 'cli-notice';
+}
+
+/**
+ * A prompt block with its message id on it (issue 1609): see `turnId`. Only a
+ * `user` block takes one, and only when the message named itself; anything
+ * else comes back as it was, the same object.
+ */
+export function withTurnId<B extends { kind: string; turnId?: string }>(block: B, id: string | undefined): B {
+  return id !== undefined && block.kind === 'user' ? { ...block, turnId: id } : block;
 }
 
 export interface FeedBlock {
@@ -112,7 +126,8 @@ export interface FeedBlock {
    *  `compaction`: the divider where the conversation was compacted (#1259)
    *  `moved`: the agent moved into or out of a worktree (#1616) — see `moved`
    *  `clash`: another session uses the same port or database (#1507) — see `clash`
-   *  `stopped`: who stopped the turn that ended here (issue 1706) — see `stopped` */
+   *  `stopped`: who stopped the turn that ended here (issue 1706) — see `stopped`
+   *  `cli-notice`: a notice the engine sent about the conversation (issue 1660) — see `cliNotice` */
   kind:
     | 'user'
     | 'assistant'
@@ -124,13 +139,21 @@ export interface FeedBlock {
     | 'compaction'
     | 'moved'
     | 'clash'
-    | 'stopped';
+    | 'stopped'
+    | 'cli-notice';
   /**
    * `stopped`: who stopped the turn (issue 1706). Placed by the host when the
    * turn was stopped rather than finished; never from a transcript line, and
    * not kept across a restart (the `moved` line is not either). One quiet line.
    */
   stopped?: StoppedMark;
+  /**
+   * `cli-notice`: what the engine said about the conversation (issue 1660),
+   * for example that a resumed session's earlier messages weren't loaded. From
+   * the stream only, never a transcript line; not kept across a restart. One
+   * calm line. See `shared/cli-notice.ts`.
+   */
+  cliNotice?: CliNotice;
   /** `clash`: what two sessions would fight over (#1507). One quiet line. */
   clash?: ClashMark;
   /**
@@ -295,6 +318,13 @@ export interface FeedBlock {
    */
   agentName?: string;
   ts?: string;
+  /**
+   * user: the prompt's message id (issue 1609), the transcript line's `uuid`,
+   * which the live echo of the same send also carries (`echoId`). What a
+   * folded reply is remembered by across a relaunch: a seq is renumbered by
+   * every replay. Absent where no id came with the message.
+   */
+  turnId?: string;
   /**
    * The identity the MESSAGE gave this block, when it gave it one (P2-E17,
    * #458): `tool:<tool_use id>` or `msg:<message id>`.

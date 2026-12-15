@@ -43,7 +43,8 @@ trustworthy.
   hidden; on **quiet**, tool output is hidden — and tool output is exactly
   where error messages live. Find looks at all of it anyway.
 - **It ignores folds.** A collapsed tool box, a folded thinking block, a long
-  prompt shown as one line — all searched.
+  prompt shown as one line, a whole reply folded under its prompt — all
+  searched.
 - **Jumping to a match opens whatever was hiding it, and highlights the
   match.** Land on a match inside a collapsed Bash block and the block opens,
   with the matched line visible — and the word itself is highlighted, so you

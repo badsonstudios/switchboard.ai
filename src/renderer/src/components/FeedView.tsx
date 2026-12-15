@@ -11,6 +11,7 @@ import { blockVisible, FEED_VIEW_CAP, FeedBlockDto, showsTimelineDot, upsertBloc
 import { agentRunHeads, type AgentRunHead } from '../lib/feed-groups';
 import { composerName } from '../lib/card-title';
 import { applyFolds, foldFamily, type FoldKind, type FoldRun } from '../lib/feed-folds';
+import { useReplyFolds } from '../lib/use-reply-folds';
 import { GutterMark } from './ToolIcon';
 import { promptsOf, recallInto } from '../lib/prompt-history';
 import { registerPromptPort } from '../lib/prompt-port';
@@ -1576,6 +1577,9 @@ export function FeedView(props: {
   // block that is not in the list â€” the honest-looking version of doing
   // nothing at all.
   const visibleBlocks = blocks.filter((b) => reveal.revealed.has(b.seq) || blockVisible(b, verbosity));
+  // A whole reply folded under its prompt (issue 1609), applied BEFORE the burst folds: `lib/use-reply-folds.tsx`
+  const replies = useReplyFolds({ cardId: props.cardId, sessionId: props.sessionId, blocks, visible: visibleBlocks, revealed: reveal.revealed,
+    opts: FOLD_OPTIONS, pin: { pinned, scroller, lastTop, knownTop, noteUnpin, syncOffTail } });
   // BOTH lists, deliberately — see `agentRunHeads`. Run boundaries come from
   // what is rendered; an agent's NAME and whether that name clashes come from
   // the whole conversation, or a caption would change as blocks scrolled by.
@@ -1600,7 +1604,7 @@ export function FeedView(props: {
   // The same rule, for the same reason, that lets `revealed` override the
   // verbosity filter two lines up.
   const layout = applyFolds(
-    visibleBlocks,
+    replies.rendered,
     (run) => run.seqs.some((seq) => openFolds.has(seq) || reveal.revealed.has(seq)),
     undefined,
     FOLD_OPTIONS
@@ -1987,6 +1991,7 @@ export function FeedView(props: {
                       />
                     )}
                     {(!fold || fold.open) && <Block b={b} />}
+                    {replies.row(b)}
                   </React.Fragment>
                   );
                 })}

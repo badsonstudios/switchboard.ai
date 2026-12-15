@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ClaudeFedFeed } from './fixtures/claude-fed-feed';
 import { STREAM_COALESCE_MS } from './buffer';
 import { compactionSummaries } from './compaction-summaries';
-import { FeedBlock } from './blocks';
+import { FeedBlock, isHostLine } from './blocks';
 import { finalReport } from '../sessions/dispatch-results';
 import {
   LOCAL_COMMAND_TEXT,
@@ -826,6 +826,41 @@ describe('what the Feed deliberately ignores', () => {
   });
 });
 
+describe('a notice Claude Code sends about the conversation (issue 1660)', () => {
+  const SENTENCE =
+    "Messages in this session from before Dec 14, 3:05 PM weren't loaded. Claude won't see them, so repeat anything it still needs.";
+  const notice = (content: string, level = 'warning'): Record<string, unknown> => ({
+    type: 'system',
+    subtype: 'informational',
+    content,
+    level,
+    uuid: '11111111-2222-4333-8444-555555555555',
+    session_id: CONV,
+  });
+
+  it("“earlier messages weren't loaded” is one line, in the CLI's words, where it arrived", () => {
+    feed.offer(SID, assistant([{ type: 'text', text: 'before' }]));
+    feed.offer(SID, notice(SENTENCE));
+    feed.offer(SID, assistant([{ type: 'text', text: 'after' }]));
+    expect(kinds()).toEqual(['assistant', 'cli-notice', 'assistant']);
+    const b = feed.blocks(SID)[1];
+    expect(b.cliNotice).toEqual({ kind: 'history-not-loaded', text: SENTENCE });
+    expect(b.sidechain).toBe(false);
+    expect(typeof b.ts).toBe('string');
+  });
+
+  it('an informational line it does not know draws nothing', () => {
+    feed.offer(SID, notice('Remote managed settings failed to load (timeout) · no remote policy applied'));
+    feed.offer(SID, notice(SENTENCE, 'info'));
+    expect(feed.blocks(SID)).toHaveLength(0);
+  });
+
+  it('it is skipped by the readers that skip host lines', () => {
+    feed.offer(SID, notice(SENTENCE));
+    expect(isHostLine(feed.blocks(SID)[0])).toBe(true);
+  });
+});
+
 describe('sessions are independent, and forgotten when they close', () => {
   it('two sessions do not share blocks or seq numbers', () => {
     feed.offer('a', assistant([{ type: 'text', text: 'for a' }]));
@@ -1630,5 +1665,44 @@ describe('one prompt block per delivery (#680)', () => {
     for (let i = 0; i < 4; i++) logged.offer(SID, echo('again', U1));
     expect(logged.blocks(SID)).toHaveLength(1);
     expect(lines.filter((l) => l.includes('echoed again'))).toHaveLength(1);
+  });
+});
+
+// Issue 1609: a folded reply is remembered by its prompt's message id across a
+// relaunch, so the id has to be the SAME on the live echo and on the replayed
+// transcript line. It is: the CLI stores a message under the uuid it was sent
+// with, and echoes it with that uuid (see #680 above).
+describe('a prompt carries its message id (issue 1609)', () => {
+  const U1 = '3f2b8c1e-0000-4000-8000-000000001609';
+  const echo = (text: string, uuid: unknown): Record<string, unknown> => ({
+    type: 'user',
+    message: { role: 'user', content: [{ type: 'text', text }] },
+    session_id: CONV,
+    parent_tool_use_id: null,
+    uuid,
+    isReplay: true,
+  });
+
+  it('the live echo and the replayed line give the prompt the same turnId', () => {
+    feed.offer(SID, echo('fold me later', U1));
+    const live = feed.blocks(SID).find((b) => b.kind === 'user');
+    expect(live?.turnId).toBe(U1);
+    // …and what the renderer was sent carries it too
+    expect(emitted(live!.seq)?.turnId).toBe(U1);
+
+    const replayed = new ClaudeFedFeed();
+    replayed.hydrateTranscript(SID, [
+      { type: 'user', uuid: U1, timestamp: '2026-12-15T10:00:00.000Z', message: { role: 'user', content: 'fold me later' } },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+    ]);
+    const blocks = replayed.blocks(SID);
+    expect(blocks.find((b) => b.kind === 'user')?.turnId).toBe(U1);
+    // only a prompt takes one
+    expect(blocks.find((b) => b.kind === 'assistant')?.turnId).toBeUndefined();
+  });
+
+  it('a message with no id gives none (fail-open: the fold falls back)', () => {
+    feed.offer(SID, echo('no id', undefined));
+    expect(feed.blocks(SID)[0].turnId).toBeUndefined();
   });
 });

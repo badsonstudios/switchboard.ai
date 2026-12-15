@@ -1897,6 +1897,12 @@
       "summaryLoading": "Loading the summary…",
       "summaryGone": "This summary is no longer available here. It is still in the saved conversation."
     },
+    "cliNotice": {
+      "label": "Notice from Claude Code",
+      "historyNotLoaded": {
+        "hint": "Claude Code reopened this conversation without its earlier messages, so the AI is working without them. Repeat anything it still needs. Switchboard changed nothing."
+      }
+    },
     "turnMarker": "Prompt",
     "fold": {
       "title": "Explored the code",
@@ -1916,6 +1922,19 @@
       "latest": "· latest: {call}",
       "caretOpen": "▾",
       "caretClosed": "▸"
+    },
+    "replyFold": {
+      "fold": "Fold reply",
+      "foldHint": "Fold everything the AI did in answer to this prompt into one line",
+      "unfoldHint": "Show this reply again",
+      "foldAll": "Fold all earlier replies",
+      "foldAllHint": "Leave just your prompts and the latest answer",
+      "unfoldAll": "Unfold all",
+      "title": "Reply",
+      "steps": "{count, plural, one {# step} other {# steps}}",
+      "messages": "{count, plural, one {# message} other {# messages}}",
+      "files": "{count, plural, one {# file changed} other {# files changed}}",
+      "failed": "{count, plural, one {# failed} other {# failed}}"
     },
     "subagent": {
       "marker": "Subagent · {name}",

@@ -74,10 +74,12 @@ import {
   HydrateOptions,
   ReplayEntry,
   TEXT_CAP,
+  withTurnId,
 } from './blocks';
 import { compactionMark } from '../../shared/compaction';
 import type {
   ChunkKind,
+  CliNoticeEvent,
   CompactionEvent,
   ConversationEvent,
   ConversationResetEvent,
@@ -300,7 +302,7 @@ export class StreamFeed {
             s.buffer.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures);
             continue;
           }
-          const block = s.buffer.push(intent.block, e.origin, intent.pictures);
+          const block = s.buffer.push(withTurnId(intent.block, e.echoId), e.origin, intent.pictures);
           if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block);
           n++;
         }
@@ -517,6 +519,8 @@ export class StreamFeed {
         return this.onConversationReset(sessionId, ev);
       case 'compaction':
         return this.onCompaction(sessionId, ev);
+      case 'cli-notice':
+        return this.onCliNotice(sessionId, ev);
       // Not content: status, the control-path notices (#1287) and usage are
       // other consumers'. Listed rather than defaulted so a NEW event type is
       // somebody's decision rather than a silent no-op.
@@ -571,6 +575,21 @@ export class StreamFeed {
         compaction: compactionMark(ev.trigger, ev.preTokens, ev.postTokens),
         ts: new Date().toISOString(),
       },
+      { sidechain: false }
+    );
+  }
+
+  /**
+   * A notice the engine sent about the conversation itself (issue 1660): one
+   * calm line where it arrived, for example "earlier messages weren't loaded"
+   * on a resumed session. The engine's own words, recognised by the provider;
+   * the host repairs nothing. A stream line only: it is not read back from a
+   * transcript, so a restart does not bring it back.
+   */
+  private onCliNotice(sessionId: string, ev: CliNoticeEvent): void {
+    const s = this.ensure(sessionId);
+    s.buffer.push(
+      { kind: 'cli-notice', cliNotice: { ...ev.notice }, ts: new Date().toISOString() },
       { sidechain: false }
     );
   }
@@ -852,7 +871,7 @@ export class StreamFeed {
           })
         : // `sidechain: false` — the translator never sends a sidechain
           // message, so nothing that reaches here is one (E18-13)
-          s.buffer.push({ ...intent.block, streaming: false }, { sidechain: false }, intent.pictures);
+          s.buffer.push({ ...withTurnId(intent.block, ev.echoId), streaming: false }, { sidechain: false }, intent.pictures);
       if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block);
     }
     // Tokens are done for whatever this message named; anything still open is

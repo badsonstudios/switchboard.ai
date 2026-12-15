@@ -72,10 +72,12 @@ export const FEED_COPY_ATTR = 'data-feed-copy';
 // And since #1665 so is a web address the AI wrote in code type. Only THAT
 // kind of link: an ordinary link in a reply is still not a stop, which is a
 // separate question this did not reopen.
+// And since issue 1609 so is "Fold all earlier replies" (and "Unfold all")
+// beside a prompt. Not an expander: it folds many replies, and shows none.
 export const FEED_STOP_SELECTOR =
   `[${FEED_EXPANDER_ATTR}], [${FEED_COPY_ATTR}], ` +
   'button[data-feed-open-path], button[data-doc-external], button[data-feed-picture], ' +
-  'button[data-ai-switch-see-briefing], [data-feed-path], a[data-feed-web-address]';
+  'button[data-ai-switch-see-briefing], [data-feed-path], a[data-feed-web-address], button[data-reply-fold-all]';
 
 /** What a keystroke inside the conversation region means. */
 export type FeedKeyAction =

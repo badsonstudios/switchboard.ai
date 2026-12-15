@@ -4,6 +4,7 @@ import type { SettledQuestion } from '../../../shared/ask-user-question';
 import type { AiSwitchMark } from '../../../shared/ai-switch';
 import type { CompactionMark } from '../../../shared/compaction';
 import type { TurnStopper } from '../../../shared/sessions';
+import type { CliNotice } from '../../../shared/cli-notice';
 
 export interface FeedBlockDto {
   seq: number;
@@ -11,7 +12,8 @@ export interface FeedBlockDto {
    *  `compaction`: where the conversation was compacted (#1259)
    *  `moved`: the agent moved into or out of a worktree (#1616)
    *  `clash`: another session uses the same port or database (#1507)
-   *  `stopped`: who stopped the turn that ended here (issue 1706) */
+   *  `stopped`: who stopped the turn that ended here (issue 1706)
+   *  `cli-notice`: a notice the engine sent about the conversation (issue 1660) */
   kind:
     | 'user'
     | 'assistant'
@@ -23,9 +25,12 @@ export interface FeedBlockDto {
     | 'compaction'
     | 'moved'
     | 'clash'
-    | 'stopped';
+    | 'stopped'
+    | 'cli-notice';
   /** `stopped`: who stopped the turn (issue 1706). Main's twin is `main/feed/blocks.ts`. */
   stopped?: { by: TurnStopper };
+  /** `cli-notice`: what the engine said about the conversation (issue 1660). Main's twin is `main/feed/blocks.ts`. */
+  cliNotice?: CliNotice;
   /** `clash`: what two sessions would fight over (#1507). Main's twin is `main/feed/blocks.ts`. */
   clash?: {
     resource: 'port' | 'database';
@@ -120,6 +125,9 @@ export interface FeedBlockDto {
    */
   agentName?: string;
   ts?: string;
+  /** user: the prompt's message id, what a folded reply is remembered by
+   *  (issue 1609). Main's twin is `main/feed/blocks.ts`. */
+  turnId?: string;
   /** tokens are still arriving into this block (P2-E18-10, stream sessions) */
   streaming?: boolean;
 }
@@ -186,6 +194,9 @@ export function blockVisible(b: FeedBlockDto, v: Verbosity): boolean {
   // ...and who stopped a turn (issue 1706): it is why the conversation ends
   // where it does, and one line
   if (b.kind === 'stopped') return true;
+  // ...and a notice the engine sent about the conversation (issue 1660): the
+  // AI working without part of its history is part of the conversation
+  if (b.kind === 'cli-notice') return true;
   // ...and so is where it was compacted (#1259), for the reason the cleared
   // marker is: what the model still remembers is part of the conversation.
   // The MAIN conversation's, that is: a subagent compacting its own context

@@ -37,6 +37,7 @@ import type { CliCommand, CommandOrigins } from '../../shared/slash-commands';
 import type { AutonomyMode } from '../../shared/sessions';
 import type { BackgroundTask } from '../../shared/background-tasks';
 import type { PlanLimitWindow } from '../../shared/usage-report';
+import type { CliNotice } from '../../shared/cli-notice';
 
 /**
  * The engine is producing output for the running turn — the status machine's
@@ -276,6 +277,18 @@ export type WorkerEvent = { type: 'worker' } & (
  * applying (`sessions/stream-suggestions.ts`). An engine that sends none
  * simply never emits this.
  */
+/**
+ * A notice the engine sent about the conversation itself (issue 1660): one the
+ * host recognised, such as "a resumed session's earlier messages weren't
+ * loaded". The Feed draws it as one calm line; it moves no status. The kinds
+ * and the reading are `shared/cli-notice.ts` and, for Claude,
+ * `providers/claude-cli-notices.ts`.
+ */
+export interface CliNoticeEvent {
+  type: 'cli-notice';
+  notice: CliNotice;
+}
+
 export interface PromptSuggestionEvent {
   type: 'prompt-suggestion';
   /** trimmed, non-empty, clipped by the translator */
@@ -490,7 +503,8 @@ export type EngineEvent =
   | UsageEvent
   | WorkdirEvent
   | WorkerEvent
-  | PromptSuggestionEvent;
+  | PromptSuggestionEvent
+  | CliNoticeEvent;
 
 /**
  * One session's translator: one wire frame in, the neutral events it means out
