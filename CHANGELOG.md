@@ -161,6 +161,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   saved, is sent only to its own editor and desktop apps, so Switchboard
   cannot show that one.
 
+- **A quiet countdown to when a session's prompt cache runs out.** Between
+  replies Claude keeps the conversation in a short-lived cache, for 5 minutes
+  or an hour; coming back after it expires means the next reply writes it all
+  again, which uses noticeably more of your plan. Turn on **Settings ▸
+  Sessions ▸ Prompt cache countdown** and each Claude session's card shows
+  **cache warm · 3m**, then a plain grey **cache cold** (or a small clock you
+  can hover, if you prefer). It is worked out from the times in the session's
+  own record, never from how long it has sat idle, and it shows nothing
+  rather than guess. Off unless you turn it on. (issue 1613)
+
 ### Changed
 
 - **A message to a session that has ended now waits on its card.** Before,

@@ -7719,6 +7719,16 @@ describe('usage, per AI (#1288)', () => {
       ]);
     });
 
+    it('carries the prompt-cache fact, so a reloaded card’s countdown is back at once (#1613)', () => {
+      const promptCache = { at: '2026-12-15T10:00:00.000Z', ttl: '1h' };
+      const h = harness({ transcripts: { projectsRoot: () => '/roots/claude' } }, dir, {
+        prior: card(),
+        snapshotExtra: { 'live-1': { usage: SPENT, promptCache } },
+      });
+      start(h);
+      expect(h.call('sessions:usageAll')).toEqual([{ sessionId: 'live-1', usage: SPENT, promptCache }]);
+    });
+
     it('an AI that reports per turn: the same report its last push carried, plan limits included', () => {
       const h = harness({ usage: { estimateCostUsd: (u) => u.input / 1e6 } }, dir, { prior: card() });
       start(h);

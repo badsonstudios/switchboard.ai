@@ -255,6 +255,53 @@ describe('the model the session is priced by (#1288)', () => {
   });
 });
 
+describe('the prompt-cache clock (#1613)', () => {
+  const T0 = '2026-12-15T10:00:00.000Z';
+  const T1 = '2026-12-15T10:03:00.000Z';
+  const T2 = '2026-12-15T10:06:00.000Z';
+  const wrote1h = {
+    input_tokens: 3,
+    output_tokens: 9,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 800,
+    cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 800 },
+  };
+  const readOnly = { input_tokens: 3, output_tokens: 9, cache_read_input_tokens: 800, cache_creation_input_tokens: 0 };
+  const reply = (id: string, timestamp: string, usage: Record<string, unknown>, over: Record<string, unknown> = {}) =>
+    entry({ timestamp, message: { id, model: 'claude-opus-5', usage, content: [{ type: 'text', text: id }] }, ...over });
+
+  it('runs from the main conversation’s last cache-touching reply, with the newest write’s TTL', async () => {
+    watcher.watch('s1', { cwd });
+    const file = path.join(projectDir(), 'native-1.jsonl');
+    writeLines(file, [reply('m1', T0, wrote1h), reply('m2', T1, readOnly)]);
+    await waitFor(() => watcher.snapshot('s1')!.lines >= 2);
+    expect(watcher.snapshot('s1')!.promptCache).toEqual({ at: T1, ttl: '1h' });
+
+    // a subagent's file and a `<synthetic>` line never move it
+    const subDir = path.join(projectDir(), 'native-1', 'subagents');
+    fs.mkdirSync(subDir, { recursive: true });
+    writeLines(path.join(subDir, 'agent-a1.jsonl'), [reply('sub1', T2, wrote1h)]);
+    writeLines(file, [reply('syn', T2, readOnly, { message: { id: 'syn', model: '<synthetic>', usage: readOnly, content: [] } })]);
+    await waitFor(() => watcher.snapshot('s1')!.lines >= 4);
+    expect(watcher.snapshot('s1')!.promptCache).toEqual({ at: T1, ttl: '1h' });
+  });
+
+  it('says nothing after a compaction, until the next reply', async () => {
+    watcher.watch('s1', { cwd });
+    const file = path.join(projectDir(), 'native-1.jsonl');
+    writeLines(file, [reply('m1', T0, wrote1h)]);
+    await waitFor(() => watcher.snapshot('s1')?.promptCache !== undefined);
+    writeLines(file, [
+      JSON.stringify({ type: 'system', subtype: 'compact_boundary', sessionId: 'native-1', timestamp: T1, compactMetadata: { trigger: 'manual', preTokens: 9000 } }),
+    ]);
+    await waitFor(() => watcher.snapshot('s1')!.lines >= 2);
+    expect(watcher.snapshot('s1')!.promptCache).toBeUndefined();
+    writeLines(file, [reply('m2', T2, wrote1h)]);
+    await waitFor(() => watcher.snapshot('s1')?.promptCache !== undefined);
+    expect(watcher.snapshot('s1')!.promptCache).toEqual({ at: T2, ttl: '1h' });
+  });
+});
+
 describe('the CLI’s own cost accounting (#787)', () => {
   const costState = (over: Record<string, unknown> = {}) =>
     entry({

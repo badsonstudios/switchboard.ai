@@ -86,6 +86,7 @@ import { PromptSuggestionsSection } from './settings/PromptSuggestionsSection';
 import { RemoteControlAutoSection } from './settings/RemoteControlAutoSection';
 import { ApiKeyBadgeSection } from './settings/ApiKeyBadgeSection';
 import { StartedSessionsSection } from './settings/StartedSessionsSection';
+import { CacheCountdownSection } from './settings/CacheCountdownSection';
 import { NewSessionModeSection } from './settings/NewSessionModeSection';
 
 /** One setting to open scrolled to, and which ask this is (see `item`). */
@@ -619,6 +620,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             <ApiKeyBadgeSection />
             {/* how many sessions a session may start (#1800); 0 = off */}
             <StartedSessionsSection />
+            <CacheCountdownSection />
           </div>
         )}
 

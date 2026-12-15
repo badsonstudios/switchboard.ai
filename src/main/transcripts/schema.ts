@@ -96,6 +96,7 @@ export type SchemaPath =
   | 'message'
   | 'message.usage'
   | 'message.usage.output_tokens_details'
+  | 'message.usage.cache_creation'
   | 'message.content.*';
 
 export interface PathContract {
@@ -554,12 +555,15 @@ export const TRANSCRIPT_SCHEMA: Readonly<Record<SchemaPath, PathContract>> = {
       // aggregator adds `output_tokens` to a running total and tracks
       // `thinking_tokens` in a SEPARATE field, never summing the two.
       'output_tokens_details',
+      // CONSUMED and DESCENDED since #1613: a per-TTL breakdown (5m / 1h) of
+      // the same tokens `cache_creation_input_tokens` already totals. Never
+      // added on top. Read for one thing, which TTL the prompt cache was written
+      // at (`prompt-cache.ts`), so a rename would silently blank the card's
+      // cache countdown; walked so that rename is loud.
+      'cache_creation',
     ],
     ignored: [
       'service_tier',
-      // a per-TTL breakdown (5m / 1h) of the same tokens cache_creation_input_tokens
-      // already totals — not walked, and never added on top
-      'cache_creation',
       'inference_geo',
       'server_tool_use',
       // NEVER sum this on top of the totals: it is an iteration count, not
@@ -569,7 +573,18 @@ export const TRANSCRIPT_SCHEMA: Readonly<Record<SchemaPath, PathContract>> = {
     ],
     // Only the one sub-object we read INSIDE is walked. The rest are counters we
     // do not read, and their interiors are not a contract we depend on.
-    descend: { output_tokens_details: 'message.usage.output_tokens_details' },
+    descend: {
+      output_tokens_details: 'message.usage.output_tokens_details',
+      cache_creation: 'message.usage.cache_creation',
+    },
+  },
+
+  'message.usage.cache_creation': {
+    // Its two sub-keys, as the CLI's own zod schema declares them (2.1.337:
+    // `cache_creation:u({ephemeral_1h_input_tokens:T(),
+    // ephemeral_5m_input_tokens:T()})`) and as every transcript here writes them.
+    consumed: ['ephemeral_5m_input_tokens', 'ephemeral_1h_input_tokens'],
+    ignored: [],
   },
 
   'message.usage.output_tokens_details': {

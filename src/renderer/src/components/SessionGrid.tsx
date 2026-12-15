@@ -103,6 +103,7 @@ import { getDiffLayout, subscribeDiffLayout } from '../lib/diff-layout';
 import { forgetDiffPlace } from '../lib/diff-places';
 import { forgetCardFileHistory } from '../lib/file-history';
 import { GitContext } from './GitContext';
+import { CacheCountdownChip } from './CacheCountdownChip';
 import type { GitStatusDto } from '../lib/git-status';
 import { Usage, ZERO_USAGE } from '../lib/usage';
 import type { BindingDiagnostics, BindingState, CliCost } from '../../../shared/transcripts';
@@ -4114,6 +4115,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                 </span>
               )}
               <GitContext status={git} worktree={movedTo} />
+              <CacheCountdownChip sessionId={live.id} running={!ended} />
               {/* NO USAGE STRIP HERE, SINCE #1145 — retired from the header by
                   owner directive (2026-10-07), "for now": the tokens, the
                   thinking share and the spend are to come back somewhere else.

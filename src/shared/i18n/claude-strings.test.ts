@@ -77,6 +77,12 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'usage.costTitleCliApiKey': 'shown only for a session Claude Code reports an API key on (issue 1920)',
   'usage.costTitleCliFloorApiKey': 'shown only for a session Claude Code reports an API key on (issue 1920)',
   'statusbar.usageApiKeyTitle': 'shown only when a session Claude Code reports an API key on is in the total (issue 1920)',
+  // Prompt cache countdown (#1613): the fact is read from Claude's transcript
+  // only (the transcript watcher is Claude's), so the card shows these only on
+  // a Claude session; the setting's blurb says exactly that.
+  'cacheCountdown.warmTitle': "the cache fact comes only from Claude's transcript usage records",
+  'cacheCountdown.coldTitle': "the cache fact comes only from Claude's transcript usage records",
+  'cacheCountdown.settingBlurb': "describes Claude's prompt cache, and says the countdown is Claude-only",
   // MCP Manager: everything past "unsupported" needs Claude's `mcpManager`
   // capability (an AI without one sees `mcp.unsupported`, which is neutral).
   // In a folder shared with a Claude session the rows ARE Claude Code's
