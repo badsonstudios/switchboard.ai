@@ -215,6 +215,41 @@ From the keyboard it's one `Tab` from the conversation (press `Esc` first if
 you're walking the boxes) and one `Shift+Tab` from the prompt box — see
 [Reading the conversation with the keyboard](06-keyboard.md#reading-the-conversation-with-the-keyboard).
 
+**Coming back to a session that kept working: "New since you last looked".**
+When a session writes more while you're looking at something else — another
+session, another tab of its card, another program — coming back to it draws a
+thin line marked **New since you last looked** at the point where you stopped
+reading. The view still opens on the newest message, so a question at the end
+is the first thing you see; next to `↓ Jump to latest` (in the same strip
+above the prompt box) a **`↑ Where I left off`** button takes you back up to
+the line, with the last thing you'd read just above it, so you can read
+what happened in between from the top.
+
+- **"Looking at it"** means its card is the one in front (or it's popped out
+  into its own window) and the switchboard window has the focus. A session on
+  screen while you're typing in another one, or while you're in another
+  program, counts as away.
+- **Nothing new, nothing drawn.** If the session didn't write anything while
+  you were away — or only wrote things the current Quiet/Normal setting hides
+  — there's no line and no button.
+- **The line goes away** once you scroll on past it or send your next message.
+  Leave again without reading it and it stays at the *older* point, so nothing
+  you missed gets skipped.
+- **If you'd scrolled up** to read something older before you left, the view
+  puts you back there and the line may be *below* you; the button then reads
+  `↓ Where I left off` and takes you down to it.
+- **Inside a folded reply:** if the first new thing is inside a reply you've
+  folded (or a folded run of tool calls), the line sits right above that fold's
+  row; nothing is unfolded for you.
+- It's kept in memory only: after you quit and reopen switchboard there are
+  no lines until you've looked at a session and come back to it.
+- **Don't want it?** Settings ▸ Appearance ▸ **Mark where I left off** turns it
+  off; the view then behaves exactly as it did before the feature existed.
+
+The button is on the same keyboard path as `↓ Jump to latest`: one `Tab` from
+the conversation reaches it first, and after it moves you the keyboard is back
+in the conversation.
+
 **Replies stream in a word at a time**, with a small block cursor on the end
 while Claude is still writing — see [Direct mode](12-direct-mode.md).
 

@@ -140,6 +140,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.159 — unreleased
 
+### Added
+
+- **"New since you last looked": coming back to a session shows where you
+  stopped reading.** When a session writes more while you are looking at
+  something else, the Session view draws a thin line at the point you had
+  read to, and a **Where I left off** button next to **Jump to latest** takes
+  you back up to it, so a long report that ended in a question can be read
+  from the start. The line goes once you scroll past it or send your next
+  message, and nothing is drawn when nothing new arrived. Settings ▸
+  Appearance ▸ **Mark where I left off** turns it off. (issue 1871)
+
 ## 0.8.158 — 2026-12-15
 
 ### Added

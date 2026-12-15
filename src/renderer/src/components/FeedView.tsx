@@ -12,6 +12,7 @@ import { agentRunHeads, type AgentRunHead } from '../lib/feed-groups';
 import { composerName } from '../lib/card-title';
 import { applyFolds, foldFamily, type FoldKind, type FoldRun } from '../lib/feed-folds';
 import { useReplyFolds } from '../lib/use-reply-folds';
+import { useLeftOff } from '../lib/use-left-off';
 import { GutterMark } from './ToolIcon';
 import { promptsOf, recallInto } from '../lib/prompt-history';
 import { registerPromptPort } from '../lib/prompt-port';
@@ -229,6 +230,18 @@ const retrying = new WeakSet<FeedBlockDto>();
 
 /** one object for every group, so React never sees its `style` prop change */
 const GROUP_STYLE: React.CSSProperties = { display: 'flow-root' };
+
+/** the buttons in the strip above the composer: "Jump to latest" (#442) and "Where I left off" (issue 1871) */
+const STRIP_BUTTON: React.CSSProperties = {
+  background: 'var(--chip)',
+  border: '1px solid var(--border)',
+  borderRadius: 'var(--radius-chip)',
+  color: 'var(--text)',
+  fontFamily: 'var(--font-ui)',
+  fontSize: 9.5,
+  padding: '1px 8px',
+  cursor: 'pointer',
+};
 
 /** no fold has been opened by hand — one object, so the state can bail out */
 const NO_FOLDS: ReadonlySet<number> = new Set();
@@ -1612,6 +1625,9 @@ export function FeedView(props: {
   foldsRef.current = layout.folds;
   const agentHeads = agentRunHeads(layout.rendered, blocks);
   const groups = groupBySeq(layout.rendered);
+  // "New since you last looked" and "Where I left off" (issue 1871): `lib/use-left-off.tsx`
+  const leftOff = useLeftOff({ sessionId: props.sessionId, cardId: props.cardId, visible: props.visible, blocks,
+    visibleBlocks, rendered: layout.rendered, conversation, pin: { pinned, scroller, lastTop, knownTop, noteUnpin, syncOffTail } });
   /** the conversation's first block never gets a turn rule above it */
   const firstVisible = visibleBlocks[0];
   // what a block may need to know about its session (#1235): one object per
@@ -1855,6 +1871,7 @@ export function FeedView(props: {
             owesRestore.current = false; // the user has taken the wheel
           }
           syncOffTail();
+          leftOff.onScroll(decision.userDriven);
         }}
         style={{ flex: 1, minBlockSize: 0, overflowY: 'auto', fontSize: 12, lineHeight: 1.5, paddingBlock: 6 }}
       >
@@ -1929,6 +1946,7 @@ export function FeedView(props: {
                   const fold = layout.folds.get(b.seq);
                   return (
                   <React.Fragment key={b.seq}>
+                    {leftOff.lineAt(b.seq, 'before')}
                     {/* WHICH subagent is speaking (#788).
 
                         The two captions can no longer collide: the turn divider
@@ -1973,6 +1991,8 @@ export function FeedView(props: {
                         the fold is shut this is all its head draws; the head's
                         own block, like the rest of the run, appears when it is
                         opened. */}
+                    {/* the first new block folded away: the line sits on its fold's row (issue 1871) */}
+                    {fold && !fold.open && leftOff.lineAt(b.seq, 'fold')}
                     {fold && (
                       <FoldRow
                         head={fold.head}
@@ -1991,6 +2011,7 @@ export function FeedView(props: {
                       />
                     )}
                     {(!fold || fold.open) && <Block b={b} />}
+                    {!(fold && !fold.open) && leftOff.lineAt(b.seq, 'fold')}
                     {replies.row(b)}
                   </React.Fragment>
                   );
@@ -2009,33 +2030,39 @@ export function FeedView(props: {
           one Shift+Tab from the composer. In the header strip it would have sat
           behind three verbosity chips (Â§5.32).
           Only while there is somewhere to go: unpinned AND overflowing. */}
-      {offTail && (
+      {(offTail || leftOff.button) && (
         <div
           style={{
             display: 'flex',
             justifyContent: 'center',
+            gap: 6,
             paddingBlock: 3,
             borderBlockStart: '1px solid var(--border)',
             background: 'var(--panel2)',
           }}
         >
-          <button
-            data-feed-jump-latest=""
-            onClick={jumpToLatest}
-            title={t('feedView.jumpLatestHint')}
-            style={{
-              background: 'var(--chip)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-chip)',
-              color: 'var(--text)',
-              fontFamily: 'var(--font-ui)',
-              fontSize: 9.5,
-              padding: '1px 8px',
-              cursor: 'pointer',
-            }}
-          >
-            {t('feedView.jumpLatest')}
-          </button>
+          {/* back to the "New since you last looked" line (issue 1871): beside
+              the way to the tail, so the keyboard path is the same one Tab */}
+          {leftOff.button && (
+            <button
+              data-feed-left-off-jump=""
+              onClick={leftOff.goTo}
+              title={t('feedView.leftOffHint')}
+              style={STRIP_BUTTON}
+            >
+              {t(leftOff.down ? 'feedView.leftOffJumpDown' : 'feedView.leftOffJump')}
+            </button>
+          )}
+          {offTail && (
+            <button
+              data-feed-jump-latest=""
+              onClick={jumpToLatest}
+              title={t('feedView.jumpLatestHint')}
+              style={STRIP_BUTTON}
+            >
+              {t('feedView.jumpLatest')}
+            </button>
+          )}
         </div>
       )}
       {/* The session's sticky note, placement A: above the prompt (#1544). Where
@@ -2163,7 +2190,7 @@ export function FeedView(props: {
         // still. The composer now observes these siblings directly, so a stamp
         // that missed the swap would leave it observing a detached node and
         // holding a cap for a column that no longer exists.
-        dockedChrome={`${offTail}|${props.approval ? (askQuestions ? 'q' : 'a') : ''}|${props.approval?.requestId ?? ''}|${props.status ?? ''}`}
+        dockedChrome={`${offTail || leftOff.button}|${props.approval ? (askQuestions ? 'q' : 'a') : ''}|${props.approval?.requestId ?? ''}|${props.status ?? ''}`}
       />
     </div>
     )}
