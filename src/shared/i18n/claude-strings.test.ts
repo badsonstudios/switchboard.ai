@@ -57,6 +57,11 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'feedView.stopped.hint.session': "only Claude Code's Interrupt hook says another session stopped a turn",
   'feedView.stopped.hint.claude-code': "only Claude Code's Interrupt hook says Claude Code stopped a turn",
   'status.stoppedBy.claude-code': "only Claude Code's Interrupt hook says Claude Code stopped a turn",
+  // A notice Claude Code sent about the conversation (issue 1660): a
+  // `cli-notice` line is made only by Claude's translator
+  // (`providers/claude-cli-notices.ts`), so only a Claude card shows one.
+  'feedView.cliNotice.label': "a cli-notice line is only ever made from Claude Code's own frame",
+  'feedView.cliNotice.historyNotLoaded.hint': "a cli-notice line is only ever made from Claude Code's own frame",
   // Skills: Claude's `commandFiles` capability and its `.claude/skills` layout.
   'feedView.completion.misplacedSkills': "Claude Code's skills folder layout",
   // Issue 1662: shown only for an AI whose `commandFiles` declares

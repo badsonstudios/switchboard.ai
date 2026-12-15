@@ -72,6 +72,7 @@ import { AiIcon } from '../components/AiIcon';
 import { compactionCopy } from '../lib/compaction-view';
 import { BriefingDialog } from '../components/BriefingDialog';
 import { baseName } from '../lib/document-kind';
+import { CLI_NOTICE_TEXT_MAX, isCliNoticeKind, type CliNoticeKind } from '../../../shared/cli-notice';
 
 /**
  * Marks a subtree that owns its own clicks (#91). `ToolBox` walks up from the
@@ -970,6 +971,57 @@ function StoppedLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
       }}
     >
       {t(`feedView.stopped.${by}`)}
+    </div>
+  );
+}
+
+/**
+ * What each notice the engine sends about the conversation says on hover
+ * (issue 1660). One entry per kind in `shared/cli-notice.ts`; a new notice
+ * (issue 1707's) is a new entry here, beside this one.
+ */
+const CLI_NOTICE_HINT: Readonly<Record<CliNoticeKind, string>> = {
+  'history-not-loaded': 'feedView.cliNotice.historyNotLoaded.hint',
+};
+
+/**
+ * A notice Claude Code sent about the conversation itself (issue 1660): ONE
+ * calm, persistent line where it arrived, in the CLI's own words. Today the
+ * only kind is "a resumed session's earlier messages weren't loaded", so the
+ * user knows the AI is working without them.
+ *
+ * The words are another process's: drawn as a text node, never as markup, and
+ * cut at the shared bound even though main already refused anything longer. A
+ * kind this build does not know draws nothing.
+ */
+function CliNoticeLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const n = b.cliNotice;
+  if (!n || !isCliNoticeKind(n.kind) || typeof n.text !== 'string') return null;
+  const text = n.text.trim().slice(0, CLI_NOTICE_TEXT_MAX);
+  if (text === '') return null;
+  return (
+    <div
+      data-cli-notice
+      data-cli-notice-kind={n.kind}
+      role="note"
+      aria-label={t('feedView.cliNotice.label')}
+      title={t(CLI_NOTICE_HINT[n.kind])}
+      style={{
+        marginBlock: 4,
+        marginInline: 10,
+        // calm: a muted rule at the edge, the words in ordinary text. Not the
+        // reserved "needs you" yellow (`reserved-hue.test.ts`), and not the
+        // error ink: nothing failed that the user can fix here.
+        color: 'var(--text)',
+        borderInlineStart: '2px solid var(--muted)',
+        paddingInlineStart: 6,
+        fontSize: 11,
+        fontFamily: 'var(--font-ui)',
+        overflowWrap: 'anywhere',
+      }}
+    >
+      {text}
     </div>
   );
 }
@@ -2280,6 +2332,12 @@ export const feedBlockRenderers: FeedBlockRendererContribution[] = [
     order: 59,
     matches: (b) => b.kind === 'stopped',
     render: (b) => <StoppedLine b={b} />,
+  },
+  {
+    manifest: manifest('feed-block-cli-notice', 'Claude Code notice line'),
+    order: 59.5,
+    matches: (b) => b.kind === 'cli-notice',
+    render: (b) => <CliNoticeLine b={b} />,
   },
   {
     manifest: manifest('feed-block-moved', 'Moved into a worktree line'),

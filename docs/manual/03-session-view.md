@@ -886,6 +886,22 @@ name, then the keys below.
   (older versions never say who stopped a turn, so nothing is shown). The line
   is not kept when the app restarts. The card's status goes back to normal as
   soon as the session starts its next turn.
+- **When Claude Code reopened a conversation without its earlier messages, the
+  conversation says so.** Sometimes Claude Code cannot load the start of a
+  conversation it is picking back up, for example when part of its saved file
+  is missing or damaged. It then tells you, after the first message you send, and the
+  conversation shows its words as one calm line with a grey bar at its edge:
+  *"Messages in this session from before … weren't loaded. Claude won't see
+  them, so repeat anything it still needs."* The AI really is working without
+  that part of the conversation, even though you may still see it on screen.
+  Tell it again anything it still needs. Switchboard does not try to repair
+  the conversation; it only shows what Claude Code said. The line shows at
+  every detail setting, and it is not kept when the app restarts. You cannot
+  make it appear on purpose.
+
+  Claude Code 2.1.332 also warns its own editor and desktop apps when part of
+  a conversation **could not be saved**. It sends that warning only to those
+  apps, not to Switchboard, so Switchboard cannot show it.
 - Typing `/` at the start of a line opens command autocomplete — see
   [Slash commands](05-slash-commands.md).
 - Typing **`@`** opens a list of your other open sessions, anywhere in your

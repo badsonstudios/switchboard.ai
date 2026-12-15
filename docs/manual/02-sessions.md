@@ -657,6 +657,12 @@ anything**, the new conversation never really started, because Claude only
 saves a conversation once it has had a turn. The card then reopens on the
 conversation before the clear. Run `/clear` again if you want a fresh one.
 
+If Claude Code cannot load the earlier part of a conversation it picks back
+up, it says so after the first message you send, and the conversation shows
+that as a line in Claude Code's own words: *"Messages in this session from
+before … weren't loaded. Claude won't see them, so repeat anything it still
+needs."* (see [The session view](03-session-view.md#talking-to-the-session)).
+
 If a card ever does come back on the wrong conversation, the newer one is
 not lost. Click **🕘** in the card header to find it and switch back (see
 [Opening a conversation you had before](#opening-a-conversation-you-had-before);

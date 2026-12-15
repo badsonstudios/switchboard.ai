@@ -47,6 +47,7 @@ import type { CliCommand, CommandOrigins } from '../../shared/slash-commands';
 import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/background-tasks';
 import { autonomyFromPermissionMode } from './claude-modes';
 import { readPromptSuggestion } from './claude-prompt-suggestions';
+import { cliNoticeOf } from './claude-cli-notices';
 import { WORK_SECRET_REQUEST, workSecretRequestId } from './claude-remote-control';
 import type { EventCapability } from '../extensibility/contributions';
 import type {
@@ -526,6 +527,14 @@ export function translateClaudeFrame(
             }),
           },
         ];
+      }
+      // A notice the CLI sends about the conversation itself (issue 1660),
+      // on its ordinary `informational` line. Only the ones
+      // `claude-cli-notices.ts` recognises become a Feed line; every other
+      // informational line is dropped as before.
+      if (m.subtype === 'informational') {
+        const notice = cliNoticeOf(m);
+        return notice ? [{ type: 'cli-notice', notice }] : [];
       }
       // post_turn_summary / local_command: informational
       return [];
