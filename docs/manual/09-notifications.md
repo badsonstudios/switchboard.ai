@@ -160,6 +160,48 @@ To answer, press **Answer in session**. That opens the session, where the
 question panel lets you pick. The drawer doesn't answer questions itself: a
 question needs your actual choice, not just a yes.
 
+### When a session keeps hitting the same failure
+
+A session can look busy for an hour while it gets nowhere: it runs the tests,
+gets the same error, changes a line, and runs them again. Its ring keeps
+spinning, so nothing else tells you. switchboard watches for that, and when
+it sees it, it adds **one quiet entry** to the drawer:
+
+> **Alpha** — Same failure 8 times in the last 20 minutes
+> `FAIL src/sum.test.ts > adds [66ms]`
+> **Peek** · **Stop**
+
+The grey line is the error it keeps getting, copied from the session's own
+output (one line, shortened if it's long).
+
+- **Peek** opens the session at the last time it failed, so you can see what
+  it's doing before you decide anything.
+- **Stop** stops the session's turn, exactly like the session's own **■ stop**
+  button. Nothing else is stopped.
+
+That's all it does. **switchboard never stops, retries or redirects the
+session on its own** — it only tells you. The entry makes no sound and no
+pop-up; it sits in the list (and **Ctrl+Space** can walk to it) like any other
+entry, and its session counts as needing you.
+
+**What counts as "the same failure".** The same command (for a shell command,
+the command line itself), failing with the same first error line, again and
+again. Things that change from run to run without meaning anything (times,
+dates, how long it took, process numbers, temporary folder names, long ids) are
+ignored when comparing two errors. Other things the session does in between,
+such as editing files, don't reset the count. It starts again from zero when
+that command succeeds, or fails with a *different* error, because either one
+means the session got somewhere.
+
+**When it goes away.** When that command succeeds or fails differently, when
+the turn ends (finishes, or you press Stop), when you close the session, or
+when you press **Dismiss**. After a Dismiss it doesn't come back for the same
+run of failures; it can come back if the session starts a new one.
+
+**Changing or turning it off.** **Settings ▸ Notifications ▸ A session going in
+circles.** Pick 5, 8 (the default), 12 or 20 times in a row, within 20
+minutes, or untick the box. Turning it off removes any entry showing.
+
 ### Showing less: All · Needed · By session
 
 The three buttons under the drawer's heading change what's listed:

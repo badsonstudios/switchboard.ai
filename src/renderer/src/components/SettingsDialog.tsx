@@ -64,6 +64,7 @@ import type { ContextMeterForm } from '../lib/context-meter';
 import { QuietHoursSection } from './settings/QuietHoursSection';
 import { AppBadgeSection } from './settings/AppBadgeSection';
 import { KeepAwakeSection } from './settings/KeepAwakeSection';
+import { RepeatedFailureSection } from './settings/RepeatedFailureSection';
 import { EditorSection } from './settings/EditorSection';
 import { ChangesFoldSection } from './settings/ChangesFoldSection';
 import { ProjectsSection } from './settings/ProjectsSection';
@@ -571,6 +572,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             <NeedsYouSoundSection open={props.open} />
             <AppBadgeSection />
             <KeepAwakeSection />
+            <RepeatedFailureSection />
             <SpeakVoiceSection open={props.open} />
             <QuietHoursSection
               open={props.open}

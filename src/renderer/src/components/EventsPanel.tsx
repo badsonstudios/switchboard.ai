@@ -31,6 +31,10 @@ import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
 import { DenyFeedbackField } from './DenyFeedback';
 import type { AskQuestion } from '../../../shared/ask-user-question';
 import { offersInject, type DispatchResultDto } from '../../../shared/dispatch-result';
+import type { LoopingDto } from '../../../shared/repeated-failure';
+import { peekFailureSoon } from '../lib/peek-failure';
+import { interruptSession } from '../lib/composer';
+import { controlUnavailable, useAiControls } from '../lib/ai-controls';
 import { EventDto } from '../model/types';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -101,6 +105,10 @@ const KIND_HUE: Record<EventDto['kind'], string> = {
   // to measure on two themes, for a row that means the same thing as the one it
   // would be sitting next to (P2-E13-05).
   'dispatch-result': 'var(--status-done)',
+  // A session going in circles (#1668) is still WORKING, and a lit row paints a
+  // working session in the waiting ramp (`attentionPaint`), so the row takes
+  // that measured pair rather than a new hue.
+  looping: 'var(--status-waiting)',
 };
 const KIND_INK: Record<EventDto['kind'], string> = {
   done: 'var(--status-done-ink)',
@@ -109,6 +117,7 @@ const KIND_INK: Record<EventDto['kind'], string> = {
   'needs-permission': 'var(--status-needs-permission-ink)',
   crashed: 'var(--status-crashed-ink)',
   'dispatch-result': 'var(--status-done-ink)',
+  looping: 'var(--status-waiting-ink)',
 };
 
 /**
@@ -1036,7 +1045,9 @@ export function EventsPanel(props: EventsPanelProps): React.JSX.Element {
                           role: e.dispatch.templateName,
                           session: e.dispatch.reviewerName,
                         })
-                      : t(eventKindKey(e.kind))}
+                      : e.kind === 'looping' && e.looping
+                        ? t('events.looping.line', { count: e.looping.count, minutes: e.looping.windowMinutes })
+                        : t(eventKindKey(e.kind))}
                     {isNext && (
                       <span
                         title={t('events.nextUpHint')}
@@ -1098,6 +1109,17 @@ export function EventsPanel(props: EventsPanelProps): React.JSX.Element {
                   // crossed.
                   reviewerLive={byId.has(e.dispatch.reviewer)}
                   onOpenReviewer={dispatchOpen(e.dispatch.reviewer, e.id)}
+                  t={t}
+                />
+              ) : e.kind === 'looping' && e.looping ? (
+                <LoopingActions
+                  looping={e.looping}
+                  who={s?.title ?? t('events.unknownSession')}
+                  liveSessionId={e.sessionId}
+                  onOpen={() => {
+                    props.onFocus(s?.id ?? e.sessionId);
+                    props.onVisit?.(e.id);
+                  }}
                   t={t}
                 />
               ) : (
@@ -1353,6 +1375,100 @@ function HeldActions(props: {
 function dispatchRowKey(d: DispatchResultDto): string {
   if (d.outcome !== 'delivered') return `events.dispatch.${d.outcome}`;
   return d.submitted ? 'events.dispatch.deliveredAuto' : 'events.dispatch.delivered';
+}
+
+/**
+ * A session hitting the same failure again and again (#1668): the error line
+ * it keeps getting, and the only two things the row offers. Dan, 2026-12-14:
+ * "Peek and Stop only, it never stops anything by itself."
+ *
+ * The line is the session's own tool output, so it is UNTRUSTED TEXT: main
+ * has already cut it to one line, taken out control characters and bounded
+ * its length; here it is a React text child, never markup, and one ellipsised
+ * line with the whole (bounded) line on hover.
+ *
+ * Every click stops at this box, as on the other action rows: the row behind
+ * it is a convenience that opens the card, and Stop must not also do that.
+ */
+function LoopingActions(props: {
+  looping: LoopingDto;
+  /** the session's name, for button names a screen reader can tell apart */
+  who: string;
+  liveSessionId: string;
+  /** focus the session's card and count the row as visited */
+  onOpen: () => void;
+  t: TFunction;
+}): React.JSX.Element {
+  const { looping, t, who } = props;
+  // greyed exactly when the card's own Stop is: an AI that cannot be stopped
+  // from here says so rather than offering a button that does nothing
+  const noStop = controlUnavailable(useAiControls(props.liveSessionId), 'interrupt', t);
+  const cancelPeek = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => {
+    return () => cancelPeek.current?.();
+  }, []);
+  const peek = (): void => {
+    props.onOpen();
+    cancelPeek.current?.();
+    cancelPeek.current = peekFailureSoon(props.liveSessionId, looping.seq);
+  };
+  // The session's ordinary Stop, the same call as the card's Stop button. The
+  // row leaves on its own when the turn ends.
+  const stop = (): void => {
+    if (noStop === null) void interruptSession(props.liveSessionId);
+  };
+  return (
+    <div
+      data-event-looping={props.liveSessionId}
+      onClick={(ev) => ev.stopPropagation()}
+      title=""
+      style={{ marginBlockStart: 5, cursor: 'default' }}
+    >
+      {looping.line && (
+        <div
+          data-testid="event-looping-line"
+          title={looping.line}
+          aria-label={t('events.looping.quoteLabel', { line: looping.line })}
+          style={{
+            fontSize: 10,
+            fontFamily: 'var(--font-mono)',
+            color: 'var(--muted)',
+            marginBlockEnd: 4,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {looping.line}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="events-btn"
+          data-event-looping-peek={props.liveSessionId}
+          aria-label={t('events.looping.peekNamed', { session: who })}
+          title={t('events.looping.peekHint')}
+          onClick={peek}
+          style={actionBtn(true)}
+        >
+          {t('events.looping.peek')}
+        </button>
+        <button
+          type="button"
+          className="events-btn"
+          data-event-looping-stop={props.liveSessionId}
+          aria-label={t('events.looping.stopNamed', { session: who })}
+          title={noStop ?? t('events.looping.stopHint')}
+          disabled={noStop !== null}
+          onClick={stop}
+          style={actionBtn(false)}
+        >
+          {t('events.looping.stop')}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 /**
