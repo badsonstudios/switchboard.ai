@@ -454,6 +454,20 @@ sessions start other sessions**, for a session that hands work out to others
 - Up to version 0.8.155 this was a number (4 to start with). A number you had
   set now reads as on; **Off** stays off.
 
+## Prompt cache countdown
+
+**Settings ▸ Sessions ▸ Prompt cache countdown** shows, on each Claude session's
+card, how long its prompt cache has left before the next reply costs more
+(see [Is it cheap to come back to?](02-sessions.md#is-it-cheap-to-come-back-to-the-prompt-cache-countdown)).
+It is **Off** to start with.
+
+- **Off:** nothing is shown.
+- **As a small clock, with the details on hover:** a small clock icon; hover
+  it for the minutes left.
+- **Always visible:** the words, for example **cache warm · 3m**, then
+  **cache cold**.
+- The change reaches every card at once.
+
 ## Group style
 
 **Settings ▸ Appearance ▸ Group style.** Nine looks for the groups in the

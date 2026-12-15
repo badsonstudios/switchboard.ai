@@ -23,6 +23,8 @@ import { conversationExists, slugForCwd, slugsForCwd } from './paths';
 import { DriftDetector } from './drift';
 import { parseCostState } from './cost-state';
 import { UsageLedger, usageKey } from './usage-ledger';
+import { PromptCacheTracker, type PromptCacheFact } from './prompt-cache';
+import { compactionMarkOfEntry } from '../../shared/compaction';
 import type { CliCost } from '../../shared/transcripts';
 import { DiscoverySchedule, DiscoveryScheduleOptions, rootKey } from './discovery-scheduler';
 
@@ -50,6 +52,12 @@ export interface TranscriptSnapshot {
   bindingDiag: BindingDiagnostics;
   nativeSessionId?: string;
   usage: UsageTotals;
+  /**
+   * When the prompt cache was last touched and how long that keeps it warm
+   * (#1613, `prompt-cache.ts`). Main conversation only; undefined when the
+   * facts are missing or odd, which the card shows as nothing.
+   */
+  promptCache?: PromptCacheFact;
   /** last-seen model id from the transcript, for cost estimation */
   model?: string;
   /**
@@ -340,6 +348,8 @@ interface WatchedSession {
    *  it replaces rather than adds (#807). Recreated with the snapshot and never
    *  apart from it — see `UsageLedger`. */
   ledger: UsageLedger;
+  /** The prompt-cache clock (#1613). Recreated with the snapshot, as the ledger is. */
+  promptCache: PromptCacheTracker;
   /**
    * The last tick on which THIS session took part in its root's sweep (#388).
    *
@@ -910,6 +920,7 @@ export class TranscriptWatcher {
       tails: new Map(),
       snap: this.blankSnap(sessionId, root),
       ledger: new UsageLedger(),
+      promptCache: new PromptCacheTracker(),
       feed: new FeedBuffer((b) => this.reemit(sessionId, b)),
       exitedAt: null,
       quiesced: false,
@@ -1010,6 +1021,7 @@ export class TranscriptWatcher {
     // can repeat the old one's message ids, and a ledger that remembered them
     // would net the rebuilt totals to zero (#807).
     w.ledger = new UsageLedger();
+    w.promptCache = new PromptCacheTracker();
     // A fresh search starts now, so the give-up clock restarts — otherwise a
     // rebind ten minutes into a healthy session would report as failed on
     // arrival. What survives depends on WHY we are here, and the two causes
@@ -2362,6 +2374,12 @@ export class TranscriptWatcher {
     if (this.absorbContinuation(w, full, e)) return;
     this.absorbTitle(w, full, e);
     this.absorbCostState(w, full, e);
+    // A compaction replaces the conversation the cache held: the next turn
+    // writes a new prefix whatever the clock says, so it says nothing (#1613)
+    if (full === w.boundFile && compactionMarkOfEntry(e) !== null) {
+      w.promptCache.reset();
+      w.snap.promptCache = undefined;
+    }
     this.deriveBlocks(w, full, e);
     const message = e.message as
       | { usage?: Record<string, number>; content?: unknown; model?: string }
@@ -2381,6 +2399,13 @@ export class TranscriptWatcher {
       // the CLI writes each response's usage several times, and in a subagent
       // file the later copies carry more output than the earlier ones.
       w.ledger.absorb(w.snap.usage, usage, usageKey(e));
+      // The prompt-cache clock (#1613): the MAIN conversation's cache only. A
+      // subagent's prompt is a different prefix with a cache of its own, and a
+      // `<synthetic>` line never reached the API.
+      if (full === w.boundFile && e.isSidechain !== true && message?.model !== SYNTHETIC_MODEL) {
+        w.promptCache.absorb(usage, usageKey(e), e.timestamp);
+        w.snap.promptCache = w.promptCache.current();
+      }
       // ⚠️ SPEND AFTER THE EPITAPH RETIRES IT (#787, found in review).
       //
       // `cost-state` is the CLI's accounting AS IT EXITED, and the corpus says
