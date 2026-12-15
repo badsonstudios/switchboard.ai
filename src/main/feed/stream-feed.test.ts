@@ -1632,3 +1632,42 @@ describe('one prompt block per delivery (#680)', () => {
     expect(lines.filter((l) => l.includes('echoed again'))).toHaveLength(1);
   });
 });
+
+// Issue 1609: a folded reply is remembered by its prompt's message id across a
+// relaunch, so the id has to be the SAME on the live echo and on the replayed
+// transcript line. It is: the CLI stores a message under the uuid it was sent
+// with, and echoes it with that uuid (see #680 above).
+describe('a prompt carries its message id (issue 1609)', () => {
+  const U1 = '3f2b8c1e-0000-4000-8000-000000001609';
+  const echo = (text: string, uuid: unknown): Record<string, unknown> => ({
+    type: 'user',
+    message: { role: 'user', content: [{ type: 'text', text }] },
+    session_id: CONV,
+    parent_tool_use_id: null,
+    uuid,
+    isReplay: true,
+  });
+
+  it('the live echo and the replayed line give the prompt the same turnId', () => {
+    feed.offer(SID, echo('fold me later', U1));
+    const live = feed.blocks(SID).find((b) => b.kind === 'user');
+    expect(live?.turnId).toBe(U1);
+    // …and what the renderer was sent carries it too
+    expect(emitted(live!.seq)?.turnId).toBe(U1);
+
+    const replayed = new ClaudeFedFeed();
+    replayed.hydrateTranscript(SID, [
+      { type: 'user', uuid: U1, timestamp: '2026-12-15T10:00:00.000Z', message: { role: 'user', content: 'fold me later' } },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+    ]);
+    const blocks = replayed.blocks(SID);
+    expect(blocks.find((b) => b.kind === 'user')?.turnId).toBe(U1);
+    // only a prompt takes one
+    expect(blocks.find((b) => b.kind === 'assistant')?.turnId).toBeUndefined();
+  });
+
+  it('a message with no id gives none (fail-open: the fold falls back)', () => {
+    feed.offer(SID, echo('no id', undefined));
+    expect(feed.blocks(SID)[0].turnId).toBeUndefined();
+  });
+});

@@ -140,6 +140,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.158 — unreleased
 
+### Added
+
+- **Fold a whole reply under its prompt.** In the Session view, hover one of
+  your earlier prompts and click **Fold reply**: everything Claude did in answer to it
+  becomes one line, such as *Reply · 14 steps, 3 files changed*, with
+  anything that failed shown in red on that line. **Fold all earlier replies**
+  leaves just your prompts and the latest answer, so a long session can be
+  scanned by what you asked. `Ctrl+F` still finds text inside a folded reply,
+  the latest reply (where an approval or a question waits for you) never
+  folds, and the folds are kept when you quit and reopen. (issue 1609)
+
 ### Changed
 
 - **A message to a session that has ended now waits on its card.** Before,

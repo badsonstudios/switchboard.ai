@@ -140,6 +140,37 @@ This is the conversation, rendered to be read rather than scrolled past:
   message, so the box stays where you clicked it while you read. **Jump to
   latest** takes you back, and shutting the box at the bottom of the
   conversation carries on following by itself.
+- **A whole reply can fold under its prompt.** Hover one of your earlier
+  prompts and two small buttons appear at its lower right corner: **Fold
+  reply** and **Fold all earlier replies**. (Your latest prompt only offers
+  the second: see below.)
+
+  **Fold reply** folds everything Claude did in answer to that prompt (its
+  text, every command, every edit, a helper's work) into one line under the
+  prompt, such as *Reply · 14 steps, 3 files changed*. A *step* is one thing
+  Claude did: a command, a file it read, an edit. Click the line (or press
+  Enter on it) to unfold the reply again.
+
+  **Fold all earlier replies** leaves just your prompts and the latest answer,
+  so you can scan a long session by what you asked. On a folded line, hover
+  for **Unfold all** to put everything back.
+
+  Nothing is hidden for good:
+
+  - **Something that failed shows on the folded line**, as *1 failed* in red,
+    the same rule that keeps a failed command out of a folded burst.
+  - **The latest reply never folds.** It is the one still happening: the
+    answer Claude is writing, and anything waiting on you, such as an
+    approval or a question, is always in it. So nothing waiting on you can
+    end up inside a folded reply. Once you send your next prompt, it becomes
+    an earlier reply and can be folded like the rest.
+  - `Ctrl+F` still finds text inside a folded reply: stepping to a match there
+    unfolds it.
+
+  Folds are kept per session, and are still there after you quit and reopen
+  switchboard. Nothing folds unless you ask, and a conversation with a single
+  prompt looks exactly as it always has. From the keyboard, the two buttons are stops when you walk
+  the conversation with the arrow keys, and they show while you are on them.
 - **Thinking** collapses to "Thought for 4s" — expand if you care.
 - **Checklists** from Claude's own task tracking render as `[x]` / `[~]` / `[ ]`.
 - **Local commands** — `/usage`, `/cost`, `/context` and the like, which Claude

@@ -74,6 +74,7 @@ import {
   HydrateOptions,
   ReplayEntry,
   TEXT_CAP,
+  withTurnId,
 } from './blocks';
 import { compactionMark } from '../../shared/compaction';
 import type {
@@ -300,7 +301,7 @@ export class StreamFeed {
             s.buffer.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures);
             continue;
           }
-          const block = s.buffer.push(intent.block, e.origin, intent.pictures);
+          const block = s.buffer.push(withTurnId(intent.block, e.echoId), e.origin, intent.pictures);
           if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block);
           n++;
         }
@@ -852,7 +853,7 @@ export class StreamFeed {
           })
         : // `sidechain: false` — the translator never sends a sidechain
           // message, so nothing that reaches here is one (E18-13)
-          s.buffer.push({ ...intent.block, streaming: false }, { sidechain: false }, intent.pictures);
+          s.buffer.push({ ...withTurnId(intent.block, ev.echoId), streaming: false }, { sidechain: false }, intent.pictures);
       if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block);
     }
     // Tokens are done for whatever this message named; anything still open is

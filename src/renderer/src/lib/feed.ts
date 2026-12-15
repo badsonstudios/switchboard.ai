@@ -120,6 +120,9 @@ export interface FeedBlockDto {
    */
   agentName?: string;
   ts?: string;
+  /** user: the prompt's message id, what a folded reply is remembered by
+   *  (issue 1609). Main's twin is `main/feed/blocks.ts`. */
+  turnId?: string;
   /** tokens are still arriving into this block (P2-E18-10, stream sessions) */
   streaming?: boolean;
 }

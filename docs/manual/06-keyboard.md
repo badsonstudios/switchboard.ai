@@ -197,8 +197,9 @@ session you're in.
 
 The conversation in the Session tab is full of things that open: command boxes,
 edit boxes, the **IN** and **OUT** sections inside a command box, folded
-thinking, and long prompts collapsed to one line. All of them work without the
-mouse.
+thinking, long prompts collapsed to one line, and the **Fold reply** and
+**Fold all earlier replies** buttons under each of your prompts (they show
+while you are on them). All of them work without the mouse.
 
 Press **`Tab`** until the conversation gets a highlight around it — from the
 prompt box, `Shift+Tab` a couple of times gets you there. A short reminder of

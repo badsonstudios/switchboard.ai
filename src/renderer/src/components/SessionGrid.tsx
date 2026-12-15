@@ -184,6 +184,7 @@ import { pruneInboxes, useHeldCount } from '../lib/sibling-inbox';
 import { WaitingOnClosedCard } from './SiblingMessages';
 import { AUTO_ACCEPT_LIMIT, AUTO_ACCEPT_WINDOW_MS } from '../../../shared/sibling-message';
 import { pruneAttachmentDrafts } from '../lib/composer-attachment-draft';
+import { pruneReplyFolds } from '../lib/reply-fold-store';
 import { setDraggedCard } from '../lib/drag-context';
 import { findBarState, subscribeFindBar } from '../lib/find-bar-state';
 import { activeStandalonePanelId } from '../lib/standalone-panels';
@@ -9122,6 +9123,8 @@ export function SessionGrid(props: {
               // ...and E11-05's messages from other sessions, waiting in the
               // composer of a card that has since been closed.
               pruneInboxes(known);
+              // ...and issue 1609's folded replies, kept per card the same way.
+              pruneReplyFolds(known);
             }
             // The same verdict, on the grid this time. Only GRID panels reach
             // here, and that is now guaranteed rather than usual:
