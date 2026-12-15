@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ClaudeFedFeed } from './fixtures/claude-fed-feed';
 import { STREAM_COALESCE_MS } from './buffer';
 import { compactionSummaries } from './compaction-summaries';
-import { FeedBlock } from './blocks';
+import { FeedBlock, isHostLine } from './blocks';
 import { finalReport } from '../sessions/dispatch-results';
 import {
   LOCAL_COMMAND_TEXT,
@@ -823,6 +823,41 @@ describe('what the Feed deliberately ignores', () => {
     });
     expect(() => feed.offer(SID, assistant([{ type: 'text', text: 'hi' }]))).not.toThrow();
     expect(feed.blocks(SID)).toHaveLength(1);
+  });
+});
+
+describe('a notice Claude Code sends about the conversation (issue 1660)', () => {
+  const SENTENCE =
+    "Messages in this session from before Dec 14, 3:05 PM weren't loaded. Claude won't see them, so repeat anything it still needs.";
+  const notice = (content: string, level = 'warning'): Record<string, unknown> => ({
+    type: 'system',
+    subtype: 'informational',
+    content,
+    level,
+    uuid: '11111111-2222-4333-8444-555555555555',
+    session_id: CONV,
+  });
+
+  it("“earlier messages weren't loaded” is one line, in the CLI's words, where it arrived", () => {
+    feed.offer(SID, assistant([{ type: 'text', text: 'before' }]));
+    feed.offer(SID, notice(SENTENCE));
+    feed.offer(SID, assistant([{ type: 'text', text: 'after' }]));
+    expect(kinds()).toEqual(['assistant', 'cli-notice', 'assistant']);
+    const b = feed.blocks(SID)[1];
+    expect(b.cliNotice).toEqual({ kind: 'history-not-loaded', text: SENTENCE });
+    expect(b.sidechain).toBe(false);
+    expect(typeof b.ts).toBe('string');
+  });
+
+  it('an informational line it does not know draws nothing', () => {
+    feed.offer(SID, notice('Remote managed settings failed to load (timeout) · no remote policy applied'));
+    feed.offer(SID, notice(SENTENCE, 'info'));
+    expect(feed.blocks(SID)).toHaveLength(0);
+  });
+
+  it('it is skipped by the readers that skip host lines', () => {
+    feed.offer(SID, notice(SENTENCE));
+    expect(isHostLine(feed.blocks(SID)[0])).toBe(true);
   });
 });
 

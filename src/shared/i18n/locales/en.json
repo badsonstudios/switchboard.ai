@@ -1897,6 +1897,12 @@
       "summaryLoading": "Loading the summary…",
       "summaryGone": "This summary is no longer available here. It is still in the saved conversation."
     },
+    "cliNotice": {
+      "label": "Notice from Claude Code",
+      "historyNotLoaded": {
+        "hint": "Claude Code reopened this conversation without its earlier messages, so the AI is working without them. Repeat anything it still needs. Switchboard changed nothing."
+      }
+    },
     "turnMarker": "Prompt",
     "fold": {
       "title": "Explored the code",

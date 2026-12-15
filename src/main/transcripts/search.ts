@@ -646,7 +646,13 @@ async function scanOne(
     if (anchor.kind === 'compaction') return;
     // ...and nor is any host line (#1616, #1507, issue 1706). Spelled out
     // rather than `isHostLine`, because the kinds must narrow for `hit.kind`.
-    if (anchor.kind === 'moved' || anchor.kind === 'clash' || anchor.kind === 'stopped') return;
+    if (
+      anchor.kind === 'moved' ||
+      anchor.kind === 'clash' ||
+      anchor.kind === 'stopped' ||
+      anchor.kind === 'cli-notice'
+    )
+      return;
     if (!text) return;
     re.lastIndex = 0;
     let m: RegExpExecArray | null;

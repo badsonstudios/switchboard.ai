@@ -151,6 +151,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   the latest reply (where an approval or a question waits for you) never
   folds, and the folds are kept when you quit and reopen. (issue 1609)
 
+- **A session says when Claude Code reopened it without its earlier
+  messages.** If Claude Code picks a conversation back up but cannot load the
+  start of it, it says so after your first message, and the conversation now
+  shows that as one calm line in Claude Code's own words, so you know the AI
+  is working without that part and can repeat what it still needs.
+  Switchboard only shows what Claude Code said; it does not repair anything.
+  Claude Code's other new warning, that part of a conversation could not be
+  saved, is sent only to its own editor and desktop apps, so Switchboard
+  cannot show that one.
+
 ### Changed
 
 - **A message to a session that has ended now waits on its card.** Before,
