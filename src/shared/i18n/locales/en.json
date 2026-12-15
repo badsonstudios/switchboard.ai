@@ -1917,6 +1917,19 @@
       "caretOpen": "▾",
       "caretClosed": "▸"
     },
+    "replyFold": {
+      "fold": "Fold reply",
+      "foldHint": "Fold everything the AI did in answer to this prompt into one line",
+      "unfoldHint": "Show this reply again",
+      "foldAll": "Fold all earlier replies",
+      "foldAllHint": "Leave just your prompts and the latest answer",
+      "unfoldAll": "Unfold all",
+      "title": "Reply",
+      "steps": "{count, plural, one {# step} other {# steps}}",
+      "messages": "{count, plural, one {# message} other {# messages}}",
+      "files": "{count, plural, one {# file changed} other {# files changed}}",
+      "failed": "{count, plural, one {# failed} other {# failed}}"
+    },
     "subagent": {
       "marker": "Subagent · {name}",
       "markerDiscriminated": "Subagent · {name} · {id}",

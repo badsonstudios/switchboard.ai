@@ -106,6 +106,15 @@ export function isHostLine(b: { kind: string }): boolean {
   return b.kind === 'moved' || b.kind === 'clash' || b.kind === 'stopped';
 }
 
+/**
+ * A prompt block with its message id on it (issue 1609): see `turnId`. Only a
+ * `user` block takes one, and only when the message named itself; anything
+ * else comes back as it was, the same object.
+ */
+export function withTurnId<B extends { kind: string; turnId?: string }>(block: B, id: string | undefined): B {
+  return id !== undefined && block.kind === 'user' ? { ...block, turnId: id } : block;
+}
+
 export interface FeedBlock {
   seq: number;
   /** `ai-switch`: the divider an AI switch draws (#1294) — see `aiSwitch`.
@@ -295,6 +304,13 @@ export interface FeedBlock {
    */
   agentName?: string;
   ts?: string;
+  /**
+   * user: the prompt's message id (issue 1609), the transcript line's `uuid`,
+   * which the live echo of the same send also carries (`echoId`). What a
+   * folded reply is remembered by across a relaunch: a seq is renumbered by
+   * every replay. Absent where no id came with the message.
+   */
+  turnId?: string;
   /**
    * The identity the MESSAGE gave this block, when it gave it one (P2-E17,
    * #458): `tool:<tool_use id>` or `msg:<message id>`.
