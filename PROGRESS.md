@@ -3,13 +3,17 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
-> # ▶ IN FLIGHT since 2026-12-16 about 02:50 UTC: #1961, then release 0.8.159. This block is the resume point
+> # ✅ RELEASED: 0.8.159 (tag `v0.8.159` on `5509c309`, PR #2018, published 2026-12-16 13:51Z). It carries four tickets: #1871, #1693, #1607 (the run below) and #1961. Nothing is running
 >
-> **Dan (2026-12-16), after the report of the run below:** *"Great. Do everything that you recommend here, and I guess, fire off a release."* What was recommended and is therefore decided: **#1707 closed unbuilt** (done, as not planned) · **#1961: delete the unmounted `UsageStrip`** and its strings, with the three wording fixes · **cut 0.8.159.** Not recommended either way, so still his: #2006, the fake-CLI `rate_limit_event` frame for a #1607 e2e, #1710 (needs Claude Code 2.1.339), #1764.
+> **Dan (2026-12-16), after the report of the run below:** *"Great. Do everything that you recommend here, and I guess, fire off a release."* What had been recommended and was therefore done: **#1707 closed unbuilt** (as not planned; reopen when a Claude Code version sends its "Could not compact" line to non-interactive clients) · **#1961: the unmounted `UsageStrip` deleted**, with the three wording fixes · **0.8.159 cut.**
 >
-> **Worker (real session, `sonnet`, `medium`).** **#1961** → `orch-5` → `feature/1961-wording-leftovers-usage-strip` → session `28aca04f`. Handoff: `C:\tmp\switchboard-orchestrator\1961.md`. Weekly usage read 8% at 02:45 UTC.
+> **#1961** (PR #2017, `sonnet` `medium`, a real session, not sent back; CI green on its first run): `UsageStrip`, its test and the whole `usage.*` string group are gone (`statusbar.usage*` kept, the status bar uses it; the false "billed by your subscription" tooltip went with the group) · the find bar's label names its surface (session, diff, all changes, document; keys `find.labelDiff`, `find.labelAllChanges`, `find.labelDocument`) and its "couldn't run" line is neutral · the manual's Tokens and cost section names fast mode (usage credits) beside the API-key case as exceptions to "not a bill". Unit 19427 passed, area e2e 20 passed. **Left for Dan:** `thinkingPart` in `lib/usage.ts` has no production caller now and is still unit-tested; delete it or keep it.
 >
-> **Then:** merge #1961 on green CI, cut **0.8.159** from `main` (#1871, #1693, #1607, #1961) by the steps in `CHANGELOG.md`, verify `gh release list`, close the worker's card with its worktree, flip the dogfood rows to RELEASED.
+> **Release.** PR #2018 (version, lock, changelog; `## 0.8.160 — unreleased` is open) green on its first run; Release workflow run 49809042947 green; `gh release list` shows v0.8.159 as Latest. **Nothing in 0.8.159 has been hand-tested;** four dogfood rows read RELEASED in 0.8.159. #1607 is still unproven against a real limit hit (block below).
+>
+> **Still Dan's.** #2006 (show `autocompact_thrashing` or not) · whether a worker may add a `rate_limit_event` frame to the fake CLI so #1607 gets an e2e (shared fixtures; last and alone) · #1710 (needs Claude Code 2.1.339; PATH has 2.1.337) · #1764 (the 30-minute gold question) · `thinkingPart` (above). Open from the runs: #2011, #1983, #1998, #1972, #2000, #2001, #2002.
+>
+> **Clean-up.** The #1961 card closed with its worktree; `orch-release` and `orch-docs` removed; merged branches deleted locally and on the remote; handoff files deleted.
 
 > # ⏹ ORCHESTRATION RUN of 2026-12-15 (second of the day): ENDED 2026-12-16 about 02:30 UTC. Three tickets merged, NOT released: #1871, #1693, #1607. #1707 cannot be built. Four of Dan's list of 22 remain, all his. Nothing is running
 >
