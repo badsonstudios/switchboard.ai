@@ -2882,6 +2882,45 @@ mark[data-feed-match-current] {
   outline-offset: 1px;
   border-radius: 2px;
 }
+/* Another session's name in a reply (issue 1693): a link like a path's, its
+ * colour dot and its exited hint drawn from attributes, so find and copy see
+ * only the reply's own words. */
+.feed-md .feed-session-link {
+  color: var(--status-working-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.feed-md .feed-session-link code {
+  color: inherit;
+}
+.feed-md .feed-session-link::before {
+  content: '';
+  display: inline-block;
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline-end: 3px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--feed-session-accent, var(--faint));
+}
+.feed-md .feed-session-link[data-feed-session-state='exited'] {
+  color: var(--muted);
+}
+.feed-md .feed-session-link[data-feed-session-hint]::after {
+  content: attr(data-feed-session-hint);
+  font-size: 0.85em;
+  color: var(--muted);
+  text-decoration: none;
+  display: inline-block;
+  margin-inline-start: 3px;
+}
+.feed-md .feed-session-link:focus-visible {
+  outline: 2px solid var(--status-working-ink);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
 .feed-md a[data-feed-open-path]::after {
   content: ' \25A3';
   color: var(--muted);
