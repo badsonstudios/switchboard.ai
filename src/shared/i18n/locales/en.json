@@ -2083,24 +2083,6 @@
     "aisTitle": "AIs on this computer: {list}",
     "theme": "theme: {theme}"
   },
-  "usage": {
-    "input": "↑ {n}",
-    "output": "↓ {n}",
-    "cache": "⛁ {n}",
-    "cost": "{cost}",
-    "inputTitle": "Input tokens",
-    "outputTitle": "Output tokens",
-    "thinking": "({n} thinking)",
-    "thinkingTitle": "{pct}% of the output tokens were the model thinking before it answered. Already counted in the output figure, not on top of it.",
-    "cacheTitle": "Cache-read tokens",
-    "costTitleEstimate": "An estimate, from this AI's public per-model rates — a floor, since not every billed detail is in what the AI reports. Some AIs write their own exact figure when the session ends. You are billed by your subscription, not per token.",
-    "costTitleCli": "Claude Code's own figure for this session, read from its transcript after the session ended. You are billed by your subscription, not per token.",
-    "costTitleCliFloor": "Claude Code's own figure for this session — at least this much. It used a model it could not price, so its own total is short. You are billed by your subscription, not per token.",
-    "costTitleNone": "No price: this AI did not give one for this model, so none is shown rather than a guess. The token counts are exact.",
-    "costTitleEstimateApiKey": "An estimate, from this AI's public per-model rates — a floor, since not every billed detail is in what the AI reports. Some AIs write their own exact figure when the session ends. Claude Code reports that this session uses an API key, so it is billed per token to that API account, not to your Claude subscription.",
-    "costTitleCliApiKey": "Claude Code's own figure for this session, read from its transcript after the session ended. Claude Code reports that this session uses an API key, so it is billed per token to that API account, not to your Claude subscription.",
-    "costTitleCliFloorApiKey": "Claude Code's own figure for this session — at least this much. It used a model it could not price, so its own total is short. Claude Code reports that this session uses an API key, so it is billed per token to that API account, not to your Claude subscription."
-  },
   "cacheCountdown": {
     "warm": "cache warm · {minutes}m",
     "warmUnderMinute": "cache warm · <1m",
@@ -2379,6 +2361,9 @@
   },
   "find": {
     "label": "Find in session",
+    "labelDiff": "Find in diff",
+    "labelAllChanges": "Find in all changes",
+    "labelDocument": "Find in document",
     "placeholder": "Find",
     "count": "{index} of {total}",
     "countTruncated": "{index} of {shown} shown ({total} found)",
@@ -2434,7 +2419,7 @@
       "noTranscript": "Nothing to search yet — this session hasn't written anything down.",
       "cannotJump": "These matches can be read here, but this session can't be scrolled to them.",
       "truncated": "Showing the first {shown} matches.",
-      "failed": "The search couldn't run. The session is untouched.",
+      "failed": "The search couldn't run. Nothing was changed.",
       "allChangesUnreadable": "{count, plural, one {# file} other {# files}} couldn't be searched — too large, not text, or unreadable.",
       "allChangesFailed": "The changes couldn't be read, so nothing was searched."
     }

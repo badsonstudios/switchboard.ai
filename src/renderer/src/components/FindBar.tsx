@@ -113,6 +113,21 @@ const chipOn: React.CSSProperties = {
   color: 'var(--text)',
 };
 
+/** The accessible name of the bar, true for the surface it hangs over. */
+function findLabelKey(panelId: PanelId): string {
+  switch (panelId) {
+    case 'diff':
+    case 'gitdiff':
+      return 'find.labelDiff';
+    case 'allchanges':
+      return 'find.labelAllChanges';
+    case 'document':
+      return 'find.labelDocument';
+    default:
+      return 'find.label';
+  }
+}
+
 export function FindBar(props: {
   /**
    * The LIVE session id of the card this bar belongs to — ABSENT over a
@@ -562,13 +577,16 @@ export function FindBar(props: {
   // reached that surface, which is the exact thing the label is here to stop.
   const showGroups = searched && !unavailableKey && term !== '' && view.groups.length > 1;
 
+  // The name says what THIS bar searches: it is the same component over a
+  // session, a diff, the all-changes panel and a document (issue 1961).
+  const barLabel = t(findLabelKey(props.panelId));
   const listId = React.useId();
   const listOpen = bar.listOpen && steps.length > 0;
 
   return (
     <div
       role="search"
-      aria-label={t('find.label')}
+      aria-label={barLabel}
       data-testid="find-bar"
       onKeyDown={onKeyDown}
       // absolutely positioned so opening it MOVES NOTHING (§5.31 litmus 5) —
@@ -597,7 +615,7 @@ export function FindBar(props: {
           data-testid="find-input"
           value={term}
           disabled={!!unavailableKey}
-          aria-label={t('find.label')}
+          aria-label={barLabel}
           placeholder={t('find.placeholder')}
           onChange={(e) => setFindTerm(e.target.value)}
           style={{
