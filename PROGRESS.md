@@ -3,7 +3,9 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
-> # ⏸ ORCHESTRATION RUN of 2026-12-15 (second of the day): PAUSED FOR USAGE until the weekly reset, 2026-12-16 01:00Z. One ticket merged, NOT released (#1871); #1707 cannot be built and waits on Dan. Nothing is running. This block is the resume point
+> # ▶ ORCHESTRATION RUN of 2026-12-15 (second of the day): RUNNING AGAIN since 01:05 UTC on 2026-12-16, after the weekly reset. #1871 merged, NOT released; #1707 cannot be built and waits on Dan. This block is the resume point
+>
+> **Resumed 2026-12-16 01:05 UTC.** Weekly read **0%** at 01:02 (resets 2026-12-23 01:00Z); a watcher wakes the orchestrator at 85%. Dan's approval words are on #1693 and #1607 and `needs-discussion` is off both. **Workers (real sessions, `opus`, `high`):** **#1693** → `orch-3` → `feature/1693-session-name-links` → session `105277ca` · **#1607** → `orch-4` → `feature/1607-continue-when-limit-resets` → session `4348906a`. Handoff files: `C:\tmp\switchboard-orchestrator\<issue>.md`. Two finished PRs go in as one train; no release unless Dan asks.
 >
 > **Dan (2026-12-15):** *"Orchestrate these tickets now. Still open from your 22"*, then mid-setup: *"Don't let our weekly usage run out. Stop at 98%."* The list is what the block below left open: #1871, #1693, #1707, #1607 (his decisions are in his prompt of 2026-12-14 and are copied onto each ticket when it starts, `needs-discussion` removed then), #1961, #1710, #1764. **Rules carried from the run he is continuing:** real sessions from `start_session`, one new worktree per ticket built right before its worker starts, model and effort from the skill's table, **merge on green CI, user-facing included**, trains for two or more finished PRs, e2e in short mode. **No release was asked for in this run.**
 >
