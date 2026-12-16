@@ -2331,8 +2331,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // cost estimation, and it cannot move until the session next REPLIES. So
   // switching model left the footer on the old name for a whole turn, which
   // reads as a switch that did not take. The cost figure still uses the
-  // transcript's field — see where `usage` is passed to `UsageStrip` — because
-  // "what was actually billed" is a transcript question.
+  // transcript's field, because "what was actually billed" is a transcript
+  // question.
   //
   // PUSH PLUS PULL, and both are needed. The push only fires on a CHANGE, so a
   // card that mounts mid-session missed the announcement turns ago; the pull is
@@ -4123,9 +4123,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
               {/* NO USAGE STRIP HERE, SINCE #1145 — retired from the header by
                   owner directive (2026-10-07), "for now": the tokens, the
                   thinking share and the spend are to come back somewhere else.
-                  `UsageStrip` and the `usage` state above are deliberately kept
-                  (the state still seeds the model chip), so the next home is a
-                  mount, not a rebuild. Do not restore it here as a regression —
+                  The strip component itself was deleted (issue 1961, owner
+                  decision); the `usage` state above is kept (it still seeds
+                  the model chip). Do not restore it here as a regression —
                   DESIGN §5.13 records the decision. */}
             </span>
           </div>

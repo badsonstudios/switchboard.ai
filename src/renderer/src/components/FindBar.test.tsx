@@ -394,6 +394,20 @@ describe('stepping never becomes a dead affordance', () => {
   });
 });
 
+describe('the bar names the surface it searches (issue 1961)', () => {
+  it('a diff panel says diff; a session panel says session', async () => {
+    const diff = await mount(bar('gitdiff', 'grid.viewHistory'));
+    expect(q(diff, 'find-input')!.getAttribute('aria-label')).toBe(en.find.labelDiff);
+  });
+
+  it('no label says "session" for a surface that is not one, and the stuck line names none', () => {
+    for (const k of [en.find.labelDiff, en.find.labelAllChanges, en.find.labelDocument]) {
+      expect(k).not.toMatch(/session/i);
+    }
+    expect(en.find.notice.failed).not.toMatch(/session/i);
+  });
+});
+
 describe('the a11y contract (§5.32, one surface later)', () => {
   it('is a search landmark with a name, and every control is a real button with one', async () => {
     const host = await mount(bar());
@@ -567,6 +581,14 @@ describe('the bar over a DOCUMENT viewer (#533)', () => {
     openFindBar('doc-9');
   });
 
+  it('names itself for a document, not a session (issue 1961)', async () => {
+    publishDoc('rendered');
+    const host = await mount(docBar());
+    expect(en.find.labelDocument).toBe('Find in document');
+    expect(q(host, 'find-bar')!.getAttribute('aria-label')).toBe(en.find.labelDocument);
+    expect(q(host, 'find-input')!.getAttribute('aria-label')).toBe(en.find.labelDocument);
+  });
+
   it('searches the document and NOTHING else — no session, no terminal group', async () => {
     publishDoc('rendered');
     // a feed surface for card-1 is published by the outer beforeEach and stays
@@ -662,6 +684,13 @@ describe('the bar over the ALL-CHANGES stack (issue 1656)', () => {
 
   beforeEach(() => {
     openFindBar('allchanges-card-1');
+  });
+
+  it('names itself for the all-changes panel, not a session (issue 1961)', async () => {
+    publishStack();
+    const host = await mount(stackBar());
+    expect(q(host, 'find-bar')!.getAttribute('aria-label')).toBe(en.find.labelAllChanges);
+    expect(q(host, 'find-input')!.getAttribute('aria-label')).toBe(en.find.labelAllChanges);
   });
 
   it('counts matches AND files — "1 of 3, in 2 files" — and searches nothing else', async () => {

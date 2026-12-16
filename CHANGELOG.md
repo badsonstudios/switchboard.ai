@@ -173,6 +173,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   Code has meanwhile reported a later reset, it waits for that one. Claude
   sessions only. (issue 1607)
 
+### Changed
+
+- **Wording that was not true everywhere now is.** The find bar names what it
+  searches (session, diff, all changes or document) instead of saying
+  "session" on every surface, and its "couldn't run" line no longer
+  talks about a session. The manual no longer says none of the cost figures
+  are ever a bill: a session with fast mode on draws from usage credits.
+  The usage readout that had been off the card header since issue 1145 is
+  deleted rather than left unmounted. (issue 1961)
+
 ## 0.8.158 — 2026-12-15
 
 ### Added

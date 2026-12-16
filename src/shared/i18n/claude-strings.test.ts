@@ -68,14 +68,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // `mcpSkillsInLiveList`, which only Claude's does; it is about Claude Code's
   // own advertised list
   'feedView.completion.mcpSkillsLater': "only Claude's commandFiles declares MCP server skills",
-  // Cost: the `cli` source is Claude's own transcript figure.
-  'usage.costTitleCli': "the `cli` cost source is Claude Code's transcript figure",
-  'usage.costTitleCliFloor': "the `cli` cost source is Claude Code's transcript figure",
-  // Cost, billed to an API key (issue 1932): chosen only for a session whose
-  // `apiKeySource` bills a key, which only Claude Code reports (issue 1920).
-  'usage.costTitleEstimateApiKey': 'shown only for a session Claude Code reports an API key on (issue 1920)',
-  'usage.costTitleCliApiKey': 'shown only for a session Claude Code reports an API key on (issue 1920)',
-  'usage.costTitleCliFloorApiKey': 'shown only for a session Claude Code reports an API key on (issue 1920)',
+  // Status bar total, billed to an API key (issue 1932): only Claude Code reports one (issue 1920).
   'statusbar.usageApiKeyTitle': 'shown only when a session Claude Code reports an API key on is in the total (issue 1920)',
   // Prompt cache countdown (#1613): the fact is read from Claude's transcript
   // only (the transcript watcher is Claude's), so the card shows these only on

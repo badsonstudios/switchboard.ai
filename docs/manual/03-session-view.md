@@ -1435,11 +1435,13 @@ counts, so they will be there when the readout returns. Until then, type
 `/usage` or `/cost` into a session's prompt box to have Claude Code report its
 own figures in the conversation.
 
-**On your subscription you are billed by the subscription, not per token**, so
-none of this is a bill. The exception is a session Claude Code reports as using
-an API key (it shows the [Billing an API key](10-settings.md#api-key-billing-badge)
-badge): that session *is* billed per token, to the API account, and its cost
-figure says so instead.
+**On a Claude subscription you are billed by the subscription, not per token**,
+so the dollar figures here are an estimate of what the tokens would cost, not a
+bill. There are two exceptions. A session Claude Code reports as using an API
+key (it shows the [Billing an API key](10-settings.md#api-key-billing-badge)
+badge) *is* billed per token, to the API account. And a session with
+[fast mode](#fast-mode) on draws from your usage credits, which can cost real
+money beyond the subscription's own allowance.
 
 ### The total in the status bar
 

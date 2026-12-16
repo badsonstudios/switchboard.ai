@@ -2761,8 +2761,9 @@ the to-do list.
 > directive, #1145).** *"The Claude information — the 89k thinking and usage
 > and all that — remove that for now. I don't want it on there. We're going to
 > put it somewhere else eventually."* This is a change of PLACEMENT, not a
-> judgment on the data: `UsageStrip`, the ledger and every figure below are
-> kept and still computed, only the header mount is gone. Its next home is
+> judgment on the data: the ledger and every figure below are kept and still
+> computed, only the header mount is gone. The `UsageStrip` component itself was
+> deleted on 2026-12-16 (issue 1961, owner decision), unmounted since this change. Its next home is
 > undecided (candidates: the activity report, a usage panel). **Do not restore
 > it to the header as a regression.** The same item removed the header's
 > "·N changed" text, which the Changes tab's badge had made a duplicate.
@@ -2844,9 +2845,10 @@ Surfaces in switchboard.ai:
 > Shipped: the transcript ledger (`main/transcripts/usage-ledger.ts`,
 > `cost-state.ts`) implementing the counting rule measured above — one
 > contribution per `message.id`, later copy replaces earlier, subagent files
-> folded in — plus the **per-card usage readout** (`UsageStrip`, E7-01 #787),
-> which shows tokens as the exact primary signal and names which cost source it
-> is quoting (our estimate while running, the CLI's own number once ended).
+> folded in — plus the **per-card usage readout** (`UsageStrip`, E7-01 #787; deleted
+> in issue 1961 once it had been unmounted since #1145),
+> which showed tokens as the exact primary signal and named which cost source it
+> was quoting (our estimate while running, the CLI's own number once ended).
 >
 > Not built, and all Phase 3 per §8: **sessions-rail usage bars**, the
 > **burn-rate threshold highlight + "high usage" Feed event**, the **status-bar

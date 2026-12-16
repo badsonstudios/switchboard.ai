@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // The status bar's workspace total, and whether it is honest about the
 // sessions it could not price (#1288). Asserted against the REAL `en.json`,
-// for #785's reason (see `UsageStrip.test.tsx`).
+// for #785's reason: a unit test of the string key alone passes while the
+// shipped text says something else.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
