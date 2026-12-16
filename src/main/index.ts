@@ -66,6 +66,8 @@ import { StreamModel } from './sessions/stream-model';
 import { StreamMode } from './sessions/stream-mode';
 import { StreamApiKey } from './sessions/stream-api-key';
 import { StreamFastMode } from './sessions/stream-fast-mode';
+import { StreamPlanLimit } from './sessions/stream-plan-limit';
+import { ContinueAtReset } from './sessions/continue-at-reset';
 import { StreamBackground } from './sessions/stream-background';
 import { StreamWorkers } from './sessions/stream-workers';
 import type { PlaceCandidate } from '../shared/session-workers';
@@ -1995,6 +1997,32 @@ app
     // still be filling in (#140). The session's exit is the last honest moment
     // to say so.
     manager.onSessionExit((e) => streamFeed.finalize(e.sessionId));
+    // The plan's usage limit, as each session last reported it (issue 1607):
+    // the card's "usage limit reached · resets …" line reads it, and so does
+    // the user's own "Continue when it resets", which re-checks it before it
+    // sends. ONE timer per session, only ever started by the user on that card;
+    // no setting starts one. Any prompt into the session, or the session
+    // ending, cancels it — it never reaches the held-message path (issue 1634).
+    const streamPlanLimit = new StreamPlanLimit(createLogger(sink, 'sessions'));
+    manager.onEngineEvent((sessionId, ev) => streamPlanLimit.ingest(sessionId, ev));
+    const continueAtReset = new ContinueAtReset({
+      limits: streamPlanLimit,
+      isLive: (sessionId) => {
+        const r = manager.get(sessionId);
+        return !!r && r.exitCode === null && r.status !== 'crashed';
+      },
+      submit: (sessionId, text) => manager.submitPrompt(sessionId, text),
+      record: (sessionId, at) =>
+        streamFeed.placeMarker(
+          sessionId,
+          { kind: 'reset-continue', resetContinue: { at: new Date(at).toISOString() }, ts: new Date(at).toISOString() },
+          'live'
+        ),
+      log: createLogger(sink, 'sessions'),
+    });
+    manager.onPromptSent((sessionId) => continueAtReset.promptSent(sessionId));
+    manager.onSessionExit((e) => continueAtReset.sessionEnded(e.sessionId));
+    app.once('will-quit', () => continueAtReset.dispose());
     // ── provider service health (P2-E14-07, §5.14) ────────────────────────
     //
     // The FOURTH subscription to the same stream, for the reason spelled out
@@ -4231,6 +4259,8 @@ app
       streamMode,
       streamApiKey,
       streamFastMode,
+      streamPlanLimit,
+      continueAtReset,
       streamBackground,
       streamWorkers,
       startedSessions,

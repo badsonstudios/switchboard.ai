@@ -1899,6 +1899,7 @@
         "claude-code": "This turn did not finish: Claude Code stopped it by itself, for example a hook, a plugin or a permission check."
       }
     },
+    "resetContinue": "Usage limit reset · sent your scheduled message at {time}",
     "clash": {
       "portInUse": "Port {port} is already in use, and {other} ({folder}) is using it too. Give this worktree its own port (PORT in .env, or --port).",
       "portInUseSetting": "Port {port} is already in use, and {other} ({folder}) has {setting}={port} in its {file}. Give this worktree its own {setting} in {file}.",
@@ -3278,6 +3279,28 @@
     "on": "Claude Code reports that fast mode is on for this session. On a Claude subscription, fast mode draws from your usage credits.",
     "cooldown": "It is paused for the moment after a rate limit, so replies run at normal speed until it picks up again by itself.",
     "footnote": "Switchboard only shows what Claude Code reports and changes nothing. Claude Code's /fast command turns fast mode on and off."
+  },
+  "planLimit": {
+    "reached": "Usage limit reached · resets {time}",
+    "reachedHint": "This session's AI reported that your plan's usage limit is reached. It cannot answer until the limit resets, at {time}.",
+    "continue": "Continue when it resets",
+    "continueHint": "Write a message to send this session when the limit resets. Nothing is sent unless you schedule it, and you can cancel it until then.",
+    "textLabel": "Message to send when the limit resets",
+    "placeholder": "What to send, for example: Continue where you left off",
+    "schedule": "Send at {time}",
+    "never": "Don't schedule",
+    "pending": "Will send “{text}” when the limit resets, at {time}",
+    "pendingHint": "Sent once, after the reset. Sending this session anything yourself cancels it, and so do the session ending and quitting Switchboard.",
+    "cancel": "Cancel",
+    "notSent": "Your scheduled message was not sent: the session could not take it when the limit reset.",
+    "dismiss": "Dismiss",
+    "refused": {
+      "no-limit": "The limit is no longer reported as reached, so nothing was scheduled.",
+      "not-live": "The session is not running, so nothing was scheduled.",
+      "too-long": "That is too long for a scheduled message ({max} characters at most).",
+      "empty": "Type the message to send first.",
+      "default": "Nothing was scheduled."
+    }
   },
   "remoteControl": {
     "menu": "Remote Control",

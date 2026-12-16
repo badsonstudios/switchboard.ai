@@ -75,6 +75,7 @@ import { BriefingDialog } from '../components/BriefingDialog';
 import { baseName } from '../lib/document-kind';
 import { CLI_NOTICE_TEXT_MAX, isCliNoticeKind, type CliNoticeKind } from '../../../shared/cli-notice';
 import { MentionProse } from '../components/MentionProse';
+import { resetWhen } from '../lib/plan-limit-view';
 import { mentionBriefs, mentionParts, mentionsAsNames } from '../lib/mention-chips';
 
 /**
@@ -947,6 +948,31 @@ function MovedLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
       }}
     >
       {text}
+    </div>
+  );
+}
+
+/**
+ * The continue the user scheduled on this card went out because the usage
+ * limit reset (issue 1607): ONE quiet line, just above the prompt it sent.
+ * Main places it only after the send; nothing else draws it.
+ */
+function ResetContinueLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const at = Date.parse(b.resetContinue?.at ?? '');
+  if (!Number.isFinite(at)) return null;
+  return (
+    <div
+      data-reset-continue-line
+      style={{
+        marginBlock: 4,
+        marginInline: 10,
+        color: 'var(--muted)',
+        fontSize: 11,
+        fontFamily: 'var(--font-ui)',
+      }}
+    >
+      {t('feedView.resetContinue', { time: resetWhen(at, Date.now()) })}
     </div>
   );
 }
@@ -2369,6 +2395,12 @@ export const feedBlockRenderers: FeedBlockRendererContribution[] = [
     order: 59,
     matches: (b) => b.kind === 'stopped',
     render: (b) => <StoppedLine b={b} />,
+  },
+  {
+    manifest: manifest('feed-block-reset-continue', 'Continued after the usage limit reset line'),
+    order: 59.2,
+    matches: (b) => b.kind === 'reset-continue',
+    render: (b) => <ResetContinueLine b={b} />,
   },
   {
     manifest: manifest('feed-block-cli-notice', 'Claude Code notice line'),

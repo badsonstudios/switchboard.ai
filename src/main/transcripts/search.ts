@@ -650,7 +650,8 @@ async function scanOne(
       anchor.kind === 'moved' ||
       anchor.kind === 'clash' ||
       anchor.kind === 'stopped' ||
-      anchor.kind === 'cli-notice'
+      anchor.kind === 'cli-notice' ||
+      anchor.kind === 'reset-continue'
     )
       return;
     if (!text) return;

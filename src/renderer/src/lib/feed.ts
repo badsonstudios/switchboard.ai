@@ -13,7 +13,8 @@ export interface FeedBlockDto {
    *  `moved`: the agent moved into or out of a worktree (#1616)
    *  `clash`: another session uses the same port or database (#1507)
    *  `stopped`: who stopped the turn that ended here (issue 1706)
-   *  `cli-notice`: a notice the engine sent about the conversation (issue 1660) */
+   *  `cli-notice`: a notice the engine sent about the conversation (issue 1660)
+   *  `reset-continue`: the scheduled continue went when the usage limit reset (issue 1607) */
   kind:
     | 'user'
     | 'assistant'
@@ -26,11 +27,14 @@ export interface FeedBlockDto {
     | 'moved'
     | 'clash'
     | 'stopped'
-    | 'cli-notice';
+    | 'cli-notice'
+    | 'reset-continue';
   /** `stopped`: who stopped the turn (issue 1706). Main's twin is `main/feed/blocks.ts`. */
   stopped?: { by: TurnStopper };
   /** `cli-notice`: what the engine said about the conversation (issue 1660). Main's twin is `main/feed/blocks.ts`. */
   cliNotice?: CliNotice;
+  /** `reset-continue`: when the scheduled continue went (issue 1607). Main's twin is `main/feed/blocks.ts`. */
+  resetContinue?: { at: string };
   /** `clash`: what two sessions would fight over (#1507). Main's twin is `main/feed/blocks.ts`. */
   clash?: {
     resource: 'port' | 'database';
@@ -197,6 +201,9 @@ export function blockVisible(b: FeedBlockDto, v: Verbosity): boolean {
   // ...and a notice the engine sent about the conversation (issue 1660): the
   // AI working without part of its history is part of the conversation
   if (b.kind === 'cli-notice') return true;
+  // ...and a continue the user scheduled going out (issue 1607): it is why the
+  // prompt below it arrived when it did
+  if (b.kind === 'reset-continue') return true;
   // ...and so is where it was compacted (#1259), for the reason the cleared
   // marker is: what the model still remembers is part of the conversation.
   // The MAIN conversation's, that is: a subagent compacting its own context

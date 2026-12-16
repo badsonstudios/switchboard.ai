@@ -476,9 +476,75 @@ describe('control frames — what the CLI announces (#1287)', () => {
   });
 });
 
+// The plan's usage limit (issue 1607). Shapes from the PATH CLI 2.1.337's zod
+// schema, read not run: spike/findings/1607-rate-limit-event.md.
+describe('rate_limit_event — the plan limit (issue 1607)', () => {
+  const frame = (info: unknown): Record<string, unknown> => ({
+    type: 'rate_limit_event',
+    rate_limit_info: info,
+    uuid: 'u-1',
+    session_id: 's-1',
+  });
+
+  it('a rejected status is the limit reached, with the reset in MILLISECONDS', () => {
+    expect(translateClaudeFrame(frame({ status: 'rejected', resetsAt: 1_765_900_000, rateLimitType: 'seven_day' }))).toEqual([
+      { type: 'plan-limit', state: 'reached', resetsAt: 1_765_900_000_000, window: 'seven_day' },
+    ]);
+  });
+
+  it('allowed and allowed_warning are said in the host words', () => {
+    expect(translateClaudeFrame(frame({ status: 'allowed' }))).toEqual([{ type: 'plan-limit', state: 'allowed' }]);
+    expect(translateClaudeFrame(frame({ status: 'allowed_warning', resetsAt: 10 }))).toEqual([
+      { type: 'plan-limit', state: 'warning', resetsAt: 10_000 },
+    ]);
+  });
+
+  it('assumes no five-hour window: the window is whatever the CLI named, or absent', () => {
+    expect(translateClaudeFrame(frame({ status: 'rejected', resetsAt: 5 }))).toEqual([
+      { type: 'plan-limit', state: 'reached', resetsAt: 5000 },
+    ]);
+  });
+
+  it('fail-open: no info or a status this build does not know sends NOTHING, and says so', () => {
+    const skipped: string[] = [];
+    const t = claudeEvents.createTranslator({ onSkipped: (w) => skipped.push(w) });
+    expect(t({ type: 'rate_limit_event' })).toEqual([]);
+    expect(t(frame([]))).toEqual([]);
+    expect(t(frame({ status: 'blocked_forever' }))).toEqual([]);
+    expect(t(frame({}))).toEqual([]);
+    expect(skipped).toHaveLength(4);
+  });
+
+  it('a reset time that is not plausible seconds is left off; the state still goes', () => {
+    const skipped: string[] = [];
+    const t = claudeEvents.createTranslator({ onSkipped: (w) => skipped.push(w) });
+    for (const resetsAt of ['soon', -1, 0, Number.NaN, 1_765_900_000_000]) {
+      expect(t(frame({ status: 'rejected', resetsAt }))).toEqual([{ type: 'plan-limit', state: 'reached' }]);
+    }
+    expect(skipped).toHaveLength(5);
+    // null is the CLI's own "no reset", not a contract change
+    expect(t(frame({ status: 'rejected', resetsAt: null }))).toEqual([{ type: 'plan-limit', state: 'reached' }]);
+    expect(skipped).toHaveLength(5);
+  });
+
+  it('a long window name is cut, a blank one left off', () => {
+    const [ev] = translateClaudeFrame(frame({ status: 'allowed', rateLimitType: 'x'.repeat(500) })) ?? [];
+    expect((ev as { window?: string }).window).toHaveLength(40);
+    expect(translateClaudeFrame(frame({ status: 'allowed', rateLimitType: '  ' }))).toEqual([
+      { type: 'plan-limit', state: 'allowed' },
+    ]);
+  });
+
+  it('is not reported as an unknown frame', () => {
+    const seen: string[] = [];
+    claudeEvents.createTranslator({ onUnknown: (x) => seen.push(x) })(frame({ status: 'allowed' }));
+    expect(seen).toEqual([]);
+  });
+});
+
 describe('unknown frames — logged once, skipped, never fatal', () => {
   it('known telemetry is understood and silent', () => {
-    for (const type of ['rate_limit_event', 'transcript_mirror', 'active_goal', 'keep_alive']) {
+    for (const type of ['transcript_mirror', 'active_goal', 'keep_alive']) {
       expect(translateClaudeFrame({ type })).toEqual([]);
     }
   });

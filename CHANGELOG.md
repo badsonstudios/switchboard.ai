@@ -160,6 +160,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   a name that fits exactly one open session is linked; anything else stays
   plain text. (issue 1693)
 
+- **When a Claude session hits your plan's usage limit, its card says so, and
+  you can have it continue when the limit resets.** A line under the card's
+  title reads *Usage limit reached · resets 3:40 PM* (with the day, when the
+  reset is not today), from the reset time Claude Code itself reports. Its one
+  button, **Continue when it resets**, opens a small box for a message of your
+  own; switchboard sends it to that session about half a minute after the
+  reset, and the conversation records that it did. You can cancel it until
+  then, and sending the session anything yourself cancels it too. Nothing is
+  ever scheduled on its own, there is no setting that turns it on for every
+  session, and a session that has ended, or an app quit, drops it. If Claude
+  Code has meanwhile reported a later reset, it waits for that one. Claude
+  sessions only. (issue 1607)
+
 ## 0.8.158 — 2026-12-15
 
 ### Added

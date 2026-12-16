@@ -41,6 +41,7 @@
 import { compactionSummaryText, deriveIntents, nonEmptyString } from './claude-transcript';
 import { asDisplayString } from '../../shared/display-string';
 import { clipCodeUnits } from '../../shared/clip-text';
+import { PLAN_LIMIT_WINDOW_MAX, type PlanLimitState } from '../../shared/plan-limit';
 import { workerFrames } from './claude-workers';
 import { worktreeMakes } from './claude-worktree-made';
 import type { CliCommand, CommandOrigins } from '../../shared/slash-commands';
@@ -55,6 +56,7 @@ import type {
   CommandsEvent,
   EngineEvent,
   EngineTranslator,
+  PlanLimitEvent,
   TranslatorHooks,
 } from '../sessions/engine-events';
 
@@ -66,7 +68,7 @@ import type {
  * - `control_request` other than `can_use_tool` (`hook_callback`,
  *   `mcp_message`) is plumbing; `control_response` is a REPLY, correlated by
  *   Claude's controls (`claude-controls.ts`), not an event.
- * - `rate_limit_event`, `transcript_mirror`, `active_goal`, `keep_alive`:
+ * - `transcript_mirror`, `active_goal`, `keep_alive`:
  *   measured (S-10, S-11), not lifecycle. S-11 saw 0 keep_alives in 8 hours,
  *   so nothing may be built on its cadence.
  * - `command_lifecycle` (#1328, first seen 2026-10-17): a per-message progress
@@ -80,7 +82,6 @@ import type {
  */
 const UNDERSTOOD_SILENT = new Set([
   'control_response',
-  'rate_limit_event',
   'transcript_mirror',
   'active_goal',
   'keep_alive',
@@ -602,6 +603,12 @@ export function translateClaudeFrame(
       // The CLI took a `can_use_tool` back before anyone answered it.
       return [{ type: 'permission-withdrawn', requestId: asDisplayString(m.request_id) }];
 
+    case 'rate_limit_event':
+      // The plan's usage limit (issue 1607): whether requests are served and
+      // when the limiting window resets. Not lifecycle; a turn the limit
+      // stopped still ends on its own `result`.
+      return planLimitEvent(m, skipped);
+
     case 'prompt_suggestion': {
       // The CLI's guess at the next prompt (#1635), ~1.2 s after `result` —
       // `claude-prompt-suggestions.ts`. Not activity: it moves no status.
@@ -614,6 +621,48 @@ export function translateClaudeFrame(
       return UNDERSTOOD_SILENT.has(type) ? [] : null;
   }
 }
+
+/**
+ * The plan's usage limit (issue 1607), off `rate_limit_event`. Read off the
+ * PATH CLI 2.1.337's schema (`spike/findings/1607-rate-limit-event.md`):
+ * `rate_limit_info.status` is REQUIRED, one of `allowed` / `allowed_warning` /
+ * `rejected`, and is the one that says whether requests are refused (a single
+ * window marked rejected is not). `resetsAt` is optional, an integer in Unix
+ * SECONDS; `rateLimitType` is optional and names the limiting window.
+ *
+ * FAIL-OPEN: no info, or a status this build does not know, sends nothing,
+ * so the card behaves as it always did. A reset time that is not a plausible
+ * count of seconds is left off (and said), and the report still goes.
+ */
+function planLimitEvent(m: Record<string, unknown>, skipped?: TranslatorHooks['onSkipped']): EngineEvent[] {
+  const info = m.rate_limit_info;
+  if (!info || typeof info !== 'object' || Array.isArray(info)) {
+    skipped?.('rate_limit_event ignored: no rate_limit_info', { got: kind(info) });
+    return [];
+  }
+  const i = info as Record<string, unknown>;
+  const state = PLAN_LIMIT_STATES[typeof i.status === 'string' ? i.status : ''];
+  if (!state) {
+    skipped?.('rate_limit_event ignored: status not understood', { got: kind(i.status) });
+    return [];
+  }
+  const ev: PlanLimitEvent = { type: 'plan-limit', state };
+  const r = i.resetsAt;
+  // seconds: anything past ~year 5000 in seconds is a different unit, not a date
+  if (typeof r === 'number' && Number.isFinite(r) && r > 0 && r < 1e11) ev.resetsAt = Math.round(r) * 1000;
+  else if (r !== undefined && r !== null) skipped?.('rate_limit_event resetsAt ignored', { got: kind(r) });
+  if (typeof i.rateLimitType === 'string' && i.rateLimitType.trim()) {
+    ev.window = clipCodeUnits(i.rateLimitType.trim(), PLAN_LIMIT_WINDOW_MAX);
+  }
+  return [ev];
+}
+
+/** The CLI's words for the top-level status, in the host's. Anything else is not understood. */
+const PLAN_LIMIT_STATES: Record<string, PlanLimitState | undefined> = {
+  allowed: 'allowed',
+  allowed_warning: 'warning',
+  rejected: 'reached',
+};
 
 /**
  * Whether fast mode is serving this session (issue 1793), off `system:init`

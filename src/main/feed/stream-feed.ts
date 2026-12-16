@@ -534,6 +534,7 @@ export class StreamFeed {
       case 'model':
       case 'api-key': // `StreamApiKey`'s (issue 1920): the footer badge, never a Feed line
       case 'fast-mode': // `StreamFastMode`'s (issue 1793): the footer badge, never a Feed line
+      case 'plan-limit': // `StreamPlanLimit`'s (issue 1607): the card's line; the Feed line is the continue's
       case 'mode':
       case 'settings':
       case 'usage':
