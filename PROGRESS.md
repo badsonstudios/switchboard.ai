@@ -3,7 +3,7 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
-> # ⏹ ORCHESTRATION RUN of 2026-12-15 (second of the day): ENDED 2026-12-16 about 02:50 UTC. Three tickets merged, NOT released: #1871, #1693, #1607. #1707 cannot be built. Four of Dan's list of 22 remain, all his. Nothing is running
+> # ⏹ ORCHESTRATION RUN of 2026-12-15 (second of the day): ENDED 2026-12-16 about 02:30 UTC. Three tickets merged, NOT released: #1871, #1693, #1607. #1707 cannot be built. Four of Dan's list of 22 remain, all his. Nothing is running
 >
 > **Dan (2026-12-15):** *"Orchestrate these tickets now. Still open from your 22"*, then mid-setup: *"Don't let our weekly usage run out. Stop at 98%."* The list was what the block below left open: #1871, #1693, #1707, #1607, #1961, #1710, #1764. Rules carried from the run he was continuing: real sessions, one new worktree per ticket, **merge on green CI, user-facing included**, trains for two or more finished PRs, e2e in short mode. **No release was asked for, so none was cut: `main` is ahead of 0.8.158 by these three tickets.**
 >
