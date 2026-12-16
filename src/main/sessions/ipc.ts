@@ -54,6 +54,9 @@ import { StreamModel } from './stream-model';
 import type { StreamMode } from './stream-mode';
 import type { StreamApiKey } from './stream-api-key';
 import type { StreamFastMode } from './stream-fast-mode';
+import type { StreamPlanLimit } from './stream-plan-limit';
+import type { ContinueAtReset } from './continue-at-reset';
+import type { PendingContinue, PlanLimitReport } from '../../shared/plan-limit';
 import type { StreamBackground } from './stream-background';
 import type { StreamWorkers } from './stream-workers';
 import {
@@ -221,6 +224,11 @@ export interface SessionIpcDeps {
   /** whether fast mode serves each live session, as it SAYS (issue 1793):
    *  `on` / `cooldown` / `off`, for the footer badge */
   streamFastMode?: StreamFastMode;
+  /** what each live session last SAID about the plan's usage limit (issue 1607),
+   *  for the card's "usage limit reached · resets …" line */
+  streamPlanLimit?: StreamPlanLimit;
+  /** the user's own "Continue when it resets", one per session (issue 1607) */
+  continueAtReset?: ContinueAtReset;
   /** what each live session has running in the background (#1752): the
    *  window's derived "background" word and its background note */
   streamBackground?: StreamBackground;
@@ -1062,6 +1070,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     tearDownStep(liveId, 'streamApiKey.forgetSession', () => deps.streamApiKey?.forgetSession(liveId));
     // …and its fast-mode state (issue 1793): a restart is a new live id
     tearDownStep(liveId, 'streamFastMode.forgetSession', () => deps.streamFastMode?.forgetSession(liveId));
+    // …and the plan limit it reported, and any continue the user scheduled on
+    // it (issue 1607): a closed session is never sent one later
+    tearDownStep(liveId, 'streamPlanLimit.forgetSession', () => deps.streamPlanLimit?.forgetSession(liveId));
+    tearDownStep(liveId, 'continueAtReset.sessionEnded', () => deps.continueAtReset?.sessionEnded(liveId));
     // …and its background tasks (#1752). The exit path below empties them
     // first; this covers a session closed while its process still runs.
     tearDownStep(liveId, 'streamBackground.forgetSession', () => deps.streamBackground?.forgetSession(liveId));
@@ -1478,6 +1490,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   deps.streamMode?.onChange((sessionId, mode) => send('sessions:mode', { sessionId, mode }));
   deps.streamApiKey?.onChange((sessionId, source) => send('sessions:apiKeySource', { sessionId, source }));
   deps.streamFastMode?.onChange((sessionId, state) => send('sessions:fastMode', { sessionId, state }));
+  // The plan's usage limit (issue 1607), on a change only, and the user's
+  // scheduled continue whenever it starts, moves or ends.
+  deps.streamPlanLimit?.onChange((sessionId, report) => send('sessions:planLimit', { sessionId, report }));
+  deps.continueAtReset?.onChange((change) => send('sessions:continueAtReset', change));
   // What a session has running in the background (#1752), keyed by CARD: the
   // window's surfaces all ask by card. A session with no card (it never had
   // one, or it was unbound first) has no surface to tell.
@@ -2071,6 +2087,40 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   broker.handle('sessions:currentFastMode', (_e, sessionId: unknown): string | null => {
     if (typeof sessionId !== 'string') return null;
     return deps.streamFastMode?.stateFor(sessionId) ?? null;
+  });
+  /**
+   * What this session last said about the plan's usage limit (issue 1607), or
+   * `null` when it has said nothing. The pull for a card that mounts after the
+   * `sessions:planLimit` push went out.
+   */
+  broker.handle('sessions:currentPlanLimit', (_e, sessionId: unknown): PlanLimitReport | null => {
+    if (typeof sessionId !== 'string') return null;
+    return deps.streamPlanLimit?.reportFor(sessionId) ?? null;
+  });
+  /**
+   * The user's "Continue when it resets" (issue 1607): schedule THEIR text to
+   * be sent to this session when the usage limit resets. Refused (with the
+   * reason) unless the session is live and its last report says the limit is
+   * reached with a reset still ahead. A HUMAN GESTURE on this card, and the
+   * only way one starts: nothing schedules a continue by itself.
+   */
+  broker.handle(
+    'sessions:scheduleContinueAtReset',
+    (_e, sessionId: unknown, text: unknown): { ok: true; pending: PendingContinue } | { ok: false; reason: string } => {
+      if (typeof sessionId !== 'string' || typeof text !== 'string') return { ok: false, reason: 'bad-request' };
+      if (!deps.continueAtReset) return { ok: false, reason: 'unavailable' };
+      return deps.continueAtReset.schedule(sessionId, text);
+    }
+  );
+  /** Cancel this session's scheduled continue (issue 1607). True when there was one. */
+  broker.handle('sessions:cancelContinueAtReset', (_e, sessionId: unknown): boolean => {
+    if (typeof sessionId !== 'string') return false;
+    return deps.continueAtReset?.cancel(sessionId) ?? false;
+  });
+  /** This session's scheduled continue, or `null` (issue 1607): the pull for a card that mounts late. */
+  broker.handle('sessions:currentContinueAtReset', (_e, sessionId: unknown): PendingContinue | null => {
+    if (typeof sessionId !== 'string') return null;
+    return deps.continueAtReset?.pendingFor(sessionId) ?? null;
   });
   /**
    * This live session's suggested next prompt (#1635), or null. The pull for a

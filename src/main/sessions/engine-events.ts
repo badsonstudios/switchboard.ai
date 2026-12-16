@@ -38,6 +38,7 @@ import type { AutonomyMode } from '../../shared/sessions';
 import type { BackgroundTask } from '../../shared/background-tasks';
 import type { PlanLimitWindow } from '../../shared/usage-report';
 import type { CliNotice } from '../../shared/cli-notice';
+import type { PlanLimitReport } from '../../shared/plan-limit';
 
 /**
  * The engine is producing output for the running turn — the status machine's
@@ -476,7 +477,19 @@ export interface WorktreeMadeEvent {
   path: string;
 }
 
+/**
+ * What the engine says about the plan's usage limit (issue 1607), in the
+ * host's words: whether requests are served, and when the limiting window
+ * resets. For Claude, its `rate_limit_event` (`spike/findings/1607-rate-limit-event.md`).
+ * A report with no usable state is not sent. Kept per session by
+ * `sessions/stream-plan-limit.ts`; never a Feed line, never the lifecycle.
+ */
+export interface PlanLimitEvent extends PlanLimitReport {
+  type: 'plan-limit';
+}
+
 export type EngineEvent =
+  | PlanLimitEvent
   | WorktreeMadeEvent
   | ActivityEvent
   | ConversationEvent

@@ -2971,6 +2971,41 @@ sentence on hover / always visible. Rules:
   before the branch name on a narrow card. The fact rides `sessions:usage`
   (the transcript snapshot's `promptCache`) and the reload pull.
 
+**The plan's usage limit, and "Continue when it resets" (issue 1607, built
+2026-12-15).** The first reading of Claude's `rate_limit_event`: the
+translator turns it into a neutral `plan-limit` event (`reached` / `warning` /
+`allowed`, the reset in ms, the window's own name), and
+`sessions/stream-plan-limit.ts` keeps the last one per session. Contract read
+off the 2.1.337 binary, no turns run: `spike/findings/1607-rate-limit-event.md`
+(`resetsAt` is Unix seconds; only the TOP-LEVEL `status` says requests are
+refused; no five-hour window may be assumed).
+
+- **The card:** one line under the title bar, only while the last report is
+  `reached` with a reset still ahead: *Usage limit reached · resets 3:40 PM*.
+  Anything else, including no report, draws nothing (P6).
+- **The action is opt-in per session, and the words are the user's** (Dan,
+  2026-12-14: "per session and opt-in only … no setting turns it on for
+  all"). The box starts empty; nothing is sent the user did not type. ONE
+  timer per session in main (`sessions/continue-at-reset.ts`), checked
+  against the wall clock a minute at a time, fired 30 s after the reset
+  through `SessionManager.submitPrompt` (the composer's door), and recorded
+  in the Feed as a host line (`reset-continue`).
+- **The re-check** is what the CLI last said: a later `reached` reset from ANY
+  session (the limit is the account's) moves the send instead. `get_usage`
+  could answer it directly but its shape is marked experimental; the plan
+  meter (E26, issue 1510) owns that reading and the `warning` state.
+- **Never around the hold path (issue 1634):** the session exiting, crashing
+  or being closed ends the pending continue; it is never held or sent later.
+  Any prompt into the session first cancels it. In memory only; an app quit
+  drops it. E41 (issue 1541) can absorb it as one kind of scheduled prompt:
+  its whole state is the `PendingContinue` record.
+- **Not Codex, yet:** Codex's usage capability reports windows but no
+  "requests refused" state, so there is no honest "stopped on the limit"
+  signal to draw.
+- **The CLI's own auto-continue** (`autoContinueAtUsageLimit`) is wired only
+  to its interactive terminal UI, read off the binary, so it does not double
+  this in a stream-json session; re-check that on a CLI upgrade.
+
 ### 5.14 Provider service status
 
 - Poll Anthropic's Statuspage JSON (`status.anthropic.com/api/v2/status.json`,

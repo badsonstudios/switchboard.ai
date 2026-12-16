@@ -63,6 +63,7 @@ import {
   subscribeLinkPaths,
 } from '../lib/link-path-cache';
 import { openDocument } from '../lib/document-open';
+import { answerFeedSessionLink, refreshFeedSessionHover, useFeedSessionLinks } from '../lib/use-feed-session-links';
 import { requestDocumentLine } from '../lib/document-reveal';
 import { isMarkdownFile } from '../../../shared/runnable-file';
 import { briefingRefOf, dividerCopy, earlierTurnsCopy } from '../lib/ai-switch-view';
@@ -74,6 +75,7 @@ import { BriefingDialog } from '../components/BriefingDialog';
 import { baseName } from '../lib/document-kind';
 import { CLI_NOTICE_TEXT_MAX, isCliNoticeKind, type CliNoticeKind } from '../../../shared/cli-notice';
 import { MentionProse } from '../components/MentionProse';
+import { resetWhen } from '../lib/plan-limit-view';
 import { mentionBriefs, mentionParts, mentionsAsNames } from '../lib/mention-chips';
 
 /**
@@ -946,6 +948,31 @@ function MovedLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
       }}
     >
       {text}
+    </div>
+  );
+}
+
+/**
+ * The continue the user scheduled on this card went out because the usage
+ * limit reset (issue 1607): ONE quiet line, just above the prompt it sent.
+ * Main places it only after the send; nothing else draws it.
+ */
+function ResetContinueLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const at = Date.parse(b.resetContinue?.at ?? '');
+  if (!Number.isFinite(at)) return null;
+  return (
+    <div
+      data-reset-continue-line
+      style={{
+        marginBlock: 4,
+        marginInline: 10,
+        color: 'var(--muted)',
+        fontSize: 11,
+        fontFamily: 'var(--font-ui)',
+      }}
+    >
+      {t('feedView.resetContinue', { time: resetWhen(at, Date.now()) })}
     </div>
   );
 }
@@ -2123,7 +2150,7 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
   // PICTURES (#1235): a path in a reply is relative to the session's folder,
   // which this block is not told and reads from the surface it is in.
   const imageLabels = useImageLabels();
-  const { folder, pages } = useFeedSurface();
+  const { folder, pages, cardId } = useFeedSurface();
   // only a reply that could name a page is told which pages there are
   // (#1278): a page written re-decorates the replies that mention one, not
   // the whole conversation
@@ -2140,6 +2167,9 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
   // nothing else. It needs no folder, so it is not tied to `linkable`.
   const webTitle = useWebAddressTitle();
   const webAddresses = b.kind === 'assistant' && !streaming ? webTitle : undefined;
+  // ANOTHER SESSION'S NAME (issue 1693): a finished reply from the AI. Needs
+  // no folder either; `sessionLinks.key` re-draws it when a card it names changes.
+  const sessionLinks = useFeedSessionLinks(b.text ?? '', b.kind === 'assistant' && !streaming, cardId);
   const namedPaths = React.useRef<readonly string[]>([]);
   const linkKey = React.useSyncExternalStore(subscribeLinkPaths, () =>
     linkable ? linkPathsKey(namedPaths.current) : ''
@@ -2163,10 +2193,11 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
                 },
               }
             : undefined,
+        sessions: sessionLinks.options(),
         webAddresses,
       });
     },
-    [labels, streaming, imageLabels, folder, named, at, linkable, pathLabels, linkKey, webAddresses]
+    [labels, streaming, imageLabels, folder, named, at, linkable, pathLabels, linkKey, sessionLinks, webAddresses]
   );
   const onClick = React.useCallback(
     (e: React.MouseEvent<HTMLDivElement>): void => {
@@ -2207,6 +2238,11 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
         openFeedPath(named);
         return;
       }
+      // Another session's name (issue 1693): bring that session forward.
+      if (answerFeedSessionLink(e.target, 'reply-link')) {
+        e.preventDefault();
+        return;
+      }
       // A link in a reply goes to the OS browser (#527). `void`, because the
       // answer is a log line either way: this handler has nothing to tell the
       // user that main's own refusal line does not already say.
@@ -2242,6 +2278,11 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
       void handleMarkdownLinkClick(e, feedLinkDeps());
       return;
     }
+    // a session's name (issue 1693): a `role="link"` span too
+    if (answerFeedSessionLink(e.target, 'reply-link-key')) {
+      e.preventDefault();
+      return;
+    }
     const named = (e.target as Element | null)?.closest?.<HTMLElement>(`[${FEED_PATH_ATTR}]`);
     if (!named || named.nodeName === 'A') return;
     e.preventDefault();
@@ -2257,6 +2298,13 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
   const onLoad = React.useCallback((e: React.SyntheticEvent<HTMLDivElement>): void => {
     if (rememberImageSize(e.target)) capFeedImage(e.target as Element);
   }, []);
+  // a session link's hover says how that session is NOW (issue 1693): on the
+  // pointer arriving, and on the arrow keys' walk reaching it (its description)
+  const sessionLabels = sessionLinks.labels;
+  const onSessionLinkNear = React.useCallback(
+    (e: React.SyntheticEvent<HTMLDivElement>): void => refreshFeedSessionHover(e.target, sessionLabels),
+    [sessionLabels]
+  );
   const onError = React.useCallback(
     (e: React.SyntheticEvent<HTMLDivElement>): void => {
       chipForFailedFeedImage(e.target, imageLabels);
@@ -2268,6 +2316,8 @@ function MarkdownBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
       onClick={onClick}
       onAuxClick={onAuxClick}
       onKeyDown={onKeyDown}
+      onMouseOver={onSessionLinkNear}
+      onFocus={onSessionLinkNear}
       onLoadCapture={onLoad}
       onErrorCapture={onError}
       style={{ minInlineSize: 0 }}
@@ -2345,6 +2395,12 @@ export const feedBlockRenderers: FeedBlockRendererContribution[] = [
     order: 59,
     matches: (b) => b.kind === 'stopped',
     render: (b) => <StoppedLine b={b} />,
+  },
+  {
+    manifest: manifest('feed-block-reset-continue', 'Continued after the usage limit reset line'),
+    order: 59.2,
+    matches: (b) => b.kind === 'reset-continue',
+    render: (b) => <ResetContinueLine b={b} />,
   },
   {
     manifest: manifest('feed-block-cli-notice', 'Claude Code notice line'),

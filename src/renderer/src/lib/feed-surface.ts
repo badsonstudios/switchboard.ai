@@ -21,6 +21,8 @@ export interface FeedSurface {
    * only pages a reply naming one in code type has drawn (`writtenPages`)
    */
   pages?: readonly WrittenPage[];
+  /** the card the conversation is in: a reply never links to its own session (issue 1693) */
+  cardId?: string;
 }
 
 const NOTHING_KNOWN: FeedSurface = Object.freeze({});

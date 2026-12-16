@@ -578,6 +578,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:decidePermission': 'sessions.write',
   'sessions:submitPrompt': 'sessions.write',
   'sessions:interrupt': 'sessions.write',
+  'sessions:scheduleContinueAtReset': 'sessions.write',
+  'sessions:cancelContinueAtReset': 'sessions.write',
   // The control channel (#721). `listModels` READS — it asks the CLI what it
   // would accept and changes nothing — while `setModel` changes what the
   // session is running mid-flight, which is a write by any reading.
@@ -597,6 +599,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:currentApiKeySource': 'sessions.read',
   // Pure app-side state: whether fast mode serves the session, as it last said (issue 1793)
   'sessions:currentFastMode': 'sessions.read',
+  'sessions:currentPlanLimit': 'sessions.read',
+  'sessions:currentContinueAtReset': 'sessions.read',
   // Pure app-side state: what each session has running in the background (#1752)
   'sessions:backgroundTasks': 'sessions.read',
   'sessions:workersAll': 'sessions.read',
@@ -892,6 +896,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:apiKeySource': 'sessions.read',
   // whether fast mode serves a session, the moment that changes (issue 1793)
   'sessions:fastMode': 'sessions.read',
+  'sessions:planLimit': 'sessions.read',
+  'sessions:continueAtReset': 'sessions.read',
   // a card's background-task list moved (#1752) — carries the new list
   'sessions:background': 'sessions.read',
   'sessions:workers': 'sessions.read',

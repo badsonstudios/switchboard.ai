@@ -725,6 +725,59 @@ What you should know about it:
   everything in that row, the countdown gives way before the branch name
   and the tabs do.
 
+### When your plan's usage limit runs out
+
+When a Claude session stops because your plan's usage limit has been reached,
+its card says so, in one line under the title bar:
+
+> **Usage limit reached · resets 3:40 PM**
+
+If the reset is not today, the day is shown too (for example
+*Fri, Dec 18, 9:00 AM*). Hover the line to read the same thing in a sentence.
+The line goes away by itself once the reset time has passed.
+
+**Continue when it resets.** The line has one button. It lets you leave a
+message for the session that switchboard sends **when the limit resets**, so
+the work picks up without you having to be there.
+
+1. Click **Continue when it resets**. A small box opens on the card.
+2. Type what you want sent, for example *Continue where you left off*. The box
+   starts empty: switchboard never writes the message for you, and the send
+   button stays greyed out until you type something.
+3. Click **Send at 3:40 PM** (or press Enter). The line now reads
+   **Will send "Continue where you left off" when the limit resets, at 3:40 PM**,
+   with a **Cancel** button.
+
+When the time comes, about half a minute after the reset, switchboard sends
+your message to the session the way a message you type is sent.
+The conversation shows a quiet line just above it:
+**Usage limit reset · sent your scheduled message at 3:41 PM**.
+
+What you should know about it:
+
+- **Only when you ask, and only on that session.** Nothing is ever scheduled
+  by itself, and there is no setting that turns it on for every session. Each
+  session has at most one; to change the message, cancel it and schedule again.
+- **You can take it back.** Click **Cancel** any time before the reset.
+- **Anything you send first cancels it.** If you type to the session yourself
+  before the reset (or another session's message goes in), the scheduled one is
+  dropped: the session is no longer waiting for it.
+- **It checks again before sending.** If, by the reset time, Claude Code has
+  said the limit now lasts longer (a later reset time, from this session or
+  any other), switchboard waits for that later reset instead of sending.
+- **A session that has ended is never sent it.** If the session exits,
+  crashes or is closed before the reset, the scheduled message is dropped,
+  not saved for later. (A message from another session to an ended session
+  waits on its card for you, as described in
+  [A message to a session that has ended](#a-message-to-a-session-that-has-ended);
+  this one does not, so nothing goes in behind your back.)
+- **Quitting switchboard cancels it.** It is not remembered across a restart.
+- **The time comes from Claude Code.** switchboard shows the reset time
+  Claude Code reports and adds nothing of its own. If Claude Code does not say
+  when the limit resets, or says something switchboard cannot read, the card
+  shows nothing and behaves as it always did.
+- **Claude only, for now.** Codex sessions do not show this line yet.
+
 ## Restarting a dead session
 
 If a session ends or crashes, the card stays put and shows **Session ended**

@@ -20,6 +20,8 @@ import type { EngineEvent } from './engine-events';
 import { StreamSuggestions } from './stream-suggestions';
 import { StreamApiKey } from './stream-api-key';
 import { StreamFastMode } from './stream-fast-mode';
+import { StreamPlanLimit } from './stream-plan-limit';
+import { ContinueAtReset } from './continue-at-reset';
 import { ClaudeFedFeed } from '../feed/fixtures/claude-fed-feed';
 import { readClaudeTranscriptEntry } from '../providers/claude-transcript';
 import { Logger } from '../log/logger';
@@ -246,6 +248,9 @@ function harness(
     streamApiKey?: StreamApiKey;
     /** issue 1793: whether fast mode serves each session */
     streamFastMode?: StreamFastMode;
+    /** issue 1607: the plan limit each session reported, and the user's scheduled continue */
+    streamPlanLimit?: StreamPlanLimit;
+    continueAtReset?: ContinueAtReset;
     /** issue 1847: "Remote Control for every session", the workspace's switch */
     remoteControlAuto?: SessionIpcDeps['remoteControlAuto'];
     /** issue 1651: Settings ▸ AIs ▸ Claude ▸ Extra command-line options */
@@ -840,6 +845,8 @@ function harness(
     promptSuggestions: opts.promptSuggestions,
     streamApiKey: opts.streamApiKey,
     streamFastMode: opts.streamFastMode,
+    streamPlanLimit: opts.streamPlanLimit,
+    continueAtReset: opts.continueAtReset,
     remoteControlAuto: opts.remoteControlAuto,
     claudeExtraArgs: opts.claudeExtraArgs,
   } as unknown as SessionIpcDeps;
@@ -2733,6 +2740,70 @@ describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
       streamFastMode.ingest('live-1', said('on'));
       await h.call('sessions:dropLive', 'card-1');
       expect(streamFastMode.stateFor('live-1')).toBeNull();
+    });
+  });
+
+  // Issue 1607: the plan's usage limit (pushed on a change, pulled by a card
+  // that mounts later) and the user's own "Continue when it resets".
+  describe('the plan limit and continue when it resets (issue 1607)', () => {
+    const FUTURE = Date.now() + 3_600_000;
+    const reached: EngineEvent = { type: 'plan-limit', state: 'reached', resetsAt: FUTURE };
+    const rigged = (live = true) => {
+      const streamPlanLimit = new StreamPlanLimit();
+      const submit = vi.fn(() => true);
+      const continueAtReset = new ContinueAtReset({
+        limits: streamPlanLimit,
+        isLive: () => live,
+        submit,
+        record: () => undefined,
+      });
+      return { streamPlanLimit, continueAtReset, submit };
+    };
+
+    it('pushes a plan-limit change keyed by live id, and the pull agrees', async () => {
+      const { streamPlanLimit, continueAtReset } = rigged();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], streamPlanLimit, continueAtReset });
+      expect(await h.call('sessions:currentPlanLimit', 'live-1')).toBeNull();
+      streamPlanLimit.ingest('live-1', reached);
+      streamPlanLimit.ingest('live-1', reached);
+      expect(h.pushed.filter((p) => p.channel === 'sessions:planLimit')).toEqual([
+        { channel: 'sessions:planLimit', payload: { sessionId: 'live-1', report: { state: 'reached', resetsAt: FUTURE } } },
+      ]);
+      expect(await h.call('sessions:currentPlanLimit', 'live-1')).toEqual({ state: 'reached', resetsAt: FUTURE });
+      expect(await h.call('sessions:currentPlanLimit', 7)).toBeNull();
+      continueAtReset.dispose();
+    });
+
+    it('schedules, pushes, pulls and cancels the user’s continue; a bad request is answered, not thrown', async () => {
+      const { streamPlanLimit, continueAtReset, submit } = rigged();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], streamPlanLimit, continueAtReset });
+      expect(await h.call('sessions:scheduleContinueAtReset', 'live-1', 'go on')).toEqual({ ok: false, reason: 'no-limit' });
+      expect(await h.call('sessions:scheduleContinueAtReset', 'live-1', 42)).toEqual({ ok: false, reason: 'bad-request' });
+      streamPlanLimit.ingest('live-1', reached);
+      const r = (await h.call('sessions:scheduleContinueAtReset', 'live-1', 'go on')) as { ok: boolean };
+      expect(r.ok).toBe(true);
+      expect(await h.call('sessions:currentContinueAtReset', 'live-1')).toMatchObject({ text: 'go on', resetsAt: FUTURE });
+      expect(h.pushed.filter((p) => p.channel === 'sessions:continueAtReset')).toHaveLength(1);
+      expect(await h.call('sessions:cancelContinueAtReset', 'live-1')).toBe(true);
+      expect(await h.call('sessions:cancelContinueAtReset', 7)).toBe(false);
+      expect(await h.call('sessions:currentContinueAtReset', 'live-1')).toBeNull();
+      expect(h.pushed.filter((p) => p.channel === 'sessions:continueAtReset').at(-1)).toEqual({
+        channel: 'sessions:continueAtReset',
+        payload: { sessionId: 'live-1', pending: null, ended: 'cancelled' },
+      });
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it('closing the session forgets its report and ends its continue — never sent later', async () => {
+      const { streamPlanLimit, continueAtReset, submit } = rigged();
+      const h = harness(undefined, dir, { liveIds: ['live-1'], known: curated, streamPlanLimit, continueAtReset });
+      await h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' });
+      streamPlanLimit.ingest('live-1', reached);
+      continueAtReset.schedule('live-1', 'go on');
+      await h.call('sessions:dropLive', 'card-1');
+      expect(streamPlanLimit.reportFor('live-1')).toBeNull();
+      expect(continueAtReset.pendingFor('live-1')).toBeNull();
+      expect(submit).not.toHaveBeenCalled();
     });
   });
 

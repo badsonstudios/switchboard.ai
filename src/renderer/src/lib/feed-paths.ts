@@ -25,6 +25,10 @@ import { classifyDocument } from './document-kind';
 import type { KnownKind } from './link-path-cache';
 import { linkCodeWebAddresses } from './markdown-links';
 import { isMarkdownFile, isRunnableFile } from '../../../shared/runnable-file';
+import { findMentions } from '../../../shared/mention-finder';
+import { markerName } from '../../../shared/injected-context';
+import { findSessionLink, sessionExited } from './session-link';
+import type { RailSession } from '../model/types';
 
 /** The absolute path a click opens. Ours: the feed's namespace is stripped first. */
 export const FEED_PATH_ATTR = 'data-feed-path';
@@ -356,4 +360,232 @@ export function decorateFeedWebAddresses(root: ParentNode, title: (url: string) 
     a.setAttribute('title', title(href));
     a.setAttribute('tabindex', '-1');
   }
+}
+
+// ── a session's name (issue 1693) ──────────────────────────────────────────
+//
+// Dan, 2026-12-14: "A session's name in a reply becomes a link that brings
+// that session forward; only an exact, single match is linked."
+//
+// THE SAME KIND OF PASS AS THE PATHS ABOVE, and it decides only what to offer.
+// WHICH card a name means is `findSessionLink` (`session-link.ts`, issue
+// 1705's matcher, shared with the mention chip): a name that fits no open
+// card, or more than one, is no answer, and the words stay plain text. What a
+// click does is that module's `openSessionLink`, the Sessions list's own
+// focus action, which raises a popped-out window.
+//
+// THREE SHAPES, and nothing looser. A session's name is often an ordinary
+// word ("api", "docs"), so a name in a sentence is NOT linked on its own:
+//  - `@TradingApp`, found the way the composer finds one at send
+//    (`findMentions`: longest name, word boundary, `'s` ends it);
+//  - `"TradingApp" (session)`, the form the composer sends a mention as;
+//  - `TradingApp` alone in code type, spelled EXACTLY as the card spells it
+//    (case included): code type is the AI quoting a name, and a code span
+//    that only resembles one (`api` beside a card called API) is code.
+//
+// NOT THE SESSION THE REPLY IS IN: going to where you already are is noise.
+//
+// DISPLAY ONLY, AND NO TRUST IS NEEDED. Unlike the mention chip, which puts a
+// chip IN PLACE OF what was sent and so only trusts what main verified (#830),
+// this replaces nothing: the link's text is the reply's own text, and the
+// worst a reply that names a session can do is offer to bring that session
+// forward. So it works the same in a reply reloaded after a relaunch, matched
+// against the sessions open NOW; the #830 guard is not involved either way.
+//
+// THE STATE IS READ AT HOVER. Whether a card is working or waiting changes
+// many times a turn, and re-drawing the reply for each would cost a selection
+// in progress. So the pass draws what changes rarely (which card, its colour,
+// exited or not), and `refreshFeedSessionTitle` rewrites the hover from the
+// live list when the pointer arrives. The exited hint and the colour dot are
+// drawn by CSS from attributes, so find and copy see only the reply's words.
+
+/** The card a click brings forward. Ours: the guard strips a forged one. */
+export const FEED_SESSION_ATTR = 'data-feed-session';
+/** `open` or `exited`, as the list said when the link was drawn. */
+export const FEED_SESSION_STATE_ATTR = 'data-feed-session-state';
+/** The word an exited link shows after it, drawn by CSS (`::after`), not text. */
+export const FEED_SESSION_HINT_ATTR = 'data-feed-session-hint';
+
+/** The most session links one reply carries. A list of every session is a list, not links. */
+export const MAX_SESSION_LINKS_PER_REPLY = 100;
+
+/** Longer than this, a code span is not a session's name. */
+const MAX_SESSION_NAME_CHARS = 200;
+
+/** What the pass reads off a card. */
+export type FeedLinkableSession = Pick<RailSession, 'id' | 'title' | 'accent' | 'status' | 'liveId' | 'folder'>;
+
+export interface FeedSessionLabels {
+  /** the hover: the card's name, its folder (when it has one), and the state word */
+  title: (name: string, folder: string | undefined, state: string) => string;
+  /** the word for a running card's status: working, waiting for you, calm */
+  state: (status: string | undefined) => string;
+  /** the word for a card whose session has exited, as the `@` list says it */
+  exited: string;
+}
+
+export interface DecorateFeedSessionsOptions {
+  /** the open cards, as the session list has them now */
+  readonly sessions: readonly FeedLinkableSession[];
+  /** the card the reply is in: never linked */
+  readonly self?: string;
+  readonly labels: FeedSessionLabels;
+}
+
+/** The hover for a link to `s`. */
+export function feedSessionTitle(s: FeedLinkableSession, labels: FeedSessionLabels): string {
+  const state = sessionExited(s) ? labels.exited : labels.state(s.status);
+  return labels.title(s.title, s.folder, state);
+}
+
+/** Rewrite a link's hover from the list as it is now. False when it names no open card. */
+export function refreshFeedSessionTitle(
+  el: Element,
+  sessions: readonly FeedLinkableSession[],
+  labels: FeedSessionLabels
+): boolean {
+  const card = sessions.find((s) => s.id === el.getAttribute(FEED_SESSION_ATTR));
+  if (card === undefined) return false;
+  el.setAttribute('title', feedSessionTitle(card, labels));
+  return true;
+}
+
+/** A card's colour, only in the shapes a card's colour takes. It goes in a style attribute. */
+const SAFE_ACCENT = /^(#[0-9a-fA-F]{3,8}|var\(--[\w-]+\)|[a-z]+)$/;
+
+// `"TradingApp" (session)`, with straight or typographic quotes. The curly
+// ones are built from their code points: an escape in this source is the
+// kind of thing an editing tool has rewritten into the bytes themselves.
+const OPEN_QUOTES = `"${String.fromCodePoint(0x201c)}`;
+const CLOSE_QUOTES = `"${String.fromCodePoint(0x201d)}`;
+const QUOTED_SESSION = new RegExp(
+  `([${OPEN_QUOTES}])([^${OPEN_QUOTES}${CLOSE_QUOTES}\\r\\n]{1,${MAX_SESSION_NAME_CHARS}})[${CLOSE_QUOTES}] \\(session\\)`,
+  'g'
+);
+
+interface SessionHit {
+  readonly card: FeedLinkableSession;
+  readonly exited: boolean;
+}
+
+/** The ONE open card `name` means, other than the reply's own; or null. */
+function sessionFor(name: string, opts: DecorateFeedSessionsOptions): SessionHit | null {
+  const target = findSessionLink(opts.sessions, { name });
+  if (target === null || target.cardId === opts.self) return null;
+  const card = opts.sessions.find((s) => s.id === target.cardId);
+  return card === undefined ? null : { card, exited: target.exited };
+}
+
+function sessionLinkSpan(doc: Document, hit: SessionHit, labels: FeedSessionLabels): HTMLElement {
+  const span = doc.createElement('span');
+  span.className = 'feed-session-link';
+  span.setAttribute('role', 'link');
+  span.setAttribute(FEED_SESSION_ATTR, hit.card.id);
+  span.setAttribute(FEED_SESSION_STATE_ATTR, hit.exited ? 'exited' : 'open');
+  if (hit.exited) span.setAttribute(FEED_SESSION_HINT_ATTR, labels.exited);
+  const accent = hit.card.accent?.trim();
+  if (accent !== undefined && SAFE_ACCENT.test(accent)) span.style.setProperty('--feed-session-accent', accent);
+  span.setAttribute('title', feedSessionTitle(hit.card, labels));
+  // THE CONVERSATION IS ONE TAB STOP: the arrow keys reach it (`FEED_STOP_SELECTOR`)
+  span.setAttribute('tabindex', '-1');
+  return span;
+}
+
+/**
+ * Mark the names of other open sessions in a reply as links to them. Runs on
+ * an inert tree, AFTER the path pass: a code span that is a real path stays
+ * the path's link.
+ */
+export function decorateFeedSessions(root: ParentNode, opts: DecorateFeedSessionsOptions): void {
+  const { sessions, labels } = opts;
+  if (sessions.length === 0) return;
+  const docOf = (n: Node): Document => n.ownerDocument ?? (n as Document);
+  let budget = MAX_SESSION_LINKS_PER_REPLY;
+
+  // ── a name alone in code type ───────────────────────────────────────────
+  for (const code of [...root.querySelectorAll('code')]) {
+    if (budget <= 0) return;
+    if (code.parentElement?.nodeName === 'PRE' || code.closest('pre, a, button, [role="link"]')) continue;
+    const text = (code.textContent ?? '').trim();
+    if (text === '' || text.length > MAX_SESSION_NAME_CHARS || /[\r\n]/.test(text)) continue;
+    const hit = sessionFor(text, opts);
+    // EXACT: the whole span, spelled the way the card spells it
+    if (hit === null || hit.card.title.trim() !== text) continue;
+    const span = sessionLinkSpan(docOf(code), hit, labels);
+    code.replaceWith(span);
+    span.append(code);
+    budget -= 1;
+  }
+
+  // ── `@Name` and `"Name" (session)` in prose ─────────────────────────────
+  const names = sessions.map((s) => s.title);
+  const doc = docOf(root);
+  const walker = doc.createTreeWalker(root, 4); // NodeFilter.SHOW_TEXT
+  const texts: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const parent = (n as Text).parentElement;
+    if (parent && !parent.closest(NOT_PROSE)) texts.push(n as Text);
+  }
+  for (const text of texts) {
+    if (budget <= 0) return;
+    const value = text.data;
+    if (!value.includes('@') && !value.includes('(session)')) continue;
+    const pieces: Array<{ start: number; end: number; hit: SessionHit }> = [];
+    for (const m of findMentions(value, names)) {
+      const hit = sessionFor(m.typed, opts);
+      if (hit) pieces.push({ start: m.start, end: m.end, hit });
+    }
+    for (const m of value.matchAll(QUOTED_SESSION)) {
+      const start = (m.index ?? 0) + m[1].length;
+      const hit = sessionFor(m[2], opts);
+      if (hit) pieces.push({ start, end: start + m[2].length, hit });
+    }
+    if (pieces.length === 0) continue;
+    pieces.sort((a, b) => a.start - b.start);
+    const frag = doc.createDocumentFragment();
+    let last = 0;
+    for (const p of pieces) {
+      if (p.start < last || budget <= 0) continue; // overlapping: the first one stands
+      if (p.start > last) frag.append(doc.createTextNode(value.slice(last, p.start)));
+      const span = sessionLinkSpan(doc, p.hit, labels);
+      span.textContent = value.slice(p.start, p.end);
+      frag.append(span);
+      last = p.end;
+      budget -= 1;
+    }
+    if (last < value.length) frag.append(doc.createTextNode(value.slice(last)));
+    text.replaceWith(frag);
+  }
+}
+
+/** Could `lower` (a reply, lowercased) name `name` in one of the three linked shapes? */
+function spellsLinkShape(lower: string, name: string): boolean {
+  return (
+    lower.includes(`@${name}`) ||
+    lower.includes(`\`${name}\``) ||
+    lower.includes(`${name}" (session)`) ||
+    lower.includes(`${name}${CLOSE_QUOTES[1]} (session)`)
+  );
+}
+
+/**
+ * The part of the session list that could change how THIS reply's names are
+ * drawn: every card whose name the reply spells in one of the three linked
+ * shapes, with what the link shows of it. A card opening, closing or exiting
+ * re-draws only the replies that could link it; a card called `docs` does not
+ * re-draw every reply that says "docs" in a sentence (review). Read off the
+ * reply's MARKDOWN while the pass reads the rendered text, so a name written
+ * with an escape in it (`@my\_app`) is missed here and stays plain: rare, and
+ * on the fail-open side.
+ */
+export function feedSessionsKey(text: string, sessions: readonly FeedLinkableSession[]): string {
+  const lower = text.toLowerCase();
+  const named: string[][] = [];
+  for (const s of sessions) {
+    const title = s.title.trim().toLowerCase();
+    if (title === '') continue;
+    if (!spellsLinkShape(lower, title) && !spellsLinkShape(lower, markerName(title).toLowerCase())) continue;
+    named.push([s.id, s.title, s.accent ?? '', sessionExited(s) ? 'x' : '']);
+  }
+  return named.length === 0 ? '' : JSON.stringify(named);
 }

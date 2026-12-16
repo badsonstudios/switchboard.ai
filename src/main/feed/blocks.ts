@@ -108,7 +108,13 @@ export interface StoppedMark {
  * one of those readers must skip it for the same reason.
  */
 export function isHostLine(b: { kind: string }): boolean {
-  return b.kind === 'moved' || b.kind === 'clash' || b.kind === 'stopped' || b.kind === 'cli-notice';
+  return (
+    b.kind === 'moved' ||
+    b.kind === 'clash' ||
+    b.kind === 'stopped' ||
+    b.kind === 'cli-notice' ||
+    b.kind === 'reset-continue'
+  );
 }
 
 /**
@@ -127,7 +133,8 @@ export interface FeedBlock {
    *  `moved`: the agent moved into or out of a worktree (#1616) — see `moved`
    *  `clash`: another session uses the same port or database (#1507) — see `clash`
    *  `stopped`: who stopped the turn that ended here (issue 1706) — see `stopped`
-   *  `cli-notice`: a notice the engine sent about the conversation (issue 1660) — see `cliNotice` */
+   *  `cli-notice`: a notice the engine sent about the conversation (issue 1660) — see `cliNotice`
+   *  `reset-continue`: the user's scheduled continue was sent when the usage limit reset (issue 1607) */
   kind:
     | 'user'
     | 'assistant'
@@ -140,7 +147,8 @@ export interface FeedBlock {
     | 'moved'
     | 'clash'
     | 'stopped'
-    | 'cli-notice';
+    | 'cli-notice'
+    | 'reset-continue';
   /**
    * `stopped`: who stopped the turn (issue 1706). Placed by the host when the
    * turn was stopped rather than finished; never from a transcript line, and
@@ -154,6 +162,13 @@ export interface FeedBlock {
    * calm line. See `shared/cli-notice.ts`.
    */
   cliNotice?: CliNotice;
+  /**
+   * `reset-continue`: the continue the user scheduled on this card was sent
+   * because the usage limit reset (issue 1607). `at` is when, ISO. Placed by
+   * the host right after the send, so it sits just above the prompt it
+   * announces; not kept across a restart. One quiet line.
+   */
+  resetContinue?: { at: string };
   /** `clash`: what two sessions would fight over (#1507). One quiet line. */
   clash?: ClashMark;
   /**
