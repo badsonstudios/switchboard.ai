@@ -121,6 +121,7 @@ import type {
   PushWriteResult,
 } from '../shared/push';
 import type { QuietState } from '../shared/quiet-hours';
+import type { ContinueChange, PendingContinue, PlanLimitReport } from '../shared/plan-limit';
 import type { ClearSuppressedResult, SuppressedEvent } from '../shared/suppressed';
 import type { AudioChannelName, AudioPlayCue, AudioSpeakCue, CardSound } from '../shared/sounds';
 import { AUDIO_FAILED_CHANNEL, AUDIO_PLAY_CHANNEL, AUDIO_SPEAK_CHANNEL } from '../shared/sounds';
@@ -744,6 +745,24 @@ const api = {
       return () => ipcRenderer.removeListener('sessions:fastMode', h);
     },
     /**
+     * What a session said about the plan's usage limit changed (issue 1607).
+     * Complements `currentPlanLimit`.
+     */
+    onPlanLimit: (cb: (e: { sessionId: string; report: PlanLimitReport }) => void): (() => void) => {
+      const h = (_e: unknown, m: { sessionId: string; report: PlanLimitReport }) => cb(m);
+      ipcRenderer.on('sessions:planLimit', h);
+      return () => ipcRenderer.removeListener('sessions:planLimit', h);
+    },
+    /**
+     * A session's scheduled "continue when it resets" started, moved or ended
+     * (issue 1607). Complements `currentContinueAtReset`.
+     */
+    onContinueAtReset: (cb: (e: ContinueChange) => void): (() => void) => {
+      const h = (_e: unknown, m: ContinueChange) => cb(m);
+      ipcRenderer.on('sessions:continueAtReset', h);
+      return () => ipcRenderer.removeListener('sessions:continueAtReset', h);
+    },
+    /**
      * What every card has running in the background right now (#1752), card
      * id -> its tasks. The pull a window makes once; `onBackground` keeps it
      * current.
@@ -967,6 +986,28 @@ const api = {
      */
     currentFastMode: (sessionId: string): Promise<string | null> =>
       ipcRenderer.invoke('sessions:currentFastMode', sessionId),
+    /**
+     * What this session last said about the plan's usage limit (issue 1607),
+     * or `null` when it has said nothing.
+     */
+    currentPlanLimit: (sessionId: string): Promise<PlanLimitReport | null> =>
+      ipcRenderer.invoke('sessions:currentPlanLimit', sessionId),
+    /**
+     * Schedule the user's own text to be sent to this session when the usage
+     * limit resets (issue 1607). Refused with a reason unless the limit is
+     * reached and the session is live.
+     */
+    scheduleContinueAtReset: (
+      sessionId: string,
+      text: string
+    ): Promise<{ ok: true; pending: PendingContinue } | { ok: false; reason: string }> =>
+      ipcRenderer.invoke('sessions:scheduleContinueAtReset', sessionId, text),
+    /** Cancel this session's scheduled continue (issue 1607). */
+    cancelContinueAtReset: (sessionId: string): Promise<boolean> =>
+      ipcRenderer.invoke('sessions:cancelContinueAtReset', sessionId),
+    /** This session's scheduled continue, or `null` (issue 1607). */
+    currentContinueAtReset: (sessionId: string): Promise<PendingContinue | null> =>
+      ipcRenderer.invoke('sessions:currentContinueAtReset', sessionId),
     /**
      * The AI's suggested next prompt for this live session (#1635), or
      * `null`. The pull a composer makes when it mounts; `onPromptSuggestion`

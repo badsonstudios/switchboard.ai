@@ -104,6 +104,7 @@ import { forgetDiffPlace } from '../lib/diff-places';
 import { forgetCardFileHistory } from '../lib/file-history';
 import { GitContext } from './GitContext';
 import { CacheCountdownChip } from './CacheCountdownChip';
+import { UsageLimitLine } from './UsageLimitLine';
 import type { GitStatusDto } from '../lib/git-status';
 import { Usage, ZERO_USAGE } from '../lib/usage';
 import type { BindingDiagnostics, BindingState, CliCost } from '../../../shared/transcripts';
@@ -3997,6 +3998,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           </div>
           {/* the sticky note, placement B: one line under the title bar (#1544) */}
           {cardId && <SessionNoteLine cardId={cardId} aiName={noteAiName || undefined} />}
+          {/* the plan's usage limit, only while the AI says it is reached, and
+              the user's own "Continue when it resets" (issue 1607) */}
+          <UsageLimitLine sessionId={live.id} ended={ended !== null} />
           {/* view tabs (.vtabs). Order/default per DESIGN §5.10: Feed is the
               first tab and the eventual default view — it's a "soon" placeholder
               until the Feed renderer lands (E12), so Terminal is the interim

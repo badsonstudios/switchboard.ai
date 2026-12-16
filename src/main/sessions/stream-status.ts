@@ -62,6 +62,7 @@ export function streamStatusEvent(e: EngineEvent): SessionEvent | null {
     case 'model':
     case 'api-key': // issue 1920: which credential bills, never the lifecycle
     case 'fast-mode': // issue 1793: whether fast mode serves it, never the lifecycle
+    case 'plan-limit': // issue 1607: the plan's limit; a turn it stopped ends on its own result
     case 'mode':
     case 'settings':
     case 'conversation':
