@@ -653,6 +653,24 @@ code are left alone, so you can still select and copy them.
 From the keyboard: walk to the name with `↑` and `↓` (see below) and press
 `Enter`.
 
+### Going to a session the AI mentions
+
+When the AI names **another open session** in its answer, **you can click the
+name to go to that session.** It's brought forward and focused, the same as
+clicking it in the Sessions list, and if it lives in a popped-out window, that
+window comes to the front. The name is linked when the AI writes it as
+`@TradingApp`, as `"TradingApp" (session)` (the way your own mentions are sent),
+or on its own in code type (`` `TradingApp` ``, spelled exactly as the session's
+name). A small dot in the session's colour sits in front of the name, and
+hovering it tells you the session's folder and what it's doing right now
+(working, waiting for you, calm). A session that has stopped running is greyed
+and says **exited**, and still takes you to its card. Only a name that matches
+**exactly one** open session is linked: a name two sessions share, a session
+that isn't open, the session you're reading, or a name in an ordinary sentence
+stays plain text. It works in older replies too, after a restart, against the
+sessions that are open now. From the keyboard, walk to it with `↑` and `↓` and
+press `Enter`.
+
 ### …without the mouse
 
 Every box, every **IN** / **OUT** section and every folded prompt can be opened

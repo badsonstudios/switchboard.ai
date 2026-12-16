@@ -1636,8 +1636,8 @@ export function FeedView(props: {
   // same reason: the object changes when a page is written, not per chunk.
   const pagesKey = React.useMemo(() => writtenPagesKey(writtenPages(blocks)), [blocks]);
   const surface = React.useMemo(
-    () => ({ folder: props.folder, pages: pagesKey === '' ? undefined : writtenPagesFromKey(pagesKey) }),
-    [props.folder, pagesKey]
+    () => ({ folder: props.folder, pages: pagesKey === '' ? undefined : writtenPagesFromKey(pagesKey), cardId: props.cardId }),
+    [props.folder, pagesKey, props.cardId]
   );
   return (
     <FeedSurfaceContext.Provider value={surface}>

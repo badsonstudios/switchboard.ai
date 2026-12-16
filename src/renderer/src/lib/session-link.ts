@@ -3,8 +3,9 @@
 // THE PIECE A NAME-AS-A-LINK NEEDS, AND NOTHING ELSE: find the card a name
 // refers to, say whether that session has exited, and bring it forward. The
 // mention chip in a sent message is the first user; a session's name inside an
-// AI reply (issue 1693) is meant to be the second, which is why this is its own
-// module and knows nothing about mentions, briefs or the Feed.
+// AI reply (issue 1693, `decorateFeedSessions` in `feed-paths.ts`) is the
+// second, which is why this is its own module and knows nothing about
+// mentions, briefs or the Feed.
 //
 // ── HOW A NAME IS FOUND ────────────────────────────────────────────────────
 //
@@ -62,8 +63,13 @@ export interface SessionLinkQuery {
 type LinkableSession = Pick<RailSession, 'id' | 'title' | 'accent' | 'status' | 'liveId'>;
 
 /** Is this card's session running? (`started-sessions.ts`'s `liveCard`, the same rule.) */
-function isRunning(s: LinkableSession): boolean {
+function isRunning(s: Pick<RailSession, 'status' | 'liveId'>): boolean {
   return s.liveId !== undefined && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
+}
+
+/** Has this card's session exited? The `exited` a link says, for a card already found. */
+export function sessionExited(s: Pick<RailSession, 'status' | 'liveId'>): boolean {
+  return !isRunning(s);
 }
 
 /**

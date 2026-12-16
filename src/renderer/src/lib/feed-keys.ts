@@ -81,7 +81,7 @@ export const FEED_STOP_SELECTOR =
   `[${FEED_EXPANDER_ATTR}], [${FEED_COPY_ATTR}], ` +
   'button[data-feed-open-path], button[data-doc-external], button[data-feed-picture], ' +
   'button[data-ai-switch-see-briefing], [data-feed-path], a[data-feed-web-address], ' +
-  'button[data-reply-fold-all], button[data-session-chip]';
+  'button[data-reply-fold-all], button[data-session-chip], [data-feed-session]';
 
 /** What a keystroke inside the conversation region means. */
 export type FeedKeyAction =

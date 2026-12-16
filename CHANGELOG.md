@@ -151,6 +151,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   message, and nothing is drawn when nothing new arrived. Settings ▸
   Appearance ▸ **Mark where I left off** turns it off. (issue 1871)
 
+- **A session the AI names in its reply is a link to that session.** When a
+  reply mentions another open session (`@TradingApp`, `"TradingApp" (session)`,
+  or the name on its own in code type), the name gets a dot in the session's
+  colour and one click brings that session forward, popped-out window
+  included. Hovering it shows the session's folder and what it is doing now;
+  a session that has stopped says **exited** and still takes you there. Only
+  a name that fits exactly one open session is linked; anything else stays
+  plain text. (issue 1693)
+
 ## 0.8.158 — 2026-12-15
 
 ### Added

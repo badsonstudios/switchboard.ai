@@ -1793,7 +1793,9 @@
       "goExited": "Go to {name}. Its session has exited.",
       "gone": "No open session is {name}, or more than one has that name.",
       "sentAs": "Sent as {sent}.",
-      "exited": "exited"
+      "exited": "exited",
+      "replyTitle": "Go to {name} ({state}). Folder: {folder}",
+      "replyTitleNoFolder": "Go to {name} ({state})."
     },
     "thinking": "thinking…",
     "thoughtFor": "Thought for {s}s",
