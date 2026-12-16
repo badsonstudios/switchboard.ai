@@ -3,6 +3,14 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ IN FLIGHT since 2026-12-16 about 02:50 UTC: #1961, then release 0.8.159. This block is the resume point
+>
+> **Dan (2026-12-16), after the report of the run below:** *"Great. Do everything that you recommend here, and I guess, fire off a release."* What was recommended and is therefore decided: **#1707 closed unbuilt** (done, as not planned) · **#1961: delete the unmounted `UsageStrip`** and its strings, with the three wording fixes · **cut 0.8.159.** Not recommended either way, so still his: #2006, the fake-CLI `rate_limit_event` frame for a #1607 e2e, #1710 (needs Claude Code 2.1.339), #1764.
+>
+> **Worker (real session, `sonnet`, `medium`).** **#1961** → `orch-5` → `feature/1961-wording-leftovers-usage-strip` → session `28aca04f`. Handoff: `C:\tmp\switchboard-orchestrator\1961.md`. Weekly usage read 8% at 02:45 UTC.
+>
+> **Then:** merge #1961 on green CI, cut **0.8.159** from `main` (#1871, #1693, #1607, #1961) by the steps in `CHANGELOG.md`, verify `gh release list`, close the worker's card with its worktree, flip the dogfood rows to RELEASED.
+
 > # ⏹ ORCHESTRATION RUN of 2026-12-15 (second of the day): ENDED 2026-12-16 about 02:30 UTC. Three tickets merged, NOT released: #1871, #1693, #1607. #1707 cannot be built. Four of Dan's list of 22 remain, all his. Nothing is running
 >
 > **Dan (2026-12-15):** *"Orchestrate these tickets now. Still open from your 22"*, then mid-setup: *"Don't let our weekly usage run out. Stop at 98%."* The list was what the block below left open: #1871, #1693, #1707, #1607, #1961, #1710, #1764. Rules carried from the run he was continuing: real sessions, one new worktree per ticket, **merge on green CI, user-facing included**, trains for two or more finished PRs, e2e in short mode. **No release was asked for, so none was cut: `main` is ahead of 0.8.158 by these three tickets.**
