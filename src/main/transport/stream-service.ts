@@ -18,6 +18,7 @@ import { trackChild } from '../diagnostics/live-children';
 import { MessageRing } from './message-ring';
 import { NdjsonDecoder, encodeFrame } from './ndjson';
 import { SessionTransport, TransportSpawnOptions } from './transport';
+import { execSpec, type ExecSpec } from './win-cmd';
 
 /** Anything the CLI writes on stdout. Typed properly in P2-E18-05. */
 export type StreamMessage = Record<string, unknown>;
@@ -71,30 +72,44 @@ export interface StreamDiagnostic {
  * not an adapter one — adapters name the program, transports know how to launch
  * it, and leaking cmd.exe into every adapter is how that stops being true.
  *
- * ── APP-AUTHORED ARGV ONLY. FOR ANYTHING A USER TYPED, USE `win-cmd.ts` ──────
+ * ── THE LINE IS BUILT BY `win-cmd.ts` `execSpec`, NOT BY libuv (issue 1984) ──
  *
- * This function lets libuv build the command line, and libuv quotes ONLY an
- * argument containing a space, a tab or a quote — so `&`, `|`, `>`, `%` and `^`
- * reach cmd.exe live. That is fine here, where every argument is one this app
- * wrote (`--session-id`, a resolved path). It is a command-injection hole the
- * moment an argument comes from the renderer, which is what #714 measured and
- * what `transport/win-cmd.ts`'s `execSpec` exists for. If you are about to copy
- * this function for a new invocation, ask which of the two you have.
+ * This used to return `{ file: 'cmd.exe', argv: ['/c', command, ...args] }`
+ * and let libuv build the line. libuv quotes each argument that holds a space,
+ * and `cmd /c` without `/s` keeps the quotes round the command only when the
+ * line has EXACTLY TWO of them; otherwise it strips the first and the last
+ * quote on the line. So a `.cmd` in a folder with a space, plus ANY other
+ * argument with a space, split the command at its space and the session never
+ * started: `'C:\Users\First' is not recognized as an internal or external
+ * command`. MEASURED with a stand-in `claude.cmd` (npm shim shape) in
+ * `with space`, `First Last` and `Program Files (x86)` folders: every spaced
+ * argument failed, Switchboard's own `--settings <path>` under a spaced
+ * profile folder included, not only the extra options issue 1651 added.
+ *
+ * `execSpec` is the app's answer for a `.cmd` line already (#714, #1301):
+ * absolute `cmd.exe`, `/d /v:off /s /c "…"`, the command token caret-escaped
+ * (measured for spaced and `(x86)` folders, with `%~dp0` intact), every
+ * argument quoted and caret-escaped, and `windowsVerbatimArguments` so libuv
+ * does not quote it again. EVERY CALLER MUST PASS `windowsVerbatimArguments`
+ * to `spawn`/`execFile`, or libuv re-quotes the line and cmd.exe sees garbage.
+ *
+ * It THROWS for a double quote or a control character in an argument, where
+ * there is no spelling both cmd.exe and the child read the same way
+ * (`execSpec`'s docblock). Nothing Switchboard writes carries one, and the two
+ * checkers for typed arguments (`shared/command-line-chars.ts`) refuse both up
+ * front; a throw at spawn is a failed start, never a crash.
  */
 export function launchSpec(
   command: string,
-  args: string[],
+  args: readonly string[],
   // Explicit rather than read from `process.platform` inside, so BOTH branches
   // are exercised on every CI leg. Read from the ambient platform and the
   // Windows case would pass vacuously on the ubuntu and macOS runners — the
   // #127 failure exactly: a green half-suite proving nothing on the two
   // platforms that cannot reach the branch.
   platform: NodeJS.Platform = process.platform
-): { file: string; argv: string[] } {
-  const isWindowsShellScript = platform === 'win32' && /\.(cmd|bat)$/i.test(command);
-  return isWindowsShellScript
-    ? { file: 'cmd.exe', argv: ['/c', command, ...args] }
-    : { file: command, argv: args };
+): ExecSpec {
+  return execSpec(command, args, platform);
 }
 
 export class StreamSession {
@@ -122,11 +137,14 @@ export class StreamSession {
     this.onDiagnostic = opts.onDiagnostic;
     this.killGraceMs = opts.killGraceMs ?? KILL_GRACE_MS;
 
-    const { file, argv } = launchSpec(opts.command, opts.args);
+    const { file, argv, windowsVerbatimArguments } = launchSpec(opts.command, opts.args);
     this.proc = spawn(file, argv, {
       cwd: opts.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: buildEnv(process.env, opts.env),
+      // true only on the cmd.exe path, whose line `launchSpec` built itself
+      // (issue 1984); libuv must not quote it a second time
+      windowsVerbatimArguments,
       // NEVER omit. S-11's first run set this on one spawn and missed it on
       // another, and flashed a console window on the user's desktop 96 times
       // over eight hours. Every spawn on Windows needs it.

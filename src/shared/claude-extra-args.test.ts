@@ -148,6 +148,15 @@ describe('the deny-list (issue 1651)', () => {
     }
   });
 
+  // Issue 1984: Switchboard never sets fast mode itself (it only reads the
+  // CLI's `fast_mode_state` for the footer badge), so there is nothing of its
+  // own for `--fast-mode` to replace. Allowed on purpose.
+  it('passes --fast-mode on purpose: Switchboard never sets fast mode itself', () => {
+    expect(argOf('--fast-mode on')).toBe('--fast-mode=on');
+    expect(argOf('--fast-mode=off')).toBe('--fast-mode=off');
+    expect(DENIED_OPTIONS.has('--fast-mode')).toBe(false);
+  });
+
   it('keys every entry in lower case, so a lookup by the lower-cased name finds it', () => {
     for (const name of DENIED_OPTIONS.keys()) expect(name).toBe(name.toLowerCase());
   });

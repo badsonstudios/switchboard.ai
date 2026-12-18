@@ -180,7 +180,8 @@ export function checkHealth(
     // answers "no health" here rather than reporting every server as broken.
     const cli = opts.bin === undefined ? resolveCliPath() : opts.bin;
     if (!cli) return resolve({ ok: false, states: {} });
-    // `execSpec`, not `launchSpec` (#714). The argv here is two constants and
+    // `execSpec` (#714; `launchSpec` returns the same line since issue 1984,
+    // and used to let libuv quote). The argv here is two constants and
     // is therefore safe either way — but this family now has three other
     // invocations that carry renderer input, and one launch helper for all four
     // is what keeps the safe one from being the odd one out that someone later

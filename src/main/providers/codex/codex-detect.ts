@@ -71,9 +71,9 @@ export type RunForOutput = (
 
 const runForOutput: RunForOutput = (command, args, timeoutMs, signal) =>
   new Promise((resolve) => {
-    // `launchSpec`: a `.cmd` shim goes through `cmd.exe /c` (app-authored argv
-    // only — the path is our PATH scan's, the argument is a literal).
-    const { file, argv } = launchSpec(command, args);
+    // `launchSpec`: a `.cmd` shim goes through cmd.exe, on the line `execSpec`
+    // builds (issue 1984); the path is our PATH scan's, the argument a literal.
+    const { file, argv, windowsVerbatimArguments } = launchSpec(command, args);
     let settled = false;
     const settle = (v: string | null): void => {
       if (settled) return;
@@ -105,7 +105,7 @@ const runForOutput: RunForOutput = (command, args, timeoutMs, signal) =>
       child = execFile(
         file,
         argv,
-        { windowsHide: true, env: buildEnv(process.env), maxBuffer: 64 * 1024 },
+        { windowsHide: true, windowsVerbatimArguments, env: buildEnv(process.env), maxBuffer: 64 * 1024 },
         (err, stdout) => settle(err ? null : String(stdout))
       );
     } catch {

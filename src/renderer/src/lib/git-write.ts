@@ -17,6 +17,7 @@
 //  * **a refusal is reported, never swallowed.** A write that silently did
 //    nothing would have the surface keep drawing the change it thinks it removed.
 import { answered } from '../../../shared/ipc/refusal';
+import type { GitFileDto } from './git-status';
 
 /** What a write did, mirroring `GitWriteResult` in main. */
 export interface WriteOutcome {
@@ -123,19 +124,6 @@ export function discardFiles(folder: string, paths: readonly string[]): Promise<
 }
 
 /**
- * What the confirm has to say.
- *
- * ⚠️ **IT NAMES THE COUNT, AND FOR MORE THAN ONE FILE IT NAMES NOTHING ELSE.**
- * Design §4 item 12: *"Discard is destructive: confirm, naming the file count."*
- * A dialog reading "Discard changes?" over a group heading can mean forty files,
- * and the heading does not say which. One file gets its name, because that is the
- * most useful thing to be told; many get a count, because a list of forty names
- * in a dialog is a wall nobody reads.
- *
- * Returned as a KEY plus values rather than a sentence, so the catalog owns the
- * words and the plural is ICU's problem rather than ours.
- */
-/**
  * Can this build commit?
  *
  * ⚠️ **ASKED SEPARATELY FROM `canWriteGit`, EVEN THOUGH ONE CAPABILITY COVERS
@@ -190,12 +178,57 @@ export function hasSomethingToCommit(stagedCount: number, flags: CommitFlags): b
   return flags.amend === true || stagedCount > 0;
 }
 
-export function confirmDiscard(paths: readonly string[]): {
+/**
+ * What the confirm has to say.
+ *
+ * ⚠️ **IT NAMES THE COUNT, AND FOR MORE THAN ONE FILE IT NAMES NOTHING ELSE.**
+ * Design §4 item 12: *"Discard is destructive: confirm, naming the file count."*
+ * A dialog reading "Discard changes?" over a group heading can mean forty files,
+ * and the heading does not say which. One file gets its name, because that is the
+ * most useful thing to be told; many get a count, because a list of forty names
+ * in a dialog is a wall nobody reads.
+ *
+ * Returned as a KEY plus values rather than a sentence, so the catalog owns the
+ * words and the plural is ICU's problem rather than ours.
+ *
+ * ⚠️ **AND IT SAYS WHAT IS LEFT ALONE (issue 2000).** A group discard skips the
+ * submodules in the group (`splitDiscard`), and a dialog that said "3 files"
+ * over a group of four rows would leave the reader guessing which one was not
+ * counted, or believing it was. So the skipped names are listed: there are
+ * only ever a few, unlike the files.
+ */
+export function confirmDiscard(
+  paths: readonly string[],
+  leftAlone: readonly string[] = []
+): {
   key: string;
-  values: { count: number; file: string };
+  values: { count: number; file: string; skipped?: number; names?: string };
 } {
+  const values = { count: paths.length, file: paths[0] ?? '' };
+  if (leftAlone.length === 0) {
+    return { key: paths.length === 1 ? 'scm.discardOneConfirm' : 'scm.discardManyConfirm', values };
+  }
   return {
-    key: paths.length === 1 ? 'scm.discardOneConfirm' : 'scm.discardManyConfirm',
-    values: { count: paths.length, file: paths[0] ?? '' },
+    key: paths.length === 1 ? 'scm.discardOneConfirmSkips' : 'scm.discardManyConfirmSkips',
+    values: { ...values, skipped: leftAlone.length, names: leftAlone.join(', ') },
   };
+}
+
+/**
+ * What a GROUP discard acts on, and what it leaves alone (issue 2000).
+ *
+ * ⚠️ **A SUBMODULE'S ROW IS LEFT OUT.** Its row has no ↶ since issue 1615,
+ * because a discard runs in the superproject and never undoes the files inside
+ * it. Measured on git 2.51: `git restore -- sub` on a submodule whose commit
+ * moved does nothing at all — unless the user's git config has
+ * `submodule.recurse=true`, and then it checks the submodule out at the commit
+ * the project records, leaving the session's own commit off every branch. The
+ * group ↶ sent every row's path, gitlinks included, which is the hole this
+ * closes. Main refuses a request naming one as well.
+ */
+export function splitDiscard(files: readonly GitFileDto[]): { paths: string[]; leftAlone: string[] } {
+  const paths: string[] = [];
+  const leftAlone: string[] = [];
+  for (const f of files) (f.submodule ? leftAlone : paths).push(f.path);
+  return { paths, leftAlone };
 }

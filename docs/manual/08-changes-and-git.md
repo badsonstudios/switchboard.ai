@@ -184,6 +184,12 @@ tag. Click it to open it:
   inside it to list.
 - **"Could not read this submodule: …"** appears if reading it failed or took
   longer than five seconds. The rest of the list is not affected.
+- **A submodule in a merge conflict** is listed under **Merge conflicts** with a
+  **!** and the tag **submodule · conflict**. The conflict is about which commit
+  of the submodule your project should record: the two sides of the merge
+  recorded different ones. Open the row and the first line says which: "In a
+  merge conflict: ours records abc1234, theirs records def5678." switchboard
+  doesn't choose for you; pick one with git, then stage the submodule.
 
 A few things worth knowing:
 
@@ -230,7 +236,10 @@ deliberate:
   use git directly.
 
 The same buttons appear on each **group heading**, and there they act on
-everything in that group.
+everything in that group. One exception: **discarding a group leaves its
+submodules alone.** The confirmation says so by name ("The submodule libs/core
+is left alone"), and the count it gives is only the files that will be
+discarded. A group with nothing but submodules in it has no ↶ at all.
 
 ### Discard asks first, and it means it
 
@@ -719,7 +728,7 @@ untick **Settings ▸ General ▸ Fold lockfiles and generated files** (see
 
 ### The rest of the toolbar
 
-- **Split / Inline** works as it does in the Changes tab, for every file at once.
+- **Side by side / Inline** works as it does in the Changes tab, for every file at once.
 - **Hide comment-only changes** works as it does in a diff panel (see
   [Hide comment-only changes](#hide-comment-only-changes)), for every open file.
 - **⧉** on a single file's heading opens just that file in its own panel — handy

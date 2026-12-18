@@ -7,13 +7,14 @@
 // `custom:` prefix is what keeps a user's entry from ever shadowing a
 // built-in provider (`bootstrap.ts` refuses a taken id regardless).
 //
-// WHAT IS REFUSED, and why. The stream transport launches through
-// `launchSpec`, which lets libuv build the command line: correct for argv the
-// app writes, and a command-injection hole for argv a person typed when the
-// program is a `.cmd` shim (`transport/win-cmd.ts` has the measurements). So
-// arguments may not contain the characters cmd.exe acts on, and nothing may
+// WHAT IS REFUSED, and why. When the program is a `.cmd` shim, the arguments
+// pass through cmd.exe and then the shim's own `%*` (`transport/win-cmd.ts` has
+// the measurements). The stream transport used to let libuv build that line,
+// a command-injection hole for argv a person typed; since issue 1984 it is
+// built by `execSpec`, which still cannot carry a `"` or a control character.
+// So arguments may not contain the characters cmd.exe acts on, and nothing may
 // contain a control character. Refused at add time, with the reason, rather
-// than mangled at spawn time.
+// than failing at spawn time.
 import type { CustomAi, CustomAiDraft } from '../../shared/ais';
 import { clipCodeUnits } from '../../shared/clip-text';
 // shared with the extra Claude options (issue 1651), which take typed argv too

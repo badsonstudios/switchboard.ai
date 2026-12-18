@@ -122,6 +122,16 @@ export interface DiscardPlan {
    * being wrong costs the most. It is refused BY NAME so the message can say so.
    */
   conflicted: string[];
+  /**
+   * Submodules (gitlinks) in the request (issue 2000), refused by name too.
+   *
+   * ⚠️ A discard runs in the superproject and never undoes the files inside a
+   * submodule. With the user's `submodule.recurse=true` (measured, git 2.51) it
+   * checks the submodule out at the recorded commit instead, leaving the
+   * session's own commit off every branch. The renderer leaves these out of a
+   * group discard; this is so an old renderer or a race cannot send one.
+   */
+  submodules: string[];
   /** a path that is in the request but not in the status at all */
   unknown: string[];
 }
@@ -142,11 +152,12 @@ export function planDiscard(
   files: readonly GitFileStatus[]
 ): DiscardPlan {
   const byPath = new Map(files.map((f) => [f.path, f]));
-  const plan: DiscardPlan = { tracked: [], untracked: [], conflicted: [], unknown: [] };
+  const plan: DiscardPlan = { tracked: [], untracked: [], conflicted: [], submodules: [], unknown: [] };
   for (const path of paths) {
     const file = byPath.get(path);
     if (!file) plan.unknown.push(path);
     else if (file.conflicted) plan.conflicted.push(path);
+    else if (file.submodule) plan.submodules.push(path);
     else if (file.untracked) plan.untracked.push(path);
     else plan.tracked.push(path);
   }

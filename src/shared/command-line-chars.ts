@@ -3,12 +3,12 @@
 // ACP AIs (`main/ai-catalog/custom-ais.ts`) and the extra Claude options
 // (`shared/claude-extra-args.ts`).
 //
-// The stream transport launches through `launchSpec`, which lets libuv build
-// the command line: correct for argv the app writes, and a command-injection
-// hole for argv a person typed when the program is a `.cmd` shim (on Windows
-// PATH holds `claude.cmd`, so the line goes through cmd.exe first;
-// `main/transport/win-cmd.ts` has the measurements). So these characters are
-// refused, on every platform, with the reason, rather than mangled at spawn.
+// On Windows PATH holds `claude.cmd`, so the line goes through cmd.exe first
+// and then the shim's own `%*` (`main/transport/win-cmd.ts` has the
+// measurements). The stream transport used to let libuv build that line, a
+// command-injection hole for argv a person typed; since issue 1984 it is
+// `execSpec`'s, which throws on a `"` at spawn. So these characters are
+// refused, on every platform, with the reason, rather than failing at spawn.
 
 /** A control character (NUL to US, and DEL). Nothing typed may contain one. */
 export const CONTROL_CHAR = new RegExp(

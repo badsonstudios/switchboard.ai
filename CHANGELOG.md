@@ -179,6 +179,33 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   away as "no session named". Two cards with one name are never guessed
   between: the sender is asked to use the id. (issue 2002)
 
+- **Claude sessions start when Claude Code is installed in a folder with a
+  space in its name.** On Windows, with Claude Code installed through npm
+  under a folder such as `C:\Users\First Last\…` or `Program Files (x86)`,
+  a session could stop as it started with "'C:\Users\First' is not
+  recognized as an internal or external command" as soon as any other part
+  of its start-up line had a space: Switchboard's own settings file under
+  the same profile folder, or an extra option such as
+  `--append-system-prompt Keep answers short.`. The check that looks for
+  Claude Code when the app starts uses the same careful start now, so a
+  folder name with `&` or `@` in it no longer makes it say Claude Code is
+  missing. Codex and AIs you add yourself start the same way. Also confirmed:
+  Switchboard never sets fast mode itself, so `--fast-mode on` stays allowed
+  in the extra Claude options. (issue 1984)
+
+- **A submodule in a merge conflict is shown as one.** It used to lose its
+  submodule look and sit under Merge conflicts as a plain file, offering to
+  open a folder as a diff. It is now a submodule row there, tagged
+  **submodule · conflict**, and opening it says which commit each side of the
+  merge records. (issue 2000)
+- **Discarding a group in the Changes tab leaves its submodules alone.** The
+  group's ↶ used to include a submodule's entry, and with git's
+  `submodule.recurse` setting on, that could move the submodule back to an
+  older commit. The confirmation now names the submodules it skips, and the
+  count is only the files it will discard. (issue 2000)
+- The Changes manual calls the layout buttons **Side by side / Inline**, the
+  words on the buttons, where one line said "Split / Inline". (issue 1973)
+
 ### Internal
 
 - Three unit tests that failed once on a Windows CI runner whose disk had
@@ -193,6 +220,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   its caller asking to hear which paths were named. Every caller today asks,
   so nothing changed on screen; one that did not would have lost every file
   link silently. (issue 2011)
+
+- The cost of the check that routes a diff into a submodule was measured on a
+  1000-file change list in a project without submodules: about 0.4 ms per
+  diff, against 114 ms or more for the diff itself, so it stays as it is.
+  (issue 2000)
+- The diff panel, the all-changes panel and the document header now share one
+  hook for folding their toolbars into "…", where each carried its own copy.
+  No change in what they do. (issue 1973)
 
 ## 0.8.159 — 2026-12-16
 
