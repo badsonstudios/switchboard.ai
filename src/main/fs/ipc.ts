@@ -29,6 +29,7 @@ import {
 } from '../../shared/ipc/fs';
 import { isRunnableFile } from '../../shared/runnable-file';
 import { isAllowedLinkUrl } from '../../shared/link-schemes';
+import { isOfferedTextEncoding } from '../../shared/text-encodings';
 import { readCappedText } from './read-file';
 import { ReadScope, isWithinRoot } from './read-scope';
 import { isNetworkPath } from './doc-image';
@@ -160,7 +161,7 @@ export interface FsIpcHandle {
 export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
   const cap = deps.cap ?? MAX_FILE_READ_BYTES;
 
-  deps.broker.handle('fs:read', async (_e, target: unknown): Promise<FileReadResult> => {
+  deps.broker.handle('fs:read', async (_e, target: unknown, opts?: unknown): Promise<FileReadResult> => {
     const decision = deps.scope.resolve(target);
     if (!decision.ok) {
       deps.log.warn(`fs:read refused: ${decision.reason}`, {
@@ -172,7 +173,13 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
       });
       return decision;
     }
-    const result = await readCappedText(decision.path, cap);
+    // The reader's encoding choice (issue 2022), only if it is one the menu
+    // offers: an untyped caller can send any string, and `TextDecoder` would
+    // take any WHATWG label, `replacement` included. Anything else is ignored
+    // rather than refused: the read is still a read, with the guess.
+    const asked = (opts as { encoding?: unknown } | null | undefined)?.encoding;
+    const choice = isOfferedTextEncoding(asked) ? asked : undefined;
+    const result = await readCappedText(decision.path, cap, choice);
     if (!result.ok) {
       deps.log.warn(`fs:read refused: ${result.reason}`, { path: decision.path });
       return result;

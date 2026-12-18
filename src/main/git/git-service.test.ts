@@ -764,6 +764,45 @@ describe('GitService.fileVersions', () => {
   // runs git in a child process.
 }, REAL_GIT_MS);
 
+// Issue 2022: a file saved in an old Windows code page. Both sides come out of
+// main as BYTES and are decoded together, so they agree, and neither is a wall
+// of replacement glyphs. Bytes from code points, never typed.
+describe('GitService.fileVersions — files that are not UTF-8 (issue 2022)', () => {
+  let r: string;
+  // Windows-1251 "Привет" then "Пока" (hi, bye)
+  const HI = [0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2];
+  const BYE = [0xcf, 0xee, 0xea, 0xe0];
+  const hi = String.fromCodePoint(0x41f, 0x440, 0x438, 0x432, 0x435, 0x442);
+  const bye = String.fromCodePoint(0x41f, 0x43e, 0x43a, 0x430);
+  const nl = [0x0a];
+  beforeAll(() => {
+    r = tempDir('sb-git-enc-');
+    sh(r, ['init', '-b', 'main']);
+    sh(r, ['config', 'user.email', 'test@test']);
+    sh(r, ['config', 'user.name', 'test']);
+    sh(r, ['config', 'commit.gpgsign', 'false']);
+    fs.writeFileSync(path.join(r, 'ru.txt'), Buffer.from([...HI, ...nl]));
+    fs.writeFileSync(path.join(r, 'plain.txt'), Buffer.from('caf' + String.fromCodePoint(0xe9) + '\n', 'utf8'));
+    sh(r, ['add', '.']);
+    sh(r, ['commit', '-m', 'one']);
+    fs.writeFileSync(path.join(r, 'ru.txt'), Buffer.from([...HI, ...nl, ...BYE, ...nl]));
+    fs.writeFileSync(path.join(r, 'plain.txt'), Buffer.from('caf' + String.fromCodePoint(0xe9) + '!\n', 'utf8'));
+  }, SETUP_MS);
+
+  it('both sides of a Windows-1251 file decode as Cyrillic, the same way', async () => {
+    const v = await svc.fileVersions(r, 'ru.txt');
+    expect(v.skipped).toBeUndefined();
+    expect(v.original).toBe(`${hi}\n`);
+    expect(v.modified).toBe(`${hi}\n${bye}\n`);
+  });
+
+  it('a UTF-8 file decodes exactly as before', async () => {
+    const v = await svc.fileVersions(r, 'plain.txt');
+    expect(v.original).toBe(`caf${String.fromCodePoint(0xe9)}\n`);
+    expect(v.modified).toBe(`caf${String.fromCodePoint(0xe9)}!\n`);
+  });
+}, REAL_GIT_MS);
+
 // #1655 — a huge or binary file is SAID, never loaded whole. The working-tree
 // side used to be `readFileSync` with no limit, on the main process, so a 400 MB
 // log an agent wrote froze every session while the Changes tab loaded it.

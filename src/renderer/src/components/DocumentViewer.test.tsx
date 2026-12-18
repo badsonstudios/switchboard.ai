@@ -37,6 +37,7 @@ import {
 } from '../lib/document-measure';
 import { sessionStore } from '../store/session-store';
 import { requestDocumentLine, resetDocumentLines } from '../lib/document-reveal';
+import { resetDocumentEncodings } from '../lib/document-encoding';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -45,6 +46,8 @@ declare global {
 let host: HTMLElement;
 let root: Root | null = null;
 let reads: string[] = [];
+/** the second argument of every read, in step with `reads` (issue 2022) */
+let readOpts: unknown[] = [];
 let calls: Array<{ what: string; arg: string }> = [];
 let answer: (p: string) => FileReadResult;
 /** what main says to `fs:watch` (#506); yes unless a test says otherwise */
@@ -73,8 +76,9 @@ function ok(text: string, extra: Partial<FileReadResult> = {}): FileReadResult {
 function stubBridge(): void {
   (window as unknown as { switchboard: unknown }).switchboard = {
     files: {
-      read: (p: string) => {
+      read: (p: string, opts?: unknown) => {
         reads.push(p);
+        readOpts.push(opts);
         return Promise.resolve(answer(p));
       },
       openPath: (p: string) => {
@@ -110,6 +114,8 @@ beforeEach(async () => {
   document.body.appendChild(host);
   root = createRoot(host);
   reads = [];
+  readOpts = [];
+  resetDocumentEncodings();
   calls = [];
   watches = [];
   sourceProps.length = 0;
@@ -334,6 +340,77 @@ describe('files that are not shown', () => {
     answer = () => ok('# hi\n', { encoding: 'utf-16le' });
     await mount('/p/notes.md');
     expect(q('[data-testid="doc-encoding"]')?.textContent).toContain('utf-16le');
+    // a BOM is a statement, not a guess: a note, not a menu
+    expect(q('[data-testid="doc-encoding"]')?.tagName).toBe('SPAN');
+  });
+});
+
+describe('a file that is not UTF-8 (issue 2022)', () => {
+  it('valid UTF-8 shows nothing new in the header, and reads with no options', async () => {
+    answer = () => ok('# hi\n');
+    await mount('/p/notes.md');
+    expect(q('[data-testid="doc-encoding"]')).toBeNull();
+    expect(readOpts).toEqual([undefined]);
+  });
+
+  it('a detected encoding is named in the header, as a menu button', async () => {
+    answer = () => ok('said hi\n', { encoding: 'windows-1252', encodingSource: 'detected' });
+    await mount('/p/legacy.c');
+    const chip = q('[data-testid="doc-encoding"]');
+    expect(chip?.tagName).toBe('BUTTON');
+    expect(chip?.textContent).toContain('Windows-1252');
+    expect(chip?.getAttribute('aria-haspopup')).toBe('menu');
+    expect(chip?.getAttribute('title')).toContain('guessed Windows-1252');
+    expect(chip?.getAttribute('title')).toContain('not changed');
+  });
+
+  it('the menu offers the encodings with the current one checked, and picking one re-reads in place', async () => {
+    let next: FileReadResult = ok('first reading\n', { encoding: 'windows-1252', encodingSource: 'detected' });
+    answer = () => next;
+    await mount('/p/legacy.txt');
+    await click(q('[data-testid="doc-encoding"]'));
+    const menu = q('[data-testid="doc-encoding-menu"]');
+    expect(menu).not.toBeNull();
+    const item = (id: string): HTMLElement | null => menu!.querySelector(`[data-group-menu-item="${id}"]`);
+    expect(item('utf-8')).not.toBeNull();
+    expect(item('shift_jis')?.textContent).toContain('Japanese');
+    expect(item('windows-1252')?.getAttribute('aria-checked')).toBe('true');
+    expect(item('windows-1251')?.getAttribute('aria-checked')).toBe('false');
+
+    next = ok('second reading\n', { encoding: 'windows-1251', encodingSource: 'chosen' });
+    await click(item('windows-1251'));
+    await act(async () => {});
+    expect(q('[data-testid="doc-encoding-menu"]')).toBeNull();
+    expect(readOpts[readOpts.length - 1]).toEqual({ encoding: 'windows-1251' });
+    expect(reads[reads.length - 1]).toBe('/p/legacy.txt');
+    const chip = q('[data-testid="doc-encoding"]');
+    expect(chip?.textContent).toContain('Windows-1251');
+    expect(chip?.getAttribute('title')).toContain('you chose');
+    // a .txt is shown in the (mocked) source editor: the new text reached it
+    expect(sourceProps[sourceProps.length - 1]?.text).toBe('second reading\n');
+    // in place: never "Opening…" over the document for a choice
+    expect(host.textContent).not.toContain('Opening');
+  });
+
+  it('the choice outlives the panel: a remount (pop-out, dock back) reads in it straight away', async () => {
+    answer = () => ok('x\n', { encoding: 'windows-1252', encodingSource: 'detected' });
+    await mount('/p/legacy.txt');
+    await click(q('[data-testid="doc-encoding"]'));
+    await click(q('[data-group-menu-item="koi8-r"]'));
+    await act(async () => root!.unmount());
+    root = createRoot(host);
+    readOpts = [];
+    await mount('/p/legacy.txt');
+    expect(readOpts[0]).toEqual({ encoding: 'koi8-r' });
+  });
+
+  it('picking the encoding already in force does not read again', async () => {
+    answer = () => ok('x\n', { encoding: 'windows-1252', encodingSource: 'detected' });
+    await mount('/p/legacy.txt');
+    const before = reads.length;
+    await click(q('[data-testid="doc-encoding"]'));
+    await click(q('[data-group-menu-item="windows-1252"]'));
+    expect(reads.length).toBe(before);
   });
 });
 

@@ -1464,6 +1464,33 @@
     "mediaOmitted": "Media isn't shown here",
     "truncated": "This file is large — showing the first {shown} of {size}. Open it externally to read the rest.",
     "encodingNote": "Decoded as {encoding}",
+    "encoding": {
+      "caret": "▾",
+      "menuTitle": "Text encoding",
+      "menuLabel": "Text encoding: {name}. Choose another",
+      "detectedTitle": "This file isn't UTF-8, so switchboard.ai guessed {name}. If the text looks wrong, choose another encoding. The file itself is not changed.",
+      "mostlyUtf8Title": "This file is UTF-8 except for a few bytes, which show as �. If the text looks wrong, choose another encoding. The file itself is not changed.",
+      "chosenTitle": "Shown as {name}, the encoding you chose. The file itself is not changed.",
+      "region": {
+        "utf-8": "Unicode",
+        "windows-1252": "Western European",
+        "windows-1250": "Central European",
+        "windows-1251": "Cyrillic",
+        "koi8-r": "Cyrillic (KOI8-R)",
+        "windows-1253": "Greek",
+        "windows-1254": "Turkish",
+        "windows-1255": "Hebrew",
+        "windows-1256": "Arabic",
+        "windows-1257": "Baltic",
+        "windows-1258": "Vietnamese",
+        "windows-874": "Thai",
+        "shift_jis": "Japanese",
+        "euc-jp": "Japanese (EUC)",
+        "gbk": "Chinese, Simplified",
+        "big5": "Chinese, Traditional",
+        "euc-kr": "Korean"
+      }
+    },
     "gone": "This file has been deleted or moved. You're reading the last version switchboard.ai saw.",
     "unfollowed": {
       "stopped": "No longer following this file. No open session works in its folder any more, so switchboard.ai may not read it. You're reading the last version it saw.",

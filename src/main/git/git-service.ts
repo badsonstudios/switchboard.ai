@@ -64,6 +64,7 @@ import {
 } from '../../shared/file-versions';
 import { SNIFF_BYTES } from '../fs/read-file';
 import { openRegularFile } from '../fs/open-regular-file';
+import { decodeDiffSides } from '../fs/text-encoding';
 import {
   NETWORK_BUDGET_MS,
   backgroundFetchEnv,
@@ -226,10 +227,14 @@ export type { FileVersions } from '../../shared/file-versions';
  * another program has locked has not been deleted.
  */
 type DiffSide =
-  | { kind: 'text'; text: string }
+  // BYTES, not text (issue 2022): the two sides are decoded together, so a
+  // file saved in a legacy encoding reads the same way on both
+  | { kind: 'text'; bytes: Uint8Array }
   | { kind: 'absent' }
   | { kind: 'skipped'; reason: Extract<DiffSkipReason, 'too-large' | 'binary'>; bytes: number }
   | { kind: 'unreadable'; reason: Extract<DiffSkipReason, 'unreadable' | 'not-a-file'> };
+
+const EMPTY_BYTES = new Uint8Array(0);
 
 /** Two sides into the wire shape: either side skipped skips the whole diff. */
 function versionsOf(original: DiffSide, modified: DiffSide): FileVersions {
@@ -245,10 +250,11 @@ function versionsOf(original: DiffSide, modified: DiffSide): FileVersions {
       return { original: '', modified: '', skipped: { reason: s.reason, side, bytes: s.bytes } };
     }
   }
-  return {
-    original: original.kind === 'text' ? original.text : '',
-    modified: modified.kind === 'text' ? modified.text : '',
-  };
+  const [before, after] = decodeDiffSides([
+    original.kind === 'text' ? original.bytes : EMPTY_BYTES,
+    modified.kind === 'text' ? modified.bytes : EMPTY_BYTES,
+  ]);
+  return { original: before, modified: after };
 }
 
 /**
@@ -487,6 +493,8 @@ interface GitRun {
    */
   err: string;
   failure: GitFailure | null;
+  /** stdout as bytes, only when the call asked for `GitOpts.bytes` (issue 2022) */
+  bytes?: Buffer;
 }
 
 /**
@@ -509,6 +517,14 @@ interface GitOpts {
   input?: string;
   /** see `GuardOpts` — `{ hooks: 'allow' }` is for `commit` and nothing else */
   guard?: GuardOpts;
+  /**
+   * Keep stdout as BYTES, in `GitRun.bytes`, and leave `out` empty (issue 2022).
+   *
+   * For a blob's contents and nothing else: a file saved in Windows-1252 or
+   * Shift_JIS is not UTF-8, and decoding it as UTF-8 here turns every
+   * non-ASCII byte into U+FFFD before anyone could choose a better decoder.
+   */
+  bytes?: boolean;
 }
 
 function git(
@@ -531,7 +547,7 @@ function git(
         [...command.prefixArgs, ...guardArgs(opts.guard), ...args],
         {
           cwd: folder,
-          encoding: 'utf8',
+          encoding: opts.bytes ? 'buffer' : 'utf8',
           maxBuffer: MAX_GIT_OUTPUT,
           windowsHide: true,
           // GIT_OPTIONAL_LOCKS=0 suppresses the index refresh `status` would
@@ -557,7 +573,13 @@ function git(
           // Abandoned means we closed the pipes ourselves, so whatever came
           // back may be cut short: a timeout, whatever the exit code said.
           const failure = abandoned ? 'timeout' : err ? failureOf(err) : null;
-          resolve({ ok: !err && !abandoned, out: stdout ?? '', err: stderr ?? '', failure });
+          const ok = !err && !abandoned;
+          if (typeof stdout !== 'string' && stdout) {
+            // the bytes mode (issue 2022): stderr is still git's words
+            resolve({ ok, out: '', err: stderr ? stderr.toString() : '', failure, bytes: stdout });
+            return;
+          }
+          resolve({ ok, out: stdout ?? '', err: typeof stderr === 'string' ? stderr : '', failure });
         }
       );
       trackChild('git', child); // the #719 heartbeat's own-children count
@@ -2109,12 +2131,14 @@ export class GitService {
     if (Number.isFinite(bytes) && bytes > MAX_DIFF_FILE_BYTES) {
       return { kind: 'skipped', reason: 'too-large', bytes };
     }
-    const shown = await this.run(folder, ['show', spec]);
+    // as bytes (issue 2022): decoding happens once both sides are in hand
+    const shown = await this.run(folder, ['show', spec], undefined, undefined, { bytes: true });
     if (!shown.ok) return { kind: 'absent' };
-    if (looksBinary(shown.out, SNIFF_BYTES)) {
-      return { kind: 'skipped', reason: 'binary', bytes: Number.isFinite(bytes) ? bytes : shown.out.length };
+    const content = shown.bytes ?? EMPTY_BYTES;
+    if (looksBinary(content, SNIFF_BYTES)) {
+      return { kind: 'skipped', reason: 'binary', bytes: Number.isFinite(bytes) ? bytes : content.length };
     }
-    return { kind: 'text', text: shown.out };
+    return { kind: 'text', bytes: content };
   }
 
   // ── THE WRITE HALF (E24 Git v2 item 12) ───────────────────────────────────
@@ -2562,7 +2586,7 @@ async function workingTreeSide(file: string): Promise<DiffSide> {
     }
     const bytes = buffer.subarray(0, filled);
     if (looksBinary(bytes, SNIFF_BYTES)) return { kind: 'skipped', reason: 'binary', bytes: stat.size };
-    return { kind: 'text', text: bytes.toString('utf8') };
+    return { kind: 'text', bytes };
   } catch {
     // It opened, so it exists: a read that fails after that (a byte-range lock
     // on Windows, a disk error) is unreadable, not gone (#1744).

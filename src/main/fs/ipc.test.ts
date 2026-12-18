@@ -853,3 +853,32 @@ describe('fs:manual (Help ▸ User manual)', () => {
     expect(await bus.call('fs:manual')).toBe(null);
   });
 });
+
+describe('fs:read — the encoding option (issue 2022)', () => {
+  const LEGACY = path.join(ROOT, 'legacy.txt');
+  fs.writeFileSync(LEGACY, Buffer.from([0xcf, 0xf0, 0x0a]));
+
+  let bus: ReturnType<typeof fakeBroker>;
+  beforeEach(() => {
+    bus = fakeBroker();
+    const rec = recordingLog();
+    const scope = new ReadScope({ sessionFolders: () => [ROOT], log: rec.log });
+    registerFsIpc({ broker: bus.broker, log: rec.log, scope, cap: 100 });
+  });
+
+  it('an offered encoding is used', async () => {
+    const r = await bus.call('fs:read', LEGACY, { encoding: 'windows-1251' });
+    expect(r).toMatchObject({ ok: true, encoding: 'windows-1251', encodingSource: 'chosen' });
+  });
+
+  it('anything else is ignored, not handed to TextDecoder: the read is the guess', async () => {
+    for (const encoding of ['replacement', 'utf-16le', 'x-user-defined', 42, null]) {
+      const r = await bus.call('fs:read', LEGACY, { encoding });
+      expect(r).toMatchObject({ ok: true, encodingSource: 'detected' });
+    }
+    for (const opts of [undefined, null, 'windows-1251', []]) {
+      const r = await bus.call('fs:read', LEGACY, opts);
+      expect(r).toMatchObject({ ok: true, encodingSource: 'detected' });
+    }
+  });
+});

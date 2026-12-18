@@ -56,7 +56,7 @@ import type {
   TranscriptSearchResult,
 } from '../shared/transcripts';
 import type { PermissionRequestDto, StandingGrants } from '../shared/ipc/permissions';
-import type { DirListResult, FileReadResult, FileWatchNotice } from '../shared/ipc/fs';
+import type { DirListResult, FileReadOptions, FileReadResult, FileWatchNotice } from '../shared/ipc/fs';
 import type { AppLinkChoice, OpenAppLinkResult } from '../shared/app-links';
 import type {
   McpAddRequest,
@@ -1656,8 +1656,12 @@ const api = {
    * caller does not have to log it again, only render it.
    */
   files: {
-    /** absolute path in, at most `MAX_FILE_READ_BYTES` of decoded text out */
-    read: (p: string): Promise<FileReadResult> => ipcRenderer.invoke('fs:read', p),
+    /**
+     * absolute path in, at most `MAX_FILE_READ_BYTES` of decoded text out. `opts`
+     * carries the reader's encoding choice for a file that is not UTF-8 (issue 2022).
+     */
+    read: (p: string, opts?: FileReadOptions): Promise<FileReadResult> =>
+      ipcRenderer.invoke('fs:read', p, opts),
     /**
      * ONE LEVEL of one directory, for the Files tab (#521 layer 2, §5.35).
      *
