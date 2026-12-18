@@ -3,6 +3,18 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN of 2026-12-17: RUNNING. Ten tickets, seven workers started about 02:20 to 03:00 UTC, #1983 held for last. Orchestrator = single writer of this file
+>
+> **Dan (2026-12-17):** *"Pick 10 more tickets to knock out."* Asked the merge policy and whether to release, he chose **"Merge all on green"** (user-facing included) and **"Yes, release at the end"** (0.8.160). Rules carried from the earlier runs: real sessions from `start_session`, one new worktree per ticket (`orch-N`, `npm ci` then `node node_modules/electron/install.js`), model and effort from the skill's table, e2e in short mode, trains (merge commit) for two or more finished PRs, no real `claude` turns, full clean-up at the end.
+>
+> **The ten, picked from everything open without `needs-discussion`, `owner-action` or a hold:** #1987, #1982, #2002, #2001, #2011, #2000, #1973, #1984, #1998, #1983. **Left out and why:** #1664 (needs evidence from Dan's laptop and real CLI runs) · #1962 and #693 (need a live CLI; Dan kept them out of the last runs) · #1764 (his question) · #1972 (never seen on CI; next in line) · #1013, #716, #1218, #1116 (umbrella, tentatively fixed, spikes).
+>
+> **Usage:** weekly **25%** at the start (resets 2026-12-23 01:00Z; no 5-hour window on the Ultra plan).
+>
+> **Workers (all `opus`, `high`, ask mode with Dan's allow-all; handoff files `C:\tmp\switchboard-orchestrator\<issue#>.md`):** #1987 → `orch-1` → `feature/1987-clear-ai-notes-on-send` (session `417ca1a8`) · #1982 → `orch-2` → `feature/1982-folded-project-card-counts` (`a6a0fb0a`) · #2002 → `orch-3` → `feature/2002-address-ended-card-after-restart` (`9dadccec`) · **#2001 and #2011, one worker, one PR** → `orch-4` → `feature/2001-find-in-chip-prompts-and-path-links` (`20cce7b7`; handoff `2001.md`) · **#2000 and #1973, one worker, one PR** → `orch-5` → `feature/2000-changes-tab-submodule-and-toolbar-leftovers` (`c9fd37ac`; handoff `2000.md`) · #1984 → `orch-6` → `feature/1984-cmd-path-quoting-and-fast-mode-flag` (`d4794845`) · #1998 → `orch-7` → `feature/1998-windows-ci-unit-flakes` (`6368144c`).
+>
+> **Tracks.** The two pairs share files (session feed; Changes tab), so each pair is one worker. **#1983 goes last and alone:** it audits e2e specs and may add a shared test helper, so it starts when the other PRs have merged and runs the full e2e suite. **Merge queue:** empty.
+
 > # ✅ RELEASED: 0.8.159 (tag `v0.8.159` on `5509c309`, PR #2018, published 2026-12-16 13:51Z). It carries four tickets: #1871, #1693, #1607 (the run below) and #1961. Nothing is running
 >
 > **Dan (2026-12-16), after the report of the run below:** *"Great. Do everything that you recommend here, and I guess, fire off a release."* What had been recommended and was therefore done: **#1707 closed unbuilt** (as not planned; reopen when a Claude Code version sends its "Could not compact" line to non-interactive clients) · **#1961: the unmounted `UsageStrip` deleted**, with the three wording fixes · **0.8.159 cut.**
