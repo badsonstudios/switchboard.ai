@@ -85,13 +85,21 @@ export const EXEC_FORM_MIN_CLI = '2.1.322';
  * The first CLI with the `Interrupt` hook event (issue 1706). Its input carries
  * `source` (`user` | `session` | `system`: who stopped the turn), `reason` and
  * an optional `via`, read from the PATH binary's zod schema on 2.1.337
- * (`spike/findings/1706-interrupt-hook.md`).
+ * (`spike/findings/1706-interrupt-hook.md`). Confirmed on 2.1.352 by a live
+ * stop (`source: user, via: client`) and by the published binaries: 2.1.334 has
+ * none of the event's schema, 2.1.335 has it (issue 1962).
  *
  * Registered only once the CLI has answered this version or later. An older
  * CLI is never shown the key, so the settings file it reads is the one it read
  * before; a settings file it cannot parse would cost the session every hook.
  */
 export const INTERRUPT_HOOK_MIN_CLI = '2.1.335';
+
+/**
+ * The last answered CLI version and the file it came from (issue 1962), in the
+ * listener's state dir: `{ identity, version }`. See `cliIdentity`.
+ */
+export const CLI_VERSION_FILE = 'cli-version.json';
 
 // `versionAtLeast` moved to `providers/claude-cli-version.ts` (#1629), where the
 // MCP add route uses it too; re-exported so this module's importers keep working.
@@ -104,6 +112,16 @@ export interface HookListenerOptions {
    * form is used only once this has answered `EXEC_FORM_MIN_CLI` or later.
    */
   cliVersion?: () => Promise<string | undefined>;
+  /**
+   * WHICH FILE `cliVersion` asks, read synchronously at start (issue 1962):
+   * its path, size and modified time, as one string. When it matches the file
+   * the last answer came from (`CLI_VERSION_FILE` in `stateDir`), that answer
+   * applies at once, so a session started before this run's check has answered
+   * still gets exec form and the `Interrupt` hook. A different string (the CLI
+   * was updated, downgraded or moved) waits for the live answer, as before.
+   * Absent = nothing is remembered.
+   */
+  cliIdentity?: () => string | undefined;
   manager: Pick<SessionManager, 'apply' | 'setNativeSessionId'>;
   log: Logger;
   // NO HOLD OPTIONS SINCE #952. `autonomyFor`, `cwdFor`, `holdTimeoutMs`,
@@ -240,16 +258,24 @@ export class HookListener {
     const nodeOnPath = findNodeOnPath();
     this.nodeExec = nodeOnPath;
     if (this.opts.cliVersion) {
+      // The last answer, if it came from this very file (issue 1962): the check
+      // below takes a moment, and a session spawned in it used to get neither
+      // exec form nor the `Interrupt` hook for its whole life.
+      const identity = this.cliIdentity();
+      const known = identity ? this.rememberedVersion(identity) : undefined;
+      if (known) this.applyCliVersion(known, 'remembered');
       this.versionChecked = this.opts
         .cliVersion()
         .then((v) => {
-          this.execForm = !!v && versionAtLeast(v, EXEC_FORM_MIN_CLI);
-          this.interruptHook = !!v && versionAtLeast(v, INTERRUPT_HOOK_MIN_CLI);
-          this.opts.log.info('hook form', {
-            cli: v ?? 'unknown',
-            exec: this.execForm,
-            interrupt: this.interruptHook,
-          });
+          // A version wins. No answer (a slow or failed `--version`) leaves
+          // what is known: the remembered answer of this same file, or the
+          // shell form every CLI understands.
+          if (!v) {
+            this.opts.log.info('hook form', { cli: known ?? 'unknown', exec: this.execForm, interrupt: this.interruptHook });
+            return;
+          }
+          this.applyCliVersion(v, 'asked');
+          if (identity && v !== known) this.rememberVersion(identity, v);
         })
         .catch(() => {
           /* fail-open: the shell form every CLI understands */
@@ -270,6 +296,44 @@ export class HookListener {
     this.port = typeof addr === 'object' && addr ? addr.port : 0;
     this.opts.log.info('hook listener up', { port: this.port });
     return this.port;
+  }
+
+  private applyCliVersion(v: string, how: 'remembered' | 'asked'): void {
+    this.execForm = versionAtLeast(v, EXEC_FORM_MIN_CLI);
+    this.interruptHook = versionAtLeast(v, INTERRUPT_HOOK_MIN_CLI);
+    this.opts.log.info('hook form', { cli: v, how, exec: this.execForm, interrupt: this.interruptHook });
+  }
+
+  /** `cliIdentity`, fail-open: no identity means nothing is remembered */
+  private cliIdentity(): string | undefined {
+    try {
+      const id = this.opts.cliIdentity?.();
+      return typeof id === 'string' && id ? id : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** the version the CLI at `identity` last answered, or undefined */
+  private rememberedVersion(identity: string): string | undefined {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(this.opts.stateDir, CLI_VERSION_FILE), 'utf8')) as {
+        identity?: unknown;
+        version?: unknown;
+      };
+      return raw.identity === identity && typeof raw.version === 'string' && raw.version ? raw.version : undefined;
+    } catch {
+      return undefined; // none yet, or unreadable: wait for the live answer
+    }
+  }
+
+  private rememberVersion(identity: string, version: string): void {
+    try {
+      fs.writeFileSync(path.join(this.opts.stateDir, CLI_VERSION_FILE), JSON.stringify({ identity, version }));
+    } catch (err) {
+      // costs only the head start on the next run
+      this.opts.log.warn('could not remember the CLI version', { error: errorText(err) });
+    }
   }
 
   stop(): void {

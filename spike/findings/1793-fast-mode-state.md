@@ -98,7 +98,41 @@ opt-in path. With that reason, `bPe` says `off`. So a user whose own
 because the CLI is not running fast there. That is correct (no credits are
 being drawn fast), and it is the CLI's answer, not ours.
 
-## What a real capture would still have to confirm
+## Live capture (issue 1962, 2026-12-18)
+
+**CLI:** **2.1.352**, default model `claude-opus-5-5`, no fast-mode setting
+anywhere (the user's `settings.json` has no `fastMode`), the app's stream-json
+argument set. The same single stopped turn as
+`spike/findings/1706-interrupt-hook.md`'s live capture
+(`spike/probes/1962/probe1962.mjs`):
+
+```
+system:init  fast_mode_state="off"  fast_mode_disabled_reason="sdk_opt_in_required"
+result       fast_mode_state="off"  fast_mode_disabled_reason="sdk_opt_in_required"
+             (subtype error_during_execution; the field is there on an error result too)
+```
+
+So the shape is as read: a string on both frames, `fast_mode_disabled_reason`
+beside it. And the caveat above is real, more so than the note guessed: an
+ordinary switchboard session is not opted in, so Claude Code reports `off`
+with `sdk_opt_in_required` **even with no fast-mode setting at all**. Today the
+footer's "Fast mode" label will not show in a switchboard session unless the
+session is opted in, and switchboard never opts one in.
+
+**Not done, on purpose:** opting a session in (`fastMode: true` in the flag
+settings) or typing `/fast`. Either could turn fast mode on, which draws from
+usage credits, and `/fast` may write the user's settings file. So the `on` and
+`cooldown` values are still read, not seen, and whether `/fast` works in an
+SDK-mode session is still open. On 2.1.352 the binary's strings sit in a pool
+apart from the code, so the opt-in logic (`ZW`, `bPe` on 2.1.337) cannot be
+re-read by grep on this build; the strings are unchanged ("Fast mode is not
+available in the Agent SDK", "Fast mode unavailable: sdk_opt_in_required").
+
+## What a real capture would still have to confirm (as of 2026-12-14)
+
+Point 1 is answered above (`off`, `sdk_opt_in_required`, and that with no
+setting at all). Point 3 is answered for 2.1.352: the field is sent the same
+way. Point 2 is still open.
 
 Nothing here is load-bearing on a guess — the host shows only what the field
 says — but three things were read, not seen:

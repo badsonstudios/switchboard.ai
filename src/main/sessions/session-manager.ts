@@ -182,6 +182,12 @@ export class SessionManager {
   private readonly stopHookSeen = new Set<string>();
   /** an app-stopped turn ended before its hook came: when (see `stopperFor`) */
   private readonly stopHookOwed = new Map<string, number>();
+  /**
+   * The last main turn ended on its own, not in an error (issue 1962). An
+   * interrupted turn ends failed, so an `Interrupt` hook the app did not ask
+   * for that lands after a CLEAN end is an earlier turn's, late.
+   */
+  private readonly endedClean = new Set<string>();
   private readonly stopListeners = new Set<(s: TurnStopped) => void>();
 
   constructor(
@@ -898,6 +904,7 @@ export class SessionManager {
     this.stopTold.delete(id);
     this.stopHookSeen.delete(id);
     this.stopHookOwed.delete(id);
+    this.endedClean.delete(id);
     this.handles.delete(id);
     // a prompt still held for it has nowhere to go (issue 1875)
     this.heldPrompts.delete(id);
@@ -1543,8 +1550,9 @@ export class SessionManager {
    * and even finish — before the stopped turn's hook reaches us. Two guards:
    * a turn the app stopped whose hook has not come yet leaves one hook OWED
    * (`stopHookOwed`), and the next one within `STOP_HOOK_OWED_MS` is absorbed
-   * silently; and a hook landing while a turn runs that the app did not stop
-   * is taken as the previous turn's, late, and dropped.
+   * silently; and a hook landing while a turn runs that the app did not stop,
+   * or after a turn that finished on its own (issue 1962), is taken as an
+   * earlier turn's, late, and dropped.
    */
   private stopperFor(id: string, ev: SessionEvent): TurnStopper | undefined {
     const turnEnded = (ev.kind === 'stream' && ev.signal === 'turn-end') || ev.kind === 'exit';
@@ -1554,6 +1562,9 @@ export class SessionManager {
       if (sent && !this.stopHookSeen.has(id)) this.stopHookOwed.set(id, Date.now());
       this.stopSent.delete(id);
       this.stopHookSeen.delete(id);
+      // how it ended (issue 1962); an exit says nothing either way
+      if (ev.kind === 'stream' && !ev.failed) this.endedClean.add(id);
+      else this.endedClean.delete(id);
     }
     if (ev.kind === 'hook' && ev.event === 'Interrupt') {
       const owed = this.stopHookOwed.get(id);
@@ -1576,6 +1587,12 @@ export class SessionManager {
       // own `result`, which the binary's code says is not the order (findings
       // note, section 4) — and that fails open.
       if (this.turns.get(id) === 'open') return undefined;
+      // ...and one landing after a turn that FINISHED on its own is too
+      // (issue 1962): a stop by Claude Code or another session, then a queued
+      // turn that started and finished before that stop's hook arrived. An
+      // interrupted turn ends in an error (`failed`), so a clean last end
+      // cannot be the one this hook is about.
+      if (this.endedClean.has(id)) return undefined;
       return stopperFromCli(ev.source);
     }
     if (ev.kind === 'stream' && ev.signal === 'turn-end' && sent) return 'you';

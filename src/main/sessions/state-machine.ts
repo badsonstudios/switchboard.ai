@@ -87,6 +87,14 @@ export type SessionEvent =
        * (`TransitionContext.turn`), because no `result` is owed for it.
        */
       sidechain?: true;
+      /**
+       * A `turn-end` only: the turn ended in an error, which is how an
+       * interrupted turn ends (issue 1962: a live 2.1.352 Stop ended
+       * `result:error_during_execution`, `is_error: true`). Absent = finished
+       * on its own. The status machine does not read it (both are done); the
+       * manager does, to tell a late `Interrupt` hook from this turn's own.
+       */
+      failed?: true;
     }
   /** We wrote a prompt to the session's transport (P2-E18-05). */
   | { kind: 'prompt-sent' }
