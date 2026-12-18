@@ -98,8 +98,9 @@ import {
   type ScopedConfigEntry,
   configListForScope,
   filterGuardOverrides,
+  gitlinkAt,
   gitlinkPaths,
-  gitlinkSha,
+  type GitlinkEntry,
   type GuardOpts,
   guardArgs,
   overrideEnv,
@@ -1952,7 +1953,8 @@ export class GitService {
    * a file inside it cannot disagree.
    *
    *  1. A plain relative path inside the folder, that the superproject's INDEX
-   *     records as a gitlink (`gitlinkSha`, the #776 guard's own source).
+   *     records as a gitlink (`gitlinkAt`, the #776 guard's own source) — at
+   *     any stage, so a submodule in a merge conflict is still one.
    *  2. No `.git` there: not checked out (`uninitialised`).
    *  3. Its real path, links resolved, inside the folder's real path.
    *  4. git agrees its top level IS that folder — a `.git` git does not accept
@@ -1969,17 +1971,17 @@ export class GitService {
     subPath: string,
     left: () => number
   ): Promise<
-    | { kind: 'ok'; real: string; indexSha: string }
-    | { kind: 'uninitialised'; indexSha: string }
+    | { kind: 'ok'; real: string }
+    | { kind: 'uninitialised'; gitlink: GitlinkEntry }
     | { kind: 'refused'; reason: string }
   > {
     const root = path.resolve(folder);
     const dir = path.resolve(root, subPath);
     if (!plainRelative(subPath) || !isInside(dir, root)) return { kind: 'refused', reason: NOT_A_SUBMODULE };
     const listed = await this.run(folder, ['ls-files', '--stage', '-z', '--', subPath], left());
-    const indexSha = listed.ok ? gitlinkSha(listed.out, subPath) : null;
-    if (indexSha === null) return { kind: 'refused', reason: NOT_A_SUBMODULE };
-    if (!(await exists(path.join(dir, '.git')))) return { kind: 'uninitialised', indexSha };
+    const gitlink = listed.ok ? gitlinkAt(listed.out, subPath) : null;
+    if (gitlink === null) return { kind: 'refused', reason: NOT_A_SUBMODULE };
+    if (!(await exists(path.join(dir, '.git')))) return { kind: 'uninitialised', gitlink };
     const real = await realInside(dir, root);
     if (!real) return { kind: 'refused', reason: NOT_A_SUBMODULE };
 
@@ -2005,7 +2007,7 @@ export class GitService {
     }
     const homes = [path.join(supGitReal, 'modules'), path.join(supCommonReal, 'modules'), real];
     if (!homes.some((home) => isInside(gitReal, home))) return { kind: 'refused', reason: SUBMODULE_NOT_ITS_OWN };
-    return { kind: 'ok', real, indexSha };
+    return { kind: 'ok', real };
   }
 
   /**
@@ -2065,7 +2067,11 @@ export class GitService {
     const recorded = commitOf(await this.run(folder, ['rev-parse', '--verify', '-q', `HEAD:./${subPath}`], left()));
     if (Date.now() >= deadline) return refuse('');
     if (sub.kind === 'uninitialised') {
-      return { state: 'uninitialised', ...pointerOf(recorded, commitOf(sub.indexSha)) };
+      // In a merge conflict the index records no ONE commit, so there is no
+      // pointer to report (issue 2035); the status row already carries what
+      // ours and theirs each record. This used to report the merge base.
+      const staged = sub.gitlink.conflicted ? null : commitOf(sub.gitlink.sha);
+      return { state: 'uninitialised', ...pointerOf(recorded, staged) };
     }
     const real = sub.real;
     // BEFORE the status read: that one may spend the rest of the budget on its

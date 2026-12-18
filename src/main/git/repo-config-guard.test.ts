@@ -1,11 +1,15 @@
+import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { tempDir } from '../../test-temp-dirs';
+import { GitService } from './git-service';
 import {
   CONFIG_LIST_SCOPED,
   configListForScope,
   emptyHooksDir,
   filterGuardOverrides,
+  gitlinkAt,
   gitlinkPaths,
   guardArgs,
   overrideEnv,
@@ -250,6 +254,135 @@ describe('gitlinkPaths', () => {
   it('is empty for a repository with no submodules', () => {
     expect(gitlinkPaths(rec('100644', 'a.txt'))).toEqual([]);
     expect(gitlinkPaths('')).toEqual([]);
+  });
+});
+
+/**
+ * Issue 2035: what the index records for a submodule, read off a REAL merge.
+ *
+ * Every shape below was measured on git 2.51.0 first (`git ls-files --stage`
+ * and `git status --porcelain=v2` in a scratch repository). The test builds
+ * them all in ONE repository and ONE merge, a gitlink per shape, so the listing
+ * the parser is fed is git's own rather than a fixture somebody typed, and the
+ * setup is a handful of git calls rather than one repository per shape (five
+ * of those timed out a 60 s hook under a full parallel unit run). No submodule
+ * is ever checked out: a gitlink in the index is all git needs to conflict on
+ * it, and it is the state where the submodule read answers from the index alone.
+ */
+describe('gitlinkAt — a submodule in a merge conflict (issue 2035)', () => {
+  const BASE = '1'.repeat(40);
+  const OURS = '2'.repeat(40);
+  const THEIRS = '3'.repeat(40);
+  const git = (cwd: string, args: string[]): string =>
+    execFileSync(
+      'git',
+      ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args],
+      { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+    );
+  /** Point each named path's gitlink at a commit, in one git call. */
+  const point = (dir: string, links: [string, string][]): void => {
+    git(dir, ['update-index', '--add', ...links.flatMap(([p, sha]) => ['--cacheinfo', `160000,${sha},${p}`])]);
+  };
+  /** `160000:<stage>` for each entry the listing has at exactly `p`. */
+  const stagesAt = (lsFilesZ: string, p: string): string[] =>
+    lsFilesZ
+      .split('\0')
+      .filter((r) => r.endsWith(`\t${p}`))
+      .map((r) => `${r.slice(0, 6)}:${r.split('\t')[0]?.split(' ')[2]}`);
+
+  // `conflicted`: one merge holding every shape. `clean`: a submodule whose
+  // pointer is staged, moved from BASE to OURS, with no merge in sight.
+  let conflicted = '';
+  let conflictedListing = '';
+  let clean = '';
+  beforeAll(() => {
+    conflicted = tempDir('sb-2035-');
+    const d = conflicted;
+    git(d, ['init', '-q', '-b', 'main']);
+    fs.writeFileSync(path.join(d, 'top.txt'), 'top\n');
+    git(d, ['add', 'top.txt']);
+    point(d, [
+      ['both', BASE],
+      ['ours-only', BASE],
+      ['theirs-only', BASE],
+    ]);
+    git(d, ['commit', '-qm', 'base']);
+    git(d, ['checkout', '-qb', 'side']);
+    point(d, [
+      ['both', THEIRS],
+      ['add-add', THEIRS],
+      ['theirs-only', THEIRS],
+      ['file-ours', THEIRS],
+    ]);
+    git(d, ['rm', '-q', '--cached', 'ours-only']);
+    git(d, ['commit', '-qm', 'side']);
+    git(d, ['checkout', '-q', 'main']);
+    point(d, [
+      ['both', OURS],
+      ['add-add', OURS],
+      ['ours-only', OURS],
+    ]);
+    git(d, ['rm', '-q', '--cached', 'theirs-only']);
+    fs.writeFileSync(path.join(d, 'file-ours'), 'a file\n');
+    git(d, ['add', 'file-ours']);
+    git(d, ['commit', '-qm', 'main']);
+    try {
+      git(d, ['merge', '-q', 'side']);
+    } catch {
+      /* a conflict exits 1, which is the state wanted */
+    }
+    conflictedListing = git(d, ['ls-files', '--stage', '-z']);
+
+    clean = tempDir('sb-2035-');
+    git(clean, ['init', '-q', '-b', 'main']);
+    point(clean, [['sub', BASE]]);
+    git(clean, ['commit', '-qm', 'sub']);
+    point(clean, [['sub', OURS]]);
+  }, 60_000);
+
+  it('the stage shapes are the ones measured — so the tests below are about real conflicts', () => {
+    expect(stagesAt(conflictedListing, 'both')).toEqual(['160000:1', '160000:2', '160000:3']);
+    expect(stagesAt(conflictedListing, 'add-add')).toEqual(['160000:2', '160000:3']);
+    expect(stagesAt(conflictedListing, 'ours-only')).toEqual(['160000:1', '160000:2']);
+    expect(stagesAt(conflictedListing, 'theirs-only')).toEqual(['160000:1', '160000:3']);
+    // git renames our FILE out of the way (`file-ours~HEAD`); the gitlink keeps the name
+    expect(stagesAt(conflictedListing, 'file-ours')).toEqual(['160000:3']);
+  });
+
+  it('⚠️ both sides moved it: base, ours and theirs by name — never the base as THE commit', () => {
+    expect(gitlinkAt(conflictedListing, 'both')).toEqual({ conflicted: true, base: BASE, ours: OURS, theirs: THEIRS });
+  });
+
+  it('a stage git did not write is null, not borrowed from another stage', () => {
+    const at = (p: string): ReturnType<typeof gitlinkAt> => gitlinkAt(conflictedListing, p);
+    expect(at('add-add')).toEqual({ conflicted: true, base: null, ours: OURS, theirs: THEIRS });
+    expect(at('ours-only')).toEqual({ conflicted: true, base: BASE, ours: OURS, theirs: null });
+    expect(at('theirs-only')).toEqual({ conflicted: true, base: BASE, ours: null, theirs: THEIRS });
+    expect(at('file-ours')).toEqual({ conflicted: true, base: null, ours: null, theirs: THEIRS });
+  });
+
+  it('a merged submodule is its one stage-0 commit, and a path with no gitlink is null', () => {
+    const listing = git(clean, ['ls-files', '--stage', '-z']);
+    expect(gitlinkAt(listing, 'sub')).toEqual({ conflicted: false, sha: OURS });
+    expect(gitlinkAt(listing, 'su')).toBeNull();
+    expect(gitlinkAt(conflictedListing, 'top.txt')).toBeNull();
+  });
+
+  it('gitlinkPaths names a conflicted submodule ONCE, not once per stage', () => {
+    expect(gitlinkPaths(conflictedListing)).toEqual(['add-add', 'both', 'file-ours', 'ours-only', 'theirs-only']);
+  });
+
+  it('⚠️ the submodule read reports no pointer for a conflicted submodule that is not checked out', async () => {
+    // Before issue 2035 this answered `pointer: { from: OURS, to: BASE }`: the
+    // last commit's record "moved" to the merge base, which nobody recorded.
+    expect(await new GitService().submoduleChanges(conflicted, 'both')).toEqual({ state: 'uninitialised' });
+  });
+
+  it('…and still reports a staged pointer move when nothing is in conflict (the control)', async () => {
+    expect(await new GitService().submoduleChanges(clean, 'sub')).toEqual({
+      state: 'uninitialised',
+      pointer: { from: BASE, to: OURS },
+    });
   });
 });
 
