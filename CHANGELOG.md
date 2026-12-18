@@ -205,6 +205,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   worktree-reads setup, the mention test, the secrets store and the
   watcher's settle-window wait got limits sized from what was measured.
 
+- The read of which commit the project records for a submodule now says
+  when a merge conflict leaves no single answer, and gives each side's commit
+  by name. It used to pick the merge base, a commit neither side records, and
+  the Changes tab's read of a submodule that is not checked out reported that
+  as the pointer. Nothing on screen changes: a conflicted submodule row
+  already drew no pointer line. (issue 2035)
+
 ## 0.8.160 — 2026-12-18
 
 ### Changed

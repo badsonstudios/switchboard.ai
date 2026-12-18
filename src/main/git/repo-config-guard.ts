@@ -372,23 +372,44 @@ export function overrideEnv(
  * the index says is a gitlink, so that is what we ask.
  */
 export function gitlinkPaths(lsFilesZ: string): string[] {
-  return gitlinks(lsFilesZ).map((g) => g.path);
+  // ONCE per path: a submodule in a merge conflict is two or three index
+  // entries (issue 2035), and each would otherwise be read, and counted against
+  // the submodule cap, again.
+  return [...new Set(gitlinks(lsFilesZ).map((g) => g.path))];
 }
 
 /**
- * The commit the index records for the gitlink at exactly `p`, or `null` when
- * the listing has no gitlink there (issue 1615).
+ * What the index records for the gitlink at exactly `p`, or `null` when no
+ * entry there is a gitlink (issue 1615).
  *
  * The same source `gitlinkPaths` reads, and for the same reason: it is how the
  * submodule read decides that a path the renderer handed over really IS a
  * submodule, rather than an ordinary folder an agent put a `.git` in.
+ *
+ * ⚠️ **A CONFLICT HAS NO ONE ANSWER, SO NONE IS OFFERED (issue 2035).** An
+ * unmerged path is not one index entry at stage 0 but up to three: stage 1 the
+ * merge base, 2 ours, 3 theirs. Measured on git 2.51.0, any of them can be
+ * missing: added on both sides has no base, modified on one side and deleted
+ * on the other has no theirs or no ours, and a side where `p` is an ordinary
+ * file (git's "distinct types" conflict) is not a gitlink, so it is absent
+ * here too. This read used to take the first entry it met, which in a conflict
+ * is the merge BASE: a commit neither side records.
  */
-export function gitlinkSha(lsFilesZ: string, p: string): string | null {
-  return gitlinks(lsFilesZ).find((g) => g.path === p)?.sha ?? null;
+export type GitlinkEntry =
+  | { conflicted: false; sha: string }
+  | { conflicted: true; base: string | null; ours: string | null; theirs: string | null };
+
+export function gitlinkAt(lsFilesZ: string, p: string): GitlinkEntry | null {
+  const at = gitlinks(lsFilesZ).filter((g) => g.path === p);
+  if (at.length === 0) return null;
+  const merged = at.find((g) => g.stage === '0');
+  if (merged) return { conflicted: false, sha: merged.sha };
+  const stage = (n: string): string | null => at.find((g) => g.stage === n)?.sha ?? null;
+  return { conflicted: true, base: stage('1'), ours: stage('2'), theirs: stage('3') };
 }
 
-function gitlinks(lsFilesZ: string): { path: string; sha: string }[] {
-  const found: { path: string; sha: string }[] = [];
+function gitlinks(lsFilesZ: string): { path: string; sha: string; stage: string }[] {
+  const found: { path: string; sha: string; stage: string }[] = [];
   for (const record of lsFilesZ.split('\0')) {
     if (!record.startsWith('160000 ')) continue;
     const tab = record.indexOf('\t');
@@ -398,7 +419,8 @@ function gitlinks(lsFilesZ: string): { path: string; sha: string }[] {
     // keeps this honest if it is ever fed something that is not git's output.
     if (p === '' || p.startsWith('/') || p.split('/').includes('..')) continue;
     // `160000 <sha> <stage>\t<path>`
-    found.push({ path: p, sha: record.slice('160000 '.length).split(' ')[0] ?? '' });
+    const [sha = '', stage = ''] = record.slice('160000 '.length, tab).split(' ');
+    found.push({ path: p, sha, stage });
   }
   return found;
 }
