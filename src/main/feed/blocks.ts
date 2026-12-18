@@ -160,6 +160,12 @@ export interface FeedBlock {
    * for example that a resumed session's earlier messages weren't loaded. From
    * the stream only, never a transcript line; not kept across a restart. One
    * calm line. See `shared/cli-notice.ts`.
+   *
+   * ALSO on an `assistant` block (issue 2006): the message is an API error the
+   * CLI wrote itself in place of a reply ("Autocompact is thrashing"), so the
+   * renderer draws it as the same calm line. The block stays an `assistant`
+   * block, from the stream AND the transcript, so every reader that counts or
+   * quotes replies is unchanged.
    */
   cliNotice?: CliNotice;
   /**
@@ -358,10 +364,11 @@ export interface FeedBlock {
    * object (verified against the Claude Code VS Code extension, whose own
    * transcript→stream converter passes `message` through verbatim).
    *
-   * OPTIONAL ON PURPOSE, and safe when absent. A user prompt carries no id, and
-   * a source that stopped sending one would take jumping back to where it was
-   * rather than send a hit anywhere wrong — `search.ts` refuses an ambiguous or
-   * disagreeing id rather than resolving it.
+   * OPTIONAL ON PURPOSE, and safe when absent. A user prompt carries no id
+   * here; find joins a prompt on its `turnId` instead (`search.ts` →
+   * `blockIdentity`, issue 2027). A source that stopped sending one would take
+   * jumping back to where it was rather than send a hit anywhere wrong —
+   * `search.ts` refuses an ambiguous or disagreeing id rather than resolving it.
    */
   srcId?: string;
   /**

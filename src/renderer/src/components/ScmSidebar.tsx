@@ -1127,8 +1127,9 @@ function SubmoduleDetail(props: {
   const state = submodulePaneState(answer, t('scm.submodule.unreadableFallback'));
   const quiet: React.CSSProperties = { color: 'var(--muted)', fontSize: 10.5, padding: '2px 4px' };
   // ⚠️ NO POINTER LINE ON A CONFLICT (issue 2000, found in review): the index
-  // holds three entries then, and main's "recorded" commit is the merge BASE,
-  // so the line would name a commit nobody recorded. The conflict line above
+  // holds up to three entries then and records no one commit, so main sends no
+  // index pointer (issue 2035), and a checked-out submodule's "moved since the
+  // last commit" is not the question a conflict asks. The conflict line above
   // already says what each side records.
   const pointer =
     !props.conflict && (state.kind === 'files' || state.kind === 'uninitialised') ? state.pointer : undefined;

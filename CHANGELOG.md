@@ -154,6 +154,39 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   extension does. Until now Claude was never offered them in a switchboard
   session. (issue 1986)
 
+- **Files saved in an older text encoding read correctly.** A file that is
+  not UTF-8, such as one an old Windows editor saved in Windows-1252 with
+  curly quotes, or a Cyrillic, Greek, Japanese, Chinese or Korean file in its
+  regional code page, used to show rows of � in the document viewer.
+  switchboard.ai now works out the likely encoding and shows the file in it,
+  with the encoding's name in the header (for example "Windows-1252 ▾").
+  Click the name to pick a different one if the guess is wrong; the choice
+  stays with that file until you quit. The file itself is never changed. The
+  Changes tab reads both sides of a diff of such a file the same way. UTF-8
+  files look exactly as before. (issue 2022)
+
+- **When Claude Code's auto mode blocks a step and the turn ends, the session
+  says what was blocked and waits for you.** Auto mode is Claude Code's own
+  mode where a second model checks each step instead of you; Switchboard never
+  starts a session in it, but it may be switched on elsewhere (perhaps from
+  your phone; not yet confirmed). When a turn ends with steps it refused, the conversation shows
+  one calm line at the end: each blocked step (the tool, the command, file or
+  web address) and the reason Claude Code gave. The session counts as needing
+  you rather than finished, until you send it a message. Switchboard can't
+  allow the step itself: if Claude Code offers you the choice, it arrives as an
+  ordinary approval; otherwise the line says where to change it. Built from
+  Claude Code's message formats without a real auto-mode turn, so it is not yet
+  confirmed against one. (issue 2015)
+
+### Changed
+
+- **"Autocompact is thrashing" now reads as Claude Code's notice, not as the
+  AI talking.** When the conversation fills up again straight after each
+  automatic compaction, Claude Code stops the turn and says so. Switchboard
+  used to show that sentence as if the AI had written it; it now shows it as
+  the calm Claude Code notice line with the grey bar, in Claude Code's own
+  words, live and after a restart. (issue 2006)
+
 ### Fixed
 
 - **"Stopped by" no longer lands on the wrong turn.** If Claude Code or
@@ -171,6 +204,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   start a session. Both now work; only a `"` is still refused in the command.
   The refused characters in the arguments are unchanged. (issue 2033)
 
+- **Ctrl+F can jump to a match in a message you sent.** A match inside your
+  own prompt used to sit in the results list as "can't be scrolled to", in
+  almost every session, while matches in Claude's replies jumped fine. It now
+  jumps to your message and highlights the word, like any other match,
+  including in a resumed session. (issue 2027)
+
 ### Internal
 
 - **Who-stopped-the-turn and fast mode checked against a real Claude Code
@@ -183,6 +222,29 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - The local `check:adapter` and `check:transcripts` scripts start Claude Code
   the same way the app's sessions do, so they no longer break when its
   install folder has a space in it. (issue 2033)
+
+- Unit tests that ran close to or past their time limits when the dev
+  desktop was busy now do less, or have limits sized from a measurement on
+  that desktop beside other workers' suites (issue 1972). The worktree
+  finish and build tests build their test repository once per file and copy
+  it for each test, instead of running up to eleven git commands before
+  every test. The upstream test makes one push instead of four. The download
+  size-ceiling test stops at 1 MB instead of writing 600 MB to disk. The
+  worktree-reads setup, the mention test, the secrets store and the
+  watcher's settle-window wait got limits sized from what was measured.
+
+- The read of which commit the project records for a submodule now says
+  when a merge conflict leaves no single answer, and gives each side's commit
+  by name. It used to pick the merge base, a commit neither side records, and
+  the Changes tab's read of a submodule that is not checked out reported that
+  as the pointer. Nothing on screen changes: a conflicted submodule row
+  already drew no pointer line. (issue 2035)
+
+- **Measured: a picture sent with no text is an ordinary prompt line in the
+  transcript.** Claude Code 2.1.352 writes it like any other prompt (not as a
+  hidden line), so find's count of blocks stays in step with the session
+  view. The code's stated assumption is now a recorded measurement, and a test
+  pins the measured shape. (issue 693)
 
 ## 0.8.160 — 2026-12-18
 

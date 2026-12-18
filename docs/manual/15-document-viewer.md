@@ -311,6 +311,54 @@ way rather than putting a second, worse find on top of a good one.
 It works the same in a popped-out document window. Press `Ctrl+F` there and the
 bar opens in *that* window, over the document you're reading.
 
+## Files saved in an older text encoding
+
+Most text files today are UTF-8, and those open exactly as you'd expect with
+nothing extra in the header. Older files are different. A file saved by an old
+Windows editor, or a C project from before UTF-8 was the norm, may be in a
+regional "code page" instead: Windows-1252 for Western European text (the one
+with the curly quotes), Windows-1251 for Cyrillic, Shift_JIS for Japanese, and
+so on. Read as UTF-8, those show up as rows of **�** symbols.
+
+When a file isn't valid UTF-8, switchboard.ai works out which encoding it most
+likely is and shows it that way. The encoding's name appears in the header,
+for example **Windows-1252 ▾**, so you know it was a guess.
+
+**If the guess is wrong** (the text still looks garbled, or accented letters are
+the wrong ones), click the name. A menu lists the encodings switchboard.ai can
+read, each with the language or region it's for, and a tick beside the one in
+use. Pick another and the document is shown again in that encoding, in place.
+The menu works from the keyboard too: Tab to the name, press Enter, use the
+arrow keys, press Enter to choose, or Escape to close.
+
+Good to know:
+
+- **Your file is never changed.** This only changes how the viewer reads the
+  file. Nothing is converted or saved, and the viewer has no way to save a
+  file at all.
+- **A file that is UTF-8 apart from a few stray bytes** stays UTF-8, with the
+  stray bytes shown as �. The header still shows **UTF-8 ▾**, so you can pick
+  another encoding if that is wrong.
+- **Your choice sticks to that file** while switchboard.ai is open. It stays
+  when the file updates, when you pop the document out into its own window, and
+  when you close the tab and open the file again. It is forgotten when you quit.
+- **If an agent rewrites the file as UTF-8**, the name disappears from the header
+  and the file reads as UTF-8 again. Your earlier choice no longer applies to it.
+- **The Changes tab agrees.** A diff of one of these files reads both the old
+  and the new version in the same encoding, so unchanged lines don't show up as
+  changed. If a change converted the file to UTF-8, the diff shows that. The
+  diff makes its own guess: picking an encoding in the viewer doesn't change it.
+- **Encodings it can read:** UTF-8, Windows-1252 (Western European),
+  Windows-1250 (Central European), Windows-1251 and KOI8-R (Cyrillic),
+  Windows-1253 (Greek), Windows-1254 (Turkish), Windows-1255 (Hebrew),
+  Windows-1256 (Arabic), Windows-1257 (Baltic), Windows-1258 (Vietnamese),
+  Windows-874 (Thai), Shift_JIS and EUC-JP (Japanese), GBK (Simplified
+  Chinese), Big5 (Traditional Chinese) and EUC-KR (Korean).
+- **Some guesses are harder than others.** Cyrillic, Greek, Japanese, Chinese
+  and Korean are usually recognised straight away. Encodings that share most of
+  their letters can be mistaken for each other. Czech in Windows-1250, for
+  example, can look like valid Windows-1252. That is what the menu is for.
+
 ## Files it won't show you
 
 PDFs, images, archives, executables, video, audio — anything that isn't text —
@@ -471,7 +519,9 @@ Good to know:
 - **Files that aren't UTF-8.** UTF-16 files that start with a byte-order mark
   (which is how Notepad and PowerShell write them) are read correctly, and the
   header says so. One written without that marker can't be told apart from a
-  binary file, so it gets the "open externally" card.
+  binary file, so it gets the "open externally" card. Files in older regional
+  encodings are covered in
+  [Files saved in an older text encoding](#files-saved-in-an-older-text-encoding).
 - **The viewer is not a session.** It doesn't appear in the sidebar, it doesn't
   count towards anything, and closing sessions doesn't close it.
 - **A document can only follow a file switchboard.ai is allowed to read.**

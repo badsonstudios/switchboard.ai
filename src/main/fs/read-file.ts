@@ -12,8 +12,10 @@
 //     synchronous read off a network share stalls all of it. `sessions:
 //     isDirectory` stats synchronously and gets away with it because a stat is
 //     bounded — bytes are not.
-import { MAX_FILE_READ_BYTES, FileReadResult, FileTextEncoding } from '../../shared/ipc/fs';
+import { MAX_FILE_READ_BYTES, FileEncodingSource, FileReadResult, FileTextEncoding } from '../../shared/ipc/fs';
+import type { OfferedTextEncoding } from '../../shared/text-encodings';
 import { fsErrorCode, openRegularFile } from './open-regular-file';
+import { chooseTextEncoding, decodeLegacy, isValidUtf8 } from './text-encoding';
 
 /**
  * How much of the front of a file decides "is this text?" (P2-E16-02).
@@ -113,11 +115,43 @@ export function decodeText(bytes: Uint8Array, encoding: FileTextEncoding): strin
     const pairs = bytes.length - (bytes.length % 2);
     return new TextDecoder('utf-16le', { fatal: false }).decode(bytes.subarray(0, pairs));
   }
-  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  if (encoding === 'utf-8') return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  // a legacy code page (issue 2022): a cap landing mid-character costs that
+  // one glyph, as it does for UTF-8
+  return decodeLegacy(bytes, encoding);
 }
 
 /**
- * Read at most `cap` bytes of `file` as UTF-8.
+ * Which encoding BOM-less bytes are decoded with, and how that was decided
+ * (issue 2022).
+ *
+ * Valid UTF-8 is UTF-8 and nothing is said about it: the overwhelmingly
+ * common case reads exactly as it did. Only bytes that are NOT valid UTF-8
+ * get an `encodingSource`: the reader's choice if it made one, otherwise
+ * the detector's guess. A choice is ignored for valid UTF-8 — the menu that
+ * makes one is only offered for a file that is not, so a choice arriving for
+ * valid UTF-8 means the file has been rewritten since, and it reads as what
+ * it now is.
+ *
+ * The diff asks the same first question per side, through `decodeDiffSides`,
+ * and has no choice to honour.
+ */
+export function pickTextEncoding(
+  bytes: Uint8Array,
+  choice?: OfferedTextEncoding,
+  cutTail = false
+): { encoding: FileTextEncoding; source?: FileEncodingSource } {
+  if (choice !== undefined) {
+    return isValidUtf8(bytes, cutTail) ? { encoding: 'utf-8' } : { encoding: choice, source: 'chosen' };
+  }
+  const picked = chooseTextEncoding(bytes, cutTail);
+  return picked.guessed ? { encoding: picked.encoding, source: 'detected' } : { encoding: 'utf-8' };
+}
+
+/**
+ * Read at most `cap` bytes of `file` as text: by its BOM, as UTF-8, or (issue
+ * 2022) in the legacy encoding `choice` names or the detector guesses, for
+ * bytes that are not valid UTF-8. See `pickTextEncoding`.
  *
  * `file` must already be the REAL, in-scope path — `ReadScope.resolve` answers
  * one and this takes nothing else. It does not re-check the scope, deliberately:
@@ -149,7 +183,8 @@ export function decodeText(bytes: Uint8Array, encoding: FileTextEncoding): strin
  */
 export async function readCappedText(
   file: string,
-  cap: number = MAX_FILE_READ_BYTES
+  cap: number = MAX_FILE_READ_BYTES,
+  choice?: OfferedTextEncoding
 ): Promise<FileReadResult> {
   const opened = await openRegularFile(file);
   if (!opened.ok) {
@@ -190,7 +225,24 @@ export async function readCappedText(
       if (bytesRead === 0) break;
       filled += bytesRead;
     }
-    const text = decodeText(buffer.subarray(sniff.bomBytes, filled), sniff.encoding);
+    const body = buffer.subarray(sniff.bomBytes, filled);
+    // A BOM is a statement and is taken at its word; only BOM-less bytes are
+    // checked for UTF-8 and, failing that, guessed at or read as chosen (issue 2022).
+    // `size > want`: the cap cut this read, so a character cut in two at the
+    // end is the cap's doing and does not make the file "not UTF-8".
+    let picked: { encoding: FileTextEncoding; source?: FileEncodingSource } =
+      sniff.bomBytes === 0 && sniff.encoding === 'utf-8'
+        ? pickTextEncoding(body, choice, size > want)
+        : { encoding: sniff.encoding };
+    let text: string;
+    try {
+      text = decodeText(body, picked.encoding);
+    } catch {
+      // fail-open (issue 2022): a legacy decoder this runtime lacks is
+      // today's lossy UTF-8, not an unreadable file
+      picked = { encoding: 'utf-8' };
+      text = decodeText(body, 'utf-8');
+    }
     // `size > want`, not `size > filled`: the flag means THE CAP CUT THIS, and
     // the viewer's copy says so ("showing the first 2 MB of 500 MB"). A short
     // read — a file being rewritten under us, which is E16-04's whole scenario
@@ -201,7 +253,8 @@ export async function readCappedText(
       text,
       size,
       truncated: size > want,
-      encoding: sniff.encoding,
+      encoding: picked.encoding,
+      ...(picked.source ? { encodingSource: picked.source } : {}),
       bytes: filled,
     };
   } catch (err) {

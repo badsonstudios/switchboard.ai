@@ -30,7 +30,13 @@
 // never survives to be clicked — see `decorateLinks`.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FileReadResult, FileTextEncoding, FileWatchNotice } from '../../../shared/ipc/fs';
+import type { FileReadOptions, FileReadResult, FileTextEncoding, FileWatchNotice } from '../../../shared/ipc/fs';
+import {
+  OFFERED_TEXT_ENCODINGS,
+  TEXT_ENCODING_NAMES,
+  type OfferedTextEncoding,
+} from '../../../shared/text-encodings';
+import { chooseDocumentEncoding, documentReadOptions } from '../lib/document-encoding';
 import { renderMarkdown } from '../lib/markdown';
 import {
   classifyDocument,
@@ -156,7 +162,7 @@ export interface DocumentViewerProps {
 
 /** The bridge slice this panel uses, so a test can stub exactly it. */
 interface FilesBridge {
-  read(path: string): Promise<FileReadResult>;
+  read(path: string, opts?: FileReadOptions): Promise<FileReadResult>;
   openPath?(path: string): Promise<boolean>;
   reveal?(path: string): Promise<boolean>;
   openExternal?(url: string): Promise<boolean>;
@@ -183,6 +189,32 @@ const UNREADABLE: FileReadResult = { ok: false, reason: 'unreadable' };
 
 function files(): FilesBridge | undefined {
   return (window as unknown as { switchboard?: { files?: FilesBridge } }).switchboard?.files;
+}
+
+/**
+ * Read `path` with the reader's encoding choice, if they made one (issue
+ * 2022). Every read goes through here, the open, a re-read after a change and
+ * the one after following resumes, so a file an agent keeps rewriting stays in
+ * the encoding the reader picked. No choice is the one-argument call it always was.
+ */
+function readDocument(bridge: FilesBridge, path: string): Promise<FileReadResult> {
+  const opts = documentReadOptions(path);
+  return opts ? bridge.read(path, opts) : bridge.read(path);
+}
+
+/**
+ * The chip's tooltip. Three cases, because "this file isn't UTF-8, so we
+ * guessed UTF-8" reads as a contradiction: a file that is MOSTLY UTF-8 with a
+ * few stray bytes says so instead.
+ */
+function encodingTitleKey(source: 'detected' | 'chosen', encoding: FileTextEncoding): string {
+  if (source === 'chosen') return 'document.encoding.chosenTitle';
+  return encoding === 'utf-8' ? 'document.encoding.mostlyUtf8Title' : 'document.encoding.detectedTitle';
+}
+
+/** "Windows-1252", "Shift_JIS": the name people write, for any encoding a read reports */
+function encodingName(encoding: FileTextEncoding): string {
+  return TEXT_ENCODING_NAMES[encoding];
 }
 
 /**
@@ -437,8 +469,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         // clear "Opening…" (found in the #506 review, and older than it):
         // with no document to keep, the failure has to be allowed to show.
         const keep = resultNow.current?.ok === true;
-        void bridge
-          .read(current)
+        void readDocument(bridge, current)
           // `answered` (#650). On THIS path (`keep`) a refusal was already
           // harmless — `applyRead` reads `.ok`, the brand has none, and a failed
           // reload keeps what is on screen. Laundered anyway, because the OPEN
@@ -503,8 +534,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             // the open read) a failure has to be allowed to say so.
             const mine = ++readSeq.current;
             const keep = resultNow.current?.ok === true;
-            void bridge
-              .read(current)
+            void readDocument(bridge, current)
               .then((r) => applyRead(mine, answered(r) ?? UNREADABLE, keep))
               .catch(() => {
                 if (!keep) applyRead(mine, UNREADABLE, false);
@@ -596,8 +626,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       setLoading(false);
       return;
     }
-    void bridge
-      .read(current)
+    void readDocument(bridge, current)
       // #650, and this is the path where it MATTERED: with `keep` false,
       // `applyRead` puts a not-ok result straight into state, so the brand
       // became `result` — and the strip renders `t('document.refusal.' +
@@ -936,6 +965,47 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   );
   const encoding = ok?.encoding;
 
+  // --- the encoding menu (issue 2022) ---------------------------------------
+  // Only for a file that is not UTF-8: main says so with `encodingSource`, and
+  // a valid UTF-8 file has none, so its header shows nothing new.
+  const encodingSource = ok?.encodingSource;
+  const [encodingMenuAt, setEncodingMenuAt] = React.useState<{ x: number; y: number } | null>(null);
+  // A link followed, or the file rewritten as UTF-8 (the chip goes): the menu
+  // was about a reading that is no longer on screen, and must not reopen by
+  // itself if the chip comes back.
+  React.useEffect(() => {
+    setEncodingMenuAt(null);
+  }, [current, encodingSource]);
+  /**
+   * Re-read the file in `next`. KEEPING what is on screen until it arrives,
+   * like a re-read after a change: "Opening…" over a document for a choice
+   * that takes milliseconds would be a flash for nothing, and if the read
+   * fails the old reading is still a true picture of the bytes.
+   */
+  const pickEncoding = (next: OfferedTextEncoding): void => {
+    chooseDocumentEncoding(current, next);
+    const bridge = files();
+    if (!bridge) return;
+    const mine = ++readSeq.current;
+    void readDocument(bridge, current)
+      .then((r) => applyRead(mine, answered(r) ?? UNREADABLE, true))
+      .catch(() => undefined);
+  };
+  const encodingItems: RailGroupMenuItem[] = OFFERED_TEXT_ENCODINGS.map((e, i) => ({
+    id: e,
+    label: encodingName(e),
+    hint: t(`document.encoding.region.${e}`),
+    can: true,
+    checked: e === encoding,
+    // UTF-8 on its own above the legacy code pages
+    divider: i === 1,
+    run: () => {
+      setEncodingMenuAt(null);
+      encodingRef.current?.focus();
+      if (e !== encoding) pickEncoding(e);
+    },
+  }));
+
   const switchMode = (next: DocumentMode): void => {
     if (next === mode) return;
     if (mode === 'rendered' && scrollRef.current) {
@@ -1024,7 +1094,8 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const navRef = React.useRef<HTMLDivElement | null>(null);
   const nameRef = React.useRef<HTMLSpanElement | null>(null);
   const attributionRef = React.useRef<HTMLSpanElement | null>(null);
-  const encodingRef = React.useRef<HTMLSpanElement | null>(null);
+  // the plain note (UTF-16) is a span, the menu chip (issue 2022) a button
+  const encodingRef = React.useRef<HTMLElement | null>(null);
   const viewGroupRef = React.useRef<HTMLSpanElement | null>(null);
   const fileGroupRef = React.useRef<HTMLSpanElement | null>(null);
   const popRef = React.useRef<HTMLButtonElement | null>(null);
@@ -1069,7 +1140,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // re-run synchronously before paint, so a wrong guess folds back unseen
     // — where guessing the widest band's width could keep it folded for good.
     const present = [attributionRef.current, encodingRef.current, popRef.current].filter(
-      (el): el is HTMLSpanElement | HTMLButtonElement => el !== null
+      (el): el is HTMLElement => el !== null
     );
     return {
       // the name by what it WANTS: `tight` lets it truncate
@@ -1208,8 +1279,47 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             <span aria-hidden="true">{t('document.icon.lineage')}</span> {attribution.name}
           </span>
         ) : null}
-        {encoding && encoding !== 'utf-8' ? (
-          <span ref={encodingRef} className="doc-chip" data-testid="doc-encoding">
+        {encoding && encodingSource ? (
+          // Not UTF-8, so one reading of the bytes among several (issue 2022):
+          // say which, and offer the others. A BUTTON in the chip's clothes,
+          // so it is measured by the fold like the note it replaces, and so
+          // the encoding name is on the row rather than behind "…".
+          <button
+            ref={(el) => {
+              encodingRef.current = el;
+            }}
+            type="button"
+            className="doc-chip doc-encoding-btn"
+            data-testid="doc-encoding"
+            data-encoding={encoding}
+            data-encoding-source={encodingSource}
+            title={t(encodingTitleKey(encodingSource, encoding), { name: encodingName(encoding) })}
+            aria-label={t('document.encoding.menuLabel', { name: encodingName(encoding) })}
+            aria-haspopup="menu"
+            aria-expanded={encodingMenuAt !== null}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              if (encodingMenuAt) {
+                setEncodingMenuAt(null);
+                return;
+              }
+              // one header menu at a time: both buttons stop the pointerdown
+              // that would otherwise have closed the other (found in review)
+              closeMenu(false);
+              const r = e.currentTarget.getBoundingClientRect();
+              setEncodingMenuAt({ x: r.left, y: r.bottom });
+            }}
+          >
+            {encodingName(encoding)} {t('document.encoding.caret')}
+          </button>
+        ) : encoding && encoding !== 'utf-8' ? (
+          <span
+            ref={(el) => {
+              encodingRef.current = el;
+            }}
+            className="doc-chip"
+            data-testid="doc-encoding"
+          >
             {t('document.encodingNote', { encoding: encoding as FileTextEncoding })}
           </span>
         ) : null}
@@ -1324,7 +1434,10 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             // the menu closes itself on any pointerdown in its window; without
             // this the press that opened it would be the press that shut it
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={onMoreClick}
+            onClick={(e) => {
+              setEncodingMenuAt(null);
+              onMoreClick(e);
+            }}
           >
             {t('document.moreIcon')}
           </button>
@@ -1350,6 +1463,19 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
           </button>
         ) : null}
       </div>
+      {encodingMenuAt && encodingSource ? (
+        <RailGroupMenu
+          x={encodingMenuAt.x}
+          y={encodingMenuAt.y}
+          label={t('document.encoding.menuTitle')}
+          items={encodingItems}
+          onClose={(restoreFocus) => {
+            setEncodingMenuAt(null);
+            if (restoreFocus) encodingRef.current?.focus();
+          }}
+          testId="doc-encoding-menu"
+        />
+      ) : null}
       {menuAt && menuItems.length > 0 ? (
         <RailGroupMenu
           x={menuAt.x}

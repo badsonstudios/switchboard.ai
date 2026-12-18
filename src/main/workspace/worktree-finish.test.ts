@@ -5,7 +5,7 @@
 // The done-when: each action works on a temp repo with a bare remote; removal
 // refuses dirty work, keeps unmerged branches, and never deletes through a
 // link into a shared folder (a junction on Windows).
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -24,6 +24,7 @@ import {
 } from '../../shared/projects';
 import type { Logger } from '../log/logger';
 import { tempDir } from '../../test-temp-dirs';
+import { copyGitFixture } from '../../test-git-fixture';
 
 const gitSvc = new GitService();
 const log: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, child: () => log };
@@ -74,31 +75,43 @@ function addWorktree(branch: string, from = 'origin/main'): string {
   return gitPath(p);
 }
 
-// ⏱ 60 s, not vitest's 10 s hook default (issue 1917): eleven real git
-// processes, one a push. On the dev desktop with other workers' suites
-// running, this hook timed out at 10 s seven times in two runs: once with this
-// suite's other real-git files running beside it, and six times with those
-// files run one after another. So the load is the machine, not this suite's
-// own pool. Timed with the longer budget, it took a median 6.6 s, and over
-// 10 s in 18 of 74 runs, the slowest 17.3 s.
+/** the repo and its bare remote, built once; every test gets a copy */
+let template: string;
+
+// ⏱ Built ONCE for the file and copied per test (issue 1972): eleven real git
+// processes, one a push. As a `beforeEach` it ran before every test below, and
+// under load took up to 48 s of its 60 s (issue 1960). Timed on the dev desktop
+// beside other workers' suites (up to 327 node processes), the old per-test
+// build took a median 3.3 s and at worst 28.7 s in 222 runs; this one build
+// took 14.9 to 29.0 s in six. 180 s is the budget git-service.test.ts gives
+// every real-git block (issue 1937): almost four times the worst ever seen.
+beforeAll(() => {
+  template = tempDir('sb-wtfin-tpl-');
+  const remoteAt = path.join(template, 'remote.git');
+  const repoAt = path.join(template, 'myrepo');
+  fs.mkdirSync(repoAt);
+  git(template, 'init', '-q', '--bare', '-b', 'main', remoteAt);
+  git(repoAt, 'init', '-q', '-b', 'main');
+  git(repoAt, 'config', 'user.name', 't');
+  git(repoAt, 'config', 'user.email', 't@t');
+  git(repoAt, 'config', 'core.autocrlf', 'false');
+  fs.writeFileSync(path.join(repoAt, '.gitignore'), 'node_modules/\n');
+  git(repoAt, 'add', '.gitignore');
+  commit(repoAt, 'a.txt', 'one\ntwo\nthree\n', 'init');
+  git(repoAt, 'remote', 'add', 'origin', remoteAt);
+  git(repoAt, 'push', '-q', '-u', 'origin', 'main');
+  git(repoAt, 'remote', 'set-head', 'origin', 'main');
+  fs.mkdirSync(path.join(repoAt, 'node_modules', 'pkg'), { recursive: true });
+  fs.writeFileSync(path.join(repoAt, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1;\n');
+}, 180_000);
+
+// ⏱ 60 s, not vitest's 10 s hook default (issue 1917). A copy and one git
+// process since issue 1972: in the same timed runs it took a median 0.2 s and
+// at worst 1.3 s in 222.
 beforeEach(() => {
-  base = tempDir('sb-wtfin-');
+  base = copyGitFixture(template, 'sb-wtfin-', ['myrepo']);
   remote = path.join(base, 'remote.git');
   repo = path.join(base, 'myrepo');
-  fs.mkdirSync(repo);
-  git(base, 'init', '-q', '--bare', '-b', 'main', remote);
-  git(repo, 'init', '-q', '-b', 'main');
-  git(repo, 'config', 'user.name', 't');
-  git(repo, 'config', 'user.email', 't@t');
-  git(repo, 'config', 'core.autocrlf', 'false');
-  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n');
-  git(repo, 'add', '.gitignore');
-  commit(repo, 'a.txt', 'one\ntwo\nthree\n', 'init');
-  git(repo, 'remote', 'add', 'origin', remote);
-  git(repo, 'push', '-q', '-u', 'origin', 'main');
-  git(repo, 'remote', 'set-head', 'origin', 'main');
-  fs.mkdirSync(path.join(repo, 'node_modules', 'pkg'), { recursive: true });
-  fs.writeFileSync(path.join(repo, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1;\n');
   records = [
     {
       id: 'p1',
@@ -123,7 +136,11 @@ function advanceMain(file = 'b.txt', text = 'bee\n'): void {
 // ⏱ 120 s (issue 1917): with the desktop's CPU at 100% under other workers'
 // suites, the slowest test here took 53.5 s against the 60 s it had. A real
 // hang still fails, just later.
-describe('WorktreeFinisher', { timeout: 120_000 }, () => {
+// ⏱ Then 240 s (issue 1972): in the timed runs above, "a base on a second
+// remote" took 81.1 and 82.7 s with this budget lifted, two thirds of 120 s,
+// and its per-test hook is now about a second of that. 240 s is about three
+// times the worst measured.
+describe('WorktreeFinisher', { timeout: 240_000 }, () => {
   it('counts ahead / behind and the lines a worktree changes, committed or not', async () => {
     const wt = addWorktree('feat/stats');
     commit(wt, 'c.txt', 'x\ny\n', 'two lines');
@@ -193,8 +210,8 @@ describe('WorktreeFinisher', { timeout: 120_000 }, () => {
 
   describe("the project's own base (#1709)", () => {
     // ⏱ 60 s, the top-level hook's budget, not vitest's 10 s hook default
-    // (issue 1960): a branch and a push, run after the top-level hook's eleven
-    // git processes. Timed on the dev desktop in seven full unit runs beside
+    // (issue 1960): a branch and a push, run after the top-level hook (eleven
+    // git processes then, a copy since issue 1972). Timed on the dev desktop in seven full unit runs beside
     // other workers' suites (22 to 323 node processes, CPU at 99 to 100% for
     // most of the heaviest runs), it took over 10 s in 19 of 35 runs and 18.8 s
     // at worst, which is the "Hook timed out in 10000ms" four workers saw.

@@ -62,6 +62,12 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // (`providers/claude-cli-notices.ts`), so only a Claude card shows one.
   'feedView.cliNotice.label': "a cli-notice line is only ever made from Claude Code's own frame",
   'feedView.cliNotice.historyNotLoaded.hint': "a cli-notice line is only ever made from Claude Code's own frame",
+  // Issues 2006 and 2015: the same line, two more kinds, both made only by
+  // Claude's translator (`claude-cli-notices.ts`, `claude-auto-mode-blocks.ts`).
+  'feedView.cliNotice.autocompactThrashing.hint': "a cli-notice line is only ever made from Claude Code's own frame",
+  'feedView.cliNotice.autoModeBlocked.title': "a cli-notice line is only ever made from Claude Code's own frame",
+  'feedView.cliNotice.autoModeBlocked.where': "a cli-notice line is only ever made from Claude Code's own frame",
+  'feedView.cliNotice.autoModeBlocked.hint': "a cli-notice line is only ever made from Claude Code's own frame",
   // Skills: Claude's `commandFiles` capability and its `.claude/skills` layout.
   'feedView.completion.misplacedSkills': "Claude Code's skills folder layout",
   // Issue 1662: shown only for an AI whose `commandFiles` declares

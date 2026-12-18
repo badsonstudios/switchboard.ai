@@ -125,19 +125,25 @@ describe('createMentionTreeLookup (#1098)', () => {
 // string for a folder and its subfolder, a different one for a linked worktree,
 // and nothing for a folder outside any repository.
 describe('the working-tree comparison, against real git (#1098)', () => {
+  // ⏱ 120 s (issue 1972): real git, four processes to build the repos and
+  // four to ask. It ran out of 30 s in two of issue 1960's four heaviest runs.
+  // Timed on the dev desktop beside other workers' suites (up to 327 node
+  // processes) it took at most 20.5 s in six runs: up to 19.9 s building, at
+  // most 1.5 s asking. 120 s is about six times the worst measured. The 20 s
+  // each folder's lookup gets below is far above that 1.5 s, and stays.
   it('a subfolder shares its checkout; a linked worktree and a plain folder do not', async () => {
     const repo = tempDir('sb-1098-repo-');
     const git = (cwd: string, args: string[]): void => {
       execFileSync('git', args, { cwd, stdio: 'ignore', windowsHide: true });
     };
     git(repo, ['init', '-b', 'main']);
-    git(repo, ['config', 'user.email', 'test@test']);
-    git(repo, ['config', 'user.name', 'test']);
     const sub = path.join(repo, 'packages', 'a');
     fs.mkdirSync(sub, { recursive: true });
     fs.writeFileSync(path.join(sub, 'x.txt'), 'x\n');
     git(repo, ['add', '.']);
-    git(repo, ['commit', '-m', 'init']);
+    // the identity on the one command that needs it: two fewer git processes
+    // than setting it in the config first (issue 1972)
+    git(repo, ['-c', 'user.email=test@test', '-c', 'user.name=test', 'commit', '-m', 'init']);
     const linked = path.join(tempDir('sb-1098-wt-'), 'wt');
     git(repo, ['worktree', 'add', '-b', 'other', linked]);
     const plain = tempDir('sb-1098-plain-');
@@ -154,5 +160,5 @@ describe('the working-tree comparison, against real git (#1098)', () => {
     expect(shares(linked, sub)).toBe('no');
     expect(roots.has(plain)).toBe(false);
     expect(shares(plain, repo)).toBe('no');
-  }, 30_000);
+  }, 120_000);
 });

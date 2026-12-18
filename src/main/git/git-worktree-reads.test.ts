@@ -19,9 +19,12 @@ const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore' });
 };
 
-// ⏱ 30 s, the budget of this file's slowest test, not vitest's 10 s hook
-// default (issue 1917): three real git processes. On the dev desktop with
-// other workers' suites running it took 9.2 s and 10.1 s in two full runs.
+// ⏱ 120 s, not vitest's 10 s hook default (issue 1917): three real git
+// processes, already the fewest that make a linked worktree. It had 30 s until
+// issue 1972: it took 31.4 s once in issue 1960's heaviest round, and in six
+// timed runs on the dev desktop beside other workers' suites (up to 327 node
+// processes) it took 11.1 to 19.9 s. 120 s is the budget of this file's
+// slowest test, and about four times the worst measured.
 beforeAll(() => {
   const root = tempDir('sb-wtread-');
   repo = path.join(root, 'repo');
@@ -31,7 +34,7 @@ beforeAll(() => {
   git(repo, 'init', '-q', '-b', 'main');
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
   git(repo, 'worktree', 'add', '-q', '-b', 'feat/x', linked);
-}, 30_000);
+}, 120_000);
 
 describe('GitService worktree reads', () => {
   it('gives the primary checkout and a linked worktree the same common dir', async () => {

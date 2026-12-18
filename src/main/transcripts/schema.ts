@@ -300,7 +300,12 @@ export const TYPE_SCOPED_ROOT_KEYS: Readonly<Record<string, readonly string[]>> 
   // The lesson is the one the paragraph above nearly repeated: measuring
   // carefully and then trusting the measurement past its edge.
   user: ['agentId'],
-  assistant: ['agentId', 'attributionAgent'],
+  // `apiError` CONSUMED (issue 2006): the machine code on the CLI's own
+  // API-error assistant message (`autocompact_thrashing`), read by
+  // `claude-transcript.ts`'s `apiErrorNoticeOf`. Scoped here, not flat, for the
+  // `cost-state` reason above. Read off the CLI's code, NOT measured in a
+  // corpus (`spike/findings/2006-autocompact-thrashing.md`).
+  assistant: ['agentId', 'attributionAgent', 'apiError'],
   attachment: ['agentId'],
   'content-replacement': ['agentId', 'replacements'],
   'fork-context-ref': ['agentId'],
