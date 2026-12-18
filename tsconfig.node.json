@@ -24,6 +24,7 @@
     "electron.vite.config.ts",
     "vitest.config.ts",
     "src/test-setup.ts",
-    "src/test-fake-timers.test.ts"
+    "src/test-fake-timers.test.ts",
+    "src/test-git-fixture.test.ts"
   ]
 }

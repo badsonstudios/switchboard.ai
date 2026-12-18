@@ -184,6 +184,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   the same way the app's sessions do, so they no longer break when its
   install folder has a space in it. (issue 2033)
 
+- Unit tests that ran close to or past their time limits when the dev
+  desktop was busy now do less, or have limits sized from a measurement on
+  that desktop beside other workers' suites (issue 1972). The worktree
+  finish and build tests build their test repository once per file and copy
+  it for each test, instead of running up to eleven git commands before
+  every test. The upstream test makes one push instead of four. The download
+  size-ceiling test stops at 1 MB instead of writing 600 MB to disk. The
+  worktree-reads setup, the mention test, the secrets store and the
+  watcher's settle-window wait got limits sized from what was measured.
+
 ## 0.8.160 — 2026-12-18
 
 ### Changed

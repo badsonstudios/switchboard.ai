@@ -3675,9 +3675,16 @@ describe('binding an existing transcript is sliced, not swallowed whole (#742)',
 
     // Nothing else can rescue this: once quiesced the session is skipped by the
     // poll loop entirely, so the stuck-lease takeover never runs either.
-    await waitFor(() => w.snapshot('s1')!.lines === 100, 1000);
+    //
+    // ⏱ The wait is waitFor's 4 s default, not the 1 s it had (issue 1972): a
+    // lost remainder never arrives, so the bound only decides how soon a real
+    // failure is reported. One loaded run in issue 1960 ran past 1 s. Timed on
+    // the dev desktop beside other workers' suites (up to 327 node processes),
+    // this wait took 120 to 163 ms in six runs and the first one at most 110 ms;
+    // the test's 30 s budget holds both waits at their bounds.
+    await waitFor(() => w.snapshot('s1')!.lines === 100);
     expect(w.snapshot('s1')!.filesTouched).toHaveLength(100);
-  });
+  }, 30_000);
 
   it('re-syncs when the file is truncated between two slices', async () => {
     // The shrink path is a stated hard constraint of this change and slicing

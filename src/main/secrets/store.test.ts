@@ -63,7 +63,14 @@ function harness(crypto: SecretCrypto = fakeCrypto()) {
   };
 }
 
-describe('SecretStore', () => {
+// ⏱ 30 s per test, not vitest's 5 s default (issue 1972): every write here is
+// the store's own durable write, flushed to disk. In the Windows CI run whose
+// disk stalled (run 49559870856, attempt 1; see issue 1998) this file took
+// 13.8 s instead of about 0.2 s, its tests 0.4 to 4.1 s each, "never writes a
+// credential to the log" the slowest. On the dev desktop beside other workers'
+// suites (up to 327 node processes) they took at most 77 ms. 30 s is the
+// budget store-backup.test.ts got for the same stall, about seven times 4.1 s.
+describe('SecretStore', { timeout: 30_000 }, () => {
   let h: ReturnType<typeof harness>;
   beforeEach(() => {
     h = harness();
