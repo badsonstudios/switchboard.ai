@@ -267,6 +267,8 @@ describe('claudeAdapter.buildSpawn — --mcp-config (P2-E11-03)', () => {
     expect(recipe.env).toEqual({
       ELECTRON_RUN_AS_NODE: undefined,
       ELECTRON_NO_ATTACH_CONSOLE: undefined,
+      // #1986: question previews, opted into on every claude spawn, bus or not
+      CLAUDE_CODE_QUESTION_PREVIEW_FORMAT: 'markdown',
     });
     // ALWAYS `'stream'` since #952: the adapter declares what it will actually do
     // rather than letting the host's default speak for it, which is what stops a

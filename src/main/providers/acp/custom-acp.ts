@@ -11,28 +11,30 @@
 // — exactly how a missing `claude` fails.
 //
 // The arguments were VALIDATED when the entry was added
-// (`ai-catalog/custom-ais.ts`). So nothing cmd.exe acts on may appear, and no
-// argument may contain whitespace. The whitespace rule dates from when the
-// stream transport's `launchSpec` let libuv build the line: libuv quoted an
-// argument with a space, and once a quoted command path was followed by a
+// (`ai-catalog/custom-ais.ts`): nothing cmd.exe acts on may appear in one.
+//
+// THE PATH MAY HOLD A SPACE AND `( )` (issue 2033). Until then a resolved path
+// with any cmd.exe character was refused here, and an argument with a space at
+// add time. Both worked around the stream transport's old line: libuv quoted
+// an argument with a space, and once a quoted command path was followed by a
 // second quoted string, `cmd /c` stripped the outer quotes and ran
-// `C:\Program`. Issue 1984 fixed that for every stream session (the line is
-// `execSpec`'s now); the rule was left as it was. The RESOLVED path is checked
-// here too, because PATH is not something the user typed.
+// `C:\Program`. Since issue 1984 the session starts on `execSpec`'s line, whose
+// command token is caret-escaped, and so does Test (`acp-probe.ts`); so only
+// what `execSpec` itself refuses is refused here (`unlaunchablePath`). The
+// RESOLVED path is checked because PATH is not something the user typed, and
+// a readable reason beats `execSpec`'s throw at spawn.
 import type { CustomAi, CustomAiTestResult } from '../../../shared/ais';
+import { unlaunchablePath } from '../../../shared/command-line-chars';
 import type { ProviderAdapter } from '../../extensibility/contributions';
 import { findOnPath } from '../../transport/find-on-path';
 import { createAcpProvider } from './acp-provider';
 import { probeAcpAgent, PROBE_TIMEOUT_MS } from './acp-probe';
 
-/** what `cmd.exe` would act on in a resolved command path */
-const CMD_META = /[()%!^"<>&|]/;
-
 /** `ai.command` as an absolute path we are willing to launch, or a thrown, readable reason. */
 export function resolveCustomCommand(ai: Pick<CustomAi, 'name' | 'command'>, find: (c: string) => string | null = (c) => findOnPath(c)): string {
   const resolved = find(ai.command);
   if (!resolved) throw new Error(`"${ai.command}" was not found on this computer. Is ${ai.name} installed?`);
-  if (CMD_META.test(resolved)) {
+  if (unlaunchablePath(resolved)) {
     throw new Error(`${ai.name} is installed at a path this app cannot launch safely: ${resolved}`);
   }
   return resolved;

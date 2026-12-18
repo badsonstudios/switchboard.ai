@@ -18,11 +18,18 @@
 //   • #566: a multi-question call is a TAB STRIP, and the hazard that comes
 //     with one — an unanswered question now being off screen — is answered by
 //     the tabs themselves rather than inherited from the extension.
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
-import { forgetQuestionDraft, nextUnanswered, QuestionPanel, revealPastPinned } from './QuestionPanel';
+import {
+  forgetQuestionDraft,
+  nextUnanswered,
+  PREVIEW_BESIDE_MIN_PX,
+  PREVIEW_FENCE,
+  QuestionPanel,
+  revealPastPinned,
+} from './QuestionPanel';
 import { parseAskUserQuestion } from '../../../shared/ask-user-question';
 
 declare global {
@@ -1313,6 +1320,251 @@ describe('a short pane squeezes the options, never the answer (#1751)', () => {
       height = 0;
       const host = await mountPanel(REAL_INPUT);
       expect(part(host, 'question-panel').getAttribute('data-question-tight')).toBe('false');
+    });
+  });
+});
+
+// #1986 — an option's PREVIEW, shown for the option you are on before you pick
+// it. jsdom has no layout, so the geometry (beside vs under, scrolling) is
+// pinned as STRUCTURE here: which option the pane follows, what it draws, which
+// layout it declares, and that nothing about the answer changes.
+describe("an option's preview, before you pick it (#1986)", () => {
+  const PREVIEW_INPUT = {
+    questions: [
+      {
+        question: 'Which draft should I use?',
+        header: 'Draft',
+        multiSelect: false,
+        options: [
+          { label: 'Short', description: 'The terse one', preview: 'Dear team,\n  Ship it.\n<b>not markup</b>' },
+          {
+            label: 'Long',
+            description: 'The detailed one',
+            preview: '## Plan\n\n```ts\nconst steps = 3;\n```',
+          },
+          { label: 'Neither', description: 'No draft at all' },
+        ],
+      },
+    ],
+  };
+  const pane = (host: HTMLElement): HTMLElement | null =>
+    host.querySelector<HTMLElement>('[data-testid="question-preview"]');
+  const panelEl = (host: HTMLElement): HTMLElement =>
+    host.querySelector<HTMLElement>('[data-testid="question-panel"]')!;
+
+  async function hover(el: HTMLElement): Promise<void> {
+    await act(async () => {
+      // React builds onMouseEnter out of mouseover/mouseout pairs
+      el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }));
+    });
+  }
+  async function focus(el: HTMLElement): Promise<void> {
+    await act(async () => el.focus());
+  }
+
+  it('a question without previews draws no pane and keeps its old height cap', async () => {
+    const host = await mountPanel(ONE_INPUT);
+    expect(pane(host)).toBeNull();
+    expect(host.querySelector('[data-question-preview-layout]')).toBeNull();
+    expect(panelEl(host).style.maxBlockSize).toBe('320px');
+  });
+
+  it('shows the first option preview on arrival, beside the list, in a taller panel', async () => {
+    const host = await mountPanel(PREVIEW_INPUT);
+    const p = pane(host)!;
+    expect(p).not.toBeNull();
+    expect(p.getAttribute('data-question-preview-for')).toBe('Short');
+    expect(host.querySelector('[data-question-preview-layout]')?.getAttribute('data-question-preview-layout')).toBe(
+      'beside'
+    );
+    expect(panelEl(host).style.maxBlockSize).toBe('460px');
+    // a labelled, focusable scroller, and NOT a live region
+    expect(p.getAttribute('role')).toBe('region');
+    expect(p.getAttribute('aria-label')).toBe('Preview: Short');
+    expect(p.tabIndex).toBe(0);
+    expect(p.getAttribute('aria-live')).toBeNull();
+    expect(p.style.overflow).toBe('auto');
+  });
+
+  it('follows the hovered option', async () => {
+    const host = await mountPanel(PREVIEW_INPUT);
+    await hover(optionRow(host, 0, 'Long'));
+    expect(pane(host)!.getAttribute('data-question-preview-for')).toBe('Long');
+    expect(pane(host)!.getAttribute('aria-label')).toBe('Preview: Long');
+  });
+
+  it('follows keyboard focus, Tab or the arrow keys', async () => {
+    const host = await mountPanel(PREVIEW_INPUT);
+    await focus(optionRow(host, 0, 'Short'));
+    await press(optionRow(host, 0, 'Short'), 'ArrowDown');
+    expect(document.activeElement).toBe(optionRow(host, 0, 'Long'));
+    expect(pane(host)!.getAttribute('data-question-preview-for')).toBe('Long');
+  });
+
+  it('before anything is pointed at, shows the CHECKED option', async () => {
+    const host = await mountPanel(PREVIEW_INPUT);
+    await click(optionRow(host, 0, 'Long'));
+    // the click was the only interaction: no hover, no focus event fired
+    expect(pane(host)!.getAttribute('data-question-preview-for')).toBe('Long');
+  });
+
+  it('an option without a preview, and Other, say so instead of showing a stale one', async () => {
+    const host = await mountPanel(PREVIEW_INPUT);
+    await hover(optionRow(host, 0, 'Neither'));
+    expect(pane(host)!.querySelector('[data-question-preview-none]')?.textContent).toBe(
+      'No preview for this option'
+    );
+    await hover(optionRow(host, 0, '__other__'));
+    expect(pane(host)!.getAttribute('data-question-preview-for')).toBe('__other__');
+    expect(pane(host)!.getAttribute('aria-label')).toBe('Preview: Other');
+    expect(pane(host)!.querySelector('[data-question-preview-none]')).not.toBeNull();
+  });
+
+  it('draws a plain preview VERBATIM in monospace, never as markup', async () => {
+    const host = await mountPanel(PREVIEW_INPUT);
+    const pre = pane(host)!.querySelector<HTMLElement>('[data-question-preview-verbatim]')!;
+    expect(pre.tagName).toBe('PRE');
+    expect(pre.textContent).toBe('Dear team,\n  Ship it.\n<b>not markup</b>');
+    expect(pre.querySelector('b')).toBeNull();
+    expect(pre.style.whiteSpace).toBe('pre');
+  });
+
+  it('draws a preview with a code fence as Markdown, through the one sanitised pipeline', async () => {
+    const host = await mountPanel(PREVIEW_INPUT);
+    await hover(optionRow(host, 0, 'Long'));
+    const p = pane(host)!;
+    expect(p.querySelector('[data-question-preview-verbatim]')).toBeNull();
+    expect(p.querySelector('.feed-md h2')?.textContent).toBe('Plan');
+    expect(p.querySelector('.feed-md code')?.textContent).toContain('const steps = 3;');
+  });
+
+  it('the fence rule is the extension one: a fence line, not any backtick', () => {
+    expect(PREVIEW_FENCE.test('```\ncode\n```')).toBe(true);
+    expect(PREVIEW_FENCE.test('text\n   ```ts\nx')).toBe(true);
+    expect(PREVIEW_FENCE.test('inline `code` only')).toBe(false);
+    expect(PREVIEW_FENCE.test('+--------+\n| mockup |\n+--------+')).toBe(false);
+  });
+
+  it('changes nothing about the answer: the input goes back verbatim with the answers, and no annotations', async () => {
+    const calls: Decision[] = [];
+    const host = await mountPanel(PREVIEW_INPUT, calls);
+    await hover(optionRow(host, 0, 'Long'));
+    await click(optionRow(host, 0, 'Short'));
+    await click(submitButton(host));
+    expect(calls).toEqual([
+      {
+        decision: 'allow',
+        allowAll: false,
+        updatedInput: { ...PREVIEW_INPUT, answers: { 'Which draft should I use?': 'Short' } },
+      },
+    ]);
+  });
+
+  it('scroll keys inside the preview stay there, and do not walk the options', async () => {
+    const host = await mountPanel(PREVIEW_INPUT);
+    const seen: string[] = [];
+    // above React's root container: what a stopped event never reaches
+    const listen = (e: KeyboardEvent): void => {
+      seen.push(e.key);
+    };
+    document.body.addEventListener('keydown', listen);
+    onTestFinished(() => document.body.removeEventListener('keydown', listen));
+    const p = pane(host)!;
+    await focus(p);
+    await press(p, 'ArrowDown');
+    await press(p, 'PageDown');
+    expect(seen).toEqual([]);
+    expect(document.activeElement).toBe(p);
+    // focusing the pane is not pointing at an option
+    expect(p.getAttribute('data-question-preview-for')).toBe('Short');
+    // Tab and Escape are not scroll keys, and still reach the panel and card
+    await press(p, 'Escape');
+    expect(seen).toEqual(['Escape']);
+  });
+
+  it('a tabbed call shows each question its own previews, and only that question takes the taller cap', async () => {
+    const input = { questions: [REAL_INPUT.questions[0], PREVIEW_INPUT.questions[0]] };
+    const host = await mountPanel(input);
+    expect(pane(host)).toBeNull();
+    expect(panelEl(host).style.maxBlockSize).toBe('320px');
+    await openTab(host, 1);
+    expect(pane(host)!.getAttribute('data-question-preview-for')).toBe('Short');
+    expect(panelEl(host).style.maxBlockSize).toBe('460px');
+  });
+
+  describe('narrow or short, the preview goes UNDER the list', () => {
+    let width = 0;
+    let height = 0;
+    const fire: Array<() => void> = [];
+    const realRO = (window as { ResizeObserver?: unknown }).ResizeObserver;
+    const realW = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const realH = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    const isPanel = (el: HTMLElement): boolean => el.getAttribute('data-testid') === 'question-panel';
+
+    beforeEach(() => {
+      fire.length = 0;
+      (window as { ResizeObserver?: unknown }).ResizeObserver = class {
+        constructor(cb: () => void) {
+          fire.push(cb);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      };
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+        configurable: true,
+        get(this: HTMLElement) {
+          return isPanel(this) ? width : 0;
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          return isPanel(this) ? height : 0;
+        },
+      });
+    });
+
+    afterEach(() => {
+      (window as { ResizeObserver?: unknown }).ResizeObserver = realRO;
+      if (realW) Object.defineProperty(HTMLElement.prototype, 'clientWidth', realW);
+      if (realH) Object.defineProperty(HTMLElement.prototype, 'clientHeight', realH);
+    });
+
+    const layout = (host: HTMLElement): string | null =>
+      host.querySelector('[data-question-preview-layout]')?.getAttribute('data-question-preview-layout') ?? null;
+    const resize = async (w: number, h: number): Promise<void> => {
+      width = w;
+      height = h;
+      await act(async () => {
+        for (const cb of fire) cb();
+      });
+    };
+
+    it('wide and tall: beside', async () => {
+      width = PREVIEW_BESIDE_MIN_PX + 200;
+      height = 400;
+      const host = await mountPanel(PREVIEW_INPUT);
+      expect(layout(host)).toBe('beside');
+    });
+
+    it('narrow: under, and back beside when the pane widens', async () => {
+      width = PREVIEW_BESIDE_MIN_PX - 1;
+      height = 400;
+      const host = await mountPanel(PREVIEW_INPUT);
+      expect(layout(host)).toBe('below');
+      await resize(PREVIEW_BESIDE_MIN_PX + 100, 400);
+      expect(layout(host)).toBe('beside');
+    });
+
+    it('short (tight): under, with the buttons still pinned', async () => {
+      width = PREVIEW_BESIDE_MIN_PX + 200;
+      height = 120;
+      const host = await mountPanel(PREVIEW_INPUT);
+      expect(layout(host)).toBe('below');
+      expect(host.querySelector<HTMLElement>('[data-testid="question-actions"]')!.style.position).toBe('sticky');
+      // the preview is inside what scrolls, never inside the pinned answer
+      const options = host.querySelector('[data-testid="question-options"]')!;
+      expect(options.contains(pane(host))).toBe(true);
     });
   });
 });

@@ -2076,6 +2076,13 @@ app
         const r = await runCapture(cli, ['--version']);
         return r.code === 0 ? parseClaudeVersion(r.stdout) : undefined;
       },
+      // issue 1962: the file asked, so this run can start from the last answer
+      cliIdentity: () => {
+        const cli = resolveCliPath();
+        if (!cli) return undefined;
+        const st = fs.statSync(cli);
+        return `${cli}|${st.size}|${st.mtimeMs}`;
+      },
       manager,
       log: createLogger(sink, 'hooks'),
       // waiting notes (#1544 part 4): each prompt's hook carries the one line

@@ -403,10 +403,13 @@ the default:
   default if the default was that AI.
 - **What is refused, and why:**
   - Anything containing `( ) % ! ^ " < > &` or `|`, or any control character,
-    in the command, the arguments, or the resolved path. The stream transport's
-    `launchSpec` is for argv the app writes, not argv a person typed.
-  - An argument with whitespace in it. libuv quotes it, and `cmd /c` then drops
-    the outer quotes round a quoted `C:\Program Files\…\x.cmd`.
+    in the arguments. In the command and the resolved path, only a `"` or a
+    control character (issue 2033): the two things `execSpec` cannot carry.
+  - *(Until issue 2033)* the same characters in the command and resolved path,
+    and an argument with whitespace in it. Both worked around the line libuv
+    used to build, where `cmd /c` dropped the outer quotes round a quoted
+    `C:\Program Files\…\x.cmd`. Since issue 1984 sessions and Test start on
+    `execSpec`'s line, whose command token is caret-escaped.
   - A relative command path. It would resolve inside the user's project.
 - **A command that is not found** fails that session's spawn with a reason. It
   is never launched by its bare name from the project folder (S-01).

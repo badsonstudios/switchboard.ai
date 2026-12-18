@@ -140,6 +140,50 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.161 — unreleased
 
+### Added
+
+- **Questions show what each answer stands for before you pick it.** When
+  Claude asks a question and attaches something to read for each answer (a
+  draft, a plan, a code snippet, a rough layout), the question panel now shows
+  it in a box beside the answers. The box follows the answer you point at or
+  reach with Tab or the arrow keys. In a narrow or short pane it moves under the
+  answers, and the Send answer and Don't answer buttons stay in view. Answers
+  with nothing attached say so, and questions without attachments look as they
+  did. Picking and sending work as before. Sessions now also tell Claude Code
+  that switchboard can show these attachments, the same way the VS Code
+  extension does. Until now Claude was never offered them in a switchboard
+  session. (issue 1986)
+
+### Fixed
+
+- **"Stopped by" no longer lands on the wrong turn.** If Claude Code or
+  another session stopped a turn and a message you had queued ran and finished
+  in an instant, the quick turn could be the one marked "Stopped by". Now it
+  is never marked; the stop shows no line instead. And a session started in
+  the first moment after switchboard opens now says who stopped its turns
+  too, where before only "Stopped by you" could show for it (as long as Claude
+  Code was not updated since switchboard last ran). (issue 1962)
+
+- **An AI you add yourself can live in a folder with brackets in its name.**
+  Under Settings ▸ AIs ▸ Something else, a command such as
+  `C:\Program Files (x86)\Agent\agent.exe` used to be refused, and a program
+  name that was found in such a folder passed **Test** but then could not
+  start a session. Both now work; only a `"` is still refused in the command.
+  The refused characters in the arguments are unchanged. (issue 2033)
+
+### Internal
+
+- **Who-stopped-the-turn and fast mode checked against a real Claude Code
+  2.1.352 turn.** A stop from the app reaches Claude Code's Interrupt hook as
+  "a person, from a client", about 70 ms after the turn's result; 2.1.335 is
+  the first version with that hook. Fast mode read "off" in an ordinary
+  switchboard session, with Claude Code's reason that a program has to opt in
+  to it, which switchboard does not do. Notes in `spike/findings/`. (issue 1962)
+
+- The local `check:adapter` and `check:transcripts` scripts start Claude Code
+  the same way the app's sessions do, so they no longer break when its
+  install folder has a space in it. (issue 2033)
+
 ## 0.8.160 — 2026-12-18
 
 ### Changed

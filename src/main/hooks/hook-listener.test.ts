@@ -3,7 +3,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
-import { HookListener, versionAtLeast } from './hook-listener';
+import { CLI_VERSION_FILE, HookListener, versionAtLeast } from './hook-listener';
 import { LogSink, createLogger, Logger, LogFields } from '../log/logger';
 import { SessionEvent } from '../sessions/state-machine';
 
@@ -424,6 +424,123 @@ describe('the Interrupt hook says who stopped a turn (issue 1706)', () => {
     );
     await until('Interrupt applied', () => applied.length === 1);
     expect(applied[0].ev).toMatchObject({ kind: 'hook', event: 'Interrupt', source: 'session' });
+  });
+});
+
+// Issue 1962: a session spawned before this run's version check answered got
+// no Interrupt hook (and no exec form) for its whole life. The last answer is
+// remembered against the CLI FILE it came from, and applies at once to the
+// same file on the next start.
+describe('the CLI version is remembered per CLI file (issue 1962)', () => {
+  type Settings = { hooks: Record<string, Array<{ hooks: HookEntry[] }>> };
+  /** a check that never answers until `answer` is called */
+  function pending(): { ask: () => Promise<string | undefined>; answer: (v: string | undefined) => void } {
+    let answer: (v: string | undefined) => void = () => {};
+    const p = new Promise<string | undefined>((r) => (answer = r));
+    return { ask: () => p, answer };
+  }
+  const running: HookListener[] = [];
+  afterEach(() => {
+    for (const l of running.splice(0)) l.stop();
+  });
+  async function start(stateDir: string, ask: () => Promise<string | undefined>, identity?: string): Promise<HookListener> {
+    const l = new HookListener({
+      stateDir,
+      cliVersion: ask,
+      cliIdentity: () => identity,
+      log: createLogger(new LogSink({ dir: stateDir }), 'hooks'),
+      manager: { apply: () => {}, setNativeSessionId: () => {} },
+    });
+    running.push(l);
+    await l.start();
+    return l;
+  }
+  const keysOf = (l: HookListener, id: string): string[] =>
+    Object.keys((l.buildHookSettings(id) as Settings).hooks);
+
+  it('the same CLI file: a session started BEFORE the check answers gets the Interrupt hook', async () => {
+    const d = tempDir('sb-hooks-ver-');
+    const first = await start(d, () => Promise.resolve('2.1.352'), 'C:/npm/claude.cmd|308|1000');
+    await first.versionChecked;
+    first.stop();
+    expect(JSON.parse(fs.readFileSync(path.join(d, CLI_VERSION_FILE), 'utf8'))).toEqual({
+      identity: 'C:/npm/claude.cmd|308|1000',
+      version: '2.1.352',
+    });
+
+    const check = pending();
+    const second = await start(d, check.ask, 'C:/npm/claude.cmd|308|1000');
+    // the check has NOT answered: this is the session issue 1962 was about
+    expect(keysOf(second, 'early')).toContain('Interrupt');
+    const h = (second.buildHookSettings('early2') as Settings).hooks.Stop[0].hooks[0];
+    expect(h.args).toBeDefined(); // exec form too
+    check.answer('2.1.352');
+    await second.versionChecked;
+    expect(keysOf(second, 'later')).toContain('Interrupt');
+  });
+
+  it('a different CLI file (updated, downgraded, moved) waits for the live answer, as before', async () => {
+    const d = tempDir('sb-hooks-ver-');
+    fs.writeFileSync(path.join(d, CLI_VERSION_FILE), JSON.stringify({ identity: 'old|1|1', version: '2.1.352' }));
+    const check = pending();
+    const l = await start(d, check.ask, 'new|2|2');
+    expect(keysOf(l, 'early')).not.toContain('Interrupt');
+    check.answer('2.1.334'); // a downgrade: never shown the key
+    await l.versionChecked;
+    expect(keysOf(l, 'later')).not.toContain('Interrupt');
+    expect(JSON.parse(fs.readFileSync(path.join(d, CLI_VERSION_FILE), 'utf8'))).toEqual({
+      identity: 'new|2|2',
+      version: '2.1.334',
+    });
+  });
+
+  it('the live answer wins over the remembered one', async () => {
+    const d = tempDir('sb-hooks-ver-');
+    fs.writeFileSync(path.join(d, CLI_VERSION_FILE), JSON.stringify({ identity: 'same|1|1', version: '2.1.352' }));
+    const check = pending();
+    const l = await start(d, check.ask, 'same|1|1');
+    expect(keysOf(l, 'early')).toContain('Interrupt');
+    check.answer('2.1.300');
+    await l.versionChecked;
+    expect(keysOf(l, 'later')).not.toContain('Interrupt');
+  });
+
+  it('no answer this run keeps what the same file answered last time', async () => {
+    const d = tempDir('sb-hooks-ver-');
+    fs.writeFileSync(path.join(d, CLI_VERSION_FILE), JSON.stringify({ identity: 'same|1|1', version: '2.1.352' }));
+    for (const ask of [() => Promise.resolve(undefined), () => Promise.reject(new Error('slow'))]) {
+      const l = await start(d, ask, 'same|1|1');
+      await l.versionChecked;
+      expect(keysOf(l, 'x')).toContain('Interrupt');
+    }
+  });
+
+  it('no identity, an identity that throws, or an unreadable file: nothing remembered, nothing written', async () => {
+    const d = tempDir('sb-hooks-ver-');
+    const check = pending();
+    const l = await start(d, check.ask, undefined);
+    expect(keysOf(l, 'early')).not.toContain('Interrupt');
+    check.answer('2.1.352');
+    await l.versionChecked;
+    expect(keysOf(l, 'later')).toContain('Interrupt');
+    expect(fs.existsSync(path.join(d, CLI_VERSION_FILE))).toBe(false);
+
+    const d2 = tempDir('sb-hooks-ver-');
+    fs.writeFileSync(path.join(d2, CLI_VERSION_FILE), '{not json');
+    const throwing = new HookListener({
+      stateDir: d2,
+      cliVersion: pending().ask,
+      cliIdentity: () => {
+        throw new Error('stat failed');
+      },
+      log: createLogger(new LogSink({ dir: d2 }), 'hooks'),
+      manager: { apply: () => {}, setNativeSessionId: () => {} },
+    });
+    running.push(throwing);
+    await throwing.start();
+    expect(keysOf(throwing, 'early')).not.toContain('Interrupt');
+    const garbled = await start(d2, pending().ask, 'any|1|1');
+    expect(keysOf(garbled, 'early')).not.toContain('Interrupt');
   });
 });
 

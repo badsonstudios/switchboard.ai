@@ -986,9 +986,16 @@ name, then the keys below.
 
   A turn that simply finished shows nothing new. "Stopped by you" works with
   every version of Claude Code; the other two need Claude Code 2.1.335 or later
-  (older versions never say who stopped a turn, so nothing is shown). The line
-  is not kept when the app restarts. The card's status goes back to normal as
-  soon as the session starts its next turn.
+  (older versions never say who stopped a turn, so nothing is shown). A
+  session you start in the first moment after switchboard opens gets them
+  too, as long as Claude Code has not been updated since the last time
+  switchboard ran. The line is not kept when the app restarts. The card's
+  status goes back to normal as soon as the session starts its next turn.
+
+  If Claude Code or another session stops a turn and a message you had queued
+  runs and finishes in an instant (a quick local command, say), the stop may
+  show no line at all. That is on purpose: the alternative was putting
+  "Stopped by" on the quick turn, which was not stopped.
 - **When Claude Code reopened a conversation without its earlier messages, the
   conversation says so.** Sometimes Claude Code cannot load the start of a
   conversation it is picking back up, for example when part of its saved file
@@ -1535,6 +1542,12 @@ limit, the label stays and the hover says so; it picks up again by itself.
   only when fast mode is really serving the session. If your Claude Code
   settings turn fast mode on but Claude Code cannot use it in this session, no
   label shows, because nothing is being drawn faster.
+- **In practice you will rarely see it today.** Claude Code treats the
+  sessions switchboard runs like a program using it, not like its own
+  terminal, and for those it reports fast mode as not available unless the
+  program asks for it. switchboard does not ask (it would draw from your
+  usage credits), so in an ordinary switchboard session Claude Code 2.1.352
+  reports fast mode as off, and the label stays hidden.
 - **A change mid-session shows when the reply ends.** Claude Code reports
   fast mode at the end of every reply, so after you turn it on or off the
   label follows at the end of the next reply.

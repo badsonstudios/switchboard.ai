@@ -15,10 +15,23 @@ export const CONTROL_CHAR = new RegExp(
   `[${String.fromCharCode(0)}-${String.fromCharCode(31)}${String.fromCharCode(127)}]`
 );
 
-/** cmd.exe's metacharacters (`win-cmd.ts` `escapeForCmd`), refused everywhere.
- *  Parentheses too, in a command: `cmd /c` drops the quotes round a path
- *  that holds one (`C:/Program Files (x86)/…`) and the launch breaks. */
+/** cmd.exe's metacharacters (`win-cmd.ts` `escapeForCmd`), refused everywhere
+ *  in a typed ARGUMENT. `execSpec` delivers all but `"` as text since issue
+ *  1984; the rest stay refused as a second layer (a decision, not a limit). */
 export const CMD_META = /[()%!^"<>&|]/;
 
 /** The same set, as the sentence the manual and the refusals print. */
 export const CMD_META_LIST = '( ) % ! ^ " < > & |';
+
+/**
+ * A PROGRAM PATH this app cannot launch: one with a `"` or a control
+ * character, the two things `execSpec` refuses in a `.cmd` path (and Windows
+ * forbids in a file name). Nothing else (issue 2033). The command token on
+ * `execSpec`'s line caret-escapes every other cmd.exe character, measured over
+ * 13 awkward folder names in issue 1301 (`(x86)`, `100% sure`, `amp & co`,
+ * `bang!dir` among them); the old rule against `( ) % ! ^ < > & |` in a path
+ * worked around libuv's line, which split `C:\Program Files (x86)\…`.
+ */
+export function unlaunchablePath(p: string): boolean {
+  return CONTROL_CHAR.test(p) || p.includes('"');
+}

@@ -60,6 +60,19 @@ describe('streamStatusEvent — which messages mean anything (P2-E18-05)', () =>
     });
   });
 
+  // Issue 1962: the turn-end's `failed` flag reaches the manager, which tells
+  // a late `Interrupt` hook from this turn's own by it. The frame is the one a
+  // live 2.1.352 Stop ended with (spike/findings/1706-interrupt-hook.md).
+  it('an interrupted turn ends FAILED, and only a failed end says so', () => {
+    expect(statusOf({ type: 'result', subtype: 'error_during_execution', is_error: true })).toEqual({
+      kind: 'stream',
+      signal: 'turn-end',
+      label: 'result:error_during_execution',
+      failed: true,
+    });
+    expect(statusOf({ type: 'result', subtype: 'success', is_error: false })).not.toHaveProperty('failed');
+  });
+
   it('a can_use_tool control request is a held permission', () => {
     expect(
       statusOf({ type: 'control_request', request: { subtype: 'can_use_tool' } })

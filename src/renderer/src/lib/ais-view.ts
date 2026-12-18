@@ -127,9 +127,10 @@ export function catalogRows(
 }
 
 /**
- * The Arguments box, as a list. Split on whitespace: an argument may not hold
- * a space anyway (main refuses it — the `cmd /c` quote-stripping case), so
- * "put each part in its own argument" is exactly what a space does here.
+ * The Arguments box, as a list. Split on whitespace: the box has no quoting,
+ * so a space always starts the next argument. (Main has accepted an argument
+ * with a space since issue 2033, when its old `cmd /c` reason went; a saved
+ * entry may hold one, but this box cannot type one.)
  */
 export function splitArgs(text: string): string[] {
   return text

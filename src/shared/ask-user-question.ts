@@ -42,6 +42,15 @@ export const ASK_USER_QUESTION_TOOL = 'AskUserQuestion';
 export interface AskOption {
   label: string;
   description?: string;
+  /**
+   * What the option stands for, for the user to read BEFORE choosing (#1986):
+   * a draft, a plan, a code snippet, an ASCII mockup. The CLI's tool prompt
+   * says it "is rendered as markdown in a monospace box", and the CLI offers
+   * the field to the model only when the host opted in with
+   * `CLAUDE_CODE_QUESTION_PREVIEW_FORMAT=markdown` (see `providers/claude.ts`).
+   * Display only: nothing about the answer changes because of it.
+   */
+  preview?: string;
 }
 
 /** One question in the call. A call may carry several. */
@@ -120,6 +129,13 @@ export function parseAskUserQuestion(input: unknown): AskQuestion[] | null {
       options.push({
         label: orec.label,
         description: typeof orec.description === 'string' ? orec.description : undefined,
+        // Fail-open (#1986): a preview that is not a string, or holds nothing
+        // but whitespace, is dropped, and the option is still answerable. The
+        // VS Code extension reads the field by the same rule. Kept only when
+        // present, so a call without previews parses exactly as it did.
+        ...(typeof orec.preview === 'string' && orec.preview.trim() !== ''
+          ? { preview: orec.preview }
+          : {}),
       });
     }
     // No options = nothing to click. "Other" alone would technically be

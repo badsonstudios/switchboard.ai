@@ -114,9 +114,10 @@ Client Protocol.
    Switchboard.
 2. **Command**: the program to run. Use the program's name if it is on your
    PATH, or its full path (for example `C:\Tools\agent\agent.exe`). A relative
-   path is not accepted.
-3. **Arguments** (optional): separate them with spaces. A single argument
-   cannot contain a space.
+   path is not accepted. A folder with spaces or brackets in its name, such as
+   `C:\Program Files (x86)\Agent\agent.exe`, is fine.
+3. **Arguments** (optional): separate them with spaces. Every space starts a
+   new argument, so an argument typed here cannot contain one.
 4. Press **Test**. Switchboard starts the program once, checks that it
    answers, and then stops it. When it works, you see the AI's name, its
    version and the protocol version. When it does not, you see why.
@@ -128,10 +129,10 @@ The AI you added appears under **Found on this computer**, with an **added by
 you** tag. You can make it the default and start sessions on it straight away.
 Its row has a **Remove** button, which asks you to confirm first.
 
-Some characters are refused in the command and the arguments:
-`( ) % ! ^ " < > & |`. Windows can treat them specially when it starts a
-program, so Switchboard keeps them out. Test tells you when one of them is in
-the way.
+Some characters are refused in the arguments: `( ) % ! ^ " < > & |`. Windows
+can treat them specially when it starts a program, so Switchboard keeps them
+out. The command may contain any of them except `"`. Test tells you when one
+of them is in the way.
 
 **What Test does not tell you:** Test does not open a conversation with the
 AI, so it cannot list the AI's models.
