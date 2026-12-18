@@ -622,14 +622,64 @@ export function rollupLead(r: WaitRollup): RollupPart | 'working' | undefined {
  * than read off a screen.
  */
 export function rollupParts(r: WaitRollup): Array<{ key: string; count?: number }> {
-  const parts = ROLLUP_ORDER.filter((w) => r[w] > 0).map((w) => ({
-    key: `rail.rollup.${w}`,
-    count: r[w],
-  }));
-  if (parts.length > 0) return parts;
-  if (r.working > 0) return [{ key: 'rail.workingSummary', count: r.working }];
+  const waiting = rollupWaitingParts(r);
+  return (waiting.length > 0 ? waiting : rollupQuietParts(r)).map(({ key, count }) =>
+    count === undefined ? { key } : { key, count }
+  );
+}
+
+/** One part of a roll-up's words: its i18n key, its count, and the state it is painted in. */
+export interface RollupWordPart {
+  key: string;
+  count?: number;
+  /** what the part is about: a waiting state or `working`; absent for the quiet words */
+  state?: RollupPart | 'working';
+}
+
+/**
+ * The LOUD half of a roll-up: one part per waiting state that is not zero,
+ * most urgent first ("1 approval · 2 waiting"). Shared by `rollupParts` and
+ * `foldedRollupParts`, so a group and a project word the same states alike
+ * (issue 1982).
+ */
+export function rollupWaitingParts(r: WaitRollup): RollupWordPart[] {
+  return ROLLUP_ORDER.filter((w) => r[w] > 0).map((w) => ({ key: `rail.rollup.${w}`, count: r[w], state: w }));
+}
+
+/**
+ * The QUIET half of a roll-up, said when nothing waits: "N working", else "N
+ * in the background" (#1752), else "calm".
+ */
+export function rollupQuietParts(r: WaitRollup): RollupWordPart[] {
+  if (r.working > 0) return [{ key: 'rail.workingSummary', count: r.working, state: 'working' }];
   if (r.background > 0) return [{ key: 'rail.backgroundSummary', count: r.background }];
   return [{ key: 'rail.calm' }];
+}
+
+/**
+ * What a FOLDED project card's header (and a folded worktree box of several
+ * sessions) says about the sessions it hides (issue 1982), after its own "N
+ * need you", which stays first and loudest and is not part of this.
+ *
+ * The group header's words, from the group header's two halves, with one
+ * difference that is the point of the issue: "N working" is said ALONGSIDE
+ * anything waiting, not only when nothing is. A folded project is the only
+ * thing on screen for a dozen sessions, and "1 needs you" over three running
+ * ones hid that they were running.
+ *
+ * `r`'s WAITING counts must be rolled up over the sessions NOT already in the
+ * "N need you" count (`needYou`), so no wait is said twice: what is left to
+ * wait is a finished turn nobody has dismissed, or a crash with no event. Its
+ * `working` may count every running session, one that needs you as well
+ * (`FoldedRollup` does): running is not a wait, and a loop warning on a
+ * running session must not make it vanish from "N working". "calm" and "N in
+ * the background" are said only when nothing else is, as on a group, and
+ * never beside a need ("1 needs you · calm" says two things).
+ */
+export function foldedRollupParts(r: WaitRollup, needYou: number): RollupWordPart[] {
+  const waiting = rollupWaitingParts(r);
+  if (waiting.length === 0 && needYou === 0) return rollupQuietParts(r);
+  return r.working > 0 ? [...waiting, { key: 'rail.workingSummary', count: r.working, state: 'working' }] : waiting;
 }
 
 /**

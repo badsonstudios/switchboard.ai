@@ -70,7 +70,8 @@ under the project in the list; they keep running.
 You can fold things away at three levels:
 
 - **A whole project:** click the **▼** at the start of the card's header (or
-  anywhere on the header). Only the header is left, with its counts.
+  anywhere on the header). Only the header is left, with its counts and what
+  the sessions inside are doing (see below).
 - **One worktree:** click the **▼** at the start of the worktree's box (or
   anywhere on the box's top strip). That worktree's sessions are hidden; the
   other worktrees stay as they are.
@@ -79,13 +80,34 @@ You can fold things away at three levels:
   **Expand all worktrees** opens them again. Each is dimmed when there is
   nothing for it to do.
 
+**A folded project still says what its sessions are doing.** After *12
+worktrees · 11 sessions* its header says, in this order:
+
+- **"1 needs you"** in yellow, when something inside is waiting on you. This
+  always comes first.
+- **"3 working"**, with the working mark a working session has, when sessions
+  inside are busy. You see it next to "needs you", so a project with one
+  question and three running sessions tells you both.
+- **"1 waiting"** for a session that finished its turn and is waiting for
+  your next prompt. It stays until you give it one, or until you
+  [dismiss its "waiting"](02-sessions.md#dismissing-waiting).
+- **"calm"** when nothing inside needs you, waits or works, or **"2 in the
+  background"** when all that is left is work a session started in the
+  background.
+
+These are the same words a folded session group uses (see
+[Groups](02-sessions.md)), and the header changes as sessions start and finish,
+without opening the card. An open project card leaves this to its sessions'
+rows, which are on screen.
+
 A folded worktree still tells you what it is hiding, on two lines:
 
 - **The first line says whose it is.** With one session in it, that is the
   session's full name, with its state at the right in the state's colour
   (*working*, *question*, *waiting for you* and so on, the same word its row
-  uses). With several, it says how many (*2 sessions*) and how many need you;
-  hover the box to see their names.
+  uses). With several, it says how many (*2 sessions*), how many need you, and
+  what the rest are doing, in the same words as a folded project (*1 working*,
+  *calm*); hover the box to see their names.
 - **The second line is the rest, quieter:** the branch name, its ↑ahead
   ↓behind and +added −removed numbers, the **PRIMARY** or **FOUND** tag, and
   the box's **⊕** and **⋯** buttons. A long branch name is shortened here;

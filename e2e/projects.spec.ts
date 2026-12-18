@@ -807,8 +807,16 @@ test.describe('projects (#1637)', () => {
     await expect(w.locator('[data-projects-heading]')).toHaveAttribute('data-projects-heading', 'folded');
     await expect(card(w).locator('[data-project-worktree]').first()).toBeHidden();
     await expect(groupBody(w)).toBeHidden();
+    // issue 1982: folded, the header says what its session is doing, in the
+    // folded group header's words (which state depends on where the fixture's
+    // session is, so the word is read, not assumed)
+    const rollup = card(w).locator('[data-project-header] [data-folded-rollup="project"]');
+    await expect(rollup).toBeVisible();
+    await expect(rollup).toHaveText(/^(1 working|1 waiting|calm)$/);
     // opened by hand, the card shows its sections still folded
     await card(w).locator('[data-project-toggle]').click();
+    // ...and leaves what its sessions are doing to the rows (issue 1982)
+    await expect(rollup).toHaveCount(0);
     await expect(card(w).locator('[data-worktree-head]')).toHaveCount(3);
     await expect(row(w, 'fold-repo')).toBeHidden();
     await w.locator('[data-rail-list-menu]').click();

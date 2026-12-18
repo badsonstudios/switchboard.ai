@@ -88,6 +88,7 @@ import {
   type EmptyWorktreeLine,
 } from '../../../shared/worktree-maker';
 import { useWorkerClock, WorkerCountsLine, WorkerRow } from './WorkerRow';
+import { FoldedRollup } from './FoldedRollup';
 import { attentionPaint, presentStatus } from '../lib/rail-view';
 import { useShownStatus } from '../lib/use-shown-status';
 import {
@@ -710,7 +711,12 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             fontSize: 10.5,
             color: 'var(--muted)',
             display: 'flex',
-            gap: 8,
+            // a folded card's summary (issue 1982) goes onto a line of its own
+            // on a narrow list rather than running out of the card. Folded
+            // only: an open card's line is what it always was
+            flexWrap: props.collapsed ? 'wrap' : undefined,
+            columnGap: 8,
+            rowGap: 2,
             minWidth: 0,
           }}
         >
@@ -719,6 +725,13 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             <span data-project-need style={{ color: 'var(--status-needs-input-ink)' }}>
               {t('urgency.needYou', { n: needHere })}
             </span>
+          )}
+          {/* what the sessions it hides are doing (issue 1982): "3 working",
+              else "calm", in the folded group header's words. Folded only:
+              open, the rows are on screen and say it themselves, as an open
+              group leaves it to its rows. */}
+          {props.collapsed && (
+            <FoldedRollup of="project" members={members} needing={props.needing} finished={props.finished} />
           )}
           {/* the run in one line, for a card that is folded up (#1776) */}
           {workers.rows.length > 0 && (
@@ -1137,7 +1150,9 @@ function EmptyLine(props: {
  * and the word in its ink, so a folded worker that needs you still shows it.
  *
  * Several: "2 sessions" in place of a name (the names are in the box's
- * tooltip), and how many need you, lit by the first of them that is.
+ * tooltip), and how many need you, lit by the first of them that is; then
+ * what the others are doing ("1 working", "calm"), as a folded project card
+ * says it (issue 1982, `FoldedRollup`).
  *
  * Issue 1898's "run by an orchestrator" mark, when it comes, goes before the
  * name.
@@ -1233,6 +1248,16 @@ function FoldedTitle(props: {
               {t('urgency.needYou', { n: needs })}
             </span>
           )}
+          {/* ...and what the rest are doing, as a folded project says it
+              (issue 1982). One session's box needs none: its state word is
+              already at the right. */}
+          <FoldedRollup
+            of="worktree"
+            members={members}
+            needing={needing}
+            finished={finished}
+            style={{ flexShrink: 1, fontSize: 9 }}
+          />
         </>
       )}
     </span>
