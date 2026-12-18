@@ -487,17 +487,20 @@ function userIntents(
   // for the attachments themselves, so it carries no text and no `index` —
   // there is no single content item it sits at.
   //
-  // THE ONE ASSUMPTION, stated rather than hidden: that the CLI writes such a
-  // turn to the JSONL as an ordinary `user` line, the way it writes every other
-  // one. If it instead marked it `isMeta` / `isVisibleInTranscriptOnly` (which
-  // `deriveIntents` drops, the second since #1026), the
-  // transcript would derive one block fewer than the stream and session find's
-  // file ordinals would run one behind the Feed's `seq` for the rest of that
-  // session. UNMEASURED — the repo's real fixture happens to contain only the
-  // image+text shape — and deliberately not guessed at either way. It fails
-  // SAFE if the assumption is wrong: `search.ts` refuses an anchor whose shape
-  // disagrees rather than resolving it, so hits stay snippet-only instead of
-  // jumping somewhere wrong (`search.test.ts` pins the in-step case).
+  // MEASURED, issue 693 (`spike/findings/693-an-attachment-only-turn-in-the-transcript.md`):
+  // the CLI writes such a turn to the JSONL as an ORDINARY `user` line, `isMeta`
+  // absent, the same as every other prompt. Seen on 2.1.352 (an image-only send
+  // over stream-json, `spike/probes/2027/`) and on two real Direct-session
+  // turns of 2.1.337 in Dan's own transcripts. So the file derives this block
+  // where the stream does and find's ordinals stay in step with the Feed.
+  //
+  // The CLI then writes an `isMeta: true` text line of its own straight after
+  // it. `deriveIntents` drops that one, and it never reaches the stream (the
+  // only `user` frame of that turn was the echo), so both sides skip it alike.
+  //
+  // Had it been `isMeta`, the file would have derived one block fewer than the
+  // stream; that still fails SAFE (`search.ts` refuses an anchor whose shape
+  // disagrees), and `search.test.ts` pins the measured shape.
   if (attachments !== undefined && !marked) {
     out.push({ t: 'block', block: { kind: 'user', ts, attachments }, ...shown });
   }

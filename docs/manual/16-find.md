@@ -205,7 +205,9 @@ tab, press `Ctrl+F`, and the bar opens over that session in its own window.
   step past it to the next one. It's about the single match you're on, not
   about the session: the matches either side of it usually jump perfectly well.
   A resumed session is the common cause, because the conversation replayed into
-  the view is older than the transcript being written now.
+  the view is older than the transcript being written now. A match in a prompt
+  you sent is not one of these: since 0.8.161 it jumps to your message like any
+  other match, resumed session or not.
 - **"These matches can be read here, but this session can't be scrolled to
   them"** — the same thing about the session as a whole, which is now rare: it
   takes a session where switchboard can't identify a single match. Clearing a

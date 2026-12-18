@@ -182,6 +182,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   start a session. Both now work; only a `"` is still refused in the command.
   The refused characters in the arguments are unchanged. (issue 2033)
 
+- **Ctrl+F can jump to a match in a message you sent.** A match inside your
+  own prompt used to sit in the results list as "can't be scrolled to", in
+  almost every session, while matches in Claude's replies jumped fine. It now
+  jumps to your message and highlights the word, like any other match,
+  including in a resumed session. (issue 2027)
+
 ### Internal
 
 - **Who-stopped-the-turn and fast mode checked against a real Claude Code
@@ -211,6 +217,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   the Changes tab's read of a submodule that is not checked out reported that
   as the pointer. Nothing on screen changes: a conflicted submodule row
   already drew no pointer line. (issue 2035)
+
+- **Measured: a picture sent with no text is an ordinary prompt line in the
+  transcript.** Claude Code 2.1.352 writes it like any other prompt (not as a
+  hidden line), so find's count of blocks stays in step with the session
+  view. The code's stated assumption is now a recorded measurement, and a test
+  pins the measured shape. (issue 693)
 
 ## 0.8.160 — 2026-12-18
 

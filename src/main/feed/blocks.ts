@@ -358,10 +358,11 @@ export interface FeedBlock {
    * object (verified against the Claude Code VS Code extension, whose own
    * transcript→stream converter passes `message` through verbatim).
    *
-   * OPTIONAL ON PURPOSE, and safe when absent. A user prompt carries no id, and
-   * a source that stopped sending one would take jumping back to where it was
-   * rather than send a hit anywhere wrong — `search.ts` refuses an ambiguous or
-   * disagreeing id rather than resolving it.
+   * OPTIONAL ON PURPOSE, and safe when absent. A user prompt carries no id
+   * here; find joins a prompt on its `turnId` instead (`search.ts` →
+   * `blockIdentity`, issue 2027). A source that stopped sending one would take
+   * jumping back to where it was rather than send a hit anywhere wrong —
+   * `search.ts` refuses an ambiguous or disagreeing id rather than resolving it.
    */
   srcId?: string;
   /**

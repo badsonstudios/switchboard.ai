@@ -106,7 +106,17 @@ test.describe('Ctrl+F is the bar (#557), and it survives a resume (#495/#496)', 
     await expect(bar(w)).toHaveCount(0);
   });
 
-  test('a resumed session with a new turn on top still jumps to what it can', async () => {
+  // ISSUE 2027 CHANGED WHAT THIS EXPECTS, and why is worth keeping. This test
+  // used to assert that the REPLAYED hit was unreachable ("find-stuck") and only
+  // the post-resume one jumped. The fake resumes into the SAME transcript, so
+  // both turns are in the file; what made the offset fail was one block the
+  // Feed held and the file never derives: the empty thinking block the stream
+  // opens (here on the `RESUMED-FROM` reply; measured on the real CLI too,
+  // `spike/findings/2027-a-sent-prompt-in-session-find.md`). Counting the view
+  // the way the file counts lines the two up, so BOTH hits now jump, each to
+  // its own block. The quiet "can't be scrolled to" note keeps its coverage in
+  // `FindBar.test.tsx`; the list rule (#557) is still asserted here.
+  test('a resumed session with a new turn on top jumps to both hits (issue 2027)', async () => {
     test.setTimeout(240_000);
     const folder = tempProjectFolder();
     const first = await launchApp({ seedFolder: folder, env: DIRECT });
@@ -139,20 +149,26 @@ test.describe('Ctrl+F is the bar (#557), and it survives a resume (#495/#496)', 
     await w.locator('[data-testid="find-input"]').fill('STREAM_PROSE');
     await expect(count(w)).toHaveText('1 of 2', { timeout: 20_000 });
 
-    // Unasked, the list stays shut even though one of the two cannot be
-    // reached — that is #557 holding in the exact case that used to break it.
+    // Unasked, the list stays shut: #557 holding in the case that used to break it.
     await expect(results(w)).toHaveCount(0);
 
-    // The hydrated hit is honestly unreachable and the bar says so quietly...
-    await expect(stuck(w)).toHaveCount(1);
-    // ...and the post-resume one IS reachable, by its own block id (#496).
-    // Before this, both were read-only and the session carried a notice saying
-    // it could not be scrolled to at all.
+    // Which of the feed's marks is the current one: 0 is the replayed turn's
+    // answer, 1 the new turn's. The order is the proof each step landed on its
+    // OWN block, not merely somewhere.
+    const currentAt = (): Promise<number> =>
+      w.evaluate(() =>
+        [...document.querySelectorAll('mark[data-feed-match]')].findIndex((m) =>
+          m.hasAttribute('data-feed-match-current')
+        )
+      );
+    // The REPLAYED hit jumps: no note, and the current mark is the first one.
+    await expect(stuck(w)).toHaveCount(0);
+    await expect.poll(currentAt, { timeout: 15_000 }).toBe(0);
+    // ...and the post-resume one too, by its own block id (#496).
     await w.keyboard.press('Enter');
-    // The step LANDED: the note is gone, which only happens when the surface
-    // reported that it really moved to the hit.
     await expect(count(w)).toHaveText('2 of 2');
     await expect(stuck(w)).toHaveCount(0);
+    await expect.poll(currentAt, { timeout: 15_000 }).toBe(1);
 
     await w.keyboard.press('Escape');
     await expect(bar(w)).toHaveCount(0);
