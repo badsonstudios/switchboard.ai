@@ -115,8 +115,23 @@
 // question panel costs nothing to show, and automatic activation means an
 // arrow key cannot leave a user looking at a tab they have not selected —
 // which is the off-screen hazard sneaking back in through the keyboard.
+//
+// THE OPTION'S PREVIEW (#1986)
+// ----------------------------
+// An option may carry a `preview`: the draft, plan, snippet or mockup it stands
+// for. The CLI's own terminal shows the focused option's preview beside the
+// list, and so does this panel now: beside the options in a wide panel, under
+// them in a narrow or short one (`PREVIEW_BESIDE_MIN_PX`, `TIGHT_PX`). It
+// follows the option you are ON: hovered, or reached with Tab or the arrows.
+// Before you touch anything it shows the checked option, or failing that the
+// first one. It is DISPLAY ONLY (P7): the CLI wrote it, we draw it, and the
+// answer carries exactly what it carried before. A question whose options have
+// no preview draws no pane at all (P3).
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { ContributionBoundary } from '../extensibility/boundary';
+import { Markdown } from '../lib/markdown';
+import { feedLinkDeps, handleMarkdownLinkClick } from '../lib/markdown-links';
 import { tabStripAction } from '../lib/tabstrip-keys';
 import {
   allAnswered,
@@ -244,6 +259,66 @@ export const TIGHT_PX = 180;
 const PANEL_FLOOR_PX = 84;
 
 /**
+ * The panel's height cap in a tall pane, and the larger one it gets when the
+ * question in front of you carries previews (#1986). A preview is something
+ * to READ (a plan, a draft), and 320 less the heading and the button row
+ * leaves it a strip. Still a cap and not a demand: the panel is `flex: 0 1
+ * auto`, so a short pane squeezes it exactly as before, and a question without
+ * previews keeps 320 to the pixel.
+ */
+const PANEL_MAX_PX = 320;
+const PANEL_MAX_WITH_PREVIEW_PX = 460;
+
+/**
+ * Below this panel width the preview goes UNDER the option list instead of
+ * beside it (#1986). Two columns under it leave each about 240px, which wraps
+ * an option's description every few words and cuts an ASCII mockup at the
+ * width of a phone. Read off the panel's own box, so a popped-out card and a
+ * split pane each decide for themselves.
+ */
+export const PREVIEW_BESIDE_MIN_PX = 520;
+
+/**
+ * A preview with a fenced code line is Markdown with code in it, and is drawn
+ * as Markdown. Anything else is drawn VERBATIM in monospace, which is what an
+ * ASCII mockup or a bare snippet needs. That is the VS Code extension's own
+ * rule: it wraps an unfenced preview in a `text` fence. The CLI's tool prompt
+ * calls the box "markdown in a monospace box". Exported for the unit test.
+ */
+export const PREVIEW_FENCE = /^ {0,3}`{3,}[^`]*$/m;
+
+/** The Other row's key, as its `data-question-option` already spells it. */
+const OTHER_KEY = '__other__';
+
+/** One preview, drawn by the rule above. */
+function PreviewBody({ text }: { text: string }): React.JSX.Element {
+  const verbatim = (
+    <pre
+      data-question-preview-verbatim=""
+      style={{
+        margin: 0,
+        fontFamily: 'var(--font-mono)',
+        fontSize: 11,
+        lineHeight: 1.4,
+        color: 'var(--text)',
+        // ASCII mockups are drawn in columns; wrapping them breaks the drawing,
+        // so a wide one scrolls sideways inside the box instead
+        whiteSpace: 'pre',
+      }}
+    >
+      {text}
+    </pre>
+  );
+  if (!PREVIEW_FENCE.test(text)) return verbatim;
+  // Fail-open: if the Markdown pipeline throws, the text is still there.
+  return (
+    <ContributionBoundary id="question-preview" fallback={verbatim}>
+      <Markdown text={text} />
+    </ContributionBoundary>
+  );
+}
+
+/**
  * Scroll the panel so a focused control is not hidden behind the pinned tab
  * strip or the pinned button row (#1751).
  *
@@ -356,11 +431,17 @@ export function QuestionPanel({
   // OWN window's ResizeObserver, so a popped-out card measures in its window;
   // none at all (jsdom) leaves it false, which is the tall-pane layout.
   const [tight, setTight] = React.useState(false);
+  // Too narrow for a preview BESIDE the options (#1986), from the same
+  // observer and with the same "none at all is the roomy layout" default.
+  const [narrow, setNarrow] = React.useState(false);
   React.useLayoutEffect(() => {
     const el = panelRef.current;
     const RO = el?.ownerDocument.defaultView?.ResizeObserver;
     if (!el || !RO) return;
-    const check = (): void => setTight(el.clientHeight > 0 && el.clientHeight < TIGHT_PX);
+    const check = (): void => {
+      setTight(el.clientHeight > 0 && el.clientHeight < TIGHT_PX);
+      setNarrow(el.clientWidth > 0 && el.clientWidth < PREVIEW_BESIDE_MIN_PX);
+    };
     check();
     const ro = new RO(check);
     ro.observe(el);
@@ -372,6 +453,11 @@ export function QuestionPanel({
   // nothing to catch it. Clamping costs a line and removes the whole class.
   const activeIndex = Math.min(Math.max(active, 0), questions.length - 1);
   const tabbed = questions.length > 1;
+  // A question on screen has a preview to show (#1986): only then does the
+  // panel take the taller cap. Tabbed, only the open question is on screen.
+  const previewsOnScreen = questions.some(
+    (q, i) => (!tabbed || i === activeIndex) && q.options.some((o) => o.preview !== undefined)
+  );
   const tabsId = React.useId();
 
   const complete = allAnswered(selections);
@@ -538,7 +624,7 @@ export function QuestionPanel({
         // tab strip stops pinning: see `TIGHT_PX`.
         flex: '0 1 auto',
         minBlockSize: PANEL_FLOOR_PX,
-        maxBlockSize: 320,
+        maxBlockSize: previewsOnScreen ? PANEL_MAX_WITH_PREVIEW_PX : PANEL_MAX_PX,
         overflowY: 'auto',
         borderBlockStart: '2px solid var(--status-needs-input)',
         background: PANEL_TINT,
@@ -599,6 +685,8 @@ export function QuestionPanel({
             // the tab already carries the header, in bigger letters and with
             // the answered state on it — the chip would just say it twice
             showHeader={!tabbed}
+            // under the list in a narrow pane or a short one (#1986)
+            previewBelow={narrow || tight}
             skipping={skipping}
             selection={selections[i] ?? { labels: [], other: false, otherText: '' }}
             onPick={pick}
@@ -1019,6 +1107,7 @@ function QuestionBlock({
   index,
   question,
   showHeader,
+  previewBelow,
   skipping,
   selection,
   onPick,
@@ -1031,6 +1120,8 @@ function QuestionBlock({
   question: AskQuestion;
   /** false when a tab already carries the header (#566) — it would say it twice */
   showHeader: boolean;
+  /** the preview goes under the options, not beside them (#1986): narrow or short */
+  previewBelow: boolean;
   /**
    * Send answer is live and something in this call is unanswered (#567). If
    * THIS question is the unanswered one, its own dot stops being a dot and
@@ -1047,6 +1138,20 @@ function QuestionBlock({
   const { t } = useTranslation();
   const optionsRef = React.useRef<HTMLDivElement | null>(null);
   const answered = questionAnswered(selection);
+  // ── THE PREVIEW (#1986) ──
+  // Only when one of THIS question's options carries one; otherwise none of
+  // the below draws anything and the block is the block it was.
+  const hasPreview = question.options.some((o) => o.preview !== undefined);
+  // The option you are ON: the last one hovered or focused. A label, or
+  // OTHER_KEY for the Other row. It is not cleared when the pointer leaves:
+  // moving from the list to the preview to read it must not blank it.
+  const [pointed, setPointed] = React.useState<string | null>(null);
+  const shownKey =
+    pointed ?? selection.labels[0] ?? (selection.other ? OTHER_KEY : question.options[0]?.label ?? null);
+  const shownOption = question.options.find((o) => o.label === shownKey);
+  const shownLabel = shownKey === OTHER_KEY ? t('question.other') : (shownOption?.label ?? '');
+  const point = (key: string): (() => void) | undefined =>
+    hasPreview ? () => setPointed(key) : undefined;
 
   // Up/Down inside one question's option list, wrapping at both ends. Read off
   // the live DOM rather than from an index in state: the Other row is a real
@@ -1157,11 +1262,28 @@ function QuestionBlock({
           </span>
         )}
       </div>
+      {/* With a preview, the list and the pane share a row (wide) or stack
+          (narrow or short). Without one this wrapper is a plain block and the
+          list is laid out exactly as it was. */}
+      <div
+        data-question-preview-layout={hasPreview ? (previewBelow ? 'below' : 'beside') : undefined}
+        style={
+          hasPreview
+            ? {
+                display: 'flex',
+                flexDirection: previewBelow ? 'column' : 'row',
+                alignItems: previewBelow ? 'stretch' : 'flex-start',
+                gap: 8,
+              }
+            : undefined
+        }
+      >
       <div
         ref={optionsRef}
         role={question.multiSelect ? 'group' : 'radiogroup'}
         aria-label={question.header ?? question.question}
         onKeyDown={onKeyDown}
+        style={hasPreview && !previewBelow ? { flex: '1 1 0', minInlineSize: 0 } : undefined}
       >
         {question.options.map((o) => {
           const checked = selection.labels.includes(o.label);
@@ -1172,6 +1294,8 @@ function QuestionBlock({
               tabIndex={0}
               aria-checked={checked}
               data-question-option={o.label}
+              onMouseEnter={point(o.label)}
+              onFocus={point(o.label)}
               onClick={() => onPick(index, o.label)}
               onKeyDown={(e) => {
                 if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -1200,7 +1324,9 @@ function QuestionBlock({
           role={role}
           tabIndex={0}
           aria-checked={selection.other}
-          data-question-option="__other__"
+          data-question-option={OTHER_KEY}
+          onMouseEnter={point(OTHER_KEY)}
+          onFocus={point(OTHER_KEY)}
           onClick={() => onPickOther(index)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -1248,9 +1374,76 @@ function QuestionBlock({
           </span>
         </div>
       </div>
+      {hasPreview && (
+        <div
+          data-testid="question-preview"
+          data-question-preview-for={shownKey ?? ''}
+          // A labelled region that takes focus: it scrolls, and a scroller the
+          // keyboard cannot reach is one a keyboard user cannot read. It is
+          // not a live region. Re-reading a whole draft every time the arrow
+          // moves would talk over the option the user just reached.
+          role="region"
+          aria-label={t('question.previewLabel', { label: shownLabel })}
+          tabIndex={0}
+          // Scrolling keys stay with the box. The feed and the card own some of
+          // them further up, and taking them there would scroll the wrong thing.
+          // Not preventDefault: the browser's own scroll IS what should happen.
+          onKeyDown={(e) => {
+            if (SCROLL_KEYS.has(e.key)) e.stopPropagation();
+          }}
+          // A link in a preview is the AI's text, like a link in a reply, and
+          // gets the reply's handler (the plan approval's rule, #1658).
+          onClick={(e) => void handleMarkdownLinkClick(e, feedLinkDeps())}
+          onAuxClick={(e) => void handleMarkdownLinkClick(e, feedLinkDeps())}
+          style={{
+            flex: previewBelow ? '0 0 auto' : '1.3 1 0',
+            minInlineSize: 0,
+            // its own scroller, so a long draft never pushes the buttons off:
+            // the box gives up room, they do not
+            maxBlockSize: previewBelow ? 180 : 300,
+            minBlockSize: previewBelow ? 0 : 60,
+            overflow: 'auto',
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 4,
+            padding: '4px 8px 6px',
+            color: 'var(--text)',
+            marginBlockEnd: 3,
+          }}
+        >
+          {/* Which option this is the preview OF, for the eye. The region's
+              accessible name already says it. */}
+          <div
+            aria-hidden
+            style={{
+              fontSize: 9.5,
+              textTransform: 'uppercase',
+              letterSpacing: 0.4,
+              color: 'var(--muted)',
+              marginBlockEnd: 3,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {shownLabel}
+          </div>
+          {shownOption?.preview !== undefined ? (
+            <PreviewBody text={shownOption.preview} />
+          ) : (
+            <span data-question-preview-none="" style={{ color: 'var(--muted)', fontSize: 10.5 }}>
+              {t('question.previewNone')}
+            </span>
+          )}
+        </div>
+      )}
+      </div>
     </div>
   );
 }
+
+/** Keys that scroll a focused box. Kept inside the preview (#1986). */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 /** The tick or the dot. Presentation only — `aria-checked` on the row is what
  *  actually carries the state. */
