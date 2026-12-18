@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   attentionPaint,
+  foldedRollupParts,
   rollupLead,
   rollupParts,
   shownStatus,
@@ -670,6 +671,54 @@ describe('eventKindKey', () => {
       'waiting for you',
       'calm',
       'crashed',
+    ]);
+  });
+});
+
+describe("a folded project's roll-up (issue 1982)", () => {
+  const of = (...statuses: string[]): Array<{ status: string }> => statuses.map((status) => ({ status }));
+  const words = (parts: ReturnType<typeof foldedRollupParts>) => parts.map((p) => [p.key, p.count, p.state]);
+
+  it('says working ALONGSIDE a need, which the group header does not', () => {
+    // the rest after the two that need you: three running, one idle
+    const r = waitRollup(of('working', 'working', 'starting', 'idle'));
+    expect(words(foldedRollupParts(r, 2))).toEqual([['rail.workingSummary', 3, 'working']]);
+    // the group header, given a wait among them, says the wait only...
+    expect(rollupParts(waitRollup(of('done', 'working')))).toEqual([{ key: 'rail.rollup.waiting', count: 1 }]);
+    // ...the folded project says both, in the same words
+    expect(words(foldedRollupParts(waitRollup(of('done', 'working')), 0))).toEqual([
+      ['rail.rollup.waiting', 1, 'waiting'],
+      ['rail.workingSummary', 1, 'working'],
+    ]);
+  });
+
+  it('words a working-only project exactly as the group header does', () => {
+    const r = waitRollup(of('working', 'idle'));
+    expect(foldedRollupParts(r, 0).map(({ key, count }) => ({ key, count }))).toEqual(rollupParts(r));
+  });
+
+  it('says calm, as a group does, when nothing needs you, waits or works', () => {
+    const r = waitRollup(of('idle', 'suspended', 'not-started'));
+    expect(words(foldedRollupParts(r, 0))).toEqual([['rail.calm', undefined, undefined]]);
+    expect(rollupParts(r)).toEqual([{ key: 'rail.calm' }]);
+  });
+
+  it('never says calm or "in the background" beside a need', () => {
+    expect(foldedRollupParts(waitRollup(of('idle')), 1)).toEqual([]);
+    const bg = waitRollup([{ id: 'b', status: 'done' }], undefined, undefined, undefined, () => true);
+    expect(bg.background).toBe(1);
+    expect(foldedRollupParts(bg, 1)).toEqual([]);
+    // ...but says it, as the group does, when it is all there is
+    expect(words(foldedRollupParts(bg, 0))).toEqual([['rail.backgroundSummary', 1, undefined]]);
+  });
+
+  it('keeps the waiting states in the group order, most urgent first, with working last', () => {
+    const r = waitRollup(of('done', 'crashed', 'working', 'needs-permission'));
+    expect(words(foldedRollupParts(r, 0))).toEqual([
+      ['rail.rollup.approval', 1, 'approval'],
+      ['rail.rollup.crashed', 1, 'crashed'],
+      ['rail.rollup.waiting', 1, 'waiting'],
+      ['rail.workingSummary', 1, 'working'],
     ]);
   });
 });

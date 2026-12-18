@@ -184,6 +184,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   its caller asking to hear which paths were named. Every caller today asks,
   so nothing changed on screen; one that did not would have lost every file
   link silently. (issue 2011)
+- **A folded project card says when its sessions are running.** Folding a
+  project used to leave only "12 worktrees · 11 sessions", even with sessions
+  hard at work inside it. Its header now adds what they are doing, in the same
+  words a folded session group uses: "3 working" with the working ring, "1
+  waiting" for a session that finished its turn, or "calm". "N need you"
+  stays first and yellow. A folded worktree box with several sessions in it
+  says the same after its own counts, and both change as sessions start and
+  finish without unfolding anything.
 
 ## 0.8.159 — 2026-12-16
 
