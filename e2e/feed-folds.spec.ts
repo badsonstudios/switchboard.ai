@@ -13,7 +13,7 @@
 // claim is about the Feed's handling of a run, not about any tool being run.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, pollAsync, tempProjectFolder, onTestDisplay } from './fixtures/app';
+import { clickInFeed, launchApp, LaunchedApp, pollAsync, tempProjectFolder, onTestDisplay } from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 
@@ -127,7 +127,7 @@ test.describe('a burst of looking around folds into one row (#1130)', () => {
     await expect(w.locator('[data-feed-seq="103"]')).toBeInViewport();
 
     // shut it again
-    await fold.locator('button[data-feed-expander]').click();
+    await clickInFeed(fold.locator('button[data-feed-expander]'));
     await expect(w.locator('[data-feed-box="tool"]')).toHaveCount(0);
     await expect(w.getByText('FOUND_IT')).toBeInViewport();
   });
@@ -167,7 +167,7 @@ test.describe('a burst of looking around folds into one row (#1130)', () => {
 
     await fold.locator('button[data-feed-expander]').click();
     await expect(w.locator('[data-feed-box="bash"]')).toHaveCount(12);
-    await fold.locator('button[data-feed-expander]').click();
+    await clickInFeed(fold.locator('button[data-feed-expander]'));
     await expect(w.locator('[data-feed-box="bash"]')).toHaveCount(0);
   });
 
@@ -292,13 +292,13 @@ test.describe('a burst of looking around folds into one row (#1130)', () => {
     const fold = w.locator('[data-feed-fold]');
     const button = fold.locator('button[data-feed-expander]');
 
-    await button.click();
+    await clickInFeed(button);
     await expect(w.locator('[data-feed-box="tool"]')).toHaveCount(12);
     // twelve rows pushed the tail out of the window: not following, and it says so
     await expect(fold).toBeInViewport();
     await expect(jump(w)).toHaveCount(1);
 
-    await button.click();
+    await clickInFeed(button);
     await expect(w.locator('[data-feed-box="tool"]')).toHaveCount(0);
     // back on the newest message: following again, and no offer to jump to
     // where we already are
@@ -314,7 +314,7 @@ test.describe('a burst of looking around folds into one row (#1130)', () => {
     await inject(long(2000));
     await expect(w.getByText('TAIL_OF_THE_BACKLOG')).toBeInViewport({ timeout: 15_000 });
     const fold = w.locator('[data-feed-fold]');
-    await fold.locator('button[data-feed-expander]').click();
+    await clickInFeed(fold.locator('button[data-feed-expander]'));
     await expect(w.locator('[data-feed-box="tool"]')).toHaveCount(12);
     await expect(fold).toBeInViewport();
     const before = (await fold.boundingBox())!;

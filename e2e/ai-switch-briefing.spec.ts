@@ -15,7 +15,7 @@
 import { test, expect, Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { launchApp, LaunchedApp, readWorkspaceFile, workspaceJsonPath } from './fixtures/app';
+import { clickInFeed, launchApp, LaunchedApp, readWorkspaceFile, workspaceJsonPath } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -49,7 +49,7 @@ const keptBriefing = (a: LaunchedApp, ref: string): string =>
 /** Open "see what it was told", read the text, close it with Escape. */
 async function whatItWasTold(w: Page): Promise<string> {
   const link = w.locator('[data-ai-switch-divider][data-to="fake-acp"] [data-ai-switch-see-briefing]');
-  await link.click();
+  await clickInFeed(link);
   const dialog = w.locator('[data-testid="briefing-dialog"]');
   await expect(dialog).toBeVisible();
   const pre = dialog.locator('[data-briefing-text]');

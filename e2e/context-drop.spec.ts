@@ -29,7 +29,7 @@
 // is what puts A's work in A's transcript for the package builder to find.
 import { test, expect, type Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, pollAsync, sessionStatuses, tempProjectFolder } from './fixtures/app';
+import { clickInFeed, launchApp, LaunchedApp, pollAsync, sessionStatuses, tempProjectFolder } from './fixtures/app';
 
 /** the transfer type the chip drags under — `shared/context-drop.ts` */
 const CONTEXT_DND_TYPE = 'application/x-switchboard-context';
@@ -186,8 +186,11 @@ test.describe('dropping a context chip on another session (#799)', () => {
     // asserted against `▸# Context from "…"…click to expand` and failed on text
     // that had genuinely been sent.
     const expander = sent.locator('[data-feed-expander]').first();
-    if ((await expander.count()) > 0) await expander.click();
-    else await sent.click();
+    // issue 1983: the long reply has the feed following its tail, so the
+    // control is reached with a real wheel. The turn itself near its top-left
+    // corner: it can be taller than the pane.
+    if ((await expander.count()) > 0) await clickInFeed(expander);
+    else await clickInFeed(sent, { position: { x: 12, y: 12 } });
 
     await expect(sent).toContainText('Carry on from here.', { timeout: 15_000 });
     // …and the package really was built from Alpha's own transcript, by the

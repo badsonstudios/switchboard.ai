@@ -11,7 +11,7 @@
 //      blocks are rebuilt from the transcript on disk.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, tempProjectFolder, readWorkspaceFile } from './fixtures/app';
+import { clickInFeed, launchApp, LaunchedApp, tempProjectFolder, readWorkspaceFile } from './fixtures/app';
 import { FAKE_SESSION_ID } from '../src/main/providers/fake-stream-ids';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
@@ -74,7 +74,7 @@ test.describe('a past question, read back (#1201)', () => {
     await box(w1).locator('[aria-expanded]').first().click();
     await expect(box(w1).locator('pre')).toContainText('"questions"');
     await expect(box(w1).locator('pre')).toContainText('"multiSelect"');
-    await box(w1).locator('[aria-expanded]').first().click();
+    await clickInFeed(box(w1).locator('[aria-expanded]').first());
     await expect(box(w1).locator('pre')).toHaveCount(0);
 
     // 2. REPLAY: quit and come back to the same conversation

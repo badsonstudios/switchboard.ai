@@ -13,7 +13,7 @@
 // them over, so the CRLF-to-LF normalisation is part of what is proved.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, tempProjectFolder } from './fixtures/app';
+import { clickInFeed, launchApp, LaunchedApp, tempProjectFolder } from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 const composer = (w: Page) => w.getByPlaceholder(/^Message .+…$/);
@@ -142,7 +142,7 @@ test.describe('a long paste folds into a chip (issue 1661)', () => {
     await composer(w).press('Enter');
     await expect(prompts(w)).toHaveCount(1, { timeout: 30_000 });
     const turn = prompts(w).first();
-    await turn.locator('[data-pasted-chip]').click();
+    await clickInFeed(turn.locator('[data-pasted-chip]'));
     expect(
       await turn.evaluate((el) => {
         const body = el.querySelector('[data-pasted-text]')!.textContent ?? '';

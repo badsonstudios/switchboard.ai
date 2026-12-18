@@ -33,8 +33,10 @@ import { test, expect } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import {
+  clickInFeed,
   findFile,
   hookPoster,
+  hoverInFeed,
   launchApp,
   permissionHolderBash,
   LaunchedApp,
@@ -120,7 +122,7 @@ test.describe('Feed view (E12-06)', () => {
 
     await expect(w.getByText('Read', { exact: true })).toBeVisible(); // collapsed tool row
     // expanding the tool row reveals the input detail
-    await w.getByText('Read', { exact: true }).click();
+    await clickInFeed(w.getByText('Read', { exact: true }));
     await expect(w.getByText(/file_path/)).toBeVisible();
 
     // rich blocks v2 (E10-06): Edit diff panes + Bash IN/OUT + todos checklist
@@ -130,7 +132,7 @@ test.describe('Feed view (E12-06)', () => {
     await expect(w.getByText('Update Todos')).toBeVisible();
     await expect(w.getByText('first stream step')).toBeVisible();
     // OUT section expands to the tool result
-    await w.getByText('▸ OUT').click();
+    await clickInFeed(w.getByText('▸ OUT'));
     await expect(w.getByText('STREAM_OUT_LINE2').last()).toBeVisible();
 
     // verbosity presets switch live (E12-07): quiet hides tool rows
@@ -182,7 +184,9 @@ test.describe('Feed view (E12-06)', () => {
     // Read something partway up, with a REAL wheel gesture — that is what the
     // scroll handler exists to notice, and it keeps the test honest about the
     // path a user actually takes.
-    await w.getByText('KEEP_BLOCK_30').hover();
+    // ...reached with a wheel too (issue 1983): a plain hover's scroll into
+    // view is put back on the tail by the pinned feed
+    await hoverInFeed(w.getByText('KEEP_BLOCK_30'));
     await w.mouse.wheel(0, -700);
     await w.waitForTimeout(400); // let the scroll event land and unpin the tail
     const target = await feed();
@@ -1219,7 +1223,7 @@ test.describe('Feed view (E12-06)', () => {
     const fence = w.locator('[data-feed-block="assistant"] .feed-code').first();
     await expect(fence).toBeVisible({ timeout: 20_000 });
     await expect(fence.locator('.feed-code-lang')).toHaveText('bash');
-    await fence.locator('[data-feed-copy]').click();
+    await clickInFeed(fence.locator('[data-feed-copy]'));
     // ⚠️ THE "Copied" FLASH IS NOT ASSERTED HERE ANY MORE, and it is not a gap
     // (#952). `runCopy` sets the label synchronously and reverts it after
     // COPIED_MS — 1200ms — so catching it needs a Playwright round trip inside
@@ -1241,9 +1245,9 @@ test.describe('Feed view (E12-06)', () => {
     // 2. a Bash section offers one too, once it is open — and copies the WHOLE
     //    section, not the one line a collapsed section shows
     await expect(w.locator('[data-feed-box="bash"]')).toBeVisible();
-    await w.locator('[data-feed-box="bash"]').click({ position: { x: 3, y: 2 } });
+    await clickInFeed(w.locator('[data-feed-box="bash"]'), { position: { x: 3, y: 2 } });
     const out = w.locator('[data-feed-code]', { hasText: 'STREAM_OUT_LINE2' }).last();
-    await out.locator('[data-feed-copy]').click();
+    await clickInFeed(out.locator('[data-feed-copy]'));
     await expect.poll(pasted, { timeout: 5_000 }).toBe(OUT);
 
     // …and the button is back to "Copy" by now, which is the revert half of the

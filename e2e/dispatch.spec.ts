@@ -26,6 +26,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
+  clickInFeed,
   launchApp,
   LaunchedApp,
   openEventsDrawer,
@@ -113,36 +114,23 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
 
   /**
    * Open a collapsed turn the way a person reaches it: wheel the conversation
-   * up until the turn's expander is on screen, then click it (issue 1959).
+   * until the turn's expander is on screen, then click it (issue 1959).
    *
    * ⚠️ A PLAIN `expander.click()` IS NOT THAT, and it is what flaked. The turn
    * sits at the top of a conversation whose long reply has filled the pane, so
-   * the feed is following the tail. Playwright brings the button into view with
-   * a programmatic scroll, which has no gesture behind it, and the feed's pin
-   * rule reads a gesture-less scroll as the layout moving the view and puts a
-   * pinned feed back on the tail (`feed-pin.ts`, #112). The click then landed
-   * on the reply, or found the button out of the viewport, for 30 seconds. It
-   * passed only when it happened to beat the pin's restore. Measured: with the
-   * turn settled first and a plain click, 5 of 10 runs failed this way.
+   * the feed is following the tail, and Playwright's own scroll into view is
+   * put back by the feed's pin rule. Measured: with the turn settled first and
+   * a plain click, 5 of 10 runs failed this way. `clickInFeed` in
+   * `fixtures/app.ts` (issue 1983) says why and does it with a real wheel.
    *
-   * A real wheel-up over the conversation is a gesture that can scroll up, so
-   * the feed takes it as the reader's and lets go of the tail — the path a
-   * user takes, which `feed.spec.ts` and `feed-tail-pin.spec.ts` drive the
-   * same way. Hovered near the region's top-left corner rather than its centre:
-   * the centre can sit over a block with its own scroller, which would take
-   * the wheel instead of the conversation.
+   * Without an expander the turn itself is clicked, near its top-left corner:
+   * a turn can be taller than the pane, and its centre would then be off
+   * screen.
    */
-  async function openTurn(w: Page, region: Locator, turn: Locator): Promise<void> {
+  async function openTurn(turn: Locator): Promise<void> {
     const expander = turn.locator('[data-feed-expander]').first();
-    await region.hover({ position: { x: 12, y: 12 } });
-    await w.mouse.wheel(0, -100_000);
-    if ((await expander.count()) === 0) {
-      await expect(turn).toBeInViewport({ timeout: 10_000 });
-      await turn.click();
-      return;
-    }
-    await expect(expander).toBeInViewport({ timeout: 10_000 });
-    await expander.click();
+    if ((await expander.count()) === 0) await clickInFeed(turn, { position: { x: 12, y: 12 } });
+    else await clickInFeed(expander);
   }
 
   test('spawns a peer whose first turn carries the diff, the task and the role', async () => {
@@ -265,7 +253,7 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
     // A briefing is thousands of characters, so the feed collapses the turn and the
     // body is not in the DOM until it is opened — `context-drop.spec.ts` learned
     // this by asserting against `▸…click to expand`.
-    await openTurn(w, reviewerRegion, first);
+    await openTurn(first);
 
     const text = (await first.innerText()).replace(/\s+/g, ' ');
     // 1. It knows it is clean-room, which is the honesty rule stated to the reader
@@ -423,7 +411,7 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
     await expect(authorFeed.locator('[data-feed-block="assistant"]')).not.toHaveCount(0, {
       timeout: 30_000,
     });
-    if ((await sent.locator('[data-feed-expander]').count()) > 0) await openTurn(w, authorFeed, sent);
+    if ((await sent.locator('[data-feed-expander]').count()) > 0) await openTurn(sent);
     const sentText = (await sent.innerText()).replace(/\s+/g, ' ');
     // The reviewer's words, in the author's conversation.
     expect(sentText).toContain(MARKER);

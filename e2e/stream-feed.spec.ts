@@ -24,6 +24,7 @@
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
 import {
+  hoverInFeed,
   launchApp,
   launchDirectToolTurn,
   LaunchedApp,
@@ -252,7 +253,7 @@ test.describe('the Feed renders a Direct turn (P2-E18-14)', () => {
 
     // read something partway up, with a REAL wheel gesture — that is what the
     // scroll handler exists to notice, and it is the path a user takes
-    await w.getByText('SFEED_BLOCK_40', { exact: true }).hover();
+    await hoverInFeed(w.getByText('SFEED_BLOCK_40', { exact: true }));
     await w.mouse.wheel(0, -700);
     await w.waitForTimeout(400); // let the gesture land and unpin the tail
     const parked = await scrollTop(w);

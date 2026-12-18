@@ -229,6 +229,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   hook for folding their toolbars into "…", where each carried its own copy.
   No change in what they do. (issue 1973)
 
+- End-to-end tests no longer let Playwright scroll a conversation for them.
+  A conversation that follows its newest line puts itself back there after
+  any scroll nobody made, so a click or hover on something further up could
+  land on whatever had moved under the pointer. A shared test helper now
+  reaches such a control with a real mouse wheel, the way a person does, and
+  every click and hover the audit found on a conversation taller than its pane
+  uses it: 32 sites in 11 test files. No app behaviour changed. (issue 1983)
+
 ## 0.8.159 — 2026-12-16
 
 ### Added
