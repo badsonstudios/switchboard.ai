@@ -35,14 +35,26 @@ describe('checkDraft', () => {
     }
   });
 
-  it('refuses parentheses in the command (cmd /c drops the quotes round such a path)', () => {
-    expect(checkDraft({ name: 'x', command: 'C:/Program Files (x86)/agent/agent.exe' }).ok).toBe(false);
+  // Issue 2033: both of these were refused while the stream transport let
+  // libuv build the `.cmd` line, which `cmd /c` split at `C:\Program`. A real
+  // start from such folders is in `providers/acp/custom-acp.test.ts`.
+  it('takes a command path with brackets, spaces and the other cmd.exe characters', () => {
+    for (const command of ['C:/Program Files (x86)/agent/agent.exe', 'C:/tools/amp & co/agent.cmd', 'C:/tools/100% sure/agent.cmd']) {
+      expect(checkDraft({ name: 'x', command }), command).toMatchObject({ ok: true, draft: { command } });
+    }
   });
 
-  it('refuses an argument with a space in it, and says to split it', () => {
-    const r = checkDraft({ name: 'x', command: 'x', args: ['--model ollama/qwen3'] });
+  it('takes an argument with a space in it, as one argument', () => {
+    expect(checkDraft({ name: 'x', command: 'x', args: ['--system-prompt', 'Keep answers short.'] })).toMatchObject({
+      ok: true,
+      draft: { args: ['--system-prompt', 'Keep answers short.'] },
+    });
+  });
+
+  it('refuses a double quote in the command (cmd.exe cannot be given one safely)', () => {
+    const r = checkDraft({ name: 'x', command: 'C:/a"b/agent.cmd' });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/its own argument/);
+    if (!r.ok) expect(r.error).toMatch(/double quote/);
   });
 
   it.each([
@@ -53,7 +65,7 @@ describe('checkDraft', () => {
     [{ name: 'x', command: 'x', args: ['a&calc'] }, /may not contain/],
     [{ name: 'x', command: 'x', args: ['%PATH%'] }, /may not contain/],
     [{ name: 'x', command: 'x', args: ['a"b'] }, /may not contain/],
-    [{ name: 'x', command: 'x|calc' }, /may not contain/],
+    [{ name: 'x', command: 'x"calc' }, /may not contain a double quote/],
     [{ name: 'x', command: 'x', env: { 'BAD NAME': 'v' } }, /environment variable/],
     [{ name: 'x', command: 'x', env: [] }, /name = value/],
   ])('refuses %j', (raw, why) => {
@@ -66,6 +78,11 @@ describe('checkDraft', () => {
     const nl = String.fromCharCode(10);
     expect(checkDraft({ name: 'x', command: 'x', args: [`a${nl}b`] }).ok).toBe(false);
     expect(checkDraft({ name: `x${nl}y`, command: 'x' }).ok).toBe(false);
+    const cmd = checkDraft({ name: 'x', command: `x${nl}y` });
+    expect(cmd.ok).toBe(false);
+    if (!cmd.ok) expect(cmd.error).toMatch(/cannot be shown/);
+    // a tab is a control character too, so it stays refused in an argument
+    expect(checkDraft({ name: 'x', command: 'x', args: [`a${String.fromCharCode(9)}b`] }).ok).toBe(false);
   });
 });
 

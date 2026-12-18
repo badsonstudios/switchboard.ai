@@ -6,11 +6,11 @@
 // marker word in session 1, resume it, ask the marker back. Exits 0 on PASS.
 //
 // Run: npm run check:adapter
-import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { claudeAdapter } from './claude';
+import { execCliSync } from '../transport/exec-cli-sync';
 
 const MARKER = `quokka-${Date.now() % 100000}`;
 
@@ -20,16 +20,12 @@ function runClaude(recipeArgs: string[], cwd: string, prompt: string): { text: s
     sessionId: 'adapter-check',
     stateDir: path.join(cwd, '.switchboard-state'),
   });
-  // Node >=22 refuses to exec .cmd shims without a shell (CVE-2024-27980
-  // hardening) — a child_process-only quirk; node-pty spawns the same .cmd
-  // directly (S-01). Route through cmd.exe here.
+  // Started the way a session starts (issue 2033): on Windows the CLI is a
+  // `.cmd` shim, and `execCliSync` hands it to cmd.exe on `execSpec`'s line.
+  // The old hand-built `cmd.exe /c` line broke on a spaced shim path as soon
+  // as an argument had a space, and the prompt below always has one.
   const allArgs = [...recipe.args, ...recipeArgs, '-p', prompt, '--output-format', 'json'];
-  const isCmdShim = process.platform === 'win32' && recipe.command.toLowerCase().endsWith('.cmd');
-  const out = execFileSync(
-    isCmdShim ? 'cmd.exe' : recipe.command,
-    isCmdShim ? ['/c', recipe.command, ...allArgs] : allArgs,
-    { cwd, encoding: 'utf8', timeout: 180000, env: cleanEnv() }
-  );
+  const out = execCliSync(recipe.command, allArgs, { cwd, timeout: 180000, env: cleanEnv() });
   const j = JSON.parse(out) as { result?: string; session_id?: string };
   return { text: j.result ?? '', sessionId: j.session_id ?? '' };
 }

@@ -105,6 +105,29 @@ describe('check:* scripts are all accounted for (#182)', () => {
     ).toEqual([]);
   });
 
+  it('no check script builds its own cmd.exe line (issue 2033)', () => {
+    // A check proves something about the app only if it starts the CLI the way
+    // the app does. `check:adapter` and `check:transcripts` built
+    // `cmd.exe /c <claude.cmd> …` by hand for years after the sessions had
+    // moved on, and that line breaks on a spaced shim path (issue 1984). The
+    // app's way is `execSpec` (`transport/win-cmd.ts`), directly or through
+    // `execCliSync` / `launchSpec`.
+    const vite = read('electron.vite.config.ts');
+    const sources = checks.map((c) => {
+      const bundle = /out\/main\/([\w-]+)\.js/.exec(scripts[c])?.[1];
+      const src = bundle ? new RegExp(`'${bundle}':\\s*'([^']+)'`).exec(vite)?.[1] : undefined;
+      return { check: c, src };
+    });
+    // guards against the guard silently passing: every check found its source
+    expect(sources.filter((s) => !s.src).map((s) => s.check), 'no entry in electron.vite.config.ts').toEqual([]);
+    // code only: comments name `cmd.exe` freely (`fake-stream-check.ts` does)
+    const code = (f: string): string => read(f).replace(/^\s*(\/\/|\/?\*).*$/gm, '');
+    const ownLine = sources
+      .filter((s) => /['"`]cmd(\.exe)?['"`]|\bComSpec\b|\bshell:\s*true/i.test(code(s.src!)))
+      .map((s) => s.src);
+    expect(ownLine, 'start the CLI through execSpec / execCliSync instead').toEqual([]);
+  });
+
   it('LOCAL_ONLY has no STALE entries', () => {
     // The other direction, as in broker.test.ts: an exemption left behind after
     // the script it excused was deleted or renamed reads like a decision and is

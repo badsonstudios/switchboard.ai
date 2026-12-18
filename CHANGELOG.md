@@ -140,6 +140,21 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.161 — unreleased
 
+### Fixed
+
+- **An AI you add yourself can live in a folder with brackets in its name.**
+  Under Settings ▸ AIs ▸ Something else, a command such as
+  `C:\Program Files (x86)\Agent\agent.exe` used to be refused, and a program
+  name that was found in such a folder passed **Test** but then could not
+  start a session. Both now work; only a `"` is still refused in the command.
+  The refused characters in the arguments are unchanged. (issue 2033)
+
+### Internal
+
+- The local `check:adapter` and `check:transcripts` scripts start Claude Code
+  the same way the app's sessions do, so they no longer break when its
+  install folder has a space in it. (issue 2033)
+
 ## 0.8.160 — 2026-12-18
 
 ### Changed
