@@ -63,6 +63,15 @@ export type SessionEvent =
    * turn's own end is the signal there.
    */
   | { kind: 'background-work'; running: number }
+  /**
+   * The turn that just ended left steps the engine's own safety check refused,
+   * with nobody asked (issue 2015: Claude Code's auto mode; the engine names
+   * them in a notice that follows the turn's end). The turn is over and was
+   * announced as such; the session is now waiting for a person, so a FINISHED
+   * card moves to `needs-input`. See `TransitionContext.blockedWait` for what
+   * keeps it there.
+   */
+  | { kind: 'blocked-steps' }
   | { kind: 'user-input' } // user typed into the terminal
   /**
    * What the session's own traffic says about the turn (P2-E18-05) — stream
@@ -171,6 +180,30 @@ export interface TransitionContext {
    * `working` there, and stranded it exactly as before.
    */
   turn?: 'open' | 'closed' | 'none';
+  /**
+   * Is the card at `needs-input` because a turn ended with refused steps
+   * (issue 2015, `blocked-steps`)? Kept by the manager
+   * (`SessionManager.blockedWaits`): on when `blocked-steps` lands the card
+   * there, off the moment the card is anywhere else.
+   *
+   * It pins the wait the way `held` pins a request's, and for the same reason:
+   * the CLI's own end-of-turn traffic would otherwise undo it. Its `Stop` hook
+   * says `done`, a late async `PostToolUse` says `working` (with no turn left
+   * to end it), its idle nag says `idle`. None of those is the person
+   * answering. What ends it: a new turn (our prompt, or main output), a
+   * request (which is the CLI offering the choice), or the process ending.
+   */
+  blockedWait?: boolean;
+}
+
+/** The events that end a blocked-steps wait (issue 2015): see `TransitionContext.blockedWait`. */
+function endsBlockedWait(ev: SessionEvent): boolean {
+  return (
+    ev.kind === 'prompt-sent' ||
+    ev.kind === 'permission-held' ||
+    (ev.kind === 'hook' && ev.event === 'UserPromptSubmit') ||
+    (ev.kind === 'stream' && ev.signal === 'output' && !ev.sidechain)
+  );
 }
 
 /**
@@ -275,6 +308,12 @@ export function transition(
     return stay('request-still-held');
   }
 
+  // A BLOCKED-STEPS WAIT PINS TOO (issue 2015), against the CLI's own
+  // end-of-turn traffic: see `TransitionContext.blockedWait`.
+  if (ctx.blockedWait && current === 'needs-input' && !endsBlockedWait(ev)) {
+    return stay('blocked-steps-wait');
+  }
+
   // A completed turn is TURN-TERMINAL: only a genuinely new turn leaves it.
   // Real observed bug (ClaudeMon): after Stop->done, an idle Notification and
   // then a stray keystroke walked done -> needs-input -> working, so a session
@@ -294,6 +333,11 @@ export function transition(
     // during a 150s stall get picked up 144s after we resumed reading).
     if (ev.kind === 'prompt-sent') return to('working');
     if (ev.kind === 'stream' && ev.signal === 'output') return to('working');
+    // The turn that just finished left steps the engine refused (issue 2015):
+    // over, but waiting for a person. After `done`, never instead of it, so
+    // every reader of "the turn ended" (a dispatch's report, the waiting
+    // note, the repeated-failure count) has already run.
+    if (ev.kind === 'blocked-steps') return to('needs-input', 'blocked-steps');
     return stay('idle-after-done');
   }
 
@@ -330,6 +374,12 @@ export function transition(
       if (settled === undefined || current !== 'working') return stay('background-work');
       return to(settled, 'helpers-done');
     }
+    case 'blocked-steps':
+      // Only a FINISHED card moves (the `done` arm above). The notice follows
+      // its turn's end in the same frame, so anywhere else means something
+      // else already holds the card (a request the CLI raised, a crash), and
+      // that is the truer state.
+      return stay('blocked-steps-not-done');
     case 'permission-withdrawn':
       // Only a WAIT is ended by a withdrawal; any other status was not
       // waiting on this request and has nothing to go back to. (`done` and

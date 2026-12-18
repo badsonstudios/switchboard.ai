@@ -164,6 +164,13 @@ export class SessionManager {
    */
   private readonly turns = new Map<string, 'open' | 'closed'>();
   /**
+   * Sessions waiting at `needs-input` because their last turn ended with steps
+   * the engine's own check refused (issue 2015) — `TransitionContext.blockedWait`.
+   * Kept in `apply`: on when `blocked-steps` lands the card there, off the
+   * moment it is anywhere else (an exit included). Dropped in `remove()`.
+   */
+  private readonly blockedWaits = new Set<string>();
+  /**
    * WHO STOPPED THE TURN (issue 1706), bookkeeping beside `turns`.
    *
    * `stopSent`: the app's own interrupt went out while a main turn was running
@@ -900,6 +907,7 @@ export class SessionManager {
     // first version of that test asserted the wrong one of the two.)
     this.sessions.delete(id);
     this.turns.delete(id);
+    this.blockedWaits.delete(id);
     this.stopSent.delete(id);
     this.stopTold.delete(id);
     this.stopHookSeen.delete(id);
@@ -1513,7 +1521,12 @@ export class SessionManager {
     const result = transition(r.status, ev, {
       held: waiting && this.requestHeld(id),
       turn: this.turns.get(id) ?? 'none',
+      blockedWait: this.blockedWaits.has(id),
     });
+    // the blocked-steps wait (issue 2015) lasts exactly as long as the card
+    // sits at needs-input because of it
+    if (result.status !== 'needs-input') this.blockedWaits.delete(id);
+    else if (ev.kind === 'blocked-steps' && result.changed) this.blockedWaits.add(id);
     // Whether or not the status moved: a prompt sent while a request pins the
     // card still opens a turn (#1340).
     const wasOpen = this.turns.get(id) === 'open';

@@ -160,6 +160,12 @@ export interface FeedBlock {
    * for example that a resumed session's earlier messages weren't loaded. From
    * the stream only, never a transcript line; not kept across a restart. One
    * calm line. See `shared/cli-notice.ts`.
+   *
+   * ALSO on an `assistant` block (issue 2006): the message is an API error the
+   * CLI wrote itself in place of a reply ("Autocompact is thrashing"), so the
+   * renderer draws it as the same calm line. The block stays an `assistant`
+   * block, from the stream AND the transcript, so every reader that counts or
+   * quotes replies is unchanged.
    */
   cliNotice?: CliNotice;
   /**

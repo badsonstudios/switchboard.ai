@@ -82,7 +82,11 @@ export function streamStatusEvent(e: EngineEvent): SessionEvent | null {
     case 'workdir':
     case 'prompt-suggestion': // #1635: arrives AFTER the turn ends; not a sign of work
     case 'remote-control': // #1782: the phone link is not the session's lifecycle
-    case 'cli-notice': // issue 1660: a Feed line, not a sign of work
       return null;
+    case 'cli-notice':
+      // A Feed line, not a sign of work (issue 1660), with ONE exception:
+      // steps auto mode refused in the turn that just ended (issue 2015) leave
+      // the session waiting for a person. The notice follows the turn's end.
+      return e.notice.kind === 'auto-mode-blocked' ? { kind: 'blocked-steps' } : null;
   }
 }

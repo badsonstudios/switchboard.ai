@@ -1935,6 +1935,16 @@
       "label": "Notice from Claude Code",
       "historyNotLoaded": {
         "hint": "Claude Code reopened this conversation without its earlier messages, so the AI is working without them. Repeat anything it still needs. Switchboard changed nothing."
+      },
+      "autocompactThrashing": {
+        "hint": "Claude Code stopped this turn: the conversation filled the context window again right after each automatic compaction. Something in it, often a large file or tool output, is too big for the window. These are Claude Code's own words. Switchboard changed nothing."
+      },
+      "autoModeBlocked": {
+        "title": "{count, plural, one {Claude Code's auto mode blocked this step} other {Claude Code's auto mode blocked these # steps}}",
+        "reason": "Reason: {reason}",
+        "more": "and {count} more",
+        "where": "Switchboard can't allow it from here, because auto mode is Claude Code's own check. If Claude Code offers you the choice, it appears in this session as an approval. Otherwise add an allow rule to Claude Code's settings, or use another mode, and ask Claude to try again.",
+        "hint": "Auto mode is Claude Code's own reviewer. It refused these steps and the turn ended, so the session is waiting for you. Switchboard did not block them and does not judge them."
       }
     },
     "turnMarker": "Prompt",

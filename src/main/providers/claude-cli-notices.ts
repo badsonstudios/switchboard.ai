@@ -46,6 +46,10 @@ const HISTORY_NOT_LOADED =
 /**
  * The notice an `informational` frame carries, or `null` for a line that is
  * not one Switchboard knows. Never throws: the frame is another process's.
+ *
+ * (Issue 2006's "Autocompact is thrashing" is not here: it is an API-error
+ * MESSAGE, not an informational line, so it is read where messages are
+ * derived, `claude-transcript.ts` `apiErrorNoticeOf`.)
  */
 export function cliNoticeOf(m: Record<string, unknown>): CliNotice | null {
   if (m.type !== 'system' || m.subtype !== 'informational') return null;
