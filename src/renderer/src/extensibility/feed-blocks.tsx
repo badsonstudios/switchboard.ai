@@ -73,7 +73,15 @@ import { AiIcon } from '../components/AiIcon';
 import { compactionCopy } from '../lib/compaction-view';
 import { BriefingDialog } from '../components/BriefingDialog';
 import { baseName } from '../lib/document-kind';
-import { CLI_NOTICE_TEXT_MAX, isCliNoticeKind, type CliNoticeKind } from '../../../shared/cli-notice';
+import {
+  BLOCKED_REASON_MAX,
+  BLOCKED_STEPS_MAX,
+  BLOCKED_TARGET_MAX,
+  BLOCKED_TOOL_MAX,
+  CLI_NOTICE_TEXT_MAX,
+  isCliNoticeKind,
+  type CliNoticeKind,
+} from '../../../shared/cli-notice';
 import { MentionProse } from '../components/MentionProse';
 import { resetWhen } from '../lib/plan-limit-view';
 import { mentionBriefs, mentionParts, mentionsAsNames } from '../lib/mention-chips';
@@ -1011,7 +1019,98 @@ function StoppedLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
  */
 const CLI_NOTICE_HINT: Readonly<Record<CliNoticeKind, string>> = {
   'history-not-loaded': 'feedView.cliNotice.historyNotLoaded.hint',
+  'autocompact-thrashing': 'feedView.cliNotice.autocompactThrashing.hint',
+  'auto-mode-blocked': 'feedView.cliNotice.autoModeBlocked.hint',
 };
+
+/**
+ * Does this block draw as a Claude Code notice line? A `cli-notice` block
+ * always does. An `assistant` block does when it wears a notice of a kind this
+ * build knows (issue 2006: the CLI's API-error message in place of a reply);
+ * an unknown kind, a list kind (`auto-mode-blocked`, which draws from its
+ * steps, not its text) or an empty text leaves it to the ordinary reply
+ * renderer, so its words are never lost.
+ */
+export function drawsAsCliNotice(b: FeedBlockDto): boolean {
+  if (b.kind === 'cli-notice') return true;
+  if (b.kind !== 'assistant') return false;
+  const notice = b.cliNotice;
+  return (
+    isCliNoticeKind(notice?.kind) &&
+    notice.kind !== 'auto-mode-blocked' &&
+    typeof notice.text === 'string' &&
+    notice.text.trim() !== ''
+  );
+}
+
+/** The shared look of every notice line: calm, persistent, not an error. */
+const CLI_NOTICE_STYLE: React.CSSProperties = {
+  marginBlock: 4,
+  marginInline: 10,
+  // calm: a muted rule at the edge, the words in ordinary text. Not the
+  // reserved "needs you" yellow (`reserved-hue.test.ts`), and not the
+  // error ink: nothing failed that the user can fix here.
+  color: 'var(--text)',
+  borderInlineStart: '2px solid var(--muted)',
+  paddingInlineStart: 6,
+  fontSize: 11,
+  fontFamily: 'var(--font-ui)',
+  overflowWrap: 'anywhere',
+};
+
+/** A bounded, trimmed string off another process's data, or '' for anything else. */
+function shown(v: unknown, max: number): string {
+  return typeof v === 'string' ? v.trim().slice(0, max) : '';
+}
+
+/**
+ * The steps Claude Code's auto mode refused (issue 2015), at the turn's end:
+ * what each was (tool, then the command, file or address) and the CLI's own
+ * reason, then where the choice lives. Switchboard offers no Allow button of
+ * its own: when Claude Code hands the choice over it arrives as an ordinary
+ * approval, which the approval bar already answers (P7).
+ */
+function AutoModeBlockedLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const raw = Array.isArray(b.cliNotice?.steps) ? b.cliNotice.steps : [];
+  const steps = raw
+    .map((s) => ({
+      tool: shown(s?.tool, BLOCKED_TOOL_MAX),
+      target: shown(s?.target, BLOCKED_TARGET_MAX),
+      reason: shown(s?.reason, BLOCKED_REASON_MAX),
+    }))
+    .filter((s) => s.tool !== '');
+  if (steps.length === 0) return null;
+  const listed = steps.slice(0, BLOCKED_STEPS_MAX);
+  const more = steps.length - listed.length;
+  return (
+    <div
+      data-cli-notice
+      data-cli-notice-kind="auto-mode-blocked"
+      role="note"
+      aria-label={t('feedView.cliNotice.label')}
+      title={t(CLI_NOTICE_HINT['auto-mode-blocked'])}
+      style={CLI_NOTICE_STYLE}
+    >
+      <div style={{ fontWeight: 600 }}>{t('feedView.cliNotice.autoModeBlocked.title', { count: steps.length })}</div>
+      <ul style={{ margin: 0, paddingInlineStart: 16 }}>
+        {listed.map((s, i) => (
+          <li key={i} data-blocked-step>
+            <span style={{ fontFamily: 'var(--font-mono)' }}>
+              {s.tool}
+              {s.target ? `: ${s.target}` : ''}
+            </span>
+            {s.reason ? (
+              <div style={{ color: 'var(--muted)' }}>{t('feedView.cliNotice.autoModeBlocked.reason', { reason: s.reason })}</div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {more > 0 ? <div>{t('feedView.cliNotice.autoModeBlocked.more', { count: more })}</div> : null}
+      <div style={{ marginBlockStart: 2 }}>{t('feedView.cliNotice.autoModeBlocked.where')}</div>
+    </div>
+  );
+}
 
 /**
  * A notice Claude Code sent about the conversation itself (issue 1660): ONE
@@ -1026,8 +1125,9 @@ const CLI_NOTICE_HINT: Readonly<Record<CliNoticeKind, string>> = {
 function CliNoticeLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
   const { t } = useTranslation();
   const n = b.cliNotice;
-  if (!n || !isCliNoticeKind(n.kind) || typeof n.text !== 'string') return null;
-  const text = n.text.trim().slice(0, CLI_NOTICE_TEXT_MAX);
+  if (!n || !isCliNoticeKind(n.kind)) return null;
+  if (n.kind === 'auto-mode-blocked') return <AutoModeBlockedLine b={b} />;
+  const text = shown(n.text, CLI_NOTICE_TEXT_MAX);
   if (text === '') return null;
   return (
     <div
@@ -1036,19 +1136,7 @@ function CliNoticeLine({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
       role="note"
       aria-label={t('feedView.cliNotice.label')}
       title={t(CLI_NOTICE_HINT[n.kind])}
-      style={{
-        marginBlock: 4,
-        marginInline: 10,
-        // calm: a muted rule at the edge, the words in ordinary text. Not the
-        // reserved "needs you" yellow (`reserved-hue.test.ts`), and not the
-        // error ink: nothing failed that the user can fix here.
-        color: 'var(--text)',
-        borderInlineStart: '2px solid var(--muted)',
-        paddingInlineStart: 6,
-        fontSize: 11,
-        fontFamily: 'var(--font-ui)',
-        overflowWrap: 'anywhere',
-      }}
+      style={CLI_NOTICE_STYLE}
     >
       {text}
     </div>
@@ -2413,7 +2501,7 @@ export const feedBlockRenderers: FeedBlockRendererContribution[] = [
   {
     manifest: manifest('feed-block-cli-notice', 'Claude Code notice line'),
     order: 59.5,
-    matches: (b) => b.kind === 'cli-notice',
+    matches: drawsAsCliNotice,
     render: (b) => <CliNoticeLine b={b} />,
   },
   {

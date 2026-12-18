@@ -165,6 +165,28 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   Changes tab reads both sides of a diff of such a file the same way. UTF-8
   files look exactly as before. (issue 2022)
 
+- **When Claude Code's auto mode blocks a step and the turn ends, the session
+  says what was blocked and waits for you.** Auto mode is Claude Code's own
+  mode where a second model checks each step instead of you; Switchboard never
+  starts a session in it, but it may be switched on elsewhere (perhaps from
+  your phone; not yet confirmed). When a turn ends with steps it refused, the conversation shows
+  one calm line at the end: each blocked step (the tool, the command, file or
+  web address) and the reason Claude Code gave. The session counts as needing
+  you rather than finished, until you send it a message. Switchboard can't
+  allow the step itself: if Claude Code offers you the choice, it arrives as an
+  ordinary approval; otherwise the line says where to change it. Built from
+  Claude Code's message formats without a real auto-mode turn, so it is not yet
+  confirmed against one. (issue 2015)
+
+### Changed
+
+- **"Autocompact is thrashing" now reads as Claude Code's notice, not as the
+  AI talking.** When the conversation fills up again straight after each
+  automatic compaction, Claude Code stops the turn and says so. Switchboard
+  used to show that sentence as if the AI had written it; it now shows it as
+  the calm Claude Code notice line with the grey bar, in Claude Code's own
+  words, live and after a restart. (issue 2006)
+
 ### Fixed
 
 - **"Stopped by" no longer lands on the wrong turn.** If Claude Code or

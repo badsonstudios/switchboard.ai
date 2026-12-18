@@ -35,6 +35,7 @@ import { classifyInjected, describeInjectedTurn } from '../feed/injected';
 import { picturesIn } from '../feed/picture-data';
 import { mcpCall, webCall } from '../../shared/tool-fold';
 import { compactionMarkOfEntry } from '../../shared/compaction';
+import { CLI_NOTICE_TEXT_MAX, type CliNotice } from '../../shared/cli-notice';
 import {
   DISPLAY_CAPS,
   isPlumbing,
@@ -237,6 +238,63 @@ export function compactionSummaryText(entry: Record<string, unknown>): string | 
   return text.trim() === '' ? null : text;
 }
 
+// ── "Autocompact is thrashing" (issue 2006) ───────────────────────────────
+//
+// NOT an informational line: the CLI ends the turn with an API-error ASSISTANT
+// message, so it is read HERE, where every assistant message is derived,
+// for the stream and the transcript alike. HERE and not in
+// `claude-cli-notices.ts` because this module is the one provider module the
+// context package's default path may import (`context-package.test.ts`). Read off
+// the 2.1.332 binary's code and confirmed in the PATH CLI 2.1.352's strings
+// (`spike/findings/2006-autocompact-thrashing.md`):
+//
+//   stream:     {type:"assistant", error:"invalid_request",
+//                is_api_error_message:true, api_error:"autocompact_thrashing",
+//                message:{model:"<synthetic>", content:[{type:"text", text}]}}
+//   transcript: the same message, spelled isApiErrorMessage / apiError
+//
+// The CLI's schema says to key on `api_error` ("for consumers that key on the
+// cause instead of the message text (the text stays the fallback and may
+// change) ... treat an unknown value as absent"), so the KIND is the
+// recognition and the text is only what is shown. Anything else about the
+// shape that is off (no kind, another kind, no text, too much text) returns
+// null and the message draws as the ordinary reply it always was.
+
+/** The CLI's typed API-error kinds this build draws as a notice, by kind. */
+const API_ERROR_NOTICES: Readonly<Record<string, CliNotice['kind'] | undefined>> = {
+  autocompact_thrashing: 'autocompact-thrashing',
+};
+
+/**
+ * The notice an API-error `assistant` message stands for (issue 2006), or
+ * `null` for every other message. Both spellings: the stream's snake_case and
+ * the transcript's camelCase. Never throws.
+ */
+export function apiErrorNoticeOf(entry: Record<string, unknown>): CliNotice | null {
+  if (entry.type !== 'assistant') return null;
+  const apiError = typeof entry.api_error === 'string' ? entry.api_error : entry.apiError;
+  if (typeof apiError !== 'string') return null;
+  const kind = Object.prototype.hasOwnProperty.call(API_ERROR_NOTICES, apiError)
+    ? API_ERROR_NOTICES[apiError]
+    : undefined;
+  if (!kind) return null;
+  const message = entry.message;
+  if (!message || typeof message !== 'object') return null;
+  const content = (message as { content?: unknown }).content;
+  if (!Array.isArray(content)) return null;
+  const text = content
+    .map((c) =>
+      c && typeof c === 'object' && (c as { type?: unknown }).type === 'text'
+        ? (c as { text?: unknown }).text
+        : undefined
+    )
+    .filter((t): t is string => typeof t === 'string')
+    .join('\n')
+    .trim();
+  if (text === '' || text.length > CLI_NOTICE_TEXT_MAX) return null;
+  return { kind, text };
+}
+
 /**
  * What one message means for the Feed. Tolerant by construction: an unknown
  * shape produces an empty list, never a throw — both callers are reading
@@ -300,6 +358,22 @@ export function deriveIntents(
 
   if (entry.type === 'user') return userIntents(entry, message, ts, caps, ctx);
   if (entry.type === 'assistant' && Array.isArray(message.content)) {
+    // An API-error message the CLI wrote itself in place of a reply (issue
+    // 2006, `apiErrorNoticeOf`): still ONE `assistant` block, so a find, a
+    // transcript alignment and a reviewer's reply read it exactly as before,
+    // but it wears the notice so the Feed draws it as Claude Code's own line
+    // rather than as words the AI wrote. Not recognised: the ordinary reply.
+    const notice = apiErrorNoticeOf(entry);
+    if (notice) {
+      const id = typeof message.id === 'string' ? { srcId: `msg:${message.id}` } : {};
+      return [
+        {
+          t: 'block',
+          block: { kind: 'assistant', text: clipCodeUnits(notice.text, caps.text), cliNotice: notice, ts, ...id },
+          index: 0,
+        },
+      ];
+    }
     // The API message's own id, and the reason it is read HERE rather than by
     // either caller: it is the one field a prose block can be identified by
     // across the two transports, and both callers hand this function the same

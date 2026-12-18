@@ -1012,6 +1012,25 @@ name, then the keys below.
   Claude Code 2.1.332 also warns its own editor and desktop apps when part of
   a conversation **could not be saved**. It sends that warning only to those
   apps, not to Switchboard, so Switchboard cannot show it.
+- **When Claude Code stops a turn because compaction keeps refilling, the
+  conversation says so in the same calm line.** Claude Code compacts a
+  conversation by itself when it gets too long. If the conversation fills up
+  again straight after each compaction, three times in a row, Claude Code stops
+  the turn and says why: *"Autocompact is thrashing: the context refilled to the
+  limit within 3 turns of the previous compact, 3 times in a row. A file being
+  read or a tool output is likely too large for the context window. Try reading
+  in smaller chunks, or use /clear to start fresh."* Those are Claude Code's
+  words, word for word, and the line has the grey bar at its edge so you can
+  tell it apart from the AI's own replies. (Earlier versions showed the same
+  sentence as if the AI had written it.) What to do is in the sentence: ask
+  for smaller pieces, or start fresh with `/clear`. The line shows at every
+  detail setting, and it is still there after a restart. Switchboard changes
+  nothing about the conversation; it only shows what Claude Code said. If a
+  future Claude Code says it differently, Switchboard shows its new words
+  instead.
+
+  *Not yet:* the session's card and the context meter do not mark this. Only
+  the conversation does.
 - Typing `/` at the start of a line opens command autocomplete — see
   [Slash commands](05-slash-commands.md).
 - Typing **`@`** opens a list of your other open sessions, anywhere in your

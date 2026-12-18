@@ -49,6 +49,7 @@ import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/ba
 import { autonomyFromPermissionMode } from './claude-modes';
 import { readPromptSuggestion } from './claude-prompt-suggestions';
 import { cliNoticeOf } from './claude-cli-notices';
+import { autoModeBlocks } from './claude-auto-mode-blocks';
 import { WORK_SECRET_REQUEST, workSecretRequestId } from './claude-remote-control';
 import type { EventCapability } from '../extensibility/contributions';
 import type {
@@ -843,10 +844,14 @@ export const claudeEvents: EventCapability = {
     const moves = worktreeMoves(hooks.onSkipped);
     const workers = workerFrames(hooks.onSkipped);
     const makes = worktreeMakes(hooks.onSkipped);
+    const blocks = autoModeBlocks(hooks.onSkipped);
     return (frame) => {
       const events = translateClaudeFrame(frame, hooks.onSkipped);
       if (events !== null) {
-        const more = [...moves(frame), ...workers(frame), ...makes(frame)];
+        // `blocks` last: the auto-mode notice (issue 2015) FOLLOWS the turn's
+        // end, so the turn ends as it always did and then the notice moves the
+        // card to "needs you" (`stream-status.ts`), and the Feed draws it last.
+        const more = [...moves(frame), ...workers(frame), ...makes(frame), ...blocks(frame)];
         return more.length > 0 ? [...events, ...more] : events;
       }
       const type = typeof frame.type === 'string' ? frame.type : '(no type)';

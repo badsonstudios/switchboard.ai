@@ -637,6 +637,47 @@ lists them), and check the mode chip for **allow all**.
 > time in the terminal when it tried. Removing the terminal removed both halves.
 > See [Direct mode](12-direct-mode.md).
 
+### When Claude Code's auto mode blocked a step
+
+Claude Code has a mode of its own called **auto mode**, where a second model
+checks each step instead of asking you. It is not one of Switchboard's four
+modes, and Switchboard never starts a session in it. A session may still end up
+in it if the mode is changed somewhere else while the session runs, perhaps
+from your phone through [Remote Control](27-remote-control.md). That route
+has not been confirmed yet.
+
+In auto mode, Claude Code sometimes **refuses a step**: a shell command, an edit
+to a project file, a web page. Claude carries on without it, and sometimes the
+turn ends with the job unfinished. When a turn ends with steps auto mode
+refused:
+
+- **The conversation says what was blocked**, at the end of the turn, in one
+  calm line with a grey bar at its edge: *"Claude Code's auto mode blocked this
+  step"* (or *"these 3 steps"*), then each step: the tool, what it would have
+  acted on (the command, the file or the web address) and the reason Claude
+  Code gave. Long lists show the first eight and count the rest.
+- **The session counts as needing you, not finished.** Its status reads as
+  waiting for you, it is counted in the "need you" readout, and your usual
+  needs-you sound and pop-up apply. The turn does finish first, so you may hear
+  the finished sound just before the needs-you one. It goes back to normal as
+  soon as you send the session a message.
+- **Switchboard can't allow the step from the line.** Auto mode is Claude
+  Code's own check, and Switchboard does not judge or override it. Newer Claude
+  Code appears to be able to offer you the choice itself after the turn. If
+  it does, it arrives in the session as an ordinary
+  [approval bar](#answering-a-request). What **Allow** does there has not been
+  confirmed yet. If no bar comes, add an allow rule to Claude Code's settings,
+  or move the session to a mode that asks you, and then ask Claude to try
+  again.
+
+A turn where nothing was refused looks exactly as before. Steps refused by one
+of your own `deny` rules are not listed: that is your settings speaking, not
+auto mode. The line is not kept when the app restarts.
+
+*Not yet checked against a real session:* this was built from Claude Code's
+published message formats without running a real auto-mode turn, so whether
+Claude Code 2.1.352 sends its allow prompt to Switchboard at all is still open.
+
 ## Good to know
 
 - **Plan mode asks you to approve the plan, and your answer counts.** A plan
