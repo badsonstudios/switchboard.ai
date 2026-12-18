@@ -26,7 +26,15 @@
 // left literal by design, and every assertion below would fail.
 import { test, expect, type Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, pollAsync, sessionStatuses, tempProjectFolder } from './fixtures/app';
+import {
+  bringIntoFeedView,
+  clickInFeed,
+  launchApp,
+  LaunchedApp,
+  pollAsync,
+  sessionStatuses,
+  tempProjectFolder,
+} from './fixtures/app';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -144,7 +152,8 @@ test.describe('@-mention resolution at send (#798)', () => {
     await expect(sent).toContainText("'s work and apply it here");
     // the brief's own heading is behind the fold until asked for
     await expect(sent).not.toContainText(`Brief on "${alpha}" (session)`);
-    await context.locator('[data-feed-expander]').click();
+    // issue 1983: the long brief has the feed following its tail
+    await clickInFeed(context.locator('[data-feed-expander]'));
     // The attributed header, the fence, the FACTS ahead of the conversation
     // (#1092 — a mention hands over a brief, not the raw tail), the actual
     // content, and the way to get more.
@@ -271,7 +280,7 @@ test.describe('@-mention resolution at send (#798)', () => {
     await expect(handoffSwitch(w)).toHaveCount(0);
 
     const context = sent.locator('[data-feed-box="context"]');
-    await context.locator('[data-feed-expander]').click();
+    await clickInFeed(context.locator('[data-feed-expander]'));
     // the app no longer claims no model wrote it, and says which part one did
     await expect(sent).not.toContainText('no model wrote it');
     await expect(sent).toContainText('switchboard has not checked it');
@@ -318,7 +327,7 @@ test.describe('@-mention resolution at send (#798)', () => {
     await expect(sent).toBeVisible({ timeout: 20_000 });
     await expect(notice(w)).toHaveText(`${alpha} was busy, so it was not asked. The usual brief went instead.`);
     const context = sent.locator('[data-feed-box="context"]');
-    await context.locator('[data-feed-expander]').click();
+    await clickInFeed(context.locator('[data-feed-expander]'));
     // today's brief, exactly: no handoff section, and the app's own claim intact
     await expect(sent).toContainText('no model wrote it');
     await expect(sent).not.toContainText('Handoff, written by that session');
@@ -366,7 +375,7 @@ test.describe('@-mention resolution at send (#798)', () => {
     const briefBox = await brief.boundingBox();
     expect(chipBox && briefBox && briefBox.y > chipBox.y).toBe(true);
     // one click opens it, and it is the brief that was sent
-    await brief.locator('[data-feed-expander]').click();
+    await clickInFeed(brief.locator('[data-feed-expander]'));
     await expect(sent).toContainText(marker);
 
     // THE KEYBOARD: Enter on the chip brings Alpha's card forward. The two
@@ -381,12 +390,8 @@ test.describe('@-mention resolution at send (#798)', () => {
     await w.locator('nav').getByText(beta).first().click();
     await expect(sent).toBeVisible({ timeout: 15_000 });
     // #1983: the feed sticks to its bottom, and Playwright's own scroll into
-    // view is a scroll with no gesture behind it. A real wheel-up first, then
-    // wait for the chip to be on screen.
-    await w.locator('[data-feed-region]').first().hover({ position: { x: 12, y: 12 } });
-    await w.mouse.wheel(0, -100_000);
-    await expect(chip).toBeInViewport({ timeout: 10_000 });
-    await chip.click();
+    // view is a scroll with no gesture behind it. `clickInFeed` wheels first.
+    await clickInFeed(chip);
     await expect(alphaTurn).toBeVisible({ timeout: 15_000 });
     await expect(sent).toHaveCount(0);
   });
@@ -444,10 +449,8 @@ test.describe('@-mention resolution at send (#798)', () => {
     await expect(chip).toHaveText(alpha);
 
     // ...and a click ON the highlight still goes to Alpha. #1983: a real
-    // wheel-up first, then wait for the chip to be on screen.
-    await w.locator('[data-feed-region]').first().hover({ position: { x: 12, y: 12 } });
-    await w.mouse.wheel(0, -100_000);
-    await expect(chip).toBeInViewport({ timeout: 10_000 });
+    // wheel first, until the chip is on screen.
+    await bringIntoFeedView(chip);
     // the find bar is still open and floats over the top of the feed: say so
     // plainly if it covers the highlight, rather than timing out in the click
     const hit = chip.locator('mark[data-feed-match]');

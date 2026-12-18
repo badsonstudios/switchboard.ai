@@ -16,11 +16,19 @@
 // follows its tail snaps back to the tail after a scroll with no gesture behind
 // it, which is what Playwright's own scroll-into-view is. So the feed is hovered
 // and scrolled with a real wheel, and the control is waited for in the viewport
-// before it is touched: `bringIntoView` below, after `openTurn` in
-// `dispatch.spec.ts`.
+// before it is touched: `clickInFeed` / `hoverInFeed` in `fixtures/app.ts`.
 import { test, expect, Page, Locator } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, pollAsync, streamPrompter, tempProjectFolder, onTestDisplay } from './fixtures/app';
+import {
+  clickInFeed,
+  hoverInFeed,
+  launchApp,
+  LaunchedApp,
+  pollAsync,
+  streamPrompter,
+  tempProjectFolder,
+  onTestDisplay,
+} from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -71,14 +79,6 @@ const replyRow = (w: Page, head: number): Locator => w.locator(`[data-reply-fold
 const foldButton = (w: Page, head: number): Locator => replyRow(w, head).locator('button[data-feed-expander]');
 const foldAllButton = (w: Page, head: number): Locator => replyRow(w, head).locator('button[data-reply-fold-all]');
 const promptBlock = (w: Page, seq: number): Locator => w.locator(`[data-feed-seq="${seq}"]`);
-
-/** #1983: a real wheel up the feed, then wait for the target to be on screen */
-async function bringIntoView(w: Page, target: Locator): Promise<void> {
-  const region = w.locator('[data-feed-region]');
-  await region.hover({ position: { x: 12, y: 12 } });
-  await w.mouse.wheel(0, -100_000);
-  await expect(target).toBeInViewport({ timeout: 10_000 });
-}
 
 test.describe('a whole reply folds under its prompt (issue 1609)', () => {
   let a: LaunchedApp | undefined;
@@ -147,14 +147,13 @@ test.describe('a whole reply folds under its prompt (issue 1609)', () => {
     expect(await replyRow(w, 101).evaluate((e) => e.getBoundingClientRect().height)).toBe(0);
 
     // hovering the prompt shows it
-    await bringIntoView(w, promptBlock(w, 101));
-    await promptBlock(w, 101).hover();
+    await hoverInFeed(promptBlock(w, 101));
     await expect.poll(() => opacity(foldButton(w, 101))).toBe('1');
     await expect(foldButton(w, 101)).toHaveText('Fold reply');
     await expect(foldButton(w, 101)).toBeInViewport();
 
     // fold it: the prompt and one row
-    await foldButton(w, 101).click();
+    await clickInFeed(foldButton(w, 101));
     const row = replyRow(w, 101);
     await expect(row).toHaveAttribute('data-reply-fold-folded', '');
     await expect(w.getByText('FIRST_ANSWER')).toHaveCount(0);
@@ -175,9 +174,9 @@ test.describe('a whole reply folds under its prompt (issue 1609)', () => {
     await w.locator('[data-feed-region]').hover({ position: { x: 12, y: 12 } });
     await w.mouse.wheel(0, 100_000);
     await expect(promptBlock(w, 111)).toBeInViewport({ timeout: 10_000 });
-    await promptBlock(w, 111).hover();
+    await hoverInFeed(promptBlock(w, 111));
     await expect.poll(() => opacity(foldAllButton(w, 111))).toBe('1');
-    await foldAllButton(w, 111).click();
+    await clickInFeed(foldAllButton(w, 111));
     await expect(w.locator('[data-reply-fold-folded]')).toHaveCount(2);
     await expect(w.getByText('FIRST_ANSWER')).toHaveCount(0);
     await expect(w.getByText('SECOND_ANSWER')).toHaveCount(0);
@@ -230,8 +229,7 @@ test.describe('a whole reply folds under its prompt (issue 1609)', () => {
 
     // fold the first reply
     const firstPrompt = w.locator('[data-feed-block="user"]').first();
-    await bringIntoView(w, firstPrompt);
-    await firstPrompt.hover();
+    await hoverInFeed(firstPrompt);
     const row = w.locator('[data-reply-fold]').first();
     const fold = row.locator('button[data-feed-expander]');
     await expect.poll(() => opacity(fold)).toBe('1');

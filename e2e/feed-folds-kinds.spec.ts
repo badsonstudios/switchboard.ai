@@ -18,7 +18,7 @@
 import { test, expect, Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { launchApp, LaunchedApp, pollAsync, tempProjectFolder, onTestDisplay } from './fixtures/app';
+import { clickInFeed, launchApp, LaunchedApp, pollAsync, tempProjectFolder, onTestDisplay } from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 const ATL = 'mcp__plugin_atlassian_atlassian__';
@@ -139,11 +139,11 @@ test.describe('MCP calls, web calls and same-file edits fold (#1271)', () => {
       await expect(w.locator('[data-feed-block]').filter({ hasText: 'other.ts' })).toHaveCount(2);
 
       // ── opening the edits shows every one, with its diff ──────────────────
-      await edits.locator('button[data-feed-expander]').click();
+      await clickInFeed(edits.locator('button[data-feed-expander]'));
       for (const i of [1, 2, 3, 4, 5]) {
         await expect(w.getByText(`NEW_${i}`, { exact: false }).first()).toBeAttached();
       }
-      await edits.locator('button[data-feed-expander]').click();
+      await clickInFeed(edits.locator('button[data-feed-expander]'));
       await expect(w.getByText('NEW_3', { exact: false })).toHaveCount(0);
     };
     await check(w1);
@@ -237,7 +237,7 @@ test.describe('MCP calls, web calls and same-file edits fold (#1271)', () => {
     await fold.locator('button[data-feed-expander]').click();
     await expect(w.locator('[data-feed-box="tool"]')).toHaveCount(20);
     expect(Math.abs((await fold.boundingBox())!.y - before.y)).toBeLessThan(4);
-    await fold.locator('button[data-feed-expander]').click();
+    await clickInFeed(fold.locator('button[data-feed-expander]'));
     await expect(w.locator('[data-feed-box="tool"]')).toHaveCount(0);
   });
 

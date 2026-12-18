@@ -1337,6 +1337,132 @@ export async function tabFromFeedToComposer(w: Page): Promise<'direct' | 'past-j
 }
 
 /**
+ * Bring a control inside a conversation feed wholly on screen the way a person
+ * does: a real mouse wheel over that feed, until the control sits inside the
+ * feed's viewport (issue 1983).
+ *
+ * ⚠️ A PLAIN `click()` OR `hover()` ON SOMETHING ABOVE THE FOLD OF A FEED THAT
+ * IS FOLLOWING ITS TAIL IS NOT THAT, AND IT FLAKES. Playwright brings an
+ * off-screen target into view with a programmatic scroll, which has no gesture
+ * behind it. The feed's pin rule reads a gesture-less scroll as the layout
+ * moving the view and puts a pinned feed back on its last line
+ * (`src/renderer/src/lib/feed-pin.ts`, issue 112). The action then lands on
+ * whatever the feed scrolled back under the pointer, or Playwright retries
+ * "element is outside of the viewport" until it happens to beat the restore.
+ * Measured on issue 1959: 5 of 10 runs failed that way. The feed is right: a
+ * person always scrolls with a gesture.
+ *
+ * A wheel over the feed IS a gesture, and a wheel toward the top is one that
+ * can scroll up, so the feed takes it as the reader's and lets go of the tail.
+ * The wheel goes by the measured distance to the target (up or down), so a
+ * control in the middle of a long history is reached as well as one at the top,
+ * and lands about a quarter of the way into the viewport, clear of anything
+ * floating at either edge (the find bar on top, "Jump to latest" at the
+ * bottom).
+ *
+ * Does nothing when the target is already wholly on screen: then Playwright
+ * does not scroll either, and the feed keeps following its tail, which a test
+ * may go on to rely on.
+ *
+ * ⚠️ EVERY MEASUREMENT WAITS FOR THE FEED TO HOLD STILL FIRST: its scroll
+ * position, its content's height and its own height, for five frames. A feed
+ * that is still laying out (a resize, a box that just opened) can show the
+ * target for a moment and then, still following its tail, scroll it away.
+ * Measured: a window resized just before the hover let a "no wheel needed"
+ * reading through, and the feed then went back to its bottom, 3 of 3 runs.
+ * The same wait covers smooth scrolling, which animates a wheel's distance
+ * over several frames.
+ *
+ * The pointer is put on the feed near its top-left corner rather than its
+ * centre: the centre can sit over a block with its own scroller (a code block,
+ * a diff), which would take the wheel instead of the conversation.
+ *
+ * Fails if the target is not inside a `[data-feed-region]`: this helper is for
+ * the feed, and a caller that thinks otherwise should hear about it.
+ */
+export async function bringIntoFeedView(target: Locator, timeout = 15_000): Promise<void> {
+  const w = target.page();
+  const region = target.locator('xpath=ancestor::*[@data-feed-region][1]');
+  await expect(region, 'bringIntoFeedView: the target is not inside a conversation feed').toHaveCount(1, {
+    timeout,
+  });
+  await expect
+    .poll(
+      async () => {
+        await target.evaluate(feedHeldStill);
+        const wheel = await target.evaluate(feedWheelTo);
+        if (wheel === 0) return 'on screen';
+        await region.hover({ position: { x: 12, y: 12 } });
+        await w.mouse.wheel(0, wheel);
+        return `wheeled ${wheel}px`;
+      },
+      { timeout, message: 'bringIntoFeedView: the target never came wholly inside its feed' }
+    )
+    .toBe('on screen');
+}
+
+/** `bringIntoFeedView`, then a click (issue 1983) */
+export async function clickInFeed(target: Locator, options?: Parameters<Locator['click']>[0]): Promise<void> {
+  await bringIntoFeedView(target);
+  await target.click(options);
+}
+
+/** `bringIntoFeedView`, then a hover (issue 1983) */
+export async function hoverInFeed(target: Locator, options?: Parameters<Locator['hover']>[0]): Promise<void> {
+  await bringIntoFeedView(target);
+  await target.hover(options);
+}
+
+/**
+ * In the page: how far to wheel the target's feed (negative is up) to bring
+ * the target wholly inside it, or 0 when it already is. A target taller than
+ * the feed counts as on screen once its top is in the feed with at least 40px
+ * of it showing.
+ */
+function feedWheelTo(el: Element): number {
+  const feed = el.closest('[data-feed-region]') as HTMLElement;
+  const r = el.getBoundingClientRect();
+  const top = feed.getBoundingClientRect().top + feed.clientTop;
+  const bottom = top + feed.clientHeight;
+  const settle = Math.round(feed.clientHeight / 4);
+  if (r.height >= feed.clientHeight)
+    return r.top >= top && r.top <= bottom - 40 ? 0 : Math.round(r.top - (top + settle));
+  if (r.top >= top && r.bottom <= bottom) return 0;
+  if (r.top < top) return Math.floor(r.top - (top + settle));
+  return Math.ceil(r.bottom - (bottom - settle));
+}
+
+/**
+ * In the page: resolve once the target's feed has held still for five frames
+ * (its scroll position, its content's height, its own height, and where the
+ * target sits), or after two seconds whatever it is doing (a feed still
+ * receiving blocks).
+ */
+function feedHeldStill(el: Element): Promise<void> {
+  const feed = el.closest('[data-feed-region]') as HTMLElement;
+  const reading = (): string =>
+    `${feed.scrollTop}|${feed.scrollHeight}|${feed.clientHeight}|${el.getBoundingClientRect().top}`;
+  return new Promise<void>((resolve) => {
+    const cap = setTimeout(resolve, 2_000);
+    let last = reading();
+    let still = 0;
+    const tick = (): void => {
+      const now = reading();
+      if (now === last) still++;
+      else {
+        still = 0;
+        last = now;
+      }
+      if (still >= 5) {
+        clearTimeout(cap);
+        resolve();
+      } else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+/**
  * How many popped-out groups the app would PERSIST right now.
  *
  * Not the same thing as `app.windows().length`, and a test that quits without
