@@ -153,6 +153,7 @@ function isBundledSource(relPath) {
 const TEST_ONLY = new Set([
   'src/test-setup.ts', // vitest `setupFiles`
   'src/test-temp-dirs.ts', // the temp-dir registry every test allocates through
+  'src/test-git-fixture.ts', // a git fixture built once per file, copied per test (issue 1972)
   'src/renderer/src/i18n/test-i18n.ts', // the one i18next init a test may use (#380)
 ]);
 

@@ -81,6 +81,13 @@ export interface DownloadOptions {
    */
   allowLoopback?: boolean;
   fetchImpl?: typeof fetch;
+  /**
+   * The size ceiling; `MAX_ASSET_BYTES` when omitted, which is every caller in
+   * the app. A test seam (issue 1972): the mid-stream overrun test proves the
+   * guard against a small ceiling, instead of writing 600 MB to the test
+   * machine's disk, which took over 60 s once on a loaded desktop.
+   */
+  maxBytes?: number;
 }
 
 /**
@@ -159,11 +166,12 @@ export async function downloadAsset(opts: DownloadOptions): Promise<number> {
     throw new DownloadError('network', 'refusing to fetch an asset from an untrusted origin');
   }
 
+  const ceiling = opts.maxBytes ?? MAX_ASSET_BYTES;
   const res = await resolve(opts, doFetch);
   const total = contentLength(res);
-  if (total > MAX_ASSET_BYTES) {
+  if (total > ceiling) {
     void res.body?.cancel().catch(() => {});
-    throw new DownloadError('disk', `asset is larger than the ${MAX_ASSET_BYTES}-byte ceiling`);
+    throw new DownloadError('disk', `asset is larger than the ${ceiling}-byte ceiling`);
   }
   if (!res.body) throw new DownloadError('network', 'the asset host sent no body');
 
@@ -188,7 +196,7 @@ export async function downloadAsset(opts: DownloadOptions): Promise<number> {
     for await (const chunk of source) {
       const buf = chunk as Buffer;
       received += buf.length;
-      if (received > MAX_ASSET_BYTES) {
+      if (received > ceiling) {
         throw new DownloadError('disk', 'the asset overran the size ceiling mid-stream');
       }
       // Throttled by whole percent (and by every chunk when the size is

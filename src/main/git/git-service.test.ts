@@ -2502,6 +2502,10 @@ describe('GitService.log (E24 Git v2 item 1)', () => {
   /** A repository with every shape of commit the parser has a branch for. */
   let hist: string;
 
+  // ⏱ 60 s, kept (issue 1972). It ran out of 60 s once, in issue 1960's
+  // heaviest round (four full unit suites at once, 323 node processes). Timed
+  // on the dev desktop beside other workers' suites (up to 327 node processes)
+  // it took 4.8 to 11.5 s in six runs, so 60 s is five times the worst measured.
   beforeAll(() => {
     hist = tempDir('sb-git-log-');
     sh(hist, ['init', '-b', 'main']);

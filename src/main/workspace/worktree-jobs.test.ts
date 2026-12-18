@@ -2,7 +2,7 @@
 // where it lands, the branch it starts from, copy / share / setup, what a
 // failure leaves behind, and the unlink-before-delete guarantee on the one
 // cleanup path this step has (discarding a build whose setup failed).
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -12,6 +12,7 @@ import { isLink } from './worktree-links';
 import { pathKey, type ProjectRecord, type WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
 import { tempDir } from '../../test-temp-dirs';
+import { copyGitFixture } from '../../test-git-fixture';
 
 const gitSvc = new GitService();
 const log: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, child: () => log };
@@ -53,24 +54,37 @@ async function settle(jobs: WorktreeJobs, id: string): Promise<WorktreeJob> {
   throw new Error('job never settled');
 }
 
-// ⏱ 30 s, the same budget as the tests below, not vitest's 10 s hook default
-// (issue 1917, and issue 1770 for the nested one further down): three real git
-// processes. On the dev desktop with other workers' suites running it took a
-// median 2.6 s and at worst 9.1 s in 40 runs, which is too close to 10 s.
-beforeEach(() => {
-  const base = tempDir('sb-wtjob-');
-  repo = path.join(base, 'myrepo');
-  fs.mkdirSync(repo);
-  git(repo, 'init', '-q', '-b', 'main');
-  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n.env\n');
-  fs.mkdirSync(path.join(repo, 'src'));
-  fs.writeFileSync(path.join(repo, 'src', 'a.ts'), 'export {};\n');
-  git(repo, 'add', '.');
-  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+/** the repo, built once; every test gets a copy */
+let template: string;
+
+// ⏱ Built ONCE for the file and copied per test (issue 1972): three real git
+// processes. As a `beforeEach` they took up to 19.8 s of their 30 s under load
+// (issue 1960). Timed on the dev desktop beside other workers' suites (up to
+// 327 node processes), the old per-test build took a median 5.5 s and at worst
+// 13.3 s in 120 runs; this one build took 6.4 to 10.7 s in six. 90 s is about
+// four and a half times the worst ever seen.
+beforeAll(() => {
+  template = tempDir('sb-wtjob-tpl-');
+  const repoAt = path.join(template, 'myrepo');
+  fs.mkdirSync(repoAt);
+  git(repoAt, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repoAt, '.gitignore'), 'node_modules/\n.env\n');
+  fs.mkdirSync(path.join(repoAt, 'src'));
+  fs.writeFileSync(path.join(repoAt, 'src', 'a.ts'), 'export {};\n');
+  git(repoAt, 'add', '.');
+  git(repoAt, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
   // the ignored files a fresh worktree is missing
-  fs.writeFileSync(path.join(repo, '.env'), 'SECRET=1\n');
-  fs.mkdirSync(path.join(repo, 'node_modules', 'pkg'), { recursive: true });
-  fs.writeFileSync(path.join(repo, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1;\n');
+  fs.writeFileSync(path.join(repoAt, '.env'), 'SECRET=1\n');
+  fs.mkdirSync(path.join(repoAt, 'node_modules', 'pkg'), { recursive: true });
+  fs.writeFileSync(path.join(repoAt, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1;\n');
+}, 90_000);
+
+// ⏱ 30 s, the same budget as the tests below, not vitest's 10 s hook default
+// (issue 1917, and issue 1770 for the nested one further down). A copy and one
+// git process since issue 1972: in the same timed runs it took a median 0.5 s
+// and at worst 2.4 s in 120.
+beforeEach(() => {
+  repo = path.join(copyGitFixture(template, 'sb-wtjob-', ['myrepo']), 'myrepo');
   root = tempDir('sb-wtroot-');
   project = {
     id: 'p1',
