@@ -117,7 +117,9 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'List the other AI coding sessions currently open alongside this one in switchboard, ' +
       "with each one's name, project folder and status. Use this when the user refers to " +
       'another session, asks what else is running, or when you need to know which sibling to ' +
-      'ask about work happening outside this project folder.',
+      'ask about work happening outside this project folder. Sessions that have exited are ' +
+      'listed as exited, including ones that ended before switchboard was restarted: a message ' +
+      'to one waits until the user resumes it.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -128,7 +130,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'what a sibling has already tried, what it concluded, or where it got stuck, instead of ' +
       'asking the user to copy it across. Name the session with the name or id that ' +
       'list_sessions reported. Returns the most recent activity only, and says so when it had ' +
-      'to leave earlier work out.',
+      'to leave earlier work out. A session that ended before switchboard was restarted cannot ' +
+      'be read until the user resumes it.',
     inputSchema: {
       type: 'object',
       properties: {

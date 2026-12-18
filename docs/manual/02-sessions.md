@@ -1144,6 +1144,16 @@ as they always do; the message is then in that session's prompt box, still
 waiting for your Enter. A session that stays paused shows the waiting line on
 its card. The **Sessions list** shows the waiting count on the row as usual.
 
+A session can still send a message to a paused card after you reopen
+switchboard — for example one whose session had ended before you quit. When a
+session asks for the list of other sessions, a paused card is in it and is
+called **exited**, the same as one that ended while switchboard was open. The
+sending session can name it by its name, or by the id the list gives it, and
+the message waits on that card exactly as above. If two cards have the same
+name, the sending session is told the name fits more than one session and is
+asked to use the id instead; switchboard never picks one for it. A paused card's
+earlier output can't be read by another session until you resume it.
+
 ### What the sending session is told
 
 The sending session always finds out what happened: whether the message is

@@ -3407,6 +3407,12 @@ app
       // points it at a folder another agent controls.
       git: gitService,
       aiNameFor,
+      // Every card with the session running under it, or none (issue 2002).
+      // Only `list_sessions` and `send_to_session` read card rows; a card
+      // whose session ended before a restart has no live id left, so this is
+      // the only way a message can still be addressed to it.
+      cards: () =>
+        workspace.listSessions().map((c) => ({ cardId: c.id, liveId: liveIdForCard(c.id), identity: c.identity })),
     });
     // `send_to_session`'s policy (P2-E11-05). Every dependency is a function
     // for the reason `sessions/delivery.ts` gives, and each one is the thing
@@ -3421,6 +3427,8 @@ app
     //   * `push` goes to the MAIN window only; see `pushSiblingMessage`.
     const siblingDelivery = new SiblingDelivery({
       resolve: (ref) => sessionQueries.resolve(ref),
+      // the target may be a card with no session running (issue 2002)
+      resolveTarget: (ref) => sessionQueries.resolveTarget(ref),
       cardIdFor: (liveId) => cardIdForLive(liveId),
       acceptsSiblings: (cardId) => workspace.cardAcceptsSiblings(cardId),
       // a session takes its starter's messages without a keypress (#1800)
@@ -3454,7 +3462,9 @@ app
     // here, so it dies with the process it belongs to — see `blackboard.ts` for
     // why it is deliberately not in the workspace store. It reads the session
     // list through the SAME query core the bus answers `list_sessions` from, so
-    // a publisher's name on the board and in that list cannot disagree.
+    // a publisher's name on the board and in that list cannot disagree. (That
+    // list is `listTargets` since issue 2002: the same live rows, plus cards
+    // with no session running, which cannot publish.)
     const blackboard = new Blackboard({ sessions: () => sessionQueries.listSessions() });
     const notesLog = createLogger(sink, 'notes');
     const pushNote = (change: SessionNoteChange): void => broker.send(currentWindow, 'sessions:noteChanged', change);

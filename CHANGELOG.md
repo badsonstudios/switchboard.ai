@@ -140,6 +140,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.160 — unreleased
 
+### Fixed
+
+- **A session can send a message to a card whose session ended before you
+  reopened switchboard.** Such a card is now in the list of sessions another
+  session sees, as **exited**, and a message to it, by its name or its id,
+  waits on that card until you resume it, then for your Enter, exactly like a
+  message to a session that ended while switchboard was open. It was turned
+  away as "no session named". Two cards with one name are never guessed
+  between: the sender is asked to use the id. (issue 2002)
+
 ## 0.8.159 — 2026-12-16
 
 ### Added
