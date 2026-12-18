@@ -110,17 +110,44 @@ function onPath(exe: string): boolean {
   return dirs.some((d) => exts.some((x) => fs.existsSync(path.join(d, exe + x))));
 }
 
-function run(file: string, args: string[]): Promise<{ out: string; code: number }> {
+/** how long a shell gets to answer before `execFile` kills it */
+const SPAWN_MS = 30_000;
+
+// ⏱ Git Bash gets 180 s to answer, and its test 30 s more (issue 1998). Across
+// ten Windows unit jobs on CI it answered in 0.30 to 1.39 s. The run that
+// failed (run 49559870856, attempt 1) had stalled: from about 14:16:40 to
+// 14:18:31, every file doing real disk work ran about 50 to 130 times slower
+// than usual (secrets/store 13.8 s against 0.12 to 0.23 s; store-backup 77.8 s
+// against 0.58 to 1.48 s), and bash was killed at the old 30 s inside that
+// window. 130 × 1.39 s is about 180 s. A failure that still reads "did not
+// answer within 180 s" is a hang, not a slow runner.
+const GIT_BASH_SPAWN_MS = 180_000;
+
+type Ran = { out: string; code: number; timedOut: boolean };
+
+/**
+ * A shell killed at `timeoutMs` has printed nothing. Its output would then
+ * fail an assertion with a misleading `''`, and a test that expects the
+ * program to run 0 times would PASS on it. So a timeout is reported as such,
+ * and `answered()` checks it before any test reads the output.
+ */
+function run(file: string, args: string[], timeoutMs = SPAWN_MS): Promise<Ran> {
   return new Promise((resolve) => {
-    execFile(file, args, { cwd: sandbox, timeout: 30_000, windowsHide: true }, (err, stdout, stderr) => {
+    execFile(file, args, { cwd: sandbox, timeout: timeoutMs, windowsHide: true }, (err, stdout, stderr) => {
       const code = err ? ((err as { code?: number }).code ?? 1) : 0;
-      resolve({ out: `${stdout}${stderr}`, code: typeof code === 'number' ? code : 1 });
+      const timedOut = Boolean(err && (err as { killed?: boolean }).killed);
+      resolve({ out: `${stdout}${stderr}`, code: typeof code === 'number' ? code : 1, timedOut });
     });
   });
 }
 
+/** fail with "timed out" rather than an assertion on output a killed shell never wrote */
+function answered(shell: string, r: Ran, timeoutMs = SPAWN_MS): void {
+  expect(r.timedOut, `${shell} did not answer within ${timeoutMs / 1000} s and was killed`).toBe(false);
+}
+
 /** run `line` the way a paste into this shell runs it, then print where it ended up */
-function inShell(shell: string, kind: ResumeShell, line: string): Promise<{ out: string; code: number }> {
+function inShell(shell: string, kind: ResumeShell, line: string): Promise<Ran> {
   if (kind === 'powershell') {
     // UTF-8 out so a non-ASCII folder prints as itself; then the line, then
     // the harness's report. -EncodedCommand: no command-line re-parsing.
@@ -169,7 +196,11 @@ describe('the resume command, pasted into real shells (#1694)', () => {
           bad.push(`${name}: no command (${built.missing})`);
           return;
         }
-        const { out } = await inShell(shell, kind, built.command);
+        const { out, timedOut } = await inShell(shell, kind, built.command);
+        if (timedOut) {
+          bad.push(`${name}: ${shell} did not answer within ${SPAWN_MS / 1000} s and was killed`);
+          return;
+        }
         const ran = runs(out);
         if (!out.includes(`CWD=${folder}|`) || ran !== 1) bad.push(`${name}: ran=${ran} out=${JSON.stringify(out)}`);
       });
@@ -181,17 +212,19 @@ describe('the resume command, pasted into real shells (#1694)', () => {
       const gone = path.join(sandbox, 'no such folder');
       const built = buildResumeCommand(kind, gone, ['echo', RAN]);
       expect('command' in built).toBe(true);
-      const { out } = await inShell(shell, kind, (built as { command: string }).command);
-      expect(runs(out)).toBe(0);
+      const r = await inShell(shell, kind, (built as { command: string }).command);
+      answered(shell, r); // a killed shell ran the program 0 times too
+      expect(runs(r.out)).toBe(0);
     }, 60_000);
   }
 
   it.skipIf(!WIN || !onPath('powershell'))('powershell: a path with a trailing backslash', async () => {
     const folder = path.join(sandbox, 'with space');
     const built = buildResumeCommand('powershell', `${folder}\\`, ['echo', RAN]);
-    const { out } = await inShell('powershell', 'powershell', (built as { command: string }).command);
-    expect(runs(out)).toBe(1);
-    expect(out).toContain(`CWD=${folder}`);
+    const r = await inShell('powershell', 'powershell', (built as { command: string }).command);
+    answered('powershell', r);
+    expect(runs(r.out)).toBe(1);
+    expect(r.out).toContain(`CWD=${folder}`);
   }, 60_000);
 
   // ...and into cmd.exe, as a paste: one line on its stdin, with delayed
@@ -251,9 +284,10 @@ describe('the resume command, pasted into real shells (#1694)', () => {
   const gitBash = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe');
   it.skipIf(!WIN || !fs.existsSync(gitBash))('the PowerShell line pasted into Git Bash runs nothing', async () => {
     const built = buildResumeCommand('powershell', path.join(sandbox, 'with space'), ['echo', RAN]);
-    const { out, code } = await run(gitBash, ['-c', (built as { command: string }).command]);
-    expect(runs(out)).toBe(0);
-    expect(out).toMatch(/syntax error/);
-    expect(code).not.toBe(0);
-  }, 60_000);
+    const r = await run(gitBash, ['-c', (built as { command: string }).command], GIT_BASH_SPAWN_MS);
+    answered('Git Bash', r, GIT_BASH_SPAWN_MS);
+    expect(runs(r.out)).toBe(0);
+    expect(r.out).toMatch(/syntax error/);
+    expect(r.code).not.toBe(0);
+  }, GIT_BASH_SPAWN_MS + 30_000);
 });

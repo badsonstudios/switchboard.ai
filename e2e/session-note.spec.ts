@@ -361,6 +361,63 @@ test.describe('the AI writes the note (#1544 part 3)', () => {
     await expect(strip(w)).toHaveCount(0);
   });
 
+  // issue 1987: the AI's note describes the turn it was written in, so the
+  // next prompt takes it down; the user's own note stays. Sent from the real
+  // composer, by Enter and by the send arrow. (The fake AI fires no hooks, so
+  // the `UserPromptSubmit` trigger is pinned in `note-ipc.test.ts`.)
+  test("the AI's note goes when you send a prompt, by Enter or the arrow; yours stays", async () => {
+    a = await launchApp({
+      seedFolder: tempProjectFolder(),
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_NOTE_BUS: '1' },
+    });
+    const w = a.window;
+    const liveId = await liveIdOf(a);
+    // about the Windows CI size, read back rather than assumed
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1008, 700);
+    });
+    const size = await w.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    test.info().annotations.push({ type: 'window', description: `${size.width}x${size.height}` });
+    const composer = w.getByPlaceholder(/^Message .+…$/);
+    const sendArrow = w.getByTitle('Send to the session');
+
+    // Enter
+    await aiSets(a, liveId, 'Waiting on CI for PR 1234');
+    await expect(strip(w)).toHaveAttribute('data-note-by', 'ai');
+    await expect(w.locator('[data-rail-note]').first()).toBeVisible();
+    await composer.fill('carry on');
+    await composer.press('Enter');
+    await expect(strip(w)).toHaveCount(0, { timeout: 25_000 });
+    await expect(w.locator('[data-rail-note]')).toHaveCount(0);
+
+    // the send arrow (live once the first turn has finished)
+    await expect(sendArrow).toBeVisible({ timeout: 25_000 });
+    await aiSets(a, liveId, 'Done; ready for review');
+    await expect(strip(w)).toHaveAttribute('data-note-by', 'ai');
+    await composer.fill('thanks');
+    await sendArrow.click();
+    await expect(strip(w)).toHaveCount(0, { timeout: 25_000 });
+
+    // an AI note you edited is yours now, and a prompt leaves it
+    await expect(sendArrow).toBeVisible({ timeout: 25_000 });
+    await aiSets(a, liveId, 'Blocked: need your call on the retry limit');
+    await noteText(w).click();
+    await noteBox(w).fill('Decided: keep it at three');
+    await noteBox(w).press('Enter');
+    await expect(strip(w)).toHaveAttribute('data-note-by', 'user');
+    await composer.fill('keep it at three');
+    await composer.press('Enter');
+    // the prompt went in (main clears before the turn shows) and the note is still there
+    await expect(w.locator('[data-feed-block="user"]', { hasText: 'keep it at three' })).toBeVisible({
+      timeout: 25_000,
+    });
+    await expect(sendArrow).toBeVisible({ timeout: 25_000 });
+    await expect(noteText(w)).toHaveText('Decided: keep it at three');
+    await expect(strip(w)).toHaveAttribute('data-note-by', 'user');
+  });
+
   test('"Let Claude write it" sends the session one prompt that asks for the note', async () => {
     a = await launchApp({
       seedFolder: tempProjectFolder(),

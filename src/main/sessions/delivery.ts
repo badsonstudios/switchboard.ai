@@ -136,6 +136,13 @@ export type DeliveryReceipt =
 export interface DeliveryDeps {
   /** `SessionQueries.resolve` — id first, refuses an ambiguous name */
   resolve(ref: string): QueryResult<SessionSummary>;
+  /**
+   * `SessionQueries.resolveTarget` (issue 2002): `resolve`, plus cards with no
+   * session running under them, as `suspended` rows keyed by card id. Used for
+   * the TARGET only; the sender is still `resolve`d by its live id. Absent =
+   * `resolve`.
+   */
+  resolveTarget?(ref: string): QueryResult<SessionSummary>;
   /** live session id → the card it belongs to */
   cardIdFor(liveId: string): string | null;
   /** the card's own "accept messages from other sessions automatically" flag */
@@ -219,13 +226,13 @@ export class SiblingDelivery {
 
     // `resolve` type-guards `ref` and refuses a non-string with a reason, so the
     // cast is over a check that exists — the same one `BusHost.answer` relies on.
-    const found = this.deps.resolve(ref as string);
+    const found = this.deps.resolveTarget ? this.deps.resolveTarget(ref as string) : this.deps.resolve(ref as string);
     if (!found.ok) return found;
     const target = found.value;
 
     // SELF FIRST, before liveness: "you cannot message yourself" is the answer
     // whether or not you happen to be alive, and it is the shortest loop there is.
-    if (target.id === callerId) {
+    if (target.id === callerId || (target.suspended && this.callerCard(callerId) === target.id)) {
       return { ok: false, reason: 'that is this session — a session cannot send a message to itself' };
     }
     // `exited`, NOT `status` and NOT membership. `list()` keeps an exited
@@ -233,7 +240,11 @@ export class SiblingDelivery {
     // a clean exit is `status: 'done'` — the same word as a finished turn. See
     // `SessionSummary.exited`. `crashed` is checked too because it is terminal
     // by construction, and a belt costs nothing here.
-    if (target.exited || target.status === 'crashed') return this.holdForExited(callerId, target, message);
+    // A `suspended` row (issue 2002) is a card with no session at all, and is
+    // always `exited`; it takes this path too, never the one below.
+    if (target.exited || target.status === 'crashed' || target.suspended) {
+      return this.holdForExited(callerId, target, message);
+    }
     const cardId = this.deps.cardIdFor(target.id);
     if (!cardId) {
       // Not reachable through the UI — every live session is bound to a card
@@ -297,7 +308,9 @@ export class SiblingDelivery {
    * resume that gives the card a new live id and an app restart in between;
    * after the user resumes, the composer shows it and only the user's Enter
    * sends it. Nothing here, and nothing in the renderer, reads the inbox on a
-   * resume.
+   * resume. A card whose session ended before an app restart has no live id
+   * left, and reaches here as a `suspended` row from `resolveTarget` (issue
+   * 2002) — the same hold, by its card id.
    *
    * FAIL-OPEN TO THE OLD ANSWER: with no card to hold it on, this is the
    * refusal an exited session always gave. The caps are the live card's, and a
@@ -308,9 +321,12 @@ export class SiblingDelivery {
     target: SessionSummary,
     message: string
   ): Promise<QueryResult<DeliveryReceipt>> {
-    let cardId: string | null = null;
+    // A `suspended` row IS a card (issue 2002): its id is the card's, and
+    // there is no live id to look one up by. That covers every card whose
+    // session ended before an app restart.
+    let cardId: string | null = target.suspended ? target.id : null;
     try {
-      cardId = this.deps.cardIdFor(target.id);
+      cardId ??= this.deps.cardIdFor(target.id);
     } catch {
       // no card is the answer, and it is the refusal below
     }
@@ -499,6 +515,19 @@ export class SiblingDelivery {
     // would fail every message this session sends as "unconfirmed".
     const name = me.ok && me.value.id === callerId ? cleanSenderName(me.value.name) : '(unknown session)';
     return { id: callerId, name };
+  }
+
+  /**
+   * The caller's own card, or null. A belt for the self check (issue 2002):
+   * a caller missing from the live list would see its own card as a
+   * `suspended` row with a card id, which the id comparison cannot catch.
+   */
+  private callerCard(callerId: string): string | null {
+    try {
+      return this.deps.cardIdFor(callerId);
+    } catch {
+      return null;
+    }
   }
 
   private recentAutoAccepts(cardId: string): number[] {

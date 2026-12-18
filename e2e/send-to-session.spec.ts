@@ -241,6 +241,63 @@ test.describe('send_to_session — the delivery policy, end to end (#765)', () =
     await expect(w.locator(`[data-rail-waiting="${to.cardId}"]`)).toHaveCount(0, { timeout: 10_000 });
   });
 
+  test('to a card that ended before a RESTART: named by its name or card id, it waits on the card (issue 2002)', async () => {
+    test.setTimeout(180_000);
+    const { w, alpha, beta } = await twoDirectSessions();
+    const betaCard = (await cardOf(beta)).cardId;
+    // Beta ends, and Alpha is the card in view when the app quits, so on the
+    // next launch Alpha starts up again and Beta comes back with NO session
+    // (a card starts only when it is on screen) — the state the issue is about.
+    const betaBox = w.getByPlaceholder(`Message ${beta}…`);
+    await betaBox.click();
+    await betaBox.fill('!exit 0');
+    await betaBox.press('Enter');
+    await expect(w.getByTestId('card-overlay').getByText('Session ended')).toBeVisible({ timeout: 25_000 });
+    await w.locator('nav').getByText(alpha).first().click();
+    await expect(w.getByPlaceholder(`Message ${alpha}…`)).toBeVisible({ timeout: 20_000 });
+
+    const home = a.home;
+    await a.close();
+    a = await launchApp({ home, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' } });
+    const w2 = a.window;
+    await expect(w2.locator('nav').getByText(alpha).first()).toBeVisible({ timeout: 25_000 });
+    const from = await cardOf(alpha);
+    const cardsNow = async () =>
+      (await w2.evaluate(() => window.switchboard.sessions.cards())) as Array<{ cardId: string; liveId?: string; status: string }>;
+    // Beta's card is there, with no session under it
+    expect((await cardsNow()).find((c) => c.cardId === betaCard)).toMatchObject({ status: 'suspended' });
+    expect((await cardsNow()).find((c) => c.cardId === betaCard)?.liveId).toBeUndefined();
+    await atCiWindowSize(w2);
+
+    // by NAME, then by the card's own id — both held, both on Beta's card
+    const one = `after-the-restart-${Date.now()}`;
+    expect(await send(from.liveId, beta, one)).toMatchObject({
+      ok: true,
+      value: { outcome: 'held', exited: true, session: { name: beta, id: betaCard, suspended: true } },
+    });
+    const two = `by-card-id-${Date.now()}`;
+    expect(await send(from.liveId, betaCard, two)).toMatchObject({
+      ok: true,
+      value: { outcome: 'held', exited: true, session: { id: betaCard } },
+    });
+    await expect(w2.locator(`[data-rail-waiting="${betaCard}"]`)).toHaveText('2', { timeout: 10_000 });
+    await expect(w2.locator(`[data-rail-waiting="${betaCard}"]`)).toBeInViewport();
+    // nothing started Beta
+    await w2.waitForTimeout(1_500);
+    expect((await cardsNow()).find((c) => c.cardId === betaCard)?.liveId).toBeUndefined();
+
+    // Opening Beta starts it as any card on screen starts; the messages are in
+    // its prompt box, and NOT sent
+    await w2.locator('nav').getByText(beta).first().click();
+    await expect(heldBlock(w2, one)).toBeVisible({ timeout: 25_000 });
+    await expect(heldBlock(w2, two)).toBeVisible();
+    await expect(heldBlock(w2, one)).toContainText(`From @${alpha}`);
+    await pollAsync(async () => ((await sessionStatuses(a)).get(beta) === 'idle' ? true : null), 'beta idle after it starts');
+    await w2.waitForTimeout(1_500);
+    await expect(userTurn(w2, one)).toHaveCount(0);
+    await expect(userTurn(w2, two)).toHaveCount(0);
+  });
+
   test('the refusals reach the sender with a reason — self, and a session that does not exist', async () => {
     const { alpha } = await twoDirectSessions();
     const from = await cardOf(alpha);

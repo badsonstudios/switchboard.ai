@@ -167,7 +167,13 @@ import { SiblingDelivery } from './sessions/delivery';
 import { Blackboard } from './sessions/blackboard';
 import { pushSiblingMessage, registerDeliveryIpc } from './sessions/delivery-ipc';
 import { registerDispatchIpc } from './sessions/dispatch-ipc';
-import { WAITING_NOTE_CONTEXT, busNotes, registerNoteIpc, waitingNoteClearer } from './sessions/note-ipc';
+import {
+  WAITING_NOTE_CONTEXT,
+  aiNoteClearer,
+  busNotes,
+  registerNoteIpc,
+  waitingNoteClearer,
+} from './sessions/note-ipc';
 import { IdleNoteHost, type IdleCard } from './sessions/idle-note-host';
 import { statusChangeIsActivity } from './sessions/idle-note';
 import { SideCallUsage } from './usage/side-call-usage';
@@ -2060,7 +2066,7 @@ app
     manager.onSessionExit((e) => health.forgetSession(e.sessionId));
     // late-bound: assigned once the bus host exists, and no hook fires before then
     let hasNoteBus: (liveId: string) => boolean = () => false;
-    let clearWaitingForLive: (liveId: string, source: 'prompt-sent' | 'prompt-started') => void = () => {};
+    let clearNotesForLive: (liveId: string, source: 'prompt-sent' | 'prompt-started') => void = () => {};
     const hooks = new HookListener({
       stateDir,
       // #1612: exec-form hooks only on a CLI known to understand them
@@ -2077,8 +2083,9 @@ app
       // has the tool to do it with. Read per prompt, so a flip applies at once.
       promptContext: (sessionId) =>
         workspace.getWaitingNotes() && hasNoteBus(sessionId) ? WAITING_NOTE_CONTEXT : undefined,
-      // ...and a turn that really starts clears the last one's waiting note
-      onPromptStarted: (sessionId) => clearWaitingForLive(sessionId, 'prompt-started'),
+      // ...and a turn that really starts clears the last one's waiting note,
+      // and a sticky note the AI wrote (issue 1987)
+      onPromptStarted: (sessionId) => clearNotesForLive(sessionId, 'prompt-started'),
       // NOTHING ABOUT PERMISSIONS (#952). This used to pass `autonomyFor`,
       // `cwdFor`, `transportFor` and `hasLiveWindow` for the hold policy. The
       // listener is a STATUS channel now — `Stop` is the done authority (S-06) —
@@ -3407,6 +3414,12 @@ app
       // points it at a folder another agent controls.
       git: gitService,
       aiNameFor,
+      // Every card with the session running under it, or none (issue 2002).
+      // Only `list_sessions` and `send_to_session` read card rows; a card
+      // whose session ended before a restart has no live id left, so this is
+      // the only way a message can still be addressed to it.
+      cards: () =>
+        workspace.listSessions().map((c) => ({ cardId: c.id, liveId: liveIdForCard(c.id), identity: c.identity })),
     });
     // `send_to_session`'s policy (P2-E11-05). Every dependency is a function
     // for the reason `sessions/delivery.ts` gives, and each one is the thing
@@ -3421,6 +3434,8 @@ app
     //   * `push` goes to the MAIN window only; see `pushSiblingMessage`.
     const siblingDelivery = new SiblingDelivery({
       resolve: (ref) => sessionQueries.resolve(ref),
+      // the target may be a card with no session running (issue 2002)
+      resolveTarget: (ref) => sessionQueries.resolveTarget(ref),
       cardIdFor: (liveId) => cardIdForLive(liveId),
       acceptsSiblings: (cardId) => workspace.cardAcceptsSiblings(cardId),
       // a session takes its starter's messages without a keypress (#1800)
@@ -3454,7 +3469,9 @@ app
     // here, so it dies with the process it belongs to — see `blackboard.ts` for
     // why it is deliberately not in the workspace store. It reads the session
     // list through the SAME query core the bus answers `list_sessions` from, so
-    // a publisher's name on the board and in that list cannot disagree.
+    // a publisher's name on the board and in that list cannot disagree. (That
+    // list is `listTargets` since issue 2002: the same live rows, plus cards
+    // with no session running, which cannot publish.)
     const blackboard = new Blackboard({ sessions: () => sessionQueries.listSessions() });
     const notesLog = createLogger(sink, 'notes');
     const pushNote = (change: SessionNoteChange): void => broker.send(currentWindow, 'sessions:noteChanged', change);
@@ -3473,9 +3490,20 @@ app
       cardFor: (liveId) => cardIdForLive(liveId),
       log: notesLog,
     });
-    clearWaitingForLive = (liveId, source) => waitingClearer.clear(liveId, source);
-    // when a prompt is sent; the hook clears it again when the turn starts
-    manager.onPromptSent((liveId) => clearWaitingForLive(liveId, 'prompt-sent'));
+    // the same prompt takes down a sticky note the AI wrote; the user's stays
+    // (issue 1987). Its rules sit beside the waiting note's in `note-ipc.ts`.
+    const aiNotesClearer = aiNoteClearer({
+      store: workspace,
+      push: pushNote,
+      cardFor: (liveId) => cardIdForLive(liveId),
+      log: notesLog,
+    });
+    clearNotesForLive = (liveId, source) => {
+      waitingClearer.clear(liveId, source);
+      aiNotesClearer.clear(liveId, source);
+    };
+    // when a prompt is sent; the hook clears them again when the turn starts
+    manager.onPromptSent((liveId) => clearNotesForLive(liveId, 'prompt-sent'));
     // a question or a permission answered by a person, wherever they clicked
     streamPermissions.onPermissionAnswered((a) => waitingClearer.answered(a.sessionId, a.kind));
     // `done` is `transition()`'s answer to both the stream `result` and `Stop`

@@ -731,9 +731,12 @@ Each session has one note. Writing a new one replaces the old one. The note
 shows who wrote it and when ("You · Today 2:18 PM").
 
 The note is yours. It is **never sent to Claude** and is not part of the
-conversation, so it costs nothing and Claude does not see it. It stays on the
-session when you quit and reopen switchboard, and when the session is resumed.
-Adding or changing a note never sets off a notification.
+conversation, so it costs nothing and Claude does not see it. A note you wrote
+stays until you remove it: through any number of prompts, when you quit and
+reopen switchboard, and when the session is resumed. (A note *Claude* wrote is
+different: it goes when you send your next prompt. See
+[Notes Claude writes](#notes-claude-writes).) Adding or changing a note never
+sets off a notification.
 
 Notes are capped at 200 characters and are always one line of plain text.
 
@@ -781,6 +784,19 @@ mint square gets a blue ring, and hovering it reads "Note from the AI: …".
 - **There is still one note per session.** Whoever writes last wins: a note
   Claude writes replaces yours, and when you edit Claude's note, it becomes
   yours. Claude is told not to overwrite your note unless you ask it to.
+- **Claude's note lasts until your next prompt.** The moment you send the
+  session a prompt (press **Enter**, or click the send arrow, or type into the
+  terminal of a session that runs in one), a note Claude wrote goes away,
+  because it described the work you have just moved on from. A prompt sent to
+  the session by another session counts too. **Your own notes stay** until you
+  remove them, and so does a note of Claude's that you edited, because editing
+  makes it yours. To keep what Claude wrote, click it and save it (you can
+  leave the words as they are); it becomes yours and stays.
+- **Sessions that report their status.** Sessions that run other sessions (an
+  orchestrator and its workers, for example) often use the note to say what
+  they are on, such as "Working on issue 1234". That note goes with each new
+  prompt and Claude writes it again as it works. This is on purpose: what you
+  see is always about the current piece of work, not the last one.
 
 Claude can only ever write the note on its *own* session, never on another
 one. What Claude writes is shown as plain text, capped at 200 characters, and
@@ -804,6 +820,9 @@ doing.
 - **It is marked as automatic.** Under the note it says
   **✦ Claude · auto, after 1 h idle** instead of a time. You edit it or delete it
   with **×** like any other note; once you edit it, it is yours.
+- **It goes when you pick the session back up.** Like any note Claude wrote, it
+  goes away when you send the session its next prompt. Edit it first if you
+  want to keep it.
 - **Once per idle spell.** After a note has been written (or one was already
   there), switchboard does not write again until the session has been used and
   gone quiet again. So if you delete the note, it does not come straight back.
@@ -1080,7 +1099,11 @@ name, then the keys below.
     still open, the chip is greyed and says **exited**, and still takes you
     there. If its card has been closed, the chip is plain and does nothing.
     Hover the chip to see what was actually sent in its place
-    (`"TradingApp" (session)`).
+    (`"TradingApp" (session)`). **Ctrl+F** highlights words in a message like
+    this the same as in any other, the name on the chip included, and a
+    highlighted chip still takes you to the session. Whether a long message
+    folds to its first line is judged on what you see, the bare name, not on
+    the longer text that was sent.
 
     Under your message, the brief sits folded in a single **Brief on
     TradingApp** row — click it (or press Enter on it) to read the whole thing,

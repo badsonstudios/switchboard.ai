@@ -1512,6 +1512,8 @@ export function SessionsRail(props: {
     // "2 working", else "calm" — the same words the strip's group box uses,
     // from the same function. It used to be "N need you" / "N finished" /
     // "calm", and a closed group said "calm" over a session that was working.
+    // A folded project card and worktree box say it from the same two halves
+    // (`foldedRollupParts`, issue 1982): change the words there, not here.
     const rollup = waitRollup(
       opts.members,
       (id) => props.needing.has(id) || (props.finished?.has(id) ?? false),

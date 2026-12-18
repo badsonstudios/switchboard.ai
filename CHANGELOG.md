@@ -140,6 +140,60 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.160 — unreleased
 
+### Changed
+
+- **A note Claude left on a session goes when you send your next prompt.**
+  Press Enter or the send arrow (or type into a terminal session, or have
+  another session send it a message) and any sticky note Claude wrote on that
+  session is taken down, because it described the work you just moved on
+  from. Notes you wrote stay until you remove them, and so does a note of
+  Claude's you edited, which makes it yours. The automatic note on an idle
+  session goes the same way. Sessions that keep a status note ("Working on
+  issue 1234") write it again as they go. (issue 1987)
+
+- **A folded project card says when its sessions are running.** Folding a
+  project used to leave only "12 worktrees · 11 sessions", even with sessions
+  hard at work inside it. Its header now adds what they are doing, in the same
+  words a folded session group uses: "3 working" with the working ring, "1
+  waiting" for a session that finished its turn, or "calm". "N need you"
+  stays first and yellow. A folded worktree box with several sessions in it
+  says the same after its own counts, and both change as sessions start and
+  finish without unfolding anything.
+
+### Fixed
+
+- **Ctrl+F now highlights words in a message that mentions another session.**
+  When you `@`-mention a session, your sent message shows that session as a
+  small chip; find counted matches in that message but could not highlight
+  them. It now highlights the words around the chip and the name on the chip
+  itself, and clicking a highlighted chip still takes you to the session. Such
+  a message also no longer folds to one line a little early: the fold now
+  counts the name you see on the chip, not the longer text that was sent in
+  its place. (issue 2001)
+
+- **A session can send a message to a card whose session ended before you
+  reopened switchboard.** Such a card is now in the list of sessions another
+  session sees, as **exited**, and a message to it, by its name or its id,
+  waits on that card until you resume it, then for your Enter, exactly like a
+  message to a session that ended while switchboard was open. It was turned
+  away as "no session named". Two cards with one name are never guessed
+  between: the sender is asked to use the id. (issue 2002)
+
+### Internal
+
+- Three unit tests that failed once on a Windows CI runner whose disk had
+  stalled now have time limits sized from what was measured: the workspace
+  backup tests and one transcript-search test get 30 s, and the "pasted into
+  Git Bash" check gives the shell 180 s to answer. A shell that never answers
+  now fails with "did not answer within N s" rather than an empty-output
+  assertion, and a killed shell can no longer pass the check that a gone
+  folder runs nothing (issue 1998).
+
+- The pass that turns file paths in a reply into links no longer depends on
+  its caller asking to hear which paths were named. Every caller today asks,
+  so nothing changed on screen; one that did not would have lost every file
+  link silently. (issue 2011)
+
 ## 0.8.159 — 2026-12-16
 
 ### Added
