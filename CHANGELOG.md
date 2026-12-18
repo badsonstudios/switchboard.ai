@@ -140,6 +140,25 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.161 — unreleased
 
+### Fixed
+
+- **"Stopped by" no longer lands on the wrong turn.** If Claude Code or
+  another session stopped a turn and a message you had queued ran and finished
+  in an instant, the quick turn could be the one marked "Stopped by". Now it
+  is never marked; the stop shows no line instead. And a session started in
+  the first moment after switchboard opens now says who stopped its turns
+  too, where before only "Stopped by you" could show for it (as long as Claude
+  Code was not updated since switchboard last ran). (issue 1962)
+
+### Internal
+
+- **Who-stopped-the-turn and fast mode checked against a real Claude Code
+  2.1.352 turn.** A stop from the app reaches Claude Code's Interrupt hook as
+  "a person, from a client", about 70 ms after the turn's result; 2.1.335 is
+  the first version with that hook. Fast mode read "off" in an ordinary
+  switchboard session, with Claude Code's reason that a program has to opt in
+  to it, which switchboard does not do. Notes in `spike/findings/`. (issue 1962)
+
 ## 0.8.160 — 2026-12-18
 
 ### Changed

@@ -61,7 +61,13 @@ afterEach(() => cleanupTempDirs());
 
 const promptSent: SessionEvent = { kind: 'prompt-sent' };
 const output: SessionEvent = { kind: 'stream', signal: 'output', label: 'assistant' };
-const turnEnd: SessionEvent = { kind: 'stream', signal: 'turn-end', label: 'result:error_during_execution' };
+// how a stopped turn ends: in an error (issue 1962, seen live on 2.1.352)
+const turnEnd: SessionEvent = {
+  kind: 'stream',
+  signal: 'turn-end',
+  label: 'result:error_during_execution',
+  failed: true,
+};
 const finished: SessionEvent = { kind: 'stream', signal: 'turn-end', label: 'result:success' };
 const interruptHook = (source?: string): SessionEvent => ({ kind: 'hook', event: 'Interrupt', source });
 
@@ -226,6 +232,44 @@ describe('who stopped the turn (issue 1706)', () => {
     mgr.apply(id, finished);
     expect(told).toEqual([]);
     expect(mgr.get(id)!.stoppedBy).toBeUndefined();
+  });
+
+  // Issue 1962: the edge 1706 left. The queued turn starts AND finishes before
+  // the stopped turn's hook lands, so the hook finds no turn running; the
+  // queued turn ended on its own (not failed), so the hook is not its.
+  it.each(['session', 'system', 'user'])(
+    "a stop the app did not send, then a queued turn done before its hook lands: nothing is pinned on the quick turn (%s)",
+    (source) => {
+      const { mgr, id, told } = setup();
+      mgr.apply(id, promptSent);
+      mgr.apply(id, output);
+      mgr.apply(id, turnEnd); // stopped by Claude Code or another session
+      mgr.apply(id, output); // the queued prompt's turn, a local command say
+      mgr.apply(id, finished); // ...over in well under 0.1 s
+      mgr.apply(id, interruptHook(source)); // the FIRST turn's hook, late
+      expect(told).toEqual([]);
+      expect(mgr.get(id)!.stoppedBy).toBeUndefined();
+    }
+  );
+
+  it('a clean end only covers its own turn: the next stopped turn is told again', () => {
+    const { mgr, id, told } = setup();
+    mgr.apply(id, promptSent);
+    mgr.apply(id, finished);
+    mgr.apply(id, promptSent);
+    mgr.apply(id, turnEnd);
+    mgr.apply(id, interruptHook('system'));
+    expect(told.map((t) => t.by)).toEqual(['claude-code']);
+  });
+
+  it('a hook after an EXIT is not judged by the turn before it', () => {
+    const { mgr, id, told } = setup();
+    mgr.apply(id, promptSent);
+    mgr.apply(id, finished);
+    mgr.apply(id, promptSent);
+    mgr.apply(id, { kind: 'exit', code: 1 });
+    mgr.apply(id, interruptHook('session'));
+    expect(told.map((t) => t.by)).toEqual(['session']);
   });
 
   it("...and after the app's own Stop, the late hook does not tell it twice", () => {

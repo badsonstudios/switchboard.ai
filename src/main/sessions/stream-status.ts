@@ -36,8 +36,11 @@ export function streamStatusEvent(e: EngineEvent): SessionEvent | null {
         ? { kind: 'stream', signal: 'output', label: e.label, sidechain: true }
         : { kind: 'stream', signal: 'output', label: e.label };
     case 'turn-end':
-      // The turn is over, failed or not. Stream mode's `Stop` hook.
-      return { kind: 'stream', signal: 'turn-end', label: e.label };
+      // The turn is over, failed or not. Stream mode's `Stop` hook. `failed`
+      // rides along for the manager's who-stopped-it matching (issue 1962).
+      return e.failed
+        ? { kind: 'stream', signal: 'turn-end', label: e.label, failed: true }
+        : { kind: 'stream', signal: 'turn-end', label: e.label };
     case 'permission-request':
       // The engine handed us a decision — the whole point of E18.
       return { kind: 'permission-held' };
