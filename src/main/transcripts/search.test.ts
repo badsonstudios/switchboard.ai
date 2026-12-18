@@ -12,6 +12,8 @@ import { BLOCK_CAP, DETAIL_CAP, FeedBlock, TEXT_CAP } from '../feed/blocks';
 import { deriveIntents } from '../providers/claude-transcript';
 import { FeedBuffer } from '../feed/buffer';
 import { ClaudeFedFeed } from '../feed/fixtures/claude-fed-feed';
+import { FakeStreamProtocol } from '../providers/fake-stream-protocol';
+import { userMessage } from '../providers/claude-protocol';
 import { tempDir } from '../../test-temp-dirs';
 import {
   SESSION_TRANSCRIPT,
@@ -1034,9 +1036,15 @@ describe('lining a Direct session up (#458)', () => {
    * them before it looks at anything else. If a real CLI turned out to stream
    * them, the alignment would REFUSE (see `shapeAgrees`) and every hit would
    * come back snippet-only — i.e. it would fail back to the behaviour this item
-   * replaced, never to a wrong jump.
+   * replaced, never to a wrong jump. Measured for one of them (issue 693): the
+   * `isMeta` text line the CLI writes after an attachment-only prompt did not
+   * reach the stream on 2.1.352; that turn's only `user` frame was the echo.
+   *
+   * With `echoUuids`, a PROMPT line that has a `uuid` goes out as the echo the real CLI sends,
+   * `isReplay: true` with the same uuid (issue 2027, measured on 2.1.352). A
+   * tool result's line does not: no echo carries it.
    */
-  function streamFeedOf(lines: string[]): FeedBlock[] {
+  function streamFeedOf(lines: string[], { echoUuids = false } = {}): FeedBlock[] {
     const sf = new ClaudeFedFeed();
     for (const line of lines) {
       let e: Record<string, unknown>;
@@ -1066,11 +1074,16 @@ describe('lining a Direct session up (#458)', () => {
       // compaction summary. A stream that was really built from this
       // conversation carried it, so this one does.
       const synthetic = e.type === 'user' && (e.isVisibleInTranscriptOnly === true || e.isCompactSummary === true);
+      const content = (e.message as { content?: unknown } | undefined)?.content;
+      const toolResult =
+        Array.isArray(content) && content.some((c) => (c as { type?: string } | null)?.type === 'tool_result');
+      const echo = echoUuids && e.type === 'user' && typeof e.uuid === 'string' && !synthetic && !toolResult;
       sf.offer('s', {
         type: e.type,
         message: e.message,
         parent_tool_use_id: null,
         ...(synthetic ? { isSynthetic: true } : {}),
+        ...(echo ? { uuid: e.uuid, isReplay: true } : {}),
       });
     }
     return sf.blocks('s');
@@ -1098,6 +1111,12 @@ describe('lining a Direct session up (#458)', () => {
     type: 'user',
     ...(ts ? { timestamp: ts } : {}),
     message: { role: 'user', content: text },
+  });
+
+  /** A prompt as the real CLI writes one we SENT: the line keeps our uuid (issue 2027). */
+  const askAs = (uuid: string, text: string, ts?: string): unknown => ({
+    ...(ask(text, ts) as Record<string, unknown>),
+    uuid,
   });
 
   // THE POINT OF THE ITEM, over the real captured transcript: a Direct session
@@ -1387,6 +1406,240 @@ describe('lining a Direct session up (#458)', () => {
     const prompt = r.hits.find((h) => h.kind === 'user');
     expect(prompt).toBeDefined();
     expect(prompt?.seq).toBeUndefined();
+  });
+
+  // ISSUE 2027: a prompt DOES have an id, the uuid the host sent it with. The
+  // CLI keeps it as the line's `uuid` and hands it back on the echo (measured
+  // on 2.1.352: the same string in all three places). The same resumed window
+  // as above, with the uuid the real CLI writes: the offset is still refused,
+  // and the prompt lands anyway, on its own id.
+  it('joins a prompt on the uuid the CLI kept from the send, offset or no offset (issue 2027)', async () => {
+    const entries = [
+      askAs('20270000-0000-4000-8000-00000000000a', 'a NEEDLE question', 'f1'),
+      said('msg_2', 'two', 'f2'),
+    ];
+    const file = transcript('resumed-with-uuid.jsonl', entries);
+    const loaded = streamFeedOf(
+      [said('msg_1', 'one, from the replayed conversation'), ...entries].map((e) => JSON.stringify(e)),
+      { echoUuids: true }
+    );
+    expect(loaded.find((b) => b.kind === 'user')?.turnId).toBe('20270000-0000-4000-8000-00000000000a');
+    // the premise: no offset, so only the id can place the prompt
+    expect(alignToLoaded([], loaded)).toBeNull();
+
+    const r = await search([{ sessionId: 's', file, loaded }], {
+      sessionIds: ['s'],
+      query: { term: 'NEEDLE' },
+    });
+
+    const prompt = r.hits.find((h) => h.kind === 'user');
+    expect(loaded.find((b) => b.seq === prompt?.seq)?.text).toBe('a NEEDLE question');
+    expect(r.groups[0].aligned).toBe(true);
+  });
+
+  it('does not join on a prompt uuid the file used for two blocks', async () => {
+    // one message, two text items: two prompt blocks wearing the one id, so
+    // "it matched" does not say which — the `msg:` rule, for `user:`
+    const twin = {
+      type: 'user',
+      uuid: 'u-twin',
+      timestamp: 'f1',
+      message: {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'first NEEDLE' },
+          { type: 'text', text: 'second' },
+        ],
+      },
+    };
+    const file = transcript('twin-prompt.jsonl', [twin]);
+    const loaded = streamFeedOf([JSON.stringify(twin)], { echoUuids: true }).filter((b) => b.text === 'second');
+    expect(loaded).toHaveLength(1);
+
+    const r = await search([{ sessionId: 's', file, loaded }], {
+      sessionIds: ['s'],
+      query: { term: 'NEEDLE' },
+    });
+
+    expect(r.hits[0].seq).toBeUndefined();
+    expect(r.groups[0].aligned).toBe(false);
+  });
+
+  // The one unmeasured case, found in review: two prompts typed while a turn
+  // runs are echoed one by one, each with its own uuid. IF the CLI wrote them
+  // as ONE line keeping the first uuid, a hit in the second would carry the
+  // first one's id. The text check refuses that join rather than land on the
+  // first prompt; with the offset refused too, the hit stays in the list.
+  it('refuses a prompt id whose block does not hold the hit’s text', async () => {
+    const merged = askAs('u-first', 'first thing\nsecond NEEDLE thing', 'f1');
+    const file = transcript('merged-prompts.jsonl', [merged, said('msg_2', 'ok', 'f2')]);
+    const sf = new ClaudeFedFeed();
+    sf.offer('s', { type: 'assistant', message: { role: 'assistant', id: 'msg_0', content: [{ type: 'text', text: 'replayed' }] }, parent_tool_use_id: null });
+    for (const [uuid, text] of [
+      ['u-first', 'first thing'],
+      ['u-second', 'second NEEDLE thing'],
+    ]) {
+      sf.offer('s', {
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'text', text }] },
+        parent_tool_use_id: null,
+        uuid,
+        isReplay: true,
+      });
+    }
+    const loaded = sf.blocks('s');
+    const first = loaded.find((b) => b.turnId === 'u-first');
+    expect(first?.text).toBe('first thing');
+
+    const r = await search([{ sessionId: 's', file, loaded }], {
+      sessionIds: ['s'],
+      query: { term: 'NEEDLE' },
+    });
+
+    expect(r.hits).toHaveLength(1);
+    expect(r.hits[0].seq).not.toBe(first?.seq);
+    expect(r.hits[0].seq).toBeUndefined();
+  });
+
+  // ISSUE 2027, the OFFSET half. The real CLI streams a thinking block that
+  // stays empty — `content_block_start:thinking`, empty `thinking_delta`s, a
+  // signature, an `assistant` message whose thinking is `''` — and writes the
+  // same empty thinking to the JSONL, which derives no block. The Feed keeps the
+  // block it opened, so it held one block per turn the file did not, and the
+  // offset was refused: every prompt in the session read "can't be scrolled
+  // to". The frames below are that measured shape (2.1.352, `spike/probes/2027/`);
+  // the prompts carry NO uuid, so only the offset can place them.
+  it('does not count an empty thinking block the stream opened against the file (issue 2027)', async () => {
+    const turn = (n: number, prompt: string): { lines: unknown[]; frames: Record<string, unknown>[] } => {
+      const id = `msg_t${n}`;
+      const reply = `reply ${n}`;
+      const thinking = { type: 'thinking', thinking: '', signature: 'SIG' };
+      const ev = (event: Record<string, unknown>): Record<string, unknown> => ({
+        type: 'stream_event',
+        event,
+        parent_tool_use_id: null,
+      });
+      return {
+        lines: [
+          ask(prompt, `p${n}`),
+          { type: 'assistant', timestamp: `t${n}`, message: { role: 'assistant', id, content: [thinking] } },
+          said(id, reply, `r${n}`),
+        ],
+        frames: [
+          { type: 'user', message: { role: 'user', content: [{ type: 'text', text: prompt }] }, parent_tool_use_id: null },
+          ev({ type: 'message_start', message: { role: 'assistant', id, content: [] } }),
+          ev({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }),
+          ev({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '' } }),
+          ev({ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'SIG' } }),
+          { type: 'assistant', message: { role: 'assistant', id, content: [thinking] }, parent_tool_use_id: null },
+          ev({ type: 'content_block_stop', index: 0 }),
+          ev({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } }),
+          ev({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: reply } }),
+          { type: 'assistant', message: { role: 'assistant', id, content: [{ type: 'text', text: reply }] }, parent_tool_use_id: null },
+          ev({ type: 'content_block_stop', index: 1 }),
+          ev({ type: 'message_delta', delta: { stop_reason: 'end_turn' } }),
+          ev({ type: 'message_stop' }),
+          { type: 'result', subtype: 'success', is_error: false },
+        ],
+      };
+    };
+    const one = turn(1, 'first NEEDLE');
+    const two = turn(2, 'second NEEDLE');
+    const file = transcript('empty-thinking.jsonl', [...one.lines, ...two.lines]);
+    const sf = new ClaudeFedFeed();
+    for (const f of [...one.frames, ...two.frames]) sf.offer('s', f);
+    const loaded = sf.blocks('s');
+    // the premise: the Feed holds an empty thinking block per turn, the file none
+    expect(loaded.map((b) => b.kind)).toEqual(['user', 'thinking', 'assistant', 'user', 'thinking', 'assistant']);
+    expect(loaded.filter((b) => b.kind === 'thinking').every((b) => b.text === '')).toBe(true);
+
+    const r = await search([{ sessionId: 's', file, loaded }], {
+      sessionIds: ['s'],
+      query: { term: 'NEEDLE' },
+    });
+
+    expect(r.groups[0].aligned).toBe(true);
+    const prompts = r.hits.filter((h) => h.kind === 'user');
+    expect(prompts).toHaveLength(2);
+    expect(prompts.map((h) => loaded.find((b) => b.seq === h.seq)?.text)).toEqual(['first NEEDLE', 'second NEEDLE']);
+  });
+
+  // ISSUE 693, MEASURED: an attachment-only prompt is an ORDINARY `user` line,
+  // and the CLI writes an `isMeta: true` text line of its own after it that the
+  // stream never carries (2.1.352, and two 2.1.337 Direct turns on Dan's
+  // machine). `streamFeedOf` drops `isMeta` lines, which is that measurement.
+  // No uuids, so the offset is what places the prompt after it.
+  it('keeps an attachment-only prompt and the CLI’s isMeta line after it in step (issue 693)', async () => {
+    const attachOnly = {
+      type: 'user',
+      timestamp: 'f2',
+      message: {
+        role: 'user',
+        content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }],
+      },
+    };
+    const metaAfter = {
+      type: 'user',
+      isMeta: true,
+      timestamp: 'f3',
+      message: { role: 'user', content: [{ type: 'text', text: '[the CLI’s note about the image]' }] },
+    };
+    const entries = [
+      ask('first NEEDLE', 'f1'),
+      attachOnly,
+      metaAfter,
+      said('msg_a', 'about the picture', 'f4'),
+      ask('second NEEDLE', 'f5'),
+    ];
+    const file = transcript('attach-then-meta.jsonl', entries);
+    const loaded = streamFeedOf(entries.map((e) => JSON.stringify(e)));
+    expect(loaded.map((b) => b.kind)).toEqual(['user', 'user', 'assistant', 'user']);
+    expect(loaded[1].attachments).toEqual({ images: 1, documents: 0 });
+
+    const r = await search([{ sessionId: 's', file, loaded }], {
+      sessionIds: ['s'],
+      query: { term: 'NEEDLE' },
+    });
+
+    expect(r.groups[0].blocks).toBe(4);
+    const prompts = r.hits.filter((h) => h.kind === 'user');
+    expect(prompts.map((h) => loaded.find((b) => b.seq === h.seq)?.text)).toEqual(['first NEEDLE', 'second NEEDLE']);
+  });
+
+  // ISSUE 2027 end to end over the FAKE CLI the e2e suite drives: its prompt's
+  // transcript line now keeps the uuid it was sent, and its turn streams the
+  // empty thinking block the real one does. Either fix alone places the prompt;
+  // this pins the pair as the app runs them.
+  it('places a prompt hit on a fake stream CLI turn (issue 2027)', async () => {
+    const lines: unknown[] = [];
+    const out: Record<string, unknown>[] = [];
+    const fake = new FakeStreamProtocol(
+      {
+        cwd: () => '/work',
+        writeFile: () => undefined,
+        stderr: () => undefined,
+        exit: () => undefined,
+        resolve: (cwd, t) => `${cwd}/${t}`,
+        fireHook: () => undefined,
+        appendTranscript: (l) => lines.push(l),
+      },
+      (m) => out.push(m)
+    );
+    fake.handle(userMessage('first NEEDLE') as unknown as Record<string, unknown>);
+    fake.handle(userMessage('second NEEDLE') as unknown as Record<string, unknown>);
+    const file = transcript('fake-turns.jsonl', lines);
+    const sf = new ClaudeFedFeed();
+    for (const m of out) sf.offer('s', m);
+    const loaded = sf.blocks('s');
+
+    const r = await search([{ sessionId: 's', file, loaded }], {
+      sessionIds: ['s'],
+      query: { term: 'NEEDLE' },
+    });
+
+    const prompts = r.hits.filter((h) => h.kind === 'user');
+    expect(prompts).toHaveLength(2);
+    expect(prompts.map((h) => loaded.find((b) => b.seq === h.seq)?.text)).toEqual(['first NEEDLE', 'second NEEDLE']);
   });
 
   // A message that produced several blocks stamps the same id on all of them.

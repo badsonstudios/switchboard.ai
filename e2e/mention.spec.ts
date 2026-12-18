@@ -418,10 +418,10 @@ test.describe('@-mention resolution at send (#798)', () => {
     const chip = sent.locator('button[data-session-chip="open"]');
     await expect(chip).toHaveText(alpha);
     const findInput = w.locator('[data-testid="find-input"]');
-    // The marks are painted when find JUMPS, over every block on the page. On
-    // this fake CLI the prompt's own hit cannot be jumped to (its row in the
-    // results says so, for a plain prompt as much as for this one), so step
-    // with Enter until a jump has painted, then look in the prompt.
+    // The marks are painted when find JUMPS, over every block on the page.
+    // Which result is first is not this test's business (the prompt's own hit
+    // has been jumpable since issue 2027, the reply's always was), so step with
+    // Enter until a jump has painted, then look in the prompt.
     const stepUntil = async (painted: () => Promise<boolean>): Promise<void> => {
       await expect
         .poll(

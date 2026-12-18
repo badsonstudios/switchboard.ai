@@ -599,7 +599,10 @@ export class FakeStreamProtocol {
         ...(text ? [{ type: 'text', text }] : []),
       ],
     };
-    this.transcribe('user', message, cwd);
+    // The line keeps the uuid we were sent, as the real CLI's does (issue 2027:
+    // measured on 2.1.352, the line's uuid, the echo's and the one sent were the
+    // same string). Session find joins a prompt hit to its block on it.
+    this.transcribe('user', message, cwd, typeof msg.uuid === 'string' ? msg.uuid : undefined);
 
     // ONCE PER TURN, not once per session. S-11 measured the real CLI doing
     // exactly this (4 turns -> 4 `system:init`). The fake reproduces the
@@ -2335,9 +2338,10 @@ export class FakeStreamProtocol {
   }
 
   /** Mirror a turn into the JSONL transcript, the way the real CLI does. */
-  private transcribe(type: 'user' | 'assistant', message: unknown, cwd?: string): void {
+  private transcribe(type: 'user' | 'assistant', message: unknown, cwd?: string, uuid?: string): void {
     this.host.appendTranscript?.({
       type,
+      ...(uuid !== undefined && { uuid }),
       sessionId: this.sessionId,
       cwd: cwd ?? this.host.cwd(),
       timestamp: new Date().toISOString(),

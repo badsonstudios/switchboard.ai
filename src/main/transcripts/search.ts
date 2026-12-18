@@ -59,8 +59,8 @@ import {
 // shared, because the renderer builds the same two clauses to PAINT what this
 // counts (#520) — see `shared/find-matching.ts`
 import { escapeLiteral, wholeWordBody } from '../../shared/find-matching';
-import { BLOCK_CAP, FeedBlock, FULL_CAPS, IDENTITY_ONLY_CAPS, isHostLine } from '../feed/blocks';
-import { deriveIntents } from '../providers/claude-transcript';
+import { BLOCK_CAP, FeedBlock, FULL_CAPS, IDENTITY_ONLY_CAPS, isHostLine, withTurnId } from '../feed/blocks';
+import { deriveIntents, nonEmptyString } from '../providers/claude-transcript';
 
 /** One session to scan, and what the renderer is holding for it. */
 export interface SearchTarget {
@@ -352,8 +352,55 @@ export interface BlockAnchor {
   kind: FeedBlock['kind'];
   ts?: string;
   toolName?: string;
-  /** the message's own id for this block, when it had one — `FeedBlock.srcId` */
+  /** the block's identity when it had one: `blockIdentity` */
   srcId?: string;
+}
+
+/**
+ * The id a block can be joined on across the file and the view, or undefined.
+ *
+ * `srcId` first: the API's own `tool:` and `msg:` ids (#458). Then, for a
+ * PROMPT, its `turnId` (issue 2027): the uuid the host sent the message with,
+ * which the CLI keeps as the transcript line's `uuid` and hands back on the
+ * `--replay-user-messages` echo. Measured on CLI 2.1.352, both turns of
+ * `spike/probes/2027/`: the line's uuid, the echo's uuid and the uuid we sent
+ * were the same string (`spike/findings/2027-a-sent-prompt-in-session-find.md`).
+ * The live Feed already stamps it (`withTurnId`, issue 1609), and so does a
+ * hydrate. Prefixed `user:` so it can never collide with the other two forms.
+ *
+ * Before this a prompt had no identity at all, so a prompt hit could only be
+ * placed through the session-wide offset, and any session the offset refused
+ * (a resumed one, or one with a block the file never wrote) left every prompt
+ * read-only.
+ */
+export function blockIdentity(b: { kind: string; srcId?: string; turnId?: string }): string | undefined {
+  if (b.srcId !== undefined) return b.srcId;
+  return b.kind === 'user' && b.turnId !== undefined ? `user:${b.turnId}` : undefined;
+}
+
+/**
+ * A thinking block the transcript never derives: no text left after a trim.
+ *
+ * The stream opens a block on `content_block_start`, before it knows whether
+ * any text will follow, and the message that completes it may say nothing.
+ * MEASURED on CLI 2.1.352 (`spike/probes/2027/`): a thinking turn streams
+ * `content_block_start:thinking`, two empty `thinking_delta`s and a signature,
+ * then an `assistant` message whose thinking is `''`, and the JSONL gets the
+ * same empty thinking line. `deriveIntents` derives nothing from that line
+ * (`c.thinking?.trim()`), while the Feed keeps the block it opened. 5,777 of
+ * the 6,087 thinking lines in 600 of Dan's recent transcripts were empty, so
+ * this is most turns, not an edge: the Feed held one block per thinking turn
+ * that the file did not, and the offset was refused for nearly every session.
+ * Counting the view the way the file counts is the fix (issue 2027).
+ *
+ * THINKING ONLY, deliberately. An empty `assistant` block is not the same
+ * case: a local command with no output derives one from the FILE too
+ * (`localCommandText`), so leaving it out here would shift every block after
+ * it. An empty text block the model opened is unmeasured; if it ever happens,
+ * `shapeAgrees` refuses rather than misplaces.
+ */
+function isUnderivedThinking(b: FeedBlock): boolean {
+  return b.kind === 'thinking' && !b.text?.trim();
 }
 
 /**
@@ -369,6 +416,21 @@ interface PendingHit {
   hit: TranscriptHit;
   mainIndex?: number;
   srcId?: string;
+  /**
+   * For a PROMPT hit only: the text around the match, exactly as the file has
+   * it (the snippet without its ellipses). A `user:` join must find it in the
+   * block it lands on, or it is refused (issue 2027).
+   *
+   * Why a prompt needs it and a reply does not: the id is OURS, not the API's,
+   * and one case is unmeasured. Prompts typed while a turn runs are echoed one
+   * by one, each with its own uuid (`echoIdOf`), and if the CLI wrote them as
+   * ONE merged line that kept one of those uuids, a hit in the second prompt
+   * would carry the first one's id and jump to the wrong block. With this, it
+   * is refused and the offset places it or nobody does. Containment rather than
+   * equality, because the Feed folds a mention's injected context out of the
+   * prompt's text (`userText`), so the two texts are not always the same.
+   */
+  around?: string;
 }
 
 /** One session's scan state. */
@@ -401,8 +463,9 @@ function pushTrail(state: ScanState, a: BlockAnchor): void {
  *
  * Both sides are counted in NON-SIDECHAIN ordinals — `trail` holds only those
  * (see `pushTrail`) and `loadedMain` is the renderer's blocks with the sidechain
- * ones removed. The two sequences are then the same sequence, which is the whole
- * basis for the arithmetic below.
+ * ones, the host's own lines and the empty thinking blocks removed, none of which
+ * the file derives. The two sequences are then the same sequence, which is the
+ * whole basis for the arithmetic below.
  *
  * TWO WAYS TO LINE THEM UP, tried in that order (#458).
  *
@@ -427,8 +490,9 @@ export function alignToLoaded(
   loaded: readonly FeedBlock[]
 ): { firstLoadedIndex: number; loadedMain: FeedBlock[] } | null {
   // a `moved` (#1616), `clash` (#1507) or `stopped` (issue 1706) line is the host's, never a
-  // transcript line, so the file's trail has no block for it: counting it would shift every block after
-  const loadedMain = loaded.filter((b) => !b.sidechain && !isHostLine(b));
+  // transcript line, so the file's trail has no block for it: counting it would shift every block after.
+  // An empty thinking block is the same, for the stream's reason (issue 2027, `isUnderivedThinking`).
+  const loadedMain = loaded.filter((b) => !b.sidechain && !isHostLine(b) && !isUnderivedThinking(b));
   if (loadedMain.length === 0 || trail.length === 0) return null;
   const found = alignByShape(trail, loadedMain) ?? alignBySrcId(trail, loadedMain);
   return found === null ? null : { firstLoadedIndex: found, loadedMain };
@@ -480,12 +544,14 @@ function alignByShape(
  * model's own API put in the message, which the CLI writes into the JSONL and
  * hands to a Direct session over stream-json inside the same `message` object.
  * Neither is ours and neither is a timestamp, which is exactly why they survive
- * the transport the shape match cannot.
+ * the transport the shape match cannot. A prompt's `user:<uuid>` id
+ * (`blockIdentity`, issue 2027) is NOT used here: it is ours, and it joins
+ * only per hit, where its text can be checked too.
  *
  * ONE MATCH IS AN ANCHOR, not a vote. A `tool_use` id is unique across the whole
  * conversation, so finding it on both sides fixes the offset outright — and the
- * offset is what makes every OTHER block jumpable too, prose and user prompts
- * included, none of which carry an id of their own.
+ * offset is what makes every OTHER block jumpable too: an injected notice, or a
+ * prompt whose id did not come back.
  *
  * FOUR THINGS IT REFUSES rather than resolves, because a jump to the wrong
  * block is the lie this module exists to avoid:
@@ -513,14 +579,18 @@ function alignBySrcId(
   for (const a of trail) {
     if (a.mainIndex === undefined) continue;
     byMainIndex.set(a.mainIndex, a);
-    if (a.srcId === undefined) continue;
+    // The API's ids only. A prompt's `user:` id is ours, and the one case it is
+    // unmeasured for (prompts merged into one line, `PendingHit.around`) would
+    // put a block in the Feed the file lacks; the per-hit join checks its text,
+    // and an offset has nothing to check it with.
+    if (a.srcId === undefined || a.srcId.startsWith('user:')) continue;
     inFile.set(a.srcId, inFile.has(a.srcId) ? null : a.mainIndex);
   }
   if (inFile.size === 0) return null;
 
   let firstLoadedIndex: number | null = null;
   for (let p = 0; p < loadedMain.length; p++) {
-    const id = loadedMain[p].srcId;
+    const id = blockIdentity(loadedMain[p]);
     if (id === undefined) continue;
     const at = inFile.get(id);
     // `undefined`: not in the file's window at all — evicted from the trail, or
@@ -693,6 +763,8 @@ async function scanOne(
         ...(anchor.mainIndex !== undefined ? { mainIndex: anchor.mainIndex } : {}),
         // ...and the block's own id, for the resolution that needs no offset
         ...(anchor.srcId ? { srcId: anchor.srcId } : {}),
+        // ...checked against the text for a prompt's id (`PendingHit.around`)
+        ...(anchor.srcId?.startsWith('user:') ? { around: text.slice(start, end) } : {}),
         hit: {
           sessionId: target.sessionId,
           blockIndex: anchor.index,
@@ -727,6 +799,9 @@ async function scanOne(
     // owns: a block is sidechain when its line says so, OR when it came from a
     // subagent file — and a subagent file is not this one.
     const sidechain = entry.isSidechain === true;
+    // A prompt's identity is its line's uuid, the same rule `readClaudeTranscriptEntry`
+    // gives a hydrate and the echo gives the live Feed (issue 2027, `blockIdentity`).
+    const turnId = entry.type === 'user' ? nonEmptyString(entry.uuid) : undefined;
     for (const intent of deriveIntents(entry, interesting ? FULL_CAPS : IDENTITY_ONLY_CAPS)) {
       if (intent.t === 'tool-result') {
         const anchor = awaiting.get(intent.toolUseId);
@@ -736,6 +811,7 @@ async function scanOne(
         continue;
       }
       const b = intent.block;
+      const id = blockIdentity(withTurnId(b, turnId));
       const anchor: BlockAnchor = {
         index: ++state.blocks,
         ...(sidechain ? {} : { mainIndex: ++state.mainBlocks }),
@@ -743,7 +819,7 @@ async function scanOne(
         ...(b.ts ? { ts: b.ts } : {}),
         ...(b.tool?.name ? { toolName: b.tool.name } : {}),
         // Carried whatever the caps were: identity is not text (`blocks.ts`).
-        ...(b.srcId ? { srcId: b.srcId } : {}),
+        ...(id ? { srcId: id } : {}),
       };
       pushTrail(state, anchor);
       if (intent.toolUseId) remember(intent.toolUseId, anchor);
@@ -899,10 +975,11 @@ export async function searchTranscripts(
     // message can produce several blocks, "it matched" then does not say which
     // one, and a jump to the wrong block is the lie this module exists to
     // avoid. `alignBySrcId` refuses the same case for the same reason.
-    const seqBySrcId = new Map<string, number | null>();
+    const blockBySrcId = new Map<string, FeedBlock | null>();
     for (const b of target.loaded ?? []) {
-      if (b.sidechain || !b.srcId) continue;
-      seqBySrcId.set(b.srcId, seqBySrcId.has(b.srcId) ? null : b.seq);
+      const id = blockIdentity(b);
+      if (b.sidechain || !id) continue;
+      blockBySrcId.set(id, blockBySrcId.has(id) ? null : b);
     }
     // ...and the FILE's side of the same question, which is not the same
     // question. An id the loaded blocks use once but the FILE uses twice is
@@ -912,7 +989,8 @@ export async function searchTranscripts(
     // by `search.test.ts`'s "does not anchor on an id the file used more than
     // once" — `alignBySrcId` refuses it for the offset, and this must refuse it
     // for the per-hit path or #496 would have opened a hole the old code did
-    // not have.
+    // not have. Bounded by the trail, as the offset is: a twin older than the
+    // last BLOCK_CAP blocks is not seen, for `user:` ids as for `msg:` ones.
     const ambiguousInFile = new Set<string>();
     const seenInFile = new Set<string>();
     for (const a of state.trail) {
@@ -933,10 +1011,13 @@ export async function searchTranscripts(
       // both rows read-only and no paint in the feed.
       const byId =
         pending.srcId && !ambiguousInFile.has(pending.srcId)
-          ? seqBySrcId.get(pending.srcId)
+          ? blockBySrcId.get(pending.srcId)
           : undefined;
-      if (byId !== undefined && byId !== null) {
-        hit.seq = byId;
+      // a prompt's id must also find the hit's own text there (`PendingHit.around`)
+      const textAgrees =
+        pending.around === undefined || (byId?.text ?? '').includes(pending.around);
+      if (byId !== undefined && byId !== null && textAgrees) {
+        hit.seq = byId.seq;
         resolvedAny = true;
       }
       // A sidechain block has no `mainIndex`, so it never resolves to a seq: it

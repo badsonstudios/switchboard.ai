@@ -188,6 +188,55 @@ test.describe('Session find (E17-02)', () => {
     await expect(w.getByText(/MARK_ME/).first()).toBeVisible();
   });
 
+  // Issue 2027: a match inside a prompt you SENT read "can't be scrolled to" on
+  // the fake CLI, and on the real one. Two causes, both measured on CLI 2.1.352
+  // (`spike/findings/2027-a-sent-prompt-in-session-find.md`): a prompt had no
+  // id to join on, and the offset that should have placed it was refused,
+  // because the Feed keeps an empty thinking block the transcript never
+  // derives. The fake now streams the same empty thinking AND writes the uuid it
+  // was sent, as the real CLI does, so this drives the real shape.
+  test('a match inside a sent prompt can be jumped to (issue 2027)', async () => {
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder });
+    const w = a.window;
+    const title = path.basename(folder);
+    await expect(w.getByText(title).first()).toBeVisible({ timeout: 25_000 });
+    // the CI window: read back what we got
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1008, 700);
+    });
+    await expect.poll(() => w.evaluate(() => window.innerWidth)).toBeLessThan(1100);
+    const size = await w.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    test.info().annotations.push({ type: 'window', description: `${size.width}x${size.height}` });
+
+    await streamPrompter(a)(title, 'please look at PROMPT_NEEDLE_2027 for me');
+    const prompt = w.locator('[data-feed-block="user"]').filter({ hasText: 'PROMPT_NEEDLE_2027' });
+    await expect(prompt).toBeVisible({ timeout: 25_000 });
+    // the fake's reply quotes the prompt, so the term is in both blocks
+    await expect(w.getByText(/FAKE-REPLY: please look at PROMPT_NEEDLE_2027/).first()).toBeVisible({
+      timeout: 25_000,
+    });
+
+    await w.keyboard.press(`${MOD}+f`);
+    await w.locator('[data-testid="find-input"]').fill('PROMPT_NEEDLE_2027');
+    await expect(count(w)).toHaveText('1 of 2', { timeout: 15_000 });
+    await expect(w.locator('[data-testid="find-notice"]')).toHaveCount(0);
+
+    // both rows are jumpable buttons; the prompt's used to be the read-only div
+    await w.locator('[data-testid="find-results-toggle"]').click();
+    await expect(w.locator('[data-find-hit]')).toHaveCount(2);
+    await expect(w.locator('[data-find-hit-readonly]')).toHaveCount(0);
+
+    // ...and clicking the prompt's row lands the current mark IN the prompt
+    await w.locator('[data-find-hit]').filter({ hasNotText: 'FAKE-REPLY' }).click();
+    await expect(prompt.locator('mark[data-feed-match-current]')).toHaveText('PROMPT_NEEDLE_2027', {
+      timeout: 15_000,
+    });
+    await expect(currentMark(w)).toBeInViewport();
+  });
+
   // The Terminal used to be this file's "a tab with no provider greys the bar"
   // case. It has one as of P2-E17-03, and the greyed-bar paths — the reason text,
   // focus landing on the close button, Escape from there — are asserted in
