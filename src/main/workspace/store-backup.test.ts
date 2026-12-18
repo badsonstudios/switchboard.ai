@@ -39,6 +39,16 @@ const sess = (id: string): PersistedSession => ({
   suspendedAt: '2026-07-19T00:00:00.000Z',
 });
 
+// ⏱ 30 s per test, not the 5 s default (issue 1998). Every save here is a real
+// write flushed to the disk (`writeFileDurable`, #1410), and that disk work is
+// what these tests check, so it stays real; nothing here races the clock.
+// Across ten Windows unit jobs on CI the whole file took 0.58 to 1.48 s (one
+// 4.9 s). On a run whose disk had stalled (every disk-bound file 50 to 130
+// times slower for about two minutes, flushed or not), the file took 77.8 s,
+// its tests 4.7 to 10.1 s each, and two failed at 5 s. 30 s is about 3 times
+// the worst measured.
+const DISK_MS = 30_000;
+
 let dir: string;
 let file: string;
 let bak: string;
@@ -66,7 +76,7 @@ afterEach(() => {
     }
   }
   cleanupTempDirs();
-});
+}, DISK_MS); // it flushes every store as well
 
 /** What the crash left: the right length, every byte zero. */
 const zeroOut = (target: string): void => {
@@ -88,7 +98,7 @@ function buildWorkspace(): void {
   st.save();
 }
 
-describe('a workspace file the crash zeroed comes back from the backup (#1410)', () => {
+describe('a workspace file the crash zeroed comes back from the backup (#1410)', { timeout: DISK_MS }, () => {
   it('restores the sessions, groups and settings of the save before', () => {
     buildWorkspace();
     expect(fs.existsSync(bak)).toBe(true);
@@ -163,7 +173,7 @@ describe('a workspace file the crash zeroed comes back from the backup (#1410)',
   });
 });
 
-describe('the backup only ever holds bytes known to load (#1410)', () => {
+describe('the backup only ever holds bytes known to load (#1410)', { timeout: DISK_MS }, () => {
   it('a damaged backup is not overwritten by the first save of a run that started empty', () => {
     fs.writeFileSync(file, '{half a workspace');
     fs.writeFileSync(bak, '{half a backup');
@@ -213,7 +223,7 @@ describe('the backup only ever holds bytes known to load (#1410)', () => {
   });
 });
 
-describe('the save flushes before it renames (#1410)', () => {
+describe('the save flushes before it renames (#1410)', { timeout: DISK_MS }, () => {
   it('writes the temp file with flush on, then renames it over the workspace file', () => {
     const order: string[] = [];
     const write = fs.writeFileSync;
@@ -236,7 +246,7 @@ describe('the save flushes before it renames (#1410)', () => {
   });
 });
 
-describe('the backup and the rest of the store (#1410)', () => {
+describe('the backup and the rest of the store (#1410)', { timeout: DISK_MS }, () => {
   it('a save that fails leaves the backup alone, and promotes nothing', () => {
     buildWorkspace();
     const bakBefore = fs.readFileSync(bak, 'utf8');

@@ -140,6 +140,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.160 — unreleased
 
+### Internal
+
+- Three unit tests that failed once on a Windows CI runner whose disk had
+  stalled now have time limits sized from what was measured: the workspace
+  backup tests and one transcript-search test get 30 s, and the "pasted into
+  Git Bash" check gives the shell 180 s to answer. A shell that never answers
+  now fails with "did not answer within N s" rather than an empty-output
+  assertion, and a killed shell can no longer pass the check that a gone
+  folder runs nothing (issue 1998).
+
 ## 0.8.159 — 2026-12-16
 
 ### Added
