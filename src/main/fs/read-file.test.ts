@@ -290,3 +290,104 @@ describe('readCappedText — encodings and binaries (P2-E16-02)', () => {
     expect(await readCappedText(file)).toMatchObject({ binary: true, text: '' });
   });
 });
+
+describe('readCappedText — files that are not UTF-8 (issue 2022)', () => {
+  // Windows-1252 bytes for: He said “hi” — it’s café.
+  const CP1252 = [
+    0x48, 0x65, 0x20, 0x73, 0x61, 0x69, 0x64, 0x20, 0x93, 0x68, 0x69, 0x94, 0x20, 0x97, 0x20, 0x69, 0x74, 0x92,
+    0x73, 0x20, 0x63, 0x61, 0x66, 0xe9, 0x2e, 0x0a,
+  ];
+  const DECODED = String.fromCodePoint(
+    0x48, 0x65, 0x20, 0x73, 0x61, 0x69, 0x64, 0x20, 0x201c, 0x68, 0x69, 0x201d, 0x20, 0x2014, 0x20, 0x69, 0x74,
+    0x2019, 0x73, 0x20, 0x63, 0x61, 0x66, 0xe9, 0x2e, 0x0a
+  );
+
+  it('valid UTF-8 reads exactly as before, with no encodingSource', async () => {
+    const body = Buffer.from(String.fromCodePoint(0x63, 0x61, 0x66, 0xe9, 0x20, 0x65e5, 0x0a), 'utf8');
+    const r = await readCappedText(writeBytes('utf8.txt', body));
+    expect(r).toEqual({
+      ok: true,
+      path: path.join(DIR, 'utf8.txt'),
+      text: body.toString('utf8'),
+      size: body.length,
+      truncated: false,
+      encoding: 'utf-8',
+      bytes: body.length,
+    });
+  });
+
+  it('Windows-1252 curly quotes read as curly quotes, and the read says it guessed', async () => {
+    const r = await readCappedText(writeBytes('legacy.txt', CP1252));
+    expect(r).toMatchObject({ ok: true, text: DECODED, encoding: 'windows-1252', encodingSource: 'detected' });
+    expect(JSON.stringify(r)).not.toContain(String.fromCodePoint(0xfffd));
+  });
+
+  it('a reader choice decodes with it, and says so', async () => {
+    // 0xCF 0xF0 is "Пр" in Windows-1251
+    const file = writeBytes('ru.txt', [0xcf, 0xf0, 0x0a]);
+    const r = await readCappedText(file, MAX_FILE_READ_BYTES, 'windows-1251');
+    expect(r).toMatchObject({
+      ok: true,
+      text: String.fromCodePoint(0x41f, 0x440, 0x0a),
+      encoding: 'windows-1251',
+      encodingSource: 'chosen',
+    });
+  });
+
+  it('choosing UTF-8 gives today\'s lossy decode, still marked as a choice', async () => {
+    const r = await readCappedText(writeBytes('choose-utf8.txt', CP1252), MAX_FILE_READ_BYTES, 'utf-8');
+    expect(r).toMatchObject({ ok: true, encoding: 'utf-8', encodingSource: 'chosen' });
+    expect((r as { text: string }).text).toContain(String.fromCodePoint(0xfffd));
+  });
+
+  it('a choice is ignored once the file is valid UTF-8: it reads as what it now is', async () => {
+    const r = await readCappedText(write('now-utf8.txt', 'plain\n'), MAX_FILE_READ_BYTES, 'windows-1251');
+    expect(r).toMatchObject({ ok: true, text: 'plain\n', encoding: 'utf-8' });
+    expect(r).not.toHaveProperty('encodingSource');
+  });
+
+  it('a BOM still wins over a choice', async () => {
+    const file = writeBytes('bom-choice.md', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('# hi\n')]));
+    const r = await readCappedText(file, MAX_FILE_READ_BYTES, 'windows-1251');
+    expect(r).toMatchObject({ ok: true, text: '# hi\n', encoding: 'utf-8' });
+    expect(r).not.toHaveProperty('encodingSource');
+  });
+
+  it('a UTF-8 file cut by the cap mid-character is still UTF-8, not a guess', async () => {
+    // "ab" then a three-byte character, capped one byte into it
+    const file = writeBytes('cut.txt', Buffer.from(String.fromCodePoint(0x61, 0x62, 0x65e5), 'utf8'));
+    const r = await readCappedText(file, 3);
+    expect(r).toMatchObject({ ok: true, encoding: 'utf-8', truncated: true });
+    expect(r).not.toHaveProperty('encodingSource');
+  });
+});
+
+describe('readCappedText — a legacy file whose only non-ASCII byte is its last (issue 2022 review)', () => {
+  it('"caf" + 0xE9 with no newline is Windows-1252, not UTF-8 with a replacement glyph', async () => {
+    const r = await readCappedText(writeBytes('cafe.txt', [0x63, 0x61, 0x66, 0xe9]));
+    expect(r).toMatchObject({
+      ok: true,
+      text: String.fromCodePoint(0x63, 0x61, 0x66, 0xe9),
+      encoding: 'windows-1252',
+      encodingSource: 'detected',
+    });
+  });
+
+  it('a legacy decoder that throws falls back to UTF-8, not to "unreadable"', async () => {
+    const Real = TextDecoder;
+    class Broken extends Real {
+      constructor(label?: string, opts?: TextDecoderOptions) {
+        if (label === 'windows-1251') throw new RangeError('no such decoder');
+        super(label, opts);
+      }
+    }
+    vi.stubGlobal('TextDecoder', Broken);
+    try {
+      const r = await readCappedText(writeBytes('no-decoder.txt', [0xcf, 0xf0]), MAX_FILE_READ_BYTES, 'windows-1251');
+      expect(r).toMatchObject({ ok: true, encoding: 'utf-8' });
+      expect(r).not.toHaveProperty('encodingSource');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

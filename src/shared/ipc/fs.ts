@@ -10,6 +10,7 @@
 // the bytes". A Phase-4 contribution that needs the first must not acquire the
 // second by holding one string — which is the entire argument for splitting the
 // vocabulary at all (docs/extensibility.md → The vocabulary).
+import type { LegacyTextEncoding, OfferedTextEncoding } from '../text-encodings';
 
 /**
  * The size cap, enforced in MAIN before the bytes cross the bridge.
@@ -62,7 +63,31 @@ export type FileReadRefusal =
  * is UTF-16" is worth showing in the header rather than leaving the reader to
  * infer it from the damage.
  */
-export type FileTextEncoding = 'utf-8' | 'utf-16le' | 'utf-16be';
+export type FileTextEncoding = 'utf-8' | 'utf-16le' | 'utf-16be' | LegacyTextEncoding;
+
+/**
+ * How the encoding of a read was decided (issue 2022). Absent for the
+ * ordinary case — valid UTF-8, or a BOM — which is the viewer's cue to show
+ * nothing new.
+ *
+ * `detected`: the bytes were not valid UTF-8 and main guessed. `chosen`: the
+ * caller asked for an encoding (`FileReadOptions.encoding`) and got it. Both
+ * mean "this is one reading of the bytes, and there are others", which is
+ * when the viewer's header names the encoding and offers the menu.
+ */
+export type FileEncodingSource = 'detected' | 'chosen';
+
+/** The optional second argument to `fs:read` (issue 2022). */
+export interface FileReadOptions {
+  /**
+   * Decode with this instead of guessing. Main checks it against
+   * `OFFERED_TEXT_ENCODINGS` and ignores anything else, and ignores it for a
+   * file that is valid UTF-8 or has a BOM: the menu is only offered for a
+   * file that is neither, and a file an agent has since rewritten as UTF-8
+   * should read as what it now is.
+   */
+  readonly encoding?: OfferedTextEncoding;
+}
 
 /** A successful read. `path` is the RESOLVED path, which may differ from the ask. */
 export interface FileReadOk {
@@ -94,6 +119,8 @@ export interface FileReadOk {
    * caller has to remember the rule for.
    */
   readonly encoding?: FileTextEncoding;
+  /** how `encoding` was decided, when it was not the ordinary way (issue 2022) */
+  readonly encodingSource?: FileEncodingSource;
   /**
    * The bytes are not text, and `text` is empty (P2-E16-02).
    *

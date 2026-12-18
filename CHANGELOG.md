@@ -154,6 +154,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   extension does. Until now Claude was never offered them in a switchboard
   session. (issue 1986)
 
+- **Files saved in an older text encoding read correctly.** A file that is
+  not UTF-8, such as one an old Windows editor saved in Windows-1252 with
+  curly quotes, or a Cyrillic, Greek, Japanese, Chinese or Korean file in its
+  regional code page, used to show rows of � in the document viewer.
+  switchboard.ai now works out the likely encoding and shows the file in it,
+  with the encoding's name in the header (for example "Windows-1252 ▾").
+  Click the name to pick a different one if the guess is wrong; the choice
+  stays with that file until you quit. The file itself is never changed. The
+  Changes tab reads both sides of a diff of such a file the same way. UTF-8
+  files look exactly as before. (issue 2022)
+
 ### Fixed
 
 - **"Stopped by" no longer lands on the wrong turn.** If Claude Code or
