@@ -1521,6 +1521,17 @@ parent's — not into the parent's transcript (corrected 2026-09-15, #807; see
 >   only, for the same reason.
 > - **The all-changes panel does not include files inside submodules**; the
 >   manual says so.
+>
+> **ADDED 2026-12-17 (issue 2000): three leftovers.** A submodule in a merge
+> conflict is a submodule row too (its `u` line carries the same `<sub>`
+> field), in the Merge group, tagged "submodule · conflict", and it opens to
+> the commit each side records. A group discard leaves submodules out and its
+> confirm names them; main refuses a discard naming a gitlink, as it refuses a
+> conflict, because with the user's `submodule.recurse=true` a plain `restore`
+> checks the submodule out at the recorded commit (measured, git 2.51). The
+> per-diff ancestor-folder probe was measured at about 0.4 ms per diff on a
+> 1000-file change list in a repository with no submodules, against 114 ms or
+> more for the diff itself, and accepted.
 
 ### 5.8 Attention-driven layout
 

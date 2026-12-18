@@ -60,7 +60,7 @@ import {
   subscribeDocumentMeasure,
   toggleDocumentMeasure,
 } from '../lib/document-measure';
-import { foldedGroups, toolbarNeed } from '../lib/diff-toolbar-fit';
+import { useToolbarFold } from '../lib/use-toolbar-fold';
 import {
   chipHiddenAt,
   MEASURE_CHIP_MAX_HIDDEN_PX,
@@ -80,9 +80,6 @@ const DocumentSource = React.lazy(() => import('./DocumentSource'));
 
 /** Which of the Outline / Readable width chips the pane is wide enough for (#1408). */
 type ChipsShown = 'none' | 'outline' | 'both';
-
-/** "…" before it has ever been on screen to measure (one glyph and padding). */
-const MORE_FALLBACK_PX = 26;
 
 /**
  * Find a heading by id.
@@ -1019,11 +1016,11 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
 
   // --- folding the header into "…" in a narrow pane (#1408) -----------------
   // The rule is the diff toolbar's (`lib/diff-toolbar-fit`); the groups and
-  // their order are `lib/document-header-fit`'s. The component only MEASURES,
-  // and remembers each group's width from the last time it was on screen,
-  // because a folded group cannot be measured and the rule needs to know
-  // whether unfolding it would fit.
-  const headerRef = React.useRef<HTMLDivElement | null>(null);
+  // their order are `lib/document-header-fit`'s; the measuring, the menu and
+  // the focus around them are `lib/use-toolbar-fold`'s (issue 1973). What is
+  // here is what this header measures: each group's width, remembered from the
+  // last time it was on screen, because a folded group cannot be measured and
+  // the rule needs to know whether unfolding it would fit.
   const navRef = React.useRef<HTMLDivElement | null>(null);
   const nameRef = React.useRef<HTMLSpanElement | null>(null);
   const attributionRef = React.useRef<HTMLSpanElement | null>(null);
@@ -1031,7 +1028,6 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const viewGroupRef = React.useRef<HTMLSpanElement | null>(null);
   const fileGroupRef = React.useRef<HTMLSpanElement | null>(null);
   const popRef = React.useRef<HTMLButtonElement | null>(null);
-  const moreRef = React.useRef<HTMLButtonElement | null>(null);
   // The view controls' width is remembered PER THRESHOLD BAND (found in
   // review): the Outline and Readable width chips inside the group come and go
   // with the pane's width, so one remembered number measured above 420px would
@@ -1039,33 +1035,32 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const groupWidths = React.useRef({
     file: 0,
     view: { none: 0, outline: 0, both: 0 },
-    more: 0,
   });
-  const [folded, setFolded] = React.useState(0);
-  // Even everything folded does not fit (a very long file name): the name
-  // gives way, which is the only way left to keep pop-out inside the pane.
-  const [tight, setTight] = React.useState(false);
   // The pane's width, ROUNDED TO THE TWO THRESHOLDS THAT MATTER: whether the
   // Outline and Readable width chips would be on the row at all. A folded chip
   // is in a menu outside the container its CSS asks about, so the menu asks in
   // numbers — and a coarse value means a resize re-renders nothing.
   const [chipsShown, setChipsShown] = React.useState<ChipsShown>('both');
-  const measureHeader = React.useCallback((): void => {
-    const bar = headerRef.current;
-    const view = bar?.ownerDocument.defaultView;
-    if (!bar || !view) return;
-    const cs = view.getComputedStyle(bar);
-    const px = (v: string): number => Number.parseFloat(v) || 0;
-    const w = (el: HTMLElement | null): number => (el ? el.getBoundingClientRect().width : 0);
-    // A hidden dockview tab observes 0×0: not a measurement, and remembering
-    // its zeros would tell the rule a folded group costs nothing to unfold.
-    if (!(bar.clientWidth > 0)) return;
+  // `tight`: even everything folded does not fit (a very long file name), so
+  // the name gives way, which is the only way left to keep pop-out inside the
+  // pane.
+  const {
+    barRef: headerRef,
+    moreRef,
+    folded,
+    tight,
+    menuAt,
+    onMoreClick,
+    closeMenu,
+    refocus,
+  } = useToolbarFold(({ bar, w, wanted }) => {
     const pane = bar.getBoundingClientRect().width;
     const band: ChipsShown = chipHiddenAt(pane, OUTLINE_CHIP_MAX_HIDDEN_PX)
       ? 'none'
       : chipHiddenAt(pane, MEASURE_CHIP_MAX_HIDDEN_PX)
         ? 'outline'
         : 'both';
+    setChipsShown(band);
     const widths = groupWidths.current;
     if (fileGroupRef.current) widths.file = w(fileGroupRef.current);
     if (viewGroupRef.current) widths.view[band] = w(viewGroupRef.current);
@@ -1073,66 +1068,27 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // the next pass can measure it. That pass is this same layout effect,
     // re-run synchronously before paint, so a wrong guess folds back unseen
     // — where guessing the widest band's width could keep it folded for good.
-    const viewWidth = widths.view[band];
-    if (moreRef.current) widths.more = w(moreRef.current);
-    // The name's WANTED width, not its box: once `tight` lets it truncate its
-    // box is whatever was left, and deciding from that would un-tighten it,
-    // overflow, and tighten it again on every frame.
-    const name = nameRef.current;
-    const nameWidth = name ? Math.max(w(name), name.scrollWidth) : 0;
     const present = [attributionRef.current, encodingRef.current, popRef.current].filter(
       (el): el is HTMLSpanElement | HTMLButtonElement => el !== null
     );
-    const input = {
-      room: bar.clientWidth - px(cs.paddingInlineStart) - px(cs.paddingInlineEnd),
-      fixed: w(navRef.current) + nameWidth + present.reduce((n, el) => n + w(el), 0),
+    return {
+      // the name by what it WANTS: `tight` lets it truncate
+      fixed: w(navRef.current) + wanted(nameRef.current) + present.reduce((n, el) => n + w(el), 0),
       // nav, name, the spacer, and whichever of chip / encoding / pop-out exist
       fixedCount: 3 + present.length,
-      groups: [widths.file, viewWidth],
-      more: widths.more || MORE_FALLBACK_PX,
-      gap: px(cs.columnGap),
+      groups: [widths.file, widths.view[band]],
       // the folder: it shrinks to nothing before a button folds (see the lib)
       pathMin: 0,
     };
-    const next = foldedGroups(input);
-    if (next === null) return;
-    setFolded(next);
-    setTight(next === input.groups.length && toolbarNeed(input, next) > input.room);
-    setChipsShown(band);
-  }, []);
-  // Every render: a chip appearing, the name changing on navigation, a pressed
-  // toggle going bold — all change widths without changing the header's box,
-  // so a ResizeObserver alone would miss them. Cheap, and the setters bail on
-  // an equal value.
-  React.useLayoutEffect(() => {
-    measureHeader();
   });
-  React.useEffect(() => {
-    const bar = headerRef.current;
-    if (!bar || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => measureHeader());
-    ro.observe(bar);
-    return () => ro.disconnect();
-  }, [measureHeader]);
-
-  const [menuAt, setMenuAt] = React.useState<{ x: number; y: number } | null>(null);
-  const closeMenu = React.useCallback((restoreFocus: boolean): void => {
-    setMenuAt(null);
-    if (restoreFocus) moreRef.current?.focus();
-  }, []);
-  // Unfolding while the menu is open would leave it listing the wrong things.
-  React.useEffect(() => {
-    if (folded === 0) setMenuAt(null);
-  }, [folded]);
-  // The menu hands focus placement to its caller: back to "…", or a keyboard
-  // user who pressed Enter on an item is left on <body> (the diff toolbar's
-  // review finding, #1384).
+  // The menu hands focus placement to its caller (the diff toolbar's review
+  // finding, #1384): `refocus` puts it back on "…", or on the header's first
+  // live button if what the item did unfolded the header.
   const fromMenu =
     (run: () => void): (() => void) =>
     () => {
       run();
-      // ...or, if what it did unfolded the header, its first live button
-      (moreRef.current ?? headerRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus();
+      refocus();
     };
   const menuItems: RailGroupMenuItem[] = [];
   if (folded >= 2) {
@@ -1368,11 +1324,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             // the menu closes itself on any pointerdown in its window; without
             // this the press that opened it would be the press that shut it
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              if (menuAt) return closeMenu(false);
-              const r = e.currentTarget.getBoundingClientRect();
-              setMenuAt({ x: r.left, y: r.bottom });
-            }}
+            onClick={onMoreClick}
           >
             {t('document.moreIcon')}
           </button>

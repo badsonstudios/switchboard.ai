@@ -128,6 +128,23 @@ function submoduleField(
   return { commitChanged: field[1] === 'C', modified: field[2] === 'M', untracked: field[3] === 'U' };
 }
 
+/**
+ * The commits the two sides of a conflicted submodule record (issue 2000):
+ * fields 9 and 10 of a `u` line counting from 1, git's `<h2>` (ours) and `<h3>` (theirs). A
+ * side that removed the submodule records git's all-zero id, which is no
+ * commit, so it reads `null`; so does a side whose mode (`<m2>`, `<m3>`) is
+ * not a gitlink's `160000` — that side made it a FILE, and its id is a blob
+ * (found in review) — and anything that is not a commit id.
+ */
+function conflictSides(line: string): { ours: string | null; theirs: string | null } {
+  const fields = line.split(' ');
+  const commit = (mode: string | undefined, s: string | undefined): string | null =>
+    mode === '160000' && s !== undefined && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(s) && !/^0+$/.test(s)
+      ? s
+      : null;
+  return { ours: commit(fields[4], fields[8]), theirs: commit(fields[5], fields[9]) };
+}
+
 export function parseStatusV2(out: string): ParsedStatus {
   const status: ParsedStatus = { files: [] };
   for (const line of out.split('\n')) {
@@ -165,6 +182,15 @@ export function parseStatusV2(out: string): ParsedStatus {
       const xy = line.slice(2, 4);
       const p = unquoteGitPath(restAfter(line, 10));
       if (!p) continue;
+      // ⚠️ **A SUBMODULE CAN BE IN A CONFLICT TOO, AND ITS `u` LINE CARRIES THE
+      // SAME `<sub>` FIELD (issue 2000).** Measured on git 2.51, two branches that
+      // each moved the pointer: `u UU S... 160000 160000 160000 160000 <base>
+      // <ours> <theirs> sub`. Read only on `1`/`2` lines, this row used to lose
+      // its submodule identity and draw as a plain file — ⧉ and ↗ offered on a
+      // folder, an empty diff on a click. The two sides' commits are fields 9
+      // and 10 (git's `<h2>` and `<h3>`), and they ARE the conflict: the
+      // superproject cannot record both.
+      const submodule = submoduleField(line.slice(5, 9));
       status.files.push({
         path: p,
         xy,
@@ -176,6 +202,7 @@ export function parseStatusV2(out: string): ParsedStatus {
         unstaged: true,
         untracked: false,
         conflicted: true,
+        ...(submodule ? { submodule: { ...submodule, conflict: conflictSides(line) } } : {}),
       });
     } else if (line.startsWith('? ')) {
       const p = unquoteGitPath(line.slice(2));

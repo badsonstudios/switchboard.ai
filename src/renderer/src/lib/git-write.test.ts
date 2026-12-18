@@ -12,9 +12,11 @@ import {
   canWriteGit,
   confirmDiscard,
   discardFiles,
+  splitDiscard,
   stageFiles,
   unstageFiles,
 } from './git-write';
+import type { GitFileDto } from './git-status';
 
 type Impl = (folder: string, paths: readonly string[]) => Promise<unknown>;
 
@@ -122,6 +124,21 @@ describe('the write verbs', () => {
   });
 });
 
+describe('what a group discard acts on (issue 2000)', () => {
+  it('leaves every submodule out, in order, and keeps every other row', () => {
+    const plain = (path: string): GitFileDto => ({ path, staged: false, unstaged: true, untracked: false });
+    const sub = (path: string): GitFileDto => ({
+      ...plain(path),
+      submodule: { commitChanged: true, modified: false, untracked: false },
+    });
+    expect(splitDiscard([plain('a.ts'), sub('libs/core'), plain('b.ts'), sub('x')])).toEqual({
+      paths: ['a.ts', 'b.ts'],
+      leftAlone: ['libs/core', 'x'],
+    });
+    expect(splitDiscard([])).toEqual({ paths: [], leftAlone: [] });
+  });
+});
+
 describe('what the discard confirm says', () => {
   it('⚠️ NAMES THE FILE for one, and the COUNT for many', () => {
     // Design §4 item 12: "Discard is destructive: confirm, naming the file
@@ -143,6 +160,16 @@ describe('what the discard confirm says', () => {
     // app's language lives, and `react/jsx-no-literals` exists to stop exactly
     // that.
     expect(confirmDiscard(['a.ts']).key.startsWith('scm.')).toBe(true);
+  });
+
+  it('⚠️ NAMES WHAT IS LEFT ALONE when a group discard skips a submodule (issue 2000)', () => {
+    expect(confirmDiscard(['a.ts', 'b.ts'], ['libs/core', 'sub'])).toEqual({
+      key: 'scm.discardManyConfirmSkips',
+      values: { count: 2, file: 'a.ts', skipped: 2, names: 'libs/core, sub' },
+    });
+    expect(confirmDiscard(['a.ts'], ['sub']).key).toBe('scm.discardOneConfirmSkips');
+    // nothing skipped is exactly the old answer
+    expect(confirmDiscard(['a.ts'], [])).toEqual(confirmDiscard(['a.ts']));
   });
 
   it('does not fall over on an empty list, though no caller should reach it', () => {

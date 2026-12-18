@@ -31,7 +31,7 @@ import { useTranslation } from 'react-i18next';
 import { setDiffLayout, type DiffLayout } from '../lib/diff-layout';
 import { diffNavKey, type DiffNavState } from '../lib/diff-nav';
 import { WORKING_TREE_RIGHT, type DiffTarget } from '../lib/diff-panels';
-import { foldedGroups } from '../lib/diff-toolbar-fit';
+import { useToolbarFold } from '../lib/use-toolbar-fold';
 import {
   DIFF_VIEW_TOGGLES,
   getDiffViewToggle,
@@ -51,8 +51,6 @@ import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
  * filename. Below that the path is no longer telling anyone anything.
  */
 const PATH_MIN_PX = 60;
-/** "…" before it has ever been on screen to measure (one glyph and padding). */
-const MORE_FALLBACK_PX = 26;
 
 /** The basename, which is what a tab is wide enough to show. */
 export function diffPanelTitle(target: DiffTarget): string {
@@ -255,62 +253,26 @@ export function GitDiffView(props: {
   };
 
   // --- folding into "…" before anything wraps (#1384) -----------------------
-  // See `lib/diff-toolbar-fit` for the rule. The component only MEASURES: each
-  // group's width is remembered from the last time it was on screen, because a
-  // folded group cannot be measured and the planner needs to know whether
-  // unfolding it would fit.
-  const barRef = React.useRef<HTMLDivElement | null>(null);
+  // See `lib/diff-toolbar-fit` for the rule and `lib/use-toolbar-fold` for the
+  // measuring, the menu and the focus around it (issue 1973). What is here is
+  // only what this toolbar measures: each group's width is remembered from the
+  // last time it was on screen, because a folded group cannot be measured and
+  // the planner needs to know whether unfolding it would fit.
   const navRef = React.useRef<HTMLSpanElement | null>(null);
   const extrasRef = React.useRef<HTMLSpanElement | null>(null);
   const layoutRef = React.useRef<HTMLSpanElement | null>(null);
   const popRef = React.useRef<HTMLButtonElement | null>(null);
-  const moreRef = React.useRef<HTMLButtonElement | null>(null);
-  const widths = React.useRef({ extras: 0, layout: 0, more: 0 });
-  const [folded, setFolded] = React.useState(0);
-  const measure = React.useCallback((): void => {
-    const bar = barRef.current;
-    const view = bar?.ownerDocument.defaultView;
-    if (!bar || !view) return;
-    const cs = view.getComputedStyle(bar);
-    const px = (v: string): number => Number.parseFloat(v) || 0;
-    const w = (el: HTMLElement | null): number => (el ? el.getBoundingClientRect().width : 0);
+  const widths = React.useRef({ extras: 0, layout: 0 });
+  const { barRef, moreRef, folded, menuAt, onMoreClick, closeMenu } = useToolbarFold(({ w }) => {
     if (extrasRef.current) widths.current.extras = w(extrasRef.current);
     if (layoutRef.current) widths.current.layout = w(layoutRef.current);
-    if (moreRef.current) widths.current.more = w(moreRef.current);
-    const next = foldedGroups({
-      room: bar.clientWidth - px(cs.paddingInlineStart) - px(cs.paddingInlineEnd),
+    return {
       fixed: w(navRef.current) + w(popRef.current),
       fixedCount: 2,
       groups: [widths.current.extras, widths.current.layout],
-      more: widths.current.more || MORE_FALLBACK_PX,
-      gap: px(cs.columnGap),
       pathMin: PATH_MIN_PX,
-    });
-    if (next !== null) setFolded(next);
-  }, []);
-  // Every render: the counter's text, the narrow note and a toggle's state all
-  // change widths without changing the toolbar's box, so a ResizeObserver alone
-  // would miss them. Cheap — six rects — and `setFolded` bails on an equal value.
-  React.useLayoutEffect(() => {
-    measure();
+    };
   });
-  React.useEffect(() => {
-    const bar = barRef.current;
-    if (!bar || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => measure());
-    ro.observe(bar);
-    return () => ro.disconnect();
-  }, [measure]);
-
-  const [menuAt, setMenuAt] = React.useState<{ x: number; y: number } | null>(null);
-  const closeMenu = React.useCallback((restoreFocus: boolean): void => {
-    setMenuAt(null);
-    if (restoreFocus) moreRef.current?.focus();
-  }, []);
-  // Folding while the menu is open would leave it listing the wrong things.
-  React.useEffect(() => {
-    if (folded === 0) setMenuAt(null);
-  }, [folded]);
 
   const menuItems: RailGroupMenuItem[] = [];
   if (folded >= 1) {
@@ -498,11 +460,7 @@ export function GitDiffView(props: {
             // the menu closes itself on any pointerdown in its window; without
             // this the press that opened it would be the press that shut it
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              if (menuAt) return closeMenu(false);
-              const r = e.currentTarget.getBoundingClientRect();
-              setMenuAt({ x: r.left, y: r.bottom });
-            }}
+            onClick={onMoreClick}
           >
             {t('diff.moreIcon')}
           </button>

@@ -38,7 +38,7 @@ import { getDiffViewToggle, subscribeDiffViewPrefs, toggleDiffViewToggle } from 
 import type { CommentFoldState } from '../lib/comment-only';
 import { foldKind, parseGeneratedPaths } from '../lib/fold-classify';
 import { getChangesFoldGenerated, subscribeChangesFoldGenerated } from '../lib/changes-fold-pref';
-import { foldedGroups, toolbarNeed } from '../lib/diff-toolbar-fit';
+import { useToolbarFold } from '../lib/use-toolbar-fold';
 import { MonacoDiff, type DiffFindMark, type DiffLayoutState } from './MonacoDiff';
 import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
 import { LETTER_INKS } from './ScmSidebar';
@@ -90,8 +90,6 @@ export function editorHeightPx(lines: number | null): number {
  * panel's path floor, for the same reason: below it the words say nothing.
  */
 const SCOPE_MIN_PX = 60;
-/** "…" before it has ever been on screen to measure (one glyph and padding). */
-const MORE_FALLBACK_PX = 26;
 
 export function AllChangesView(props: {
   folder: string;
@@ -382,94 +380,45 @@ export function AllChangesView(props: {
   // way too — the document header's last resort (#1408) — so nothing is ever
   // pushed out of the panel.
   //
-  // The component only MEASURES; each group's width is remembered from the last
-  // time it was on screen, because a folded group cannot be measured.
-  const barRef = React.useRef<HTMLDivElement | null>(null);
+  // The component only MEASURES (`lib/use-toolbar-fold` does the rest, issue
+  // 1973); each group's width is remembered from the last time it was on
+  // screen, because a folded group cannot be measured.
   const titleRef = React.useRef<HTMLSpanElement | null>(null);
   const totalsRef = React.useRef<HTMLSpanElement | null>(null);
   const toggleGroupRef = React.useRef<HTMLSpanElement | null>(null);
   const layoutGroupRef = React.useRef<HTMLSpanElement | null>(null);
   const foldAllRef = React.useRef<HTMLButtonElement | null>(null);
   const popRef = React.useRef<HTMLButtonElement | null>(null);
-  const moreRef = React.useRef<HTMLButtonElement | null>(null);
   // The layout pair's width is remembered PER STATE OF ITS NOTE (review): the
   // too-narrow note comes and goes with the files' width, so one number
   // measured with the note would keep the pair folded after the note has gone.
   // Never measured in a state = 0, which unfolds it so this same layout pass
   // can measure it, and a wrong guess folds back before paint.
-  const groupWidths = React.useRef({ toggle: 0, layout: { note: 0, plain: 0 }, more: 0 });
+  const groupWidths = React.useRef({ toggle: 0, layout: { note: 0, plain: 0 } });
   const narrowedRef = React.useRef(body.narrowed);
   narrowedRef.current = body.narrowed;
-  const [folded, setFolded] = React.useState(0);
-  const [tight, setTight] = React.useState(false);
-  const measureBar = React.useCallback((): void => {
-    const bar = barRef.current;
-    const view = bar?.ownerDocument.defaultView;
-    if (!bar || !view) return;
-    // A hidden dockview tab observes 0×0: not a measurement, and remembering
-    // its zeros would tell the rule a folded group costs nothing to unfold.
-    if (!(bar.clientWidth > 0)) return;
-    const cs = view.getComputedStyle(bar);
-    const px = (v: string): number => Number.parseFloat(v) || 0;
-    const w = (el: HTMLElement | null): number => (el ? el.getBoundingClientRect().width : 0);
-    // The WANTED width of a part that `tight` lets truncate, not its box: once
-    // it shrinks its box is whatever was left, and deciding from that would
-    // un-tighten, overflow, and tighten again on every frame.
-    const wanted = (el: HTMLElement | null): number => (el ? Math.max(w(el), el.scrollWidth) : 0);
-    const widths = groupWidths.current;
-    if (toggleGroupRef.current) widths.toggle = w(toggleGroupRef.current);
-    const noteState = narrowedRef.current ? 'note' : 'plain';
-    if (layoutGroupRef.current) widths.layout[noteState] = w(layoutGroupRef.current);
-    if (moreRef.current) widths.more = w(moreRef.current);
-    const present = [titleRef.current, totalsRef.current, foldAllRef.current, popRef.current].filter(
-      (el): el is HTMLElement => el !== null
-    );
-    const input = {
-      room: bar.clientWidth - px(cs.paddingInlineStart) - px(cs.paddingInlineEnd),
-      fixed: present.reduce((n, el) => n + wanted(el), 0),
-      fixedCount: present.length,
-      groups: [widths.toggle, widths.layout[noteState]],
-      more: widths.more || MORE_FALLBACK_PX,
-      gap: px(cs.columnGap),
-      pathMin: SCOPE_MIN_PX,
-    };
-    const next = foldedGroups(input);
-    if (next === null) return;
-    setFolded(next);
-    // Everything folded and the scope already at its floor still too wide: the
-    // scope empties, then the title, then the totals, before a button moves.
-    setTight(next === input.groups.length && toolbarNeed(input, next) > input.room);
-  }, []);
-  // Every render: the totals, the narrow note and a pressed toggle going bold
-  // all change widths without changing the toolbar's box, so a ResizeObserver
-  // alone would miss them. Cheap, and the setters bail on an equal value.
-  React.useLayoutEffect(() => {
-    measureBar();
-  });
-  React.useEffect(() => {
-    const bar = barRef.current;
-    if (!bar || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => measureBar());
-    ro.observe(bar);
-    return () => ro.disconnect();
-  }, [measureBar]);
+  // `tight`: everything folded and the scope already at its floor still too
+  // wide, so the scope empties, then the title, then the totals, before a
+  // button moves.
+  const { barRef, moreRef, folded, tight, menuAt, onMoreClick, closeMenu, refocus } = useToolbarFold(
+    ({ w, wanted }) => {
+      const widths = groupWidths.current;
+      if (toggleGroupRef.current) widths.toggle = w(toggleGroupRef.current);
+      const noteState = narrowedRef.current ? 'note' : 'plain';
+      if (layoutGroupRef.current) widths.layout[noteState] = w(layoutGroupRef.current);
+      // the title and the totals are measured by what they WANT: `tight` lets them truncate
+      const present = [titleRef.current, totalsRef.current, foldAllRef.current, popRef.current].filter(
+        (el): el is HTMLElement => el !== null
+      );
+      return {
+        fixed: present.reduce((n, el) => n + wanted(el), 0),
+        fixedCount: present.length,
+        groups: [widths.toggle, widths.layout[noteState]],
+        pathMin: SCOPE_MIN_PX,
+      };
+    }
+  );
 
-  const [menuAt, setMenuAt] = React.useState<{ x: number; y: number } | null>(null);
-  const closeMenu = React.useCallback((restoreFocus: boolean): void => {
-    setMenuAt(null);
-    if (restoreFocus) moreRef.current?.focus();
-  }, []);
-  // Unfolding while the menu is open would leave it listing the wrong things.
-  React.useEffect(() => {
-    if (folded === 0) setMenuAt(null);
-  }, [folded]);
-
-  // The menu hands focus placement to its caller: back to "…", or a keyboard
-  // user who pressed Enter on an item is left on <body> (#1384's review). If
-  // the choice unfolded the row and "…" is gone, the toolbar's first button.
-  const refocus = (): void => {
-    (moreRef.current ?? barRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus();
-  };
   const menuItems: RailGroupMenuItem[] = [];
   if (folded >= 1) {
     menuItems.push({
@@ -603,11 +552,7 @@ export function AllChangesView(props: {
             // the menu closes itself on any pointerdown in its window; without
             // this the press that opened it would be the press that shut it
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              if (menuAt) return closeMenu(false);
-              const r = e.currentTarget.getBoundingClientRect();
-              setMenuAt({ x: r.left, y: r.bottom });
-            }}
+            onClick={onMoreClick}
           >
             {t('diff.moreIcon')}
           </button>

@@ -61,9 +61,15 @@ export interface GitFileDto {
   /**
    * This row is a git submodule, not a file (issue 1615) — see
    * `GitFileStatus.submodule` in main. What is inside it is read separately, on
-   * demand, through `git:submodule`.
+   * demand, through `git:submodule`. `conflict` is present only when the
+   * submodule is in a merge conflict (issue 2000): the commit each side records.
    */
-  submodule?: { commitChanged: boolean; modified: boolean; untracked: boolean };
+  submodule?: {
+    commitChanged: boolean;
+    modified: boolean;
+    untracked: boolean;
+    conflict?: { ours: string | null; theirs: string | null };
+  };
 }
 
 /**

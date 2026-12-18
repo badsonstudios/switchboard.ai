@@ -56,6 +56,7 @@ import {
   commitChanges,
   confirmDiscard,
   discardFiles,
+  splitDiscard,
   hasSomethingToCommit,
   stageFiles,
   unstageFiles,
@@ -253,8 +254,10 @@ export function ScmSidebar(props: {
     if (!sub) return;
     autoOpened.current = true;
     // content edits inside a submodule are the UNSTAGED row; a submodule whose
-    // only change is a staged pointer has only the staged one
-    setOpenSubs((prev) => new Set(prev).add(`${sub.unstaged ? 'unstaged' : 'staged'}:${sub.path}`));
+    // only change is a staged pointer has only the staged one; a conflicted one
+    // is in Merge and nowhere else (issue 2000)
+    const group = sub.conflicted ? 'merge' : sub.unstaged ? 'unstaged' : 'staged';
+    setOpenSubs((prev) => new Set(prev).add(`${group}:${sub.path}`));
   }, [props.selected, props.status]);
   /**
    * Run a write, then refresh — in that order, always.
@@ -289,9 +292,9 @@ export function ScmSidebar(props: {
    * does not say which.
    */
   const discard = React.useCallback(
-    (paths: readonly string[]): void => {
+    (paths: readonly string[], leftAlone: readonly string[] = []): void => {
       if (paths.length === 0) return;
-      const ask = confirmDiscard(paths);
+      const ask = confirmDiscard(paths, leftAlone);
       const confirmer = props.onConfirm ?? defaultConfirm;
       if (!confirmer(t(ask.key, ask.values))) return;
       void write(() => discardFiles(props.folder, paths));
@@ -310,8 +313,8 @@ export function ScmSidebar(props: {
   const onWrite = React.useMemo(
     () =>
       canWriteGit()
-        ? (verb: 'stage' | 'unstage' | 'discard', paths: readonly string[]): void => {
-            if (verb === 'discard') discard(paths);
+        ? (verb: 'stage' | 'unstage' | 'discard', paths: readonly string[], leftAlone?: readonly string[]): void => {
+            if (verb === 'discard') discard(paths, leftAlone);
             else if (verb === 'stage') void write(() => stageFiles(props.folder, paths));
             else void write(() => unstageFiles(props.folder, paths));
           }
@@ -844,16 +847,25 @@ export function ScmSidebar(props: {
                       </button>
                     ) : (
                       <>
-                        <button
-                          type="button"
-                          className="scm-act"
-                          data-testid="scm-group-discard"
-                          title={t('scm.discardGroup', { group: t(`scm.group.${group.kind}`) })}
-                          aria-label={t('scm.discardGroup', { group: t(`scm.group.${group.kind}`) })}
-                          onClick={() => onWrite('discard', group.rows.map((r) => r.path))}
-                        >
-                          {t('scm.discardIcon')}
-                        </button>
+                        {/* ⚠️ **SUBMODULES ARE LEFT OUT, AND THE CONFIRM SAYS
+                            SO (issue 2000)** — see `splitDiscard`. A group of
+                            nothing but submodules has nothing to discard, so
+                            its ↶ is absent, the rule about a dead control. */}
+                        {splitDiscard(group.rows.map((r) => r.file)).paths.length > 0 && (
+                          <button
+                            type="button"
+                            className="scm-act"
+                            data-testid="scm-group-discard"
+                            title={t('scm.discardGroup', { group: t(`scm.group.${group.kind}`) })}
+                            aria-label={t('scm.discardGroup', { group: t(`scm.group.${group.kind}`) })}
+                            onClick={() => {
+                              const split = splitDiscard(group.rows.map((r) => r.file));
+                              onWrite('discard', split.paths, split.leftAlone);
+                            }}
+                          >
+                            {t('scm.discardIcon')}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="scm-act"
@@ -1051,6 +1063,7 @@ function SubmoduleEntry(props: {
         <SubmoduleDetail
           folder={props.folder}
           subPath={props.row.path}
+          conflict={props.row.file.submodule?.conflict}
           depth={props.depth}
           selected={props.selected}
           onSelect={props.onSelect}
@@ -1080,6 +1093,8 @@ function SubmoduleEntry(props: {
 function SubmoduleDetail(props: {
   folder: string;
   subPath: string;
+  /** the commit each side records, when this submodule is in a merge conflict (issue 2000) */
+  conflict?: { ours: string | null; theirs: string | null };
   depth?: number;
   selected: string | null;
   onSelect: (path: string) => void;
@@ -1111,7 +1126,12 @@ function SubmoduleDetail(props: {
 
   const state = submodulePaneState(answer, t('scm.submodule.unreadableFallback'));
   const quiet: React.CSSProperties = { color: 'var(--muted)', fontSize: 10.5, padding: '2px 4px' };
-  const pointer = state.kind === 'files' || state.kind === 'uninitialised' ? state.pointer : undefined;
+  // ⚠️ NO POINTER LINE ON A CONFLICT (issue 2000, found in review): the index
+  // holds three entries then, and main's "recorded" commit is the merge BASE,
+  // so the line would name a commit nobody recorded. The conflict line above
+  // already says what each side records.
+  const pointer =
+    !props.conflict && (state.kind === 'files' || state.kind === 'uninitialised') ? state.pointer : undefined;
   // ONE row per file. The groups are not drawn in here, so a file both staged
   // and edited again inside the submodule would be two identical rows; it is one,
   // and with no number, because either side's count alone would understate what
@@ -1141,6 +1161,20 @@ function SubmoduleDetail(props: {
       // directory (no `depth`), because they are not part of the folder tree
       style={{ paddingInlineStart: indentPx((props.depth ?? 0) + 1) }}
     >
+      {/* ⚠️ **THE CONFLICT COMES FIRST, AND IT IS NOT ABOUT THE FILES BELOW IT
+          (issue 2000).** What is in conflict is which COMMIT the project records,
+          and nothing here can choose one: git's checkout --ours / --theirs or a
+          commit inside the submodule, then staging the pointer, is how it ends.
+          The files inside are still listed, read-only, because they are what the
+          reader compares to decide. */}
+      {props.conflict && (
+        <div className="scm-submodule-conflict" style={{ ...quiet, color: 'var(--status-crashed-ink)' }}>
+          {t('scm.submodule.conflict', {
+            ours: props.conflict.ours ? shortSha(props.conflict.ours) : t('scm.submodule.conflictRemoved'),
+            theirs: props.conflict.theirs ? shortSha(props.conflict.theirs) : t('scm.submodule.conflictRemoved'),
+          })}
+        </div>
+      )}
       {pointer && (
         <div className="scm-submodule-pointer" title={t('scm.submodule.pointerTitle')} style={quiet}>
           {pointer.from
@@ -1332,13 +1366,20 @@ function Row(props: {
         >
           {row.name}
         </span>
+        {/* A submodule in a merge conflict says so in its tag (issue 2000): the
+            `!` and the Merge group say "conflict", the tag says what kind. */}
         {sub && (
           <span
             className="scm-submodule-tag"
-            title={t('scm.submodule.tagTitle')}
-            style={{ flexShrink: 0, color: 'var(--muted)', fontSize: 9.5 }}
+            data-conflict={row.file.submodule?.conflict ? 'true' : undefined}
+            title={t(row.file.submodule?.conflict ? 'scm.submodule.tagConflictTitle' : 'scm.submodule.tagTitle')}
+            style={{
+              flexShrink: 0,
+              color: row.file.submodule?.conflict ? 'var(--status-crashed-ink)' : 'var(--muted)',
+              fontSize: 9.5,
+            }}
           >
-            {t('scm.submodule.tag')}
+            {t(row.file.submodule?.conflict ? 'scm.submodule.tagConflict' : 'scm.submodule.tag')}
           </span>
         )}
         {/* "comments only" (issue 1652) — after the NAME and before the

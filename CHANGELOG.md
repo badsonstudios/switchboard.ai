@@ -140,6 +140,31 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.160 — unreleased
 
+### Fixed
+
+- **A submodule in a merge conflict is shown as one.** It used to lose its
+  submodule look and sit under Merge conflicts as a plain file, offering to
+  open a folder as a diff. It is now a submodule row there, tagged
+  **submodule · conflict**, and opening it says which commit each side of the
+  merge records. (issue 2000)
+- **Discarding a group in the Changes tab leaves its submodules alone.** The
+  group's ↶ used to include a submodule's entry, and with git's
+  `submodule.recurse` setting on, that could move the submodule back to an
+  older commit. The confirmation now names the submodules it skips, and the
+  count is only the files it will discard. (issue 2000)
+- The Changes manual calls the layout buttons **Side by side / Inline**, the
+  words on the buttons, where one line said "Split / Inline". (issue 1973)
+
+### Internal
+
+- The cost of the check that routes a diff into a submodule was measured on a
+  1000-file change list in a project without submodules: about 0.4 ms per
+  diff, against 114 ms or more for the diff itself, so it stays as it is.
+  (issue 2000)
+- The diff panel, the all-changes panel and the document header now share one
+  hook for folding their toolbars into "…", where each carried its own copy.
+  No change in what they do. (issue 1973)
+
 ## 0.8.159 — 2026-12-16
 
 ### Added
