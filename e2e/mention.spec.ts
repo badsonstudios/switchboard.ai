@@ -30,6 +30,8 @@ import { launchApp, LaunchedApp, pollAsync, sessionStatuses, tempProjectFolder }
 
 test.describe.configure({ mode: 'serial' });
 
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
 test.describe('@-mention resolution at send (#798)', () => {
   let a: LaunchedApp;
 
@@ -385,6 +387,83 @@ test.describe('@-mention resolution at send (#798)', () => {
     await w.mouse.wheel(0, -100_000);
     await expect(chip).toBeInViewport({ timeout: 10_000 });
     await chip.click();
+    await expect(alphaTurn).toBeVisible({ timeout: 15_000 });
+    await expect(sent).toHaveCount(0);
+  });
+
+  test('Ctrl+F marks the words of a message with a chip, and the chip’s name, and the chip still works (issue 2001)', async () => {
+    test.setTimeout(180_000);
+    const { w, alpha, marker } = await twoSessions();
+    // the CI window, as in the chip test above: read back what we got
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1008, 700);
+    });
+    await expect.poll(() => w.evaluate(() => window.innerWidth)).toBeLessThan(1100);
+    const size = await w.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    test.info().annotations.push({ type: 'window', description: `${size.width}x${size.height}` });
+    console.log(`[issue 2001] window ${size.width}x${size.height}`);
+
+    await box(w).click();
+    await box(w).fill(`take @${alpha}'s fix and NEEDLE2001 it here`);
+    await box(w).press('Enter');
+    const sent = userTurns(w).filter({ hasText: 'NEEDLE2001 it here' });
+    await expect(sent).toBeVisible({ timeout: 30_000 });
+    const chip = sent.locator('button[data-session-chip="open"]');
+    await expect(chip).toHaveText(alpha);
+    const findInput = w.locator('[data-testid="find-input"]');
+    // The marks are painted when find JUMPS, over every block on the page. On
+    // this fake CLI the prompt's own hit cannot be jumped to (its row in the
+    // results says so, for a plain prompt as much as for this one), so step
+    // with Enter until a jump has painted, then look in the prompt.
+    const stepUntil = async (painted: () => Promise<boolean>): Promise<void> => {
+      await expect
+        .poll(
+          async () => {
+            if (await painted()) return true;
+            await findInput.press('Enter');
+            return false;
+          },
+          { timeout: 15_000 }
+        )
+        .toBe(true);
+    };
+
+    // a word the user typed, beside the chip
+    await w.keyboard.press(`${MOD}+f`);
+    await findInput.fill('NEEDLE2001');
+    await expect(w.locator('[data-testid="find-count"]')).toHaveText(/ of [1-9][0-9]*$/, { timeout: 15_000 });
+    await stepUntil(async () => (await sent.locator('mark[data-feed-match]').count()) > 0);
+    await expect(sent.locator('mark[data-feed-match]')).toHaveText(['NEEDLE2001']);
+
+    // the session's name: marked on the chip, and the chip reads the same
+    await findInput.fill(alpha);
+    await stepUntil(async () => (await chip.locator('mark[data-feed-match]').count()) > 0);
+    await expect(chip.locator('mark[data-feed-match]')).toHaveCount(1);
+    await expect(chip).toHaveText(alpha);
+
+    // ...and a click ON the highlight still goes to Alpha. #1983: a real
+    // wheel-up first, then wait for the chip to be on screen.
+    await w.locator('[data-feed-region]').first().hover({ position: { x: 12, y: 12 } });
+    await w.mouse.wheel(0, -100_000);
+    await expect(chip).toBeInViewport({ timeout: 10_000 });
+    // the find bar is still open and floats over the top of the feed: say so
+    // plainly if it covers the highlight, rather than timing out in the click
+    const hit = chip.locator('mark[data-feed-match]');
+    await expect
+      .poll(() =>
+        hit.evaluate((m) => {
+          const r = m.getBoundingClientRect();
+          const top = m.ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return top === m || m.contains(top) ? 'on top' : `covered by ${top?.outerHTML.slice(0, 80)}`;
+        })
+      )
+      .toBe('on top');
+    await hit.click();
+    const alphaTurn = userTurns(w)
+      .filter({ hasText: `remember ${marker}` })
+      .filter({ hasNotText: 'NEEDLE2001' });
     await expect(alphaTurn).toBeVisible({ timeout: 15_000 });
     await expect(sent).toHaveCount(0);
   });

@@ -77,7 +77,7 @@ export function SessionLinkChip({
         style={{ ...chip, color: 'var(--muted)' }}
       >
         {dot}
-        {name}
+        <span>{name}</span>
       </span>
     );
   }
@@ -97,7 +97,8 @@ export function SessionLinkChip({
       style={{ ...chip, cursor: 'pointer', color: exited ? 'var(--muted)' : 'var(--text)' }}
     >
       {dot}
-      {name}
+      {/* in its own span so Ctrl+F may mark it (issue 2001; see MentionProse) */}
+      <span>{name}</span>
       {exited && (
         <span style={{ marginInlineStart: 4, fontSize: '0.85em', color: 'var(--muted)' }}>
           {t('feedView.sessionLink.exited')}

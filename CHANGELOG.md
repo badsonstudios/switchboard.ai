@@ -140,6 +140,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.160 — unreleased
 
+### Fixed
+
+- **Ctrl+F now highlights words in a message that mentions another session.**
+  When you `@`-mention a session, your sent message shows that session as a
+  small chip; find counted matches in that message but could not highlight
+  them. It now highlights the words around the chip and the name on the chip
+  itself, and clicking a highlighted chip still takes you to the session. Such
+  a message also no longer folds to one line a little early: the fold now
+  counts the name you see on the chip, not the longer text that was sent in
+  its place. (issue 2001)
+
 ### Internal
 
 - Three unit tests that failed once on a Windows CI runner whose disk had
@@ -149,6 +160,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   now fails with "did not answer within N s" rather than an empty-output
   assertion, and a killed shell can no longer pass the check that a gone
   folder runs nothing (issue 1998).
+
+- The pass that turns file paths in a reply into links no longer depends on
+  its caller asking to hear which paths were named. Every caller today asks,
+  so nothing changed on screen; one that did not would have lost every file
+  link silently. (issue 2011)
 
 ## 0.8.159 — 2026-12-16
 
