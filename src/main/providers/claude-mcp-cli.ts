@@ -20,10 +20,11 @@
 //    was #632's shipped-and-caught-in-review blocker; `resolveCliPath()` is the
 //    answer and every invocation in this family goes through it.
 //
-// 2. THE ARGUMENTS ARE NOT OURS. `execSpec` rather than `launchSpec`, because
-//    everything here carries renderer input — a server name, a command, argv,
-//    an `-e KEY=VALUE`, an `-H "Header: value"` — and libuv's quoting leaves
-//    `&`, `|`, `>`, `%` and `^` live on the cmd.exe line. See that file's
+// 2. THE ARGUMENTS ARE NOT OURS. `execSpec`, because everything here carries
+//    renderer input — a server name, a command, argv, an `-e KEY=VALUE`, an
+//    `-H "Header: value"` — and libuv's quoting leaves `&`, `|`, `>`, `%` and
+//    `^` live on the cmd.exe line. (`launchSpec` used to be libuv's line; since
+//    issue 1984 it returns this same one.) See that file's
 //    header for the measured exploit. NOT `shell: true`, which is the same hole
 //    wearing a hat.
 //

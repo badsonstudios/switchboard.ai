@@ -97,8 +97,8 @@ function until(pred: () => boolean, ms: number, what: string): Promise<boolean> 
 
 function run(command: string, args: string[], timeoutMs: number): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
-    const { file, argv } = launchSpec(command, args);
-    execFile(file, argv, { timeout: timeoutMs, windowsHide: true, env: buildEnv(process.env) }, (err, stdout, stderr) =>
+    const { file, argv, windowsVerbatimArguments } = launchSpec(command, args);
+    execFile(file, argv, { timeout: timeoutMs, windowsHide: true, windowsVerbatimArguments, env: buildEnv(process.env) }, (err, stdout, stderr) =>
       resolve({ ok: !err, out: `${String(stdout)}${String(stderr)}`.trim() })
     );
   });

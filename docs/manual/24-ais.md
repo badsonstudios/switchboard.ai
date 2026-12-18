@@ -128,9 +128,10 @@ The AI you added appears under **Found on this computer**, with an **added by
 you** tag. You can make it the default and start sessions on it straight away.
 Its row has a **Remove** button, which asks you to confirm first.
 
-Some characters are refused in the command and the arguments, because of the
-way Windows starts programs: `( ) % ! ^ " < > & |`. Test tells you when one of
-them is in the way.
+Some characters are refused in the command and the arguments:
+`( ) % ! ^ " < > & |`. Windows can treat them specially when it starts a
+program, so Switchboard keeps them out. Test tells you when one of them is in
+the way.
 
 **What Test does not tell you:** Test does not open a conversation with the
 AI, so it cannot list the AI's models.
@@ -170,9 +171,14 @@ with, and nothing changes until you put something there.
   Switchboard (`--settings`, `--mcp-config`, `--bare`, `--safe-mode`), and
   options that make Claude Code print something and stop (`--help`,
   `--version`, `--print`).
+- **Fast mode is yours to choose.** Switchboard never turns Claude Code's
+  fast mode on or off itself, so `--fast-mode on` (or `off`) is allowed here.
+  The **Fast mode** badge in a session's footer shows whether fast mode is really
+  serving that session, whichever way it was asked for. On a subscription,
+  fast mode draws from usage credits.
 - **Some characters are refused**, the same ones as for an AI you add
-  yourself: `( ) % ! ^ " < > & |`. On Windows they would be acted on before
-  Claude Code ever saw them.
+  yourself: `( ) % ! ^ " < > & |`. Windows can treat them specially when it
+  starts a program, so they are kept out on every computer.
 - **Save waits** until every line is accepted, so a set you saved always
   starts.
 - At most 32 options, of up to 1,000 characters each.

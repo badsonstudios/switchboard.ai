@@ -771,7 +771,7 @@ describe('kill(): graceful first, the tree after a grace (#719)', () => {
   });
 
   // The launcher case, built the way the app builds it. The stream transport
-  // runs `claude.cmd` as `cmd.exe /c claude.cmd`, so the handle we hold is
+  // runs `claude.cmd` through cmd.exe (`launchSpec`), so the handle we hold is
   // cmd.exe and the CLI is its CHILD. A hung CLI must not outlive the kill.
   //
   // It has to be a real .cmd launcher, not node → node. libuv puts every child

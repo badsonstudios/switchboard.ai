@@ -32,7 +32,7 @@ export interface AppServerChild {
 
 export type AppServerSpawn = (cliPath: string) => AppServerChild;
 
-/** The real spawn: `cmd.exe /c codex.cmd app-server` on Windows (`launchSpec`). */
+/** The real spawn: cmd.exe running `codex.cmd app-server` on Windows (`launchSpec`). */
 export const spawnAppServer: AppServerSpawn = (cliPath) =>
   new StreamSession({
     id: 'codex-app-server',
