@@ -5,13 +5,13 @@
 // TranscriptWatcher binds a REAL session's transcript (real slug rules, real
 // schema) and live token totals appear. This is the check that would have
 // caught the case-sensitive-slug binding bug. Run: npm run check:transcripts
-import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { TranscriptWatcher } from './watcher';
 import { LogSink, createLogger } from '../log/logger';
 import { claudeProjectsRoot, resolveCliPath } from '../providers/claude';
+import { execCliSync } from '../transport/exec-cli-sync';
 
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-tw-check-'));
 const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-tw-check-log-'));
@@ -27,15 +27,11 @@ async function main(): Promise<number> {
   console.log(`[transcript-check] watching for a session in ${workDir}`);
 
   const cli = resolveCliPath()!;
-  const isCmd = process.platform === 'win32' && cli.toLowerCase().endsWith('.cmd');
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_NO_ATTACH_CONSOLE;
-  execFileSync(
-    isCmd ? 'cmd.exe' : cli,
-    [...(isCmd ? ['/c', cli] : []), '-p', 'Reply with exactly: OK'],
-    { cwd: workDir, encoding: 'utf8', timeout: 180000, env }
-  );
+  // the line a session uses, not a hand-built `cmd.exe /c` one (issue 2033)
+  execCliSync(cli, ['-p', 'Reply with exactly: OK'], { cwd: workDir, timeout: 180000, env });
 
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {

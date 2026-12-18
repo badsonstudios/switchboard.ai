@@ -270,17 +270,17 @@ describe('Something else', () => {
   it('a refused input is the field error, and Add stays off', async () => {
     stub({
       custom: {
-        test: vi.fn(async () => ({ ok: false, error: 'The command may not contain any of: ( ) % ! ^ " < > & |', ms: 0 })),
+        test: vi.fn(async () => ({ ok: false, error: 'The command may not contain a double quote (").', ms: 0 })),
         add: vi.fn(),
         remove: vi.fn(),
       },
     });
     await render();
-    await fill('Bad', 'a&b', '');
+    await fill('Bad', 'a"b', '');
     await click(button(en.ais.add.test));
     const result = document.querySelector<HTMLElement>('[data-ai-custom-result]')!;
     expect(result.dataset.aiCustomResult).toBe('failed');
-    expect(result.textContent).toContain('✗ The command may not contain any of');
+    expect(result.textContent).toContain('✗ The command may not contain a double quote');
     expect(field('command').getAttribute('aria-invalid')).toBe('true');
     expect(field('command').getAttribute('aria-describedby')).toContain(result.id);
     expect(button(en.ais.add.addButton).disabled).toBe(true);
