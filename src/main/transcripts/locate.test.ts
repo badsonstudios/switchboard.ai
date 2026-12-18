@@ -191,7 +191,12 @@ describe('findConversations', () => {
     }
   });
 
-  it('stops at the first hit rather than statting every directory', async () => {
+  // ⏱ 30 s, not the 5 s default (issue 1998): it makes 100 real directories and
+  // sweeps them with real stats. Across ten Windows unit jobs on CI the whole
+  // file took 0.14 to 0.26 s. On a run whose disk had stalled (every
+  // disk-bound file 50 to 130 times slower for about two minutes), this test
+  // took 7.75 s and failed. 30 s is about 4 times that.
+  it('stops at the first hit rather than statting every directory', { timeout: 30_000 }, async () => {
     const { root, repo } = setup();
     write(root, repo, [turn(repo)]);
     for (let i = 0; i < 100; i += 1) fs.mkdirSync(path.join(root, `zz-empty-${i}`));
