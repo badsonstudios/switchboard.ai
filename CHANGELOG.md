@@ -140,6 +140,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.160 — unreleased
 
+### Changed
+
+- **A note Claude left on a session goes when you send your next prompt.**
+  Press Enter or the send arrow (or type into a terminal session, or have
+  another session send it a message) and any sticky note Claude wrote on that
+  session is taken down, because it described the work you just moved on
+  from. Notes you wrote stay until you remove them, and so does a note of
+  Claude's you edited, which makes it yours. The automatic note on an idle
+  session goes the same way. Sessions that keep a status note ("Working on
+  issue 1234") write it again as they go. (issue 1987)
+
 ## 0.8.159 — 2026-12-16
 
 ### Added

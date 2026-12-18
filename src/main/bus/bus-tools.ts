@@ -294,7 +294,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'REPLACES it, including a note the user wrote themselves, so do not overwrite one they ' +
       'did not ask you to. Plain text on one line, up to ' +
       `${SESSION_NOTE_MAX} characters; anything longer is cut. Empty text clears the note. ` +
-      'Setting it notifies nobody.',
+      'A note you set lasts only until the user next sends this session a prompt: switchboard ' +
+      'clears it then (a note the user wrote stays). Setting it notifies nobody.',
     inputSchema: {
       type: 'object',
       properties: {
