@@ -62,7 +62,7 @@ import { REPORT_OUTCOME_ARG, REPORT_SUMMARY_ARG } from '../../shared/started-ses
  */
 export type BusQueries = Pick<
   SessionQueries,
-  'listSessions' | 'sessionOutput' | 'sessionDiff' | 'sessionContextFor'
+  'listSessions' | 'listTargets' | 'sessionOutput' | 'sessionDiff' | 'sessionContextFor'
 >;
 
 /**
@@ -955,7 +955,10 @@ export class BusHost {
     try {
       switch (op) {
         case 'list_sessions': {
-          const result = this.opts.queries.listSessions();
+          // `listTargets`, not `listSessions` (issue 2002): cards with no
+          // session running are listed too, by card id, because a message to
+          // one waits on its card. The read tools still resolve live only.
+          const result = this.opts.queries.listTargets();
           if (!result.ok) return { ok: false, reason: result.reason };
           return { ok: true, callerId: caller, sessions: result.value };
         }

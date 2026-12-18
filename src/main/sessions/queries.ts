@@ -276,6 +276,49 @@ export interface SessionQueryDeps {
    * pre-#1365 text, rather than a raw provider id.
    */
   aiNameFor?(providerId: string): string | undefined;
+  /**
+   * Every card, with the live session running under it or `null` (issue
+   * 2002). Optional: absent, `listTargets` and `resolveTarget` are `list` and
+   * `resolve`. See `listTargets` for who reads it and why the others do not.
+   */
+  cards?(): readonly CardRow[];
+}
+
+/** A card as the bus's send path sees it (issue 2002). */
+export interface CardRow {
+  cardId: string;
+  /** the session running under the card, or `null` when none is */
+  liveId: string | null;
+  identity: SessionIdentity;
+}
+
+/**
+ * The rows for cards with NO session running under them (issue 2002): a card
+ * whose session ended before an app restart, or one suspended in this run.
+ *
+ * A card bound to a live id the list does not hold is counted as not running
+ * too: there is nothing a message could reach but the card.
+ *
+ * `status: 'done'` with `exited: true`, the same pair a session that exited
+ * cleanly in this run carries, so `list_sessions` says one thing about both.
+ */
+export function cardRowsWithoutSession(
+  cards: readonly CardRow[],
+  live: readonly SessionSummary[]
+): SessionSummary[] {
+  const liveIds = new Set(live.map((s) => s.id));
+  return cards
+    .filter((c) => c.liveId === null || !liveIds.has(c.liveId))
+    .map((c) => ({
+      id: c.cardId,
+      name: c.identity.title,
+      folder: c.identity.folder,
+      providerId: c.identity.providerId,
+      status: 'done' as const,
+      exited: true,
+      suspended: true as const,
+      ...(c.identity.accentColor === undefined ? {} : { accentColor: c.identity.accentColor }),
+    }));
 }
 
 /**
@@ -411,7 +454,9 @@ export interface SummarySource {
  * What it excludes is CARDS. A suspended card has no live id at all, and the
  * bus addresses sessions by live id (`callerId` is one, the token map is keyed
  * by one). Merging the two id spaces would hand a model one namespace that
- * silently contains two.
+ * silently contains two. (`SessionQueries.listTargets` does add card rows for
+ * `list_sessions` since issue 2002 — not silently: each is marked `suspended`,
+ * and only the send path resolves one.)
  */
 export function summariesFrom(manager: SummarySource): SessionSummary[] {
   return manager.list().map((r) => ({
@@ -470,6 +515,86 @@ export class SessionQueries {
     const byId = all.find((s) => s.id === needle);
     if (byId) return { ok: true, value: byId };
 
+    const found = this.byName(all, needle);
+    if (found.ok || found.code === 'ambiguous') return found;
+    // A CARD WITH NO SESSION RUNNING (issue 2002). `list_sessions` names it, so
+    // "no session named" would contradict the list the caller just read. Still
+    // a refusal: there is no live session here to read from, and these readers
+    // (output, diff, context, `@` mentions, dispatch, start and close) are
+    // about one. Only `resolveTarget` hands a card row back.
+    const ended = this.endedCards(all);
+    const named = this.byName(ended, needle);
+    if (ended.some((s) => s.id === needle) || named.ok || named.code === 'ambiguous') {
+      return {
+        ok: false,
+        // NEUTRAL on purpose: start, close and dispatch read this too, and
+        // a sentence about messages would not apply to them.
+        reason: `"${needle}" is not running — it has ended, and the user would have to resume it first.`,
+      };
+    }
+    return found;
+  }
+
+  /**
+   * The session list the bus's `list_sessions` answers (issue 2002): every
+   * live session, then one row per card with NO session running under it
+   * (`cardRowsWithoutSession`), addressed by the card's own id.
+   *
+   * A SEPARATE METHOD, NOT `listSessions`, because that one has readers this
+   * must not reach: the blackboard and "who is already running in this
+   * folder" (`StartedSessions`) are about running sessions, and a card row
+   * there would be a session that is not one. The card rows exist so a
+   * message has somewhere to wait, which is `send_to_session`'s business.
+   */
+  listTargets(): QueryResult<SessionSummary[]> {
+    const live = this.listSessions();
+    if (!live.ok) return live;
+    return { ok: true, value: [...live.value, ...this.endedCards(live.value)] };
+  }
+
+  /**
+   * `send_to_session`'s resolver (issue 2002): `resolve`, over `listTargets`.
+   *
+   * Ids first and exactly: a live id; then a CARD id, which is the stable one
+   * a card keeps across restarts — the session running under it when there is
+   * one, else the card's row. Then the name, across live sessions AND card
+   * rows together, so a live "api" and an ended card "api" are ambiguous
+   * rather than one of them being picked.
+   */
+  resolveTarget(ref: string): QueryResult<SessionSummary> {
+    if (!this.deps.cards) return this.resolve(ref);
+    if (typeof ref !== 'string') return { ok: false, reason: 'session reference must be a string' };
+    const needle = ref.trim().replace(/^@/, '').trim();
+    if (!needle) return { ok: false, reason: 'no session named' };
+    const live = attempt(() => this.deps.list(), null);
+    if (!live) return { ok: false, reason: 'the session list is unavailable' };
+
+    const byId = live.find((s) => s.id === needle);
+    if (byId) return { ok: true, value: byId };
+    const cards = attempt(() => this.deps.cards?.() ?? [], [] as readonly CardRow[]);
+    const card = cards.find((c) => c.cardId === needle);
+    if (card) {
+      const running = card.liveId === null ? undefined : live.find((s) => s.id === card.liveId);
+      if (running) return { ok: true, value: running };
+      const [row] = attempt(() => cardRowsWithoutSession([card], live), []);
+      if (row) return { ok: true, value: row };
+    }
+    return this.byName([...live, ...attempt(() => cardRowsWithoutSession(cards, live), [])], needle);
+  }
+
+  /** Card rows with no session running, or none if the card list fails (P6). */
+  private endedCards(live: readonly SessionSummary[]): SessionSummary[] {
+    const cards = attempt(() => this.deps.cards?.() ?? [], [] as readonly CardRow[]);
+    return attempt(() => cardRowsWithoutSession(cards, live), []);
+  }
+
+  /**
+   * The name half of `resolve`: exact, then case-insensitive; one match or a
+   * refusal. AMBIGUOUS IS REFUSED rather than picked — see `resolve`. The
+   * "running sessions" a miss names are the LIVE ones only, so a card row in
+   * `all` is never described as running.
+   */
+  private byName(all: readonly SessionSummary[], needle: string): QueryResult<SessionSummary> {
     const exact = all.filter((s) => s.name === needle);
     const matches =
       exact.length > 0
@@ -478,7 +603,10 @@ export class SessionQueries {
 
     if (matches.length === 1) return { ok: true, value: matches[0] };
     if (matches.length === 0) {
-      const known = all.map((s) => s.name).join(', ');
+      const known = all
+        .filter((s) => s.suspended !== true)
+        .map((s) => s.name)
+        .join(', ');
       return {
         ok: false,
         reason: known

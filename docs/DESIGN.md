@@ -983,6 +983,19 @@ for deliberate pipeline setups. This prevents runaway agent-to-agent loops.
 >   are waiting and from whom, with a Discard button. **Fail-open:** an exited
 >   session with no card is refused as before, and no window is refused as for
 >   a live one.
+> - **A card with no session can be a target (issue 2002, 2026-12-17).** After
+>   an app restart an ended card has no live id, so the live-only resolver could
+>   not name it. `SessionQueries` now takes the card list too:
+>   `listTargets` (what `list_sessions` answers) adds one row per card with no
+>   session running, keyed by the CARD id with `exited: true, suspended: true`,
+>   and `resolveTarget` (what `send_to_session` resolves through) matches a live
+>   id, then a card id (a running card's id maps to its live session), then the
+>   name across both, refusing a name that fits two of either as ambiguous. Such
+>   a row takes `holdForExited` with its own id as the card: the same hold, never
+>   auto-sent. `listSessions` and `resolve` stay live-only, so the read tools,
+>   `@` mentions, the blackboard and start/close are unchanged; `resolve` only
+>   swaps "no session named" for "is not running" when the ref fits such a card.
+>   The id spaces stay distinguishable: a card row says `suspended`.
 > - **Never silently dropped.** No window → explicit refusal. The window
 >   acknowledges each delivery (`sessions:siblingMessageAck`, with whether a
 >   composer for that card is mounted); no ack within 8 s → a hedged

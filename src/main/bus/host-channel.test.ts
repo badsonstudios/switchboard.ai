@@ -50,6 +50,8 @@ let stateDir: string;
 let log: Logger;
 let host: BusHost;
 let listSessions: () => QueryResult<SessionSummary[]>;
+/** `null` = the same answer as `listSessions` (issue 2002) */
+let listTargets: (() => QueryResult<SessionSummary[]>) | null;
 let sessionOutput: (ref: string, lastN?: number) => QueryResult<SessionOutput>;
 let sessionDiff: (ref: string) => Promise<QueryResult<SessionDiff>>;
 let sessionContextFor: (ref: string, level?: unknown) => QueryResult<SessionContextAnswer>;
@@ -65,6 +67,8 @@ let blackboard: Blackboard;
  */
 const queries = (): BusQueries => ({
   listSessions: () => listSessions(),
+  // `list_sessions` reads this one (issue 2002); the `let` drives both
+  listTargets: () => (listTargets ?? listSessions)(),
   sessionOutput: (ref, lastN) => sessionOutput(ref, lastN),
   sessionDiff: (ref) => sessionDiff(ref),
   sessionContextFor: (ref, level) => sessionContextFor(ref, level),
@@ -78,6 +82,7 @@ beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-bus-host-'));
   log = fakeLog();
   listSessions = () => ({ ok: true, value: SESSIONS });
+  listTargets = null;
   const defaults = stubQueries();
   sessionOutput = defaults.sessionOutput.bind(defaults);
   sessionDiff = defaults.sessionDiff.bind(defaults);
@@ -958,6 +963,24 @@ describe('the round trip', () => {
       } finally {
         slow.stop();
       }
+    });
+  });
+
+  it('answers from listTargets, so a card with no session running is listed (issue 2002)', async () => {
+    const card: SessionSummary = {
+      id: 'card-ended',
+      name: 'Ended',
+      folder: '/p/ended',
+      providerId: 'claude-code',
+      status: 'done',
+      exited: true,
+      suspended: true,
+    };
+    listTargets = () => ({ ok: true, value: [...SESSIONS, card] });
+    const ep = await host.registerSession(newId());
+    await expect(askHost({ ...ep, request: { op: 'list_sessions' } })).resolves.toMatchObject({
+      ok: true,
+      sessions: [...SESSIONS, card],
     });
   });
 

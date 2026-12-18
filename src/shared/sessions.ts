@@ -651,4 +651,16 @@ export interface SessionSummary {
    * and this is not one of them.
    */
   accentColor?: string;
+  /**
+   * This row is a CARD with no session running under it (issue 2002), and
+   * `id` is the card's own id, not a live session id.
+   *
+   * Every card that ended before an app restart is one (it comes back with no
+   * live record), and so is one suspended in this run. Only the bus's
+   * `list_sessions` and `send_to_session` see these rows
+   * (`SessionQueries.listTargets` / `resolveTarget`): a message to one waits
+   * on its card like one to an exited session. Always set with
+   * `exited: true`. Absent on every live session's row.
+   */
+  suspended?: true;
 }

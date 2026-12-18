@@ -86,7 +86,7 @@ export function stubBlackboard(sessions: SessionSummary[] = STUB_SESSIONS): Blac
 }
 
 export function stubQueries(over: Partial<BusQueries> = {}): BusQueries {
-  return {
+  const base: Omit<BusQueries, 'listTargets'> = {
     listSessions: () => ({ ok: true, value: STUB_SESSIONS }),
     // The answers ECHO their arguments, so a hop that drops one is visible in
     // the output rather than absorbed by a constant.
@@ -133,6 +133,9 @@ export function stubQueries(over: Partial<BusQueries> = {}): BusQueries {
     }),
     ...over,
   };
+  // `list_sessions` answers from `listTargets` (issue 2002); a stub that only
+  // overrides `listSessions` means that list.
+  return { ...base, listTargets: over.listTargets ?? (() => base.listSessions()) };
 }
 
 /**
