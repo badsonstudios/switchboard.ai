@@ -129,6 +129,36 @@ describe('the submodule field (issue 1615)', () => {
     expect(files[3]).not.toHaveProperty('submodule');
   });
 
+  it('⚠️ a submodule IN A MERGE CONFLICT is still a submodule, with both sides’ commits (issue 2000)', () => {
+    // Measured on git 2.51, two branches that each moved the pointer:
+    const OURS = 'b'.repeat(40);
+    const THEIRS = 'c'.repeat(40);
+    const ZERO = '0'.repeat(40);
+    const files = parseStatusV2(
+      lines(
+        `u UU S... 160000 160000 160000 160000 ${HASH} ${OURS} ${THEIRS} sub`,
+        // one side removed it: git's all-zero id is no commit
+        `u UD S... 160000 160000 000000 160000 ${HASH} ${OURS} ${ZERO} gone sub`,
+        // the other side made it a FILE: its id is a blob, not a commit (found in review)
+        `u AA S... 160000 160000 100644 160000 ${HASH} ${OURS} ${THEIRS} filed`,
+        unmerged('plain.txt')
+      )
+    ).files;
+    expect(files[0]).toEqual({
+      path: 'sub',
+      xy: 'UU',
+      staged: true,
+      unstaged: true,
+      untracked: false,
+      conflicted: true,
+      submodule: { commitChanged: false, modified: false, untracked: false, conflict: { ours: OURS, theirs: THEIRS } },
+    });
+    expect(files[1]).toMatchObject({ path: 'gone sub', conflicted: true, submodule: { conflict: { ours: OURS, theirs: null } } });
+    expect(files[2]).toMatchObject({ path: 'filed', submodule: { conflict: { ours: OURS, theirs: null } } });
+    // an ordinary conflicted file is not a submodule
+    expect(files[3]).not.toHaveProperty('submodule');
+  });
+
   it('a field that is not exactly that shape is not a submodule', () => {
     const files = parseStatusV2(lines(gitlink('.M', 'SXYZ', 'odd'), gitlink('.M', 'N...', 'plain'))).files;
     expect(files.map((f) => f.submodule)).toEqual([undefined, undefined]);

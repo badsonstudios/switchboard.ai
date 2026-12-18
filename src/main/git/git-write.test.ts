@@ -173,6 +173,19 @@ describe('sorting the paths a discard needs', () => {
     expect(plan.untracked).toEqual([]);
   });
 
+  it('⚠️ A SUBMODULE IS CALLED OUT BY NAME, never handed to restore (issue 2000)', () => {
+    // With `submodule.recurse=true` in the user's config, `git restore -- sub`
+    // checks the submodule out at the recorded commit (measured, git 2.51): the
+    // session's own commit inside it would be left off every branch.
+    const sub = file({ path: 'sub', xy: '.M', submodule: { commitChanged: true, modified: false, untracked: false } });
+    const plan = planDiscard(['sub', 'mod.ts'], [...files, sub]);
+    expect(plan.submodules).toEqual(['sub']);
+    expect(plan.tracked).toEqual(['mod.ts']);
+    // a conflicted submodule is a conflict first: the refusal that names it is that one
+    const clash = { ...sub, path: 'csub', conflicted: true, xy: 'UU' };
+    expect(planDiscard(['csub'], [clash]).conflicted).toEqual(['csub']);
+  });
+
   it('a path that is not in the status at all is separated, not assumed tracked', () => {
     // It is already clean — which is the state a discard was asking for. Assuming
     // it was tracked would run `restore` on a path git does not know, and

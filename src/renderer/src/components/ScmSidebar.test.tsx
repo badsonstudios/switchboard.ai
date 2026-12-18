@@ -783,6 +783,35 @@ describe('the write verbs (E24 Git v2 item 12)', () => {
     expect(confirms[0]).not.toContain('mod.ts');
   });
 
+  it('⚠️ A GROUP DISCARD LEAVES A SUBMODULE’S POINTER ALONE, and the confirm says so (issue 2000)', async () => {
+    const sub = { commitChanged: true, modified: false, untracked: false };
+    await mountWritable({
+      isRepo: true,
+      files: [
+        file({ path: 'a.ts', xy: '.M' }),
+        file({ path: 'libs/core', xy: '.M', submodule: sub }),
+        file({ path: 'b.ts', xy: '.M' }),
+      ],
+    });
+    await click(one('.scm-group-unstaged [data-testid="scm-group-discard"]'));
+    // the count is the files that WILL be discarded, and the submodule is named
+    expect(confirms[0]).toContain('2 files');
+    expect(confirms[0]).toContain('The submodule libs/core is left alone');
+    expect(asked).toEqual([{ verb: 'discard', paths: ['a.ts', 'b.ts'] }]);
+    // ＋ still stages the pointer with everything else: that is a real superproject change
+    await click(one('.scm-group-unstaged [data-testid="scm-group-stage"]'));
+    expect(asked[1]).toEqual({ verb: 'stage', paths: ['a.ts', 'libs/core', 'b.ts'] });
+  });
+
+  it('a group of nothing but submodules has no ↶ at all (issue 2000)', async () => {
+    await mountWritable({
+      isRepo: true,
+      files: [file({ path: 'sub', xy: '.M', submodule: { commitChanged: false, modified: true, untracked: false } })],
+    });
+    expect(one('.scm-group-unstaged [data-testid="scm-group-discard"]')).toBeNull();
+    expect(one('.scm-group-unstaged [data-testid="scm-group-stage"]')).not.toBeNull();
+  });
+
   it('a group verb acts on every row in THAT group and no other', async () => {
     await mountWritable({
       isRepo: true,
@@ -1973,6 +2002,80 @@ describe('a submodule row expands to show what changed inside it (issue 1615)', 
     await mountSub(withSub, 'libs/core/src/a.ts');
     expect(subRow()?.getAttribute('aria-expanded')).toBe('true');
     expect(one('.scm-row[data-path="libs/core/src/a.ts"]')?.dataset.selected).toBe('true');
+  });
+
+  it('⚠️ a submodule IN A MERGE CONFLICT says so on its row, and opens to the two sides (issue 2000)', async () => {
+    const conflicted: GitStatusDto = {
+      isRepo: true,
+      files: [
+        file({
+          path: 'libs/core',
+          xy: 'UU',
+          staged: true,
+          unstaged: true,
+          conflicted: true,
+          submodule: { commitChanged: false, modified: false, untracked: false, conflict: { ours: SHA_A, theirs: SHA_B } },
+        }),
+      ],
+    };
+    // main's pointer during a conflict compares against the merge BASE; it must not be drawn
+    answer = { state: 'uninitialised', pointer: { from: SHA_A, to: 'c'.repeat(40) } };
+    await mountSub(conflicted);
+    // in the Merge group, as a SUBMODULE row: caret, `!`, and a tag that says conflict
+    const row = one('.scm-group-merge .scm-submodule[data-path="libs/core"] > .scm-row');
+    expect(row).not.toBeNull();
+    expect(row?.querySelector('.scm-letter')?.textContent).toBe('!');
+    const tag = row?.querySelector<HTMLElement>('.scm-submodule-tag');
+    expect(tag?.textContent).toBe('submodule · conflict');
+    expect(tag?.dataset.conflict).toBe('true');
+    expect(subRow()?.getAttribute('aria-label')).toContain('conflicted');
+    // no ⧉ or ↗ on a folder, and no write verb on a conflict
+    for (const id of ['scm-row-popout', 'scm-row-stage', 'scm-row-unstage', 'scm-row-discard']) {
+      expect(row?.querySelector(`[data-testid="${id}"]`)).toBeNull();
+    }
+    await click(subRow());
+    expect(one('.scm-submodule-conflict')?.textContent).toBe(
+      'In a merge conflict: ours records aaaaaaa, theirs records bbbbbbb. Choose one with git, then stage it.'
+    );
+    expect(one('.scm-submodule-pointer')).toBeNull();
+  });
+
+  it('a conflicted submodule whose other side removed it says "no commit"', async () => {
+    await mountSub({
+      isRepo: true,
+      files: [
+        file({
+          path: 'libs/core',
+          xy: 'UD',
+          staged: true,
+          unstaged: true,
+          conflicted: true,
+          submodule: { commitChanged: false, modified: false, untracked: false, conflict: { ours: SHA_A, theirs: null } },
+        }),
+      ],
+    });
+    await click(subRow());
+    expect(one('.scm-submodule-conflict')?.textContent).toContain('theirs records no commit (removed)');
+  });
+
+  it('opens by itself in the MERGE group when the remembered selection is inside a conflicted submodule', async () => {
+    await mountSub(
+      {
+        isRepo: true,
+        files: [
+          file({
+            path: 'libs/core',
+            xy: 'UU',
+            staged: true,
+            unstaged: true,
+            conflicted: true,
+            submodule: { commitChanged: false, modified: false, untracked: false, conflict: { ours: SHA_A, theirs: SHA_B } },
+          }),
+        ],
+      },
+      'libs/core/src/a.ts'
+    );
+    expect(subRow()?.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('a repository without submodules never asks', async () => {

@@ -1572,6 +1572,55 @@ describe('a repo cannot make us RUN a command while we read it (#776)', () => {
     expect(c.stats['s.txt']?.unstaged).toBeDefined();
   });
 
+  /** Commit a change inside the submodule and answer the new commit id. */
+  function commitInSub(outer: string, text: string): string {
+    const subDir = path.join(outer, 'sub');
+    fs.writeFileSync(path.join(subDir, 's.txt'), `${text}\n`);
+    sh(subDir, ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-qam', text]);
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: subDir, encoding: 'utf8' }).trim();
+  }
+
+  it('issue 2000: a submodule in a MERGE CONFLICT is a conflicted submodule row, with both sides’ commits', async () => {
+    const outer = superprojectWithArmedSubmodule('', () => {});
+    sh(outer, ['checkout', '-q', '-b', 'side']);
+    const theirs = commitInSub(outer, 'theirs');
+    sh(outer, ['commit', '-qam', 'side moves sub']);
+    sh(outer, ['checkout', '-q', 'main']);
+    sh(path.join(outer, 'sub'), ['checkout', '-q', '--detach', 'HEAD~1']);
+    const ours = commitInSub(outer, 'ours');
+    sh(outer, ['commit', '-qam', 'main moves sub']);
+    try {
+      sh(outer, ['merge', '-q', 'side']);
+    } catch {
+      /* a conflict exits 1, which is the state this test wants */
+    }
+    const s = await svc.status(outer, undefined, true);
+    const row = s.files.find((f) => f.path === 'sub');
+    expect(row).toMatchObject({ xy: 'UU', conflicted: true, submodule: { conflict: { ours, theirs } } });
+    // and a discard naming it is refused as a conflict, before anything runs
+    const r = await svc.discard(outer, ['sub']);
+    expect(r.ok ? '' : r.reason).toMatch(/in a merge conflict \(sub\)/);
+  });
+
+  it('issue 2000: a discard naming a submodule is refused whole, even with submodule.recurse on', async () => {
+    // The hazard, measured on git 2.51: with `submodule.recurse=true` a plain
+    // `git restore -- sub` checks the submodule out at the recorded commit,
+    // leaving the session's commit inside it off every branch.
+    const outer = superprojectWithArmedSubmodule('', () => {});
+    sh(outer, ['config', 'submodule.recurse', 'true']);
+    const moved = commitInSub(outer, 'session work');
+    fs.appendFileSync(path.join(outer, 'top.txt'), 'edited\n');
+    const r = await svc.discard(outer, ['top.txt', 'sub']);
+    expect(r).toMatchObject({ ok: false, applied: 0 });
+    expect(r.ok ? '' : r.reason).toMatch(/will not discard a submodule \(sub\)/);
+    // ALL OR NOTHING: the ordinary file in the same request was not touched…
+    expect(fs.readFileSync(path.join(outer, 'top.txt'), 'utf8')).toMatch(/edited/);
+    // …and the submodule is still on the session's commit
+    expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path.join(outer, 'sub'), encoding: 'utf8' }).trim()).toBe(
+      moved
+    );
+  });
+
   it('issue 1615: a submodule that is not checked out is a quiet fact, not an error', async () => {
     const outer = superprojectWithArmedSubmodule('', () => {});
     sh(outer, ['submodule', 'deinit', '-q', '-f', 'sub']);

@@ -136,8 +136,16 @@ export interface GitFileStatus {
    * Read from the status line git already printed, so a repository without
    * submodules pays nothing for it. What is INSIDE the submodule is a separate,
    * on-demand read: `GitService.submoduleChanges`.
+   *
+   * `conflict` is present only on a submodule in a merge conflict (issue
+   * 2000): the commit each side records, `null` for a side that removed it.
    */
-  submodule?: { commitChanged: boolean; modified: boolean; untracked: boolean };
+  submodule?: {
+    commitChanged: boolean;
+    modified: boolean;
+    untracked: boolean;
+    conflict?: { ours: string | null; theirs: string | null };
+  };
 }
 
 export interface GitStatus {
@@ -2170,6 +2178,14 @@ export class GitService {
       return refused(
         `switchboard will not discard a file that is in a merge conflict ` +
           `(${plan.conflicted.join(', ')}) — resolve it, or use git to choose a side`
+      );
+    }
+    // ⚠️ **A SUBMODULE IS REFUSED THE SAME WAY (issue 2000)**, for the reason
+    // `DiscardPlan.submodules` gives. The Changes tab never sends one.
+    if (plan.submodules.length > 0) {
+      return refused(
+        `switchboard will not discard a submodule (${plan.submodules.join(', ')}) — ` +
+          'to undo work inside it, open a session in its folder'
       );
     }
     let applied = 0;
