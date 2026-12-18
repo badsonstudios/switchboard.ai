@@ -69,6 +69,11 @@ test.describe("the CLI's own questions (#563)", () => {
     // …and NOT the permission bar: a question and a permission must not both
     // occupy the dock, and the question is not "Allow AskUserQuestion?"
     await expect(w.getByText('Allow AskUserQuestion?')).toHaveCount(0);
+    // #1986: these options carry no `preview`, so no preview pane is drawn and
+    // the panel keeps its old layout. (The fake cannot send a preview yet; the
+    // pane itself is pinned in `QuestionPanel.test.tsx`.)
+    await expect(w.getByTestId('question-preview')).toHaveCount(0);
+    await expect(w.locator('[data-question-preview-layout]')).toHaveCount(0);
 
     // TABS (#566). Two questions, so a real tab strip labelled by the CLI's own
     // `header` — and the second question is genuinely not on screen yet.

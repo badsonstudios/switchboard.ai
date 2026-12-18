@@ -585,6 +585,19 @@ export const claudeAdapter: ProviderAdapter = {
         // S-01 landmines: never let these leak into a hosted session
         ELECTRON_RUN_AS_NODE: undefined,
         ELECTRON_NO_ATTACH_CONSOLE: undefined,
+        // QUESTION PREVIEWS, OPTED INTO THE WAY THE EXTENSION DOES (#1986).
+        // The VS Code extension passes the Agent SDK
+        // `toolConfig.askUserQuestion.previewFormat: "markdown"`, and the SDK
+        // it embeds turns that into exactly this variable on the CLI it
+        // spawns. Without it, a hosted session's AskUserQuestion prompt has no
+        // "Preview feature" section (read off a live `sdk-cli` session on
+        // 2.1.352). The binary also carries the refusal "Only an option's label
+        // and description are shown here, not previews". So Claude was never
+        // offered the field in our sessions. `markdown` and never `html`: the
+        // question panel draws text, and an HTML format would be markup from
+        // the model put into our DOM. Set unconditionally, so a stray `html`
+        // in the user's own environment cannot reach the panel either.
+        CLAUDE_CODE_QUESTION_PREVIEW_FORMAT: 'markdown',
       },
       // We ANSWER with what we will actually do. The host asked; only the
       // adapter knows whether its CLI speaks the protocol — and this one does,

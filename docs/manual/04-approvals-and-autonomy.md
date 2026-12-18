@@ -298,6 +298,37 @@ In a pane too short even for that, the panel (or bar) keeps a minimum size that
 still shows its buttons and one answer, and the whole session area scrolls
 instead: scroll down in it to reach the prompt box.
 
+### Reading an answer before you pick it
+
+Some questions come with something to read for each answer: "Which of these two
+drafts should I use?" with the drafts attached, or a choice between three plans,
+code snippets or rough layouts. When Claude attaches one, the panel shows it in a
+box **beside the list of answers**, and the box follows the answer you're on:
+
+- **Point at an answer**, or reach it with **Tab** or the **Up** and **Down**
+  keys, and the box shows that answer's content. The answer's name is at the top
+  of the box, so you always know which one you're reading.
+- Before you've pointed at anything, the box shows the answer you've already
+  picked, or the first one if you haven't picked yet.
+- An answer that came without anything attached (and **Other**) says **"No
+  preview for this option"** rather than leaving the last one on screen.
+- Long content scrolls inside the box. Click into it, or **Tab** to it, and the
+  arrow keys and **Page Up**/**Page Down** scroll the box without moving you to
+  another answer.
+- Text is shown exactly as Claude wrote it, in a fixed-width font, so drawings
+  made of characters line up. If it contains a code block, it's shown formatted,
+  the way Claude's replies are.
+
+**In a narrow pane, or a short one, the box goes underneath the answers**
+instead of beside them. As with the rest of the panel, it's the box that gives
+up room in a tight space, not the buttons: **Send answer** and **Don't answer**
+stay in view.
+
+Looking at an answer doesn't pick it. You still click the answer (or press
+**Space** or **Enter**) to choose it, and what's sent back is the same as for any
+other question: just the answer you chose. Questions without anything attached
+look exactly as they always did, with no empty box.
+
 ### More than one question at a time
 
 Claude can ask several questions in one go. When it does, they arrive as **tabs

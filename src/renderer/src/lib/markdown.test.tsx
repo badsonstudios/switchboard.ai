@@ -2348,6 +2348,9 @@ describe('content cannot NAME one of the app’s own controls (#654)', () => {
       // #1022: the boundary around what is drawn into popped-out windows. It
       // sits at the renderer root, so a throw there would blank every session.
       'components/PopoutSurfaces.tsx: id="popout-surfaces"',
+      // #1986: the same boundary prop around a question option's Markdown
+      // preview, falling back to the verbatim text, like `approval-plan` above.
+      'components/QuestionPanel.tsx: id="question-preview"',
       // ⚠️ E24 Git v2 item 9: the `allchanges-` panel, and it needs the boundary
       // MORE than either of the two below — it mounts up to ten Monaco diff
       // editors at once, so it is the surface in this epic with the most ways to

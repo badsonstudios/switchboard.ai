@@ -112,6 +112,16 @@ describe('the recipe always declares what it is (#952)', () => {
     expect(recipe('stream').env.ELECTRON_RUN_AS_NODE).toBeUndefined();
     expect(recipe('stream').env.ELECTRON_NO_ATTACH_CONSOLE).toBeUndefined();
   });
+
+  // #1986. The VS Code extension opts into question previews with the Agent
+  // SDK's `toolConfig.askUserQuestion.previewFormat: "markdown"`, which its
+  // embedded SDK passes to the CLI as this variable. Without it the CLI does
+  // not offer previews to the model at all. Always `markdown`: the panel draws
+  // text, never model-written HTML.
+  it('opts into question previews as Markdown, never HTML', () => {
+    expect(recipe(undefined).env.CLAUDE_CODE_QUESTION_PREVIEW_FORMAT).toBe('markdown');
+    expect(recipe('stream').env.CLAUDE_CODE_QUESTION_PREVIEW_FORMAT).toBe('markdown');
+  });
 });
 
 describe('stream composes with the other flags (P2-E18-08a)', () => {

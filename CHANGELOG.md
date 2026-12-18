@@ -140,6 +140,20 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.161 — unreleased
 
+### Added
+
+- **Questions show what each answer stands for before you pick it.** When
+  Claude asks a question and attaches something to read for each answer (a
+  draft, a plan, a code snippet, a rough layout), the question panel now shows
+  it in a box beside the answers. The box follows the answer you point at or
+  reach with Tab or the arrow keys. In a narrow or short pane it moves under the
+  answers, and the Send answer and Don't answer buttons stay in view. Answers
+  with nothing attached say so, and questions without attachments look as they
+  did. Picking and sending work as before. Sessions now also tell Claude Code
+  that switchboard can show these attachments, the same way the VS Code
+  extension does. Until now Claude was never offered them in a switchboard
+  session. (issue 1986)
+
 ## 0.8.160 — 2026-12-18
 
 ### Changed

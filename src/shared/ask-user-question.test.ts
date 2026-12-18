@@ -91,6 +91,46 @@ describe('parsing the CLI payload', () => {
     expect(q?.[0].options.map((o) => o.label)).toEqual(['a', 'b']);
   });
 
+  // #1986: the option's `preview`, kept verbatim for the panel to draw.
+  describe('an option preview (#1986)', () => {
+    const withPreviews = (previews: unknown[]): Record<string, unknown> => ({
+      questions: [
+        {
+          question: 'Which draft?',
+          header: 'Draft',
+          multiSelect: false,
+          options: previews.map((preview, i) => ({ label: `D${i}`, description: `d${i}`, preview })),
+        },
+      ],
+    });
+
+    it('keeps a string preview exactly as the CLI sent it, whitespace and all', () => {
+      const text = '```ts\nconst a = 1;\n```\n\n  indented line\n';
+      const q = parseAskUserQuestion(withPreviews([text]));
+      expect(q?.[0].options[0].preview).toBe(text);
+    });
+
+    it('drops a malformed or blank preview and keeps the option answerable (fail-open)', () => {
+      const q = parseAskUserQuestion(withPreviews([42, '   \n ', null, { html: '<b>' }, 'ok']));
+      expect(q?.[0].options.map((o) => o.label)).toEqual(['D0', 'D1', 'D2', 'D3', 'D4']);
+      expect(q?.[0].options.map((o) => 'preview' in o)).toEqual([false, false, false, false, true]);
+    });
+
+    it('a call without previews parses to the same options as before: no preview key at all', () => {
+      const q = parseAskUserQuestion(REAL_INPUT);
+      for (const o of q?.flatMap((x) => x.options) ?? []) expect('preview' in o).toBe(false);
+    });
+
+    it('changes nothing about the answer: the input goes back verbatim, previews included, with no annotations', () => {
+      const input = withPreviews(['plan A', 'plan B']);
+      const q = parseAskUserQuestion(input)!;
+      const sel = [{ labels: ['D1'], other: false, otherText: '' }];
+      // the VS Code extension answers with `answers` alone; so do we
+      expect(answeredInput(input, q, sel)).toEqual({ ...input, answers: { 'Which draft?': 'D1' } });
+      expect('annotations' in answeredInput(input, q, sel)).toBe(false);
+    });
+  });
+
   it.each([
     ['not an object', 42],
     ['no questions key', {}],

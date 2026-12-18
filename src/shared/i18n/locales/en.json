@@ -1006,7 +1006,9 @@
     "nextHint": "Every other question is already answered",
     "stillToAnswer": "Still to answer: {headers}",
     "willSkip": "Sending now skips: {headers}",
-    "willSkipThis": "Not answered — will be sent as skipped"
+    "willSkipThis": "Not answered — will be sent as skipped",
+    "previewLabel": "Preview: {label}",
+    "previewNone": "No preview for this option"
   },
   "batchApproval": {
     "title": "{count, plural, one {# session wants} other {# sessions want}} to run {tool}",
