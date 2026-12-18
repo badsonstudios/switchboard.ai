@@ -41,7 +41,9 @@ vi.mock('child_process', () => ({
   },
 }));
 
+import path from 'path';
 import { StreamService, launchSpec } from './stream-service';
+import { execSpec } from './win-cmd';
 
 const last = (): SpawnCall => spawnCalls[spawnCalls.length - 1];
 
@@ -112,33 +114,68 @@ describe('the stdout reader is never paused (P2-E18-03)', () => {
   });
 });
 
-describe('launchSpec — Windows .cmd wrapping (P2-E18-03)', () => {
+describe('launchSpec — Windows .cmd wrapping (P2-E18-03, issue 1984)', () => {
   // Both branches run on every CI leg. Reading process.platform inside would
   // make the win32 cases pass vacuously on ubuntu and macOS (#127's lesson).
-  it('wraps a .cmd in cmd.exe /c on win32', () => {
-    expect(launchSpec('claude.cmd', ['--verbose'], 'win32')).toEqual({
-      file: 'cmd.exe',
-      argv: ['/c', 'claude.cmd', '--verbose'],
-    });
+  //
+  // The line itself is `execSpec`'s (issue 1984: libuv's quoting under a bare
+  // `cmd /c` split a spaced `.cmd` path as soon as any argument had a space).
+  // `win-cmd.test.ts` pins every character of that line; these pin that the
+  // stream transport USES it. The real spawn is in `stream-launch-cmd.test.ts`.
+  const spaced = path.win32.join('C:', 'Users', 'First Last', 'AppData', 'Roaming', 'npm', 'claude.cmd');
+
+  it('wraps a .cmd in an absolute cmd.exe with /d /v:off /s /c and a line it built itself', () => {
+    const spec = launchSpec('claude.cmd', ['--verbose'], 'win32');
+    expect(spec.file).toMatch(/^[A-Za-z]:.*System32.cmd\.exe$/i);
+    expect(spec.argv.slice(0, 4)).toEqual(['/d', '/v:off', '/s', '/c']);
+    expect(spec.argv).toHaveLength(5);
+    expect(spec.windowsVerbatimArguments).toBe(true);
+  });
+
+  it('is execSpec, byte for byte, for a spaced path and a spaced argument', () => {
+    const args = ['--settings', path.win32.join('C:', 'Users', 'First Last', 'settings.json'), '--append-system-prompt=Keep answers short.'];
+    expect(launchSpec(spaced, args, 'win32')).toEqual(execSpec(spaced, args, 'win32'));
+  });
+
+  it('never leaves a bare quote round the command, which is what cmd /c stripped', () => {
+    const line = launchSpec(spaced, ['--x=a b'], 'win32').argv[4];
+    // the command token is caret-escaped, not quoted (#1301), so the only
+    // quotes before it are /s's outer pair
+    expect(line.startsWith('"C:')).toBe(true);
+    expect(line).toContain('First^ Last');
   });
 
   it('wraps a .bat too, case-insensitively', () => {
-    expect(launchSpec('Thing.BAT', [], 'win32').file).toBe('cmd.exe');
+    expect(launchSpec('Thing.BAT', [], 'win32').file).toMatch(/cmd\.exe$/i);
   });
 
-  it('does NOT wrap a .exe on win32', () => {
+  it('refuses a double quote in an argument on the cmd.exe path, rather than mangling it', () => {
+    expect(() => launchSpec('claude.cmd', ['--x=a"b'], 'win32')).toThrow(/double quote/);
+  });
+
+  it('does NOT wrap a .exe on win32, and lets libuv quote as usual', () => {
     expect(launchSpec('claude.exe', ['-v'], 'win32')).toEqual({
       file: 'claude.exe',
       argv: ['-v'],
+      windowsVerbatimArguments: false,
     });
   });
 
   it('does NOT wrap on linux or darwin, even for a .cmd-named file', () => {
     // a POSIX file literally called `claude.cmd` is still just an executable
     for (const p of ['linux', 'darwin'] as NodeJS.Platform[]) {
-      expect(launchSpec('claude.cmd', ['-v'], p)).toEqual({ file: 'claude.cmd', argv: ['-v'] });
-      expect(launchSpec('claude', ['-v'], p)).toEqual({ file: 'claude', argv: ['-v'] });
+      expect(launchSpec('claude.cmd', ['-v'], p)).toEqual({ file: 'claude.cmd', argv: ['-v'], windowsVerbatimArguments: false });
+      expect(launchSpec('claude', ['-v'], p)).toEqual({ file: 'claude', argv: ['-v'], windowsVerbatimArguments: false });
     }
+  });
+
+  it('hands spawn windowsVerbatimArguments, or libuv would quote the built line again', () => {
+    // the constructor reads the real platform: a .cmd goes through cmd.exe on
+    // Windows (true) and is just a file elsewhere (false)
+    new StreamService().spawn({ id: 'a', command: 'x.cmd', args: [], cwd: '.' });
+    expect(last().opts.windowsVerbatimArguments).toBe(process.platform === 'win32');
+    new StreamService().spawn({ id: 'b', command: 'x.exe', args: [], cwd: '.' });
+    expect(last().opts.windowsVerbatimArguments).toBe(false);
   });
 
   // `shell: true` would launch a .cmd just as well and hand command injection a

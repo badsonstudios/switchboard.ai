@@ -179,6 +179,15 @@ const DENIED_GROUPS: ReadonlyArray<readonly [DeniedReason, readonly string[]]> =
   // Switchboard has a setting for these, which turns them on through the
   // session's control channel.
   ['setting', ['--remote-control', '--rc', '--prompt-suggestions']],
+  // NOT HERE ON PURPOSE: `--fast-mode` (issue 1984). Switchboard never sets
+  // fast mode: it passes no `--fast-mode`, writes no `fastMode` into the
+  // session's settings file, and its only `apply_flag_settings` is
+  // `{effortLevel}` (`main/providers/claude-effort.ts`). It only READS the
+  // CLI's verdict, `fast_mode_state` on `system:init` and `result`, for the
+  // footer badge (issue 1793). In the PATH CLI (2.1.337) `--fast-mode <on|off>`
+  // is a hidden option that sets the session's `fastMode` flag setting; the
+  // badge then shows whether fast mode really serves the session, whoever
+  // asked for it. Nothing of Switchboard's to replace, so it stays allowed.
 ];
 
 /** name (lower case) -> why it is refused */

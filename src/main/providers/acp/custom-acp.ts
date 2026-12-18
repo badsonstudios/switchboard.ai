@@ -11,13 +11,14 @@
 // — exactly how a missing `claude` fails.
 //
 // The arguments were VALIDATED when the entry was added
-// (`ai-catalog/custom-ais.ts`). The stream transport's `launchSpec` lets libuv
-// build the command line: right for argv the app writes, and not for argv a
-// person typed, when the program is a `.cmd` shim. So nothing cmd.exe acts on
-// may appear, and no argument may contain whitespace. libuv quotes an argument
-// with a space, and once a quoted command path is followed by a second quoted
-// string, `cmd /c` strips the outer quotes and runs `C:\Program`. The RESOLVED
-// path is checked here too, because PATH is not something the user typed.
+// (`ai-catalog/custom-ais.ts`). So nothing cmd.exe acts on may appear, and no
+// argument may contain whitespace. The whitespace rule dates from when the
+// stream transport's `launchSpec` let libuv build the line: libuv quoted an
+// argument with a space, and once a quoted command path was followed by a
+// second quoted string, `cmd /c` stripped the outer quotes and ran
+// `C:\Program`. Issue 1984 fixed that for every stream session (the line is
+// `execSpec`'s now); the rule was left as it was. The RESOLVED path is checked
+// here too, because PATH is not something the user typed.
 import type { CustomAi, CustomAiTestResult } from '../../../shared/ais';
 import type { ProviderAdapter } from '../../extensibility/contributions';
 import { findOnPath } from '../../transport/find-on-path';

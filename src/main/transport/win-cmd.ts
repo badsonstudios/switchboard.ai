@@ -1,13 +1,15 @@
 // Launching a Windows `.cmd` shim with arguments we did not write (#714).
 //
-// WHAT THIS IS FOR, IN ONE SENTENCE: `launchSpec()` is correct for arguments
-// the app authors, and NOT SAFE for arguments a user typed. This module is the
-// second one, and it exists because `claude mcp add` is the first place in the
-// app where a renderer-supplied string reaches a command line.
+// WHAT THIS IS FOR, IN ONE SENTENCE: the one way this app builds a `cmd.exe`
+// line for a `.cmd` shim. It began because `claude mcp add` was the first place
+// a renderer-supplied string reached a command line, when `launchSpec()` still
+// let libuv build the line. Since issue 1984 `launchSpec()` returns this
+// module's line too: libuv's quoting also split a `.cmd` path with a space as
+// soon as any argument had one (`stream-service.ts` has the measurement).
 //
 // ── THE HOLE, MEASURED 2026-08-26 ────────────────────────────────────────────
 //
-// On Windows, PATH holds `claude.cmd`, so `launchSpec()` yields
+// On Windows, PATH holds `claude.cmd`, so `launchSpec()` yielded
 // `cmd.exe /c claude.cmd <args…>`. Node hands that argv to libuv, whose
 // `quote_cmd_arg` QUOTES ONLY WHAT CONTAINS A SPACE, A TAB OR A QUOTE
 // (`wcspbrk(source, L" \t\"")`). Every other cmd.exe metacharacter is passed
@@ -47,8 +49,8 @@
 //
 // WHY NOT `shell: true`: it is the same hole with a friendlier name — it
 // re-parses the arguments through a command interpreter, which is precisely
-// what we are trying to stop. `stream-service.ts`'s `launchSpec` header rules
-// it out for the same reason and that reasoning is unchanged.
+// what we are trying to stop. `stream-service.ts`'s header above `launchSpec`
+// rules it out for the same reason and that reasoning is unchanged.
 
 import path from 'path';
 

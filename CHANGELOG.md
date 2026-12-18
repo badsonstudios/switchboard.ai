@@ -140,6 +140,22 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.160 — unreleased
 
+### Fixed
+
+- **Claude sessions start when Claude Code is installed in a folder with a
+  space in its name.** On Windows, with Claude Code installed through npm
+  under a folder such as `C:\Users\First Last\…` or `Program Files (x86)`,
+  a session could stop as it started with "'C:\Users\First' is not
+  recognized as an internal or external command" as soon as any other part
+  of its start-up line had a space: Switchboard's own settings file under
+  the same profile folder, or an extra option such as
+  `--append-system-prompt Keep answers short.`. The check that looks for
+  Claude Code when the app starts uses the same careful start now, so a
+  folder name with `&` or `@` in it no longer makes it say Claude Code is
+  missing. Codex and AIs you add yourself start the same way. Also confirmed:
+  Switchboard never sets fast mode itself, so `--fast-mode on` stays allowed
+  in the extra Claude options. (issue 1984)
+
 ## 0.8.159 — 2026-12-16
 
 ### Added
