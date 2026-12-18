@@ -3,6 +3,20 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN of 2026-12-18: RUNNING. Ten tickets, eight workers, started about 2026-12-18. Release 0.8.161 at the end
+>
+> **Dan (2026-12-18):** *"pick 10 more tickets to do."* Asked, he chose **"Merge all, then release"** (user-facing included; 0.8.161 at the end) and **"Yes, both"** to the few short real Claude turns that #1962 and #693 need. He approved building four `needs-discussion` tickets (#1986, #2006, #2022, #2015; label removed, his go-ahead commented on each) and filing four fill-ins for a later run (#2040 staggered restore, #2041 session-switch slowness, #2042 the `rate_limit_event` fake-CLI frame with the `thinkingPart` deletion, #2043 the folded-header count and `feed-folds.spec.ts:366`). He updated Claude Code (PATH is now **2.1.352**, was 2.1.337) and Switchboard before the run.
+>
+> **The ten:** #1972, #2027, #693, #2033, #2035, #1962, #1986, #2006, #2015, #2022. **Left out and why:** #1710 (needs a second Claude login) · #2020 (needs a real MCP sign-in) · #1664 (needs Dan's laptop version and log bundle) · #1764 (his 30-minute gold question) · #1013, #716, #1218, #1116 (umbrella, tentatively fixed, spikes done) · #2040 to #2043 (filed today, next run; #2042 goes last and alone).
+>
+> **Rules carried from the earlier runs:** real sessions from `start_session`, one new worktree per ticket (`orch-N`, `npm ci` then `node node_modules/electron/install.js`), model and effort from the skill's table, e2e in short mode, trains (merge commit) for two or more finished PRs, full clean-up at the end. Real `claude` turns only in #1962 and in the #2027 and #693 pair, with `SWITCHBOARD_NO_AUTO_REMOTE_CONTROL=1`.
+>
+> **Usage:** weekly **34%** at the start (resets 2026-12-23 01:00Z; no 5-hour window on the Ultra plan). Watcher running at 75 and 85.
+>
+> **Workers (all `opus`, `high`; handoff files `C:\tmp\switchboard-orchestrator\<issue#>.md`):** #1972 → `orch-1` → `feature/1972-unit-hook-budgets-under-load` · **#2027 and #693, one worker, one PR** → `orch-2` → `feature/2027-find-in-sent-prompt-and-attachment-turns` (handoff `2027.md`) · #2033 → `orch-3` → `feature/2033-cmd-quoting-leftovers` · #2035 → `orch-4` → `feature/2035-conflicted-submodule-pointer` · #1962 → `orch-5` → `feature/1962-who-stopped-the-turn-edges` · #1986 → `orch-6` → `feature/1986-question-answer-previews` · **#2006 and #2015, one worker, one PR** → `orch-7` → `feature/2015-auto-mode-blocked-and-compaction-thrashing` (handoff `2015.md`) · #2022 → `orch-8` → `feature/2022-legacy-text-encodings`.
+>
+> **Tracks.** The two pairs share files (find and the transcript shape; CLI notices in the conversation), so each pair is one worker. #1962 and the #2006 and #2015 worker both work near `stream-status.ts` and `claude-events.ts`; each is told of the other and they meet on a train. Only the #2027 worker may touch the fake CLI, additively. **Merge queue:** empty. **Single writer:** only the orchestrator writes this file.
+
 > # ✅ RELEASED: 0.8.160 (tag `v0.8.160` on `68070aab`, PR #2038, 2026-12-18). ORCHESTRATION RUN of 2026-12-17 ENDED: all ten tickets merged and released. Nothing is running
 >
 > **Dan (2026-12-17):** *"Pick 10 more tickets to knock out."* He chose **"Merge all on green"** and **"Yes, release at the end"**. The ten: #1987, #1982, #2002, #2001, #2011, #2000, #1973, #1984, #1998, #1983. Eight workers (all `opus`, `high`, real sessions, ask mode with his allow-all); none was sent back, none waited on him, every CI run was green on its first attempt.
