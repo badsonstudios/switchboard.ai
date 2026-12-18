@@ -1080,7 +1080,11 @@ name, then the keys below.
     still open, the chip is greyed and says **exited**, and still takes you
     there. If its card has been closed, the chip is plain and does nothing.
     Hover the chip to see what was actually sent in its place
-    (`"TradingApp" (session)`).
+    (`"TradingApp" (session)`). **Ctrl+F** highlights words in a message like
+    this the same as in any other, the name on the chip included, and a
+    highlighted chip still takes you to the session. Whether a long message
+    folds to its first line is judged on what you see, the bare name, not on
+    the longer text that was sent.
 
     Under your message, the brief sits folded in a single **Brief on
     TradingApp** row — click it (or press Enter on it) to read the whole thing,

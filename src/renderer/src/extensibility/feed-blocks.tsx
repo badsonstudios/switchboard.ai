@@ -1951,7 +1951,8 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
   // ...and whether the words have one. Without one the body stays a LONE
   // STRING child, as it always was: find's marks may then rewrite that text
   // node, which is only safe while React holds no reference to it
-  // (`lib/feed-marks.ts`, `acceptsMark`).
+  // (`lib/feed-marks.ts`, `acceptsMark`). With one, `MentionProse` puts each
+  // stretch of words in its own span for the same reason (issue 2001).
   const chipped = React.useMemo(() => mentionParts(text, briefs) !== null, [text, briefs]);
   const [expanded, setExpanded] = React.useState(false);
   // find jumped here — a long prompt (a skill body dumped as a user message)
@@ -1990,10 +1991,16 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
     return ranges.length > 0 ? promptParts(text, ranges) : null;
   }, [text, marks, foldLines, cmd]);
   // what the pill reads as with each paste as its chip: the #717 rules below
-  // are asked of THIS, so a short question around a long paste is not folded
+  // are asked of THIS, so a short question around a long paste is not folded.
+  // ...and each mention as the bare name its chip shows (issue 2001): the
+  // `"Name" (session)` that was sent is not on screen, so it must not count.
   const shown = parts
-    ? parts.map((pt) => (pt.kind === 'text' ? pt.text : t('pasteFold.sent', { lines: pt.lines }))).join('')
-    : text;
+    ? parts
+        .map((pt) =>
+          pt.kind === 'text' ? mentionsAsNames(pt.text, briefs) : t('pasteFold.sent', { lines: pt.lines })
+        )
+        .join('')
+    : mentionsAsNames(text, briefs);
   const long = shown.length > 500;
   // MORE THAN ONE LINE FOLDS TO ITS FIRST (#717, the owner: "click on it to
   // read the full prompt if it's more than one line, and click again to
@@ -2027,7 +2034,8 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
             name: forwarded.name,
             text: forwarded.text.trim().split(String.fromCharCode(10))[0],
           })
-        : mentionsAsNames(words, briefs).split(String.fromCharCode(10))[0],
+        : // `words` already reads each mention as its name (`shown`, above)
+          words.split(String.fromCharCode(10))[0],
       300
     );
   return (

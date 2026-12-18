@@ -15,6 +15,9 @@ import { wrapInjectedContext } from '../../../shared/injected-context';
 import { FeedBlockDto } from '../lib/feed';
 import { FeedRevealProvider } from '../lib/feed-reveal';
 import { FEED_STOP_SELECTOR } from '../lib/feed-keys';
+import { FEED_SEQ_ATTR } from '../lib/feed-reveal';
+import { clearFeedMarks, FEED_MATCH_ATTR, markFeedMatches } from '../lib/feed-marks';
+import { ONE_LINE_CHARS } from './feed-blocks';
 import { sessionStore } from '../store/session-store';
 import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link';
 import { SessionLinkChip } from '../components/SessionLinkChip';
@@ -271,7 +274,93 @@ describe('an ordinary prompt is drawn exactly as before', () => {
   });
 });
 
+describe('find marks inside a message with a chip (issue 2001)', () => {
+  // The pass as the feed runs it: over the blocks under a root, each one
+  // carrying the feed's seq attribute (FeedView puts it on the block's box).
+  function drawFound(b: FeedBlockDto, term: string): HTMLElement {
+    const host = draw(b);
+    host.setAttribute(FEED_SEQ_ATTR, String(b.seq));
+    markFeedMatches(document.body, { term }, host);
+    return host;
+  }
+  const marks = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HTMLElement>(`mark[${FEED_MATCH_ATTR}]`)];
+
+  it('marks a word the user typed beside the chip', () => {
+    const host = drawFound(sent(), 'apply');
+    expect(marks(host).map((m) => m.textContent)).toEqual(['apply']);
+    // the words read exactly as before
+    expect(host.querySelector<HTMLElement>('.feed-prompt')!.textContent).toContain("take TradingApp's fix and apply it here");
+  });
+
+  it('marks the session’s name on the chip, and the chip still goes to the session', () => {
+    const host = drawFound(sent(), 'Trading');
+    const chip = chips(host)[0];
+    const mark = marks(host).find((m) => chip.contains(m))!;
+    expect(mark.textContent).toBe('Trading');
+    expect(chip.textContent).toBe('TradingApp');
+    // a click ON the highlight is a click on the chip
+    act(() => mark.click());
+    expect(opened).toEqual([['card-a', 'mention-chip']]);
+  });
+
+  it('marks a closed session’s plain chip too', () => {
+    sessionStore.setSessions([BRAIN]);
+    const host = drawFound(sent(), 'Trading');
+    expect(chips(host)[0].getAttribute('data-session-chip')).toBe('gone');
+    expect(marks(host).some((m) => chips(host)[0].contains(m))).toBe(true);
+  });
+
+  it('survives React redrawing the message after it was marked', () => {
+    const host = drawFound(sent(), 'Trading');
+    expect(chips(host)[0].querySelectorAll(`mark[${FEED_MATCH_ATTR}]`)).toHaveLength(1);
+    // the session closes while the mark is on its chip: the chip is redrawn
+    expect(() => act(() => sessionStore.setSessions([BRAIN]))).not.toThrow();
+    expect(chips(host)[0].getAttribute('data-session-chip')).toBe('gone');
+    expect(chips(host)[0].textContent).toBe('TradingApp');
+    // ...and the words, marked and then cleared, are whole again
+    markFeedMatches(document.body, { term: 'apply' }, host);
+    clearFeedMarks(document.body);
+    expect(host.querySelector<HTMLElement>('.feed-prompt')!.textContent).toContain("take TradingApp's fix and apply it here");
+  });
+
+  it('survives React changing the marked words themselves', () => {
+    const host = document.createElement('div');
+    host.setAttribute(FEED_SEQ_ATTR, '1');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    roots.push(root);
+    act(() => root.render(renderFeedBlock(registry, sent())));
+    markFeedMatches(document.body, { term: 'apply' }, host);
+    expect(marks(host)).toHaveLength(1);
+    // the same block, its words after the chip now different: React rewrites
+    // the span the mark split
+    const edited = `${SECTION}\n\ntake "TradingApp" (session)'s fix and ship it`;
+    expect(() => act(() => root.render(renderFeedBlock(registry, sent({ text: edited }))))).not.toThrow();
+    const pill = host.querySelector<HTMLElement>('.feed-prompt')!;
+    expect(pill.textContent).toContain("take TradingApp's fix and ship it");
+    expect(pill.textContent).not.toContain('apply');
+    expect(marks(host)).toEqual([]);
+    expect(chips(host)).toHaveLength(1);
+  });
+});
+
 describe('a long message folded to its first line', () => {
+  // The fold is judged on what is SHOWN (issue 2001): the chip shows the name,
+  // not the `"TradingApp" (session)` that was sent, 12 characters longer.
+  it('a message under one line as shown does not fold, though what was sent is longer', () => {
+    const prose = `ask "TradingApp" (session) ${'x'.repeat(ONE_LINE_CHARS - 'ask TradingApp '.length - 2)}`;
+    expect(prose.length).toBeGreaterThan(ONE_LINE_CHARS);
+    const host = draw(sent({ text: `${SECTION}\n\n${prose}` }));
+    expect(host.querySelector('.feed-prompt > [data-feed-expander]')).toBeNull();
+    expect(chips(host)).toHaveLength(1);
+  });
+
+  it('one over a line as shown still folds', () => {
+    const prose = `ask "TradingApp" (session) ${'x'.repeat(ONE_LINE_CHARS - 'ask TradingApp '.length + 2)}`;
+    const host = draw(sent({ text: `${SECTION}\n\n${prose}` }));
+    expect(host.querySelector('.feed-prompt > [data-feed-expander]')).not.toBeNull();
+  });
+
   it('shows the mention as the bare name in the one-line header (a button cannot hold a chip)', () => {
     const prose = `take "TradingApp" (session)'s fix\nand then\nrun the tests`;
     const host = draw(sent({ text: `${SECTION}\n\n${prose}` }));

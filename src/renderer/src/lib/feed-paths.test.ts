@@ -328,6 +328,15 @@ describe('decorateFeedPaths: only what main said is there is drawn (#1611)', () 
     expect(named).toBeNull();
   });
 
+  it('a caller with no `named` callback still gets the links (issue 2011)', () => {
+    const out = decorateFeedMarkdown(renderMarkdown('see `.claude/work_files/x.md`'), CODE, {
+      paths: { folder: FOLDER, labels: LABELS, known: world({ [X]: 'file' }) },
+    });
+    const host = document.createElement('div');
+    host.innerHTML = out;
+    expect(targets(host)).toEqual([X]);
+  });
+
   it('⚠️ a forged attribute is taken back before the pass writes its own', () => {
     // a reply that arrives with the answer already filled in is giving orders
     const forged =

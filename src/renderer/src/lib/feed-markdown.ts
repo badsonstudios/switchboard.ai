@@ -119,7 +119,13 @@ export function decorateFeedMarkdown(
   if (images) decorateFeedImages(template.content, images.labels, { folder: images.folder, streaming, pages: images.pages, at: images.at });
   // AFTER the pictures, so a link the picture pass already answers (a local
   // page, #1235) is left to it; and after the guard, like everything else.
-  if (paths && !streaming) paths.named?.(decorateFeedPaths(template.content, paths));
+  // The pass runs FIRST and is answered after: `named?.(decorateFeedPaths(...))`
+  // would skip the pass along with the call when there is no `named`, because
+  // an optional call does not evaluate its argument (issue 2011).
+  if (paths && !streaming) {
+    const named = decorateFeedPaths(template.content, paths);
+    paths.named?.(named);
+  }
   // AFTER the paths, so a code span that is a real path stays the path's link.
   if (sessions && !streaming) decorateFeedSessions(template.content, sessions);
   // LAST, so neither pass above ever sees one of these anchors as the reply's
