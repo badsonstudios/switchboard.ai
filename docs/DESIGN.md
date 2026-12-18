@@ -2597,6 +2597,12 @@ Consequences worth designing for, not discovering:
     session already holds the context, and the turn is visible. On a session
     that is not idle or done, the window asks first. A session without a bus
     endpoint is refused with "cannot write notes".
+  - **Amended 2026-12-17 (issue 1987, Dan):** a note written as `'ai'`
+    (including the idle note) is cleared by the next prompt, on the waiting
+    note's two triggers (`onPromptSent`, the `UserPromptSubmit` hook), by
+    `aiNoteClearer` in `note-ipc.ts`. A `'user'` note is never cleared, and a
+    window edit re-stamps an AI note `'user'`. The tool's description says the
+    note lasts until the next prompt.
 
   **Part 4, the automatic waiting note:**
   - **Storage:** a separate `PersistedSession.waitingNote`, written only by

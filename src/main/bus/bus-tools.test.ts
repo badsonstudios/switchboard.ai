@@ -90,6 +90,8 @@ describe('the tool surface', () => {
     // the two things an agent gets wrong unless told
     expect(tool.description).toMatch(/YOUR OWN/);
     expect(tool.description).toMatch(/REPLACES it, including a note the user wrote/);
+    // and how long it lasts (issue 1987)
+    expect(tool.description).toMatch(/lasts only until the user next sends this session a prompt/);
   });
 
   it('the note receipt says what is on the card now, a cut, and a user note replaced', () => {

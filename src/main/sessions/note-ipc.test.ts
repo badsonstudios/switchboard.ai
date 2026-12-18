@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import {
   NOTE_REQUEST_PROMPT,
   WAITING_NOTE_CONTEXT,
+  aiNoteClearer,
   busNotes,
   clearWaitingNote,
   registerNoteIpc,
@@ -524,6 +525,124 @@ describe('waitingNoteClearer: what takes the waiting note down (#1544 part 4, #1
     expect(r.logs).toContainEqual(
       expect.objectContaining({ level: 'error', msg: 'waiting note could not be checked at the end of the turn' })
     );
+  });
+});
+
+describe('aiNoteClearer: a prompt takes down the note the AI wrote, never yours (issue 1987)', () => {
+  function rig(opts: { failWrite?: boolean; noCard?: boolean } = {}) {
+    const notes = new Map<string, SessionNote>();
+    const pushes: SessionNoteChange[] = [];
+    const logs: { level: string; msg: string; fields?: LogFields }[] = [];
+    const record =
+      (level: string) =>
+      (msg: string, fields?: LogFields): void =>
+        void logs.push({ level, msg, fields });
+    const log: Logger = {
+      debug: record('debug'),
+      info: record('info'),
+      warn: record('warn'),
+      error: record('error'),
+      child: () => log,
+    };
+    const store = {
+      cardNote: (id: string) => notes.get(id),
+      setCardNote: (id: string, n: SessionNote | undefined) => {
+        if (opts.failWrite) throw new Error('disk full');
+        if (n) notes.set(id, n);
+        else notes.delete(id);
+        return notes.get(id);
+      },
+    };
+    const push = (c: SessionNoteChange): void => void pushes.push(c);
+    const cardFor = (id: string): string | null => (id === 'live-1' && !opts.noCard ? CARD : null);
+    const c = aiNoteClearer({ store, push, cardFor, log });
+    // the two real writers: the AI's tool, and the window's editor
+    const ai = busNotes({ store, push, now: () => NOW, log, cardFor });
+    const handlers = new Map<string, Handler>();
+    const broker = { handle: (channel: string, fn: Handler) => handlers.set(channel, fn) } as unknown as IpcBroker;
+    registerNoteIpc({ broker, log, store, knownCard: (id) => id === CARD, push, now: () => NOW });
+    return {
+      c,
+      notes,
+      pushes,
+      logs,
+      aiSets: (text: string) => expect(ai.set('live-1', text)).toMatchObject({ ok: true }),
+      userSets: (text: string) => handlers.get('sessions:setNote')!(null, CARD, text),
+      /** forget what the writes above logged and pushed */
+      reset: () => {
+        pushes.length = 0;
+        logs.length = 0;
+      },
+      cleared: () => logs.filter((l) => l.msg === 'AI session note cleared').map((l) => l.fields),
+    };
+  }
+
+  it('a note the AI wrote goes on a sent prompt, the window is told, and the line says why', () => {
+    const r = rig();
+    r.aiSets('Waiting on CI for PR 1234');
+    r.reset();
+    r.c.clear('live-1', 'prompt-sent');
+    expect(r.notes.has(CARD)).toBe(false);
+    expect(r.pushes).toEqual([{ cardId: CARD }]);
+    expect(r.cleared()).toEqual([{ cardId: CARD, source: 'prompt-sent' }]);
+  });
+
+  it('...and on a turn that started (the PTY terminal\'s only signal), with its own source', () => {
+    const r = rig();
+    r.aiSets('Working on issue 1987');
+    r.c.clear('live-1', 'prompt-started');
+    expect(r.notes.has(CARD)).toBe(false);
+    expect(r.cleared()).toEqual([{ cardId: CARD, source: 'prompt-started' }]);
+  });
+
+  it('the automatic idle note is the AI\'s too, and goes', () => {
+    const r = rig();
+    r.notes.set(CARD, { text: 'Login page built', by: 'ai', at: NOW.toISOString(), auto: { idleMinutes: 60 } });
+    r.c.clear('live-1', 'prompt-sent');
+    expect(r.notes.has(CARD)).toBe(false);
+  });
+
+  it('a note the user wrote survives every prompt, untouched and unannounced', () => {
+    const r = rig();
+    r.userSets('Waiting on Tanner');
+    r.reset();
+    r.c.clear('live-1', 'prompt-sent');
+    r.c.clear('live-1', 'prompt-started');
+    expect(r.notes.get(CARD)).toMatchObject({ text: 'Waiting on Tanner', by: 'user' });
+    expect(r.pushes).toEqual([]);
+    expect(r.logs).toEqual([]);
+  });
+
+  it('an AI note the user then edited is theirs, and survives', () => {
+    const r = rig();
+    r.aiSets('Blocked: need your call on the retry limit');
+    // the window's editor saves even unchanged text as the user's
+    r.userSets('Blocked: need your call on the retry limit');
+    expect(r.notes.get(CARD)?.by).toBe('user');
+    r.c.clear('live-1', 'prompt-sent');
+    expect(r.notes.get(CARD)?.text).toBe('Blocked: need your call on the retry limit');
+  });
+
+  it('no note, or a session with no card: quiet', () => {
+    const r = rig();
+    r.c.clear('live-1', 'prompt-sent');
+    r.c.clear('stranger', 'prompt-started');
+    expect(r.pushes).toEqual([]);
+    expect(r.logs).toEqual([]);
+  });
+
+  it('fails open: a store that throws is an error line with the source, never a throw', () => {
+    const r = rig({ failWrite: true });
+    r.notes.set(CARD, { text: 'x', by: 'ai', at: NOW.toISOString() });
+    expect(() => r.c.clear('live-1', 'prompt-sent')).not.toThrow();
+    expect(r.notes.has(CARD)).toBe(true);
+    expect(r.logs).toEqual([
+      {
+        level: 'error',
+        msg: 'AI session note could not be cleared',
+        fields: { cardId: CARD, source: 'prompt-sent', error: 'Error: disk full' },
+      },
+    ]);
   });
 });
 

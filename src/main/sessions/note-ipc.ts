@@ -5,6 +5,9 @@
 //   sessions:noteChanged   OUT  a card's note moved — carries the new value
 //   sessions:askForNote    IN   "Let Claude write it": ask the session's AI to set it
 //
+// A note the AI wrote goes when the next prompt is sent, and is pushed on
+// `noteChanged`; the user's stays (issue 1987, `aiNoteClearer`).
+//
 // and the automatic WAITING note (#1544 part 4), a separate note per card:
 //
 //   sessions:waitingNote            IN   read a card's waiting note
@@ -227,6 +230,53 @@ export function waitingNoteClearer(deps: {
       } catch (err) {
         deps.log.error('waiting note could not be checked at the end of the turn', {
           liveId,
+          error: errorText(err),
+        });
+      }
+    },
+  };
+}
+
+/**
+ * The sticky note's half of "a prompt clears it" (issue 1987): a note the
+ * session's AI wrote (`by: 'ai'`, which includes the automatic idle note)
+ * described the turn it was written in, so the next prompt takes it down.
+ * A note the user wrote, or an AI note the user then edited (`writeCardNote`
+ * stamps every window write `'user'`), is never touched.
+ *
+ * The same two triggers as the waiting note, and fed by the same call in
+ * `index.ts`: `onPromptSent` (any prompt the app sends: the composer, a
+ * sibling's message, a dispatch) and the `UserPromptSubmit` hook (a turn that
+ * started, which is the only signal for a prompt typed into a PTY terminal).
+ *
+ * Keyed by CARD, like the note. Quiet when there is no AI note; a session with
+ * no card is already logged by `waitingNoteClearer`. FAIL-OPEN: a failed clear
+ * is a log line and a note left up, never a throw into the prompt path.
+ */
+export interface AiNoteClearer {
+  clear(liveId: string, source: 'prompt-sent' | 'prompt-started'): void;
+}
+
+export function aiNoteClearer(deps: {
+  store: NoteIpcDeps['store'];
+  push: NoteIpcDeps['push'];
+  cardFor: (liveId: string) => string | null;
+  log: Logger;
+}): AiNoteClearer {
+  return {
+    clear(liveId, source) {
+      let cardId: string | null = null;
+      try {
+        cardId = deps.cardFor(liveId);
+        if (!cardId) return;
+        if (deps.store.cardNote(cardId)?.by !== 'ai') return;
+        const stored = deps.store.setCardNote(cardId, undefined);
+        deps.push({ cardId, ...(stored ? { note: stored } : {}) });
+        deps.log.info('AI session note cleared', { cardId, source });
+      } catch (err) {
+        deps.log.error('AI session note could not be cleared', {
+          ...(cardId ? { cardId } : { liveId }),
+          source,
           error: errorText(err),
         });
       }
