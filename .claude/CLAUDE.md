@@ -29,7 +29,7 @@ actually stand.
 | `docs/DESIGN.md` | The design record — **34** feature sections (§5.1–§5.34), roadmap, open questions, competitive research. §8's Phase 2 block carries the 2026-09-25 audit: which features shipped, which were never filed, and why the issue queue could not show the difference |
 | `docs/PHILOSOPHY.md` | The constitution — principles + the feature litmus test **every feature must pass** |
 | `docs/extensibility.md` | Internal contributor guide — contribution points, capability manifests, the bootstrap rule (§5.23 seams; NOT a public plugin API) |
-| `docs/reference-implementations.md` | **When a CLI contract is unclear, read this first.** Two sources on this machine: the unpacked Claude Code VS Code extension (a known-correct consumer — the embedded Agent SDK, the stream-json protocol, the full `settings.json` schema) and the PATH `claude` binary itself, greppable, embedding its zod schemas and message loop (§2.1 — shows what the CLI *does*, not just what a client sends). Navigation recipes and the rules for using both |
+| `docs/reference-implementations.md` | **When a CLI contract is unclear, read this first.** Two sources on this machine: the unpacked Claude Code VS Code extension (a known-correct consumer — the embedded Agent SDK, the stream-json protocol, the full `settings.json` schema) and the PATH `claude` binary itself (§2.1) — **its strings are greppable on any version, but its code only up to 2.1.337 (from 2.1.352 it is Bun bytecode); for code paths read an older version's source, §2.1.2**. Navigation recipes and the rules for using both |
 | `docs/plans/00-process.md` | How we work: phases → work items → GitHub issues → PRs |
 | `docs/plans/06-phase-3-ide.md` | **Current work** — Phase 3 epics & work items |
 | `docs/plans/04-phase-2-switchboard.md` | Phase 2 epics & work items — complete |
@@ -70,6 +70,14 @@ The **Claude Code VS Code extension is unpacked on this machine** and is a
 `extension.js` is one 2.6 MB line, `webview/index.js` is 4.8 MB. **`Read` will
 blow up your context.** Use `grep -o` with fixed context widths; the recipes are
 in the doc.
+
+**What the PATH binary can answer depends on its version (2026-12-20):** from
+CLI **2.1.352** it is Bun bytecode, so you can read only its *string pool* (log
+lines, field names, `.describe()` text; non-ASCII strings are UTF-16LE) and
+not the code that uses them. "What does the CLI DO with X?" needs source: the
+VS Code extension's 2.1.332 binary, or the published npm tarball of an older
+version. Recipes for all three are in `docs/reference-implementations.md` §2.1;
+record the version you read.
 
 **The rules:** read *contracts*, don't copy *code* · **verify anything
 load-bearing against the CLI on PATH** — the extension ships its own `claude`
