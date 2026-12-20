@@ -528,8 +528,9 @@ itself, says **working** while it reports back, and then **waiting for you**.
   says the job is over a moment before it starts its report, so for that
   moment (up to a second or so) the word reads **waiting for you**, then
   **working**. No sound goes with it.
-- It does not turn amber however long the job runs. (Whether a very long one
-  should is still an open question.)
+- It stays **background** however long the job runs. It never turns to the
+  waiting gold on its own, even after half an hour: the session is not
+  waiting for you while its job is still going.
 - A **scheduled wake-up** (Claude saying "check again in ten minutes") does
   not count: Claude Code says nothing while one is pending, so the session
   reads **waiting for you**.

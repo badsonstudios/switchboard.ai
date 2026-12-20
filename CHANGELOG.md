@@ -149,6 +149,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   is unchanged, and the worktree boxes inside a project keep their thin
   outline, so the project's box is the one that stands out. (issue 2062)
 
+### Internal
+
+- The last open questions about the "background" state are answered and
+  written down. A session whose background job is still running stays
+  "background" however long the job takes; it never turns to the waiting gold
+  after half an hour. A scheduled wake-up ("check again in ten minutes") is
+  not shown as background, because Claude Code sends nothing while one is
+  pending. Nothing in the app changes. (issue 1764)
+
 ## 0.8.161 — 2026-12-18
 
 ### Added
