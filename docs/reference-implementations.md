@@ -526,39 +526,68 @@ is an early warning for the drift class DESIGN §5.2 describes.
 
 ## 2. The CLI itself
 
-The CLI is two references, not one. **The binary can be read** (§2.1) — it
-embeds its own source, and that is where a question about *behaviour* gets
-answered. **`--help`** (§2.2) tells you what it accepts, and a probe (§2.3 for
+The CLI is two references, not one. **The binary can be read** (§2.1) — up to
+a point: from 2.1.352 only its *strings* (log lines, schema field names,
+`.describe()` text); the code is bytecode. For code paths, read an older
+version's source (§2.1.2). **`--help`** (§2.2) tells you what it accepts, and a probe (§2.3 for
 the free kind, §3 for the kind that spends tokens) settles what it does.
 
-### 2.1 The binary is greppable — read what the CLI actually does
+### 2.1 The binary's strings are greppable — its code, from 2.1.352, is not
 
 ```
 ~/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe
 ```
 
-~320 MB, Bun-compiled to a single executable — which means it **carries its own
-JavaScript inside it as plain text**, including the zod schemas for every
-message it accepts and emits, the stdin message loop, and its log strings. All
-of it greps like a minified bundle, because that is what it is.
+~320 MB, Bun-compiled to a single executable.
 
-**Reach for this when the question is "what does the CLI DO with X?".** The
-extension (§1) cannot answer that class of question at all — it is a client, so
-it shows what gets *sent*. #490 is the worked example: both sources agree that
-the user envelope carries a `uuid`, but only the binary says that the CLI's
-entire de-duplication pass is **guarded on the field being present**, so
-omitting it means every frame executes, always. That is the difference between
-"they send it, so we probably should" and a reason.
+**What you can read depends on the version (measured 2026-12-20, PATH CLI
+2.1.352; older figures below were read on 2.1.233–2.1.337):**
+
+| Version | What is inside | What you can read |
+|---|---|---|
+| **up to 2.1.337** (and the VS Code extension's 2.1.332 `resources/native-binary/claude.exe`) | The whole JavaScript bundle as plain text | Everything: zod schemas, the stdin message loop, call sites. `grep -a -o -E '.{80}isReplay:.{80}'` returns real code (`isReplay:x(!0),wakeup_source:…`) |
+| **2.1.352 and later** (PATH CLI 2.1.352 is the first one checked; the cutover is somewhere in 2.1.338–2.1.352 and was not bisected) | Bun **bytecode** plus its string pool | **Strings only.** Log lines, event names, field names and `.describe()` text are there; the functions that use them are not. The same `isReplay` grep returns the pool, where the name sits among its neighbours (`…isOpenedAtignoredMarkMspushStandIn{}endParentWaitisReplayedreadMarkAddresses…`): no `:`, no call, no schema |
+
+So on 2.1.352+ the binary still answers "does this string / field / event
+exist, and what does its message say?", and cannot answer "what does the CLI DO
+with it?". For that, read an older version's source (§2.1.2), and say in
+whatever you record that the behaviour was read on that version, not on PATH.
+
+Two things that change how you search a bytecode binary:
+
+- **Neighbours are other strings, not code.** The pool is stored in blocks, so
+  the window around a hit is a run of unrelated names and messages, e.g.
+  `…cli_user_message_dedup_skipped_follow_upleft_then_runs…Skipping duplicate
+  user message: left_to_parked_turn…`. Adjacent strings are not evidence of
+  adjacent code. Do not infer a call path from them.
+- **Strings with non-ASCII characters are UTF-16LE.** A plain `grep` for
+  `…` or `—` or any string that contains one finds nothing, or finds only the
+  copies that happen to be ASCII. Search for the UTF-16LE bytes (§2.1.1).
+  A pool that mixes both encodings also decodes as garbage on one side of
+  every UTF-16 hit; read the side that makes sense.
+
+**Reach for the binary's source when the question is "what does the CLI DO with
+X?".** The extension (§1) cannot answer that class of question at all — it is a
+client, so it shows what gets *sent*. #490 is the worked example: both sources
+agree that the user envelope carries a `uuid`, but only the binary's source says
+that the CLI's entire de-duplication pass is **guarded on the field being
+present**, so omitting it means every frame executes, always. That is the
+difference between "they send it, so we probably should" and a reason. (That
+read was done on 2.1.233; on 2.1.352+ use §2.1.2.)
 
 | Question | Source |
 |---|---|
 | What fields does a client put on the wire? | §1, the extension |
 | Which flags pair with which, and when? | §1, the SDK's arg builder |
-| Is this field required, optional, or a literal? | §2.1, the zod schemas |
-| What does the CLI do when it's present / absent? | §2.1, the message loop |
+| Does this string / field name / event exist in the CLI on PATH? | §2.1, the string pool (any version) |
+| Is this field required, optional, or a literal? | §2.1.2, the zod schemas — **source only, so an older version** |
+| What does the CLI do when it's present / absent? | §2.1.2, the message loop — **same** |
 | Does the CLI accept this flag value at all? | §2.2, `--help` + a probe |
 
-#### The recipe
+#### The recipe (ASCII strings: every version; code windows: 2.1.337 and older)
+
+Verified on 2.1.352 for the count and the string pool. The `.{700}` windows
+below are real code only on a version that still has source.
 
 Same shape as §1.1, with `-a` added — **without `-a`, grep sees a binary and
 prints `Binary file … matches` instead of your window**, which reads exactly
@@ -610,8 +639,10 @@ Three habits that make this fast:
   a fixed window is the only safe access. The node-slurp fallback in §1.1 is
   also **not** available at this size — it would read the whole file into a
   string.
-- **This binary is the one that counts.** The extension bundles CLI **2.1.226**
-  (`resources/native-binary/`); the PATH CLI is **2.1.233**. Where they differ,
+- **This binary is the one that counts.** (When this was written the extension
+  bundled CLI **2.1.226** and the PATH CLI was **2.1.233**; on 2026-12-20 the
+  newest extension on this machine bundles **2.1.332** and PATH is **2.1.352**,
+  so for the first time the one with the *source* is the older one.) Where they differ,
   PATH wins, because PATH is what the app spawns and what Dan runs. Check with
   `claude --version` and write the version into whatever you record — a finding
   without one rots silently.
@@ -619,6 +650,88 @@ Three habits that make this fast:
   copyright applies, and minified source is not ours to lift.
 - **It costs nothing.** No model call, no tokens, no session state. There is
   never a reason to guess a message shape when this is on disk.
+
+#### 2.1.1 UTF-16LE strings (2.1.352+)
+
+`grep -a -F` cannot take a pattern with NUL bytes, and Git Bash's `grep -P`
+refuses outright (`supports only unibyte and UTF-8 locales`, even with
+`LC_ALL=C`). Use a small streaming node script, kept in the git-ignored
+`.claude/work_files/` and run with the binary as an argument (it reads 32 MB at
+a time, so the 320 MB file is never held in memory; about half a second):
+
+```js
+// binsearch.cjs <file> <needle> [--utf16] [--ctx=200] [--max=5] [--count]
+const fs = require('fs');
+const [file, needle, ...flags] = process.argv.slice(2);
+const utf16 = flags.includes('--utf16');
+const opt = (k, d) => Number((flags.find((f) => f.startsWith(`--${k}=`)) || `--${k}=${d}`).split('=')[1]);
+const ctx = opt('ctx', 200), max = opt('max', 5), countOnly = flags.includes('--count');
+const pat = Buffer.from(needle, utf16 ? 'utf16le' : 'utf8');
+const CHUNK = 32 * 1024 * 1024, keep = pat.length + ctx * 2 + 16;
+const fd = fs.openSync(file, 'r'), size = fs.fstatSync(fd).size;
+let pos = 0, hits = 0, shown = 0;
+for (; pos < size; pos += CHUNK) {
+  const len = Math.min(CHUNK + keep, size - pos), buf = Buffer.alloc(len);
+  fs.readSync(fd, buf, 0, len, pos);
+  for (let i = buf.indexOf(pat); i >= 0 && i < CHUNK; i = buf.indexOf(pat, i + 1)) {
+    hits++;
+    if (countOnly || shown >= max) continue;
+    shown++;
+    const w = ctx * (utf16 ? 2 : 1), a = Math.max(0, i - w), b = Math.min(len, i + pat.length + w);
+    const text = buf.subarray(a, b).toString(utf16 ? 'utf16le' : 'latin1').replace(/[^\x20-\x7e\u00a0-\uffff]/g, '.');
+    console.log(`@${pos + i}: ${text}`);
+  }
+}
+console.log(`hits: ${hits}`);
+```
+
+```bash
+B=~/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe
+node .claude/work_files/binsearch.cjs "$B" 'Thinking…' --count            # hits: 0  (ASCII search)
+node .claude/work_files/binsearch.cjs "$B" 'Thinking…' --utf16 --count    # hits: 1  (UTF-16LE)
+```
+
+Measured on 2.1.352: the string `Thinking…` is **absent as ASCII/UTF-8 and present
+once as UTF-16LE**. Plain-ASCII strings (`Skipping duplicate user message`) are
+the opposite: one hit as ASCII, none as UTF-16. **Run the count both ways
+before you conclude a string is gone**, exactly as §1.1 says a zero is itself a
+finding only after you have asked correctly. Reading a UTF-16 hit: the
+characters after the match decode cleanly; the ones before it usually do not
+(they were stored as one-byte strings and come out as CJK noise). Re-run the
+same needle without `--utf16` to read the left-hand side.
+
+#### 2.1.2 Code paths: read an older version's source
+
+When the question is "what does the CLI do?" and PATH is 2.1.352 or later, read
+a version that still has source. Two places, both verified on 2026-12-20:
+
+1. **The VS Code extension's own binary**, if it is older than the cutover:
+   `~/.vscode/extensions/anthropic.claude-code-2.1.332-win32-x64/resources/native-binary/claude.exe`
+   — `grep -a -c -F isReplay` finds 23 hits there and `grep -a -o -E
+   '.{80}isReplay:.{80}'` returns real schema code. Zero cost, already on disk.
+2. **The npm tarball of an older version.** Since the CLI went native, the
+   `@anthropic-ai/claude-code` package is a thin wrapper; the binary is in a
+   per-platform package named in its `optionalDependencies`. List versions with
+   `npm view @anthropic-ai/claude-code versions --json`, then:
+
+   ```bash
+   D=.claude/work_files/cc-2.1.337 && mkdir -p "$D" && cd "$D"   # its own empty dir; git-ignored
+   npm pack @anthropic-ai/claude-code-win32-x64@2.1.337          # ~170 MB download; ~380 MB unpacked
+   tar -xzf anthropic-ai-claude-code-win32-x64-2.1.337.tgz       # -> package/claude.exe
+   grep -a -o -E '.{60}isReplay:.{60}' package/claude.exe | head -1
+   ```
+
+   2.1.337 returns `isReplay:x(!0),wakeup_source:B(["loop_wakeup","schedule_wakeup"])…`
+   — source. Pick the platform package for your machine (`-linux-x64`,
+   `-darwin-arm64`, …). Delete the directory when you are done; **never remove
+   it through a `node_modules` junction** (see the worktree gotchas).
+
+Two cautions. **The minified aliases differ per version** (`P(!0)` on 2.1.332,
+`x(!0)` on 2.1.337 are both `z.literal(true)`), so re-derive them from a schema
+you understand, as in the habits above. And **a behaviour read on 2.1.337 is
+the behaviour of 2.1.337**: if it decides something, confirm it against PATH
+with a probe (§3) or a string that only the newer binary has, and write both
+versions into the note.
 
 ### 2.2 `--help`
 
