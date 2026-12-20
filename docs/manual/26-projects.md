@@ -24,6 +24,12 @@ under the project in the list; they keep running.
 
 ## What the project card shows
 
+Each project is a box of its own in the Sessions list. Its left edge is a thick
+bar in the project's colour, and the rest of its outline is a thick line a
+little brighter than the other outlines in the list (darker, on the light
+theme), so you can see at a glance where one project ends and the next begins.
+The worktree boxes inside it have a thinner outline.
+
 - **The header:** the project's name and colour, how many worktrees and sessions
   it has, and how many of them need you. Click the dot to change the colour;
   double-click the name to rename it.
