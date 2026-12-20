@@ -100,6 +100,15 @@ empties" rule is what keeps it to one announcement if it differs. The
 taskbar's number ("N need you") never counted a finished turn (#1219), so it
 needed no change.
 
+## Decisions (#1764)
+
+- **A pending scheduled wake-up is not shown** (Dan, 2026-12-14: "Do not
+  build the scheduled wake-up display"). It keeps reading "waiting for you",
+  as measured above; nothing in the stream says one is pending.
+- **A long background job never turns gold** (Dan, 2026-12-20: "No, leave
+  it"). A session stays "background" for as long as its job is listed, however
+  long that is. No time limit moves it to the waiting state.
+
 ## Cleanup
 
 Each run used its own temp folder and minted session id; the transcript,
