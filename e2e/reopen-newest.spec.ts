@@ -17,7 +17,7 @@ import { test, expect, Page } from '@playwright/test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { launchApp, LaunchedApp, readWorkspaceFile, registerTempDir } from './fixtures/app';
+import { killTree, launchApp, LaunchedApp, readWorkspaceFile, registerTempDir } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { slugForCwd } from '../src/main/transcripts/paths';
 
@@ -161,5 +161,40 @@ test.describe('a session reopens on its newest conversation after a restart (#16
 
     a = await launchApp({ home: first.home, env: DIRECT });
     await expectReopenedOnNewest(a, newId, 'NEW_TICKET_TWO');
+  });
+
+  // NO QUIT AT ALL (the third pass, 2026-12-20). The app's tree is killed the
+  // moment the new ticket's first reply is on screen: a crash, Task Manager, a
+  // power cut, the installer's kill. Every quit flushes the workspace, but this
+  // path has no quit, and the card's save was debounced (500 ms, re-armed by
+  // every card write), so the new binding was still in memory and the
+  // relaunch resumed the OLDER ticket. Reproduced on the build before the fix
+  // (the head on disk was still the pre-clear id). A change of conversation is
+  // now written at once.
+  test('the app is killed straight after the new ticket\'s first reply', async () => {
+    test.setTimeout(150_000);
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder, env: DIRECT });
+    const first = a;
+    const w = first.window;
+    await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
+    await say(w, 'OLD_TICKET_WORK');
+    let oldId = '';
+    await expect(() => {
+      oldId = heads(first.home).head ?? '';
+      expect(oldId).not.toBe('');
+    }).toPass({ timeout: 15_000 });
+    await clearFromMenu(w);
+    await expect(w.getByText(CLEARED)).toBeVisible({ timeout: 15_000 });
+    await say(w, 'NEW_TICKET_ONE');
+    // the reply is on screen: kill now, with no quit and no wait for any save
+    killTree(first.app.process()?.pid);
+    const newId = heads(first.home).head;
+    expect(newId).toBeDefined();
+    expect(newId).not.toBe(oldId);
+    await first.close(); // reaps what is left; the home is kept
+
+    a = await launchApp({ home: first.home, env: DIRECT });
+    await expectReopenedOnNewest(a, newId!, 'NEW_TICKET_ONE');
   });
 });

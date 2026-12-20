@@ -149,6 +149,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   is unchanged, and the worktree boxes inside a project keep their thin
   outline, so the project's box is the one that stands out. (issue 2062)
 
+### Fixed
+
+- **A session reopens on its newest conversation even after a crash.** When a
+  session moved to a new conversation (a `/clear`, then new work), the card
+  only wrote that down about half a second later, and every change to the
+  card pushed the write back again. If switchboard ended in that moment
+  without quitting (a crash, Task Manager, a power cut, the installer ending
+  it), the session came back on the conversation before the clear, with the
+  new work missing from view. The card now writes the new conversation the
+  moment it starts. A normal quit was already safe. Part of issue 1664; the
+  2026-11-25 sighting on the laptop is still not confirmed as this.
+
 ### Internal
 
 - The last open questions about the "background" state are answered and
@@ -157,6 +169,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   after half an hour. A scheduled wake-up ("check again in ten minutes") is
   not shown as background, because Claude Code sends nothing while one is
   pending. Nothing in the app changes. (issue 1764)
+
+- An opt-in test file that plays issue 1664's reproduction steps against the
+  real `claude` on Haiku (`e2e/reopen-newest-real.spec.ts`, run with
+  `SWITCHBOARD_REAL_E2E=1`): a clear then a quit, a skill-started ticket, a
+  quit mid-turn, a real move into a worktree, and the app killed right after
+  a reply. All five reopened on the newest conversation on the build before
+  the fix (a real reply is slow enough that the old delayed write had
+  landed), and the first and last again after it. Findings in `spike/findings/1664-reopen-newest-conversation.md`.
 
 ## 0.8.161 — 2026-12-18
 

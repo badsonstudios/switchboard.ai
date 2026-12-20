@@ -391,6 +391,15 @@ export interface SessionIpcDeps {
     list: () => PersistedSession[];
     upsert: (s: PersistedSession) => void;
     remove: (cardId: string) => void;
+    /**
+     * Write the workspace NOW rather than on the debounce (#1664), and say
+     * whether the write landed. Asked once per change of a card's
+     * conversation: an app that ends in the first second of a new
+     * conversation (a crash, Task Manager, a power cut, the installer's kill)
+     * otherwise reopens the card on the conversation before it. Optional: a
+     * wiring without it keeps the debounced save, which is what it had.
+     */
+    saveNow?: () => boolean;
   };
   /** what a provider can do beyond being a process in a terminal (§5.3) —
    *  undefined for an unknown id, and for an adapter that declares nothing */
@@ -594,12 +603,29 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // quit` line, so this is what says the card had moved on; the next start's
     // `session started for card` says whether that reached the disk.
     if (existing.nativeSessionId !== nativeId) {
+      // WRITTEN NOW, not on the debounce (#1664). The card save waits 500 ms
+      // and every card write re-arms the wait, so a busy first turn kept the
+      // new binding in memory for up to a second (measured 0.64 to 0.89 s with
+      // the fake CLI, 2026-12-13). An app that ended inside that window by any
+      // way other than a quit — a crash, Task Manager, a power cut, the
+      // installer's kill — reopened the card on the conversation BEFORE this
+      // one: the older ticket, with the new work missing. A quit was always
+      // safe (the quit saves flush). One durable write per change of
+      // conversation; a resume that re-announces its own id costs nothing.
+      // Fail-open: a write that throws must not stop the binding or the line.
+      let saved: boolean | undefined;
+      try {
+        saved = deps.persist.saveNow?.();
+      } catch {
+        saved = false;
+      }
       log.info('card conversation changed', {
         cardId,
         sessionId: liveId,
         from: existing.nativeSessionId ?? null,
         to: nativeId,
         ...(cause ? { cause } : {}),
+        ...(saved === undefined ? {} : { saved }),
       });
     }
   });

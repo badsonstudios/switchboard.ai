@@ -280,6 +280,10 @@ function harness(
     extraArgs?: string[];
   }> = [];
   const upserted: PersistedSession[] = [];
+  /** #1664: every immediate save, as the cards stood when it was asked for */
+  const savedNow: PersistedSession[][] = [];
+  /** what the next immediate save answers; a test may make it fail or throw */
+  let saveNowResult: () => boolean = () => true;
   /** what the module asked the app to SAY about a card's history (#539) */
   const historyRepairs: unknown[] = [];
   /** every transcript-snapshot listener the module registered (P2-E7-06) */
@@ -781,6 +785,12 @@ function harness(
         if (i < 0) cards.push(s);
         else cards[i] = s;
       },
+      // #1664: a change of conversation is written at once; the snapshot is
+      // what the disk would hold at that moment
+      saveNow: () => {
+        savedNow.push(cards.map((c) => ({ ...c })));
+        return saveNowResult();
+      },
       // recorded since #219: `sessions:closeCard` runs this AFTER the teardown,
       // so a teardown that threw used to skip it and the "closed" card came
       // back on the next boot
@@ -873,6 +883,10 @@ function harness(
     call,
     created,
     upserted,
+    savedNow,
+    setSaveNowResult: (f: () => boolean) => {
+      saveNowResult = f;
+    },
     /** the dispatch registry's traffic (#948) */
     peeked,
     spent,
@@ -3744,8 +3758,52 @@ describe('the resume link degrades but is never destroyed (#484)', () => {
 
     h.fireNativeId('live-1', B, 'clear');
     expect(changed()).toEqual([
-      ['card conversation changed', { cardId: 'card-1', sessionId: 'live-1', from: A, to: B, cause: 'clear' }],
+      [
+        'card conversation changed',
+        { cardId: 'card-1', sessionId: 'live-1', from: A, to: B, cause: 'clear', saved: true },
+      ],
     ]);
+  });
+
+  // #1664, the third pass: the card save is debounced (500 ms, re-armed by
+  // every card write), so an app that ENDED without quitting in the first
+  // second of a new conversation reopened the card on the one before it. A
+  // change of conversation is now written at once, with the new id in it.
+  it('a change of the card conversation is written at once, holding the new id', () => {
+    seedTranscript(A);
+    const h = start(priorCard({ folder: dir, id: 'card-1', nativeSessionId: A }));
+    // the resumed conversation announcing itself is not a change: no write
+    h.fireNativeId('live-1', A);
+    expect(h.savedNow).toHaveLength(0);
+
+    h.fireNativeId('live-1', B, 'clear');
+    expect(h.savedNow).toHaveLength(1);
+    const card = h.savedNow[0].find((c) => c.id === 'card-1')!;
+    expect(card.nativeSessionId).toBe(B);
+    expect(card.nativeSessionLineage).toEqual([A]);
+
+    // the same id again (the next turn's `system:init`) writes nothing more
+    h.fireNativeId('live-1', B);
+    expect(h.savedNow).toHaveLength(1);
+  });
+
+  it('a write that did not land is said on the line, and a write that throws stops nothing', () => {
+    seedTranscript(A);
+    const h = start(priorCard({ folder: dir, id: 'card-1', nativeSessionId: A }));
+    const changed = () => h.logInfo.mock.calls.filter(([msg]) => msg === 'card conversation changed');
+
+    h.setSaveNowResult(() => false);
+    h.fireNativeId('live-1', B, 'clear');
+    expect(changed().at(-1)?.[1]).toMatchObject({ to: B, saved: false });
+
+    h.setSaveNowResult(() => {
+      throw new Error('EPERM: operation not permitted');
+    });
+    const C = '00000000-cccc-4000-8000-000000000000';
+    h.fireNativeId('live-1', C, 'clear');
+    // the binding still moved (the debounced save will carry it), and the line still says so
+    expect(h.cards.find((c) => c.id === 'card-1')!.nativeSessionId).toBe(C);
+    expect(changed().at(-1)?.[1]).toMatchObject({ from: B, to: C, saved: false });
   });
 
   it('before the fix this exact sequence wiped the id — it now survives', () => {
