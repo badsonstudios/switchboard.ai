@@ -563,7 +563,9 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         // the project's colour, for its worktree boxes' start edge (tokens.css)
         ['--p' as string]: color,
         background: SURFACE,
-        border: '1px solid var(--group-frame)',
+        // issue 2062: the outermost box in the list, so the strongest line in
+        // it. The boxes inside keep their 1px frame (tokens.css, --project-frame)
+        border: '2px solid var(--project-frame)',
         borderInlineStart: `3px solid ${color}`,
         borderRadius: 8,
         boxShadow: 'var(--group-lift)',
@@ -608,8 +610,9 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           cursor: 'pointer',
           borderBlockEnd: props.collapsed ? undefined : '1px solid var(--border)',
           background: `color-mix(in srgb, ${color} 9%, ${SURFACE})`,
-          borderStartEndRadius: 7,
-          borderEndEndRadius: props.collapsed ? 7 : 0,
+          // the card's 8px corner less its 2px end edge (issue 2062)
+          borderStartEndRadius: 6,
+          borderEndEndRadius: props.collapsed ? 6 : 0,
         }}
       >
         <button

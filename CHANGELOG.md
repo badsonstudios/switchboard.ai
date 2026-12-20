@@ -140,6 +140,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.162 — unreleased
 
+### Changed
+
+- **Each project in the Sessions list has a clear outline.** A project's box
+  used to have a thin, faint line along its top, right and bottom, so one
+  project ran into the next. That line is now twice as thick and stronger:
+  brighter on the dark themes, darker on the light one. The coloured left edge
+  is unchanged, and the worktree boxes inside a project keep their thin
+  outline, so the project's box is the one that stands out. (issue 2062)
+
 ## 0.8.161 — 2026-12-18
 
 ### Added
