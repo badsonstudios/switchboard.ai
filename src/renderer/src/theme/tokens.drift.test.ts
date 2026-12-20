@@ -897,6 +897,48 @@ describe.each(builtinThemes.map((t) => [t.id, t] as const))(
   }
 );
 
+// --- A project card's outline (issue 2062) ------------------------------------
+//
+// Dan: the project cards' top, right and bottom edges were "so thin and faint
+// that one project does not stand apart from the next". The card's edge is now
+// `--project-frame`, a derived stronger version of `--group-frame`, at 2px. The
+// promise is that it is STRONGER, in every theme: brighter on a dark one, darker
+// on daylight. Measured against the two surfaces either side of the line: the
+// card's own fill and the rail canvas the card sits on.
+const PROJECT_FRAME_SURFACES = ['--rail-card', '--rail-canvas'];
+
+describe.each(builtinThemes.map((t) => [t.id, t] as const))(
+  "%s: a project card's outline is stronger than the container frame",
+  (id, theme) => {
+    const tokens = resolved(theme);
+
+    it.each(PROJECT_FRAME_SURFACES)('--project-frame on %s clears 3:1 and is never fainter', (surface) => {
+      expect(tokens[surface], `${id} ${surface} must be #rrggbb to be measured`).toMatch(/^#[0-9a-f]{6}$/i);
+      const edge = derivedSurface('--project-frame', id, tokens);
+      const was = ratio(tokens[FRAME], tokens[surface]);
+      const now = ratio(edge, tokens[surface]);
+      expect(now, `${id}: --project-frame on ${surface} (${edge} on ${tokens[surface]})`).toBeGreaterThanOrEqual(3);
+      // high contrast's frame is already pure white and cannot get stronger
+      expect(now, `${id}: --project-frame ${edge} vs ${FRAME} ${tokens[FRAME]} on ${surface}`).toBeGreaterThanOrEqual(was);
+    });
+
+    it('moves the edge toward the text colour, so it is visibly stronger where it can be', () => {
+      const edge = derivedSurface('--project-frame', id, tokens);
+      const was = ratio(tokens[FRAME], tokens['--rail-card']);
+      const now = ratio(edge, tokens['--rail-card']);
+      if (tokens[FRAME].toLowerCase() === tokens['--text'].toLowerCase()) {
+        // high contrast: the frame is already the text colour, so the mix is it
+        expect(edge.toLowerCase()).toBe(tokens[FRAME].toLowerCase());
+      } else {
+        // a visible step, not a rounding error
+        expect(now, `${id}: ${edge} (${now.toFixed(2)}:1) vs ${tokens[FRAME]} (${was.toFixed(2)}:1)`).toBeGreaterThan(
+          1.15 * was
+        );
+      }
+    });
+  }
+);
+
 // --- The composer's options-row chip, in EVERY shipped theme (#1009) --------
 //
 // Four controls — autonomy, model, Compact, Clear — sitting on the composer's

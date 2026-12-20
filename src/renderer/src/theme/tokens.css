@@ -411,6 +411,22 @@
 :root {
   --card-bg: var(--panel);
   --card-border: var(--border);
+  /* A PROJECT CARD'S OUTLINE (issue 2062), its top, end and bottom edges; the
+   * start edge is the project's own colour and is not this. Dan: "every box has
+   * a very thin outline", and one project did not stand apart from the next.
+   * So the outermost box in the Sessions list gets a 2px edge in a stronger
+   * version of the container frame, and the boxes inside it keep theirs, which
+   * makes the project the strongest line in the list.
+   *
+   * `--group-frame` pulled 40% towards `--text`, so it follows the theme on its
+   * own: on a dark theme `--text` is near white and the edge gets brighter, on
+   * daylight `--text` is near black and the edge gets darker, which is the same
+   * "stronger" said on a light ground. In high contrast and soft contrast the
+   * frame already IS the text colour, so there only the 2px width changes.
+   * `--group-frame` itself is NOT retuned: the grid's session windows and the
+   * hand-made groups share it. tokens.drift.test.ts holds this one to 3:1 on the
+   * rail and to "never fainter than `--group-frame`", in every built-in theme. */
+  --project-frame: color-mix(in srgb, var(--group-frame) 60%, var(--text));
   --rail-row-selected: var(--panel2);
   --usage-track: var(--chip);
   --statusbar-bg: var(--bar);
