@@ -3,6 +3,16 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # 🔄 ORCHESTRATION RUN of 2026-12-20: RUNNING
+>
+> **Dan (2026-12-20):** *"Grab 10 more tickets, and let's knock them out using the Orchestrator skill."* Merge policy: **"Merge all, then release"** (trains on green CI, release at the end). Real turns: **"Yes, both (Haiku where possible)"** for #2050 and #1664; #1664 reproduces on the desktop only, no laptop evidence. #1764's 30-minute question: **"No, leave it"** (background never turns gold).
+>
+> **The ten:** #1664, #2062, #2050, #2057, #1764, #2059, #2043, #2040, #2041, #2042. Usage at start: weekly 59% (resets 2026-12-23 01:00 UTC), no 5-hour window (Ultra). Workers are real sessions (`start_session`), `opus`/`high` except #2057 (`sonnet`/`medium`). One worktree per ticket (`orch-N`); handoffs in `C:\tmp\switchboard-orchestrator\<issue#>.md`. The orchestrator is the only writer of this file.
+>
+> **Tracks:** Sessions list renderer #2062 → #2043 · restore path #1664 → #2040 · #2041 measures perf, so it runs with few workers beside it · #2042 touches e2e fixtures: last and alone · independent: #2050, #2057, #1764, #2059.
+>
+> **Active:** #1664 → `orch-1` · #2062 → `orch-2` · #2050 → `orch-3`. **Merge queue:** empty.
+
 > # ✅ RELEASED: 0.8.161 (tag `v0.8.161` on `5ee9990c`, PR #2060, 2026-12-18). ORCHESTRATION RUN of 2026-12-18 ENDED: all ten tickets merged and released. Nothing is running
 >
 > **Dan (2026-12-18):** *"pick 10 more tickets to do."* He chose **"Merge all, then release"** and **"Yes, both"** to the few short real Claude turns #1962 and #693 needed; he approved building four `needs-discussion` tickets (#1986, #2006, #2022, #2015) and filing four fill-ins for a later run (#2040 to #2043). He updated Claude Code to **2.1.352** (was 2.1.337) and Switchboard before the run. The ten: #1972, #2027, #693, #2033, #2035, #1962, #1986, #2006, #2015, #2022. Eight workers (all `opus`, `high`, real sessions, ask mode with his allow-all); none was sent back, none waited on him, every CI run was green on its first attempt. **Real turns spent: three** (one for #1962 on the default model, two on Haiku for #2027 and #693).
