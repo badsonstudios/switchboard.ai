@@ -187,6 +187,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   the fix (a real reply is slow enough that the old delayed write had
   landed), and the first and last again after it. Findings in `spike/findings/1664-reopen-newest-conversation.md`.
 
+- Four more unit tests no longer fail when the dev desktop is busy (issue
+  2059). The transcript watcher test listens for the brief "unclaimed file"
+  moment instead of checking for it on a timer, which a busy machine could
+  miss. The worktree test for an unreachable remote checks git's own error
+  instead of a stopwatch. The remote-base worktree tests got a time limit
+  sized from a measurement, and the hung-fetch case now proves the fetch was
+  killed rather than leaving on its own. The real process count reports itself
+  skipped, with the reason, when Windows refuses to list processes, instead of
+  failing.
+
 ## 0.8.161 — 2026-12-18
 
 ### Added
