@@ -183,7 +183,29 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   question could not be delivered". Now the answer goes through; the attached
   text is left off what is sent back, which Claude does not need. (issue 2050)
 
+- **Switching sessions is faster with many sessions open.** Every message of
+  every open session was listening for changes to the session list, so with
+  eight long conversations open a switch ran about eight thousand checks
+  twice over. They now share one listener. Measured on the dev desktop with
+  the CPU slowed four times to stand in for the laptop, a switch with eight
+  full sessions went from about 280 ms to about 230 ms, and with two from
+  about 220 ms to about 190 ms. The same checks also ran on every status
+  change while a reply streams. (issue 2041)
+
+- **The performance summary no longer counts time the window was away as a
+  slow session switch.** A switch made while the window was minimised or
+  covered (jumping to a popped-out session covers it) was timed until you
+  came back to the window: the likeliest reason one switch in a report from
+  the laptop read as 103 seconds. Those are now left out, as typing already
+  was. (issue 2041)
+
 ### Internal
+
+- Session switching is measured for the first time (issue 2041). A local probe
+  clicks between sessions with the CPU slowed four times and reports how long
+  each switch takes to reach the screen and where the time goes. Findings in
+  `spike/findings/2041-session-switch.md`; the two costs that were not cheap
+  to remove are filed as issues 2076 and 2077.
 
 - The last open questions about the "background" state are answered and
   written down. A session whose background job is still running stays

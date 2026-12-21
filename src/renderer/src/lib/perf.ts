@@ -219,17 +219,30 @@ export function recordInteraction(name: PerfInteraction, ms: number, at: number)
  */
 export function measureToPaint(name: PerfInteraction): void {
   const t0 = now();
+  // A window that is not being painted does not report on this app's
+  // responsiveness. Chromium throttles `requestAnimationFrame` to nothing when
+  // a window is minimised or occluded, so a sample that was hidden at ANY point
+  // measures how long the window was away — and `session-switch` can reach that
+  // state deliberately, because focusing a popped-out session RAISES ANOTHER OS
+  // WINDOW and backgrounds this one. Left in, a multi-second fabrication lands
+  // in the summary's `worst` column under the one row the owner reads first.
+  //
+  // ⚠️ "HIDDEN WHEN IT RESOLVES" CANNOT CATCH THAT, and it was the only check
+  // until issue 2041. The frame this waits for does not arrive while the window
+  // is hidden, so by the time the callback runs the window is visible again
+  // and the whole time away was filed as one switch. Issue 1007's worst
+  // session switch, 103 s, has that shape. So the sample is dropped if the
+  // window was hidden when it began OR went hidden before the paint — the same
+  // rule tier 2's keystroke sampler has followed since #923.
+  let away = document.visibilityState === 'hidden';
+  const onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') away = true;
+  };
+  document.addEventListener('visibilitychange', onVisibility);
   requestAnimationFrame(() => {
     setTimeout(() => {
-      // A window that is not being painted does not report on this app's
-      // responsiveness. Chromium throttles `requestAnimationFrame` to nothing
-      // when a window is minimised or occluded, so a sample that resolves while
-      // hidden measures how long the window was away — and `session-switch` can
-      // reach that state deliberately, because focusing a popped-out session
-      // RAISES ANOTHER OS WINDOW and backgrounds this one. Left in, a
-      // multi-second fabrication would land in the summary's `worst` column
-      // under the one row the owner is told to read first.
-      if (document.visibilityState === 'hidden') return;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (away || document.visibilityState === 'hidden') return;
       recordInteraction(name, now() - t0, t0);
     }, 0);
   });
