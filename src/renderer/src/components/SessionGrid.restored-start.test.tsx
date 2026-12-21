@@ -1,0 +1,234 @@
+// @vitest-environment jsdom
+// Issue 2040 — after a relaunch, restored cards start a few at a time.
+//
+// The queue's own rules are `lib/start-queue.test.ts`. This is the card's half:
+// a restored card whose turn has not come says so plainly and does not call
+// `sessions:create`; Start now, or opening the card (it becomes the active
+// panel), starts it at once; the card the user is looking at never waits.
+//
+// The scaffolding is `SessionGrid.mode.test.tsx`'s: the card only exists inside
+// the grid's registered component.
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import React, { act } from 'react';
+import { createRoot, Root } from 'react-dom/client';
+import { initI18nForTests } from '../i18n/test-i18n';
+import { sessionStore } from '../store/session-store';
+import { registerBuiltinContributions } from '../bootstrap';
+import { rendererRegistry } from '../extensibility/registry-instance';
+import type { IDockviewPanelProps } from 'dockview-react';
+import { SessionGrid, type CardParams } from './SessionGrid';
+import { restoredStarts, START_BATCH } from '../lib/start-queue';
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+
+let components: Record<string, React.ComponentType<IDockviewPanelProps<CardParams>>> = {};
+
+vi.mock('dockview-react', async (importOriginal) => {
+  const real = await importOriginal<Record<string, unknown>>();
+  return {
+    ...real,
+    DockviewReact: (props: {
+      components: Record<string, React.ComponentType<IDockviewPanelProps<CardParams>>>;
+    }): null => {
+      components = props.components;
+      return null;
+    },
+  };
+});
+
+vi.mock('./TerminalPane', () => ({
+  TerminalPane: (): React.JSX.Element => <div data-testid="terminal-pane" />,
+}));
+vi.mock('./FeedView', () => ({
+  FeedView: (): React.JSX.Element => <div data-testid="feed-view" />,
+}));
+
+const off = (): void => {};
+const disposable = { dispose: off };
+
+/** the cards `sessions.create` was asked to start, in order */
+let created: string[];
+
+function installBridge(): void {
+  created = [];
+  (window as unknown as { switchboard: unknown }).switchboard = {
+    sessions: {
+      create: (opts: { cardId: string }) => {
+        created.push(opts.cardId);
+        return Promise.resolve({
+          id: `live-${opts.cardId}`,
+          identity: { accentColor: 'var(--faint)' },
+          autonomy: 'ask',
+          status: 'idle',
+          transport: 'stream',
+        });
+      },
+      standingGrants: () => Promise.resolve({ allowAll: false, files: [] }),
+      onStandingGrants: () => off,
+      setAutonomy: () => Promise.resolve(),
+      setTaskLabel: () => Promise.resolve(),
+      decidePermission: () => Promise.resolve(),
+      allowAllSession: () => Promise.resolve(),
+      closeCard: () => Promise.resolve(),
+      dropLive: () => Promise.resolve(),
+      pendingPermissions: () => Promise.resolve([]),
+      onExited: () => off,
+      onUsage: () => off,
+      currentModel: () => Promise.resolve(null),
+      onModel: () => off,
+      currentMode: () => Promise.resolve(null),
+      onMode: () => off,
+      onStatus: () => off,
+      onPermissionRequest: () => off,
+      onPermissionResolved: () => off,
+    },
+    transcripts: { binding: () => Promise.resolve(null) },
+    git: { status: () => Promise.resolve(null) },
+  };
+}
+
+/** the card's "it became the active panel" listener, to fire by hand */
+let fireActive: ((e: { isActive: boolean }) => void) | null;
+
+function panelProps(cardId: string, isActive: boolean): IDockviewPanelProps<CardParams> {
+  return {
+    api: {
+      id: `session-${cardId}`,
+      title: 'acme',
+      isVisible: true,
+      isActive,
+      location: { type: 'grid' },
+      onDidVisibilityChange: () => disposable,
+      onDidLocationChange: () => disposable,
+      onDidGroupChange: () => disposable,
+      onDidActiveChange: (cb: (e: { isActive: boolean }) => void) => {
+        fireActive = cb;
+        return disposable;
+      },
+      updateParameters: off,
+    },
+    containerApi: { getPanel: () => undefined, removePanel: off },
+    params: { cardId, folder: 'C:\\Projects\\acme', title: 'acme' },
+  } as unknown as IDockviewPanelProps<CardParams>;
+}
+
+let root: Root | null = null;
+let host: HTMLElement;
+let seq = 0;
+
+async function flush(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+async function mountCard(cardId: string, isActive = false): Promise<void> {
+  await act(async () => {
+    root!.render(React.createElement(components.sessionCard, panelProps(cardId, isActive)));
+  });
+  await flush();
+}
+
+/**
+ * A relaunch that restored `cardId` behind a full set of slots: the other
+ * restored cards are starting and main has not answered them.
+ */
+function restoredBehindFullSlots(cardId: string): void {
+  const ahead = Array.from({ length: START_BATCH }, () => `ahead-${++seq}`);
+  restoredStarts.hold([...ahead, cardId]);
+  for (const id of ahead) restoredStarts.request(id, () => new Promise(() => {}));
+}
+
+const waitingPanel = (): HTMLElement | null =>
+  host.querySelector<HTMLElement>('[data-testid="card-waiting-to-start"]');
+
+beforeAll(async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  await initI18nForTests();
+  installBridge();
+  registerBuiltinContributions(rendererRegistry);
+  const gridHost = document.createElement('div');
+  document.body.appendChild(gridHost);
+  const gridRoot = createRoot(gridHost);
+  await act(async () => {
+    gridRoot.render(<SessionGrid colorScheme="dark" seedPanels={0} onCardsChanged={() => {}} />);
+  });
+  await act(async () => gridRoot.unmount());
+  gridHost.remove();
+  expect(typeof components.sessionCard).toBe('function');
+});
+
+beforeEach(() => {
+  installBridge();
+  fireActive = null;
+  sessionStore.setSessions([]);
+  sessionStore.initPresentation(new Map());
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root!.unmount());
+  host.remove();
+  root = null;
+});
+
+describe('a restored card waits its turn, and says so (issue 2040)', () => {
+  it('a restored card behind a full set of starts does not start, and says it has not started yet', async () => {
+    const id = `card-${++seq}`;
+    restoredBehindFullSlots(id);
+    await mountCard(id);
+    expect(created).not.toContain(id);
+    const panel = waitingPanel();
+    expect(panel).not.toBeNull();
+    expect(panel!.textContent).toContain('Not started yet');
+    expect(panel!.textContent).toContain('a few at a time');
+  });
+
+  it('Start now starts it at once', async () => {
+    const id = `card-${++seq}`;
+    restoredBehindFullSlots(id);
+    await mountCard(id);
+    const button = [...waitingPanel()!.querySelectorAll('button')].find((b) => b.textContent === 'Start now');
+    expect(button).toBeDefined();
+    await act(async () => {
+      button!.click();
+    });
+    await flush();
+    expect(created).toContain(id);
+    expect(waitingPanel()).toBeNull();
+  });
+
+  it('opening it (it becomes the active panel) starts it at once', async () => {
+    const id = `card-${++seq}`;
+    restoredBehindFullSlots(id);
+    await mountCard(id);
+    expect(created).not.toContain(id);
+    await act(async () => {
+      fireActive?.({ isActive: true });
+    });
+    await flush();
+    expect(created).toContain(id);
+    expect(waitingPanel()).toBeNull();
+  });
+
+  it('the card the user is looking at never waits', async () => {
+    const id = `card-${++seq}`;
+    restoredBehindFullSlots(id);
+    await mountCard(id, true);
+    expect(created).toContain(id);
+    expect(waitingPanel()).toBeNull();
+  });
+
+  it('a card that was not in the restored layout starts as it always has', async () => {
+    const id = `card-${++seq}`;
+    restoredBehindFullSlots(`someone-else-${seq}`);
+    await mountCard(id);
+    expect(created).toContain(id);
+    expect(waitingPanel()).toBeNull();
+  });
+});

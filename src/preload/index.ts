@@ -140,6 +140,7 @@ const seedArg = process.argv.find((a) => a.startsWith('--switchboard-seed-panels
 const seedSessionArg = process.argv.find((a) => a.startsWith('--switchboard-seed-session='));
 const seedDocArg = process.argv.find((a) => a.startsWith('--switchboard-seed-document='));
 const muteAudioArg = process.argv.find((a) => a.startsWith('--switchboard-mute-audio='));
+const restoreGapArg = process.argv.find((a) => a.startsWith('--switchboard-restore-start-gap-ms='));
 
 /** Distinguishes one viewer's file watch from another's (P2-E16-04). Minted
  *  here, opaque to main, and never reused — a token that came back round would
@@ -204,6 +205,15 @@ const api = {
   platform: process.platform,
   /** scripted-check seam: pre-populate N placeholder cards at boot */
   seedPanels: seedArg ? Number(seedArg.split('=')[1]) || 0 : 0,
+  /**
+   * scripted-check seam (issue 2040): the restored-start queue's gap, in ms.
+   * Absent unless a dev/test build was launched with
+   * `SWITCHBOARD_RESTORE_START_GAP_MS`; main never passes it when packaged.
+   */
+  restoreStartGapMs: ((): number | undefined => {
+    const n = restoreGapArg ? Number(restoreGapArg.split('=')[1]) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  })(),
   /** scripted-check seam: auto-create one real session in this folder */
   seedSessionFolder: seedSessionArg ? seedSessionArg.split('=').slice(1).join('=') : '',
   /**

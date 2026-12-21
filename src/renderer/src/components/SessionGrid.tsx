@@ -30,6 +30,7 @@ import {
   SessionWaitingChip,
 } from './SessionNoteStrip';
 import { nativeAlert, nativeConfirm } from '../lib/native-dialog';
+import { restoredSessionCardIds, restoredStarts } from '../lib/start-queue';
 import { placeMenuAtBox, type MenuPlacement } from '../lib/menu-placement';
 import { EmptyWorkspace, EmptyWorkspaceActions } from './EmptyWorkspace';
 import { ROOT_EDGE_DROP, rootEdgeDropAllowed } from '../lib/root-edge-drop';
@@ -1511,6 +1512,11 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // card. In a module store rather than component state because the palette
   // command opens it too, from outside the card; see `lib/context-handoff.ts`.
   const handoffOpen = useHandoffPickerOpen(cardId);
+  // Waiting for a start slot after a relaunch (issue 2040): the restored
+  // layout's cards start a few at a time, and this one has not had its turn.
+  const waitingToStart = React.useSyncExternalStore(restoredStarts.subscribe, () =>
+    cardId ? restoredStarts.isWaiting(cardId) : false
+  );
   const contextChip = React.useRef<HTMLButtonElement | null>(null);
   // PRESENTATION STATE LIVES IN THE STORE (P2-E15-08, AR-P1-5), not here.
   //
@@ -2143,7 +2149,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       spawning.current = false;
       return;
     }
-    void window.switchboard.sessions
+    // The start itself, run now or when the restored-start queue gives this
+    // card its turn (issue 2040). Nothing in it changed: the queue decides
+    // WHEN this `sessions:create` goes out, never what it asks for.
+    const begin = (): Promise<void> => window.switchboard.sessions
       .create({
         cardId,
         folder,
@@ -2243,7 +2252,37 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       .finally(() => {
         spawning.current = false;
       });
+    // A card the restored layout brought back waits for a slot; every other
+    // card starts at once, as it always has. The one the user is looking at
+    // (the active panel) skips the line, and so does one another session is
+    // waiting on.
+    let begun = false;
+    const cancel = restoredStarts.request(
+      cardId,
+      () => {
+        begun = true;
+        return begin();
+      },
+      { now: !!props.params?.startId || props.api.isActive }
+    );
+    return () => {
+      if (begun) return;
+      // hidden or unmounted while it waited: out of the line, and the next
+      // showing asks again
+      cancel();
+      spawning.current = false;
+    };
   }, [visible, live, ended, suspended, cardId, folder, props.api.title]);
+
+  // OPENING a waiting card starts it at once (issue 2040): a click into it
+  // makes it the active panel.
+  React.useEffect(() => {
+    if (!cardId) return;
+    const d = props.api.onDidActiveChange((e) => {
+      if (e.isActive) restoredStarts.promote(cardId);
+    });
+    return () => d.dispose();
+  }, [props.api, cardId]);
 
   // The label can fill itself from the CLI's own conversation title (P2-E7-06),
   // and it can do it minutes after this card mounted — observed as late as line
@@ -4279,6 +4318,22 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             {pill && <StatusPill status={pill.status} label={t(pill.labelKey)} />}
           </div>
           <div style={{ ...overlayBackdrop, position: 'relative', flex: 1 }}>{endedOverlay}</div>
+        </div>
+      ) : waitingToStart && cardId ? (
+        // A restored card whose turn has not come yet (issue 2040). Said
+        // plainly, with the one thing worth doing about it.
+        <div
+          data-testid="card-waiting-to-start"
+          data-card-id={cardId}
+          style={{ margin: 'auto', textAlign: 'center', padding: 16 }}
+        >
+          <div style={{ color: 'var(--text)', fontSize: 13, marginBlockEnd: 4 }}>{t('grid.waitingToStart')}</div>
+          <div style={{ color: 'var(--muted)', fontSize: 11, marginBlockEnd: 12, maxInlineSize: 260 }}>
+            {t('grid.waitingToStartHint', { title: headerTitle })}
+          </div>
+          <button type="button" onClick={() => restoredStarts.promote(cardId)} style={overlayBtn(true)}>
+            {t('grid.startNow')}
+          </button>
         </div>
       ) : (
         <span style={{ margin: 'auto' }}>
@@ -9067,6 +9122,10 @@ export function SessionGrid(props: {
             // flushed" line to say which side of the quit lost one (#165).
             const asked = (sane as { popoutGroups?: unknown[] })?.popoutGroups?.length ?? 0;
             if (asked > 0) console.log(`[layout] restoring ${asked} popout(s)`);
+            // the cards this restore brings back start a few at a time, not all
+            // in the tick their panels mount (issue 2040). BEFORE `fromJSON`:
+            // a card asks for its start from its first effect.
+            restoredStarts.hold(restoredSessionCardIds(sane));
             sessionStore.setRestoringLayout(true);
             try {
               api.fromJSON(sane as Parameters<DockviewApi['fromJSON']>[0]);

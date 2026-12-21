@@ -719,6 +719,9 @@
   "grid": {
     "cardBody": "{title} — session card; terminal arrives with E3-02",
     "resuming": "Resuming {title}…",
+    "waitingToStart": "Not started yet",
+    "waitingToStartHint": "After a restart, sessions start a few at a time so the app stays usable. {title} starts in a moment, or now if you open it.",
+    "startNow": "Start now",
     "taskLabelEmpty": "+ task label",
     "headerNameSeparator": "·",
     "taskLabelHint": "Click to set a task label for this session",

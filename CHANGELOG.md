@@ -148,6 +148,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   brighter on the dark themes, darker on the light one. The coloured left edge
   is unchanged, and the worktree boxes inside a project keep their thin
   outline, so the project's box is the one that stands out. (issue 2062)
+- **Many sessions on screen start a few at a time when you open the app.**
+  Every session you could see used to start in the same moment, which made the
+  first seconds slow and could make MCP servers time out. Now the session you
+  were last in starts first, a few more start beside it, and the rest follow
+  over the next several seconds. A session waiting its turn says **Not started
+  yet**; click into it, or press **Start now**, and it starts at once.
+  (issue 2040)
 
 ### Fixed
 
