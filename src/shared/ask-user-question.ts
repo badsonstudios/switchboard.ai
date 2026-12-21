@@ -259,6 +259,8 @@ export function buildAnswers(
  * the questions, reorder the options or re-word anything (P7: the CLI is asking;
  * we carry the answer). Spreading the original also means a field the CLI adds
  * tomorrow survives a round trip through a panel that has never heard of it.
+ * (Main sends it without the option previews only when it would otherwise be
+ * too big to send at all; see `withoutPreviews`.)
  */
 export function answeredInput(
   input: Record<string, unknown>,
@@ -266,6 +268,53 @@ export function answeredInput(
   selections: readonly AskSelection[]
 ): Record<string, unknown> {
   return { ...input, answers: buildAnswers(questions, selections) };
+}
+
+/**
+ * The same `updatedInput` with every option's `preview` removed (#2050).
+ *
+ * Not how an answer normally goes: it goes verbatim (`answeredInput`), the way
+ * the VS Code extension sends it. This is main's fallback for the one case
+ * where verbatim cannot go at all, an answer whose PREVIEWS alone are past
+ * `MAX_UPDATED_INPUT_BYTES`. The cap is there to bound what the user typed;
+ * previews are text the CLI wrote itself, and without this a question with big
+ * enough drafts attached could never be answered.
+ *
+ * MEASURED (PATH CLI 2.1.352, `spike/findings/2050-stripped-previews.md`): an
+ * answer with the previews removed gets the same "Your questions have been
+ * answered" result as the verbatim one. The result sentence is built from the
+ * question text, `answers` and `annotations` only, and the CLI's own
+ * card-answer rule for `questions` makes exactly one exception, an option sent
+ * back without its `preview` key.
+ *
+ * Only the `preview` KEY goes, and only on an option: every other field,
+ * including ones this module has never heard of, is carried as it came. A shape
+ * that is not the one we parse (no `questions` array, an option that is not an
+ * object) is passed through untouched rather than repaired; main's checks
+ * downstream still see it. Never mutates its argument.
+ */
+export function withoutPreviews(input: Record<string, unknown>): Record<string, unknown> {
+  const questions = input.questions;
+  if (!Array.isArray(questions)) return input;
+  return {
+    ...input,
+    questions: questions.map((q: unknown) => {
+      if (!isPlainRecord(q) || !Array.isArray(q.options)) return q;
+      return {
+        ...q,
+        options: q.options.map((o: unknown) => {
+          if (!isPlainRecord(o) || !Object.hasOwn(o, 'preview')) return o;
+          const rest = { ...o };
+          delete rest.preview;
+          return rest;
+        }),
+      };
+    }),
+  };
+}
+
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
 /**
