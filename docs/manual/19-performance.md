@@ -74,6 +74,13 @@ noticed are the entire complaint. **p95 and Worst are where a stutter shows
 up.** On a short session, watch Worst: p95 needs a couple of dozen samples
 before one bad moment moves it at all.
 
+Only time the window was **on screen** counts. If the window was minimised, or
+covered by another window (a popped-out session you just jumped to, say), at
+any point between the click and the screen updating, that one is left out: the
+wait was for you to come back, not for the app. Before version 0.8.162 such a
+switch was counted, which is how a single "switching session" could read as a
+minute or more.
+
 Underneath the table are three more sentences:
 
 - **How often the app was too busy to redraw**, and for how long. This is the

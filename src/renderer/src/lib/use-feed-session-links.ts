@@ -57,6 +57,56 @@ function signatureOf(list: readonly FeedLinkableSession[]): string {
   return signature;
 }
 
+// ── ONE STORE SUBSCRIPTION, NOT ONE PER BLOCK (issue 2041) ──────────────────
+//
+// Every block in every feed calls the hook below, and each used to subscribe to
+// the session store itself. With eight cards at the 1,000-block cap that is
+// 8,000 store listeners, and EVERY store change ran all of them: a session
+// switch makes two (the active card, the card list), a streaming turn makes
+// one per status move. The per-block answer only moves when the signature
+// does, so the signature is watched once, here, and the blocks are told only
+// when it moved. A block that is not a finished AI reply (`on` false) does not
+// listen at all: its answer is always ''.
+const signatureListeners = new Set<() => void>();
+let offStore: (() => void) | null = null;
+let notifiedSignature = '';
+
+function onStoreChange(): void {
+  const sig = signatureOf(sessionStore.getState().sessions);
+  if (sig === notifiedSignature) return;
+  notifiedSignature = sig;
+  for (const l of [...signatureListeners]) {
+    try {
+      l();
+    } catch (err) {
+      // one block's listener must not cost the others their update
+      console.error('[feed-session-links] listener threw', err);
+    }
+  }
+}
+
+function subscribeSignature(listener: () => void): () => void {
+  if (offStore === null) {
+    notifiedSignature = signatureOf(sessionStore.getState().sessions);
+    offStore = sessionStore.subscribe(onStoreChange);
+  }
+  signatureListeners.add(listener);
+  return () => {
+    signatureListeners.delete(listener);
+    if (signatureListeners.size === 0 && offStore !== null) {
+      offStore();
+      offStore = null;
+    }
+  };
+}
+
+const listenToNothing = (): (() => void) => () => {};
+
+/** Test seam: how many blocks are listening for a signature change. */
+export function feedSessionLinkListenersForTest(): number {
+  return signatureListeners.size;
+}
+
 export interface FeedSessionLinks {
   /** changes when this reply's links would draw differently: a dependency of the pass */
   readonly key: string;
@@ -83,7 +133,7 @@ export function useFeedSessionLinks(text: string, on: boolean, self: string | un
     }
     return memo.current.key;
   }, [on, text]);
-  const subscribe = React.useCallback((l: () => void) => sessionStore.subscribe(l), []);
+  const subscribe = on ? subscribeSignature : listenToNothing;
   const key = React.useSyncExternalStore(subscribe, read, () => '');
   const options = React.useCallback((): DecorateFeedSessionsOptions | undefined => {
     if (!on || key === '') return undefined;
