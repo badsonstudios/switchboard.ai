@@ -39,6 +39,11 @@ arriving costs the same in a long conversation as in a short one. A long reply
 was also redrawn from its first word every time a few more arrived; now only
 the paragraph being written is.
 
+**Opening the app with many sessions on screen.** Every session you could see
+used to start in the same moment, so the first seconds after opening the app
+were slow. They now start a few at a time, the one you were last in first; see
+[Many sessions on screen](02-sessions.md#many-sessions-on-screen-they-start-a-few-at-a-time).
+
 You do not have to do anything to get this, and nothing about the conversation
 looks different. If typing in a long session still stutters for you, that is
 worth reporting — see **Report a problem** below, and turn capture on first if

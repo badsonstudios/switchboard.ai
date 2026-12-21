@@ -799,6 +799,10 @@ function createWindow(): BrowserWindow {
         `--switchboard-seed-panels=${process.env.SWITCHBOARD_SEED_PANELS ?? 0}`,
         `--switchboard-seed-session=${process.env.SWITCHBOARD_SEED_SESSION ?? ''}`,
         `--switchboard-seed-document=${process.env.SWITCHBOARD_SEED_DOCUMENT ?? ''}`,
+        // issue 2040: how long a restored card's start slot stays taken after
+        // main answers. A test seam (the e2e stretches it so the waiting state
+        // holds still long enough to click); never read in a packaged build.
+        `--switchboard-restore-start-gap-ms=${app.isPackaged ? '' : (process.env.SWITCHBOARD_RESTORE_START_GAP_MS ?? '')}`,
         // The renderer plays two cues main never sends it — the card menu's
         // preview and the "hear what you just turned on" sample — so the mute
         // has to reach this side too, or a muted e2e run still makes a noise.

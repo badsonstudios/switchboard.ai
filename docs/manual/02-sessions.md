@@ -647,6 +647,25 @@ where you left them, and each one picks up its conversation the first time you
 look at it — you'll see "Resuming…" briefly, and the full history appears in
 the Session tab.
 
+### Many sessions on screen: they start a few at a time
+
+If your workspace has a lot of sessions showing at once (a grid of eight, say),
+they don't all start the moment the app opens. Starting them together used to
+make the app sluggish for its first seconds, and each session's MCP servers
+starting at the same moment could time out. So:
+
+- **The session you were last in starts first**, straight away.
+- **A few others start beside it**, and the rest follow a few at a time over
+  the next several seconds.
+- **A session that hasn't had its turn yet says so.** Its card reads **Not
+  started yet**, with a **Start now** button.
+- **Opening it starts it at once.** Click anywhere in the card, or press
+  **Start now**, and it skips the line.
+
+Sessions in tabs you can't see were already left alone until you look at them,
+and still are. Nothing about a session changes by waiting: it comes back on the
+same conversation, in the same folder, exactly as it would have.
+
 It is always the conversation you were **last** in. If you ran `/clear` and
 started something new before you quit, the card reopens on the new
 conversation, not the one before the clear. That holds even when Claude has
