@@ -329,6 +329,11 @@ Looking at an answer doesn't pick it. You still click the answer (or press
 other question: just the answer you chose. Questions without anything attached
 look exactly as they always did, with no empty box.
 
+However much Claude attaches, you can still answer. When the attached text is
+very long (more than about 128 KB in all), switchboard leaves it off what it
+sends back, since Claude wrote it and doesn't need it returned; your answer goes
+through the same either way.
+
 ### More than one question at a time
 
 Claude can ask several questions in one go. When it does, they arrive as **tabs

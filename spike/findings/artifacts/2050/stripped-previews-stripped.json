@@ -1,0 +1,71 @@
+{
+  "mode": "stripped",
+  "cli": "claude.cmd",
+  "cliVersion": "2.1.352",
+  "startedAt": "2026-12-20T21:48:54.784Z",
+  "askInput": {
+    "questions": [
+      {
+        "question": "Which greeting do you prefer for a README?",
+        "header": "README greeting",
+        "options": [
+          {
+            "label": "Formal",
+            "description": "A polished, professional opening for the README.",
+            "preview": "# Project Name\n\nWelcome to Project Name.\nThis document describes its purpose, setup, and usage.\nPlease review the sections below before you begin."
+          },
+          {
+            "label": "Casual",
+            "description": "A relaxed, friendly opening for the README.",
+            "preview": "# Project Name\n\nHey there, welcome aboard!\nHere's what this thing does and how to get it running.\nJump in and have fun."
+          }
+        ],
+        "multiSelect": false
+      }
+    ]
+  },
+  "ourResponse": {
+    "behavior": "allow",
+    "updatedInput": {
+      "questions": [
+        {
+          "question": "Which greeting do you prefer for a README?",
+          "header": "README greeting",
+          "options": [
+            {
+              "label": "Formal",
+              "description": "A polished, professional opening for the README."
+            },
+            {
+              "label": "Casual",
+              "description": "A relaxed, friendly opening for the README."
+            }
+          ],
+          "multiSelect": false
+        }
+      ],
+      "answers": {
+        "Which greeting do you prefer for a README?": "Formal"
+      }
+    }
+  },
+  "toolResults": [
+    {
+      "type": "tool_result",
+      "content": "Your questions have been answered: \"Which greeting do you prefer for a README?\"=\"Formal\". You can now continue with these answers in mind.",
+      "tool_use_id": "toolu_01R85vPKKTNqdn7ozcP1YZfm"
+    }
+  ],
+  "assistantText": [
+    "You picked the Formal greeting for the README."
+  ],
+  "result": {
+    "subtype": "success",
+    "is_error": false,
+    "duration_ms": 3817
+  },
+  "stderr": [],
+  "previewsInAsk": 2,
+  "previewsInAnswer": 0,
+  "endedAt": "2026-12-20T21:49:00.128Z"
+}

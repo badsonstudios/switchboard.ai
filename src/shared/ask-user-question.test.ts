@@ -18,6 +18,7 @@ import {
   questionAnswered,
   toggleOption,
   toggleOther,
+  withoutPreviews,
 } from './ask-user-question';
 
 /** The captured input, verbatim. */
@@ -387,5 +388,87 @@ describe('duplicate option labels (review #7)', () => {
       questions: [{ question: 'q', options: [{ label: 'A' }, { label: 'A' }], multiSelect: true }],
     })!;
     expect(buildAnswers(q, [{ labels: ['A'], other: false, otherText: '' }])).toEqual({ q: 'A' });
+  });
+});
+
+describe('an answer without its previews (#2050)', () => {
+  // The input the PATH CLI (2.1.352) actually sent, verbatim, from
+  // `spike/findings/artifacts/2050/stripped-previews-full.json`. The same input
+  // with the previews removed was accepted with the same result sentence.
+  const WITH_PREVIEWS = {
+    questions: [
+      {
+        question: 'Which greeting do you prefer for a README?',
+        header: 'Greeting',
+        options: [
+          {
+            label: 'Formal',
+            description: 'A measured, professional opening line.',
+            preview:
+              '# Project Name\n\nWelcome to Project Name.\nThis document describes its installation, configuration, and usage.\nPlease review the sections below before getting started.',
+          },
+          {
+            label: 'Casual',
+            description: 'A friendly, relaxed opening line.',
+            preview:
+              "# Project Name\n\nHey, welcome to Project Name!\nHere's how to get it running in a few minutes.\nGrab a coffee and dive in.",
+          },
+        ],
+        multiSelect: false,
+      },
+    ],
+    answers: { 'Which greeting do you prefer for a README?': 'Formal' },
+  };
+
+  it('removes the preview from every option and nothing else', () => {
+    expect(withoutPreviews(WITH_PREVIEWS)).toEqual({
+      questions: [
+        {
+          question: 'Which greeting do you prefer for a README?',
+          header: 'Greeting',
+          options: [
+            { label: 'Formal', description: 'A measured, professional opening line.' },
+            { label: 'Casual', description: 'A friendly, relaxed opening line.' },
+          ],
+          multiSelect: false,
+        },
+      ],
+      answers: { 'Which greeting do you prefer for a README?': 'Formal' },
+    });
+  });
+
+  it('removes the KEY, so no option goes back with `preview: undefined`', () => {
+    const out = withoutPreviews(WITH_PREVIEWS) as { questions: { options: object[] }[] };
+    for (const o of out.questions[0].options) expect(Object.hasOwn(o, 'preview')).toBe(false);
+  });
+
+  it('carries fields it has never heard of, at every level', () => {
+    const input = {
+      title: 'Before I start',
+      future: 1,
+      questions: [{ question: 'q', kind: 'choice', options: [{ label: 'A', preview: 'p', extra: true }] }],
+    };
+    expect(withoutPreviews(input)).toEqual({
+      title: 'Before I start',
+      future: 1,
+      questions: [{ question: 'q', kind: 'choice', options: [{ label: 'A', extra: true }] }],
+    });
+  });
+
+  it('never changes the input it was given', () => {
+    const before = JSON.stringify(WITH_PREVIEWS);
+    withoutPreviews(WITH_PREVIEWS);
+    expect(JSON.stringify(WITH_PREVIEWS)).toBe(before);
+  });
+
+  it('passes shapes it does not parse through untouched rather than repairing them', () => {
+    expect(withoutPreviews({ answers: { q: 'a' } })).toEqual({ answers: { q: 'a' } });
+    expect(withoutPreviews({ questions: 'nope' })).toEqual({ questions: 'nope' });
+    expect(withoutPreviews({ questions: [null, 'q', { question: 'q', options: 'x' }] })).toEqual({
+      questions: [null, 'q', { question: 'q', options: 'x' }],
+    });
+    expect(withoutPreviews({ questions: [{ question: 'q', options: [null, ['preview'], 'A'] }] })).toEqual({
+      questions: [{ question: 'q', options: [null, ['preview'], 'A'] }],
+    });
   });
 });

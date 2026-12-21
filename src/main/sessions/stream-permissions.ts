@@ -42,7 +42,7 @@ import { HOST_STYLE } from '../fs/read-scope';
 import { Logger } from '../log/logger';
 import type { PermissionDecision } from './engine-controls';
 import type { EngineEvent, PermissionRequestEvent } from './engine-events';
-import { ASK_USER_QUESTION_TOOL } from '../../shared/ask-user-question';
+import { ASK_USER_QUESTION_TOOL, withoutPreviews } from '../../shared/ask-user-question';
 import { EXIT_PLAN_MODE_TOOL } from '../../shared/plan-mode';
 import { SessionEvent } from './state-machine';
 
@@ -56,6 +56,17 @@ import { SessionEvent } from './state-machine';
  * megabyte of text wedged into a control_response would take the session's
  * transport down with it. 128 KB is ~40x the largest question payload the probe
  * produced and still small enough to be irrelevant to the pipe.
+ *
+ * PREVIEWS DO NOT COUNT AGAINST IT (#2050). The cap was sized before options
+ * carried previews (#1986), and an answer carries the CLI's whole input back,
+ * previews included, so a question whose previews alone passed 128 KB could
+ * never be answered. Previews are text the CLI wrote, not text the user typed,
+ * and the CLI does not need them back: MEASURED on 2.1.352
+ * (`spike/findings/2050-stripped-previews.md`), an answer with them removed gets
+ * the same result. So an answer over the cap is retried without its previews
+ * (`withoutPreviews`), and only one still over the cap after that is refused.
+ * The number itself is unchanged: what it bounds is now only the part it was
+ * meant to.
  */
 const MAX_UPDATED_INPUT_BYTES = 128 * 1024;
 
@@ -1261,7 +1272,9 @@ export class StreamPermissions {
    *    anyway — a value that cannot survive that (a cycle, a BigInt) must fail
    *    here, where there is a fallback, and not at `JSON.stringify` time in the
    *    writer, where there is not.
-   * 4. **Bounded** — see `MAX_UPDATED_INPUT_BYTES`.
+   * 4. **Bounded** — see `MAX_UPDATED_INPUT_BYTES`. The one REPAIR in this
+   *    function: an answer over the cap only because of the CLI's own option
+   *    previews goes without them (#2050) rather than not at all.
    * 5. **Carries the MEASURED answer shape** — see `answersLookRight`. The first
    *    four vet the envelope; without the fifth, main would forward
    *    `answers: {q: ['a','b']}` or `answers: {}` verbatim to the CLI's stdin,
@@ -1289,14 +1302,27 @@ export class StreamPermissions {
       return undefined;
     }
     if (typeof json !== 'string') return undefined;
+    let parsed = JSON.parse(json) as Record<string, unknown>;
     const bytes = Buffer.byteLength(json, 'utf8');
     if (bytes > MAX_UPDATED_INPUT_BYTES) {
-      // the value we TESTED, not `json.length` — that counts UTF-16 code units
-      // and would understate a rejection caused by non-ASCII text
-      this.log.warn('ignoring updatedInput over the size cap', { ...where, bytes });
-      return undefined;
+      // Over the cap verbatim: try again without the previews (#2050), which
+      // the CLI wrote and does not need back. Only what is STILL over after
+      // that is the user's own text, and that is what the cap is for.
+      const stripped = withoutPreviews(parsed);
+      const strippedBytes = Buffer.byteLength(JSON.stringify(stripped), 'utf8');
+      if (strippedBytes > MAX_UPDATED_INPUT_BYTES) {
+        // the value we TESTED, not `json.length` — that counts UTF-16 code units
+        // and would understate a rejection caused by non-ASCII text
+        this.log.warn('ignoring updatedInput over the size cap', { ...where, bytes, strippedBytes });
+        return undefined;
+      }
+      this.log.info('sending an answer without its previews, which were over the size cap', {
+        ...where,
+        bytes,
+        strippedBytes,
+      });
+      parsed = stripped;
     }
-    const parsed = JSON.parse(json) as Record<string, unknown>;
     if (!answersLookRight(parsed.answers)) {
       this.log.warn('ignoring updatedInput whose answers are not the measured shape', where);
       return undefined;

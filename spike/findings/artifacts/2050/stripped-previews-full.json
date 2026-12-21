@@ -1,0 +1,73 @@
+{
+  "mode": "full",
+  "cli": "claude.cmd",
+  "cliVersion": "2.1.352",
+  "startedAt": "2026-12-20T21:49:09.548Z",
+  "askInput": {
+    "questions": [
+      {
+        "question": "Which greeting do you prefer for a README?",
+        "header": "Greeting",
+        "options": [
+          {
+            "label": "Formal",
+            "description": "A measured, professional opening line.",
+            "preview": "# Project Name\n\nWelcome to Project Name.\nThis document describes its installation, configuration, and usage.\nPlease review the sections below before getting started."
+          },
+          {
+            "label": "Casual",
+            "description": "A friendly, relaxed opening line.",
+            "preview": "# Project Name\n\nHey, welcome to Project Name!\nHere's how to get it running in a few minutes.\nGrab a coffee and dive in."
+          }
+        ],
+        "multiSelect": false
+      }
+    ]
+  },
+  "ourResponse": {
+    "behavior": "allow",
+    "updatedInput": {
+      "questions": [
+        {
+          "question": "Which greeting do you prefer for a README?",
+          "header": "Greeting",
+          "options": [
+            {
+              "label": "Formal",
+              "description": "A measured, professional opening line.",
+              "preview": "# Project Name\n\nWelcome to Project Name.\nThis document describes its installation, configuration, and usage.\nPlease review the sections below before getting started."
+            },
+            {
+              "label": "Casual",
+              "description": "A friendly, relaxed opening line.",
+              "preview": "# Project Name\n\nHey, welcome to Project Name!\nHere's how to get it running in a few minutes.\nGrab a coffee and dive in."
+            }
+          ],
+          "multiSelect": false
+        }
+      ],
+      "answers": {
+        "Which greeting do you prefer for a README?": "Formal"
+      }
+    }
+  },
+  "toolResults": [
+    {
+      "type": "tool_result",
+      "content": "Your questions have been answered: \"Which greeting do you prefer for a README?\"=\"Formal\". You can now continue with these answers in mind.",
+      "tool_use_id": "toolu_01WaFPVhHUbyHbWKj2nCgWkP"
+    }
+  ],
+  "assistantText": [
+    "You answered **Formal** for the README greeting."
+  ],
+  "result": {
+    "subtype": "success",
+    "is_error": false,
+    "duration_ms": 3734
+  },
+  "stderr": [],
+  "previewsInAsk": 2,
+  "previewsInAnswer": 2,
+  "endedAt": "2026-12-20T21:49:14.811Z"
+}
