@@ -248,6 +248,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     props.sections.map((s) => s.path)
   );
   const workerNow = useWorkerClock(workers.rows);
+  const workersWorking = workers.rows.filter((r) => r.worker.state === 'working').length;
   // issue 1884: the worktrees the open sessions said they made, as the rule reads them
   const claims = useWorktreeClaims();
   const claimCards: CardClaims[] = [];
@@ -734,13 +735,28 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               open, the rows are on screen and say it themselves, as an open
               group leaves it to its rows. */}
           {props.collapsed && (
-            <FoldedRollup of="project" members={members} needing={props.needing} finished={props.finished} />
+            <FoldedRollup
+              of="project"
+              members={members}
+              needing={props.needing}
+              finished={props.finished}
+              workersWorking={workersWorking}
+            />
           )}
-          {/* the run in one line, for a card that is folded up (#1776) */}
+          {/* the run in one line, for a card that is folded up (#1776).
+              Folded, its running workers are in the "N working" above
+              (issue 2043): one working count, so this line says how many
+              workers and how the others ended, and no colon when that is
+              nothing. */}
           {workers.rows.length > 0 && (
             <span data-project-workers style={{ display: 'flex', gap: 6, minWidth: 0 }}>
-              <span>{t('workers.rollup', { n: workers.rows.length })}</span>
-              <WorkerCountsLine workers={workers.rows.map((r) => r.worker)} />
+              <span>
+                {t(
+                  props.collapsed && workersWorking === workers.rows.length ? 'workers.rollupBare' : 'workers.rollup',
+                  { n: workers.rows.length }
+                )}
+              </span>
+              <WorkerCountsLine workers={workers.rows.map((r) => r.worker)} withoutWorking={props.collapsed} />
             </span>
           )}
         </span>

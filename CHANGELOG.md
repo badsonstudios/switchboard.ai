@@ -161,6 +161,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   moment it starts. A normal quit was already safe. Part of issue 1664; the
   2026-11-25 sighting on the laptop is still not confirmed as this.
 
+- **A folded project with an orchestrator's workers shows one working count.**
+  Its header used to say how many of its sessions were working and, beside
+  that, how many of the orchestrator's workers were working: two different
+  numbers for one question. Now the running workers are added into the one
+  "N working", and the workers part says only how many workers there are and
+  how the others ended ("3 workers: 1 done", or just "3 workers"). A folded
+  project whose orchestrator is idle while its workers run now says
+  "working", not "calm". An open project's header is unchanged. (issue 2043)
+
 ### Internal
 
 - The last open questions about the "background" state are answered and

@@ -68,14 +68,21 @@ export function WorkerRow(props: {
   );
 }
 
-/** "2 working · 1 done", each in its own state's ink. Nothing for no workers. */
-export function WorkerCountsLine(props: { workers: readonly SessionWorker[] }): React.JSX.Element | null {
+/**
+ * "2 working · 1 done", each in its own state's ink. Nothing for no workers.
+ * `withoutWorking`: leave "N working" out, for a header that already says it
+ * in its one working count (issue 2043).
+ */
+export function WorkerCountsLine(props: {
+  workers: readonly SessionWorker[];
+  withoutWorking?: boolean;
+}): React.JSX.Element | null {
   const { t } = useTranslation();
   if (props.workers.length === 0) return null;
   const counts = countWorkers(props.workers);
   return (
     <>
-      {COUNT_ORDER.filter((s) => counts[s] > 0).map((s) => (
+      {COUNT_ORDER.filter((s) => counts[s] > 0 && !(props.withoutWorking && s === 'working')).map((s) => (
         <span key={s} className="worker-count" data-worker-state={s} data-worker-count={s}>
           {t(`workers.count.${s}`, { n: counts[s] })}
         </span>
