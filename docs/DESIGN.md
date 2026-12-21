@@ -48,8 +48,13 @@ and an operator who can connect any of them.
 
 ## 3. Non-Goals (v1)
 
-- Not a text editor / full IDE. Monaco is embedded for viewing and diffs, but users keep
-  their real editor for heavy editing. We are the *session* IDE, not the *code* IDE.
+- Not a *code-intelligence* IDE. **Amended 2026-12-21 (owner, E43, §5.37):** files
+  can now be edited and saved in the app ("It's more than just a viewer at this
+  point"), in Monaco, beside the sessions working on them. Still out: language
+  servers (IntelliSense, go-to-definition), a debugger, an extension marketplace.
+  Users keep their real editor for heavy work; "Open in your editor" stays one click
+  away. *Was:* "Not a text editor / full IDE. Monaco is embedded for viewing and
+  diffs."
 - No cloud service, no accounts, no telemetry. Local-first desktop app.
 - No reimplementation of Claude Code's *interaction* surface. Permission prompts,
   slash commands, plan mode etc. happen in the real CLI in a real terminal. We DO
@@ -5829,6 +5834,11 @@ exists now and `Ctrl+,` is one keystroke. The premise changed, not the reasoning
 
 ### 5.35 Files tab — the session's folder, browsable
 
+> **Superseded in placement by §5.37 (2026-12-21).** The tree, its model and the
+> `fs:listDir` scope checks below stand. The tab on the card does not: the tree
+> moves to an Explorer column (Shape B, as this section anticipated) and the card's
+> Files tab is removed (#2085).
+
 *Added 2026-09-30 (issue #521 layer 2). The design gate this section closes is
 in the issue's own 2026-09-30 comment; the shape below is the one the owner
 chose.*
@@ -6152,6 +6162,77 @@ Also unverified: that the CLI hands over each edit's details as documented; how
 long a plan approval can be held; the details of posting line comments on each PR
 host; the licences of the layout and drawing libraries the design names; and
 whether any parsing library can be used without native modules.
+
+### 5.37 Files & editor — an explorer, editor panels beside sessions, and editing
+
+*Added 2026-12-21 (owner planning sitting; epic **#2084**, plan 06 → E43).
+Mockup: `mockups/files-editor.html`. Amends §3's editor non-goal and supersedes
+§5.35's placement.*
+
+**Why.** Dogfooding showed the Files tab too basic: one folder level, Markdown
+only, everything else "open externally", no editing, and — §5.35's named
+limitation — you cannot read a file while watching the session that is changing
+it. The owner wants it to *"work more like VS Code"*, with language-aware colouring
+*"kind of like Notepad++"*, and editing: *"It's more than just a viewer at this
+point."*
+
+**Layout: C, "editor beside sessions" (chosen over B, split card, and D, a
+whole-window code mode).**
+
+- **Activity bar** — a thin strip at the window's far left switching the left
+  column between **Sessions** (the rail, unchanged), **Explorer**, **Search**
+  and **Browser** (#2083). A view is a contribution (§5.23): id, icon, label,
+  component.
+- **Explorer follows the focused session.** One tree, re-rooted on focus;
+  expanded state remembered per folder; a picker browses another session's folder
+  without moving focus. The card's Files tab is removed.
+- **Editors are Dockview panels in the session grid**, not a card tab: dockable
+  beside, under or over any session card, pop-out-able like documents today. A tab
+  wears its **owning session's accent** (§5.24 attribution), so two sessions' files
+  in one group stay legible. Grows out of the §5.30 document viewer — one
+  placement policy, not two.
+- Rejected: **B** keeps the exclusive-tab problem; **D** demotes the fleet to a
+  list, which is against the product, and C reaches D's look by dragging panels.
+
+**Formats.** Monaco for every text file with its built-in grammars (C#, Python,
+PowerShell, … ~80); language from extension → shebang → plain text, overridable
+from the status bar and remembered per extension (#2096). Rich views with a
+Source toggle: PDF, images incl. SVG (#2088); CSV table, JSON / JSONL tree (#2089);
+HTML **sandboxed static preview** — no Node, no preload, no network by default,
+links open outside (#2090); Markdown (§5.30, gains Split). Binaries get a card.
+
+**Tree icons — "your mix".** Chevron to expand; a **folder icon that follows the
+theme** — outlined on dark themes, filled yellow on light — carried as a theme
+token so a custom theme can override it; files get a **coloured text symbol** per
+type (`C#`, `py`, `{}`, `PDF`…) with no box, deepened on light themes for
+contrast. The symbol set is a swappable map (#2087).
+
+**VS Code behaviours in:** quick-open Ctrl+P (#2093), search across files via
+ripgrep (#2094), tabs with a dirty dot, breadcrumbs, status bar (position,
+indentation, encoding, EOL, language), minimap, find/replace, go-to-line, file
+operations (#2095), and what Monaco gives free (multi-cursor, folding). **Out:**
+language servers, debugging, extensions, a terminal tab (sessions are terminals).
+
+**Writing files — the new surface.** Editing (#2091) and file operations (#2095)
+add the app's first **write** channels (`fs:write`, `fs:create`, `fs:rename`,
+`fs:trash`). Each is a **strict narrowing of the read scope** with §5.35's three
+checks in main, on resolved real paths; writes are temp-file + rename; delete is
+the OS Recycle Bin, never a hard delete. Encoding, BOM and line endings are
+preserved unless the user changes them.
+
+**Clash guard (#2092) — the load-bearing rule.** The user and the AI share one
+file on disk, so **neither side's write may be lost silently**: a clean editor
+reloads on disk change; a dirty one shows a bar naming the session that wrote and
+offers compare-and-merge, keep mine, or take theirs; while a session's Edit/Write
+on that path is in flight (hook stream, §5.2) the editor is read-only; save
+compares disk hash/mtime first. After a save, the session can be told what the
+user changed — through the composer/bus, never by writing CLI state (P7). Editing
+must not reach a release without this.
+
+**Order.** Explorer (#2085) → editor panel read-only (#2086) → icons (#2087) →
+formats (#2088–#2090) → editing with the clash guard (#2091 + #2092) → quick-open
+and search (#2093, #2094) → file ops (#2095) → language picker (#2096). Viewer
+before editor, so placement and lifecycle settle before anything can write.
 
 ## 6. Tech Stack — Decision
 

@@ -355,6 +355,31 @@ sessions and groups stay as they are.
 
 Later and still `needs-discussion`: **#1542** fan-out and compare.
 
+### E43 — Files & editor: an explorer, editor panels beside sessions, editing *(approved 2026-12-21; DESIGN §5.37)*
+
+> **Dan, 2026-12-21:** picked layout C and the activity bar, chose a mixed tree-icon
+> style, said *"I think we want to edit"*, and closed with *"Love it. Let's create
+> the epic and all the tickets."* Parent **#2084**; mockup `mockups/files-editor.html`.
+> E43 takes over E25's remaining viewer work.
+
+1. **#2085** activity bar + Explorer that follows the focused session; the
+   card's Files tab goes away.
+2. **#2086** files open as editor panels in the session grid (read-only Monaco,
+   session-coloured tabs, breadcrumbs, status bar).
+3. **#2087** tree icons: chevrons, coloured file symbols, theme-following
+   folders (outlined dark, yellow light).
+4. **#2088** images, PDF, binary card · **#2089** CSV table, JSON/JSONL tree ·
+   **#2090** sandboxed HTML preview. (#1508 closed into these.)
+5. **#2091** editing and saving, with **#2092** the clash guard — editing does
+   not reach a release without the guard. #2092 is L: split before starting.
+6. **#2093** quick-open (Ctrl+P) · **#2094** search across files.
+7. **#2095** file operations (takes #1519's file half).
+8. **#2096** language picker, remembered per extension.
+
+Rides along: **#1509** (live-follow, restore across relaunch) builds on #2086.
+Later and `needs-discussion`: **#1546** AI-line gutter, **#2083** the in-app
+browser (the Browser view on #2085's activity bar).
+
 ---
 
 ## Order
@@ -368,6 +393,10 @@ Its seam items need nothing from him; its Codex items wait on #1284.
 **E42 (Projects) is the current item** (owner, 2026-11-22, *"let's do this"*).
 It replaces step 2's OQ #9 spike: #1505 is closed, and the worktree flows are
 designed from the `/orchestrate` history instead (#1638).
+
+**E43 (Files & editor) is approved and queued** (owner, 2026-12-21). Its steps
+are ordinary tickets — no `needs-discussion` — so a run may pick them up; take
+them in the epic's order.
 
 1. **E23** as soon as the capture lands — it is blocked on evidence, not effort,
    and #719 is the worst open issue in the repo.
@@ -391,9 +420,11 @@ designed from the `/orchestrate` history instead (#1638).
 0. **The write half of git is real:** a hunk can be edited in the diff pane and
    committed from it, and a worktree branch squash-merged to main with a review
    step — without dropping to a terminal. (E24)
-1. **A file can be found and read:** a Files tab shows the project tree with VCS
-   decorations, every file type opens in a viewer, and open viewers survive
-   relaunch. (E25)
+1. **A file can be found, read and edited:** an Explorer shows the focused
+   session's tree with VCS decorations, every file type opens in an editor panel
+   beside the sessions, a text file can be edited without losing the AI's
+   concurrent writes, and open editors survive relaunch. (E25 → E43, amended
+   2026-12-21)
 2. **Every session's pending approval is answerable from one surface**, arrowed
    through and batch-grouped. (E26)
 3. **A subagent gets its own watcher window** and its attention bubbles up to the

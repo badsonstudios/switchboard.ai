@@ -65,7 +65,9 @@ were recommended; #1544–#1546 are worth considering. The grouping is E41 in pl
 ### Deliberately not filed
 
 - **Embedded browser and Design Mode.** Impressive, and a very large surface.
-  Revisit if design work (Tanner) asks for it.
+  Revisit if design work (Tanner) asks for it. **Reversed 2026-12-21:** Dan asked
+  for it while planning the Files & editor epic (#2084); filed as **#2083**,
+  `needs-discussion`.
 - **SSH targets, cloud VMs, computer use.** Large; no current demand.
 - **Plugin catalog.** Our plugin path is §5.23 and Phase 4.
 - **Multi-account switching.** Only worth it for someone running several logins.

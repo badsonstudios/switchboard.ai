@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Switchboard: Files revamp mockups</title>
+<style>
+  :root {
+    --bg:#242933; --panel:#2b313d; --panel2:#333a48; --border:#3b4252; --frame:#848ea5;
+    --chip:#39414f; --bar:#20252e; --text:#e5e9f0; --muted:#a5aec0; --faint:#6d7689; --term:#cdd4e2;
+    --working:#81bcff; --needs:#f4a56c; --done:#69cc77; --idle:#b0b5bf; --claude:#e1947a;
+    --accent1:#4fb3a9; --accent2:#b48ead; --accent3:#ebcb8b;
+    --add-bg:#2e4a39; --del-bg:#4a2e33;
+    /* Notepad++-style token colours, tuned for the dark panel */
+    --kw:#81a1ff; --type:#4fc1d6; --str:#a3d48c; --com:#6f8a6f; --num:#e6a96b; --fn:#e8d27a; --dec:#d08fd6; --tag:#7fb2f0; --attr:#e8b07a;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#15181e; color:var(--text); font:13px/1.45 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif; }
+  .mono { font-family:'IBM Plex Mono', Consolas, monospace; }
+  header.page { padding:20px 28px 8px; max-width:1320px; margin:0 auto; }
+  header.page h1 { font-size:20px; margin:0 0 4px; }
+  header.page p { margin:4px 0; color:var(--muted); max-width:900px; }
+  nav.opts { display:flex; gap:8px; padding:12px 28px; max-width:1320px; margin:0 auto; flex-wrap:wrap; }
+  nav.opts button { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 14px; font:inherit; cursor:pointer; text-align:left; }
+  nav.opts button b { display:block; font-size:13px; }
+  nav.opts button span { color:var(--muted); font-size:11px; }
+  nav.opts button.on { border-color:var(--working); background:#2f3a50; }
+  nav.opts button .rec { color:var(--done); font-weight:600; }
+  section.opt { display:none; max-width:1320px; margin:0 auto; padding:0 28px 36px; }
+  section.opt.on { display:block; }
+  .why { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; margin:14px 0 0; }
+  .why div { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:10px 14px; }
+  .why h4 { margin:0 0 6px; font-size:11px; letter-spacing:1.2px; text-transform:uppercase; color:var(--muted); }
+  .why ul { margin:0; padding-left:18px; }
+  .why li { margin:3px 0; }
+  .good h4 { color:var(--done); } .bad h4 { color:var(--needs); }
+
+  /* ---- the app window ---- */
+  .win { border:1px solid var(--frame); border-radius:10px; overflow:hidden; background:var(--bg); height:640px; display:flex; flex-direction:column; box-shadow:0 24px 70px rgba(0,0,0,.5); }
+  .titlebar { height:34px; background:var(--bar); display:flex; align-items:center; gap:10px; padding:0 12px; border-bottom:1px solid var(--border); font-size:12px; }
+  .titlebar .logo { font-weight:600; }
+  .titlebar .pill { background:var(--chip); border-radius:6px; padding:2px 8px; color:var(--muted); font-size:11px; }
+  .titlebar .sp { flex:1; }
+  .body { flex:1; display:flex; min-height:0; }
+  .rail { width:168px; background:var(--panel); border-right:1px solid var(--border); padding:8px 6px; display:flex; flex-direction:column; gap:4px; flex-shrink:0; }
+  .rail .eyebrow, .eyebrow { font-size:9px; letter-spacing:1.3px; font-weight:600; color:var(--faint); text-transform:uppercase; padding:4px 6px; }
+  .srow { display:flex; align-items:center; gap:6px; padding:5px 6px; border-radius:6px; font-size:12px; }
+  .srow.sel { background:var(--panel2); outline:1px solid var(--frame); }
+  .dot { width:8px; height:8px; border-radius:2px; flex-shrink:0; }
+  .st { margin-left:auto; font-size:10px; }
+  .center { flex:1; display:flex; min-width:0; padding:8px; gap:8px; }
+  .card { background:var(--panel); border:1px solid var(--frame); border-radius:8px; display:flex; flex-direction:column; min-width:0; overflow:hidden; }
+  .cardhead { display:flex; align-items:center; gap:8px; padding:7px 10px; border-bottom:1px solid var(--border); font-size:12px; }
+  .cardhead .name { font-weight:600; }
+  .cardhead .status { font-size:10px; padding:1px 6px; border-radius:4px; background:#2f3a50; color:var(--working); }
+  .cardhead .meta { color:var(--faint); font-size:10.5px; }
+  .tabs { display:flex; gap:2px; padding:4px 8px 0; background:var(--panel2); border-bottom:1px solid var(--border); font-size:11.5px; }
+  .tabs > span { padding:5px 10px; border-radius:6px 6px 0 0; color:var(--muted); display:flex; align-items:center; gap:6px; white-space:nowrap; }
+  .tabs > span.on { background:var(--panel); color:var(--text); box-shadow:0 -2px 6px -2px rgba(0,0,0,.35); }
+  .tabs > span .x { color:var(--faint); font-size:10px; }
+  .tabs > span .mod { width:7px; height:7px; border-radius:50%; background:var(--text); display:inline-block; }
+  .feed { padding:10px 14px; font-size:12px; color:var(--term); display:flex; flex-direction:column; gap:6px; overflow:hidden; }
+  .feed .u { background:#313a5c; border-left:3px solid #7b8cd6; padding:6px 10px; border-radius:4px; color:#e8ebff; }
+  .feed .t { color:var(--muted); font-size:11.5px; }
+  .feed .t b { color:var(--working); font-weight:500; }
+  .composer { margin-top:auto; border-top:1px solid var(--border); padding:8px 10px; color:var(--faint); font-size:12px; display:flex; gap:8px; align-items:center; }
+  .composer .box { flex:1; background:var(--panel2); border:1px solid var(--border); border-radius:6px; padding:6px 8px; }
+  .events { width:190px; background:var(--panel); border-left:1px solid var(--border); padding:8px; flex-shrink:0; display:flex; flex-direction:column; gap:6px; }
+  .ev { background:var(--panel2); border-radius:6px; padding:6px 8px; font-size:11px; border-left:3px solid var(--done); }
+  .ev b { display:block; font-size:11.5px; }
+
+  /* explorer */
+  .explorer { background:var(--panel); display:flex; flex-direction:column; font-size:12px; min-width:0; }
+  .exhead { display:flex; align-items:center; gap:6px; padding:6px 8px; border-bottom:1px solid var(--border); }
+  .exhead .eyebrow { padding:0; flex:1; }
+  .exhead .ic { color:var(--faint); font-size:12px; padding:0 2px; }
+  .search { margin:6px 8px; background:var(--panel2); border:1px solid var(--border); border-radius:5px; padding:4px 7px; color:var(--faint); font-size:11.5px; }
+  .tree { padding:2px 0; overflow:hidden; }
+  .tree div { padding:2px 8px; white-space:nowrap; display:flex; align-items:center; gap:5px; }
+  .tree div.sel { background:#2f3a50; outline:1px solid var(--working); outline-offset:-1px; }
+  .tree .chev { color:var(--faint); width:10px; font-size:9px; }
+  .tree .fi { width:14px; text-align:center; font-size:10px; font-weight:700; border-radius:3px; }
+  .tree .g { margin-left:auto; font-size:10.5px; font-family:'IBM Plex Mono', monospace; }
+  .gM { color:var(--accent3); } .gA { color:var(--done); } .gU { color:var(--done); }
+  .fM { color:var(--accent3); } .fA { color:var(--done); }
+  .i1 { padding-left:22px !important; } .i2 { padding-left:36px !important; } .i3 { padding-left:50px !important; }
+  .cs { color:#68217a; background:#b48ead; } .py { color:#24384f; background:#e8d27a; } .ts { color:#fff; background:#3178c6; }
+  .md { color:#20252e; background:#a5aec0; } .pdf { color:#fff; background:#d9534f; } .html { color:#fff; background:#e06c3c; } .json { color:#20252e; background:#ebcb8b; } .fold { color:var(--accent3); }
+
+  /* editor */
+  .editor { flex:1; display:flex; flex-direction:column; min-width:0; background:var(--panel); }
+  .crumbs { padding:4px 12px; font-size:11px; color:var(--muted); border-bottom:1px solid var(--border); display:flex; gap:6px; align-items:center; }
+  .crumbs .sep { color:var(--faint); }
+  .crumbs .langchip { margin-left:auto; }
+  .code { flex:1; display:flex; font-family:'IBM Plex Mono', Consolas, monospace; font-size:12px; line-height:1.6; overflow:hidden; }
+  .gutter { color:var(--faint); text-align:right; padding:6px 8px 6px 10px; user-select:none; border-right:1px solid var(--border); }
+  .gutter div.ai { border-right:2px solid var(--claude); margin-right:-10px; padding-right:8px; }
+  .lines { padding:6px 12px; white-space:pre; color:var(--term); flex:1; }
+  .lines .cur { background:#323a4a; display:block; margin:0 -12px; padding:0 12px; }
+  .kw { color:var(--kw); } .ty { color:var(--type); } .s { color:var(--str); } .c { color:var(--com); font-style:italic; } .n { color:var(--num); } .f { color:var(--fn); } .d { color:var(--dec); } .tg { color:var(--tag); } .at { color:var(--attr); }
+  .caret { display:inline-block; width:1.5px; height:14px; background:var(--text); vertical-align:-2px; }
+  .statusbar { height:24px; background:var(--bar); border-top:1px solid var(--border); display:flex; align-items:center; gap:14px; padding:0 12px; font-size:11px; color:var(--muted); }
+  .statusbar .sp { flex:1; }
+  .statusbar .lang { background:var(--chip); color:var(--text); padding:1px 8px; border-radius:4px; }
+  .statusbar .warn { color:var(--needs); }
+  .minimap { width:46px; border-left:1px solid var(--border); background:linear-gradient(var(--panel2), var(--panel2)); position:relative; }
+  .minimap i { position:absolute; left:6px; height:2px; background:var(--faint); opacity:.5; border-radius:1px; }
+  .minimap .vp { position:absolute; left:0; right:0; top:20px; height:70px; background:rgba(255,255,255,.06); }
+
+  /* annotations */
+  .note { position:absolute; background:#ebcb8b; color:#20252e; font-size:11px; font-weight:600; padding:3px 8px; border-radius:4px; box-shadow:0 2px 8px rgba(0,0,0,.4); white-space:nowrap; z-index:5; }
+  .note::before { content:attr(data-n); background:#20252e; color:#ebcb8b; border-radius:50%; width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center; font-size:10px; margin-right:6px; }
+  .rel { position:relative; }
+  .legend { margin:12px 0 0; display:flex; flex-direction:column; gap:4px; }
+  .legend div { display:flex; gap:8px; align-items:baseline; }
+  .legend > div > b { background:#ebcb8b; color:#20252e; border-radius:50%; width:18px; height:18px; display:inline-flex; align-items:center; justify-content:center; font-size:11px; flex-shrink:0; }
+
+  /* formats gallery */
+  .gallery { display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; }
+  .gallery .card { height:300px; }
+  .gallery h3 { margin:0; font-size:12px; }
+  .pdfpage { flex:1; background:#525a69; display:flex; justify-content:center; padding:12px; overflow:hidden; }
+  .pdfpage .pg { width:200px; background:#fff; color:#222; padding:14px; font-size:7px; line-height:1.5; box-shadow:0 2px 10px rgba(0,0,0,.4); }
+  .pdfpage .pg h5 { font-size:10px; margin:0 0 6px; }
+  .pdfpage .pg .bar { height:5px; background:#ddd; margin:4px 0; border-radius:2px; }
+  .pdftools { display:flex; gap:10px; padding:4px 10px; font-size:11px; color:var(--muted); border-bottom:1px solid var(--border); }
+  .htmlprev { flex:1; background:#fff; color:#222; padding:14px; font-family:system-ui; overflow:hidden; }
+  .htmlprev .hero { background:#3b5bdb; color:#fff; border-radius:6px; padding:14px; }
+  .htmlprev .btn { display:inline-block; background:#fff; color:#3b5bdb; border-radius:4px; padding:4px 10px; margin-top:8px; font-size:11px; font-weight:600; }
+  .seg { display:inline-flex; background:var(--chip); border-radius:5px; overflow:hidden; font-size:10.5px; }
+  .seg span { padding:2px 8px; color:var(--muted); }
+  .seg span.on { background:var(--working); color:#14243b; font-weight:600; }
+  table.csv { border-collapse:collapse; font-size:11px; margin:8px; }
+  table.csv td, table.csv th { border:1px solid var(--border); padding:3px 8px; }
+  table.csv th { background:var(--panel2); color:var(--muted); font-weight:600; }
+  .imgprev { flex:1; display:flex; align-items:center; justify-content:center; background-image:linear-gradient(45deg,#2f3542 25%,transparent 25%,transparent 75%,#2f3542 75%),linear-gradient(45deg,#2f3542 25%,transparent 25%,transparent 75%,#2f3542 75%); background-size:16px 16px; background-position:0 0,8px 8px; }
+  .imgprev .pic { width:150px; height:110px; border-radius:6px; background:linear-gradient(135deg,#5e81ac,#b48ead 60%,#ebcb8b); }
+  .jsontree { padding:8px 12px; font-family:'IBM Plex Mono', monospace; font-size:11.5px; line-height:1.6; }
+
+  .plan { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px 18px; margin-top:16px; }
+  .plan h3 { margin:0 0 8px; font-size:14px; }
+  .plan ol, .plan ul { margin:4px 0; padding-left:20px; }
+  .plan li { margin:4px 0; }
+  .plan .tag { font-size:10px; background:var(--chip); color:var(--muted); padding:1px 6px; border-radius:4px; margin-left:4px; }
+  .icongrid { display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; }
+  .icongrid .card { min-height:470px; }
+  .icongrid h3 { margin:0; font-size:12.5px; }
+  .icdesc { padding:8px 10px; color:var(--muted); font-size:11.5px; border-bottom:1px solid var(--border); min-height:78px; }
+  .xt { padding:6px 0; font-family:'IBM Plex Mono', Consolas, monospace; font-size:12px; }
+  .xr { display:flex; align-items:center; gap:4px; height:22px; padding-right:10px; cursor:default; position:relative; }
+  .xr:hover { background:var(--panel2); }
+  .xr.sel { background:#2f3a50; outline:1px solid var(--working); outline-offset:-1px; }
+  .xr .tw { width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center; color:var(--muted); flex-shrink:0; }
+  .xr .ico { width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .xr .nm { margin-left:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .xr .gl { margin-left:auto; font-size:10.5px; }
+  .xr.gM .nm, .xr .gl.M { color:var(--accent3); } .xr.gA .nm, .xr .gl.A { color:var(--done); }
+  .xr .guide { position:absolute; top:0; bottom:0; border-left:1px dotted var(--faint); }
+  .seti { font-weight:700; font-size:10.5px; letter-spacing:-.5px; }
+  .mixgrid { display:grid; grid-template-columns:300px 300px 1fr; gap:14px; align-items:start; }
+  .mixgrid h3 { margin:0; font-size:12.5px; }
+  .mixpane { padding-bottom:6px; }
+  .lightpane { --panel:#ffffff; --panel2:#f4f6f9; --border:#dde1e7; --frame:#74849a; --text:#1b2230; --muted:#5b6470; --faint:#9098a6; --accent3:#8a5a06; --done:#1a7431; --working:#1c62c9; background:var(--panel); color:var(--text); }
+  .lightpane .xr.sel { background:#dbe8fb; }
+  .lightpane .xr:hover { background:#eef2f7; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Files revamp: where should files live?</h1>
+  <p>Four placements, drawn in the Nordic theme. A is today's app for reference. B, C and D are the candidates. The last tab is the format gallery (what a C#, Python, PDF, HTML, CSV, JSON or image file looks like when opened), which is the same whichever placement wins.</p>
+  <p>Numbered yellow tags are callouts, explained under each mockup. Nothing here is built.</p>
+</header>
+
+<nav class="opts">
+  <button data-o="a"><b>A. Today</b><span>Files is a tab on the card</span></button>
+  <button data-o="b"><b>B. Split card</b><span>Explorer + editor inside the session card</span></button>
+  <button data-o="c"><b>C. Editor beside sessions</b><span class="rec">Chosen (2026-12-21)</span></button>
+  <button data-o="d"><b>D. Code mode</b><span>Whole window becomes an editor for one session</span></button>
+  <button data-o="m" class="on"><b>Your mix</b><span class="rec">New</span></button>
+  <button data-o="i"><b>Tree icons</b><span>The four styles</span></button>
+  <button data-o="g"><b>Formats gallery</b><span>How each file type opens</span></button>
+  <button data-o="p"><b>Proposed tickets</b><span>How this splits into work</span></button>
+</nav>
+
+<!-- ======================= A: TODAY ======================= -->
+<section class="opt" id="o-a">
+  <div class="win">
+    <div class="titlebar"><span class="logo">switchboard.ai</span><span class="pill">ide-projects</span><span class="sp"></span><span class="pill">+ New session</span></div>
+    <div class="body">
+      <div class="rail">
+        <div class="eyebrow">Sessions</div>
+        <div class="srow sel"><span class="dot" style="background:var(--accent1)"></span>ledger-core<span class="st" style="color:var(--working)">working</span></div>
+        <div class="srow"><span class="dot" style="background:var(--accent2)"></span>BrainSite<span class="st" style="color:var(--needs)">needs you</span></div>
+        <div class="srow"><span class="dot" style="background:var(--accent3)"></span>docs-site<span class="st" style="color:var(--done)">done</span></div>
+      </div>
+      <div class="center">
+        <div class="card" style="flex:1">
+          <div class="cardhead"><span class="dot" style="background:var(--accent1)"></span><span class="name">ledger-core</span><span class="status">working</span><span class="meta mono">feat/idempotency</span></div>
+          <div class="tabs"><span>Session</span><span>Changes</span><span class="on">Files</span><span>History</span></div>
+          <div class="explorer" style="flex:1">
+            <div class="tree mono" style="font-size:12px">
+              <div><span class="chev">&#9662;</span><span class="fold">&#9632;</span>src</div>
+              <div class="i1"><span class="chev">&#9656;</span><span class="fold">&#9632;</span>Payments</div>
+              <div class="i1"><span class="chev"></span>Program.cs<span class="g gM">M</span></div>
+              <div class="i1"><span class="chev"></span>Startup.cs</div>
+              <div><span class="chev">&#9656;</span><span class="fold">&#9632;</span>scripts</div>
+              <div><span class="chev"></span>README.md</div>
+              <div><span class="chev"></span>spec.pdf</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="events"><div class="eyebrow">Event feed</div><div class="ev"><b>docs-site</b>done, +128 &minus;64</div></div>
+    </div>
+  </div>
+  <div class="why">
+    <div><h4>What it is</h4><ul><li>One folder level at a time; git letters on rows.</li><li>A click opens Markdown in the document viewer; anything else gets an "open externally" card.</li><li>View tabs are exclusive: while you browse, the session is hidden.</li></ul></div>
+    <div class="bad"><h4>Why it falls short</h4><ul><li>No editing, no search, no quick-open.</li><li>Only Markdown gets real treatment.</li><li>Can't watch the AI and read the file at the same time.</li></ul></div>
+    <div><h4>Kept from it in every option</h4><ul><li>The tree code is already placement-free (DESIGN &sect;5.35 built it so it could move).</li><li>The read-scope security checks on what a session can list.</li></ul></div>
+  </div>
+</section>
+
+<!-- ======================= B: SPLIT CARD ======================= -->
+<section class="opt" id="o-b">
+  <div class="win">
+    <div class="titlebar"><span class="logo">switchboard.ai</span><span class="pill">ide-projects</span><span class="sp"></span><span class="pill">+ New session</span></div>
+    <div class="body">
+      <div class="rail">
+        <div class="eyebrow">Sessions</div>
+        <div class="srow sel"><span class="dot" style="background:var(--accent1)"></span>ledger-core<span class="st" style="color:var(--working)">working</span></div>
+        <div class="srow"><span class="dot" style="background:var(--accent2)"></span>BrainSite<span class="st" style="color:var(--needs)">needs you</span></div>
+        <div class="srow"><span class="dot" style="background:var(--accent3)"></span>docs-site<span class="st" style="color:var(--done)">done</span></div>
+      </div>
+      <div class="center">
+        <div class="card rel" style="flex:1">
+          <div class="cardhead"><span class="dot" style="background:var(--accent1)"></span><span class="name">ledger-core</span><span class="status">working</span><span class="meta mono">feat/idempotency</span></div>
+          <div class="tabs"><span>Session</span><span>Changes</span><span class="on">Files</span><span>History</span></div>
+          <div style="flex:1; display:flex; min-height:0">
+            <div class="explorer rel" style="width:200px; border-right:1px solid var(--border)">
+              <div class="search">Search files&hellip; <span style="float:right">Ctrl+P</span></div>
+              <div class="tree mono">
+                <div><span class="chev">&#9662;</span><span class="fold">&#9632;</span>src</div>
+                <div class="i1"><span class="chev">&#9662;</span><span class="fold">&#9632;</span>Payments</div>
+                <div class="i2 sel"><span class="fi cs">#</span>PayoutHandler.cs<span class="g gM">M</span></div>
+                <div class="i2"><span class="fi cs">#</span>IdempotencyStore.cs<span class="g gA">A</span></div>
+                <div class="i1"><span class="fi cs">#</span>Program.cs</div>
+                <div><span class="chev">&#9662;</span><span class="fold">&#9632;</span>scripts</div>
+                <div class="i1"><span class="fi py">py</span>seed_db.py</div>
+                <div><span class="fi md">M&darr;</span>README.md</div>
+                <div><span class="fi pdf">P</span>spec.pdf</div>
+              </div>
+            </div>
+            <div class="editor">
+              <div class="tabs" style="background:var(--panel)"><span class="on"><span class="fi cs" style="font-size:9px">#</span>PayoutHandler.cs <span class="mod"></span></span><span><span class="fi py" style="font-size:9px">py</span>seed_db.py <span class="x">&#10005;</span></span></div>
+              <div class="code">
+                <div class="gutter"><div>12</div><div>13</div><div>14</div><div>15</div><div>16</div><div>17</div><div>18</div><div>19</div></div>
+<div class="lines"><span class="kw">public async</span> <span class="ty">Task</span>&lt;<span class="ty">IResult</span>&gt; <span class="f">Payout</span>(<span class="ty">HttpRequest</span> req)
+{
+    <span class="kw">var</span> key = req.Headers[<span class="s">"Idempotency-Key"</span>];
+    <span class="kw">if</span> (_store.<span class="f">TryGet</span>(key, <span class="kw">out var</span> prior))
+        <span class="kw">return</span> prior; <span class="c">// replay</span>
+<span class="cur">    <span class="kw">var</span> amt = <span class="kw">await</span> <span class="f">ParseAmount</span>(req);<span class="caret"></span></span>
+    <span class="kw">return</span> <span class="ty">Results</span>.<span class="f">Ok</span>(amt);
+}</div>
+              </div>
+            </div>
+          </div>
+          <div class="note" data-n="1" style="top:70px; left:170px">Session view is hidden</div>
+        </div>
+      </div>
+      <div class="events"><div class="eyebrow">Event feed</div><div class="ev"><b>docs-site</b>done, +128 &minus;64</div></div>
+    </div>
+  </div>
+  <div class="legend"><div><b>1</b><span>Still a card tab, so the conversation is hidden while you edit. You could split the card vertically too (session on top, files below), but at normal grid sizes that leaves neither half usable.</span></div></div>
+  <div class="why">
+    <div><h4>Shape</h4><ul><li>The Files tab grows an explorer column and its own editor tabs.</li><li>Every session card carries its own little IDE.</li></ul></div>
+    <div class="good"><h4>For</h4><ul><li>Smallest change: it stays a tab, so no layout work.</li><li>Files always belong to exactly one session; no confusion.</li></ul></div>
+    <div class="bad"><h4>Against</h4><ul><li>Doesn't fix the real complaint: you still can't watch the AI and the file at once.</li><li>Cramped in a 2x2 grid.</li><li>Ten sessions means ten separate sets of open files.</li></ul></div>
+  </div>
+</section>
+
+<!-- ======================= C: EDITOR BESIDE SESSIONS ======================= -->
+<section class="opt" id="o-c">
+  <div class="win">
+    <div class="titlebar"><span class="logo">switchboard.ai</span><span class="pill">ide-projects</span><span class="sp"></span><span class="pill">+ New session</span></div>
+    <div class="body">
+      <div class="rail rel" style="width:44px; padding:8px 4px; align-items:center; gap:10px">
+        <div title="Sessions" style="color:var(--muted); font-size:16px">&#9776;</div>
+        <div title="Explorer" style="color:var(--text); font-size:16px; border-left:2px solid var(--working); padding-left:6px">&#128193;</div>
+        <div title="Search" style="color:var(--muted); font-size:15px">&#128269;</div>
+        <div title="Browser" style="color:var(--muted); font-size:15px">&#127760;</div>
+        <div class="note" data-n="1" style="top:36px; left:46px">Activity bar</div>
+      </div>
+      <div class="explorer rel" style="width:220px; border-right:1px solid var(--border)">
+        <div class="exhead"><span class="eyebrow">Explorer</span><span class="ic">+&#128196;</span><span class="ic">+&#128193;</span><span class="ic">&#10227;</span></div>
+        <div style="display:flex; align-items:center; gap:6px; padding:6px 8px; font-size:11.5px; border-bottom:1px solid var(--border)"><span class="dot" style="background:var(--accent1)"></span><b>ledger-core</b><span class="mono" style="color:var(--faint); font-size:10.5px">feat/idempotency</span><span style="margin-left:auto; color:var(--faint)">&#9662;</span></div>
+        <div class="search">Go to file&hellip; <span style="float:right">Ctrl+P</span></div>
+        <div class="tree mono">
+          <div><span class="chev">&#9662;</span><span class="fold">&#9632;</span>src<span class="g gM">&bull;</span></div>
+          <div class="i1"><span class="chev">&#9662;</span><span class="fold">&#9632;</span>Payments<span class="g gM">&bull;</span></div>
+          <div class="i2 sel"><span class="fi cs">#</span><span class="fM">PayoutHandler.cs</span><span class="g gM">M</span></div>
+          <div class="i2"><span class="fi cs">#</span><span class="fA">IdempotencyStore.cs</span><span class="g gA">A</span></div>
+          <div class="i1"><span class="fi cs">#</span>Program.cs</div>
+          <div><span class="chev">&#9662;</span><span class="fold">&#9632;</span>scripts</div>
+          <div class="i1"><span class="fi py">py</span>seed_db.py</div>
+          <div><span class="chev">&#9656;</span><span class="fold">&#9632;</span>wwwroot</div>
+          <div><span class="fi md">M&darr;</span>README.md</div>
+          <div><span class="fi pdf">P</span>spec.pdf</div>
+          <div><span class="fi json">{}</span>appsettings.json</div>
+        </div>
+        <div class="note" data-n="2" style="top:30px; left:120px">Follows the focused session</div>
+      </div>
+      <div class="center" style="padding:6px; gap:6px">
+        <div class="card rel" style="flex:1.15">
+          <div class="tabs" style="background:var(--panel2)">
+            <span class="on" style="border-top:2px solid var(--accent1)"><span class="fi cs" style="font-size:9px">#</span>PayoutHandler.cs <span class="mod"></span></span>
+            <span style="border-top:2px solid var(--accent1)"><span class="fi py" style="font-size:9px">py</span>seed_db.py <span class="x">&#10005;</span></span>
+            <span style="border-top:2px solid var(--accent2)"><span class="fi html" style="font-size:9px">&lt;&gt;</span>index.html <span class="x">&#10005;</span></span>
+          </div>
+          <div class="crumbs mono"><span>src</span><span class="sep">&rsaquo;</span><span>Payments</span><span class="sep">&rsaquo;</span><span style="color:var(--text)">PayoutHandler.cs</span><span class="sep">&rsaquo;</span><span>Payout</span><span class="langchip"><span class="seg"><span class="on">Edit</span><span>Diff</span></span></span></div>
+          <div class="code">
+            <div class="gutter"><div>10</div><div>11</div><div>12</div><div class="ai">13</div><div class="ai">14</div><div class="ai">15</div><div>16</div><div>17</div><div>18</div><div>19</div><div>20</div><div>21</div><div>22</div></div>
+<div class="lines"><span class="kw">namespace</span> <span class="ty">Ledger.Payments</span>;
+
+<span class="d">[ApiController]</span>
+<span class="kw">public sealed class</span> <span class="ty">PayoutHandler</span>(<span class="ty">IIdempotencyStore</span> store)
+{
+    <span class="c">/// Replays a prior result when the key was seen before.</span>
+    <span class="kw">public async</span> <span class="ty">Task</span>&lt;<span class="ty">IResult</span>&gt; <span class="f">Payout</span>(<span class="ty">HttpRequest</span> req)
+    {
+        <span class="kw">var</span> key = req.Headers[<span class="s">"Idempotency-Key"</span>];
+        <span class="kw">if</span> (store.<span class="f">TryGet</span>(key, <span class="kw">out var</span> prior)) <span class="kw">return</span> prior;
+<span class="cur">        <span class="kw">var</span> amt = <span class="kw">await</span> <span class="f">ParseAmount</span>(req, <span class="n">100</span>);<span class="caret"></span></span>
+        <span class="kw">return</span> <span class="ty">Results</span>.<span class="f">Ok</span>(amt);
+    }</div>
+            <div class="minimap"><i style="top:6px;width:20px"></i><i style="top:12px;width:30px"></i><i style="top:18px;width:26px"></i><i style="top:26px;width:32px"></i><i style="top:32px;width:18px"></i><i style="top:40px;width:28px"></i><i style="top:48px;width:24px"></i><i style="top:56px;width:30px"></i><i style="top:64px;width:14px"></i><div class="vp"></div></div>
+          </div>
+          <div class="statusbar"><span>Ln 20, Col 52</span><span>Spaces: 4</span><span>UTF-8</span><span>CRLF</span><span class="sp"></span><span class="warn">&#9888; ledger-core is editing this file</span><span class="lang">C#</span></div>
+          <div class="note" data-n="3" style="top:6px; left:330px">Editor tabs wear the session's colour</div>
+          <div class="note" data-n="4" style="top:96px; right:56px">AI-written lines</div>
+          <div class="note" data-n="5" style="bottom:30px; right:130px">Clash warning</div>
+          <div class="note" data-n="6" style="bottom:30px; right:4px">Language</div>
+        </div>
+        <div class="card rel" style="flex:0.85">
+          <div class="cardhead"><span class="dot" style="background:var(--accent1)"></span><span class="name">ledger-core</span><span class="status">working</span><span class="meta mono">26.4k tok</span></div>
+          <div class="tabs"><span class="on">Session</span><span>Changes <span style="color:var(--accent3)">2</span></span><span>History</span></div>
+          <div class="feed">
+            <div class="u">Add idempotency keys to payouts and seed some test data.</div>
+            <div class="t">&#9679; Read <b>PayoutHandler.cs</b> (142 lines)</div>
+            <div class="t">&#9679; Write <b>IdempotencyStore.cs</b> +48</div>
+            <div class="t">&#9679; Edit <b>PayoutHandler.cs</b> +6 &minus;1</div>
+            <div class="t">&#9679; Bash dotnet test &#10003; 22 passed</div>
+            <div class="t" style="color:var(--working)">&#9679; Thinking&hellip;</div>
+          </div>
+          <div class="composer"><div class="box">Ask ledger-core&hellip;</div></div>
+          <div class="note" data-n="7" style="top:150px; right:20px">Session still visible</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="legend">
+    <div><b>1</b><span><b>Activity bar</b>: a thin strip down the left, VS Code-style. It switches the left column between Sessions (today's rail), Explorer, Search across files, and later the Browser.</span></div>
+    <div><b>2</b><span><b>The explorer follows whichever session has focus.</b> Click another session and the tree swaps to its folder. The header has a picker for browsing a different session's folder without changing focus.</span></div>
+    <div><b>3</b><span><b>Files open as editor tabs in the same grid as session cards</b> (the existing Dockview layout). Drag an editor beside, under or over any session. Each tab carries its session's colour stripe, so mixing two sessions' files in one group still shows who owns what.</span></div>
+    <div><b>4</b><span>A coloured gutter marks lines the AI wrote this session (ticket #1546 folds in here).</span></div>
+    <div><b>5</b><span><b>Clash guard</b>: you and the AI share the same file on disk. When the session writes to a file you have unsaved edits in, you get a merge prompt instead of a silent overwrite. This is the hardest part of the whole revamp, and it applies to all three options.</span></div>
+    <div><b>6</b><span>The status bar shows the detected language, Notepad++-style. Click it to override. Line endings and encoding sit beside it.</span></div>
+    <div><b>7</b><span>The session card is untouched and stays live beside the editor. Its Files tab goes away, because the explorer replaces it.</span></div>
+  </div>
+  <div class="why">
+    <div><h4>Shape</h4><ul><li>One explorer, one editor area, shared by all sessions.</li><li>Editors are panels in the grid you already arrange sessions in.</li><li>This is DESIGN &sect;5.35's "Shape B", which the tree was built to allow.</li></ul></div>
+    <div class="good"><h4>For</h4><ul><li>Watch the AI and edit its file at the same time.</li><li>Closest to how VS Code feels without giving up the multi-session grid.</li><li>Pop an editor out to its own window for free (the app already pops out documents).</li><li>The browser later becomes just another panel type.</li></ul></div>
+    <div class="bad"><h4>Against</h4><ul><li>Biggest layout change: a new left column and a new panel kind in the grid.</li><li>Need clear rules for what happens to a session's open editors when it closes.</li></ul></div>
+  </div>
+</section>
+
+<!-- ======================= D: CODE MODE ======================= -->
+<section class="opt" id="o-d">
+  <div class="win">
+    <div class="titlebar"><span class="logo">switchboard.ai</span><span class="pill">ide-projects</span><span class="sp"></span><span class="seg"><span>Control room</span><span class="on">Code: ledger-core</span></span><span class="sp"></span><span class="pill">+ New session</span></div>
+    <div class="body">
+      <div class="explorer" style="width:230px; border-right:1px solid var(--border)">
+        <div class="exhead"><span class="eyebrow">ledger-core</span><span class="ic">+&#128196;</span><span class="ic">&#10227;</span></div>
+        <div class="search">Go to file&hellip; <span style="float:right">Ctrl+P</span></div>
+        <div class="tree mono">
+          <div><span class="chev">&#9662;</span><span class="fold">&#9632;</span>src</div>
+          <div class="i1"><span class="chev">&#9662;</span><span class="fold">&#9632;</span>Payments</div>
+          <div class="i2"><span class="fi cs">#</span><span class="fM">PayoutHandler.cs</span><span class="g gM">M</span></div>
+          <div class="i2"><span class="fi cs">#</span><span class="fA">IdempotencyStore.cs</span><span class="g gA">A</span></div>
+          <div><span class="chev">&#9662;</span><span class="fold">&#9632;</span>scripts</div>
+          <div class="i1 sel"><span class="fi py">py</span>seed_db.py</div>
+          <div><span class="fi md">M&darr;</span>README.md</div>
+          <div><span class="fi pdf">P</span>spec.pdf</div>
+        </div>
+        <div class="eyebrow" style="margin-top:auto; border-top:1px solid var(--border); padding:8px">Other sessions</div>
+        <div class="srow" style="margin:0 6px"><span class="dot" style="background:var(--accent2)"></span>BrainSite<span class="st" style="color:var(--needs)">needs you</span></div>
+        <div class="srow" style="margin:0 6px 8px"><span class="dot" style="background:var(--accent3)"></span>docs-site<span class="st" style="color:var(--done)">done</span></div>
+      </div>
+      <div class="editor rel">
+        <div class="tabs" style="background:var(--panel2)"><span><span class="fi cs" style="font-size:9px">#</span>PayoutHandler.cs <span class="x">&#10005;</span></span><span class="on"><span class="fi py" style="font-size:9px">py</span>seed_db.py <span class="x">&#10005;</span></span></div>
+        <div class="crumbs mono"><span>scripts</span><span class="sep">&rsaquo;</span><span style="color:var(--text)">seed_db.py</span><span class="sep">&rsaquo;</span><span>seed</span></div>
+        <div class="code">
+          <div class="gutter"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>10</div><div>11</div><div>12</div><div>13</div></div>
+<div class="lines"><span class="kw">import</span> sqlite3
+<span class="kw">from</span> dataclasses <span class="kw">import</span> dataclass
+
+<span class="d">@dataclass</span>
+<span class="kw">class</span> <span class="ty">Payout</span>:
+    key: <span class="ty">str</span>
+    amount_cents: <span class="ty">int</span> = <span class="n">0</span>
+
+<span class="kw">def</span> <span class="f">seed</span>(path: <span class="ty">str</span>, n: <span class="ty">int</span> = <span class="n">50</span>) -&gt; <span class="kw">None</span>:
+    <span class="s">"""Insert n fake payouts for local testing."""</span>
+<span class="cur">    db = sqlite3.<span class="f">connect</span>(path)<span class="caret"></span></span>
+    <span class="kw">for</span> i <span class="kw">in</span> <span class="f">range</span>(n):  <span class="c"># deterministic keys</span>
+        db.<span class="f">execute</span>(<span class="s">"INSERT INTO payouts VALUES (?, ?)"</span>, (<span class="s">f"k-</span>{i}<span class="s">"</span>, i * <span class="n">100</span>))</div>
+        </div>
+        <div class="statusbar"><span>Ln 11, Col 32</span><span>Spaces: 4</span><span>UTF-8</span><span>LF</span><span class="sp"></span><span class="lang">Python</span></div>
+      </div>
+      <div class="card" style="width:330px; border-radius:0; border-width:0 0 0 1px; border-color:var(--border)">
+        <div class="cardhead"><span class="dot" style="background:var(--accent1)"></span><span class="name">ledger-core</span><span class="status">working</span></div>
+        <div class="tabs"><span class="on">Session</span><span>Changes</span></div>
+        <div class="feed">
+          <div class="u">Add idempotency keys to payouts and seed some test data.</div>
+          <div class="t">&#9679; Edit <b>PayoutHandler.cs</b> +6 &minus;1</div>
+          <div class="t">&#9679; Write <b>seed_db.py</b> +22</div>
+          <div class="t">&#9679; Bash python scripts/seed_db.py &#10003;</div>
+        </div>
+        <div class="composer"><div class="box">Ask ledger-core&hellip;</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="why">
+    <div><h4>Shape</h4><ul><li>A switch in the title bar flips the whole window between the Control Room and a Code view for one session.</li><li>It looks like VS Code or Cursor: explorer on the left, editor in the middle, the AI chat docked on the right.</li></ul></div>
+    <div class="good"><h4>For</h4><ul><li>The most familiar layout if you live in VS Code.</li><li>Lots of room to edit; very focused.</li></ul></div>
+    <div class="bad"><h4>Against</h4><ul><li>It's a second app inside the app. The other sessions shrink to a list, which works against the point of Switchboard.</li><li>Two layouts to build and keep in sync.</li><li>C can reach this look anyway: drag an editor to fill the grid and dock the session to the right.</li></ul></div>
+  </div>
+</section>
+
+<!-- ======================= YOUR MIX ======================= -->
+<section class="opt on" id="o-m">
+  <p style="color:var(--muted); margin:6px 0 14px">Style 1's layout and file symbols, with style 4's outlined folders in the dark theme and style 3's yellow folders in the light theme. The folder switches with the theme on its own; there is no extra setting. The file symbols get a slightly deeper colour in light mode so they stay readable on white.</p>
+  <div class="mixgrid">
+    <div class="card mixpane">
+      <div class="cardhead"><h3>Dark (Nordic)</h3><span class="meta" style="margin-left:auto">outlined folders</span></div>
+      <div class="exhead"><span class="eyebrow">Explorer</span><span class="ic">+&#128196;</span><span class="ic">+&#128193;</span><span class="ic">&#10227;</span></div>
+      <div style="display:flex; align-items:center; gap:6px; padding:6px 8px; font-size:11.5px; border-bottom:1px solid var(--border)"><span class="dot" style="background:var(--accent1)"></span><b>ledger-core</b><span class="mono" style="color:var(--faint); font-size:10.5px">feat/idempotency</span></div>
+      <div class="search">Go to file&hellip; <span style="float:right">Ctrl+P</span></div>
+      <div class="xt" data-v="mix" data-t="dark"></div>
+    </div>
+    <div class="card mixpane lightpane">
+      <div class="cardhead"><h3>Light (Daylight)</h3><span class="meta" style="margin-left:auto">yellow folders</span></div>
+      <div class="exhead"><span class="eyebrow">Explorer</span><span class="ic">+&#128196;</span><span class="ic">+&#128193;</span><span class="ic">&#10227;</span></div>
+      <div style="display:flex; align-items:center; gap:6px; padding:6px 8px; font-size:11.5px; border-bottom:1px solid var(--border)"><span class="dot" style="background:var(--accent1)"></span><b>ledger-core</b><span class="mono" style="color:var(--faint); font-size:10.5px">feat/idempotency</span></div>
+      <div class="search">Go to file&hellip; <span style="float:right">Ctrl+P</span></div>
+      <div class="xt" data-v="mix" data-t="light"></div>
+    </div>
+    <div class="plan" style="margin:0">
+      <h3>What's in it</h3>
+      <ul>
+        <li><b>Arrows</b> to open and close folders, as in style 1.</li>
+        <li><b>Folder icon</b> beside the arrow. It opens when the folder is open, and it follows the theme.</li>
+        <li><b>Files</b> keep style 1's small coloured text symbol (C#, py, {}, PDF). No boxes behind them.</li>
+        <li><b>Git</b>: amber names and an M for modified, green and an A for added.</li>
+      </ul>
+      <h3 style="margin-top:12px">How it follows the theme</h3>
+      <ul>
+        <li>Dark themes (Nordic, high-contrast) get the outlined folder. Light themes (Daylight) get the yellow one.</li>
+        <li>A theme you make yourself picks up whichever matches its background. The folder style is just one more value in the theme's colour map, so a theme can override it.</li>
+      </ul>
+      <h3 style="margin-top:12px">Hover the rows</h3>
+      <p style="margin:0; color:var(--muted)">Both columns are live: hover shows the hover colour, and the selected row is PayoutHandler.cs.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= TREE ICONS ======================= -->
+<section class="opt" id="o-i">
+  <p style="color:var(--muted); margin:6px 0 14px">The same folder in four icon styles. All four keep the git letters on the right and the colouring for modified (amber) and added (green) files. Hover a row to see the hover state; the selected row is <b>PayoutHandler.cs</b>.</p>
+  <div class="icongrid">
+    <div class="card"><div class="cardhead"><h3>1. VS Code out of the box</h3></div><div class="icdesc">Folders have <b>no icon</b>, just an arrow. Each file gets a small coloured symbol for its type. Quiet; the names do the work.</div><div class="xt" data-v="seti"></div></div>
+    <div class="card"><div class="cardhead"><h3>2. Coloured folders + file icons</h3></div><div class="icdesc">Folder icons that open and close, coloured by what the folder is (src, scripts, web). Each file type has its own coloured icon. The look of VS Code's most popular icon add-on.</div><div class="xt" data-v="material"></div></div>
+    <div class="card"><div class="cardhead"><h3>3. Classic: plus/minus + yellow folders</h3></div><div class="icdesc">Visual Studio / Notepad++ / Windows Explorer. Boxed + and &minus; to expand, yellow folders, white pages with a coloured type stripe, dotted guide lines.</div><div class="xt" data-v="classic"></div></div>
+    <div class="card"><div class="cardhead"><h3>4. Outline line-icons</h3></div><div class="icdesc">Thin outlined folders and pages, tinted by file type. Matches the rest of Switchboard's flat, line-drawn chrome; the calmest of the four.</div><div class="xt" data-v="outline"></div></div>
+  </div>
+  <div class="plan">
+    <h3>My pick: 2 (coloured folders + file icons)</h3>
+    <ul>
+      <li>You asked for folder icons, and this is the one where you find a file by its colour before you read its name, which matters most when the tree is long.</li>
+      <li>It reads fine in the light theme too, because the icons carry their own colour instead of depending on the panel behind them.</li>
+      <li>Either way, I'd build the icon set as a swappable map (file type to icon), the same way themes already work. Switching styles later is then a setting, not a rewrite, and the other three could ship as choices in Settings.</li>
+      <li>The artwork in this mockup is hand-drawn stand-ins. The real set would come from an open-licensed icon pack (both VS Code's own icons and the popular coloured pack are MIT/CC-licensed) so we don't draw 80 icons ourselves.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ======================= GALLERY ======================= -->
+<section class="opt" id="o-g">
+  <p style="color:var(--muted); margin:6px 0 14px">Every file opens in one viewer and editor, and the toolbar adapts to the type. Code gets the Monaco editor, the same engine as VS Code, which already ships with C#, Python, HTML, JSON, YAML, PowerShell, SQL and about 80 other languages. Notepad++-style colouring comes with it. Rich types get a rendered view with a Source toggle.</p>
+  <div class="gallery">
+    <div class="card">
+      <div class="cardhead"><span class="fi cs">#</span><h3>C# &middot; edit</h3><span class="meta" style="margin-left:auto">Monaco, built-in grammar</span></div>
+      <div class="code" style="font-size:11px">
+        <div class="gutter"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div></div>
+<div class="lines"><span class="kw">using</span> System.Linq;
+
+<span class="kw">public record</span> <span class="ty">Payout</span>(<span class="ty">string</span> Key, <span class="ty">decimal</span> Amt);
+
+<span class="c">// total of all payouts over $100</span>
+<span class="kw">var</span> big = items.<span class="f">Where</span>(p =&gt; p.Amt &gt; <span class="n">100m</span>)
+               .<span class="f">Sum</span>(p =&gt; p.Amt);</div>
+      </div>
+      <div class="statusbar"><span class="sp"></span><span class="lang">C#</span></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="fi py">py</span><h3>Python &middot; edit</h3><span class="meta" style="margin-left:auto">Monaco, built-in grammar</span></div>
+      <div class="code" style="font-size:11px">
+        <div class="gutter"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div></div>
+<div class="lines"><span class="kw">async def</span> <span class="f">fetch</span>(url: <span class="ty">str</span>) -&gt; <span class="ty">dict</span>:
+    <span class="s">"""GET a URL and return JSON."""</span>
+    <span class="kw">async with</span> session.<span class="f">get</span>(url) <span class="kw">as</span> r:
+        <span class="kw">if</span> r.status != <span class="n">200</span>:
+            <span class="kw">raise</span> <span class="ty">IOError</span>(<span class="s">f"bad </span>{r.status}<span class="s">"</span>)
+        <span class="kw">return await</span> r.<span class="f">json</span>()
+</div>
+      </div>
+      <div class="statusbar"><span class="sp"></span><span class="lang">Python</span></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="fi pdf">P</span><h3>PDF &middot; view</h3><span class="meta" style="margin-left:auto">read-only</span></div>
+      <div class="pdftools"><span>&#8592; 1 / 12 &#8594;</span><span>&minus; 100% +</span><span>Fit width</span><span style="margin-left:auto">Find</span></div>
+      <div class="pdfpage"><div class="pg"><h5>Payout API Spec v2</h5><div class="bar" style="width:90%"></div><div class="bar" style="width:75%"></div><div class="bar" style="width:85%"></div><p>Clients MUST send an Idempotency-Key header on every POST /payouts request.</p><div class="bar" style="width:60%"></div><div class="bar" style="width:80%"></div></div></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="fi html">&lt;&gt;</span><h3>HTML</h3><span style="margin-left:auto" class="seg"><span class="on">Preview</span><span>Source</span><span>Split</span></span></div>
+      <div class="htmlprev"><div class="hero"><b style="font-size:14px">Ledger</b><div style="font-size:11px; opacity:.85">Payouts that never double-charge.</div><span class="btn">Get started</span></div><p style="font-size:11px">Preview runs sandboxed: no scripts reach the network, and links open outside.</p></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="fi json">,</span><h3>CSV</h3><span style="margin-left:auto" class="seg"><span class="on">Table</span><span>Source</span></span></div>
+      <table class="csv mono"><tr><th>key</th><th>amount</th><th>status</th></tr><tr><td>k-0</td><td>0</td><td>paid</td></tr><tr><td>k-1</td><td>100</td><td>paid</td></tr><tr><td>k-2</td><td>200</td><td>held</td></tr><tr><td>k-3</td><td>300</td><td>paid</td></tr></table>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="fi json">{}</span><h3>JSON / JSONL</h3><span style="margin-left:auto" class="seg"><span class="on">Tree</span><span>Source</span></span></div>
+      <div class="jsontree"><span style="color:var(--faint)">&#9662;</span> {<br>&nbsp;&nbsp;<span class="at">"Logging"</span>: <span style="color:var(--faint)">&#9656; {2}</span>,<br>&nbsp;&nbsp;<span class="at">"ConnectionStrings"</span>: <span style="color:var(--faint)">&#9662;</span> {<br>&nbsp;&nbsp;&nbsp;&nbsp;<span class="at">"Ledger"</span>: <span class="s">"Data Source=ledger.db"</span><br>&nbsp;&nbsp;},<br>&nbsp;&nbsp;<span class="at">"RetryCount"</span>: <span class="n">3</span><br>}</div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="fi md">M&darr;</span><h3>Markdown</h3><span style="margin-left:auto" class="seg"><span class="on">Rendered</span><span>Source</span><span>Split</span></span></div>
+      <div style="padding:10px 14px; font-size:12px"><b style="font-size:15px">ledger-core</b><p style="margin:6px 0">Payout service. Run <code class="mono" style="background:var(--chip); padding:0 4px; border-radius:3px">dotnet test</code> before pushing.</p><ul style="margin:0; padding-left:18px"><li>Idempotent payouts</li><li>SQLite for local dev</li></ul></div>
+      <div class="statusbar"><span>Already built today; gains editing + Split</span></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="fi" style="background:#5e81ac; color:#fff">&#9635;</span><h3>Images &middot; PNG, JPG, SVG, GIF</h3></div>
+      <div class="imgprev"><div class="pic"></div></div>
+      <div class="statusbar"><span>640 &times; 480</span><span>48 KB</span><span class="sp"></span><span>Fit &middot; 100%</span><span class="lang">SVG: Image | Source</span></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="fi" style="background:var(--chip); color:var(--muted)">?</span><h3>Anything else</h3></div>
+      <div style="padding:14px; font-size:12px; color:var(--muted)">
+        <p style="margin:0 0 8px"><b style="color:var(--text)">Text we don't recognise</b> opens as plain text in the editor. The language picker in the status bar sets colouring for that file, and you can remember the choice per extension, like Notepad++'s Language menu.</p>
+        <p style="margin:0"><b style="color:var(--text)">Binary</b> (exe, zip, docx): a card with size, type, "Open externally" and "Reveal in folder". There is no hex view to start with.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= PLAN ======================= -->
+<section class="opt" id="o-p">
+  <div class="plan">
+    <h3>How it would split into tickets (assuming C)</h3>
+    <p style="color:var(--muted); margin:0 0 8px">Each step ships on its own and is useful by itself. The order puts the risky part (editing a file the AI is also writing) after the viewer work, so we learn the panel before we let it write.</p>
+    <ol>
+      <li><b>Design section + non-goal change.</b> Rewrite DESIGN &sect;1's "not a text editor" line and add a &sect;5.37 Files &amp; Editor section. <span class="tag">docs</span></li>
+      <li><b>Explorer moves to a left column</b> that follows the focused session (activity bar with Sessions / Explorer). The card's Files tab goes away. <span class="tag">layout</span></li>
+      <li><b>Files open as grid panels</b> with session-coloured tabs, a breadcrumb bar, a status bar with language, and Monaco read-only for every text file (C#, Python, and so on, coloured). <span class="tag">viewer</span></li>
+      <li><b>Rich formats</b>: PDF, HTML preview (sandboxed), images, CSV table, JSON tree. Absorbs #1508; #1509's live-follow of logs rides along. <span class="tag">viewer</span></li>
+      <li><b>Editing</b>: Save / Ctrl+S, dirty dot, undo, and the <b>clash guard</b> (the AI writes a file you have unsaved changes in, and you get a merge prompt). Plus a "you edited this" note sent to the session so the AI knows. <span class="tag">risky</span></li>
+      <li><b>Quick-open (Ctrl+P) and search across files</b> (ripgrep-style, in the session's folder). <span class="tag">search</span></li>
+      <li><b>File operations</b>: new file or folder, rename, delete (to the recycle bin), reveal in Explorer, copy path, drag a file into a prompt (absorbs #1519's file half). <span class="tag">tree</span></li>
+      <li><b>Language picker + per-extension memory</b>, Notepad++-style. <span class="tag">polish</span></li>
+      <li><b>AI-written-lines gutter</b> (#1546) on top of the editor. <span class="tag">polish</span></li>
+    </ol>
+    <h3 style="margin-top:14px">VS Code behaviours I picked (you said "whatever you think")</h3>
+    <ul>
+      <li>In: quick-open (Ctrl+P), search across files, editor tabs with a dirty dot, breadcrumbs, status bar (line, column, encoding, line endings, language), minimap, find/replace in file, go-to-line, file operations, git colours on the tree (already have), multi-cursor and code folding (free with Monaco).</li>
+      <li>Out, for now: an extensions marketplace, IntelliSense and go-to-definition across files (needs language servers per language, a big separate project), debugging, and a built-in terminal tab (sessions already are terminals).</li>
+    </ul>
+    <h3 style="margin-top:14px">Separate ticket: in-app browser, Orca-style</h3>
+    <ul>
+      <li>Filed as its own epic, needing discussion. In C it becomes a third panel type next to sessions and editors, plus a globe on the activity bar.</li>
+      <li>Orca's version: a real embedded browser, plus a "Design Mode" where you click an element on the page and the AI edits the code behind it.</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll('nav.opts button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('nav.opts button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      document.querySelectorAll('section.opt').forEach(function (s) { s.classList.toggle('on', s.id === 'o-' + b.dataset.o); });
+    });
+  });
+</script>
+<script>
+(function () {
+  var TREE = [
+    { d:0, n:'src', dir:true, open:true },
+    { d:1, n:'Payments', dir:true, open:true },
+    { d:2, n:'PayoutHandler.cs', g:'M', sel:true },
+    { d:2, n:'IdempotencyStore.cs', g:'A' },
+    { d:1, n:'Program.cs' },
+    { d:0, n:'scripts', dir:true, open:true },
+    { d:1, n:'seed_db.py' },
+    { d:1, n:'deploy.ps1' },
+    { d:0, n:'tests', dir:true, open:false },
+    { d:0, n:'wwwroot', dir:true, open:true },
+    { d:1, n:'index.html', g:'M' },
+    { d:1, n:'site.css' },
+    { d:1, n:'logo.png' },
+    { d:0, n:'README.md' },
+    { d:0, n:'spec.pdf' },
+    { d:0, n:'appsettings.json' },
+    { d:0, n:'payouts.csv' },
+    { d:0, n:'.gitignore' }
+  ];
+  var TYPES = {
+    cs:   { c:'#9b7fe0', seti:'C#', lbl:'#' },
+    py:   { c:'#4b8bbe', c2:'#ffd43b', seti:'py', lbl:'py' },
+    ps1:  { c:'#4fa3e0', seti:'>_', lbl:'>' },
+    html: { c:'#e8663c', seti:'<>', lbl:'<>' },
+    css:  { c:'#42a5f5', seti:'#', lbl:'#' },
+    png:  { c:'#3fb950', seti:'img', lbl:'' },
+    md:   { c:'#58a6ff', seti:'M', lbl:'M' },
+    pdf:  { c:'#e5534b', seti:'PDF', lbl:'' },
+    json: { c:'#e8c547', seti:'{}', lbl:'{}' },
+    csv:  { c:'#56b366', seti:'csv', lbl:'' },
+    gitignore: { c:'#e8663c', seti:'git', lbl:'' },
+    _:    { c:'#a5aec0', seti:'·', lbl:'' }
+  };
+  var LIGHTC = { cs:'#6f42c1', py:'#2b6a9e', ps1:'#1f6fb0', html:'#c2410c', css:'#1d6fc2', png:'#1a7f37', md:'#0969da', pdf:'#cf222e', json:'#9a6700', csv:'#1a7f37', gitignore:'#c2410c', _:'#5b6470' };
+  var FOLDERC = { src:'#4caf50', scripts:'#f0a04b', tests:'#ef6c6c', wwwroot:'#42a5f5', Payments:'#90a4ae' };
+  function ext(n) { var i = n.lastIndexOf('.'); return i < 0 ? '_' : n.slice(i + 1).toLowerCase(); }
+  function ty(n) { return TYPES[ext(n)] || TYPES._; }
+
+  var MIXTHEME = 'dark';
+  var chevR = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var chevD = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function box(plus) {
+    return '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" fill="#2b313d" stroke="#8a92a0"/><path d="M5.5 8h5' + (plus ? 'M8 5.5v5' : '') + '" stroke="#e5e9f0" stroke-width="1.2"/></svg>';
+  }
+  function folderFilled(col, open) {
+    if (open) return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1 3.5h5l1.5 1.5H14v2H4.2L1 13z" fill="' + col + '" opacity=".75"/><path d="M3.8 7.2H15.5L13 13.5H1z" fill="' + col + '"/></svg>';
+    return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1 3.5h5l1.5 1.5H15v8.5H1z" fill="' + col + '"/></svg>';
+  }
+  function manila(open) {
+    if (open) return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1 3.5h5l1.5 1.5H14v2H4.2L1 13z" fill="#c99a2e"/><path d="M3.8 7.2H15.5L13 13.5H1z" fill="#f2c94c" stroke="#c99a2e" stroke-width=".6"/></svg>';
+    return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1 3.5h5l1.5 1.5H15v8.5H1z" fill="#f2c94c" stroke="#c99a2e" stroke-width=".6"/></svg>';
+  }
+  function page(fill, stroke, band) {
+    return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z" fill="' + fill + '" stroke="' + stroke + '"/><path d="M9.5 1.5v3h3" fill="none" stroke="' + stroke + '"/>' +
+      (band ? '<rect x="3.5" y="10" width="9" height="3.2" fill="' + band + '"/>' : '') + '</svg>';
+  }
+  function folderOutline(open) {
+    if (open) return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 12.5V3.5h4.5l1.5 1.5h5v2M1.5 12.5l2.5-5.5h10.5l-2.5 5.5z" fill="none" stroke="#a5aec0" stroke-width="1.1" stroke-linejoin="round"/></svg>';
+    return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 3.5h4.5l1.5 1.5h7v7.5h-13z" fill="none" stroke="#a5aec0" stroke-width="1.1" stroke-linejoin="round"/></svg>';
+  }
+  function material(n) {
+    var t = ty(n), e = ext(n);
+    if (e === 'cs') return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" fill="' + t.c + '"/><text x="8" y="11" font-size="7.5" font-weight="700" text-anchor="middle" fill="#fff" font-family="Segoe UI,sans-serif">C#</text></svg>';
+    if (e === 'py') return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5c-3 0-3 1.3-3 1.3V5h3.2v.6H3.6S1.5 5.4 1.5 8.4s1.8 2.9 1.8 2.9H4.5V9.6s-.1-1.8 1.8-1.8h3.2s1.7 0 1.7-1.7V3.2S11.5 1.5 8 1.5z" fill="' + t.c + '"/><path d="M8 14.5c3 0 3-1.3 3-1.3V11H7.8v-.6h4.6s2.1.2 2.1-2.8-1.8-2.9-1.8-2.9h-1.2v1.7s.1 1.8-1.8 1.8H6.5s-1.7 0-1.7 1.7v2.9S4.5 14.5 8 14.5z" fill="' + t.c2 + '"/></svg>';
+    if (e === 'md') return '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="3.5" width="14" height="9" rx="1.5" fill="none" stroke="' + t.c + '" stroke-width="1.3"/><path d="M3.5 10.5v-5l2 2.5 2-2.5v5M11.5 5.5v5M9.8 8.8l1.7 1.7 1.7-1.7" fill="none" stroke="' + t.c + '" stroke-width="1.2"/></svg>';
+    if (e === 'json') return '<svg width="16" height="16" viewBox="0 0 16 16"><text x="8" y="12.5" font-size="12" font-weight="700" text-anchor="middle" fill="' + t.c + '" font-family="Consolas,monospace">{}</text></svg>';
+    if (e === 'html') return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 1.5h12l-1.1 11.5L8 14.5 3.1 13z" fill="' + t.c + '"/><text x="8" y="10.5" font-size="7" font-weight="700" text-anchor="middle" fill="#fff" font-family="Segoe UI,sans-serif">5</text></svg>';
+    if (e === 'css') return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 1.5h12l-1.1 11.5L8 14.5 3.1 13z" fill="' + t.c + '"/><text x="8" y="10.5" font-size="7" font-weight="700" text-anchor="middle" fill="#fff" font-family="Segoe UI,sans-serif">3</text></svg>';
+    if (e === 'png') return '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="' + t.c + '"/><circle cx="5.5" cy="6" r="1.4" fill="#fff"/><path d="M2.5 12.5l4-4 2.5 2.5 2-2 2.5 3.5z" fill="#fff" opacity=".9"/></svg>';
+    if (e === 'pdf') return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 1.5h7l3 3v10H3z" fill="' + t.c + '"/><text x="8" y="11.5" font-size="5" font-weight="700" text-anchor="middle" fill="#fff" font-family="Segoe UI,sans-serif">PDF</text></svg>';
+    if (e === 'csv') return '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1" fill="' + t.c + '"/><path d="M1.5 6.2h13M1.5 9.8h13M6 2.5v11M10.5 2.5v11" stroke="#fff" stroke-width=".9"/></svg>';
+    if (e === 'ps1') return '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="2.5" width="14" height="11" rx="1.5" fill="' + t.c + '"/><path d="M4 5.5l3 2.5-3 2.5M8 11h4" fill="none" stroke="#fff" stroke-width="1.3"/></svg>';
+    if (e === 'gitignore') return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1l7 7-7 7-7-7z" fill="' + t.c + '"/><circle cx="8" cy="5.5" r="1.1" fill="#fff"/><circle cx="8" cy="10.5" r="1.1" fill="#fff"/><path d="M8 5.5v5" stroke="#fff" stroke-width="1"/></svg>';
+    return page('#a5aec0', '#a5aec0');
+  }
+
+  function icon(v, r) {
+    var t = ty(r.n);
+    if (v === 'mix') {
+      if (r.dir) return MIXTHEME === 'light' ? manila(r.open) : folderOutline(r.open);
+      var col = MIXTHEME === 'light' ? (LIGHTC[ext(r.n)] || LIGHTC._) : t.c;
+      return '<span class="seti" style="color:' + col + '">' + t.seti + '</span>';
+    }
+    if (v === 'seti') return r.dir ? '' : '<span class="seti" style="color:' + t.c + '">' + t.seti + '</span>';
+    if (v === 'material') return r.dir ? folderFilled(FOLDERC[r.n] || '#90a4ae', r.open) : material(r.n);
+    if (v === 'classic') return r.dir ? manila(r.open) : page('#f4f6f9', '#8a92a0', t.c);
+    if (v === 'outline') return r.dir ? folderOutline(r.open) : page('none', t.c);
+    return '';
+  }
+  function twisty(v, r) {
+    if (!r.dir) return '';
+    if (v === 'classic') return box(!r.open);
+    return r.open ? chevD : chevR;
+  }
+
+  document.querySelectorAll('.xt').forEach(function (host) {
+    var v = host.dataset.v, html = ''; MIXTHEME = host.dataset.t || 'dark';
+    TREE.forEach(function (r) {
+      var pad = 6 + r.d * 16 + (r.dir ? 0 : 16);
+      var guides = '';
+      if (v === 'classic') for (var k = 1; k <= r.d; k++) guides += '<span class="guide" style="left:' + (6 + (k - 1) * 16 + 8) + 'px"></span>';
+      html += '<div class="xr' + (r.sel ? ' sel' : '') + (r.g ? ' g' + r.g : '') + '" style="padding-left:' + pad + 'px">' + guides +
+        (r.dir ? '<span class="tw">' + twisty(v, r) + '</span>' : '') +
+        (v === 'seti' && r.dir ? '' : '<span class="ico">' + icon(v, r) + '</span>') +
+        '<span class="nm">' + r.n + '</span>' + (r.g ? '<span class="gl ' + r.g + '">' + r.g + '</span>' : '') + '</div>';
+    });
+    host.innerHTML = html;
+  });
+})();
+</script>
+</body>
+</html>
