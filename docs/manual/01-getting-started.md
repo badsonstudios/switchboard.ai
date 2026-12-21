@@ -85,11 +85,14 @@ same result, without the folder picker.
   change it.) Everything you set once and forget — theme, language,
   quiet hours, phone push — is in the Settings window instead: press
   **`Ctrl+,`**. See [Settings](10-settings.md).
+- **The activity bar** (the thin strip of icons, far left) — switches the column
+  beside it between your **Sessions** and the **Explorer**, which shows the files
+  of the session you're in. See [The Explorer](21-files.md).
 - **Sessions** (left, or across the top if you prefer) — every session you have
   open, each with the icon of the AI it runs on, ringed in the colour of what
   it is doing. Click one to jump to it.
 - **The grid** (middle) — the session cards themselves. Each has its own tabs:
-  Session, Changes, Files, History.
+  Session, Changes, History, Review map.
 - **Events** (right) — what needs you right now. Empty is good; it says
   "Nothing needs you right now".
 - **Status bar** (bottom) — how many sessions are open, total tokens and

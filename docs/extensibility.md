@@ -70,11 +70,12 @@ actually serve it.
 | Point | Contract | Registered today |
 |---|---|---|
 | `command-set` | `CommandSetContribution` | `core-commands` — the E9-01 seed set, resolved by the palette and the keyboard dispatcher |
-| `panel` | `PanelContribution` | `panel-session`, `panel-changes`, `panel-history` (placeholder) — the session card's view-tab strip. `panel-terminal` was a fourth until #873 removed the Terminal tab; the PTY code behind it stayed |
+| `panel` | `PanelContribution` | `panel-session`, `panel-changes`, `panel-history`, `panel-review-map` — the session card's view-tab strip. `panel-files` left with E43 (it is `activity-explorer` now). `panel-terminal` was a fourth until #873 removed the Terminal tab; the PTY code behind it stayed |
 | `feed-block-renderer` | `FeedBlockRendererContribution` | `feed-block-{todos,bash,edit,tool,thinking,user,markdown}` — one per transcript block shape |
 | `status-bar-item` | `StatusBarItemContribution` | `status-{session-count,usage,service-health,cli-version,theme}` |
 | `theme` | `ThemeContribution` | `theme-{nordic,daylight,high-contrast,soft-contrast}` — the picker and the status bar list from here |
 | `find-provider` | `FindProviderContribution` | `find-session`, `find-changes`, `find-gitdiff`, `find-allchanges`, `find-document`. `find-gitdiff` (#1054) is `find-changes` for a diff in a panel of its own, under that panel's own slot. `find-allchanges` (issue 1656) is the all-changes stack searched as ONE `bar` surface — every file's text, folded ones included — rather than N delegated editors. `find-terminal` is gone (unregistered by #873, deleted by #952): find dispatches to the focused panel's provider, and there is no Terminal panel left to focus |
+| `activity-view` | `ActivityViewContribution` | `activity-{sessions,explorer,search}` (E43, §5.37) — the icons on the activity bar and what each puts in the left column. A view is an id (persisted), an icon, a title and a `render`; `ActivityBar` and `App` name none of them. `activity-search` is greyed until it is built; Browser is not registered until issue 2083 |
 
 `theme` (P2-E15-05) is the first **data-only** point: every other contribution
 hands over a function — build these commands, render this block — and this one
@@ -306,9 +307,9 @@ by process:
 | Process | Strings in use |
 |---|---|
 | Main | `sessions.spawn`, `sessions.resume`, `settings.inject`, `slash-commands.list` |
-| Renderer | `commands.contribute`, `panel.render`, `feed.render`, `statusbar.item`, `theme.contribute`, `find.provide` |
+| Renderer | `commands.contribute`, `panel.render`, `feed.render`, `statusbar.item`, `theme.contribute`, `find.provide`, `activity-view.render` |
 
-The renderer's are one per point, five of the six set through
+The renderer's are one per point, all but one set through
 [`manifestFor`](../src/renderer/src/extensibility/contributions.ts) —
 `commands.contribute` is a literal in `bootstrap.ts`, because `core-commands` is
 the one contribution that has no module of its own. Main's four are declared

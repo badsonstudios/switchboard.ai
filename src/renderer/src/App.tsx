@@ -41,6 +41,21 @@ import {
   sessionsPlacementOf,
   type SessionsPlacement,
 } from './lib/sessions-placement';
+import {
+  ACTIVITY_VIEW_KEY,
+  columnView,
+  listShown,
+  placeList,
+  storedView,
+  toggleList,
+  toggleView,
+  viewShown,
+  type ActivityViewId,
+  type LeftColumnState,
+} from './lib/activity-bar';
+import { listActivityViews, viewEnabled } from './extensibility/activity-views';
+import { ActivityBar } from './components/ActivityBar';
+import { ActivityViewHost } from './components/ActivityColumn';
 import { SessionGrid, GridController } from './components/SessionGrid';
 import type { SwitchboardApi } from '../../preload';
 import type { HistoryRepairNotice } from '../../shared/history-repair';
@@ -364,14 +379,19 @@ export function App(): React.JSX.Element {
   const [speakOn, setSpeakOn] = useState(false);
   // gate the shell on the persisted UI state (E12-08): reads are sync after
   const [uiReady, setUiReady] = useState(false);
-  // rail visibility (E9-01 'toggle rail' command) — persisted like the other
-  // renderer prefs, read once the ui blob has loaded
-  const [railHidden, setRailHidden] = useState(false);
-  // where the sessions are listed (#1143): the rail down the left, or the strip
-  // across the top. Stored beside `railHidden`, which now means "the list is
-  // put away" for whichever of the two is chosen.
-  const [sessionsPlacement, setSessionsPlacement] = useState<SessionsPlacement>(
-    DEFAULT_SESSIONS_PLACEMENT
+  // What is down the left, and where the sessions are listed (E43, #1143): one
+  // value, because every gesture on it moves more than one part. Persisted like
+  // the other renderer prefs, read once the ui blob has loaded; the rules are
+  // `lib/activity-bar`'s.
+  const [left, setLeft] = useState<LeftColumnState>({
+    placement: DEFAULT_SESSIONS_PLACEMENT,
+    listHidden: false,
+    view: null,
+  });
+  // the last session that was active: what the Explorer follows
+  const lastActiveCard = useSyncExternalStore(
+    subscribeStore,
+    () => sessionStore.getState().lastActiveCard
   );
   // How a working session looks in the list and on the strip (#718): one of
   // six, chosen in Settings. It goes on the DOCUMENT as an attribute and the
@@ -837,8 +857,14 @@ export function App(): React.JSX.Element {
       // mounts (uiReady gates it): an early write would persist an empty map
       // over the saved one (P2-E15-08)
       initPresentation();
-      setRailHidden(uiGet('railHidden', false));
-      setSessionsPlacement(sessionsPlacementOf(uiGet<unknown>(SESSIONS_PLACEMENT_KEY, undefined)));
+      setLeft({
+        placement: sessionsPlacementOf(uiGet<unknown>(SESSIONS_PLACEMENT_KEY, undefined)),
+        listHidden: uiGet('railHidden', false),
+        view: storedView(
+          uiGet<unknown>(ACTIVITY_VIEW_KEY, null),
+          listActivityViews(rendererRegistry).filter(viewEnabled).map((v) => v.id)
+        ),
+      });
       setWorkingLook(workingLookOf(uiGet<unknown>(WORKING_LOOK_KEY, undefined)));
       initNotePlacement(); // where every card draws its sticky note (#1544)
       initGroupStyle(); // how groups look in the sessions list (#1556)
@@ -2289,7 +2315,7 @@ export function App(): React.JSX.Element {
   // doesn't renumber the workspace).
   // the store derives rail order from the same sessions+groups the rail
   // renders, so Ctrl+1..9 numbering and the eye can never disagree
-  const railHiddenRef = React.useRef(railHidden);
+  const leftRef = React.useRef(left);
   // Read by the dispatcher: an open modal swallows the app's accelerators.
   // ANY modal, not just the palette (E15-15 added the About panel) — including
   // the two chords the browser process claims before the page sees them, which
@@ -2321,7 +2347,7 @@ export function App(): React.JSX.Element {
     }
   }, []);
   useEffect(() => {
-    railHiddenRef.current = railHidden;
+    leftRef.current = left;
     modalOpenRef.current =
       paletteOpen ||
       aboutOpen ||
@@ -2407,22 +2433,26 @@ export function App(): React.JSX.Element {
     syncDocumentFlags();
   }, [theme.id]);
   const platform: Platform = bridge.platform === 'darwin' ? 'darwin' : 'other';
-  const toggleRail = React.useCallback(() => {
-    const next = !railHiddenRef.current;
-    railHiddenRef.current = next;
-    uiSet('railHidden', next);
-    setRailHidden(next);
+  const applyLeft = React.useCallback((next: LeftColumnState) => {
+    leftRef.current = next;
+    uiSet('railHidden', next.listHidden);
+    uiSet(SESSIONS_PLACEMENT_KEY, next.placement);
+    uiSet(ACTIVITY_VIEW_KEY, next.view);
+    setLeft(next);
   }, []);
+  const toggleRail = React.useCallback(() => applyLeft(toggleList(leftRef.current)), [applyLeft]);
+  const toggleActivityView = React.useCallback(
+    (id: ActivityViewId) => applyLeft(toggleView(leftRef.current, id)),
+    [applyLeft]
+  );
   // #1143. Choosing a placement SHOWS the list there: nobody picks where a
   // thing goes in order to go on not seeing it, and a choice made in Settings
   // with the list hidden would otherwise change nothing on screen.
-  const placeSessions = React.useCallback((placement: SessionsPlacement, hidden = false) => {
-    railHiddenRef.current = hidden;
-    uiSet('railHidden', hidden);
-    uiSet(SESSIONS_PLACEMENT_KEY, placement);
-    setRailHidden(hidden);
-    setSessionsPlacement(placement);
-  }, []);
+  const placeSessions = React.useCallback(
+    (placement: SessionsPlacement, hidden = false) =>
+      applyLeft(placeList(leftRef.current, placement, hidden)),
+    [applyLeft]
+  );
   // Contributed commands, not imported ones (§5.23): App knows the app's
   // callbacks, the registry knows who wants them. Adding a command set means
   // registering it in bootstrap.ts — no edit here.
@@ -2492,6 +2522,7 @@ export function App(): React.JSX.Element {
           equalizeLayout,
           toggleMaximize: (cardId) => grid.current?.toggleMaximize(cardId),
           toggleRail,
+          toggleActivityView,
           // A toggle, not an open: the same chord that shows the queue puts it
           // away again, which is what every other view toggle in this set does.
           toggleEventsDrawer: () => setEventsOpen((v) => !v),
@@ -2637,6 +2668,7 @@ export function App(): React.JSX.Element {
     [
       dispatchTemplates,
       toggleRail,
+      toggleActivityView,
       jumpToNextAttention,
       setGlobalFocusPolicy,
       setSessionFocusPolicy,
@@ -3054,9 +3086,20 @@ export function App(): React.JSX.Element {
       if (folder) void grid.current?.newSessionInFolder(folder, gid);
     });
   };
+  const activityViewList = listActivityViews(rendererRegistry);
+  // The left column: whichever contributed view is showing, or nothing. The
+  // sessions list arrives as an element, wired below where its props live.
+  const leftColumn = (sessionsList: React.ReactNode): React.ReactNode => {
+    const shown = columnView(left);
+    const view = activityViewList.find((v) => v.id === shown);
+    if (!view) return null;
+    const context = { sessions, focusedCardId: lastActiveCard, sessionsList };
+    // keyed, so each view mounts fresh and picks up the column's saved width
+    return <ActivityViewHost key={view.id} view={view} context={context} />;
+  };
   // #1143. The strip is what is on screen: the sessions are listed across the
   // top and the list has not been put away.
-  const stripShown = sessionsPlacement === 'top' && !railHidden;
+  const stripShown = left.placement === 'top' && listShown(left);
   // The rest of what a list of sessions can ask for, each defined once for the
   // reason `createGroup` is: the strip's menus (#1143) are the rail's gestures
   // made somewhere else, so they are the rail's functions.
@@ -3707,10 +3750,10 @@ export function App(): React.JSX.Element {
           void bridge.settings?.setAutoLabels?.(wantAuto).then((on) => setAutoLabels(took(on)));
           void bridge.settings?.setAiLabels?.(wantAi).then((on) => setAiLabels(took(on)));
         }}
-        railHidden={railHidden}
-        sessionsPlacement={sessionsPlacement}
+        railHidden={!listShown(left)}
+        sessionsPlacement={left.placement}
         onPlacementClick={(clicked) => {
-          const next = placementClick({ placement: sessionsPlacement, hidden: railHidden }, clicked);
+          const next = placementClick({ placement: left.placement, hidden: !listShown(left) }, clicked);
           placeSessions(next.placement, next.hidden);
         }}
         railBinding={railBindingLabel}
@@ -3763,7 +3806,7 @@ export function App(): React.JSX.Element {
         }}
         taskLabelSize={taskLabelSize}
         onSetTaskLabelSize={applyTaskLabelSize}
-        sessionsPlacement={sessionsPlacement}
+        sessionsPlacement={left.placement}
         onSetSessionsPlacement={(placement) => placeSessions(placement)}
         workingLook={workingLook}
         onSetWorkingLook={chooseWorkingLook}
@@ -4092,7 +4135,13 @@ export function App(): React.JSX.Element {
           very readouts that are supposed to stay legible while it is open.
           `always-visible-notices.test.ts` pins the pair. */}
       <div style={{ flex: 1, display: 'flex', minBlockSize: 0, position: 'relative' }}>
-        {!railHidden && sessionsPlacement === 'left' && (
+        <ActivityBar
+          views={activityViewList}
+          isShown={(id) => viewShown(left, id)}
+          onToggle={toggleActivityView}
+          bindingFor={(id) => formatBinding(bindingFor(commands, id), platform)}
+        />
+        {leftColumn(
           <SessionsRail
             sessions={sessions}
             groups={groups}

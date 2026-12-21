@@ -10,7 +10,8 @@
 // this file.
 import { describe, it, expect } from 'vitest';
 
-import { PanelContext, StatusBarContext } from './contributions';
+import { manifestFor, PanelContext, StatusBarContext } from './contributions';
+import { listActivityViews, viewEnabled } from './activity-views';
 import { createRendererRegistry } from '../bootstrap';
 import { listPanels, panelBadge, panelEnabled } from './panels';
 import { listStatusBarItems } from './status-bar-items';
@@ -40,18 +41,18 @@ function ctx(over: Partial<PanelContext> = {}): PanelContext {
 // would have stayed green while the strip drifted.
 
 describe('the built-in renderer points', () => {
-  it('ships five panels in a fixed order', () => {
+  it('ships four panels in a fixed order', () => {
     // Terminal was a fifth, deliberately last. It went with the tab (#873);
-    // the PTY code behind it stayed. `files` arrived with #521 layer 2.
+    // the PTY code behind it stayed. `files` arrived with #521 layer 2 and left
+    // with E43: the tree is the Explorer now, at the `activity-view` point.
     //
     // This comment used to end "AHEAD of History -- which is a permanently
     // disabled placeholder, and a working tab behind a dead one reads as the strip
     // trailing off." History works as of E24 Git v2 item 2, so the order is now
-    // simply the order: the conversation, then the working tree, then the files in
-    // it, then the repository behind them. The Review map (issue 1116) is fifth,
-    // where DESIGN §5.36 puts it: "after Session, Changes, Files and History".
+    // simply the order: the conversation, then the working tree, then the
+    // repository behind it, then the Review map (issue 1116), where §5.36 puts it.
     const ids = listPanels(createRendererRegistry()).map((p) => p.id);
-    expect(ids).toEqual(['feed', 'diff', 'files', 'history', 'review-map']);
+    expect(ids).toEqual(['feed', 'diff', 'history', 'review-map']);
   });
 
   it('a tab is never HIDDEN, only greyed — §5.8: you can see what exists', () => {
@@ -60,22 +61,18 @@ describe('the built-in renderer points', () => {
     // also keeps `view.changes` from selecting a tab that isn't there.
     const r = createRendererRegistry();
     const folderless = ctx({ folder: undefined });
-    expect(listPanels(r).map((p) => p.id)).toEqual(['feed', 'diff', 'files', 'history', 'review-map']);
-    // The SAME rule for Files (#521 layer 2): a session with no folder has
-    // nothing to browse, and the tab greys rather than vanishing.
-    for (const id of ['diff', 'files']) {
+    expect(listPanels(r).map((p) => p.id)).toEqual(['feed', 'diff', 'history', 'review-map']);
+    for (const id of ['diff', 'history']) {
       const panel = listPanels(r).find((p) => p.id === id)!;
       expect(panelEnabled(panel, folderless)).toBe(false);
       expect(panelEnabled(panel, ctx())).toBe(true);
     }
   });
 
-  it('the Files tab carries NO badge - the changed count belongs to Changes', () => {
-    // `ctx.changed` is right there on the context, and a count of changed files
-    // on a Files tab would be the Changes badge in a second place, saying the
-    // same number about a tab that is not about git.
-    const files = listPanels(createRendererRegistry()).find((p) => p.id === 'files')!;
-    expect(panelBadge(files, ctx({ changed: 7 }))).toBeNull();
+  it('the activity bar ships Sessions, Explorer and a greyed Search; no Browser yet (E43)', () => {
+    const views = listActivityViews(createRendererRegistry());
+    expect(views.map((v) => v.id)).toEqual(['sessions', 'explorer', 'search']);
+    expect(views.map(viewEnabled)).toEqual([true, true, false]);
   });
 
   it('⚠️ History is CLICKABLE now — it was a placeholder and two documents said it had shipped', () => {
@@ -92,9 +89,8 @@ describe('the built-in renderer points', () => {
     expect(panelEnabled(history, ctx({ folder: undefined }))).toBe(false);
   });
 
-  it('the History tab carries NO badge either, and the reason is different from Files’', () => {
-    // Files declines `ctx.changed` because that number belongs to Changes. History
-    // declines it because anything it could count would be about the REMOTE —
+  it('the History tab carries NO badge', () => {
+    // Anything it could count would be about the REMOTE —
     // commits to pull or push — while the Changes badge is about the working tree.
     // Two meanings, one shape, on one strip.
     const history = listPanels(createRendererRegistry()).find((p) => p.id === 'history')!;
@@ -231,6 +227,8 @@ describe('choosing the active panel', () => {
     // longer exists. This is what stops them coming back to a blank card body
     // with no tab lit — and it is why the removal needed no ui-blob migration.
     expect(active(all, 'terminal', ctx())).toBe('feed');
+    // and so is 'files' (E43): the tree is the Explorer now
+    expect(active(all, 'files', ctx())).toBe('feed');
   });
 
   it('falls back when the persisted panel is DISABLED rather than blanking', () => {
@@ -254,17 +252,31 @@ describe('the done-when: extending needs no edit to the consumers', () => {
       manifest: { id: 'panel-notes', displayName: 'Notes', version: '1.0.0', capabilities: ['panel.render'] },
       id: 'notes',
       titleKey: 'x.notes',
-      order: 27, // between Files and History
+      order: 27, // between Changes and History
       render: () => null,
     });
     expect(listPanels(r).map((p) => p.id)).toEqual([
       'feed',
       'diff',
-      'files',
       'notes',
       'history',
       'review-map',
     ]);
+  });
+
+  it('a NEW activity view appears on the bar without touching ActivityBar or App (E43)', () => {
+    const r = createRendererRegistry();
+    r.register('activity-view', {
+      manifest: manifestFor('activity-browser', 'Browser', 'activity-view.render'),
+      id: 'browser',
+      titleKey: 'x.browser',
+      order: 40,
+      icon: () => null,
+      render: () => 'BROWSER',
+    });
+    const views = listActivityViews(r);
+    expect(views.map((v) => v.id)).toEqual(['sessions', 'explorer', 'search', 'browser']);
+    expect(viewEnabled(views[3])).toBe(true);
   });
 
   it('a NEW block renderer claims its blocks without touching FeedView', () => {

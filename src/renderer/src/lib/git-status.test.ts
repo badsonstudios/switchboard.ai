@@ -9,7 +9,7 @@
 // The pane renders from `gitPaneState` and from nothing else; that is the whole
 // contract between the two files.
 import { describe, it, expect } from 'vitest';
-import { gitPaneState, type GitStatusDto } from './git-status';
+import { gitPaneState, sameChanges, type GitStatusDto } from './git-status';
 
 const status = (over: Partial<GitStatusDto> = {}): GitStatusDto => ({
   isRepo: true,
@@ -58,5 +58,22 @@ describe('gitPaneState (#785)', () => {
     // nothing after the dash, so it is treated as absent.
     expect(gitPaneState(status({ isRepo: false, unreadable: '' }))).toEqual({ kind: 'not-repo' });
     expect(gitPaneState(status({ unreadable: '' }))).toEqual({ kind: 'clean' });
+  });
+});
+
+describe('sameChanges (E43)', () => {
+  const OTHER = { ...FILE, path: 'b.ts' };
+
+  it('is about the changes, not the numbers or the order', () => {
+    const stats = { 'a.ts': { unstaged: { insertions: 1, deletions: 0 } } };
+    expect(sameChanges(status({ files: [FILE, OTHER], stats }), status({ files: [OTHER, FILE] }))).toBe(true);
+  });
+
+  it('sees a file arrive, leave, or change state, and a folder stop being a repository', () => {
+    const one = status({ files: [FILE] });
+    expect(sameChanges(one, status({ files: [FILE, OTHER] }))).toBe(false);
+    expect(sameChanges(one, status())).toBe(false);
+    expect(sameChanges(one, status({ files: [{ ...FILE, xy: 'M.', staged: true, unstaged: false }] }))).toBe(false);
+    expect(sameChanges(status(), status({ isRepo: false }))).toBe(false);
   });
 });

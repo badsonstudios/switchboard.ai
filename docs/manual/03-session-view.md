@@ -4,9 +4,9 @@
 
 > Status: draft
 
-Each card has four tabs: **Session**, **Changes**, **Files** and **History**.
-Session is the one you'll live in; **Files** shows what's in the session's folder
-and is covered in [The Files tab](21-files.md).
+Each card has four tabs: **Session**, **Changes**, **History** and **Review
+map**. Session is the one you'll live in. The files in the session's folder are
+in [the Explorer](21-files.md), down the left of the window.
 
 ## Which session is open
 

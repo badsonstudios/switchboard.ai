@@ -149,14 +149,13 @@ More: [Approvals & autonomy](04-approvals-and-autonomy.md).
 
 ## 4. Look at files
 
-![The Files tab on the left with README.md picked, and the file shown rendered on the right](img/document-viewer.png)
+![The Explorer on the left with README.md picked, and the file shown rendered on the right](img/document-viewer.png)
 
-*A file opened from the Files tab.*
+*A file opened from the Explorer.*
 
-The tabs along the top of each card are **Session**, **Changes**, **Files** and
-**History**.
-
-- **Files** shows the project folder. Click a file to read it.
+- **The Explorer** shows the project folder of the session you're in. Click the
+  folder icon at the far left of the window, or press `Ctrl+Shift+E`, then click
+  a file to read it.
 - **File › Open File…** (`Ctrl+O`) opens any file from anywhere.
 
 Files open in a reader beside your session, with syntax colouring, and Markdown
@@ -172,7 +171,7 @@ are two ways to change one:
   use for it, and **Reveal in folder** beside it. Save there; switchboard picks
   up the change.
 
-More: [The Files tab](21-files.md), [Reading files in the app](15-document-viewer.md).
+More: [The Explorer](21-files.md), [Reading files in the app](15-document-viewer.md).
 
 ## 5. Review what changed
 

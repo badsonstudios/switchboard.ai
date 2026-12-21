@@ -2373,7 +2373,8 @@ separate features:
   see §5.7's as-built note, where the tree is Phase 3 and editing is in no phase
   at all. The tab is a read-only diff over a flat file list today.)*
 - **Files** — the session folder's file tree; clicking a file opens it in the
-  §5.30 document viewer. *(**Shipped 2026-09-30, #521 layer 2** — and it is
+  §5.30 document viewer. *(**Removed 2026-12-21, #2085**: the tree is the
+  Explorer column now, §5.37.)* *(**Shipped 2026-09-30, #521 layer 2** — and it is
   listed HERE, ahead of History, because that is where it sits in the real strip:
   History is a permanently disabled placeholder, and a working tab behind a dead
   one reads as the strip trailing off. §5.35 is the section; the §5.7 VCS
@@ -6191,6 +6192,23 @@ whole-window code mode).**
   wears its **owning session's accent** (§5.24 attribution), so two sessions' files
   in one group stay legible. Grows out of the §5.30 document viewer — one
   placement policy, not two.
+- **As built, step 1 (#2085, 2026-12-21).**
+  - The point is `activity-view`; the state is one pure module,
+    `lib/activity-bar.ts`. The Browser icon is absent until #2083 registers it;
+    Search is greyed.
+  - **The sessions list is a view that can live elsewhere (#1143).** Listed
+    across the top, its icon shows and hides that strip and the other views still
+    open on the left. `Ctrl+B` is that icon, not "toggle the column": with the
+    Explorer up it brings the sessions back.
+  - "Focused" means the last focused **session**: opening a file makes the
+    document the active panel, and the tree must not empty under the click.
+  - The tree is rooted where the session works now (§5.7's worktree rule,
+    #1616), like the Changes tab.
+  - A pick in the session row ends when focus moves to another session. What is
+    open in each folder is remembered until the app quits, not across a restart.
+  - `FileTree` lost its own path-and-Refresh bar, which was its host's business,
+    and gained a refresh signal and the open folders in and out. Those are the
+    only changes §5.35's split needed.
 - Rejected: **B** keeps the exclusive-tab problem; **D** demotes the fleet to a
   list, which is against the product, and C reaches D's look by dragging panels.
 

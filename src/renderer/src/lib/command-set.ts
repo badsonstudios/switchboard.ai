@@ -9,6 +9,7 @@
 import { Command, CommandContext } from './commands';
 import { editorAvailable, openFolderInEditor } from './editor';
 import { PanelId } from '../extensibility/contributions';
+import { EXPLORER_VIEW, type ActivityViewId } from './activity-bar';
 import type { Ladder } from './presentation';
 import { FOCUS_POLICY_ORDER, FocusPolicy } from './focus-policy';
 import { LAYOUT_MODES, LayoutMode } from './layout-mode';
@@ -79,6 +80,8 @@ export interface CommandDeps {
   equalizeLayout: () => void;
   /** show/hide the sessions rail */
   toggleRail: () => void;
+  /** show an activity-bar view, or collapse the column if it is showing (E43) */
+  toggleActivityView: (id: ActivityViewId) => void;
   /** open or shut the events drawer (P2-E14-01, Shape B) */
   toggleEventsDrawer: () => void;
   /** open the command palette (E9-02) */
@@ -907,18 +910,16 @@ export function buildCommands(deps: CommandDeps): Command[] {
       },
     },
     {
-      // The Files tab (#521 layer 2). Palette-only, like `view.changes` and for
-      // the same reason — there is no chord to spare, and the owner's report was
-      // about a tab he could not find, not a key he could not press.
-      id: 'view.files',
-      titleKey: 'commands.toggleFiles',
+      // The activity bar's Explorer (E43), which replaced the card's Files tab
+      // and `view.files` with it. The same toggle as its icon, as `view.rail`
+      // is the Sessions icon's. Not gated on a session: the Explorer says so
+      // itself when there is no folder to show.
+      id: 'view.explorer',
+      titleKey: 'commands.toggleExplorer',
       categoryKey: CATEGORY_VIEW,
+      binding: 'Mod+Shift+E',
       scope: 'app',
-      enabled: hasActive,
-      disabledReasonKey: 'commands.disabled.noActiveSession',
-      run: (ctx) => {
-        if (ctx.activeCardId) deps.toggleCardView(ctx.activeCardId, 'files');
-      },
+      run: () => deps.toggleActivityView(EXPLORER_VIEW),
     },
     {
       // §5.30's `Open file…`. In the VIEW category and not SESSION, because a

@@ -117,7 +117,7 @@ describe('the shared git status', () => {
   });
 
   it('⚠️ A REFUSAL LEAVES THE LAST GOOD ANSWER STANDING', async () => {
-    // Fail-open: the Files tab's job is to list files, and decorations are a
+    // Fail-open: the Explorer's job is to list files, and decorations are a
     // decoration. A tree that blanked because git refused would be our breakage
     // costing a session.
     let answer: unknown = ok(['a.ts']);

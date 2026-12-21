@@ -1,4 +1,4 @@
-// VCS decorations for the Files tab (E24 Git v2 item 11, §5.7 / E25).
+// VCS decorations for the Explorer (E24 Git v2 item 11, §5.7 / E25).
 //
 // This is the half of §5.7's file-tree bullet that was still Phase 3 work after
 // #521 shipped the tree itself: *"The tree paints no modified/added/untracked

@@ -2136,3 +2136,15 @@ describe('background work (#1752)', () => {
     });
   });
 });
+
+describe('the last active session (E43)', () => {
+  it('survives an active document, and follows the next session', () => {
+    const store = new SessionStore();
+    store.setActiveCard('a');
+    store.setActiveCard(null); // a document or a diff took the active panel
+    expect(store.getState().activeCard).toBeNull();
+    expect(store.getState().lastActiveCard).toBe('a');
+    store.setActiveCard('b');
+    expect(store.getState().lastActiveCard).toBe('b');
+  });
+});

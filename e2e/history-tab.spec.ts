@@ -20,7 +20,7 @@
 //      REAL parser reads — the whole pipe, end to end, in one assertion;
 //   4. a folder that is not a repository says so here too, rather than throwing.
 //
-// ⚠️ GEOMETRY, and the lesson is `files-tab.spec.ts`'s: the strip crowds on a
+// ⚠️ GEOMETRY, and the lesson is `feed.spec.ts`'s: the strip crowds on a
 // narrow card, and a tab crowded to zero width is in the accessibility tree and
 // unclickable — so the width is asserted as a number before anything is clicked.
 //

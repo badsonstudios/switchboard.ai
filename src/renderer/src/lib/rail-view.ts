@@ -732,9 +732,10 @@ export function clampRailWidth(px: number): number {
 /**
  * The width the rail should take while its edge is being dragged (#642).
  *
- * The rail's width is an INLINE size — a distance from the inline-start edge of
- * the window, which is the LEFT one in English and the RIGHT one under
- * `dir="rtl"`, where a flex row puts the rail on the other side. A pointer's
+ * The rail's width is an INLINE size — a distance from its own inline-start
+ * edge, which is the LEFT one in English and the RIGHT one under `dir="rtl"`,
+ * where a flex row puts the rail on the other side. (It was the WINDOW's edge
+ * until the activity bar moved in between them, E43.) A pointer's
  * `clientX` is physical and always measures from the left. Passing one for the
  * other was the same confusion that put the context menu off screen, with a
  * nastier symptom: the first `pointermove` clamps to the maximum and the rail
@@ -744,12 +745,13 @@ export function clampRailWidth(px: number): number {
  * subtraction, and the failure is invisible to anyone reading in English.
  *
  * @param clientX physical pointer x, i.e. `PointerEvent.clientX`
- * @param viewportWidth the window's client width, in the same CSS px
+ * @param startEdge the column's inline-start edge, in the same CSS px: its left
+ *   edge reading left-to-right, its right edge reading right-to-left
  */
 export function railWidthAtPointer(
   clientX: number,
-  viewportWidth: number,
+  startEdge: number,
   direction: WritingDirection
 ): number {
-  return clampRailWidth(direction === 'rtl' ? viewportWidth - clientX : clientX);
+  return clampRailWidth(direction === 'rtl' ? startEdge - clientX : clientX - startEdge);
 }

@@ -1,14 +1,12 @@
 // The Files tree — a view over a directory model (#521 layer 2, §5.35).
 //
 // ⚠️ THIS COMPONENT DOES NOT KNOW WHERE IT LIVES, and keeping that true is a
-// requirement of the item rather than a matter of taste. The owner chose shape A
-// (a Files tab on the session card) over shape B (Files as a document-area
-// panel) knowing A's limitation — session tabs are exclusive, so you cannot
-// browse the tree while watching the Feed — and chose it on the condition that B
-// stays a later move rather than a rewrite. So: no `cardId`, no `sessionId`, no
-// `PanelContext`, no dockview, no tab. Four props and a callback. `panels.tsx`
-// is a three-line host over this, and a document-area home would be another
-// three-line host.
+// requirement of the item rather than a matter of taste. It was built as a tab
+// on the session card on the condition that moving it stayed a move and not a
+// rewrite, and E43 made that move: its host is now the Explorer column. So: no
+// `cardId`, no `sessionId`, no `PanelContext`, no dockview, no tab, no header.
+// A folder, a few hints about it, and callbacks. `ExplorerView` is the host, and
+// everything about WHOSE folder this is lives there.
 //
 // All of the layout arithmetic is in `lib/file-tree-model.ts`, including the
 // notice rows. What is left here is: paint a row, answer a key, and re-list when
@@ -76,6 +74,20 @@ export function FileTree(props: {
    * the host says how much room it needs and why is the host's business.
    */
   rowEndInset?: number;
+  /**
+   * The host's Refresh button: a number, and a change to it re-lists.
+   *
+   * The button is the host's because the header is. A signal rather than a
+   * handle, so the tree stays something you render and not something you call.
+   */
+  refreshSignal?: number;
+  /**
+   * The folders that were open when this root was last shown. Read when a root
+   * is first shown and not again; `onExpandedChange` is how a host learns them.
+   */
+  initialExpanded?: readonly string[];
+  /** told the root and its open folders whenever they change */
+  onExpandedChange?: (root: string, dirs: readonly string[]) => void;
   /** the directory lister, injected so tests need no Electron bridge */
   listDir?: ListDir;
   /**
@@ -85,13 +97,13 @@ export function FileTree(props: {
    * header states that as a requirement of the item that built it — no `cardId`,
    * no `sessionId`, no `PanelContext`. Absent means no decorations, which is a
    * tree that works exactly as it did; the default reads the shared store, which
-   * is what makes the Files tab and the Changes tab agree (design §4 item 11).
+   * is what makes the Explorer and the Changes tab agree (design §4 item 11).
    */
   decorations?: Map<string, Decoration>;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const list = props.listDir ?? bridgeListDir;
-  const [state, setState] = React.useState<TreeState>(() => createTree(props.root));
+  const [state, setState] = React.useState<TreeState>(() => createTree(props.root, props.initialExpanded));
   /**
    * The decorations, from the ONE shared status (E24 Git v2 item 11).
    *
@@ -164,15 +176,28 @@ export function FileTree(props: {
     [list, props.root]
   );
 
+  // A ref, because the host's memory of what is open changes with every click
+  // in here, and only the value at the moment a root arrives means anything.
+  const initialExpanded = React.useRef(props.initialExpanded);
+  React.useLayoutEffect(() => {
+    initialExpanded.current = props.initialExpanded;
+  });
+
   // A new root is a new tree, not a refresh of the old one.
   React.useEffect(() => {
     gen.current += 1;
     const round = gen.current;
-    setState(createTree(props.root));
+    const fresh = createTree(props.root, initialExpanded.current);
+    setState(fresh);
     setCursor(null);
-    fetchDir(props.root, round);
+    for (const dir of openDirs(fresh)) fetchDir(dir, round);
     // fetchDir is keyed on props.root, so this runs exactly once per folder
   }, [props.root, fetchDir]);
+
+  const { onExpandedChange } = props;
+  React.useEffect(() => {
+    onExpandedChange?.(state.root, state.expanded);
+  }, [onExpandedChange, state.root, state.expanded]);
 
   /**
    * Re-read the root and every open folder.
@@ -202,27 +227,32 @@ export function FileTree(props: {
    * back into view and a Refresh button, which for the case this exists for —
    * glance at what the agent has been writing — is the moment the answer is
    * wanted anyway. `docs/manual/21-files.md` says exactly this, in those words.
+   * A host that UNMOUNTS the tree instead gets the same thing from the mount.
    */
   const wasActive = React.useRef(props.active ?? true);
+  const lastSignal = React.useRef(props.refreshSignal);
   React.useEffect(() => {
     const now = props.active ?? true;
-    if (now && !wasActive.current) {
-      refresh();
-      // ⚠️ AND THE DECORATIONS WITH IT (E24 Git v2 item 11). The listing and the
-      // git status go stale for the same reason — nothing watches the folder — so
-      // refreshing one and not the other would draw today's files with yesterday's
-      // badges. `force` because the store's whole job is to answer the second
-      // asker from cache, and this IS the case that wants a new read.
-      refreshGitStatus(props.root, { force: true });
-    }
+    const back = now && !wasActive.current;
+    const asked = props.refreshSignal !== lastSignal.current;
     wasActive.current = now;
-  }, [props.active, props.root, refresh]);
+    lastSignal.current = props.refreshSignal;
+    if (!back && !asked) return;
+    refresh();
+    // ⚠️ AND THE DECORATIONS WITH IT (E24 Git v2 item 11). The listing and the
+    // git status go stale for the same reason — nothing watches the folder — so
+    // refreshing one and not the other would draw today's files with yesterday's
+    // badges. `force` because the store's whole job is to answer the second
+    // asker from cache, and this IS the case that wants a new read.
+    refreshGitStatus(props.root, { force: true });
+  }, [props.active, props.refreshSignal, props.root, refresh]);
 
-  // Ask once per folder on mount. Idempotent in the store, so the Changes tab
-  // mounting in the same frame still produces one `git status` rather than two —
-  // which is the thing a `useEffect` in each component gets wrong.
+  // Ask for a FRESH status whenever a folder is put on screen, for the reason
+  // directly above: its listing is fresh. Without `force` the store answers from
+  // whenever anyone last asked, so an Explorer re-opened after an hour of edits
+  // drew the hour-old letters (E43).
   React.useEffect(() => {
-    refreshGitStatus(props.root);
+    refreshGitStatus(props.root, { force: true });
   }, [props.root]);
 
   const rows = visibleRows(state);
@@ -337,57 +367,8 @@ export function FileTree(props: {
         color: 'var(--text)',
       }}
       data-testid="file-tree"
+      data-root={props.root}
     >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '4px 8px',
-          borderBlockEnd: '1px solid var(--border)',
-          background: 'var(--panel2)',
-          flex: '0 0 auto',
-        }}
-      >
-        <span
-          style={{
-            flex: '1 1 auto',
-            minInlineSize: 0,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            direction: 'rtl',
-            textAlign: 'left',
-            fontFamily: 'var(--font-mono)',
-            fontSize: 11,
-            color: 'var(--muted)',
-          }}
-          // `direction: rtl` so a long path ellipsises on the LEFT and the
-          // folder name — the part that identifies it — stays readable.
-          title={props.root}
-          data-testid="file-tree-root"
-        >
-          {props.root}
-        </span>
-        <button
-          type="button"
-          onClick={refresh}
-          data-testid="file-tree-refresh"
-          title={t('files.refreshHint')}
-          style={{
-            flex: '0 0 auto',
-            background: 'transparent',
-            color: 'var(--text)',
-            border: '1px solid var(--control-edge)',
-            borderRadius: 'var(--radius-chip)',
-            padding: '2px 8px',
-            fontSize: 11,
-            cursor: 'pointer',
-          }}
-        >
-          {t('files.refresh')}
-        </button>
-      </div>
       <div
         role="tree"
         aria-label={t('files.treeLabel')}

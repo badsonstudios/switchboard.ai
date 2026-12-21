@@ -25,7 +25,8 @@ import type { FeedBlockDto } from '../lib/feed';
 import type { SwitchAiNext } from '../lib/ai-switch-view';
 import type { ThemeDefinition, ThemeId } from '../theme/theme';
 import type { ServiceHealthStatus } from '../../../shared/service-health';
-import type { EventDto } from '../model/types';
+import type { EventDto, RailSession } from '../model/types';
+import type { ActivityViewId } from '../lib/activity-bar';
 import type { PlanLimitWindow } from '../../../shared/usage-report';
 import type { DecideHeld, StandingGrants } from '../../../shared/ipc/permissions';
 import type { TransportKind } from '../../../shared/transport';
@@ -56,6 +57,7 @@ export type RendererContributions = {
   'status-bar-item': StatusBarItemContribution;
   theme: ThemeContribution;
   'find-provider': FindProviderContribution;
+  'activity-view': ActivityViewContribution;
 };
 
 /**
@@ -105,6 +107,39 @@ export const DEFAULT_PANEL_ID: PanelId = 'feed';
 /** Build a manifest. One helper so every contribution declares the same shape. */
 export function manifestFor(id: string, displayName: string, capability: string): CapabilityManifest {
   return { id, displayName, version: '1.0.0', capabilities: [capability] };
+}
+
+/** What an activity view is given to render itself. */
+export interface ActivityViewContext {
+  sessions: readonly RailSession[];
+  /** the session last focused; an open document or diff does not clear it */
+  focusedCardId: string | null;
+  /** the sessions rail, already wired by the host — its one consumer is that view */
+  sessionsList: React.ReactNode;
+}
+
+/**
+ * An icon on the activity bar, and what it puts in the left column (§5.37).
+ *
+ * `id` is PERSISTED (`activityView` in the ui blob), so it is a stable contract.
+ */
+export interface ActivityViewContribution {
+  manifest: CapabilityManifest;
+  id: ActivityViewId;
+  /** the view's name: the icon's accessible name and the column's */
+  titleKey: string;
+  /** ascending, top to bottom */
+  order: number;
+  icon(): React.ReactNode;
+  /** the command that toggles it, so the tooltip can show its key */
+  commandId?: string;
+  /** a false greys the icon but STILL SHOWS IT, as a session tab's does (§5.8) */
+  enabled?(): boolean;
+  /** the greyed icon's tooltip, when "not built yet" would be false; given `name` */
+  disabledTitleKey?: string;
+  /** it draws its own column, width and all; otherwise the host does */
+  ownsColumn?: boolean;
+  render(ctx: ActivityViewContext): React.ReactNode;
 }
 
 /** What a session panel is given to render itself. */

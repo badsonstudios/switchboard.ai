@@ -5,11 +5,11 @@
 // order, at what indent. This file owns the four things only a mounted
 // component can answer:
 //
-//   1. THE TREE DOES NOT KNOW WHERE IT LIVES. It is mounted here with four
-//      props and no card, no panel, no session and no dockview — which is the
-//      item's placement-agnostic requirement stated as a test rather than as a
-//      comment. If this file ever needs one of those, shape B stopped being a
-//      new host and became a rewrite.
+//   1. THE TREE DOES NOT KNOW WHERE IT LIVES. It is mounted here with no card,
+//      no panel, no session and no dockview — the placement-agnostic
+//      requirement stated as a test rather than as a comment. It has moved once
+//      (E43: from a tab on the card to the Explorer column) and this file is
+//      why that was a new host and not a rewrite.
 //   2. Clicking a file calls out with the path, and clicking a link or a
 //      device does not.
 //   3. Every request declares the root, so main can refuse.
@@ -55,20 +55,39 @@ function recorder(answers: Record<string, DirListResult>, fallback?: DirListResu
 
 const opened: string[] = [];
 
-async function mount(list: ListDir, active = true): Promise<{ setActive: (a: boolean) => Promise<void> }> {
+async function mount(
+  list: ListDir,
+  active = true
+): Promise<{ setActive: (a: boolean) => Promise<void>; refresh: () => Promise<void> }> {
   const host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
+  let signal = 0;
   const render = async (a: boolean): Promise<void> => {
     await act(async () => {
       root!.render(
-        <FileTree root={ROOT} listDir={list} active={a} onOpenFile={(p) => opened.push(p)} />
+        <FileTree
+          root={ROOT}
+          listDir={list}
+          active={a}
+          refreshSignal={signal}
+          onOpenFile={(p) => opened.push(p)}
+        />
       );
     });
   };
   await render(active);
-  return { setActive: render };
+  return {
+    setActive: render,
+    // what a host's Refresh button does
+    refresh: () => {
+      signal += 1;
+      return render(active);
+    },
+  };
 }
+const shownRoot = (): string | undefined =>
+  document.body.querySelector<HTMLElement>('[data-testid="file-tree"]')?.dataset.root;
 
 const rows = (): HTMLElement[] => [
   ...document.body.querySelectorAll<HTMLElement>('[role="treeitem"][data-path]'),
@@ -132,7 +151,7 @@ describe('the Files tree', () => {
     const { list, asked } = recorder({ [ROOT]: ok([entry('src', 'dir'), entry('a.txt', 'file')]) });
     await mount(list);
     expect(rows().map((r) => r.dataset.path)).toEqual(['/proj/src', '/proj/a.txt']);
-    expect(document.body.querySelector('[data-testid="file-tree-root"]')?.textContent).toBe(ROOT);
+    expect(shownRoot()).toBe(ROOT);
     // EVERY ask declares the root — that is what main narrows against, and a
     // request without it would be refused outright.
     expect(asked).toEqual([{ root: ROOT, dir: undefined }]);
@@ -199,12 +218,12 @@ describe('the Files tree', () => {
       '/proj/open': ok([entry('x', 'file', '/proj/open')]),
       '/proj/shut': ok([entry('y', 'file', '/proj/shut')]),
     });
-    await mount(list);
+    const { refresh } = await mount(list);
     await click(rowFor('open'));
     await click(rowFor('shut'));
     await click(rowFor('shut')); // …and closed again
     asked.length = 0;
-    await click(document.body.querySelector('[data-testid="file-tree-refresh"]'));
+    await refresh();
     expect(asked.map((a) => a.dir).sort()).toEqual([undefined, '/proj/open'].sort());
   });
 
@@ -235,7 +254,58 @@ describe('the Files tree', () => {
       root!.render(<FileTree root="/two" listDir={list} onOpenFile={() => {}} />);
     });
     expect(asked.map((a) => a.root)).toEqual(['/one', '/two']);
-    expect(document.body.querySelector('[data-testid="file-tree-root"]')?.textContent).toBe('/two');
+    expect(shownRoot()).toBe('/two');
+  });
+
+  it('starts with the folders its host remembers, and says when they change (E43)', async () => {
+    const { list, asked } = recorder({
+      [ROOT]: ok([entry('src', 'dir'), entry('docs', 'dir')]),
+      '/proj/src': ok([entry('index.ts', 'file', '/proj/src')]),
+      '/proj/docs': ok([entry('a.md', 'file', '/proj/docs')]),
+    });
+    const told: Array<[string, readonly string[]]> = [];
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const onExpandedChange = (r: string, dirs: readonly string[]): void => void told.push([r, dirs]);
+    await act(async () => {
+      root!.render(
+        <FileTree
+          root={ROOT}
+          listDir={list}
+          onOpenFile={() => {}}
+          initialExpanded={['/proj/src']}
+          onExpandedChange={onExpandedChange}
+        />
+      );
+    });
+    // the remembered folder is listed with the root, and is open on screen
+    expect(asked.map((a) => a.dir)).toEqual([undefined, '/proj/src']);
+    expect(rowFor('index.ts')).toBeTruthy();
+    await click(rowFor('docs'));
+    expect(told.at(-1)).toEqual([ROOT, ['/proj/src', '/proj/docs']]);
+  });
+
+  it('forgets a remembered folder that is gone, instead of asking for it forever', async () => {
+    const { list } = recorder({ [ROOT]: ok([entry('a', 'file')]) }); // anything else: not-found
+    const told: Array<readonly string[]> = [];
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const onExpandedChange = (_r: string, dirs: readonly string[]): void => void told.push(dirs);
+    await act(async () => {
+      root!.render(
+        <FileTree
+          root={ROOT}
+          listDir={list}
+          onOpenFile={() => {}}
+          initialExpanded={['/proj/gone']}
+          onExpandedChange={onExpandedChange}
+        />
+      );
+    });
+    expect(told.at(-1)).toEqual([]);
+    expect(rowFor('a')).toBeTruthy();
   });
 
   it('an answer that lands after unmount is dropped', async () => {
@@ -263,14 +333,13 @@ describe('the Files tree', () => {
     // to say so.
     const pending: Array<(r: DirListResult) => void> = [];
     const list: ListDir = () => new Promise<DirListResult>((res) => pending.push(res));
-    await mount(list);
+    const { refresh } = await mount(list);
     pending.shift()!(ok([entry('first', 'file')]));
     await act(async () => {});
     expect(rowFor('first')).toBeTruthy();
 
-    const refreshBtn = document.body.querySelector('[data-testid="file-tree-refresh"]');
-    await click(refreshBtn); // round 2
-    await click(refreshBtn); // round 3
+    await refresh(); // round 2
+    await refresh(); // round 3
     const [round2, round3] = [pending.shift()!, pending.shift()!];
     // round 3 answers first…
     await act(async () => round3(ok([entry('newest', 'file')])));
@@ -286,10 +355,10 @@ describe('the Files tree', () => {
     // flight — the whole reason the model keeps the old entries.
     const pending: Array<(r: DirListResult) => void> = [];
     const list: ListDir = () => new Promise<DirListResult>((res) => pending.push(res));
-    await mount(list);
+    const { refresh } = await mount(list);
     pending.shift()!(ok([entry('there', 'file')]));
     await act(async () => {});
-    await click(document.body.querySelector('[data-testid="file-tree-refresh"]'));
+    await refresh();
     // …still on screen, with no answer yet
     expect(rowFor('there')).toBeTruthy();
     expect(notice('loading')).toBeNull();
@@ -395,6 +464,32 @@ describe('the tree as a tree (§5.32)', () => {
       expect(badge?.textContent).toBe('D');
       expect(badge?.getAttribute('data-rolled-up')).toBe('true');
       expect(badge?.getAttribute('title')).toContain('under here');
+    });
+
+    it('⚠️ PUTTING A FOLDER ON SCREEN READS GIT AGAIN, whatever the store remembers (E43)', async () => {
+      // The Explorer unmounts this tree when its column closes. Answered from the
+      // cache, one opened again after an hour of edits drew the hour-old letters.
+      const asked: string[] = [];
+      const file = (path: string) => ({ path, staged: false, unstaged: true, untracked: false, xy: '.M' });
+      (window as unknown as { switchboard: unknown }).switchboard = {
+        git: {
+          status: (folder: string) => {
+            asked.push(folder);
+            return Promise.resolve({ isRepo: true, files: [file('b.txt')] });
+          },
+        },
+      };
+      try {
+        putGitStatus(ROOT, { isRepo: true, files: [file('a.txt')] });
+        const { list } = recorder({ [ROOT]: ok([entry('a.txt', 'file'), entry('b.txt', 'file')]) });
+        await mount(list);
+        expect(asked).toEqual([ROOT]);
+        expect(rowFor('a.txt')?.querySelector('.file-vcs')).toBeNull();
+        expect(rowFor('b.txt')?.querySelector('.file-vcs')?.textContent).toBe('M');
+      } finally {
+        delete (window as unknown as { switchboard?: unknown }).switchboard;
+        resetGitStatusStore();
+      }
     });
 
     it('⚠️ NO DECORATIONS IS A TREE THAT WORKS EXACTLY AS IT DID', async () => {

@@ -1,4 +1,4 @@
-// VCS decorations for the Files tab (E24 Git v2 item 11).
+// VCS decorations for the Explorer (E24 Git v2 item 11).
 //
 // Pure, so the roll-up rule is tested as a rule. The interesting half is the
 // FOLDER: a tree that only marked changed files would be useless on a collapsed

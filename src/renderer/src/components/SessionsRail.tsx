@@ -79,10 +79,7 @@ import { LineageMap, NO_LINEAGE } from '../lib/dispatch-lineage';
 import {
   finishedCount,
   needCount,
-  clampRailWidth,
-  railWidthAtPointer,
   rollupLead,
-  RAIL_WIDTH_DEFAULT,
   waitRollup,
   ROLLUP_TOKEN,
   WAIT_WASH,
@@ -115,6 +112,8 @@ import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { SessionRow } from './SessionRow';
 import { FolderGlyph } from './FolderGlyph';
 import { directionOf } from '../lib/writing-direction';
+import { useColumnWidth } from '../lib/use-column-width';
+import { ColumnResizeEdge } from './ColumnResizeEdge';
 import { srOnly } from './sr-only';
 import { useGroupStyle } from '../lib/group-style';
 import { useProjectGroupStyle } from '../lib/project-group-style';
@@ -491,10 +490,6 @@ export function SessionsRail(props: {
   const approvalOf = useApprovalLookup(
     collapsed.size > 0 && waitingOnApproval(props.sessions, props.needing).length > 0
   );
-  const [width, setWidth] = React.useState<number>(() =>
-    clampRailWidth(uiGet<number>('railWidth', RAIL_WIDTH_DEFAULT))
-  );
-  const [dragging, setDragging] = React.useState(false);
   // the group card a drag is currently hovering — highlighted so "this is
   // where it lands" is answerable before you let go
   const [dropTarget, setDropTarget] = React.useState<string | null>(null);
@@ -552,14 +547,12 @@ export function SessionsRail(props: {
     y: number;
   } | null>(null);
   const projectGroupLook = useProjectGroupStyle();
-  // the live width, so pointerup can persist what is actually on screen. A ref
-  // rather than a read inside a setState updater: StrictMode invokes updaters
-  // twice, and an updater that writes to disk is not a pure function.
-  const widthRef = React.useRef(width);
   // The rail's own element, so the effects below query WITHIN it and from ITS
   // document. #197's blocker was a `document.activeElement` read that answered
   // for the wrong window; a container ref makes that class of bug unavailable.
   const navRef = React.useRef<HTMLElement | null>(null);
+  // the left column's width, shared with whatever else can fill it (E43)
+  const column = useColumnWidth(navRef);
   // The scroll container itself (#295) — the one box `keepClearOfPins` may move.
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   // A drag held near its top or bottom edge scrolls it (issue 1727): one
@@ -693,32 +686,6 @@ export function SessionsRail(props: {
   // the Sessions list's own ⋯ menu (issue 1725), and the button it goes back to
   const [listMenu, setListMenu] = React.useState<{ x: number; y: number } | null>(null);
   const listMenuButton = React.useRef<HTMLButtonElement | null>(null);
-
-  // one window-level listener per drag, so the pointer can leave the 4px edge
-  // (and the rail) without the resize sticking to it
-  React.useEffect(() => {
-    if (!dragging) return;
-    // Read ONCE per drag, not per move: both are style/layout reads, and doing
-    // them inside a handler that also writes a width is how you thrash. Neither
-    // can change mid-gesture without a resize, which ends this drag anyway.
-    const nav = navRef.current;
-    const direction = nav ? directionOf(nav) : 'ltr';
-    const viewportWidth = nav?.ownerDocument.documentElement.clientWidth ?? 0;
-    const onMove = (e: PointerEvent): void => {
-      widthRef.current = railWidthAtPointer(e.clientX, viewportWidth, direction);
-      setWidth(widthRef.current);
-    };
-    const onUp = (): void => {
-      setDragging(false);
-      uiSet('railWidth', widthRef.current);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    return () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-  }, [dragging]);
 
   // an abandoned drag (Escape, or a drop outside any window) fires dragend but
   // no dragleave on the card, which would otherwise leave it lit up forever
@@ -2474,7 +2441,7 @@ export function SessionsRail(props: {
       }}
       style={{
         position: 'relative',
-        inlineSize: width,
+        inlineSize: column.width,
         // the design's 286px is the rail's TOTAL footprint, border included —
         // otherwise a dragged width and the width on screen differ by 1px
         boxSizing: 'border-box',
@@ -3068,23 +3035,7 @@ export function SessionsRail(props: {
         />
       )}
 
-      <div
-        className="rail-resize"
-        data-dragging={dragging}
-        title={t('rail.resize')}
-        onPointerDown={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        style={{
-          position: 'absolute',
-          insetInlineEnd: 0,
-          insetBlockStart: 0,
-          insetBlockEnd: 0,
-          inlineSize: 4,
-          zIndex: 2,
-        }}
-      />
+      <ColumnResizeEdge column={column} title={t('rail.resize')} />
 
       {menu && (
         <div

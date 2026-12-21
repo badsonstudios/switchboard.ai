@@ -638,12 +638,14 @@ test.describe('sessions rail', () => {
     const before = (await nav.boundingBox())!.width;
     expect(Math.round(before)).toBe(286); // the design's figure, as shipped
 
-    // drag the edge out to ~380px
+    // drag the edge out to ~380px, measured from the rail's own left edge: the
+    // activity bar is outside it (E43)
+    const left = (await nav.boundingBox())!.x;
     const handle = w.getByTitle('Drag to resize the rail');
     const box = (await handle.boundingBox())!;
     await w.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await w.mouse.down();
-    await w.mouse.move(380, box.y + box.height / 2, { steps: 10 });
+    await w.mouse.move(left + 380, box.y + box.height / 2, { steps: 10 });
     await w.mouse.up();
     await expect.poll(async () => Math.round((await nav.boundingBox())!.width)).toBe(380);
 

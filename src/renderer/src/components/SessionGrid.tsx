@@ -7783,7 +7783,7 @@ export interface GridController {
    * Not reachable from the Changes tab, because the first click unmounts the row
    * that would send the second — but reachable from the relocated Changes panel,
    * which can be on screen while the card's view is already `history`, and from
-   * any future caller (a command, the Files tab, a dispatch).
+   * any future caller (a command, the Explorer, a dispatch).
    */
   setCardView: (cardId: string, view: PanelId) => void;
   /** pop the card out to its own window, or dock it back in (E9-01) */

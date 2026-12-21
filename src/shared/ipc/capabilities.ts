@@ -282,7 +282,7 @@ export const CHANNEL_CAPABILITIES = {
   // read a file's contents — scope-checked, size-capped and refused in MAIN
   // (P2-E16-01). Its own family, because it belongs to no session.
   'fs:read': 'fs.read',
-  // one level of one directory, for the Files tab (#521 layer 2, §5.35).
+  // one level of one directory, for the Explorer (#521 layer 2, §5.35).
   // `fs.list` and NOT `fs.read`: it answers names, never bytes, and the two are
   // separately grantable on purpose.
   'fs:listDir': 'fs.list',

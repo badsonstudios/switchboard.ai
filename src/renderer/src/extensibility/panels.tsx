@@ -12,11 +12,8 @@ import { RendererRegistry } from './registry-instance';
 import { safely } from './boundary';
 import { DiffPane } from '../components/DiffPane';
 import { FeedView } from '../components/FeedView';
-import { FileTree } from '../components/FileTree';
-import { TAB_WIDTH as EVENTS_TAB_WIDTH } from '../components/EventsDrawer';
 import { HistoryPane } from '../components/HistoryPane';
 import { ReviewMapPane } from '../components/ReviewMapPane';
-import { openDocument } from '../lib/document-open';
 import { openAtChange } from '../lib/review-map/open-at';
 import { isMapShowing } from '../lib/review-map/showing';
 
@@ -165,51 +162,11 @@ export const sessionPanels: PanelContribution[] = [
         />
       ) : null,
   },
-  {
-    // The Files tab (#521 layer 2, §5.35), and it is THREE LINES because it is
-    // meant to be: everything real is in `FileTree` and
-    // `lib/file-tree-model.ts`, neither of which knows what a tab is. The owner
-    // chose this placement over a document-area panel knowing tabs are
-    // exclusive, on the condition that moving it later is a new host rather than
-    // a rewrite — so this host is the whole of what would be replaced.
-    manifest: manifest('panel-files', 'Files'),
-    id: 'files',
-    titleKey: 'grid.viewFiles',
-    // Was "ahead of History, which is a permanently disabled placeholder: a
-    // working tab behind a dead one reads as the strip trailing off." History
-    // works now (E24 Git v2 item 2), so the order is just the order — Changes,
-    // Files, History, from the working tree outwards to the repository.
-    order: 25,
-    // Nothing to browse without a folder — greyed, not hidden, for the reason
-    // the Changes tab directly above is greyed rather than hidden.
-    enabled: (ctx) => !!ctx.folder,
-    // NO BADGE, deliberately. `ctx.changed` is right there and a count of
-    // changed files on a Files tab would be the Changes tab's badge in a second
-    // place, saying the same number about a tab that is not about git.
-    render: (ctx) =>
-      ctx.folder ? (
-        <FileTree
-          root={ctx.folder}
-          active={ctx.visible}
-          // CLEAR OF THE EVENTS TAB (#1105). That tab is drawn over the
-          // window's edge at mid-height — over the card, not beside it — so
-          // on the rows behind it the git letter could not be read. The
-          // tab's own width, because how far it reaches into a card depends
-          // on margins nothing here can see.
-          rowEndInset={EVENTS_TAB_WIDTH + 2}
-          // §5.30's placement policy, not a second opinion about it — and the
-          // second argument is §5.24 attribution: the viewer wears this card's
-          // accent and a `↳ session` chip.
-          //
-          // ⚠️ **`ctx.cardId`, AND IT WAS `ctx.sessionId` UNTIL AN E2E EXPOSED
-          // THE WHOLE FAMILY OF THIS MISTAKE.** Attribution resolves on the CARD
-          // id; the live id this used to pass resolves to nothing, so a file
-          // opened from the Files tab has silently worn no attribution since
-          // #521. `lib/document-open.ts` carries the warning.
-          onOpenFile={(p) => openDocument(p, ctx.cardId)}
-        />
-      ) : null,
-  },
+  // THE FILES TAB IS GONE (E43 step 1, DESIGN §5.37). Tabs are exclusive, so a
+  // tree on one could not be read beside the session it belongs to. The same tree
+  // is the Explorer now, in the left column: `extensibility/activity-views.tsx`.
+  // A card whose saved tab was 'files' opens on the Session view, like any other
+  // saved id nothing answers to.
   {
     // ⚠️ **THIS WAS `enabled: () => false, render: () => null` WHILE TWO DOCUMENTS
     // SAID ITS READ-ONLY LOG HAD SHIPPED** — `docs/DESIGN.md` §5.7's as-built note
@@ -218,7 +175,7 @@ export const sessionPanels: PanelContribution[] = [
     // after the audit built to catch exactly that. E24 Git v2 item 2 is this line
     // stopping being a lie; `docs/plans/e24-git-v2-design.md` is the record.
     //
-    // Three lines, like the Files tab above and for the same reason: everything
+    // Three lines, because everything
     // real is in `HistoryPane` and `lib/git-log-dto.ts`, neither of which knows
     // what a tab is. If the graph ever wants its own dock panel (design §6, still
     // open), that is a new host rather than a rewrite.
@@ -226,8 +183,8 @@ export const sessionPanels: PanelContribution[] = [
     id: 'history',
     titleKey: 'grid.viewHistory',
     order: 30,
-    // Greyed, not hidden, for a session with no folder — the same rule the two
-    // tabs above follow, and §5.8's: a tab is never hidden, only disabled.
+    // Greyed, not hidden, for a session with no folder — the same rule the
+    // Changes tab above follows, and §5.8's: a tab is never hidden, only disabled.
     enabled: (ctx) => !!ctx.folder,
     // NO BADGE, deliberately, and the temptation is real: `ctx.changed` is right
     // there and an ahead-count would look at home on this tab. It would be a
@@ -259,8 +216,7 @@ export const sessionPanels: PanelContribution[] = [
     manifest: manifest('panel-review-map', 'Review map'),
     id: 'review-map',
     titleKey: 'grid.viewReviewMap',
-    // after History: §5.36 puts it fifth, "after Session, Changes, Files and
-    // History"
+    // after History, where §5.36 puts it
     order: 40,
     // §5.36: "always shown, disabled until the session has changed something".
     // `ctx.changed` is the Changes tab's own count, so the two tabs cannot
