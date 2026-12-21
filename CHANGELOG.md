@@ -170,6 +170,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   project whose orchestrator is idle while its workers run now says
   "working", not "calm". An open project's header is unchanged. (issue 2043)
 
+- **A question with very long previews can be answered.** When Claude attached
+  a lot of text to the answers of a question (long drafts or plans, more than
+  about 128 KB together), choosing one failed with "Your answer to this
+  question could not be delivered". Now the answer goes through; the attached
+  text is left off what is sent back, which Claude does not need. (issue 2050)
+
 ### Internal
 
 - The last open questions about the "background" state are answered and

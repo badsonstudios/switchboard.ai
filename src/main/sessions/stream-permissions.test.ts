@@ -1586,6 +1586,92 @@ describe('answering a question (#563)', () => {
     expect(responseAt(0).behavior).toBe('deny');
   });
 
+  // #2050: the cap was sized before options carried previews, and an answer
+  // carries the CLI's whole input back. Previews are the CLI's own text and the
+  // CLI does not need them back (measured, spike/findings/2050-stripped-previews.md),
+  // so they no longer count against the cap.
+  describe('previews and the size cap (#2050)', () => {
+    /** the question, with a `size`-character preview on each option */
+    function withPreviews(size: number): Record<string, unknown> {
+      return {
+        questions: [
+          {
+            question: 'Which colour do you prefer?',
+            header: 'Colour',
+            options: [
+              { label: 'Red', description: 'warm', preview: 'r'.repeat(size) },
+              { label: 'Blue', preview: 'b'.repeat(size) },
+            ],
+            multiSelect: false,
+          },
+        ],
+      };
+    }
+
+    it('delivers an answer whose previews alone are over the cap, without the previews', () => {
+      perms.offer('s1', askUserQuestion());
+      const answer = { ...withPreviews(100_000), answers: { 'Which colour do you prefer?': 'Red' } };
+      expect(Buffer.byteLength(JSON.stringify(answer), 'utf8')).toBeGreaterThan(128 * 1024);
+
+      perms.decide(requests[0].requestId, 'allow', undefined, answer);
+
+      const r = responseAt(0);
+      expect(r.behavior).toBe('allow');
+      // everything but the previews goes as it came, the answer included
+      expect(r.updatedInput).toEqual({
+        questions: [
+          {
+            question: 'Which colour do you prefer?',
+            header: 'Colour',
+            options: [{ label: 'Red', description: 'warm' }, { label: 'Blue' }],
+            multiSelect: false,
+          },
+        ],
+        answers: { 'Which colour do you prefer?': 'Red' },
+      });
+      expect(applied).toEqual([{ sessionId: 's1', ev: { kind: 'permission-resolved', answer: 'allow' } }]);
+    });
+
+    it('keeps the previews on an answer that fits — verbatim is still the normal path', () => {
+      perms.offer('s1', askUserQuestion());
+      const answer = { ...withPreviews(1_000), answers: { 'Which colour do you prefer?': 'Blue' } };
+
+      perms.decide(requests[0].requestId, 'allow', undefined, answer);
+
+      expect(responseAt(0)).toMatchObject({ behavior: 'allow', updatedInput: answer });
+    });
+
+    it('still refuses an answer that is over the cap without its previews', () => {
+      // the user's own text is what is big: that is what the cap is for
+      perms.offer('s1', askUserQuestion());
+      const answer = {
+        ...withPreviews(100_000),
+        answers: { 'Which colour do you prefer?': 'x'.repeat(140_000) },
+      };
+
+      perms.decide(requests[0].requestId, 'allow', undefined, answer);
+
+      const r = responseAt(0);
+      expect(r.behavior).toBe('deny');
+      expect(String(r.message)).toContain('could not be delivered');
+      expect(r.updatedInput).toBeUndefined();
+    });
+
+    it('counts the cap in UTF-8 bytes after stripping, not in characters', () => {
+      // 50,000 three-byte characters is 150,000 bytes but 50,000 code units:
+      // a character count would wave this through
+      perms.offer('s1', askUserQuestion());
+      const answer = {
+        ...withPreviews(100_000),
+        answers: { 'Which colour do you prefer?': '\u20ac'.repeat(50_000) },
+      };
+
+      perms.decide(requests[0].requestId, 'allow', undefined, answer);
+
+      expect(responseAt(0).behavior).toBe('deny');
+    });
+  });
+
   it('a denied question is a plain deny, and the CLI recovers from one', () => {
     // Probe mode `deny`: the tool_result comes back `is_error` and the model
     // asks the same thing in prose. Refusing is safe; not answering is not.

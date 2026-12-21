@@ -1,0 +1,73 @@
+{
+  "mode": "changed",
+  "cli": "claude.cmd",
+  "cliVersion": "2.1.352",
+  "startedAt": "2026-12-20T21:49:03.393Z",
+  "askInput": {
+    "questions": [
+      {
+        "question": "Which greeting do you prefer for the README?",
+        "header": "Greeting",
+        "options": [
+          {
+            "label": "Formal",
+            "description": "A measured, professional opening.",
+            "preview": "Welcome to Project Name.\nThis document describes installation, usage, and contribution guidelines.\nPlease review the sections below before proceeding."
+          },
+          {
+            "label": "Casual",
+            "description": "A relaxed, friendly opening.",
+            "preview": "Hey there, welcome to Project Name!\nHere's how to get it running in a few minutes.\nGrab a coffee and dive in."
+          }
+        ],
+        "multiSelect": false
+      }
+    ]
+  },
+  "ourResponse": {
+    "behavior": "allow",
+    "updatedInput": {
+      "questions": [
+        {
+          "question": "Which greeting do you prefer for the README?",
+          "header": "Greeting",
+          "options": [
+            {
+              "label": "Formal",
+              "description": "A measured, professional opening.",
+              "preview": "Welcome to Project Name.\nThis document describes installation, usage, and contribution guidelines.\nPlease review the sections below before proceeding.\nPROBE-ALTERED"
+            },
+            {
+              "label": "Casual",
+              "description": "A relaxed, friendly opening.",
+              "preview": "Hey there, welcome to Project Name!\nHere's how to get it running in a few minutes.\nGrab a coffee and dive in."
+            }
+          ],
+          "multiSelect": false
+        }
+      ],
+      "answers": {
+        "Which greeting do you prefer for the README?": "Formal"
+      }
+    }
+  },
+  "toolResults": [
+    {
+      "type": "tool_result",
+      "content": "Your questions have been answered: \"Which greeting do you prefer for the README?\"=\"Formal\". You can now continue with these answers in mind.",
+      "tool_use_id": "toolu_011pZkbKMcqF8YThFcRGF6eP"
+    }
+  ],
+  "assistantText": [
+    "> **Summary:** You picked the formal greeting for the README. It's a measured, professional opening, so that's the one I'll use if you want me to write the file.\n\n- Answer recorded: **Formal**.\n- No other tools were used, and no files were changed."
+  ],
+  "result": {
+    "subtype": "success",
+    "is_error": false,
+    "duration_ms": 3994
+  },
+  "stderr": [],
+  "previewsInAsk": 2,
+  "previewsInAnswer": 2,
+  "endedAt": "2026-12-20T21:49:08.912Z"
+}
