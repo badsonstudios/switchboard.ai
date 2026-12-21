@@ -200,6 +200,33 @@ describe('the session tab follows a rename (issue 264)', () => {
     expect(closeTitle()).toBe('Close');
   });
 
+  it('an editor tab wears the stripe of the session it was opened from (E43 step 2)', async () => {
+    const tab = (): HTMLElement => host.querySelector<HTMLElement>('.identity-tab')!;
+    await act(async () => {
+      sessionStore.setSessions([{ id: 'c1', title: 'api-work', folder: '/p', accent: 'var(--accent-indigo)' }]);
+    });
+    await mount('x.cs', { sessionId: 'c1' } as unknown as Partial<CardParams>, 'doc-7');
+    expect(tab().hasAttribute('data-editor-stripe')).toBe(true);
+    expect(tab().style.getPropertyValue('--tab-stripe')).toBe('var(--accent-indigo)');
+    // ...and says it in words, since a colour alone is not enough
+    expect(tab().title).toBe('Opened from the session api-work');
+    // the file symbol's slot, where the grey dot was
+    expect(host.querySelector('[data-testid="editor-tab-symbol"]')).not.toBeNull();
+
+    // the session closes: its colour may be the next one's, so the stripe is grey
+    await act(async () => {
+      sessionStore.setSessions([]);
+    });
+    expect(tab().style.getPropertyValue('--tab-stripe')).toBe('var(--faint)');
+    expect(tab().title).toBe('Opened from the session api-work, which is closed');
+
+    // no session, no stripe; and a session's own tab never has one
+    await mount('y.cs', {}, 'doc-8');
+    expect(tab().hasAttribute('data-editor-stripe')).toBe(false);
+    await mount('acme', { cardId: 'c1' });
+    expect(tab().hasAttribute('data-editor-stripe')).toBe(false);
+  });
+
   it('a document tab closes WITHOUT a confirm — it ends nothing (#543)', async () => {
     // the string and the behaviour have to agree: "Close document" must not
     // then put up "this ends the session and removes the card".

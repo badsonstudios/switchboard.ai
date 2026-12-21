@@ -21,7 +21,7 @@
 // NOT INSIDE A FENCE. A `<pre>` is code someone is reading; its paths are the
 // code's, and a link in the middle of it would get in the way of selecting it.
 import { classifyHref, resolveRelativePath } from './document-link';
-import { classifyDocument } from './document-kind';
+import { isExternalFile } from './document-kind';
 import type { KnownKind } from './link-path-cache';
 import { linkCodeWebAddresses } from './markdown-links';
 import { isMarkdownFile, isRunnableFile } from '../../../shared/runnable-file';
@@ -160,7 +160,7 @@ const LINE_SUFFIX_AT_START = /^(?::\d+(?:[:-]\d+)?|#L\d+(?:-L?\d+)?|\(\d+(?:,\d+
 
 /** Where a link to `abs` with a line opens (#1795): a file the document viewer shows as text. */
 export function opensAtLine(abs: string, kind: 'file' | 'dir', line: number | undefined): boolean {
-  return kind === 'file' && line !== undefined && line >= 1 && classifyDocument(abs).kind !== 'external';
+  return kind === 'file' && line !== undefined && line >= 1 && !isExternalFile(abs);
 }
 
 /** A file standing in for "somewhere in this folder", for the resolvers. */

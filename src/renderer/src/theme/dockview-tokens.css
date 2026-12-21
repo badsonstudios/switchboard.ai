@@ -199,6 +199,30 @@
 .dv-groupview.dv-active-group > .dv-tabs-and-actions-container .dv-tab.dv-active-tab .identity-tab {
   box-shadow: inset 0 3px 0 var(--link);
 }
+/* AN EDITOR TAB'S TOP EDGE IS ITS SESSION'S (E43 step 2, §5.37): the accent of
+   the session the file was opened from, open or not, so two sessions' files in
+   one group stay apart. "This one is open" moves to the bottom edge on these
+   tabs, in the same two colours as above, and is still said by the fill, the
+   ink and the weight. */
+.identity-tab[data-editor-stripe] {
+  box-shadow: inset 0 3px 0 var(--tab-stripe);
+}
+.dv-tabs-container > .dv-tab.dv-active-tab .identity-tab[data-editor-stripe] {
+  box-shadow:
+    inset 0 3px 0 var(--tab-stripe),
+    inset 0 -2px 0 var(--muted);
+}
+.dv-groupview.dv-active-group
+  > .dv-tabs-and-actions-container
+  .dv-tab.dv-active-tab
+  .identity-tab[data-editor-stripe] {
+  box-shadow:
+    inset 0 3px 0 var(--tab-stripe),
+    inset 0 -2px 0 var(--link);
+}
+.editor-tab-symbol:empty {
+  display: none;
+}
 /* The tab's state word sits on its own `--panel2` field. On an unselected tab
    that is the strip's own colour (`--dv-tabs-and-actions-container-background-
    color` above), so it paints nothing; on the open tab it lifts the word off

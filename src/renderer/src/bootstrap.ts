@@ -15,6 +15,7 @@ import { sessionPanels } from './extensibility/panels';
 import { themeContributions } from './extensibility/themes';
 import { findProviders } from './extensibility/find-providers';
 import { activityViews } from './extensibility/activity-views';
+import { editorViews } from './extensibility/editor-views';
 
 export type { RendererRegistry } from './extensibility/registry-instance';
 
@@ -43,6 +44,7 @@ export function registerBuiltinContributions(registry: RendererRegistry): void {
   for (const th of themeContributions) registry.register('theme', th);
   for (const f of findProviders) registry.register('find-provider', f);
   for (const v of activityViews) registry.register('activity-view', v);
+  for (const v of editorViews) registry.register('editor-view', v);
 }
 
 /**

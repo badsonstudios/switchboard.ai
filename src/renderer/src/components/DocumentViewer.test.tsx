@@ -22,6 +22,8 @@ vi.mock('./DocumentSource', () => ({
 }));
 
 import { DocumentViewer, documentReopened } from './DocumentViewer';
+import { rendererRegistry } from '../extensibility/registry-instance';
+import { editorViews } from '../extensibility/editor-views';
 import {
   findSurfaceFor,
   findSurfaceKey,
@@ -42,6 +44,9 @@ import { resetDocumentEncodings } from '../lib/document-encoding';
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
 }
+
+// what `bootstrap` does for the app
+for (const v of editorViews) rendererRegistry.register('editor-view', v);
 
 let host: HTMLElement;
 let root: Root | null = null;
@@ -170,12 +175,17 @@ describe('a markdown file opens RENDERED by default', () => {
     expect(q('[data-testid="doc-source"]')).toBeNull();
   });
 
-  it('the header carries the name and the full path on hover', async () => {
+  it('the breadcrumb carries the folders, the name, and the full path on hover', async () => {
     answer = () => ok('# T\n');
-    await mount('/home/dan/sb/PROGRESS.md');
+    await mount('/home/dan/sb/docs/PROGRESS.md');
     const name = q('[data-testid="doc-name"]');
     expect(name?.textContent).toBe('PROGRESS.md');
-    expect(name?.getAttribute('title')).toBe('/home/dan/sb/PROGRESS.md');
+    expect(name?.getAttribute('title')).toBe('/home/dan/sb/docs/PROGRESS.md');
+    // no session: the whole path
+    expect(q('[data-testid="doc-dir"]')?.textContent).toBe('home › dan › sb › docs › ');
+    // from one: relative to where it works
+    await mount('/home/dan/sb/docs/PROGRESS.md', 'dark', { session: { name: 's', folders: ['/home/dan/sb'] } });
+    expect(q('[data-testid="doc-dir"]')?.textContent).toBe('docs › ');
   });
 
   it('there is NO pin control (#530)', async () => {
@@ -231,6 +241,22 @@ describe('a markdown file opens RENDERED by default', () => {
     expect(viewer?.style.getPropertyValue('--doc-accent')).toBe('var(--accent-indigo)');
   });
 
+  it('says when that session has closed, and stops wearing its colour (E43 step 2)', async () => {
+    answer = () => ok('# T\n');
+    await mount('/p/PROGRESS.md', 'dark', {
+      session: { name: 'api-work', accent: 'var(--accent-indigo)', closed: true },
+    });
+    const chip = q('[data-testid="doc-attribution"]');
+    expect(chip?.textContent).toContain('api-work');
+    expect(chip?.textContent).toContain('session closed');
+    expect(chip?.getAttribute('aria-label')).toBe('Opened from the session api-work, which is closed');
+    const viewer = q('[data-testid="document-viewer"]');
+    // the next session can be given that colour
+    expect(viewer?.style.getPropertyValue('--doc-accent')).toBe('');
+    // and the document is still there
+    expect(q('[data-testid="doc-rendered"] h1')?.textContent).toBe('T');
+  });
+
   it('Open externally and Reveal in folder go through the bridge', async () => {
     answer = () => ok('# T\n');
     await mount('/p/PROGRESS.md');
@@ -276,6 +302,112 @@ describe('the Rendered | Source toggle', () => {
       language: 'typescript',
       text: 'export const a = 1;\n',
     });
+  });
+});
+
+describe('Split (E43 step 2)', () => {
+  it('shows a Markdown file’s source and its rendered form together, and comes back whole', async () => {
+    answer = () => ok('# Title\n\nbody\n');
+    await mount('/p/PROGRESS.md');
+    const rendered = q('[data-testid="doc-rendered"]');
+    await click(buttonByText('Split'));
+    expect(buttonByText('Split')!.getAttribute('aria-pressed')).toBe('true');
+    expect(q('[data-testid="doc-source"]')).not.toBeNull();
+    expect(sourceProps.at(-1)).toMatchObject({ text: '# Title\n\nbody\n', language: 'markdown' });
+    // the SAME rendered document: it is DOM the viewer wrote, and a remount
+    // would leave it empty
+    expect(q('[data-testid="doc-rendered"]')).toBe(rendered);
+    expect(rendered?.querySelector('h1')?.textContent).toBe('Title');
+
+    await click(buttonByText('Source'));
+    expect(q('[data-testid="doc-rendered"]')).toBeNull();
+    await click(buttonByText('Split'));
+    expect(q('[data-testid="doc-rendered"] h1')?.textContent).toBe('Title');
+    await click(buttonByText('Rendered'));
+    expect(q('[data-testid="doc-source"]')).toBeNull();
+    expect(q('[data-testid="doc-rendered"] h1')?.textContent).toBe('Title');
+  });
+
+  it('follows the file in both halves', async () => {
+    answer = () => ok('# One\n');
+    await mount('/p/PROGRESS.md');
+    await click(buttonByText('Split'));
+    answer = () => ok('# Two\n');
+    await act(async () => watches.at(-1)!.notify({ token: 't', state: 'changed' }));
+    await act(async () => {});
+    expect(q('[data-testid="doc-rendered"] h1')?.textContent).toBe('Two');
+    expect(sourceProps.at(-1)).toMatchObject({ text: '# Two\n' });
+  });
+
+  it('is greyed for a file with one form, and has no outline beside it', async () => {
+    answer = () => ok('x\n');
+    await mount('/p/a.cs');
+    expect(buttonByText('Split')!.disabled).toBe(true);
+    answer = () => ok('# A\n\n## B\n\n## C\n');
+    await mount('/p/DESIGN.md');
+    expect(q('.doc-outline')).not.toBeNull();
+    await click(buttonByText('Split'));
+    expect(q('.doc-outline')).toBeNull();
+    expect((q('[data-testid="doc-outline-toggle"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('a request for a line keeps the split: the source is already on screen', async () => {
+    answer = () => ok('# A\n\nb\n');
+    await mount('/p/PROGRESS.md');
+    await click(buttonByText('Split'));
+    await act(async () => requestDocumentLine('/p/PROGRESS.md', 3));
+    expect(buttonByText('Split')!.getAttribute('aria-pressed')).toBe('true');
+    expect(sourceProps.at(-1)).toMatchObject({ revealLine: { line: 3 } });
+  });
+});
+
+describe('the breadcrumb’s symbol and the status bar (E43 step 2)', () => {
+  const cursor = async (line: number, column = 1): Promise<void> => {
+    await act(async () =>
+      (sourceProps.at(-1)!.onCursor as (c: unknown) => void)({ line, column, insertSpaces: true, tabSize: 4 })
+    );
+  };
+
+  it('says where the cursor is, how the file is written, and its language', async () => {
+    answer = () => ok('class Payout:\r\n    def pay(self):\r\n        pass\r\n');
+    await mount('/p/pay.py');
+    // nothing is said about a cursor before the editor has one
+    expect(q('[data-testid="doc-position"]')).toBeNull();
+    await cursor(3, 9);
+    expect(q('[data-testid="doc-position"]')?.textContent).toBe('Ln 3, Col 9');
+    expect(q('[data-testid="doc-indent"]')?.textContent).toBe('Spaces: 4');
+    expect(q('[data-testid="doc-encoding"]')?.textContent).toBe('UTF-8');
+    expect(q('[data-testid="doc-line-endings"]')?.textContent).toBe('CRLF');
+    expect(q('[data-testid="doc-read-only"]')?.textContent).toBe('Read-only');
+    expect(q('[data-testid="doc-language"]')?.textContent).toBe('Python');
+    expect(sourceProps.at(-1)).toMatchObject({ language: 'python', readOnly: true });
+    expect(q('[data-testid="doc-symbol"]')?.textContent).toBe('pay');
+    await cursor(1);
+    expect(q('[data-testid="doc-symbol"]')?.textContent).toBe('Payout');
+  });
+
+  it('reads the language off the first line when the name says nothing', async () => {
+    answer = () => ok('#!/usr/bin/env bash\necho hi\n');
+    await mount('/p/bin/deploy');
+    expect(sourceProps.at(-1)).toMatchObject({ language: 'shell' });
+    expect(q('[data-testid="doc-language"]')?.textContent).toBe('Shell');
+    answer = () => ok('MIT\n');
+    await mount('/p/LICENSE');
+    expect(q('[data-testid="doc-language"]')?.textContent).toBe('Plain text');
+  });
+
+  it('a rendered document has no cursor to place; a card has nothing to say but where it is', async () => {
+    answer = () => ok('# T\n');
+    await mount('/p/a.md');
+    expect(q('[data-testid="doc-position"]')).toBeNull();
+    expect(q('[data-testid="doc-symbol"]')).toBeNull();
+    expect(q('[data-testid="doc-language"]')?.textContent).toBe('Markdown');
+    answer = () => ok('', { binary: true, size: 9, encoding: undefined });
+    await mount('/p/a.exe');
+    expect(q('[data-testid="doc-name"]')?.textContent).toBe('a.exe');
+    expect(q('[data-testid="doc-language"]')).toBeNull();
+    expect(q('[data-testid="doc-read-only"]')).toBeNull();
+    expect(q('[data-testid="doc-encoding"]')).toBeNull();
   });
 });
 
@@ -339,21 +471,23 @@ describe('files that are not shown', () => {
   it('a UTF-16 file says so rather than leaving the reader to guess', async () => {
     answer = () => ok('# hi\n', { encoding: 'utf-16le' });
     await mount('/p/notes.md');
-    expect(q('[data-testid="doc-encoding"]')?.textContent).toContain('utf-16le');
+    expect(q('[data-testid="doc-encoding"]')?.textContent).toBe('UTF-16 LE');
     // a BOM is a statement, not a guess: a note, not a menu
     expect(q('[data-testid="doc-encoding"]')?.tagName).toBe('SPAN');
   });
 });
 
 describe('a file that is not UTF-8 (issue 2022)', () => {
-  it('valid UTF-8 shows nothing new in the header, and reads with no options', async () => {
+  it('valid UTF-8 is a word in the status bar and no menu, and reads with no options', async () => {
     answer = () => ok('# hi\n');
     await mount('/p/notes.md');
-    expect(q('[data-testid="doc-encoding"]')).toBeNull();
+    const item = q('[data-testid="doc-encoding"]');
+    expect(item?.textContent).toBe('UTF-8');
+    expect(item?.tagName).toBe('SPAN');
     expect(readOpts).toEqual([undefined]);
   });
 
-  it('a detected encoding is named in the header, as a menu button', async () => {
+  it('a detected encoding is named in the status bar, as a menu button', async () => {
     answer = () => ok('said hi\n', { encoding: 'windows-1252', encodingSource: 'detected' });
     await mount('/p/legacy.c');
     const chip = q('[data-testid="doc-encoding"]');
@@ -720,9 +854,10 @@ describe('hiding the outline (#1010)', () => {
     await mount('/p/DESIGN.md');
     const chips = [...host.querySelectorAll('.doc-header button')].map((b) => b.textContent?.trim());
     expect(chips).toContain('Outline');
-    // between the mode pair and "Open externally", which is the cluster the
+    // between the modes and "Open externally", which is the cluster the
     // owner named
-    expect(chips.indexOf('Outline')).toBe(chips.indexOf('Source') + 1);
+    expect(chips.indexOf('Split')).toBe(chips.indexOf('Source') + 1);
+    expect(chips.indexOf('Outline')).toBe(chips.indexOf('Split') + 1);
     // ...with Readable width (#1404) between it and "Open externally"
     expect(chips.indexOf('Readable width')).toBe(chips.indexOf('Outline') + 1);
     expect(chips.indexOf('Open externally')).toBe(chips.indexOf('Readable width') + 1);
@@ -912,7 +1047,7 @@ describe('the reading width (#1404)', () => {
 // that a folded control is still reachable — and still says what it is.
 describe('the header folds into "…" in a narrow pane (#1408)', () => {
   /** The stubbed widths. `pane` is the header's; the rest are the parts'. */
-  let box = { pane: 0, name: 60 };
+  let box = { pane: 0, view: 200 };
   const WIDTHS: Array<[string, number]> = [
     ['.doc-nav', 40],
     ['.doc-more', 26],
@@ -920,10 +1055,11 @@ describe('the header folds into "…" in a narrow pane (#1408)', () => {
   ];
   const widthOf = (el: Element): number => {
     if (el.classList.contains('doc-header')) return box.pane;
-    if (el.classList.contains('doc-name')) return box.name;
+    // the name is on the breadcrumb's row: however long, it costs this one nothing
+    if (el.classList.contains('doc-name')) return 900;
     if (el.classList.contains('doc-group')) {
       // the view controls and the file actions, told apart by what they hold
-      return el.querySelector('.doc-modes') ? 200 : 190;
+      return el.querySelector('.doc-modes') ? box.view : 190;
     }
     for (const [sel, w] of WIDTHS) if (el.matches(sel)) return w;
     return 0;
@@ -931,7 +1067,7 @@ describe('the header folds into "…" in a narrow pane (#1408)', () => {
   const restore: Array<() => void> = [];
 
   beforeEach(() => {
-    box = { pane: 0, name: 60 };
+    box = { pane: 0, view: 200 };
     setDocumentOutline(true);
     setDocumentMeasure('full');
     const rect = vi
@@ -960,8 +1096,8 @@ describe('the header folds into "…" in a narrow pane (#1408)', () => {
 
   const HEADINGS = '# A\n\n## B\n\n## C\n\ntext\n';
   /** Re-render at a pane width: the layout effect measures on every render. */
-  const at = async (pane: number, name = 60): Promise<void> => {
-    box = { pane, name };
+  const at = async (pane: number, view = 200): Promise<void> => {
+    box = { pane, view };
     await mount('/p/DESIGN.md');
   };
   const more = (): HTMLButtonElement | null => q('[data-testid="doc-more"]') as HTMLButtonElement | null;
@@ -972,12 +1108,12 @@ describe('the header folds into "…" in a narrow pane (#1408)', () => {
       (el) => el.getAttribute('data-group-menu-item') ?? ''
     );
 
-  // nav 40 + name 60, view controls 200, file actions 190, "…" 26, slack 8:
-  // everything needs 498, the view controls alone 326, nothing folded 126.
+  // nav 40, view controls 200, file actions 190, "…" 26, slack 8: everything
+  // needs 438, the view controls alone 274, everything folded 74.
 
-  it('folds nothing in a roomy pane', async () => {
+  it('folds nothing in a roomy pane, however long the file’s name is', async () => {
     answer = () => ok(HEADINGS);
-    await at(800);
+    await at(440);
     expect(more()).toBeNull();
     expect(buttonByText('Reveal in folder')).toBeDefined();
     expect(buttonByText('Source')).toBeDefined();
@@ -1011,7 +1147,7 @@ describe('the header folds into "…" in a narrow pane (#1408)', () => {
     expect(q('.doc-group')).toBeNull();
     await click(more());
     // a 200px pane is under both chips' thresholds, so neither is offered
-    expect(menuIds()).toEqual(['rendered', 'source', 'open-externally', 'reveal-in-folder']);
+    expect(menuIds()).toEqual(['rendered', 'source', 'split', 'open-externally', 'reveal-in-folder']);
     expect(menuItem('rendered')!.getAttribute('role')).toBe('menuitemradio');
     expect(menuItem('rendered')!.getAttribute('aria-checked')).toBe('true');
     await click(menuItem('source'));
@@ -1023,10 +1159,10 @@ describe('the header folds into "…" in a narrow pane (#1408)', () => {
 
   it('offers Outline and Readable width only where their chips would be on the row', async () => {
     answer = () => ok(HEADINGS);
-    // a long name folds everything in a pane wide enough for the Outline chip
-    await at(500, 300);
+    // view controls too wide for a pane that is wide enough for the Outline chip
+    await at(500, 480);
     await click(more());
-    expect(menuIds()).toEqual(['rendered', 'source', 'outline', 'open-externally', 'reveal-in-folder']);
+    expect(menuIds()).toEqual(['rendered', 'source', 'split', 'outline', 'open-externally', 'reveal-in-folder']);
     const outline = menuItem('outline')!;
     expect(outline.getAttribute('role')).toBe('menuitemcheckbox');
     expect(outline.getAttribute('aria-checked')).toBe('true');
@@ -1034,7 +1170,7 @@ describe('the header folds into "…" in a narrow pane (#1408)', () => {
     expect(q('.doc-outline')).toBeNull();
 
     // ...and past 600px, Readable width too
-    await at(700, 500);
+    await at(700, 680);
     await click(more());
     expect(menuIds()).toContain('readable-width');
     await click(menuItem('readable-width'));
@@ -1043,19 +1179,10 @@ describe('the header folds into "…" in a narrow pane (#1408)', () => {
 
   it('a folded control that cannot act is greyed in the menu, never dropped', async () => {
     answer = () => ok('# only one heading\n');
-    await at(700, 500);
+    await at(700, 680);
     await click(more());
     // too few headings for an outline: there, but disabled — as the chip is
     expect(menuItem('outline')!.getAttribute('aria-disabled')).toBe('true');
-  });
-
-  it('lets the name give way only when even everything folded does not fit', async () => {
-    answer = () => ok(HEADINGS);
-    await at(200);
-    expect(q('.doc-header')!.getAttribute('data-tight')).toBeNull();
-    await at(120, 300);
-    expect(q('.doc-header')!.getAttribute('data-folded')).toBe('2');
-    expect(q('.doc-header')!.getAttribute('data-tight')).toBe('true');
   });
 
   it('unfolds again when the pane widens, and closes a menu that would be stale', async () => {

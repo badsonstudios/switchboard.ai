@@ -52,6 +52,7 @@ import {
   useStandingGrants,
 } from './StandingGrants';
 import { DocumentViewer, documentReopened } from './DocumentViewer';
+import type { DocumentAttribution } from './EditorBreadcrumb';
 import { SessionHistoryDialog, type HistoryPick } from './SessionHistoryDialog';
 import { goneFolderQuestion } from '../lib/history-gone';
 import { ContextHandoffPicker } from './ContextHandoffPicker';
@@ -796,6 +797,20 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
   const providerId = React.useSyncExternalStore(subscribeStore, () =>
     sessionStore.getCardProvider(cardId)
   );
+  // AN EDITOR TAB WEARS ITS SESSION'S COLOUR (E43 step 2, §5.24): a stripe along
+  // its top, so two sessions' files in one group stay apart. The session is the
+  // one the file was opened from (`params.sessionId`, which holds a CARD id: see
+  // `openDocumentPanel`). Grey once that session has closed: its colour can be
+  // the next session's.
+  const editorTab = isDocumentPanelId(props.api.id ?? '');
+  const ownerId =
+    (editorTab && (props.params as { sessionId?: string | null } | undefined)?.sessionId) || undefined;
+  const ownerAccent = React.useSyncExternalStore(subscribeStore, () =>
+    sessionStore.getCardAccent(ownerId)
+  );
+  const ownerName = React.useSyncExternalStore(subscribeStore, () => sessionStore.getCardTitle(ownerId));
+  const lastOwnerName = React.useRef(ownerName);
+  if (ownerName) lastOwnerName.current = ownerName;
   const storeStatus = React.useSyncExternalStore(subscribeStore, () =>
     sessionStore.getCardStatus(cardId)
   );
@@ -833,7 +848,7 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
   // dockview always sets one.
   const closeLabelKey = cardId
     ? 'grid.closeTab'
-    : isDocumentPanelId(props.api.id ?? '')
+    : editorTab
       ? 'grid.closeDocumentTab'
       : 'grid.closeDerivedTab';
   /**
@@ -1166,9 +1181,17 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
       // which of the three waiting states, if any — what a spec asks. Nothing
       // paints from it since #1405: the word below says it.
       data-wait-state={wait?.state}
+      data-editor-stripe={ownerId ? '' : undefined}
+      // the stripe in words, for a reader who cannot tell the colours apart
+      title={
+        ownerId && lastOwnerName.current
+          ? t(ownerName ? 'document.openedFromLabel' : 'document.openedFromClosedLabel', { name: lastOwnerName.current })
+          : undefined
+      }
       style={
         {
           '--tab-wash': identityWash(accent),
+          ...(ownerId ? { '--tab-stripe': ownerAccent ?? 'var(--faint)' } : {}),
           paddingInline: 16,
           display: 'flex',
           alignItems: 'center',
@@ -1231,6 +1254,10 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
               // the session's colour, which the dot this replaced carried (#1319)
               accent={accent}
             />
+          ) : editorTab ? (
+            // THE FILE-TYPE SYMBOL'S SLOT (#2087's map). Empty until it is joined,
+            // and an empty one takes no room.
+            <span className="editor-tab-symbol" data-testid="editor-tab-symbol" aria-hidden />
           ) : undefined
         }
       />
@@ -5869,15 +5896,34 @@ function DocumentViewerPanel(
   const sessionAccent = React.useSyncExternalStore(subscribeStore, () =>
     attributionCardId ? sessionStore.getCardAccent(attributionCardId) : undefined
   );
-  // NO TITLE, NO CHIP. A viewer OUTLIVES the session it was opened from
-  // (§5.30), and once that session is closed the store stops answering for the
-  // card — at which point the lineage points at nothing and the honest thing is
-  // to stop claiming it, rather than fall back to a raw card id no user has
-  // ever seen. A live card always has a title, so this only fires on departure.
-  const session = React.useMemo(
-    () => (attributionCardId && sessionName ? { name: sessionName, accent: sessionAccent } : undefined),
-    [attributionCardId, sessionName, sessionAccent]
+  // Where that session works, for a breadcrumb relative to it: the project, and
+  // the worktree when the agent moved into one. Two scalars, so each settles.
+  const sessionFolder = React.useSyncExternalStore(subscribeStore, () =>
+    attributionCardId
+      ? sessionStore.getState().sessions.find((s) => s.id === attributionCardId)?.folder
+      : undefined
   );
+  const sessionWorkFolder = React.useSyncExternalStore(subscribeStore, () =>
+    attributionCardId ? sessionStore.getCardWorkFolder(attributionCardId) : undefined
+  );
+  // AN EDITOR OUTLIVES THE SESSION IT WAS OPENED FROM (§5.30), and says so
+  // (§5.37): once the store stops answering for the card, the last name it gave
+  // is kept and marked closed. A card that never had one (the store has not
+  // answered yet) gets no chip, never a raw card id.
+  const lastSession = React.useRef<DocumentAttribution | undefined>(undefined);
+  const session = React.useMemo((): DocumentAttribution | undefined => {
+    if (attributionCardId && sessionName) {
+      return {
+        name: sessionName,
+        accent: sessionAccent,
+        folders: [sessionFolder, sessionWorkFolder].filter((f): f is string => !!f),
+      };
+    }
+    return lastSession.current ? { ...lastSession.current, closed: true } : undefined;
+  }, [attributionCardId, sessionName, sessionAccent, sessionFolder, sessionWorkFolder]);
+  React.useEffect(() => {
+    if (session && !session.closed) lastSession.current = session;
+  }, [session]);
 
   const onPopoutToggle = React.useCallback(
     () => popOutDocumentPanel(containerApi, api.id),
@@ -5943,9 +5989,9 @@ function DocumentViewerPanel(
           cardId={api.id}
           panelId="document"
           panelTitleKey="find.group.document"
-          // clear of `.doc-header`, whose controls are the only ones this
-          // surface has — see the prop's own note
-          insetBlockStart={34}
+          // clear of `.doc-header` and the breadcrumb under it — see the
+          // prop's own note
+          insetBlockStart={58}
         />
       )}
     </div>

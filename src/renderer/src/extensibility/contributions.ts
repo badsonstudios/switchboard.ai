@@ -58,6 +58,7 @@ export type RendererContributions = {
   theme: ThemeContribution;
   'find-provider': FindProviderContribution;
   'activity-view': ActivityViewContribution;
+  'editor-view': EditorViewContribution;
 };
 
 /**
@@ -140,6 +141,53 @@ export interface ActivityViewContribution {
   /** it draws its own column, width and all; otherwise the host does */
   ownsColumn?: boolean;
   render(ctx: ActivityViewContext): React.ReactNode;
+}
+
+/** How an editor panel shows its file: the view's own form, its text, or both. */
+export type EditorMode = 'rendered' | 'source' | 'split';
+
+/** The file a view is asked about. */
+export interface EditorFile {
+  path: string;
+  /** main sniffed the bytes and they are not text; false until it has answered */
+  binary: boolean;
+}
+
+/** What a view's own body is given to render itself. */
+export interface EditorViewContext {
+  path: string;
+  /** the file's text, '' for a binary; the first 2 MB of a larger file */
+  text: string;
+  /** the file's full size on disk */
+  size: number;
+  openExternally: () => void;
+  revealInFolder: () => void;
+}
+
+/**
+ * A way of showing a file in an editor panel (§5.37). The FIRST one, by
+ * `order`, that claims a file shows it; the code view claims everything and is
+ * last.
+ */
+export interface EditorViewContribution {
+  manifest: CapabilityManifest;
+  /** ascending */
+  order: number;
+  matches(file: EditorFile): boolean;
+  /**
+   * What fills the panel. `'text'`: the code editor, and nothing else.
+   * `'markdown'`: the panel's own rendered document, whose outline, find and
+   * scroll memory are wired into the panel. A function: the view's own body.
+   */
+  body: 'text' | 'markdown' | ((ctx: EditorViewContext) => React.ReactNode);
+  /** the toggle's name for `body`; "Rendered" when absent */
+  labelKey?: string;
+  /** can the file also be read as text? */
+  source: boolean;
+  /** ...and beside its text? */
+  split?: boolean;
+  /** per file TYPE, never per file (§5.30) */
+  defaultMode: EditorMode;
 }
 
 /** What a session panel is given to render itself. */

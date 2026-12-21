@@ -1,0 +1,52 @@
+// Which view shows a file in an editor panel (E43 step 2, DESIGN §5.37, §5.23).
+//
+// THE ONE PLACE THAT DECIDES. A new kind of file is a new entry here: pictures,
+// PDF, CSV, JSON and HTML (steps 4a to 4c) each add one, ahead of the card and
+// the code view, and the panel's toggle, header and lifecycle come with it.
+import { manifestFor, type EditorFile, type EditorViewContribution } from './contributions';
+import type { RendererRegistry } from './registry-instance';
+import { safely } from './boundary';
+import { FileCard } from '../components/FileCard';
+import { isExternalFile, isMarkdownFile } from '../lib/document-kind';
+
+const manifest = (id: string, displayName: string) => manifestFor(id, displayName, 'editor-view.render');
+
+/** Claims everything, so it is last, and it is the answer when nothing else is registered. */
+const codeView: EditorViewContribution = {
+  manifest: manifest('editor-code', 'Code'),
+  order: 1000,
+  matches: () => true,
+  body: 'text',
+  source: true,
+  defaultMode: 'source',
+};
+
+export const editorViews: EditorViewContribution[] = [
+  {
+    manifest: manifest('editor-markdown', 'Markdown'),
+    order: 10,
+    matches: (f) => !f.binary && isMarkdownFile(f.path),
+    body: 'markdown',
+    source: true,
+    split: true,
+    defaultMode: 'rendered',
+  },
+  {
+    manifest: manifest('editor-file-card', 'File card'),
+    order: 900,
+    matches: (f) => f.binary || isExternalFile(f.path),
+    body: (ctx) => <FileCard ctx={ctx} />,
+    source: false,
+    defaultMode: 'rendered',
+  },
+  codeView,
+];
+
+/** The view for this file. A `matches` that throws has not claimed it. */
+export function editorViewFor(registry: RendererRegistry, file: EditorFile): EditorViewContribution {
+  return (
+    [...registry.list('editor-view')]
+      .sort((a, b) => a.order - b.order)
+      .find((v) => safely(v.manifest.id, 'matches()', () => v.matches(file), false)) ?? codeView
+  );
+}

@@ -9,8 +9,8 @@ summaries, review reports. The document viewer lets you *read* those files
 inside switchboard.ai, properly rendered, instead of alt-tabbing to an editor
 and squinting at a wall of `**`, `|` and backticks.
 
-It opens any text file too, with syntax colouring, and it is **read-only** on
-purpose. switchboard.ai is not an editor and is not becoming one.
+It opens any other text file too, coloured for its language. For now it is
+**read-only**: you can look, copy and search, but not type.
 
 ## Opening a file
 
@@ -27,11 +27,14 @@ The file appears in a document tab **beside** the session you were in: in that
 part of the workspace, but never inside the session's own tab strip. Open
 another and it joins the first as a second tab.
 
-Two more ways in:
+Three more ways in:
 
-1. **The command list** — press `Ctrl+Shift+P` (`Cmd+Shift+P` on a Mac), type
+1. **The Explorer**: click a file in the
+   [list of the session's files](21-files.md#opening-and-arranging-files). That
+   page also covers dragging a file's tab beside, above or below a session.
+2. **The command list** — press `Ctrl+Shift+P` (`Cmd+Shift+P` on a Mac), type
    "open file", and pick **Open file…**. The same dialog as the File menu.
-2. **The Changes tab** — each row in the file list on the left has a small **↗**
+3. **The Changes tab** — each row in the file list on the left has a small **↗**
    at its right-hand end. Click it to open that file in the viewer. (Clicking
    the row itself still shows the diff, which is a different question: the diff
    shows what changed, the viewer shows what the file says now.)
@@ -117,32 +120,70 @@ session card does.
 
 ## Where a document came from
 
-Open a file from a session's **Changes** tab and the viewer wears that session's
-colour down its left edge, with a small **↳ name** chip in the header naming the
-session.
+Open a file from the Explorer, a session's **Changes** tab or a path in its
+conversation, and the file wears that session's colour: a stripe along the top
+of its tab and a line down the left edge. The row above the text starts with a
+small **↳ name** chip naming the session.
 
 That is a label, not a leash. The document is not part of the session:
 
 - it never appears in the sessions list on the left;
 - it is never one of the sessions waiting for you in the attention queue;
 - **Close all sessions** does not close it;
-- and it stays open after the session it came from is closed — at which point
-  the chip goes away, because there is nothing left for it to point at. If
-  that was the only session working in the file's folder, the document also
-  stops updating, and says so: see
+- and it stays open after the session it came from is closed. The chip then
+  says **session closed**, and the colour turns grey. If that was the only
+  session working in the file's folder, the document also stops updating, and
+  says so: see
   [When a document stops following its file](#when-a-document-stops-following-its-file).
 
 Files opened from **Open file…** have no chip at all — they came from you, not
 from a session.
 
-## Rendered or source
+## The row above the text, and the row below it
+
+**Above** is the path: the session, then the folders inside its project, then
+the file. In source code it goes one further and names the function, class or
+heading your cursor is in. That works for C#, Java, Python, PowerShell,
+TypeScript, JavaScript, Go, Rust, shell scripts and Markdown; other languages
+show the path only. Rest the pointer on the file name for the full path.
+
+**Below** is a strip about the file itself:
+
+| What it shows | What it means |
+|---|---|
+| **Ln 12, Col 4** | Where your cursor is. Click it to jump to a line. |
+| **Spaces: 4** or **Tab size: 4** | How the file is indented |
+| **UTF-8** | How its characters are stored. See [older encodings](#files-saved-in-an-older-text-encoding). |
+| **LF** or **CRLF** | How its lines end: the Unix way or the Windows way. **Mixed line endings** means both. |
+| **Read-only** | You can't type here yet. |
+| **C#**, **Python**… | The language the file is coloured as |
+
+In a narrow pane, **Read-only** and the indentation step aside to make room.
+
+## Colours, folding and the small map
+
+About 80 languages are coloured, including C#, Python, PowerShell, SQL, YAML and
+JSON. The app goes by the file's name first, and for a script with no
+extension by its first line (`#!/usr/bin/env python3`). Anything it doesn't
+recognise is shown as **Plain text**.
+
+- **Fold a block** with the small arrow that appears beside the line numbers.
+- **The small map** down the right is the whole file in miniature. Click it to
+  jump.
+- **Go to a line** by clicking **Ln, Col** under the text.
+- **A very large file** shows its first 2 MB, with a line above the text saying
+  so. **Open externally** has the rest.
+
+## Rendered, source, or both
 
 Markdown files open **rendered**. Everything else opens as **source**.
 
-The `Rendered | Source` buttons at the top of the panel switch between them, and
-each view remembers where you had scrolled to, so flipping back and forth
-doesn't lose your place. For a file that isn't Markdown, **Rendered** is greyed
-out — there is nothing to render.
+The `Rendered | Source | Split` buttons at the top of the panel switch between
+them, and each view remembers where you had scrolled to, so flipping back and
+forth doesn't lose your place. **Split** shows both at once, side by side, or
+one above the other in a narrow pane. The two halves scroll separately. For a
+file that isn't Markdown, **Rendered** and **Split** are greyed out — there is
+nothing to render.
 
 What you get in the rendered view:
 
@@ -194,7 +235,7 @@ document tab like any other file. (It is in the command list as well:
 
 ### Turning the outline off
 
-Next to `Rendered | Source` there is an **Outline** button. It is switched on,
+Next to `Rendered | Source | Split` there is an **Outline** button. It is switched on,
 and pressing it takes the outline away and gives its width back to the
 document — useful on a long file you are reading rather than navigating, or in
 a narrow pane where every pixel of prose counts. Press it again to bring the
@@ -208,8 +249,8 @@ outline back.
   **Show or hide the document outline** does the same thing as the button. It
   is greyed there, with the reason, when no open document has an outline.
 - **The button greys out when there is nothing to hide.** A document with fewer
-  than three headings never had an outline, and neither does the **Source**
-  view or a file the viewer can only name rather than show. The button stays
+  than three headings never had an outline, and neither does the **Source** or
+  **Split** view or a file the viewer can only name rather than show. The button stays
   there, greyed, so you can see *why* rather than wonder where it went.
 - **A narrow pane still decides for itself.** Below about 420 pixels wide the
   viewer drops the outline on its own — a third of a pane that size is
@@ -250,19 +291,19 @@ a **…** button near the right-hand end (just before **⤢**), instead of being
 pushed off the edge.
 
 1. **Open externally** and **Reveal in folder** go first.
-2. If that is still not enough, **Rendered**, **Source**, **Outline** and
-   **Readable width** go too.
+2. If that is still not enough, **Rendered**, **Source**, **Split**,
+   **Outline** and **Readable width** go too.
 
 Click **…** to get them back as a menu. It works from the keyboard as well:
 Tab to **…**, press Enter, use the arrow keys, press Enter to choose. Escape
 closes the menu, and after choosing, the keyboard focus goes back to **…**.
-Back, Forward, the file name and **⤢** always stay on the header. Widen the
-pane and the buttons come back out of the menu.
+Back, Forward and **⤢** always stay on the header. Widen the pane and the
+buttons come back out of the menu.
 
 Outline and Readable width only appear in the menu at the widths where their
-buttons would have been on the header (see above). If the file name is very
-long and the pane very narrow, the name is cut short with **…** as a last
-resort; hover it to see the whole path.
+buttons would have been on the header (see above). In the row underneath, the
+folders give way first and a very long file name is cut short with **…**; hover
+it to see the whole path.
 
 ## It follows the file
 
@@ -303,6 +344,8 @@ document, and never at a session. It searches the whole file, including code
 blocks, and copying a code block while the bar is open still copies the plain
 code, highlights and all left behind.
 
+In **Split** view it searches the rendered half.
+
 In **Source** view — which is what you get for any file that isn't Markdown —
 `Ctrl+F` hands you to the editor's own find box instead: a fuller one, with
 regular expressions and match marks down the scrollbar. Our bar steps out of the
@@ -313,16 +356,16 @@ bar opens in *that* window, over the document you're reading.
 
 ## Files saved in an older text encoding
 
-Most text files today are UTF-8, and those open exactly as you'd expect with
-nothing extra in the header. Older files are different. A file saved by an old
+Most text files today are UTF-8. Those open exactly as you'd expect, and the
+strip under the text just says **UTF-8**. Older files are different. A file saved by an old
 Windows editor, or a C project from before UTF-8 was the norm, may be in a
 regional "code page" instead: Windows-1252 for Western European text (the one
 with the curly quotes), Windows-1251 for Cyrillic, Shift_JIS for Japanese, and
 so on. Read as UTF-8, those show up as rows of **�** symbols.
 
 When a file isn't valid UTF-8, switchboard.ai works out which encoding it most
-likely is and shows it that way. The encoding's name appears in the header,
-for example **Windows-1252 ▾**, so you know it was a guess.
+likely is and shows it that way. The strip under the text names it with a small
+arrow, for example **Windows-1252 ▾**, so you know it was a guess.
 
 **If the guess is wrong** (the text still looks garbled, or accented letters are
 the wrong ones), click the name. A menu lists the encodings switchboard.ai can
@@ -337,13 +380,13 @@ Good to know:
   file. Nothing is converted or saved, and the viewer has no way to save a
   file at all.
 - **A file that is UTF-8 apart from a few stray bytes** stays UTF-8, with the
-  stray bytes shown as �. The header still shows **UTF-8 ▾**, so you can pick
-  another encoding if that is wrong.
+  stray bytes shown as �. The strip then shows **UTF-8 ▾**, with the arrow, so
+  you can pick another encoding if that is wrong.
 - **Your choice sticks to that file** while switchboard.ai is open. It stays
   when the file updates, when you pop the document out into its own window, and
   when you close the tab and open the file again. It is forgotten when you quit.
-- **If an agent rewrites the file as UTF-8**, the name disappears from the header
-  and the file reads as UTF-8 again. Your earlier choice no longer applies to it.
+- **If an agent rewrites the file as UTF-8**, the arrow goes away and the file
+  reads as UTF-8 again. Your earlier choice no longer applies to it.
 - **The Changes tab agrees.** A diff of one of these files reads both the old
   and the new version in the same encoding, so unchanged lines don't show up as
   changed. If a change converted the file to UTF-8, the diff shows that. The
@@ -417,8 +460,8 @@ Good to know:
 
 ## Good to know
 
-- **Nothing is ever saved from here.** The viewer cannot edit, and there is no
-  setting that makes it. Use your editor.
+- **Nothing is ever saved from here.** You can't edit a file in switchboard.ai
+  yet. Use your editor.
 - **Pictures that live in your project are shown; pictures on the web are not.**
   A screenshot or diagram saved alongside a Markdown file, and referred to from
   it the usual Markdown way — an exclamation mark, a label in square brackets,

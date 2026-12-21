@@ -150,12 +150,31 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   looks in another session's folder without leaving yours. Click the lit icon to
   close the column. **Search** is on the bar too, greyed out until it is built.
   (issue 2085)
+- **Files open as panels beside your sessions.** Click a file in the Explorer
+  and it opens in a tab next to the session, with a stripe in that session's
+  colour. Drag the tab to any side of a session, or move it into a window of its
+  own. The row above the text shows where the file is and which function your
+  cursor is in; the row below shows the line, indentation, encoding, line endings
+  and language. Files are read-only for now. (issue 2086)
+- **About 80 languages are coloured**, C#, Python, PowerShell, SQL and YAML among
+  them, with folding, a small map of the file and go-to-line. (issue 2086)
+- **Markdown can be split.** A **Split** button beside Rendered and Source shows
+  both at once. (issue 2086)
 
 ### Changed
 
 - **The Files tab on each session's card is gone.** The Explorer is the same
   list, in a place where you can see it and the session at the same time. (issue
   2085)
+- **A file's name, folder and session moved from its header to the row above the
+  text**, and the menu for older text encodings moved to the row below it. A file
+  whose session has closed now says **session closed** instead of dropping the
+  session's name. (issue 2086)
+
+### Fixed
+
+- **Source view keeps your place.** Looking at a file's rendered view and coming
+  back used to put the source at the top again. (issue 2086)
 
 ## 0.8.162 — 2026-12-21
 

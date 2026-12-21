@@ -1259,6 +1259,7 @@ mark[data-feed-match-current] {
  * toolbar — both were taking Chromium's default ring, which is not "the same
  * ring" §5.32 rule 4 names (#532, drive-by for `.doc-btn`) */
 .doc-btn:focus-visible,
+.doc-status-btn:focus-visible,
 .diff-btn:focus-visible,
 [data-vtab]:focus-visible {
   /* outline only — deliberately NOT border-radius. Chromium's outline already
@@ -1268,8 +1269,10 @@ mark[data-feed-match-current] {
   outline: 2px solid var(--status-working-ink);
   outline-offset: 1px;
 }
-/* the activity bar's icons fill a bar that clips, so their ring goes inside */
-.activity-btn:focus-visible {
+/* the activity bar's icons fill a bar that clips, so their ring goes inside;
+   so do the editor status bar's */
+.activity-btn:focus-visible,
+.doc-status-btn:focus-visible {
   outline-offset: -2px;
 }
 /* the events drawer's scroll container: focusable so `Mod+E` has somewhere to
@@ -2214,9 +2217,29 @@ mark[data-feed-match-current] {
   display: flex;
   gap: 2px;
 }
+/* The breadcrumb row over an editor's text (E43 step 2, §5.37): session chip,
+   folders, file, symbol. ONE LINE, and it gives way in that order of worth: the
+   folders empty first (no floor, and a shrink weight that dwarfs the rest), then
+   the symbol, then the name. */
+.doc-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-block-end: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 11px;
+  line-height: 16px;
+  flex: 0 0 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+}
 .doc-name {
   font-weight: 700;
   white-space: nowrap;
+  min-inline-size: 2em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .doc-dir {
   color: var(--muted);
@@ -2224,7 +2247,76 @@ mark[data-feed-match-current] {
   text-overflow: ellipsis;
   white-space: nowrap;
   direction: rtl; /* keep the END of a long path, which is the useful half */
-  max-inline-size: 40ch;
+  min-inline-size: 0;
+  flex-shrink: 1000;
+}
+.doc-crumb-tail {
+  color: var(--muted);
+  white-space: nowrap;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 20;
+}
+/* The status bar under it: where the cursor is, how the file is written, and
+   its language. In a narrow pane the two least-asked items go first; the rest
+   fit the narrowest pane a 1008px window gives. */
+.doc-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 8px;
+  border-block-start: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  flex: 0 0 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+.doc-status-item {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.doc-status-btn {
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  color: inherit;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  padding: 0 3px;
+  margin: 0 -3px;
+}
+.doc-status-btn:hover {
+  background: var(--chip);
+  color: var(--text);
+}
+.doc-status-position {
+  flex-shrink: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-status-gap {
+  flex: 1;
+}
+.doc-status-language {
+  color: var(--text);
+}
+@container doc-pane (max-width: 480px) {
+  .doc-status-readonly {
+    display: none;
+  }
+}
+@container doc-pane (max-width: 420px) {
+  .doc-status-indent {
+    display: none;
+  }
 }
 .doc-header-gap {
   flex: 1;
@@ -2239,20 +2331,6 @@ mark[data-feed-match-current] {
   gap: 6px;
   align-items: center;
   flex-shrink: 0;
-}
-/* ...and when even everything folded does not fit — a long file name in a
-   very narrow pane — the NAME gives way, last: the folder is emptied first
-   (its shrink weight dwarfs the name's, and it has no floor), then the name
-   truncates at its end. Without this the name never shrank and pushed pop-out
-   past the edge. Only in this state, so an ordinary pane never shows a name
-   cut short while there was folder left to give. */
-.doc-header[data-tight='true'] .doc-name {
-  min-inline-size: 2em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.doc-header[data-tight='true'] .doc-dir {
-  flex-shrink: 1000;
 }
 .doc-modes {
   display: flex;
@@ -2461,16 +2539,24 @@ mark[data-feed-match-current] {
   border-radius: 4px;
   padding: 0 5px;
   color: var(--muted);
-  max-inline-size: 22ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   /* Never squeezed by the row (#1408, found in review): with the default
-     shrink the chip and the folder gave way TOGETHER, so the chip was a
-     sliver before a single button folded into "…". Its own 22ch cap is the
-     only truncation it takes; the fold makes the room. */
+     shrink the chip and the folder gave way TOGETHER. Its name's own 18ch cap
+     is the only truncation it takes. */
   flex-shrink: 0;
   box-shadow: inset 2px 0 0 0 var(--doc-accent, var(--faint));
+}
+.doc-attribution-name {
+  max-inline-size: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-attribution-closed {
+  color: var(--text);
+}
+.doc-attribution-closed::before {
+  content: '\00b7';
+  margin-inline-end: 3px;
 }
 .doc-notice {
   padding: 4px 8px;
@@ -2995,6 +3081,34 @@ mark[data-feed-match-current] {
 .doc-source-wrap {
   padding: 0;
   overflow: hidden;
+}
+/* The body, one box for every mode. In Split its halves stand side by side, and
+   one above the other in a pane too narrow for two columns of text. */
+.doc-panes {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.doc-panes > * {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.doc-view-body {
+  overflow: auto;
+}
+.doc-panes[data-mode='split'] > .doc-rendered-wrap {
+  border-inline-start: 1px solid var(--border);
+}
+@container doc-pane (max-width: 640px) {
+  .doc-panes[data-mode='split'] {
+    flex-direction: column;
+  }
+  .doc-panes[data-mode='split'] > .doc-rendered-wrap {
+    border-inline-start: none;
+    border-block-start: 1px solid var(--border);
+  }
 }
 
 /* ───────── the source-control sidebar (E24 Git v2 items 6 and 7) ─────────

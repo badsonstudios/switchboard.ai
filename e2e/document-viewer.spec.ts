@@ -725,16 +725,25 @@ test.describe('opening a document from the Changes tab (P2-E16-02)', () => {
       const f = await headerFit(w);
       return f.worst <= f.edge + 0.5 && f.scroll <= f.client;
     }).toBe(true);
-    // Its 22ch cap is the chip's only truncation: it is as wide as its text, or
-    // as wide as the cap allows — never narrower because the row was short.
+    // The cap on the NAME is the chip's only truncation (issue 2086 moved it
+    // there from the chip, so "session closed" is never what gets cut): the name
+    // is as wide as its text, or as wide as the cap allows, never narrower
+    // because the row was short. And the chip holds all of itself, in the pane.
     const chipFit = await chip.evaluate((el) => {
-      const cs = getComputedStyle(el);
-      const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-      const cap = parseFloat(cs.maxWidth) + pad;
-      return { has: el.clientWidth, wants: Math.min(el.scrollWidth, cap) };
+      const name = el.querySelector('.doc-attribution-name') as HTMLElement;
+      const cap = parseFloat(getComputedStyle(name).maxWidth);
+      const pane = el.closest('[data-testid="document-viewer"]') as HTMLElement;
+      return {
+        has: name.clientWidth,
+        wants: Math.min(name.scrollWidth, cap),
+        cut: el.scrollWidth - el.clientWidth,
+        past: el.getBoundingClientRect().right - pane.getBoundingClientRect().right,
+      };
     });
     expect(chipFit.has, `the session chip is squeezed: ${JSON.stringify(chipFit)}`).toBeGreaterThanOrEqual(
       chipFit.wants - 1
     );
+    expect(chipFit.cut, `the session chip is cut: ${JSON.stringify(chipFit)}`).toBeLessThanOrEqual(1);
+    expect(chipFit.past, `the session chip is past the pane: ${JSON.stringify(chipFit)}`).toBeLessThanOrEqual(0.5);
   });
 });
