@@ -802,6 +802,37 @@ export class FakeStreamProtocol {
       this.emitResult();
       return;
     }
+    // The plan's usage limit (issue 2042, for issue 1607's card line):
+    // `!rate-limit <status> [seconds-until-reset] [window]`, e.g.
+    // `!rate-limit rejected 3600 five_hour` or `!rate-limit allowed`. One
+    // `rate_limit_event` in the shape read off CLI 2.1.337
+    // (`spike/findings/1607-rate-limit-event.md`): `resetsAt` in epoch
+    // SECONDS, `resetsAt` and `rateLimitType` left out when not given, and the
+    // status passed through as written, so a spec can send a word the host
+    // does not know. Sent before the turn's text, as the real CLI sends it on
+    // the response's headers.
+    //
+    // Deliberately NOT reproduced: how a turn the limit stopped ends (the
+    // assistant's `error: "rate_limit"`, the 429 on `result`). Those were read
+    // but never measured, and the card reads only this frame. The turn here
+    // ends like any other.
+    if (text.startsWith('!rate-limit ')) {
+      const [status = '', secs, window] = text.slice(12).trim().split(/\s+/);
+      const info: Record<string, unknown> = { status };
+      const ahead = Number(secs);
+      // absent or not a number: no reset, which the schema allows
+      if (Number.isFinite(ahead)) info.resetsAt = Math.round(Date.now() / 1000 + ahead);
+      if (window) info.rateLimitType = window;
+      this.emit({
+        type: 'rate_limit_event',
+        rate_limit_info: info,
+        uuid: `fake-rate-limit-${++this.requestSeq}`,
+        session_id: this.sessionId,
+      });
+      this.emitAssistantText('rate limit sent');
+      this.emitResult();
+      return;
+    }
     // An MCP server that serves a skill, from the next turn's init on (issue 1662)
     if (text === '!mcp-skills') {
       this.mcpSkills = true;
