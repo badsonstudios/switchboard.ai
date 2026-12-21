@@ -13,7 +13,16 @@
 // claim is about the Feed's handling of a run, not about any tool being run.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { clickInFeed, launchApp, LaunchedApp, pollAsync, tempProjectFolder, onTestDisplay } from './fixtures/app';
+import {
+  clickInFeed,
+  launchApp,
+  LaunchedApp,
+  pollAsync,
+  readWorkspaceFile,
+  tempProjectFolder,
+  onTestDisplay,
+} from './fixtures/app';
+import { FAKE_SESSION_ID } from '../src/main/providers/fake-stream-ids';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 
@@ -389,6 +398,21 @@ test.describe('a burst of looking around folds into one row (#1130)', () => {
       await expect(failed.locator('[data-feed-failed]')).toHaveText('failed');
     };
     await check(w1);
+
+    // issue 2043: this test once failed 1 in 6 multi-file repeats, and the
+    // relaunch below showed no FAILED_PROSE within 60 s. Measured then: the
+    // whole fake turn is over 0.4 to 0.7 s after the send, and at that moment
+    // the workspace file could not yet be read (its save is debounced), so the
+    // relaunch depended on the save the app makes as it quits. `close()` kills
+    // the app if that quit takes over 12 s, as it can under load. Issue 1664
+    // since made the app write a card's conversation id at once, which closes
+    // that window in the app; the wait below keeps the test from depending on
+    // it, as the other restart specs (find-resumed, feed-restore-position)
+    // already do. Not reproduced locally: 6 of 6 passed in a 60-test repeat of
+    // this file before either change.
+    await expect(() => {
+      expect(readWorkspaceFile(first.home).sessions?.[0]?.nativeSessionId).toBe(FAKE_SESSION_ID);
+    }).toPass({ timeout: 20_000 });
 
     // quit and come back: the replayed conversation is built from the
     // transcript on disk, a different path, and must say the same

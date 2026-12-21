@@ -41,7 +41,8 @@ import { StatusMark } from './StatusMark';
 function useFoldedRollup(
   members: readonly RailSession[],
   needing: ReadonlySet<string>,
-  finished: ReadonlySet<string> | undefined
+  finished: ReadonlySet<string> | undefined,
+  workersWorking: number
 ): RollupWordPart[] {
   const waitDismissed = useWaitDismissed();
   const inBackground = useInBackground();
@@ -66,7 +67,9 @@ function useFoldedRollup(
     waitDismissed,
     inBackground
   ).working;
-  return foldedRollupParts({ ...rollup, working: rollup.working + needingWorking }, needYou);
+  // ...and the workers the sessions started that are running (issue 2043): the
+  // header says ONE working count, not the sessions' beside the workers'
+  return foldedRollupParts({ ...rollup, working: rollup.working + needingWorking + workersWorking }, needYou);
 }
 
 const inkOf = (state: RollupWordPart['state']): string | undefined =>
@@ -82,10 +85,16 @@ export function FoldedRollup(props: {
   finished: ReadonlySet<string> | undefined;
   /** what the line is in, for tests and the looks: `project` or `worktree` */
   of: 'project' | 'worktree';
+  /**
+   * How many of the members' WORKERS (#1776) are running, counted into the one
+   * "N working" (issue 2043). The workers line beside it then leaves its own
+   * "N working" out. 0 or absent: sessions only.
+   */
+  workersWorking?: number;
   style?: React.CSSProperties;
 }): React.JSX.Element | null {
   const { t } = useTranslation();
-  const parts = useFoldedRollup(props.members, props.needing, props.finished);
+  const parts = useFoldedRollup(props.members, props.needing, props.finished, props.workersWorking ?? 0);
   if (parts.length === 0) return null;
   return (
     <span
