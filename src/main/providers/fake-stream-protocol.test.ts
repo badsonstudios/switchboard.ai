@@ -14,6 +14,7 @@ import {
 } from './fake-stream-protocol';
 import { FAKE_SESSION_ID, fakeSessionId } from './fake-stream-ids';
 import { userMessage } from './claude-protocol';
+import { translateClaudeFrame } from './claude-events';
 
 let out: Record<string, unknown>[];
 let writes: Array<{ path: string; content: string }>;
@@ -1851,5 +1852,57 @@ describe('`fast_mode_state` on init and result, and `!fast-mode` (issue 1793)', 
     expect('fast_mode_state' in results().at(-1)!).toBe(false);
     proto.handle(userMsg('hello'));
     expect('fast_mode_state' in inits().at(-1)!).toBe(false);
+  });
+});
+
+// Issue 2042: `!rate-limit` sends the CLI's `rate_limit_event`, in the shape
+// read off 2.1.337 (spike/findings/1607-rate-limit-event.md), so the card's
+// usage-limit line (issue 1607) can be driven end to end.
+describe('`!rate-limit` sends a `rate_limit_event` (issue 2042)', () => {
+  const frames = (): Record<string, unknown>[] => out.filter((m) => m.type === 'rate_limit_event');
+
+  it('a rejected status with a reset in epoch SECONDS and the window, before the turn ends', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(1_765_900_000_000));
+      proto.handle(userMsg('!rate-limit rejected 3600 five_hour'));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(frames()).toHaveLength(1);
+    const f = frames()[0];
+    expect(f.rate_limit_info).toEqual({ status: 'rejected', resetsAt: 1_765_903_600, rateLimitType: 'five_hour' });
+    expect(f.session_id).toBe(FAKE_SESSION_ID);
+    expect(typeof f.uuid).toBe('string');
+    // sent during the turn, then the turn ends like any other
+    const at = out.indexOf(f);
+    const result = out.findIndex((m) => m.type === 'result');
+    expect(at).toBeLessThan(result);
+    expect(out[result].is_error).toBe(false);
+  });
+
+  it('leaves `resetsAt` and `rateLimitType` out when they are not given, as the schema allows', () => {
+    proto.handle(userMsg('!rate-limit allowed'));
+    expect(frames().at(-1)!.rate_limit_info).toEqual({ status: 'allowed' });
+    proto.handle(userMsg('!rate-limit rejected soon'));
+    expect(frames().at(-1)!.rate_limit_info).toEqual({ status: 'rejected' });
+  });
+
+  it('passes a status word through as written, so a spec can send one the host does not know', () => {
+    proto.handle(userMsg('!rate-limit blocked_forever 60'));
+    expect((frames().at(-1)!.rate_limit_info as Record<string, unknown>).status).toBe('blocked_forever');
+  });
+
+  it('the host reads it as the plan limit', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(1_765_900_000_000));
+      proto.handle(userMsg('!rate-limit rejected 60 seven_day'));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(translateClaudeFrame(frames().at(-1)!)).toEqual([
+      { type: 'plan-limit', state: 'reached', resetsAt: 1_765_900_060_000, window: 'seven_day' },
+    ]);
   });
 });

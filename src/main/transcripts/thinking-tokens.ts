@@ -17,9 +17,9 @@
 // response's thinking inside that response's output. It does NOT by itself
 // make the session totals safe: the ledger refuses a non-finite
 // `output_tokens` but not a negative one, so a hostile negative output would
-// lower the output total and leave thinking where it was. The
-// check the DISPLAY rests on is `thinkingPart` in the renderer, which re-tests
-// `thinking <= output` on the totals.
+// lower the output total and leave thinking where it was. Nothing displays the
+// figure today (the renderer's check went with the usage strip, issue 1961);
+// anything that shows it again must re-test `thinking <= output` on the totals.
 //
 // A line that breaks the subset contributes 0 rather than being clamped to its
 // output: a clamp would render a confident "100% thinking" out of a line whose

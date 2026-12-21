@@ -232,6 +232,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   skipped, with the reason, when Windows refuses to list processes, instead of
   failing.
 
+- The "Usage limit reached · resets …" line on a session card now has an
+  end-to-end test (issue 2042). The test stand-in for Claude Code can send
+  the usage-limit report the real one sends, and the test drives the line,
+  "Continue when it resets", Cancel, a typed message cancelling a scheduled
+  one, a reload and the limit lifting. The unused helper that worked out the
+  "thinking" share of a session's output is deleted with its tests; nothing on
+  screen has shown that share since the usage readout was removed. Nothing in
+  the app changes.
+
 ## 0.8.161 — 2026-12-18
 
 ### Added
