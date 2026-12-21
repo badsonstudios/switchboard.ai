@@ -438,6 +438,7 @@
     "elapsed": " · {elapsed}",
     "of": "worker of {session}",
     "rollup": "{n, plural, one {# worker:} other {# workers:}}",
+    "rollupBare": "{n, plural, one {# worker} other {# workers}}",
     "rowLabel": "Worker: {description}. {state}, {elapsed}. Started by {session}. Opens its messages."
   },
   "started": {

@@ -102,6 +102,21 @@ test.describe('project workers (#1776)', () => {
     await expect(rollup.locator('[data-worker-count="working"]')).toHaveText('3 working');
     await expect(card.locator('[data-project-header] [data-worker-count="working"]')).toHaveText('3 working');
 
+    // ── folded, the header says ONE working count (issue 2043) ──
+    // It used to say the session's own count beside the workers' "3 working".
+    // The orchestrator's turn is over (the fake ends it while its workers run),
+    // so the one count is the three workers.
+    const header = card.locator('[data-project-header]');
+    await card.locator('[data-project-toggle]').click();
+    await expect(one).toBeHidden();
+    await expect(header.locator('[data-folded-rollup="project"] [data-rollup-part="working"]')).toHaveText(
+      '3 working'
+    );
+    await expect(header.locator('[data-worker-count="working"]')).toHaveCount(0);
+    await expect(header.locator('[data-project-workers]')).toHaveText('3 workers');
+    await card.locator('[data-project-toggle]').click();
+    await expect(one).toBeVisible();
+
     // ── a click opens the orchestrator; it never starts or selects anything else ──
     await one.click();
     await expect(row(primary, 'orch-repo')).toHaveAttribute('data-selected', 'true');

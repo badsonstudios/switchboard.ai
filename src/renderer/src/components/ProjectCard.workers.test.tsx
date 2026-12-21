@@ -139,15 +139,69 @@ describe('ProjectCard worker rows (#1776)', () => {
     expect(container.querySelector('[data-worker-row="r"]')).toBeNull();
   });
 
-  it("says the run in the card's header", () => {
+  it("says the run in an open card's header, working included", () => {
     setWorkers('card-o', [
       worker('a', { worktree: ALPHA.path }),
       worker('b', { worktree: BETA.path, state: 'failed' }),
     ]);
-    const { container } = card({ collapsed: true });
+    const { container } = card();
     const header = container.querySelector('[data-project-header]') ?? container;
-    expect(header.querySelector('[data-worker-count="working"]')?.textContent).toBe('1 working');
-    expect(header.querySelector('[data-worker-count="failed"]')?.textContent).toBe('1 failed');
+    // open, the header has no sessions summary: the workers line is the only "working"
+    expect(header.querySelector('[data-folded-rollup]')).toBeNull();
+    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('2 workers:1 working1 failed');
+  });
+
+  // issue 2043: folded, the sessions' "1 working" stood beside the workers' "3
+  // working". One working count now, sessions and workers together.
+  const workingFigures = (header: Element): string[] =>
+    [...header.querySelectorAll('[data-rollup-part="working"], [data-worker-count="working"]')].map(
+      (el) => el.textContent ?? ''
+    );
+
+  it('folded, the header says ONE working count: the running session and its running workers', () => {
+    setWorkers('card-o', [
+      worker('a', { worktree: ALPHA.path }),
+      worker('b', { worktree: BETA.path }),
+      worker('c', { worktree: BETA.path, state: 'failed' }),
+    ]);
+    const { container } = card({ collapsed: true });
+    const header = container.querySelector('[data-project-header]') as HTMLElement;
+    // the orchestrator (working) and its two running workers
+    expect(workingFigures(header)).toEqual(['3 working']);
+    // the workers line keeps how many there are and how the others ended
+    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('3 workers:1 failed');
+  });
+
+  it('folded, with every worker running, the workers line is a bare count with no colon', () => {
+    setWorkers('card-o', [worker('a', { worktree: ALPHA.path }), worker('b', { worktree: BETA.path })]);
+    const { container } = card({ collapsed: true });
+    const header = container.querySelector('[data-project-header]') as HTMLElement;
+    expect(workingFigures(header)).toEqual(['3 working']);
+    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('2 workers');
+  });
+
+  it('folded, an idle orchestrator with running workers reads working, not calm', () => {
+    setWorkers('card-o', [worker('a', { worktree: ALPHA.path })]);
+    const idle: RailSession = { ...ORCH, status: 'idle' };
+    const { container } = card({
+      collapsed: true,
+      sections: [
+        { bucket: 'b-main', path: MAIN.path, info: MAIN, members: [idle] },
+        { bucket: 'b-alpha', path: ALPHA.path, info: ALPHA, members: [] },
+        { bucket: 'b-beta', path: BETA.path, info: BETA, members: [] },
+      ],
+    });
+    const header = container.querySelector('[data-project-header]') as HTMLElement;
+    expect(workingFigures(header)).toEqual(['1 working']);
+    expect(header.textContent).not.toContain('calm');
+  });
+
+  it('folded, once the workers have all ended, the working count is the sessions alone', () => {
+    setWorkers('card-o', [worker('a', { worktree: ALPHA.path, state: 'done' })]);
+    const { container } = card({ collapsed: true });
+    const header = container.querySelector('[data-project-header]') as HTMLElement;
+    expect(workingFigures(header)).toEqual(['1 working']);
+    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('1 worker:1 done');
   });
 
   it('a click opens the session that started the worker, at that worker', () => {

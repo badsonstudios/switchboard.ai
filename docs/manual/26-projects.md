@@ -93,7 +93,11 @@ worktrees · 11 sessions* its header says, in this order:
   always comes first.
 - **"3 working"**, with the working mark a working session has, when sessions
   inside are busy. You see it next to "needs you", so a project with one
-  question and three running sessions tells you both.
+  question and three running sessions tells you both. An orchestrator's
+  running workers count here too (see
+  [Watching an orchestrator's workers](#watching-an-orchestrators-workers)),
+  so there is one working number, not one for the sessions and another for
+  the workers.
 - **"1 waiting"** for a session that finished its turn and is waiting for
   your next prompt. It stays until you give it one, or until you
   [dismiss its "waiting"](02-sessions.md#dismissing-waiting).
@@ -699,8 +703,15 @@ Now each worker gets a slim row under the worktree it is working in:
 - **worker of *name***: which session started it.
 
 The orchestrator's own row shows a count, such as **3 workers: 2 working ·
-1 done**, and the project's header shows the same count, so a folded-up
-project still tells you the run is going.
+1 done**, and an open project's header shows the same count.
+
+A **folded** project says it once. Its running workers join the header's one
+**"N working"**, with the sessions that are running, so you never see two
+different working numbers side by side. The workers part then says only how
+many workers there are and how the others ended: **3 working · 3 workers: 1
+done** for an orchestrator, two running workers and one finished, or just **3
+workers** when all of them are running. A folded project whose orchestrator
+is idle but whose workers are busy says **working**, not **calm**.
 
 **Click a worker's row** to open the orchestrator's session, scrolled to that
 worker's messages. If the worker has not said anything yet, the session just
