@@ -651,7 +651,11 @@ It is always the conversation you were **last** in. If you ran `/clear` and
 started something new before you quit, the card reopens on the new
 conversation, not the one before the clear. That holds even when Claude has
 since moved the conversation's file somewhere else, for example into a
-worktree it went into by itself.
+worktree it went into by itself. It also holds when switchboard did not quit
+properly: a crash, ending it from Task Manager, or the computer losing power.
+The card remembers the new conversation the moment it starts, not a moment
+later, so even ending the app right after the new conversation's first reply
+brings that conversation back.
 
 The one exception: if you ran `/clear` and then quit **without sending
 anything**, the new conversation never really started, because Claude only

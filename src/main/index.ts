@@ -4380,6 +4380,8 @@ app
         list: () => workspace.listSessions(),
         upsert: (s) => workspace.upsertSession(s),
         remove: (cardId) => workspace.removeSession(cardId),
+        // a change of a card's conversation reaches the disk at once (#1664)
+        saveNow: () => workspace.save(),
       },
       capabilitiesOf: (providerId) =>
         registry.resolve('provider-adapter', providerId)?.capabilities,
