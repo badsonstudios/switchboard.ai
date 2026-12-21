@@ -3,6 +3,18 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ ORCHESTRATION RUN of 2026-12-21: E43 Files & editor (epic #2084). RUNNING. Orchestrator = single writer of this file
+>
+> **Dan (2026-12-21):** `/orchestrate 2084`. Asked at setup, he chose **"Merge all on green CI"** (user-facing included; he tests at release), **"Stop starting at 85%"** weekly, **"Yes, release at the end"**, and for #2092 (clash guard, size L, "split before starting") **"You split it, file the parts"**. Per the epic, editing (#2091) does not reach a release without the clash guard (#2092): if #2091 merges and #2092 has not, the release holds or the editor's save stays off.
+>
+> **Rules carried from earlier runs:** real sessions from `start_session`, one new worktree per ticket (`orch-N`, `npm ci` then `node node_modules/electron/install.js`), model and effort from the skill's table, e2e in short mode (full suite only for an `e2e/fixtures/` change, last and alone), trains (merge commit) for two or more finished PRs, no real `claude` turns, full clean-up at the end.
+>
+> **Order (the epic is a chain):** #2085 (step 1) alone → #2086 (editor panels) and #2087 (tree icons) → then #2088, #2089, #2090, #2091, #2093, #2096 on #2086 (4a/4b/4c and 5 share the editor panel's view switch: one at a time or one worker), #2094 after #2086 and #2087, #2095 after #2091, #2092 after #2091 (split first).
+>
+> **Usage:** weekly **71%** at the start (resets 2026-12-23 01:00Z; no 5-hour window on the Ultra plan). New tickets stop at 85%.
+>
+> **Workers (handoff files `C:/tmp/switchboard-orchestrator/<issue#>.md`):** #2085 → `orch-1` → `feature/2085-activity-bar-explorer` (`opus`, `high`, session `652cad66`, ask mode with Dan's allow-all). **Merge queue:** empty.
+
 > # 📝 PLANNED: E43 — Files & editor (epic #2084, 2026-12-21). Filed, nothing built. Nothing is running
 >
 > **Dan (2026-12-21)** asked for a bigger feature to plan together, turned down ten candidates, and asked instead to revamp the Files tab *"to work more like VS Code"*, with editing, Notepad++-style language colouring, PDF/HTML/C#/Python support, and an Orca-style in-app browser. Planned over a mockup, now `mockups/files-editor.html`. **His calls:** layout **C** (editors as Dockview panels beside session cards, one Explorer that follows the focused session); the **activity bar** (Sessions / Explorer / Search / Browser); **editing is in**; tree icons = **"your mix"** (style 1's chevrons and coloured file symbols, outlined folders on dark themes, yellow folders on light); Claude's VS Code feature pick accepted.
