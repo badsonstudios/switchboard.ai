@@ -41,6 +41,7 @@ function deps(): CommandDeps & DepMocks {
     applyLayoutPreset: vi.fn(),
     equalizeLayout: vi.fn(),
     toggleRail: vi.fn(),
+    toggleActivityView: vi.fn(),
     toggleEventsDrawer: vi.fn(),
     openPalette: vi.fn(),
     openFind: vi.fn(),

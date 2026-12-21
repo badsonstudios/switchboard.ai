@@ -101,3 +101,18 @@ export function gitPaneState(status: GitStatusDto | null | undefined): GitPaneSt
   if (!status.isRepo) return { kind: 'not-repo' };
   return status.files.length === 0 ? { kind: 'clean' } : { kind: 'files' };
 }
+
+/**
+ * Do two answers list the same changes?
+ *
+ * The files and their states, not the `+/-` numbers: one of the two may not
+ * have asked for those (see `stats`).
+ */
+export function sameChanges(a: GitStatusDto, b: GitStatusDto): boolean {
+  const key = (s: GitStatusDto): string =>
+    JSON.stringify([
+      s.isRepo,
+      s.files.map((f) => [f.path, f.staged, f.unstaged, f.untracked, f.xy ?? '']).sort(),
+    ]);
+  return key(a) === key(b);
+}

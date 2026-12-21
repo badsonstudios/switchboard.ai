@@ -139,7 +139,7 @@ export interface FsIpcDeps {
    * User manual answers null.
    */
   manualDir?: () => string | null;
-  /** the Files tab's entry cap, overridable for tests (#521 layer 2) */
+  /** the Explorer's entry cap, overridable for tests (#521 layer 2) */
   dirCap?: number;
   /** the OS `fs:openFromReply` decides "runnable" for; tests pin both (#1611) */
   platform?: NodeJS.Platform;
@@ -198,7 +198,7 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
   });
 
   /**
-   * `fs:listDir` — one level of one directory, for the Files tab (#521 layer 2).
+   * `fs:listDir` — one level of one directory, for the Explorer (#521 layer 2).
    *
    * The guard is `list-dir.ts`'s and the whole argument is written there. What
    * belongs HERE is the log line, in the same wording every other refusal on

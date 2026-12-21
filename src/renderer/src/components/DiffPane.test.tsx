@@ -16,6 +16,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import type { GitStatusDto } from '../lib/git-status';
+import { putGitStatus, resetGitStatusStore } from '../lib/git-status-store';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -181,5 +182,78 @@ describe('DiffPane: a click on the selected file (#1757)', () => {
     await click('[data-refresh]');
     expect(statusReads).toBe(3);
     expect(reloadNow()).toEqual({ path: 'held.txt', reload: 1 });
+  });
+});
+
+// The Explorer stands beside this tab and reads git on its own Refresh, so the
+// two can be on screen with two answers (E43).
+describe('DiffPane: another reader saw different changes (E43)', () => {
+  let answer: GitStatusDto;
+  const NEWER: GitStatusDto = {
+    ...STATUS,
+    files: [...STATUS.files, { path: 'new.txt', staged: false, unstaged: true, untracked: false, xy: '.M' }],
+  };
+  const rows = (): (string | undefined)[] =>
+    [...document.body.querySelectorAll<HTMLElement>('[data-row]')].map((r) => r.dataset.row);
+
+  beforeEach(async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    document.body.innerHTML = '';
+    resetGitStatusStore();
+    statusReads = 0;
+    answer = STATUS;
+    await initI18nForTests();
+    (window as unknown as { switchboard: unknown }).switchboard = {
+      git: {
+        status: () => {
+          statusReads += 1;
+          return Promise.resolve(answer);
+        },
+        fileVersions: () => Promise.resolve({ original: '', modified: '' }),
+      },
+    };
+  });
+  afterEach(async () => {
+    await act(async () => root?.unmount());
+    root = null;
+    resetGitStatusStore();
+  });
+
+  it('reads again and lists the file the Explorer already shows', async () => {
+    await mount();
+    expect(rows()).toEqual(['held.txt', 'other.txt']);
+    expect(statusReads).toBe(1);
+    answer = NEWER;
+    await act(async () => putGitStatus('/proj', NEWER));
+    expect(rows()).toEqual(['held.txt', 'other.txt', 'new.txt']);
+    // ONE more read, and its own answer going into the store starts no third
+    expect(statusReads).toBe(2);
+  });
+
+  it('does nothing for the same changes, or for another folder', async () => {
+    await mount();
+    await act(async () => putGitStatus('/proj', { ...STATUS, files: [...STATUS.files] }));
+    await act(async () => putGitStatus('/elsewhere', NEWER));
+    expect(statusReads).toBe(1);
+  });
+
+  it('⚠️ TWO PANES ON ONE FOLDER SETTLE rather than re-asking each other forever', async () => {
+    const { DiffPane } = await import('./DiffPane');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <>
+          <DiffPane folder="/proj" colorScheme="dark" />
+          <DiffPane folder="/proj" colorScheme="dark" />
+        </>
+      );
+    });
+    expect(statusReads).toBe(2);
+    answer = NEWER;
+    await act(async () => putGitStatus('/proj', NEWER));
+    expect(rows().filter((r) => r === 'new.txt')).toHaveLength(2);
+    expect(statusReads).toBe(4);
   });
 });

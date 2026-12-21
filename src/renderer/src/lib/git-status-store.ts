@@ -5,11 +5,11 @@
 // source as screen 1 or the two tabs will disagree."* Before this, the Changes
 // tab fetched its own status and the card header fetched another — two reads, two
 // moments, and nothing to stop them disagreeing. Adding a THIRD reader in the
-// Files tab would have made "the tabs disagree" a question of timing rather than
+// Explorer would have made "the tabs disagree" a question of timing rather than
 // of design.
 //
 // So: one fetch per folder, cached, with subscribers. The Changes tab and the
-// Files tab read the same object, so a file can never be modified in one tab and
+// Explorer read the same object, so a file can never be modified in one tab and
 // clean in the other.
 //
 // ⚠️ **A MODULE, NOT A CONTEXT, AND NOT A PROP.** `FileTree` is deliberately
@@ -20,7 +20,7 @@
 // `lib/diff-open`'s.
 //
 // FAIL-OPEN: a refusal or a rejection leaves the last good answer standing and
-// reports nothing. The Files tab's job is to list files; decorations are a
+// reports nothing. The Explorer's job is to list files; decorations are a
 // decoration, and a tree that blanked because git was slow would be our breakage
 // costing a session.
 import { answered } from '../../../shared/ipc/refusal';
@@ -45,7 +45,7 @@ const listeners = new Set<() => void>();
  *
  * ⚠️ **ONCE ANY READER WANTS THEM, EVERY READER GETS THEM**, and that is the
  * correct direction for the trade: the numbers cost two extra `git diff`
- * invocations (measured — see `GitStatus.stats`), and the Files tab does not draw
+ * invocations (measured — see `GitStatus.stats`), and the Explorer does not draw
  * them. But a shared cache that answered one reader with stats and another
  * without would mean the second reader's answer depended on whether the first had
  * mounted, which is a worse bug than one spare pair of diffs.

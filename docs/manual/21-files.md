@@ -1,14 +1,58 @@
 <p align="right"><a href="contents.md">☰ Contents</a></p>
 
-# The Files tab
+# The Explorer
 
 > Status: draft
 
-Every session works in a folder. The **Files** tab shows you what's in it.
+Every session works in a folder. The **Explorer** shows you what's in it, in a
+column on the left, while the session stays on screen beside it.
+
+It used to be a **Files** tab on each session's card. That tab is gone: this is
+the same list, somewhere you can keep it open while you watch the AI work.
+
+## The activity bar
+
+Down the far left of the window is a thin strip of icons. Each one is something
+the left column can show:
+
+- **Sessions**: the list of your sessions.
+- **Explorer**: the files of the session you're working in.
+- **Search**: not built yet, so it's greyed out.
+
+Click an icon to switch the column to it. **Click the icon that's lit to close
+the column** and give the space to your sessions; click any icon to bring it
+back. switchboard remembers what the column was showing when you restart it.
+
+From the keyboard, `Ctrl+Shift+E` opens and closes the Explorer, and `Ctrl+B`
+does the same for the Sessions list. Like most shortcuts, they wait while you're
+typing in a prompt box.
+
+If you list your sessions [across the top](07-workspace.md#listing-sessions-across-the-top-instead),
+the **Sessions** icon shows and hides that strip, and the Explorer opens down
+the left underneath it. You can have both at once.
+
+## Whose files you're looking at
+
+**The Explorer follows the session you're working in.** Click another session
+and the list changes to that session's folder. The row under the title says
+which session it is, with its colour and its git branch; rest the pointer on it
+for the folder's full path.
+
+Each folder remembers which of its subfolders you had open, so going back and
+forth between two sessions doesn't close anything. (That lasts until you quit.)
+
+**To look in another session's folder without switching to it**, click that row
+and pick the session. The list stays there until you press **Follow**, or until
+you move to a different session, which is when it goes back to following you.
+
+If a session's AI moves into a git worktree to work, the Explorer moves with it,
+like the Changes tab does.
+
+If the session has no folder, the Explorer says so. There's nothing to browse.
 
 ## Git badges
 
-![The Files tab with a folder opened, and a letter at the right-hand edge of each changed file and folder](img/files-tab.png)
+![The Explorer with a folder opened, and a letter at the right-hand edge of each changed file and folder](img/files-tab.png)
 
 A file that git has something to say about carries a letter on the right of its
 row: **M** modified, **A** added, **D** deleted, **R** renamed, **U** untracked,
@@ -21,26 +65,17 @@ be invisible until you had expanded your way down to it — and this tree starts
 collapsed. A folder shows the most important thing beneath it: a conflict beats a
 deletion, which beats a modification, which beats an addition.
 
-**The two tabs cannot disagree.** The badges here and the rows in the Changes tab
-come from one reading of your project, not two — so a file is never modified in
-one tab and clean in the other.
+**The Explorer and the Changes tab cannot disagree.** The badges here and the
+rows in the Changes tab come from one reading of your project, not two — so a
+file is never modified in one and clean in the other.
 
-They refresh when you come back to the tab, along with the file list, for the same
-reason: nothing watches your folder in the background. A folder that is not a git
-repository simply has no badges.
-
-## Opening it
-
-Click **Files** in the row of tabs along the top of a session card — it sits
-between **Changes** and **History**. You can also type "Toggle Files view" into
-the command palette (`Ctrl+Shift+P`).
-
-If a session has no folder, the tab is still there but greyed out. There's
-nothing to browse.
+They refresh along with the file list, for the same reason: nothing watches your
+folder in the background. A folder that is not a git repository simply has no
+badges.
 
 ## Getting around
 
-The tab shows the session's folder, one level at a time:
+The list shows the session's folder, one level at a time:
 
 - **Click a folder** to open it. Click it again to close it. Nothing is read
   until you ask for it, so opening a huge project is instant.
@@ -50,26 +85,25 @@ The tab shows the session's folder, one level at a time:
 - **The keyboard works too.** Tab into the list, then use ↑ and ↓ to move, → to
   open a folder, ← to close it, and Enter to open a file.
 
-The folder's full path is at the top left, in case you've forgotten which
-project this card is.
+Drag the column's right edge to make it wider. The Sessions list and the
+Explorer share one width, so switching between them never moves your sessions.
 
 ## What refreshes, and when
 
 This is worth knowing, because it's the thing that surprises people:
 
 **The list does not update by itself while you're looking at it.** If Claude
-creates a file while the tab is open, it won't appear on its own.
+creates a file while the Explorer is open, it won't appear on its own.
 
 Two things do refresh it:
 
-1. **The Refresh button**, top right of the tab. Re-reads the folder you're in
-   and every folder you've got open.
-2. **Coming back to the tab.** Switch to the Session view and back, and the list
-   is re-read for you.
+1. **The Refresh button**, the round arrow at the top right. Re-reads the folder
+   and every subfolder you've got open, and the git badges with them.
+2. **Opening the Explorer, or moving to a session in a different folder.** Both
+   read the folder fresh.
 
-So the usual rhythm — let it work, come back, look — gives you a current list
-without you doing anything. It's only if you sit on the tab watching that you
-need to press Refresh.
+So if you leave the Explorer open on one session and watch it work, press
+Refresh when you want to see what's new.
 
 ## Things you'll see in the list
 
@@ -92,9 +126,12 @@ A couple of deliberate omissions:
 
 ## What it won't do
 
-The Files tab is for looking and opening. It won't rename, delete, move, or
-create anything, and you can't drag a file out of it. Use your own file manager
-or ask Claude.
+For now the Explorer is for looking and opening. It won't rename, delete, move,
+or create anything, and you can't drag a file out of it. Use your own file
+manager or ask Claude.
+
+Three things at the top are there but greyed out, because they aren't built yet:
+**New file**, **New folder**, and the **Go to file…** box.
 
 ## What it can't reach
 

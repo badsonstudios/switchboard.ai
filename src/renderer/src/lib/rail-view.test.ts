@@ -175,7 +175,12 @@ describe('railWidthAtPointer', () => {
   const VW = 1008;
 
   it('is the pointer’s distance from the left edge when the app reads left-to-right', () => {
-    expect(railWidthAtPointer(300, VW, 'ltr')).toBe(300);
+    expect(railWidthAtPointer(300, 0, 'ltr')).toBe(300);
+  });
+
+  it('is measured from the COLUMN, not the window: the activity bar sits outside it (E43)', () => {
+    expect(railWidthAtPointer(344, 44, 'ltr')).toBe(300);
+    expect(railWidthAtPointer(VW - 344, VW - 44, 'rtl')).toBe(300);
   });
 
   it('is the distance from the RIGHT edge when the app reads right-to-left', () => {

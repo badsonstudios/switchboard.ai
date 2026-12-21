@@ -968,7 +968,7 @@ test.describe('Changes tab (Monaco diff pane)', () => {
     await expect(w.locator('.git-diff-view')).toBeVisible({ timeout: 15_000 });
   });
 
-  test('⚠️ the Files tab and the Changes tab AGREE — one status, two surfaces', async () => {
+  test('⚠️ the Explorer and the Changes tab AGREE — one status, two surfaces', async () => {
     // E24 Git v2 item 11, and its acceptance bar is exactly this: design §4 says
     // the tree "must read the SAME status source as screen 1 or the two tabs will
     // disagree". The unit tests prove the store fetches once; what only this can
@@ -986,7 +986,7 @@ test.describe('Changes tab (Monaco diff pane)', () => {
     });
 
     // …and now the tree, which must say the same thing about the same file.
-    await w.locator('[data-testid="view-tabs"] [data-vtab="files"]').first().click();
+    await w.locator('[data-activity-view="explorer"]').click();
     const treeRow = w.locator(`[data-testid^="file-tree-row-"][data-path$="${FILE}"]`);
     await expect(treeRow).toHaveCount(1, { timeout: 20_000 });
     await expect(treeRow.locator('.file-vcs')).toHaveText('M', { timeout: 20_000 });

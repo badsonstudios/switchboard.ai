@@ -1673,7 +1673,7 @@ const api = {
     read: (p: string, opts?: FileReadOptions): Promise<FileReadResult> =>
       ipcRenderer.invoke('fs:read', p, opts),
     /**
-     * ONE LEVEL of one directory, for the Files tab (#521 layer 2, §5.35).
+     * ONE LEVEL of one directory, for the Explorer (#521 layer 2, §5.35).
      *
      * `root` is the folder the caller is browsing and `dir` the folder inside it
      * to list — and **`root` grants nothing**. Main checks both against the same

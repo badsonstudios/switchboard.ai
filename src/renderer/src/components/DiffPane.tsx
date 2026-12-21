@@ -9,7 +9,7 @@
 // verbatim, comments and all, because each of those comments records a bug that
 // was paid for once already. What is LEFT here is the thing a dock panel does not
 // have: the file list, and the decision of which file to show.
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { answered } from '../../../shared/ipc/refusal';
 import { useTranslation } from 'react-i18next';
 import {
@@ -19,11 +19,11 @@ import {
   type DiffLayout,
 } from '../lib/diff-layout';
 import { forgetDiffPlace, placeIsStillThere, readDiffPlace } from '../lib/diff-places';
-import { type GitStatusDto } from '../lib/git-status';
+import { sameChanges, type GitStatusDto } from '../lib/git-status';
 import { insideChangedSubmodule } from '../lib/git-submodule';
 import { MonacoDiff, type DiffLayoutState } from './MonacoDiff';
 import { ScmSidebar } from './ScmSidebar';
-import { putGitStatus } from '../lib/git-status-store';
+import { getGitStatus, putGitStatus, subscribeGitStatus } from '../lib/git-status-store';
 import { canOpenDiffs, openDiff } from '../lib/diff-open';
 import { WORKING_TREE_LEFT, WORKING_TREE_RIGHT } from '../lib/diff-panels';
 import { getDiffViewToggle, subscribeDiffViewPrefs } from '../lib/diff-view-prefs';
@@ -61,6 +61,8 @@ export function DiffPane(props: {
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [status, setStatus] = useState<GitStatusDto | null>(null);
+  /** what this pane last read, and for which folder — see `shared` below */
+  const lastRead = useRef<{ folder: string; status: GitStatusDto } | null>(null);
   // Seeded from the place this card was last left (#562) — see lib/diff-places.
   const [selected, setSelected] = useState<string | null>(
     () => readDiffPlace(props.cardId)?.selected ?? null
@@ -77,7 +79,7 @@ export function DiffPane(props: {
    * ⚠️ **A COUNTER, NOT A BOOLEAN OR A CALLBACK.** The status read is an effect
    * keyed on the folder; a refresh is "run that effect again", and a counter in
    * its deps is the only spelling of that which cannot miss two presses in a row.
-   * There is no watcher on a repository — the same trade the Files tab makes — so
+   * There is no watcher on a repository — the same trade the Explorer makes — so
    * this is the whole of the manual refresh story.
    */
   const [refreshes, setRefreshes] = useState(0);
@@ -179,7 +181,8 @@ export function DiffPane(props: {
       const next = answered(s) as GitStatusDto | undefined;
       if (!next) return;
       setStatus(next);
-      // ⚠️ **AND SHARE IT, so the Files tab draws THIS answer (E24 Git v2 item
+      lastRead.current = { folder: props.folder, status: next };
+      // ⚠️ **AND SHARE IT, so the Explorer draws THIS answer (E24 Git v2 item
       // 11).** Design §4 item 11 asks for "the same status source", and this is
       // the half that makes it a shared MOMENT rather than merely a shared shape:
       // this tab's read includes the per-file numbers, so handing it to the store
@@ -213,6 +216,25 @@ export function DiffPane(props: {
       cancelled = true;
     };
   }, [props.folder, props.cardId, refreshes]);
+
+  /**
+   * SOMEBODY ELSE LOOKED, AND SAW SOMETHING DIFFERENT (E43). The Explorer stands
+   * beside this tab and reads git when it opens and on its own Refresh, so
+   * without this its letters and this list can disagree on one screen.
+   *
+   * Asked again rather than adopted: the store's answer may lack the per-file
+   * numbers this list draws. ⚠️ **ONLY WHEN THE LIST OF CHANGES DIFFERS, never on
+   * every notify.** Two Changes tabs on one folder each write their answer to the
+   * store, and "somebody wrote" would have them re-asking each other forever.
+   * Compared with a ref and not with `status`: the store's notify can render
+   * before this pane's own `setStatus` does, and that frame would look like news.
+   */
+  const shared = useSyncExternalStore(subscribeGitStatus, () => getGitStatus(props.folder));
+  useEffect(() => {
+    const own = lastRead.current;
+    if (!shared || own?.folder !== props.folder || sameChanges(shared, own.status)) return;
+    setRefreshes((n) => n + 1);
+  }, [shared, props.folder]);
 
   /**
    * What the body is drawing, as the body reported it.

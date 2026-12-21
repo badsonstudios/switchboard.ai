@@ -1230,6 +1230,8 @@ mark[data-feed-match-current] {
  * guess at one */
 .model-menu-item:focus-visible,
 .rail-add-group:focus-visible,
+/* the activity bar's icons and the Explorer's header (E43) */
+.activity-btn:focus-visible,
 .event-open:focus-visible,
 .event-dismiss:focus-visible,
 /* the Events drawer's own ✕ (#556) — same ring as the Dismiss beside it */
@@ -1265,6 +1267,10 @@ mark[data-feed-match-current] {
    * the top): setting a radius here would change their SHAPE on focus. */
   outline: 2px solid var(--status-working-ink);
   outline-offset: 1px;
+}
+/* the activity bar's icons fill a bar that clips, so their ring goes inside */
+.activity-btn:focus-visible {
+  outline-offset: -2px;
 }
 /* the events drawer's scroll container: focusable so `Mod+E` has somewhere to
  * land and so the key handlers have a host, not a control — no ring unless the

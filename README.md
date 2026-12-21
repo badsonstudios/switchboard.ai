@@ -112,9 +112,10 @@ Under the prompt box are the session's settings, one click each:
 ![The Changes tab: three changed files on the left, with a box for a commit message, and the selected file's diff on the right with the new lines highlighted](docs/img/readme/changes.png)
 
 Every session has its own **Changes** tab (what it has changed in its folder,
-file by file, with a diff, and a box to commit), a **Files** tab to browse and
-read the project, and a **History** tab with the commit graph. You review a
-session's work without leaving the app.
+file by file, with a diff, and a box to commit) and a **History** tab with the
+commit graph. The **Explorer**, down the left of the window, browses and reads
+the project of whichever session you are in. You review a session's work without
+leaving the app.
 
 ### Light or dark
 

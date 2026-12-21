@@ -113,6 +113,12 @@ export interface SessionState {
   readonly cards: readonly string[];
   /** the card the grid is showing */
   readonly activeCard: string | null;
+  /**
+   * The last SESSION that was active, which an active document or diff panel
+   * does not clear (E43). What the Explorer follows: a click in its tree makes
+   * the opened file the active panel, and the tree must not empty under it.
+   */
+  readonly lastActiveCard: string | null;
   readonly sessions: readonly RailSession[];
   readonly groups: readonly RailGroup[];
   /** projects (E42, #1637), with their worktrees as last read */
@@ -267,6 +273,7 @@ export interface WaitDismissal {
 const EMPTY: SessionState = {
   cards: [],
   activeCard: null,
+  lastActiveCard: null,
   sessions: [],
   groups: [],
   projects: [],
@@ -885,7 +892,7 @@ export class SessionStore {
     this.set({ cards });
   }
   setActiveCard(activeCard: string | null): void {
-    this.set({ activeCard });
+    this.set({ activeCard, lastActiveCard: activeCard ?? this.state.lastActiveCard });
   }
   /** What `sessions:cards` last reported — main's half of `state.sessions`. */
   setSessions(sessions: RailSession[]): void {

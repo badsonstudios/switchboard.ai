@@ -1564,6 +1564,9 @@ describe('--faint is the disabled and decorative ink, and every use of it is cou
       4,
       'two dashed rules, a swatch fallback, and the send button with nothing to send',
     ],
+    // E43: a view that is not built yet, and the header buttons that are not
+    'components/ActivityBar.tsx': [1, 'a greyed activity-bar icon'],
+    'components/ExplorerView.tsx': [2, 'a greyed header button; the dot of a session with no colour of its own'],
     'components/FileTree.tsx': [1, 'an aria-hidden file glyph'],
     'components/FindBar.tsx': [1, 'a find button that cannot be pressed (nothing to step through)'],
     'components/IdentityChip.tsx': [1, 'a swatch fallback'],

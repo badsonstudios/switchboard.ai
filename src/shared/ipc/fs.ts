@@ -234,7 +234,7 @@ export type FileReadResult = FileReadOk | FileReadRefused;
 
 // --- Listing a directory (#521 layer 2, §5.35 + §5.7 + §5.30) --------------
 //
-// The Files tab's one channel. It is here rather than in a module of its own
+// The Explorer's one channel. It is here rather than in a module of its own
 // because it is the same bridge, answered by the same `ReadScope`, and the
 // renderer imports both halves together.
 

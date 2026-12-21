@@ -118,6 +118,8 @@ back to the first.
 | `Ctrl+,` | Open Settings — theme, language, quiet hours, phone push |
 | `Ctrl+Space` | Go to the next session that needs you |
 | `Ctrl+E` | Show or hide the Events drawer |
+| `Ctrl+Shift+E` | Show or hide the [Explorer](21-files.md), the files of the session you're in |
+| `Ctrl+B` | Show or hide the Sessions list |
 | `Ctrl+O` | Open a file in a document tab (also **File › Open File…**). Works while you're typing a prompt |
 | `Ctrl+=` | Make everything bigger. `Ctrl+Shift+=` (that is, `Ctrl` and `+`) and the keypad's `+` do the same |
 | `Ctrl+-` | Make everything smaller |
@@ -484,8 +486,11 @@ is showing or not.
 `Ctrl+B` hides and shows the Sessions list, for when you want the whole window
 for the session you're in. The **◧ left / ⬒ top** button in the title bar does
 the same thing: click the half that is lit to hide the list, and click either
-half to bring it back, so you can always get it back with the mouse. The
-choice sticks across restarts.
+half to bring it back, so you can always get it back with the mouse. So does the
+**Sessions** icon at the far left. The choice sticks across restarts.
+
+If the [Explorer](21-files.md) is in the left column, `Ctrl+B` puts the Sessions
+list back in its place.
 
 ## The rule that matters
 

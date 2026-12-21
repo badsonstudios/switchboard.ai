@@ -105,8 +105,12 @@ in a prompt box. While the list is hidden there is no **+ session** button on
 screen: bring the list back, or use `Ctrl+N` or **▸ commands ▸ New session…**.
 
 **Resize it** by dragging the right edge of the list. The width is remembered.
-To hide it entirely, press `Ctrl+B`, or click **◧ left** in the bar along the
-top of the window while it is lit. Click it again to bring the list back.
+To hide it entirely, press `Ctrl+B`, click the lit **Sessions** icon at the far
+left, or click **◧ left** in the bar along the top of the window while it is lit.
+Click it again to bring the list back.
+
+The same column can show [the Explorer](21-files.md) instead: the files of the
+session you're in.
 
 ### Seeing what a session was last asked
 

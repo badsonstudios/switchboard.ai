@@ -1,4 +1,5 @@
-// The Files tab's directory model — PURE, and that is the point (#521 layer 2).
+// The Explorer's directory model — PURE, and that is the point (#521 layer 2).
+// (Written for the Files tab on the session card, which E43 replaced.)
 //
 // PLACEMENT-AGNOSTIC BY CONSTRUCTION. The owner chose shape A (a tab on the
 // session card) knowing its limitation — session tabs are exclusive, so you
@@ -79,9 +80,16 @@ export type TreeRow =
 
 const LOADING: DirState = { status: 'loading', entries: [], truncated: false };
 
-/** A fresh tree, with the root already marked as loading. */
-export function createTree(root: string): TreeState {
-  return { root, dirs: { [root]: LOADING }, expanded: [] };
+/**
+ * A fresh tree, with the root already marked as loading.
+ *
+ * `expanded` is what was open the last time this root was shown (E43): those
+ * folders start open and loading, so the caller lists every one of `openDirs`.
+ */
+export function createTree(root: string, expanded: readonly string[] = []): TreeState {
+  const dirs: Record<string, DirState> = { [root]: LOADING };
+  for (const dir of expanded) dirs[dir] = LOADING;
+  return { root, dirs, expanded: [...expanded] };
 }
 
 export function isExpanded(state: TreeState, dir: string): boolean {

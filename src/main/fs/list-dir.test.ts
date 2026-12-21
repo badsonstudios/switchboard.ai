@@ -1,4 +1,4 @@
-// THE CONTAINMENT PROOF for the Files tab's directory listing (#521 layer 2).
+// THE CONTAINMENT PROOF for the Explorer's directory listing (#521 layer 2).
 //
 // This is the app's first directory-enumeration channel and the only genuinely
 // new security surface in the item, so the tests below are written as an

@@ -181,8 +181,8 @@ test.describe('a tab per document (#530)', () => {
     // The test above opens from the RELOCATED Changes panel (rail ▸ Open
     // changes), and for a long time that was the only one of the three surfaces
     // with a chip assertion — which is how the other two passed the wrong id
-    // for months. This is the Changes tab INSIDE the card; the Files tab's is in
-    // `files-tab.spec.ts`.
+    // for months. This is the Changes tab INSIDE the card; the Explorer's is in
+    // `explorer.spec.ts`.
     const dir = tempGitProject(['ONE.md']);
     a = await launchApp({ seedFolder: dir });
     const w = a.window;

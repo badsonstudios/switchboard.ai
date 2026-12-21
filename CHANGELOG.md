@@ -140,6 +140,23 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.163 — unreleased
 
+### Added
+
+- **An activity bar, and an Explorer that follows the session you're in.** A
+  thin strip of icons down the far left switches the left column between your
+  **Sessions** and the new **Explorer** (`Ctrl+Shift+E`), which shows the files
+  of the session you're working in. Click another session and it changes to that
+  session's folder, remembering what you had open in each. A picker at its top
+  looks in another session's folder without leaving yours. Click the lit icon to
+  close the column. **Search** is on the bar too, greyed out until it is built.
+  (issue 2085)
+
+### Changed
+
+- **The Files tab on each session's card is gone.** The Explorer is the same
+  list, in a place where you can see it and the session at the same time. (issue
+  2085)
+
 ## 0.8.162 — 2026-12-21
 
 ### Changed

@@ -14,9 +14,9 @@ purpose. switchboard.ai is not an editor and is not becoming one.
 
 ## Opening a file
 
-![The Files tab on the left with README.md picked, and the file shown rendered on the right](img/document-viewer.png)
+![The Explorer on the left with README.md picked, and the file shown rendered on the right](img/document-viewer.png)
 
-*A file opened from the Files tab.*
+*A file opened from the Explorer.*
 
 The quickest way in is the **File** menu at the top left — **File › Open File…**
 — or **Ctrl+O** from anywhere in the app. The browser starts in the folder of

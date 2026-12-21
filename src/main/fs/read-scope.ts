@@ -104,7 +104,7 @@ export function isWithinRoot(root: string, target: string, style: PathStyle = HO
  * NARROWER THAN `FileReadRefusal`, and narrowed deliberately (#521 layer 2):
  * `not-a-file` is `read-file.ts`'s word, decided after the scope check by
  * looking at what the path turned out to BE, and this module never returns it.
- * Saying so in the type means a second consumer of the scope — the Files tab's
+ * Saying so in the type means a second consumer of the scope — the Explorer's
  * `listDir`, whose mirror-image refusal is `not-a-directory` — does not have to
  * carry a dead branch for a case that cannot happen.
  */

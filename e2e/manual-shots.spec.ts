@@ -554,7 +554,7 @@ test.describe('manual screenshots (#1082)', () => {
     ]);
 
     // ── reading a file in the app ────────────────────────────────────────────
-    await tabs.getByText(/^Files/).click();
+    await w.locator('[data-activity-view="explorer"]').click();
     const tree = w.locator('[data-testid="file-tree"]');
     await expect(tree.getByText('README.md')).toBeVisible({ timeout: 15_000 });
     await tree.getByText('README.md').click();
@@ -563,12 +563,13 @@ test.describe('manual screenshots (#1082)', () => {
     await expect(w.locator('[data-testid="doc-rendered"] h1')).toHaveText('Acme Storefront');
     await tidy(w, parent);
     await shot(w, 'document-viewer', [
-      { target: tree.getByText('README.md'), label: 'Click a file in the Files tab…', side: 'bottom' },
+      { target: tree.getByText('README.md'), label: 'Click a file in the Explorer…', side: 'bottom' },
       { target: viewer, label: '…and it opens here, rendered', side: 'top' },
     ]);
     // close the document again, so what follows has the whole window
     await w.getByRole('tab', { name: /README\.md/ }).getByRole('button').click();
     await expect(viewer).toHaveCount(0);
+    await w.locator('[data-activity-view="sessions"]').click();
     await tabs.getByText(/^Session/).click();
 
     // ── a second session, waiting on you ─────────────────────────────────────
@@ -888,8 +889,8 @@ test.describe('manual screenshots (#1082)', () => {
     );
     await w.keyboard.press('Escape');
 
-    // ── the Files tab ────────────────────────────────────────────────────────
-    await tabs.getByText(/^Files/).click();
+    // ── the Explorer ─────────────────────────────────────────────────────────
+    await w.locator('[data-activity-view="explorer"]').click();
     const tree = w.locator('[data-testid="file-tree"]');
     await expect(tree.getByText('README.md')).toBeVisible({ timeout: 15_000 });
     await tree.getByText('src', { exact: true }).click();
@@ -897,14 +898,15 @@ test.describe('manual screenshots (#1082)', () => {
     await expect(tree.getByText('SettingsPage.tsx')).toBeVisible({ timeout: 15_000 });
     await tidy(w, parent);
     await shot(w, 'files-tab', [
-      { target: tree.getByText('SettingsPage.tsx'), label: 'Click a file to read it', side: 'right' },
+      { target: tree.getByText('README.md'), label: 'Click a file to read it', side: 'bottom' },
       {
         target: tree.locator('[data-testid^="file-tree-row-"]', { hasText: 'SettingsPage.tsx' }).locator('.file-vcs'),
         label: 'M changed, U new — the letters git uses',
-        side: 'left',
+        side: 'right',
       },
       { target: tree.getByText('.mcp.json'), label: 'Folders first, then files', side: 'right' },
     ]);
+    await w.locator('[data-activity-view="sessions"]').click();
 
     // ── the History tab ──────────────────────────────────────────────────────
     await tabs.locator('[data-vtab="history"]').first().click();
