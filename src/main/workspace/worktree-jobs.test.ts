@@ -43,10 +43,11 @@ function makeJobs(runSetup = runSetupCommand): WorktreeJobs {
   });
 }
 
-/** resolves once the job reaches a resting phase */
-async function settle(jobs: WorktreeJobs, id: string): Promise<WorktreeJob> {
+/** resolves once the job reaches a resting phase; gives up after at least
+ *  `withinMs` (counted in 25 ms waits, which a loaded machine only lengthens) */
+async function settle(jobs: WorktreeJobs, id: string, withinMs = 15_000): Promise<WorktreeJob> {
   const resting = ['ready', 'failed', 'setup-failed'];
-  for (let i = 0; i < 600; i++) {
+  for (let i = 0; i < withinMs / 25; i++) {
     const j = jobs.list().find((x) => x.id === id);
     if (j && resting.includes(j.phase)) return j;
     await new Promise((r) => setTimeout(r, 25));
@@ -208,7 +209,22 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
     });
   });
 
-  describe('a base on a remote is fetched first (#1709)', () => {
+  // ⏱ The test BODIES here, measured alone for the first time (issue 2059;
+  // the 56.5 s seen in issue 1972 was body and hook together). Probe hooks
+  // timed 85 bodies on the dev desktop in 17 rounds of this file: beside other
+  // workers, beside 64 CPU spinners on its 32 cores, and beside a full unit
+  // suite (up to 99 node processes). Bodies took a median 0.8 s and at worst
+  // 4.8 s, while the hook below took at worst 14.2 s. That load never reached
+  // the hook's worst ever (78.1 s, issue 1960), so the budget is extrapolated:
+  // the largest body-to-hook ratio seen was 0.66 (the hung-fetch case), which
+  // puts a body at about 52 s on that hook's worst day. 120 s is 2.3 times
+  // that, the margin the hook itself was given. `settle` and the hung-fetch
+  // case's waits stop 20 s short of it, so a stuck job still fails with its
+  // own message rather than vitest's.
+  const REMOTE_BASE_MS = 120_000;
+  const WAIT_MS = REMOTE_BASE_MS - 20_000;
+
+  describe('a base on a remote is fetched first (#1709)', { timeout: REMOTE_BASE_MS }, () => {
     let origin: string;
     /** a second clone that moves origin's develop on, as a teammate would */
     let mate: string;
@@ -257,7 +273,7 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
       });
       expect(j?.phase).toBe('fetching');
       expect(j?.detail).toBe('origin/develop');
-      const done = await settle(jobs, j!.id);
+      const done = await settle(jobs, j!.id, WAIT_MS);
       expect(done.phase).toBe('ready');
       expect(git(done.path, 'rev-parse', 'HEAD')).toBe(tip);
       expect(git(repo, 'rev-parse', 'origin/develop')).toBe(tip);
@@ -271,7 +287,6 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
       git(repo, 'remote', 'set-url', 'origin', path.join(tempDir('sb-wtgone-'), 'nothing-here.git'));
       records = [{ ...project, copyFiles: [], sharedDirs: [] }];
       const jobs = makeJobs();
-      const t0 = Date.now();
       const j = await jobs.start({
         projectId: 'p1',
         branch: 'feat/offline',
@@ -279,13 +294,21 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
         base: 'origin/develop',
         runSetup: false,
       });
-      const done = await settle(jobs, j!.id);
-      expect(Date.now() - t0).toBeLessThan(20_000);
+      const done = await settle(jobs, j!.id, WAIT_MS);
       expect(done.phase).toBe('ready');
       expect(git(done.path, 'rev-parse', 'HEAD')).toBe(stale);
       const w = done.warnings.find((x) => x.code === 'fetch-failed');
       expect(w?.entry).toBe('origin/develop');
-      expect(w?.detail).toBeTruthy();
+      // "Fails at once" is git's own refusal, not the fetch budget running out.
+      // That used to be a stopwatch (under 20 s, issue 2059), which a loaded
+      // desktop can fail with the code working; the reason the warning carries
+      // says the same thing without a clock. A budget kill reads "git did not
+      // finish within 30s" (the hung-fetch case below), and a budget spent
+      // before git even ran is GitService's own "could not enumerate this
+      // repository's own configuration" refusal; this must be git's last word
+      // about the missing remote, "...and the repository exists."
+      expect(w?.detail).not.toMatch(/did not finish within/);
+      expect(w?.detail).toMatch(/the repository exists/);
       // the note survives the session starting, until dismissed
       expect(jobs.claim(done.id)?.phase).toBe('noted');
       expect(jobs.list().map((x) => x.warnings.map((y) => y.code))).toEqual([['fetch-failed']]);
@@ -309,7 +332,7 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
         base: 'origin/develop',
         runSetup: false,
       });
-      const done = await settle(jobs, j!.id);
+      const done = await settle(jobs, j!.id, WAIT_MS);
       expect(done.phase).toBe('ready');
       expect(done.warnings).toEqual([]);
       expect(git(done.path, 'rev-parse', 'HEAD')).toBe(tip);
@@ -320,7 +343,7 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
       const realSetTimeout = globalThis.setTimeout;
       /** real time, whatever the faked clock says: the stand-in and git are real processes */
       async function waitFor(ok: () => boolean, what: string): Promise<void> {
-        for (let i = 0; i < 800; i++) {
+        for (let i = 0; i < WAIT_MS / 25; i++) {
           if (ok()) return;
           await new Promise((r) => realSetTimeout(r, 25));
         }
@@ -358,8 +381,10 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
             "if (args[i] === 'fetch') {",
             '  fs.writeFileSync(marker, String(process.pid));',
             '  setInterval(() => {}, 1000);',
-            // a case that dies before moving the clock must not leave it running
-            '  setTimeout(() => process.exit(0), 60000);',
+            // a case that dies before moving the clock must not leave it
+            // running, so it leaves on its own once the test's budget is
+            // over, and says so: leaving never passes for a kill
+            `  setTimeout(() => { fs.writeFileSync(marker + '.gave-up', ''); process.exit(0); }, ${REMOTE_BASE_MS + 30_000});`,
             '} else {',
             "  const r = spawnSync('git', args, { stdio: 'inherit' });",
             '  process.exit(r.status === null ? 1 : r.status);',
@@ -401,8 +426,9 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
         const w = done.warnings.find((x) => x.code === 'fetch-failed');
         expect(w?.entry).toBe('origin/develop');
         expect(w?.detail).toMatch(/within 30s/);
-        // killed, not just abandoned
+        // killed, not just abandoned: gone, and not by its own exit
         await waitFor(() => !alive(pid), 'the hung fetch being killed');
+        expect(fs.existsSync(`${marker}.gave-up`), 'the stand-in left on its own; nothing killed it').toBe(false);
       });
     });
 
@@ -417,7 +443,7 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
       ]) {
         const j = await jobs.start({ projectId: 'p1', runSetup: false, ...req });
         expect(j?.phase).toBe('creating');
-        expect((await settle(jobs, j!.id)).phase).toBe('ready');
+        expect((await settle(jobs, j!.id, WAIT_MS)).phase).toBe('ready');
       }
       expect(events.map((e) => e.phase)).not.toContain('fetching');
     });

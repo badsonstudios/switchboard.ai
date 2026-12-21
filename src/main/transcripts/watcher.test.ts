@@ -1620,14 +1620,21 @@ describe('binding state (P2-E15-10)', () => {
     watcher.watch('s2', { cwd, nativeSessionId: 'native-2' });
     watcher.watch('s1', { cwd, nativeSessionId: 'native-1' });
 
+    // HEARD, not sampled (issue 2059). The window is one sweep long: s2 marks
+    // the file as evidence, s1 claims it on the same tick, and s2's next sweep
+    // gives it back. A 5 ms `setInterval` reading `snapshot()` lost that race
+    // to a starved event loop: with 64 CPU spinners on this 32-core desktop it
+    // missed the window in 1 of 150 rounds (`[false, false, ...]`), while the
+    // listener below heard `[true, false]` in all 150. `refreshBinding` emits
+    // every time `candidateSeen` moves, from inside the sweep that moves it, so
+    // what is recorded no longer depends on which timer the loop runs first.
     const sawEvidence: boolean[] = [];
-    const sampler = setInterval(() => {
-      const s = watcher.snapshot('s2');
-      if (s) sawEvidence.push(s.bindingDiag.candidateSeen);
-    }, 5);
+    const off = watcher.onUpdate((s) => {
+      if (s.sessionId === 's2') sawEvidence.push(s.bindingDiag.candidateSeen);
+    });
     writeLines(path.join(projectDir(), 'native-1.jsonl'), [entry({ sessionId: 'native-1' })]);
     await waitFor(() => watcher.snapshot('s1')!.binding === 'bound' && !watcher.snapshot('s2')!.bindingDiag.candidateSeen);
-    clearInterval(sampler);
+    off();
 
     expect(watcher.snapshot('s1')!.binding).toBe('bound');
     // it WAS evidence for a moment — that is the state a latch would keep...

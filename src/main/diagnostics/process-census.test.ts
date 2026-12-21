@@ -239,16 +239,29 @@ describe('ProcessCensus', () => {
   // field, which is right for a diagnostic and wrong for this check: a timeout
   // says the machine was busy, not that the parser misread anything. So the
   // test runs the SAME lister with a longer leash. A lister that truly hangs is
-  // still ended, at `LISTER_MS`, and fails here as `sysEnumError`.
+  // still ended, at `LISTER_MS`.
   //
-  // Not covered, on purpose: one sample ran past 120 s, and four in a row
-  // answered `ERROR: Call cancelled` within three minutes at peak load. Both
-  // are Windows failing to list processes at all. A longer budget or a retry
-  // inside one test does not outlast a window that long, and accepting the
-  // error would let this check pass without parsing anything.
+  // When Windows will not list processes at all, the check has nothing to
+  // judge, so it reports itself SKIPPED with the reason (issue 2059): it
+  // neither passes nor fails. One sample ran past 120 s, and four in a row
+  // answered `ERROR: Call cancelled` within three minutes at peak load (issue
+  // 1917); the same two failed four full unit runs on the dev desktop at about
+  // 290 node processes (issue 2059) and passed alone. A longer budget or a
+  // retry does not outlast a window that long, and counting the error as a
+  // pass would let this check pass without parsing anything. Only those two
+  // named refusals skip: any other lister error, and any output the parser
+  // gets wrong, still fails below.
   const LISTER_MS = 120_000;
-  it('counts this machine for real', async () => {
-    const c = new ProcessCensus({ enumerate: systemEnumerate(LISTER_MS) });
+  it('counts this machine for real', async (ctx) => {
+    const real = systemEnumerate(LISTER_MS);
+    let refused: string | undefined;
+    const c = new ProcessCensus({
+      enumerate: (cb) =>
+        real((err, out) => {
+          refused = refusedByTheMachine(err, LISTER_MS);
+          cb(err, out);
+        }),
+    });
     c.sample();
     const t0 = Date.now();
     while (c.fields().sysProcs === undefined && c.fields().sysEnumError === undefined) {
@@ -256,9 +269,35 @@ describe('ProcessCensus', () => {
       await new Promise((r) => setTimeout(r, 50));
     }
     c.stop();
+    if (refused) ctx.skip(`Windows did not list processes (${refused}); nothing to parse`);
     const f = c.fields();
     expect(f.sysEnumError).toBeUndefined();
     expect(f.sysProcs as number).toBeGreaterThan(3);
     expect(Object.keys(f.sysTop as object).length).toBeGreaterThan(0);
   }, LISTER_MS + 15_000);
+
+  // The skip above must stay that narrow, or it becomes a way for a broken
+  // lister to go quiet.
+  it('skips the real count only for the machine refusing, never for a lister fault', () => {
+    const timedOut = Object.assign(new Error('Command failed: tasklist /fo csv /nh'), { killed: true });
+    expect(refusedByTheMachine(timedOut, 120_000)).toMatch(/120s/);
+    const cancelled = new Error('Command failed: tasklist /fo csv /nh\nERROR: Call cancelled\r\n');
+    expect(refusedByTheMachine(cancelled, 120_000)).toMatch(/Call cancelled/);
+    // a bad flag, a missing binary, a non-zero exit: the lister's fault, so it fails
+    const badFlag = new Error("Command failed: tasklist /fo csv /nh\nERROR: Invalid argument/option - '/x'.");
+    expect(refusedByTheMachine(badFlag, 120_000)).toBeUndefined();
+    const missing = Object.assign(new Error('spawn tasklist ENOENT'), { code: 'ENOENT' });
+    expect(refusedByTheMachine(missing, 120_000)).toBeUndefined();
+    expect(refusedByTheMachine(null, 120_000)).toBeUndefined();
+  });
 });
+
+/** Why the real lister produced nothing to parse, when the reason is the
+ *  machine declining to list processes rather than anything this code does:
+ *  `execFile` ending it at the budget, or tasklist's own "Call cancelled". */
+function refusedByTheMachine(err: Error | null, budgetMs: number): string | undefined {
+  if (!err) return undefined;
+  if ((err as { killed?: boolean }).killed) return `still running at ${budgetMs / 1000}s, and ended`;
+  if (/ERROR: Call cancelled/.test(err.message)) return 'tasklist said "ERROR: Call cancelled"';
+  return undefined;
+}
