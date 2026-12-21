@@ -3,6 +3,16 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # 📝 PLANNED: E43 — Files & editor (epic #2084, 2026-12-21). Filed, nothing built. Nothing is running
+>
+> **Dan (2026-12-21)** asked for a bigger feature to plan together, turned down ten candidates, and asked instead to revamp the Files tab *"to work more like VS Code"*, with editing, Notepad++-style language colouring, PDF/HTML/C#/Python support, and an Orca-style in-app browser. Planned over a mockup, now `mockups/files-editor.html`. **His calls:** layout **C** (editors as Dockview panels beside session cards, one Explorer that follows the focused session); the **activity bar** (Sessions / Explorer / Search / Browser); **editing is in**; tree icons = **"your mix"** (style 1's chevrons and coloured file symbols, outlined folders on dark themes, yellow folders on light); Claude's VS Code feature pick accepted.
+>
+> **Filed:** parent **#2084**; steps **#2085** Explorer + activity bar · **#2086** editor panels (read-only) · **#2087** icons · **#2088** images/PDF/binary · **#2089** CSV/JSON · **#2090** sandboxed HTML preview · **#2091** editing · **#2092** clash guard (L, split first; editing must not release without it) · **#2093** quick-open · **#2094** search · **#2095** file operations · **#2096** language picker. **#2083** in-app browser epic, `needs-discussion`. **#1508** closed into #2088/#2089; #1509, #1519, #1546 commented with their new place.
+>
+> **Docs:** DESIGN §3 non-goal amended (editing in; code intelligence still out), new **§5.37**, §5.35 marked superseded in placement; plan 06 gains **E43**, an Order note, and exit criterion 1 rewritten; the Orca review notes the browser reversal.
+>
+> **Next:** E43 steps are ordinary tickets (no `needs-discussion`); start at #2085 and go in order.
+
 > # ✅ RELEASED: 0.8.162 (tag `v0.8.162` on `686a72ae`, PR #2081, 2026-12-21). ORCHESTRATION RUN of 2026-12-20 ENDED: all ten tickets merged and released. Nothing is running
 >
 > **Dan (2026-12-20):** *"Grab 10 more tickets, and let's knock them out using the Orchestrator skill."* He chose **"Merge all, then release"**, **"Yes, both (Haiku where possible)"** to short real turns for #2050 and #1664 (#1664 reproduced on the desktop only, no laptop evidence), and **"No, leave it"** to #1764's question (a long background job never turns gold). Ten workers, real sessions, `opus`/`high` except #2057 (`sonnet`/`medium`); none was sent back, none waited on him; each PR squash-merged on green CI (no trains: they finished one at a time, and the two that raced were updated once each). **Real turns: about 25 on Haiku** (#1664 about 22, #2050 three).
