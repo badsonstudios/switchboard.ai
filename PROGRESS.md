@@ -13,7 +13,11 @@
 >
 > **Usage:** weekly **71%** at the start (resets 2026-12-23 01:00Z; no 5-hour window on the Ultra plan). New tickets stop at 85%.
 >
-> **Workers (handoff files `C:/tmp/switchboard-orchestrator/<issue#>.md`):** #2085 → `orch-1` → `feature/2085-activity-bar-explorer` (`opus`, `high`, session `652cad66`, ask mode with Dan's allow-all). **Merge queue:** empty.
+> **Merged:** **#2085** (PR #2099, squash `7d9c5f75`) step 1: `ActivityBar` and `ActivityColumn` with an `activity-view` contribution point, `ExplorerView` over the unchanged tree model, the card's Files tab removed; `DiffPane` re-reads git when another reader's change list differs. Unit 19836 passed, 21 skipped, 0 failed; CI green on its first run. NOT released.
+>
+> **Workers (handoff files `C:/tmp/switchboard-orchestrator/<issue#>.md`, all `opus`, `high`, ask mode with Dan's allow-all):** #2086 → `orch-2` → `feature/2086-editor-panels` (session `fc08e4e2`) · #2087 → `orch-3` → `feature/2087-tree-icons` (`b076d23b`). #2087 owns `lib/file-symbols.ts` and `FileSymbol.tsx`; #2086 leaves a slot in the editor tab, joined when both are in. #2085's finished card (`652cad66`, `orch-1`) stays until the end of the run. **Merge queue:** empty. **Usage at this dispatch:** weekly 72%.
+>
+> **To flip if Dan wants (#2085):** Ctrl+B still means the Sessions list · open folders are remembered until quit only · Explorer and Sessions share one width · with sessions across the top, that strip and the Explorer can both be open. **Known gaps:** no live refresh of an open Explorer; a popped-out session cannot browse files in its own window; only one dark theme was looked at.
 
 > # 📝 PLANNED: E43 — Files & editor (epic #2084, 2026-12-21). Filed, nothing built. Nothing is running
 >
