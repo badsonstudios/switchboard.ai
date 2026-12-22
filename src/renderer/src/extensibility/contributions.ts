@@ -173,6 +173,8 @@ export interface EditorViewContext {
   moved: unknown;
   /** the file's text, unsaved changes and all; '' for a binary, the first 2 MB of a larger file */
   text: string;
+  /** `text` has changes the file on disk does not */
+  unsaved: boolean;
   /** `text` is not all of the file */
   truncated: boolean;
   /**

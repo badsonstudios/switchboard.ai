@@ -9,10 +9,12 @@ import type { RendererRegistry } from './registry-instance';
 import { safely } from './boundary';
 import { CsvView } from '../components/CsvView';
 import { FileCard } from '../components/FileCard';
+import { HtmlView } from '../components/HtmlView';
 import { ImageView } from '../components/ImageView';
 import { JsonView } from '../components/JsonView';
 import { dataKindOf, extensionOf, isExternalFile, isMarkdownFile } from '../lib/document-kind';
 import { docImageMime } from '../../../shared/doc-image';
+import { isHtmlFile } from '../../../shared/html-preview';
 import { isPdfFile } from '../../../shared/pdf';
 
 /** With pdf.js in it, so only when the first PDF is opened. */
@@ -102,6 +104,17 @@ export const editorViews: EditorViewContribution[] = [
     labelKey: 'document.tree.view',
     source: true,
     fromText: true,
+    defaultMode: 'rendered',
+  },
+  // a web page, drawn by main in a box with no network (issue 2090)
+  {
+    manifest: manifest('editor-html', 'Web page'),
+    order: 80,
+    matches: (f) => !f.binary && isHtmlFile(f.path),
+    body: (ctx) => <HtmlView ctx={ctx} />,
+    labelKey: 'document.html.view',
+    source: true,
+    split: true,
     defaultMode: 'rendered',
   },
   {

@@ -165,6 +165,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   remembered types are in **Settings ▸ General**. (issue 2096)
 - **Markdown can be split.** A **Split** button beside Rendered and Source shows
   both at once. (issue 2086)
+- **Web pages open as a preview.** Click an `.html` file, such as a mock-up your AI
+  made, and it is drawn beside the session with its own styles and scripts, and drawn
+  again whenever the page or a file it uses is saved. **Source** shows its text and
+  **Split** shows both. The page runs in a closed box: no internet, nothing from
+  outside its session's folder, and no way into the app. If it wanted something from
+  the web, a line says what was blocked, and you can allow that one page until it
+  changes or you leave it. (issue 2090)
 - **Go to file: press `Ctrl+P` and type part of a name.** `pyhand` finds
   `PayoutHandler.cs` anywhere in the folder of the session you're in. Enter opens
   it, `Ctrl+Enter` opens it to the side, and `handler:120` lands on line 120.

@@ -27,6 +27,9 @@ describe('the built-in views', () => {
     ['/p/log.ndjson', 'editor-jsonl', 'rendered'],
     ['/p/rows.csv', 'editor-table', 'rendered'],
     ['/p/rows.tsv', 'editor-table', 'rendered'],
+    ['/p/page.html', 'editor-html', 'rendered'],
+    ['/p/PAGE.HTM', 'editor-html', 'rendered'],
+    ['/p/page.xhtml', 'editor-html', 'rendered'],
     // may be YAML, and may hold what the tree doesn't read
     ['/p/.eslintrc', 'editor-code', 'source'],
     ['/p/a.json5', 'editor-code', 'source'],
@@ -57,13 +60,15 @@ describe('the built-in views', () => {
   it('bytes that are not text beat any name', () => {
     expect(viewOf('/p/notes.txt', true).manifest.id).toBe('editor-file-card');
     expect(viewOf('/p/notes.md', true).manifest.id).toBe('editor-file-card');
-    for (const name of ['a.csv', 'a.json', 'a.jsonl']) {
+    for (const name of ['a.csv', 'a.json', 'a.jsonl', 'a.html']) {
       expect(viewOf(`/p/${name}`, true).manifest.id).toBe('editor-file-card');
     }
   });
 
-  it('only Markdown can be split, and a card has no source', () => {
+  it('only Markdown and web pages can be split, and a card has no source', () => {
     expect(viewOf('/p/a.md').split).toBe(true);
+    expect(viewOf('/p/a.html').split).toBe(true);
+    expect(viewOf('/p/a.html').source).toBe(true);
     expect(viewOf('/p/a.cs').split).toBeFalsy();
     expect(viewOf('/p/a.pdf').source).toBe(false);
   });

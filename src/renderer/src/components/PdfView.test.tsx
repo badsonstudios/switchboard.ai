@@ -54,6 +54,7 @@ const context = (extra: Partial<EditorViewContext> = {}): EditorViewContext => (
   version: 1,
   moved: 0,
   text: '',
+  unsaved: false,
   truncated: false,
   unfinished: false,
   showSource: () => {},

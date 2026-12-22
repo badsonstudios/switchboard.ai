@@ -12,7 +12,7 @@ and squinting at a wall of `**`, `|` and backticks.
 It opens any other text file too, coloured for its language,
 [spreadsheet-style files as a table](#tables-csv-and-tsv),
 [JSON as a tree](#json-and-json-lines), and
-[pictures and PDFs](#pictures) as themselves. For now it is
+[web pages](#web-pages-html), [pictures and PDFs](#pictures) as themselves. For now it is
 **read-only**: you can look, copy and search, but not type.
 
 ## Opening a file
@@ -210,8 +210,8 @@ keeps its own colours.
 ## Rendered, source, or both
 
 Markdown files open **rendered**. [CSV and TSV files](#tables-csv-and-tsv) open
-as a **table**, [JSON files](#json-and-json-lines) as a **tree**, and other text
-files as **source**.
+as a **table**, [JSON files](#json-and-json-lines) as a **tree**,
+[web pages](#web-pages-html) as a **preview**, and other text files as **source**.
 
 The `Rendered | Source | Split` buttons at the top of the panel switch between
 them, and each view remembers where you had scrolled to, so flipping back and
@@ -220,7 +220,7 @@ one above the other in a narrow pane. The two halves scroll separately. For a
 file that isn't Markdown, **Rendered** and **Split** are greyed out — there is
 nothing to render. (Some files have a pair of buttons of their own instead:
 **Table** and **Source**, **Tree** and **Source**, or, for an SVG drawing,
-**Image** and **Source**.)
+**Image** and **Source**. A web page has **Preview**, **Source** and **Split**.)
 
 What you get in the rendered view:
 
@@ -615,6 +615,67 @@ rewrite, the tree from before stays up and a strip says so.
 
 A file over 2 MB is cut short, as [any text file is](#good-to-know), and a line
 at the top says so. The table or tree shows the part that was read.
+
+## Web pages (HTML)
+
+A web page, such as a mock-up your AI made, opens as a **Preview**: the page as a
+browser would draw it, with its own styles, pictures, fonts and scripts. You can
+scroll it, click in it and type in it. **Source** shows its text, and **Split**
+shows both. This is for files ending in `.html`, `.htm` and `.xhtml`.
+
+**The preview follows the file.** When the page is saved, by you or by the AI, it
+is drawn again and you stay where you were. The same happens when a stylesheet, a
+script or a picture it uses changes. While you have unsaved text, a line says that
+you are looking at the page as last saved.
+
+### What a page can't do
+
+The page runs in a closed box, so opening one an AI just wrote is safe:
+
+- **It has no internet.** Nothing is loaded and nothing is sent. If a page asks for
+  something from the web, a line at the top says **Remote content blocked** and
+  names the sites. Such a page can look plainer than in your browser.
+- **It can't look around your computer.** It gets styles, scripts, pictures, fonts,
+  sound and video from its own session's folder, and nothing else: no `.env` or
+  other hidden files, no data files, and nothing outside the folder.
+- **It can't touch switchboard.ai**, your clipboard, your camera or your files, and
+  it can't open windows, start downloads or go full screen.
+- **Links** open in your normal browser, and only when you click one. A link to
+  another page on your computer does nothing: open that file from the Explorer.
+- **A page that gets stuck**, or uses far too much memory, is closed for you, and a
+  line says so with a **Reload** button. Nothing else in the app waits for it.
+
+### Allowing a page onto the web
+
+If you trust a page and it needs something from the web, such as a font or a chart
+library, press **Allow for this file** on that line. The page is loaded again with
+the web open to it.
+
+> **Before you do:** a page that can load things can also send things. It could send
+> what is in the page, what you type into it, and any picture, style or script in
+> its session's folder that it knows the name of.
+
+It is for that one page, and it doesn't last. It ends when you leave the preview,
+press **Block again**, or **when the page or any file it uses changes**, because the
+page you allowed is then not the page you would be running. Even an allowed page
+can't reach your own computer or your home or office network.
+
+### Good to know about previews
+
+- `Ctrl+C` copies what you have selected, and `Ctrl+A` selects everything. Pasting
+  into a page isn't possible, and nor is typing that needs an input method, such as
+  Japanese.
+- `Tab` leaves the page, so the keyboard can't get stuck in it.
+- `Ctrl+F` doesn't search a preview. Use **Source** for that, and if you use a screen
+  reader: a preview is a picture to it.
+- Pages are silent, 3D graphics (WebGL) aren't drawn, and a colour or date field has
+  no picker: you can type a date.
+- Allowing a page needs a direct connection to the internet. Behind a company proxy,
+  what it asks for doesn't load.
+- A page you opened with **Open file…** from outside your sessions' folders is shown
+  without its styles and pictures: you allowed that one file, not its neighbours.
+- Files that a page reaches through a linked folder (a symlink or junction) aren't
+  loaded.
 
 ## Pictures
 

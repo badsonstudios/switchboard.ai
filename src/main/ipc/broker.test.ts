@@ -111,6 +111,8 @@ describe('the IPC capability map (the done-when: no channel is untagged)', () =>
       'src/main/sessions/ipc.ts',
       'src/main/workspace/group-ipc.ts',
       'src/main/fs/ipc.ts',
+      // the HTML preview's eight, and the pictures it pushes (issue 2090)
+      'src/main/html-preview/ipc.ts',
       // links to other apps (#1658): open, list, forget
       'src/main/app-links.ts',
       'src/main/events/rules-ipc.ts',

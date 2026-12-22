@@ -485,6 +485,9 @@ It is a picture, not the page itself:
 - **It is the page as it is now.** If Claude changes the file, the picture is
   taken again the next time the reply is drawn.
 
+To see the page with its scripts running, without leaving the app, open the file
+from the [Explorer](15-document-viewer.md#web-pages-html).
+
 **Click the picture** (or the link) to open the real page in your browser,
 where scripts run and everything loads. A line under the picture says all of
 this in one sentence, so you are never left guessing why it looks different.

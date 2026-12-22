@@ -1853,6 +1853,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
                     setStatus: setViewStatus,
                     setFind: setViewFind,
                     openFind: () => openFindBar(panelId ?? null),
+                    unsaved: edit?.dirty === true,
                     truncated: ok?.truncated === true,
                     // unsaved text is not what that read was
                     unfinished: ok?.unfinished === true && !edit?.dirty,

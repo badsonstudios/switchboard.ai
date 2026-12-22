@@ -1473,7 +1473,7 @@
     "split": "Split",
     "splitTitle": "Show the source and the rendered document together",
     "renderedOnlyForMarkdown": "This kind of file has only one view",
-    "splitOnlyForMarkdown": "Only Markdown files can be shown both ways at once",
+    "splitOnlyForMarkdown": "Only Markdown files and web pages can be shown both ways at once",
     "openExternally": "Open externally",
     "neverRuns": "This file is a program, and switchboard.ai won't start it",
     "revealInFolder": "Reveal in folder",
@@ -1714,6 +1714,34 @@
       "fitWidth": "Fit width",
       "find": "Find",
       "pageFailed": "This page couldn't be drawn. The rest of the PDF may still open."
+    },
+    "html": {
+      "view": "Preview",
+      "label": "Preview of {name}. Source has its text.",
+      "unsaved": "This is the page as last saved. Save to see your changes here.",
+      "blocked": "Remote content blocked: {hosts}{more, plural, =0 {} one { and # more} other { and # more}}.",
+      "blockedNone": "Remote content is blocked.",
+      "allow": "Allow for this file",
+      "allowTitle": "Let this page load things from the web until you leave the preview or one of its files changes",
+      "allowMeans": "An allowed page can also send: what is in it, what you type into it, and pictures, styles and scripts from its session's folder.",
+      "remoteOn": "This page may load things from the web, until you leave the preview or one of its files changes.",
+      "blockAgain": "Block again",
+      "remoteEnded": "A file this page uses has changed, so it may no longer load things from the web.",
+      "reload": "Reload",
+      "stopped": {
+        "hung": "This page stopped answering, so it was closed.",
+        "memory": "This page used too much memory, so it was closed.",
+        "busy": "This page asked for too much at once, so it was closed.",
+        "crashed": "This page closed unexpectedly.",
+        "too-many": "Too many previews are open. Close one, then reload this one.",
+        "too-large": "This page's file is too big to preview. Source shows its text.",
+        "unavailable": "The preview couldn't be started. Source shows the page's text.",
+        "invalid-path": "This page couldn't be read.",
+        "out-of-scope": "switchboard.ai may not read this page any more. Open a session in its folder, then reload.",
+        "not-found": "This page is not there any more.",
+        "not-a-file": "This page couldn't be read.",
+        "unreadable": "This page couldn't be read just now. It may be in use."
+      }
     },
     "data": {
       "moreCharacters": "… {count, plural, one {# more character} other {# more characters}}",
