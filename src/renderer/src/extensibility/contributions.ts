@@ -22,6 +22,7 @@ import type { Command } from '../lib/commands';
 import type { CommandDeps } from '../lib/command-set';
 import type { SessionControlLock } from '../lib/session-controls';
 import type { FeedBlockDto } from '../lib/feed';
+import type { DocumentFindSurface } from '../lib/find-surfaces';
 import type { SwitchAiNext } from '../lib/ai-switch-view';
 import type { ThemeDefinition, ThemeId } from '../theme/theme';
 import type { ServiceHealthStatus } from '../../../shared/service-health';
@@ -153,15 +154,36 @@ export interface EditorFile {
   binary: boolean;
 }
 
+/** One fact a view puts in the panel's status bar. */
+export interface EditorStatusItem {
+  /** names it for tests, as `doc-status-<id>` */
+  id: string;
+  text: string;
+}
+
+/** How Ctrl+F searches a view that is neither Markdown nor code. */
+export type EditorViewFind = Pick<DocumentFindSurface, 'search' | 'reveal' | 'clear'>;
+
 /** What a view's own body is given to render itself. */
 export interface EditorViewContext {
   path: string;
+  /** a new value each time the file was read again: something it holds may be stale */
+  version: unknown;
+  /** changes when the panel was moved, into another window included */
+  moved: unknown;
   /** the file's text, '' for a binary; the first 2 MB of a larger file */
   text: string;
   /** the file's full size on disk */
   size: number;
-  openExternally: () => void;
+  /** absent for a file that can be run: the app never runs one (issue 1611) */
+  openExternally?: () => void;
   revealInFolder: () => void;
+  /** the view's facts in the status bar; [] takes them back */
+  setStatus: (items: readonly EditorStatusItem[]) => void;
+  /** what Ctrl+F searches here; null when there is nothing */
+  setFind: (find: EditorViewFind | null) => void;
+  /** open the find bar on this panel */
+  openFind: () => void;
 }
 
 /**

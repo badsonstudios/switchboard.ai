@@ -51,7 +51,12 @@ import { baseName } from '../lib/document-kind';
 import { detectLanguage } from '../lib/editor-language';
 import { codeOutline, symbolAt } from '../lib/code-outline';
 import { lineEndingsOf } from '../lib/line-endings';
-import type { EditorMode, EditorViewContext } from '../extensibility/contributions';
+import type {
+  EditorMode,
+  EditorStatusItem,
+  EditorViewContext,
+  EditorViewFind,
+} from '../extensibility/contributions';
 import { ContributionBoundary } from '../extensibility/boundary';
 import { editorViewFor } from '../extensibility/editor-views';
 import { rendererRegistry } from '../extensibility/registry-instance';
@@ -86,10 +91,11 @@ import {
   OUTLINE_CHIP_MAX_HIDDEN_PX,
 } from '../lib/document-header-fit';
 import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
-import { findBarState, findQuery } from '../lib/find-bar-state';
+import { findBarState, findQuery, openFindBar } from '../lib/find-bar-state';
 import { findSurfaceKey, publishFindSurface, type DocumentFindSurface } from '../lib/find-surfaces';
 import { openMonacoFind, openMonacoGoToLine, type FindableEditor } from '../lib/monaco-find';
 import { answered } from '../../../shared/ipc/refusal';
+import { isRunnableFile } from '../../../shared/runnable-file';
 import { formatBytes } from '../lib/format-bytes';
 import { runCopy } from '../lib/feed-code';
 import { subscribeDocumentLine, takeDocumentFocus, takeDocumentLine } from '../lib/document-reveal';
@@ -119,7 +125,10 @@ function bufferFor(panelId: string | undefined, path: string): EditBuffer | unde
 function followEdit(panelId: string | undefined, path: string, read: FileReadOk): void {
   if (panelId === undefined || !canEditFiles()) return;
   const buffer = bufferFor(panelId, path);
-  const loaded = loadedFrom(path, read);
+  // Main goes by the bytes, and those of a PDF can all be text. A view with no
+  // source has nowhere to edit it.
+  const { source } = editorViewFor(rendererRegistry, { path, binary: read.binary === true });
+  const loaded = source ? loadedFrom(path, read) : null;
   if (!buffer) {
     if (loaded) openBuffer(panelId, loaded);
   } else if (loaded) {
@@ -206,6 +215,7 @@ export interface DocumentViewerProps {
 interface FilesBridge {
   read(path: string, opts?: FileReadOptions): Promise<FileReadResult>;
   openPath?(path: string): Promise<boolean>;
+  openFromReply?(path: string): Promise<unknown>;
   reveal?(path: string): Promise<boolean>;
   openExternal?(url: string): Promise<boolean>;
   /**
@@ -980,6 +990,10 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const [sourceReady, setSourceReady] = React.useState(false);
 
   const panelId = props.panelId;
+  // what a view with a body of its own says about itself (issue 2088)
+  const [viewStatus, setViewStatus] = React.useState<readonly EditorStatusItem[]>([]);
+  const [viewFind, setViewFind] = React.useState<EditorViewFind | null>(null);
+  const searched = React.useRef({ by: viewFind, generation: 0 });
   React.useEffect(() => {
     // No panel id means nobody can name this viewer — a unit test mounting the
     // component directly, and the one case where publishing would be wrong: the
@@ -989,24 +1003,33 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // below already re-run this whenever the answer changes.
     showRenderedRef.current = showRendered;
     if (!panelId) return;
+    if (searched.current.by !== viewFind) {
+      searched.current = { by: viewFind, generation: searched.current.generation + 1 };
+    }
+    const { generation } = searched.current;
     const surface: DocumentFindSurface = {
       kind: 'document',
+      generation: () => generation,
       view: () => {
+        if (viewFind) return 'rendered';
         if (showRenderedRef.current && mainRef.current) return 'rendered';
         if (!showRenderedRef.current && sourceEditor.current?.getModel()) return 'source';
         // loading, refused, binary (the card), or the editor has not built yet
         return 'none';
       },
       search: (query) => {
+        if (viewFind) return viewFind.search(query);
         const host = mainRef.current;
         if (!host) return { matches: [], truncated: false };
         return applyMatches(host, query.term, query);
       },
       reveal: (index) => {
+        if (viewFind) return viewFind.reveal(index);
         const host = mainRef.current;
         return host ? focusMatch(host, index) >= 0 : false;
       },
       clear: () => {
+        viewFind?.clear();
         if (mainRef.current) clearMatches(mainRef.current);
       },
       openFind: (term) => openMonacoFind(sourceEditor.current, term),
@@ -1021,7 +1044,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // finished opening" over an editor that had. Re-publishing is cheap and
     // explicitly supported — last publisher wins, and the cleanup only deletes
     // the entry if it is still the one it published.
-  }, [panelId, showRendered, sourceReady]);
+  }, [panelId, showRendered, sourceReady, viewFind]);
 
   /** Take the keyboard when the file was asked for by name (`document-open`'s `focus`). */
   React.useEffect(() => {
@@ -1079,7 +1102,18 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const canRender = view.body !== 'text' && view.source;
   const canSplit = canRender && view.split === true;
   const richLabel = t(view.labelKey ?? 'document.rendered');
-  const truncated = ok?.truncated === true;
+  // a view of its own is drawn from the file, not from the text we were sent
+  const truncated = ok?.truncated === true && (isMarkdown || showSource);
+  // A file shown as anything but its text goes out the way a path in a reply
+  // does (issue 1611): main opens it, and never one that can be run.
+  // Known to be text, not only expected to be: until main has read it, a `.scr`
+  // looks like source from its name.
+  const asText = view.source && ok !== null && !ok.binary;
+  const canOpen = asText || !isRunnableFile(current);
+  const openOutside = (): void => {
+    if (asText) void files()?.openPath?.(current);
+    else void files()?.openFromReply?.(current);
+  };
   /** the one thing to do about a file we are not following (#506) */
   const followAgain = (
     <button
@@ -1310,9 +1344,9 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       {
         id: 'open-externally',
         label: t('document.openExternally'),
-        can: true,
+        can: canOpen,
         divider: folded >= 2,
-        run: fromMenu(() => void files()?.openPath?.(current)),
+        run: fromMenu(openOutside),
       },
       {
         id: 'reveal-in-folder',
@@ -1390,7 +1424,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
                 className="doc-btn"
                 aria-pressed={mode === 'split'}
                 disabled={!canSplit}
-                title={canSplit ? t('document.splitTitle') : t('document.renderedOnlyForMarkdown')}
+                title={canSplit ? t('document.splitTitle') : t('document.splitOnlyForMarkdown')}
                 onClick={() => switchMode('split')}
               >
                 {t('document.split')}
@@ -1450,8 +1484,9 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             <button
               type="button"
               className="doc-btn"
-              title={t('document.openExternally')}
-              onClick={() => void files()?.openPath?.(current)}
+              disabled={!canOpen}
+              title={t(canOpen ? 'document.openExternally' : 'document.neverRuns')}
+              onClick={openOutside}
             >
               {t('document.openExternally')}
             </button>
@@ -1721,7 +1756,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             </div>
           ) : null}
           {showRich && typeof view.body === 'function' ? (
-            <div key="view" className="doc-view-body">
+            <div key={`view ${current}`} className="doc-view-body">
               <ContributionBoundary id={view.manifest.id}>
                 <ViewBody
                   render={view.body}
@@ -1729,8 +1764,13 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
                     path: current,
                     text,
                     size: ok?.size ?? 0,
-                    openExternally: () => void files()?.openPath?.(current),
+                    version: ok,
+                    moved: props.dockEpoch,
+                    openExternally: canOpen ? openOutside : undefined,
                     revealInFolder: () => void files()?.reveal?.(current),
+                    setStatus: setViewStatus,
+                    setFind: setViewFind,
+                    openFind: () => openFindBar(panelId ?? null),
                   }}
                 />
               </ContributionBoundary>
@@ -1762,6 +1802,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             : undefined
         }
         language={ok && view.source ? language.name : undefined}
+        items={viewStatus}
       />
     </div>
   );

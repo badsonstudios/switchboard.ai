@@ -5,6 +5,7 @@ import { CSP_PROD_META } from './src/shared/csp';
 import { describeIdentity, probeBuildIdentity } from './src/build/git-identity';
 import { stampChunkFileNames, stampManualChunks } from './src/build/stamp-chunk';
 import { BUNDLED_INTO_MAIN } from './src/build/bundled-deps';
+import { pdfAssetsPlugin } from './src/build/pdf-assets';
 
 /**
  * Build identity (P2-E15-15) — git SHA + branch + dirty + build time, asked
@@ -107,7 +108,7 @@ export default defineConfig({
     define: buildDefine,
   },
   renderer: {
-    plugins: [react(), cspMetaBackstop()],
+    plugins: [react(), cspMetaBackstop(), pdfAssetsPlugin(__dirname)],
     define: buildDefine,
     build: {
       rollupOptions: {

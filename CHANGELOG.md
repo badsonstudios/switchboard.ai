@@ -166,6 +166,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   Files you opened lately come first, and files git ignores never appear. The
   **Go to file…** box in the Explorer opens it too. In a terminal `Ctrl+P` still
   belongs to the terminal. (issue 2093)
+- **Pictures open in the app.** PNG, JPG, GIF, WebP, BMP, ICO and SVG files show
+  the picture, fitted or at 100%, with its dimensions and size underneath. An SVG
+  can also be read as source. (issue 2088)
+- **PDFs open in the app.** Turn pages, zoom, fit to the width, copy text, and
+  search the whole document with `Ctrl+F`. Nothing inside a PDF can run or go
+  online. (issue 2088)
 
 ### Changed
 
@@ -176,6 +182,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   text**, and the menu for older text encodings moved to the row below it. A file
   whose session has closed now says **session closed** instead of dropping the
   session's name. (issue 2086)
+- **A program file no longer offers Open externally** in the document viewer, only
+  **Reveal in folder**, so a stray click can't start one. A file that can't be
+  shown now says why. (issue 2088)
 
 ### Fixed
 

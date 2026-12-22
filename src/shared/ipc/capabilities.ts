@@ -288,6 +288,9 @@ export const CHANNEL_CAPABILITIES = {
   // read a file's contents — scope-checked, size-capped and refused in MAIN
   // (P2-E16-01). Its own family, because it belongs to no session.
   'fs:read': 'fs.read',
+  // a PDF's bytes, for the page view (issue 2088): the same scope as `fs:read`,
+  // and only for a file that is a PDF by name and by content
+  'fs:readPdf': 'fs.read',
   // one level of one directory, for the Explorer (#521 layer 2, §5.35).
   // `fs.list` and NOT `fs.read`: it answers names, never bytes, and the two are
   // separately grantable on purpose.

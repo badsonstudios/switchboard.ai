@@ -11,6 +11,7 @@ import {
   TEXT_ENCODING_NAMES,
   type OfferedTextEncoding,
 } from '../../../shared/text-encodings';
+import type { EditorStatusItem } from '../extensibility/contributions';
 import type { LineEndings } from '../lib/line-endings';
 import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
 
@@ -39,6 +40,8 @@ export interface EditorStatusBarProps {
   language?: string;
   /** set while the file can be edited: how it is written can then be changed */
   edit?: EditorFormat;
+  /** what the view on screen says about the file: a picture's size, say */
+  items?: readonly EditorStatusItem[];
 }
 
 /** How an edited file will be written, and the ways to change that. */
@@ -279,6 +282,11 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.JSX.Element 
         />
       ) : null}
       {lineEndings ? <LineEndingsItem value={lineEndings} edit={props.edit} /> : null}
+      {props.items?.map((item) => (
+        <span key={item.id} className="doc-status-item" data-testid={`doc-status-${item.id}`}>
+          {item.text}
+        </span>
+      ))}
       <span className="doc-status-gap" />
       {props.readOnly && props.language !== undefined ? (
         <span

@@ -3,11 +3,18 @@
 // THE ONE PLACE THAT DECIDES. A new kind of file is a new entry here: pictures,
 // PDF, CSV, JSON and HTML (steps 4a to 4c) each add one, ahead of the card and
 // the code view, and the panel's toggle, header and lifecycle come with it.
+import React from 'react';
 import { manifestFor, type EditorFile, type EditorViewContribution } from './contributions';
 import type { RendererRegistry } from './registry-instance';
 import { safely } from './boundary';
 import { FileCard } from '../components/FileCard';
-import { isExternalFile, isMarkdownFile } from '../lib/document-kind';
+import { ImageView } from '../components/ImageView';
+import { extensionOf, isExternalFile, isMarkdownFile } from '../lib/document-kind';
+import { docImageMime } from '../../../shared/doc-image';
+import { isPdfFile } from '../../../shared/pdf';
+
+/** With pdf.js in it, so only when the first PDF is opened. */
+const PdfView = React.lazy(() => import('../components/PdfView').then((m) => ({ default: m.PdfView })));
 
 const manifest = (id: string, displayName: string) => manifestFor(id, displayName, 'editor-view.render');
 
@@ -29,6 +36,39 @@ export const editorViews: EditorViewContribution[] = [
     body: 'markdown',
     source: true,
     split: true,
+    defaultMode: 'rendered',
+  },
+  // an SVG is a picture AND text, so it is the one picture with a Source
+  {
+    manifest: manifest('editor-svg', 'SVG'),
+    order: 20,
+    matches: (f) => !f.binary && extensionOf(f.path) === 'svg',
+    body: (ctx) => <ImageView ctx={ctx} />,
+    labelKey: 'document.image',
+    source: true,
+    defaultMode: 'rendered',
+  },
+  // any other picture main will serve (`shared/doc-image`): one list for both
+  {
+    manifest: manifest('editor-image', 'Image'),
+    order: 30,
+    matches: (f) => extensionOf(f.path) !== 'svg' && docImageMime(f.path) !== undefined,
+    body: (ctx) => <ImageView ctx={ctx} />,
+    labelKey: 'document.image',
+    source: false,
+    defaultMode: 'rendered',
+  },
+  {
+    manifest: manifest('editor-pdf', 'PDF'),
+    order: 40,
+    matches: (f) => isPdfFile(f.path),
+    body: (ctx) => (
+      <React.Suspense fallback={null}>
+        <PdfView ctx={ctx} />
+      </React.Suspense>
+    ),
+    labelKey: 'document.pdf.view',
+    source: false,
     defaultMode: 'rendered',
   },
   {

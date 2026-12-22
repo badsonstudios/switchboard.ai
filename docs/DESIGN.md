@@ -5050,9 +5050,9 @@ would drift, and the security configuration would drift with them.
 text/code → Monaco read-only with syntax highlighting (already bundled) ·
 images (png/jpg/gif/webp/svg) → fit-to-pane with zoom, SVG via `<img>` and never
 inlined so it cannot carry script · JSON → pretty-printed and collapsible, JSONL
-→ record-per-line · CSV → a plain table · **PDF and everything binary → not
-rendered**: name, type, size, and "Open externally" (Chromium's PDF viewer inside
-a packaged Electron app is a rabbit hole, and users own a PDF reader) · very
+→ record-per-line · CSV → a plain table · **everything binary → not
+rendered**: name, type, size, and "Open externally" *(PDF was on this side of the
+line until 2026-12-21; §5.37 "As built, step 4a" renders it)* · very
 large text → truncate with a tail option, never "the app froze".
 
 **Security — this renders content we did not write.** §5.29 applies in full: a
@@ -5096,7 +5096,8 @@ nothing opens itself. (7) Host check — we render files the filesystem owns, an
 refuse to become an editor.
 
 **Deliberately out of scope:** editing · mermaid diagrams in v1 (rendered as a
-labeled code fence; §10 carries them with their CSP cost) · PDF ·
+labeled code fence; §10 carries them with their CSP cost) · PDF *(since
+2026-12-21 in scope: §5.37)* ·
 rendered-markdown diffs (the Changes tab owns diffs; §10) · `[[wikilinks]]`.
 
 ### 5.31 Session find — Ctrl+F over a session
@@ -6293,6 +6294,40 @@ from the status bar and remembered per extension (#2096). Rich views with a
 Source toggle: PDF, images incl. SVG (#2088); CSV table, JSON / JSONL tree (#2089);
 HTML **sandboxed static preview** — no Node, no preload, no network by default,
 links open outside (#2090); Markdown (§5.30, gains Split). Binaries get a card.
+
+- **As built, step 4a (#2088): images, PDF, card.** Three registrations at the
+  `editor-view` point (`editor-svg`, `editor-image`, `editor-pdf`). Such a view
+  may put its own items in the status bar and answer find itself.
+  - **PDF is drawn by pdf.js, not by Chromium's viewer.** Chromium's needs
+    `plugins: true` on the window that hosts it. That is the main window and
+    every popout, and loosening those for files an AI or a cloned repo wrote is
+    not a trade we make. A window of its own for each PDF could be loosened
+    alone, but it could not dock beside a session.
+  - pdf.js (`pdfjs-dist` 6, Apache-2.0) is a lazy chunk, loaded by the first PDF.
+    It adds **4.6 MB** to the installed app: the library 0.9, its worker 1.3, and
+    2.5 of fonts, character maps and picture decoders it asks for by name
+    (`build/pdf-assets.ts`), all from our own origin.
+  - **A PDF cannot run or fetch anything.** The bytes are read in main and handed
+    over, so pdf.js has no address to load from. Its JavaScript sandbox is not
+    shipped, the version has no script evaluation left in it (a unit test greps
+    the bundle for it), XFA is off, and the annotation and link layers are not
+    drawn. The CSP is unchanged: no `wasm-unsafe-eval`, so the slower JavaScript
+    decoders are used. Consequence: links in a PDF are not clickable.
+  - One page at a time, not a continuous scroll: one canvas alive however long
+    the document is. Pages are painted in the main document, where pdf.js
+    registers its fonts, then copied to the visible canvas; that is what makes a
+    popout work, and it does not wait on the main window's animation frames,
+    which stop when that window is minimised. Closing the panel ends the worker
+    and removes the fonts.
+  - **Images** go through §5.30's scoped `sb-doc-image:` address, always as an
+    `<img>`, so an SVG's script is inert and it cannot load anything. "Fit" never
+    enlarges.
+  - **Bounds**, each giving the card with its reason: an image over 20 MB or 64
+    megapixels, a PDF over 50 MB or slower than 30 s to open, a PDF that is
+    damaged or wants a password. The type is the bytes' as well as the name's.
+  - **A program is only ever revealed**, on the card and in the header, by issue
+    1611's rule (`shared/runnable-file.ts`). A script shown as text keeps the
+    header's **Open externally** as it was, which on Windows runs a `.bat`.
 
 **Tree icons — "your mix".** Chevron to expand; a **folder icon that follows the
 theme** — outlined on dark themes, filled yellow on light — carried as a theme

@@ -24,9 +24,14 @@ describe('the built-in views', () => {
     // unknown is still TEXT: most are config files, and main's sniff catches the rest
     ['/p/thing.zzz', 'editor-code', 'source'],
     ['/p/server.key', 'editor-code', 'source'],
-    ['/p/report.pdf', 'editor-file-card', 'rendered'],
-    ['/p/logo.png', 'editor-file-card', 'rendered'],
-    ['/p/diagram.svg', 'editor-file-card', 'rendered'],
+    ['/p/report.pdf', 'editor-pdf', 'rendered'],
+    ...['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ICO', 'avif'].map(
+      (ext): [string, string, string] => [`/p/logo.${ext}`, 'editor-image', 'rendered']
+    ),
+    ['/p/diagram.svg', 'editor-svg', 'rendered'],
+    // a picture main does not serve
+    ['/p/scan.tiff', 'editor-file-card', 'rendered'],
+    ['/p/report.docx', 'editor-file-card', 'rendered'],
     ['/p/app.exe', 'editor-file-card', 'rendered'],
     ['/p/archive.zip', 'editor-file-card', 'rendered'],
     ['/p/song.mp3', 'editor-file-card', 'rendered'],
@@ -49,21 +54,31 @@ describe('the built-in views', () => {
     expect(viewOf('/p/a.cs').split).toBeFalsy();
     expect(viewOf('/p/a.pdf').source).toBe(false);
   });
+
+  it('a picture stays a picture once its bytes are known; an SVG is the one with a source', () => {
+    expect(viewOf('/p/a.png', true).manifest.id).toBe('editor-image');
+    expect(viewOf('/p/a.pdf', true).manifest.id).toBe('editor-pdf');
+    expect(viewOf('/p/a.png').source).toBe(false);
+    expect(viewOf('/p/a.svg').source).toBe(true);
+    expect(viewOf('/p/a.svg').split).toBeFalsy();
+    // an SVG that is not text (a compressed one) is not one a picture tag reads
+    expect(viewOf('/p/a.svg', true).manifest.id).toBe('editor-file-card');
+  });
 });
 
 describe('a new view', () => {
   it('takes its files by registering, ahead of the card', () => {
     const r = registry();
     r.register('editor-view', {
-      manifest: manifestFor('editor-pdf', 'PDF', 'editor-view.render'),
+      manifest: manifestFor('editor-office', 'Office', 'editor-view.render'),
       order: 100,
-      matches: (f) => f.path.endsWith('.pdf'),
+      matches: (f) => f.path.endsWith('.docx'),
       body: () => null,
       source: false,
       defaultMode: 'rendered',
     });
-    expect(editorViewFor(r, { path: '/p/a.pdf', binary: true }).manifest.id).toBe('editor-pdf');
-    expect(editorViewFor(r, { path: '/p/a.png', binary: true }).manifest.id).toBe('editor-file-card');
+    expect(editorViewFor(r, { path: '/p/a.docx', binary: true }).manifest.id).toBe('editor-office');
+    expect(editorViewFor(r, { path: '/p/a.zip', binary: true }).manifest.id).toBe('editor-file-card');
   });
 
   it('that throws has claimed nothing', () => {

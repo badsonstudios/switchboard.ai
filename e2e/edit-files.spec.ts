@@ -254,6 +254,98 @@ test.describe('editing and saving files (issue 2091)', () => {
     await expect(dot(w, 'crlf.txt')).toHaveCount(0);
   });
 
+  test('an SVG is edited in Source: the text outlives a look at the Image, which shows what was saved', async () => {
+    const folder = project();
+    const file = path.join(folder, 'plan.svg');
+    const svg = (width: number): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" height="60"\nwidth="${width}"\n><rect height="9"/></svg>\n`;
+    fs.writeFileSync(file, svg(120));
+    const w = await boot(folder);
+    const pane = await open(w, 'plan.svg');
+    const img = pane.locator('.image-stage img');
+    const width = (): Promise<number> => img.evaluate((i) => (i as HTMLImageElement).naturalWidth);
+    const view = async (label: 'Image' | 'Source'): Promise<void> => {
+      const button = pane.getByRole('button', { name: label, exact: true });
+      if (await button.isVisible()) await button.click();
+      else {
+        await pane.getByTestId('doc-more').click();
+        await w.getByRole('menu', { name: 'More document options' }).getByText(label, { exact: true }).click();
+      }
+    };
+    await expect.poll(width, { timeout: 15_000 }).toBe(120);
+
+    await view('Source');
+    await pane.locator('.view-line', { hasText: 'width="120"' }).click();
+    await w.keyboard.press('End');
+    await w.keyboard.press('ArrowLeft');
+    for (let i = 0; i < 3; i += 1) await w.keyboard.press('Backspace');
+    await w.keyboard.type('240');
+    await expect(lines(pane)).toContainText('width="240"');
+    await expect(dot(w, 'plan.svg')).toBeVisible();
+
+    // the picture is the file, and the file is not saved yet
+    await view('Image');
+    await expect.poll(width, { timeout: 15_000 }).toBe(120);
+    await expect(dot(w, 'plan.svg')).toBeVisible();
+    await view('Source');
+    await expect(lines(pane)).toContainText('width="240"');
+    expect(fs.readFileSync(file, 'utf8')).toBe(svg(120));
+
+    // saved with the picture on screen, which then shows it
+    await view('Image');
+    await save(w);
+    await expect(dot(w, 'plan.svg')).toHaveCount(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(svg(240));
+    await expect.poll(width, { timeout: 15_000 }).toBe(240);
+    await view('Source');
+    await expect(lines(pane)).toContainText('width="240"');
+  });
+
+  test('a picture, a PDF and a card are never edited, not even one whose bytes are all text', async () => {
+    const folder = project();
+    const only = { 'text.png': 'not a picture\n', 'text.pdf': '%PDF-1.4\nnothing here\n', 'text.zip': 'not a zip\n' };
+    for (const [name, body] of Object.entries(only)) fs.writeFileSync(path.join(folder, name), body);
+    const w = await boot(folder);
+    for (const [name, body] of Object.entries(only)) {
+      const pane = await open(w, name);
+      await expect(pane.getByTestId('doc-card')).toBeVisible({ timeout: 15_000 });
+      await pane.getByTestId('doc-card').click();
+      await w.keyboard.type('zzz');
+      await save(w);
+      await expect(pane.getByTestId('doc-source')).toHaveCount(0);
+      await expect(pane.getByTestId('doc-save-problem')).toHaveCount(0);
+      expect(fs.readFileSync(path.join(folder, name), 'utf8')).toBe(body);
+    }
+    await expect(w.getByTestId('editor-tab-dirty')).toHaveCount(0);
+    // and closing one asks nothing
+    await tab(w, 'text.pdf').click({ button: 'middle' });
+    await expect(tab(w, 'text.pdf')).toHaveCount(0);
+    await expect(dialog(w)).toHaveCount(0);
+  });
+
+  test('a file that stops being text keeps the unsaved text on screen, until it is undone', async () => {
+    const folder = project();
+    const file = path.join(folder, 'crlf.txt');
+    const w = await boot(folder);
+    const pane = await open(w, 'crlf.txt');
+    await typeAt(w, pane, 'one', 'MINE ');
+    const binary = Buffer.from([0, 1, 2, 0, 255, 0]);
+    fs.writeFileSync(file, binary);
+    await expect(pane.getByTestId('doc-stale')).toBeVisible({ timeout: 15_000 });
+    await expect(lines(pane)).toContainText('MINE');
+    await expect(dot(w, 'crlf.txt')).toBeVisible();
+    await save(w);
+    await expect(pane.getByTestId('doc-save-problem')).toContainText('changed on disk');
+    expect(fs.readFileSync(file)).toEqual(binary);
+    await expect(lines(pane)).toContainText('MINE');
+
+    // nothing left to lose: now it is the card
+    await lines(pane).click();
+    for (let i = 0; i < 8; i += 1) await w.keyboard.press('Control+z');
+    await expect(pane.getByTestId('doc-card')).toBeVisible({ timeout: 15_000 });
+    await expect(dot(w, 'crlf.txt')).toHaveCount(0);
+  });
+
   test('a character the encoding lacks is refused by name, and UTF-8 is offered; line endings change on request', async () => {
     const folder = project();
     const file = path.join(folder, 'old.txt');
@@ -602,5 +694,21 @@ test.describe('editing and saving files (issue 2091)', () => {
     );
     expect(answer).toEqual({ ok: false, reason: 'off' });
     expect(fs.readFileSync(file)).toEqual(FILES['crlf.txt']);
+
+    // an SVG's Source is text like any other
+    fs.writeFileSync(path.join(folder, 'plan.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>\n');
+    await w.getByRole('button', { name: 'Refresh' }).first().click();
+    const svg = await open(w, 'plan.svg');
+    const source = svg.getByRole('button', { name: 'Source', exact: true });
+    if (await source.isVisible()) await source.click();
+    else {
+      await svg.getByTestId('doc-more').click();
+      await w.getByRole('menu', { name: 'More document options' }).getByText('Source', { exact: true }).click();
+    }
+    await svg.locator('.view-line', { hasText: '<svg' }).click();
+    await w.keyboard.type('zzz');
+    await expect(lines(svg)).not.toContainText('zzz');
+    await expect(svg.getByTestId('doc-read-only')).toHaveText('Read-only');
+    await expect(w.getByTestId('editor-tab-dirty')).toHaveCount(0);
   });
 });

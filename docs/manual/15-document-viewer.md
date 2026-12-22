@@ -9,7 +9,8 @@ summaries, review reports. The document viewer lets you *read* those files
 inside switchboard.ai, properly rendered, instead of alt-tabbing to an editor
 and squinting at a wall of `**`, `|` and backticks.
 
-It opens any other text file too, coloured for its language. For now it is
+It opens any other text file too, coloured for its language, and
+[pictures and PDFs](#pictures) as themselves. For now it is
 **read-only**: you can look, copy and search, but not type.
 
 ## Opening a file
@@ -183,7 +184,8 @@ them, and each view remembers where you had scrolled to, so flipping back and
 forth doesn't lose your place. **Split** shows both at once, side by side, or
 one above the other in a narrow pane. The two halves scroll separately. For a
 file that isn't Markdown, **Rendered** and **Split** are greyed out — there is
-nothing to render.
+nothing to render. (An SVG drawing has **Image** and **Source** instead: see
+[Pictures](#pictures).)
 
 What you get in the rendered view:
 
@@ -412,7 +414,8 @@ Click in the text and type. A **dot** appears on the file's tab while it has
 changes you haven't saved, and **`Ctrl+S`** saves them. Undo, redo, and find
 and replace (`Ctrl+H`) work as they do in other editors. A Markdown file is
 edited in **Source**, or in the left half of **Split**, where the other half
-changes as you type.
+changes as you type. An SVG is edited in **Source** too; its **Image** shows the
+file as you last saved it. Other pictures and PDFs can't be edited.
 
 **Closing a tab with unsaved changes asks first**: **Save**, **Don't save** or
 **Cancel**. So does following a link to another file in the same tab, and so
@@ -443,13 +446,59 @@ the text to see which of these it is:
 - part of it can't be read as text, and saving would damage that part;
 - it's marked read-only on disk.
 
+## Pictures
+
+PNG, JPG, GIF, WebP, AVIF, BMP, ICO and SVG files open as the picture. Anything
+see-through shows a checkerboard behind it.
+
+- **Fit** shrinks a big picture to the pane. A small one stays at its own size.
+- **100%** shows it at its real size, and you scroll around it.
+- **The strip underneath** gives the width and height, and the file's size.
+- **An SVG has two views**, **Image** and **Source**. Source is the text the
+  drawing is made of. Scripts inside an SVG never run, and it can't fetch
+  anything from the internet.
+- **The picture updates** when the file is written again.
+
+A picture over 20 MB, or over 64 million pixels, isn't opened. You get the card
+[described below](#files-it-wont-show-you), with the reason on it.
+
+## PDFs
+
+A PDF opens one page at a time, fitted to the width of the pane.
+
+- **Turn the page** with the arrows at the top, or type a page number and press
+  Enter. The strip underneath says which page you're on. Once you've clicked on
+  the page, the left and right arrow keys work too, and Page Up and Page Down
+  move on when you reach the edge of a page.
+- **Zoom** with **−** and **+**. Click the percentage for actual size, and
+  **Fit width** to go back.
+- **Find** (or `Ctrl+F`) searches the whole document and takes you to the page
+  each match is on. A scanned page is a photograph of words, so there is
+  nothing in it to find.
+- **Select and copy** text from the page with the mouse.
+- **If the file is written again**, the document reloads and you stay on the
+  page you were on.
+
+It is for reading. You can't fill in a form or add a note, and links in the PDF
+aren't clickable: **Open externally** has all of that. Scripts inside a PDF never
+run, and a PDF can't fetch anything from the internet.
+
+A PDF over 50 MB, one that needs a password, and one that is damaged get the
+card, with the reason.
+
 ## Files it won't show you
 
-PDFs, images, archives, executables, video, audio — anything that isn't text —
-get a small card naming the file, its type and its size, with two buttons:
+Word and Excel documents, archives, programs, video, audio — anything that isn't
+text, a picture or a PDF — get a small card naming the file, its type and its
+size, with two buttons:
 
 - **Open externally** hands the file to whatever app you normally use for it.
 - **Reveal in folder** shows it in Explorer / Finder / your file manager.
+
+A program, such as an `.exe`, only has **Reveal in folder**: switchboard.ai won't
+start one. A script you can read here, such as a `.py` or a `.bat`, still has
+**Open externally**, and what that does is up to your computer: some open in an
+editor, and some run.
 
 Those two buttons are in the header of *every* document too, so getting a file
 into your own tools is always one click away (in a narrow pane, they are in the
