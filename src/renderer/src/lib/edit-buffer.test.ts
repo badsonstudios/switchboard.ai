@@ -3,7 +3,7 @@
 // version rule; e2e/edit-files.spec.ts runs the same things on the real one.
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FileWriteRequest, FileWriteResult } from '../../../shared/ipc/fs';
+import type { FileReadOk, FileReadResult, FileWriteRequest, FileWriteResult } from '../../../shared/ipc/fs';
 import { FakeModel } from './edit-buffer.fake';
 import { documentReadOptions, resetDocumentEncodings } from './document-encoding';
 import {
@@ -12,6 +12,7 @@ import {
   EditBuffer,
   isUnsaved,
   LIVE_TEXT_MS,
+  LOOK_AGAIN_MS,
   openBuffer,
   resetBuffers,
   saveEverything,
@@ -252,6 +253,363 @@ describe('the file on disk changes', () => {
     expect(buffer.currentText()).toBe('one');
     buffer.sees(other, true);
     expect(buffer.currentText()).toBe('other');
+  });
+});
+
+// E43 step 6a (issue 2106): neither the AI's write nor the user's edit is lost silently
+describe('the clash guard', () => {
+  const NAMED = { session: 'card-1', name: 'ledger-core' };
+  /** the disk as main sees it: it compares, writes, and is read again */
+  let disk: LoadedFile;
+  /** what the next reads answer instead of the disk */
+  let reads: FileReadResult[];
+  const readOf = (f: LoadedFile): FileReadOk => ({
+    ok: true, path: f.path, text: f.text, size: f.text.length, truncated: false, encoding: f.encoding,
+    edit: { root: f.root, version: f.version, bom: f.bom, ...(f.writer ? { writer: f.writer } : {}) },
+  });
+  beforeEach(() => {
+    reads = [];
+    const refuseOrSave = async (req: FileWriteRequest): Promise<FileWriteResult> => {
+      if (req.base !== disk.version.hash) return { ok: false, reason: 'changed' };
+      disk = file(req.text);
+      return saved(req.text);
+    };
+    write.mockImplementation(refuseOrSave);
+    const read = async (): Promise<FileReadResult> => reads.shift() ?? readOf(disk);
+    Object.assign((window as unknown as { switchboard: { files: object } }).switchboard.files, { read });
+  });
+  function typed(text = 'one') {
+    disk = file(text);
+    const it = open(text);
+    it.model.edit(1, 1, 1, 1, 'X');
+    return it;
+  }
+  const theirsOf = (b: EditBuffer): LoadedFile => {
+    const theirs = b.getState().clash?.theirs;
+    if (!theirs) throw new Error('nothing to choose');
+    return theirs;
+  };
+
+  it('shows what the disk has and who wrote it, with all three texts at hand', () => {
+    const { buffer } = typed();
+    expect(buffer.getState().clash).toBeNull();
+    buffer.sees(file('theirs', { writer: NAMED }));
+    expect(theirsOf(buffer)).toMatchObject({ text: 'theirs', writer: NAMED });
+    expect(buffer.loaded.text).toBe('one');
+    expect(buffer.currentText()).toBe('Xone');
+  });
+
+  it('is not there without unsaved text, and goes when it is undone', () => {
+    const { buffer, model } = typed();
+    buffer.sees(file('theirs'));
+    model.undo();
+    expect(buffer.getState()).toMatchObject({ clash: null, stale: true });
+  });
+
+  it('a name that comes later is added; one that is there is not taken away', () => {
+    const { buffer } = typed();
+    buffer.sees(file('theirs'));
+    expect(theirsOf(buffer).writer).toBeUndefined();
+    buffer.sees(file('theirs', { writer: NAMED }));
+    expect(theirsOf(buffer).writer).toEqual(NAMED);
+    buffer.sees(file('theirs'));
+    expect(theirsOf(buffer).writer).toEqual(NAMED);
+    // another version is somebody else's until it is said whose
+    buffer.sees(file('newer'));
+    expect(theirsOf(buffer).writer).toBeUndefined();
+  });
+
+  it('a save after a change nobody saw writes nothing, and brings the bar', async () => {
+    const { buffer } = typed();
+    disk = file('theirs', { writer: NAMED });
+    expect(await buffer.save()).toBe(false);
+    expect(disk.text).toBe('theirs');
+    expect(theirsOf(buffer)).toMatchObject({ text: 'theirs', writer: NAMED });
+    expect(buffer.getState().problem?.reason).toBe('changed');
+    expect(buffer.currentText()).toBe('Xone');
+    // and again, for as long as nothing is chosen
+    expect(await buffer.save()).toBe(false);
+    expect(disk.text).toBe('theirs');
+  });
+
+  it('Keep mine: the next save writes over the version it was said about', async () => {
+    const { buffer } = typed();
+    disk = file('theirs');
+    buffer.sees(disk);
+    expect(buffer.keepMine(theirsOf(buffer))).toBe(true);
+    expect(buffer.getState()).toMatchObject({ clash: null, dirty: true, problem: null });
+    expect(disk.text).toBe('theirs'); // nothing is written until it is saved
+    expect(await buffer.save()).toBe(true);
+    expect(disk.text).toBe('Xone');
+    expect(buffer.getState()).toMatchObject({ clash: null, dirty: false, stale: false });
+  });
+
+  it('...and over no other: seen or unseen, a newer version brings the bar back', async () => {
+    const { buffer } = typed();
+    buffer.sees(file('theirs'));
+    buffer.keepMine(theirsOf(buffer));
+    disk = file('newer');
+    expect(await buffer.save()).toBe(false);
+    expect(disk.text).toBe('newer');
+    expect(theirsOf(buffer).text).toBe('newer');
+    buffer.keepMine(theirsOf(buffer));
+    buffer.sees(file('newest'));
+    expect(theirsOf(buffer).text).toBe('newest');
+  });
+
+  it('an answer to a bar that has moved on is not taken', () => {
+    const { buffer } = typed();
+    buffer.sees(file('theirs'));
+    const old = theirsOf(buffer);
+    buffer.sees(file('newer'));
+    expect(buffer.keepMine(old)).toBe(false);
+    expect(buffer.takeTheirs(old)).toBe(false);
+    expect(buffer.currentText()).toBe('Xone');
+    expect(theirsOf(buffer).text).toBe('newer');
+  });
+
+  it('kept, then the disk goes back to what was loaded: the save is an ordinary one', async () => {
+    const { buffer } = typed();
+    buffer.sees(file('theirs'));
+    buffer.keepMine(theirsOf(buffer));
+    buffer.sees(file('one'));
+    expect(buffer.getState().clash).toBeNull();
+    disk = file('one');
+    expect(await buffer.save()).toBe(true);
+  });
+
+  it('kept, then undone: the file on disk is what is shown, as nothing here differs from what was loaded', () => {
+    const { buffer, model } = typed();
+    buffer.sees(file('theirs'));
+    buffer.keepMine(theirsOf(buffer));
+    model.undo();
+    expect(buffer.getState()).toMatchObject({ dirty: false, stale: true });
+  });
+
+  it('Take theirs: the text is the disk’s, saved, and Undo brings the typing back', async () => {
+    const { buffer, model } = typed('one\r\ntwo\nthree');
+    const mine = buffer.currentText();
+    disk = file('theirs\nand more');
+    buffer.sees(disk);
+    const kept = vi.fn((reload: () => void) => reload());
+    buffer.keepPlace = kept;
+    expect(buffer.takeTheirs(theirsOf(buffer))).toBe(true);
+    expect(kept).toHaveBeenCalledOnce();
+    expect(buffer.currentText()).toBe('theirs\nand more');
+    expect(buffer.getState()).toMatchObject({ clash: null, dirty: false, stale: false, text: 'theirs\nand more' });
+    model.undo();
+    // to the character, line endings included
+    expect(buffer.currentText()).toBe(mine);
+    expect(buffer.getState()).toMatchObject({ clash: null, dirty: true });
+    // all the way back is not what the disk has either
+    model.undo();
+    expect(buffer.dirty).toBe(true);
+    model.redo();
+    model.redo();
+    expect(buffer.dirty).toBe(false);
+    model.undo();
+    expect(await buffer.save()).toBe(true);
+    expect(disk.text).toBe(mine);
+  });
+
+  it('Take theirs, and the session writes again: Undo still reaches the typing', () => {
+    const { buffer, model } = typed('one\r\ntwo\nthree');
+    const mine = buffer.currentText();
+    buffer.sees(file('theirs'));
+    buffer.takeTheirs(theirsOf(buffer));
+    buffer.sees(file('theirs\nand more'));
+    buffer.sees(file('theirs\nand more\r\nstill'));
+    expect(buffer.currentText()).toBe('theirs\nand more\r\nstill');
+    expect(buffer.getState()).toMatchObject({ clash: null, dirty: false, stale: false });
+    for (let i = 0; i < 3; i += 1) model.undo();
+    expect(buffer.currentText()).toBe(mine);
+    expect(buffer.dirty).toBe(true);
+    for (let i = 0; i < 3; i += 1) model.redo();
+    expect(buffer.currentText()).toBe('theirs\nand more\r\nstill');
+    expect(buffer.dirty).toBe(false);
+  });
+
+  it('with nothing left to undo, a reload is not something to undo either', () => {
+    const { buffer, model } = typed();
+    model.undo();
+    buffer.sees(file('theirs'));
+    model.undo(); // one Ctrl+Z too many
+    expect(buffer.currentText()).toBe('theirs');
+    expect(buffer.dirty).toBe(false);
+  });
+
+  it.each([
+    ['one\ntwo\nthree', 'one\nTWO\nthree'],
+    ['one\ntwo', 'one\ntwo\nthree\nfour'],
+    ['one\ntwo\nthree', 'one\nthree'],
+    ['one\ntwo', 'zero\none\ntwo'],
+    ['a\na\na', 'a\na'],
+    ['a', 'a\na\na'],
+    ['one\ntwo', ''],
+    ['', 'one\r\ntwo\r\n'],
+    ['one', 'one'],
+  ])('only the lines that differ are replaced: %j to %j', (from, to) => {
+    const { buffer, model } = open(from);
+    model.edit(1, 1, 1, 1, 'X');
+    buffer.sees(file(`${to}?`)); // somebody writes, twice
+    buffer.takeTheirs(theirsOf(buffer));
+    buffer.sees(file(to));
+    expect(buffer.currentText()).toBe(to);
+    expect(buffer.dirty).toBe(false);
+    model.undo();
+    model.undo();
+    expect(buffer.currentText()).toBe(`X${from}`);
+  });
+
+  it('Take theirs takes its encoding too, and works with no editor open', () => {
+    const buffer = new EditBuffer(file('one'));
+    buffer.setFormat('utf-8', true);
+    buffer.sees(file('theirs', { encoding: 'windows-1252' }));
+    expect(buffer.takeTheirs(theirsOf(buffer))).toBe(true);
+    expect(buffer.getState()).toMatchObject({ dirty: false, encoding: 'windows-1252', bom: false, text: 'theirs' });
+  });
+
+  it('something that is no longer text: the typing stays and nothing is offered', () => {
+    const { buffer } = typed();
+    buffer.sees(null);
+    expect(buffer.getState().clash).toEqual({ theirs: null });
+    expect(buffer.currentText()).toBe('Xone');
+  });
+
+  describe('a save that finds a file it cannot look at yet', () => {
+    const unreadable: FileReadResult = { ok: false, reason: 'unreadable' };
+    async function saveAndWait(buffer: EditBuffer): Promise<boolean> {
+      vi.useFakeTimers();
+      const done = buffer.save();
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * 10);
+      return done;
+    }
+
+    it('half written, or held by another program: it looks again, and asks about the whole one', async () => {
+      const { buffer } = typed();
+      disk = file('theirs');
+      reads = [{ ...readOf(file('th')), unfinished: true }, unreadable];
+      expect(await saveAndWait(buffer)).toBe(false);
+      expect(theirsOf(buffer).text).toBe('theirs');
+    });
+
+    it('held for longer: it says so, and does not call the file one that cannot be edited', async () => {
+      const { buffer } = typed();
+      disk = file('theirs');
+      reads = Array.from({ length: 20 }, () => unreadable);
+      expect(await saveAndWait(buffer)).toBe(false);
+      expect(buffer.getState()).toMatchObject({ clash: null, dirty: true, problem: { reason: 'busy' } });
+      // the next try finds it, and asks
+      reads = [];
+      expect(await saveAndWait(buffer)).toBe(false);
+      expect(theirsOf(buffer).text).toBe('theirs');
+    });
+
+    it('deleted, or its session closed: the reason is that', async () => {
+      const { buffer } = typed();
+      disk = file('theirs');
+      reads = [{ ok: false, reason: 'not-found' }];
+      await buffer.save();
+      expect(buffer.getState().problem?.reason).toBe('not-found');
+      reads = [{ ...readOf(disk), edit: undefined, editRefusal: 'outside' }];
+      await buffer.save();
+      expect(buffer.getState().problem?.reason).toBe('out-of-scope');
+    });
+
+    it('closed while it is looking: nothing more is written', async () => {
+      const { buffer } = typed();
+      disk = file('theirs');
+      buffer.sees(disk);
+      buffer.keepMine(theirsOf(buffer));
+      write.mockResolvedValueOnce({ ok: false, reason: 'changed' }); // the same bytes, being written again
+      reads = [{ ...readOf(disk), unfinished: true }];
+      vi.useFakeTimers();
+      const done = buffer.save();
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS / 2);
+      buffer.dispose();
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * 10);
+      await done;
+      expect(write).toHaveBeenCalledOnce();
+      expect(disk.text).toBe('theirs');
+    });
+
+    it('an answer older than what the panel has seen since is dropped', async () => {
+      const { buffer } = typed();
+      disk = file('newer');
+      const files = (window as unknown as { switchboard: { files: { read: unknown } } }).switchboard.files;
+      files.read = async () => {
+        buffer.sees(file('newer')); // the watch got there first
+        return readOf(file('older'));
+      };
+      expect(await buffer.save()).toBe(false);
+      expect(theirsOf(buffer).text).toBe('newer');
+    });
+  });
+
+  it('a refusal goes when the file is put back as it was', async () => {
+    const { buffer } = typed();
+    disk = file('theirs');
+    await buffer.save();
+    expect(buffer.getState().problem?.reason).toBe('changed');
+    buffer.sees(file('one'));
+    expect(buffer.getState()).toMatchObject({ clash: null, problem: null, dirty: true });
+  });
+
+  it('refused although the bytes are the same (only touched): saved after all', async () => {
+    const { buffer } = typed();
+    write.mockResolvedValueOnce({ ok: false, reason: 'changed' });
+    expect(await buffer.save()).toBe(true);
+    expect(disk.text).toBe('Xone');
+    // but not for ever
+    write.mockResolvedValue({ ok: false, reason: 'changed' });
+    write.mockClear();
+    const { buffer: stuck } = typed();
+    expect(await stuck.save()).toBe(false);
+    expect(write).toHaveBeenCalledTimes(4);
+    expect(stuck.getState()).toMatchObject({ clash: null, problem: { reason: 'busy' } });
+  });
+
+  describe('while a save is running', () => {
+    /** a save main has not answered yet */
+    function saving() {
+      const { buffer, model } = typed();
+      let answer: (r: FileWriteResult) => void = () => undefined;
+      write.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+      const done = buffer.save();
+      return { buffer, model, done, answer: (r: FileWriteResult) => answer(r) };
+    }
+
+    it('the watch seeing that very save raises nothing, even with more typed meanwhile', async () => {
+      const { buffer, model, done, answer } = saving();
+      model.edit(1, 1, 1, 1, 'Y');
+      buffer.sees(file('Xone'));
+      expect(buffer.getState().clash).toBeNull();
+      answer(saved('Xone'));
+      await done;
+      expect(buffer.getState()).toMatchObject({ clash: null, dirty: true, stale: false });
+    });
+
+    it('somebody writing after it is noticed when it ends', async () => {
+      const { buffer, model, done, answer } = saving();
+      buffer.sees(file('theirs'));
+      answer(saved('Xone'));
+      model.edit(1, 1, 1, 1, 'Y');
+      await done;
+      expect(theirsOf(buffer).text).toBe('theirs');
+      expect(buffer.loaded.text).toBe('Xone');
+    });
+
+    it('a bar that was up stays up, and takes no answer until the save has its own', async () => {
+      const { buffer } = typed();
+      disk = file('theirs');
+      buffer.sees(disk);
+      const theirs = theirsOf(buffer);
+      const done = buffer.save();
+      expect(buffer.getState()).toMatchObject({ saving: true, clash: { theirs } });
+      expect(buffer.keepMine(theirs)).toBe(false);
+      expect(await done).toBe(false);
+      expect(buffer.keepMine(theirsOf(buffer))).toBe(true);
+    });
   });
 });
 

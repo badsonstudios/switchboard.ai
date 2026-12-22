@@ -43,7 +43,10 @@ export interface DockShape {
  *   belongs to, if it is of this kind. A window we cannot place among the
  *   popout groups answers null — NOT the grid's active panel — so a keystroke
  *   from a window holding a session card behaves exactly as it always did.
- * - Without one: the grid's active panel, if it is of this kind.
+ * - Without one: the panel the keyboard is in, if it is of this kind; else the
+ *   grid's active panel, if that is. They part company when a session finishes
+ *   beside an editor: its card is made active (§5.8's `smart`) and the cursor
+ *   stays in the text, where Ctrl+S has to save what is being typed (E43 step 6a).
  */
 export function activeStandalonePanelId(
   api: DockShape | null | undefined,
@@ -57,6 +60,9 @@ export function activeStandalonePanelId(
     const shown = group.activePanel;
     return shown && isKind(shown.id) ? shown.id : null;
   }
+  const typingIn = typeof document === 'undefined' ? null : document.activeElement;
+  const held = typingIn ? api.groups.find((g) => g.element?.contains(typingIn))?.activePanel : undefined;
+  if (held && isKind(held.id)) return held.id;
   const panel = api.activePanel;
   return panel && isKind(panel.id) ? panel.id : null;
 }

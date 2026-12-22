@@ -1539,7 +1539,16 @@
     "openInBrowser": "Open in browser",
     "mediaOmitted": "Media isn't shown here",
     "truncated": "This file is large — showing the first {shown} of {size}. Open it externally to read the rest.",
-    "stale": "This file has changed on disk since you opened it, so saving is refused. To keep your changes, copy them, close this tab without saving, and open the file again.",
+    "clash": {
+      "bySession": "{name} changed this file while you were editing.",
+      "bySomebody": "This file changed on disk while you were editing.",
+      "unreadable": "This file changed on disk, and what is there now can't be edited here. Your text is still here, but not saved: copy it to keep it.",
+      "announce": "{file}: {text}",
+      "keepMine": "Keep mine",
+      "keepMineTitle": "Keep your text. The version on disk is replaced the next time you save",
+      "takeTheirs": "Take theirs",
+      "takeTheirsTitle": "Show the version on disk instead of your unsaved text. Undo brings yours back"
+    },
     "unsaved": {
       "dot": "Unsaved changes",
       "titleOne": "Save the changes to {name}?",
@@ -1555,7 +1564,7 @@
       "out-of-scope": "Not saved: switchboard.ai only changes files inside an open session's folder. Open a session in this file's folder and save again.",
       "not-found": "Not saved: the file isn't there any more. Copy your text to keep it.",
       "not-a-file": "Not saved: that isn't an ordinary file.",
-      "changed": "Not saved: this file has changed on disk since you opened it, and saving would undo that. To keep your changes, copy them, close this tab without saving, and open the file again.",
+      "changed": "Not saved: this file has changed on disk since you opened it. Press Cancel, then choose above its text which version to keep.",
       "unencodable": "Not saved: this text can't be written in the file's encoding without changing it.",
       "unencodableAt": "Not saved: “{char}” on line {line} doesn't exist in this file's encoding.",
       "read-only": "Not saved: the file is read-only, or you don't have permission to change it.",
@@ -1595,6 +1604,7 @@
       }
     },
     "gone": "This file has been deleted or moved. You're reading the last version switchboard.ai saw.",
+    "goneUnsaved": "This file has been deleted or moved. Your unsaved text is still here, but it can't be saved to a file that isn't there: copy it to keep it.",
     "unfollowed": {
       "stopped": "No longer following this file. No open session works in its folder any more, so switchboard.ai may not read it. You're reading the last version it saw.",
       "refused": "Still not following this file. Open a session in its folder and this picks up by itself, or open the file again with File › Open File…. You're reading the last version switchboard.ai saw.",

@@ -23,17 +23,19 @@ import {
   MAX_FILE_READ_BYTES,
   DirListResult,
   FileListResult,
+  FileReadOk,
   FileReadResult,
   FileWatchResult,
   FileWriteRequest,
   FileWriteResult,
+  FileWriter,
   LinkPathKind,
   MAX_LINK_STATS,
 } from '../../shared/ipc/fs';
 import { isRunnableFile } from '../../shared/runnable-file';
 import { isAllowedLinkUrl } from '../../shared/link-schemes';
 import { isOfferedTextEncoding } from '../../shared/text-encodings';
-import { readCappedText } from './read-file';
+import { readCappedText, type WholeRead } from './read-file';
 import { readPdf } from './read-pdf';
 import type { PdfReadResult } from '../../shared/pdf';
 import { ReadScope, isWithinRoot } from './read-scope';
@@ -44,6 +46,7 @@ import { createFileLister, type ListFilesGit } from './list-files';
 import { describeEdit } from './edit-state';
 import { writeDocument, WriteFileDeps } from './write-file';
 import { FileWatchDeps, FileWatchService } from './file-watch';
+import { FileWriters, type ToolWrite } from './file-writers';
 
 /**
  * Schemes a link inside a rendered document may be opened with (§5.30).
@@ -174,6 +177,8 @@ export interface FsIpcDeps {
 export interface FsIpcHandle {
   /** release every open file watch — quit, and the teardown assertion */
   stop(): void;
+  /** a session's tool call has just written this file (E43 step 6a) */
+  sessionWrote(writer: FileWriter, write: ToolWrite): Promise<void>;
   /** what is being watched right now, for tests and diagnostics */
   watchStats(): { files: number; dirs: number; viewers: number; watched: string[] };
 }
@@ -181,6 +186,12 @@ export interface FsIpcHandle {
 export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
   const cap = deps.cap ?? MAX_FILE_READ_BYTES;
   const editingAllowed = deps.editingAllowed ?? (() => false);
+  const writers = new FileWriters();
+  const describe = (real: string, read: WholeRead): Pick<FileReadOk, 'edit' | 'editRefusal'> => {
+    const said = describeEdit(real, read, deps.scope.sessionRoots());
+    const writer = said.edit && writers.writerOf(real, read.stat);
+    return said.edit && writer ? { edit: { ...said.edit, writer } } : said;
+  };
 
   deps.broker.handle('fs:read', async (_e, target: unknown, opts?: unknown): Promise<FileReadResult> => {
     const decision = deps.scope.resolve(target);
@@ -200,18 +211,19 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
     // rather than refused: the read is still a read, with the guess.
     const asked = (opts as { encoding?: unknown } | null | undefined)?.encoding;
     const choice = isOfferedTextEncoding(asked) ? asked : undefined;
+    const before = watches.glance(decision.path);
     const result = await readCappedText(
       decision.path,
       cap,
       choice,
-      editingAllowed()
-        ? (read) => describeEdit(decision.path, read, deps.scope.sessionRoots())
-        : undefined
+      editingAllowed() ? (read) => describe(decision.path, read) : undefined
     );
     if (!result.ok) {
       deps.log.warn(`fs:read refused: ${result.reason}`, { path: decision.path });
+      if (result.reason === 'unreadable') watches.readFailed(decision.path);
       return result;
     }
+    const unfinished = watches.unfinished(decision.path, before);
     if (result.truncated) {
       // Not a refusal — the caller got bytes. Worth a line anyway: "the file
       // looked wrong in the viewer" and "the file is 900 MB" are the same
@@ -222,7 +234,7 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
         cap,
       });
     }
-    return result;
+    return unfinished ? { ...result, unfinished } : result;
   });
 
   /** A PDF's bytes for the page view (issue 2088); the rules are `read-pdf.ts`'s. */
@@ -643,6 +655,17 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
 
   return {
     stop: () => watches.stop(),
+    sessionWrote: async (writer, write) => {
+      try {
+        const at = deps.scope.resolve(write.file);
+        if (!at.ok) return;
+        writers.record(at.path, writer, write.at, await fs.promises.stat(at.path));
+        watches.written(at.path);
+      } catch (err) {
+        // gone again already, most likely, and the watch says that
+        deps.log.debug('could not look at a file a session wrote', { error: errorText(err) });
+      }
+    },
     watchStats: () => watches.stats(),
   };
 }

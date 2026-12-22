@@ -2590,6 +2590,22 @@ mark[data-feed-match-current] {
 .doc-save-problem {
   box-shadow: inset 3px 0 0 0 var(--status-crashed-ink);
 }
+/* The disk has another version than the one being edited (E43 step 6a). Its
+   buttons go under the sentence when the panel is narrow. */
+.doc-clash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  box-shadow: inset 3px 0 0 0 var(--status-crashed-ink);
+}
+.doc-clash > span {
+  flex: 1 1 24ch;
+  min-inline-size: 0;
+}
+.doc-clash > .doc-btn {
+  flex: 0 0 auto;
+}
 .doc-unfollowed > span {
   flex: 1 1 auto;
   min-inline-size: 0;

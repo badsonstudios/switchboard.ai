@@ -11,12 +11,13 @@ import type { FileReadOk, FileReadResult, FileWatchNotice, FileWriteRequest, Fil
 import { initI18nForTests } from '../i18n/test-i18n';
 import { FakeModel } from '../lib/edit-buffer.fake';
 import { bufferOf, resetBuffers, type EditBuffer } from '../lib/edit-buffer';
+import { subscribeAnnouncements } from '../lib/live-region';
 import { endUnsavedAsk } from '../lib/unsaved-ask';
 
 vi.mock('./DocumentSource', () => ({
   default: (props: { buffer?: EditBuffer; readOnly: boolean; text: string }) => {
     props.buffer?.modelFrom((text) => new FakeModel(text));
-    return <div data-testid="fake-source" data-read-only={props.readOnly} />;
+    return <div data-testid="fake-source" data-read-only={props.readOnly} data-text={props.text} />;
   },
 }));
 
@@ -149,7 +150,7 @@ describe('unsaved text', () => {
     expect(q('editor-tab-dirty')).not.toBeNull();
     disk = onDisk('the AI wrote this');
     await act(async () => notify({ state: 'changed' } as FileWatchNotice));
-    expect(q('doc-stale')).not.toBeNull();
+    expect(q('doc-clash')).not.toBeNull();
     disk = { ok: false, reason: 'unreadable' };
     await act(async () => notify({ state: 'changed' } as FileWatchNotice));
     expect(q('fake-source')).not.toBeNull();
@@ -174,7 +175,7 @@ describe('unsaved text', () => {
     await act(async () => notify({ state: 'changed' } as FileWatchNotice));
     await act(async () => model().undo());
     expect(bufferOf(PANEL)!.currentText()).toBe('the AI wrote this');
-    expect(q('doc-stale')).toBeNull();
+    expect(q('doc-clash')).toBeNull();
   });
 
   it('a read that was on its way during a save does not put the old text back', async () => {
@@ -191,7 +192,7 @@ describe('unsaved text', () => {
     expect(bufferOf(PANEL)!.currentText()).toBe('Xone\ntwo');
     await act(async () => answer(onDisk('Xone\ntwo')));
     expect(bufferOf(PANEL)!.currentText()).toBe('Xone\ntwo');
-    expect(q('doc-stale')).toBeNull();
+    expect(q('doc-clash')).toBeNull();
     expect(q('editor-tab-dirty')).toBeNull();
   });
 
@@ -217,6 +218,201 @@ describe('unsaved text', () => {
     expect(write.mock.calls[1][0]).toMatchObject({ encoding: 'utf-8', text: 'Xone' });
     expect(q('doc-save-problem')).toBeNull();
     expect(q('editor-tab-dirty')).toBeNull();
+  });
+});
+
+// E43 step 6a (issue 2106). The rules are edit-buffer.test's; this is the bar.
+describe('the file changes on disk', () => {
+  const changed = (): Promise<void> => act(async () => notify({ state: 'changed' } as FileWatchNotice));
+  const text = (): string => bufferOf(PANEL)!.currentText();
+  const by = (name: string, now: string): FileReadOk => {
+    const read = onDisk(now);
+    return { ...read, edit: { ...read.edit!, writer: { session: 'card-1', name } } };
+  };
+
+  it('the bar names who did it, or nobody, and is announced each time it says something new', async () => {
+    const said: string[] = [];
+    const off = subscribeAnnouncements((s) => said.push(s));
+    await mount();
+    await type('X');
+    disk = onDisk('two');
+    await changed();
+    expect(q('doc-clash')?.textContent).toContain('This file changed on disk while you were editing.');
+    disk = by('ledger-core', 'two');
+    await changed();
+    expect(q('doc-clash')?.textContent).toContain('ledger-core changed this file while you were editing.');
+    await changed();
+    disk = by('ledger-core', 'three');
+    await changed();
+    off();
+    const named = 'a.txt: ledger-core changed this file while you were editing.';
+    expect(said).toEqual(['a.txt: This file changed on disk while you were editing.', named, named]);
+  });
+
+  it('Keep mine leaves the text and writes on the next save', async () => {
+    await mount();
+    await type('X');
+    disk = onDisk('theirs');
+    await changed();
+    await click('doc-keep-mine');
+    expect(q('doc-clash')).toBeNull();
+    expect(q('editor-tab-dirty')).not.toBeNull();
+    expect(write).not.toHaveBeenCalled();
+    await act(async () => void (await bufferOf(PANEL)!.save()));
+    expect(write.mock.calls[0][0]).toMatchObject({ text: 'Xone\ntwo', base: 'h:theirs' });
+  });
+
+  it('Take theirs shows the disk’s text, and Undo brings the typing back', async () => {
+    await mount();
+    await type('X');
+    disk = onDisk('theirs');
+    await changed();
+    await click('doc-take-theirs');
+    expect(q('doc-clash')).toBeNull();
+    expect(q('editor-tab-dirty')).toBeNull();
+    expect(text()).toBe('theirs');
+    await act(async () => model().undo());
+    expect(text()).toBe('Xone\ntwo');
+    expect(q('editor-tab-dirty')).not.toBeNull();
+  });
+
+  it('a save main refuses brings the bar, not a message with nothing to press', async () => {
+    await mount();
+    await type('X');
+    disk = onDisk('theirs');
+    write.mockResolvedValueOnce({ ok: false, reason: 'changed' });
+    await act(async () => void (await bufferOf(PANEL)!.save()));
+    expect(q('doc-save-problem')).toBeNull();
+    expect(q('doc-keep-mine')).not.toBeNull();
+  });
+
+  it.each([
+    ['binary', onDisk('', { edit: undefined, encoding: undefined, binary: true })],
+    ['too large', onDisk('big', { edit: undefined, editRefusal: 'too-large', truncated: true })],
+  ])('it is %s now: unsaved text stays, with nothing to press; clean, it is shown for what it is', async (_n, now) => {
+    await mount();
+    await type('X');
+    disk = now;
+    await changed();
+    expect(q('doc-clash')?.textContent).toContain("can't be edited here");
+    expect(q('doc-keep-mine')).toBeNull();
+    expect(text()).toBe('Xone\ntwo');
+    await act(async () => model().undo());
+    expect(bufferOf(PANEL)).toBeUndefined();
+    expect(q('doc-clash')).toBeNull();
+  });
+
+  it('deleted with unsaved text: it says so, and the text is still there when the file comes back', async () => {
+    await mount();
+    await type('X');
+    await act(async () => notify({ state: 'gone' } as FileWatchNotice));
+    expect(q('doc-gone')?.textContent).toContain('Your unsaved text is still here');
+    expect(text()).toBe('Xone\ntwo');
+    disk = onDisk('back again');
+    await changed();
+    expect(q('doc-gone')).toBeNull();
+    expect(q('doc-clash')).not.toBeNull();
+    expect(text()).toBe('Xone\ntwo');
+  });
+
+  it('half a file is never shown over a whole one, nor told about; the finished one is', async () => {
+    await mount();
+    disk = onDisk('on', { unfinished: true });
+    await changed();
+    expect(text()).toBe('one\ntwo');
+    disk = onDisk('one\ntwo\nthree', { unfinished: true }); // text added at the end is not half a file
+    await changed();
+    expect(text()).toBe('one\ntwo\nthree');
+    await type('X');
+    disk = onDisk('one\ntwo\nthree\nfour', { unfinished: true });
+    await changed();
+    expect(q('doc-clash')).toBeNull();
+    disk = onDisk('one\ntwo\nthree\nfour');
+    await changed();
+    expect(q('doc-clash')).not.toBeNull();
+    // undone, the panel reads the file itself: that may be half of it as well
+    disk = onDisk('', { unfinished: true });
+    await act(async () => model().undo());
+    expect(text()).toBe('one\ntwo\nthree');
+  });
+
+  it('a save the question holds up is said again, and the message goes when the file is put back', async () => {
+    const said: string[] = [];
+    await mount();
+    await type('X');
+    disk = onDisk('theirs');
+    await changed();
+    const off = subscribeAnnouncements((s) => said.push(s));
+    write.mockResolvedValue({ ok: false, reason: 'changed' });
+    await act(async () => void (await bufferOf(PANEL)!.save()));
+    await act(async () => void (await bufferOf(PANEL)!.save()));
+    off();
+    expect(said).toHaveLength(2);
+    disk = onDisk('one\ntwo');
+    await changed();
+    expect(q('doc-clash')).toBeNull();
+    expect(q('doc-save-problem')).toBeNull();
+  });
+
+  it('when the bar goes by itself, the keyboard goes to the text and not to the page', async () => {
+    disk = onDisk('# one');
+    await mount('/p/a.md'); // rendered, so there is a real element to take it
+    await type('X');
+    disk = onDisk('theirs');
+    await changed();
+    act(() => q('doc-take-theirs')!.focus());
+    disk = onDisk('# one');
+    await changed();
+    expect(q('doc-clash')).toBeNull();
+    expect(document.activeElement).toBe(q('doc-scroll'));
+  });
+
+  it('a panel put up again in another window does not take half of it either', async () => {
+    await mount();
+    await act(async () => root.render(<></>));
+    disk = onDisk('', { unfinished: true });
+    await mount();
+    expect(text()).toBe('one\ntwo');
+    expect(q('fake-source')?.dataset.text).toBe('one\ntwo');
+    disk = onDisk('two');
+    await changed();
+    expect(text()).toBe('two');
+  });
+
+  it('a picture is asked for again when it is finished, and not while it is half written', async () => {
+    const loaded: string[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        set src(url: string) {
+          if (url) loaded.push(url);
+        }
+      }
+    );
+    const picture = (extra: Partial<FileReadOk> = {}): FileReadOk => onDisk('', { edit: undefined, binary: true, ...extra });
+    disk = picture();
+    await mount('/p/a.png');
+    expect(loaded).toHaveLength(1);
+    disk = picture({ unfinished: true });
+    await changed();
+    expect(loaded).toHaveLength(1);
+    disk = picture();
+    await changed();
+    expect(loaded).toHaveLength(2);
+    vi.unstubAllGlobals();
+  });
+
+  it('a read-only panel follows it too, and never shows half of it', async () => {
+    bridge(false);
+    disk = { ...onDisk('one'), edit: undefined };
+    await mount();
+    const shown = (): string | undefined => q('fake-source')?.dataset.text;
+    disk = { ...onDisk('', { unfinished: true }), edit: undefined };
+    await changed();
+    expect(shown()).toBe('one');
+    disk = { ...onDisk('two'), edit: undefined };
+    await changed();
+    expect(shown()).toBe('two');
   });
 });
 

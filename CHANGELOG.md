@@ -190,12 +190,21 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 - **Source view keeps your place.** Looking at a file's rendered view and coming
   back used to put the source at the top again. (issue 2086)
+- **An open file never flashes empty or half-written.** When a session or another
+  program rewrites a file you have open, the version you were reading stays until
+  the writing pauses. Text added at the end, such as a log, still appears as
+  it is written. (issue 2106)
+- **`Ctrl+F` searches the file you're in, even when a session has just finished
+  beside it.** It used to open on the session instead. (issue 2106)
 
 ### Internal
 
 - **Editing and saving files is built, and switched off.** Files stay read-only in
   this version. It is turned on once you and a session changing the same file at
   the same time is handled. (issue 2091)
+- **When a session changes a file you have unsaved changes in, a bar asks which
+  version to keep.** It names the session and offers **Keep mine** and **Take
+  theirs**. It is part of editing, so it is switched off too. (issue 2106)
 
 ## 0.8.162 — 2026-12-21
 

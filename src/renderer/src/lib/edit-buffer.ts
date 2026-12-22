@@ -9,19 +9,25 @@
 // NO MONACO HERE. The model is held by the few methods this uses, so the panel,
 // the tab and the close question can all import this without the editor.
 //
-// FOR STEP 6 (issue 2092): `loaded` is the copy the text was made from, with its
-// time, size and hash, and `stale` says the disk has moved on from it. Main
-// refuses a save made from an old copy whatever this file believes.
+// THE CLASH GUARD LIVES HERE TOO (step 6a, issue 2106). Three texts: `loaded` is
+// the copy the typing was made from, `currentText()` is what is on screen, and
+// `getState().clash` holds what the disk has instead, with who wrote it. It is
+// set only while there is something to choose. Main compares the disk with
+// `base` on every save and refuses a mismatch, whatever this file believes.
 import type {
   FileReadOk,
+  FileReadOptions,
+  FileReadResult,
   FileTextEncoding,
   FileVersion,
   FileWriteRefusal,
   FileWriteRequest,
   FileWriteResult,
+  FileWriter,
 } from '../../../shared/ipc/fs';
 import { answered } from '../../../shared/ipc/refusal';
-import { chooseDocumentEncoding } from './document-encoding';
+import { chooseDocumentEncoding, documentReadOptions } from './document-encoding';
+import { putAside } from './unfinished-read';
 import {
   BREAK,
   editLineBreaks,
@@ -42,6 +48,21 @@ export interface LoadedFile {
   readonly text: string;
   readonly encoding: FileTextEncoding;
   readonly bom: boolean;
+  /** the session that wrote this copy, when its own tool call says so */
+  readonly writer?: FileWriter;
+}
+
+/** Unsaved text here, and another version on disk. */
+export interface Clash {
+  /** what the disk has; null when that can't be edited here */
+  readonly theirs: LoadedFile | null;
+}
+
+interface ModelRange {
+  readonly startLineNumber: number;
+  readonly startColumn: number;
+  readonly endLineNumber: number;
+  readonly endColumn: number;
 }
 
 /** The little of a Monaco text model this needs. */
@@ -49,6 +70,13 @@ export interface BufferModel {
   getLinesContent(): string[];
   getAlternativeVersionId(): number;
   setValue(text: string): void;
+  /** an edit Undo takes back; between two stack elements it is a step of its own */
+  pushEditOperations(
+    before: null,
+    edits: Array<{ range: ModelRange; text: string }>,
+    after: () => null
+  ): unknown;
+  pushStackElement(): void;
   /** 0 is LF, 1 is CRLF */
   pushEOL(eol: number): void;
   onDidChangeContent(cb: (e: { readonly changes: readonly TextChange[]; readonly isEolChange: boolean }) => void): {
@@ -69,6 +97,8 @@ export interface BufferState {
   readonly saving: boolean;
   /** the disk no longer holds the copy that was loaded */
   readonly stale: boolean;
+  /** ...and there is unsaved text, so somebody has to choose */
+  readonly clash: Clash | null;
   readonly problem: SaveProblem | null;
   /** a moment behind the typing: for the rendered half and the outline */
   readonly text: string;
@@ -82,6 +112,7 @@ type Write = (req: FileWriteRequest) => Promise<FileWriteResult>;
 interface Bridge {
   canEdit?: boolean;
   write?: Write;
+  read?: (path: string, opts?: FileReadOptions) => Promise<FileReadResult>;
   setUnsaved?: (files: string[]) => void;
 }
 function bridge(): Bridge | undefined {
@@ -98,10 +129,48 @@ export const LIVE_TEXT_MS = 120;
 
 const SYSTEM_BREAK: LineBreak = typeof navigator !== 'undefined' && /Win/.test(navigator.platform) ? '\r\n' : '\n';
 
-export function loadedFrom(path: string, read: FileReadOk): LoadedFile | null {
-  if (!read.edit || !read.encoding) return null;
-  const { root, version, bom } = read.edit;
-  return { path, root, version, text: read.text, encoding: read.encoding, bom };
+/** how often a save is tried again when the disk turns out to hold what it was made from */
+const SAVE_AGAIN = 3;
+/** how often, and how far apart, the file is read when a save finds it changed but not finished */
+const LOOKS = 5;
+export const LOOK_AGAIN_MS = 200;
+
+/**
+ * Put `text` in the model as one edit that Undo takes back. Only the lines that
+ * differ are replaced: the reader's folds and marks elsewhere stay, and the undo
+ * list does not get a whole file for each time it is written.
+ */
+function editTo(model: BufferModel, text: string): void {
+  const was = model.getLinesContent();
+  const now = text.split(BREAK);
+  const least = Math.min(was.length, now.length);
+  let head = 0;
+  while (head < least && was[head] === now[head]) head += 1;
+  let tail = 0;
+  while (tail < least - head && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail += 1;
+  // at least one line on each side, so the range is always whole lines
+  if (head + tail === least) {
+    if (head > 0) head -= 1;
+    else tail -= 1;
+  }
+  const end = was.length - tail;
+  const range = { startLineNumber: head + 1, startColumn: 1, endLineNumber: end, endColumn: was[end - 1].length + 1 };
+  model.pushStackElement();
+  model.pushEditOperations(null, [{ range, text: now.slice(head, now.length - tail).join('\n') }], () => null);
+  model.pushStackElement();
+}
+
+/**
+ * The copy of the file a read found. Null: its bytes are not text that can be
+ * edited here. Undefined: the read says nothing about that, because the file may
+ * not be written to (its session closed, or it is marked read-only).
+ */
+export function diskCopy(path: string, read: FileReadOk): LoadedFile | null | undefined {
+  if (read.edit && read.encoding) {
+    const { root, version, bom, writer } = read.edit;
+    return { path, root, version, text: read.text, encoding: read.encoding, bom, ...(writer ? { writer } : {}) };
+  }
+  return read.editRefusal === 'outside' || read.editRefusal === 'read-only' ? undefined : null;
 }
 
 export class EditBuffer {
@@ -121,11 +190,20 @@ export class EditBuffer {
   /** the breaks at each version of the model, so undo and redo bring back the real ones */
   private breaksAt = new Map<number, LineBreaks>();
   private savedVersionId = 0;
+  /** the version with nothing to undo before it */
+  private firstVersionId = 0;
+  /** how many times the disk was seen: a look begun before the last one is out of date */
+  private seen = 0;
   private savedBreaks: LineBreaks;
-  private diskHash: string | null;
+  /** what the disk was last seen to hold; `theirs` only when it is not `loaded` */
+  private disk: { readonly hash: string | null; readonly theirs: LoadedFile | null };
+  /** "Keep mine" was said about this copy, and about no other */
+  private accepted: string | null = null;
   private problem: SaveProblem | null = null;
   private inFlight: Promise<boolean> | null = null;
   private reloading = false;
+  /** closed: a save still running may finish, but must not begin again without the text */
+  private disposed = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private encoding: FileTextEncoding;
   private bom: boolean;
@@ -136,7 +214,7 @@ export class EditBuffer {
     this.bom = loaded.bom;
     this.breaks = lineBreaksOf(loaded.text, SYSTEM_BREAK);
     this.savedBreaks = this.breaks;
-    this.diskHash = loaded.version.hash;
+    this.disk = { hash: loaded.version.hash, theirs: null };
     this.state = this.compute(loaded.text);
   }
 
@@ -176,7 +254,7 @@ export class EditBuffer {
     if (!this.model) {
       const model = create(this.loaded.text);
       this.model = model;
-      this.savedVersionId = model.getAlternativeVersionId();
+      this.savedVersionId = this.firstVersionId = model.getAlternativeVersionId();
       this.breaksAt = new Map([[this.savedVersionId, this.savedBreaks]]);
       this.modelSub = model.onDidChangeContent((e) => this.changed(e));
     }
@@ -221,13 +299,17 @@ export class EditBuffer {
    * `chosen`: the reader picked the encoding this was read with.
    */
   sees(read: LoadedFile | null, chosen = false): void {
+    this.seen += 1;
     if (read === null) {
       // it changed into something that cannot be edited
-      this.diskHash = null;
+      this.disk = { hash: null, theirs: null };
       this.refresh(true);
       return;
     }
-    this.diskHash = read.version.hash;
+    const { hash } = read.version;
+    // seen before, and named then: a second look that names nobody takes nothing back
+    const writer = read.writer ?? (hash === this.disk.hash ? this.disk.theirs?.writer : undefined);
+    this.disk = { hash, theirs: hash === this.loaded.version.hash ? null : { ...read, writer } };
     if (read.version.hash === this.loaded.version.hash) {
       // The same bytes, so the same text, unless the reader picked another
       // encoding for them. A new GUESS is not that: after an edit the bytes can
@@ -241,27 +323,135 @@ export class EditBuffer {
   }
 
   private load(next: LoadedFile): void {
+    const { model } = this;
+    // The same bytes read in another encoding: there is no going back to text
+    // that was never in the file. Nothing to undo: nothing to keep either.
+    const fresh =
+      next.version.hash === this.loaded.version.hash || model?.getAlternativeVersionId() === this.firstVersionId;
     this.loaded = next;
     this.encoding = next.encoding;
     this.bom = next.bom;
     this.breaks = lineBreaksOf(next.text, this.breaks.usual);
     this.savedBreaks = this.breaks;
-    this.diskHash = next.version.hash;
+    this.disk = { hash: next.version.hash, theirs: null };
+    this.accepted = null;
     this.problem = null;
-    const model = this.model;
     if (model) {
-      this.reloading = true;
-      try {
-        const reload = (): void => model.setValue(next.text);
-        if (this.keepPlace) this.keepPlace(reload);
-        else reload();
-      } finally {
-        this.reloading = false;
-      }
+      // Undo still reaches what was typed before this: "Take theirs" promises it,
+      // and the session often writes again a moment later.
+      this.replace(() => (fresh ? model.setValue(next.text) : editTo(model, next.text)));
       this.savedVersionId = model.getAlternativeVersionId();
-      this.breaksAt = new Map([[this.savedVersionId, this.savedBreaks]]);
+      if (fresh) {
+        this.firstVersionId = this.savedVersionId;
+        this.breaksAt.clear();
+      }
+      this.breaksAt.set(this.savedVersionId, this.savedBreaks);
     }
     this.refresh(true);
+  }
+
+  /** Change the whole text, leaving the reader where they are. */
+  private replace(change: () => void): void {
+    this.reloading = true;
+    try {
+      if (this.keepPlace) this.keepPlace(change);
+      else change();
+    } finally {
+      this.reloading = false;
+    }
+  }
+
+  // --- the clash guard ----------------------------------------------------------
+  /**
+   * Unsaved text, and a disk that has moved on from both the copy it was made
+   * from and the one "Keep mine" was said about. While a save runs, what was
+   * shown stays: the disk may be seen to hold that very save before its answer
+   * is here.
+   */
+  private clashNow(): Clash | null {
+    if (this.inFlight) return this.state.clash;
+    const { hash, theirs } = this.disk;
+    if (!this.dirty || hash === this.loaded.version.hash) return null;
+    return hash !== null && hash === this.accepted ? null : { theirs };
+  }
+
+  /** The copy a save may replace: the one it was made from, or the one accepted. */
+  private get base(): string {
+    return this.accepted !== null && this.disk.hash === this.accepted ? this.accepted : this.loaded.version.hash;
+  }
+
+  /** Is `theirs` still what the disk has, and is there a choice to make about it? */
+  private choosing(theirs: LoadedFile): boolean {
+    return !this.inFlight && this.disk.hash === theirs.version.hash && this.disk.hash !== this.loaded.version.hash;
+  }
+
+  /**
+   * The next save may write over `theirs`, the copy the user was told about. Not
+   * over anything the disk holds after it.
+   */
+  keepMine(theirs: LoadedFile): boolean {
+    if (!this.choosing(theirs)) return false;
+    this.accepted = theirs.version.hash;
+    if (this.problem?.reason === 'changed') this.problem = null;
+    this.refresh(true);
+    return true;
+  }
+
+  /** Show `theirs` instead of the unsaved text, as one edit that Undo takes back. */
+  takeTheirs(theirs: LoadedFile): boolean {
+    if (!this.choosing(theirs)) return false;
+    const model = this.model;
+    if (!model) {
+      // nothing was typed yet: only the encoding or the line endings differ
+      this.load(theirs);
+      return true;
+    }
+    this.replace(() => editTo(model, theirs.text));
+    this.loaded = theirs;
+    this.encoding = theirs.encoding;
+    this.bom = theirs.bom;
+    this.breaks = lineBreaksOf(theirs.text, this.breaks.usual);
+    this.savedBreaks = this.breaks;
+    this.savedVersionId = model.getAlternativeVersionId();
+    // the older versions stay, so undoing brings their line endings back too
+    this.breaksAt.set(this.savedVersionId, this.breaks);
+    this.disk = { hash: theirs.version.hash, theirs: null };
+    this.accepted = null;
+    this.problem = null;
+    this.refresh(true);
+    return true;
+  }
+
+  /**
+   * Main found another copy on disk than the one a save was made from: which?
+   * Null once `disk` says; otherwise why the save stays refused. A file that is
+   * being written, or held by another program, is looked at again for a moment.
+   */
+  private async look(): Promise<SaveProblem['reason'] | null> {
+    const { path } = this.loaded;
+    const read = bridge()?.read;
+    if (!read) return 'changed';
+    for (let i = 0; i < LOOKS; i += 1) {
+      if (i > 0) await new Promise((r) => setTimeout(r, LOOK_AGAIN_MS));
+      const before = this.seen;
+      let found: FileReadResult | null = null;
+      try {
+        const opts = documentReadOptions(path);
+        found = answered(await (opts ? read(path, opts) : read(path))) ?? null;
+      } catch {
+        found = null;
+      }
+      if (this.disposed) return 'changed';
+      if (this.seen !== before) return null; // the panel saw a newer one meanwhile
+      if (found?.ok && !putAside(found, null)) {
+        const copy = diskCopy(path, found);
+        if (copy === undefined) return found.editRefusal === 'read-only' ? 'read-only' : 'out-of-scope';
+        this.sees(copy);
+        return null;
+      }
+      if (found && !found.ok && found.reason !== 'unreadable') return found.reason;
+    }
+    return 'busy';
   }
 
   // --- saving -----------------------------------------------------------------
@@ -279,20 +469,30 @@ export class EditBuffer {
     return !this.dirty;
   }
 
-  private async saveOnce(write: Write | undefined): Promise<boolean> {
+  private async saveOnce(write: Write | undefined, tried = 0): Promise<boolean> {
     const from = this.loaded;
+    const base = this.base;
     const versionId = this.model?.getAlternativeVersionId() ?? 0;
     const { breaks, encoding, bom } = this;
     const text = this.currentText();
     let result: FileWriteResult | null = null;
     try {
       result = answered(
-        await write?.({ root: from.root, path: from.path, text, encoding, bom, base: from.version.hash })
+        await write?.({ root: from.root, path: from.path, text, encoding, bom, base })
       ) ?? null;
     } catch {
       result = null;
     }
     if (!result?.ok) {
+      if (result?.reason === 'changed') {
+        const why = await this.look();
+        if (this.disposed) return false;
+        // touched, or changed and changed back: the bytes are the ones it was
+        // made from after all
+        const same = why === null && this.disk.hash === this.base;
+        if (same && tried < SAVE_AGAIN) return this.saveOnce(write, tried + 1);
+        if (why || same) result = { ok: false, reason: why ?? 'busy' };
+      }
       this.problem = result
         ? { reason: result.reason, char: result.char, line: result.line }
         : { reason: 'failed' };
@@ -300,7 +500,7 @@ export class EditBuffer {
     }
     this.problem = null;
     this.saves += 1;
-    this.loaded = { ...from, text, encoding, bom, version: result.version };
+    this.loaded = { path: from.path, root: from.root, text, encoding, bom, version: result.version };
     this.savedVersionId = versionId;
     this.savedBreaks = breaks;
     this.breaksAt.set(versionId, breaks);
@@ -309,11 +509,15 @@ export class EditBuffer {
       chooseDocumentEncoding(from.path, encoding);
     }
     // our own save is what the disk holds now, unless something newer was seen
-    if (this.diskHash === from.version.hash) this.diskHash = result.version.hash;
+    if (this.disk.hash === base || this.disk.hash === result.version.hash) {
+      this.disk = { hash: result.version.hash, theirs: null };
+    }
+    this.accepted = null;
     return true;
   }
 
   dispose(): void {
+    this.disposed = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.modelSub?.dispose();
@@ -329,7 +533,8 @@ export class EditBuffer {
     return {
       dirty: this.dirty,
       saving: this.inFlight !== null,
-      stale: this.diskHash !== this.loaded.version.hash,
+      stale: this.disk.hash !== this.loaded.version.hash,
+      clash: this.clashNow(),
       problem: this.problem,
       text,
       encoding: this.encoding,
@@ -344,6 +549,8 @@ export class EditBuffer {
     const wasUnsaved = wasDirty || this.state.saving;
     // undone: there is nothing left that could not be saved
     if (!this.dirty) this.problem = null;
+    // put back as it was: the choice this message sends the user to is gone
+    if (this.problem?.reason === 'changed' && !this.inFlight && !this.clashNow()) this.problem = null;
     if (now) {
       if (this.timer) clearTimeout(this.timer);
       this.timer = null;

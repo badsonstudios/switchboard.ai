@@ -6285,6 +6285,35 @@ whole-window code mode).**
     held while something is unsaved. **Nothing leaves before the saves have
     landed:** a running save counts as unsaved, and a save that is refused, fails
     or never answers keeps the app open. A tab asks from the window it is in.
+- **As built, step 6a (#2106, 2026-12-21): the clash guard's watcher and bar.**
+  Still off with step 5's switch; the reload rules apply to every reader. Compare
+  and merge is part (b), #2107; read-only while a write is in flight, telling the
+  session, and switching editing on are part (c), #2108.
+  - **No second watcher.** The document viewer's (`main/fs/file-watch.ts`: the
+    open file's folder, plus a stat every two seconds) already follows open files
+    inside the read scope, and lets go when the panel closes.
+  - **Half a file is not shown for the file.** A file that becomes empty is
+    reported once it has stayed so for a second. Main marks a read of a followed
+    file `unfinished` when the file moved around it, and then always sends one
+    more `changed`; every reader puts such a read aside unless text was only added
+    at the end. That stops once reads have been put aside for ten seconds, and a
+    writer that pauses longer than the debounce between two halves is not caught.
+  - **The name comes from the hook.** `PostToolUse` for Write, Edit, MultiEdit and
+    NotebookEdit names a file; main looks at the file when the hook arrives, and
+    that copy, by its time and size, is that session's. A shell command names no
+    file, so the bar names nobody.
+  - **The clash lives in `lib/edit-buffer.ts` and nowhere else.**
+    `getState().clash.theirs` is the disk's copy, `loaded` the one the edit
+    started from, `currentText()` the user's: the three texts part (b) compares.
+  - **Keep mine** accepts one hash. The save sends it, and main compares it with
+    the disk as before, so a later version is refused and asked about again.
+    **Take theirs** is one edit, so Undo takes it back and nothing asks "are you
+    sure". A quiet reload is an edit too when there is something to undo, or the
+    session's next write would take the typing with it. A save refused as `changed` reads the disk and raises the bar, so the
+    guard does not depend on the watcher having noticed.
+  - **With the keyboard in an editor, Ctrl+S and Ctrl+F are that editor's**, and
+    not dockview's active panel's (`lib/standalone-panels.ts`). `smart` focus makes a finished session's
+    card active while the cursor stays in the editor, and Ctrl+S did nothing.
 - Rejected: **B** keeps the exclusive-tab problem; **D** demotes the fleet to a
   list, which is against the product, and C reaches D's look by dragging panels.
 

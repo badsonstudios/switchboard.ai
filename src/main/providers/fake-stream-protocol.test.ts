@@ -727,6 +727,19 @@ describe('!notify fires a hook Notification (#313)', () => {
     expect(hooks).toEqual([]);
   });
 
+  it('!write writes the file, then fires the hook a tool call fires; !shellwrite names no file', () => {
+    proto.handle(userMsg('!write a.txt two words'));
+    expect(writes).toEqual([{ path: '/work/a.txt', content: 'two words' }]);
+    expect(hooks[0]).toMatchObject({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Write',
+      tool_input: { file_path: '/work/a.txt', content: 'two words' },
+    });
+    proto.handle(userMsg('!shellwrite a.txt three'));
+    expect(writes).toHaveLength(2);
+    expect(hooks[1]).toMatchObject({ tool_name: 'Bash', tool_input: { command: 'echo > a.txt' } });
+  });
+
   it('a bare !notify with no type is an ordinary prompt', () => {
     proto.handle(userMsg('!notify'));
 

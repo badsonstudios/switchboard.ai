@@ -134,6 +134,79 @@ describe('fs:read', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe('two');
   });
 
+  // E43 step 6a (issue 2106), through the real handlers.
+  describe('a file that changed since it was loaded', () => {
+    const file = path.join(ROOT, 'clash.txt');
+    async function opened(text: string) {
+      fs.writeFileSync(file, text);
+      const on = fakeBroker();
+      const handle = registerFsIpc({ broker: on.broker, log: rec.log, scope, cap: 100, editingAllowed: () => true });
+      const look = async () => {
+        const read = await on.call('fs:read', file);
+        if (!read.ok || !read.edit) throw new Error('not offered for editing');
+        return read.edit;
+      };
+      const save = (text2: string, base: string) =>
+        on.call('fs:write', { root: ROOT, path: file, text: text2, encoding: 'utf-8', bom: false, base });
+      return { handle, look, save };
+    }
+    const now = (): string => fs.readFileSync(file, 'utf8');
+
+    it.each([
+      ['in place', (text: string) => fs.writeFileSync(file, text)],
+      ['by renaming another file over it', (text: string) => {
+        fs.writeFileSync(`${file}.new`, text);
+        fs.renameSync(`${file}.new`, file);
+      }],
+      ['with the old time put back', (text: string) => {
+        const { atime, mtime } = fs.statSync(file);
+        fs.writeFileSync(file, text);
+        fs.utimesSync(file, atime, mtime);
+      }],
+    ])('written %s, unseen: a save never overwrites it silently', async (_how, change) => {
+      const { look, save } = await opened('one');
+      const { version } = await look();
+      change('two');
+      expect(await save('mine', version.hash)).toEqual({ ok: false, reason: 'changed' });
+      expect(now()).toBe('two');
+    });
+
+    it('accepting the copy that was seen replaces that one, and no later one', async () => {
+      const { look, save } = await opened('one');
+      fs.writeFileSync(file, 'two');
+      const seen = (await look()).version.hash;
+      fs.writeFileSync(file, 'three');
+      expect(await save('mine', seen)).toEqual({ ok: false, reason: 'changed' });
+      expect(now()).toBe('three');
+      expect(await save('mine', (await look()).version.hash)).toMatchObject({ ok: true });
+      expect(now()).toBe('mine');
+    });
+
+    it('the same bytes written again are not a change', async () => {
+      const { look, save } = await opened('one');
+      const { version } = await look();
+      fs.writeFileSync(file, 'one');
+      fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+      expect(await save('mine', version.hash)).toMatchObject({ ok: true });
+    });
+
+    it('a read names the session whose tool call wrote it, and not after somebody else has', async () => {
+      const { handle, look } = await opened('one');
+      const writer = { session: 'card-1', name: 'ledger-core' };
+      expect(await look()).not.toHaveProperty('writer');
+      fs.writeFileSync(file, 'two');
+      await handle.sessionWrote(writer, { file, at: Date.now() });
+      expect((await look()).writer).toEqual(writer);
+      const later = new Date(Date.now() + 5000);
+      fs.writeFileSync(file, 'three');
+      fs.utimesSync(file, later, later);
+      expect(await look()).not.toHaveProperty('writer');
+      // a file nobody may read, or that is gone again, is no error
+      await handle.sessionWrote(writer, { file: path.join(ROOT, 'gone.txt'), at: Date.now() });
+      await handle.sessionWrote(writer, { file: path.join(OUTSIDE, 'id_rsa'), at: Date.now() });
+    });
+  });
+
   /** the folder's Windows short name, or null where there is none */
   function shortName(dir: string): string | null {
     if (process.platform !== 'win32') return null;
@@ -853,6 +926,22 @@ describe('fs:watch / fs:unwatch (P2-E16-04)', () => {
     // one listener, not one per call: a viewer per glance would otherwise stack
     // a `destroyed` handler for the life of the window
     expect(closed).toBe(1);
+  });
+
+  // E43 step 6a (issue 2106)
+  it('a session saying it wrote a file that is open here is passed on, with no event at all', async () => {
+    await bus.callAs({}, 'fs:watch', { token: 'v1', path: FILE });
+    await handle.sessionWrote({ session: 'card-1', name: 'web' }, { file: FILE, at: Date.now() });
+    await vi.waitFor(() =>
+      expect(bus.sent).toEqual([{ channel: 'fs:changed', payload: { token: 'v1', state: 'changed' } }])
+    );
+  });
+
+  it('a read that a change is on its way behind says it may be half the file; unfollowed, it does not', async () => {
+    expect(await bus.callAs({}, 'fs:read', FILE)).not.toHaveProperty('unfinished');
+    await bus.callAs({}, 'fs:watch', { token: 'v1', path: FILE });
+    fire('PROGRESS.md');
+    expect(await bus.callAs({}, 'fs:read', FILE)).toMatchObject({ ok: true, unfinished: true });
   });
 
   it('stop() releases everything at quit', async () => {

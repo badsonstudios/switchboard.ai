@@ -323,13 +323,18 @@ it change — no reopening, no refresh button. Three things worth knowing:
   than flickering through every intermediate version. A file being written
   continuously updates about once a second; one that is written and left alone
   updates immediately.
+- **You don't watch it being rewritten.** Some programs empty a file and then fill
+  it, or write it in pieces. The version you were reading stays until the writing
+  pauses, or for ten seconds if it doesn't. The exception is text added at the end,
+  such as a log, which appears as it is written.
 - **If the file is deleted**, a strip appears at the top saying so, and the last
   version switchboard.ai read stays on screen. You are not thrown back to an
   error page and you do not lose what you were reading. If the file comes back —
   a `git checkout`, a rename that lands — the strip disappears and the document
   updates again.
 
-It works in **Source** view as well, and there too you keep your scroll position.
+It works in **Source** view as well, and there you keep your scroll position and
+your cursor.
 
 ## Finding text
 
@@ -431,8 +436,8 @@ the text; it happens when you next save.
 **switchboard won't save when that would lose something.** It leaves the file on
 disk alone, keeps your text on screen, and says why:
 
-- **The file changed on disk since you opened it**, because the AI or another
-  program wrote to it.
+- **The file changed on disk since you opened it.** You are asked
+  [which version to keep](#when-you-and-the-ai-edit-the-same-file).
 - **You typed a character the file's encoding doesn't have**, such as an emoji in
   an old Windows file. It tells you which character and which line, and offers
   **Save as UTF-8**, which has them all.
@@ -445,6 +450,35 @@ the text to see which of these it is:
 - it's too large, so only the start of it is on screen;
 - part of it can't be read as text, and saving would damage that part;
 - it's marked read-only on disk.
+
+### When you and the AI edit the same file
+
+If you have nothing unsaved, the file simply updates, as described in
+[It follows the file](#it-follows-the-file).
+
+If you do, your text is left alone and a bar appears above it:
+
+> ledger-core changed this file while you were editing.
+
+It names the session when switchboard knows which one it was. A session can also
+change a file by running a command, and other programs can change it too; then the
+bar says only that the file changed on disk. It has two buttons:
+
+- **Keep mine** keeps your text. The file on disk isn't touched until you next
+  save, and that save replaces what the session wrote. If the file changes again
+  before you save, you are asked again: your answer covers only the version you
+  were told about.
+- **Take theirs** shows the version on disk instead of your text. **Undo**
+  (`Ctrl+Z`) brings yours back. If the file has changed again since, press it
+  once more for each change.
+
+You don't have to choose straight away. You can go on typing with the bar there,
+and until you choose, saving won't replace the file.
+
+**If the file is deleted or moved while you have unsaved changes**, your text
+stays on screen and a line above it says so. Copy it if you want to keep it: there
+is no file to save it to. If the file comes back, you get the bar. The same goes
+for a file that turns into something that can't be edited here.
 
 ## Pictures
 

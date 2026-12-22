@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Logger } from '../log/logger';
 import { HOST_STYLE, POSIX_STYLE, WIN32_STYLE, type PathStyle, type ReadScope } from './read-scope';
-import type { FileWatchNotice } from '../../shared/ipc/fs';
+import { FILE_EMPTY_HOLD_MS, FILE_WRITING_MAX_MS, type FileWatchNotice } from '../../shared/ipc/fs';
 import { FILE_WATCH_POLL_SLICES, FileSignature, FileWatchService } from './file-watch';
 
 const DIR = '/proj';
@@ -533,6 +533,196 @@ describe('FileWatchService (P2-E16-04)', () => {
     vi.advanceTimersByTime(DEBOUNCE);
     expect(notices.map((n) => n.notice.token)).toEqual(['b']);
     boom.stop();
+  });
+
+  // E43 step 6a (issue 2106): half a file must never be taken for the file.
+  describe('a file in the middle of being written', () => {
+    /** a write every 100 ms, inside the debounce, for `ms` */
+    const keepWriting = (ms: number, size = (i: number): number => 20 + i): void => {
+      for (let i = 0; i < ms / 100; i += 1) {
+        fs.write(FILE, size(i));
+        fs.fire('PROGRESS.md');
+        vi.advanceTimersByTime(100);
+      }
+    };
+    /** a read of it, with `during` happening while it is being read */
+    const read = (during: () => void = () => undefined): boolean => {
+      const before = svc.glance(FILE);
+      during();
+      return svc.unfinished(FILE, before);
+    };
+
+    it('a read of a file nobody is writing is whole, and asks for nothing', () => {
+      svc.watch(1, 'tok', FILE);
+      expect(read()).toBe(false);
+      fs.write();
+      fs.fire('PROGRESS.md');
+      vi.advanceTimersByTime(DEBOUNCE);
+      expect(read()).toBe(false);
+      vi.advanceTimersByTime(POLL * 2);
+      expect(states()).toEqual(['changed']);
+    });
+
+    it('a read of a file nobody follows says nothing, as nobody would be told more', () => {
+      expect(svc.glance(FILE)).toBeUndefined();
+      expect(read(() => fs.write())).toBe(false);
+    });
+
+    it.each([
+      ['written while it was read', () => read(() => fs.write(FILE, 0))],
+      ['written since it was last reported, with no event yet', () => (fs.write(FILE, 5), read())],
+      ['the same length, only touched, while it was read', () => read(() => fs.write(FILE, 10))],
+      ['a change is about to be reported', () => (fs.fire('PROGRESS.md'), read())],
+    ])('%s: unfinished, and one more notice always follows', (_what, reading) => {
+      svc.watch(1, 'tok', FILE);
+      expect(reading()).toBe(true);
+      notices.length = 0;
+      vi.advanceTimersByTime(DEBOUNCE + FILE_EMPTY_HOLD_MS);
+      expect(states()).toEqual(['changed']);
+      expect(read()).toBe(false);
+      vi.advanceTimersByTime(POLL * 2);
+      expect(states()).toEqual(['changed']);
+    });
+
+    it('written on and on: unfinished at each notice, and whole when it stops', () => {
+      svc.watch(1, 'tok', FILE);
+      keepWriting(1000);
+      expect(states()).toEqual(['changed']);
+      expect(read()).toBe(true);
+      vi.advanceTimersByTime(DEBOUNCE); // nothing more was written, and it is still said
+      expect(states()).toEqual(['changed', 'changed']);
+      expect(read()).toBe(false);
+    });
+
+    it('written for ever, it is not unfinished for ever; after a pause it can be again', () => {
+      svc.watch(1, 'tok', FILE);
+      keepWriting(100);
+      expect(read()).toBe(true);
+      keepWriting(FILE_WRITING_MAX_MS);
+      expect(read()).toBe(false);
+      vi.advanceTimersByTime(DEBOUNCE);
+      expect(read()).toBe(false); // whole
+      keepWriting(1000);
+      expect(read()).toBe(true);
+    });
+
+    it('rewritten with short pauses, longer than the debounce: the screen is not left behind for ever', () => {
+      svc.watch(1, 'tok', FILE);
+      let shownAt: number | null = null;
+      const began = Date.now();
+      for (let i = 0; i < 150; i += 1) {
+        fs.write(FILE, 20 + i);
+        fs.fire('PROGRESS.md');
+        const told = notices.length;
+        vi.advanceTimersByTime(DEBOUNCE + 20);
+        // each notice is read, and the next write lands while it is
+        if (notices.length > told && !read(() => fs.write(FILE, 500 + i))) shownAt ??= Date.now();
+      }
+      expect(shownAt).not.toBeNull();
+      expect(shownAt! - began).toBeLessThanOrEqual(FILE_WRITING_MAX_MS + 1000);
+    });
+
+    it('could not be opened: said again by the floor until it can, but not for ever', () => {
+      svc.watch(1, 'tok', FILE);
+      svc.readFailed(FILE);
+      vi.advanceTimersByTime(POLL + DEBOUNCE);
+      expect(states()).toEqual(['changed']);
+      expect(read()).toBe(false); // this one worked
+      vi.advanceTimersByTime(POLL * 2);
+      expect(notices).toHaveLength(1);
+      for (let i = 0; i < 50; i += 1) {
+        svc.readFailed(FILE);
+        vi.advanceTimersByTime(POLL + DEBOUNCE);
+      }
+      expect(notices).toHaveLength(31);
+    });
+
+    it('emptied and then written: only what was written is reported', () => {
+      svc.watch(1, 'tok', FILE);
+      fs.write(FILE, 0);
+      fs.fire('PROGRESS.md');
+      vi.advanceTimersByTime(600); // much longer than the debounce
+      expect(states()).toEqual([]);
+      fs.write(FILE, 40);
+      fs.fire('PROGRESS.md');
+      vi.advanceTimersByTime(DEBOUNCE);
+      expect(states()).toEqual(['changed']);
+      expect(read()).toBe(false);
+      vi.advanceTimersByTime(POLL * 2);
+      expect(notices).toHaveLength(1);
+    });
+
+    it('emptied and left empty is a change like any other, a moment later', () => {
+      svc.watch(1, 'tok', FILE);
+      fs.write(FILE, 0);
+      fs.fire('PROGRESS.md');
+      vi.advanceTimersByTime(DEBOUNCE);
+      expect(read()).toBe(true); // whoever reads it meanwhile is told
+      vi.advanceTimersByTime(DEBOUNCE + FILE_EMPTY_HOLD_MS);
+      expect(states()).toEqual(['changed']);
+      expect(read()).toBe(false);
+      // it was empty already: nothing to wait for
+      fs.write(FILE, 0);
+      fs.fire('PROGRESS.md');
+      vi.advanceTimersByTime(DEBOUNCE);
+      expect(notices).toHaveLength(2);
+    });
+
+    it('deleted, and back but still empty: held like any other', () => {
+      svc.watch(1, 'tok', FILE);
+      fs.remove(FILE);
+      fs.fire('PROGRESS.md');
+      vi.advanceTimersByTime(DEBOUNCE);
+      fs.write(FILE, 0);
+      fs.fire('PROGRESS.md');
+      vi.advanceTimersByTime(600);
+      expect(states()).toEqual(['gone']);
+      fs.write(FILE, 40);
+      fs.fire('PROGRESS.md');
+      vi.advanceTimersByTime(DEBOUNCE);
+      expect(states()).toEqual(['gone', 'changed']);
+    });
+
+    it('emptied with no event at all is still held, and still reported', () => {
+      fs.refuse(true);
+      svc.watch(1, 'tok', FILE);
+      fs.write(FILE, 0);
+      vi.advanceTimersByTime(POLL / FILE_WATCH_POLL_SLICES + DEBOUNCE); // its turn on the floor
+      expect(states()).toEqual([]);
+      vi.advanceTimersByTime(FILE_EMPTY_HOLD_MS);
+      expect(states()).toEqual(['changed']);
+    });
+
+    it('closed while it is being held: no timer is left', () => {
+      svc.watch(1, 'tok', FILE);
+      fs.write(FILE, 0);
+      fs.fire('PROGRESS.md');
+      vi.advanceTimersByTime(DEBOUNCE);
+      svc.unwatch(1, 'tok');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  it('a file replaced by renaming another over it is followed, again and again', () => {
+    svc.watch(1, 'tok', FILE);
+    for (const ino of [70, 71, 72]) {
+      fs.sigs.set(FILE, { mtimeMs: 1000, size: 10, ino }); // same time, same size, another file
+      fs.fire('PROGRESS.md.tmp');
+      fs.fire('PROGRESS.md');
+      vi.advanceTimersByTime(DEBOUNCE);
+    }
+    expect(states()).toEqual(['changed', 'changed', 'changed']);
+  });
+
+  it('a session saying it wrote a file is looked into, if the file is open here', () => {
+    fs.refuse(true); // no events: this is the only thing that says so before the floor
+    svc.watch(1, 'tok', FILE);
+    svc.written(OTHER);
+    vi.advanceTimersByTime(DEBOUNCE);
+    expect(states()).toEqual([]);
+    svc.written(FILE);
+    vi.advanceTimersByTime(DEBOUNCE);
+    expect(states()).toEqual(['changed']);
   });
 
   /**

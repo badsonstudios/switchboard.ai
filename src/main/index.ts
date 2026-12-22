@@ -93,6 +93,7 @@ import { fakeGhOf, runGh } from './workspace/gh-cli';
 import { registerMcpIpc } from './mcp/ipc';
 import { samePath } from './project-key';
 import { registerFsIpc } from './fs/ipc';
+import type { ToolWrite } from './fs/file-writers';
 import { fileAppLinkStore, permissionAllowed, registerAppLinksIpc } from './app-links';
 import { registerDocImageProtocol } from './fs/doc-image';
 import { createPageShots, electronPageRenderer } from './fs/page-snapshot';
@@ -2127,6 +2128,8 @@ app
     // late-bound: assigned once the bus host exists, and no hook fires before then
     let hasNoteBus: (liveId: string) => boolean = () => false;
     let clearNotesForLive: (liveId: string, source: 'prompt-sent' | 'prompt-started') => void = () => {};
+    // the same, for the clash guard (E43 step 6a): assigned with `fsIpc`
+    let sessionWroteFile: (liveId: string, write: ToolWrite) => void = () => {};
     const hooks = new HookListener({
       stateDir,
       // #1612: exec-form hooks only on a CLI known to understand them
@@ -2153,6 +2156,7 @@ app
       // ...and a turn that really starts clears the last one's waiting note,
       // and a sticky note the AI wrote (issue 1987)
       onPromptStarted: (sessionId) => clearNotesForLive(sessionId, 'prompt-started'),
+      onFileWritten: (sessionId, write) => sessionWroteFile(sessionId, write),
       // NOTHING ABOUT PERMISSIONS (#952). This used to pass `autonomyFor`,
       // `cwdFor`, `transportFor` and `hasLiveWindow` for the hold policy. The
       // listener is a STATUS channel now — `Stop` is the done authority (S-06) —
@@ -4116,6 +4120,13 @@ app
           appPath: app.getAppPath(),
         }),
     });
+    // E43 step 6a: which session wrote a file that is open here, by the name on its card
+    sessionWroteFile = (liveId, write) => {
+      const card = cardIdForLive(liveId);
+      const name =
+        workspace.listSessions().find((s) => s.id === card)?.identity.title ?? manager.get(liveId)?.identity.title;
+      if (name) void fsIpc.sessionWrote({ session: card ?? liveId, name }, write);
+    };
     // E43 step 5: the closing question's two halves (`unsaved-files.ts`)
     broker.handle('fs:unsaved', (_e, files: unknown) => unsavedFiles.report(files));
     broker.handle('fs:saveAllDone', (_e, answer: unknown) => {

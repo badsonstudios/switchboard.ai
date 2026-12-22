@@ -88,6 +88,22 @@ export class FakeModel implements BufferModel {
     this.version = step.to;
     this.tell(step.change, step.isEolChange);
   }
+  pushEditOperations(
+    _before: null,
+    edits: Array<{
+      range: { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number };
+      text: string;
+    }>
+  ): null {
+    for (const { range, text } of edits) {
+      const plain = text.split(/\r\n|\n|\r/).join('\n');
+      this.edit(range.startLineNumber, range.startColumn, range.endLineNumber, range.endColumn, plain);
+    }
+    return null;
+  }
+  pushStackElement(): void {
+    // every edit is a step of its own here
+  }
   setValue(text: string): void {
     const change = { range: { startLineNumber: 1, endLineNumber: this.lines.length }, text };
     this.lines = text.split(/\r\n|\n|\r/);
