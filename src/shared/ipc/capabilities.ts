@@ -352,6 +352,8 @@ export const CHANNEL_CAPABILITIES = {
   // has changed — is strictly less than the bytes `fs:read` hands over. The
   // notice carries no content, so this cannot become a second way to read.
   'fs:watch': 'fs.read',
+  // which sessions have read a file (E43 step 6c): names of sessions, for a file in scope
+  'fs:knownBy': 'fs.read',
   'fs:unwatch': 'fs.read',
   // the HTML preview (issue 2090): open and close one, its size, the reader's
   // mouse and keys, "I have drawn that picture", a reload, and Ctrl+C

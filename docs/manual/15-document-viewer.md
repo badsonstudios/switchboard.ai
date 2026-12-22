@@ -12,8 +12,8 @@ and squinting at a wall of `**`, `|` and backticks.
 It opens any other text file too, coloured for its language,
 [spreadsheet-style files as a table](#tables-csv-and-tsv),
 [JSON as a tree](#json-and-json-lines), and
-[web pages](#web-pages-html), [pictures and PDFs](#pictures) as themselves. For now it is
-**read-only**: you can look, copy and search, but not type.
+[web pages](#web-pages-html), [pictures and PDFs](#pictures) as themselves. You can also
+[change a text file and save it](#editing-a-file).
 
 ## Opening a file
 
@@ -158,7 +158,8 @@ show the path only. Rest the pointer on the file name for the full path.
 | **Spaces: 4** or **Tab size: 4** | How the file is indented |
 | **UTF-8** | How its characters are stored. See [older encodings](#files-saved-in-an-older-text-encoding). |
 | **LF** or **CRLF** | How its lines end: the Unix way or the Windows way. **Mixed line endings** means both. |
-| **Read-only** | You can't type here yet. |
+| **Read-only** | You can't type here. Rest the pointer on it [to see why](#editing-a-file). |
+| **⚠ ledger-core is editing this file** | A session is writing it now, so typing [waits until that is done](#while-the-ai-is-editing-it). |
 | **C#**, **Python**… | The language the file is coloured as. Click it to [choose another](#choosing-the-language). |
 
 In a narrow pane, **Read-only** and the indentation step aside to make room.
@@ -265,7 +266,7 @@ document tab like any other file. (It is in the command list as well:
 - **It is the copy that came with your version.** The pages are installed
   alongside the app, so what you read describes the build you are running, and
   it works with no network connection.
-- **It is read-only, like everything else here.** **Open externally** and
+- **It is read-only.** **Open externally** and
   **Reveal in folder** work on a manual page as they do on any file.
 - **Asking for it twice doesn't open it twice.** If the manual is already open,
   its tab comes to the front.
@@ -447,11 +448,7 @@ Good to know:
   their letters can be mistaken for each other. Czech in Windows-1250, for
   example, can look like valid Windows-1252. That is what the menu is for.
 
-## Editing a file (not switched on yet)
-
-> **You can't do this yet.** The editing described here is built but turned off,
-> and every file is still read-only. It is switched on once switchboard can also
-> handle you and the AI changing one file at the same time.
+## Editing a file
 
 Click in the text and type. A **dot** appears on the file's tab while it has
 changes you haven't saved, and **`Ctrl+S`** saves them. Undo, redo, and find
@@ -482,6 +479,13 @@ disk alone, keeps your text on screen, and says why:
   an old Windows file. It tells you which character and which line, and offers
   **Save as UTF-8**, which has them all.
 - **Another program is holding the file**, or the file is marked read-only.
+- **A session is editing it at that moment.** Save again
+  [when that is done](#while-the-ai-is-editing-it).
+
+**On Windows, permissions set by hand on one file are lost when you save it.**
+The saved file gets its folder's permissions instead. If you have shut other
+people out of a single file in its Properties, and not out of its folder, edit it
+in another program.
 
 **Some files stay read-only.** Rest the pointer on **Read-only** in the row below
 the text to see which of these it is:
@@ -491,7 +495,30 @@ the text to see which of these it is:
 - part of it can't be read as text, and saving would damage that part;
 - it's marked read-only on disk.
 
-### When you and the AI edit the same file
+## When you and the AI edit the same file
+
+switchboard helps at three moments: while a session is writing the file, when it
+has changed a file you have unsaved changes in, and after you save a file a session
+has read.
+
+### While the AI is editing it
+
+The row below the text says **⚠ ledger-core is editing this file**, and typing is
+held until that one edit is done, usually well under a second. Anything you had
+typed stays as it was. If you press a key or `Ctrl+S` meanwhile, a line above the
+text says why nothing happened. Nothing is typed or saved for you later, so do it
+again when the warning has gone.
+
+- **An edit waiting for your approval doesn't hold the file.** It could wait for
+  hours. The warning comes when you allow it.
+- **It always lets go**: when the edit finishes or fails, when you stop the session,
+  and when the session ends. If an edit is never reported as finished, the file is
+  let go after 30 seconds.
+- **Only file edits are seen coming.** A command that happens to change the file
+  isn't, and neither are edits by AIs other than Claude Code. For those you still
+  get the bar below.
+
+### When it changed a file you have unsaved changes in
 
 If you have nothing unsaved, the file simply updates, as described in
 [It follows the file](#it-follows-the-file).
@@ -512,7 +539,7 @@ bar says only that the file changed on disk. It has three buttons:
   were told about.
 - **Take theirs** shows the version on disk instead of your text. **Undo**
   (`Ctrl+Z`) brings yours back. If the file has changed again since, press it
-  once more for each change. From a table or a tree, press **Source** first.
+  once more for each change. From a table, a tree or a web page, press **Source** first.
 
 You don't have to choose straight away. You can go on typing with the bar there,
 and until you choose, saving won't replace the file.
@@ -561,6 +588,30 @@ answer. Before that it saves nothing and takes you to the first one without.
 - **Line endings and encoding** aren't lines, so they can't be shown as
   differences. When they differ, a line above the comparison says so. Saving keeps
   yours.
+
+### Tell the AI what you changed
+
+A session doesn't notice when you change a file it has already read. So after you
+save one, a line above the text offers to tell it:
+
+> Saved. An AI has read this file. Tell it what you changed?
+
+**Tell ledger-core** puts a short note in that session's prompt box, after anything
+you have typed there:
+
+> I edited `src/payouts.cs`: lines 10-24. Read it again before you change it.
+
+**Nothing is sent until you send it**, so you can add to it first. It has the file's
+name and the line numbers, and none of the text. If you save again before sending
+it, the note is brought up to date where it stands. **No thanks** stops the
+question for that file until you next open it.
+
+You are only asked when an open session has read or changed the file in its current
+conversation. If several have, there is a button for each, up to three.
+
+**To have it sent for you**, tick **Settings ▸ Sessions ▸ Tell the AI when you change
+a file**. It is off to start with, because every note sent starts a short turn that
+[counts toward your plan](10-settings.md#tell-the-ai-when-you-change-a-file).
 
 ## Tables (CSV and TSV)
 
@@ -625,8 +676,8 @@ shows both. This is for files ending in `.html`, `.htm` and `.xhtml`.
 
 **The preview follows the file.** When the page is saved, by you or by the AI, it
 is drawn again and you stay where you were. The same happens when a stylesheet, a
-script or a picture it uses changes. While you have unsaved text, a line says that
-you are looking at the page as last saved.
+script or a picture it uses changes, also when you save it in another tab. While you
+have unsaved text, a line says that you are looking at the page as last saved.
 
 ### What a page can't do
 
@@ -656,12 +707,15 @@ the web open to it.
 > its session's folder that it knows the name of.
 
 It is for that one page, and it doesn't last. It ends when you leave the preview,
-press **Block again**, or **when the page or any file it uses changes**, because the
-page you allowed is then not the page you would be running. Even an allowed page
-can't reach your own computer or your home or office network.
+press **Block again**, or **when the page or any file it uses changes**, your own
+saves included, because the page you allowed is then not the page you would be
+running. Even an allowed page can't reach your own computer or your home or office
+network.
 
 ### Good to know about previews
 
+- `Ctrl+S` saves the file, also when you last clicked in the page. The page isn't told,
+  and nothing in a page can save a file, change your text or write to a session.
 - `Ctrl+C` copies what you have selected, and `Ctrl+A` selects everything. Pasting
   into a page isn't possible, and nor is typing that needs an input method, such as
   Japanese.
@@ -781,8 +835,8 @@ Good to know:
 
 ## Good to know
 
-- **Nothing is ever saved from here.** You can't edit a file in switchboard.ai
-  yet. Use your editor.
+- **Nothing is saved until you save it.** There is no autosave: `Ctrl+S` writes the
+  file, and closing one with unsaved changes asks first.
 - **Pictures that live in your project are shown; pictures on the web are not.**
   A screenshot or diagram saved alongside a Markdown file, and referred to from
   it the usual Markdown way — an exclamation mark, a label in square brackets,

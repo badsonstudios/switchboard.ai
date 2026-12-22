@@ -82,6 +82,7 @@ import { AisSection } from './settings/AisSection';
 import { ClaudeExtraArgsSection } from './settings/ClaudeExtraArgsSection';
 import { TestDisplaySection } from './settings/TestDisplaySection';
 import { QuickPhrasesSection } from './settings/QuickPhrasesSection';
+import { EditNoteSection } from './settings/EditNoteSection';
 import { PasteFoldSection } from './settings/PasteFoldSection';
 import { ComposerListsSection } from './settings/ComposerListsSection';
 import { PromptSuggestionsSection } from './settings/PromptSuggestionsSection';
@@ -618,6 +619,8 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             {/* the AI's suggested next prompt in the prompt box (#1635). Main's
                 switch, read and written by the section itself. */}
             <PromptSuggestionsSection />
+            {/* the note about a file the user changed (issue 2108). Its own store. */}
+            <EditNoteSection />
             <RemoteControlAutoSection />
             {/* the footer's "Billing an API key" badge (issue 1920). Self-contained:
                 its own store, no props here. */}

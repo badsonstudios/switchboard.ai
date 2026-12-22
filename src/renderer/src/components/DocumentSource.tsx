@@ -22,6 +22,7 @@ import '../lib/monaco-worker';
 import { defineDiffThemes, DIFF_THEME } from '../lib/monaco-theme';
 import { EDITING } from '../lib/monaco-editing';
 import { letPoppedOutEditorsType } from '../lib/monaco-popout';
+import { whenReadOnlyRefuses } from '../lib/monaco-refused-key';
 import type { FindableEditor } from '../lib/monaco-find';
 import type { EditBuffer } from '../lib/edit-buffer';
 import type { EditorCursor } from './EditorStatusBar';
@@ -54,6 +55,8 @@ export interface DocumentSourceProps {
    * never imports monaco to hold it.
    */
   onEditor?: (editor: FindableEditor | null) => void;
+  /** a key that would have changed the text of a buffer that is read-only for now (step 6c) */
+  onRefusedKey?: () => void;
   /** where the cursor is and how the file is indented; null as the editor goes */
   onCursor?: (cursor: EditorCursor | null) => void;
   /**
@@ -84,6 +87,8 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
   onEditor.current = props.onEditor;
   const onCursor = useRef(props.onCursor);
   onCursor.current = props.onCursor;
+  const onRefusedKey = useRef(props.onRefusedKey);
+  onRefusedKey.current = props.onRefusedKey;
   const initialTop = useRef(props.initialScrollTop ?? 0);
   const readOnly = useRef(props.readOnly);
   /** the text the read-only model was made from */
@@ -128,6 +133,7 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
     const subs = [
       editor.onDidScrollChange((e) => onScroll.current?.(e.scrollTop)),
       editor.onDidChangeCursorPosition(() => reportCursor.current()),
+      whenReadOnlyRefuses(editor, () => onRefusedKey.current?.()),
     ];
     return () => {
       for (const s of subs) s.dispose();

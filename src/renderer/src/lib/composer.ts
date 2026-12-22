@@ -51,6 +51,15 @@ export async function sendSessionCommand(sessionId: string, text: string): Promi
 }
 
 /**
+ * A prompt that switchboard sends by itself, with nobody's hand on it (the note about
+ * a changed file, issue 2108). Main keeps it apart from a typed one: it does not mean
+ * that somebody is at this session.
+ */
+export async function submitUnattended(sessionId: string, text: string): Promise<boolean> {
+  return mainTook('submitPrompt', () => window.switchboard.sessions.submitPrompt(sessionId, text, [], true));
+}
+
+/**
  * Submit a prompt the USER typed, whichever transport this session is on.
  *
  * `sendSessionCommand`, plus the attachments a person can paste and a menu

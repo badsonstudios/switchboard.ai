@@ -57,6 +57,7 @@ import { ContributionBoundary } from '../extensibility/boundary';
 import { FeedExpander, ToolBox } from '../extensibility/feed-blocks';
 import { uiFlush, uiGet, uiSet } from '../lib/ui-state';
 import { clearDraft, loadDraft, loadDraftPastes, saveDraft } from '../lib/composer-draft';
+import { registerDraftBox } from '../lib/draft-port';
 import {
   expandPastes,
   getPasteMarks,
@@ -3001,6 +3002,14 @@ const Composer = React.memo(function Composer({
       recall.current = null;
     };
   }, [recall, setDraft, setPastes, t]);
+  // A note put behind what is typed, from the document panel (issue 2108): no caret,
+  // no keyboard, because the user is working somewhere else.
+  React.useEffect(() => {
+    return registerDraftBox(cardId, (change) => {
+      setDraft(change(box.current?.value ?? loadDraft(cardId)));
+      setDismissed(true);
+    });
+  }, [cardId, setDraft]);
   // THE AI'S SUGGESTED NEXT PROMPT (#1635): what Claude Code guesses you will
   // send next, sent after a turn ends. Main keeps one per live session and
   // clears it on a send, when the session goes busy, and on exit; this box

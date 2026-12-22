@@ -81,7 +81,7 @@ test.describe('a file that is not UTF-8 (issue 2022)', () => {
   let a: LaunchedApp;
   test.afterEach(async () => a?.cleanup());
 
-  test('the guess is named under the text, the menu re-decodes, UTF-8 offers no choice, the file is untouched', async () => {
+  test('the guess is named under the text, the menu re-decodes, UTF-8 has no other reading, the file is untouched', async () => {
     const { folder, doc } = project();
     a = await launchApp({ seedFolder: folder, seedDocument: doc });
     const w = a.window;
@@ -141,11 +141,13 @@ test.describe('a file that is not UTF-8 (issue 2022)', () => {
     // read-only display: whatever was picked, the bytes on disk are the same
     expect(fs.readFileSync(doc).equals(LEGACY_BYTES)).toBe(true);
 
-    // a UTF-8 file has one reading, so it is named and there is nothing to pick
+    // a UTF-8 file has one reading: it can be saved differently, not read differently
     await viewer(w).getByText('the plain one').click();
     await expect(viewer(w).locator('[data-testid="doc-rendered"] h1')).toHaveText('Plain');
-    await expect(chip(w)).toHaveText('UTF-8');
-    await expect(viewer(w).locator('button[data-testid="doc-encoding"]')).toHaveCount(0);
+    await expect(chip(w)).toHaveText(/^UTF-8/);
+    await chip(w).click();
+    await expect(menu(w)).toContainText('Save as UTF-8 with BOM');
+    await expect(item(w, 'windows-1252')).toHaveCount(0);
   });
 
   test('in a popped-out window: the choice comes along and the menu works there', async () => {

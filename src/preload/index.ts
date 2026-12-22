@@ -63,6 +63,7 @@ import type {
   FileReadOptions,
   FileReadResult,
   FileWatchNotice,
+  FileKnower,
   FileWriteRequest,
   FileWriteResult,
 } from '../shared/ipc/fs';
@@ -928,8 +929,10 @@ const api = {
     submitPrompt: (
       sessionId: string,
       text: string,
-      attachments?: readonly PromptAttachment[]
-    ): Promise<boolean> => ipcRenderer.invoke('sessions:submitPrompt', sessionId, text, attachments),
+      attachments?: readonly PromptAttachment[],
+      /** switchboard sends this by itself: it is no sign that somebody is at the session */
+      unattended?: boolean
+    ): Promise<boolean> => ipcRenderer.invoke('sessions:submitPrompt', sessionId, text, attachments, unattended),
     /**
      * Interrupt the running turn (#154). Resolves FALSE for a PTY session,
      * whose interrupt is an Esc keystroke; the caller falls back.
@@ -1705,6 +1708,8 @@ const api = {
      * replaced whole or not at all.
      */
     write: (req: FileWriteRequest): Promise<FileWriteResult> => ipcRenderer.invoke('fs:write', req),
+    /** The running sessions that have read or changed this file in their conversation (E43 step 6c). */
+    knownBy: (p: string): Promise<FileKnower[]> => ipcRenderer.invoke('fs:knownBy', p),
     /**
      * Every file with unsaved text, sent whenever that list changes: main asks
      * about them when the app closes, and cannot see into the window.

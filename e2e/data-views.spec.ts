@@ -231,7 +231,7 @@ test.describe('CSV, JSON and JSON Lines in an editor panel (issue 2089)', () => 
   });
 
   test('with editing on, the tree and the table show the unsaved text, and lose none of it', async () => {
-    const w = await boot({ 'a.json': '{"a": 1}\n', 'a.csv': 'x,y\n1,2\n' }, { env: { SWITCHBOARD_EDIT_FILES: '1' } });
+    const w = await boot({ 'a.json': '{"a": 1}\n', 'a.csv': 'x,y\n1,2\n' });
     const dot = (name: string): Locator => w.locator('.dv-tab').filter({ hasText: name }).getByTestId('editor-tab-dirty');
     const json = await open(w, 'a.json');
     await show(w, json, 'Source');
@@ -273,61 +273,58 @@ test.describe('CSV, JSON and JSON Lines in an editor panel (issue 2089)', () => 
     await expect(dot('a.csv')).toHaveCount(0);
   });
 
-  for (const editing of [false, true]) {
-    const opts: LaunchOptions = editing ? { env: { SWITCHBOARD_EDIT_FILES: '1' } } : {};
-    test(`a file written again on disk keeps the reader's place (editing ${editing ? 'on' : 'off'})`, async () => {
-      const csv = (status: string, more = ''): string =>
-        `key,what,status\n${Array.from({ length: 2_000 }, (_, i) => `k-${i},payout,${status}`).join('\n')}\n${more}`;
-      const log = Array.from({ length: 3_000 }, (_, i) => `{"n":${i},"what":"line"}\n`).join('');
-      const w = await boot({ 'a.csv': csv('new'), 'log.jsonl': log, 'a.json': '{"a": {"b": 1}, "c": 2}' }, opts);
+  test("a file written again on disk keeps the reader's place", async () => {
+    const csv = (status: string, more = ''): string =>
+      `key,what,status\n${Array.from({ length: 2_000 }, (_, i) => `k-${i},payout,${status}`).join('\n')}\n${more}`;
+    const log = Array.from({ length: 3_000 }, (_, i) => `{"n":${i},"what":"line"}\n`).join('');
+    const w = await boot({ 'a.csv': csv('new'), 'log.jsonl': log, 'a.json': '{"a": {"b": 1}, "c": 2}' });
 
-      const table = await open(w, 'a.csv');
-      const grid = table.getByTestId('csv-grid');
-      const scrolled = (l: Locator): Promise<number> => l.evaluate((el) => Math.round(el.scrollTop));
-      const width = async (): Promise<number> =>
-        Math.round((await table.getByRole('columnheader').first().boundingBox())!.width);
-      await grid.click({ position: { x: 70, y: 60 } });
-      await w.keyboard.press('Shift+ArrowRight');
-      await w.keyboard.press('Shift+ArrowRight');
-      await w.keyboard.press('Control+End');
-      for (let i = 0; i < 40; i += 1) await w.keyboard.press('PageUp');
-      const picked = table.getByRole('gridcell', { selected: true });
-      await expect(picked).toHaveText('new');
-      const before = { top: await scrolled(grid), width: await width(), where: await table.locator('.csv-detail-place').textContent() };
-      expect(before.top).toBeGreaterThan(500);
-      write('a.csv', csv('paid', 'k-x,payout,late\n'));
-      await expect(table.getByTestId('doc-status-rows')).toHaveText('2,001 rows', { timeout: 15_000 });
-      await expect(picked).toHaveText('paid');
-      await expect(picked).toBeInViewport();
-      expect({
-        top: await scrolled(grid),
-        width: await width(),
-        where: await table.locator('.csv-detail-place').textContent(),
-      }).toEqual(before);
+    const table = await open(w, 'a.csv');
+    const grid = table.getByTestId('csv-grid');
+    const scrolled = (l: Locator): Promise<number> => l.evaluate((el) => Math.round(el.scrollTop));
+    const width = async (): Promise<number> =>
+      Math.round((await table.getByRole('columnheader').first().boundingBox())!.width);
+    await grid.click({ position: { x: 70, y: 60 } });
+    await w.keyboard.press('Shift+ArrowRight');
+    await w.keyboard.press('Shift+ArrowRight');
+    await w.keyboard.press('Control+End');
+    for (let i = 0; i < 40; i += 1) await w.keyboard.press('PageUp');
+    const picked = table.getByRole('gridcell', { selected: true });
+    await expect(picked).toHaveText('new');
+    const before = { top: await scrolled(grid), width: await width(), where: await table.locator('.csv-detail-place').textContent() };
+    expect(before.top).toBeGreaterThan(500);
+    write('a.csv', csv('paid', 'k-x,payout,late\n'));
+    await expect(table.getByTestId('doc-status-rows')).toHaveText('2,001 rows', { timeout: 15_000 });
+    await expect(picked).toHaveText('paid');
+    await expect(picked).toBeInViewport();
+    expect({
+      top: await scrolled(grid),
+      width: await width(),
+      where: await table.locator('.csv-detail-place').textContent(),
+    }).toEqual(before);
 
-      // a log that grows
-      const events = await open(w, 'log.jsonl');
-      const list = events.getByTestId('json-tree');
-      await list.evaluate((el) => (el.scrollTop = 20_000));
-      await events.getByTestId('json-row').filter({ hasText: '"n":1005,' }).click();
-      await expect(events.getByTestId('json-row').filter({ hasText: '"n": 1005' })).toBeVisible();
-      const at = await scrolled(list);
-      for (let i = 0; i < 5; i += 1) fs.appendFileSync(path.join(folder, 'log.jsonl'), `{"n":"more ${i}"}\n`);
-      await expect(events.getByTestId('doc-status-lines')).toHaveText('3,005 lines', { timeout: 15_000 });
-      await expect(events.getByTestId('json-row').filter({ hasText: '"n": 1005' })).toBeVisible();
-      expect(await scrolled(list)).toBe(at);
+    // a log that grows
+    const events = await open(w, 'log.jsonl');
+    const list = events.getByTestId('json-tree');
+    await list.evaluate((el) => (el.scrollTop = 20_000));
+    await events.getByTestId('json-row').filter({ hasText: '"n":1005,' }).click();
+    await expect(events.getByTestId('json-row').filter({ hasText: '"n": 1005' })).toBeVisible();
+    const at = await scrolled(list);
+    for (let i = 0; i < 5; i += 1) fs.appendFileSync(path.join(folder, 'log.jsonl'), `{"n":"more ${i}"}\n`);
+    await expect(events.getByTestId('doc-status-lines')).toHaveText('3,005 lines', { timeout: 15_000 });
+    await expect(events.getByTestId('json-row').filter({ hasText: '"n": 1005' })).toBeVisible();
+    expect(await scrolled(list)).toBe(at);
 
-      // JSON written again broken, by somebody else: the tree stays
-      const tree = await open(w, 'a.json');
-      await tree.getByTestId('json-row').nth(1).click();
-      write('a.json', '{"a": {"b": 1');
-      await expect(tree.getByTestId('json-problem')).toContainText('the tree from before', { timeout: 15_000 });
-      await expect(tree.getByTestId('json-row')).toHaveCount(4);
-      write('a.json', '{"a": {"b": 5}, "c": 2}');
-      await expect(tree.getByTestId('json-row').nth(2)).toHaveText('"b": 5', { timeout: 15_000 });
-      await expect(tree.getByTestId('json-problem')).toHaveCount(0);
-    });
-  }
+    // JSON written again broken, by somebody else: the tree stays
+    const tree = await open(w, 'a.json');
+    await tree.getByTestId('json-row').nth(1).click();
+    write('a.json', '{"a": {"b": 1');
+    await expect(tree.getByTestId('json-problem')).toContainText('the tree from before', { timeout: 15_000 });
+    await expect(tree.getByTestId('json-row')).toHaveCount(4);
+    write('a.json', '{"a": {"b": 5}, "c": 2}');
+    await expect(tree.getByTestId('json-row').nth(2)).toHaveText('"b": 5', { timeout: 15_000 });
+    await expect(tree.getByTestId('json-problem')).toHaveCount(0);
+  });
 
   test('a file written in pieces is never called broken on the way', async () => {
     const big = (n: number): string => JSON.stringify(Array.from({ length: 200 }, (_, i) => ({ id: i, n })), null, 1);
@@ -363,7 +360,7 @@ test.describe('CSV, JSON and JSON Lines in an editor panel (issue 2089)', () => 
   });
 
   test('the clash bar over a table and a tree: each shows the unsaved text, then the one that was chosen', async () => {
-    const w = await boot({ 'a.csv': 'x,y\n1,2\n', 'a.json': '{"a": 1}\n' }, { env: { SWITCHBOARD_EDIT_FILES: '1' } });
+    const w = await boot({ 'a.csv': 'x,y\n1,2\n', 'a.json': '{"a": 1}\n' });
     const dot = (name: string): Locator => w.locator('.dv-tab').filter({ hasText: name }).getByTestId('editor-tab-dirty');
     const disk = (name: string): string => fs.readFileSync(path.join(folder, name), 'utf8');
     const type = async (view: Locator, line: number, text: string): Promise<void> => {

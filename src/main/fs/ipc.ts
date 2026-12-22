@@ -26,6 +26,7 @@ import {
   FileReadOk,
   FileReadResult,
   FileWatchResult,
+  FileKnower,
   FileWriteRequest,
   FileWriteResult,
   FileWriter,
@@ -47,6 +48,7 @@ import { describeEdit } from './edit-state';
 import { writeDocument, WriteFileDeps } from './write-file';
 import { FileWatchDeps, FileWatchService } from './file-watch';
 import { FileWriters, type ToolWrite } from './file-writers';
+import { FileHolders, type SessionEditing } from './file-holders';
 
 /**
  * Schemes a link inside a rendered document may be opened with (§5.30).
@@ -162,6 +164,8 @@ export interface FsIpcDeps {
    * be one that writes.
    */
   editingAllowed?: () => boolean;
+  /** the running sessions that know a file (`file-knowers.ts`), for the note after a save */
+  knownBy?: (real: string) => FileKnower[];
   /** knobs for the save, for tests (E43 step 5) */
   write?: Pick<WriteFileDeps, 'rename' | 'retryMs'>;
   /** the OS `fs:openFromReply` decides "runnable" for; tests pin both (#1611) */
@@ -179,6 +183,8 @@ export interface FsIpcHandle {
   stop(): void;
   /** a session's tool call has just written this file (E43 step 6a) */
   sessionWrote(writer: FileWriter, write: ToolWrite): Promise<void>;
+  /** every file a session is writing at this moment, or none (E43 step 6c) */
+  sessionEditing(now: SessionEditing): void;
   /** what is being watched right now, for tests and diagnostics */
   watchStats(): { files: number; dirs: number; viewers: number; watched: string[] };
 }
@@ -187,6 +193,7 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
   const cap = deps.cap ?? MAX_FILE_READ_BYTES;
   const editingAllowed = deps.editingAllowed ?? (() => false);
   const writers = new FileWriters();
+  const holders = new FileHolders();
   const describe = (real: string, read: WholeRead): Pick<FileReadOk, 'edit' | 'editRefusal'> => {
     const said = describeEdit(real, read, deps.scope.sessionRoots());
     const writer = said.edit && writers.writerOf(real, read.stat);
@@ -309,13 +316,19 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
       allowed: editingAllowed,
       ...deps.write,
     });
-    const clip = (v: unknown): string => (typeof v === 'string' ? v : String(v)).slice(0, 200);
+    // the type of anything else: an object can throw as it is made into a string
+    const clip = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 200) : `(${typeof v})`);
     const asked = (req ?? {}) as Partial<FileWriteRequest>;
     if (result.ok) deps.log.info('fs:write saved a file', { path: clip(asked.path), size: result.version.size });
     else {
       deps.log.warn(`fs:write refused: ${result.reason}`, { root: clip(asked.root), path: clip(asked.path) });
     }
     return result;
+  });
+
+  deps.broker.handle('fs:knownBy', (_e, target: unknown): FileKnower[] => {
+    const at = deps.scope.resolve(target);
+    return at.ok ? (deps.knownBy?.(at.path) ?? []) : [];
   });
 
   // --- P2-E16-02: the viewer's three doors out of the app ------------------
@@ -638,7 +651,12 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
    */
   deps.broker.handle('fs:watch', (e, req: unknown): FileWatchResult => {
     const { token, path: target } = (req ?? {}) as { token?: unknown; path?: unknown };
-    return watches.watch(callerOf(e), token, target);
+    const followed = watches.watch(callerOf(e), token, target);
+    // opened while a session is in the middle of writing it (E43 step 6c)
+    if (followed.ok && holders.of(followed.path).length > 0) {
+      watches.editing(followed.path, holders.of(followed.path));
+    }
+    return followed;
   });
 
   /**
@@ -665,6 +683,13 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
         // gone again already, most likely, and the watch says that
         deps.log.debug('could not look at a file a session wrote', { error: errorText(err) });
       }
+    },
+    sessionEditing: ({ liveId, writer, files }) => {
+      const reals = files.flatMap((file) => {
+        const at = deps.scope.resolve(file);
+        return at.ok ? [at.path] : []; // not there yet, or not ours: nobody has it open
+      });
+      for (const real of holders.set(liveId, writer, reals)) watches.editing(real, holders.of(real));
     },
     watchStats: () => watches.stats(),
   };

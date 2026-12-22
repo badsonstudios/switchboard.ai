@@ -5,7 +5,7 @@
 // true to say is not drawn: there is no cursor over a rendered document.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FileEditRefusal, FileEncodingSource, FileTextEncoding } from '../../../shared/ipc/fs';
+import type { FileEditRefusal, FileEncodingSource, FileTextEncoding, FileWriter } from '../../../shared/ipc/fs';
 import {
   OFFERED_TEXT_ENCODINGS,
   TEXT_ENCODING_NAMES,
@@ -15,6 +15,7 @@ import type { EditorStatusItem } from '../extensibility/contributions';
 import type { FileLanguage } from '../lib/language-memory';
 import type { LineEndings } from '../lib/line-endings';
 import { LanguageItem } from './LanguagePicker';
+import { writersText } from '../lib/save-problem';
 import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
 
 /** What the code editor reports about itself as the reader moves in it. */
@@ -40,6 +41,8 @@ export interface EditorStatusBarProps {
   readOnlyReason?: FileEditRefusal;
   /** undefined for a file that is not text */
   language?: FileLanguage;
+  /** the sessions writing this file at this moment (step 6c) */
+  editingNow?: readonly FileWriter[];
   /** set while the file can be edited: how it is written can then be changed */
   edit?: EditorFormat;
   /** what the view on screen says about the file: a picture's size, say */
@@ -250,6 +253,21 @@ function LineEndingsItem(props: { value: LineEndings | 'CR'; edit?: EditorFormat
   );
 }
 
+/** "ledger-core is editing this file" (step 6c, issue 2108). */
+function SessionEditingItem(props: { by: readonly FileWriter[] }): React.JSX.Element {
+  const { t } = useTranslation();
+  const text = t('document.editing.now', { name: writersText(t, props.by), count: props.by.length });
+  return (
+    <span
+      className="doc-status-item doc-status-editing"
+      data-testid="doc-session-editing"
+      title={`${text}. ${t('document.editing.title')}`}
+    >
+      <span aria-hidden="true">{t('document.editing.nowIcon')}</span> {text}
+    </span>
+  );
+}
+
 export function EditorStatusBar(props: EditorStatusBarProps): React.JSX.Element {
   const { t } = useTranslation();
   const { cursor, lineEndings } = props;
@@ -290,7 +308,9 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.JSX.Element 
         </span>
       ))}
       <span className="doc-status-gap" />
-      {props.readOnly && props.language !== undefined ? (
+      {props.editingNow?.length ? (
+        <SessionEditingItem by={props.editingNow} />
+      ) : props.readOnly && props.language !== undefined ? (
         <span
           className="doc-status-item doc-status-readonly"
           data-testid="doc-read-only"

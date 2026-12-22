@@ -1,13 +1,13 @@
 // `fs:write` (E43 step 5, §5.37): what may be written, what is refused, and
 // that a file is only ever the old one or the new one.
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { tempDir } from '../../test-temp-dirs';
 import type { FileReadOk, FileTextEncoding, FileWriteRequest } from '../../shared/ipc/fs';
 import type { Logger } from '../log/logger';
-import { describeEdit, hashOf } from './edit-state';
+import { describeEdit, hashOf, sessionRootOf } from './edit-state';
 import { encodeText } from './encode-text';
 import { readCappedText } from './read-file';
 import { ReadScope } from './read-scope';
@@ -273,6 +273,139 @@ describe('nothing is lost silently', () => {
     expect(b).toEqual({ ok: false, reason: 'changed' });
     expect(fs.readFileSync(file, 'utf8')).toBe('two');
   });
+});
+
+describe('the copy a save writes to', () => {
+  /** a save whose copy is replaced by something else the moment it is made */
+  const swapped = (put_: (tmp: string) => void) => {
+    const tmps: string[] = [];
+    const copy = async (from: string, to: string): Promise<void> => {
+      await fs.promises.copyFile(from, to);
+      tmps.push(to);
+      fs.rmSync(to);
+      put_(to);
+    };
+    return { tmps, copy };
+  };
+
+  it.each([
+    ['a hard link', (secret: string, tmp: string) => fs.linkSync(secret, tmp)],
+    ['a link', (secret: string, tmp: string) => fs.symlinkSync(secret, tmp, 'file')],
+  ])('replaced by %s to a file outside: that file is not touched, and the save is refused', async (how, plant) => {
+    if (how === 'a link' && !canLink) return;
+    const file = put('a.txt', 'one');
+    const secret = put('secret.txt', 'secret', outside);
+    const before = fs.statSync(secret).mode;
+    const { copy, tmps } = swapped((tmp) => plant(secret, tmp));
+    const r = await writeDocument(req(file, 'mine'), deps({ copy }));
+    expect(tmps).toHaveLength(1);
+    expect(r).toEqual({ ok: false, reason: 'failed' });
+    expect(fs.readFileSync(secret, 'utf8')).toBe('secret');
+    expect(fs.statSync(secret).mode).toBe(before);
+    expect(fs.readFileSync(file, 'utf8')).toBe('one');
+    expect(leftovers()).toEqual([]);
+  });
+
+  it('replaced after it was written: that is not put over the file', async () => {
+    const file = put('a.txt', 'one');
+    let tries = 0;
+    const rename = async (tmp: string): Promise<void> => {
+      tries += 1;
+      fs.rmSync(tmp);
+      fs.writeFileSync(tmp, 'planted');
+      throw Object.assign(new Error('held'), { code: 'EPERM' });
+    };
+    expect(await writeDocument(req(file, 'mine'), deps({ rename }))).toEqual({ ok: false, reason: 'failed' });
+    expect(tries).toBe(1);
+    expect(fs.readFileSync(file, 'utf8')).toBe('one');
+  });
+
+  it('is named after the file, and an old one left behind goes with the next save of that file only', async () => {
+    const file = put('.env', 'one');
+    const old = put('.env.switchboard-0123456789ab.tmp', 'left behind');
+    const fresh = put('.env.switchboard-0123456789ac.tmp', 'another window');
+    const others = put('b.txt.switchboard-0123456789ab.tmp', 'left behind');
+    const users = put('.env.switchboard-notes.tmp', 'a file of their own');
+    const longAgo = new Date(Date.now() - 48 * 60 * 60_000);
+    for (const f of [old, others, users]) fs.utimesSync(f, longAgo, longAgo);
+    let name = '';
+    const rename = async (from: string, to: string): Promise<void> => {
+      name = path.basename(from);
+      await fs.promises.rename(from, to);
+    };
+    expect(await writeDocument(req(file, 'two'), deps({ rename }))).toMatchObject({ ok: true });
+    expect(name).toMatch(/^\.env\.switchboard-[0-9a-f]{12}\.tmp$/);
+    expect(fs.existsSync(old)).toBe(false);
+    for (const f of [fresh, others, users]) expect(fs.existsSync(f)).toBe(true);
+  });
+
+  it('two old files whose copies start alike, saved together: neither takes the other one away', async () => {
+    const files = ['a', 'b'].map((end) => put(`${'n'.repeat(100)}${end}.txt`, 'one'));
+    const longAgo = new Date(Date.now() - 48 * 60 * 60_000);
+    // on Windows a copy keeps the date of what it is a copy of
+    const copy = async (from: string, to: string): Promise<void> => {
+      await fs.promises.copyFile(from, to);
+      await fs.promises.utimes(to, longAgo, longAgo);
+    };
+    let first: Promise<unknown> | null = null;
+    const rename = async (from: string, to: string): Promise<void> => {
+      if (!first) {
+        // the first waits here, its copy as old as can be, while the second is saved whole
+        fs.utimesSync(from, longAgo, longAgo);
+        first = writeDocument(req(files[1], 'two'), deps({ copy, rename }));
+        expect(await first).toMatchObject({ ok: true });
+      }
+      await fs.promises.rename(from, to);
+    };
+    expect(await writeDocument(req(files[0], 'two'), deps({ copy, rename }))).toMatchObject({ ok: true });
+  });
+
+  it('a very long file name still has room for the rest', async () => {
+    const file = put(`${'n'.repeat(150)}.txt`, 'one');
+    expect(await writeDocument(req(file, 'two'), deps())).toMatchObject({ ok: true });
+  });
+});
+
+describe('what changes while a save is on its way', () => {
+  it.each([
+    ['its session is closed, though the user also opened the file by hand', () => (closed = true)],
+    ['editing is switched off', () => (on = false)],
+  ])('%s: refused', async (_what, happen) => {
+    closed = false;
+    on = true;
+    const file = put('a.txt', 'one');
+    scope = new ReadScope({ sessionFolders: () => (closed ? [] : [root]), log });
+    scope.addPicked(file);
+    const rename = (): Promise<void> => {
+      happen();
+      return Promise.reject(Object.assign(new Error('held'), { code: 'EPERM' }));
+    };
+    const r = await writeDocument(req(file, 'mine'), deps({ rename, allowed: () => on }));
+    expect(r).toEqual({ ok: false, reason: 'out-of-scope' });
+    expect(fs.readFileSync(file, 'utf8')).toBe('one');
+    expect(leftovers()).toEqual([]);
+  });
+  let closed = false;
+  let on = true;
+});
+
+// a folder can be told to keep `proj` and `PROJ` apart, with a tool Windows has
+it.skipIf(process.platform !== 'win32')('a sibling folder that differs only in letter case is another folder', async (t) => {
+  const both = path.join(base, 'cased');
+  fs.mkdirSync(both);
+  const set = spawnSync('fsutil.exe', ['file', 'setCaseSensitiveInfo', both, 'enable']);
+  if (set.status !== 0) return t.skip();
+  const [mine, theirs] = ['proj', 'PROJ'].map((n) => path.join(both, n));
+  fs.mkdirSync(mine);
+  fs.mkdirSync(theirs);
+  scope = new ReadScope({ sessionFolders: () => [mine], log });
+  const file = put('a.txt', 'one', theirs);
+  const r = await writeDocument(req(file, 'mine', { root: mine }), deps());
+  expect(r).toEqual({ ok: false, reason: 'out-of-scope' });
+  expect(fs.readFileSync(file, 'utf8')).toBe('one');
+  // and the read says so from the start
+  const at = scope.resolve(file);
+  expect(at.ok && sessionRootOf(at.path, scope.sessionRoots())).toBeFalsy();
 });
 
 describe('a file that cannot be replaced', () => {

@@ -32,7 +32,7 @@
 // never survives to be clicked — see `decorateLinks`.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FileReadOk, FileReadOptions, FileReadResult, FileWatchNotice } from '../../../shared/ipc/fs';
+import type { FileReadOk, FileReadOptions, FileReadResult, FileWatchNotice, FileWriter } from '../../../shared/ipc/fs';
 import type { OfferedTextEncoding } from '../../../shared/text-encodings';
 import { chooseDocumentEncoding, documentReadOptions } from '../lib/document-encoding';
 import {
@@ -47,7 +47,9 @@ import {
 } from '../lib/edit-buffer';
 import { putAside } from '../lib/unfinished-read';
 import { EditClashBar } from './EditClashBar';
-import { problemText } from '../lib/save-problem';
+import { announce } from '../lib/live-region';
+import { EditNoteBar } from './EditNoteBar';
+import { problemText, writersText } from '../lib/save-problem';
 import { beforeLosing } from '../lib/unsaved-ask';
 import { renderMarkdown } from '../lib/markdown';
 import { baseName } from '../lib/document-kind';
@@ -146,6 +148,7 @@ function followEdit(panelId: string | undefined, path: string, read: FileReadOk)
 }
 
 const noSubscription = (): (() => void) => () => {};
+const NOBODY: readonly FileWriter[] = [];
 
 /** Which of the Outline / Readable width chips the pane is wide enough for (#1408). */
 type ChipsShown = 'none' | 'outline' | 'both';
@@ -432,6 +435,8 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
    * answer from whichever ask lands.
    */
   const readerAsked = React.useRef(false);
+  /** the sessions writing this file at this moment (E43 step 6c), as the watch says */
+  const [writers, setWriters] = React.useState<readonly FileWriter[]>(NOBODY);
   const followBtn = React.useRef<HTMLButtonElement | null>(null);
   /** what is on screen, for a callback that outlives the render it was made in */
   const resultNow = React.useRef(result);
@@ -549,7 +554,13 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
           setMissing(true);
           return;
         }
+        if (notice.state === 'editing') {
+          setWriters(notice.by ?? NOBODY);
+          return;
+        }
         if (notice.state === 'unfollowed') {
+          // whoever was writing it, nobody would tell us when they stop
+          setWriters(NOBODY);
           // No re-read: it would be refused, for the reason the watch ended.
           //
           // AND "DELETED" COMES DOWN. Main only checks the scope of a file that
@@ -648,6 +659,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     return () => {
       current_ = false;
       stop();
+      setWriters(NOBODY);
     };
   }, [current, applyRead, followAsk, props.panelId]);
 
@@ -774,6 +786,18 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const buffer = React.useSyncExternalStore(subscribeBuffers, () => bufferFor(props.panelId, current));
   const edit = React.useSyncExternalStore(buffer?.subscribe ?? noSubscription, () => buffer?.getState());
+  // Told here, because a save can be asked for by the question on the way out too.
+  // Taken back as this goes: with nobody listening, nothing would ever say "done".
+  React.useLayoutEffect(() => {
+    buffer?.hold(writers);
+    return () => buffer?.hold(NOBODY);
+  }, [buffer, writers]);
+  // said to somebody who is in this panel, and to nobody who is somewhere else
+  const writersSaid = writers.length > 0 ? t('document.editing.now', { name: writersText(t, writers), count: writers.length }) : '';
+  React.useEffect(() => {
+    const root = rootRef.current;
+    if (writersSaid && root?.contains(root.ownerDocument.activeElement)) announce(writersSaid);
+  }, [writersSaid]);
   /** Read the file again, keeping what is on screen until the answer is here. */
   const reread = React.useCallback((): void => {
     const bridge = files();
@@ -1133,7 +1157,11 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   );
 
   /** The button that was pressed goes with its bar; Ctrl+Z and typing belong in the text. */
-  const focusText = (): void => (showSource ? sourceEditor.current : readingPane())?.focus();
+  const focusText = (): void => {
+    // a web page's picture takes the keyboard too, when there is no text to give it to
+    const page = (): HTMLElement | null => viewBody.current?.querySelector<HTMLElement>('[role="application"]') ?? null;
+    (showSource ? sourceEditor.current : (readingPane() ?? page()))?.focus();
+  };
   // the compare went with the keyboard in it: the text gets that, once it is back
   const leftCompare = React.useRef(false);
   React.useEffect(() => {
@@ -1644,7 +1672,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
           clash={edit.clash}
           comparing={comparing}
           onCompare={(on) => buffer.compare(on)}
-          busy={edit.saving}
+          busy={edit.saving || edit.held}
           refused={edit.problem}
           onLeaving={focusText}
           onKeepMine={(theirs) => {
@@ -1655,8 +1683,11 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
           }}
         />
       ) : null}
-      {/* ...and in the middle of a merge both: a save that failed has to say why */}
-      {buffer && edit?.problem && (missing || !edit.clash || (comparing && edit.problem.reason !== 'changed')) ? (
+      {/* ...and in the middle of a merge both: a save that failed has to say why.
+          So does a session that is writing the file (step 6c). */}
+      {buffer &&
+      edit?.problem &&
+      (missing || !edit.clash || edit.held || (comparing && edit.problem.reason !== 'changed')) ? (
         <div className="doc-notice doc-unfollowed doc-save-problem" data-testid="doc-save-problem">
           <span role="alert">{problemText(t, edit.problem)}</span>
           {edit.problem.reason === 'unencodable' && edit.encoding !== 'utf-8' ? (
@@ -1674,6 +1705,8 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
           ) : null}
         </div>
       ) : null}
+
+      {buffer && !missing ? <EditNoteBar path={current} onLeaving={focusText} /> : null}
 
       {truncated && ok ? (
         <div className="doc-notice" role="status" data-testid="doc-truncated">
@@ -1726,7 +1759,8 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
                   buffer={buffer}
                   text={text}
                   language={language.id}
-                  readOnly={!buffer}
+                  readOnly={!buffer || writers.length > 0}
+                  onRefusedKey={() => buffer?.refuseTyping()}
                   onCursor={setCursor}
                   colorScheme={props.colorScheme}
                   initialScrollTop={scrollMemo.current.source}
@@ -1880,8 +1914,9 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         lineEndings={view.source ? lineEndings : null}
         readOnly={!buffer}
         readOnlyReason={canEditFiles() ? ok?.editRefusal : undefined}
+        editingNow={writers}
         edit={
-          buffer && edit
+          buffer && edit && writers.length === 0
             ? {
                 bom: edit.bom,
                 dirty: edit.dirty,

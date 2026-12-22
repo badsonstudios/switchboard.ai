@@ -65,7 +65,7 @@ test.describe('the AI changes a file that is being edited (issue 2106)', () => {
     a = await launchApp({
       seedFolder: folder,
       ...opts,
-      env: { SWITCHBOARD_EDIT_FILES: '1', SWITCHBOARD_FAKE_PROVIDER: 'stream', ...opts.env },
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', ...opts.env },
     });
     const w = a.window;
     await a.app.evaluate(({ BrowserWindow }) => {
@@ -213,45 +213,43 @@ test.describe('the AI changes a file that is being edited (issue 2106)', () => {
     expect(onDisk(file)).toBe('back again');
   });
 
-  for (const editing of ['1', '']) {
-    test(`with editing ${editing ? 'on' : 'off'}, a file with nothing unsaved reloads where it is`, async () => {
-      const numbered = (first: string): string =>
-        [first, ...Array.from({ length: 199 }, (_v, i) => `line ${i + 2}`)].join('\n');
-      const { w, file, session, prompt } = await boot({ env: { SWITCHBOARD_EDIT_FILES: editing } }, numbered('line 1'));
-      const pane = await open(w);
-      await pane.locator('.view-line').first().click();
-      for (let i = 0; i < 4; i += 1) await w.keyboard.press('PageDown');
-      await w.keyboard.press('Home');
-      await w.keyboard.press('ArrowRight');
-      await w.keyboard.press('ArrowRight');
-      const where = pane.getByTestId('doc-position');
-      await expect(where).toContainText('3');
-      const place = (await where.textContent())!;
-      const top = (): Promise<string | null> => pane.locator('.view-line').first().textContent();
-      const firstShown = await top();
-      expect(place).not.toMatch(/\b1\b.*\b3\b/);
+  test('a file with nothing unsaved reloads where it is', async () => {
+    const numbered = (first: string): string =>
+      [first, ...Array.from({ length: 199 }, (_v, i) => `line ${i + 2}`)].join('\n');
+    const { w, file, session, prompt } = await boot({}, numbered('line 1'));
+    const pane = await open(w);
+    await pane.locator('.view-line').first().click();
+    for (let i = 0; i < 4; i += 1) await w.keyboard.press('PageDown');
+    await w.keyboard.press('Home');
+    await w.keyboard.press('ArrowRight');
+    await w.keyboard.press('ArrowRight');
+    const where = pane.getByTestId('doc-position');
+    await expect(where).toContainText('3');
+    const place = (await where.textContent())!;
+    const top = (): Promise<string | null> => pane.locator('.view-line').first().textContent();
+    const firstShown = await top();
+    expect(place).not.toMatch(/\b1\b.*\b3\b/);
 
-      // the marker is in the part on screen, so seeing it is seeing the reload
-      const shown = Number(/\d+/.exec(place)![0]);
-      fs.writeFileSync(file, numbered('line 1').replace(`line ${shown}\n`, `line ${shown} from outside\n`));
-      await expect(lines(pane)).toContainText('from outside', { timeout: 15_000 });
-      await expect(where).toHaveText(place);
-      expect(await top()).toBe(firstShown);
-      await expect(bar(pane)).toHaveCount(0);
-      await expect(dot(w)).toHaveCount(0);
+    // the marker is in the part on screen, so seeing it is seeing the reload
+    const shown = Number(/\d+/.exec(place)![0]);
+    fs.writeFileSync(file, numbered('line 1').replace(`line ${shown}\n`, `line ${shown} from outside\n`));
+    await expect(lines(pane)).toContainText('from outside', { timeout: 15_000 });
+    await expect(where).toHaveText(place);
+    expect(await top()).toBe(firstShown);
+    await expect(bar(pane)).toHaveCount(0);
+    await expect(dot(w)).toHaveCount(0);
 
-      // and the same for the session's own write
-      await prompt(`!write ${FILE} short now`);
-      await expect(lines(pane)).toHaveText('short now', { timeout: 15_000 });
-      await expect(bar(pane)).toHaveCount(0);
+    // and the same for the session's own write
+    await prompt(`!write ${FILE} short now`);
+    await expect(lines(pane)).toHaveText('short now', { timeout: 15_000 });
+    await expect(bar(pane)).toHaveCount(0);
 
-      // its turn over, that session's card is the active panel; the keyboard is
-      // still here, and so is what a key does
-      await expect(w.locator('.dv-active-group .dv-active-tab')).toContainText(session, { timeout: 15_000 });
-      await w.keyboard.press('Control+f');
-      await expect(pane.locator('.find-widget.visible')).toBeVisible();
-    });
-  }
+    // its turn over, that session's card is the active panel; the keyboard is
+    // still here, and so is what a key does
+    await expect(w.locator('.dv-active-group .dv-active-tab')).toContainText(session, { timeout: 15_000 });
+    await w.keyboard.press('Control+f');
+    await expect(pane.locator('.find-widget.visible')).toBeVisible();
+  });
 
   test('in a popped-out panel the bar is there too, and works there', async () => {
     skipPopoutOnLinux();

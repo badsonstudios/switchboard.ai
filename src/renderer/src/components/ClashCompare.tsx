@@ -41,6 +41,7 @@ import {
 import { EDITING } from '../lib/monaco-editing';
 import type { FindableEditor } from '../lib/monaco-find';
 import { letPoppedOutEditorsType } from '../lib/monaco-popout';
+import { whenReadOnlyRefuses } from '../lib/monaco-refused-key';
 import { defineDiffThemes, DIFF_THEME } from '../lib/monaco-theme';
 import type { EditorCursor } from './EditorStatusBar';
 
@@ -197,8 +198,12 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
   };
 
   /** `hunk` was pressed on: is it still one of the differences? */
-  const find = (v: View | null, hunk: Hunk | undefined): number =>
-    v && hunk && !now.current.edit.saving ? v.hunks.findIndex((h) => sameHunk(h, hunk)) : -1;
+  const find = (v: View | null, hunk: Hunk | undefined): number => {
+    // a session is writing the file: an answer now would be about a version on its way out
+    if (now.current.edit.held) buffer.refuseTyping();
+    const free = !now.current.edit.saving && !now.current.edit.held;
+    return v && hunk && free ? v.hunks.findIndex((h) => sameHunk(h, hunk)) : -1;
+  };
 
   const useTheirs = (picked: readonly (Hunk | undefined)[]): void => {
     const v = read();
@@ -234,7 +239,7 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
   const save = (): void => {
     const v = read();
     if (!v || edit.saving) return;
-    if (nextOpen(v.hunks, v.answers, -1) >= 0) askFirst(v);
+    if (nextOpen(v.hunks, v.answers, -1) >= 0 && !edit.held) askFirst(v);
     else void buffer.save();
   };
 
@@ -248,7 +253,7 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
     defineDiffThemes(monaco.editor);
     letPoppedOutEditorsType();
     const editor = monaco.editor.createDiffEditor(hostRef.current, {
-      readOnly: false,
+      readOnly: now.current.edit.held,
       originalEditable: false,
       renderSideBySide: layout === 'side-by-side',
       // the width rule is ours, as in the Changes tab (`lib/diff-layout`)
@@ -271,6 +276,7 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
     const disk = monaco.editor.createModel(now.current.theirs.text, props.language);
     const mod = editor.getModifiedEditor();
     const subs = [
+      whenReadOnlyRefuses(mod, () => buffer.refuseTyping()),
       // the panel can close first, and it takes the file's text with it
       mine.onWillDispose(() => editor.setModel(null)),
       editor.onDidUpdateDiff(() => {
@@ -320,6 +326,9 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
   useEffect(() => {
     built.current?.editor.updateOptions({ renderSideBySide: layout === 'side-by-side' });
   }, [layout]);
+  useEffect(() => {
+    built.current?.editor.updateOptions({ readOnly: edit.held });
+  }, [edit.held]);
   const mineName = t('document.compare.mine');
   useEffect(() => {
     // Monaco takes these at any time; its types say only as the editor is made

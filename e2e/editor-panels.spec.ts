@@ -144,21 +144,18 @@ test.describe('files as editor panels beside the sessions (issue 2086)', () => {
     // the rest of the bar, from the file as it is on disk
     const bar = editor(w, 'Basket.cs').getByTestId('doc-status');
     await expect(bar.getByTestId('doc-position')).toHaveText('Ln 1, Col 1');
-    await expect(bar.getByTestId('doc-encoding')).toHaveText('UTF-8');
-    await expect(bar.getByTestId('doc-line-endings')).toHaveText('CRLF');
+    await expect(bar.getByTestId('doc-encoding')).toHaveText(/^UTF-8/);
+    await expect(bar.getByTestId('doc-line-endings')).toHaveText(/^CRLF/);
     // folder > folder > file, and the symbol once the cursor is in one
     await expect(editor(w, 'Basket.cs').getByTestId('doc-dir')).toHaveText(/src.*shop/);
     await editor(w, 'Basket.cs').locator('.view-line', { hasText: 'return who' }).click();
     await expect(bar.getByTestId('doc-position')).toHaveText(/^Ln 12, /);
     await expect(editor(w, 'Basket.cs').getByTestId('doc-symbol')).toContainText('Describe');
-    // read-only: typing changes nothing
-    await w.keyboard.type('zzz');
-    await expect(editor(w, 'Basket.cs').locator('.view-lines')).not.toContainText('zzz');
 
     await open(w, 'totals.py');
     await expect(language(w, 'totals.py')).toHaveText('Python');
     await expect.poll(() => coloured(editor(w, 'totals.py'), IN_PY), { timeout: 15_000 }).toBe(true);
-    await expect(editor(w, 'totals.py').getByTestId('doc-line-endings')).toHaveText('LF');
+    await expect(editor(w, 'totals.py').getByTestId('doc-line-endings')).toHaveText(/^LF/);
 
     await open(w, 'greet.ps1');
     await expect(language(w, 'greet.ps1')).toHaveText('PowerShell');

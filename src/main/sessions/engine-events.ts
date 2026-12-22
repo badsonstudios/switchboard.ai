@@ -209,6 +209,8 @@ export interface PermissionRequestEvent {
   reasonType?: string;
   /** a human name for the tool, when the engine has one */
   displayName?: string;
+  /** the call it is about, as its `tool-run` names it, when the engine says (E43 step 6c) */
+  toolCallId?: string;
   /** the engine's suggested standing rules, passed through unread */
   suggestions?: Array<Record<string, unknown>>;
 }
@@ -488,8 +490,25 @@ export interface PlanLimitEvent extends PlanLimitReport {
   type: 'plan-limit';
 }
 
+/**
+ * A tool call was made, or was answered (E43 step 6c, issue 2108). Every call and
+ * every answer, whichever way it ended: `StreamFileEdits` needs the ones that
+ * write nothing too, to know whose turn it is. Nothing else reads it.
+ */
+export type ToolRunEvent = { type: 'tool-run'; callId: string } & (
+  | {
+      op: 'called';
+      /** the call that started the subagent this one belongs to */
+      worker?: string;
+      /** the file it writes, as the tool was given it; absent when it writes none */
+      writes?: string;
+    }
+  | { op: 'returned' }
+);
+
 export type EngineEvent =
   | PlanLimitEvent
+  | ToolRunEvent
   | WorktreeMadeEvent
   | ActivityEvent
   | ConversationEvent

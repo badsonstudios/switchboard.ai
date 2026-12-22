@@ -166,6 +166,16 @@ export interface FileWriter {
   readonly name: string;
 }
 
+/** A session that has read or changed a file in the conversation it is in (E43 step 6c). */
+export interface FileKnower {
+  readonly liveId: string;
+  readonly card: string;
+  /** what its card is called now */
+  readonly name: string;
+  /** the file as that session would write it: from its own folder, with `/` */
+  readonly file: string;
+}
+
 export interface FileEditState {
   /**
    * The open session's folder this file is in, resolved. A save sends it back
@@ -317,7 +327,9 @@ export interface FileWatchNotice {
    * `file-watch.ts`). To follow again the viewer asks again (`fs:watch`), and
    * is answered by the scope as it stands then.
    */
-  readonly state: 'changed' | 'gone' | 'unfollowed';
+  readonly state: 'changed' | 'gone' | 'unfollowed' | 'editing';
+  /** on `editing` only: the sessions writing the file now, and none when they are done (E43 step 6c) */
+  readonly by?: readonly FileWriter[];
 }
 
 /**

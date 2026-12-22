@@ -646,9 +646,14 @@ to be inside an **open session's folder**. The read scope also holds files the
 user picked, the bundled manual and instruction files the CLI reported; reading
 those was granted, changing them was not. It refuses when the bytes on disk are
 not the ones the text was loaded from, and it replaces a file whole (a copy
-beside it, then a rename) or leaves it alone. The channel is **not switched on
-yet**: `src/shared/edit-files.ts` is the one switch, and main answers `off`
-until it is.
+beside it, then a rename) or leaves it alone. The copy is opened once, checked to
+be the file it made, and written through that one handle, so nothing swapped in
+under its name is written to. `src/shared/edit-files.ts` is the one switch for all
+of it, on since step 6c; were it off, main would answer `off`.
+
+**`fs.read` also answers who knows a file** (`fs:knownBy`, step 6c): which open
+sessions have read or edited it in this conversation, by card. It says nothing about
+what they read.
 
 ### Two vocabularies, not yet joined
 

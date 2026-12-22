@@ -95,6 +95,7 @@ describe('fs:read', () => {
       'fs:listDir',
       'fs:listFiles',
       'fs:write',
+      'fs:knownBy',
       'fs:pickFile',
       'fs:manual',
       'fs:openExternal',
@@ -216,6 +217,18 @@ describe('fs:read', () => {
     }).stdout.trim();
     return said.includes('~') ? said : null;
   }
+
+  it('who knows a file is asked by its real path, and never about one nobody may read', async () => {
+    const on = fakeBroker();
+    const asked: string[] = [];
+    const web = { liveId: 'l1', card: 'c1', name: 'web', file: 'a.txt' };
+    registerFsIpc({ broker: on.broker, log: rec.log, scope, cap: 100, knownBy: (real) => (asked.push(real), [web]) });
+    const file = path.join(ROOT, 'known.txt');
+    fs.writeFileSync(file, 'x');
+    expect(await on.call('fs:knownBy', file)).toEqual([web]);
+    for (const bad of [path.join(OUTSIDE, 'id_rsa'), 7, undefined]) expect(await on.call('fs:knownBy', bad)).toEqual([]);
+    expect(asked).toEqual([fs.realpathSync.native(file)]);
+  });
 
   // A session's folder as the user opened it is often not its real path. The
   // read and the save must both see through that, and only through that.
@@ -943,6 +956,28 @@ describe('fs:watch / fs:unwatch (P2-E16-04)', () => {
     await handle.sessionWrote({ session: 'card-1', name: 'web' }, { file: FILE, at: Date.now() });
     vi.advanceTimersByTime(1);
     expect(bus.sent).toEqual([CHANGED]);
+  });
+
+  // E43 step 6c (issue 2108)
+  it('who is writing an open file is said as it starts, as it ends, and to a viewer that opens meanwhile', async () => {
+    const now = (files: string[], liveId = 'l1', name = 'web'): void =>
+      handle.sessionEditing({ liveId, writer: { session: `card-${liveId}`, name }, files });
+    const web = { session: 'card-l1', name: 'web' };
+    const core = { session: 'card-l2', name: 'core' };
+    await bus.callAs({}, 'fs:watch', { token: 'v1', path: FILE });
+    expect(bus.sent).toEqual([]);
+    // a file nobody may read, and one that is not there yet, are not said
+    now([FILE, path.join(OUTSIDE, 'id_rsa'), path.join(ROOT, 'new.txt')]);
+    const notice = (token: string, by: unknown[]) => ({ ...CHANGED, payload: { token, state: 'editing', by } });
+    expect(bus.sent).toEqual([notice('v1', [web])]);
+    now([FILE], 'l2', 'core');
+    await bus.callAs({}, 'fs:watch', { token: 'v2', path: FILE });
+    expect(bus.sent.slice(1)).toEqual([notice('v1', [web, core]), notice('v1', [web, core]), notice('v2', [web, core])]);
+    bus.sent.length = 0;
+    now([], 'l2', '');
+    now([]);
+    now([]);
+    expect(bus.sent.filter((m) => JSON.stringify(m).includes('v1'))).toEqual([notice('v1', [web]), notice('v1', [])]);
   });
 
   it('a read that a change is on its way behind says it may be half the file; unfollowed, it does not', async () => {

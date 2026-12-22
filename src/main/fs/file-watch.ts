@@ -78,6 +78,7 @@ import {
   FILE_WRITING_MAX_MS,
   FileWatchNotice,
   FileWatchResult,
+  FileWriter,
 } from '../../shared/ipc/fs';
 
 /**
@@ -737,6 +738,12 @@ export class FileWatchService {
   written(real: string): void {
     const file = this.files.get(this.fileKey(real));
     if (file) this.schedule(file, true);
+  }
+
+  /** Who is writing `real` changed (E43 step 6c): tell the viewers that have it open. */
+  editing(real: string, by: readonly FileWriter[]): void {
+    const file = this.files.get(this.fileKey(real));
+    if (file) this.notify(file, { state: 'editing', by });
   }
 
   /** What `real` looks like now, for `unfinished` to compare; undefined if it is not followed. */

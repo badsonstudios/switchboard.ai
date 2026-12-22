@@ -59,7 +59,8 @@ export const POSIX_STYLE: PathStyle = { sep: '/', caseInsensitive: false };
 export const HOST_STYLE: PathStyle = {
   sep: path.sep,
   // macOS is case-insensitive by default (APFS, and HFS+ before it). Linux is
-  // not. Windows is not, ever.
+  // not. Windows is not either, except in a folder that is set to be: reading
+  // takes that risk, and writing does not (`EXACT` in `edit-state.ts`).
   caseInsensitive: process.platform === 'win32' || process.platform === 'darwin',
 };
 

@@ -431,6 +431,21 @@ bill an API key on purpose. It is ticked to start with.
   changes anything for you.
 - Only Claude Code sessions report this. Other AIs never show the badge.
 
+## Tell the AI when you change a file
+
+When you save a file that a session has read, switchboard.ai
+[offers to put a note](15-document-viewer.md#tell-the-ai-what-you-changed) in that
+session's prompt box. **Settings ▸ Sessions ▸ Tell the AI when you change a file ▸
+Send the note without asking** sends it for you instead. It is off to start with.
+
+- **It costs a little of your plan.** Each note sent starts a short turn.
+- **It waits.** The note goes a few seconds after you stop saving, as one note
+  however often you saved, and only once the session has finished what it is doing.
+  Until then a line above the file says so, with **Don't send**.
+- **A file with an unusual name is still only offered**, for example one with a space
+  or a hidden character in it. A file's name can be written to read like an
+  instruction, so be careful with this setting in a project you don't trust.
+
 ## Suggest my next prompt
 
 **Settings ▸ Sessions ▸ Suggest my next prompt** turns Claude Code's suggested

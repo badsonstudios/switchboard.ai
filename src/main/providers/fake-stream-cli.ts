@@ -123,6 +123,7 @@ const proto = new FakeStreamProtocol(
       fs.mkdirSync(path.dirname(p), { recursive: true });
       fs.writeFileSync(p, content);
     },
+    exists: (p) => fs.existsSync(p),
     stderr: (line) => process.stderr.write(line + '\n'),
     exit: (code) => process.exit(code),
     resolve: (cwd, target) => (path.isAbsolute(target) ? target : path.join(cwd, target)),

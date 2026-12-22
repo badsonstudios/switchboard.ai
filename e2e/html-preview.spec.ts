@@ -364,8 +364,7 @@ window.__r = r;
 
   test('Split shows the text and the page, and the page follows each save, not each key', async () => {
     const w = await boot(
-      { 'page.html': `<!doctype html>\n${box('background:red')}\n<p>three</p>\n<p>four</p>\n` },
-      { env: { SWITCHBOARD_EDIT_FILES: '1' } }
+      { 'page.html': `<!doctype html>\n${box('background:red')}\n<p>three</p>\n<p>four</p>\n` }
     );
     const view = await open(w, 'page.html');
     await shown(view);
@@ -465,7 +464,7 @@ window.__r = r;
 
   test('a clash is compared and merged from the Preview, which is back with the merge in it', async () => {
     const text = '<!doctype html>\n<style>html,body{margin:0}</style>\n<style>#b{background:red}</style>\n<p>one</p>\n<p>two</p>\n<div id="b" style="position:absolute;top:0;width:100px;height:100px"></div>\n';
-    const w = await boot({ 'page.html': text }, { env: { SWITCHBOARD_EDIT_FILES: '1' } });
+    const w = await boot({ 'page.html': text });
     const view = await open(w, 'page.html');
     await shown(view);
     await view.getByRole('button', { name: 'Source', exact: true }).click();

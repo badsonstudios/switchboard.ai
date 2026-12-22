@@ -909,6 +909,77 @@ it('the text others draw from follows a moment later', () => {
   expect(buffer.getState().text).toBe('Xone');
 });
 
+describe('while a session is writing the file (step 6c)', () => {
+  const core = { session: 'card-1', name: 'ledger-core' };
+
+  it('nothing is saved, it says who is writing, and the text stays', async () => {
+    const { buffer, model } = open('one');
+    model.edit(1, 1, 1, 1, 'my ');
+    buffer.hold([core]);
+    expect(buffer.getState()).toMatchObject({ held: true, dirty: true, problem: null });
+    expect(await buffer.save()).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    expect(buffer.getState().problem).toEqual({ reason: 'session-writing', by: [core] });
+    expect(buffer.currentText()).toBe('my one');
+    buffer.hold([]);
+    expect(buffer.getState()).toMatchObject({ held: false, dirty: true, problem: null });
+    expect(await buffer.save()).toBe(true);
+  });
+
+  it('a dropped key is explained once, in a file with nothing unsaved too', () => {
+    const { buffer } = open('one');
+    buffer.refuseTyping();
+    expect(buffer.getState().problem).toBeNull();
+    buffer.hold([core]);
+    buffer.refuseTyping();
+    const said = buffer.getState().problem;
+    expect(said?.reason).toBe('session-typing');
+    buffer.refuseTyping();
+    expect(buffer.getState().problem).toBe(said);
+    buffer.hold([]);
+    expect(buffer.getState().problem).toBeNull();
+  });
+
+  it('what was said before the lock is said again after it', async () => {
+    const { buffer, model } = open('one');
+    buffer.setFormat('windows-1252', false);
+    model.edit(1, 1, 1, 1, String.fromCodePoint(0x1f600));
+    const refused = { reason: 'unencodable' as const, char: String.fromCodePoint(0x1f600), line: 1 };
+    await buffer.save(async () => ({ ok: false, ...refused }) as never);
+    const before = buffer.getState().problem;
+    expect(before?.reason).toBe('unencodable');
+    buffer.hold([core]);
+    buffer.refuseTyping();
+    await buffer.save();
+    expect(buffer.getState().problem?.reason).toBe('session-writing');
+    buffer.hold([]);
+    expect(buffer.getState().problem).toEqual(before);
+  });
+
+  it('what the session wrote is still followed, or asked about, meanwhile', () => {
+    const clean = open('one').buffer;
+    clean.hold([core]);
+    clean.sees(file('theirs'));
+    expect(clean.currentText()).toBe('theirs');
+    const { buffer, model } = open('one');
+    model.edit(1, 1, 1, 1, 'my ');
+    buffer.hold([core]);
+    buffer.sees(file('theirs'));
+    expect(buffer.getState().clash?.theirs?.text).toBe('theirs');
+    expect(buffer.currentText()).toBe('my one');
+  });
+
+  it('a save that failed for another reason keeps its own message', async () => {
+    const { buffer, model } = open('one');
+    write.mockResolvedValueOnce({ ok: false, reason: 'busy' });
+    model.edit(1, 1, 1, 1, 'my ');
+    await buffer.save();
+    buffer.hold([core]);
+    buffer.hold([]);
+    expect(buffer.getState().problem?.reason).toBe('busy');
+  });
+});
+
 describe('the open buffers', () => {
   it('main hears which files are unsaved, once per change', async () => {
     const a = openBuffer('doc-1', file('one'));

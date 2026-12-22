@@ -2382,6 +2382,16 @@ mark[data-feed-match-current] {
   font-size: 11px;
   padding-inline-start: 21px;
 }
+/* A session is writing the file (step 6c). It says why no key works, so it is the
+   one that stays in a narrow pane; the session's name is what gets cut. */
+.doc-status-editing {
+  flex-shrink: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--status-needs-input-ink);
+  font-weight: 600;
+}
 @container doc-pane (max-width: 480px) {
   .doc-status-readonly {
     display: none;
@@ -2661,6 +2671,20 @@ mark[data-feed-match-current] {
    so this one is an alarm. */
 .doc-save-problem {
   box-shadow: inset 3px 0 0 0 var(--status-crashed-ink);
+}
+/* After a save: an offer, so it wears no colour of its own. A long session name is
+   cut rather than pushing the last button out (step 6c). */
+.doc-note {
+  box-shadow: none;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.doc-note > .doc-note-tell {
+  flex: 0 1 auto;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* The disk has another version than the one being edited (E43 step 6a). Its
    buttons go under the sentence when the panel is narrow. */

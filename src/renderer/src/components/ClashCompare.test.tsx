@@ -47,6 +47,8 @@ class Side {
   getPosition = () => this.position;
   setPosition = (p: { lineNumber: number; column: number }) => void (this.position = p);
   onDidChangeCursorPosition = () => ({ dispose: () => undefined });
+  onDidAttemptReadOnlyEdit = () => ({ dispose: () => undefined });
+  onKeyDown = () => ({ dispose: () => undefined });
   revealLineInCenterIfOutsideViewport = () => undefined;
   saveViewState = () => 'a place';
   focus = () => undefined;
@@ -273,6 +275,23 @@ describe('Compare and merge', () => {
     await press('compare-save');
     expect(disk.text).toBe('my one\nx\ny\nTWO');
     expect(host.childElementCount).toBe(0);
+  });
+
+  it('while a session writes the file nothing is typed, answered or saved, and it says so (issue 2108)', async () => {
+    await act(async () => buffer.hold([{ session: 's', name: 'ledger-core' }]));
+    expect(editor().options).toMatchObject({ readOnly: true });
+    await press('compare-theirs');
+    await press('compare-row-mine', 0);
+    expect(counter()).toBe('1 of 2, 2 to choose');
+    expect(buffer.currentText()).toBe('my one\nx\ny\ntwo');
+    expect(buffer.getState().problem?.reason).toBe('session-typing');
+    await press('compare-save');
+    expect(buffer.getState().problem?.reason).toBe('session-writing');
+    expect(disk).toBe(THEIRS);
+    await act(async () => buffer.hold([]));
+    expect(editor().options).toMatchObject({ readOnly: false });
+    await press('compare-row-mine', 0);
+    expect(counter()).toBe('2 of 2, 1 to choose');
   });
 
   it('"Keep mine" can be taken back, and all the rest answered at once', async () => {

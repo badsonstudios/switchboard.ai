@@ -740,6 +740,34 @@ describe('!notify fires a hook Notification (#313)', () => {
     expect(hooks[1]).toMatchObject({ tool_name: 'Bash', tool_input: { command: 'echo > a.txt' } });
   });
 
+  it('!slowedit is one open call until <file>.go is there; !askedit asks about that same call first', () => {
+    const waits: Array<() => void> = [];
+    let there = false;
+    const slow = new FakeStreamProtocol(
+      { ...host, exists: () => there, later: (_ms, fn) => void waits.push(fn) },
+      (m) => out.push(m)
+    );
+    const results = (): unknown[] =>
+      out.filter((m) => m.type === 'user' && JSON.stringify(m).includes('tool_result'));
+    slow.handle(userMsg('!slowedit a.txt new'));
+    waits.pop()!();
+    expect(writes).toEqual([]);
+    expect(results()).toEqual([]);
+    there = true;
+    waits.pop()!();
+    expect(writes).toEqual([{ path: '/work/a.txt', content: 'new' }]);
+    expect(results()).toHaveLength(1);
+
+    slow.handle(userMsg('!askedit a.txt newer'));
+    expect(writes).toHaveLength(1);
+    const asked = out.filter((m) => m.type === 'control_request').at(-1) as { request: { tool_use_id: string } };
+    expect(JSON.stringify(out.filter((m) => m.type === 'assistant'))).toContain(`"id":"${asked.request.tool_use_id}"`);
+    slow.handle({ type: 'control_request', request_id: 'stop', request: { subtype: 'interrupt' } });
+    expect(results()).toHaveLength(2);
+    expect(JSON.stringify(results()[1])).toContain('"is_error":true');
+    expect(writes).toHaveLength(1);
+  });
+
   it('a bare !notify with no type is an ordinary prompt', () => {
     proto.handle(userMsg('!notify'));
 

@@ -1634,7 +1634,16 @@
       "read-only": "Not saved: the file is read-only, or you don't have permission to change it.",
       "too-large": "Not saved: the text is too large to save here.",
       "busy": "Not saved: another program is using this file. Close it there, or try again in a moment.",
-      "failed": "Not saved: the file couldn't be written. The one on disk is unchanged."
+      "failed": "Not saved: the file couldn't be written. The one on disk is unchanged.",
+      "session-writing": "Not saved yet: {name} is editing this file. Your text is still here; save again when that is done.",
+      "session-typing": "{name} is editing this file, so nothing can be typed here. You can carry on when that is done."
+    },
+    "editing": {
+      "someSession": "A session",
+      "andOthers": "{name} and {count, plural, one {one other session} other {# other sessions}}",
+      "now": "{name} {count, plural, one {is} other {are}} editing this file",
+      "nowIcon": "⚠",
+      "title": "You can't type here until that is done. Your unsaved text stays as it is."
     },
     "encoding": {
       "caret": "▾",
@@ -3218,6 +3227,26 @@
     "settingLabel": "Fold a paste of",
     "never": "Never fold",
     "lines": "{lines} lines or more"
+  },
+  "editNote": {
+    "offer": "Saved. An AI has read this file. Tell it what you changed?",
+    "tell": "Tell {name}",
+    "tellTitle": "Puts a note in this session's prompt box, with the file's name and the changed line numbers. Nothing is sent until you send it.",
+    "no": "No thanks",
+    "noTitle": "Don't ask about this file again until you open it again",
+    "waiting": "{names} will be told what you changed when it isn't busy.",
+    "dontSend": "Don't send",
+    "prompt": "I edited `{file}`: {places}. Read it again before you change it.",
+    "nothingToDo": "There is nothing to do about it now.",
+    "line": "line {line}",
+    "lines": "lines {from}-{to}",
+    "near": "lines removed after line {line}",
+    "more": "{count, plural, one {# more place} other {# more places}}",
+    "putSaid": "A note is in {name}'s prompt box. It hasn't been sent.",
+    "sentSaid": "{name} has been told what you changed.",
+    "settingTitle": "Tell the AI when you change a file",
+    "settingBlurb": "When you save a file that a session has read, switchboard.ai offers to put a short note in that session's prompt box: the file's name and the line numbers, and nothing of what is in the file. With this on, the note is sent for you, a few seconds after you stop saving and only once the session has finished what it is doing. Each note sent starts a short turn, which counts toward your plan. A file with an unusual name is still only offered.",
+    "settingLabel": "Send the note without asking"
   },
   "composerLists": {
     "settingTitle": "Lists and bold in the prompt box",

@@ -538,8 +538,6 @@ test.describe('one-click download + verified install (E19-04)', () => {
       env: {
         SWITCHBOARD_UPDATE_FEED: feed.url,
         SWITCHBOARD_UPDATE_NO_LAUNCH: '1',
-        // files can be edited (`shared/edit-files.ts`), and closing asks
-        SWITCHBOARD_EDIT_FILES: '1',
         SWITCHBOARD_NO_QUIT_CONFIRM: '',
         TEMP: temp,
         TMP: temp,
