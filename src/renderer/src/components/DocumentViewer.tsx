@@ -32,9 +32,20 @@
 // never survives to be clicked — see `decorateLinks`.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FileReadOptions, FileReadResult, FileWatchNotice } from '../../../shared/ipc/fs';
+import type { FileReadOk, FileReadOptions, FileReadResult, FileWatchNotice } from '../../../shared/ipc/fs';
 import type { OfferedTextEncoding } from '../../../shared/text-encodings';
 import { chooseDocumentEncoding, documentReadOptions } from '../lib/document-encoding';
+import {
+  bufferOf,
+  canEditFiles,
+  closeBuffer,
+  loadedFrom,
+  openBuffer,
+  subscribeBuffers,
+  type EditBuffer,
+} from '../lib/edit-buffer';
+import { problemText } from '../lib/save-problem';
+import { beforeLosing } from '../lib/unsaved-ask';
 import { renderMarkdown } from '../lib/markdown';
 import { baseName } from '../lib/document-kind';
 import { detectLanguage } from '../lib/editor-language';
@@ -95,11 +106,33 @@ function ViewBody(props: {
 }
 
 /**
- * Nothing in the app writes a file yet: editing is step 5 (§5.37), and it must
- * not ship without the clash guard. The ONE flag — the code editor and the
- * status bar are both told by it.
+ * The panel's edit buffer, when it is for `path` (E43 step 5). There is one only
+ * for a file main said can be edited, and main says that for none while editing
+ * is off (`shared/edit-files.ts`): then this panel is read-only, whole.
  */
-const READ_ONLY = true;
+function bufferFor(panelId: string | undefined, path: string): EditBuffer | undefined {
+  const buffer = bufferOf(panelId);
+  return buffer?.loaded.path === path ? buffer : undefined;
+}
+
+/** A read arrived: start editing it, or let the text being edited know. */
+function followEdit(panelId: string | undefined, path: string, read: FileReadOk): void {
+  if (panelId === undefined || !canEditFiles()) return;
+  const buffer = bufferFor(panelId, path);
+  const loaded = loadedFrom(path, read);
+  if (!buffer) {
+    if (loaded) openBuffer(panelId, loaded);
+  } else if (loaded) {
+    buffer.sees(loaded, read.encodingSource === 'chosen');
+  } else if (!buffer.unsaved) {
+    closeBuffer(panelId);
+  } else if (read.editRefusal !== 'outside' && read.editRefusal !== 'read-only') {
+    // the bytes are ones that cannot be edited, so they are not the ones loaded
+    buffer.sees(null);
+  }
+}
+
+const noSubscription = (): (() => void) => () => {};
 
 /** Which of the Outline / Readable width chips the pane is wide enough for (#1408). */
 type ChipsShown = 'none' | 'outline' | 'both';
@@ -209,6 +242,24 @@ function files(): FilesBridge | undefined {
 function readDocument(bridge: FilesBridge, path: string): Promise<FileReadResult> {
   const opts = documentReadOptions(path);
   return opts ? bridge.read(path, opts) : bridge.read(path);
+}
+
+/**
+ * The same, for a panel that may be editing the file (E43 step 5). An answer
+ * that was on its way while the text was saved can hold the file as it was
+ * BEFORE the save, and would put the old text back; it is asked for again.
+ */
+async function readForPanel(
+  bridge: FilesBridge,
+  path: string,
+  panelId: string | undefined
+): Promise<FileReadResult> {
+  const saves = (): number => bufferFor(panelId, path)?.saves ?? 0;
+  for (;;) {
+    const before = saves();
+    const read = await readDocument(bridge, path);
+    if (saves() === before) return read;
+  }
 }
 
 /**
@@ -390,7 +441,20 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const applyRead = React.useCallback((mine: number, r: FileReadResult, keep: boolean): void => {
     if (mine !== readSeq.current) return;
     setLoading(false);
+    // UNSAVED TEXT IS NEVER TAKEN OFF THE SCREEN BY A READ (E43 step 5), good or
+    // failed, this panel's first or its hundredth: it exists nowhere else.
+    const path = currentNow.current;
+    const unsaved = bufferFor(props.panelId, path);
+    if (unsaved?.unsaved) {
+      const { text, encoding, version } = unsaved.loaded;
+      const loaded: FileReadOk = { ok: true, path, text, encoding, size: version.size, truncated: false };
+      setResult((was) => (was?.ok ? was : loaded));
+      if (r.ok) followEdit(props.panelId, path, r);
+      if (r.ok || r.reason === 'not-found') setMissing(!r.ok);
+      return;
+    }
     if (r.ok) {
+      followEdit(props.panelId, path, r);
       setResult(r);
       setMissing(false);
       return;
@@ -406,7 +470,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // existing — and replacing a page of prose with a refusal message would be
     // this item breaking what E16-02 shipped.
     if (r.reason === 'not-found') setMissing(true);
-  }, []);
+  }, [props.panelId]);
 
   /**
    * Follow the open file (P2-E16-04, §5.30).
@@ -470,7 +534,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         // clear "Opening…" (found in the #506 review, and older than it):
         // with no document to keep, the failure has to be allowed to show.
         const keep = resultNow.current?.ok === true;
-        void readDocument(bridge, current)
+        void readForPanel(bridge, current, props.panelId)
           // `answered` (#650). On THIS path (`keep`) a refusal was already
           // harmless — `applyRead` reads `.ok`, the brand has none, and a failed
           // reload keeps what is on screen. Laundered anyway, because the OPEN
@@ -535,7 +599,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             // the open read) a failure has to be allowed to say so.
             const mine = ++readSeq.current;
             const keep = resultNow.current?.ok === true;
-            void readDocument(bridge, current)
+            void readForPanel(bridge, current, props.panelId)
               .then((r) => applyRead(mine, answered(r) ?? UNREADABLE, keep))
               .catch(() => {
                 if (!keep) applyRead(mine, UNREADABLE, false);
@@ -547,7 +611,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       current_ = false;
       stop();
     };
-  }, [current, applyRead, followAsk]);
+  }, [current, applyRead, followAsk, props.panelId]);
 
   /**
    * A session opening is the moment following can resume by itself (#506): the
@@ -619,6 +683,8 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // read as an answer to a question nobody asked about it.
     setUnfollowed(false);
     readerAsked.current = false;
+    // the panel moved to another file; `leaveFor` has asked about the last one
+    if (props.panelId !== undefined && !bufferFor(props.panelId, current)) closeBuffer(props.panelId);
     const bridge = files();
     if (!bridge) {
       // Fail-open (litmus #3): no bridge is a viewer that says so, not a throw
@@ -627,7 +693,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       setLoading(false);
       return;
     }
-    void readDocument(bridge, current)
+    void readForPanel(bridge, current, props.panelId)
       // #650, and this is the path where it MATTERED: with `keep` false,
       // `applyRead` puts a not-ok result straight into state, so the brand
       // became `result` — and the strip renders `t('document.refusal.' +
@@ -642,20 +708,53 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     return () => {
       readSeq.current += 1;
     };
-  }, [current, applyRead]);
+  }, [current, applyRead, props.panelId]);
 
+  /** Show another file here, once the unsaved text in this one has been asked about. */
+  const leaveFor = React.useCallback(
+    (go: () => void): void => {
+      if (props.panelId === undefined) go();
+      else beforeLosing([props.panelId], rootRef.current?.ownerDocument.defaultView, go);
+    },
+    [props.panelId]
+  );
   const navigate = React.useCallback(
     (to: string, hash?: string) => {
-      setHistory((h) => [...h.slice(0, at + 1), to]);
-      setAt((i) => i + 1);
-      setPendingHash(hash);
+      const go = (): void => {
+        setHistory((h) => [...h.slice(0, at + 1), to]);
+        setAt((i) => i + 1);
+        setPendingHash(hash);
+      };
+      // a link to this same file leaves nothing behind
+      if (to === current) go();
+      else leaveFor(go);
     },
-    [at]
+    [at, current, leaveFor]
   );
+
+  // --- editing (E43 step 5) -------------------------------------------------
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
+  const buffer = React.useSyncExternalStore(subscribeBuffers, () => bufferFor(props.panelId, current));
+  const edit = React.useSyncExternalStore(buffer?.subscribe ?? noSubscription, () => buffer?.getState());
+  /** Read the file again, keeping what is on screen until the answer is here. */
+  const reread = React.useCallback((): void => {
+    const bridge = files();
+    if (!bridge) return;
+    const mine = ++readSeq.current;
+    void readForPanel(bridge, current, props.panelId)
+      .then((r) => applyRead(mine, answered(r) ?? UNREADABLE, true))
+      .catch(() => undefined);
+  }, [current, applyRead, props.panelId]);
+  // The disk moved on while there was unsaved text, and there is none any more
+  // (it was undone): this panel follows the file again.
+  const behind = edit !== undefined && edit.stale && !edit.dirty && !edit.saving;
+  React.useEffect(() => {
+    if (behind) reread();
+  }, [behind, reread]);
 
   // --- bodies -------------------------------------------------------------
   const ok = result?.ok === true ? result : null;
-  const text = ok?.text ?? '';
+  const text = edit?.text ?? ok?.text ?? '';
   const isMarkdown = view.body === 'markdown';
   /** the view's own form of the file is on screen / its text is */
   const showRich = !!ok && view.body !== 'text' && (mode !== 'source' || !view.source);
@@ -724,7 +823,12 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   // --- the breadcrumb's symbol and the status bar (E43 step 2) --------------
   const [cursor, setCursor] = React.useState<EditorCursor | null>(null);
   const language = React.useMemo(() => detectLanguage(current, text), [current, text]);
-  const lineEndings = React.useMemo(() => lineEndingsOf(text), [text]);
+  const lineEndings = React.useMemo(() => {
+    if (!edit) return lineEndingsOf(text);
+    if (edit.breaks.each) return 'mixed';
+    return edit.breaks.usual === '\r\n' ? 'CRLF' : edit.breaks.usual === '\n' ? 'LF' : 'CR';
+    // `breaks` is the only part of `edit` this reads
+  }, [text, edit?.breaks]);
   const symbols = React.useMemo(
     () => (showSource ? codeOutline(text, language.id) : []),
     [showSource, text, language.id]
@@ -1002,12 +1106,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
    */
   const pickEncoding = (next: OfferedTextEncoding): void => {
     chooseDocumentEncoding(current, next);
-    const bridge = files();
-    if (!bridge) return;
-    const mine = ++readSeq.current;
-    void readDocument(bridge, current)
-      .then((r) => applyRead(mine, answered(r) ?? UNREADABLE, true))
-      .catch(() => undefined);
+    reread();
   };
 
   const switchMode = (next: EditorMode): void => {
@@ -1226,6 +1325,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
 
   return (
     <div
+      ref={rootRef}
       className={`doc-viewer${attribution ? ' doc-attributed' : ''}`}
       style={rootStyle}
       data-testid="document-viewer"
@@ -1242,7 +1342,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             disabled={at === 0}
             title={t('document.back')}
             aria-label={t('document.back')}
-            onClick={() => setAt((i) => Math.max(0, i - 1))}
+            onClick={() => leaveFor(() => setAt((i) => Math.max(0, i - 1)))}
           >
             {t('document.icon.back')}
           </button>
@@ -1252,7 +1352,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             disabled={at >= history.length - 1}
             title={t('document.forward')}
             aria-label={t('document.forward')}
-            onClick={() => setAt((i) => Math.min(history.length - 1, i + 1))}
+            onClick={() => leaveFor(() => setAt((i) => Math.min(history.length - 1, i + 1)))}
           >
             {t('document.icon.forward')}
           </button>
@@ -1452,6 +1552,31 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         </div>
       ) : null}
 
+      {/* A save that did not happen, and why (E43 step 5); or, before one is
+          tried, that it would be refused. The text underneath is untouched. */}
+      {buffer && edit?.problem ? (
+        <div className="doc-notice doc-unfollowed doc-save-problem" data-testid="doc-save-problem">
+          <span role="alert">{problemText(t, edit.problem)}</span>
+          {edit.problem.reason === 'unencodable' && edit.encoding !== 'utf-8' ? (
+            <button
+              type="button"
+              className="doc-btn"
+              data-testid="doc-save-utf8"
+              onClick={() => {
+                buffer.setFormat('utf-8', false);
+                void buffer.save();
+              }}
+            >
+              {t('document.encoding.saveAsUtf8')}
+            </button>
+          ) : null}
+        </div>
+      ) : edit?.stale && edit.dirty && !edit.saving && !missing ? (
+        <div className="doc-notice doc-save-problem" role="status" data-testid="doc-stale">
+          {t('document.stale')}
+        </div>
+      ) : null}
+
       {truncated && ok ? (
         <div className="doc-notice" role="status" data-testid="doc-truncated">
           {t('document.truncated', {
@@ -1478,9 +1603,14 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             <div key="source" className="doc-body doc-source-wrap" data-testid="doc-source">
               <React.Suspense fallback={<div className="doc-body-message">{t('document.loading')}</div>}>
                 <DocumentSource
+                  // An editor is built for ONE document: moved into a popped-out
+                  // window it would take no keys, so it is built again there. The
+                  // buffer keeps the text, the undo history and the reader's place.
+                  key={buffer ? `${current}|${props.poppedOut === true}` : 'read-only'}
+                  buffer={buffer}
                   text={text}
                   language={language.id}
-                  readOnly={READ_ONLY}
+                  readOnly={!buffer}
                   onCursor={setCursor}
                   colorScheme={props.colorScheme}
                   initialScrollTop={scrollMemo.current.source}
@@ -1614,11 +1744,23 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         cursor={showSource ? cursor : null}
         onGoToLine={() => void openMonacoGoToLine(sourceEditor.current)}
         // how the TEXT is written: nothing to say under a view that shows none
-        encoding={view.source ? ok?.encoding : undefined}
-        encodingSource={ok?.encodingSource}
+        encoding={view.source ? (edit?.encoding ?? ok?.encoding) : undefined}
+        // "save as UTF-8" has been chosen: there is no guess left to correct
+        encodingSource={edit && edit.encoding !== ok?.encoding ? undefined : ok?.encodingSource}
         onPickEncoding={pickEncoding}
         lineEndings={view.source ? lineEndings : null}
-        readOnly={READ_ONLY}
+        readOnly={!buffer}
+        readOnlyReason={canEditFiles() ? ok?.editRefusal : undefined}
+        edit={
+          buffer && edit
+            ? {
+                bom: edit.bom,
+                dirty: edit.dirty,
+                onLineEndings: (to) => buffer.setLineBreak(to === 'LF' ? '\n' : '\r\n'),
+                onSaveAs: (encoding, bom) => buffer.setFormat(encoding, bom),
+              }
+            : undefined
+        }
         language={ok && view.source ? language.name : undefined}
       />
     </div>

@@ -10,12 +10,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import { spawnSync } from 'child_process';
 import { tempDir } from '../../test-temp-dirs';
 import { Logger } from '../log/logger';
 import { FileReadResult, MANUAL_ENTRY_PAGE } from '../../shared/ipc/fs';
 import { FsIpcHandle, registerFsIpc, revealsInsteadOfOpening } from './ipc';
 import { MAX_LINK_STATS } from '../../shared/ipc/fs';
-import { ReadScope } from './read-scope';
+import { HOST_STYLE, ReadScope } from './read-scope';
 
 type Handler = (e: unknown, ...args: unknown[]) => unknown;
 
@@ -65,8 +66,11 @@ function recordingLog(): { log: Logger; lines: Array<{ level: string; msg: strin
 
 const BASE = tempDir('sb-fsipc-');
 const ROOT = path.join(BASE, 'project');
+/** a name long enough for Windows to give it a short one */
+const ROOT_LONG = path.join(BASE, 'a project with a long name');
 const OUTSIDE = path.join(BASE, 'secrets');
 fs.mkdirSync(ROOT, { recursive: true });
+fs.mkdirSync(ROOT_LONG, { recursive: true });
 fs.mkdirSync(OUTSIDE, { recursive: true });
 fs.writeFileSync(path.join(ROOT, 'PROGRESS.md'), '# progress\n');
 fs.writeFileSync(path.join(ROOT, 'big.log'), 'z'.repeat(500));
@@ -89,6 +93,7 @@ describe('fs:read', () => {
       'fs:read',
       'fs:listDir',
       'fs:listFiles',
+      'fs:write',
       'fs:pickFile',
       'fs:manual',
       'fs:openExternal',
@@ -100,6 +105,95 @@ describe('fs:read', () => {
       'fs:watch',
       'fs:unwatch',
     ]);
+  });
+
+  it('fs:write is refused, and nothing is offered for editing, unless the switch is passed in', async () => {
+    const file = path.join(ROOT, 'PROGRESS.md');
+    const read = await bus.call('fs:read', file);
+    expect(read).not.toHaveProperty('edit');
+    expect(read).not.toHaveProperty('editRefusal');
+    const ask = { root: ROOT, path: file, text: 'SECRET TEXT', encoding: 'utf-8', bom: false, base: 'x' };
+    expect(await bus.call('fs:write', ask)).toEqual({ ok: false, reason: 'off' });
+    expect(fs.readFileSync(file, 'utf8')).toBe('# progress\n');
+    expect(rec.lines.some((l) => l.msg === 'fs:write refused: off')).toBe(true);
+    expect(JSON.stringify(rec.lines)).not.toContain('SECRET TEXT');
+  });
+
+  it('with the switch on, a read says how to save and fs:write saves it', async () => {
+    const on = fakeBroker();
+    registerFsIpc({ broker: on.broker, log: rec.log, scope, cap: 100, editingAllowed: () => true });
+    const file = path.join(ROOT, 'edit-me.txt');
+    fs.writeFileSync(file, 'one');
+    const read = await on.call('fs:read', file);
+    if (!read.ok || !read.edit) throw new Error('not offered for editing');
+    const { root, version, bom } = read.edit;
+    expect(
+      await on.call('fs:write', { root, path: file, text: 'two', encoding: read.encoding, bom, base: version.hash })
+    ).toMatchObject({ ok: true });
+    expect(fs.readFileSync(file, 'utf8')).toBe('two');
+  });
+
+  /** the folder's Windows short name, or null where there is none */
+  function shortName(dir: string): string | null {
+    if (process.platform !== 'win32') return null;
+    const said = spawnSync('cmd.exe', ['/d', '/s', '/c', `"for %I in ("${dir}") do @echo %~sI"`], {
+      encoding: 'utf8',
+      windowsVerbatimArguments: true,
+    }).stdout.trim();
+    return said.includes('~') ? said : null;
+  }
+
+  // A session's folder as the user opened it is often not its real path. The
+  // read and the save must both see through that, and only through that.
+  it.for([
+    ['a link to it', () => {
+      const link = path.join(tempDir('sb-fsipc-link-'), 'way-in');
+      fs.symlinkSync(ROOT, link, 'junction');
+      return link;
+    }],
+    ['another letter case', () => (HOST_STYLE.caseInsensitive ? ROOT.toUpperCase() : null)],
+    ['a Windows short name', () => shortName(ROOT_LONG)],
+  ] as const)('a session folder opened by %s: its files can be edited, and nothing else', async ([how, spell], { skip }) => {
+    const opened = spell();
+    if (opened === null) return skip('this machine has no such spelling');
+    const real = how === 'a Windows short name' ? ROOT_LONG : ROOT;
+    const on = fakeBroker();
+    const here = new ReadScope({ sessionFolders: () => [opened], log: rec.log });
+    registerFsIpc({ broker: on.broker, log: rec.log, scope: here, cap: 100, editingAllowed: () => true });
+    const file = path.join(real, 'spelled.txt');
+    fs.writeFileSync(file, 'zero');
+    // the file asked for in either spelling, saved with the folder the read named
+    let n = 0;
+    for (const asked of [path.join(opened, 'spelled.txt'), file]) {
+      const read = await on.call('fs:read', asked);
+      if (!read.ok || !read.edit) throw new Error(`not offered for editing: ${JSON.stringify(read)}`);
+      expect(here.sessionRoots()).toEqual([read.edit.root]);
+      const save = { path: asked, text: `save ${(n += 1)}`, encoding: read.encoding, bom: false, base: read.edit.version.hash };
+      expect(await on.call('fs:write', { ...save, root: read.edit.root })).toMatchObject({ ok: true });
+      expect(fs.readFileSync(file, 'utf8')).toBe(save.text);
+    }
+    // and the ways out are as shut as they are for the real path
+    const secret = path.join(OUTSIDE, 'id_rsa');
+    const out = path.join(real, 'way-out');
+    fs.symlinkSync(OUTSIDE, out, 'junction');
+    const root = here.sessionRoots()[0];
+    const up = path.relative(fs.realpathSync.native(real), fs.realpathSync.native(secret));
+    try {
+      for (const asked of [
+        `${opened}${path.sep}${up}`,
+        path.join(opened, 'way-out', 'id_rsa'),
+        secret,
+      ]) {
+        for (const from of [opened, root]) {
+          const ask = { root: from, path: asked, text: 'x', encoding: 'utf-8', bom: false, base: 'x' };
+          expect(await on.call('fs:write', ask), asked).toEqual({ ok: false, reason: 'out-of-scope' });
+        }
+        expect(await on.call('fs:read', asked), asked).toMatchObject({ ok: false });
+      }
+    } finally {
+      fs.rmSync(out, { recursive: false, force: true });
+    }
+    expect(fs.readFileSync(secret, 'utf8')).toBe('PRIVATE KEY\n');
   });
 
   it('reads a file inside an open session folder', async () => {

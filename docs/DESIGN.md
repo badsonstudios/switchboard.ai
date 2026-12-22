@@ -6251,6 +6251,39 @@ whole-window code mode).**
   - **One route opens a file at a line:** `openDocument(path, card, { line,
     column, side, focus })` in `lib/document-open.ts`. Search (#2094) uses it.
   - One panel per file still holds, so "to the side" on an open file moves it.
+- **As built, step 5 (#2091, 2026-12-21). Off by default.**
+  - **One switch**, `src/shared/edit-files.ts`: on only in a development build
+    with `SWITCHBOARD_EDIT_FILES=1`. Main asks it before it says a file can be
+    edited and before every write; the window is told the answer. Step 6 (#2092)
+    turns it on by making it answer yes.
+  - `fs:write` is §5.35's three checks and a fourth: the declared folder must be
+    inside an open **session's** folder. The read scope also holds picked files,
+    the manual and files the CLI reported, and none of those was granted for
+    writing.
+  - **Editable means the bytes come back.** One test covers a file cut off by the
+    size cap, stray bytes and odd double marks: decode it, encode it, compare.
+    The encoders are the decoders inverted, so they cannot disagree. A character
+    an encoding lacks is refused by name; nothing is replaced.
+  - A save sends the hash of the copy it was made from, and main compares it with
+    the disk just before replacing the file. It is refused if they differ. What
+    to do about that is step 6's; `EditBuffer.loaded` holds that copy's time,
+    size and hash, and `stale` says the disk has moved on.
+  - The temp file starts as a **copy** of the original, so mode and attributes
+    come along. A hard link is split, and permissions set by hand on that one
+    file on Windows are not kept.
+  - Unsaved text lives in `lib/edit-buffer.ts`, one per panel, outside the
+    component: it survives popping out, docking and the Rendered view. Monaco
+    gives a file one line ending, so a mixed file's are kept beside the model
+    (`lib/line-breaks.ts`).
+  - **Monaco is changed in one place**, `lib/monaco-popout.ts`: it looks for the
+    focused text box only in the main window's page, so typing in a popped-out
+    editor went wrong. Its test loads the real class and fails if an upgrade
+    renames what is changed.
+  - Quitting asks from main (`main/unsaved-files.ts`), which alone can hold a
+    window open; installing an update asks the same, and a Windows shutdown is
+    held while something is unsaved. **Nothing leaves before the saves have
+    landed:** a running save counts as unsaved, and a save that is refused, fails
+    or never answers keeps the app open. A tab asks from the window it is in.
 - Rejected: **B** keeps the exclusive-tab problem; **D** demotes the fleet to a
   list, which is against the product, and C reaches D's look by dragging panels.
 

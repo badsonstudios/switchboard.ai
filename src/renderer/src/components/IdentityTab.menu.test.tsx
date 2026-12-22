@@ -12,6 +12,8 @@ import i18next from 'i18next';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { IdentityTab, type CardParams } from './SessionGrid';
 import { sessionStore } from '../store/session-store';
+import { closeBuffer, openBuffer } from '../lib/edit-buffer';
+import { endUnsavedAsk, unsavedAsk } from '../lib/unsaved-ask';
 import { SessionMenuActions, SessionMenuActionsContext } from '../lib/session-menu';
 import type { IDockviewPanelProps } from 'dockview-react';
 
@@ -319,6 +321,35 @@ describe('a session tab\'s menu (issue 1281)', () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(askToCloseMany).not.toHaveBeenCalled();
     expect(doc.api.close).toHaveBeenCalledTimes(1);
+  });
+
+  // issue 2091: a file with unsaved text is asked about before any of them goes
+  it('Close other tabs asks about unsaved files first, and closes nothing until the answer', async () => {
+    const buffer = openBuffer('doc-2', {
+      path: '/p/a.txt',
+      root: '/p',
+      version: { mtimeMs: 1, size: 3, hash: 'h' },
+      text: 'one',
+      encoding: 'utf-8',
+      bom: false,
+    });
+    buffer.setFormat('utf-8', true);
+    try {
+      const clean = panel('doc-1');
+      const unsaved = panel('doc-2');
+      await mount({ id: 'doc-3', others: [clean, unsaved] });
+      await rightClick(dvTab.querySelector<HTMLElement>('.identity-tab')!);
+      await choose(i18next.t('tabMenu.closeOthers'));
+      expect(unsavedAsk()?.panelIds).toEqual(['doc-2']);
+      expect(clean.api.close).not.toHaveBeenCalled();
+      expect(unsaved.api.close).not.toHaveBeenCalled();
+      unsavedAsk()!.go();
+      expect(clean.api.close).toHaveBeenCalledTimes(1);
+      expect(unsaved.api.close).toHaveBeenCalledTimes(1);
+    } finally {
+      endUnsavedAsk();
+      closeBuffer('doc-2');
+    }
   });
 });
 

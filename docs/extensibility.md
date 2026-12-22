@@ -581,6 +581,7 @@ because every hit was one of these deliberate seams.
 | `fs.probe` | existence/type of an arbitrary caller-supplied path |
 | `fs.list` | the **names** of the entries in one directory (`fs:listDir`), or of the files under one folder (`fs:listFiles`), scope-checked and capped in main (#521 layer 2, DESIGN §5.35; issue 2093, §5.37). Between the two words either side of it because that is where its cost sits: more than `fs.probe`, which answers one guessed path at a time and cannot enumerate, and strictly less than `fs.read`, which hands over the bytes of every file a listing names. A consumer that wants to draw a file tree must not thereby acquire the power to read the tree |
 | `fs.read` | the **contents** of a file, scope-checked and size-capped in main |
+| `fs.write` | **replaces the contents of a file** the user is editing (E43 step 5, DESIGN §5.37), and answers the "unsaved files" question when the app closes. Never implied by `fs.read`: reading shows what is on disk, this changes it. Its reach is also the narrower of the two |
 | `dialog.open` | a **native** file dialog |
 | `update.check` | contacts the release host **over the network** |
 | `update.install` | downloads an executable and runs it |
@@ -636,6 +637,16 @@ is asked first, but **git's answer is not trusted about links** (`ls-files
 on disk, folder by folder, before it is listed. A name from git's index is not:
 it is the repository's own text, and `fs.read` still decides about the file. It stops at `MAX_LISTED_FILES` names or
 `LIST_FILES_BUDGET_MS`, and the answer says which.
+
+**`fs.write` is that check with a fourth question** (E43 step 5, §5.37).
+`src/main/fs/write-file.ts` runs the same three, then requires the declared root
+to be inside an **open session's folder**. The read scope also holds files the
+user picked, the bundled manual and instruction files the CLI reported; reading
+those was granted, changing them was not. It refuses when the bytes on disk are
+not the ones the text was loaded from, and it replaces a file whole (a copy
+beside it, then a rename) or leaves it alone. The channel is **not switched on
+yet**: `src/shared/edit-files.ts` is the one switch, and main answers `off`
+until it is.
 
 ### Two vocabularies, not yet joined
 

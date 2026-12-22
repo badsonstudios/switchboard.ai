@@ -182,6 +182,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Source view keeps your place.** Looking at a file's rendered view and coming
   back used to put the source at the top again. (issue 2086)
 
+### Internal
+
+- **Editing and saving files is built, and switched off.** Files stay read-only in
+  this version. It is turned on once you and a session changing the same file at
+  the same time is handled. (issue 2091)
+
 ## 0.8.162 — 2026-12-21
 
 ### Changed

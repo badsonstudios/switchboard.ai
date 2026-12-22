@@ -400,6 +400,15 @@ export class ReadScope {
    * nothing readable right now.
    */
   roots(): string[] {
+    return [...this.sessionRoots(), ...this.picked, ...this.bundled, ...this.reported];
+  }
+
+  /**
+   * The open sessions' folders only, resolved: where a file may be WRITTEN
+   * (E43 step 5, §5.37). A file the user picked, the bundled manual and an
+   * instruction file the CLI reported are readable and not in here.
+   */
+  sessionRoots(): string[] {
     const out: string[] = [];
     const seen = new Set<string>();
     for (const folder of this.sessionFolders()) {
@@ -410,7 +419,6 @@ export class ReadScope {
       const real = this.tryRealpath(resolved);
       if (real) out.push(real);
     }
-    out.push(...this.picked, ...this.bundled, ...this.reported);
     return out;
   }
 

@@ -89,6 +89,11 @@ export const CAPABILITIES = [
   // vocabulary is that a Phase-4 consumer can hold one without
   // the other. Same argument as `update.check` vs
   // `update.install` below.
+  'fs.write', // REPLACES THE CONTENTS OF A FILE the user is editing (E43 step 5,
+  // §5.37). Never implied by `fs.read`: reading shows what is on
+  // disk, this changes it. Narrower than that scope as well: an open
+  // session's folder only, not what the user picked, not the bundled
+  // manual, not an instruction file the CLI reported.
   'dialog.open', // a NATIVE file dialog. Deliberately its own capability:
   // holding "sessions" must not imply the power to put an
   // OS dialog in front of the user.
@@ -291,6 +296,12 @@ export const CHANNEL_CAPABILITIES = {
   // word: it is what walking `fs:listDir` folder by folder already gives, in
   // one bounded answer, and still names and never bytes.
   'fs:listFiles': 'fs.list',
+  // saving a file edited in the app (E43 step 5, §5.37)
+  'fs:write': 'fs.write',
+  // which files have unsaved text, and what is left after "save everything":
+  // the two halves of the question the app asks when it closes
+  'fs:unsaved': 'fs.write',
+  'fs:saveAllDone': 'fs.write',
   // the document viewer's `Open file…` (P2-E16-02). It is the ONE path that
   // widens `fs.read`'s scope, and it widens it by asking the user — which is
   // why it is tagged `dialog.open` and not `fs.read`: the power being exercised
@@ -843,6 +854,9 @@ export const CHANNEL_CAPABILITIES = {
   // a watched file moved, or went away (P2-E16-04). Same capability as asking
   // for the watch, and as the read the viewer answers it with.
   'fs:changed': 'fs.read',
+  // the app is closing and the user said Save (E43 step 5): save every file
+  // with unsaved text, then answer `fs:saveAllDone`
+  'fs:saveAll': 'fs.write',
   // a poll the renderer did not ask for finished, or the local corroboration
   // rule raised/cleared (P2-E14-07). Same capability as reading it.
   'health:status': 'provider.status',

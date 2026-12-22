@@ -223,6 +223,15 @@
 .editor-tab-symbol:empty {
   display: none;
 }
+/* unsaved changes in an editor (E43 step 5): a dot in the tab's own ink */
+.editor-tab-dirty {
+  flex-shrink: 0;
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline-start: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
 /* The tab's state word sits on its own `--panel2` field. On an unselected tab
    that is the strip's own colour (`--dv-tabs-and-actions-container-background-
    color` above), so it paints nothing; on the open tab it lifts the word off

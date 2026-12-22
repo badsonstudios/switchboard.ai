@@ -102,6 +102,9 @@ import { createFeedPictureAnswer, emptyFeedPictureDir, openFeedPicture } from '.
 import { FEED_THUMB_HEIGHT, FEED_THUMB_WIDTH } from '../shared/feed-picture';
 import { bundledManualDir } from './fs/manual-dir';
 import { ReadScope } from './fs/read-scope';
+import { holdClose, UnsavedFiles } from './unsaved-files';
+import { savesLanded, savesRunning } from './fs/write-file';
+import { editingAllowed } from '../shared/edit-files';
 import { IpcBroker } from './ipc/broker';
 import { allCapabilities, Channel } from '../shared/ipc/capabilities';
 import { EventFeed } from './events/feed';
@@ -192,6 +195,7 @@ import { buildMenuTemplate } from './app-menu';
 import { UpdateService, FEED_ENV, isAllowedReleaseUrl } from './update/service';
 import { UpdateInstaller, UPDATE_DIR_NAME, resolveHandshake, resolveOffer } from './update/install';
 import { launchInstaller } from './update/installer';
+import { handOver } from './update/hand-over';
 import { tokenSourcesFor } from './update/token';
 import type { UpdateHandshake, UpdateInstallStatus } from '../shared/update';
 import { ServiceHealthService } from './health/service';
@@ -545,6 +549,34 @@ function confirmCloseWithBusySessions(win: BrowserWindow): boolean {
   return choice === 0;
 }
 
+/** May files be edited in this build (E43 step 5)? The switch is `shared/edit-files.ts`. */
+const mayEditFiles = (): boolean => editingAllowed(process.env, app.isPackaged);
+
+// Unsaved files (E43 step 5): the window reports them, closing the app asks.
+const unsavedFiles = new UnsavedFiles({
+  ask: (box) => {
+    const win = currentWindow;
+    return win && !win.isDestroyed() ? dialog.showMessageBoxSync(win, box) : dialog.showMessageBoxSync(box);
+  },
+  requestSave: (id) => {
+    const win = currentWindow;
+    if (!pushToRenderer || !win || win.isDestroyed() || win.webContents.isCrashed()) return false;
+    pushToRenderer(win, 'fs:saveAll', { id });
+    return true;
+  },
+  writes: { running: savesRunning, landed: savesLanded },
+  log: {
+    // `log.app` is set by the bootstrap, after this line runs
+    info: (m, f) => log.app.info(m, f),
+    warn: (m, f) => log.app.warn(m, f),
+  },
+});
+/** the close now being answered came from a quit, so the quit goes on after it */
+let quitAsked = false;
+app.on('before-quit', () => {
+  quitAsked = true;
+});
+
 /**
  * How a claimed chord (#90) gets from the browser process to the command
  * registry. It always goes to the MAIN window, popout or not: a popout has no
@@ -807,6 +839,8 @@ function createWindow(): BrowserWindow {
         // preview and the "hear what you just turned on" sample — so the mute
         // has to reach this side too, or a muted e2e run still makes a noise.
         `--switchboard-mute-audio=${audioMuted() ? 1 : 0}`,
+        // E43 step 5: whether files can be edited here (`shared/edit-files.ts`)
+        `--switchboard-edit-files=${mayEditFiles() ? 1 : 0}`,
       ],
     },
   });
@@ -861,7 +895,21 @@ function createWindow(): BrowserWindow {
     if (win === currentWindow) placement.recheck();
   };
   win.on('close', (e) => {
+    const quitting = quitAsked;
+    quitAsked = false;
     if (!confirmCloseWithBusySessions(win)) {
+      e.preventDefault();
+      return;
+    }
+    // Unsaved files are asked about second, and saving takes a moment: this
+    // close is refused and a new one made once nothing is left to lose.
+    const closeAgain = (agreed: boolean): void => {
+      if (win.isDestroyed()) return;
+      quitConfirmed = agreed;
+      if (quitting) app.quit();
+      else win.close();
+    };
+    if (!quitConfirmed && !scriptedQuit() && holdClose(unsavedFiles, closeAgain)) {
       e.preventDefault();
       return;
     }
@@ -915,6 +963,11 @@ function createWindow(): BrowserWindow {
   // Windows shutting down, restarting or signing out (#1664): Electron ends
   // the process after this with no `close` and no `quit`, so this is the only
   // chance to put a pending (debounced) save on disk.
+  win.on('query-session-end', (e) => {
+    // Windows asks first, and shows the user which app is holding it up. Their
+    // unsaved text would otherwise go with no question at all (E43 step 5).
+    if (!scriptedQuit() && unsavedFiles.any()) e.preventDefault();
+  });
   win.on('session-end', () => {
     flushAtQuit(workspace, log.app, 'session-end');
   });
@@ -929,12 +982,15 @@ function createWindow(): BrowserWindow {
     // window's holds, and the app shouldn't keep a destroyed BrowserWindow
     if (win !== currentWindow) return;
     currentWindow = null;
+    unsavedFiles.windowLost();
     onRendererLost?.('main window closed');
   });
   // a CRASHED renderer leaves the window open with dead contents — hasLiveWindow
   // catches later calls, but this is what frees the ones already parked
   win.webContents.on('render-process-gone', (_e, details) => {
-    if (win === currentWindow) onRendererLost?.(`renderer gone: ${details.reason}`);
+    if (win !== currentWindow) return;
+    unsavedFiles.windowLost();
+    onRendererLost?.(`renderer gone: ${details.reason}`);
   });
   win.once('ready-to-show', () => {
     revealWindow(win);
@@ -2262,32 +2318,38 @@ app
       skipToken: !!feedOverride,
       // #856 — the download half, wired for the runs that are NOT overridden.
       tokenSources: updateTokenSources,
-      quitAndRun: (file) => {
-        // An update is a quit, so it asks the same question the X button asks
-        // — a mid-task session deserves the same warning either way. Answering
-        // "cancel" here means nothing is executed at all (`install.ts` rolls
-        // the pending version back), which is why the confirmation comes
-        // BEFORE the spawn and not after it.
-        const win = currentWindow;
-        if (win && !win.isDestroyed() && !confirmCloseWithBusySessions(win)) return 'declined';
-        // The e2e seam. Non-packaged builds only, like every other one: the
-        // suite drives this path end to end and must not actually run an
-        // installer or take the app down mid-suite.
-        if (!app.isPackaged && process.env.SWITCHBOARD_UPDATE_NO_LAUNCH) {
-          updateLog.info('install launch suppressed by the test seam', { file });
-          return 'quit';
-        }
-        // FLUSH, before anything can replace this process. `setUpdatePrefs`
-        // debounces by 500ms, and the pending version is the whole handshake:
-        // relying on some other subsystem's close handler to get it to disk
-        // would make the feature's core deliverable depend on an unrelated
-        // refactor never happening.
-        workspace.save();
-        if (!launchInstaller(file, { updateDir })) return 'failed';
-        quitConfirmed = true;
-        app.quit();
-        return 'quit';
-      },
+      quitAndRun: (file) =>
+        handOver(file, {
+          // An update is a quit, so it asks the same question the X button asks
+          // — a mid-task session deserves the same warning either way. Answering
+          // "cancel" here means nothing is executed at all (`install.ts` rolls
+          // the pending version back), which is why the confirmation comes
+          // BEFORE the spawn and not after it.
+          confirmBusy: () => {
+            const win = currentWindow;
+            return !win || win.isDestroyed() || confirmCloseWithBusySessions(win);
+          },
+          settleFiles: () => (scriptedQuit() ? Promise.resolve(true) : unsavedFiles.settle()),
+          // The e2e seam. Non-packaged builds only, like every other one: the
+          // suite drives this path end to end and must not actually run an
+          // installer or take the app down mid-suite.
+          suppressed: () => {
+            if (app.isPackaged || !process.env.SWITCHBOARD_UPDATE_NO_LAUNCH) return false;
+            updateLog.info('install launch suppressed by the test seam', { file });
+            return true;
+          },
+          // FLUSH, before anything can replace this process. `setUpdatePrefs`
+          // debounces by 500ms, and the pending version is the whole handshake:
+          // relying on some other subsystem's close handler to get it to disk
+          // would make the feature's core deliverable depend on an unrelated
+          // refactor never happening.
+          flush: () => workspace.save(),
+          launch: (f) => launchInstaller(f, { updateDir }),
+          quit: () => {
+            quitConfirmed = true;
+            app.quit();
+          },
+        }),
     });
     // Stale installers are ~120 MB each. Nothing can be downloading yet — this
     // runs before the first window — so the sweep is unconditional.
@@ -4039,6 +4101,7 @@ app
       log: fsLog,
       scope: readScope,
       git: gitService,
+      editingAllowed: mayEditFiles,
       getWindow: () => currentWindow,
       // Help ▸ User manual. The installer copies `docs/manual` beside the app
       // as REAL FILES (`extraResources` in electron-builder.js) rather than
@@ -4052,6 +4115,12 @@ app
           resourcesPath: process.resourcesPath,
           appPath: app.getAppPath(),
         }),
+    });
+    // E43 step 5: the closing question's two halves (`unsaved-files.ts`)
+    broker.handle('fs:unsaved', (_e, files: unknown) => unsavedFiles.report(files));
+    broker.handle('fs:saveAllDone', (_e, answer: unknown) => {
+      const { id, left } = (answer ?? {}) as { id?: unknown; left?: unknown };
+      unsavedFiles.saved(id, left);
     });
     // Links to other apps in a reply (#1658): asked the first time, then only
     // the kinds the user said "Always" to. `shell.openExternal` looked up per

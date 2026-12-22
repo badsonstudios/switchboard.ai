@@ -39,6 +39,8 @@ import {
 import type { DockviewApi } from 'dockview-react';
 import en from '../../../shared/i18n/locales/en.json';
 import { sessionStore } from '../store/session-store';
+import { bufferOf, closeBuffer, openBuffer, resetBuffers } from '../lib/edit-buffer';
+import { documentPanels, planDocumentOpen, resetDocumentPanels } from '../lib/document-panels';
 import { DEFAULT_LAYOUT, withMaximized, withMode } from '../lib/layout-mode';
 import type { SweepRequest } from '../lib/layout-sweep';
 import type { Ladder } from '../lib/presentation';
@@ -1046,6 +1048,72 @@ describe('rescueStrandedPopouts (#292)', () => {
 
     expect(grid.removed).toEqual(['diff-a']);
     expect(grid.built).toEqual([]);
+  });
+
+  /** an editor in a dead window, with unsaved text; removal forgets it, as the grid does */
+  function strandEditor(path: string, others: string[] = []) {
+    resetDocumentPanels();
+    resetBuffers();
+    const ids = [path, ...others].map((p) => planDocumentOpen(p).id);
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'pop1', type: 'popout', win: deadWindow }, { id: 'g1' });
+    grid.addPanel(ids[0], 'pop1');
+    ids.slice(1).forEach((id) => grid.addPanel(id, 'g1'));
+    const remove = grid.api.removePanel.bind(grid.api);
+    grid.api.removePanel = (p) => {
+      remove(p);
+      closeBuffer(p.id);
+    };
+    const buffer = openBuffer(ids[0], {
+      path,
+      root: '/p',
+      version: { mtimeMs: 1, size: 3, hash: 'h' },
+      text: 'one',
+      encoding: 'utf-8',
+      bom: false,
+    });
+    return { grid, buffer, id: ids[0] };
+  }
+
+  it('brings an editor with unsaved text home, on the same text (issue 2091)', async () => {
+    const { grid, buffer, id } = strandEditor('/p/a.txt');
+    stubBridge([]);
+    buffer.setFormat('utf-8', true);
+    rescueStrandedPopouts(grid.api);
+    await settle();
+    expect(grid.removed).toEqual([id]);
+    expect(grid.built).toHaveLength(1);
+    const [home] = grid.built;
+    expect(home).not.toBe(id);
+    expect(bufferOf(home)).toBe(buffer);
+    expect(buffer.dirty).toBe(true);
+    // opening that file again finds this tab
+    expect(planDocumentOpen('/p/a.txt')).toMatchObject({ action: 'focus', id: home });
+  });
+
+  it('...beside another tab already on the same file, never in its place', async () => {
+    // the stranded panel followed a link to b.txt, which has a tab of its own
+    const { grid, buffer } = strandEditor('/p/a.txt', ['/p/b.txt']);
+    stubBridge([]);
+    buffer.loaded = { ...buffer.loaded, path: '/p/b.txt' };
+    buffer.setFormat('utf-8', true);
+    const other = documentPanels()[1].id;
+    rescueStrandedPopouts(grid.api);
+    await settle();
+    const [home] = grid.built;
+    expect(home).not.toBe(other);
+    expect(bufferOf(home)).toBe(buffer);
+    expect(grid.ids().sort()).toEqual([other, home].sort());
+  });
+
+  it('...and lets one with nothing unsaved go', async () => {
+    const { grid, id } = strandEditor('/p/a.txt');
+    stubBridge([]);
+    rescueStrandedPopouts(grid.api);
+    await settle();
+    expect(grid.removed).toEqual([id]);
+    expect(grid.built).toEqual([]);
+    expect(bufferOf(id)).toBeUndefined();
   });
 
   it('does nothing at all in an ordinary workspace', async () => {

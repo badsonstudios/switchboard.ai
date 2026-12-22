@@ -132,7 +132,87 @@ export interface FileReadOk {
    * extension is a hint, the bytes are the truth.
    */
   readonly binary?: boolean;
+  /**
+   * This file can be edited and saved here (E43 step 5, §5.37), and what a save
+   * has to send back. Absent for every file while editing is switched off
+   * (`shared/edit-files.ts`).
+   */
+  readonly edit?: FileEditState;
+  /** ...or why it can't be, when editing is on and this file is not editable */
+  readonly editRefusal?: FileEditRefusal;
 }
+
+/** Which copy of a file this is: what a save compares the disk against. */
+export interface FileVersion {
+  /** when the file was last written, as the disk says it */
+  readonly mtimeMs: number;
+  readonly size: number;
+  /** SHA-256 of the bytes, in hex. THIS decides: a touched file is not a changed one. */
+  readonly hash: string;
+}
+
+export interface FileEditState {
+  /**
+   * The open session's folder this file is in, resolved. A save sends it back
+   * as the folder it writes inside; it grants nothing (see `FileWriteRequest`).
+   */
+  readonly root: string;
+  readonly version: FileVersion;
+  /** the file starts with a byte-order mark, which a save writes again */
+  readonly bom: boolean;
+}
+
+/**
+ * Why a file that was read cannot be edited.
+ *
+ * `outside`: not in an open session's folder. `too-large`: only the start of
+ * it is shown. `lossy`: some of its bytes have no character, so saving would
+ * change text nobody touched. `read-only`: the disk says so.
+ */
+export type FileEditRefusal = 'outside' | 'too-large' | 'lossy' | 'read-only';
+
+/** What `fs:write` takes (E43 step 5). */
+export interface FileWriteRequest {
+  /**
+   * The folder the caller says it is writing in. NOT A GRANT: main checks it
+   * against the read scope and the open sessions, then requires `path` to be
+   * inside it, exactly as `DirListRequest.root` can only ever refuse more.
+   */
+  readonly root: string;
+  readonly path: string;
+  readonly text: string;
+  readonly encoding: FileTextEncoding;
+  readonly bom: boolean;
+  /** the hash of the copy this text was made from; the disk must still match */
+  readonly base: string;
+}
+
+/**
+ * Why a save did not happen. In every case the file on disk is as it was.
+ *
+ * `off`: editing is switched off. `changed`: the disk copy is not the one that
+ * was loaded. `unencodable`: the encoding has no such character. `busy`:
+ * another program is holding the file. `failed`: the disk said no.
+ */
+export type FileWriteRefusal =
+  | Exclude<FileReadRefusal, 'unreadable'>
+  | 'off'
+  | 'changed'
+  | 'unencodable'
+  | 'read-only'
+  | 'too-large'
+  | 'busy'
+  | 'failed';
+
+export type FileWriteResult =
+  | { readonly ok: true; readonly version: FileVersion }
+  | {
+      readonly ok: false;
+      readonly reason: FileWriteRefusal;
+      /** with `unencodable`: the first character that does not fit, and its line */
+      readonly char?: string;
+      readonly line?: number;
+    };
 
 export interface FileReadRefused {
   readonly ok: false;

@@ -12,7 +12,14 @@
 //     synchronous read off a network share stalls all of it. `sessions:
 //     isDirectory` stats synchronously and gets away with it because a stat is
 //     bounded — bytes are not.
-import { MAX_FILE_READ_BYTES, FileEncodingSource, FileReadResult, FileTextEncoding } from '../../shared/ipc/fs';
+import type { Stats } from 'fs';
+import {
+  MAX_FILE_READ_BYTES,
+  FileEncodingSource,
+  FileReadOk,
+  FileReadResult,
+  FileTextEncoding,
+} from '../../shared/ipc/fs';
 import type { OfferedTextEncoding } from '../../shared/text-encodings';
 import { fsErrorCode, openRegularFile } from './open-regular-file';
 import { chooseTextEncoding, decodeLegacy, isValidUtf8 } from './text-encoding';
@@ -148,6 +155,17 @@ export function pickTextEncoding(
   return picked.guessed ? { encoding: picked.encoding, source: 'detected' } : { encoding: 'utf-8' };
 }
 
+/** What a text read had in hand, for a caller that has more to say about it. */
+export interface WholeRead {
+  /** every byte that was read, the byte-order mark included */
+  readonly bytes: Uint8Array;
+  readonly text: string;
+  readonly encoding: FileTextEncoding;
+  readonly bom: boolean;
+  readonly truncated: boolean;
+  readonly stat: Stats;
+}
+
 /**
  * Read at most `cap` bytes of `file` as text: by its BOM, as UTF-8, or (issue
  * 2022) in the legacy encoding `choice` names or the detector guesses, for
@@ -184,7 +202,8 @@ export function pickTextEncoding(
 export async function readCappedText(
   file: string,
   cap: number = MAX_FILE_READ_BYTES,
-  choice?: OfferedTextEncoding
+  choice?: OfferedTextEncoding,
+  describe?: (read: WholeRead) => Pick<FileReadOk, 'edit' | 'editRefusal'>
 ): Promise<FileReadResult> {
   const opened = await openRegularFile(file);
   if (!opened.ok) {
@@ -256,6 +275,14 @@ export async function readCappedText(
       encoding: picked.encoding,
       ...(picked.source ? { encodingSource: picked.source } : {}),
       bytes: filled,
+      ...describe?.({
+        bytes: buffer.subarray(0, filled),
+        text,
+        encoding: picked.encoding,
+        bom: sniff.bomBytes > 0,
+        truncated: size > want || filled < want,
+        stat,
+      }),
     };
   } catch (err) {
     const code = fsErrorCode(err);
