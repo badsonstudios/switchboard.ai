@@ -9,7 +9,9 @@ summaries, review reports. The document viewer lets you *read* those files
 inside switchboard.ai, properly rendered, instead of alt-tabbing to an editor
 and squinting at a wall of `**`, `|` and backticks.
 
-It opens any other text file too, coloured for its language, and
+It opens any other text file too, coloured for its language,
+[spreadsheet-style files as a table](#tables-csv-and-tsv),
+[JSON as a tree](#json-and-json-lines), and
 [pictures and PDFs](#pictures) as themselves. For now it is
 **read-only**: you can look, copy and search, but not type.
 
@@ -177,15 +179,18 @@ recognise is shown as **Plain text**.
 
 ## Rendered, source, or both
 
-Markdown files open **rendered**. Everything else opens as **source**.
+Markdown files open **rendered**. [CSV and TSV files](#tables-csv-and-tsv) open
+as a **table**, [JSON files](#json-and-json-lines) as a **tree**, and other text
+files as **source**.
 
 The `Rendered | Source | Split` buttons at the top of the panel switch between
 them, and each view remembers where you had scrolled to, so flipping back and
 forth doesn't lose your place. **Split** shows both at once, side by side, or
 one above the other in a narrow pane. The two halves scroll separately. For a
 file that isn't Markdown, **Rendered** and **Split** are greyed out — there is
-nothing to render. (An SVG drawing has **Image** and **Source** instead: see
-[Pictures](#pictures).)
+nothing to render. (Some files have a pair of buttons of their own instead:
+**Table** and **Source**, **Tree** and **Source**, or, for an SVG drawing,
+**Image** and **Source**.)
 
 What you get in the rendered view:
 
@@ -353,8 +358,11 @@ code, highlights and all left behind.
 
 In **Split** view it searches the rendered half.
 
-In **Source** view — which is what you get for any file that isn't Markdown —
-`Ctrl+F` hands you to the editor's own find box instead: a fuller one, with
+In a **table** it searches the cells, and in a **tree** the names and values,
+including the ones inside parts you have closed: it opens them to show you the
+match.
+
+In **Source** view, `Ctrl+F` hands you to the editor's own find box instead: a fuller one, with
 regular expressions and match marks down the scrollbar. Our bar steps out of the
 way rather than putting a second, worse find on top of a good one.
 
@@ -419,8 +427,10 @@ Click in the text and type. A **dot** appears on the file's tab while it has
 changes you haven't saved, and **`Ctrl+S`** saves them. Undo, redo, and find
 and replace (`Ctrl+H`) work as they do in other editors. A Markdown file is
 edited in **Source**, or in the left half of **Split**, where the other half
-changes as you type. An SVG is edited in **Source** too; its **Image** shows the
-file as you last saved it. Other pictures and PDFs can't be edited.
+changes as you type. CSV and JSON files are edited in **Source** as well, and
+their **Table** or **Tree** shows what you have typed, saved or not. An SVG is
+edited in **Source** too; its **Image** shows the file as you last saved it.
+Other pictures and PDFs can't be edited.
 
 **Closing a tab with unsaved changes asks first**: **Save**, **Don't save** or
 **Cancel**. So does following a link to another file in the same tab, and so
@@ -470,7 +480,7 @@ bar says only that the file changed on disk. It has two buttons:
   were told about.
 - **Take theirs** shows the version on disk instead of your text. **Undo**
   (`Ctrl+Z`) brings yours back. If the file has changed again since, press it
-  once more for each change.
+  once more for each change. From a table or a tree, press **Source** first.
 
 You don't have to choose straight away. You can go on typing with the bar there,
 and until you choose, saving won't replace the file.
@@ -479,6 +489,60 @@ and until you choose, saving won't replace the file.
 stays on screen and a line above it says so. Copy it if you want to keep it: there
 is no file to save it to. If the file comes back, you get the bar. The same goes
 for a file that turns into something that can't be edited here.
+
+## Tables (CSV and TSV)
+
+A `.csv`, `.tsv` or `.tab` file opens as a table. The first row is used as the
+column names and stays at the top as you scroll. **Source** shows the text.
+
+- **You see what is in the file.** Nothing is turned into a number or a date, so
+  `007` keeps its zeros. A formula such as `=SUM(A1:A9)` is shown as text and
+  never run, and a web address isn't a link.
+- **The numbers down the left are the file's own line numbers**, so they match
+  Source. Blank lines are left out of the table.
+- **Click a cell** to read all of it in the strip underneath, where you can also
+  select and copy it. The arrow keys move from cell to cell.
+- **Widen a column** by dragging the edge of its name. Double-click the edge to
+  fit it to what's in it. From the keyboard, use Shift with the left and right
+  arrows.
+- **A shaded cell** means that row is shorter than the others, so there is no
+  cell there at all.
+
+The strip underneath gives the number of rows and columns, and what separates
+the cells. A `.csv` file can use commas, semicolons, tabs or pipes, and
+switchboard.ai works out which: it takes the one that gives the first rows the
+same number of cells. If it guesses wrong, put a line such as `sep=;` at the very
+top of the file, which Excel understands too.
+
+If a quote is opened and never closed, everything after it lands in one cell. A
+line at the top tells you where the quote is.
+
+## JSON and JSON Lines
+
+A `.json` file opens as a tree. Click a row to open or close it, or use **Expand
+all** and **Collapse all**. The arrow keys work too: right opens a row, left
+closes it. **Source** shows the text.
+
+- **You see what is in the file.** Names keep their order, a name that is there
+  twice is shown twice, and a long number such as `9007199254740993` keeps every
+  digit.
+- **If the JSON is broken**, the file opens in **Source** instead, with a strip
+  saying what is wrong and a **Go to line** button. Once it is mended, the strip
+  says so and you can choose **Tree**.
+- **Comments, and a comma after the last item,** aren't allowed in plain JSON, but
+  settings files often have them. You still get the tree, and a strip says which
+  line they are on.
+
+A `.jsonl` or `.ndjson` file, a log with one piece of JSON on each line, shows
+one row for each line with the file's line number beside it. **A line that isn't
+JSON is marked** and says why, and the rest are still shown.
+
+Tables and trees both follow the file. When it is written again, what you had
+open, the column widths and your place are kept. If a JSON file is broken by the
+rewrite, the tree from before stays up and a strip says so.
+
+A file over 2 MB is cut short, as [any text file is](#good-to-know), and a line
+at the top says so. The table or tree shows the part that was read.
 
 ## Pictures
 

@@ -1,15 +1,17 @@
 // Which view shows a file in an editor panel (E43 step 2, DESIGN §5.37, §5.23).
 //
 // THE ONE PLACE THAT DECIDES. A new kind of file is a new entry here: pictures,
-// PDF, CSV, JSON and HTML (steps 4a to 4c) each add one, ahead of the card and
+// PDF, CSV, JSON and HTML (steps 4a to 4c) each add theirs, ahead of the card and
 // the code view, and the panel's toggle, header and lifecycle come with it.
 import React from 'react';
 import { manifestFor, type EditorFile, type EditorViewContribution } from './contributions';
 import type { RendererRegistry } from './registry-instance';
 import { safely } from './boundary';
+import { CsvView } from '../components/CsvView';
 import { FileCard } from '../components/FileCard';
 import { ImageView } from '../components/ImageView';
-import { extensionOf, isExternalFile, isMarkdownFile } from '../lib/document-kind';
+import { JsonView } from '../components/JsonView';
+import { dataKindOf, extensionOf, isExternalFile, isMarkdownFile } from '../lib/document-kind';
 import { docImageMime } from '../../../shared/doc-image';
 import { isPdfFile } from '../../../shared/pdf';
 
@@ -69,6 +71,37 @@ export const editorViews: EditorViewContribution[] = [
     ),
     labelKey: 'document.pdf.view',
     source: false,
+    defaultMode: 'rendered',
+  },
+  // data, which opens as what it holds, with its text a click away (issue 2089)
+  {
+    manifest: manifest('editor-table', 'Table'),
+    order: 50,
+    matches: (f) => !f.binary && dataKindOf(f.path) === 'table',
+    body: (ctx) => <CsvView ctx={ctx} />,
+    labelKey: 'document.table.view',
+    source: true,
+    fromText: true,
+    defaultMode: 'rendered',
+  },
+  {
+    manifest: manifest('editor-json', 'JSON tree'),
+    order: 60,
+    matches: (f) => !f.binary && dataKindOf(f.path) === 'json',
+    body: (ctx) => <JsonView ctx={ctx} lines={false} />,
+    labelKey: 'document.tree.view',
+    source: true,
+    fromText: true,
+    defaultMode: 'rendered',
+  },
+  {
+    manifest: manifest('editor-jsonl', 'JSON Lines tree'),
+    order: 70,
+    matches: (f) => !f.binary && dataKindOf(f.path) === 'json-lines',
+    body: (ctx) => <JsonView ctx={ctx} lines />,
+    labelKey: 'document.tree.view',
+    source: true,
+    fromText: true,
     defaultMode: 'rendered',
   },
   {

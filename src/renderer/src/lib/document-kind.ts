@@ -74,6 +74,26 @@ export function isMarkdownFile(filePath: string): boolean {
   return MARKDOWN_EXTENSIONS.has(extensionOf(filePath));
 }
 
+/**
+ * Data with a form of its own (issue 2089). By extension only: a dotfile that is
+ * usually JSON (`.eslintrc`) can as well be YAML, which would open as a mistake.
+ * `.json5` has more in it than the tree reads, so it stays text.
+ */
+const DATA_EXTENSIONS: Readonly<Record<string, 'table' | 'json' | 'json-lines'>> = {
+  csv: 'table',
+  tsv: 'table',
+  tab: 'table',
+  json: 'json',
+  jsonc: 'json',
+  webmanifest: 'json',
+  jsonl: 'json-lines',
+  ndjson: 'json-lines',
+};
+export function dataKindOf(filePath: string): 'table' | 'json' | 'json-lines' | undefined {
+  const extension = extensionOf(filePath);
+  return Object.hasOwn(DATA_EXTENSIONS, extension) ? DATA_EXTENSIONS[extension] : undefined;
+}
+
 /** A file whose NAME already says it is not one to read as text. */
 export function isExternalFile(filePath: string): boolean {
   return EXTERNAL_EXTENSIONS.has(extensionOf(filePath));

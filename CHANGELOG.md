@@ -172,6 +172,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **PDFs open in the app.** Turn pages, zoom, fit to the width, copy text, and
   search the whole document with `Ctrl+F`. Nothing inside a PDF can run or go
   online. (issue 2088)
+- **CSV and TSV files open as a table.** Column names stay at the top, columns
+  can be widened, a click shows all of a long cell, and the line numbers match
+  the file. Semicolons, tabs and pipes are recognised as well as commas. Values
+  are shown exactly as written, and formulas are never run. (issue 2089)
+- **JSON files open as a tree**, and JSON Lines logs as one row for each line. A
+  broken file opens in Source and says which line is wrong; a broken line in a log
+  is marked. Long numbers keep every digit. `Ctrl+F` finds text inside closed
+  parts too. (issue 2089)
 
 ### Changed
 

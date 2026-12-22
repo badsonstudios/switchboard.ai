@@ -1651,6 +1651,74 @@
       "find": "Find",
       "pageFailed": "This page couldn't be drawn. The rest of the PDF may still open."
     },
+    "data": {
+      "moreCharacters": "… {count, plural, one {# more character} other {# more characters}}",
+      "goesOn": "…"
+    },
+    "table": {
+      "view": "Table",
+      "label": "Table of the file's rows",
+      "rows": "{count, plural, one {# row} other {# rows}}",
+      "firstRows": "First {count, plural, one {# row} other {# rows}}",
+      "columns": "{count, plural, one {# column} other {# columns}}",
+      "separator": {
+        "comma": "Commas",
+        "semicolon": "Semicolons",
+        "tab": "Tabs",
+        "pipe": "Pipes",
+        "other": "Separated by {separator}"
+      },
+      "empty": "There are no rows in this file.",
+      "noCell": "No cell here: this row is shorter than the longest one",
+      "openQuote": "The quote that opens on line {line, number} is never closed, so everything after it is in one cell.",
+      "openQuoteCut": "The quote that opens on line {line, number} isn't closed in the part of the file shown, so the lines after it aren't rows here.",
+      "moreColumns": "Only the first {count, number} columns are shown. Source has the rest.",
+      "resize": "Drag to change the width, or double-click to fit",
+      "pickHint": "Click a cell to see all of it here.",
+      "place": "{column}, line {line, number}",
+      "icon": {
+        "lineBreak": " ⏎ "
+      }
+    },
+    "tree": {
+      "view": "Tree",
+      "label": "Tree of the file's contents",
+      "toolsLabel": "Tree",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
+      "icon": {
+        "open": "▾",
+        "shut": "▸"
+      },
+      "lines": "{count, plural, one {# line} other {# lines}}",
+      "firstLines": "First {count, plural, one {# line} other {# lines}}",
+      "badLines": "{count, number} not JSON",
+      "badLine": "Not JSON, column {column, number}: {what}",
+      "noLines": "There are no lines in this file.",
+      "moreRows": "Only the first {count, number} rows are shown. Collapse some to reach the rest.",
+      "invalid": "This isn't valid JSON, so there is no tree. Line {line, number}, column {column, number}: {what}",
+      "validNow": "This is valid JSON now. Choose Tree to see it.",
+      "stale": "The file was written again and isn't valid JSON now, so this is the tree from before. Line {line, number}, column {column, number}: {what}",
+      "staleEmpty": "The file is empty now, so this is the tree from before.",
+      "goToLine": "Go to line {line, number}",
+      "showInSource": "Show in Source",
+      "comments": "This file has comments (the first is on line {line, number}). Plain JSON doesn't allow them, and the tree leaves them out.",
+      "trailingComma": "There is a comma after the last item on line {line, number}. Plain JSON doesn't allow it.",
+      "fault": {
+        "empty": "There is nothing in this file, so there is no tree.",
+        "end": "the text ends before the JSON does",
+        "value": "a value should be here",
+        "key": "a name in double quotes should be here",
+        "colon": "a colon should be here",
+        "comma": "a comma or a closing bracket should be here",
+        "string": "this text has no closing quote on its line",
+        "control": "a tab or another control character has to be written as an escape inside quotes",
+        "escape": "this isn't an escape that JSON has",
+        "number": "this isn't a number the way JSON writes them",
+        "extra": "there is more after the end of the JSON",
+        "comment": "this comment is never closed"
+      }
+    },
     "refusal": {
       "invalid-path": "That doesn't look like a file path.",
       "out-of-scope": "switchboard.ai only opens files inside a session's folder, or files you picked yourself.",

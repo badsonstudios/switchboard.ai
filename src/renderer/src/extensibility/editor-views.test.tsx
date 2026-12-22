@@ -20,7 +20,17 @@ describe('the built-in views', () => {
     ['/p/notes.MD', 'editor-markdown', 'rendered'],
     ['/p/src/index.ts', 'editor-code', 'source'],
     ['/p/.gitignore', 'editor-code', 'source'],
-    ['/p/data.json', 'editor-code', 'source'],
+    ['/p/data.json', 'editor-json', 'rendered'],
+    ['/p/tsconfig.json', 'editor-json', 'rendered'],
+    ['/p/.vscode/settings.JSONC', 'editor-json', 'rendered'],
+    ['/p/log.jsonl', 'editor-jsonl', 'rendered'],
+    ['/p/log.ndjson', 'editor-jsonl', 'rendered'],
+    ['/p/rows.csv', 'editor-table', 'rendered'],
+    ['/p/rows.tsv', 'editor-table', 'rendered'],
+    // may be YAML, and may hold what the tree doesn't read
+    ['/p/.eslintrc', 'editor-code', 'source'],
+    ['/p/a.json5', 'editor-code', 'source'],
+    ['/p/a.constructor', 'editor-code', 'source'],
     // unknown is still TEXT: most are config files, and main's sniff catches the rest
     ['/p/thing.zzz', 'editor-code', 'source'],
     ['/p/server.key', 'editor-code', 'source'],
@@ -47,6 +57,9 @@ describe('the built-in views', () => {
   it('bytes that are not text beat any name', () => {
     expect(viewOf('/p/notes.txt', true).manifest.id).toBe('editor-file-card');
     expect(viewOf('/p/notes.md', true).manifest.id).toBe('editor-file-card');
+    for (const name of ['a.csv', 'a.json', 'a.jsonl']) {
+      expect(viewOf(`/p/${name}`, true).manifest.id).toBe('editor-file-card');
+    }
   });
 
   it('only Markdown can be split, and a card has no source', () => {

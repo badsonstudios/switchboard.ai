@@ -5049,8 +5049,9 @@ would drift, and the security configuration would drift with them.
 **File types beyond markdown.** One dispatch table, honest about its edges:
 text/code → Monaco read-only with syntax highlighting (already bundled) ·
 images (png/jpg/gif/webp/svg) → fit-to-pane with zoom, SVG via `<img>` and never
-inlined so it cannot carry script · JSON → pretty-printed and collapsible, JSONL
-→ record-per-line · CSV → a plain table · **everything binary → not
+inlined so it cannot carry script · JSON → a collapsible tree, JSONL
+→ record-per-line · CSV → a plain table *(all three: §5.37 "As built, step
+4b")* · **everything binary → not
 rendered**: name, type, size, and "Open externally" *(PDF was on this side of the
 line until 2026-12-21; §5.37 "As built, step 4a" renders it)* · very
 large text → truncate with a tail option, never "the app froze".
@@ -6357,6 +6358,33 @@ links open outside (#2090); Markdown (§5.30, gains Split). Binaries get a card.
   - **A program is only ever revealed**, on the card and in the header, by issue
     1611's rule (`shared/runnable-file.ts`). A script shown as text keeps the
     header's **Open externally** as it was, which on Windows runs a `.bat`.
+
+- **As built, step 4b (#2089): CSV and TSV as a table, JSON and JSONL as a tree.**
+  Three registrations (`editor-table`, `editor-json`, `editor-jsonl`). No new
+  dependency. They are drawn from the panel's text, so unsaved edits show.
+  - **What is in the file, not what JavaScript makes of it.** Neither view calls
+    `JSON.parse` or converts a cell. Each reads the text once into typed arrays
+    of positions, and a row is the text between two of them. So
+    `9007199254740993`, `1.0`, a repeated key and the order of the keys are as
+    written; a formula is text and an address is not a link.
+  - **Bounds.** The reader does not recurse, so depth costs nothing. Work runs in
+    8 ms slices that yield to the window, and a newer text stops the older read.
+    Only rows on screen are mounted, and in the table only columns on screen. The
+    tree lists at most 1.5 million rows and the table 10,000 columns, and each
+    says so when it stops.
+  - **The separator of a `.csv`**: a `sep=` line if there is one; else the first
+    of tab, semicolon, pipe and comma that gives the first ten rows the same
+    number of cells, more than one; else whichever cuts the first row into most.
+    `.tsv` and `.tab` are always tabs. The first row is always the header.
+  - **Broken JSON goes to Source** with the error in a strip above the text. It
+    never switches back by itself. A tree already on screen when the file is
+    rewritten badly stays, marked as the tree from before: an agent's
+    half-written file should not take the view away. A broken JSONL line is a
+    marked row. An end that the 2 MB cut made is not an error, and nor is one in
+    a file that was still being written when it was read (step 6a's `unfinished`).
+  - **Comments and trailing commas are read and reported**, not refused, in
+    `.json` as in `.jsonc`: `tsconfig.json` and its like are full of them. JSONL
+    is strict. `.json5` stays text.
 
 **Tree icons — "your mix".** Chevron to expand; a **folder icon that follows the
 theme** — outlined on dark themes, filled yellow on light — carried as a theme

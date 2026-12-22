@@ -171,8 +171,15 @@ export interface EditorViewContext {
   version: unknown;
   /** changes when the panel was moved, into another window included */
   moved: unknown;
-  /** the file's text, '' for a binary; the first 2 MB of a larger file */
+  /** the file's text, unsaved changes and all; '' for a binary, the first 2 MB of a larger file */
   text: string;
+  /** `text` is not all of the file */
+  truncated: boolean;
+  /**
+   * The file was being written when it was read, so the end may be missing here
+   * too. It is read again when the writing pauses.
+   */
+  unfinished: boolean;
   /** the file's full size on disk */
   size: number;
   /** absent for a file that can be run: the app never runs one (issue 1611) */
@@ -184,6 +191,19 @@ export interface EditorViewContext {
   setFind: (find: EditorViewFind | null) => void;
   /** open the find bar on this panel */
   openFind: () => void;
+  /**
+   * Show the file's text instead, at a place in it: there is something wrong
+   * with it that has to be seen there. The view stays, `beside` the text, as a
+   * strip above it that says what.
+   */
+  showSource: (at?: { line: number; column: number }) => void;
+  /** the view is that strip now, and is to draw nothing else */
+  beside: boolean;
+  /**
+   * The view's own notes, kept while the file is in this panel: it is taken down
+   * when the reader goes to Source, and should come back as it was left.
+   */
+  memory: { value?: unknown };
 }
 
 /**
@@ -210,6 +230,8 @@ export interface EditorViewContribution {
   split?: boolean;
   /** per file TYPE, never per file (§5.30) */
   defaultMode: EditorMode;
+  /** `body` is drawn from `text`, so where that is cut short the panel says so */
+  fromText?: boolean;
 }
 
 /** What a session panel is given to render itself. */
