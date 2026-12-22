@@ -105,6 +105,7 @@ import { subscribeDocumentLine, takeDocumentFocus, takeDocumentLine } from '../l
 import { sessionStore } from '../store/session-store';
 
 const DocumentSource = React.lazy(() => import('./DocumentSource'));
+const ClashCompare = React.lazy(() => import('./ClashCompare'));
 
 /** A view's `body` is called in here, not in the viewer, so its boundary catches it */
 function ViewBody(props: {
@@ -793,9 +794,11 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const ok = result?.ok === true ? result : null;
   const text = edit?.text ?? ok?.text ?? '';
   const isMarkdown = view.body === 'markdown';
+  /** Compare and merge is up, in place of whatever view was: it is about the text */
+  const comparing = edit?.comparing === true && !missing;
   /** the view's own form of the file is on screen / its text is */
-  const showRich = !!ok && view.body !== 'text' && (mode !== 'source' || !view.source || beside);
-  const showSource = !!ok && view.source && mode !== 'rendered';
+  const showRich = !!ok && !comparing && view.body !== 'text' && (mode !== 'source' || !view.source || beside);
+  const showSource = !!ok && view.source && (comparing || mode !== 'rendered');
 
   const front = React.useMemo(
     () => (isMarkdown ? splitFrontMatter(text) : { body: text }),
@@ -1131,6 +1134,14 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
 
   /** The button that was pressed goes with its bar; Ctrl+Z and typing belong in the text. */
   const focusText = (): void => (showSource ? sourceEditor.current : readingPane())?.focus();
+  // the compare went with the keyboard in it: the text gets that, once it is back
+  const leftCompare = React.useRef(false);
+  React.useEffect(() => {
+    if (comparing) leftCompare.current = false; // built again in another window
+    if (!leftCompare.current || (showSource && !sourceReady)) return;
+    leftCompare.current = false;
+    focusText();
+  });
   const goneText = edit?.dirty ? t('document.goneUnsaved') : t('document.gone');
 
   // --- header -------------------------------------------------------------
@@ -1180,6 +1191,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   };
 
   const switchMode = (next: EditorMode): void => {
+    if (comparing) buffer?.compare(false);
     if (next === mode) return;
     if (scrollRef.current) {
       scrollMemo.current.rendered = scrollRef.current.scrollTop;
@@ -1630,6 +1642,8 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         <EditClashBar
           name={name}
           clash={edit.clash}
+          comparing={comparing}
+          onCompare={(on) => buffer.compare(on)}
           busy={edit.saving}
           refused={edit.problem}
           onLeaving={focusText}
@@ -1640,7 +1654,9 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             if (buffer.takeTheirs(theirs)) focusText();
           }}
         />
-      ) : buffer && edit?.problem ? (
+      ) : null}
+      {/* ...and in the middle of a merge both: a save that failed has to say why */}
+      {buffer && edit?.problem && (missing || !edit.clash || (comparing && edit.problem.reason !== 'changed')) ? (
         <div className="doc-notice doc-unfollowed doc-save-problem" data-testid="doc-save-problem">
           <span role="alert">{problemText(t, edit.problem)}</span>
           {edit.problem.reason === 'unencodable' && edit.encoding !== 'utf-8' ? (
@@ -1684,6 +1700,24 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
           {showSource ? (
             <div key="source" className="doc-body doc-source-wrap" data-testid="doc-source">
               <React.Suspense fallback={<div className="doc-body-message">{t('document.loading')}</div>}>
+                {comparing && buffer && edit?.clash?.theirs ? (
+                <ClashCompare
+                  key={`${current}|${props.poppedOut === true}`}
+                  buffer={buffer}
+                  edit={edit}
+                  theirs={edit.clash.theirs}
+                  language={language.id}
+                  colorScheme={props.colorScheme}
+                  onCursor={setCursor}
+                  onEditor={(editor) => {
+                    sourceEditor.current = editor;
+                    setSourceReady(!!editor);
+                  }}
+                  onLeaving={() => {
+                    leftCompare.current = true;
+                  }}
+                />
+                ) : (
                 <DocumentSource
                   // An editor is built for ONE document: moved into a popped-out
                   // window it would take no keys, so it is built again there. The
@@ -1711,6 +1745,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
                     setSourceReady(!!editor);
                   }}
                 />
+                )}
               </React.Suspense>
             </div>
           ) : null}

@@ -20,6 +20,7 @@ import '../lib/monaco-languages';
 // #972 needed it a third time and moved it instead of copying it again.
 import '../lib/monaco-worker';
 import { defineDiffThemes, DIFF_THEME } from '../lib/monaco-theme';
+import { EDITING } from '../lib/monaco-editing';
 import { letPoppedOutEditorsType } from '../lib/monaco-popout';
 import type { FindableEditor } from '../lib/monaco-find';
 import type { EditBuffer } from '../lib/edit-buffer';
@@ -70,24 +71,6 @@ export interface DocumentSourceProps {
    */
   onRevealed?: (seq: number) => void;
 }
-
-/**
- * What an editor you can type in adds. Its suggestions would be every word in
- * the file, over the line being typed, on Enter: not wanted in prose, and the
- * issue asks for none. `editContext` off: the older hidden text box is the one
- * that can be made to take keys in a popped-out window (`lib/monaco-popout.ts`).
- */
-const EDITING: monaco.editor.IStandaloneEditorConstructionOptions = {
-  editContext: false,
-  quickSuggestions: false,
-  suggestOnTriggerCharacters: false,
-  wordBasedSuggestions: 'off',
-  // a dropped file opens in the app; it is not text to insert
-  dropIntoEditor: { enabled: false },
-  pasteAs: { enabled: false },
-  // U+2028 and its kind are left where they are, without a question
-  unusualLineTerminators: 'off',
-};
 
 export default function DocumentSource(props: DocumentSourceProps): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);

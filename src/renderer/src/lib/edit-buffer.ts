@@ -14,6 +14,11 @@
 // `getState().clash` holds what the disk has instead, with who wrote it. It is
 // set only while there is something to choose. Main compares the disk with
 // `base` on every save and refuses a mismatch, whatever this file believes.
+//
+// A MERGE IS NOT A FOURTH TEXT (step 6b, issue 2107). Compare and merge edits
+// this same model, so a half-done one is unsaved text like any other. What it adds
+// here is `comparing`, the answers given so far, and `settled`: every difference
+// has an answer, about this version.
 import type {
   FileReadOk,
   FileReadOptions,
@@ -37,6 +42,7 @@ import {
   type LineBreaks,
   type TextChange,
 } from './line-breaks';
+import type { Answers, LineEdit } from './merge-hunks';
 
 /** The file as it was read. The one record of it. */
 export interface LoadedFile {
@@ -56,6 +62,8 @@ export interface LoadedFile {
 export interface Clash {
   /** what the disk has; null when that can't be edited here */
   readonly theirs: LoadedFile | null;
+  /** the panel had followed `theirs` already, and Undo went back to before it */
+  readonly undone?: boolean;
 }
 
 interface ModelRange {
@@ -99,6 +107,8 @@ export interface BufferState {
   readonly stale: boolean;
   /** ...and there is unsaved text, so somebody has to choose */
   readonly clash: Clash | null;
+  /** the two are being compared, difference by difference */
+  readonly comparing: boolean;
   readonly problem: SaveProblem | null;
   /** a moment behind the typing: for the rendered half and the outline */
   readonly text: string;
@@ -181,6 +191,10 @@ export class EditBuffer {
   viewState: unknown = null;
   /** run a reload so the editor can keep the reader's place; set while one is up */
   keepPlace: ((reload: () => void) => void) | null = null;
+  /** the version every difference has an answer about, if every one has; set while the compare is up */
+  settled: (() => LoadedFile | null) | null = null;
+  /** the answers so far. Here, because the compare is taken down as the panel pops out or docks. */
+  answers: Answers | null = null;
 
   private state: BufferState;
   private model: BufferModel | null = null;
@@ -189,6 +203,15 @@ export class EditBuffer {
   private breaks: LineBreaks;
   /** the breaks at each version of the model, so undo and redo bring back the real ones */
   private breaksAt = new Map<number, LineBreaks>();
+  /**
+   * Which copy of the file each version of the text came after: a number that goes
+   * up when the panel follows the disk over text Undo can still reach.
+   */
+  private cameAfter = new Map<number, number>();
+  private after = 0;
+  private loadedAfter = 0;
+  private reloads = 0;
+  private wantsCompare = false;
   private savedVersionId = 0;
   /** the version with nothing to undo before it */
   private firstVersionId = 0;
@@ -226,6 +249,20 @@ export class EditBuffer {
   getState = (): BufferState => this.state;
 
   get dirty(): boolean {
+    return this.edited || this.held;
+  }
+
+  /**
+   * Undone all the way in the middle of a merge, or after "Keep mine" was said in
+   * one. Nothing here differs from what was loaded, but the disk has something else
+   * now and which of the two to have is not settled: following the disk would throw
+   * away those answers, and what Redo still has.
+   */
+  private get held(): boolean {
+    return this.disk.theirs !== null && (this.wantsCompare || !!this.answers?.kept.length);
+  }
+
+  private get edited(): boolean {
     return (
       (this.model?.getAlternativeVersionId() ?? 0) !== this.savedVersionId ||
       this.breaks !== this.savedBreaks ||
@@ -256,6 +293,7 @@ export class EditBuffer {
       this.model = model;
       this.savedVersionId = this.firstVersionId = model.getAlternativeVersionId();
       this.breaksAt = new Map([[this.savedVersionId, this.savedBreaks]]);
+      this.cameAfter = new Map([[this.savedVersionId, this.after]]);
       this.modelSub = model.onDidChangeContent((e) => this.changed(e));
     }
     return this.model as M;
@@ -270,7 +308,18 @@ export class EditBuffer {
     if (known) this.breaks = known;
     else if (!e.isEolChange) this.breaks = editLineBreaks(this.breaks, e.changes);
     this.breaksAt.set(id, this.breaks);
+    // typed: it follows what was there. Undone or redone: what it followed then.
+    this.after = this.cameAfter.get(id) ?? this.after;
+    this.cameAfter.set(id, this.after);
     this.refresh();
+  }
+
+  /** Put pieces of the disk's version in, as one edit that Undo takes back. */
+  edit(edits: readonly LineEdit[]): void {
+    if (!this.model || edits.length === 0) return;
+    this.model.pushStackElement();
+    this.model.pushEditOperations(null, [...edits], () => null);
+    this.model.pushStackElement();
   }
 
   // --- changes from the status bar ------------------------------------------
@@ -344,7 +393,12 @@ export class EditBuffer {
       if (fresh) {
         this.firstVersionId = this.savedVersionId;
         this.breaksAt.clear();
+        this.cameAfter.clear();
+      } else {
+        this.loadedAfter = this.reloads += 1;
       }
+      this.after = this.loadedAfter;
+      this.cameAfter.set(this.savedVersionId, this.after);
       this.breaksAt.set(this.savedVersionId, this.savedBreaks);
     }
     this.refresh(true);
@@ -371,8 +425,18 @@ export class EditBuffer {
   private clashNow(): Clash | null {
     if (this.inFlight) return this.state.clash;
     const { hash, theirs } = this.disk;
-    if (!this.dirty || hash === this.loaded.version.hash) return null;
-    return hash !== null && hash === this.accepted ? null : { theirs };
+    if (!this.dirty || (hash !== null && hash === this.accepted)) return null;
+    if (hash !== this.loaded.version.hash) return { theirs };
+    return this.undone ? { theirs: this.loaded, undone: true } : null;
+  }
+
+  /**
+   * The text on screen is from before a version the panel followed by itself.
+   * Saving it would take that version out without anybody having said so. (Undoing
+   * "Take theirs" is not this: that version was asked about and answered.)
+   */
+  private get undone(): boolean {
+    return this.after < this.loadedAfter;
   }
 
   /** The copy a save may replace: the one it was made from, or the one accepted. */
@@ -382,7 +446,14 @@ export class EditBuffer {
 
   /** Is `theirs` still what the disk has, and is there a choice to make about it? */
   private choosing(theirs: LoadedFile): boolean {
-    return !this.inFlight && this.disk.hash === theirs.version.hash && this.disk.hash !== this.loaded.version.hash;
+    if (this.inFlight || this.disk.hash !== theirs.version.hash) return false;
+    return this.disk.hash !== this.loaded.version.hash || this.undone;
+  }
+
+  /** Compare the two, or stop. The text stays as it is either way. */
+  compare(on: boolean): void {
+    this.wantsCompare = on;
+    this.refresh(true);
   }
 
   /**
@@ -415,6 +486,8 @@ export class EditBuffer {
     this.savedVersionId = model.getAlternativeVersionId();
     // the older versions stay, so undoing brings their line endings back too
     this.breaksAt.set(this.savedVersionId, this.breaks);
+    this.after = this.loadedAfter;
+    this.cameAfter.set(this.savedVersionId, this.after);
     this.disk = { hash: theirs.version.hash, theirs: null };
     this.accepted = null;
     this.problem = null;
@@ -460,7 +533,14 @@ export class EditBuffer {
     // one at a time: a second Ctrl+S waits, then saves what was typed since
     while (this.inFlight) await this.inFlight;
     if (!this.dirty) return true;
-    this.inFlight = this.saveOnce(write).finally(() => {
+    // merged: every difference has an answer, about this version and no later one
+    const settled = this.state.comparing ? this.settled?.() : null;
+    const merged = !!settled && this.choosing(settled);
+    const { accepted } = this;
+    if (merged) this.accepted = settled.version.hash;
+    this.inFlight = this.saveOnce(write, merged).finally(() => {
+      // that answer was for this save: the text can be merged further before the next
+      if (merged && this.accepted === settled.version.hash) this.accepted = accepted;
       this.inFlight = null;
       this.refresh(true);
     });
@@ -469,9 +549,14 @@ export class EditBuffer {
     return !this.dirty;
   }
 
-  private async saveOnce(write: Write | undefined, tried = 0): Promise<boolean> {
+  private async saveOnce(write: Write | undefined, merged: boolean, tried = 0): Promise<boolean> {
     const from = this.loaded;
-    const base = this.base;
+    const { base, after } = this;
+    // main would let this through: the disk does hold the copy that was loaded
+    if (this.undone && this.accepted !== base) {
+      this.problem = { reason: 'changed' };
+      return false;
+    }
     const versionId = this.model?.getAlternativeVersionId() ?? 0;
     const { breaks, encoding, bom } = this;
     const text = this.currentText();
@@ -490,7 +575,9 @@ export class EditBuffer {
         // touched, or changed and changed back: the bytes are the ones it was
         // made from after all
         const same = why === null && this.disk.hash === this.base;
-        if (same && tried < SAVE_AGAIN) return this.saveOnce(write, tried + 1);
+        // changed since it was answered for: not saved under that answer
+        const other = merged && (this.model?.getAlternativeVersionId() ?? 0) !== versionId;
+        if (same && !other && tried < SAVE_AGAIN) return this.saveOnce(write, merged, tried + 1);
         if (why || same) result = { ok: false, reason: why ?? 'busy' };
       }
       this.problem = result
@@ -504,6 +591,7 @@ export class EditBuffer {
     this.savedVersionId = versionId;
     this.savedBreaks = breaks;
     this.breaksAt.set(versionId, breaks);
+    this.loadedAfter = after;
     // read again, it is this encoding and not a new guess at one
     if (encoding !== 'utf-8' && encoding !== 'utf-16le' && encoding !== 'utf-16be') {
       chooseDocumentEncoding(from.path, encoding);
@@ -513,6 +601,11 @@ export class EditBuffer {
       this.disk = { hash: result.version.hash, theirs: null };
     }
     this.accepted = null;
+    // the merge is what the file holds; whatever comes after it is an ordinary change
+    if (!this.edited) {
+      this.wantsCompare = false;
+      this.answers = null;
+    }
     return true;
   }
 
@@ -530,11 +623,13 @@ export class EditBuffer {
 
   // --- telling everybody --------------------------------------------------------
   private compute(text: string): BufferState {
+    const clash = this.clashNow();
     return {
       dirty: this.dirty,
       saving: this.inFlight !== null,
       stale: this.disk.hash !== this.loaded.version.hash,
-      clash: this.clashNow(),
+      clash,
+      comparing: this.wantsCompare && !!clash?.theirs,
       problem: this.problem,
       text,
       encoding: this.encoding,
@@ -551,6 +646,11 @@ export class EditBuffer {
     if (!this.dirty) this.problem = null;
     // put back as it was: the choice this message sends the user to is gone
     if (this.problem?.reason === 'changed' && !this.inFlight && !this.clashNow()) this.problem = null;
+    if (!this.clashNow()) {
+      this.wantsCompare = false;
+      // answered as a whole ("Keep mine" on the bar): they still say so, until it is saved
+      if (!this.disk.theirs) this.answers = null;
+    }
     if (now) {
       if (this.timer) clearTimeout(this.timer);
       this.timer = null;
