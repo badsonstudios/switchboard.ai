@@ -69,7 +69,8 @@ export interface UpdateInstallerDeps {
    * Ask the app to shut down and run `file`.
    *
    * Owned by `index.ts` because the busy-session question and `app.quit()` both
-   * live there.
+   * live there. It may take a while to answer: unsaved files are asked about
+   * too, and saved first when the user says so (E43 step 5).
    *
    * THREE answers, not two, and the third is why: `'declined'` (the user said
    * no to the mid-task quit question — nothing is wrong) and `'failed'` (the OS
@@ -78,7 +79,7 @@ export interface UpdateInstallerDeps {
    * them into a silent re-offer with no explanation. Both roll the pending
    * version back; only one of them is reported as a failure.
    */
-  quitAndRun: (file: string) => 'quit' | 'declined' | 'failed';
+  quitAndRun: (file: string) => InstallLaunch | Promise<InstallLaunch>;
   /** the dev/test feed override is active — see `download.ts`'s `allowLoopback` */
   allowLoopback?: boolean;
   /** the override's feed wants no credentials, so do not reach for `gh` */
@@ -90,6 +91,8 @@ export interface UpdateInstallerDeps {
   fetchTextImpl?: typeof fetchAssetText;
   verifyImpl?: typeof verifyChecksum;
 }
+
+export type InstallLaunch = 'quit' | 'declined' | 'failed';
 
 export class UpdateInstaller {
   private running: Promise<UpdateInstallStatus> | null = null;
@@ -315,9 +318,9 @@ export class UpdateInstaller {
     // throw from either would leave `pendingUpdateVersion` set. That is the one
     // piece of update state that outlives the process, so the cost of missing
     // it is the NEXT run warning about an install that never started.
-    let launched: 'quit' | 'declined' | 'failed';
+    let launched: InstallLaunch;
     try {
-      launched = this.deps.quitAndRun(dest);
+      launched = await this.deps.quitAndRun(dest);
     } catch (err) {
       this.deps.setPrefs({ pendingUpdateVersion: '' });
       await unlinkQuietly(dest);

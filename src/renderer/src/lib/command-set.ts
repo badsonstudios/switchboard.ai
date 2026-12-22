@@ -89,6 +89,9 @@ export interface CommandDeps {
   /** open the find bar on a card (E17-02, §5.31) */
   /** open the find bar on a card — or, since #533, on a `doc-` viewer panel */
   openFind: (targetId: string) => void;
+  /** save the file being edited in this panel (E43 step 5). Absent: nothing can be edited */
+  saveFile?: (panelId: string) => void;
+  canSaveFile?: (panelId: string) => boolean;
   /** wrap the tab strip onto more rows, or keep it to one (#84) */
   toggleTabRows: () => void;
   /** show a diff in two columns or one — every Changes tab at once (#532) */
@@ -293,6 +296,24 @@ export function buildCommands(deps: CommandDeps): Command[] {
         if (target) deps.openFind(target);
       },
     },
+    ...(deps.saveFile
+      ? [
+          {
+            // the editor in front, in whichever window it is (E43 step 5)
+            id: 'file.save',
+            titleKey: 'commands.saveFile',
+            categoryKey: CATEGORY_VIEW,
+            binding: 'Mod+S',
+            scope: 'typing-ok' as const,
+            enabled: (ctx: CommandContext) =>
+              !!ctx.activeDocumentId && deps.canSaveFile?.(ctx.activeDocumentId) === true,
+            disabledReasonKey: 'commands.disabled.noFileToSave',
+            run: (ctx: CommandContext) => {
+              if (ctx.activeDocumentId) deps.saveFile?.(ctx.activeDocumentId);
+            },
+          },
+        ]
+      : []),
     {
       // Inbox-zero for agents (§5.8): with 7–8 sessions this, not the grid, is
       // the primary workflow — so it sits directly under the palette.

@@ -51,3 +51,12 @@ declare module 'monaco-editor/esm/vs/editor/common/diff/linesDiffComputers.js' {
     getDefault(): LinesDiffComputerLike;
   };
 }
+
+// The hidden text box Monaco takes keys through. `lib/monaco-popout.ts` changes
+// how it decides it is focused; this is the part of it that file touches.
+declare module 'monaco-editor/esm/vs/editor/browser/controller/editContext/textArea/textAreaEditContextInput.js' {
+  export class TextAreaWrapper {
+    constructor(actual: HTMLTextAreaElement);
+    hasFocus(): boolean;
+  }
+}

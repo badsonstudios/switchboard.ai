@@ -5,7 +5,7 @@
 // true to say is not drawn: there is no cursor over a rendered document.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FileEncodingSource, FileTextEncoding } from '../../../shared/ipc/fs';
+import type { FileEditRefusal, FileEncodingSource, FileTextEncoding } from '../../../shared/ipc/fs';
 import {
   OFFERED_TEXT_ENCODINGS,
   TEXT_ENCODING_NAMES,
@@ -31,10 +31,23 @@ export interface EditorStatusBarProps {
   /** set when the encoding is one reading of the bytes among several (issue 2022) */
   encodingSource?: FileEncodingSource;
   onPickEncoding: (next: OfferedTextEncoding) => void;
-  lineEndings: LineEndings | null;
+  lineEndings: LineEndings | 'CR' | null;
   readOnly: boolean;
+  /** why a file cannot be edited, when files in this build can be (E43 step 5) */
+  readOnlyReason?: FileEditRefusal;
   /** '' for plain text; undefined for a file that is not text */
   language?: string;
+  /** set while the file can be edited: how it is written can then be changed */
+  edit?: EditorFormat;
+}
+
+/** How an edited file will be written, and the ways to change that. */
+export interface EditorFormat {
+  readonly bom: boolean;
+  /** unsaved text cannot be read again in another encoding: it is not on disk */
+  readonly dirty: boolean;
+  readonly onLineEndings: (to: 'LF' | 'CRLF') => void;
+  readonly onSaveAs: (encoding: FileTextEncoding, bom: boolean) => void;
 }
 
 /**
@@ -47,58 +60,34 @@ function encodingTitleKey(source: FileEncodingSource, encoding: FileTextEncoding
   return encoding === 'utf-8' ? 'document.encoding.mostlyUtf8Title' : 'document.encoding.detectedTitle';
 }
 
-/**
- * The encoding (issue 2022). A file that is valid UTF-8, or says what it is with
- * a BOM, has one reading and gets a plain word; any other is a guess, so it is a
- * button offering the rest.
- */
-function EncodingItem(props: {
-  encoding: FileTextEncoding;
-  source?: FileEncodingSource;
-  onPick: (next: OfferedTextEncoding) => void;
+/** An item that opens a menu above the bar. `about` changing shuts it. */
+function StatusMenu(props: {
+  testId: string;
+  title: string;
+  label: string;
+  menuTitle: string;
+  about: string;
+  data?: Record<`data-${string}`, string>;
+  /** `done` shuts the menu and puts the keyboard back on the button */
+  items: (done: () => void) => RailGroupMenuItem[];
+  children: React.ReactNode;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const { encoding, source } = props;
-  const name = TEXT_ENCODING_NAMES[encoding];
   const button = React.useRef<HTMLButtonElement | null>(null);
   const [menuAt, setMenuAt] = React.useState<{ x: number; y: number } | null>(null);
-  // The file rewritten as UTF-8 takes the choice away; the menu was about a
-  // reading that is gone, and must not reopen by itself if the choice returns.
   React.useEffect(() => {
     setMenuAt(null);
-  }, [source]);
-  if (!source) {
-    return (
-      <span className="doc-status-item" data-testid="doc-encoding" title={t('document.status.encodingTitle')}>
-        {name}
-      </span>
-    );
-  }
-  const items: RailGroupMenuItem[] = OFFERED_TEXT_ENCODINGS.map((e, i) => ({
-    id: e,
-    label: TEXT_ENCODING_NAMES[e],
-    hint: t(`document.encoding.region.${e}`),
-    can: true,
-    checked: e === encoding,
-    // UTF-8 on its own above the legacy code pages
-    divider: i === 1,
-    run: () => {
-      setMenuAt(null);
-      button.current?.focus();
-      if (e !== encoding) props.onPick(e);
-    },
-  }));
+  }, [props.about]);
   return (
     <>
       <button
         ref={button}
         type="button"
         className="doc-status-item doc-status-btn"
-        data-testid="doc-encoding"
-        data-encoding={encoding}
-        data-encoding-source={source}
-        title={t(encodingTitleKey(source, encoding), { name })}
-        aria-label={t('document.encoding.menuLabel', { name })}
+        data-testid={props.testId}
+        {...props.data}
+        title={props.title}
+        aria-label={props.label}
         aria-haspopup="menu"
         aria-expanded={menuAt !== null}
         // the menu closes on any pointerdown in its window; without this the
@@ -115,22 +104,144 @@ function EncodingItem(props: {
           setMenuAt({ x: r.left, y: r.top });
         }}
       >
-        {name} {t('document.encoding.caret')}
+        {props.children} {t('document.encoding.caret')}
       </button>
       {menuAt ? (
         <RailGroupMenu
           x={menuAt.x}
           y={menuAt.y}
-          label={t('document.encoding.menuTitle')}
-          items={items}
+          label={props.menuTitle}
+          items={props.items(() => {
+            setMenuAt(null);
+            button.current?.focus();
+          })}
           onClose={(restoreFocus) => {
             setMenuAt(null);
             if (restoreFocus) button.current?.focus();
           }}
-          testId="doc-encoding-menu"
+          testId={`${props.testId}-menu`}
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * The encoding (issue 2022). A file that is valid UTF-8, or says what it is with
+ * a BOM, has one reading and gets a plain word; any other is a guess, so it is a
+ * button offering the rest.
+ */
+function EncodingItem(props: {
+  encoding: FileTextEncoding;
+  source?: FileEncodingSource;
+  onPick: (next: OfferedTextEncoding) => void;
+  edit?: EditorFormat;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const { encoding, source, edit } = props;
+  const name =
+    edit?.bom && encoding === 'utf-8' ? t('document.encoding.utf8WithBom') : TEXT_ENCODING_NAMES[encoding];
+  if (!source && !edit) {
+    return (
+      <span className="doc-status-item" data-testid="doc-encoding" title={t('document.status.encodingTitle')}>
+        {name}
+      </span>
+    );
+  }
+  // reading the bytes again, as something else
+  const readAs = (done: () => void): RailGroupMenuItem[] =>
+    source
+      ? OFFERED_TEXT_ENCODINGS.map((e, i) => ({
+          id: e,
+          label: TEXT_ENCODING_NAMES[e],
+          hint: t(`document.encoding.region.${e}`),
+          can: !edit?.dirty,
+          checked: e === encoding,
+          // UTF-8 on its own above the legacy code pages
+          divider: i === 1,
+          run: () => {
+            done();
+            if (e !== encoding) props.onPick(e);
+          },
+        }))
+      : [];
+  // writing the text differently, from the next save on
+  const saveAs = (done: () => void): RailGroupMenuItem[] =>
+    edit
+      ? [false, true].map((bom) => ({
+          id: bom ? 'save-utf-8-bom' : 'save-utf-8',
+          label: t(bom ? 'document.encoding.saveAsUtf8Bom' : 'document.encoding.saveAsUtf8'),
+          can: true,
+          checked: encoding === 'utf-8' && edit.bom === bom,
+          run: () => {
+            done();
+            edit.onSaveAs('utf-8', bom);
+          },
+        }))
+      : [];
+  return (
+    <StatusMenu
+      testId="doc-encoding"
+      title={source ? t(encodingTitleKey(source, encoding), { name }) : t('document.status.encodingTitle')}
+      label={t('document.encoding.menuLabel', { name })}
+      menuTitle={t('document.encoding.menuTitle')}
+      // The file rewritten as UTF-8 takes the choice away; the menu was about a
+      // reading that is gone, and must not reopen by itself if the choice returns.
+      about={source ?? ''}
+      data={{ 'data-encoding': encoding, ...(source ? { 'data-encoding-source': source } : {}) }}
+      items={(done) => {
+        const save = saveAs(done);
+        const read = readAs(done);
+        if (save.length === 0) return read;
+        // the two groups mean different things, so each says what it does
+        return read.length === 0
+          ? save
+          : [
+              ...save,
+              ...read.map((item, i) => (i === 0 ? { ...item, heading: t('document.encoding.readAgainAs') } : item)),
+            ];
+      }}
+    >
+      {name}
+    </StatusMenu>
+  );
+}
+
+/** The line endings: a word, or while editing a menu that changes them all. */
+function LineEndingsItem(props: { value: LineEndings | 'CR'; edit?: EditorFormat }): React.JSX.Element {
+  const { t } = useTranslation();
+  const { value, edit } = props;
+  const word = value === 'mixed' ? t('document.status.mixedLineEndings') : value;
+  if (!edit) {
+    return (
+      <span className="doc-status-item" data-testid="doc-line-endings" title={t('document.status.lineEndingsTitle')}>
+        {word}
+      </span>
+    );
+  }
+  return (
+    <StatusMenu
+      testId="doc-line-endings"
+      title={t('document.status.lineEndingsTitle')}
+      label={t('document.status.lineEndingsMenuLabel', { name: word })}
+      menuTitle={t('document.status.lineEndingsTitle')}
+      about=""
+      items={(done) =>
+        (['LF', 'CRLF'] as const).map((e) => ({
+          id: e,
+          label: e,
+          hint: t(`document.status.lineEndingsHint.${e}`),
+          can: true,
+          checked: e === value,
+          run: () => {
+            done();
+            edit.onLineEndings(e);
+          },
+        }))
+      }
+    >
+      {word}
+    </StatusMenu>
   );
 }
 
@@ -160,23 +271,24 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.JSX.Element 
         </>
       ) : null}
       {props.encoding ? (
-        <EncodingItem encoding={props.encoding} source={props.encodingSource} onPick={props.onPickEncoding} />
+        <EncodingItem
+          encoding={props.encoding}
+          source={props.encodingSource}
+          onPick={props.onPickEncoding}
+          edit={props.edit}
+        />
       ) : null}
-      {lineEndings ? (
-        <span
-          className="doc-status-item"
-          data-testid="doc-line-endings"
-          title={t('document.status.lineEndingsTitle')}
-        >
-          {lineEndings === 'mixed' ? t('document.status.mixedLineEndings') : lineEndings}
-        </span>
-      ) : null}
+      {lineEndings ? <LineEndingsItem value={lineEndings} edit={props.edit} /> : null}
       <span className="doc-status-gap" />
       {props.readOnly && props.language !== undefined ? (
         <span
           className="doc-status-item doc-status-readonly"
           data-testid="doc-read-only"
-          title={t('document.status.readOnlyTitle')}
+          title={t(
+            props.readOnlyReason
+              ? `document.status.readOnlyWhy.${props.readOnlyReason}`
+              : 'document.status.readOnlyTitle'
+          )}
         >
           {t('document.status.readOnly')}
         </span>

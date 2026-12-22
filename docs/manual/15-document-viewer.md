@@ -402,6 +402,47 @@ Good to know:
   their letters can be mistaken for each other. Czech in Windows-1250, for
   example, can look like valid Windows-1252. That is what the menu is for.
 
+## Editing a file (not switched on yet)
+
+> **You can't do this yet.** The editing described here is built but turned off,
+> and every file is still read-only. It is switched on once switchboard can also
+> handle you and the AI changing one file at the same time.
+
+Click in the text and type. A **dot** appears on the file's tab while it has
+changes you haven't saved, and **`Ctrl+S`** saves them. Undo, redo, and find
+and replace (`Ctrl+H`) work as they do in other editors. A Markdown file is
+edited in **Source**, or in the left half of **Split**, where the other half
+changes as you type.
+
+**Closing a tab with unsaved changes asks first**: **Save**, **Don't save** or
+**Cancel**. So does following a link to another file in the same tab, and so
+does quitting, which asks once about every unsaved file. All of it works the
+same in a [window of its own](#reading-on-a-second-monitor); closing that window
+puts the file back in the main one with your changes still in it.
+
+**A file stays the way it was found.** Its encoding, its line endings (even a
+mixture) and whether it ends with a new line are kept, and only what you typed
+changes. To change them, click the encoding or the line endings in the row below
+the text; it happens when you next save.
+
+**switchboard won't save when that would lose something.** It leaves the file on
+disk alone, keeps your text on screen, and says why:
+
+- **The file changed on disk since you opened it**, because the AI or another
+  program wrote to it.
+- **You typed a character the file's encoding doesn't have**, such as an emoji in
+  an old Windows file. It tells you which character and which line, and offers
+  **Save as UTF-8**, which has them all.
+- **Another program is holding the file**, or the file is marked read-only.
+
+**Some files stay read-only.** Rest the pointer on **Read-only** in the row below
+the text to see which of these it is:
+
+- it isn't inside the folder of a session you have open;
+- it's too large, so only the start of it is on screen;
+- part of it can't be read as text, and saving would damage that part;
+- it's marked read-only on disk.
+
 ## Files it won't show you
 
 PDFs, images, archives, executables, video, audio — anything that isn't text —

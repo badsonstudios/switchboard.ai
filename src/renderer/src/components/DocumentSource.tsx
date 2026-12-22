@@ -20,11 +20,20 @@ import '../lib/monaco-languages';
 // #972 needed it a third time and moved it instead of copying it again.
 import '../lib/monaco-worker';
 import { defineDiffThemes, DIFF_THEME } from '../lib/monaco-theme';
+import { letPoppedOutEditorsType } from '../lib/monaco-popout';
 import type { FindableEditor } from '../lib/monaco-find';
+import type { EditBuffer } from '../lib/edit-buffer';
 import type { EditorCursor } from './EditorStatusBar';
 
 export interface DocumentSourceProps {
   text: string;
+  /**
+   * The file being edited (E43 step 5), when it can be. The text model is then
+   * the BUFFER's: this shows it, and leaves it alone on the way out, so unsaved
+   * text and its undo history outlive the editor. `text` is only for display
+   * decisions then. Fixed for the life of this component; the parent keys on it.
+   */
+  buffer?: EditBuffer;
   /** a Monaco language id, from `detectLanguage` */
   language: string;
   readOnly: boolean;
@@ -62,6 +71,24 @@ export interface DocumentSourceProps {
   onRevealed?: (seq: number) => void;
 }
 
+/**
+ * What an editor you can type in adds. Its suggestions would be every word in
+ * the file, over the line being typed, on Enter: not wanted in prose, and the
+ * issue asks for none. `editContext` off: the older hidden text box is the one
+ * that can be made to take keys in a popped-out window (`lib/monaco-popout.ts`).
+ */
+const EDITING: monaco.editor.IStandaloneEditorConstructionOptions = {
+  editContext: false,
+  quickSuggestions: false,
+  suggestOnTriggerCharacters: false,
+  wordBasedSuggestions: 'off',
+  // a dropped file opens in the app; it is not text to insert
+  dropIntoEditor: { enabled: false },
+  pasteAs: { enabled: false },
+  // U+2028 and its kind are left where they are, without a question
+  unusualLineTerminators: 'off',
+};
+
 export default function DocumentSource(props: DocumentSourceProps): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -76,6 +103,7 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
   onCursor.current = props.onCursor;
   const initialTop = useRef(props.initialScrollTop ?? 0);
   const readOnly = useRef(props.readOnly);
+  const buffer = useRef(props.buffer).current;
 
   const reportCursor = useRef((): void => {
     const at = editorRef.current?.getPosition();
@@ -92,6 +120,7 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
   useEffect(() => {
     if (!hostRef.current) return;
     defineDiffThemes(monaco.editor);
+    if (buffer) letPoppedOutEditorsType();
     const editor = monaco.editor.create(hostRef.current, {
       // no model until the effect below brings the file's: a default empty one
       // would pass for a document already on screen, and the remembered scroll
@@ -107,6 +136,7 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
       scrollBeyondLastLine: false,
       wordWrap: 'off',
       theme: DIFF_THEME[props.colorScheme],
+      ...(buffer ? EDITING : {}),
     });
     editorRef.current = editor;
     onEditor.current?.(editor);
@@ -116,7 +146,12 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
     ];
     return () => {
       for (const s of subs) s.dispose();
-      editor.getModel()?.dispose();
+      if (buffer) {
+        buffer.viewState = editor.saveViewState();
+        buffer.keepPlace = null;
+      } else {
+        editor.getModel()?.dispose();
+      }
       editor.dispose();
       editorRef.current = null;
       // Hand back the null too: the mode toggle unmounts this, and a parent
@@ -126,7 +161,7 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
     };
     // Built ONCE. Theme and content are applied by the effects below; rebuilding
     // on either would throw away the user's scroll and selection.
-  }, []);
+  }, [buffer]);
 
   useEffect(() => {
     monaco.editor.setTheme(DIFF_THEME[props.colorScheme]);
@@ -140,6 +175,26 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
     const editor = editorRef.current;
     if (!editor) return;
     const old = editor.getModel();
+    if (buffer) {
+      // the text is the buffer's to change, never this effect's
+      const model = buffer.modelFrom((text) => monaco.editor.createModel(text, props.language));
+      if (model.getLanguageId() !== props.language) monaco.editor.setModelLanguage(model, props.language);
+      if (old === model) return;
+      editor.setModel(model);
+      const was = buffer.viewState as monaco.editor.ICodeEditorViewState | null;
+      if (was) editor.restoreViewState(was);
+      else editor.setScrollTop(initialTop.current);
+      // the file changed on disk and nothing here was unsaved
+      buffer.keepPlace = (reload) => {
+        const top = editor.getScrollTop();
+        const selection = editor.getSelection();
+        reload();
+        if (selection) editor.setSelection(selection);
+        editor.setScrollTop(top);
+      };
+      reportCursor.current();
+      return;
+    }
     // WHERE THE READER IS, not where they were when this component mounted.
     // The first model install has nowhere to read from, so it takes the offset
     // the parent remembered across the mode toggle; every install after that
@@ -156,7 +211,7 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
     if (selection) editor.setSelection(selection);
     editor.setScrollTop(keep);
     reportCursor.current();
-  }, [props.text, props.language]);
+  }, [buffer, props.text, props.language]);
 
   // AFTER the model effect above, which restores the remembered scroll on every
   // install — this one has to win the first time it applies, and only then.

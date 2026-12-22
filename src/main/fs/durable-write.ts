@@ -29,7 +29,7 @@ export type DurableFs = Pick<typeof fs, 'writeFileSync' | 'renameSync' | 'openSy
  * too. POSIX only (see the header); a failure here is swallowed, because the
  * data flush that matters has already happened.
  */
-function fsyncDir(dir: string, fsx: DurableFs): void {
+export function fsyncDir(dir: string, fsx: DurableFs = fs): void {
   if (process.platform === 'win32') return;
   try {
     const fd = fsx.openSync(dir, 'r');

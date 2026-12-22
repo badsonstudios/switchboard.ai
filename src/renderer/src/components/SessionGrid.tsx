@@ -90,6 +90,9 @@ import {
   planDocumentOpen,
 } from '../lib/document-panels';
 import { noteOpenedFile } from '../lib/recent-files';
+import { bufferOf, closeBuffer, isUnsaved, moveBuffer, subscribeBuffers } from '../lib/edit-buffer';
+import { beforeLosing } from '../lib/unsaved-ask';
+import { UnsavedChangesHost } from './UnsavedChangesDialog';
 import { AllChangesView } from './AllChangesView';
 import { GitDiffView, diffPanelTitle } from './GitDiffView';
 import {
@@ -804,6 +807,7 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
   // `openDocumentPanel`). Grey once that session has closed: its colour can be
   // the next session's.
   const editorTab = isDocumentPanelId(props.api.id ?? '');
+  const unsaved = React.useSyncExternalStore(subscribeBuffers, () => isUnsaved(props.api.id));
   const ownerId =
     (editorTab && (props.params as { sessionId?: string | null } | undefined)?.sessionId) || undefined;
   const ownerAccent = React.useSyncExternalStore(subscribeStore, () =>
@@ -883,7 +887,12 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
       }
       if (!nativeConfirm(t('grid.closeConfirm', { title }), tabWindow)) return;
     }
-    props.api.close();
+    closeEditors([props.api.id ?? ''], () => props.api.close());
+  };
+  /** Close editor tabs, once any unsaved text in them has been asked about (E43 step 5). */
+  const closeEditors = (ids: readonly string[], close: () => void): void => {
+    const loc = props.api.location;
+    beforeLosing(ids, loc?.type === 'popout' ? loc.getWindow() : undefined, close);
   };
   // ── THE TAB'S RIGHT-CLICK MENU (#1281) ────────────────────────────────────
   //
@@ -1022,14 +1031,16 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
           return closed;
         };
         if (cardIds.length === 0) {
-          closeThem();
+          closeEditors(others.map((p) => p.id), closeThem);
           return;
         }
         const question = t('tabMenu.closeOthersConfirm', { count: others.length, sessions: cardIds.length });
-        // the bulk question (#1746): this confirm, or the worktrees it would
-        // leave empty, with the offer to remove them
-        if (actions?.askToCloseMany) actions.askToCloseMany(cardIds, question, tabWindow, closeThem);
-        else if (nativeConfirm(question, tabWindow)) closeThem();
+        closeEditors(others.map((p) => p.id), () => {
+          // the bulk question (#1746): this confirm, or the worktrees it would
+          // leave empty, with the offer to remove them
+          if (actions?.askToCloseMany) actions.askToCloseMany(cardIds, question, tabWindow, closeThem);
+          else if (nativeConfirm(question, tabWindow)) closeThem();
+        });
       },
     };
     const back = backIfLost;
@@ -1262,6 +1273,16 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
           ) : undefined
         }
       />
+      {/* unsaved changes (E43 step 5): in the tab's name for a screen reader too */}
+      {unsaved && (
+        <span
+          className="editor-tab-dirty"
+          data-testid="editor-tab-dirty"
+          role="img"
+          aria-label={t('document.unsaved.dot')}
+          title={t('document.unsaved.dot')}
+        />
+      )}
       {/* Remote Control is on (#1782): the phone, on the tab as everywhere */}
       {cardId && <RemoteControlBadge cardId={cardId} />}
       {/* No allow-all mark here: #1434 put a ✓✓ on the tab, and Dan removed it
@@ -6462,6 +6483,31 @@ export function popOutCardPanel(api: DockviewApi | null, cardId: string): void {
   void api.addPopoutGroup(panel, { popoutUrl });
 }
 
+/** Open a stranded editor again in the main window, on the same unsaved text. */
+function rescueUnsavedEditor(api: DockviewApi, panel: DockviewApi['panels'][number]): void {
+  // the file being edited: the panel may have followed a link since it opened
+  const path = bufferOf(panel.id)?.loaded.path;
+  if (!path) return;
+  // Listed under the file it is on now, so opening that file finds this tab.
+  // Unless another tab is on it already: this text must not land in that one's
+  // place, so it gets a tab of its own beside it.
+  const { sessionId } = (panel.params ?? {}) as { sessionId?: string | null };
+  forgetDocumentPanel(panel.id);
+  const plan = planDocumentOpen(path, sessionId ?? undefined);
+  const id = plan.action === 'create' ? plan.id : `${panel.id}-rescued`;
+  // out of the old panel first: removing it forgets whatever text it still has
+  moveBuffer(panel.id, id);
+  const params = { ...(panel.params), path };
+  api.removePanel(panel);
+  api.addPanel({
+    id,
+    component: 'documentViewer',
+    title: documentTabTitle(path),
+    params,
+    position: { referenceGroup: documentHomeGroup(api) },
+  });
+}
+
 /**
  * Bring home every card whose popout window died without telling anyone (#292).
  *
@@ -6524,7 +6570,10 @@ export function rescueStrandedPopouts(api: DockviewApi | null): void {
           // this is the same question in miniature; the file is one click away
           // and the click is the user's. Revisit with that item.
           if (!cardId) {
-            api.removePanel(panel);
+            // …EXCEPT ONE WITH UNSAVED TEXT (E43 step 5), which exists nowhere
+            // else: it comes back to the main window, asked for or not.
+            if (isUnsaved(panel.id)) rescueUnsavedEditor(api, panel);
+            else api.removePanel(panel);
             continue;
           }
           rescueStrandedCard(api, cardId);
@@ -8763,10 +8812,16 @@ export function SessionGrid(props: {
         // half is `onDidRemovePanel`'s `forgetDocumentPanel`, which fires for
         // each of these — nothing to forget by hand, and deliberately not a
         // second copy of that list (the lesson `retireCard` records).
-        for (const id of closableDocumentIds(api)) {
-          const panel = api.getPanel(id);
-          if (panel) api.removePanel(panel);
-        }
+        //
+        // One question all the same, and only when some have unsaved text (E43
+        // step 5): that text is not a re-opening away.
+        const ids = closableDocumentIds(api);
+        beforeLosing(ids, undefined, () => {
+          for (const id of ids) {
+            const panel = api.getPanel(id);
+            if (panel) api.removePanel(panel);
+          }
+        });
       },
       toggleCardView: (cardId, view) => {
         // straight at the store: this used to go through a handle the card
@@ -9094,6 +9149,8 @@ export function SessionGrid(props: {
         }
         if (panel.id.startsWith('doc-')) {
           forgetDocumentPanel(panel.id);
+          // whoever closed it has asked about its unsaved text
+          closeBuffer(panel.id);
           return;
         }
         const m = /^session-(.+)$/.exec(panel.id);
@@ -9452,6 +9509,8 @@ export function SessionGrid(props: {
             }}
           />
         )}
+      {/* unsaved text in a tab being closed (E43 step 5), wherever it was asked */}
+      <UnsavedChangesHost />
       {/* The bulk closes' question when they leave worktrees empty (#1746),
           in the window it was asked in. */}
       {bulkAsk &&

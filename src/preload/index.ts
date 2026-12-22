@@ -56,7 +56,15 @@ import type {
   TranscriptSearchResult,
 } from '../shared/transcripts';
 import type { PermissionRequestDto, StandingGrants } from '../shared/ipc/permissions';
-import type { DirListResult, FileListResult, FileReadOptions, FileReadResult, FileWatchNotice } from '../shared/ipc/fs';
+import type {
+  DirListResult,
+  FileListResult,
+  FileReadOptions,
+  FileReadResult,
+  FileWatchNotice,
+  FileWriteRequest,
+  FileWriteResult,
+} from '../shared/ipc/fs';
 import type { AppLinkChoice, OpenAppLinkResult } from '../shared/app-links';
 import type {
   McpAddRequest,
@@ -140,6 +148,7 @@ const seedArg = process.argv.find((a) => a.startsWith('--switchboard-seed-panels
 const seedSessionArg = process.argv.find((a) => a.startsWith('--switchboard-seed-session='));
 const seedDocArg = process.argv.find((a) => a.startsWith('--switchboard-seed-document='));
 const muteAudioArg = process.argv.find((a) => a.startsWith('--switchboard-mute-audio='));
+const editFilesArg = process.argv.find((a) => a.startsWith('--switchboard-edit-files='));
 const restoreGapArg = process.argv.find((a) => a.startsWith('--switchboard-restore-start-gap-ms='));
 
 /** Distinguishes one viewer's file watch from another's (P2-E16-04). Minted
@@ -1672,6 +1681,40 @@ const api = {
      */
     read: (p: string, opts?: FileReadOptions): Promise<FileReadResult> =>
       ipcRenderer.invoke('fs:read', p, opts),
+    /**
+     * Can files be edited in this build (E43 step 5, §5.37)? Main's answer to
+     * `shared/edit-files.ts`, so what the window offers and what main accepts
+     * cannot disagree.
+     */
+    canEdit: editFilesArg?.split('=')[1] === '1',
+    /**
+     * Save an edited file. Main checks everything `read` checks, then that the
+     * file is inside `root` and `root` inside an open session's folder, and it
+     * refuses if the copy on disk is not the one named by `base`. The file is
+     * replaced whole or not at all.
+     */
+    write: (req: FileWriteRequest): Promise<FileWriteResult> => ipcRenderer.invoke('fs:write', req),
+    /**
+     * Every file with unsaved text, sent whenever that list changes: main asks
+     * about them when the app closes, and cannot see into the window.
+     */
+    setUnsaved: (files: string[]): void => {
+      void ipcRenderer.invoke('fs:unsaved', files).catch(() => {});
+    },
+    /**
+     * The app is closing and the user chose Save: save everything, and resolve
+     * with the files that are STILL unsaved. A throw counts as "all of them".
+     */
+    onSaveAll: (saveAll: () => Promise<string[]>, unsaved: () => string[]): (() => void) => {
+      const h = (_e: unknown, req: { id: number }): void => {
+        void saveAll()
+          .catch(() => unsaved())
+          .then((left) => ipcRenderer.invoke('fs:saveAllDone', { id: req.id, left }))
+          .catch(() => {});
+      };
+      ipcRenderer.on('fs:saveAll', h);
+      return () => ipcRenderer.removeListener('fs:saveAll', h);
+    },
     /**
      * ONE LEVEL of one directory, for the Explorer (#521 layer 2, §5.35).
      *

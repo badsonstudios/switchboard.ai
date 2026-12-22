@@ -25,6 +25,8 @@ import {
   FileListResult,
   FileReadResult,
   FileWatchResult,
+  FileWriteRequest,
+  FileWriteResult,
   LinkPathKind,
   MAX_LINK_STATS,
 } from '../../shared/ipc/fs';
@@ -37,6 +39,8 @@ import { isNetworkPath } from './doc-image';
 import { isViewableFile } from '../../shared/doc-image';
 import { listDirectory } from './list-dir';
 import { createFileLister, type ListFilesGit } from './list-files';
+import { describeEdit } from './edit-state';
+import { writeDocument, WriteFileDeps } from './write-file';
 import { FileWatchDeps, FileWatchService } from './file-watch';
 
 /**
@@ -145,6 +149,14 @@ export interface FsIpcDeps {
   git?: ListFilesGit;
   /** the Explorer's entry cap, overridable for tests (#521 layer 2) */
   dirCap?: number;
+  /**
+   * May files be edited (`shared/edit-files.ts`)? Asked on every read and every
+   * write. Absent means no: a composition root that forgot to wire it must not
+   * be one that writes.
+   */
+  editingAllowed?: () => boolean;
+  /** knobs for the save, for tests (E43 step 5) */
+  write?: Pick<WriteFileDeps, 'rename' | 'retryMs'>;
   /** the OS `fs:openFromReply` decides "runnable" for; tests pin both (#1611) */
   platform?: NodeJS.Platform;
   /** timing + injection knobs for the live-re-render watch (P2-E16-04) */
@@ -164,6 +176,7 @@ export interface FsIpcHandle {
 
 export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
   const cap = deps.cap ?? MAX_FILE_READ_BYTES;
+  const editingAllowed = deps.editingAllowed ?? (() => false);
 
   deps.broker.handle('fs:read', async (_e, target: unknown, opts?: unknown): Promise<FileReadResult> => {
     const decision = deps.scope.resolve(target);
@@ -183,7 +196,14 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
     // rather than refused: the read is still a read, with the guess.
     const asked = (opts as { encoding?: unknown } | null | undefined)?.encoding;
     const choice = isOfferedTextEncoding(asked) ? asked : undefined;
-    const result = await readCappedText(decision.path, cap, choice);
+    const result = await readCappedText(
+      decision.path,
+      cap,
+      choice,
+      editingAllowed()
+        ? (read) => describeEdit(decision.path, read, deps.scope.sessionRoots())
+        : undefined
+    );
     if (!result.ok) {
       deps.log.warn(`fs:read refused: ${result.reason}`, { path: decision.path });
       return result;
@@ -245,6 +265,28 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
       deps.log.warn(`fs:listFiles refused: ${result.reason}`, {
         root: (typeof root === 'string' ? root : typeof root).slice(0, 200),
       });
+    }
+    return result;
+  });
+
+  /**
+   * `fs:write`: save a file edited in the app (E43 step 5, §5.37). Every check
+   * is `write-file.ts`'s; a refusal is logged here like every other one, and
+   * never with the text.
+   */
+  deps.broker.handle('fs:write', async (_e, req: unknown): Promise<FileWriteResult> => {
+    const result = await writeDocument(req, {
+      scope: deps.scope,
+      log: deps.log,
+      cap,
+      allowed: editingAllowed,
+      ...deps.write,
+    });
+    const clip = (v: unknown): string => (typeof v === 'string' ? v : String(v)).slice(0, 200);
+    const asked = (req ?? {}) as Partial<FileWriteRequest>;
+    if (result.ok) deps.log.info('fs:write saved a file', { path: clip(asked.path), size: result.version.size });
+    else {
+      deps.log.warn(`fs:write refused: ${result.reason}`, { root: clip(asked.root), path: clip(asked.path) });
     }
     return result;
   });

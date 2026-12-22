@@ -384,6 +384,30 @@ describe('seed command set (E9-01)', () => {
     expect(d.openFind).toHaveBeenCalledWith('doc-3');
   });
 
+  it('file.save is there only when files can be edited, and acts on the editor in front (E43 step 5)', () => {
+    expect(buildCommands(deps()).some((c) => c.id === 'file.save')).toBe(false);
+    const saveFile = vi.fn();
+    const save = byId(
+      buildCommands({ ...deps(), saveFile, canSaveFile: (id) => id === 'doc-3' }),
+      'file.save'
+    );
+    expect(save.binding).toBe('Mod+S');
+    // typing in the editor is exactly when it is pressed
+    expect(save.scope).toBe('typing-ok');
+    const over = (activeDocumentId: string | null) => ({
+      sessions: [],
+      activeCardId: null,
+      activeDocumentId,
+      activeGroupId: null,
+      attentionCount: 0,
+    });
+    expect(save.enabled?.(over(null))).toBe(false);
+    expect(save.enabled?.(over('doc-4'))).toBe(false);
+    expect(save.enabled?.(over('doc-3'))).toBe(true);
+    save.run(over('doc-3'));
+    expect(saveFile).toHaveBeenCalledWith('doc-3');
+  });
+
   it('find.open also takes a focused DIFF PANEL (#1054)', () => {
     // The same bug one panel kind over: a `gitdiff-` panel is neither a card
     // nor a document, both resolvers answered null, and Ctrl+F over a diff in

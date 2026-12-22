@@ -17,11 +17,13 @@ import os from 'os';
 import path from 'path';
 import { AddressInfo } from 'net';
 import {
+  findFile,
   launchApp,
   LaunchedApp,
   poll,
   registerTempDir,
   sweepTempDirs,
+  tempProjectFolder,
   workspaceJsonPath,
   openEventsDrawer,
   closeSettings,
@@ -524,6 +526,81 @@ test.describe('one-click download + verified install (E19-04)', () => {
     // ...and the handshake is armed BEFORE the handover, because after it there
     // is no process left to arm it.
     await poll(() => (updatePrefs(home)?.pendingUpdateVersion === '9.9.9' ? true : null));
+  });
+
+  test('unsaved text in a file is asked about before the installer is started (issue 2091)', async () => {
+    feed.body = [release('v9.9.9', 'notes', feed.assets())];
+    const folder = tempProjectFolder();
+    const file = path.join(folder, 'a.txt');
+    fs.writeFileSync(file, 'one');
+    a = await launchApp({
+      seedFolder: folder,
+      env: {
+        SWITCHBOARD_UPDATE_FEED: feed.url,
+        SWITCHBOARD_UPDATE_NO_LAUNCH: '1',
+        // files can be edited (`shared/edit-files.ts`), and closing asks
+        SWITCHBOARD_EDIT_FILES: '1',
+        SWITCHBOARD_NO_QUIT_CONFIRM: '',
+        TEMP: temp,
+        TMP: temp,
+      },
+    });
+    const w = a.window;
+    await shellReady(w);
+    await expect(dialog(w)).toBeVisible();
+    await dialog(w).getByRole('button', { name: 'Ignore' }).click();
+    await w.locator('[data-activity-view="explorer"]').click();
+    await w.locator('[data-testid^="file-tree-row-"]').filter({ hasText: 'a.txt' }).click();
+    await w.locator('[data-testid="doc-source"] .view-line', { hasText: 'one' }).click();
+    await w.keyboard.press('Home');
+    await w.keyboard.type('X');
+    await expect(w.getByTestId('editor-tab-dirty')).toBeVisible();
+
+    // answer the native box: Cancel, then Save
+    type Stash = typeof globalThis & { __sbAnswers?: number[]; __sbLetSavesLand?: () => void };
+    await a.app.evaluate(({ dialog: d }) => {
+      const g = globalThis as Stash;
+      g.__sbAnswers = [2, 0];
+      d.showMessageBoxSync = () => g.__sbAnswers!.shift() ?? 2;
+    });
+    const left = (): Promise<number> => a!.app.evaluate(() => (globalThis as Stash).__sbAnswers!.length);
+    // hold every save open at its last step, as a slow disk or a scanner would
+    await a.app.evaluate(() => {
+      const g = globalThis as Stash;
+      const fsp = (process.getBuiltinModule('fs')).promises;
+      const rename = fsp.rename.bind(fsp);
+      const let_go = new Promise<void>((r) => (g.__sbLetSavesLand = r));
+      fsp.rename = async (from, to) => {
+        await let_go;
+        await rename(from, to);
+      };
+    });
+    await w.keyboard.press(`${MOD}+Shift+P`);
+    await w.getByPlaceholder('Type a command or a session name…').fill('updates');
+    await w.locator('[data-palette-row="help.checkForUpdates"]').click();
+    const update = dialog(w).getByRole('button', { name: 'Update' });
+    await update.click();
+    await expect.poll(left, { timeout: 20_000 }).toBe(1);
+    // refused: still on offer, nothing staged, nothing saved
+    await expect(update).toBeVisible();
+    expect(fs.existsSync(staged())).toBe(false);
+    expect(fs.readFileSync(file, 'utf8')).toBe('one');
+    await update.click();
+    // `launching` is announced before the question, so it is not the launch: the
+    // launch is the line the test seam writes where it would have started it
+    const log = (): string => fs.readFileSync(findFile(a!.home, 'switchboard.log')!, 'utf8');
+    const LAUNCH = 'install launch suppressed by the test seam';
+    await expect(dialog(w)).toHaveAttribute('data-update-phase', 'launching', { timeout: 20_000 });
+    await expect.poll(left).toBe(0);
+    // Save was the answer, and the save is held: nothing may go on without it
+    await expect.poll(() => fs.readdirSync(folder).some((n) => n.endsWith('.tmp'))).toBe(true);
+    expect(log()).not.toContain(LAUNCH);
+    expect(fs.readFileSync(file, 'utf8')).toBe('one');
+    await a.app.evaluate(() => (globalThis as Stash).__sbLetSavesLand!());
+    await expect.poll(log, { timeout: 20_000 }).toContain(LAUNCH);
+    // not polled: by the launch it has to be there
+    expect(fs.readFileSync(file, 'utf8')).toBe('Xone');
+    expect(log().indexOf('fs:write saved a file')).toBeLessThan(log().indexOf(LAUNCH));
   });
 
   test('the next run confirms the handshake and says which version you are on', async () => {

@@ -213,6 +213,7 @@ import { applyTabRows, loadTabRows, syncDocumentFlags, toggleTabRows } from './l
 import { toggleDiffLayout } from './lib/diff-layout';
 import { isModalOpen } from './lib/modal-layer';
 import { isOutlineOffered, toggleDocumentOutline } from './lib/document-outline';
+import { bufferOf, canEditFiles, saveEverything, unsavedFiles } from './lib/edit-buffer';
 import { isMeasureOffered, toggleDocumentMeasure } from './lib/document-measure';
 import { openPopoutWindows, subscribePopoutWindows } from './lib/popout-windows';
 import { openFindBar } from './lib/find-bar-state';
@@ -2589,6 +2590,16 @@ export function App(): React.JSX.Element {
               raisedOtherWindowRef.current = true;
             }
           },
+          ...(canEditFiles()
+            ? {
+                canSaveFile: (panelId: string) => bufferOf(panelId) !== undefined,
+                saveFile: (panelId: string) => {
+                  void bufferOf(panelId)?.save();
+                  // typed in a popped-out editor: that window stays in front
+                  if (grid.current?.isPanelPoppedOut(panelId)) raisedOtherWindowRef.current = true;
+                },
+              }
+            : {}),
           toggleTabRows: () => {
             toggleTabRows();
           },
@@ -2784,6 +2795,13 @@ export function App(): React.JSX.Element {
         : null,
       attentionCount: sessionStore.getQueue().length,
     };
+  }, []);
+  // Closing the app over unsaved files (E43 step 5): main asks, this saves. Told
+  // once at start too, so a list from before a reload is not one main still holds.
+  useEffect(() => {
+    if (!canEditFiles()) return;
+    window.switchboard?.files?.setUnsaved?.(unsavedFiles());
+    return window.switchboard?.files?.onSaveAll?.(saveEverything, unsavedFiles);
   }, []);
   // `via` names the list it was picked from, for the focus log (#1456)
   const focusCard = React.useCallback(
