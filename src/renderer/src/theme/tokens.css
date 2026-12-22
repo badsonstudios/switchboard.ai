@@ -2317,10 +2317,13 @@ mark[data-feed-match-current] {
   position: fixed;
   z-index: 50;
   inline-size: 270px;
+  max-inline-size: calc(100vw - 8px);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  overflow: hidden;
+  /* only where the window is too short for the parts at their least */
+  overflow-x: hidden;
+  overflow-y: auto;
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border);
@@ -2341,7 +2344,7 @@ mark[data-feed-match-current] {
 }
 .lang-picker-rows {
   flex: 1 1 auto;
-  min-block-size: 0;
+  min-block-size: 54px;
   overflow-y: auto;
   padding-block: 3px;
 }

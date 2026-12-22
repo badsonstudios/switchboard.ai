@@ -90,6 +90,23 @@ describe('the language in the status bar', () => {
     expect(picker()!.style.insetInlineStart).toBe('790px');
   });
 
+  it.each([
+    // [the window's height, the button's top, the list's height]
+    [700, 680, 340],
+    [404, 385, 242],
+    [220, 201, 180],
+    [160, 141, 133],
+  ])('in a window %i high it leaves some of the text to see, and stays off its button', async (high, top, height) => {
+    await show(<File key="a" path="/p/a.cs" />);
+    q('[data-testid="doc-language-button"]')!.getBoundingClientRect = () => new DOMRect(200, top, 90, 16);
+    Object.defineProperty(document.documentElement, 'clientWidth', { value: 310, configurable: true });
+    Object.defineProperty(document.documentElement, 'clientHeight', { value: high, configurable: true });
+    await open('/p/a.cs');
+    const { blockSize, insetBlockStart } = picker()!.style;
+    expect(blockSize).toBe(`${height}px`);
+    expect(parseFloat(insetBlockStart) + height).toBe(top - 4);
+  });
+
   it('opens at the file’s language, with the keyboard in the search box', async () => {
     await show(<File key="a" path="/p/a.cs" />);
     await open('/p/a.cs');

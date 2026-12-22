@@ -22,8 +22,12 @@ import { placeMenuAtBox, type AnchorBox, type MenuPlacement } from '../lib/menu-
 import { directionOf } from '../lib/writing-direction';
 import { srOnly } from './sr-only';
 
-/** as tall as it gets; a short window gives it less, and the list scrolls */
+/** As tall as it gets. A small window, a popped-out panel's above all, gives it
+ *  this share instead: a pick is watched in the text, so some has to show. */
 const HEIGHT = 340;
+const SHARE = 0.6;
+/** less than this is no list; a window with no room for it has it scroll whole */
+const LEAST = 180;
 const PAGE = 8;
 
 export function LanguageItem(props: { language: FileLanguage }): React.JSX.Element {
@@ -79,7 +83,7 @@ function Picker(props: {
   const root = React.useRef<HTMLDivElement | null>(null);
   const input = React.useRef<HTMLInputElement | null>(null);
   const row = React.useRef<HTMLDivElement | null>(null);
-  const [place, setPlace] = React.useState<MenuPlacement | null>(null);
+  const [place, setPlace] = React.useState<(MenuPlacement & { height: number }) | null>(null);
   const [query, setQuery] = React.useState('');
   const [active, setActive] = React.useState<string | null>(null);
 
@@ -95,14 +99,14 @@ function Picker(props: {
     const el = root.current;
     if (!el) return;
     const page = el.ownerDocument.documentElement;
-    setPlace(
-      placeMenuAtBox(
-        anchor,
-        { width: el.offsetWidth, height: el.offsetHeight },
-        { width: page.clientWidth, height: page.clientHeight },
-        { direction: directionOf(el) }
-      )
+    const height = Math.min(HEIGHT, Math.max(LEAST, Math.round(page.clientHeight * SHARE)));
+    const at = placeMenuAtBox(
+      anchor,
+      { width: el.offsetWidth, height },
+      { width: page.clientWidth, height: page.clientHeight },
+      { direction: directionOf(el) }
     );
+    setPlace({ ...at, height: Math.min(height, at.maxBlockSize) });
   }, [anchor]);
   // it cannot take the keyboard before it is shown
   React.useLayoutEffect(() => {
@@ -182,7 +186,7 @@ function Picker(props: {
       style={{
         insetInlineStart: place?.insetInlineStart ?? 0,
         insetBlockStart: place?.insetBlockStart ?? 0,
-        blockSize: Math.min(HEIGHT, place?.maxBlockSize ?? HEIGHT),
+        blockSize: place?.height ?? HEIGHT,
         visibility: place ? undefined : 'hidden',
       }}
     >

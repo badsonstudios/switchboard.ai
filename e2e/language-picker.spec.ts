@@ -57,6 +57,48 @@ const coloured = (pane: Locator, keyword: string, other: string): Promise<boolea
   );
 const asPython = (pane: Locator): Promise<boolean> => coloured(pane, 'def', '# totals');
 
+/** the size of a popped-out window's page; it opens at its panel's, which is the screen's to decide */
+async function sizePopout(a: LaunchedApp, page: Page, width: number, height: number): Promise<void> {
+  await a.app.evaluate(
+    ({ BrowserWindow }, size) => {
+      const win = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().includes('popout.html'))!;
+      win.setContentSize(size.width, size.height);
+    },
+    { width, height }
+  );
+  await expect
+    .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: 'the popout took the size' })
+    .toEqual([width, height]);
+}
+
+/** The list is inside its window and over its button, and everything in it can be reached with the mouse. */
+async function expectAllInReach(page: Page, pane: Locator): Promise<void> {
+  const [width, height] = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+  const box = (await picker(page).boundingBox())!;
+  const button = (await pane.getByTestId('doc-language-button').boundingBox())!;
+  const seen = JSON.stringify({ width, height, box, button });
+  expect(box.x, seen).toBeGreaterThanOrEqual(0);
+  expect(box.y, seen).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width, seen).toBeLessThanOrEqual(width);
+  expect(box.y + box.height, seen).toBeLessThanOrEqual(button.y);
+  // a trial click: scrolled to if need be, on screen, and nothing over it
+  for (const thing of [picker(page).getByRole('option').last(), forAll(page), search(page)]) {
+    await thing.click({ trial: true, timeout: 5_000 });
+  }
+}
+
+/** A point of the text that nothing lies over, in page pixels, or null where the list covers it all. */
+const freeText = (pane: Locator): Promise<{ x: number; y: number } | null> =>
+  pane.locator('[data-testid="doc-source"] .monaco-scrollable-element').first().evaluate((text) => {
+    const box = text.getBoundingClientRect();
+    for (let y = box.top + 4; y < box.bottom - 4; y += 6) {
+      for (let x = box.left + 4; x < box.right - 20; x += 6) {
+        if (text.contains(text.ownerDocument.elementFromPoint(x, y))) return { x, y };
+      }
+    }
+    return null;
+  });
+
 for (const height of [700, 560]) {
   test.describe(`the language list at 1008x${height} (issue 2096)`, () => {
     let a: LaunchedApp | undefined;
@@ -331,12 +373,13 @@ for (const height of [700, 560]) {
       await expect(language(out)).toHaveText('Python', { timeout: 15_000 });
       await expect.poll(() => asPython(out), { timeout: 15_000 }).toBe(true);
 
+      // about what a 1024-wide screen gives: the list was drawn over the whole text here
+      await sizePopout(a!, page, 310, height === 700 ? 540 : 404);
       await openList(page, out);
+      await expectAllInReach(page, out);
       const box = (await picker(page).boundingBox())!;
       const outButton = (await out.getByTestId('doc-language-button').boundingBox())!;
       expect(Math.abs(box.x + box.width - (outButton.x + outButton.width))).toBeLessThanOrEqual(2);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.y + box.height).toBeLessThanOrEqual((await page.evaluate(() => window.innerHeight)) + 1);
       await expect(picker(w)).toHaveCount(0);
       await page.keyboard.type('plain');
       await page.keyboard.press('Enter');
@@ -344,7 +387,17 @@ for (const height of [700, 560]) {
       await expect.poll(() => asPython(out)).toBe(false);
       await forAll(page).check();
       // a press in the text puts it away
-      await out.locator('.view-line', { hasText: 'totals' }).click({ position: { x: 5, y: 5 } });
+      const free = await freeText(out);
+      expect(free, 'some of the text is left to see and to press').not.toBeNull();
+      await page.mouse.click(free!.x, free!.y);
+      await expect(picker(page)).toHaveCount(0);
+
+      // as small as somebody might drag it: all of the list can still be reached,
+      // and its button, which it never covers, puts it away
+      await sizePopout(a!, page, 240, 220);
+      await openList(page, out);
+      await expectAllInReach(page, out);
+      await out.getByTestId('doc-language-button').click();
       await expect(picker(page)).toHaveCount(0);
 
       await page.evaluate(() => window.close());

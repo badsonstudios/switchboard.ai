@@ -6358,6 +6358,8 @@ whole-window code mode).**
   - **Picking leaves the list open**: the tick box is the second half of the
     question. The box is on exactly when that language is the remembered one, so
     clearing it is the undo.
+    A pick is watched in the text behind it, so in a small window, a popped-out
+    one above all, the list takes 60% of the height and never covers its button.
   - The list is a table of names; a grammar loads when it is picked. It offers
     all of Monaco's, with the four no extension leads to now in the bundle, and
     JSON, JSON Lines, TOML and Vue by name although they borrow a grammar.
