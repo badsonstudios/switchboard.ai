@@ -1,11 +1,47 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   REVEAL_TTL_MS,
+  requestDocumentFocus,
   requestDocumentLine,
   resetDocumentLines,
   subscribeDocumentLine,
+  takeDocumentFocus,
   takeDocumentLine,
 } from './document-reveal';
+
+describe('open a document and give it the keyboard (issue 2093)', () => {
+  afterEach(() => resetDocumentLines());
+
+  it('only the viewer of that file takes it, and only once', () => {
+    requestDocumentFocus('C:/repo/a.ts', 1000);
+    expect(takeDocumentFocus('C:/repo/b.ts', true, 1001)).toBe(false);
+    expect(takeDocumentFocus('C:/repo/a.ts', true, 1001)).toBe(true);
+    expect(takeDocumentFocus('C:/repo/a.ts', true, 1002)).toBe(false);
+  });
+
+  it('is given up, not kept for later, when the user is already typing elsewhere', () => {
+    requestDocumentFocus('/repo/a.ts', 1000);
+    expect(takeDocumentFocus('/repo/a.ts', false, 1001)).toBe(false);
+    expect(takeDocumentFocus('/repo/a.ts', true, 1002)).toBe(false);
+  });
+
+  it('expires, and a newer request replaces the older', () => {
+    requestDocumentFocus('/repo/a.ts', 1000);
+    expect(takeDocumentFocus('/repo/a.ts', true, 1000 + REVEAL_TTL_MS + 1)).toBe(false);
+    requestDocumentFocus('/repo/a.ts', 1000);
+    requestDocumentFocus('/repo/b.ts', 1001);
+    expect(takeDocumentFocus('/repo/a.ts', true, 1002)).toBe(false);
+    expect(takeDocumentFocus('/repo/b.ts', true, 1002)).toBe(true);
+  });
+
+  it('tells a viewer already open', () => {
+    const spy = vi.fn();
+    const off = subscribeDocumentLine(spy);
+    requestDocumentFocus('/repo/a.ts');
+    expect(spy).toHaveBeenCalledTimes(1);
+    off();
+  });
+});
 
 describe('open a document at a line (#1384)', () => {
   afterEach(() => resetDocumentLines());

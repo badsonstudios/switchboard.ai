@@ -98,7 +98,7 @@ const neverListed = (name: string): boolean => NEVER_LISTED.has(name.toLowerCase
 const MAX_PATH_CHARS = 4096;
 const MAX_PATH_SEGMENTS = 64;
 
-function tooBigToResolve(p: unknown): boolean {
+export function tooBigToResolve(p: unknown): boolean {
   if (typeof p !== 'string') return false; // not our refusal to make
   if (p.length > MAX_PATH_CHARS) return true;
   let segments = 1;

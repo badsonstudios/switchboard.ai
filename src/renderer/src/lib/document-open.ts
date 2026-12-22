@@ -18,6 +18,8 @@
 // FAIL-OPEN: with no opener registered, `openDocument` reports false and does
 // nothing. A click on a path before the grid is ready must not throw.
 
+import { requestDocumentFocus, requestDocumentLine } from './document-reveal';
+
 /**
  * What actually opens a panel — installed by `App` from the grid controller.
  *
@@ -28,7 +30,18 @@
  * no group of its own — so it is optional at every call site, and the palette's
  * `Open file…` passes nothing on purpose.
  */
-export type DocumentOpener = (absolutePath: string, attributionCardId?: string) => void;
+export type DocumentOpener = (absolutePath: string, attributionCardId?: string, side?: boolean) => void;
+
+/** Where in the file, and where on screen. All optional. */
+export interface DocumentOpenHow {
+  /** put this line in view, with the cursor on it (`lib/document-reveal`) */
+  readonly line?: number;
+  readonly column?: number;
+  /** in a group beside the documents already open, not among them (issue 2093) */
+  readonly side?: boolean;
+  /** give the file the keyboard once it is on screen */
+  readonly focus?: boolean;
+}
 
 let opener: DocumentOpener | null = null;
 
@@ -80,10 +93,19 @@ export function canOpenDocuments(): boolean {
  * ONE PLACE STILL SAYS `sessionId`, ON PURPOSE: the dockview panel's persisted
  * `params.sessionId`. See `openDocumentPanel` in `SessionGrid.tsx`.
  */
-export function openDocument(absolutePath: string, attributionCardId?: string): boolean {
+export function openDocument(
+  absolutePath: string,
+  attributionCardId?: string,
+  how: DocumentOpenHow = {}
+): boolean {
   if (!opener || typeof absolutePath !== 'string' || absolutePath.length === 0) return false;
   try {
-    opener(absolutePath, attributionCardId);
+    // THE ONE ROUTE for "this file at this line": left for the viewer before the
+    // open, so one that already shows the file and one about to mount both take it
+    if (how.line !== undefined) requestDocumentLine(absolutePath, how.line, Date.now(), how.column);
+    if (how.side) opener(absolutePath, attributionCardId, true);
+    else opener(absolutePath, attributionCardId);
+    if (how.focus) requestDocumentFocus(absolutePath);
     return true;
   } catch {
     // The grid throwing must not take the surface that asked with it.

@@ -89,6 +89,7 @@ import {
   isDocumentPanelId,
   planDocumentOpen,
 } from '../lib/document-panels';
+import { noteOpenedFile } from '../lib/recent-files';
 import { AllChangesView } from './AllChangesView';
 import { GitDiffView, diffPanelTitle } from './GitDiffView';
 import {
@@ -4719,15 +4720,7 @@ const isDocumentArea = (g: DockviewGroupPanel): boolean =>
  * unmistakably, a session's group).
  */
 function documentHomeGroup(api: DockviewApi): DockviewGroupPanel {
-  const eligible = api.groups.filter(
-    (g) =>
-      g.api.location.type === 'grid' &&
-      g.api.isVisible &&
-      // A session's own panels, both kinds. The preference below applies the
-      // same predicate, so a viewer dragged into a session's group by hand
-      // never turns that group into the permanent document area.
-      !g.panels.some((p) => /^(session|diff)-/.test(p.id))
-  );
+  const eligible = api.groups.filter(mayHoldDocuments);
   const existing = eligible.find(isDocumentArea) ?? eligible[0];
   if (existing) return existing;
   // NOTHING TO OPEN INTO, so one is made — and WHERE is the whole of #569.
@@ -4745,6 +4738,31 @@ function documentHomeGroup(api: DockviewApi): DockviewGroupPanel {
   // session's group." Next to it on screen, and never in its tab strip.
   const beside = activeSessionGroup(api);
   return beside ? api.addGroup({ referenceGroup: beside, direction: 'right' }) : api.addGroup();
+}
+
+/** The rule `documentHomeGroup`'s note argues for, for every way in. */
+function mayHoldDocuments(g: DockviewGroupPanel): boolean {
+  return (
+    g.api.location.type === 'grid' &&
+    g.api.isVisible &&
+    // A session's own panels, both kinds. The preference in `documentHomeGroup`
+    // applies the same predicate, so a viewer dragged into a session's group by
+    // hand never turns that group into the permanent document area.
+    !g.panels.some((p) => /^(session|diff)-/.test(p.id))
+  );
+}
+
+/**
+ * "Open to the side" (issue 2093): the document group that is not the one in
+ * use, made to its right the first time. Reused after that, or every use would
+ * halve a panel. With no document open yet the ordinary home already IS beside
+ * the session.
+ */
+function documentSideGroup(api: DockviewApi): DockviewGroupPanel {
+  const areas = api.groups.filter((g) => mayHoldDocuments(g) && isDocumentArea(g));
+  if (areas.length === 0) return documentHomeGroup(api);
+  const using = areas.find((g) => g === api.activeGroup) ?? areas[0];
+  return areas.find((g) => g !== using) ?? api.addGroup({ referenceGroup: using, direction: 'right' });
 }
 
 /**
@@ -5463,13 +5481,21 @@ function openDocumentPanel(
   api: DockviewApi | null,
   filePath: string,
   colorScheme: 'light' | 'dark',
-  attributionCardId?: string
+  attributionCardId?: string,
+  side = false
 ): void {
   if (!api || !filePath) return;
+  noteOpenedFile(filePath);
   const plan = planDocumentOpen(filePath, attributionCardId);
   if (plan.action === 'focus') {
     const panel = api.getPanel(plan.id);
     if (panel) {
+      // one panel per file (#530), so "to the side" MOVES it: unless it is a
+      // window of its own, or alone in its group and so beside the rest already
+      if (side && panel.api.location.type === 'grid' && panel.group.panels.length > 1) {
+        const group = documentSideGroup(api);
+        if (group !== panel.group) panel.api.moveTo({ group });
+      }
       panel.focus();
       // if that viewer had stopped following its file, this is the reader
       // asking for it back (#506)
@@ -5489,7 +5515,7 @@ function openDocumentPanel(
     // if a removal never reported. Correct the registry and open properly
     // rather than dropping the user's click on the floor (fail-open).
     forgetDocumentPanel(plan.id);
-    openDocumentPanel(api, filePath, colorScheme, attributionCardId);
+    openDocumentPanel(api, filePath, colorScheme, attributionCardId, side);
     return;
   }
   try {
@@ -5507,7 +5533,7 @@ function openDocumentPanel(
       // the value is a CARD id, and this line and `DocumentViewerPanel`'s read
       // of it are the only two places that have to know.
       params: { path: filePath, colorScheme, sessionId: attributionCardId ?? null },
-      position: { referenceGroup: documentHomeGroup(api) },
+      position: { referenceGroup: side ? documentSideGroup(api) : documentHomeGroup(api) },
     });
   } catch (err) {
     // `addPanel` throwing means no panel was ever created, so `onDidRemovePanel`
@@ -7718,7 +7744,7 @@ export interface GridController {
    * — a tint and a chip, never ownership. It never lands in a session's group,
    * nor in a popped-out viewer's window — see the implementation's note.
    */
-  openDocument: (absolutePath: string, attributionCardId?: string) => void;
+  openDocument: (absolutePath: string, attributionCardId?: string, side?: boolean) => void;
   /**
    * Open one COMPARISON as its own dock panel (E24 Git v2 item 5, design §3).
    *
@@ -8847,8 +8873,8 @@ export function SessionGrid(props: {
             : { referenceGroup: onScreen(own) ? own : sessionCardHome(api) },
         });
       },
-      openDocument: (filePath, attributionCardId) =>
-        openDocumentPanel(apiRef.current, filePath, props.colorScheme, attributionCardId),
+      openDocument: (filePath, attributionCardId, side) =>
+        openDocumentPanel(apiRef.current, filePath, props.colorScheme, attributionCardId, side),
       openGitDiff: (target) => openGitDiffPanel(apiRef.current, target, props.colorScheme),
       openAllChanges: (cardId, folder, title) =>
         openAllChangesPanel(apiRef.current, cardId, folder, props.colorScheme, title),

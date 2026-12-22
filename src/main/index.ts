@@ -4038,6 +4038,7 @@ app
       broker,
       log: fsLog,
       scope: readScope,
+      git: gitService,
       getWindow: () => currentWindow,
       // Help ▸ User manual. The installer copies `docs/manual` beside the app
       // as REAL FILES (`extraResources` in electron-builder.js) rather than

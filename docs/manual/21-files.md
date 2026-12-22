@@ -122,6 +122,52 @@ Around the text you'll find:
 [Reading files in the app](15-document-viewer.md) covers the rest: colouring,
 Markdown, finding text, and what happens when a file changes while it's open.
 
+## Go to file
+
+When you know roughly what a file is called, you don't have to find it in the
+list. Press **`Ctrl+P`** (`⌘P` on a Mac), type a few letters of its name, and
+press **Enter**.
+
+- **The letters don't have to be next to each other.** `pyhand` finds
+  `PayoutHandler.cs`. The letters that matched are in bold. You can type part of
+  a folder too: `pay/hand`.
+- **Files you opened lately come first.** Before you type anything, they're at
+  the top of the list, and they stay ahead of other files whose names match,
+  unless you type another file's whole name. switchboard forgets them when you
+  quit.
+- **Add a line number to land on it.** `handler:120` opens the file at line 120,
+  and `handler:120:5` at the fifth character of it. You can paste a path from an
+  error message, line number and all.
+- **`Ctrl+Enter` opens the file to the side**, next to the files you already have
+  open instead of among them. (`Ctrl`+click does the same.) If the file is
+  already open, its tab moves there.
+- **↑ and ↓** move through the list. **Esc**, or `Ctrl+P` again, closes it and
+  puts you back where you were.
+
+**Which folder it searches.** `Ctrl+P` searches the folder of the session you're
+in; the box tells you whose. The **Go to file…** box at the top of the Explorer
+does the same for the folder the Explorer is showing, which can be another
+session's.
+
+**What it leaves out.** If the folder is a git project, anything your
+`.gitignore` covers is left out, and so is `node_modules`. If it isn't, only
+`node_modules` and a few well-known caches are. Shortcuts (symlinks and Windows
+junctions) aren't listed. In an enormous folder it stops at 50,000 files or after
+10 seconds, and says so at the bottom.
+
+**It's never out of date for long.** Each time you open it you see the last list
+straight away while the folder is read again behind it, so a file Claude made a
+moment ago turns up by itself.
+
+It works while you're typing a prompt or reading a file. Two places are
+different:
+
+- **In a terminal**, `Ctrl+P` belongs to the program running there. Press
+  `Ctrl+Shift+P` and choose **Go to file**.
+- **In a session's own pop-out window**, it searches that session's folder, but
+  the box and the file open in the main window, which comes to the front and
+  stays there.
+
 ## What refreshes, and when
 
 This is worth knowing, because it's the thing that surprises people:
@@ -132,7 +178,8 @@ creates a file while the Explorer is open, it won't appear on its own.
 Two things do refresh it:
 
 1. **The Refresh button**, the round arrow at the top right. Re-reads the folder
-   and every subfolder you've got open, and the git badges with them.
+   and every subfolder you've got open, the git badges with them, and the list
+   **Go to file** searches.
 2. **Opening the Explorer, or moving to a session in a different folder.** Both
    read the folder fresh.
 
@@ -164,8 +211,8 @@ For now the Explorer is for looking and opening. It won't rename, delete, move,
 or create anything, and you can't drag a file out of it. Use your own file
 manager or ask Claude.
 
-Three things at the top are there but greyed out, because they aren't built yet:
-**New file**, **New folder**, and the **Go to file…** box.
+Two things at the top are there but greyed out, because they aren't built yet:
+**New file** and **New folder**.
 
 ## What it can't reach
 

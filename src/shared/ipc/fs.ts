@@ -311,6 +311,33 @@ export interface DirListRequest {
   readonly path?: string;
 }
 
+// --- Every file under a folder, for quick-open (issue 2093, §5.37) ---------
+
+/**
+ * How many files one `fs:listFiles` answer may hold. Past it the finder says
+ * the list is not complete. Fifty thousand is about twenty times this
+ * repository, and the most the finder ranks inside one keystroke.
+ */
+export const MAX_LISTED_FILES = 50_000;
+
+/** How long one listing may take before it answers with what it has. */
+export const LIST_FILES_BUDGET_MS = 10_000;
+
+export interface FileListOk {
+  readonly ok: true;
+  /** the RESOLVED folder the names are under */
+  readonly root: string;
+  /** relative to `root`, with `/` between folders on every platform; no order */
+  readonly files: readonly string[];
+  /** why the list stops short, or null when it is all of them */
+  readonly cut: 'count' | 'time' | null;
+  /** the cap that was applied, so the renderer can SAY it */
+  readonly cap: number;
+}
+
+/** What `fs:listFiles` answers. Same refusals as one level of a folder. */
+export type FileListResult = FileListOk | { readonly ok: false; readonly reason: DirListRefusal };
+
 /**
  * What one path a reply named turned out to be (#1611): a file, a folder, or
  * null for "not there, or not somewhere switchboard may look". The two halves

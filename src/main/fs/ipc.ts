@@ -22,6 +22,7 @@ import {
   MANUAL_ENTRY_PAGE,
   MAX_FILE_READ_BYTES,
   DirListResult,
+  FileListResult,
   FileReadResult,
   FileWatchResult,
   LinkPathKind,
@@ -35,6 +36,7 @@ import { ReadScope, isWithinRoot } from './read-scope';
 import { isNetworkPath } from './doc-image';
 import { isViewableFile } from '../../shared/doc-image';
 import { listDirectory } from './list-dir';
+import { createFileLister, type ListFilesGit } from './list-files';
 import { FileWatchDeps, FileWatchService } from './file-watch';
 
 /**
@@ -139,6 +141,8 @@ export interface FsIpcDeps {
    * User manual answers null.
    */
   manualDir?: () => string | null;
+  /** what quick-open asks about repositories (issue 2093); absent, it walks */
+  git?: ListFilesGit;
   /** the Explorer's entry cap, overridable for tests (#521 layer 2) */
   dirCap?: number;
   /** the OS `fs:openFromReply` decides "runnable" for; tests pin both (#1611) */
@@ -224,6 +228,22 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
         // invented root are different bugs that land on the same word.
         root: clip(asked.root),
         ...(asked.path === undefined || asked.path === null ? {} : { path: clip(asked.path) }),
+      });
+    }
+    return result;
+  });
+
+  /**
+   * `fs:listFiles` — every file under a session folder, for quick-open (issue
+   * 2093). The guards and the bounds are `list-files.ts`'s; the log line is here
+   * for `fs:listDir`'s reason.
+   */
+  const listFiles = createFileLister({ scope: deps.scope, log: deps.log, git: deps.git });
+  deps.broker.handle('fs:listFiles', async (_e, root: unknown): Promise<FileListResult> => {
+    const result = await listFiles(root);
+    if (!result.ok) {
+      deps.log.warn(`fs:listFiles refused: ${result.reason}`, {
+        root: (typeof root === 'string' ? root : typeof root).slice(0, 200),
       });
     }
     return result;

@@ -9,6 +9,8 @@ import { RailGroupMenu } from './RailGroupMenu';
 import { NewFileIcon, NewFolderIcon, RefreshIcon } from './activity-icons';
 import { formatBinding, type Platform } from '../lib/commands';
 import { openDocument } from '../lib/document-open';
+import { refreshFileList } from '../lib/file-lists';
+import { openQuickOpen } from '../lib/quick-open';
 import { explorerTarget, livePick, type ExplorerPick } from '../lib/explorer-target';
 import { rememberedOpenDirs, rememberOpenDirs } from '../lib/explorer-memory';
 import { getGitStatus, subscribeGitStatus } from '../lib/git-status-store';
@@ -131,7 +133,10 @@ export const ExplorerView = React.memo(function ExplorerView(props: {
           name={t('files.refresh')}
           title={t('files.refreshHint')}
           testId="explorer-refresh"
-          onClick={() => setRefreshes((n) => n + 1)}
+          onClick={() => {
+            setRefreshes((n) => n + 1);
+            if (folder) refreshFileList(folder);
+          }}
         >
           <RefreshIcon />
         </HeaderButton>
@@ -271,41 +276,44 @@ export const ExplorerView = React.memo(function ExplorerView(props: {
         />
       )}
 
-      {/* Go to file: drawn now so the column's shape settles, live in step 7 */}
-      <div style={{ flex: '0 0 auto', padding: '6px 8px', position: 'relative' }}>
-        <input
-          type="text"
-          disabled
-          aria-label={t('explorer.goToFile')}
-          placeholder={t('explorer.goToFile')}
-          title={t('activity.notYet', { name: t('explorer.goToFile') })}
+      {/* Drawn as a box and pressed as a button: the finder has the real box, and
+          it searches the folder on show here, picked session or followed one. */}
+      <div style={{ flex: '0 0 auto', padding: '6px 8px' }}>
+        <button
+          type="button"
+          className="activity-btn"
+          aria-haspopup="dialog"
+          disabled={!target || !folder}
+          title={t('explorer.goToFileHint')}
           data-testid="explorer-go-to-file"
+          onClick={() => {
+            if (target && folder) openQuickOpen({ folder, cardId: target.id, title: target.title });
+          }}
           style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
             inlineSize: '100%',
             boxSizing: 'border-box',
-            padding: '4px 52px 4px 8px',
+            padding: '4px 8px',
             border: '1px solid var(--control-edge)',
             borderRadius: 4,
             background: 'var(--panel)',
             color: 'var(--muted)',
             fontFamily: 'var(--font-ui)',
             fontSize: 11,
-          }}
-        />
-        <span
-          aria-hidden
-          style={{
-            position: 'absolute',
-            insetInlineEnd: 16,
-            insetBlockStart: '50%',
-            transform: 'translateY(-50%)',
-            fontSize: 10,
-            color: 'var(--muted)',
-            pointerEvents: 'none',
+            whiteSpace: 'nowrap',
+            cursor: target && folder ? 'text' : 'default',
           }}
         >
-          {formatBinding('Mod+P', platform())}
-        </span>
+          <span style={{ minInlineSize: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {t('explorer.goToFile')}
+          </span>
+          <span aria-hidden style={{ flex: '0 0 auto', fontSize: 10 }}>
+            {formatBinding('Mod+P', platform())}
+          </span>
+        </button>
       </div>
 
       <div style={{ flex: '1 1 auto', minBlockSize: 0 }}>

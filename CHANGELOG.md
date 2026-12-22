@@ -160,6 +160,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   them, with folding, a small map of the file and go-to-line. (issue 2086)
 - **Markdown can be split.** A **Split** button beside Rendered and Source shows
   both at once. (issue 2086)
+- **Go to file: press `Ctrl+P` and type part of a name.** `pyhand` finds
+  `PayoutHandler.cs` anywhere in the folder of the session you're in. Enter opens
+  it, `Ctrl+Enter` opens it to the side, and `handler:120` lands on line 120.
+  Files you opened lately come first, and files git ignores never appear. The
+  **Go to file…** box in the Explorer opens it too. In a terminal `Ctrl+P` still
+  belongs to the terminal. (issue 2093)
 
 ### Changed
 

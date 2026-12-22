@@ -87,6 +87,7 @@ import {
 } from './git-numstat';
 import { parseStatusV2 } from './git-status-parse';
 import { foldSeparators } from './git-paths';
+import { LS_TRACKED_ARGS, LS_UNTRACKED_ARGS, type LsFilesRun } from './git-ls-files';
 import {
   type CommitFile,
   mergeCommitFiles,
@@ -526,6 +527,8 @@ interface GitOpts {
    * non-ASCII byte into U+FFFD before anyone could choose a better decoder.
    */
   bytes?: boolean;
+  /** stop after this many bytes of output instead of `MAX_GIT_OUTPUT` */
+  maxOutput?: number;
 }
 
 function git(
@@ -549,7 +552,7 @@ function git(
         {
           cwd: folder,
           encoding: opts.bytes ? 'buffer' : 'utf8',
-          maxBuffer: MAX_GIT_OUTPUT,
+          maxBuffer: opts.maxOutput ?? MAX_GIT_OUTPUT,
           windowsHide: true,
           // GIT_OPTIONAL_LOCKS=0 suppresses the index refresh `status` would
           // otherwise write — which is what fires `post-index-change`, and
@@ -1100,6 +1103,31 @@ export class GitService {
     if (!r.ok) return null;
     const want = rel.replace(/\\/g, '/').replace(/\/+$/, '');
     return r.out.split('\0').some((l) => l.replace(/\/+$/, '') === want);
+  }
+
+  /**
+   * The files under `folder`, as git sees them (issue 2093): `git-ls-files.ts`
+   * has the arguments and the parser. `null` when git could not say.
+   *
+   * A run that hit `maxOutput` (each has its own) or its budget answers with what
+   * it had printed and `cut` set: part of a list, called part of one, beats none.
+   *
+   * No filter guard: `ls-files` compares nothing by content (`--deleted` is a
+   * look-up, `--modified` is not asked), so no driver has a reason to run.
+   */
+  async lsFiles(folder: string, budgetMs: number, maxOutput: number): Promise<LsFilesRun | null> {
+    const ask = async (args: readonly string[]): Promise<LsFilesRun | null> => {
+      const r = await this.run(folder, [...args], budgetMs, undefined, { maxOutput });
+      if (r.ok) return { out: r.out, cut: null };
+      // up to the last whole name: the other run's output follows this one's
+      const out = r.out.slice(0, r.out.lastIndexOf(String.fromCharCode(0)) + 1);
+      if (r.failure === 'too-large') return { out, cut: 'count' };
+      if (r.failure === 'timeout') return { out, cut: 'time' };
+      return null;
+    };
+    const [tracked, untracked] = await Promise.all([ask(LS_TRACKED_ARGS), ask(LS_UNTRACKED_ARGS)]);
+    if (!tracked || !untracked) return null;
+    return { out: tracked.out + untracked.out, cut: tracked.cut ?? untracked.cut };
   }
 
   /**

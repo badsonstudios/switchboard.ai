@@ -6230,6 +6230,27 @@ whole-window code mode).**
     be given to another session.
   - Split stacks its halves in a pane under 640px and does not scroll them
     together.
+- **As built, step 7a (#2093, 2026-12-21): quick-open.**
+  - Main lists, the renderer matches. `fs:listFiles` asks git (`ls-files`,
+    tracked plus untracked, ignore rules applied) and walks the folder when
+    there is no repository or git cannot answer. Nested repositories and
+    submodules are asked for themselves.
+  - **git's untracked list is checked before it is believed:** it follows a
+    Windows junction out of the folder, and a repository's own config can point
+    it at another one. Links are never listed.
+  - Bounded at 50,000 names and 10 seconds; the finder says when it was cut. The
+    index and the untracked files are two git runs side by side, so a slow disk
+    costs the new files and not the tracked ones.
+  - **No watcher here (that is #2092).** Opening the finder shows the last list
+    at once and reads again behind it; the Explorer's Refresh reads it too.
+  - `Ctrl+P` is the focused session's folder; the Explorer's box is the folder on
+    show. A terminal keeps `Ctrl+P`: it is a line-editor key and the CLI binds
+    it (`shared/terminal-accelerators.ts`, growth rule 2).
+  - In a popout it searches that window's session, and the finder and the file
+    open in the main window.
+  - **One route opens a file at a line:** `openDocument(path, card, { line,
+    column, side, focus })` in `lib/document-open.ts`. Search (#2094) uses it.
+  - One panel per file still holds, so "to the side" on an open file moves it.
 - Rejected: **B** keeps the exclusive-tab problem; **D** demotes the fleet to a
   list, which is against the product, and C reaches D's look by dragging panels.
 

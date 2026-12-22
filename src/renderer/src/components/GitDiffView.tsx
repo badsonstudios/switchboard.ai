@@ -40,7 +40,6 @@ import {
   type DiffViewToggle,
 } from '../lib/diff-view-prefs';
 import { canOpenDocuments, joinFolderPath, openDocument } from '../lib/document-open';
-import { requestDocumentLine } from '../lib/document-reveal';
 import type { CommentFoldState } from '../lib/comment-only';
 import { MonacoDiff, type DiffLayoutState, type MonacoDiffControl } from './MonacoDiff';
 import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
@@ -247,9 +246,7 @@ export function GitDiffView(props: {
   const openFile = (): void => {
     if (!path) return;
     const file = joinFolderPath(props.target.folder, path);
-    const line = control.current?.lineInView();
-    if (line) requestDocumentLine(file, line);
-    openDocument(file, props.target.attributionCardId);
+    openDocument(file, props.target.attributionCardId, { line: control.current?.lineInView() ?? undefined });
   };
 
   // --- folding into "…" before anything wraps (#1384) -----------------------

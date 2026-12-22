@@ -105,6 +105,13 @@ export interface CommandDeps {
   checkForUpdates: () => void;
   /** pick a file and open it in a §5.30 document viewer (E16-02) */
   openFile: () => void;
+  /**
+   * The file finder (issue 2093), on the folder of the session in the popped-out
+   * window it was asked from, or else of the session focused last. The palette
+   * and the keyboard both ask `can` first, so the two cannot disagree.
+   */
+  canGoToFile: (popoutCardId: string | null) => boolean;
+  goToFile: (popoutCardId: string | null) => void;
   /** Help ▸ User manual — opens the bundled manual in the document viewer */
   userManual: () => void;
   /** Help ▸ Report a problem… — opens the report dialog (#815) */
@@ -951,6 +958,27 @@ export function buildCommands(deps: CommandDeps): Command[] {
       binding: 'Mod+O',
       scope: 'typing-ok',
       run: () => deps.openFile(),
+    },
+    {
+      // Go to file (issue 2093, §5.37). `typing-ok`: Ctrl+P does nothing in our
+      // own text boxes, and the prompt box and an open file (Monaco's hidden
+      // textarea) are where you are when you want it.
+      //
+      // A SESSION TERMINAL KEEPS THE KEY, and it is not a candidate for
+      // `shared/terminal-accelerators`: that file's second rule names Ctrl+P
+      // among the keys a line editor owns, and the CLI binds it. From there it
+      // is Ctrl+Shift+P and this entry.
+      //
+      // The session history window has a Ctrl+P of its own (pin). They never
+      // meet: a dialog holds back every command beneath it.
+      id: 'view.goToFile',
+      titleKey: 'commands.goToFile',
+      categoryKey: CATEGORY_VIEW,
+      binding: 'Mod+P',
+      scope: 'typing-ok',
+      enabled: (ctx) => deps.canGoToFile(ctx.popoutCardId ?? null),
+      disabledReasonKey: 'commands.disabled.noSessionFolder',
+      run: (ctx) => deps.goToFile(ctx.popoutCardId ?? null),
     },
     {
       // Help ▸ User manual. The MENU delivers this same id, so the palette and
