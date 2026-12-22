@@ -213,6 +213,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **When a session changes a file you have unsaved changes in, a bar asks which
   version to keep.** It names the session and offers **Keep mine** and **Take
   theirs**. It is part of editing, so it is switched off too. (issue 2106)
+- **Compare and merge joins that bar.** It shows your version and the one on disk
+  together, with **Use theirs** and **Keep mine** for every difference, and saves
+  the result. Undoing back to before a session's change now asks before that change
+  is saved over. Switched off with the rest of editing. (issue 2107)
 
 ## 0.8.162 — 2026-12-21
 

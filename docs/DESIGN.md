@@ -6315,6 +6315,36 @@ whole-window code mode).**
   - **With the keyboard in an editor, Ctrl+S and Ctrl+F are that editor's**, and
     not dockview's active panel's (`lib/standalone-panels.ts`). `smart` focus makes a finished session's
     card active while the cursor stays in the editor, and Ctrl+S did nothing.
+- **As built, step 6b (#2107, 2026-12-22): compare and merge.** Off with the same
+  switch.
+  - **The merge is not a third copy.** The right side of the diff is the buffer's
+    own text model (`components/ClashCompare.tsx`), so typing, Undo, the dot,
+    popping out and the questions on the way out are the ones that were there, and
+    leaving half way loses nothing. Only the disk's side is a model of its own.
+  - **Every difference needs an answer before a save**, from the button, Ctrl+S or
+    "Save all" on quitting. Use theirs is an edit; Keep mine changes no text, so it
+    is remembered (`lib/merge-hunks.ts`), and pressing nothing is never taken for
+    it. The hunks are Monaco's own line diff run at the moment of the press or the
+    save, whitespace included, not the worker's last answer.
+  - **The save is for one hash**, as Keep mine is. Refused, or the disk moves on
+    first: the compare shows the newest version and says so, and an answer holds
+    only for a difference in the same place in the user's text with the same lines on
+    both sides. Both texts changed since: every one is asked about again. A save that
+    fails leaves the compare up, and its approval ends with it.
+  - **Text undone all the way in a merge still counts as unsaved**, until the compare
+    is left with no answer given. Otherwise the panel would follow the disk and drop
+    the answers and Redo.
+  - The text the edit started from is used for one thing: a note beside each
+    difference saying who made it. It answers nothing.
+  - **A newer version leads to what is open**: the next unanswered difference comes
+    into view, unless the keyboard is in the text, which never moves by itself.
+  - One column under 560 px, wider than the Changes tab's 400: this side is typed
+    in. The layout buttons are away there: they would change nothing, and in a panel
+    beside a session every row above the text counts. Line endings, encoding and BOM that differ are said in words.
+  - **Undoing past a quiet reload is a clash.** The buffer numbers its reloads and
+    knows which one each version of the text came after; text from before the last
+    one raises the bar in its own words, and is not saved until answered. Undoing
+    Take theirs is not one: that version was shown and answered.
 - Rejected: **B** keeps the exclusive-tab problem; **D** demotes the fleet to a
   list, which is against the product, and C reaches D's look by dragging panels.
 

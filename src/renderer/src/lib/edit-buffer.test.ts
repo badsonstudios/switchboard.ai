@@ -469,6 +469,293 @@ describe('the clash guard', () => {
     expect(buffer.getState()).toMatchObject({ dirty: false, encoding: 'windows-1252', bom: false, text: 'theirs' });
   });
 
+  // step 6b (issue 2107)
+  describe('undone past a version the panel followed by itself', () => {
+    /** typed and saved, then the session wrote; one Undo from the text before that */
+    async function followed() {
+      const it = typed();
+      expect(await it.buffer.save()).toBe(true);
+      disk = file('Xone\ntheirs', { writer: NAMED });
+      it.buffer.sees(disk);
+      expect(it.buffer.getState()).toMatchObject({ dirty: false, clash: null });
+      it.model.undo();
+      vi.advanceTimersByTime(LIVE_TEXT_MS);
+      return it;
+    }
+    beforeEach(() => void vi.useFakeTimers());
+
+    it('the bar says so, and a save writes nothing until it is answered', async () => {
+      const { buffer, model } = await followed();
+      expect(buffer.currentText()).toBe('Xone');
+      expect(buffer.getState().clash).toMatchObject({ undone: true, theirs: { text: 'Xone\ntheirs', writer: NAMED } });
+      const writes = write.mock.calls.length;
+      expect(await buffer.save()).toBe(false);
+      expect(write).toHaveBeenCalledTimes(writes);
+      expect(disk.text).toBe('Xone\ntheirs');
+      expect(buffer.getState().problem?.reason).toBe('changed');
+      // typed on from there, it is still from before
+      model.edit(1, 1, 1, 1, 'Y');
+      expect(await buffer.save()).toBe(false);
+      expect(disk.text).toBe('Xone\ntheirs');
+    });
+
+    it('redone, there is nothing to ask', async () => {
+      const { buffer, model } = await followed();
+      model.redo();
+      expect(buffer.getState()).toMatchObject({ dirty: false, clash: null });
+      model.edit(1, 1, 1, 1, 'Y');
+      expect(await buffer.save()).toBe(true);
+      expect(disk.text).toBe('YXone\ntheirs');
+    });
+
+    it('Keep mine saves it, and that is the end of the question', async () => {
+      const { buffer, model } = await followed();
+      expect(buffer.keepMine(theirsOf(buffer))).toBe(true);
+      expect(buffer.getState().clash).toBeNull();
+      expect(await buffer.save()).toBe(true);
+      expect(disk.text).toBe('Xone');
+      model.edit(1, 1, 1, 1, 'Y');
+      expect(await buffer.save()).toBe(true);
+      expect(disk.text).toBe('YXone');
+    });
+
+    it('Take theirs brings the newer one back', async () => {
+      const { buffer } = await followed();
+      expect(buffer.takeTheirs(theirsOf(buffer))).toBe(true);
+      expect(buffer.currentText()).toBe('Xone\ntheirs');
+      expect(buffer.getState()).toMatchObject({ dirty: false, clash: null });
+    });
+
+    it('still asked after a save of the newer text: that one has their change in it', async () => {
+      const { buffer, model } = await followed();
+      model.redo();
+      model.edit(1, 1, 1, 1, 'Y');
+      await buffer.save();
+      model.undo();
+      vi.advanceTimersByTime(LIVE_TEXT_MS);
+      expect(buffer.getState().clash).toBeNull(); // only its own typing is undone
+      model.undo();
+      vi.advanceTimersByTime(LIVE_TEXT_MS);
+      expect(buffer.getState().clash?.undone).toBe(true);
+      expect(await buffer.save()).toBe(false);
+    });
+
+    it('changed on disk as well, and changed back unseen: not saved over either', async () => {
+      const { buffer } = await followed();
+      buffer.sees(file('newer'));
+      expect(theirsOf(buffer).text).toBe('newer');
+      expect(await buffer.save()).toBe(false);
+      expect(disk.text).toBe('Xone\ntheirs');
+    });
+  });
+
+  describe('compare and merge', () => {
+    function compared() {
+      const it = typed();
+      disk = file('theirs');
+      it.buffer.sees(disk);
+      it.buffer.compare(true);
+      return it;
+    }
+
+    it('is up only while there are two versions to compare', () => {
+      const { buffer } = typed();
+      buffer.compare(true);
+      expect(buffer.getState().comparing).toBe(false);
+      buffer.sees(file('theirs'));
+      expect(buffer.getState().comparing).toBe(false); // that was not about this
+      buffer.compare(true);
+      expect(buffer.getState().comparing).toBe(true);
+      buffer.sees(null); // no longer text
+      expect(buffer.getState().comparing).toBe(false);
+      buffer.sees(file('newer'));
+      expect(buffer.getState().comparing).toBe(true); // and back to the merge
+      buffer.compare(false);
+      expect(buffer.getState()).toMatchObject({ comparing: false, dirty: true });
+      expect(theirsOf(buffer).text).toBe('newer');
+      expect(buffer.currentText()).toBe('Xone');
+    });
+
+    it('a piece of theirs is an ordinary edit: unsaved, and Undo takes it back', () => {
+      const { buffer, model } = compared();
+      const range = { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 5 };
+      buffer.edit([{ range, text: 'theirs' }]);
+      expect(buffer.currentText()).toBe('theirs');
+      expect(buffer.getState()).toMatchObject({ dirty: true, comparing: true });
+      model.undo();
+      expect(buffer.currentText()).toBe('Xone');
+    });
+
+    it('is saved only when every difference has an answer', async () => {
+      const { buffer } = compared();
+      buffer.settled = () => null;
+      expect(await buffer.save()).toBe(false);
+      expect(disk.text).toBe('theirs');
+      expect(buffer.getState()).toMatchObject({ comparing: true, dirty: true });
+      const about = theirsOf(buffer);
+      buffer.settled = () => about;
+      expect(await buffer.save()).toBe(true);
+      expect(disk.text).toBe('Xone');
+      expect(buffer.getState()).toMatchObject({ comparing: false, clash: null, dirty: false });
+    });
+
+    it('the disk moved on before the save landed: nothing is written, and the newer one is compared', async () => {
+      const { buffer } = compared();
+      const about = theirsOf(buffer);
+      buffer.settled = () => about;
+      disk = file('newer');
+      expect(await buffer.save()).toBe(false);
+      expect(disk.text).toBe('newer');
+      expect(buffer.getState()).toMatchObject({ comparing: true, dirty: true });
+      expect(theirsOf(buffer).text).toBe('newer');
+      // those answers were about the last one
+      expect(await buffer.save()).toBe(false);
+      expect(disk.text).toBe('newer');
+      expect(buffer.currentText()).toBe('Xone');
+    });
+
+    it('a save that failed keeps the merge up, says why, and its answers were for that save only', async () => {
+      const { buffer, model } = compared();
+      const about = theirsOf(buffer);
+      buffer.settled = () => about;
+      write.mockResolvedValueOnce({ ok: false, reason: 'failed' });
+      expect(await buffer.save()).toBe(false);
+      expect(buffer.getState()).toMatchObject({ comparing: true, dirty: true, problem: { reason: 'failed' } });
+      model.edit(1, 1, 1, 1, 'Y');
+      buffer.settled = () => null; // that has no answer yet
+      expect(await buffer.save()).toBe(false);
+      expect(disk.text).toBe('theirs');
+    });
+
+    it('answered for one version, refused for the next, and back to the first: asked again', async () => {
+      const { buffer } = compared();
+      const first = theirsOf(buffer);
+      buffer.settled = () => first;
+      disk = file('newer');
+      expect(await buffer.save()).toBe(false);
+      disk = file('theirs');
+      buffer.sees(disk);
+      buffer.settled = () => null;
+      expect(await buffer.save()).toBe(false);
+      expect(disk.text).toBe('theirs');
+    });
+
+    it('changed while a save is being tried again: not written under the answers from before', async () => {
+      const { buffer, model } = compared();
+      const about = theirsOf(buffer);
+      buffer.settled = () => about;
+      write.mockImplementationOnce(async () => {
+        await Promise.resolve(); // main is another process
+        model.edit(1, 1, 1, 1, 'Y');
+        return { ok: false, reason: 'changed' }; // only touched
+      });
+      write.mockClear();
+      expect(await buffer.save()).toBe(false);
+      expect(write).toHaveBeenCalledOnce();
+      expect(disk.text).toBe('theirs');
+      expect(buffer.getState()).toMatchObject({ comparing: true, dirty: true, problem: { reason: 'busy' } });
+    });
+
+    it('undone to what was loaded: the disk is not followed over it, and Redo still works', () => {
+      const { buffer, model } = compared();
+      model.undo();
+      expect(buffer.unsaved).toBe(true); // closing asks: which of the two is not settled
+      expect(buffer.getState()).toMatchObject({ comparing: true, dirty: true, clash: { theirs: { text: 'theirs' } } });
+      buffer.sees(file('newer'));
+      expect(buffer.currentText()).toBe('one');
+      expect(theirsOf(buffer).text).toBe('newer');
+      model.redo();
+      expect(buffer.currentText()).toBe('Xone');
+      // left like that, it is a file with nothing unsaved again
+      model.undo();
+      buffer.compare(false);
+      expect(buffer.getState()).toMatchObject({ comparing: false, clash: null, dirty: false, stale: true });
+    });
+
+    it('undone to what was loaded, with an answer given: leaving keeps both, and saves nothing', async () => {
+      const { buffer, model } = compared();
+      model.undo();
+      const about = theirsOf(buffer);
+      const hunk = { theirs: { start: 1, end: 2 }, mine: { start: 1, end: 2 } };
+      buffer.answers = { hash: about.version.hash, version: 1, kept: [{ ...hunk, lines: 'x' }] };
+      buffer.compare(false);
+      expect(buffer.getState()).toMatchObject({ comparing: false, dirty: true, clash: { theirs: { text: 'theirs' } } });
+      buffer.sees(disk);
+      expect(buffer.currentText()).toBe('one');
+      expect(await buffer.save()).toBe(false);
+      expect(disk.text).toBe('theirs');
+      expect(buffer.answers?.kept).toHaveLength(1);
+      // the whole-file answer on the bar holds for such text too
+      expect(buffer.keepMine(theirsOf(buffer))).toBe(true);
+      expect(buffer.getState()).toMatchObject({ clash: null, dirty: true });
+      expect(await buffer.save()).toBe(true);
+      expect(disk.text).toBe('one');
+      expect(buffer.getState()).toMatchObject({ clash: null, dirty: false, stale: false });
+      expect(buffer.answers).toBeNull();
+    });
+
+    it('undone to what was loaded, and a save with something still open: refused, and says so', async () => {
+      const { buffer, model } = compared();
+      model.undo();
+      buffer.settled = () => null;
+      expect(await buffer.save()).toBe(false);
+      expect(disk.text).toBe('theirs');
+      expect(buffer.getState().problem?.reason).toBe('changed');
+    });
+
+    it('a save that failed, then undone, then the disk put back: nothing is left to say', async () => {
+      const { buffer, model } = compared();
+      const about = theirsOf(buffer);
+      buffer.settled = () => about;
+      write.mockResolvedValueOnce({ ok: false, reason: 'failed' });
+      await buffer.save();
+      model.undo();
+      buffer.sees(file('one'));
+      expect(buffer.getState()).toMatchObject({ comparing: false, clash: null, dirty: false, problem: null });
+    });
+
+    it('merged and saved, and the session writes again before that ends: the compare closes, the file is followed', async () => {
+      const { buffer } = compared();
+      const about = theirsOf(buffer);
+      buffer.settled = () => about;
+      write.mockImplementationOnce(async (req) => {
+        await Promise.resolve();
+        buffer.sees(file('newer'));
+        return saved(req.text);
+      });
+      expect(await buffer.save()).toBe(true);
+      expect(buffer.getState()).toMatchObject({ comparing: false, clash: null, dirty: false, stale: true });
+    });
+
+    it('undone to what was loaded, and every difference kept: that is saved', async () => {
+      const { buffer, model } = compared();
+      model.undo();
+      const about = theirsOf(buffer);
+      buffer.settled = () => about;
+      expect(await buffer.save()).toBe(true);
+      expect(disk.text).toBe('one');
+      expect(buffer.getState()).toMatchObject({ comparing: false, clash: null, dirty: false });
+    });
+
+    it('keeps the encoding, BOM and mixed line endings of the text being edited', async () => {
+      disk = file('one\r\ntwo\nthree', { encoding: 'utf-16le', bom: true });
+      const { buffer, model } = open(disk.text, { encoding: 'utf-16le', bom: true });
+      model.edit(1, 1, 1, 1, 'X');
+      disk = file('one\nTWO\nthree');
+      buffer.sees(disk);
+      buffer.compare(true);
+      buffer.edit([
+        { range: { startLineNumber: 2, startColumn: 1, endLineNumber: 2, endColumn: 4 }, text: 'TWO' },
+      ]);
+      const about = theirsOf(buffer);
+      buffer.settled = () => about;
+      expect(await buffer.save()).toBe(true);
+      expect(write.mock.lastCall?.[0]).toMatchObject({
+        text: 'Xone\r\nTWO\nthree', encoding: 'utf-16le', bom: true, base: 'h:one\nTWO\nthree',
+      });
+    });
+  });
+
   it('something that is no longer text: the typing stays and nothing is offered', () => {
     const { buffer } = typed();
     buffer.sees(null);

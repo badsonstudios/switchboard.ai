@@ -2606,6 +2606,110 @@ mark[data-feed-match-current] {
 .doc-clash > .doc-btn {
   flex: 0 0 auto;
 }
+/* Compare and merge (E43 step 6b). Its toolbar wraps, a group at a time: every
+   button in it is an answer, so none of them folds away. */
+.doc-compare {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+}
+.doc-compare:focus-visible {
+  outline: 2px solid var(--status-working-ink);
+  outline-offset: -2px;
+}
+.compare-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  border-block-end: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+.compare-toolbar .diff-counter {
+  min-inline-size: 10em;
+  text-align: start;
+}
+.compare-toolbar .doc-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.compare-word {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+}
+.compare-notes {
+  padding: 4px 8px;
+  background: var(--chip);
+  font-size: 11px;
+  border-block-end: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+.compare-notes > p {
+  margin: 0;
+}
+.compare-sides {
+  display: flex;
+  flex: 0 0 auto;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  border-block-end: 1px solid var(--border);
+}
+.compare-sides > span {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  padding: 3px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the edge is the colour its lines have in the text below */
+.compare-side-theirs {
+  box-shadow: inset 3px 0 0 0 var(--diff-removed);
+}
+.compare-side-mine {
+  box-shadow: inset 3px 0 0 0 var(--diff-added);
+  font-weight: 700;
+}
+/* one column: a key to its two colours, not two headings */
+.compare-sides[data-layout='inline'] > span {
+  flex: 0 1 auto;
+}
+.compare-sides[data-layout='inline'] > .compare-side-mine {
+  flex-shrink: 0;
+}
+.compare-editor {
+  flex: 1 1 0;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+/* over each difference, laid on a zone of its height (`ClashCompare`) */
+.compare-row {
+  position: absolute;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 8px;
+  background: var(--chip);
+  border-block: 1px solid var(--border);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.compare-row[data-current='true'] {
+  box-shadow: inset 3px 0 0 0 var(--status-working-ink);
+}
+.compare-by {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .doc-unfollowed > span {
   flex: 1 1 auto;
   min-inline-size: 0;

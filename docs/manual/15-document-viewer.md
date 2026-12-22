@@ -472,8 +472,10 @@ If you do, your text is left alone and a bar appears above it:
 
 It names the session when switchboard knows which one it was. A session can also
 change a file by running a command, and other programs can change it too; then the
-bar says only that the file changed on disk. It has two buttons:
+bar says only that the file changed on disk. It has three buttons:
 
+- **Compare and merge** shows the two versions together, so you can keep some of
+  each. See [below](#compare-and-merge).
 - **Keep mine** keeps your text. The file on disk isn't touched until you next
   save, and that save replaces what the session wrote. If the file changes again
   before you save, you are asked again: your answer covers only the version you
@@ -485,10 +487,50 @@ bar says only that the file changed on disk. It has two buttons:
 You don't have to choose straight away. You can go on typing with the bar there,
 and until you choose, saving won't replace the file.
 
+**Undo can bring the question up too.** If the file updated by itself and you then
+undo back to before that, your text no longer has the session's change in it. The
+bar says so, and saving waits for your answer.
+
 **If the file is deleted or moved while you have unsaved changes**, your text
 stays on screen and a line above it says so. Copy it if you want to keep it: there
 is no file to save it to. If the file comes back, you get the bar. The same goes
 for a file that turns into something that can't be edited here.
+
+### Compare and merge
+
+The version on disk is on the left, with the session's name over it when it is
+known. **Yours is on the right.** That side is the file you are editing: you can
+type in it, and it is what gets saved. In a narrow panel the two are shown in one
+column, the disk's lines in red above yours in green. In a wide one, **Side by
+side** and **Inline** choose between the two, as in the Changes tab.
+
+Every difference has two buttons over it, and a note of who made it when that is
+clear:
+
+- **Use theirs** puts the disk's lines in your text. **Undo** takes it back.
+- **Keep mine** leaves your lines as they are. Press it again to change your mind.
+
+The row at the top has the same two buttons for the difference you are on, the
+arrows to move between them, and **Rest: theirs / mine** for every one you
+haven't answered. By keyboard, `Alt+F5` and `Shift+Alt+F5` go to the next and
+the previous difference, `Alt+F6` uses theirs and `Alt+F7` keeps yours.
+
+**Save merged** (or `Ctrl+S`) writes the result once every difference has an
+answer. Before that it saves nothing and takes you to the first one without.
+
+- **If the file changes again while you are merging**, you are told, and the
+  comparison moves on to the newest version. Your text stays, and so do the
+  answers that still apply. The next difference without an answer comes into view,
+  unless your cursor is in the text: then nothing moves while you type, and the
+  arrows or `Ctrl+S` take you there.
+- **Back to editing** stops comparing. Your text stays as it is, still unsaved,
+  and the bar stays. Compare again and you carry on where you were. Only if your
+  text and the file both changed in between are you asked about every difference
+  again.
+- **If the save fails**, a line says why and the comparison stays up.
+- **Line endings and encoding** aren't lines, so they can't be shown as
+  differences. When they differ, a line above the comparison says so. Saving keeps
+  yours.
 
 ## Tables (CSV and TSV)
 

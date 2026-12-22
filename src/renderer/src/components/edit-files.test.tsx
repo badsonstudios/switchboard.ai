@@ -20,6 +20,7 @@ vi.mock('./DocumentSource', () => ({
     return <div data-testid="fake-source" data-read-only={props.readOnly} data-text={props.text} />;
   },
 }));
+vi.mock('./ClashCompare', () => ({ default: () => <div data-testid="fake-compare" /> }));
 
 import { DocumentViewer } from './DocumentViewer';
 import { IdentityTab, type CardParams } from './SessionGrid';
@@ -283,6 +284,35 @@ describe('the file changes on disk', () => {
     write.mockResolvedValueOnce({ ok: false, reason: 'changed' });
     await act(async () => void (await bufferOf(PANEL)!.save()));
     expect(q('doc-save-problem')).toBeNull();
+    expect(q('doc-keep-mine')).not.toBeNull();
+  });
+
+  it('comparing: the source makes way, a save that fails says why, and the way back is on the bar', async () => {
+    await mount();
+    await type('X');
+    disk = onDisk('theirs');
+    await changed();
+    await click('doc-compare-open');
+    await act(async () => vi.dynamicImportSettled());
+    expect(q('fake-compare')).not.toBeNull();
+    expect(q('fake-source')).toBeNull();
+    // the whole-file answers would drop the merge
+    expect(q('doc-keep-mine')).toBeNull();
+    const buffer = bufferOf(PANEL)!;
+    const about = buffer.getState().clash!.theirs!;
+    buffer.settled = () => about;
+    write.mockResolvedValueOnce({ ok: false, reason: 'failed' });
+    await act(async () => void (await buffer.save()));
+    expect(q('fake-compare')).not.toBeNull();
+    expect(q('doc-save-problem')?.textContent).toBeTruthy();
+    // refused for an open difference: the compare itself says that
+    buffer.settled = () => null;
+    write.mockResolvedValueOnce({ ok: false, reason: 'changed' });
+    await act(async () => void (await buffer.save()));
+    expect(q('doc-save-problem')).toBeNull();
+    await click('doc-compare-open');
+    expect(q('fake-compare')).toBeNull();
+    expect(text()).toBe('Xone\ntwo');
     expect(q('doc-keep-mine')).not.toBeNull();
   });
 
