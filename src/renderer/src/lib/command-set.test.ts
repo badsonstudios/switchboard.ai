@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { buildCommands, CommandDeps } from './command-set';
-import { Command, CommandContext } from './commands';
+import { Command, CommandContext, dispatch } from './commands';
 import { TERMINAL_ACCELERATORS } from '../../../shared/terminal-accelerators';
 import en from '../../../shared/i18n/locales/en.json';
 import { LAYOUT_MODES } from './layout-mode';
@@ -53,6 +53,8 @@ function deps(): CommandDeps & DepMocks {
     openAbout: vi.fn(),
     checkForUpdates: vi.fn(),
     openFile: vi.fn(),
+    canGoToFile: vi.fn(() => true),
+    goToFile: vi.fn(),
     reportProblem: vi.fn(),
     featureRequest: vi.fn(),
     userManual: vi.fn(),
@@ -118,6 +120,45 @@ describe('seed command set (E9-01)', () => {
     expect(cmd.titleKey).not.toBe('commands.settings');
     cmd.run(ctxWith([]));
     expect(d.openSettings).toHaveBeenCalledWith(section);
+  });
+
+  // Ctrl+P (issue 2093). What it does in a terminal is `dispatch`'s rule and is
+  // asserted through it, because the chord being bound at all is what is new.
+  describe('Go to file', () => {
+    const key = (target: Element | null) => ({
+      key: 'p',
+      ctrlKey: true,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false,
+      target,
+    });
+    const el = (tag: string, inTerminal = false): Element =>
+      ({ tagName: tag, closest: (s: string) => (inTerminal && s === '.xterm' ? {} : null) }) as unknown as Element;
+
+    it('fires from the prompt box and from an open file, and never from a terminal', () => {
+      const d = deps();
+      const cmds = buildCommands(d);
+      const press = (target: Element | null) => dispatch(key(target), cmds, ctxWith(['a'], 'a'), 'other').outcome;
+      expect(press(null)).toBe('ran');
+      expect(press(el('TEXTAREA'))).toBe('ran');
+      expect(d.goToFile).toHaveBeenCalledTimes(2);
+      expect(press(el('TEXTAREA', true))).toBe('unmatched');
+      expect(d.goToFile).toHaveBeenCalledTimes(2);
+      expect(TERMINAL_ACCELERATORS.some((a) => a.binding === 'Mod+P')).toBe(false);
+    });
+
+    it('asks about the popped-out session it was pressed in, and is greyed without a folder', () => {
+      const d = deps();
+      const cmd = byId(buildCommands(d), 'view.goToFile');
+      cmd.run({ ...ctxWith(['a', 'b'], null), popoutCardId: 'b' });
+      expect(d.goToFile).toHaveBeenLastCalledWith('b');
+      cmd.run(ctxWith(['a'], 'a'));
+      expect(d.goToFile).toHaveBeenLastCalledWith(null);
+      vi.mocked(d.canGoToFile).mockReturnValue(false);
+      expect(cmd.enabled?.(ctxWith([]))).toBe(false);
+      expect(cmd.disabledReasonKey).toBe('commands.disabled.noSessionFolder');
+    });
   });
 
   it('binds Ctrl+1..9 to the first nine sessions in rail order', () => {
@@ -376,7 +417,7 @@ describe('seed command set (E9-01)', () => {
     expect(d.openFind).toHaveBeenCalledWith('gitdiff-2');
   });
 
-  it('exactly SIX commands may fire while the user is typing, and they are named', () => {
+  it('only these commands may fire while the user is typing, and they are named', () => {
     // The rule is *never steal a keystroke a text surface should get*, and the
     // list of chords that qualify is short and closed. `palette.open` (E9-02)
     // is the fail-open route to everything else; `find.open` (P2-E17-02,
@@ -420,6 +461,10 @@ describe('seed command set (E9-01)', () => {
     // menu delivers it down the accelerator channel, and the moment anyone
     // wants the manual is the moment they are stuck in front of a composer.
     //
+    // `view.goToFile` joined them with quick-open (issue 2093), for `find.open`'s
+    // reasons: Mod+P does nothing in a text box of ours, and the prompt box and an
+    // open file are where you are when you want another one.
+    //
     // Anything else in this list is a bug — and NO scope whatsoever fires inside
     // a terminal (proven in commands.test.ts), which is what leaves the hosted
     // CLI's own `ctrl+o` alone.
@@ -431,6 +476,7 @@ describe('seed command set (E9-01)', () => {
       'app.userManual',
       'find.open',
       'palette.open',
+      'view.goToFile',
       'view.openFile',
       'view.settings',
     ]);

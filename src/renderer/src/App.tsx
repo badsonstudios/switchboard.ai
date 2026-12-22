@@ -75,6 +75,7 @@ import { focusedElementIn } from './lib/focus-target';
 import { sessionStore } from './store/session-store';
 import { handoffTargets, openHandoffPicker } from './lib/context-handoff';
 import { CommandPalette } from './components/CommandPalette';
+import { QuickOpen } from './components/QuickOpen';
 import { AboutPanel } from './components/AboutPanel';
 import { PerfSummaryPanel } from './components/PerfSummaryPanel';
 import {
@@ -216,11 +217,13 @@ import { isMeasureOffered, toggleDocumentMeasure } from './lib/document-measure'
 import { openPopoutWindows, subscribePopoutWindows } from './lib/popout-windows';
 import { openFindBar } from './lib/find-bar-state';
 import { setDocumentOpener } from './lib/document-open';
+import { openQuickOpen, type QuickOpenTarget } from './lib/quick-open';
 import { setDiffOpener } from './lib/diff-open';
 import { setAllChangesOpener } from './lib/allchanges-open';
 import { setFileHistoryOpener } from './lib/file-history';
 import { openFileStartFolder, rememberOpenedFile } from './lib/open-file-start';
 import { isDocumentPanelId } from './lib/document-panels';
+import { baseName } from './lib/document-kind';
 import { isGitPanelId } from './lib/diff-panels';
 import {
   isPullRequestUrl,
@@ -974,7 +977,7 @@ export function App(): React.JSX.Element {
     // `sessionId` forwarded, not swallowed (P2-E16-03): the surface that asked
     // is the only thing that knows which session a path belongs to, and §5.24's
     // attribution is exactly that answer travelling with the request.
-    setDocumentOpener((file, attributionCardId) => grid.current?.openDocument(file, attributionCardId));
+    setDocumentOpener((file, attributionCardId, side) => grid.current?.openDocument(file, attributionCardId, side));
     // The same seam for a `gitdiff-` panel (E24 Git v2 item 5). Installed here,
     // beside its twin, so the two have one lifetime: a torn-down window must
     // leave neither arm behind.
@@ -2453,6 +2456,22 @@ export function App(): React.JSX.Element {
       applyLeft(placeList(leftRef.current, placement, hidden)),
     [applyLeft]
   );
+  // Whose folder Ctrl+P searches (issue 2093): the session in the popped-out
+  // window it was pressed in, else the one the Explorer follows. Asked of the
+  // STORE when the key is pressed, and by the "is there one" half as well.
+  const finderTarget = React.useCallback((popoutCardId: string | null): QuickOpenTarget | null => {
+    const { sessions: open, lastActiveCard: last } = sessionStore.getState();
+    const session = open.find((s) => s.id === (popoutCardId ?? last));
+    if (session) {
+      const folder = workFolderOf(session);
+      return folder ? { folder, cardId: session.id, title: session.title } : null;
+    }
+    // The store's list arrives on a poll, so for the first moments of a window
+    // (and of a new session) the card is on screen and not in it. The grid knows.
+    const cardId = popoutCardId ? null : (grid.current?.activeCardId() ?? null);
+    const folder = cardId && grid.current?.activeSessionFolder();
+    return folder ? { folder, cardId, title: baseName(folder) } : null;
+  }, []);
   // Contributed commands, not imported ones (§5.23): App knows the app's
   // callbacks, the registry knows who wants them. Adding a command set means
   // registering it in bootstrap.ts — no edit here.
@@ -2607,6 +2626,11 @@ export function App(): React.JSX.Element {
           // what GRANTS it: main widens the `fs.read` scope with the chosen
           // path before answering, which is the one sanctioned way that scope
           // grows (P2-E16-02).
+          canGoToFile: (cardId) => finderTarget(cardId) !== null,
+          goToFile: (cardId) => {
+            const on = finderTarget(cardId);
+            if (on) openQuickOpen(on);
+          },
           openFile: () => {
             // WHERE THE DIALOG OPENS (#569): the folder last browsed to, else
             // the focused session's own folder — its "working folder", which is
@@ -4038,6 +4062,7 @@ export function App(): React.JSX.Element {
         focusCard={focusCard}
         platform={platform}
       />
+      <QuickOpen platform={platform} />
       {/* shows nothing unless the workspace cannot be saved — either the file
           is from a newer build (#168) or the writes themselves keep failing
           (#207). It reads and follows both itself */}

@@ -88,6 +88,7 @@ describe('fs:read', () => {
     expect(bus.channels()).toEqual([
       'fs:read',
       'fs:listDir',
+      'fs:listFiles',
       'fs:pickFile',
       'fs:manual',
       'fs:openExternal',

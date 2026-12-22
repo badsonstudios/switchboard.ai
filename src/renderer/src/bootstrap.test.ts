@@ -44,6 +44,8 @@ function noopDeps(): CommandDeps {
     openAbout: () => {},
     checkForUpdates: () => {},
     openFile: () => {},
+    canGoToFile: () => true,
+    goToFile: () => {},
     reportProblem: () => {},
     featureRequest: () => {},
     userManual: () => {},

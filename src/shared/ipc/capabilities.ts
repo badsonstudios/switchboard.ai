@@ -68,7 +68,8 @@ export const CAPABILITIES = [
   // home config. Named for what it DOES, not where the
   // answer is shown — "settings.read" hid a child process.
   'fs.probe', // existence/type of an arbitrary caller-supplied path
-  'fs.list', // the NAMES of the entries in ONE directory, scoped to open
+  'fs.list', // the NAMES of the entries in a directory, or of the files under
+  // one (`fs:listFiles`, issue 2093), scoped to open
   // session folders by the same `ReadScope` as `fs.read` (#521
   // layer 2, §5.35). Sits between the two words above it because
   // that is where its cost sits: more than `fs.probe`, which
@@ -286,6 +287,10 @@ export const CHANNEL_CAPABILITIES = {
   // `fs.list` and NOT `fs.read`: it answers names, never bytes, and the two are
   // separately grantable on purpose.
   'fs:listDir': 'fs.list',
+  // every file under a session folder, for quick-open (issue 2093). The same
+  // word: it is what walking `fs:listDir` folder by folder already gives, in
+  // one bounded answer, and still names and never bytes.
+  'fs:listFiles': 'fs.list',
   // the document viewer's `Open file…` (P2-E16-02). It is the ONE path that
   // widens `fs.read`'s scope, and it widens it by asking the user — which is
   // why it is tagged `dialog.open` and not `fs.read`: the power being exercised

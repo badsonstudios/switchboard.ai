@@ -81,7 +81,7 @@ import { openMonacoFind, openMonacoGoToLine, type FindableEditor } from '../lib/
 import { answered } from '../../../shared/ipc/refusal';
 import { formatBytes } from '../lib/format-bytes';
 import { runCopy } from '../lib/feed-code';
-import { subscribeDocumentLine, takeDocumentLine } from '../lib/document-reveal';
+import { subscribeDocumentLine, takeDocumentFocus, takeDocumentLine } from '../lib/document-reveal';
 import { sessionStore } from '../store/session-store';
 
 const DocumentSource = React.lazy(() => import('./DocumentSource'));
@@ -919,6 +919,18 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // the entry if it is still the one it published.
   }, [panelId, showRendered, sourceReady]);
 
+  /** Take the keyboard when the file was asked for by name (`document-open`'s `focus`). */
+  React.useEffect(() => {
+    const take = (): void => {
+      const into = showSource ? sourceEditor.current : scrollRef.current;
+      if (loading || !into) return; // tried again when it is there
+      const at = scrollRef.current?.ownerDocument ?? document;
+      const idle = document.activeElement === document.body && (at.activeElement ?? at.body) === at.body;
+      if (takeDocumentFocus(current, idle)) into.focus();
+    };
+    take();
+    return subscribeDocumentLine(take);
+  }, [current, loading, showSource, showRendered, sourceReady]);
 
   // --- clicks inside the rendered body ------------------------------------
   const activate = React.useCallback(
@@ -1541,6 +1553,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
                 <div
                   ref={scrollRef}
                   className="doc-body"
+                  tabIndex={-1} // for `takeDocumentFocus`: the arrows then scroll it
                   data-testid="doc-scroll"
                   // WHERE THE READER IS, recorded as they read (P2-E16-04). The
                   // decoration effect hands this back after every re-render, which

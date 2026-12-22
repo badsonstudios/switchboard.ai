@@ -56,7 +56,7 @@ import type {
   TranscriptSearchResult,
 } from '../shared/transcripts';
 import type { PermissionRequestDto, StandingGrants } from '../shared/ipc/permissions';
-import type { DirListResult, FileReadOptions, FileReadResult, FileWatchNotice } from '../shared/ipc/fs';
+import type { DirListResult, FileListResult, FileReadOptions, FileReadResult, FileWatchNotice } from '../shared/ipc/fs';
 import type { AppLinkChoice, OpenAppLinkResult } from '../shared/app-links';
 import type {
   McpAddRequest,
@@ -1687,6 +1687,11 @@ const api = {
      */
     listDir: (root: string, dir?: string): Promise<DirListResult> =>
       ipcRenderer.invoke('fs:listDir', { root, path: dir }),
+    /**
+     * Every file under `root`, for quick-open (issue 2093). What git ignores is
+     * left out, links are not followed, and `cut` says when the list is short.
+     */
+    listFiles: (root: string): Promise<FileListResult> => ipcRenderer.invoke('fs:listFiles', root),
     /**
      * The native `Open file…` dialog (P2-E16-02). Resolves the chosen path, or
      * null if the user cancelled. Choosing a file also GRANTS it: main adds it

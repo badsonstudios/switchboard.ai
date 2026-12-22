@@ -9,6 +9,7 @@ import { useModalLayer } from '../lib/modal-layer';
 import { useTranslation } from 'react-i18next';
 import { Command, CommandContext, formatBinding, Platform } from '../lib/commands';
 import { filterRows, firstRunnable, PaletteRow, paletteRows } from '../lib/palette';
+import { openingFrom } from '../lib/quick-open';
 
 export function CommandPalette(props: {
   open: boolean;
@@ -102,7 +103,7 @@ export function CommandPalette(props: {
   const run = (row: PaletteRow | undefined): void => {
     if (!row || !row.enabled) return;
     close(false);
-    row.run();
+    openingFrom(returnFocusTo.current, () => row.run());
   };
 
   const move = (delta: number): void => {

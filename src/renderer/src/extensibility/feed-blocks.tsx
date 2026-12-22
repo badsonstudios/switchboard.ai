@@ -64,7 +64,6 @@ import {
 } from '../lib/link-path-cache';
 import { openDocument } from '../lib/document-open';
 import { answerFeedSessionLink, refreshFeedSessionHover, useFeedSessionLinks } from '../lib/use-feed-session-links';
-import { requestDocumentLine } from '../lib/document-reveal';
 import { isMarkdownFile } from '../../../shared/runnable-file';
 import { briefingRefOf, dividerCopy, earlierTurnsCopy } from '../lib/ai-switch-view';
 import { aiLook, getAisState, subscribeAis, type AiLook } from '../lib/ais-store';
@@ -239,8 +238,8 @@ function openFeedPath(el: Element): void {
   const line = Number(el.getAttribute(FEED_PATH_LINE_ATTR) ?? '');
   if (el.getAttribute(FEED_PATH_KIND_ATTR) === 'file' && Number.isInteger(line) && line >= 1) {
     const column = Number(el.getAttribute(FEED_PATH_COLUMN_ATTR) ?? '');
-    requestDocumentLine(abs, line, Date.now(), Number.isInteger(column) && column >= 1 ? column : undefined);
-    if (openDocument(abs)) return;
+    const how = { line, column: Number.isInteger(column) && column >= 1 ? column : undefined };
+    if (openDocument(abs, undefined, how)) return;
   }
   if (el.getAttribute(FEED_PATH_KIND_ATTR) === 'file' && isMarkdownFile(abs) && openDocument(abs)) return;
   const files = (

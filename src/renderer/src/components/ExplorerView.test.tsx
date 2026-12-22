@@ -11,6 +11,8 @@ import { ActivityBar } from './ActivityBar';
 import { activityViews } from '../extensibility/activity-views';
 import { setDocumentOpener } from '../lib/document-open';
 import { resetExplorerMemory } from '../lib/explorer-memory';
+import { readFileList, resetFileLists } from '../lib/file-lists';
+import { closeQuickOpen, quickOpenTarget } from '../lib/quick-open';
 import { putGitStatus, resetGitStatusStore } from '../lib/git-status-store';
 import type { DirEntry } from '../../../shared/ipc/fs';
 import type { RailSession } from '../model/types';
@@ -66,6 +68,8 @@ beforeEach(async () => {
   document.body.innerHTML = '';
   listDir.mockClear();
   resetExplorerMemory();
+  resetFileLists();
+  closeQuickOpen();
   resetGitStatusStore();
   (window as unknown as { switchboard: unknown }).switchboard = { files: { listDir } };
   await initI18nForTests();
@@ -150,7 +154,28 @@ describe('the Explorer', () => {
       expect(q(id)?.title).toContain('not built yet');
       expect(q(id)?.getAttribute('aria-label')).toBeTruthy();
     }
-    expect((q('explorer-go-to-file') as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('its box opens the finder on the folder it is SHOWING, picked or followed', async () => {
+    await show([A, B], 'a');
+    await click(q('explorer-go-to-file'));
+    expect(quickOpenTarget()).toEqual({ folder: '/one', cardId: 'a', title: 'title-a' });
+    await pickSession('b');
+    await click(q('explorer-go-to-file'));
+    expect(quickOpenTarget()).toEqual({ folder: '/two', cardId: 'b', title: 'title-b' });
+    await show([NONE], 'n');
+    expect((q('explorer-go-to-file') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('Refresh reads the finder’s list again, once it has one', async () => {
+    const listFiles = vi.fn(async (r: string) => ({ ok: true, root: r, files: ['one.md'], cut: null, cap: 9 }));
+    (window as unknown as { switchboard: unknown }).switchboard = { files: { listDir, listFiles } };
+    await show([A], 'a');
+    await click(q('explorer-refresh'));
+    expect(listFiles).not.toHaveBeenCalled();
+    await act(async () => readFileList('/one'));
+    await click(q('explorer-refresh'));
+    expect(listFiles).toHaveBeenCalledTimes(2);
   });
 
   it('names the branch once git has answered', async () => {

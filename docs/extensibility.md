@@ -579,7 +579,7 @@ because every hit was one of these deliberate seams.
 | `app.window` | display geometry, popout movement, and the right-click menu's labels (#526) — note the labels are one **app-wide** setting, applied to every window, last writer wins |
 | `environment.probe` | runs the CLI to read its version; stats the user's home config |
 | `fs.probe` | existence/type of an arbitrary caller-supplied path |
-| `fs.list` | the **names** of the entries in **one** directory, scope-checked and entry-capped in main (#521 layer 2, DESIGN §5.35). Between the two words either side of it because that is where its cost sits: more than `fs.probe`, which answers one guessed path at a time and cannot enumerate, and strictly less than `fs.read`, which hands over the bytes of every file a listing names. A consumer that wants to draw a file tree must not thereby acquire the power to read the tree |
+| `fs.list` | the **names** of the entries in one directory (`fs:listDir`), or of the files under one folder (`fs:listFiles`), scope-checked and capped in main (#521 layer 2, DESIGN §5.35; issue 2093, §5.37). Between the two words either side of it because that is where its cost sits: more than `fs.probe`, which answers one guessed path at a time and cannot enumerate, and strictly less than `fs.read`, which hands over the bytes of every file a listing names. A consumer that wants to draw a file tree must not thereby acquire the power to read the tree |
 | `fs.read` | the **contents** of a file, scope-checked and size-capped in main |
 | `dialog.open` | a **native** file dialog |
 | `update.check` | contacts the release host **over the network** |
@@ -627,6 +627,15 @@ expandable nor openable, so the tree has no road out of the root even before
 `ReadScope` gets asked. And the read is bounded — one level per call, never a
 walk, stopping at `MAX_DIR_ENTRIES` dirents rather than reading a
 hundred-thousand-entry `node_modules` in order to show five hundred of it.
+
+`fs:listFiles` (issue 2093) is the one call under that word that does go down:
+quick-open needs every file name under a root. It takes the root alone, through
+the same `ReadScope` check, and `src/main/fs/list-files.ts` holds the rest: git
+is asked first, but **git's answer is not trusted about links** (`ls-files
+--others` walks through a Windows junction), so every untracked name is looked up
+on disk, folder by folder, before it is listed. A name from git's index is not:
+it is the repository's own text, and `fs.read` still decides about the file. It stops at `MAX_LISTED_FILES` names or
+`LIST_FILES_BUDGET_MS`, and the answer says which.
 
 ### Two vocabularies, not yet joined
 

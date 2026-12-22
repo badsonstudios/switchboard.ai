@@ -182,6 +182,7 @@ const NOT_A_NOTICE: Readonly<Record<string, string>> = {
     'a modal — returns null when closed and is `position: fixed` when open, so it is never an in-flow flex child',
   UpdateDialog: 'a modal, same as AboutPanel',
   CommandPalette: 'a modal, same as AboutPanel',
+  QuickOpen: 'a modal, same as AboutPanel (issue 2093)',
   ReportProblemDialog: 'a modal, same as AboutPanel (#815)',
   FeatureRequestDialog:
     'a modal, same as AboutPanel (#1008) — it and ReportProblemDialog share one ComposeDialog shell, which is where the `position: fixed` lives',

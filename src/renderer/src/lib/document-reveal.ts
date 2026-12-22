@@ -54,6 +54,10 @@ export function requestDocumentLine(
   const request: Pending = { line: Math.floor(line), at: now };
   if (col !== undefined) request.column = col;
   pending.set(documentKey(absolutePath), request);
+  announce();
+}
+
+function announce(): void {
   for (const fn of [...listeners]) {
     try {
       fn();
@@ -73,7 +77,28 @@ export function takeDocumentLine(absolutePath: string, now: number = Date.now())
   return p.column !== undefined ? { line: p.line, column: p.column } : { line: p.line };
 }
 
-/** Fires on every request; a viewer then tries `takeDocumentLine` for its path. */
+/** The viewer that should take the keyboard when it can (issue 2093), one at a time. */
+let focusFor: { key: string; at: number } | null = null;
+
+/**
+ * Ask the viewer of `absolutePath` to take the keyboard: the file was asked for
+ * from the keyboard, and the box it was typed in is gone. Called AFTER the open,
+ * because a viewer behind another tab is not in the page until then.
+ */
+export function requestDocumentFocus(absolutePath: string, now: number = Date.now()): void {
+  focusFor = { key: documentKey(absolutePath), at: now };
+  announce();
+}
+
+/** `idle`: is the keyboard with nothing? If not, the user has moved on, and it is theirs. */
+export function takeDocumentFocus(absolutePath: string, idle: boolean, now: number = Date.now()): boolean {
+  if (focusFor?.key !== documentKey(absolutePath)) return false;
+  const fresh = now - focusFor.at <= REVEAL_TTL_MS;
+  focusFor = null;
+  return fresh && idle;
+}
+
+/** Fires on every request; a viewer then tries to take one for its path. */
 export function subscribeDocumentLine(fn: () => void): () => void {
   listeners.add(fn);
   return () => {
@@ -84,4 +109,5 @@ export function subscribeDocumentLine(fn: () => void): () => void {
 /** For tests. */
 export function resetDocumentLines(): void {
   pending.clear();
+  focusFor = null;
 }
