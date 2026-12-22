@@ -51,7 +51,7 @@ import { problemText } from '../lib/save-problem';
 import { beforeLosing } from '../lib/unsaved-ask';
 import { renderMarkdown } from '../lib/markdown';
 import { baseName } from '../lib/document-kind';
-import { detectLanguage } from '../lib/editor-language';
+import { useFileLanguage } from '../lib/language-memory';
 import { codeOutline, symbolAt } from '../lib/code-outline';
 import { lineEndingsOf } from '../lib/line-endings';
 import type {
@@ -866,7 +866,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
 
   // --- the breadcrumb's symbol and the status bar (E43 step 2) --------------
   const [cursor, setCursor] = React.useState<EditorCursor | null>(null);
-  const language = React.useMemo(() => detectLanguage(current, text), [current, text]);
+  const language = useFileLanguage(current, text);
   const lineEndings = React.useMemo(() => {
     if (!edit) return lineEndingsOf(text);
     if (edit.breaks.each) return 'mixed';
@@ -1889,7 +1889,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
               }
             : undefined
         }
-        language={ok && view.source ? language.name : undefined}
+        language={ok && view.source ? language : undefined}
         items={viewStatus}
       />
     </div>

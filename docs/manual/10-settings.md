@@ -132,6 +132,16 @@ it through a command prompt, so the program has to be a real program file: on
 Windows, an `.exe`. The program can only be chosen with **Choose program…**,
 never typed in, so nothing but you can point it at something else.
 
+## Languages by file type
+
+**Settings ▸ General ▸ Languages by file type** lists the types of file you have
+chosen a language for, such as `.xyz` or `Makefile`. Pick another language from
+the menu beside one, or press **Remove** to go back to what the app would choose.
+Open files change at once.
+
+You add a type from a file, not here: see
+[Choosing the language](15-document-viewer.md#choosing-the-language).
+
 ## Fold lockfiles and generated files
 
 **Settings ▸ General ▸ Fold lockfiles and generated files** is **on** by

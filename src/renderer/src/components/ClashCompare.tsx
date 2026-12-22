@@ -329,6 +329,13 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
     };
     built.current?.editor.updateOptions(names);
   }, [theirName, mineName]);
+  // Another language was picked (issue 2096): both sides recoloured where they are.
+  useEffect(() => {
+    const b = built.current;
+    for (const model of b ? [b.mine, b.theirs] : []) {
+      if (model.getLanguageId() !== props.language) monaco.editor.setModelLanguage(model, props.language);
+    }
+  }, [buffer, props.language]);
   useEffect(() => {
     monaco.editor.setTheme(DIFF_THEME[props.colorScheme]);
   }, [props.colorScheme]);

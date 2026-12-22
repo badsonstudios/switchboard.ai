@@ -86,6 +86,8 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
   onCursor.current = props.onCursor;
   const initialTop = useRef(props.initialScrollTop ?? 0);
   const readOnly = useRef(props.readOnly);
+  /** the text the read-only model was made from */
+  const shownText = useRef<string | null>(null);
   const buffer = useRef(props.buffer).current;
 
   const reportCursor = useRef((): void => {
@@ -158,6 +160,8 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
     const editor = editorRef.current;
     if (!editor) return;
     const old = editor.getModel();
+    const same = shownText.current === props.text;
+    shownText.current = props.text;
     if (buffer) {
       // the text is the buffer's to change, never this effect's
       const model = buffer.modelFrom((text) => monaco.editor.createModel(text, props.language));
@@ -176,6 +180,12 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
         editor.setScrollPosition(at);
       };
       reportCursor.current();
+      return;
+    }
+    if (old && same) {
+      // only the language is new (issue 2096): recoloured where it is, with the
+      // reader's place, selection and folds
+      monaco.editor.setModelLanguage(old, props.language);
       return;
     }
     // WHERE THE READER IS, not where they were when this component mounted.

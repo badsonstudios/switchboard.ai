@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { languageForPath, PLAINTEXT, USED_LANGUAGE_IDS } from './diff-language';
+import { languageForPath, PICKED_ONLY_LANGUAGE_IDS, PLAINTEXT, USED_LANGUAGE_IDS } from './diff-language';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../../../..');
@@ -81,6 +81,11 @@ describe('languageForPath', () => {
     expect(languageForPath('trailing.')).toBe(PLAINTEXT);
   });
 
+  it('a file named like something every object has is only a name', () => {
+    expect(languageForPath('constructor')).toBe(PLAINTEXT);
+    expect(languageForPath('a.constructor')).toBe(PLAINTEXT);
+    expect(languageForPath('a.__proto__')).toBe(PLAINTEXT);
+  });
 });
 
 /**
@@ -124,16 +129,29 @@ describe('monaco-languages.ts registers exactly what diff-language.ts maps', () 
 
   it('registers every id the tables can produce', () => {
     const registered = new Set(imported.flatMap(idsOf));
-    const missing = USED_LANGUAGE_IDS.filter((id) => !registered.has(id));
+    const missing = [...USED_LANGUAGE_IDS, ...PICKED_ONLY_LANGUAGE_IDS].filter((id) => !registered.has(id));
     expect(missing, 'mapped but never registered — these silently render as plain text').toEqual(
       []
     );
   });
 
   it('imports nothing the tables never ask for', () => {
-    // dead weight in the other direction: a registration no path can reach
-    const used = new Set(USED_LANGUAGE_IDS);
+    // dead weight in the other direction: a registration no path and no pick can reach
+    const used = new Set([...USED_LANGUAGE_IDS, ...PICKED_ONLY_LANGUAGE_IDS]);
     const unreachable = imported.filter((spec) => !idsOf(spec).some((id) => used.has(id)));
-    expect(unreachable, 'registered but unreachable — no extension maps to it').toEqual([]);
+    expect(unreachable, 'registered but unreachable — nothing names it').toEqual([]);
+  });
+
+  it('leaves out no language monaco ships, which is what the picker promises', () => {
+    const folder = path.join(REPO_ROOT, 'node_modules/monaco-editor/esm/vs/basic-languages');
+    const shipped = fs
+      .readdirSync(folder, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => `monaco-editor/esm/vs/basic-languages/${d.name}/${d.name}.contribution.js`);
+    expect([...imported].sort()).toEqual(shipped.sort());
+  });
+
+  it('only a pick leads to the picked-only ones', () => {
+    expect(PICKED_ONLY_LANGUAGE_IDS.filter((id) => USED_LANGUAGE_IDS.includes(id))).toEqual([]);
   });
 });

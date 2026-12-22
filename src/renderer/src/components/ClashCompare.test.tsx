@@ -15,12 +15,14 @@ type Fn = () => void;
 
 /** `FakeModel`, and the rest of what the compare asks of a Monaco model. */
 class Model extends FakeModel {
+  language = 'plaintext';
   private edits = 0;
   private readonly willDispose = new Set<Fn>();
   constructor(text: string) {
     super(text);
     this.onDidChangeContent(() => void (this.edits += 1));
   }
+  getLanguageId = (): string => this.language;
   getVersionId = (): number => this.edits;
   getLineCount = (): number => this.getLinesContent().length;
   getOptions = () => ({ insertSpaces: true, tabSize: 2 });
@@ -108,6 +110,7 @@ vi.mock('monaco-editor/esm/vs/editor/edcore.main', () => ({
   editor: {
     ScrollType: { Immediate: 1 },
     setTheme: () => undefined,
+    setModelLanguage: (m: Model, id: string) => void (m.language = id),
     createModel: (text: string) => {
       const m = new Model(text);
       made.models.push(m);
@@ -149,7 +152,7 @@ const leaving = vi.fn();
 const BASE = 'one\nx\ny\ntwo';
 const THEIRS = file('ONE\nx\ny\nTWO', { writer: { session: 's', name: 'ledger-core' } });
 
-function Host(): React.JSX.Element | null {
+function Host(props: { language?: string }): React.JSX.Element | null {
   const edit = React.useSyncExternalStore(buffer.subscribe, buffer.getState);
   const theirs = edit.clash?.theirs;
   if (!edit.comparing || !theirs) return null;
@@ -158,7 +161,7 @@ function Host(): React.JSX.Element | null {
       buffer={buffer}
       edit={edit}
       theirs={theirs}
-      language="plaintext"
+      language={props.language ?? 'plaintext'}
       colorScheme="dark"
       onEditor={() => undefined}
       onCursor={() => undefined}
@@ -222,6 +225,17 @@ describe('Compare and merge', () => {
       expect.stringContaining('Changed on both sides'),
       expect.stringContaining('Only ledger-core changed this'),
     ]);
+  });
+
+  it('another language recolours both sides where they are, and the answers stay (issue 2096)', async () => {
+    await press('compare-row-mine');
+    const before = counter();
+    await act(async () => root.render(<Host language="python" />));
+    expect(made.editors).toHaveLength(1);
+    expect(editor().modified.model).toBe(model);
+    expect([model.language, editor().original.model?.language]).toEqual(['python', 'python']);
+    expect(buffer.currentText()).toBe(['my one', 'x', 'y', 'two'].join(String.fromCharCode(10)));
+    expect(counter()).toBe(before);
   });
 
   it('closing frees the disk’s text and the editor, and leaves the file’s own alone', async () => {

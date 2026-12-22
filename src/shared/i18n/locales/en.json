@@ -1507,8 +1507,28 @@
         "lossy": "Some of this file can't be read as text, so saving it would damage it. If the encoding shown here is wrong, choose another",
         "read-only": "This file is marked read-only on disk"
       },
-      "languageTitle": "Language, from the file's name or its first line",
       "plainText": "Plain text"
+    },
+    "language": {
+      "label": "Language",
+      "title": "The language this file is coloured as",
+      "unsureTitle": "This type of file isn't one switchboard.ai knows, so it's shown as plain text",
+      "choose": "Choose a language",
+      "buttonLabel": "Language: {name}. Choose another",
+      "unsureLabel": "Language: {name}. Choose a language",
+      "search": "Search languages",
+      "mark": "✓",
+      "none": "No language matches",
+      "found": "{count, plural, one {# language} other {# languages}}",
+      "forAll": {
+        "extension": "Use {language} for all {type} files",
+        "name": "Use {language} for all files named {type}"
+      },
+      "already": {
+        "extension": "{type} files are {language} already",
+        "name": "Files named {type} are {language} already"
+      },
+      "now": "They use {language} now"
     },
     "back": "Back",
     "forward": "Forward",
@@ -3086,6 +3106,14 @@
     "title": "Mark where I left off",
     "blurb": "When a session writes more while you are looking at something else, coming back to it draws a thin \"New since you last looked\" line where you stopped reading, and a \"Where I left off\" button next to \"Jump to latest\" takes you there. The line goes once you scroll past it or send your next message. Nothing is drawn when nothing new arrived.",
     "toggle": "Mark where I left off in a session"
+  },
+  "fileLanguages": {
+    "title": "Languages by file type",
+    "blurb": "The language you chose for every file of a type. It decides the colours, not how a file opens. To add one, open a file, click its language under the text, pick another and tick the box below the list.",
+    "empty": "None yet",
+    "languageFor": "Language for {type} files",
+    "remove": "Remove",
+    "removeFor": "Remove {type}"
   },
   "changesFold": {
     "title": "Fold lockfiles and generated files",
