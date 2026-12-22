@@ -52,6 +52,7 @@ import {
   viewShown,
   type ActivityViewId,
   type LeftColumnState,
+  SEARCH_VIEW,
 } from './lib/activity-bar';
 import { listActivityViews, viewEnabled } from './extensibility/activity-views';
 import { ActivityBar } from './components/ActivityBar';
@@ -218,7 +219,9 @@ import { isMeasureOffered, toggleDocumentMeasure } from './lib/document-measure'
 import { openPopoutWindows, subscribePopoutWindows } from './lib/popout-windows';
 import { openFindBar } from './lib/find-bar-state';
 import { setDocumentOpener } from './lib/document-open';
-import { openQuickOpen, type QuickOpenTarget } from './lib/quick-open';
+import { openingFromNow, openQuickOpen, type QuickOpenTarget } from './lib/quick-open';
+import { setSearchScope, summonSearch } from './lib/file-search';
+import { selectedText } from './lib/selected-text';
 import { setDiffOpener } from './lib/diff-open';
 import { setAllChangesOpener } from './lib/allchanges-open';
 import { setFileHistoryOpener } from './lib/file-history';
@@ -2446,7 +2449,27 @@ export function App(): React.JSX.Element {
   }, []);
   const toggleRail = React.useCallback(() => applyLeft(toggleList(leftRef.current)), [applyLeft]);
   const toggleActivityView = React.useCallback(
-    (id: ActivityViewId) => applyLeft(toggleView(leftRef.current, id)),
+    (id: ActivityViewId) => {
+      const next = toggleView(leftRef.current, id);
+      applyLeft(next);
+      // opened to be typed in; the icon has the focus by now, and is no place to go back to
+      if (id === SEARCH_VIEW && next.view === id) summonSearch(null, '');
+    },
+    [applyLeft]
+  );
+  // Ctrl+Shift+F (issue 2094). From a popped-out session it is that session's folder,
+  // and the view is here, in the main window, like the file finder.
+  const searchFiles = React.useCallback(
+    (popoutCardId: string | null, page?: Document) => {
+      const from = openingFromNow() ?? (document.activeElement as HTMLElement | null);
+      const text = selectedText(page);
+      if (popoutCardId) {
+        const under = sessionStore.getState().lastActiveCard;
+        setSearchScope({ pick: popoutCardId === under ? null : { cardId: popoutCardId, under } });
+      }
+      applyLeft({ ...leftRef.current, view: SEARCH_VIEW });
+      summonSearch(from, text, page !== undefined);
+    },
     [applyLeft]
   );
   // #1143. Choosing a placement SHOWS the list there: nobody picks where a
@@ -2642,6 +2665,7 @@ export function App(): React.JSX.Element {
             const on = finderTarget(cardId);
             if (on) openQuickOpen(on);
           },
+          searchFiles,
           openFile: () => {
             // WHERE THE DIALOG OPENS (#569): the folder last browsed to, else
             // the focused session's own folder — its "working folder", which is
@@ -2704,6 +2728,7 @@ export function App(): React.JSX.Element {
       dispatchTemplates,
       toggleRail,
       toggleActivityView,
+      searchFiles,
       jumpToNextAttention,
       setGlobalFocusPolicy,
       setSessionFocusPolicy,
@@ -2764,6 +2789,7 @@ export function App(): React.JSX.Element {
       sessions: sessionStore.getRailOrder().flat,
       activeCardId,
       popoutCardId,
+      page: sourceWindow?.document,
       // The other thing that can have the user's attention (#533): a §5.30
       // document viewer is its own panel with no session behind it, and
       // `find.open` is the one command that takes either.

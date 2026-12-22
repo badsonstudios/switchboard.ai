@@ -55,6 +55,8 @@ export interface CommandContext {
    * opens in the main window and acts there.
    */
   popoutCardId?: string | null;
+  /** The page the keystroke was typed in, when that is not the main window's (issue 2094). */
+  page?: Document;
   /**
    * Panel id of the focused §5.30 DOCUMENT viewer, if any (#533).
    *

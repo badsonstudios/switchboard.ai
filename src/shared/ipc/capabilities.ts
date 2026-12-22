@@ -310,6 +310,10 @@ export const CHANNEL_CAPABILITIES = {
   // word: it is what walking `fs:listDir` folder by folder already gives, in
   // one bounded answer, and still names and never bytes.
   'fs:listFiles': 'fs.list',
+  // the Search view (issue 2094): lines out of the files of open sessions, and
+  // stop looking. `fs.read`, because it is a part of the bytes that already gives.
+  'fs:search': 'fs.read',
+  'fs:searchCancel': 'fs.read',
   // saving a file edited in the app (E43 step 5, §5.37)
   'fs:write': 'fs.write',
   // the Explorer's New, Rename and Delete (E43 step 8)
@@ -886,6 +890,8 @@ export const CHANNEL_CAPABILITIES = {
   // a watched file moved, or went away (P2-E16-04). Same capability as asking
   // for the watch, and as the read the viewer answers it with.
   'fs:changed': 'fs.read',
+  // the Search view's hits as they are found (issue 2094)
+  'fs:searchResults': 'fs.read',
   // the preview's pictures and state (issue 2090)
   'htmlPreview:event': 'html.preview',
   // the app is closing and the user said Save (E43 step 5): save every file

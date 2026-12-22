@@ -103,10 +103,12 @@ test.describe('the activity bar and the Explorer (E43)', () => {
     // one width for the column, so the workspace beside it does not move
     expect((await column(w).boundingBox())!.width).toBe(railWidth);
 
-    // Search is there to be seen, greyed, and does nothing
-    await expect(icon(w, 'search')).toHaveAttribute('aria-disabled', 'true');
-    // (`force`: Playwright waits for an aria-disabled button to become enabled)
-    await icon(w, 'search').click({ force: true });
+    // Search takes the same column, and gives it back (search-view.spec.ts has the rest)
+    await expect(icon(w, 'search')).not.toHaveAttribute('aria-disabled');
+    await icon(w, 'search').click();
+    await expect(w.getByTestId('search-input')).toBeVisible();
+    await expect(column(w)).toHaveCount(0);
+    await icon(w, 'explorer').click();
     await expect(column(w)).toBeVisible();
 
     // the lit icon collapses the column, and brings it back

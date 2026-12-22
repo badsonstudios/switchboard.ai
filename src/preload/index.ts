@@ -76,6 +76,7 @@ import type {
   FileTrashRequest,
   FileTrashResult,
 } from '../shared/ipc/file-ops';
+import type { FileSearchEvent, FileSearchRequest, FileSearchStart } from '../shared/ipc/file-search';
 import type { PdfReadResult } from '../shared/pdf';
 import type { AppLinkChoice, OpenAppLinkResult } from '../shared/app-links';
 import type {
@@ -1772,6 +1773,21 @@ const api = {
      * left out, links are not followed, and `cut` says when the list is short.
      */
     listFiles: (root: string): Promise<FileListResult> => ipcRenderer.invoke('fs:listFiles', root),
+    /**
+     * Find text in the files of open sessions (issue 2094). Main looks only in
+     * folders that ARE open sessions' folders. The hits come to `onSearch`, under
+     * the request's `id`; one search per window, so a new one ends the last.
+     */
+    search: (req: FileSearchRequest): Promise<FileSearchStart> => ipcRenderer.invoke('fs:search', req),
+    /** Stop this search. Nothing more is sent for it. */
+    cancelSearch: (id: string): void => {
+      void ipcRenderer.invoke('fs:searchCancel', id).catch(() => {});
+    },
+    onSearch: (cb: (event: FileSearchEvent) => void): (() => void) => {
+      const h = (_e: unknown, event: FileSearchEvent): void => cb(event);
+      ipcRenderer.on('fs:searchResults', h);
+      return () => ipcRenderer.removeListener('fs:searchResults', h);
+    },
     /**
      * The native `Open file…` dialog (P2-E16-02). Resolves the chosen path, or
      * null if the user cancelled. Choosing a file also GRANTS it: main adds it

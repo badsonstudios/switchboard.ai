@@ -1,13 +1,14 @@
 // The activity bar's views as CONTRIBUTIONS (E43 step 1, DESIGN §5.37, §5.23).
 //
-// A view is an id, an icon, a label and what fills the left column. Search
-// (step 7) fills in the entry below; Browser (issue 2083) adds one here, and is
-// absent until then: a greyed icon says "coming", and that epic is not decided.
+// A view is an id, an icon, a label and what fills the left column. Browser (issue
+// 2083) adds one here, and is absent until then: a greyed icon says "coming", and
+// that epic is not decided.
 import { manifestFor, type ActivityViewContribution } from './contributions';
 import type { RendererRegistry } from './registry-instance';
 import { safely } from './boundary';
 import { ExplorerIcon, SearchIcon, SessionsIcon } from '../components/activity-icons';
 import { ExplorerView } from '../components/ExplorerView';
+import { SearchView } from '../components/SearchView';
 import { EXPLORER_VIEW, SEARCH_VIEW, SESSIONS_VIEW } from '../lib/activity-bar';
 
 const manifest = (id: string, displayName: string) =>
@@ -49,9 +50,8 @@ export const activityViews: ActivityViewContribution[] = [
     id: SEARCH_VIEW,
     titleKey: 'activity.search',
     order: 30,
+    commandId: 'view.search',
     icon: () => <SearchIcon />,
-    // greyed, not hidden (§5.8), until step 7 gives it something to render
-    enabled: () => false,
-    render: () => null,
+    render: (ctx) => <SearchView sessions={ctx.sessions} focusedCardId={ctx.focusedCardId} />,
   },
 ];

@@ -148,8 +148,7 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   of the session you're working in. Click another session and it changes to that
   session's folder, remembering what you had open in each. A picker at its top
   looks in another session's folder without leaving yours. Click the lit icon to
-  close the column. **Search** is on the bar too, greyed out until it is built.
-  (issue 2085)
+  close the column. (issue 2085)
 - **Make, rename and delete files in the Explorer.** **New file** and **New folder**
   at its top, `F2` to rename, `Delete` to delete, and a right-click menu with
   **Copy path**, **Reveal in folder** and **Open in editor**. A renamed file's tab
@@ -201,6 +200,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   Files you opened lately come first, and files git ignores never appear. The
   **Go to file…** box in the Explorer opens it too. In a terminal `Ctrl+P` still
   belongs to the terminal. (issue 2093)
+- **Search across files: `Ctrl+Shift+F`.** Type some words and every line that has
+  them in the session's folder is listed by file; click one and the file opens at that
+  line. It can match capitals, whole words or a regular expression, keep to some
+  files or leave some out, and look in every open session's folder at once. What git
+  ignores is left out. In a terminal the keys still belong to the terminal. (issue
+  2094)
 - **Pictures open in the app.** PNG, JPG, GIF, WebP, BMP, ICO and SVG files show
   the picture, fitted or at 100%, with its dimensions and size underneath. An SVG
   can also be read as source. (issue 2088)

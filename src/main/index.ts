@@ -95,6 +95,8 @@ import { fakeGhOf, runGh } from './workspace/gh-cli';
 import { registerMcpIpc } from './mcp/ipc';
 import { samePath } from './project-key';
 import { registerFsIpc } from './fs/ipc';
+import { registerFileSearchIpc } from './fs/search/ipc';
+import { ripgrepBinary } from './fs/search/rg-binary';
 import type { ToolWrite } from './fs/file-writers';
 import { knowersOf } from './fs/file-knowers';
 import { isSameOrigin } from './same-origin';
@@ -4179,6 +4181,20 @@ app
           appPath: app.getAppPath(),
         }),
     });
+    // the Search view (issue 2094); its processes go down with the app
+    const fileSearch = registerFileSearchIpc({
+      broker,
+      log: fsLog,
+      scope: readScope,
+      getWindow: () => currentWindow,
+      binary: () =>
+        ripgrepBinary({
+          packaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
+    });
+    app.on('will-quit', () => fileSearch.stopAll());
     // E43 step 4c: web pages, each in a boxed window of its own (issue 2090)
     const htmlPreviews = registerHtmlPreviewIpc({
       broker,

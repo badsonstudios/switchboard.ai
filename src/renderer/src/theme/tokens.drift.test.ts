@@ -1572,7 +1572,7 @@ describe('the secondary ink is readable wherever words are written in it (#685)'
   // it: a fill mixed from a group's or a session's colour is a different
   // surface for every colour. Those are measured where they are painted (the
   // group header below; the status pills in TINTED_RULES).
-  const SURFACES = ['--bg', '--panel', '--panel2', '--chip', '--rail-card'];
+  const SURFACES = ['--bg', '--panel', '--panel2', '--chip', '--rail-card', '--rail-row-hover'];
   // the two auto-group fills are mixed from tokens, so they are resolved from
   // the file per theme; `--auto-head` is the tight one (4.67:1 on nordic since #1573)
   const DERIVED = ['--auto-surface', '--auto-head'];
@@ -1638,6 +1638,8 @@ describe('--faint is the disabled and decorative ink, and every use of it is cou
     'components/IdentityChip.tsx': [1, 'a swatch fallback'],
     'components/McpManagerDialog.tsx': [2, 'the status DOT of a disabled or unknown server (the word is --muted)'],
     'components/QuestionPanel.tsx': [1, 'the dot for a question not answered yet'],
+    'components/SearchResults.tsx': [1, 'the dot of a session with no colour of its own'],
+    'components/SearchView.tsx': [1, 'the dot of a session with no colour of its own'],
     'components/SessionGrid.tsx': [
       4,
       'a disabled menu item, a disabled view tab, an accent fallback on an edge, an editor tab stripe whose session is gone',

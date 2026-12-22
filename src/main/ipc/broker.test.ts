@@ -152,6 +152,8 @@ describe('the IPC capability map (the done-when: no channel is untagged)', () =>
       // keep-awake (#1670): the setting, the state and the battery reading;
       // `power:keepAwakeChanged` is pushed from `index.ts`
       'src/main/power/keep-awake-wiring.ts',
+      // the Search view (issue 2094): ask, stop asking, and the pushed hits
+      'src/main/fs/search/ipc.ts',
       // the going-in-circles setting (#1668)
       'src/main/events/repeated-failure-wiring.ts',
     ]

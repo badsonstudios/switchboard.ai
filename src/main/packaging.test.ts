@@ -23,6 +23,7 @@ import {
 import { BUNDLED_INTO_MAIN } from '../build/bundled-deps';
 import { MANUAL_ENTRY_PAGE } from '../shared/ipc/fs';
 import { bundledManualDir, MANUAL_RESOURCE_DIR } from './fs/manual-dir';
+import { RIPGREP_RESOURCE_DIR, ripgrepBinary } from './fs/search/rg-binary';
 
 const root = process.cwd();
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8');
@@ -241,6 +242,39 @@ describe('packaging config (P2-E19-01)', () => {
     expect(bundledManualDir({ ...args, packaged: false })).toBe(
       path.join('A', 'repo', manual?.from ?? '')
     );
+  });
+
+  it('ships ripgrep BESIDE the app, where the Search view starts it (issue 2094)', () => {
+    // Same three-way agreement as the manual: what is copied, where to, and where a
+    // packaged build looks. An unpackaged run uses npm's copy and would notice nothing.
+    const extra = config.extraResources as Array<{ from: string; to: string; filter?: string[] }>;
+    const rg = extra.find((r) => r.to === RIPGREP_RESOURCE_DIR);
+    expect(rg?.from).toBe(`node_modules/@vscode/ripgrep-${process.platform}-x64/bin`);
+    const at = { resourcesPath: path.join('R', 'resources'), appPath: root, platform: process.platform, arch: 'x64' };
+    const packaged = ripgrepBinary({ ...at, packaged: true });
+    expect(path.dirname(packaged)).toBe(path.join('R', 'resources', RIPGREP_RESOURCE_DIR));
+    const fromNpm = ripgrepBinary({ ...at, packaged: false });
+    expect(path.dirname(fromNpm)).toBe(path.join(root, rg?.from ?? ''));
+    expect(path.basename(packaged)).toBe(path.basename(fromNpm));
+    // the installer is x64 whatever machine builds it
+    expect((win.target as Array<{ arch: string[] }>)[0].arch).toEqual(['x64']);
+    // a program is never inside the archive
+    expect(files.some((f) => !f.startsWith('!') && f.includes('ripgrep'))).toBe(false);
+  });
+
+  it('ships ripgrep’s licences with it, and no install script fetches the program', () => {
+    const extra = config.extraResources as Array<{ from: string; to: string }>;
+    const notice = extra.find((r) => r.to === `${RIPGREP_RESOURCE_DIR}/LICENSES.txt`);
+    const text = read(notice?.from ?? '');
+    for (const owner of ['Andrew Gallant', 'Microsoft Corporation', 'University of Cambridge']) expect(text).toContain(owner);
+    const lock = JSON.parse(read('package-lock.json')) as {
+      packages: Record<string, { hasInstallScript?: boolean; version?: string }>;
+    };
+    const ours = Object.entries(lock.packages).filter(([name]) => name.startsWith('node_modules/@vscode/ripgrep'));
+    expect(ours.length).toBeGreaterThan(2);
+    expect(ours.filter(([, p]) => p.hasInstallScript)).toEqual([]);
+    // exact, so an update that changes how the program arrives is somebody's decision
+    expect(pkg.dependencies['@vscode/ripgrep']).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
   it('every link between manual pages lands on a page the installer ships', () => {
