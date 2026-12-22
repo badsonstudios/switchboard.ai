@@ -278,6 +278,12 @@ export const USED_LANGUAGE_IDS: readonly string[] = [
 ].sort();
 
 /**
+ * Registered, but no path leads to them: their extensions mean something else as
+ * often. The language picker (issue 2096) is the way in.
+ */
+export const PICKED_ONLY_LANGUAGE_IDS: readonly string[] = ['flow9', 'lexon', 'mips', 'redshift'];
+
+/**
  * The monaco language id for a repo-relative path, or `plaintext`.
  *
  * Takes the path git gave us, which is `/`-separated — but accepts `\` too,
@@ -286,11 +292,12 @@ export const USED_LANGUAGE_IDS: readonly string[] = [
  */
 export function languageForPath(filePath: string): string {
   const base = filePath.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? '';
-  const byName = BY_FILENAME[base];
-  if (byName) return byName;
+  // own keys only: a file can be called `constructor`
+  if (Object.hasOwn(BY_FILENAME, base)) return BY_FILENAME[base];
   const dot = base.lastIndexOf('.');
   // `dot <= 0` covers both "no dot at all" (README) and "dot at the front"
   // (.gitignore) — a leading dot names the file, it does not introduce a suffix
   if (dot <= 0) return PLAINTEXT;
-  return BY_EXTENSION[base.slice(dot + 1)] ?? PLAINTEXT;
+  const extension = base.slice(dot + 1);
+  return Object.hasOwn(BY_EXTENSION, extension) ? BY_EXTENSION[extension] : PLAINTEXT;
 }

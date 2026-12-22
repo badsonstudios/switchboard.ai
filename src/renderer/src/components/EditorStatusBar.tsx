@@ -12,7 +12,9 @@ import {
   type OfferedTextEncoding,
 } from '../../../shared/text-encodings';
 import type { EditorStatusItem } from '../extensibility/contributions';
+import type { FileLanguage } from '../lib/language-memory';
 import type { LineEndings } from '../lib/line-endings';
+import { LanguageItem } from './LanguagePicker';
 import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
 
 /** What the code editor reports about itself as the reader moves in it. */
@@ -36,8 +38,8 @@ export interface EditorStatusBarProps {
   readOnly: boolean;
   /** why a file cannot be edited, when files in this build can be (E43 step 5) */
   readOnlyReason?: FileEditRefusal;
-  /** '' for plain text; undefined for a file that is not text */
-  language?: string;
+  /** undefined for a file that is not text */
+  language?: FileLanguage;
   /** set while the file can be edited: how it is written can then be changed */
   edit?: EditorFormat;
   /** what the view on screen says about the file: a picture's size, say */
@@ -301,15 +303,7 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.JSX.Element 
           {t('document.status.readOnly')}
         </span>
       ) : null}
-      {props.language !== undefined ? (
-        <span
-          className="doc-status-item doc-status-language"
-          data-testid="doc-language"
-          title={t('document.status.languageTitle')}
-        >
-          {props.language || t('document.status.plainText')}
-        </span>
-      ) : null}
+      {props.language !== undefined ? <LanguageItem language={props.language} /> : null}
     </div>
   );
 }

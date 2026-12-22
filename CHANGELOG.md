@@ -158,6 +158,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   and language. Files are read-only for now. (issue 2086)
 - **About 80 languages are coloured**, C#, Python, PowerShell, SQL and YAML among
   them, with folding, a small map of the file and go-to-line. (issue 2086)
+- **Choose a file's language yourself.** Click the language under the text, type
+  part of a name and press Enter, and the file is recoloured on the spot. Tick
+  **Use Python for all .xyz files** and every file of that type is coloured that
+  way from then on. A file whose type isn't known says **Choose a language**. The
+  remembered types are in **Settings ▸ General**. (issue 2096)
 - **Markdown can be split.** A **Split** button beside Rendered and Source shows
   both at once. (issue 2086)
 - **Go to file: press `Ctrl+P` and type part of a name.** `pyhand` finds

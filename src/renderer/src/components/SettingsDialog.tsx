@@ -68,6 +68,7 @@ import { KeepAwakeSection } from './settings/KeepAwakeSection';
 import { RepeatedFailureSection } from './settings/RepeatedFailureSection';
 import { EditorSection } from './settings/EditorSection';
 import { ChangesFoldSection } from './settings/ChangesFoldSection';
+import { FileLanguagesSection } from './settings/FileLanguagesSection';
 import { ProjectsSection } from './settings/ProjectsSection';
 import { AppLinksSection } from './settings/AppLinksSection';
 import { NeedsYouSoundSection } from './settings/NeedsYouSoundSection';
@@ -530,6 +531,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             />
             <EditorSection open={props.open} />
             <ChangesFoldSection />
+            <FileLanguagesSection />
             <ProjectsSection open={props.open} />
             <AppLinksSection open={props.open} />
             <AdvancedSection

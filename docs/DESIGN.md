@@ -6345,6 +6345,26 @@ whole-window code mode).**
     knows which one each version of the text came after; text from before the last
     one raises the bar in its own words, and is not saved until answered. Undoing
     Take theirs is not one: that version was shown and answered.
+- **As built, step 9 (#2096, 2026-12-22): the language picker.**
+  - The order is in one function, `detectLanguage`: the choice for this file, the
+    remembered choice for its type, the built-in map, the shebang, plain text. A
+    stored language this build does not have falls through to the next.
+  - **A type is the last extension** (`x.d.ts` is `.ts`), which is what the
+    built-in map goes by, **or the whole name** where there is none (`Makefile`,
+    `.gitignore`). Stored in the `ui` blob as `fileLanguages`, `*.xyz` or
+    `makefile` to a language, so a dotfile and an extension cannot be confused.
+  - A choice for one file is kept by path until the app quits, like the encoding.
+    It wins over its type's, so "use for all" leaves such a file alone.
+  - **Picking leaves the list open**: the tick box is the second half of the
+    question. The box is on exactly when that language is the remembered one, so
+    clearing it is the undo.
+    A pick is watched in the text behind it, so in a small window, a popped-out
+    one above all, the list takes 60% of the height and never covers its button.
+  - The list is a table of names; a grammar loads when it is picked. It offers
+    all of Monaco's, with the four no extension leads to now in the bundle, and
+    JSON, JSON Lines, TOML and Vue by name although they borrow a grammar.
+  - It decides colours and the breadcrumb's symbols. Which view opens a file goes
+    by the file, and the Changes tab and approvals keep the built-in map.
 - Rejected: **B** keeps the exclusive-tab problem; **D** demotes the fleet to a
   list, which is against the product, and C reaches D's look by dragging panels.
 

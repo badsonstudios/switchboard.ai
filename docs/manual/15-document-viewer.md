@@ -159,7 +159,7 @@ show the path only. Rest the pointer on the file name for the full path.
 | **UTF-8** | How its characters are stored. See [older encodings](#files-saved-in-an-older-text-encoding). |
 | **LF** or **CRLF** | How its lines end: the Unix way or the Windows way. **Mixed line endings** means both. |
 | **Read-only** | You can't type here yet. |
-| **C#**, **Python**… | The language the file is coloured as |
+| **C#**, **Python**… | The language the file is coloured as. Click it to [choose another](#choosing-the-language). |
 
 In a narrow pane, **Read-only** and the indentation step aside to make room.
 
@@ -168,7 +168,8 @@ In a narrow pane, **Read-only** and the indentation step aside to make room.
 About 80 languages are coloured, including C#, Python, PowerShell, SQL, YAML and
 JSON. The app goes by the file's name first, and for a script with no
 extension by its first line (`#!/usr/bin/env python3`). Anything it doesn't
-recognise is shown as **Plain text**.
+recognise is shown as plain text, and you can
+[choose the language yourself](#choosing-the-language).
 
 - **Fold a block** with the small arrow that appears beside the line numbers.
 - **The small map** down the right is the whole file in miniature. Click it to
@@ -176,6 +177,35 @@ recognise is shown as **Plain text**.
 - **Go to a line** by clicking **Ln, Col** under the text.
 - **A very large file** shows its first 2 MB, with a line above the text saying
   so. **Open externally** has the rest.
+
+## Choosing the language
+
+If a file is coloured wrongly, or not at all, click the language at the right-hand
+end of the row below the text. A file whose extension the app doesn't know says
+**Choose a language** there.
+
+1. A list opens with every language, and the one in use ticked.
+2. Type part of a name, or an extension you know it by (`cs`, `ps1`), and press
+   **Enter**, or click one. The file is recoloured straight away. Nothing else
+   changes: not the text, not your place in it, not anything unsaved.
+3. To have it every time, tick **Use Python for all .xyz files** under the list.
+4. Press **Escape** or click elsewhere to close the list.
+
+**What "all .xyz files" covers.** It goes by the last part of the name, in
+capitals or not: for `page.blade.php` the box says **.php**. A file with no
+extension, such as `Makefile` or `.gitignore`, offers **all files named** that
+instead. Files of that type that are already open change at once, except one you
+chose a language for by itself.
+
+**To undo it,** open the list again and clear the box, or go to **Settings ▸
+General ▸ Languages by file type**, where you can also change the language.
+
+**Without the box,** your choice is for that one file and lasts until you quit
+switchboard.ai, even if you close the file and open it again.
+
+The language only decides colours. A CSV still opens as a table and a Markdown
+file still opens rendered; your choice colours their **Source**. The Changes tab
+keeps its own colours.
 
 ## Rendered, source, or both
 

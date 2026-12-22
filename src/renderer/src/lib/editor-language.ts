@@ -1,8 +1,9 @@
 // What language an open file is in, and what to call it (E43 step 2, §5.37).
 //
-// The extension, then the shebang line, then plain text. ONE PLACE: the editor
-// tokenizes by `id`, the status bar shows `name`, and a picker (step 9) would
-// override what `detectLanguage` answers rather than add a second answer.
+// What the reader chose for this file, what they chose for its type, the built-in
+// map, the shebang line, then plain text. ONE PLACE: the editor tokenizes by `id`
+// and the status bar shows `name`. The choices themselves are kept in
+// `language-memory.ts`; this file only knows what they mean.
 //
 // `id` and `name` are not one-to-one: Monaco has no JSON or TOML tokenizer, so
 // those borrow a neighbour's (`diff-language.ts`), and a status bar that called
@@ -17,7 +18,7 @@ export interface EditorLanguage {
   readonly name: string;
 }
 
-/** Every id `diff-language` can produce, by name. A test keeps the two level. */
+/** Every id `diff-language` names, by name. A test keeps the two level. */
 export const LANGUAGE_NAMES: Readonly<Record<string, string>> = {
   abap: 'ABAP',
   aes: 'Sophia',
@@ -38,6 +39,7 @@ export const LANGUAGE_NAMES: Readonly<Record<string, string>> = {
   dockerfile: 'Dockerfile',
   ecl: 'ECL',
   elixir: 'Elixir',
+  flow9: 'Flow9',
   freemarker2: 'FreeMarker',
   fsharp: 'F#',
   go: 'Go',
@@ -51,11 +53,13 @@ export const LANGUAGE_NAMES: Readonly<Record<string, string>> = {
   julia: 'Julia',
   kotlin: 'Kotlin',
   less: 'Less',
+  lexon: 'Lexon',
   liquid: 'Liquid',
   lua: 'Lua',
   m3: 'Modula-3',
   markdown: 'Markdown',
   mdx: 'MDX',
+  mips: 'MIPS',
   msdax: 'DAX',
   mysql: 'MySQL',
   'objective-c': 'Objective-C',
@@ -75,6 +79,7 @@ export const LANGUAGE_NAMES: Readonly<Record<string, string>> = {
   r: 'R',
   razor: 'Razor',
   redis: 'Redis',
+  redshift: 'Redshift',
   restructuredtext: 'reStructuredText',
   ruby: 'Ruby',
   rust: 'Rust',
@@ -111,6 +116,49 @@ const NAME_BY_EXTENSION: Readonly<Record<string, string>> = {
   toml: 'TOML',
   vue: 'Vue',
 };
+
+/** One line of the language picker. */
+export interface LanguageChoice extends EditorLanguage {
+  /** what is stored: a Monaco id, or `json` and its like, which borrow one */
+  readonly key: string;
+}
+
+/**
+ * Everything the picker offers, plain text first and then by name. A table:
+ * reading it loads no grammar.
+ */
+export const LANGUAGE_CHOICES: readonly LanguageChoice[] = [
+  { key: PLAINTEXT, id: PLAINTEXT, name: '' },
+  ...[
+    ...Object.entries(LANGUAGE_NAMES).map(([id, name]) => ({ key: id, id, name })),
+    ...Object.entries(NAME_BY_EXTENSION)
+      // two extensions can share a name; the first is the key
+      .filter(([, name], i, all) => all.findIndex((e) => e[1] === name) === i)
+      .map(([extension, name]) => ({ key: extension, id: languageForPath(`x.${extension}`), name })),
+  ].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })),
+];
+
+const BY_KEY: ReadonlyMap<string, LanguageChoice> = new Map(LANGUAGE_CHOICES.map((c) => [c.key, c]));
+const BY_NAME: ReadonlyMap<string, LanguageChoice> = new Map(LANGUAGE_CHOICES.map((c) => [c.name, c]));
+
+/** Is this the key of a language this build has? A stored one may be older or newer. */
+export function isLanguageKey(key: unknown): key is string {
+  return typeof key === 'string' && BY_KEY.has(key);
+}
+
+/** The picker's line for a language `detectLanguage` answered. */
+export function choiceOf(language: EditorLanguage): LanguageChoice {
+  return BY_NAME.get(language.name) ?? LANGUAGE_CHOICES[0];
+}
+
+/** Text by design: there is no language to ask the reader for. */
+const PLAIN_EXTENSIONS: ReadonlySet<string> = new Set(['txt', 'text', 'log', 'csv', 'tsv', 'tab']);
+
+/** Has this file an extension that means nothing to the app? */
+export function isUnknownType(filePath: string): boolean {
+  const extension = extensionOf(filePath);
+  return extension !== '' && !PLAIN_EXTENSIONS.has(extension) && languageForPath(filePath) === PLAINTEXT;
+}
 
 /** ...and the dotfiles that are JSON with no extension to say so. */
 const JSON_FILENAMES: ReadonlySet<string> = new Set(['.babelrc', '.eslintrc', '.prettierrc']);
@@ -166,8 +214,17 @@ export function languageForShebang(text: string): string | undefined {
   return BY_INTERPRETER[name] ?? BY_INTERPRETER[name.replace(/[\d.]+$/, '')];
 }
 
+/** The keys the reader chose, for this file and for its type. */
+export interface ChosenLanguages {
+  readonly file?: string;
+  readonly type?: string;
+}
+
 /** The language of the file at `filePath` whose contents are `text`. */
-export function detectLanguage(filePath: string, text: string): EditorLanguage {
+export function detectLanguage(filePath: string, text: string, chosen: ChosenLanguages = {}): EditorLanguage {
+  // a key this build does not know falls through, as if nothing had been chosen
+  const choice = BY_KEY.get(chosen.file ?? '') ?? BY_KEY.get(chosen.type ?? '');
+  if (choice) return { id: choice.id, name: choice.name };
   const byPath = languageForPath(filePath);
   if (byPath !== PLAINTEXT) {
     const borrowed = JSON_FILENAMES.has(baseName(filePath).toLowerCase())

@@ -14,10 +14,13 @@ import React from 'react';
 export function SettingsButton(props: {
   onClick: () => void;
   disabled?: boolean;
+  /** what a screen reader calls it, when its word alone does not say what it is for */
+  label?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <button
+      aria-label={props.label}
       onClick={props.onClick}
       disabled={props.disabled}
       style={{

@@ -2309,6 +2309,78 @@ mark[data-feed-match-current] {
 }
 .doc-status-language {
   color: var(--text);
+  display: flex;
+  gap: 4px;
+}
+/* The list it opens (issue 2096). */
+.lang-picker {
+  position: fixed;
+  z-index: 50;
+  inline-size: 270px;
+  max-inline-size: calc(100vw - 8px);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  /* only where the window is too short for the parts at their least */
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--window-shadow);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+.lang-picker-search {
+  flex: 0 0 auto;
+  background: var(--panel2);
+  color: var(--text);
+  border: none;
+  border-block-end: 1px solid var(--border);
+  padding: 7px 10px;
+  font: inherit;
+  outline: none;
+}
+.lang-picker-rows {
+  flex: 1 1 auto;
+  min-block-size: 54px;
+  overflow-y: auto;
+  padding-block: 3px;
+}
+.lang-picker-row {
+  padding: 3px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lang-picker-row[aria-selected='true'] {
+  background: var(--chip);
+}
+.lang-picker-mark {
+  display: inline-block;
+  inline-size: 16px;
+}
+.lang-picker-empty {
+  flex: 1 1 auto;
+  padding: 10px;
+  color: var(--muted);
+}
+.lang-picker-all {
+  flex: 0 0 auto;
+  border-block-start: 1px solid var(--border);
+  padding: 7px 10px;
+  overflow-wrap: anywhere;
+}
+.lang-picker-all label {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  cursor: pointer;
+}
+.lang-picker-now {
+  color: var(--muted);
+  font-size: 11px;
+  padding-inline-start: 21px;
 }
 @container doc-pane (max-width: 480px) {
   .doc-status-readonly {

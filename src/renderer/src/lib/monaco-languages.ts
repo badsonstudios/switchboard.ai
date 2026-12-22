@@ -32,8 +32,9 @@
 // not a few hundred kilobytes of regex — so the list is bounded by usefulness
 // rather than by budget. It was what an agent's diffs are full of until E43
 // step 2, when ANY file became something you open: now it is every grammar
-// monaco ships whose extension means one thing. Adding one is an import here
-// plus a row in `diff-language.ts` (and a name in `editor-language.ts`).
+// monaco ships, the four no extension leads to included, since issue 2096 lets
+// the reader pick one. Adding one is an import here plus a row in
+// `diff-language.ts` (and a name in `editor-language.ts`).
 //
 // Tokenizing runs on the UI thread, per visible line, as monaco renders — so
 // it scales with the VIEWPORT, not with the file, and a huge diff costs no
@@ -57,7 +58,7 @@
 // the build emits exactly one worker: `editor.worker`, the one the diff
 // algorithm actually uses.
 //
-// The ids registered here are the ids `diff-language.ts` can produce, and
+// The ids registered here are the ids `diff-language.ts` names, and
 // `diff-language.test.ts` fails if the two lists ever disagree — an id that is
 // mapped but not registered is not an error at runtime, monaco just silently
 // tokenizes as plain text, which is the exact defect #191 is about.
@@ -79,6 +80,7 @@ import 'monaco-editor/esm/vs/basic-languages/dart/dart.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/dockerfile/dockerfile.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/ecl/ecl.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/elixir/elixir.contribution.js';
+import 'monaco-editor/esm/vs/basic-languages/flow9/flow9.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/freemarker2/freemarker2.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/fsharp/fsharp.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/go/go.contribution.js';
@@ -92,11 +94,13 @@ import 'monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution.
 import 'monaco-editor/esm/vs/basic-languages/julia/julia.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/kotlin/kotlin.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/less/less.contribution.js';
+import 'monaco-editor/esm/vs/basic-languages/lexon/lexon.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/liquid/liquid.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/lua/lua.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/m3/m3.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/mdx/mdx.contribution.js';
+import 'monaco-editor/esm/vs/basic-languages/mips/mips.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/msdax/msdax.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/mysql/mysql.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/objective-c/objective-c.contribution.js';
@@ -116,6 +120,7 @@ import 'monaco-editor/esm/vs/basic-languages/qsharp/qsharp.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/r/r.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/razor/razor.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/redis/redis.contribution.js';
+import 'monaco-editor/esm/vs/basic-languages/redshift/redshift.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/restructuredtext/restructuredtext.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/ruby/ruby.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/rust/rust.contribution.js';
