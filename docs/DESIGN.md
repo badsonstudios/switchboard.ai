@@ -4921,12 +4921,13 @@ and a `↳ session` chip (the §5.24 lineage convention), but it outlives that
 session, needs no session at all, and never appears in the sessions rail, the
 attention queue, or any bulk session operation.
 
-- **Rendered by default, source one gesture away.** A `.md` opens rendered; a
+- **Rendered by default, source one gesture away** *(§5.37 adds Split)***.** A `.md` opens rendered; a
   `Rendered | Source` toggle in the panel header flips to the raw text (Monaco,
   read-only, syntax-highlighted) and back with scroll position kept. The default
   is **per file type**, not per file: markdown → rendered, everything else →
   source.
-- **Read-only, permanently.** PHILOSOPHY §5 already rejected a built-in editor
+- **Read-only, permanently.** *(Superseded 2026-12-21 by §5.37: the viewer is now
+  the editor panel, read-only until #2091 adds editing.)* PHILOSOPHY §5 already rejected a built-in editor
   by name ("Monaco stays read-only + diff-only"), and this is that precedent
   applied rather than a limitation to fix later. The escape hatch — **Open in
   default app** / **Reveal in folder** — is always in the header *(amended
@@ -6209,6 +6210,26 @@ whole-window code mode).**
   - `FileTree` lost its own path-and-Refresh bar, which was its host's business,
     and gained a refresh signal and the open folders in and out. Those are the
     only changes §5.35's split needed.
+- **As built, step 2 (#2086, 2026-12-21).**
+  - The panel is §5.30's viewer, grown: same ids, same placement policy, same
+    popout. Which view shows a file is one contribution point, `editor-view`
+    (`extensibility/editor-views.tsx`), asked in order: Markdown, the file card,
+    then the code editor. A rich format (#2088 to #2090) registers there.
+  - **Symbols come from a line reader, not Monaco.** The bundle leaves out
+    Monaco's language services (#191), so it has no outline for any language.
+    `lib/code-outline.ts` finds declarations by line and indentation in nine
+    languages and headings in Markdown; the rest show the path only.
+  - The language comes from `lib/editor-language.ts` (extension, then shebang,
+    then plain text). An extension that several languages share stays plain
+    text rather than coloured wrongly; #2096 adds the override. Grammars are
+    lazy chunks, loaded for the file on screen.
+  - The file's name, folders and session chip are in the breadcrumb row, and the
+    encoding menu (issue 2022) is in the status bar, which names UTF-8 too.
+  - The stripe takes the tab's top edge, so on an editor tab "this one is open"
+    moves to the bottom edge. A closed session's stripe goes grey: its colour can
+    be given to another session.
+  - Split stacks its halves in a pane under 640px and does not scroll them
+    together.
 - Rejected: **B** keeps the exclusive-tab problem; **D** demotes the fleet to a
   list, which is against the product, and C reaches D's look by dragging panels.
 

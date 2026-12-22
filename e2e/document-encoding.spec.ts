@@ -1,10 +1,11 @@
 // A file saved in an old Windows encoding, end to end (issue 2022).
 //
 // The unit tests own the detector and the read; what only the real app can
-// show is the header: that the guess is NAMED on the row at the narrowest
-// window CI gives us, that the menu opens and re-decodes in place, that a
-// UTF-8 file shows nothing new, that the file on disk is never touched, and
-// that all of it holds in a popped-out window (a second document).
+// show is the status bar under the text (it was the header until issue 2086):
+// that the guess is NAMED there at the narrowest window CI gives us, that the
+// menu opens and re-decodes in place, that a UTF-8 file offers no choice, that
+// the file on disk is never touched, and that all of it holds in a popped-out
+// window (a second document).
 //
 // Every non-ASCII byte and character here is built from a code point: a spec
 // that relies on its own bytes surviving an editor and git is a test of those.
@@ -54,21 +55,21 @@ const menu = (w: Page) => w.locator('[data-testid="doc-encoding-menu"]');
 const item = (w: Page, id: string) => menu(w).locator(`[data-group-menu-item="${id}"]`);
 
 /**
- * Where the header's controls end against where the pane does, per control
- * (#1408's measure, kept here so this spec stands alone): a flex row's own
- * `scrollWidth` hides what its children wanted. And the chip itself whole,
- * not clipped: its text is the point of it.
+ * Where the header's and the status bar's items end against where the pane
+ * does, per item (#1408's measure, kept here so this spec stands alone): a flex
+ * row's own `scrollWidth` hides what its children wanted. And the chip itself
+ * whole, not clipped: its text is the point of it.
  */
-async function headerFit(w: Page): Promise<{ edge: number; worst: number; chipClipped: boolean; chipRight: number }> {
+async function rowsFit(w: Page): Promise<{ edge: number; worst: number; chipClipped: boolean; chipRight: number }> {
   return w.evaluate(() => {
-    const header = document.querySelector('[data-testid="document-viewer"] .doc-header') as HTMLElement;
-    const rights = [...header.querySelectorAll('button')]
+    const pane = document.querySelector('[data-testid="document-viewer"]') as HTMLElement;
+    const rights = [...pane.querySelectorAll('.doc-header button, .doc-status-item')]
       .map((b) => b.getBoundingClientRect())
       .filter((r) => r.width > 0)
       .map((r) => r.right);
-    const c = header.querySelector('[data-testid="doc-encoding"]') as HTMLElement;
+    const c = pane.querySelector('.doc-status [data-testid="doc-encoding"]') as HTMLElement;
     return {
-      edge: header.getBoundingClientRect().right,
+      edge: pane.getBoundingClientRect().right,
       worst: Math.max(...rights),
       chipClipped: c.scrollWidth > c.clientWidth + 1,
       chipRight: c.getBoundingClientRect().right,
@@ -80,7 +81,7 @@ test.describe('a file that is not UTF-8 (issue 2022)', () => {
   let a: LaunchedApp;
   test.afterEach(async () => a?.cleanup());
 
-  test('the guess is named in the header, the menu re-decodes, UTF-8 shows nothing, the file is untouched', async () => {
+  test('the guess is named under the text, the menu re-decodes, UTF-8 offers no choice, the file is untouched', async () => {
     const { folder, doc } = project();
     a = await launchApp({ seedFolder: folder, seedDocument: doc });
     const w = a.window;
@@ -91,7 +92,7 @@ test.describe('a file that is not UTF-8 (issue 2022)', () => {
     await expect(chip(w)).toHaveText(/Windows-1252/);
     await expect(chip(w)).toHaveAttribute('data-encoding-source', 'detected');
 
-    // ...and on the row whole at the narrowest window CI gives us. Windows
+    // ...and in the bar whole at the narrowest window CI gives us. Windows
     // CI's screen is ~1024 wide and its window opens at 1008, so ask for 1024
     // and assert at whatever was applied.
     const box = onTestDisplay(a, { x: 20, y: 20, width: 1024, height: 768 });
@@ -102,17 +103,21 @@ test.describe('a file that is not UTF-8 (issue 2022)', () => {
     await expect.poll(() => w.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(applied + 2);
     await expect
       .poll(async () => {
-        const f = await headerFit(w);
+        const f = await rowsFit(w);
         return f.worst <= f.edge + 0.5 && f.chipRight <= f.edge + 0.5 && !f.chipClipped;
       })
       .toBe(true);
-    const fit = await headerFit(w);
+    const fit = await rowsFit(w);
     expect(fit.worst, `at ${applied}px: ${JSON.stringify(fit)}`).toBeLessThanOrEqual(fit.edge + 0.5);
     expect(fit.chipClipped, `at ${applied}px: ${JSON.stringify(fit)}`).toBe(false);
 
     // the menu, by mouse: the guess is the checked one
     await chip(w).click();
     await expect(menu(w)).toBeVisible();
+    // the bar is at the bottom of the window: the menu is still all on screen
+    const box2 = (await menu(w).boundingBox())!;
+    expect(box2.y).toBeGreaterThanOrEqual(0);
+    expect(box2.y + box2.height).toBeLessThanOrEqual((await w.evaluate(() => window.innerHeight)) + 1);
     await expect(item(w, 'windows-1252')).toHaveAttribute('aria-checked', 'true');
     await expect(item(w, 'shift_jis')).toContainText('Japanese');
     await item(w, 'windows-1251').click();
@@ -136,10 +141,11 @@ test.describe('a file that is not UTF-8 (issue 2022)', () => {
     // read-only display: whatever was picked, the bytes on disk are the same
     expect(fs.readFileSync(doc).equals(LEGACY_BYTES)).toBe(true);
 
-    // a UTF-8 file says nothing new: follow the link to one
+    // a UTF-8 file has one reading, so it is named and there is nothing to pick
     await viewer(w).getByText('the plain one').click();
     await expect(viewer(w).locator('[data-testid="doc-rendered"] h1')).toHaveText('Plain');
-    await expect(chip(w)).toHaveCount(0);
+    await expect(chip(w)).toHaveText('UTF-8');
+    await expect(viewer(w).locator('button[data-testid="doc-encoding"]')).toHaveCount(0);
   });
 
   test('in a popped-out window: the choice comes along and the menu works there', async () => {

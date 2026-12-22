@@ -1,11 +1,8 @@
-// The viewer's source body: Monaco, read-only, syntax-highlighted
-// (P2-E16-02, §5.30).
+// The editor panel's source body: Monaco, syntax-highlighted (P2-E16-02, §5.30;
+// E43 step 2, §5.37).
 //
-// READ-ONLY, PERMANENTLY. PHILOSOPHY §5 rejected a built-in editor by name
-// ("Monaco stays read-only + diff-only") and §5.30 applies that precedent
-// rather than deferring it: this is a document surface, and the escape hatch is
-// the header's "Open externally". `readOnly` is set here, on the only editor
-// this component ever builds, and there is no prop that turns it off.
+// READ-ONLY IS THE PANEL'S DECISION, not this file's: `readOnly` arrives as a
+// prop so the one flag that says it also reaches the status bar.
 //
 // SEPARATE FILE, loaded lazily by the viewer, for a reason that is not bundle
 // size (Monaco is already in the bundle for DiffPane): it keeps the ~4 MB of
@@ -24,11 +21,13 @@ import '../lib/monaco-languages';
 import '../lib/monaco-worker';
 import { defineDiffThemes, DIFF_THEME } from '../lib/monaco-theme';
 import type { FindableEditor } from '../lib/monaco-find';
+import type { EditorCursor } from './EditorStatusBar';
 
 export interface DocumentSourceProps {
   text: string;
-  /** a Monaco language id, from `classifyDocument` */
+  /** a Monaco language id, from `detectLanguage` */
   language: string;
+  readOnly: boolean;
   colorScheme: 'light' | 'dark';
   /** where this document was last left, so the mode toggle round-trips */
   initialScrollTop?: number;
@@ -45,6 +44,8 @@ export interface DocumentSourceProps {
    * never imports monaco to hold it.
    */
   onEditor?: (editor: FindableEditor | null) => void;
+  /** where the cursor is and how the file is indented; null as the editor goes */
+  onCursor?: (cursor: EditorCursor | null) => void;
   /**
    * Put this line in view and the cursor on it (#1384 — the diff panel's Open
    * file), at `column` when one was named (#1795 — a compiler's
@@ -71,35 +72,57 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
   onScroll.current = props.onScrollTop;
   const onEditor = useRef(props.onEditor);
   onEditor.current = props.onEditor;
+  const onCursor = useRef(props.onCursor);
+  onCursor.current = props.onCursor;
   const initialTop = useRef(props.initialScrollTop ?? 0);
+  const readOnly = useRef(props.readOnly);
+
+  const reportCursor = useRef((): void => {
+    const at = editorRef.current?.getPosition();
+    const options = editorRef.current?.getModel()?.getOptions();
+    if (!at || !options) return;
+    onCursor.current?.({
+      line: at.lineNumber,
+      column: at.column,
+      insertSpaces: options.insertSpaces,
+      tabSize: options.tabSize,
+    });
+  });
 
   useEffect(() => {
     if (!hostRef.current) return;
     defineDiffThemes(monaco.editor);
     const editor = monaco.editor.create(hostRef.current, {
-      value: '',
-      readOnly: true,
+      // no model until the effect below brings the file's: a default empty one
+      // would pass for a document already on screen, and the remembered scroll
+      // would never be applied
+      model: null,
+      readOnly: readOnly.current,
       // A read-only editor still shows a caret and lets you select, which is
       // what makes copy work. What it must not show is the "cannot edit in a
       // read-only editor" tooltip on every keystroke.
       readOnlyMessage: { value: '' },
       automaticLayout: true,
-      minimap: { enabled: false },
+      minimap: { enabled: true },
       scrollBeyondLastLine: false,
       wordWrap: 'off',
       theme: DIFF_THEME[props.colorScheme],
     });
     editorRef.current = editor;
     onEditor.current?.(editor);
-    const sub = editor.onDidScrollChange((e) => onScroll.current?.(e.scrollTop));
+    const subs = [
+      editor.onDidScrollChange((e) => onScroll.current?.(e.scrollTop)),
+      editor.onDidChangeCursorPosition(() => reportCursor.current()),
+    ];
     return () => {
-      sub.dispose();
+      for (const s of subs) s.dispose();
       editor.getModel()?.dispose();
       editor.dispose();
       editorRef.current = null;
       // Hand back the null too: the mode toggle unmounts this, and a parent
       // still holding a disposed editor would delegate find into nothing.
       onEditor.current?.(null);
+      onCursor.current?.(null);
     };
     // Built ONCE. Theme and content are applied by the effects below; rebuilding
     // on either would throw away the user's scroll and selection.
@@ -108,6 +131,10 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
   useEffect(() => {
     monaco.editor.setTheme(DIFF_THEME[props.colorScheme]);
   }, [props.colorScheme]);
+
+  useEffect(() => {
+    editorRef.current?.updateOptions({ readOnly: props.readOnly });
+  }, [props.readOnly]);
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -120,10 +147,15 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
     // "re-render on change, preserving scroll position" needs — re-applying the
     // mount-time offset would fight it on every rewrite.
     const keep = old ? editor.getScrollTop() : initialTop.current;
+    // ...and their cursor, which a new model puts back at the top. Clamped by
+    // `setSelection` to whatever the rewrite left.
+    const selection = old ? editor.getSelection() : null;
     const model = monaco.editor.createModel(props.text, props.language);
     editor.setModel(model);
     old?.dispose();
+    if (selection) editor.setSelection(selection);
     editor.setScrollTop(keep);
+    reportCursor.current();
   }, [props.text, props.language]);
 
   // AFTER the model effect above, which restores the remembered scroll on every

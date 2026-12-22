@@ -12,8 +12,10 @@
 // `lib/document-panels` no longer has a pointer to move, and the only thing
 // that changes what is on screen is this component's own back/forward.
 //
-// WHAT IS DELIBERATELY NOT HERE:
-//   * images, JSON/CSV bodies and a file tree (Phase 3, DESIGN §8).
+// SINCE E43 STEP 2 (§5.37) IT IS THE EDITOR PANEL: every text file opens in it,
+// with a breadcrumb over the text and a status bar under it. WHICH view shows a
+// file is the `editor-view` registry's answer (`extensibility/editor-views`),
+// not this component's.
 //
 // P2-E16-04 ADDED THE LIVE HALF, and it is deliberately thin here: main owns the
 // watch and the debounce (`main/fs/file-watch.ts`), and all that arrives is
@@ -30,20 +32,20 @@
 // never survives to be clicked — see `decorateLinks`.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FileReadOptions, FileReadResult, FileTextEncoding, FileWatchNotice } from '../../../shared/ipc/fs';
-import {
-  OFFERED_TEXT_ENCODINGS,
-  TEXT_ENCODING_NAMES,
-  type OfferedTextEncoding,
-} from '../../../shared/text-encodings';
+import type { FileReadOptions, FileReadResult, FileWatchNotice } from '../../../shared/ipc/fs';
+import type { OfferedTextEncoding } from '../../../shared/text-encodings';
 import { chooseDocumentEncoding, documentReadOptions } from '../lib/document-encoding';
 import { renderMarkdown } from '../lib/markdown';
-import {
-  classifyDocument,
-  DocumentMode,
-  baseName,
-  directoryName,
-} from '../lib/document-kind';
+import { baseName } from '../lib/document-kind';
+import { detectLanguage } from '../lib/editor-language';
+import { codeOutline, symbolAt } from '../lib/code-outline';
+import { lineEndingsOf } from '../lib/line-endings';
+import type { EditorMode, EditorViewContext } from '../extensibility/contributions';
+import { ContributionBoundary } from '../extensibility/boundary';
+import { editorViewFor } from '../extensibility/editor-views';
+import { rendererRegistry } from '../extensibility/registry-instance';
+import { EditorBreadcrumb, type DocumentAttribution } from './EditorBreadcrumb';
+import { EditorStatusBar, type EditorCursor } from './EditorStatusBar';
 import { classifyHref } from '../lib/document-link';
 import {
   chipForFailedImage,
@@ -75,7 +77,7 @@ import {
 import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
 import { findBarState, findQuery } from '../lib/find-bar-state';
 import { findSurfaceKey, publishFindSurface, type DocumentFindSurface } from '../lib/find-surfaces';
-import { openMonacoFind, type FindableEditor } from '../lib/monaco-find';
+import { openMonacoFind, openMonacoGoToLine, type FindableEditor } from '../lib/monaco-find';
 import { answered } from '../../../shared/ipc/refusal';
 import { formatBytes } from '../lib/format-bytes';
 import { runCopy } from '../lib/feed-code';
@@ -83,6 +85,21 @@ import { subscribeDocumentLine, takeDocumentLine } from '../lib/document-reveal'
 import { sessionStore } from '../store/session-store';
 
 const DocumentSource = React.lazy(() => import('./DocumentSource'));
+
+/** A view's `body` is called in here, not in the viewer, so its boundary catches it */
+function ViewBody(props: {
+  render: (context: EditorViewContext) => React.ReactNode;
+  context: EditorViewContext;
+}): React.JSX.Element {
+  return <>{props.render(props.context)}</>;
+}
+
+/**
+ * Nothing in the app writes a file yet: editing is step 5 (§5.37), and it must
+ * not ship without the clash guard. The ONE flag — the code editor and the
+ * status bar are both told by it.
+ */
+const READ_ONLY = true;
 
 /** Which of the Outline / Readable width chips the pane is wide enough for (#1408). */
 type ChipsShown = 'none' | 'outline' | 'both';
@@ -110,14 +127,6 @@ type ChipsShown = 'none' | 'outline' | 'both';
 function headingById(root: ParentNode | null, id: string): Element | null {
   if (!root || !/^[\p{L}\p{N}\-_]+$/u.test(id)) return null;
   return root.querySelector(`[id="${id}"]`);
-}
-
-/** The session a viewer was opened FROM, for §5.24's lineage convention. */
-export interface DocumentAttribution {
-  /** what that session calls itself, right now */
-  name: string;
-  /** its identity accent, or undefined while the store has not answered */
-  accent?: string;
 }
 
 export interface DocumentViewerProps {
@@ -203,21 +212,6 @@ function readDocument(bridge: FilesBridge, path: string): Promise<FileReadResult
 }
 
 /**
- * The chip's tooltip. Three cases, because "this file isn't UTF-8, so we
- * guessed UTF-8" reads as a contradiction: a file that is MOSTLY UTF-8 with a
- * few stray bytes says so instead.
- */
-function encodingTitleKey(source: 'detected' | 'chosen', encoding: FileTextEncoding): string {
-  if (source === 'chosen') return 'document.encoding.chosenTitle';
-  return encoding === 'utf-8' ? 'document.encoding.mostlyUtf8Title' : 'document.encoding.detectedTitle';
-}
-
-/** "Windows-1252", "Shift_JIS": the name people write, for any encoding a read reports */
-function encodingName(encoding: FileTextEncoding): string {
-  return TEXT_ENCODING_NAMES[encoding];
-}
-
-/**
  * "This file was opened again while a panel already had it" (#506), by panel
  * id. One listener per mounted viewer; `SessionGrid` is the only caller. A map
  * and not the session store, because this is one panel being poked, not state
@@ -252,14 +246,20 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     setPendingHash(undefined);
   }, [props.path]);
 
-  const meta = React.useMemo(() => classifyDocument(current), [current]);
   const [result, setResult] = React.useState<FileReadResult | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [mode, setMode] = React.useState<DocumentMode>(meta.defaultMode);
+  const name = baseName(current);
+  const binary = result?.ok === true && result.binary === true;
+  // from the path first, and again once main has said whether it is text
+  const view = React.useMemo(
+    () => editorViewFor(rendererRegistry, { path: current, binary }),
+    [current, binary]
+  );
+  const [mode, setMode] = React.useState<EditorMode>(view.defaultMode);
 
   React.useEffect(() => {
-    setMode(meta.defaultMode);
-  }, [meta.defaultMode, current]);
+    setMode(view.defaultMode);
+  }, [view.defaultMode, current]);
 
   /**
    * "Open this file at line N" (#1384, the diff panel's Open file). The request
@@ -272,20 +272,21 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const [revealLine, setRevealLine] = React.useState<{ line: number; column?: number; seq: number } | null>(null);
   const revealSeq = React.useRef(0);
   React.useEffect(() => {
-    if (meta.kind === 'external') return;
+    if (!view.source) return;
     const take = (): void => {
       const at = takeDocumentLine(current);
       if (at === null) return;
-      setMode('source');
+      // Split has the source on screen already
+      setMode((m) => (m === 'split' ? m : 'source'));
       revealSeq.current += 1;
       setRevealLine({ ...at, seq: revealSeq.current });
     };
     take();
     return subscribeDocumentLine(take);
-  }, [current, meta.kind]);
+  }, [current, view.source]);
   React.useEffect(() => {
-    props.onTitleChange?.(meta.name);
-  }, [meta.name, props.onTitleChange]);
+    props.onTitleChange?.(name);
+  }, [name, props.onTitleChange]);
 
   /**
    * The file was there when we opened it and is not there now (P2-E16-04).
@@ -654,13 +655,15 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
 
   // --- bodies -------------------------------------------------------------
   const ok = result?.ok === true ? result : null;
-  const binary = ok?.binary === true;
-  const isCard = meta.kind === 'external' || binary;
   const text = ok?.text ?? '';
+  const isMarkdown = view.body === 'markdown';
+  /** the view's own form of the file is on screen / its text is */
+  const showRich = !!ok && view.body !== 'text' && (mode !== 'source' || !view.source);
+  const showSource = !!ok && view.source && mode !== 'rendered';
 
   const front = React.useMemo(
-    () => (meta.kind === 'markdown' ? splitFrontMatter(text) : { body: text }),
-    [meta.kind, text]
+    () => (isMarkdown ? splitFrontMatter(text) : { body: text }),
+    [isMarkdown, text]
   );
 
   const labels: DecorationLabels = React.useMemo(
@@ -712,11 +715,21 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   }, [current]);
 
   const renderedHtml = React.useMemo(
-    () => (meta.kind === 'markdown' && ok && !binary ? renderMarkdown(front.body) : ''),
-    [meta.kind, ok, binary, front.body]
+    () => (isMarkdown && ok ? renderMarkdown(front.body) : ''),
+    [isMarkdown, ok, front.body]
   );
 
-  const showRendered = meta.kind === 'markdown' && mode === 'rendered' && !!ok && !binary && !isCard;
+  const showRendered = isMarkdown && showRich;
+
+  // --- the breadcrumb's symbol and the status bar (E43 step 2) --------------
+  const [cursor, setCursor] = React.useState<EditorCursor | null>(null);
+  const language = React.useMemo(() => detectLanguage(current, text), [current, text]);
+  const lineEndings = React.useMemo(() => lineEndingsOf(text), [text]);
+  const symbols = React.useMemo(
+    () => (showSource ? codeOutline(text, language.id) : []),
+    [showSource, text, language.id]
+  );
+  const symbol = cursor ? symbolAt(symbols, cursor.line)?.name : undefined;
 
   React.useEffect(() => {
     const host = bodyRef.current;
@@ -946,7 +959,10 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   );
 
   // --- header -------------------------------------------------------------
-  const canRender = meta.kind === 'markdown';
+  /** is there a choice to make? A card and a plain code file have one form each */
+  const canRender = view.body !== 'text' && view.source;
+  const canSplit = canRender && view.split === true;
+  const richLabel = t(view.labelKey ?? 'document.rendered');
   const truncated = ok?.truncated === true;
   /** the one thing to do about a file we are not following (#506) */
   const followAgain = (
@@ -963,20 +979,10 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       {t('document.unfollowed.again')}
     </button>
   );
-  const encoding = ok?.encoding;
 
-  // --- the encoding menu (issue 2022) ---------------------------------------
-  // Only for a file that is not UTF-8: main says so with `encodingSource`, and
-  // a valid UTF-8 file has none, so its header shows nothing new.
-  const encodingSource = ok?.encodingSource;
-  const [encodingMenuAt, setEncodingMenuAt] = React.useState<{ x: number; y: number } | null>(null);
-  // A link followed, or the file rewritten as UTF-8 (the chip goes): the menu
-  // was about a reading that is no longer on screen, and must not reopen by
-  // itself if the chip comes back.
-  React.useEffect(() => {
-    setEncodingMenuAt(null);
-  }, [current, encodingSource]);
   /**
+   * The encoding menu's pick (issue 2022; the menu is the status bar's).
+   *
    * Re-read the file in `next`. KEEPING what is on screen until it arrives,
    * like a re-read after a change: "Opening…" over a document for a choice
    * that takes milliseconds would be a flash for nothing, and if the read
@@ -991,24 +997,10 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       .then((r) => applyRead(mine, answered(r) ?? UNREADABLE, true))
       .catch(() => undefined);
   };
-  const encodingItems: RailGroupMenuItem[] = OFFERED_TEXT_ENCODINGS.map((e, i) => ({
-    id: e,
-    label: encodingName(e),
-    hint: t(`document.encoding.region.${e}`),
-    can: true,
-    checked: e === encoding,
-    // UTF-8 on its own above the legacy code pages
-    divider: i === 1,
-    run: () => {
-      setEncodingMenuAt(null);
-      encodingRef.current?.focus();
-      if (e !== encoding) pickEncoding(e);
-    },
-  }));
 
-  const switchMode = (next: DocumentMode): void => {
+  const switchMode = (next: EditorMode): void => {
     if (next === mode) return;
-    if (mode === 'rendered' && scrollRef.current) {
+    if (scrollRef.current) {
       scrollMemo.current.rendered = scrollRef.current.scrollTop;
     }
     // Leaving the rendered body takes its marks with it — they are real nodes
@@ -1016,7 +1008,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // otherwise match inside its own highlights. The BAR stays open across the
     // toggle, and switches from driving us to delegating to Monaco, because
     // `modeFor` is asked of the live surface on every render.
-    if (mainRef.current) clearMatches(mainRef.current);
+    if (next === 'source' && mainRef.current) clearMatches(mainRef.current);
     setMode(next);
   };
 
@@ -1033,7 +1025,8 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   // `outline` itself is only written by the rendered-body effect, so it holds
   // the last rendered document's headings while Source is on screen — which is
   // exactly why `showRendered` is part of both answers rather than just one.
-  const outlineOffered = showRendered && outline.length >= 3;
+  // Not in Split: half a pane has no room for headings beside it.
+  const outlineOffered = showRendered && mode === 'rendered' && outline.length >= 3;
   const outlineShown = outlineOffered && outlineWanted;
   // the command palette's entry for this switch is enabled while any viewer
   // has an outline to hide (#1017): say whether this one does
@@ -1079,8 +1072,9 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   // down its leading edge, exactly as a card header wears it), never the ink —
   // the eight accents span 1.8:1 to 3.1:1 on daylight and text on them cannot
   // be read (the #5.11 finding IdentityChip records).
+  // A closed session's colour can be handed to the next one, so it goes neutral.
   const attribution = props.session;
-  const rootStyle = attribution?.accent
+  const rootStyle = attribution?.accent && !attribution.closed
     ? ({ ['--doc-accent' as string]: attribution.accent } as React.CSSProperties)
     : undefined;
 
@@ -1092,10 +1086,6 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   // last time it was on screen, because a folded group cannot be measured and
   // the rule needs to know whether unfolding it would fit.
   const navRef = React.useRef<HTMLDivElement | null>(null);
-  const nameRef = React.useRef<HTMLSpanElement | null>(null);
-  const attributionRef = React.useRef<HTMLSpanElement | null>(null);
-  // the plain note (UTF-16) is a span, the menu chip (issue 2022) a button
-  const encodingRef = React.useRef<HTMLElement | null>(null);
   const viewGroupRef = React.useRef<HTMLSpanElement | null>(null);
   const fileGroupRef = React.useRef<HTMLSpanElement | null>(null);
   const popRef = React.useRef<HTMLButtonElement | null>(null);
@@ -1112,19 +1102,17 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   // is in a menu outside the container its CSS asks about, so the menu asks in
   // numbers — and a coarse value means a resize re-renders nothing.
   const [chipsShown, setChipsShown] = React.useState<ChipsShown>('both');
-  // `tight`: even everything folded does not fit (a very long file name), so
-  // the name gives way, which is the only way left to keep pop-out inside the
-  // pane.
+  // Nothing on the row truncates since the file's name moved to the breadcrumb
+  // (E43 step 2), so `tight` has nothing to say here.
   const {
     barRef: headerRef,
     moreRef,
     folded,
-    tight,
     menuAt,
     onMoreClick,
     closeMenu,
     refocus,
-  } = useToolbarFold(({ bar, w, wanted }) => {
+  } = useToolbarFold(({ bar, w }) => {
     const pane = bar.getBoundingClientRect().width;
     const band: ChipsShown = chipHiddenAt(pane, OUTLINE_CHIP_MAX_HIDDEN_PX)
       ? 'none'
@@ -1139,16 +1127,11 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // the next pass can measure it. That pass is this same layout effect,
     // re-run synchronously before paint, so a wrong guess folds back unseen
     // — where guessing the widest band's width could keep it folded for good.
-    const present = [attributionRef.current, encodingRef.current, popRef.current].filter(
-      (el): el is HTMLElement => el !== null
-    );
     return {
-      // the name by what it WANTS: `tight` lets it truncate
-      fixed: w(navRef.current) + wanted(nameRef.current) + present.reduce((n, el) => n + w(el), 0),
-      // nav, name, the spacer, and whichever of chip / encoding / pop-out exist
-      fixedCount: 3 + present.length,
+      fixed: w(navRef.current) + w(popRef.current),
+      fixedCount: popRef.current ? 2 : 1,
       groups: [widths.file, widths.view[band]],
-      // the folder: it shrinks to nothing before a button folds (see the lib)
+      // the spacer stands where a path would, and shrinks to nothing
       pathMin: 0,
     };
   });
@@ -1167,17 +1150,24 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     menuItems.push(
       {
         id: 'rendered',
-        label: t('document.rendered'),
-        can: canRender && !isCard,
+        label: richLabel,
+        can: canRender,
         checked: mode === 'rendered',
         run: fromMenu(() => switchMode('rendered')),
       },
       {
         id: 'source',
         label: t('document.source'),
-        can: !isCard,
+        can: view.source,
         checked: mode === 'source',
         run: fromMenu(() => switchMode('source')),
+      },
+      {
+        id: 'split',
+        label: t('document.split'),
+        can: canSplit,
+        checked: mode === 'split',
+        run: fromMenu(() => switchMode('split')),
       }
     );
     // Only where the chip itself would be on the row: below its threshold the
@@ -1232,7 +1222,6 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         ref={headerRef}
         className="doc-header"
         data-folded={folded}
-        data-tight={tight ? 'true' : undefined}
       >
         <div ref={navRef} className="doc-nav">
           <button
@@ -1256,73 +1245,6 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             {t('document.icon.forward')}
           </button>
         </div>
-        {/* the full path on hover, per §5.30's header list */}
-        <span ref={nameRef} className="doc-name" title={current} data-testid="doc-name">
-          {baseName(current)}
-        </span>
-        <span className="doc-dir" title={current}>
-          {directoryName(current)}
-        </span>
-        {attribution ? (
-          // A CHIP, not a title bar: a viewer is session-ATTRIBUTED and not
-          // session-owned (§5.30), so this says where it came from and claims
-          // nothing else. `role="note"` because the chip has to carry its own
-          // accessible name — "↳ api-work" read aloud is a rune and a word.
-          <span
-            ref={attributionRef}
-            className="doc-attribution"
-            data-testid="doc-attribution"
-            role="note"
-            aria-label={t('document.openedFromLabel', { name: attribution.name })}
-            title={t('document.openedFromLabel', { name: attribution.name })}
-          >
-            <span aria-hidden="true">{t('document.icon.lineage')}</span> {attribution.name}
-          </span>
-        ) : null}
-        {encoding && encodingSource ? (
-          // Not UTF-8, so one reading of the bytes among several (issue 2022):
-          // say which, and offer the others. A BUTTON in the chip's clothes,
-          // so it is measured by the fold like the note it replaces, and so
-          // the encoding name is on the row rather than behind "…".
-          <button
-            ref={(el) => {
-              encodingRef.current = el;
-            }}
-            type="button"
-            className="doc-chip doc-encoding-btn"
-            data-testid="doc-encoding"
-            data-encoding={encoding}
-            data-encoding-source={encodingSource}
-            title={t(encodingTitleKey(encodingSource, encoding), { name: encodingName(encoding) })}
-            aria-label={t('document.encoding.menuLabel', { name: encodingName(encoding) })}
-            aria-haspopup="menu"
-            aria-expanded={encodingMenuAt !== null}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              if (encodingMenuAt) {
-                setEncodingMenuAt(null);
-                return;
-              }
-              // one header menu at a time: both buttons stop the pointerdown
-              // that would otherwise have closed the other (found in review)
-              closeMenu(false);
-              const r = e.currentTarget.getBoundingClientRect();
-              setEncodingMenuAt({ x: r.left, y: r.bottom });
-            }}
-          >
-            {encodingName(encoding)} {t('document.encoding.caret')}
-          </button>
-        ) : encoding && encoding !== 'utf-8' ? (
-          <span
-            ref={(el) => {
-              encodingRef.current = el;
-            }}
-            className="doc-chip"
-            data-testid="doc-encoding"
-          >
-            {t('document.encodingNote', { encoding: encoding as FileTextEncoding })}
-          </span>
-        ) : null}
         <span className="doc-header-gap" />
         {/* The two groups that fold into "…" in a narrow pane (#1408), the
             file actions first and these second — `lib/document-header-fit`.
@@ -1336,20 +1258,30 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
                 aria-pressed={mode === 'rendered'}
                 // Greyed, never hidden (§5.8): a `.ts` has no rendered view, and
                 // saying so is more use than a toggle that silently isn't there.
-                disabled={!canRender || isCard}
+                disabled={!canRender}
                 title={canRender ? undefined : t('document.renderedOnlyForMarkdown')}
                 onClick={() => switchMode('rendered')}
               >
-                {t('document.rendered')}
+                {richLabel}
               </button>
               <button
                 type="button"
                 className="doc-btn"
                 aria-pressed={mode === 'source'}
-                disabled={isCard}
+                disabled={!view.source}
                 onClick={() => switchMode('source')}
               >
                 {t('document.source')}
+              </button>
+              <button
+                type="button"
+                className="doc-btn"
+                aria-pressed={mode === 'split'}
+                disabled={!canSplit}
+                title={canSplit ? t('document.splitTitle') : t('document.renderedOnlyForMarkdown')}
+                onClick={() => switchMode('split')}
+              >
+                {t('document.split')}
               </button>
             </div>
             {/* The outline's off switch (#1010, §5.30). BESIDE the mode pair and
@@ -1432,12 +1364,12 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             aria-haspopup="menu"
             aria-expanded={menuAt !== null}
             // the menu closes itself on any pointerdown in its window; without
-            // this the press that opened it would be the press that shut it
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              setEncodingMenuAt(null);
-              onMoreClick(e);
+            // this the press that shuts it would shut and reopen it. Only while
+            // it is open, so a press here still closes the encoding menu.
+            onPointerDown={(e) => {
+              if (menuAt) e.stopPropagation();
             }}
+            onClick={onMoreClick}
           >
             {t('document.moreIcon')}
           </button>
@@ -1463,19 +1395,6 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
           </button>
         ) : null}
       </div>
-      {encodingMenuAt && encodingSource ? (
-        <RailGroupMenu
-          x={encodingMenuAt.x}
-          y={encodingMenuAt.y}
-          label={t('document.encoding.menuTitle')}
-          items={encodingItems}
-          onClose={(restoreFocus) => {
-            setEncodingMenuAt(null);
-            if (restoreFocus) encodingRef.current?.focus();
-          }}
-          testId="doc-encoding-menu"
-        />
-      ) : null}
       {menuAt && menuItems.length > 0 ? (
         <RailGroupMenu
           x={menuAt.x}
@@ -1486,6 +1405,8 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
           testId="doc-menu"
         />
       ) : null}
+
+      <EditorBreadcrumb path={current} session={attribution} symbol={symbol} />
 
       {/* The file went away while it was open (P2-E16-04). A STRIP over the
           document, not in place of it: what you were reading is still the last
@@ -1536,142 +1457,157 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         <div className="doc-body-message doc-refusal" role="status" data-testid="doc-refusal">
           {t(`document.refusal.${result.reason}`)}
         </div>
-      ) : isCard ? (
-        <div className="doc-card" data-testid="doc-card">
-          <div className="doc-card-title">{t('document.card.title')}</div>
-          <div className="doc-card-body">
-            {meta.extension
-              ? t('document.card.body', {
-                  name: meta.name,
-                  type: meta.extension.toUpperCase(),
-                  size: formatBytes(ok?.size ?? 0),
-                })
-              : t('document.card.bodyUnknown', {
-                  name: meta.name,
-                  size: formatBytes(ok?.size ?? 0),
-                })}
-          </div>
-          <div className="doc-card-actions">
-            <button type="button" className="doc-btn" onClick={() => void files()?.openPath?.(current)}>
-              {t('document.openExternally')}
-            </button>
-            <button type="button" className="doc-btn" onClick={() => void files()?.reveal?.(current)}>
-              {t('document.revealInFolder')}
-            </button>
-          </div>
-        </div>
-      ) : showRendered ? (
-        <div className="doc-rendered-wrap">
-          {outlineShown ? (
-            // UNMOUNTED, not `display: none`, when the reader turns it off:
-            // `.doc-outline` is a flex item beside a `flex: 1` `.doc-main`, so
-            // taking it out of the tree is what hands its width back to the
-            // document — and it takes the outline's tab stops with it, which a
-            // hidden-but-present nav would not.
-            <nav className="doc-outline" ref={outlineRef} aria-label={t('document.outline')}>
-              <div className="doc-outline-title">{t('document.outline')}</div>
-              <ul>
-                {outline.map((h) => (
-                  <li key={h.id} className={`doc-outline-l${h.level}`}>
+      ) : (
+        // ONE box for every mode, its halves KEYED, so going to Split and back
+        // keeps both alive: the rendered document is DOM this component wrote,
+        // and a remount would leave it empty.
+        <div className="doc-panes" data-mode={mode} data-testid="doc-panes">
+          {showSource ? (
+            <div key="source" className="doc-body doc-source-wrap" data-testid="doc-source">
+              <React.Suspense fallback={<div className="doc-body-message">{t('document.loading')}</div>}>
+                <DocumentSource
+                  text={text}
+                  language={language.id}
+                  readOnly={READ_ONLY}
+                  onCursor={setCursor}
+                  colorScheme={props.colorScheme}
+                  initialScrollTop={scrollMemo.current.source}
+                  revealLine={revealLine}
+                  // applied: drop it, so a Rendered/Source round trip does not
+                  // replay it over the remembered scroll
+                  onRevealed={(seq) => setRevealLine((r) => (r && r.seq === seq ? null : r))}
+                  onScrollTop={(top) => {
+                    scrollMemo.current.source = top;
+                  }}
+                  // §5.31 delegates the source body's find to Monaco's own widget
+                  // rather than reimplementing it (#533). Held structurally, so the
+                  // viewer still never imports monaco.
+                  onEditor={(editor) => {
+                    sourceEditor.current = editor;
+                    setSourceReady(!!editor);
+                  }}
+                />
+              </React.Suspense>
+            </div>
+          ) : null}
+          {showRendered ? (
+            <div key="rendered" className="doc-rendered-wrap">
+              {outlineShown ? (
+                // UNMOUNTED, not `display: none`, when the reader turns it off:
+                // `.doc-outline` is a flex item beside a `flex: 1` `.doc-main`, so
+                // taking it out of the tree is what hands its width back to the
+                // document — and it takes the outline's tab stops with it, which a
+                // hidden-but-present nav would not.
+                <nav className="doc-outline" ref={outlineRef} aria-label={t('document.outline')}>
+                  <div className="doc-outline-title">{t('document.outline')}</div>
+                  <ul>
+                    {outline.map((h) => (
+                      <li key={h.id} className={`doc-outline-l${h.level}`}>
+                        <button
+                          type="button"
+                          className="doc-outline-link"
+                          onClick={() =>
+                            headingById(bodyRef.current, h.id)?.scrollIntoView?.({ block: 'start' })
+                          }
+                        >
+                          {h.text}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </nav>
+              ) : null}
+              {/* THE SEARCH ROOT, not just a layout box (#533). The find surface
+                  marks inside THIS element rather than inside `.doc-md`, so that
+                  expanded front matter — text the reader can see — is searchable
+                  too. A zero over something on screen is the same lie §5.31 refuses
+                  one level up, and the chrome inside it (the "Front matter" chip)
+                  is excluded by `document-find`'s own walker. Collapsed front
+                  matter is not in the DOM at all, so it is honestly not searched. */}
+              <div className="doc-main" ref={mainRef}>
+                {front.frontMatter !== undefined ? (
+                  <div className="doc-front">
                     <button
                       type="button"
-                      className="doc-outline-link"
-                      onClick={() =>
-                        headingById(bodyRef.current, h.id)?.scrollIntoView?.({ block: 'start' })
-                      }
+                      className="doc-front-chip"
+                      aria-expanded={frontOpen}
+                      onClick={() => setFrontOpen((v) => !v)}
                     >
-                      {h.text}
+                      {t('document.frontMatter')}
                     </button>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          ) : null}
-          {/* THE SEARCH ROOT, not just a layout box (#533). The find surface
-              marks inside THIS element rather than inside `.doc-md`, so that
-              expanded front matter — text the reader can see — is searchable
-              too. A zero over something on screen is the same lie §5.31 refuses
-              one level up, and the chrome inside it (the "Front matter" chip)
-              is excluded by `document-find`'s own walker. Collapsed front
-              matter is not in the DOM at all, so it is honestly not searched. */}
-          <div className="doc-main" ref={mainRef}>
-            {front.frontMatter !== undefined ? (
-              <div className="doc-front">
-                <button
-                  type="button"
-                  className="doc-front-chip"
-                  aria-expanded={frontOpen}
-                  onClick={() => setFrontOpen((v) => !v)}
+                    {frontOpen ? <pre className="doc-front-body">{front.frontMatter}</pre> : null}
+                  </div>
+                ) : null}
+                <div
+                  ref={scrollRef}
+                  className="doc-body"
+                  data-testid="doc-scroll"
+                  // WHERE THE READER IS, recorded as they read (P2-E16-04). The
+                  // decoration effect hands this back after every re-render, which
+                  // is the whole of "preserving scroll position": without it a
+                  // rewrite of the file would drop the reader at the top of the
+                  // document, and an agent that saves every few seconds would make
+                  // the pane unreadable. `switchMode` still records it explicitly —
+                  // a mode toggle is not a scroll, so no event fires for it.
+                  onScroll={(e) => {
+                    scrollMemo.current.rendered = e.currentTarget.scrollTop;
+                  }}
+                  onClick={(e) => activate(e.target as HTMLElement)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      const el = e.target as HTMLElement;
+                      if (el.getAttribute?.('role') === 'link') {
+                        e.preventDefault();
+                        activate(el);
+                      }
+                    }
+                  }}
                 >
-                  {t('document.frontMatter')}
-                </button>
-                {frontOpen ? <pre className="doc-front-body">{front.frontMatter}</pre> : null}
+                  {/* The rendered HTML is written by the effect above, never by
+                      React: it is decorated DOM, not JSX, and letting React own the
+                      children would have it discard the decoration on every
+                      render. */}
+                  <div
+                    ref={bodyRef}
+                    className="doc-md"
+                    data-testid="doc-rendered"
+                    data-measure={measure}
+                  />
+                </div>
               </div>
-            ) : null}
-            <div
-              ref={scrollRef}
-              className="doc-body"
-              data-testid="doc-scroll"
-              // WHERE THE READER IS, recorded as they read (P2-E16-04). The
-              // decoration effect hands this back after every re-render, which
-              // is the whole of "preserving scroll position": without it a
-              // rewrite of the file would drop the reader at the top of the
-              // document, and an agent that saves every few seconds would make
-              // the pane unreadable. `switchMode` still records it explicitly —
-              // a mode toggle is not a scroll, so no event fires for it.
-              onScroll={(e) => {
-                scrollMemo.current.rendered = e.currentTarget.scrollTop;
-              }}
-              onClick={(e) => activate(e.target as HTMLElement)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  const el = e.target as HTMLElement;
-                  if (el.getAttribute?.('role') === 'link') {
-                    e.preventDefault();
-                    activate(el);
-                  }
-                }
-              }}
-            >
-              {/* The rendered HTML is written by the effect above, never by
-                  React: it is decorated DOM, not JSX, and letting React own the
-                  children would have it discard the decoration on every
-                  render. */}
-              <div
-                ref={bodyRef}
-                className="doc-md"
-                data-testid="doc-rendered"
-                data-measure={measure}
-              />
             </div>
-          </div>
-        </div>
-      ) : (
-        <div className="doc-body doc-source-wrap" data-testid="doc-source">
-          <React.Suspense fallback={<div className="doc-body-message">{t('document.loading')}</div>}>
-            <DocumentSource
-              text={text}
-              language={meta.language}
-              colorScheme={props.colorScheme}
-              initialScrollTop={scrollMemo.current.source}
-              revealLine={revealLine}
-              // applied: drop it, so a Rendered/Source round trip does not
-              // replay it over the remembered scroll
-              onRevealed={(seq) => setRevealLine((r) => (r && r.seq === seq ? null : r))}
-              onScrollTop={(top) => {
-                scrollMemo.current.source = top;
-              }}
-              // §5.31 delegates the source body's find to Monaco's own widget
-              // rather than reimplementing it (#533). Held structurally, so the
-              // viewer still never imports monaco.
-              onEditor={(editor) => {
-                sourceEditor.current = editor;
-                setSourceReady(!!editor);
-              }}
-            />
-          </React.Suspense>
+          ) : null}
+          {showRich && typeof view.body === 'function' ? (
+            <div key="view" className="doc-view-body">
+              <ContributionBoundary id={view.manifest.id}>
+                <ViewBody
+                  render={view.body}
+                  context={{
+                    path: current,
+                    text,
+                    size: ok?.size ?? 0,
+                    openExternally: () => void files()?.openPath?.(current),
+                    revealInFolder: () => void files()?.reveal?.(current),
+                  }}
+                />
+              </ContributionBoundary>
+            </div>
+          ) : null}
         </div>
       )}
+      <EditorStatusBar
+        // another file is another menu, and another place in it
+        key={current}
+        cursor={showSource ? cursor : null}
+        onGoToLine={() => void openMonacoGoToLine(sourceEditor.current)}
+        // how the TEXT is written: nothing to say under a view that shows none
+        encoding={view.source ? ok?.encoding : undefined}
+        encodingSource={ok?.encodingSource}
+        onPickEncoding={pickEncoding}
+        lineEndings={view.source ? lineEndings : null}
+        readOnly={READ_ONLY}
+        language={ok && view.source ? language.name : undefined}
+      />
     </div>
   );
 }

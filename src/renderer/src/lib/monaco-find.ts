@@ -23,6 +23,14 @@ export interface FindableEditor {
   getContribution(id: string): unknown;
 }
 
+/** Focus `editor` and ask it which line to go to, in its own box. */
+export function openMonacoGoToLine(editor: FindableEditor | null | undefined): boolean {
+  if (!editor?.getModel()) return false;
+  editor.focus();
+  editor.getAction('editor.action.gotoLine')?.run();
+  return true;
+}
+
 /**
  * Focus `editor` and open ITS find widget, seeded with `term`.
  *

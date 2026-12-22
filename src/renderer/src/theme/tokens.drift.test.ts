@@ -1572,7 +1572,10 @@ describe('--faint is the disabled and decorative ink, and every use of it is cou
     'components/IdentityChip.tsx': [1, 'a swatch fallback'],
     'components/McpManagerDialog.tsx': [2, 'the status DOT of a disabled or unknown server (the word is --muted)'],
     'components/QuestionPanel.tsx': [1, 'the dot for a question not answered yet'],
-    'components/SessionGrid.tsx': [3, 'a disabled menu item, a disabled view tab, an accent fallback on an edge'],
+    'components/SessionGrid.tsx': [
+      4,
+      'a disabled menu item, a disabled view tab, an accent fallback on an edge, an editor tab stripe whose session is gone',
+    ],
     'components/SessionHistoryDialog.tsx': [2, 'an unarmed confirm button; a conversation another card holds'],
     // issue 1705: the mention chip's colour dot (aria-hidden; the name beside it is the text)
     'components/SessionLinkChip.tsx': [1, 'the swatch of a session with no colour of its own'],

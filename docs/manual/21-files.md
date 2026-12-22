@@ -79,14 +79,48 @@ The list shows the session's folder, one level at a time:
 
 - **Click a folder** to open it. Click it again to close it. Nothing is read
   until you ask for it, so opening a huge project is instant.
-- **Click a file** to open it in the reader, in the same place a file opens from
-  anywhere else in the app. See [Reading files in the app](15-document-viewer.md)
-  for what the reader can and can't show you.
+- **Click a file** to open it beside your session. See
+  [Opening and arranging files](#opening-and-arranging-files) below.
 - **The keyboard works too.** Tab into the list, then use ↑ and ↓ to move, → to
   open a folder, ← to close it, and Enter to open a file.
 
 Drag the column's right edge to make it wider. The Sessions list and the
 Explorer share one width, so switching between them never moves your sessions.
+
+## Opening and arranging files
+
+A file you click opens as an **editor panel**: a tab of its own, beside the
+session, so you can read it and watch the AI at the same time. For now you can
+read files here but not change them.
+
+- **Every file gets its own tab.** Click a file that's already open and its tab
+  comes to the front instead of opening twice.
+- **The stripe along the top of a tab is the colour of the session the file came
+  from.** Open files from two sessions and you can tell whose is whose. The
+  stripe goes grey once that session is closed.
+- **To close a file**, click the ✕ on its tab, or middle-click the tab.
+
+**To put a file somewhere else, drag its tab.** Drop it on:
+
+- the **left, right, top or bottom edge** of a session (or of another file) to
+  put it on that side;
+- the **middle** to stack the two as tabs in one place;
+- or press **⤢** in the file's header to move it into a window of its own, for
+  a second monitor.
+
+A shaded box shows where it will land before you let go. The session keeps
+running, and you can type to it as usual with the file next to it.
+
+Around the text you'll find:
+
+- **Above it**, the path: the session's name, the folders, the file, and the
+  function or heading your cursor is in. If the session has been closed, it says
+  **session closed** here. The file stays open.
+- **Below it**, where your cursor is, how the file is indented, its text
+  encoding, its line endings, and which language it's coloured as.
+
+[Reading files in the app](15-document-viewer.md) covers the rest: colouring,
+Markdown, finding text, and what happens when a file changes while it's open.
 
 ## What refreshes, and when
 

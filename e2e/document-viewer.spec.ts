@@ -569,12 +569,39 @@ ${'x'.repeat(600)}
     expect(m.edgeGap, `${where}: the scrollbar is not at the pane's edge`).toBeLessThanOrEqual(1);
   }
 
+  /**
+   * Resize, and wait for the resize ITSELF: the window at the size asked for
+   * (less its frame) and the prose no longer moving. A wait on the pane alone can
+   * be met by the pane from before the resize, and measure that one.
+   */
+  async function resized(w: Page, width: number): Promise<void> {
+    await setBounds(width, 950);
+    await expect
+      .poll(async () => Math.abs((await w.evaluate(() => window.innerWidth)) - width), {
+        message: `the window never reached ${width}px`,
+      })
+      .toBeLessThan(50);
+    await expect
+      .poll(async () => {
+        const before = (await widths(w)).inner;
+        await w.waitForTimeout(300);
+        return (await widths(w)).inner === before;
+      })
+      .toBe(true);
+  }
+
   test('the prose fills the pane and tracks it across a resize; Readable width caps it and is remembered (#1404)', async () => {
     const { folder, doc } = wideProject();
     a = await launchApp({ seedFolder: folder, seedDocument: doc });
     let w = a.window;
-    await setBounds(1700, 950);
+    // Room for 78 characters with plenty over: the left column is put away, and
+    // half its width goes to the pane. With it open, Linux CI had 619px of room
+    // for a 620px cap once the capped text needed a vertical scrollbar (issue
+    // 2086: the rows above and below the text leave it 44px less height).
+    await w.locator('[data-activity-view="sessions"]').click();
+    await expect(w.locator('nav')).toHaveCount(0);
     await expect(rendered(w).locator('h1')).toHaveText('Wide');
+    await resized(w, 1700);
     const chip = viewer(w).locator('[data-testid="doc-measure-toggle"]');
     await expect(chip).toHaveAttribute('aria-pressed', 'false');
 
@@ -584,13 +611,13 @@ ${'x'.repeat(600)}
     expectFills(wide, 'wide');
 
     // narrower: the prose follows the pane down, and still does not scroll
-    await setBounds(1200, 950);
+    await resized(w, 1200);
     await expect.poll(async () => (await widths(w)).inner).toBeLessThan(wide.inner - 50);
     const narrow = await widths(w);
     expectFills(narrow, 'narrow');
 
     // and back up
-    await setBounds(1700, 950);
+    await resized(w, 1700);
     await expect.poll(async () => (await widths(w)).inner).toBeGreaterThan(narrow.inner + 50);
     expectFills(await widths(w), 'wide again');
 
@@ -725,16 +752,25 @@ test.describe('opening a document from the Changes tab (P2-E16-02)', () => {
       const f = await headerFit(w);
       return f.worst <= f.edge + 0.5 && f.scroll <= f.client;
     }).toBe(true);
-    // Its 22ch cap is the chip's only truncation: it is as wide as its text, or
-    // as wide as the cap allows — never narrower because the row was short.
+    // The cap on the NAME is the chip's only truncation (issue 2086 moved it
+    // there from the chip, so "session closed" is never what gets cut): the name
+    // is as wide as its text, or as wide as the cap allows, never narrower
+    // because the row was short. And the chip holds all of itself, in the pane.
     const chipFit = await chip.evaluate((el) => {
-      const cs = getComputedStyle(el);
-      const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-      const cap = parseFloat(cs.maxWidth) + pad;
-      return { has: el.clientWidth, wants: Math.min(el.scrollWidth, cap) };
+      const name = el.querySelector('.doc-attribution-name') as HTMLElement;
+      const cap = parseFloat(getComputedStyle(name).maxWidth);
+      const pane = el.closest('[data-testid="document-viewer"]') as HTMLElement;
+      return {
+        has: name.clientWidth,
+        wants: Math.min(name.scrollWidth, cap),
+        cut: el.scrollWidth - el.clientWidth,
+        past: el.getBoundingClientRect().right - pane.getBoundingClientRect().right,
+      };
     });
     expect(chipFit.has, `the session chip is squeezed: ${JSON.stringify(chipFit)}`).toBeGreaterThanOrEqual(
       chipFit.wants - 1
     );
+    expect(chipFit.cut, `the session chip is cut: ${JSON.stringify(chipFit)}`).toBeLessThanOrEqual(1);
+    expect(chipFit.past, `the session chip is past the pane: ${JSON.stringify(chipFit)}`).toBeLessThanOrEqual(0.5);
   });
 });
