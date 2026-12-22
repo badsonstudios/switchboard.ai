@@ -49,7 +49,8 @@ class Side {
   onDidChangeCursorPosition = () => ({ dispose: () => undefined });
   onDidAttemptReadOnlyEdit = () => ({ dispose: () => undefined });
   onKeyDown = () => ({ dispose: () => undefined });
-  revealLineInCenterIfOutsideViewport = () => undefined;
+  revealed: number[] = [];
+  revealLineInCenterIfOutsideViewport = (line: number) => void this.revealed.push(line);
   saveViewState = () => 'a place';
   focus = () => undefined;
   getLayoutInfo = () => ({ verticalScrollbarWidth: 10 });
@@ -314,6 +315,17 @@ describe('Compare and merge', () => {
     await act(async () => editor().update());
     await press('compare-rest-theirs');
     expect(buffer.currentText()).toBe(THEIRS.text);
+  });
+
+  // Monaco's answer can take a second on a slow machine, and people do not wait (issue 2134)
+  it.each([
+    ['nobody touches the text: the difference is put in view again once there is room for it', null, [1, 1]],
+    ['the wheel has been turned: the text stays where the reader took it', 'wheel', [1]],
+    ['the scrollbar has been taken: the same', 'pointerdown', [1]],
+  ])('Monaco is done comparing, and %s', async (_, event, expected) => {
+    if (event) act(() => void at('compare-row')[0].parentElement!.dispatchEvent(new Event(event, { bubbles: true })));
+    await act(async () => editor().update());
+    expect(editor().modified.revealed).toEqual(expected);
   });
 
   it('something typed after the last answer has to be answered too, at once', async () => {
