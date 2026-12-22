@@ -41,6 +41,7 @@ import { LABEL_LINES } from '../../../shared/task-label-size';
 import { DEFAULT_PANEL_ID, PanelContext, PanelId } from '../extensibility/contributions';
 import { listPanels, panelBadge, panelEnabled } from '../extensibility/panels';
 import { ContributionBoundary } from '../extensibility/boundary';
+import { FileSymbol } from './FileSymbol';
 import { IdentityChip, identityWash } from './IdentityChip';
 import { CardPolicyRows } from './CardPolicyRows';
 import { applyPreset, arrangeablePanels, equalizeGrid } from './grid-presets';
@@ -1267,9 +1268,10 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
               accent={accent}
             />
           ) : editorTab ? (
-            // THE FILE-TYPE SYMBOL'S SLOT (#2087's map). Empty until it is joined,
-            // and an empty one takes no room.
-            <span className="editor-tab-symbol" data-testid="editor-tab-symbol" aria-hidden />
+            // the file's type symbol, the one the Explorer draws (§5.37, #2087)
+            <span data-testid="editor-tab-symbol" aria-hidden style={{ display: 'inline-flex', flexShrink: 0 }}>
+              <FileSymbol name={title} />
+            </span>
           ) : undefined
         }
       />

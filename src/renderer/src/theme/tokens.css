@@ -183,6 +183,29 @@
   --prompt-edge: #7b8cd6;
   --prompt-ink: #e8ebff;
   --prompt-cap: #aab6f0;
+
+  /* The Explorer's icons (E43, DESIGN 5.37). The folder is ONE drawing with a
+     fill and an edge: a transparent fill is the thin outlined folder of a dark
+     theme, a yellow one the filled folder of a light theme. The edge clears 3:1
+     (1.4.11, a non-text object). */
+  --tree-folder-fill: rgba(0, 0, 0, 0);
+  --tree-folder-edge: var(--muted);
+  /* The file symbols (lib/file-symbols.ts) are TEXT, so each ink is its hue
+     from the mockup, moved in HSL lightness only until it clears 4.5:1 on every
+     surface a symbol can be drawn on: the panel, a selected row, a tab strip,
+     quick-open's lit row, the list hover grey and the workspace. tokens.drift.test.ts measures all of them in all themes. */
+  --file-csharp-ink: #b5a1e8;
+  --file-python-ink: #85b1d3;
+  --file-powershell-ink: #6db3e5;
+  --file-html-ink: #ef9577;
+  --file-css-ink: #5fb3f7;
+  --file-json-ink: #e8c547;
+  --file-markdown-ink: #6ab0ff;
+  --file-pdf-ink: #ef938e;
+  --file-csv-ink: #6cbd7a;
+  --file-image-ink: #4ec35e;
+  --file-git-ink: #ef9577;
+  --file-other-ink: #a5aec0;
 }
 
 :root[data-theme='daylight'] {
@@ -263,6 +286,23 @@
   --prompt-edge: #4a5bb5;
   --prompt-ink: #1b2230;
   --prompt-cap: #3b4aa0;
+
+  /* the Explorer's icons, light: the filled yellow folder with a darker edge,
+     and the symbols deepened so they hold 4.5:1 on white and on the greys */
+  --tree-folder-fill: #f2c94c;
+  --tree-folder-edge: #aa8227;
+  --file-csharp-ink: #6f42c1;
+  --file-python-ink: #2b6a9e;
+  --file-powershell-ink: #1f6fb0;
+  --file-html-ink: #bf400c;
+  --file-css-ink: #1c6cbe;
+  --file-json-ink: #916100;
+  --file-markdown-ink: #0967d6;
+  --file-pdf-ink: #cf222e;
+  --file-csv-ink: #197b35;
+  --file-image-ink: #197b35;
+  --file-git-ink: #bf400c;
+  --file-other-ink: #5b6470;
 }
 
 /* ---- Layer 2: semantic, theme-independent --------------------------------- */

@@ -25,6 +25,10 @@
 // forty places that used the "needs input" ink as a general warning colour.
 // `theme/reserved-hue.test.ts` is the guard that keeps them out.
 //
+// One exception, by name, confirmed by the owner on 2026-12-21 (issue 2087): the
+// Explorer's yellow folder on light themes and its yellow JSON symbol. The guard
+// lists the three tokens, and nothing else may join them without the same say-so.
+//
 // In `shared/` because both sides need it: main remaps saved colours on load,
 // and the renderer's tests check the palettes and the stylesheet against it.
 

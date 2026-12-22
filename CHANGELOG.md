@@ -206,6 +206,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   broken file opens in Source and says which line is wrong; a broken line in a log
   is marked. Long numbers keep every digit. `Ctrl+F` finds text inside closed
   parts too. (issue 2089)
+- **Icons in the Explorer.** A folder has an arrow and a folder picture that
+  opens with it: a thin outline on the dark themes, filled yellow on the light
+  one, changing as you switch theme. A file has a small coloured symbol for its
+  type (`C#`, `py`, `{}`, `PDF` and so on), and a dot when the app doesn't know
+  the type. The same symbol is on the file's tab and in the **Go to file** list.
+  (issue 2087)
 
 ### Changed
 

@@ -210,8 +210,11 @@ describe('the session tab follows a rename (issue 264)', () => {
     expect(tab().style.getPropertyValue('--tab-stripe')).toBe('var(--accent-indigo)');
     // ...and says it in words, since a colour alone is not enough
     expect(tab().title).toBe('Opened from the session api-work');
-    // the file symbol's slot, where the grey dot was
-    expect(host.querySelector('[data-testid="editor-tab-symbol"]')).not.toBeNull();
+    // the file's type symbol, where the grey dot was
+    const symbol = host.querySelector('[data-testid="editor-tab-symbol"]');
+    expect(symbol?.textContent).toBe('C#');
+    // hidden, so the tab is still named by its file alone
+    expect(symbol?.getAttribute('aria-hidden')).toBe('true');
 
     // the session closes: its colour may be the next one's, so the stripe is grey
     await act(async () => {

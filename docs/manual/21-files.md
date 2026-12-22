@@ -50,9 +50,42 @@ like the Changes tab does.
 
 If the session has no folder, the Explorer says so. There's nothing to browse.
 
-## Git badges
+## What the icons mean
 
-![The Explorer with a folder opened, and a letter at the right-hand edge of each changed file and folder](img/files-tab.png)
+![The Explorer with a folder opened, a small coloured symbol in front of each file, and a letter at the right-hand edge of each changed file and folder](img/files-tab.png)
+
+**A folder** has an arrow and a folder picture. Both change when you open it.
+The folder follows your [theme](10-settings.md#themes): a thin outline on the
+dark themes, filled yellow on the light one. There's no setting for it.
+
+**A file** has a small coloured symbol for its type, so you can find a kind of
+file by its colour before you read its name:
+
+| Symbol | Files |
+|---|---|
+| `C#` | C# |
+| `py` | Python |
+| `>_` | PowerShell |
+| `<>` | HTML |
+| `#` | CSS, SCSS and Less |
+| `{}` | JSON, including `.jsonc` and `.jsonl` |
+| `M` | Markdown |
+| `PDF` | PDF |
+| `csv` | CSV and TSV |
+| `img` | Pictures: PNG, JPEG, GIF, SVG and the like |
+| `git` | Git's own files, such as `.gitignore` |
+| `•` | Everything else |
+
+The same symbol is on the file's tab once you open it, and beside each result in
+[Go to file](#go-to-file).
+
+The blue **M** in front of a name is Markdown. The **M** at the far right is
+git's, and means modified.
+
+The yellow here is only a folder or a JSON file. Everywhere else in the app,
+yellow still means a session needs you.
+
+## Git badges
 
 A file that git has something to say about carries a letter on the right of its
 row: **M** modified, **A** added, **D** deleted, **R** renamed, **U** untracked,

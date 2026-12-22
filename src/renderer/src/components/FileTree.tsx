@@ -14,7 +14,9 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DirListResult } from '../../../shared/ipc/fs';
+import { FILE_SYMBOL_WIDTH, FileSymbol } from './FileSymbol';
 import { LETTER_INKS } from './ScmSidebar';
+import { FolderArrow, FolderIcon } from './TreeIcons';
 import { getGitStatus, refreshGitStatus, subscribeGitStatus } from '../lib/git-status-store';
 import { decorationsFor, type Decoration } from '../lib/vcs-decorations';
 import {
@@ -38,12 +40,37 @@ const bridgeListDir: ListDir = (root, dir) => window.switchboard.files.listDir(r
 /** px of indent per level — one ruler, used by the row and by nothing else. */
 const INDENT = 14;
 
-/** The glyph in front of a row. Decorative: every row also carries real text. */
-function glyphFor(row: Extract<TreeRow, { type: 'entry' }>): string {
-  if (row.kind === 'dir') return row.expanded ? '▾' : '▸';
-  if (row.kind === 'link') return '⇥';
-  if (row.kind === 'other') return '∘';
-  return '·';
+/** px kept clear in front of a row that has no arrow, so every icon lines up */
+const ARROW = 16;
+
+/**
+ * What a row wears in front of its name (§5.37, "your mix"): an arrow and a
+ * folder, or a file's type symbol. Decorative: every row also carries real text.
+ */
+function RowIcon({ row }: { row: Extract<TreeRow, { type: 'entry' }> }): React.JSX.Element {
+  if (row.kind === 'dir') {
+    return (
+      <>
+        <FolderArrow open={row.expanded} />
+        <span style={{ display: 'inline-flex', justifyContent: 'center', inlineSize: FILE_SYMBOL_WIDTH }}>
+          <FolderIcon open={row.expanded} />
+        </span>
+      </>
+    );
+  }
+  return (
+    <>
+      <span style={{ inlineSize: ARROW }} />
+      {row.kind === 'file' ? (
+        <FileSymbol name={row.name} />
+      ) : (
+        // a link or a device: not a file type, and nothing to open
+        <span style={{ inlineSize: FILE_SYMBOL_WIDTH, textAlign: 'center', color: 'var(--faint)' }}>
+          {row.kind === 'link' ? '⇥' : '∘'}
+        </span>
+      )}
+    </>
+  );
 }
 
 export function FileTree(props: {
@@ -383,7 +410,7 @@ export function FileTree(props: {
               aria-level={row.depth + 1}
               aria-disabled
               style={{
-                paddingInlineStart: 8 + row.depth * INDENT + 14,
+                paddingInlineStart: 6 + row.depth * INDENT + ARROW,
                 paddingBlock: 2,
                 fontSize: 11,
                 color: row.notice === 'error' ? 'var(--status-crashed-ink)' : 'var(--muted)',
@@ -423,8 +450,8 @@ export function FileTree(props: {
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 6,
-                paddingInlineStart: 8 + row.depth * INDENT,
+                gap: 4,
+                paddingInlineStart: 6 + row.depth * INDENT,
                 paddingInlineEnd: props.rowEndInset ?? 8,
                 paddingBlock: 2,
                 fontSize: 12,
@@ -438,8 +465,8 @@ export function FileTree(props: {
                 textOverflow: 'ellipsis',
               }}
             >
-              <span aria-hidden style={{ inlineSize: 12, flex: '0 0 auto', color: 'var(--faint)' }}>
-                {glyphFor(row)}
+              <span aria-hidden style={{ display: 'inline-flex', alignItems: 'center', flex: '0 0 auto' }}>
+                <RowIcon row={row} />
               </span>
               <span style={{ minInlineSize: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {row.name}

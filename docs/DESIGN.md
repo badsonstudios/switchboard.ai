@@ -4356,6 +4356,11 @@ filesystem itself (✓), fail-open trivially (✓).
 > - **The guard:** `src/renderer/src/theme/reserved-hue.test.ts` fails on a
 >   yellowish colour declared under any other token, a yellowish palette
 >   entry, or a new file painting with the four tokens.
+> - **One exception, confirmed by the owner 2026-12-21 (#2087):** the Explorer's
+>   icons (§5.37). The filled folder of the light themes
+>   (`--tree-folder-fill`, `--tree-folder-edge`) and the JSON symbol
+>   (`--file-json-ink`) are yellow. The guard names those three tokens and
+>   still refuses every other one.
 
 Day-one architecture (retrofit is brutal); v1 ships dark + light only.
 
@@ -6530,6 +6535,22 @@ theme** — outlined on dark themes, filled yellow on light — carried as a the
 token so a custom theme can override it; files get a **coloured text symbol** per
 type (`C#`, `py`, `{}`, `PDF`…) with no box, deepened on light themes for
 contrast. The symbol set is a swappable map (#2087).
+
+- **As built, step 3 (#2087, 2026-12-21).**
+  - The folder style is **two colour tokens**, `--tree-folder-fill` and
+    `--tree-folder-edge`, over one drawing. A transparent fill is the outlined
+    folder; the dark presets set that, and the light one sets yellow. A theme map
+    overrides either.
+  - The symbols are `lib/file-symbols.ts` (extension or whole name → symbol and
+    ink token), drawn by `FileSymbol`, which takes a file name and does not know
+    where it is: the tree, editor tabs and quick-open's results. Each ink is a token per theme.
+  - A symbol is text, so it is held to **4.5:1** on the panel, the selected
+    row, quick-open's lit row, the hover grey and the workspace, in all four
+    themes. Most of the mockup's colours missed that on Nordic and were lightened
+    (same hue); on Daylight about half went a little darker. The folder's
+    edge is held to 3:1, and on Daylight is darker than the mockup's for it.
+  - The two yellows are §5.20's one exception to "yellow means a session needs
+    you".
 
 **VS Code behaviours in:** quick-open Ctrl+P (#2093), search across files via
 ripgrep (#2094), tabs with a dirty dot, breadcrumbs, status bar (position,

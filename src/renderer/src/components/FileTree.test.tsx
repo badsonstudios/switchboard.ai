@@ -97,6 +97,10 @@ const rowFor = (name: string): HTMLElement | undefined =>
 const notice = (kind: string): HTMLElement | null =>
   document.body.querySelector(`[data-testid="file-tree-notice-${kind}"]`);
 
+/** the folder pictures in a row, in order: the arrow, then the folder */
+const pictures = (el: HTMLElement | undefined): Array<string | undefined> =>
+  [...(el?.querySelectorAll<SVGElement>('[data-tree-icon]') ?? [])].map((s) => s.dataset.treeIcon);
+
 async function click(el: Element | null | undefined): Promise<void> {
   await act(async () => {
     el?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -552,5 +556,42 @@ describe('the tree as a tree (§5.32)', () => {
       expect(dir?.getAttribute('data-rolled-up')).toBe('true');
     });
 
+  });
+});
+
+describe('the icons in front of a row (E43, §5.37)', () => {
+  it('a folder wears an arrow and a folder, and both change when it opens', async () => {
+    const { list } = recorder({
+      [ROOT]: ok([entry('src', 'dir')]),
+      [`${ROOT}/src`]: ok([entry('a.json', 'file', `${ROOT}/src`)]),
+    });
+    await mount(list);
+    expect(pictures(rowFor('src'))).toEqual(['arrow-closed', 'folder-closed']);
+    await click(rowFor('src'));
+    expect(pictures(rowFor('src'))).toEqual(['arrow-open', 'folder-open']);
+    await click(rowFor('src'));
+    expect(pictures(rowFor('src'))).toEqual(['arrow-closed', 'folder-closed']);
+  });
+
+  it("a file wears its type's symbol, in that type's ink, hidden from a screen reader", async () => {
+    const { list } = recorder({ [ROOT]: ok([entry('Program.cs', 'file'), entry('LICENSE', 'file')]) });
+    await mount(list);
+    const symbol = rowFor('Program.cs')?.querySelector<HTMLElement>('[data-file-symbol]');
+    expect(symbol?.textContent).toBe('C#');
+    expect(symbol?.dataset.fileSymbol).toBe('csharp');
+    expect(symbol?.style.color).toBe('var(--file-csharp-ink)');
+    // the row is named by its file alone: "C#Program.cs" is not a file here
+    expect(symbol?.closest('[aria-hidden]')).not.toBeNull();
+    expect(pictures(rowFor('Program.cs'))).toEqual([]);
+    expect(rowFor('LICENSE')?.querySelector<HTMLElement>('[data-file-symbol]')?.dataset.fileSymbol).toBe('other');
+  });
+
+  it('a link and a device keep their own marks, whatever they are called', async () => {
+    const { list } = recorder({ [ROOT]: ok([entry('data.json', 'link'), entry('pipe.cs', 'other')]) });
+    await mount(list);
+    for (const name of ['data.json', 'pipe.cs']) {
+      expect(rowFor(name)?.querySelector('[data-file-symbol]'), name).toBeNull();
+      expect(pictures(rowFor(name)), name).toEqual([]);
+    }
   });
 });

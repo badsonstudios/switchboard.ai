@@ -25,6 +25,18 @@ const read = (p: string): string => fs.readFileSync(p, 'utf8');
 /** the only names allowed to hold a reserved colour */
 const NEEDS_YOU_TOKEN = /^--status-needs-(input|permission)(-ink)?$/;
 
+/**
+ * The ONE exception, by name (E43, issue 2087). The owner picked the light
+ * themes' yellow folder and the yellow `{}` from the mockup, and confirmed on
+ * 2026-12-21, asked about this rule by name, that both are allowed.
+ *
+ * ⚠️ These three tokens and no others, and only the files below may draw with
+ * the folder's. A fourth yellow is the owner's decision, not an entry here.
+ */
+const EXPLORER_ICON_TOKENS = new Set(['--tree-folder-fill', '--tree-folder-edge', '--file-json-ink']);
+const allowedYellow = (name: string): boolean =>
+  NEEDS_YOU_TOKEN.test(name) || EXPLORER_ICON_TOKENS.has(name);
+
 const two = (n: number): string => n.toString(16).padStart(2, '0');
 
 /**
@@ -46,17 +58,47 @@ function coloursIn(value: string): string[] {
 }
 
 /** every custom property declared in a stylesheet or a theme file, with the
- *  colours in its value and whether it points at a "needs you" token */
+ *  colours in its value and whether it points at a token that is yellow: a
+ *  "needs you" one, or one of the Explorer's three */
 function declared(text: string): Array<{ name: string; hex: string; alias: boolean }> {
   const out: Array<{ name: string; hex: string; alias: boolean }> = [];
   for (const m of text.matchAll(/"?(--[a-z0-9-]+)"?\s*:\s*([^;\n]+)/g)) {
-    const alias = /--status-needs-(input|permission)/.test(m[2]);
+    const alias =
+      /--status-needs-(input|permission)/.test(m[2]) || [...EXPLORER_ICON_TOKENS].some((n) => m[2].includes(n));
     const colours = coloursIn(m[2]);
     if (alias && colours.length === 0) out.push({ name: m[1], hex: '', alias });
     for (const hex of colours) out.push({ name: m[1], hex, alias });
   }
   return out;
 }
+
+/**
+ * THE RULE, in one place so the self-test below tests this and not a copy: a
+ * yellow is held by a "needs you" token or by one of the Explorer's three, and
+ * only a "needs you" token may point at another yellow one. (An alias is how a
+ * fourth yellow would get in without a colour being written anywhere.)
+ */
+function offendersIn(text: string): Array<{ name: string; hex: string; alias: boolean }> {
+  return declared(text).filter((d) =>
+    d.alias ? !NEEDS_YOU_TOKEN.test(d.name) : isReservedColor(d.hex) && !allowedYellow(d.name)
+  );
+}
+
+function sources(dir: string, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) sources(p, out);
+    else if (/\.(tsx?|css)$/.test(e.name) && !/\.test\./.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+/** the lines of a file that are code, not commentary about a colour */
+const codeLines = (text: string): string[] =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => !l.startsWith('//') && !l.startsWith('*') && !l.startsWith('/*') && !l.startsWith('{/*'));
 
 describe('the palettes (issue 1165)', () => {
   it('no session colour is yellowish', () => {
@@ -95,9 +137,9 @@ describe('every declared colour, in the stylesheet and in each theme', () => {
   it.each(files.map((f) => [path.basename(f), f]))(
     '%s: a yellowish colour belongs to a "needs you" token, or it is not there',
     (_name, file) => {
-      const offenders = declared(read(file))
-        .filter((d) => (d.alias || isReservedColor(d.hex)) && !NEEDS_YOU_TOKEN.test(d.name))
-        .map((d) => (d.alias ? `${d.name}: an alias of a "needs you" token` : `${d.name}: ${d.hex}`));
+      const offenders = offendersIn(read(file)).map((d) =>
+        d.alias ? `${d.name}: an alias of a yellow token` : `${d.name}: ${d.hex}`
+      );
       expect(offenders).toEqual([]);
     }
   );
@@ -110,6 +152,24 @@ describe('every declared colour, in the stylesheet and in each theme', () => {
     for (const d of css) expect(isReservedColor(d.hex), `${d.name} ${d.hex}`).toBe(true);
   });
 
+  it('the exception is three names, each of them really yellow somewhere, and nothing else draws with them', () => {
+    expect([...EXPLORER_ICON_TOKENS]).toHaveLength(3);
+    const css = declared(read(path.join(here, 'tokens.css')));
+    for (const name of EXPLORER_ICON_TOKENS) {
+      // an entry that stopped being yellow is a standing invitation
+      expect(css.some((d) => d.name === name && isReservedColor(d.hex)), name).toBe(true);
+    }
+    const users = sources(srcRoot)
+      .filter((p) => codeLines(read(p)).some((l) => [...EXPLORER_ICON_TOKENS].some((n) => l.includes(n))))
+      .map((p) => path.relative(srcRoot, p).replace(/\\/g, '/'))
+      .sort();
+    // (the JSON ink's name is built in lib/file-symbols.ts, from the type)
+    expect(users).toEqual(['components/TreeIcons.tsx', 'theme/tokens.css', 'theme/tokens.ts']);
+    // the stylesheet declares them, and no rule in it paints with one
+    const painted = [...EXPLORER_ICON_TOKENS].filter((n) => read(path.join(here, 'tokens.css')).includes(`var(${n}`));
+    expect(painted).toEqual([]);
+  });
+
   it('this guard fails on a deliberate violation', () => {
     // the acceptance asks for exactly this: a yellow under any other name is caught
     // ...however it is spelled, and an alias that would let the yellow out
@@ -118,19 +178,22 @@ describe('every declared colour, in the stylesheet and in each theme', () => {
     // rule (no raw colours in this tree) does not take a test's bad example for
     // a colour somebody painted with
     const H = '#';
-    const bad = declared(
+    const offenders = offendersIn(
       [
         `  --accent-sunflower: ${H}f2c200;`,
         `  --short: ${H}fc0;`,
         `  --with-alpha: ${H}e3b34180;`,
         `  --tint: ${'rg' + 'ba'}(227, 179, 65, 0.2);`,
         '  --warn: var(--status-needs-input);',
+        // the exception is three names: not a neighbour, and not a way round
+        `  --file-css-ink: ${H}e8c547;`,
+        '  --badge: var(--tree-folder-fill);',
+        '  --other-badge: var(--file-json-ink, red);',
+        '  --tree-folder-fill: var(--status-needs-input);',
+        `  --file-json-ink: ${H}e8c547;`,
         `  --status-needs-input: ${H}e3b341;`,
         `  --fine: ${H}58a6ff;`,
       ].join('\n')
-    );
-    const offenders = bad.filter(
-      (d) => (d.alias || isReservedColor(d.hex)) && !NEEDS_YOU_TOKEN.test(d.name)
     );
     expect(offenders.map((d) => d.name)).toEqual([
       '--accent-sunflower',
@@ -138,6 +201,10 @@ describe('every declared colour, in the stylesheet and in each theme', () => {
       '--with-alpha',
       '--tint',
       '--warn',
+      '--file-css-ink',
+      '--badge',
+      '--other-badge',
+      '--tree-folder-fill',
     ]);
   });
 });
@@ -180,22 +247,6 @@ describe('who paints with the "needs you" colours', () => {
     'theme/tokens.css',
     'theme/tokens.ts',
   ]);
-
-  function sources(dir: string, out: string[] = []): string[] {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) sources(p, out);
-      else if (/\.(tsx?|css)$/.test(e.name) && !/\.test\./.test(e.name)) out.push(p);
-    }
-    return out;
-  }
-
-  /** the lines of a file that are code, not commentary about a colour */
-  const codeLines = (text: string): string[] =>
-    text
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => !l.startsWith('//') && !l.startsWith('*') && !l.startsWith('/*') && !l.startsWith('{/*'));
 
   it('only the files that draw a waiting session use them', () => {
     const users = sources(srcRoot)
