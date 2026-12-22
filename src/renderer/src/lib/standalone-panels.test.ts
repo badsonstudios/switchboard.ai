@@ -4,7 +4,7 @@
 // every platform: the popped-out specs skip on the Linux runner, so without
 // this the rule "a keystroke in another window is resolved by THAT window" was
 // pinned on Windows only.
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { activeStandalonePanelId, type DockShape, type GroupShape } from './standalone-panels';
 import { isDiffPanelId, isGitPanelId } from './diff-panels';
 import { isDocumentPanelId } from './document-panels';
@@ -21,6 +21,31 @@ const popout = (w: Window, active?: string): GroupShape => ({
 const dock = (active: string | undefined, groups: GroupShape[]): DockShape => ({
   activePanel: active ? { id: active } : undefined,
   groups,
+});
+
+// A session that finishes beside an editor is made the active panel (§5.8), and
+// the cursor stays in the text: Ctrl+S has to save that text (E43 step 6a).
+describe('the panel the keyboard is in, in the main window', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const typed = {} as Node;
+  const holding = (panel: string): GroupShape => ({ ...grid(panel), element: { contains: (n) => n === typed } });
+  const empty = (panel: string): GroupShape => ({ ...grid(panel), element: { contains: () => false } });
+
+  it('answers before the active one', () => {
+    vi.stubGlobal('document', { activeElement: typed });
+    const api = dock('session-abc', [empty('session-abc'), holding('doc-5')]);
+    expect(activeStandalonePanelId(api, undefined, isDocumentPanelId)).toBe('doc-5');
+    expect(activeStandalonePanelId(api, undefined, isDiffPanelId)).toBeNull();
+  });
+
+  it('with the keyboard in a session, or nowhere, it is the active one as before', () => {
+    const groups = [holding('session-abc'), empty('doc-5')];
+    vi.stubGlobal('document', { activeElement: typed });
+    expect(activeStandalonePanelId(dock('doc-5', groups), undefined, isDocumentPanelId)).toBe('doc-5');
+    expect(activeStandalonePanelId(dock('session-abc', groups), undefined, isDocumentPanelId)).toBeNull();
+    vi.stubGlobal('document', { activeElement: null });
+    expect(activeStandalonePanelId(dock('doc-5', groups), undefined, isDocumentPanelId)).toBe('doc-5');
+  });
 });
 
 describe('activeStandalonePanelId', () => {

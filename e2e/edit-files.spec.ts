@@ -233,10 +233,12 @@ test.describe('editing and saving files (issue 2091)', () => {
 
     await typeAt(w, pane, 'from', 'MINE ');
     fs.writeFileSync(file, 'the AI wrote this\r\n');
-    await expect(pane.getByTestId('doc-stale')).toBeVisible({ timeout: 15_000 });
+    await expect(pane.getByTestId('doc-clash')).toBeVisible({ timeout: 15_000 });
     await expect(lines(pane)).toContainText('MINE');
     await save(w);
-    await expect(pane.getByTestId('doc-save-problem')).toContainText('changed on disk');
+    // the bar already says why, and asks which to keep (`clash-guard.spec.ts`)
+    await expect(pane.getByTestId('doc-clash')).toBeVisible();
+    await expect(pane.getByTestId('doc-save-problem')).toHaveCount(0);
     expect(fs.readFileSync(file, 'utf8')).toBe('the AI wrote this\r\n');
     await expect(dot(w, 'crlf.txt')).toBeVisible();
 
@@ -252,6 +254,7 @@ test.describe('editing and saving files (issue 2091)', () => {
     for (let i = 0; i < 8; i += 1) await w.keyboard.press('Control+z');
     await expect(lines(pane)).toContainText('the AI wrote this', { timeout: 15_000 });
     await expect(dot(w, 'crlf.txt')).toHaveCount(0);
+    await expect(pane.getByTestId('doc-clash')).toHaveCount(0);
   });
 
   test('an SVG is edited in Source: the text outlives a look at the Image, which shows what was saved', async () => {
@@ -331,11 +334,14 @@ test.describe('editing and saving files (issue 2091)', () => {
     await typeAt(w, pane, 'one', 'MINE ');
     const binary = Buffer.from([0, 1, 2, 0, 255, 0]);
     fs.writeFileSync(file, binary);
-    await expect(pane.getByTestId('doc-stale')).toBeVisible({ timeout: 15_000 });
+    const bar = pane.getByTestId('doc-clash');
+    await expect(bar).toContainText('changed on disk', { timeout: 15_000 });
+    // there is no text of theirs to take, and nothing here to write over it with
+    await expect(bar.getByRole('button')).toHaveCount(0);
     await expect(lines(pane)).toContainText('MINE');
     await expect(dot(w, 'crlf.txt')).toBeVisible();
     await save(w);
-    await expect(pane.getByTestId('doc-save-problem')).toContainText('changed on disk');
+    await expect(bar).toContainText('not saved');
     expect(fs.readFileSync(file)).toEqual(binary);
     await expect(lines(pane)).toContainText('MINE');
 

@@ -6,16 +6,19 @@ import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 import { CLI_VERSION_FILE, HookListener, versionAtLeast } from './hook-listener';
 import { LogSink, createLogger, Logger, LogFields } from '../log/logger';
 import { SessionEvent } from '../sessions/state-machine';
+import type { ToolWrite } from '../fs/file-writers';
 
 let dir: string;
 let listener: HookListener;
 let applied: Array<{ sessionId: string; ev: SessionEvent }>;
 let nativeIds: Array<{ sessionId: string; nativeId: string; cause?: 'clear' }>;
+let written: Array<{ sessionId: string; write: ToolWrite }>;
 let port: number;
 
 beforeEach(async () => {
   dir = tempDir('sb-hooks-');
   applied = [];
+  written = [];
   nativeIds = [];
   listener = new HookListener({
     stateDir: dir,
@@ -25,6 +28,7 @@ beforeEach(async () => {
       apply: (sessionId, ev) => applied.push({ sessionId, ev }),
       setNativeSessionId: (sessionId, nativeId, cause) => nativeIds.push({ sessionId, nativeId, cause }),
     },
+    onFileWritten: (sessionId, write) => written.push({ sessionId, write }),
   });
   port = await listener.start();
   await listener.versionChecked;
@@ -556,6 +560,18 @@ describe('a background hook that started before the last synchronous one is drop
     await post(body('PostToolUse'), { 'x-switchboard-token': t, 'x-switchboard-born': '2500' });
     await until('the fresh PostToolUse applied', () => applied.length === 2);
     expect(applied.map((a) => (a.ev as { event?: string }).event)).toEqual(['Stop', 'PostToolUse']);
+  });
+
+  // E43 step 6a: what the clash guard's bar names a session by
+  it('a tool call that wrote a file is told, even when its hook is too late to count for status', async () => {
+    const t = tokenFor('s5');
+    const wrote = (tool_name: string, file_path: string): string =>
+      JSON.stringify({ hook_event_name: 'PostToolUse', tool_name, tool_input: { file_path } });
+    await post(body('Stop'), { 'x-switchboard-token': t, 'x-switchboard-born': '2000' });
+    await post(wrote('Edit', '/p/a.ts'), { 'x-switchboard-token': t, 'x-switchboard-born': '1500' });
+    await post(wrote('Read', '/p/b.ts'), { 'x-switchboard-token': t, 'x-switchboard-born': '2500' });
+    await until('the last one applied', () => applied.length === 2);
+    expect(written).toEqual([{ sessionId: 's5', write: { file: '/p/a.ts', at: 1500 } }]);
   });
 
   it('with no stamp (an older forwarder) nothing is dropped', async () => {

@@ -908,6 +908,37 @@ export class FakeStreamProtocol {
       return;
     }
 
+    // Write a file in the session's folder and say so on the hook channel, as the
+    // real CLI does after every tool call that worked (E43 step 6a). The payload's
+    // fields are the ones read from the 2.1.332 binary's own `PostToolUse` call.
+    //
+    // `!write <file> <text>`: a `Write`. `!shellwrite` is the same file written by a
+    // shell command, whose hook names a command and no file.
+    const write = /^!(write|shellwrite) (\S+) ([\s\S]*)$/.exec(text);
+    if (write) {
+      const [, verb, target, content] = write;
+      const filePath = this.host.resolve(cwd, target);
+      let said = `wrote ${filePath}`;
+      try {
+        this.host.writeFile(filePath, content);
+        this.host.fireHook?.({
+          hook_event_name: 'PostToolUse',
+          session_id: this.sessionId,
+          cwd,
+          tool_name: verb === 'write' ? 'Write' : 'Bash',
+          tool_input: verb === 'write' ? { file_path: filePath, content } : { command: `echo > ${target}` },
+          tool_response: {},
+          tool_use_id: 'toolu_fake_write',
+          duration_ms: 1,
+        });
+      } catch (e) {
+        said = `failed to write ${filePath}: ${errorText(e)}`;
+      }
+      this.emitAssistantText(said);
+      this.emitResult();
+      return;
+    }
+
     // Tokens and NOTHING ELSE (P2-E18-10): deltas, then silence. No `assistant`
     // message, no `result`, and — the point — no transcript line either.
     //

@@ -186,11 +186,11 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
       else editor.setScrollTop(initialTop.current);
       // the file changed on disk and nothing here was unsaved
       buffer.keepPlace = (reload) => {
-        const top = editor.getScrollTop();
+        const at = { scrollTop: editor.getScrollTop(), scrollLeft: editor.getScrollLeft() };
         const selection = editor.getSelection();
         reload();
         if (selection) editor.setSelection(selection);
-        editor.setScrollTop(top);
+        editor.setScrollPosition(at);
       };
       reportCursor.current();
       return;
@@ -201,7 +201,9 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
     // keeps the position the editor is actually at, which is what P2-E16-04's
     // "re-render on change, preserving scroll position" needs — re-applying the
     // mount-time offset would fight it on every rewrite.
-    const keep = old ? editor.getScrollTop() : initialTop.current;
+    const keep = old
+      ? { scrollTop: editor.getScrollTop(), scrollLeft: editor.getScrollLeft() }
+      : { scrollTop: initialTop.current };
     // ...and their cursor, which a new model puts back at the top. Clamped by
     // `setSelection` to whatever the rewrite left.
     const selection = old ? editor.getSelection() : null;
@@ -209,7 +211,7 @@ export default function DocumentSource(props: DocumentSourceProps): React.JSX.El
     editor.setModel(model);
     old?.dispose();
     if (selection) editor.setSelection(selection);
-    editor.setScrollTop(keep);
+    editor.setScrollPosition(keep);
     reportCursor.current();
   }, [buffer, props.text, props.language]);
 

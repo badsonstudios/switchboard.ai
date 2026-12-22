@@ -71,9 +71,11 @@ import path from 'path';
 import type { Logger } from '../log/logger';
 import { HOST_STYLE, type PathStyle, type ReadScope } from './read-scope';
 import {
+  FILE_EMPTY_HOLD_MS,
   FILE_WATCH_DEBOUNCE_MS,
   FILE_WATCH_MAX_WAIT_MS,
   FILE_WATCH_POLL_MS,
+  FILE_WRITING_MAX_MS,
   FileWatchNotice,
   FileWatchResult,
 } from '../../shared/ipc/fs';
@@ -96,6 +98,9 @@ import {
  * period rather than hard-code 500.
  */
 export const FILE_WATCH_POLL_SLICES = 4;
+
+/** how often a file that could not be opened is asked about again: about a minute of it */
+const FAILED_READS_MAX = 30;
 
 /** Closeable handle — `fs.FSWatcher` in production, a stub in tests. Declared
  *  here rather than imported from the transcript scheduler: `main/fs` reaching
@@ -209,6 +214,16 @@ interface WatchedFile {
   /** the signature as of the last settle, or null while the file is gone */
   sig: string | null;
   gone: boolean;
+  /** its size as of the last settle */
+  size: number;
+  /** reads in a row that could not open it (`readFailed`) */
+  failedReads: number;
+  /** the timer that is armed is the ceiling's: writes are still arriving */
+  atCeiling: boolean;
+  /** since when reads of it have been `unfinished`, until one is whole */
+  unfinishedSince: number | null;
+  /** when a file that had something in it was first seen empty */
+  emptySince: number | null;
 }
 
 function defaultWatchFactory(
@@ -471,6 +486,11 @@ export class FileWatchService {
       // report a change nobody made. The viewer has just read it.
       sig: sig ? signature(sig) : null,
       gone: sig === null,
+      size: sig?.size ?? 0,
+      failedReads: 0,
+      atCeiling: false,
+      unfinishedSince: null,
+      emptySince: null,
     };
     this.files.set(key, file);
     owner.files.set(this.fold(file.base), file);
@@ -698,10 +718,88 @@ export class FileWatchService {
     // hour-sized jump. Re-anchor and lose nothing: the ceiling is about how long
     // we have been waiting, not about when the waiting began.
     if (file.dirtySince === null || now < file.dirtySince) file.dirtySince = now;
-    if (file.timer) clearTimeout(file.timer);
     const wait = Math.max(0, Math.min(this.debounceMs, file.dirtySince + this.maxWaitMs - now));
+    file.atCeiling = wait < this.debounceMs;
+    this.arm(file, wait);
+  }
+
+  private arm(file: WatchedFile, wait: number): void {
+    if (file.timer) clearTimeout(file.timer);
     file.timer = setTimeout(() => this.settle(file), wait);
     file.timer.unref?.();
+  }
+
+  /**
+   * A session says it has just written `real` (E43 step 6a). Look again if it is
+   * open here: the change is usually reported already, and the read that follows
+   * can now say who made it. It is also one more way to hear of it at all.
+   */
+  written(real: string): void {
+    const file = this.files.get(this.fileKey(real));
+    if (file) this.schedule(file, true);
+  }
+
+  /** What `real` looks like now, for `unfinished` to compare; undefined if it is not followed. */
+  glance(real: string): string | null | undefined {
+    const file = this.files.get(this.fileKey(real));
+    if (!file) return undefined;
+    const sig = this.probe(file.path);
+    return sig && signature(sig);
+  }
+
+  /**
+   * May a read of `real` that began at `before` (a `glance`) have found half a
+   * file? Yes, if it changed since, if it is not the version last reported, or if
+   * a report is being held back. The read may then be put aside, so this makes
+   * certain that another `changed` follows, even if nothing more is written.
+   */
+  unfinished(real: string, before: string | null | undefined): boolean {
+    const file = this.files.get(this.fileKey(real));
+    if (!file || before === undefined) return false;
+    file.failedReads = 0;
+    const sig = this.probe(file.path);
+    if (!sig) return false; // gone, which is reported as itself
+    const seen = signature(sig);
+    if (!file.timer && seen === before && seen === file.sig) {
+      file.unfinishedSince = null;
+      return false;
+    }
+    // Counted from the first read put aside, not from the writes: a file rewritten
+    // with short pauses can be caught by every read and never look busy here.
+    const now = Date.now();
+    if (file.unfinishedSince === null || now < file.unfinishedSince) file.unfinishedSince = now;
+    if (now - file.unfinishedSince >= FILE_WRITING_MAX_MS) return false;
+    this.schedule(file, true);
+    return true;
+  }
+
+  /**
+   * A read of `real` could not open it: a scanner or another program had it for a
+   * moment. The change it was for is not reported twice, so ask the floor to say
+   * it again, a limited number of times.
+   */
+  readFailed(real: string): void {
+    const file = this.files.get(this.fileKey(real));
+    if (!file || file.failedReads >= FAILED_READS_MAX) return;
+    file.failedReads += 1;
+    file.force = true;
+  }
+
+  /** Is this the moment between emptying a file and writing it again? */
+  private brieflyEmpty(file: WatchedFile, sig: FileSignature): boolean {
+    if (sig.size > 0 || file.size === 0) {
+      file.emptySince = null;
+      return false;
+    }
+    const now = Date.now();
+    if (file.emptySince === null || now < file.emptySince) file.emptySince = now;
+    const left = file.emptySince + FILE_EMPTY_HOLD_MS - now;
+    if (left <= 0) {
+      file.emptySince = null;
+      return false;
+    }
+    this.arm(file, left);
+    return true;
   }
 
   /** The debounce expired: decide what actually happened, and say it once. */
@@ -710,6 +808,8 @@ export class FileWatchService {
     file.dirtySince = null;
     const forced = file.force;
     file.force = false;
+    const atCeiling = file.atCeiling;
+    file.atCeiling = false;
     // Torn down while the timer was in flight. Nothing to tell, nobody to tell.
     if (file.refs.size === 0) return;
 
@@ -737,7 +837,9 @@ export class FileWatchService {
       if (!file.gone) {
         file.gone = true;
         file.sig = null;
-        this.notify(file, 'gone');
+        file.emptySince = null;
+        file.unfinishedSince = null;
+        this.notify(file, { state: 'gone' });
       }
       return;
     }
@@ -762,12 +864,21 @@ export class FileWatchService {
       return;
     }
 
+    if (this.brieflyEmpty(file, sig)) {
+      if (forced) file.force = true;
+      return;
+    }
+
     const next = signature(sig);
     const moved = next !== file.sig;
     const returned = file.gone;
     file.sig = next;
+    file.size = sig.size;
     file.gone = false;
-    if (moved || forced || returned) this.notify(file, 'changed');
+    // Writes were still arriving when the ceiling ran out: look again when they
+    // pause. Until then a read of it is `unfinished`.
+    if (atCeiling) this.schedule(file, false);
+    if (moved || forced || returned) this.notify(file, { state: 'changed' });
   }
 
   /**
@@ -799,7 +910,7 @@ export class FileWatchService {
    * a scope that changes without telling us.
    */
   private leftScope(file: WatchedFile): void {
-    this.notify(file, 'unfollowed');
+    this.notify(file, { state: 'unfollowed' });
     this.closeFile(file, 'the path left the read scope');
   }
 
@@ -836,12 +947,12 @@ export class FileWatchService {
     return 'dealt';
   }
 
-  private notify(file: WatchedFile, state: FileWatchNotice['state']): void {
+  private notify(file: WatchedFile, news: Omit<FileWatchNotice, 'token'>): void {
     for (const key of file.refs) {
       const viewer = this.viewers.get(key);
       if (!viewer) continue;
       try {
-        this.deps.push(viewer.callerId, { token: viewer.token, state });
+        this.deps.push(viewer.callerId, { token: viewer.token, ...news });
       } catch (err) {
         // A push that throws must not take the other viewers of the same file
         // with it — the `emit` rule from `transcripts/watcher.ts`.

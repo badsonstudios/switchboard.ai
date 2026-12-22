@@ -39,11 +39,14 @@ import {
   bufferOf,
   canEditFiles,
   closeBuffer,
-  loadedFrom,
+  diskCopy,
   openBuffer,
   subscribeBuffers,
   type EditBuffer,
+  type LoadedFile,
 } from '../lib/edit-buffer';
+import { putAside } from '../lib/unfinished-read';
+import { EditClashBar } from './EditClashBar';
 import { problemText } from '../lib/save-problem';
 import { beforeLosing } from '../lib/unsaved-ask';
 import { renderMarkdown } from '../lib/markdown';
@@ -128,14 +131,14 @@ function followEdit(panelId: string | undefined, path: string, read: FileReadOk)
   // Main goes by the bytes, and those of a PDF can all be text. A view with no
   // source has nowhere to edit it.
   const { source } = editorViewFor(rendererRegistry, { path, binary: read.binary === true });
-  const loaded = source ? loadedFrom(path, read) : null;
+  const copy = source ? diskCopy(path, read) : null;
   if (!buffer) {
-    if (loaded) openBuffer(panelId, loaded);
-  } else if (loaded) {
-    buffer.sees(loaded, read.encodingSource === 'chosen');
+    if (copy) openBuffer(panelId, copy);
+  } else if (copy) {
+    buffer.sees(copy, read.encodingSource === 'chosen');
   } else if (!buffer.unsaved) {
     closeBuffer(panelId);
-  } else if (read.editRefusal !== 'outside' && read.editRefusal !== 'read-only') {
+  } else if (copy === null) {
     // the bytes are ones that cannot be edited, so they are not the ones loaded
     buffer.sees(null);
   }
@@ -455,10 +458,22 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // failed, this panel's first or its hundredth: it exists nowhere else.
     const path = currentNow.current;
     const unsaved = bufferFor(props.panelId, path);
-    if (unsaved?.unsaved) {
-      const { text, encoding, version } = unsaved.loaded;
+    const showLoaded = ({ text, encoding, version }: LoadedFile): void => {
       const loaded: FileReadOk = { ok: true, path, text, encoding, size: version.size, truncated: false };
       setResult((was) => (was?.ok ? was : loaded));
+    };
+    // half a file is never put over a whole one, which a panel that has just
+    // popped out or docked has too: another notice follows when it is finished
+    // (E43 step 6a)
+    if (r.ok && (keep || unsaved)) {
+      const shown = unsaved?.loaded.text ?? (resultNow.current?.ok ? resultNow.current.text : '');
+      if (putAside(r, unsaved?.unsaved ? null : shown)) {
+        if (unsaved) showLoaded(unsaved.loaded);
+        return;
+      }
+    }
+    if (unsaved?.unsaved) {
+      showLoaded(unsaved.loaded);
       if (r.ok) followEdit(props.panelId, path, r);
       if (r.ok || r.reason === 'not-found') setMissing(!r.ok);
       return;
@@ -1097,6 +1112,10 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     [navigate, t]
   );
 
+  /** The button that was pressed goes with its bar; Ctrl+Z and typing belong in the text. */
+  const focusText = (): void => (showSource ? sourceEditor.current : scrollRef.current)?.focus();
+  const goneText = edit?.dirty ? t('document.goneUnsaved') : t('document.gone');
+
   // --- header -------------------------------------------------------------
   /** is there a choice to make? A card and a plain code file have one form each */
   const canRender = view.body !== 'text' && view.source;
@@ -1561,14 +1580,14 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
           would be this feature costing more than it gives. */}
       {missing && !unfollowed ? (
         <div className="doc-notice doc-gone" role="status" data-testid="doc-gone">
-          {t('document.gone')}
+          {goneText}
         </div>
       ) : null}
       {/* ...and when we are ALSO not watching for it to come back (#506): the
           same sentence, plus the one thing that can be done about that. */}
       {missing && unfollowed ? (
         <div className="doc-notice doc-gone doc-unfollowed" data-testid="doc-gone">
-          <span role="status">{t('document.gone')}</span>
+          <span role="status">{goneText}</span>
           {followAgain}
         </div>
       ) : null}
@@ -1587,9 +1606,23 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         </div>
       ) : null}
 
-      {/* A save that did not happen, and why (E43 step 5); or, before one is
-          tried, that it would be refused. The text underneath is untouched. */}
-      {buffer && edit?.problem ? (
+      {/* The disk has another version than the one being edited (E43 step 6a), or
+          a save did not happen, and why. The text underneath is untouched. */}
+      {buffer && edit?.clash && !missing ? (
+        <EditClashBar
+          name={name}
+          clash={edit.clash}
+          busy={edit.saving}
+          refused={edit.problem}
+          onLeaving={focusText}
+          onKeepMine={(theirs) => {
+            if (buffer.keepMine(theirs)) focusText();
+          }}
+          onTakeTheirs={(theirs) => {
+            if (buffer.takeTheirs(theirs)) focusText();
+          }}
+        />
+      ) : buffer && edit?.problem ? (
         <div className="doc-notice doc-unfollowed doc-save-problem" data-testid="doc-save-problem">
           <span role="alert">{problemText(t, edit.problem)}</span>
           {edit.problem.reason === 'unencodable' && edit.encoding !== 'utf-8' ? (
@@ -1605,10 +1638,6 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
               {t('document.encoding.saveAsUtf8')}
             </button>
           ) : null}
-        </div>
-      ) : edit?.stale && edit.dirty && !edit.saving && !missing ? (
-        <div className="doc-notice doc-save-problem" role="status" data-testid="doc-stale">
-          {t('document.stale')}
         </div>
       ) : null}
 

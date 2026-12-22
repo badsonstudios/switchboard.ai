@@ -140,6 +140,13 @@ export interface FileReadOk {
   readonly edit?: FileEditState;
   /** ...or why it can't be, when editing is on and this file is not editable */
   readonly editRefusal?: FileEditRefusal;
+  /**
+   * The file was being written around this read, so it may be half of it (E43
+   * step 6a). Said only of a file that is being followed, whose viewers are then
+   * always sent another `changed`: a reader that puts this answer aside misses
+   * nothing.
+   */
+  readonly unfinished?: true;
 }
 
 /** Which copy of a file this is: what a save compares the disk against. */
@@ -151,6 +158,14 @@ export interface FileVersion {
   readonly hash: string;
 }
 
+/** The session that wrote a file, as its own tool call said (E43 step 6a). */
+export interface FileWriter {
+  /** the session's card, which outlives a restart of its process */
+  readonly session: string;
+  /** what it was called at the time */
+  readonly name: string;
+}
+
 export interface FileEditState {
   /**
    * The open session's folder this file is in, resolved. A save sends it back
@@ -160,6 +175,8 @@ export interface FileEditState {
   readonly version: FileVersion;
   /** the file starts with a byte-order mark, which a save writes again */
   readonly bom: boolean;
+  /** who wrote this copy; absent unless a session's tool call says so */
+  readonly writer?: FileWriter;
 }
 
 /**
@@ -243,6 +260,20 @@ export const FILE_WATCH_DEBOUNCE_MS = 150;
  * paused, and the debounce starts again from there.
  */
 export const FILE_WATCH_MAX_WAIT_MS = 1_000;
+
+/**
+ * How long a file that had something in it must stay empty before that is
+ * reported (E43 step 6a). Emptying a file and writing it again are two steps for
+ * some programs, and the moment between them is not the file.
+ */
+export const FILE_EMPTY_HOLD_MS = 1_000;
+
+/**
+ * How long reads of a file may go on being `unfinished`. Past this there is no
+ * finished version to wait for, and an old one on screen is worse than half of a
+ * new one.
+ */
+export const FILE_WRITING_MAX_MS = 10_000;
 
 /**
  * The floor under the watch: how often main stats a watched file anyway.

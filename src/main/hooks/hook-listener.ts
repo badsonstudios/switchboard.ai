@@ -27,6 +27,7 @@ function findNodeOnPath(): string | null {
   return null;
 }
 import { Logger } from '../log/logger';
+import { toolWriteOf, type ToolWrite } from '../fs/file-writers';
 import { versionAtLeast } from '../providers/claude-cli-version';
 import { SessionManager } from '../sessions/session-manager';
 // The sweep's name filter and its budget, shared with the directory sweep one
@@ -154,6 +155,12 @@ export interface HookListenerOptions {
    * starts only after that turn may have left a waiting note.
    */
   onPromptStarted?: (sessionId: string) => void;
+  /**
+   * A tool call that worked said it wrote a file (E43 step 6a): which file, and
+   * when. Told even for a background hook that arrives late: what it says about
+   * the file is still true.
+   */
+  onFileWritten?: (sessionId: string, write: ToolWrite) => void;
 }
 
 // `PermissionRequest` is NO LONGER RE-EXPORTED from here (#952). It lives in
@@ -671,6 +678,13 @@ export class HookListener {
       return;
     }
     const event = typeof e.hook_event_name === 'string' ? e.hook_event_name : 'unknown';
+    try {
+      const write = toolWriteOf(e, born ?? Date.now());
+      if (write) this.opts.onFileWritten?.(sessionId, write);
+    } catch (err) {
+      // fail-open: it costs a name on a bar, never the session's status
+      this.opts.log.warn('a file write could not be noted', { sessionId, error: errorText(err) });
+    }
     // #1612: a background event that started before the last synchronous one
     // is stale (see ASYNC_EVENTS). No stamp (an older forwarder): kept.
     if (born !== undefined) {
