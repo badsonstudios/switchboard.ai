@@ -194,9 +194,10 @@ export interface FileEditState {
  *
  * `outside`: not in an open session's folder. `too-large`: only the start of
  * it is shown. `lossy`: some of its bytes have no character, so saving would
- * change text nobody touched. `read-only`: the disk says so.
+ * change text nobody touched. `read-only`: the disk says so. `app-data`: it is
+ * one of switchboard.ai's own files (issue 2130).
  */
-export type FileEditRefusal = 'outside' | 'too-large' | 'lossy' | 'read-only';
+export type FileEditRefusal = 'outside' | 'too-large' | 'lossy' | 'read-only' | 'app-data';
 
 /** What `fs:write` takes (E43 step 5). */
 export interface FileWriteRequest {
@@ -219,7 +220,8 @@ export interface FileWriteRequest {
  *
  * `off`: editing is switched off. `changed`: the disk copy is not the one that
  * was loaded. `unencodable`: the encoding has no such character. `busy`:
- * another program is holding the file. `failed`: the disk said no.
+ * another program is holding the file. `app-data`: it is one of switchboard.ai's
+ * own files. `failed`: the disk said no.
  */
 export type FileWriteRefusal =
   | Exclude<FileReadRefusal, 'unreadable'>
@@ -229,6 +231,7 @@ export type FileWriteRefusal =
   | 'read-only'
   | 'too-large'
   | 'busy'
+  | 'app-data'
   | 'failed';
 
 export type FileWriteResult =

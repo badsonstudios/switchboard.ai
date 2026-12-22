@@ -47,8 +47,9 @@ export interface DocumentPanelEntry {
   /**
    * The file this panel was opened on.
    *
-   * FIXED FOR THE LIFE OF THE PANEL. Under the peek slot this moved when the
-   * slot was re-pointed; nothing re-points a panel any more, so the only way
+   * It changes only when the FILE does: renamed, it is the same document under
+   * another name (E43 step 8, `renameDocumentPanel`). Nothing re-points a panel
+   * at another file, so the only way
    * it can drift from what is on screen is the viewer's own back/forward:
    * following a relative link from `DESIGN.md` to `00-process.md` changes the
    * document without telling this module. The one consequence is that asking
@@ -155,6 +156,12 @@ export function planDocumentOpen(path: string, attributionCardId?: string): Docu
  */
 export function isDocumentPanelId(id: string): boolean {
   return id.startsWith(DOCUMENT_PANEL_PREFIX);
+}
+
+/** The file this panel was opened on is called something else now. */
+export function renameDocumentPanel(id: string, path: string): void {
+  const entry = entries.get(id);
+  if (entry) entries.set(id, { ...entry, path });
 }
 
 /** The panel is gone. Drop it. */

@@ -53,6 +53,7 @@ import { problemText, writersText } from '../lib/save-problem';
 import { beforeLosing } from '../lib/unsaved-ask';
 import { renderMarkdown } from '../lib/markdown';
 import { baseName } from '../lib/document-kind';
+import { isAt, learnRealPath, pathAfter, subscribeFileChanges } from '../lib/file-changes';
 import { useFileLanguage } from '../lib/language-memory';
 import { codeOutline, symbolAt } from '../lib/code-outline';
 import { lineEndingsOf } from '../lib/line-endings';
@@ -268,15 +269,25 @@ function readDocument(bridge: FilesBridge, path: string): Promise<FileReadResult
  */
 async function readForPanel(
   bridge: FilesBridge,
-  path: string,
+  pathNow: () => string,
   panelId: string | undefined
 ): Promise<FileReadResult> {
-  const saves = (): number => bufferFor(panelId, path)?.saves ?? 0;
+  const saves = (): number => bufferFor(panelId, pathNow())?.saves ?? 0;
   for (;;) {
+    const path = pathNow();
     const before = saves();
     const read = await readDocument(bridge, path);
+    if (answered(read)?.ok) learnRealPath(path, read.ok ? read.path : path);
+    // renamed under the read: its name is another one now (step 8)
+    else if (pathNow() !== path) continue;
     if (saves() === before) return read;
   }
+}
+
+/** One document this panel has shown. `id` is that document's for as long as it is here, whatever its name becomes. */
+interface Visit {
+  readonly id: number;
+  readonly path: string;
 }
 
 /**
@@ -297,19 +308,25 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   // A stack plus a cursor, which is what back/forward IS. Following a relative
   // link truncates everything after the cursor, exactly like a browser: the
   // path you came from is behind you, the one you abandoned is gone.
-  const [history, setHistory] = React.useState<string[]>([props.path]);
+  const [history, setHistory] = React.useState<readonly Visit[]>([{ id: 0, path: props.path }]);
   const [at, setAt] = React.useState(0);
-  const current = history[at] ?? props.path;
+  const { id: docId, path: current } = history[at] ?? { id: 0, path: props.path };
+  const lastId = React.useRef(0);
+  /** the name the panel's own file goes by now, which the panel is told too */
+  const openedOn = React.useRef(props.path);
+  /** `current` as a rename made it: the same document, so nothing starts again for it */
+  const renamedTo = React.useRef<string | null>(null);
   const [pendingHash, setPendingHash] = React.useState<string | undefined>(undefined);
 
-  // DEFENSIVE, and unreachable by design since #530: `path` is fixed for the
-  // life of a panel, and a remount re-runs the `useState` initialiser above
-  // anyway. Kept because the cost is one render on mount and the failure it
-  // guards is silent — a history stack seeded from a stale prop is a back
-  // button that lies about where you have been. Delete it the day something
-  // proves no prop can ever change under this component.
+  // DEFENSIVE, and unreachable by design since #530: `path` changes only when the
+  // file is renamed, which `openedOn` has heard of by then, and a remount re-runs
+  // the `useState` initialiser above anyway. The failure it guards is silent: a
+  // history stack seeded from a stale prop is a back button that lies about where
+  // you have been.
   React.useEffect(() => {
-    setHistory([props.path]);
+    if (props.path === openedOn.current) return;
+    openedOn.current = props.path;
+    setHistory([{ id: (lastId.current += 1), path: props.path }]);
     setAt(0);
     setPendingHash(undefined);
   }, [props.path]);
@@ -328,10 +345,20 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   /** the view sent the reader to Source, and is a strip above it (issue 2089) */
   const [beside, setBeside] = React.useState(false);
 
+  const modeNow = React.useRef(mode);
+  modeNow.current = mode;
+  const modeOf = React.useRef<number | null>(null);
   React.useEffect(() => {
+    // Renamed to another type: the reader stays in the form they were in, if there
+    // is such a one for it now. Anything else opens as its type does.
+    const was = modeNow.current;
+    const has = was === 'source' ? view.source : view.body !== 'text' && (was !== 'split' || view.split === true);
+    const same = modeOf.current === docId;
+    modeOf.current = docId;
+    if (same && renamedTo.current === current && has) return;
     setMode(view.defaultMode);
     setBeside(false);
-  }, [view.defaultMode, current]);
+  }, [view, docId]);
 
   /**
    * "Open this file at line N" (#1384, the diff panel's Open file). The request
@@ -363,7 +390,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     revealSeq.current += 1;
     setRevealLine({ ...at, seq: revealSeq.current });
   }, []);
-  const viewMemory = React.useMemo((): { path: string; value?: unknown } => ({ path: current }), [current]);
+  const viewMemory = React.useMemo((): { path: string; value?: unknown } => ({ path: current }), [docId]);
   React.useEffect(() => {
     props.onTitleChange?.(name);
   }, [name, props.onTitleChange]);
@@ -417,6 +444,22 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   unfollowedNow.current = unfollowed;
   const currentNow = React.useRef(current);
   currentNow.current = current;
+  const pathNow = React.useCallback(() => currentNow.current, []);
+
+  // Renamed in the Explorer (step 8): this is the same document under another name.
+  // Main has taken its watch along already, and `lib/edit-buffer` the unsaved text.
+  React.useEffect(() => {
+    return subscribeFileChanges((c) => {
+      if (c.type === 'gone' && c.paths.some((p) => isAt(currentNow.current, p))) setMissing(true);
+      if (c.type !== 'moved') return;
+      const follow = (path: string): string => pathAfter(path, c.from, c.to);
+      openedOn.current = follow(openedOn.current);
+      const now = follow(currentNow.current);
+      if (now !== currentNow.current) renamedTo.current = now;
+      currentNow.current = now;
+      setHistory((h) => (h.some((v) => follow(v.path) !== v.path) ? h.map((v) => ({ ...v, path: follow(v.path) })) : h));
+    });
+  }, []);
 
   /**
    * "Ask main to follow this file again", as a number the watch effect is
@@ -548,7 +591,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     followAskDone.current = followAsk;
     let current_ = true; // this run's watch is still the one we hold
     const stop = bridge.watch(
-      current,
+      currentNow.current,
       (notice) => {
         if (notice.state === 'gone') {
           setMissing(true);
@@ -583,7 +626,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         // clear "Opening…" (found in the #506 review, and older than it):
         // with no document to keep, the failure has to be allowed to show.
         const keep = resultNow.current?.ok === true;
-        void readForPanel(bridge, current, props.panelId)
+        void readForPanel(bridge, pathNow, props.panelId)
           // `answered` (#650). On THIS path (`keep`) a refusal was already
           // harmless — `applyRead` reads `.ok`, the brand has none, and a failed
           // reload keeps what is on screen. Laundered anyway, because the OPEN
@@ -648,7 +691,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             // the open read) a failure has to be allowed to say so.
             const mine = ++readSeq.current;
             const keep = resultNow.current?.ok === true;
-            void readForPanel(bridge, current, props.panelId)
+            void readForPanel(bridge, pathNow, props.panelId)
               .then((r) => applyRead(mine, answered(r) ?? UNREADABLE, keep))
               .catch(() => {
                 if (!keep) applyRead(mine, UNREADABLE, false);
@@ -661,7 +704,9 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       stop();
       setWriters(NOBODY);
     };
-  }, [current, applyRead, followAsk, props.panelId]);
+    // By document and not by name: a rename moves the watch with the file, in main,
+    // and one that was let go and taken again would miss what happens in between.
+  }, [docId, applyRead, followAsk, props.panelId]);
 
   /**
    * A session opening is the moment following can resume by itself (#506): the
@@ -734,7 +779,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     setUnfollowed(false);
     readerAsked.current = false;
     // the panel moved to another file; `leaveFor` has asked about the last one
-    if (props.panelId !== undefined && !bufferFor(props.panelId, current)) closeBuffer(props.panelId);
+    if (props.panelId !== undefined && !bufferFor(props.panelId, currentNow.current)) closeBuffer(props.panelId);
     const bridge = files();
     if (!bridge) {
       // Fail-open (litmus #3): no bridge is a viewer that says so, not a throw
@@ -743,7 +788,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       setLoading(false);
       return;
     }
-    void readForPanel(bridge, current, props.panelId)
+    void readForPanel(bridge, pathNow, props.panelId)
       // #650, and this is the path where it MATTERED: with `keep` false,
       // `applyRead` puts a not-ok result straight into state, so the brand
       // became `result` — and the strip renders `t('document.refusal.' +
@@ -758,7 +803,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     return () => {
       readSeq.current += 1;
     };
-  }, [current, applyRead, props.panelId]);
+  }, [docId, applyRead, props.panelId]);
 
   /** Show another file here, once the unsaved text in this one has been asked about. */
   const leaveFor = React.useCallback(
@@ -771,7 +816,9 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const navigate = React.useCallback(
     (to: string, hash?: string) => {
       const go = (): void => {
-        setHistory((h) => [...h.slice(0, at + 1), to]);
+        // a link to this same file is a step in it, not another document
+        const id = to === current ? docId : (lastId.current += 1);
+        setHistory((h) => [...h.slice(0, at + 1), { id, path: to }]);
         setAt((i) => i + 1);
         setPendingHash(hash);
       };
@@ -779,7 +826,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       if (to === current) go();
       else leaveFor(go);
     },
-    [at, current, leaveFor]
+    [at, current, docId, leaveFor]
   );
 
   // --- editing (E43 step 5) -------------------------------------------------
@@ -803,10 +850,10 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     const bridge = files();
     if (!bridge) return;
     const mine = ++readSeq.current;
-    void readForPanel(bridge, current, props.panelId)
+    void readForPanel(bridge, pathNow, props.panelId)
       .then((r) => applyRead(mine, answered(r) ?? UNREADABLE, true))
       .catch(() => undefined);
-  }, [current, applyRead, props.panelId]);
+  }, [applyRead, props.panelId]);
   // The disk moved on while there was unsaved text, and there is none any more
   // (it was undone): this panel follows the file again.
   const behind = edit !== undefined && edit.stale && !edit.dirty && !edit.saving;
@@ -879,7 +926,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   });
   React.useEffect(() => {
     scrollMemo.current = { rendered: 0, source: 0 };
-  }, [current]);
+  }, [docId]);
 
   const renderedHtml = React.useMemo(
     () => (isMarkdown && ok ? renderMarkdown(front.body) : ''),
@@ -1170,6 +1217,23 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     leftCompare.current = false;
     focusText();
   });
+  /** The file was deleted and this text is wanted after all: put it back where it was (step 8). */
+  const saveBack = (): void => {
+    if (!buffer) return;
+    void buffer.saveBack().then((saved) => {
+      if (!saved) return;
+      setMissing(false);
+      reread();
+      announce(t('document.savedBack', { name }));
+      focusText();
+    });
+  };
+  const saveBackButton =
+    buffer && edit?.dirty ? (
+      <button type="button" className="doc-btn" data-testid="doc-save-back" disabled={edit.saving} onClick={saveBack}>
+        {t('document.saveBack')}
+      </button>
+    ) : null;
   const goneText = edit?.dirty ? t('document.goneUnsaved') : t('document.gone');
 
   // --- header -------------------------------------------------------------
@@ -1637,8 +1701,9 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
           true thing anyone wrote, and losing your place as well as the file
           would be this feature costing more than it gives. */}
       {missing && !unfollowed ? (
-        <div className="doc-notice doc-gone" role="status" data-testid="doc-gone">
-          {goneText}
+        <div className="doc-notice doc-gone doc-unfollowed" data-testid="doc-gone">
+          <span role="status">{goneText}</span>
+          {saveBackButton}
         </div>
       ) : null}
       {/* ...and when we are ALSO not watching for it to come back (#506): the
@@ -1646,6 +1711,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       {missing && unfollowed ? (
         <div className="doc-notice doc-gone doc-unfollowed" data-testid="doc-gone">
           <span role="status">{goneText}</span>
+          {saveBackButton}
           {followAgain}
         </div>
       ) : null}
@@ -1735,7 +1801,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
               <React.Suspense fallback={<div className="doc-body-message">{t('document.loading')}</div>}>
                 {comparing && buffer && edit?.clash?.theirs ? (
                 <ClashCompare
-                  key={`${current}|${props.poppedOut === true}`}
+                  key={`${docId}|${props.poppedOut === true}`}
                   buffer={buffer}
                   edit={edit}
                   theirs={edit.clash.theirs}
@@ -1755,7 +1821,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
                   // An editor is built for ONE document: moved into a popped-out
                   // window it would take no keys, so it is built again there. The
                   // buffer keeps the text, the undo history and the reader's place.
-                  key={buffer ? `${current}|${props.poppedOut === true}` : 'read-only'}
+                  key={buffer ? `${docId}|${props.poppedOut === true}` : 'read-only'}
                   buffer={buffer}
                   text={text}
                   language={language.id}
@@ -1872,7 +1938,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             </div>
           ) : null}
           {showRich && typeof view.body === 'function' ? (
-            <div key={`view ${current}`} ref={viewBody} className="doc-view-body">
+            <div key={`view ${docId} ${view.manifest.id}`} ref={viewBody} className="doc-view-body">
               <ContributionBoundary id={view.manifest.id}>
                 <ViewBody
                   render={view.body}
@@ -1903,7 +1969,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       )}
       <EditorStatusBar
         // another file is another menu, and another place in it
-        key={current}
+        key={docId}
         cursor={showSource ? cursor : null}
         onGoToLine={() => void openMonacoGoToLine(sourceEditor.current)}
         // how the TEXT is written: nothing to say under a view that shows none

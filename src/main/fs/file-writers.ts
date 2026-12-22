@@ -14,6 +14,8 @@
 // and its hook starting. The session did change the file then, just not last.
 import type { FileWriter } from '../../shared/ipc/fs';
 import { toolCategory } from '../../shared/tool-taxonomy';
+import { EXACT } from './edit-state';
+import { isWithinRoot } from './read-scope';
 
 /** A tool call that wrote a file, as the hook reported it. */
 export interface ToolWrite {
@@ -61,6 +63,15 @@ export class FileWriters {
     this.files.delete(real);
     this.files.set(real, [...was, { ...writer, mtimeMs: copy.mtimeMs, size: copy.size }].slice(-PER_FILE));
     if (this.files.size > FILES) this.files.delete(this.files.keys().next().value as string);
+  }
+
+  /** `from`, a file or a folder of them, goes by the name `to` now (E43 step 8). */
+  moved(from: string, to: string): void {
+    for (const [real, entries] of [...this.files]) {
+      if (!isWithinRoot(from, real, EXACT)) continue;
+      this.files.delete(real);
+      this.files.set(to + real.slice(from.length), entries);
+    }
   }
 
   /** Who wrote this copy of `real`, if anybody said so. */

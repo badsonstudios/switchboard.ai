@@ -144,15 +144,18 @@ describe('the Explorer', () => {
     expect(q('explorer-empty')?.textContent).toContain('No session is focused');
   });
 
-  it('Refresh lists the folder again; the unbuilt controls are greyed and say so', async () => {
+  it('Refresh lists the folder again; New file and New folder need a folder', async () => {
     await show([A], 'a');
     listDir.mockClear();
     await click(q('explorer-refresh'));
     expect(listDir).toHaveBeenCalledTimes(1);
     for (const id of ['explorer-new-file', 'explorer-new-folder']) {
-      expect(q(id)?.getAttribute('aria-disabled')).toBe('true');
-      expect(q(id)?.title).toContain('not built yet');
+      expect(q(id)?.getAttribute('aria-disabled')).toBeNull();
       expect(q(id)?.getAttribute('aria-label')).toBeTruthy();
+    }
+    await show([NONE], 'n');
+    for (const id of ['explorer-new-file', 'explorer-new-folder']) {
+      expect(q(id)?.getAttribute('aria-disabled')).toBe('true');
     }
   });
 

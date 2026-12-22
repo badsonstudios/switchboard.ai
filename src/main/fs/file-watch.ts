@@ -69,7 +69,7 @@ import { errorText } from '../../shared/error-text';
 import fs from 'fs';
 import path from 'path';
 import type { Logger } from '../log/logger';
-import { HOST_STYLE, type PathStyle, type ReadScope } from './read-scope';
+import { HOST_STYLE, isWithinRoot, type PathStyle, type ReadScope } from './read-scope';
 import {
   FILE_EMPTY_HOLD_MS,
   FILE_WATCH_DEBOUNCE_MS,
@@ -304,6 +304,8 @@ export class FileWatchService {
   /** the slot the next file opened gets — round-robin, so a burst of tabs is
    *  spread over the wheel rather than piled into one sub-tick */
   private nextSlot = 0;
+  /** what is being renamed or thrown away right now: nothing is said about it until that is done */
+  private readonly held = new Set<string>();
   private readonly debounceMs: number;
   private readonly maxWaitMs: number;
   private readonly pollMs: number;
@@ -374,9 +376,13 @@ export class FileWatchService {
     // worth what it costs: when A and B are the same path, `fileFor` would hand
     // back the very entry the `unwatch` below then tears down, and the ref would
     // land on an object no longer in `files`.
+    // Asked again about the file it is on (after a rename, by its new name): it stays,
+    // with whatever is still to be said about that file.
+    const key = viewerKey(callerId, token);
+    const now = this.viewers.get(key)?.file;
+    if (now && !now.gone && now.path === decision.path) return { ok: true, path: decision.path };
     this.unwatch(callerId, token);
 
-    const key = viewerKey(callerId, token);
     const file = this.fileFor(decision.path);
     file.refs.add(key);
     this.viewers.set(key, { callerId, token, file });
@@ -740,6 +746,65 @@ export class FileWatchService {
     if (file) this.schedule(file, true);
   }
 
+  /**
+   * `real`, a file or a folder, is about to be renamed or thrown away (E43 step
+   * 8). Let go of every directory watch in it: on Windows an open watch keeps the
+   * folders above it from being renamed, so the app would be in its own way. And
+   * say nothing about it meanwhile: a file between two names is not gone.
+   *
+   * The answer takes the watches up again, for whatever is still there.
+   */
+  release(real: string): () => void {
+    const let_go = [...this.dirs.values()].filter((d) => d.handle && isWithinRoot(real, d.dir, this.style));
+    for (const entry of let_go) {
+      const handle = entry.handle;
+      entry.handle = null;
+      try {
+        handle?.close();
+      } catch {
+        /* already gone */
+      }
+    }
+    this.held.add(real);
+    return () => {
+      this.held.delete(real);
+      for (const entry of let_go) {
+        if (this.dirs.get(this.fold(entry.dir)) !== entry || entry.handle) continue;
+        // gone with its files: the floor sees that, and there is nothing to watch
+        if (fs.existsSync(entry.dir)) this.openWatch(entry);
+        else for (const file of entry.files.values()) this.schedule(file, false);
+      }
+    };
+  }
+
+  /**
+   * `from` goes by the name `to` now. The viewers of it, or of a file in it, are
+   * moved to the new name under the token they have, so none is told that its file
+   * has gone. Each asks again itself once the window has caught up. What was
+   * written just before is still a change they have not heard of.
+   */
+  moved(from: string, to: string): void {
+    for (const file of [...this.files.values()]) {
+      if (!isWithinRoot(from, file.path, this.style)) continue;
+      const viewers = [...file.refs].flatMap((key) => {
+        const viewer = this.viewers.get(key);
+        return viewer ? [[key, viewer] as const] : [];
+      });
+      const { timer, force, sig, size, gone } = file;
+      this.closeFile(file, 'it was renamed');
+      const at = to + file.path.slice(from.length);
+      // open already, in a panel that saw it deleted: its own state stands, and it is back
+      const known = this.files.has(this.fileKey(at));
+      const next = this.fileFor(at);
+      if (!known) Object.assign(next, { sig, size, gone });
+      if (known || timer || force || gone) this.schedule(next, force);
+      for (const [key, viewer] of viewers) {
+        next.refs.add(key);
+        this.viewers.set(key, { ...viewer, file: next });
+      }
+    }
+  }
+
   /** Who is writing `real` changed (E43 step 6c): tell the viewers that have it open. */
   editing(real: string, by: readonly FileWriter[]): void {
     const file = this.files.get(this.fileKey(real));
@@ -819,6 +884,10 @@ export class FileWatchService {
     file.atCeiling = false;
     // Torn down while the timer was in flight. Nothing to tell, nobody to tell.
     if (file.refs.size === 0) return;
+    if ([...this.held].some((real) => isWithinRoot(real, file.path, this.style))) {
+      this.schedule(file, forced);
+      return;
+    }
 
     const sig = this.probe(file.path);
     if (!sig) {

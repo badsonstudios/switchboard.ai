@@ -12,6 +12,7 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { FakeModel } from '../lib/edit-buffer.fake';
 import { bufferOf, resetBuffers, type EditBuffer } from '../lib/edit-buffer';
 import { subscribeAnnouncements } from '../lib/live-region';
+import { announceFileChange, subscribeFileChanges } from '../lib/file-changes';
 import { endUnsavedAsk } from '../lib/unsaved-ask';
 
 vi.mock('./DocumentSource', () => ({
@@ -126,6 +127,7 @@ describe('which files can be edited', () => {
     ['too-large', /too large/],
     ['lossy', /damage/],
     ['read-only', /marked read-only/],
+    ['app-data', /switchboard\.ai's own/],
   ] as const)('%s is read-only, and the bar says why', async (editRefusal, why) => {
     disk = onDisk('one', { edit: undefined, editRefusal });
     await mount();
@@ -342,6 +344,62 @@ describe('the file changes on disk', () => {
     await changed();
     expect(q('doc-gone')).toBeNull();
     expect(q('doc-clash')).not.toBeNull();
+    expect(text()).toBe('Xone\ntwo');
+  });
+
+  it('renamed here: the same text, undo and view under the new name; it goes on being followed', async () => {
+    await mount();
+    await type('X');
+    const source = q('fake-source');
+    const reads = vi.fn(read);
+    read = reads;
+    await act(async () => announceFileChange({ type: 'moved', from: '/p/a.txt', to: '/p/b.md' }));
+    expect(bufferOf(PANEL)?.loaded.path).toBe('/p/b.md');
+    expect(text()).toBe('Xone\ntwo');
+    // the very same editor: not taken down, not read again, not turned to Rendered
+    expect(q('fake-source')).toBe(source);
+    expect(reads).not.toHaveBeenCalled();
+    // the panel is told the new name as well, a moment later
+    await mount('/p/b.md');
+    expect(q('fake-source')).toBe(source);
+    expect(text()).toBe('Xone\ntwo');
+    disk = onDisk('theirs');
+    await changed();
+    expect(q('doc-clash')).not.toBeNull();
+    await act(async () => model().undo());
+    expect(bufferOf(PANEL)?.loaded.text).toBe('theirs');
+  });
+
+  it('deleted here with unsaved text: “Save it back” makes the file again, and nothing else does', async () => {
+    const create = vi.fn(async () => ({ ok: true, path: '/p/a.txt', version: { mtimeMs: 3, size: 0, hash: 'h:' } }));
+    await mount();
+    (window as unknown as { switchboard: { files: Record<string, unknown> } }).switchboard.files.create = create;
+    await act(async () => announceFileChange({ type: 'gone', paths: ['/p'] }));
+    // read already, and nothing of the user's to lose: the strip says so and offers nothing
+    expect(q('doc-gone')).not.toBeNull();
+    expect(q('doc-save-back')).toBeNull();
+    await type('X');
+    expect(create).not.toHaveBeenCalled();
+    disk = onDisk('Xone\ntwo');
+    const heard: unknown[] = [];
+    const stop = subscribeFileChanges((c) => heard.push(c));
+    await click('doc-save-back');
+    stop();
+    // the Explorer has it again
+    expect(heard).toEqual([{ type: 'made', dir: '/p/', path: '/p/a.txt', kind: 'file' }]);
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ path: '/p/a.txt', text: 'Xone\ntwo', base: 'h:' }));
+    expect(q('doc-gone')).toBeNull();
+    expect(bufferOf(PANEL)?.unsaved).toBe(false);
+  });
+
+  it('...and says why when it cannot', async () => {
+    await mount();
+    (window as unknown as { switchboard: { files: Record<string, unknown> } }).switchboard.files.create = async () => ({ ok: false, reason: 'not-found' });
+    await type('X');
+    await act(async () => announceFileChange({ type: 'gone', paths: ['/p/a.txt'] }));
+    await click('doc-save-back');
+    expect(q('doc-save-problem')?.textContent).toContain("the folder it was in isn't there");
+    expect(q('doc-gone')).not.toBeNull();
     expect(text()).toBe('Xone\ntwo');
   });
 

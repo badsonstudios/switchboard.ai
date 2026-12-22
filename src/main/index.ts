@@ -3309,6 +3309,26 @@ app
       editorLog.info('folder opened in editor', { program: path.basename(program) });
       return 'opened';
     });
+    // One file from the Explorer, in the same editor (E43 step 8). The path is the
+    // window's, so it is held to the read scope, and the REAL path is what is opened.
+    broker.handle('editor:openFile', (_e, target: unknown): 'opened' | 'no-editor' | 'no-file' => {
+      const at = readScope.resolve(target);
+      const isFile = at.ok && fs.statSync(at.path, { throwIfNoEntry: false })?.isFile() === true;
+      if (!at.ok || !isFile) {
+        editorLog.warn(`editor:openFile refused: ${at.ok ? 'not-a-file' : at.reason}`, {
+          path: String(target).slice(0, 200),
+        });
+        return 'no-file';
+      }
+      const program = resolveEditor(workspace.getEditor(), realEditorEnv());
+      if (!program) {
+        editorLog.warn('editor:openFile: no editor found', { choice: workspace.getEditor().choice });
+        return 'no-editor';
+      }
+      launchEditor(program, at.path, (err) => editorLog.warn('editor failed to start', { program, error: errorText(err) }));
+      editorLog.info('file opened in editor', { program: path.basename(program) });
+      return 'opened';
+    });
     broker.handle('app:attentionRaise', async (_e, req: unknown) => {
       const r = (req && typeof req === 'object' ? req : {}) as { groupId?: unknown; cardId?: unknown };
       const groupId = typeof r.groupId === 'string' && r.groupId ? r.groupId : null;
@@ -4130,6 +4150,7 @@ app
       scope: readScope,
       git: gitService,
       editingAllowed,
+      appData: () => app.getPath('userData'),
       knownBy: (real) =>
         knowersOf(
           real,

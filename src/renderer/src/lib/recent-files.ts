@@ -4,6 +4,7 @@
 // Open File… starts (`open-file-start.ts`): one less list of paths in the
 // workspace file.
 import { documentKey } from './document-panels';
+import { pathAfter, subscribeFileChanges } from './file-changes';
 
 const MAX_RECENT = 50;
 
@@ -14,6 +15,11 @@ export function noteOpenedFile(absolutePath: string): void {
   const key = documentKey(absolutePath);
   recent = [absolutePath, ...recent.filter((p) => documentKey(p) !== key)].slice(0, MAX_RECENT);
 }
+
+// a renamed file keeps its place under its new name
+subscribeFileChanges((c) => {
+  if (c.type === 'moved') recent = recent.map((p) => pathAfter(p, c.from, c.to));
+});
 
 /**
  * Those of `files` (relative to `root`) that were opened lately, newest first

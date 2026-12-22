@@ -227,6 +227,58 @@ describe('FileWatchService (P2-E16-04)', () => {
     expect(states()).toEqual(['changed']);
   });
 
+  it('a rename loses nothing that was written just before it (E43 step 8)', () => {
+    const TO = '/proj/renamed.md';
+    const rename = (): void => {
+      fs.sigs.set(TO, fs.sigs.get(FILE)!);
+      fs.sigs.delete(FILE);
+      allowed.push(TO);
+      svc.moved(FILE, TO);
+    };
+    // heard of, and still being held back for the debounce
+    svc.watch(1, 'tok', FILE);
+    fs.write();
+    fs.fire('PROGRESS.md');
+    rename();
+    // the window asks again by the new name: the same file, so nothing starts over
+    expect(svc.watch(1, 'tok', TO)).toEqual({ ok: true, path: TO });
+    vi.advanceTimersByTime(DEBOUNCE);
+    expect(states()).toEqual(['changed']);
+
+    // not heard of at all: the floor finds it
+    fs.write(TO, 30);
+    fs.sigs.set(FILE, fs.sigs.get(TO)!);
+    svc.moved(TO, FILE);
+    vi.advanceTimersByTime(POLL + DEBOUNCE);
+    expect(states()).toEqual(['changed', 'changed']);
+    svc.unwatch(1, 'tok');
+    expect(fs.live()).toBe(0);
+  });
+
+  it('a panel that saw a file deleted hears that another one has its name now', () => {
+    svc.watch(1, 'left', FILE);
+    svc.watch(1, 'right', OTHER);
+    fs.remove(OTHER);
+    vi.advanceTimersByTime(POLL + DEBOUNCE);
+    expect(states()).toEqual(['gone']);
+    fs.sigs.set(OTHER, fs.sigs.get(FILE)!);
+    fs.sigs.delete(FILE);
+    svc.moved(FILE, OTHER);
+    vi.advanceTimersByTime(DEBOUNCE);
+    expect(notices.slice(1).map(({ notice }) => [notice.token, notice.state]).sort()).toEqual([
+      ['left', 'changed'],
+      ['right', 'changed'],
+    ]);
+  });
+
+  it('a rename that changed nothing says nothing', () => {
+    svc.watch(1, 'tok', FILE);
+    fs.sigs.set(OTHER, fs.sigs.get(FILE)!);
+    svc.moved(FILE, OTHER);
+    vi.advanceTimersByTime(POLL * 2);
+    expect(states()).toEqual([]);
+  });
+
   it('an event NAMING the file re-reads even when the stat has not moved', () => {
     // The case the stat cannot see: a rewrite of the same length inside one
     // mtime tick. The event is the better witness and wins.

@@ -94,6 +94,10 @@ export const CAPABILITIES = [
   // disk, this changes it. Narrower than that scope as well: an open
   // session's folder only, not what the user picked, not the bundled
   // manual, not an instruction file the CLI reported.
+  'fs.manage', // MAKES, RENAMES AND THROWS AWAY files and folders (E43 step 8,
+  // §5.37). Not `fs.write`: that one changes what is in a file that is there,
+  // and refuses if it is not the copy that was read. The same reach: an open
+  // session's folder, and never that folder itself.
   'html.preview', // RUNS A PAGE from an open session's folder, scripts and all, in
   // a hidden boxed window (issue 2090, §5.37). Not `fs.read`: that hands
   // over bytes, and this executes them. The box has no network.
@@ -219,6 +223,7 @@ export const CHANNEL_CAPABILITIES = {
   'editor:get': 'sessions.read',
   'editor:set': 'shell.openPath',
   'editor:openFolder': 'shell.openPath',
+  'editor:openFile': 'shell.openPath',
   'editor:pickCustom': 'shell.openPath',
   'app:workAreas': 'app.window',
   // The Help ▸ Report a problem dialog (#815). `reportStatus` answers BOOLEANS
@@ -307,6 +312,12 @@ export const CHANNEL_CAPABILITIES = {
   'fs:listFiles': 'fs.list',
   // saving a file edited in the app (E43 step 5, §5.37)
   'fs:write': 'fs.write',
+  // the Explorer's New, Rename and Delete (E43 step 8)
+  'fs:create': 'fs.manage',
+  'fs:rename': 'fs.manage',
+  'fs:trash': 'fs.manage',
+  // a file's bytes, to attach to a prompt: `fs:read`'s scope, any kind of file
+  'fs:readAttachment': 'fs.read',
   // which files have unsaved text, and what is left after "save everything":
   // the two halves of the question the app asks when it closes
   'fs:unsaved': 'fs.write',

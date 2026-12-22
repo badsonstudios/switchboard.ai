@@ -50,6 +50,8 @@ export interface ProjectDialogFrameProps {
   /** the footer's buttons, right-aligned */
   buttons: React.ReactNode;
   onCancel: () => void;
+  /** it is doing what was asked and cannot be closed: nothing does, and the keyboard stays in it */
+  busy?: boolean;
   /** Ctrl/Cmd+Enter, when the dialog can be accepted */
   onAccept?: () => void;
   width?: number;
@@ -70,6 +72,7 @@ export function ProjectDialogFrame(props: ProjectDialogFrameProps): React.JSX.El
   }, []);
 
   const cancel = (): void => {
+    if (props.busy) return;
     const view = dialog.current?.ownerDocument.defaultView ?? window;
     props.onCancel();
     const el = returnFocusTo.current;
@@ -78,7 +81,11 @@ export function ProjectDialogFrame(props: ProjectDialogFrameProps): React.JSX.El
 
   return (
     <div
-      onMouseDown={cancel}
+      onMouseDown={(e) => {
+        // or the browser takes the keyboard out of a dialog that stays
+        if (props.busy) e.preventDefault();
+        cancel();
+      }}
       data-no-maximize
       style={{
         position: 'fixed',

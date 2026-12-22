@@ -121,6 +121,7 @@ back to the first.
 | `Ctrl+Shift+E` | Show or hide the [Explorer](21-files.md), the files of the session you're in |
 | `Ctrl+B` | Show or hide the Sessions list |
 | `Ctrl+P` | [Go to file](21-files.md#go-to-file): open a file by typing part of its name. Works while you're typing a prompt or reading a file, but not in a terminal, which keeps `Ctrl+P` for itself |
+| `F2`, `Delete` | In the [Explorer](21-files.md#making-renaming-and-deleting-files)'s list: rename, or delete to the Recycle Bin (it asks first) |
 | `Ctrl+O` | Open a file in a document tab (also **File › Open File…**). Works while you're typing a prompt |
 | `Ctrl+=` | Make everything bigger. `Ctrl+Shift+=` (that is, `Ctrl` and `+`) and the keypad's `+` do the same |
 | `Ctrl+-` | Make everything smaller |

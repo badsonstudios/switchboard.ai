@@ -18,6 +18,8 @@
 // IMMUTABLE. Every function answers a new state, because the consumer is React
 // and a mutated map is a render that does not happen.
 import type { DirEntry, DirEntryKind, DirListRefusal, DirListResult } from '../../../shared/ipc/fs';
+import { anyOf, pathAfter, type FileChange } from './file-changes';
+import { folderOf, nameOf } from './tree-selection';
 
 /** What we know about one directory. */
 export interface DirState {
@@ -279,4 +281,103 @@ export function visibleRows(state: TreeState): TreeRow[] {
   };
   walk(state.root, 0, []);
   return out;
+}
+
+// --- what the user did here (E43 step 8) ------------------------------------------
+
+/** The name `dir` has in this tree: the root goes by the folder that was asked for. */
+export function dirKey(state: TreeState, dir: string): string {
+  return dir === state.resolvedRoot ? state.root : dir;
+}
+
+/** Folders first, then by name: `list-dir.ts`'s order, so a Refresh moves nothing. */
+function compareEntries(a: DirEntry, b: DirEntry): number {
+  const rank = (e: DirEntry): number => (e.kind === 'dir' ? 0 : 1);
+  if (rank(a) !== rank(b)) return rank(a) - rank(b);
+  const al = a.name.toLowerCase();
+  const bl = b.name.toLowerCase();
+  if (al !== bl) return al < bl ? -1 : 1;
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+}
+
+/**
+ * The tree after a file was made, renamed or deleted, without reading anything: the
+ * one folder it is in changes, and what was under a renamed folder keeps its
+ * listing and stays open. The same tree when the change is about something else.
+ */
+export function applyChange(state: TreeState, change: FileChange): TreeState {
+  if (change.type === 'made') {
+    const key = dirKey(state, folderOf(change.path));
+    const dir = state.dirs[key];
+    if (!dir || dir.status === 'error') return state;
+    const entry: DirEntry = { name: nameOf(change.path), path: change.path, kind: change.kind };
+    const entries = [...dir.entries.filter((e) => e.path !== entry.path), entry].sort(compareEntries);
+    return { ...state, dirs: { ...state.dirs, [key]: { ...dir, entries } } };
+  }
+  const isGone = change.type === 'gone' ? anyOf(change.paths) : null;
+  const { places, follow } =
+    change.type === 'moved'
+      ? { places: [change.from], follow: (p: string): string | null => pathAfter(p, change.from, change.to) }
+      : { places: change.paths, follow: (p: string): string | null => (isGone?.(p) ? null : p) };
+  const parents = new Set(places.map((p) => dirKey(state, folderOf(p))));
+  const dirs: Record<string, DirState> = {};
+  let any = false;
+  for (const [was, dir] of Object.entries(state.dirs)) {
+    // the root is never renamed or deleted from here, whatever its name matches
+    const key = was === state.root ? was : follow(was);
+    const touched = key !== was || parents.has(was);
+    any ||= touched;
+    if (key === null) continue;
+    if (!touched) {
+      dirs[key] = dir;
+      continue;
+    }
+    const entries = dir.entries.flatMap((e) => {
+      const path = follow(e.path);
+      return path === null ? [] : [path === e.path ? e : { ...e, path, name: nameOf(path) }];
+    });
+    // a listing that landed first can hold the new name already
+    const names = new Set<string>();
+    const once = entries.filter((e) => !names.has(e.path) && names.add(e.path));
+    dirs[key] = { ...dir, entries: parents.has(was) ? once.sort(compareEntries) : once };
+  }
+  if (!any) return state;
+  const expanded = state.expanded.flatMap((p) => follow(p) ?? []);
+  return { ...state, dirs, expanded };
+}
+
+/** A name being typed: for something new in `dir`, or for the row at `path`. */
+export type Naming =
+  | { readonly type: 'new'; readonly dir: string; readonly kind: 'file' | 'dir' }
+  | { readonly type: 'rename'; readonly path: string; readonly name: string; readonly kind: DirEntryKind };
+
+/** The row the name is typed in. */
+export interface NamingRow {
+  readonly type: 'naming';
+  readonly key: string;
+  readonly depth: number;
+}
+
+/**
+ * The rows with the one a name is being typed in: in the place of the row being
+ * renamed, or first in the folder something new goes in. It is not there while
+ * that folder is closed.
+ */
+export function withNaming(
+  state: TreeState,
+  rows: readonly TreeRow[],
+  naming: Naming | null | undefined
+): ReadonlyArray<TreeRow | NamingRow> {
+  if (!naming) return rows;
+  // another name is another field, with nothing left in it of the last one
+  const key_ = `::naming ${naming.type} ${naming.type === 'new' ? `${naming.kind} ${naming.dir}` : naming.path}`;
+  const row = (depth: number): NamingRow => ({ type: 'naming', key: key_, depth });
+  if (naming.type === 'rename') {
+    return rows.map((r) => (r.type === 'entry' && r.path === naming.path ? row(r.depth) : r));
+  }
+  const key = dirKey(state, naming.dir);
+  if (key === state.root) return [row(0), ...rows];
+  const at = rows.findIndex((r) => r.type === 'entry' && r.path === key && r.expanded);
+  if (at < 0) return rows;
+  return [...rows.slice(0, at + 1), row(rows[at].depth + 1), ...rows.slice(at + 1)];
 }

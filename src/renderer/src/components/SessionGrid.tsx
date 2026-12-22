@@ -87,10 +87,12 @@ import { baseName } from '../lib/document-kind';
 import {
   closableDocuments,
   forgetDocumentPanel,
+  renameDocumentPanel,
   isDocumentPanelId,
   planDocumentOpen,
 } from '../lib/document-panels';
 import { noteOpenedFile } from '../lib/recent-files';
+import { pathAfter, subscribeFileChanges } from '../lib/file-changes';
 import { bufferOf, closeBuffer, isUnsaved, moveBuffer, subscribeBuffers } from '../lib/edit-buffer';
 import { beforeLosing } from '../lib/unsaved-ask';
 import { UnsavedChangesHost } from './UnsavedChangesDialog';
@@ -184,6 +186,7 @@ import {
   takeLatestHandoff,
   useHandoffPickerOpen,
 } from '../lib/context-handoff';
+import { subscribeFilesForPrompt, takeAskedCard } from '../lib/file-drag';
 import type { Ladder } from '../lib/presentation';
 import { addPopoutWindow, removePopoutWindow, subscribePopoutWindows } from '../lib/popout-windows';
 import { strandedByGroup } from '../lib/popout-rescue';
@@ -765,16 +768,23 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
   const cardId = props.params?.cardId;
   // What the TAB calls the session, on screen and in its close confirmation
   // (#264) — the store's copy first, exactly as the card header does it.
-  // dockview is told a panel's title once, at `addPanel`, and nothing in the
-  // tree ever calls `setTitle`, so `props.api.title` is the name the tab was
-  // born with: a rename from the rail reaches the record, the rail and the
-  // header, and stops at this strip.
+  // dockview is told a CARD's title once, at `addPanel`, so `props.api.title` is
+  // the name that tab was born with: a rename from the rail reaches the record,
+  // the rail and the header, and stops at this strip.
   //
   // A DERIVED tab (diff) carries no cardId, so the store has no answer for it
   // and its dockview title still wins — which is right: nobody renames a diff.
   const storeTitle = React.useSyncExternalStore(subscribeStore, () =>
     sessionStore.getCardTitle(cardId)
   );
+  // A DOCUMENT's does change: a link followed in it, or its file renamed (issue
+  // 2095). dockview tells its listeners and does not draw the tab again.
+  const [, retitled] = React.useReducer((n: number) => n + 1, 0);
+  const tabApi = props.api;
+  React.useEffect(() => {
+    const d = tabApi.onDidTitleChange?.(retitled);
+    return () => d?.dispose();
+  }, [tabApi]);
   const title = cardHeaderTitle(
     storeTitle,
     props.api.title || props.params?.title,
@@ -5901,6 +5911,23 @@ function DocumentViewerPanel(
   // arrow would re-run `setTitle` on every render of the panel.
   const setTitle = React.useCallback((title: string) => api.setTitle(title), [api]);
 
+  // The file was renamed (E43 step 8): the panel is still on it, by its new name,
+  // for the next "open this file", for a rebuild, and for the saved layout.
+  // From the props: `api.getParameters()` is empty until something updates them.
+  const pathNow = React.useRef(props.params?.path);
+  pathNow.current = props.params?.path;
+  React.useEffect(() => {
+    return subscribeFileChanges((c) => {
+      const path = pathNow.current;
+      if (c.type !== 'moved' || !path) return;
+      const to = pathAfter(path, c.from, c.to);
+      if (to === path) return;
+      pathNow.current = to;
+      renameDocumentPanel(api.id, to);
+      api.updateParameters({ path: to });
+    });
+  }, [api]);
+
   // Where the panel IS, kept live: the header's one control has to read "dock
   // back" the instant the window opens, and dockview is the authority on that
   // (the same `onDidLocationChange` a card uses for its own toggle).
@@ -8340,6 +8367,17 @@ export function SessionGrid(props: {
       // is behind the popout the user picked in; focusing a panel does not
       // raise its window, so raise it — the dialog opens here.
       if (!focusCardPanel(req.target) && !document.hasFocus()) window.focus();
+    });
+  }, [focusCardPanel]);
+  /** The same for files the Explorer's menu sent to a prompt (E43 step 8). */
+  React.useEffect(() => {
+    return subscribeFilesForPrompt(() => {
+      const card = takeAskedCard();
+      if (!card) return;
+      if (sessionStore.getPresentation(card).view !== DEFAULT_PANEL_ID) {
+        sessionStore.setPresentation(card, { view: DEFAULT_PANEL_ID });
+      }
+      focusCardPanel(card);
     });
   }, [focusCardPanel]);
 

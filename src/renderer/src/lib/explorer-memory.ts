@@ -6,6 +6,8 @@
 //
 // For as long as the app runs, not across a restart. Bounded, because a long
 // day visits many worktrees; the oldest folder goes first.
+import { isAt, pathAfter, subscribeFileChanges } from './file-changes';
+
 const MAX_FOLDERS = 100;
 
 const open = new Map<string, readonly string[]>();
@@ -20,6 +22,18 @@ export function rememberOpenDirs(folder: string, dirs: readonly string[]): void 
 export function rememberedOpenDirs(folder: string): readonly string[] {
   return open.get(folder) ?? [];
 }
+
+subscribeFileChanges((c) => {
+  if (c.type === 'made') return;
+  for (const [folder, dirs] of open) {
+    open.set(
+      folder,
+      c.type === 'moved'
+        ? dirs.map((d) => pathAfter(d, c.from, c.to))
+        : dirs.filter((d) => !c.paths.some((p) => isAt(d, p)))
+    );
+  }
+});
 
 /** Test seam. */
 export function resetExplorerMemory(): void {

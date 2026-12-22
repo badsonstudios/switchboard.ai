@@ -25,6 +25,7 @@ import { sessionStore } from '../store/session-store';
 import { submitUnattended } from './composer';
 import { loadDraft } from './composer-draft';
 import { changeDraft } from './draft-port';
+import { isAt, pathAfter, subscribeFileChanges } from './file-changes';
 import { isFileOpen, subscribeBuffers, subscribeSaves, type SavedEdit } from './edit-buffer';
 import { getEditNoteAlways, subscribeEditNoteAlways } from './edit-note-pref';
 import { BREAK } from './line-breaks';
@@ -340,6 +341,21 @@ subscribeEditNoteAlways(() => {
 subscribeBuffers(() => {
   for (const path of [...declined]) if (!isFileOpen(path)) declined.delete(path);
   for (const [path, e] of [...edits]) dropIfClosed(path, e);
+});
+
+// renamed: the sessions that read it know it by the old name, so what was to be said
+// about that one is not said. "No" goes on being the answer for the same file.
+subscribeFileChanges((c) => {
+  if (c.type !== 'moved') return;
+  for (const path of [...edits.keys()].filter((p) => isAt(p, c.from))) {
+    stopWaiting(path);
+    edits.delete(path);
+  }
+  for (const path of [...declined]) {
+    const to = pathAfter(path, c.from, c.to);
+    if (to !== path) declined.add(to);
+  }
+  tell();
 });
 
 /** for tests */

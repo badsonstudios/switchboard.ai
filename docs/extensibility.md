@@ -582,6 +582,7 @@ because every hit was one of these deliberate seams.
 | `fs.list` | the **names** of the entries in one directory (`fs:listDir`), or of the files under one folder (`fs:listFiles`), scope-checked and capped in main (#521 layer 2, DESIGN §5.35; issue 2093, §5.37). Between the two words either side of it because that is where its cost sits: more than `fs.probe`, which answers one guessed path at a time and cannot enumerate, and strictly less than `fs.read`, which hands over the bytes of every file a listing names. A consumer that wants to draw a file tree must not thereby acquire the power to read the tree |
 | `fs.read` | the **contents** of a file, scope-checked and size-capped in main |
 | `fs.write` | **replaces the contents of a file** the user is editing (E43 step 5, DESIGN §5.37), and answers the "unsaved files" question when the app closes. Never implied by `fs.read`: reading shows what is on disk, this changes it. Its reach is also the narrower of the two |
+| `fs.manage` | **makes, renames and deletes** files and folders (`fs:create`, `fs:rename`, `fs:trash`; E43 step 8, DESIGN §5.37). Not `fs.write`: that changes what is in a file somebody opened, this changes which files there are. Its reach is `fs.write`'s. A delete goes to the system's bin or does not happen |
 | `html.preview` | **runs** a page from an open session's folder, scripts and all, in a hidden boxed window with no network (issue 2090, DESIGN §5.37). Not `fs.read`: that hands over bytes, and this executes them |
 | `html.remote` | lets **one** such page load things from the web until it is closed or one of its files changes. Its own word because it is the only thing that can carry anything out of the box, and a user's click grants it |
 | `dialog.open` | a **native** file dialog |
@@ -650,6 +651,13 @@ beside it, then a rename) or leaves it alone. The copy is opened once, checked t
 be the file it made, and written through that one handle, so nothing swapped in
 under its name is written to. `src/shared/edit-files.ts` is the one switch for all
 of it, on since step 6c; were it off, main would answer `off`.
+
+**Everything that changes the disk asks one file where it may**:
+`src/main/fs/write-place.ts` (step 8). It holds the four questions above for a file
+to write, a folder to fill and an entry to rename or delete, and one function,
+`forbidden()`, for places inside a session's folder that are still not to be
+touched. Today that is the folder switchboard.ai keeps its own files in (issue 2130).
+A new rule of that kind goes there and nowhere else.
 
 **`fs.read` also answers who knows a file** (`fs:knownBy`, step 6c): which open
 sessions have read or edited it in this conversation, by card. It says nothing about
