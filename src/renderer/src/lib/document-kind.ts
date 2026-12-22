@@ -8,14 +8,16 @@
 // answer `binary` for anything, whatever it is called — a `.txt` that is really
 // a JPEG takes the card. These lists are what decides BEFORE the bytes arrive,
 // and what catches the file that is text but should not be READ as text: an
-// `.svg` is XML, and rendering its source is a worse answer than saying "this
-// is an image".
+// `.svg` is XML, and it opens as the drawing.
 
 /** Markdown, in the spellings that actually occur. */
 export const MARKDOWN_EXTENSIONS: ReadonlySet<string> = new Set(['md', 'markdown', 'mdown', 'mkd', 'mdx']);
 
 /**
- * Extensions that are never opened as text.
+ * Extensions that are never opened as text first. Pictures and PDFs have views
+ * of their own ahead of the card (issue 2088); they are here so that no line
+ * number is offered for one (`feed-paths`), and so one those views do not claim
+ * still gets the card.
  *
  * Grouped by why they are here rather than sorted, because the reason is the
  * only thing that makes the list maintainable. It does not need to be complete
@@ -25,11 +27,9 @@ export const MARKDOWN_EXTENSIONS: ReadonlySet<string> = new Set(['md', 'markdown
  * often as a Keynote deck, `.obj` a 3D model): the sniff tells those apart.
  */
 const EXTERNAL_EXTENSIONS = new Set([
-  // §5.30 names this one: "Chromium's PDF viewer inside a packaged Electron app
-  // is a rabbit hole, and users own a PDF reader"
   'pdf',
   // images. `svg` is text — that is exactly why it is here: showing an image's
-  // XML is not showing the image, and §5.30 gives images their own body in v2.
+  // XML is not showing the image.
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'icns', 'tif', 'tiff', 'avif', 'svg',
   // office and friends: zip containers with an XML filling
   'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'pages',

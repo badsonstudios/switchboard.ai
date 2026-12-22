@@ -96,8 +96,8 @@ function seededProject(): { folder: string; doc: string } {
   fs.writeFileSync(doc, DOC, 'utf8');
   fs.writeFileSync(path.join(folder, 'sample.ts'), 'export const answer = 42;\n', 'utf8');
   fs.writeFileSync(path.join(folder, 'second.md'), SECOND, 'utf8');
-  // A minimal but honest PDF: the magic header, then a NUL, so main's sniff
-  // sees a binary and the extension dispatch sees a PDF.
+  // A PDF by its magic header and nothing more: no pages to show, so it gets
+  // the card. Real ones are `file-formats.spec.ts`'s.
   fs.writeFileSync(
     path.join(folder, 'report.pdf'),
     Buffer.concat([Buffer.from('%PDF-1.7\n', 'ascii'), Buffer.from([0x00, 0x01, 0x02])])
@@ -489,12 +489,13 @@ test.describe('document viewer (P2-E16-02)', () => {
     await expect(w.locator('[data-testid="doc-name"]')).toHaveText('NOTES.md');
     await expect(rendered(w).locator('h1')).toHaveText('The document viewer');
 
-    // → a PDF, which is named rather than rendered
+    // → a PDF with nothing in it to show, which is named and says why
     await rendered(w).getByText('the pdf').click();
     const card = w.locator('[data-testid="doc-card"]');
     await expect(card).toBeVisible();
     await expect(card).toContainText('report.pdf');
     await expect(card).toContainText('PDF');
+    await expect(card.getByTestId('doc-card-reason')).toBeVisible();
     await expect(card.getByRole('button', { name: 'Open externally' })).toBeVisible();
     await expect(w.locator('[data-testid="doc-rendered"]')).toHaveCount(0);
     await expect(w.locator('[data-testid="doc-source"]')).toHaveCount(0);

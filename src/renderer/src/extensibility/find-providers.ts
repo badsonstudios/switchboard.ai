@@ -447,21 +447,21 @@ export const documentFindProvider: FindProviderContribution = {
   delegate(ctx: FindContext, query: FindQuery): boolean {
     return documentSurface(ctx)?.openFind(query.term) ?? false;
   },
-  search(ctx: FindContext, query: FindQuery): Promise<FindResults> {
+  async search(ctx: FindContext, query: FindQuery): Promise<FindResults> {
     const surface = documentSurface(ctx);
     if (!surface) {
-      return Promise.resolve({
+      return {
         hits: [],
         total: 0,
         truncated: false,
         notice: { key: 'find.notice.failed', tone: 'error' },
-      });
+      };
     }
-    // Synchronous — the document is DOM in this process. The promise is the
-    // seam's shape, not a round trip. It is also the call that MARKS the
+    // Synchronous for a Markdown document, which is DOM in this process; a PDF
+    // reads its pages first (issue 2088). It is also the call that MARKS the
     // matches: search and highlight are one pass over the tree here, which is
     // why `clear` matters as much as it does.
-    const out = surface.search(query);
+    const out = await surface.search(query);
     const hits: FindHit[] = out.matches.map((m, i) => {
       // NEWLINES FLATTENED TO SPACES, one character for one, so every offset
       // below still points where it did. A match inside a code fence sits in a
@@ -491,7 +491,7 @@ export const documentFindProvider: FindProviderContribution = {
         ref: i,
       };
     });
-    return Promise.resolve({
+    return {
       hits,
       total: hits.length,
       truncated: out.truncated,
@@ -502,7 +502,7 @@ export const documentFindProvider: FindProviderContribution = {
       notice: out.truncated
         ? { key: 'find.notice.truncated', params: { shown: hits.length }, tone: 'info' }
         : undefined,
-    });
+    };
   },
   reveal(ctx: FindContext, hit: FindHit): boolean {
     if (typeof hit.ref !== 'number') return false;
@@ -511,6 +511,8 @@ export const documentFindProvider: FindProviderContribution = {
   clear(ctx: FindContext): void {
     documentSurface(ctx)?.clear();
   },
+  // a PDF rewritten under the open bar is a new document with nothing marked in it
+  resultsKey: (ctx) => String(documentSurface(ctx)?.generation?.() ?? 0),
 };
 
 // Five registrants since issue 1656 gave the all-changes panel its own, and

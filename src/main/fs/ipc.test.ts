@@ -91,6 +91,7 @@ describe('fs:read', () => {
   it('registers exactly the channels the capability map tags to this family', () => {
     expect(bus.channels()).toEqual([
       'fs:read',
+      'fs:readPdf',
       'fs:listDir',
       'fs:listFiles',
       'fs:write',
@@ -216,6 +217,18 @@ describe('fs:read', () => {
     const asked = path.join(ROOT, '..', 'secrets', 'id_rsa');
     expect(await bus.call('fs:read', asked)).toEqual({ ok: false, reason: 'out-of-scope' });
     expect(rec.lines.some((l) => l.msg === 'fs:read refused: out-of-scope')).toBe(true);
+  });
+
+  it('answers a PDF on its own channel, and logs a refusal there too (issue 2088)', async () => {
+    const pdf = path.join(ROOT, 'spec.pdf');
+    fs.writeFileSync(pdf, '%PDF-1.4');
+    try {
+      expect(await bus.call('fs:readPdf', pdf)).toMatchObject({ ok: true });
+      expect(await bus.call('fs:readPdf', path.join(ROOT, 'PROGRESS.md'))).toEqual({ ok: false, reason: 'not-a-pdf' });
+      expect(rec.lines.some((l) => l.level === 'warn' && l.msg === 'fs:readPdf refused: not-a-pdf')).toBe(true);
+    } finally {
+      fs.rmSync(pdf);
+    }
   });
 
   it('refuses a path that is not a path at all, without touching the disk', async () => {

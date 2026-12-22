@@ -2625,6 +2625,9 @@ mark[data-feed-match-current] {
   line-height: 1.6;
   margin-block-end: 12px;
 }
+.doc-card-reason {
+  color: var(--text);
+}
 .doc-card-actions {
   display: flex;
   gap: 6px;
@@ -3104,6 +3107,140 @@ mark[data-feed-match-current] {
 }
 .doc-view-body {
   overflow: auto;
+}
+/* A picture's or a PDF's own body (issue 2088): a row of tools over a box that
+   scrolls, so the tools stay put. */
+.rich-view {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+}
+.rich-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-block-end: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+}
+.rich-tools-gap {
+  flex: 1;
+}
+.image-stage,
+.pdf-scroll {
+  flex: 1;
+  min-block-size: 0;
+  overflow: auto;
+}
+.image-stage:focus-visible,
+.pdf-scroll:focus-visible {
+  outline: 2px solid var(--status-working-ink);
+  outline-offset: -2px;
+}
+.image-stage {
+  display: grid;
+  /* `safe`: a picture larger than the box starts at its corner, not cut off */
+  place-items: safe center;
+  padding: 12px;
+}
+.image-stage[data-fit='true'] {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.image-stage > img {
+  /* the checkerboard, where the picture is see-through */
+  background: repeating-conic-gradient(var(--panel2) 0 25%, var(--chip) 0 50%) 0 0 / 16px 16px;
+}
+.image-stage[data-fit='true'] > img {
+  max-inline-size: 100%;
+  max-block-size: 100%;
+}
+.pdf-scroll {
+  padding: 12px;
+  background: var(--panel2);
+  /* or a page that just fits would lose its width to the scrollbar it caused */
+  scrollbar-gutter: stable;
+}
+.pdf-page {
+  position: relative;
+  margin-inline: auto;
+}
+.pdf-page > canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.pdf-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.pdf-page-number {
+  inline-size: 5ch;
+  box-sizing: content-box;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: end;
+}
+.pdf-zoom {
+  min-inline-size: 6ch;
+}
+.pdf-mark {
+  position: absolute;
+  background: color-mix(in srgb, var(--status-working-ink) 30%, transparent);
+}
+.pdf-mark[data-current='true'] {
+  background: color-mix(in srgb, var(--status-working-ink) 45%, transparent);
+  outline: 2px solid var(--status-working-ink);
+}
+/* pdf.js's text layer: the page's words, see-through, over its picture, so they
+   can be selected and found. The custom properties are pdf.js's own; the rules
+   are the part of its stylesheet this needs. */
+.pdf-text {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  transform-origin: 0 0;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  user-select: text;
+}
+.pdf-text > span {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.pdf-text[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.pdf-text[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.pdf-text[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
 }
 .doc-panes[data-mode='split'] > .doc-rendered-wrap {
   border-inline-start: 1px solid var(--border);

@@ -1472,8 +1472,10 @@
     "toggleLabel": "How to show this file",
     "split": "Split",
     "splitTitle": "Show the source and the rendered document together",
-    "renderedOnlyForMarkdown": "Only Markdown files have a rendered view",
+    "renderedOnlyForMarkdown": "This kind of file has only one view",
+    "splitOnlyForMarkdown": "Only Markdown files can be shown both ways at once",
     "openExternally": "Open externally",
+    "neverRuns": "This file is a program, and switchboard.ai won't start it",
     "revealInFolder": "Reveal in folder",
     "popOut": "Open this document in its own window",
     "dockBack": "Put this document back in the main window",
@@ -1602,7 +1604,42 @@
     "card": {
       "title": "This file isn't shown here",
       "body": "{name} is a {type} file ({size}). switchboard.ai doesn't render this kind of file — open it in the app you already use for it.",
-      "bodyUnknown": "{name} ({size}) isn't text, so there is nothing to show. Open it in the app you already use for it."
+      "bodyUnknown": "{name} ({size}) isn't text, so there is nothing to show. Open it in the app you already use for it.",
+      "runs": "{name} is a {type} file ({size}). It can be run, and switchboard.ai won't start it, so the only way out from here is its folder.",
+      "what": "{name}, {type}, {size}",
+      "reason": {
+        "imageTooLarge": "This picture's file is too big to show here. The limit is {max}.",
+        "imageTooManyPixels": "This picture is {width, number} × {height, number} pixels, which would take too much memory to show here. The limit is 64 million pixels.",
+        "imageDamaged": "This picture couldn't be read. It may be damaged, still being written, or not really a picture.",
+        "pdfTooLarge": "This PDF is too big to show here. The limit is {max}.",
+        "pdfPassword": "This PDF is locked with a password, so it can't be shown here.",
+        "pdfTooSlow": "This PDF took too long to open, so it was stopped.",
+        "pdfDamaged": "This PDF couldn't be read. It may be damaged, still being written, or not really a PDF."
+      }
+    },
+    "picture": {
+      "sizeLabel": "Picture size",
+      "fit": "Fit",
+      "actualSize": "100%",
+      "dimensions": "{width, number} × {height, number}"
+    },
+    "pdf": {
+      "view": "PDF",
+      "toolsLabel": "PDF pages and zoom",
+      "previous": "Previous page",
+      "next": "Next page",
+      "pageLabel": "Page, of {pages, number}",
+      "ofPages": "/ {pages, number}",
+      "pageOf": "Page {page, number} of {pages, number}",
+      "zoomOut": "Zoom out",
+      "zoomOutIcon": "−",
+      "zoomIn": "Zoom in",
+      "zoomInIcon": "+",
+      "percent": "{percent, number}%",
+      "actualSize": "Show at 100%",
+      "fitWidth": "Fit width",
+      "find": "Find",
+      "pageFailed": "This page couldn't be drawn. The rest of the PDF may still open."
     },
     "refusal": {
       "invalid-path": "That doesn't look like a file path.",

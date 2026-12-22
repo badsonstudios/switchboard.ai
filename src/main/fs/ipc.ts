@@ -34,6 +34,8 @@ import { isRunnableFile } from '../../shared/runnable-file';
 import { isAllowedLinkUrl } from '../../shared/link-schemes';
 import { isOfferedTextEncoding } from '../../shared/text-encodings';
 import { readCappedText } from './read-file';
+import { readPdf } from './read-pdf';
+import type { PdfReadResult } from '../../shared/pdf';
 import { ReadScope, isWithinRoot } from './read-scope';
 import { isNetworkPath } from './doc-image';
 import { isViewableFile } from '../../shared/doc-image';
@@ -133,6 +135,8 @@ export interface FsIpcDeps {
   scope: ReadScope;
   /** the cap, overridable for tests; production uses `MAX_FILE_READ_BYTES` */
   cap?: number;
+  /** the same for a PDF; production uses `MAX_PDF_BYTES` */
+  pdfCap?: number;
   /** the window a modal dialog belongs to; null while there isn't one */
   getWindow?: () => BrowserWindow | null;
   /** electron's shell + dialog, swapped out in tests */
@@ -216,6 +220,17 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
         path: decision.path,
         size: result.size,
         cap,
+      });
+    }
+    return result;
+  });
+
+  /** A PDF's bytes for the page view (issue 2088); the rules are `read-pdf.ts`'s. */
+  deps.broker.handle('fs:readPdf', async (_e, target: unknown): Promise<PdfReadResult> => {
+    const result = await readPdf(target, { scope: deps.scope, cap: deps.pdfCap });
+    if (!result.ok) {
+      deps.log.warn(`fs:readPdf refused: ${result.reason}`, {
+        path: (typeof target === 'string' ? target : String(target)).slice(0, 500),
       });
     }
     return result;

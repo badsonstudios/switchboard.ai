@@ -40,6 +40,7 @@ import {
 import { sessionStore } from '../store/session-store';
 import { requestDocumentLine, resetDocumentLines } from '../lib/document-reveal';
 import { resetDocumentEncodings } from '../lib/document-encoding';
+import { bufferOf, resetBuffers } from '../lib/edit-buffer';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -89,6 +90,10 @@ function stubBridge(): void {
       openPath: (p: string) => {
         calls.push({ what: 'openPath', arg: p });
         return Promise.resolve(true);
+      },
+      openFromReply: (p: string) => {
+        calls.push({ what: 'openFromReply', arg: p });
+        return Promise.resolve('opened');
       },
       reveal: (p: string) => {
         calls.push({ what: 'reveal', arg: p });
@@ -292,7 +297,7 @@ describe('the Rendered | Source toggle', () => {
     expect(q('[data-testid="doc-source"]')).not.toBeNull();
     const rendered = buttonByText('Rendered')!;
     expect(rendered.disabled).toBe(true);
-    expect(rendered.getAttribute('title')).toBe('Only Markdown files have a rendered view');
+    expect(rendered.getAttribute('title')).toBe('This kind of file has only one view');
   });
 
   it('a .ts opens in source with its own language', async () => {
@@ -412,16 +417,76 @@ describe('the breadcrumb’s symbol and the status bar (E43 step 2)', () => {
 });
 
 describe('files that are not shown', () => {
-  it('a PDF gets the card, without pretending to render it', async () => {
+  it('an Office file gets the card, without pretending to render it', async () => {
     answer = () => ok('', { binary: true, size: 148_000, encoding: undefined });
-    await mount('/p/spec.pdf');
+    await mount('/p/spec.docx');
     const card = q('[data-testid="doc-card"]');
     expect(card).not.toBeNull();
-    expect(card?.textContent).toContain('spec.pdf');
-    expect(card?.textContent).toContain('PDF');
+    expect(card?.textContent).toContain('spec.docx');
+    expect(card?.textContent).toContain('DOCX');
     expect(card?.textContent).toContain('145 KB');
     expect(q('[data-testid="doc-rendered"]')).toBeNull();
     expect(q('[data-testid="doc-source"]')).toBeNull();
+  });
+
+  it('opens a binary through the channel that never runs a file (issue 2088)', async () => {
+    answer = () => ok('', { binary: true, size: 900, encoding: undefined });
+    await mount('/p/data.zip');
+    // the header's button and the card's
+    const buttons = [...host.querySelectorAll('button')].filter((b) => b.textContent === 'Open externally');
+    expect(buttons).toHaveLength(2);
+    for (const b of buttons) await click(b);
+    expect(calls).toEqual([
+      { what: 'openFromReply', arg: '/p/data.zip' },
+      { what: 'openFromReply', arg: '/p/data.zip' },
+    ]);
+  });
+
+  it('offers only the folder for a file that can be run, on the card and in the header', async () => {
+    answer = () => ok('', { binary: true, size: 900, encoding: undefined });
+    await mount('/p/setup.exe');
+    const buttons = [...host.querySelectorAll('button')].filter((b) => b.textContent === 'Open externally');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].disabled).toBe(true);
+    expect(buttons[0].title).toContain('won\'t start it');
+    expect(q('[data-testid="doc-card"]')?.textContent).toContain('setup.exe');
+    await click([...q('[data-testid="doc-card"]')!.querySelectorAll('button')][0]);
+    expect(calls).toEqual([{ what: 'reveal', arg: '/p/setup.exe' }]);
+  });
+
+  it('still opens a script the ordinary way: its text is what is on screen', async () => {
+    answer = () => ok('print(1)\n');
+    await mount('/p/tool.py');
+    await click(buttonByText('Open externally'));
+    expect(calls).toEqual([{ what: 'openPath', arg: '/p/tool.py' }]);
+  });
+
+  it('starts editing a file only where its text can be shown, whatever main says of the bytes', async () => {
+    (window as unknown as { switchboard: { files: Record<string, unknown> } }).switchboard.files.canEdit = true;
+    const version = { mtimeMs: 1, size: 9, hash: 'h' };
+    answer = () => ok('%PDF-1.4\n', { edit: { root: '/p', version, bom: false } });
+    try {
+      await mount('/p/all-text.pdf', 'dark', { panelId: 'doc-1' });
+      expect(bufferOf('doc-1')).toBeUndefined();
+      await mount('/p/plan.svg', 'dark', { panelId: 'doc-1' });
+      expect(bufferOf('doc-1')?.loaded.path).toBe('/p/plan.svg');
+    } finally {
+      resetBuffers();
+    }
+  });
+
+  it('does not take a program for a script before its bytes have been seen', async () => {
+    answer = () => ({ ok: false, reason: 'unreadable' });
+    await mount('/p/saver.scr');
+    expect((buttonByText('Open externally') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says nothing about a cut-short text over a picture of the whole file', async () => {
+    answer = () => ok('<svg/>', { truncated: true, size: 3_000_000, bytes: 2_097_152 });
+    await mount('/p/big.svg');
+    expect(q('[data-testid="doc-truncated"]')).toBeNull();
+    await click(buttonByText('Source'));
+    expect(q('[data-testid="doc-truncated"]')).not.toBeNull();
   });
 
   it('a binary file the extension did not warn about gets the card too', async () => {
@@ -759,7 +824,7 @@ describe('the rest of the v1 markdown scope', () => {
     const s = surface()!;
 
     await act(async () => {
-      expect(s.search({ term: 'feed' }).matches).toHaveLength(4);
+      expect((await s.search({ term: 'feed' })).matches).toHaveLength(4);
     });
     expect(host.querySelectorAll('mark[data-doc-match]')).toHaveLength(4);
 
@@ -787,7 +852,7 @@ describe('the rest of the v1 markdown scope', () => {
     openFindBar('doc-9');
     setFindTerm('feed');
     await act(async () => {
-      expect(surface()!.search({ term: 'feed' }).matches).toHaveLength(4);
+      expect((await surface()!.search({ term: 'feed' })).matches).toHaveLength(4);
     });
 
     // `replaceChildren` destroys every mark; without the re-mark the bar would
@@ -805,16 +870,16 @@ describe('the rest of the v1 markdown scope', () => {
     // collapsed: the block is not in the DOM at all, so not searching it is
     // honest rather than a gap
     await act(async () => {
-      expect(s.search({ term: 'needle' }).matches).toHaveLength(0);
+      expect((await s.search({ term: 'needle' })).matches).toHaveLength(0);
     });
     await click(buttonByText('Front matter'));
     await act(async () => {
-      expect(s.search({ term: 'needle' }).matches).toHaveLength(1);
+      expect((await s.search({ term: 'needle' })).matches).toHaveLength(1);
     });
     expect(host.querySelectorAll('.doc-front-body mark[data-doc-match]')).toHaveLength(1);
     // ...and the chip that opens it is OUR chrome, never a match
     await act(async () => {
-      expect(s.search({ term: 'Front matter' }).matches).toHaveLength(0);
+      expect((await s.search({ term: 'Front matter' })).matches).toHaveLength(0);
     });
   });
 
@@ -915,7 +980,7 @@ describe('hiding the outline (#1010)', () => {
 
   it('is greyed for a file that is only ever a card', async () => {
     answer = () => ok('', { binary: true, size: 148_000, encoding: undefined });
-    await mount('/p/spec.pdf');
+    await mount('/p/spec.zip');
     expect(toggle().disabled).toBe(true);
   });
 
@@ -1018,7 +1083,7 @@ describe('the reading width (#1404)', () => {
 
   it('is greyed for a file that is only ever a card', async () => {
     answer = () => ok('', { binary: true, size: 148_000, encoding: undefined });
-    await mount('/p/spec.pdf');
+    await mount('/p/spec.zip');
     expect(measureToggle().disabled).toBe(true);
   });
 

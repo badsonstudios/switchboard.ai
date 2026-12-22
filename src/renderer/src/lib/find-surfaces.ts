@@ -123,8 +123,13 @@ export interface DocumentFindSurface extends FindSurface {
   kind: 'document';
   /** which body is on screen: ours, Monaco's, or nothing searchable yet */
   view(): 'rendered' | 'source' | 'none';
-  /** rendered only: mark every match and describe them, in document order */
-  search(query: FindQuery): DocumentSearchResult;
+  /**
+   * rendered only: mark every match and describe them, in document order. A
+   * promise from a view that has to fetch its text (a PDF, issue 2088).
+   */
+  search(query: FindQuery): DocumentSearchResult | Promise<DocumentSearchResult>;
+  /** Changes when the view behind `search` was replaced, a PDF rewritten on disk say. */
+  generation?(): number;
   /** rendered only: make the `index`-th mark current and scroll to it */
   reveal(index: number): boolean;
   /** rendered only: drop every mark, leaving the text as it was */

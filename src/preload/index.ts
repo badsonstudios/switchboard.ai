@@ -65,6 +65,7 @@ import type {
   FileWriteRequest,
   FileWriteResult,
 } from '../shared/ipc/fs';
+import type { PdfReadResult } from '../shared/pdf';
 import type { AppLinkChoice, OpenAppLinkResult } from '../shared/app-links';
 import type {
   McpAddRequest,
@@ -1681,6 +1682,8 @@ const api = {
      */
     read: (p: string, opts?: FileReadOptions): Promise<FileReadResult> =>
       ipcRenderer.invoke('fs:read', p, opts),
+    /** A whole PDF, up to `MAX_PDF_BYTES` (issue 2088). Main refuses any other kind of file. */
+    readPdf: (p: string): Promise<PdfReadResult> => ipcRenderer.invoke('fs:readPdf', p),
     /**
      * Can files be edited in this build (E43 step 5, §5.37)? Main's answer to
      * `shared/edit-files.ts`, so what the window offers and what main accepts

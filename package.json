@@ -39,6 +39,7 @@
     "i18next-icu": "^2.4.4",
     "marked": "^18.0.7",
     "monaco-editor": "^0.55.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-i18next": "^17.0.10",
