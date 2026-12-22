@@ -305,6 +305,43 @@ describe('Compare and merge', () => {
     expect(counter()).toMatch(/of 2, 1 to choose$/);
   });
 
+  describe('a newer version, with what is new somewhere else', () => {
+    /** the first is answered and is the current one; then the last one is new */
+    async function newer(): Promise<void> {
+      await press('compare-rest-mine');
+      await press('compare-prev');
+      while (!counter().startsWith('1 of')) await press('compare-prev');
+      said.length = 0;
+      await act(async () => buffer.sees(file('ONE\nx\ny\nTWO!')));
+    }
+
+    it('goes to the one that is open, and says which it is', async () => {
+      await newer();
+      expect(counter()).toBe('2 of 2, 1 to choose');
+      expect(editor().modified.position.lineNumber).toBe(4);
+      expect(said).toEqual(['The file changed again. This is the newest version. Difference 2 of 2. Not chosen yet.']);
+    });
+
+    it('but never moves the text under somebody typing in it', async () => {
+      const text = document.createElement('textarea');
+      host.querySelector('.compare-editor')!.append(text);
+      text.focus();
+      await press('compare-rest-mine');
+      while (!counter().startsWith('1 of')) await press('compare-prev');
+      text.focus();
+      const { position } = editor().modified;
+      disk = file('ONE\nx\ny\nTWO!');
+      await act(async () => buffer.sees(disk));
+      expect(editor().modified.position).toBe(position);
+      expect(counter()).toBe('1 of 2, 1 to choose');
+      expect(at('compare-again')).toHaveLength(1);
+      // and the way there is one press
+      await act(async () => void (await buffer.save()));
+      expect(at('compare-asked')).toHaveLength(1);
+      expect(counter()).toBe('2 of 2, 1 to choose');
+    });
+  });
+
   it('the same place, changed by them once more: asked about again', async () => {
     await press('compare-rest-mine');
     expect(counter()).toMatch(/of 2, 0 to choose$/);

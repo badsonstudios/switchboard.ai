@@ -116,7 +116,6 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
   const layoutPref = useSyncExternalStore(subscribeDiffLayout, getDiffLayout);
   const [tooNarrow, setTooNarrow] = useState(false);
   const layout = effectiveDiffLayout(layoutPref, tooNarrow);
-  const narrowed = layoutPref === 'side-by-side' && tooNarrow;
 
   const who = theirs.writer?.name;
   const theirName = who ? t('document.compare.theirs', { name: who }) : t('document.compare.theirsUnknown');
@@ -353,7 +352,14 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
     seenHash.current = hash;
     setAsked(false);
     setAgain(true);
-    announce(t('document.compare.again'));
+    // What is new may be below the edge: show the next one still open, unless the
+    // cursor is in the text. Then nothing moves; the arrows and a save lead there.
+    const line = b.editor.getModifiedEditor().getPosition()?.lineNumber ?? 0;
+    const here = hunkAtLine(v.hunks, line);
+    const next = nextOpen(v.hunks, v.answers, (here >= 0 ? here : atNow.current) - 1);
+    const inText = !!hostRef.current?.contains(hostRef.current.ownerDocument.activeElement);
+    if (next >= 0 && !inText) goTo(v, next, true);
+    announce(`${t('document.compare.again')} ${next >= 0 && !inText ? place(v, next) : ''}`.trim());
   }, [buffer, hash, theirs.text]);
 
   // Ctrl+S, or "Save all" on the way out, with something still open. A save refused
@@ -616,26 +622,23 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
             { 'aria-label': t('document.compare.restMineTitle') }
           )}
         </span>
-        <span className="diff-group">
-          {narrowed ? <span className="diff-narrow-note">{t('diff.tooNarrowNote')}</span> : null}
-          {(['side-by-side', 'inline'] as const).map((mode: DiffLayout) => {
-            const reason = mode === 'side-by-side' && narrowed ? t('diff.tooNarrow') : undefined;
-            return (
+        {/* too narrow, there is one column whatever these say, and the text needs the row */}
+        {tooNarrow ? null : (
+          <span className="diff-group">
+            {(['side-by-side', 'inline'] as const).map((mode: DiffLayout) => (
               <button
                 key={mode}
                 type="button"
                 className="diff-btn"
                 data-testid={`compare-layout-${mode}`}
                 aria-pressed={layoutPref === mode}
-                aria-label={reason}
-                title={reason}
                 onClick={() => setDiffLayout(mode)}
               >
                 {t(mode === 'side-by-side' ? 'diff.sideBySide' : 'diff.inline')}
               </button>
-            );
-          })}
-        </span>
+            ))}
+          </span>
+        )}
         <span className="diff-group">
           {button(
             'compare-save',
@@ -652,18 +655,21 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
       </div>
       {again || (asked && open > 0) || notes.length > 0 ? (
         <div className="compare-notes" data-testid="compare-notes">
-          {again ? <p data-testid="compare-again">{t('document.compare.again')}</p> : null}
-          {asked && open > 0 ? <p data-testid="compare-asked">{t('document.compare.answerFirst')}</p> : null}
+          {asked && open > 0 ? (
+            <p data-testid="compare-asked">{t('document.compare.answerFirst')}</p>
+          ) : again ? (
+            <p data-testid="compare-again">{t('document.compare.again')}</p>
+          ) : null}
           {notes.map((n) => (
             <p key={n}>{n}</p>
           ))}
         </div>
       ) : null}
       <div className="compare-sides" data-layout={layout}>
-        <span className="compare-side-theirs" data-testid="compare-side-theirs">
+        <span className="compare-side-theirs" data-testid="compare-side-theirs" title={theirName}>
           {theirName}
         </span>
-        <span className="compare-side-mine" data-testid="compare-side-mine">
+        <span className="compare-side-mine" data-testid="compare-side-mine" title={mineName}>
           {mineName}
         </span>
       </div>

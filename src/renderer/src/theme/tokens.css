@@ -2623,7 +2623,7 @@ mark[data-feed-match-current] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 4px 8px;
   padding: 4px 8px;
   border-block-end: 1px solid var(--border);
   flex: 0 0 auto;
@@ -2662,6 +2662,9 @@ mark[data-feed-match-current] {
   flex: 1 1 0;
   min-inline-size: 0;
   padding: 3px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* the edge is the colour its lines have in the text below */
 .compare-side-theirs {
@@ -2671,8 +2674,12 @@ mark[data-feed-match-current] {
   box-shadow: inset 3px 0 0 0 var(--diff-added);
   font-weight: 700;
 }
-.compare-sides[data-layout='inline'] {
-  flex-direction: column;
+/* one column: a key to its two colours, not two headings */
+.compare-sides[data-layout='inline'] > span {
+  flex: 0 1 auto;
+}
+.compare-sides[data-layout='inline'] > .compare-side-mine {
+  flex-shrink: 0;
 }
 .compare-editor {
   flex: 1 1 0;

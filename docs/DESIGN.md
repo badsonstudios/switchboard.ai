@@ -6336,8 +6336,11 @@ whole-window code mode).**
     the answers and Redo.
   - The text the edit started from is used for one thing: a note beside each
     difference saying who made it. It answers nothing.
+  - **A newer version leads to what is open**: the next unanswered difference comes
+    into view, unless the keyboard is in the text, which never moves by itself.
   - One column under 560 px, wider than the Changes tab's 400: this side is typed
-    in. Line endings, encoding and BOM that differ are said in words.
+    in. The layout buttons are away there: they would change nothing, and in a panel
+    beside a session every row above the text counts. Line endings, encoding and BOM that differ are said in words.
   - **Undoing past a quiet reload is a clash.** The buffer numbers its reloads and
     knows which one each version of the text came after; text from before the last
     one raises the bar in its own words, and is not saved until answered. Undoing

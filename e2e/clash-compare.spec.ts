@@ -6,7 +6,9 @@
 // difference, the keyboard, a narrow panel, a popped-out one, and the bytes that
 // reach the disk.
 //
-// Every test runs at 1008x700, the size the Windows CI screen really gives.
+// Every test runs at 1008x700, about what the Windows CI screen gives, and has to pass
+// in a shorter window too: Monaco draws only the lines in view. So text is read by
+// scrolling through it, and a difference is gone to before its buttons are pressed.
 import { test, expect, Page, Locator } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
@@ -19,6 +21,7 @@ import {
   tempProjectFolder,
 } from './fixtures/app';
 
+const HEIGHT = 700;
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', ''];
 const THEIRS = NUMBERS.map((l) => (l === 'nine' ? 'nine by the AI' : l)).join('\n');
@@ -38,6 +41,44 @@ const rows = (pane: Locator): Locator => compare(pane).getByTestId('compare-row'
 const counter = (pane: Locator): Locator => compare(pane).getByTestId('compare-counter');
 const onDisk = (file: string): string => fs.readFileSync(file, 'utf8');
 
+/** Go to difference `n`, from 1, with the arrow, as its buttons may be out of view. */
+async function goTo(pane: Locator, n: number): Promise<Locator> {
+  const start = new RegExp(`^${n} of `);
+  await expect(counter(pane)).toHaveText(/^\d+ of /);
+  for (let i = 0; i < n + 2 && !start.test((await counter(pane).textContent())!); i += 1) {
+    await pane.getByTestId('compare-next').click();
+  }
+  await expect(counter(pane)).toHaveText(start);
+  return compare(pane).locator('[data-testid="compare-row"][data-current="true"]');
+}
+
+/** All the text of an editor, the lines out of view too: the wheel turned over it, top to bottom. */
+async function read(view: Locator): Promise<string> {
+  const page = view.page();
+  const box = (await view.locator('xpath=ancestor::*[contains(@class, "monaco-scrollable-element")][1]').boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + 20);
+  await page.mouse.wheel(0, -10_000);
+  const found = new Map<number, string>();
+  // the end: turned five times, and nothing new came
+  for (let still = 0; still < 5; ) {
+    const now = await view.evaluate(async (el) => {
+      // Monaco draws on a frame: let the one after the turn go by
+      for (let i = 0; i < 2; i += 1) await new Promise(requestAnimationFrame);
+      return [...el.querySelectorAll<HTMLElement>('.view-line')].map(
+        (l) => [parseFloat(l.style.top), l.textContent ?? ''] as const
+      );
+    });
+    const before = found.size;
+    for (const [top, text] of now) found.set(top, text.replace(/\s/g, ' '));
+    still = found.size === before ? still + 1 : 0;
+    await page.mouse.wheel(0, 60);
+  }
+  return [...found].sort(([x], [y]) => x - y).map(([, text]) => text).join('\n');
+}
+/** `text` is, or is not, somewhere in the editor. */
+const holds = (view: Locator, text: string, there = true): Promise<void> =>
+  expect.poll(async () => (await read(view)).includes(text), { message: text, timeout: 15_000 }).toBe(there);
+
 test.describe('compare and merge (issue 2107)', () => {
   let a: LaunchedApp | undefined;
   test.afterEach(async () => {
@@ -56,7 +97,12 @@ test.describe('compare and merge (issue 2107)', () => {
     write: (text: string) => Promise<void>;
   }
 
-  async function boot(text: string | Buffer, name = 'ledger.txt', opts: LaunchOptions = {}): Promise<Booted> {
+  async function boot(
+    text: string | Buffer,
+    name = 'ledger.txt',
+    opts: LaunchOptions = {},
+    height = HEIGHT
+  ): Promise<Booted> {
     const folder = tempProjectFolder();
     const file = path.join(folder, name);
     fs.writeFileSync(file, text);
@@ -66,11 +112,11 @@ test.describe('compare and merge (issue 2107)', () => {
       env: { SWITCHBOARD_EDIT_FILES: '1', SWITCHBOARD_FAKE_PROVIDER: 'stream', ...opts.env },
     });
     const w = a.window;
-    await a.app.evaluate(({ BrowserWindow }) => {
+    await a.app.evaluate(({ BrowserWindow }, high) => {
       const win = BrowserWindow.getAllWindows()[0];
       if (win.isMaximized()) win.unmaximize();
-      win.setContentSize(1008, 700);
-    });
+      win.setContentSize(1008, high);
+    }, height);
     await expect(w.locator('[data-testid="view-tabs"]').first()).toBeVisible({ timeout: 25_000 });
     await w.locator('[data-activity-view="explorer"]').click();
     await expect(w.locator('[data-testid="file-tree"]')).toHaveAttribute('data-root', folder, { timeout: 15_000 });
@@ -92,8 +138,11 @@ test.describe('compare and merge (issue 2107)', () => {
   }
 
   /** `two` changed here, `nine` by the session, and the compare up */
-  async function clashed(text: string | Buffer = NUMBERS.join('\r\n')): Promise<Booted & { pane: Locator }> {
-    const booted = await boot(text);
+  async function clashed(
+    text: string | Buffer = NUMBERS.join('\r\n'),
+    height = HEIGHT
+  ): Promise<Booted & { pane: Locator }> {
+    const booted = await boot(text, undefined, {}, height);
     const pane = await open(booted.w, booted.name);
     await typeAt(booted.w, pane, 'two', 'MINE ');
     await booted.write(THEIRS);
@@ -108,8 +157,8 @@ test.describe('compare and merge (issue 2107)', () => {
     // whose is whose, and what only words can say
     await expect(pane.getByTestId('compare-side-theirs')).toContainText(`${session}'s version`);
     await expect(pane.getByTestId('compare-side-mine')).toContainText('Yours');
-    await expect(pane.getByTestId('compare-notes')).toContainText('yours are CRLF, the disk\'s are LF');
-    await expect(pane.getByTestId('compare-notes')).toContainText('yours is UTF-8 with BOM, the disk\'s is UTF-8');
+    await expect(pane.getByTestId('compare-notes')).toContainText('yours CRLF, disk LF');
+    await expect(pane.getByTestId('compare-notes')).toContainText('yours UTF-8 with BOM, disk UTF-8');
     await expect(rows(pane).nth(0)).toContainText('Only you changed this');
     await expect(rows(pane).nth(1)).toContainText(`Only ${session} changed this`);
     await expect(counter(pane)).toHaveText('1 of 2, 2 to choose');
@@ -120,13 +169,13 @@ test.describe('compare and merge (issue 2107)', () => {
     await pane.getByTestId('compare-save').click({ force: true });
     expect(onDisk(file)).toBe(THEIRS);
 
-    await rows(pane).nth(0).getByTestId('compare-row-mine').click();
+    await (await goTo(pane, 1)).getByTestId('compare-row-mine').click();
     await expect(counter(pane)).toHaveText('2 of 2, 1 to choose');
-    await rows(pane).nth(1).getByTestId('compare-row-theirs').click();
+    await (await goTo(pane, 2)).getByTestId('compare-row-theirs').click();
     await expect(rows(pane)).toHaveCount(1);
     await expect(counter(pane)).toHaveText('1 of 1, 0 to choose');
-    await expect(mine(pane)).toContainText('MINE two');
-    await expect(mine(pane)).toContainText('nine by the AI');
+    await holds(mine(pane), 'MINE two');
+    await holds(mine(pane), 'nine by the AI');
     expect(onDisk(file)).toBe(THEIRS);
 
     await pane.getByTestId('compare-save').click();
@@ -137,57 +186,65 @@ test.describe('compare and merge (issue 2107)', () => {
     expect(fs.readFileSync(file)).toEqual(Buffer.concat([BOM, Buffer.from(merged)]));
 
     // the keyboard is in the text again, and Undo still knows the taken piece
-    await expect(lines(pane)).toContainText('nine by the AI');
+    await holds(lines(pane), 'nine by the AI');
     await w.keyboard.press('Control+z');
-    await expect(lines(pane)).not.toContainText('nine by the AI');
+    await holds(lines(pane), 'nine by the AI', false);
     await expect(dot(w, 'ledger.txt')).toBeVisible();
   });
 
-  test('the file changes again in the middle: the merge stays, against the newest version', async () => {
-    const { w, file, pane, write } = await clashed();
-    await rows(pane).nth(1).getByTestId('compare-row-theirs').click();
-    await rows(pane).nth(0).getByTestId('compare-row-mine').click();
-    await expect(counter(pane)).toHaveText('1 of 1, 0 to choose');
+  // 560: about what is left of a small laptop's screen, and less than CI gives
+  for (const height of [HEIGHT, 560]) {
+    test(`the file changes again in the middle: the merge stays, against the newest version (${height} high)`, async () => {
+      const { w, file, pane, write } = await clashed(undefined, height);
+      await (await goTo(pane, 2)).getByTestId('compare-row-theirs').click();
+      await (await goTo(pane, 1)).getByTestId('compare-row-mine').click();
+      await expect(counter(pane)).toHaveText('1 of 1, 0 to choose');
 
-    const newer = THEIRS.replace('five', 'five, later');
-    await write(newer);
-    await expect(pane.getByTestId('compare-again')).toBeVisible({ timeout: 15_000 });
-    await expect(mine(pane)).toContainText('MINE two');
-    await expect(mine(pane)).toContainText('nine by the AI');
-    // the answer about `two` still holds; the new one is open
-    await expect(counter(pane)).toHaveText(/^\d of 2, 1 to choose$/);
-    await w.keyboard.press('Control+s');
-    await expect(pane.getByTestId('compare-asked')).toBeVisible();
-    expect(onDisk(file)).toBe(newer);
+      const newer = THEIRS.replace('five', 'five, later');
+      await write(newer);
+      await expect(pane.getByTestId('compare-again')).toBeVisible({ timeout: 15_000 });
+      // the reader is taken to what is new, wherever it was
+      const fresh = pane.locator('[data-testid="compare-row"][data-current="true"]');
+      await expect(fresh).toContainText('changed this');
+      await expect(mine(pane)).toContainText('five');
+      await fresh.getByTestId('compare-row-mine').click({ trial: true });
+      await holds(mine(pane), 'MINE two');
+      await holds(mine(pane), 'nine by the AI');
+      // the answer about `two` still holds; the new one is open
+      await expect(counter(pane)).toHaveText('2 of 2, 1 to choose');
+      await w.keyboard.press('Control+s');
+      await expect(pane.getByTestId('compare-asked')).toBeVisible();
+      expect(onDisk(file)).toBe(newer);
 
-    // left half done: the text as it stands, unsaved, with the question still there
-    await pane.getByTestId('compare-close').click();
-    await expect(compare(pane)).toHaveCount(0);
-    await expect(lines(pane)).toContainText('nine by the AI');
-    await expect(bar(pane)).toBeVisible();
-    await expect(dot(w, 'ledger.txt')).toBeVisible();
-    expect(onDisk(file)).toBe(newer);
+      // left half done: the text as it stands, unsaved, with the question still there
+      await pane.getByTestId('compare-close').click();
+      await expect(compare(pane)).toHaveCount(0);
+      await holds(lines(pane), 'nine by the AI');
+      await expect(bar(pane)).toBeVisible();
+      await expect(dot(w, 'ledger.txt')).toBeVisible();
+      expect(onDisk(file)).toBe(newer);
 
-    // and taken up again where it was left
-    await pane.getByTestId('doc-compare-open').click();
-    await expect(counter(pane)).toHaveText(/^\d of 2, 1 to choose$/, { timeout: 15_000 });
-    await pane.getByTestId('compare-rest-theirs').click();
-    await expect(counter(pane)).toHaveText('1 of 1, 0 to choose');
-    // Undo works over a taken piece, in the compare
-    await mine(pane).click();
-    await w.keyboard.press('Control+z');
-    await expect(mine(pane)).not.toContainText('five, later');
-    await expect(counter(pane)).toHaveText(/1 to choose$/);
-    await w.keyboard.press('Control+y');
-    await expect(mine(pane)).toContainText('five, later');
-    await expect(counter(pane)).toHaveText('1 of 1, 0 to choose');
-    await w.keyboard.press('Control+s');
-    await expect(compare(pane)).toHaveCount(0);
-    const merged = newer.replace('two', 'MINE two').split('\n').join('\r\n');
-    await expect.poll(() => onDisk(file)).toBe(merged);
+      // and taken up again where it was left
+      await pane.getByTestId('doc-compare-open').click();
+      await expect(counter(pane)).toHaveText(/^\d of 2, 1 to choose$/, { timeout: 15_000 });
+      await pane.getByTestId('compare-rest-theirs').click();
+      await expect(counter(pane)).toHaveText('1 of 1, 0 to choose');
+      // Undo works over a taken piece, in the compare
+      await mine(pane).click();
+      await w.keyboard.press('Control+z');
+      await holds(mine(pane), 'five, later', false);
+      await expect(counter(pane)).toHaveText(/1 to choose$/);
+      await w.keyboard.press('Control+y');
+      await holds(mine(pane), 'five, later');
+      await expect(counter(pane)).toHaveText('1 of 1, 0 to choose');
+      await w.keyboard.press('Control+s');
+      await expect(compare(pane)).toHaveCount(0);
+      const merged = newer.replace('two', 'MINE two').split('\n').join('\r\n');
+      await expect.poll(() => onDisk(file)).toBe(merged);
 
-    await expect(dot(w, 'ledger.txt')).toHaveCount(0);
-  });
+      await expect(dot(w, 'ledger.txt')).toHaveCount(0);
+    });
+  }
 
   test('from a Markdown file’s rendered view, by keyboard alone', async () => {
     const before = '# Title\n\nfirst\n\nmiddle\n\nlast\n';
@@ -215,7 +272,7 @@ test.describe('compare and merge (issue 2107)', () => {
     await expect(pane.getByTestId('compare-theirs')).toBeFocused();
     await w.keyboard.press('Enter');
     await expect(counter(pane)).toHaveText('1 of 1, 1 to choose');
-    await expect(mine(pane)).toContainText('last, theirs');
+    await holds(mine(pane), 'last, theirs');
     // and without leaving the text: Alt+F5 moves, Alt+F6 and Alt+F7 answer
     await mine(pane).click();
     await w.keyboard.press('Control+z');
@@ -275,8 +332,8 @@ test.describe('compare and merge (issue 2107)', () => {
       await pane.getByTestId('doc-compare-open').click({ timeout: 15_000 });
       await expect(rows(pane)).toHaveCount(2, { timeout: 15_000 });
       await expect(pane.getByTestId(c.shown)).toHaveCount(0);
-      await rows(pane).nth(1).getByTestId('compare-row-theirs').click();
-      await rows(pane).nth(0).getByTestId('compare-row-mine').click();
+      await (await goTo(pane, 2)).getByTestId('compare-row-theirs').click();
+      await (await goTo(pane, 1)).getByTestId('compare-row-mine').click();
       await w.keyboard.press('Control+s');
       await expect(compare(pane)).toHaveCount(0);
       await expect(pane.getByTestId(c.shown)).toContainText(c.sees);
@@ -290,7 +347,9 @@ test.describe('compare and merge (issue 2107)', () => {
       const box = (await pane.boundingBox())!;
       const parts = [
         ...['compare-prev', 'compare-theirs', 'compare-mine', 'compare-rest-theirs', 'compare-rest-mine'],
-        ...['compare-layout-side-by-side', 'compare-layout-inline', 'compare-save', 'compare-close'],
+        ...['compare-save', 'compare-close'],
+        // away where they would change nothing
+        ...((await width()) < 560 ? [] : ['compare-layout-side-by-side', 'compare-layout-inline']),
       ];
       for (const id of parts) {
         const b = (await pane.getByTestId(id).boundingBox())!;
@@ -306,11 +365,12 @@ test.describe('compare and merge (issue 2107)', () => {
     // beside its session at this size there is no room for two columns
     expect(await width()).toBeLessThan(560);
     await expect(diff).not.toHaveClass(/side-by-side/);
-    await expect(compare(pane)).toContainText('Too narrow for two columns');
+    await expect(pane.getByTestId('compare-layout-inline')).toHaveCount(0);
     await inside();
     // both versions of a line are on screen, and the buttons over them work
+    await goTo(pane, 2);
     await expect(compare(pane)).toContainText('nine by the AI');
-    await rows(pane).nth(1).getByTestId('compare-row-theirs').click();
+    await (await goTo(pane, 2)).getByTestId('compare-row-theirs').click();
     await expect(rows(pane)).toHaveCount(1);
 
     // the Explorer put away, and the divider pulled over its session
@@ -331,7 +391,7 @@ test.describe('compare and merge (issue 2107)', () => {
     await w.mouse.up();
     await expect.poll(width).toBeGreaterThanOrEqual(560);
     await expect(diff).toHaveClass(/side-by-side/);
-    await expect(compare(pane)).not.toContainText('Too narrow for two columns');
+    await expect(pane.getByTestId('compare-layout-side-by-side')).toBeVisible();
     await inside();
     // the difference left is level in both columns, under its two buttons
     const top = async (side: string, text: string): Promise<number> =>
@@ -341,23 +401,23 @@ test.describe('compare and merge (issue 2107)', () => {
     expect(row.y + row.height).toBeLessThanOrEqual((await top('modified', 'two')) + 1);
     await pane.getByTestId('compare-layout-inline').click();
     await expect(diff).not.toHaveClass(/side-by-side/);
-    await expect(compare(pane)).not.toContainText('Too narrow for two columns');
+    await expect(pane.getByTestId('compare-layout-side-by-side')).toBeVisible();
   });
 
   test('deleted while comparing: the text stays, and the compare is there again with the file', async () => {
     const { w, file, pane } = await clashed();
-    await rows(pane).nth(1).getByTestId('compare-row-theirs').click();
+    await (await goTo(pane, 2)).getByTestId('compare-row-theirs').click();
     fs.rmSync(file);
     await expect(pane.getByTestId('doc-gone')).toContainText('unsaved', { timeout: 15_000 });
     await expect(compare(pane)).toHaveCount(0);
-    await expect(lines(pane)).toContainText('MINE two');
-    await expect(lines(pane)).toContainText('nine by the AI');
+    await holds(lines(pane), 'MINE two');
+    await holds(lines(pane), 'nine by the AI');
     await expect(dot(w, 'ledger.txt')).toBeVisible();
     // no longer text: nothing to compare either
     fs.writeFileSync(file, Buffer.from([0, 1, 2, 3, 0, 255]));
     await expect(bar(pane)).toContainText('can\'t be edited here', { timeout: 15_000 });
     await expect(pane.getByTestId('doc-compare-open')).toHaveCount(0);
-    await expect(lines(pane)).toContainText('MINE two');
+    await holds(lines(pane), 'MINE two');
     fs.writeFileSync(file, THEIRS);
     await expect(counter(pane)).toHaveText('1 of 1, 1 to choose', { timeout: 15_000 });
     expect(onDisk(file)).toBe(THEIRS);
@@ -371,12 +431,12 @@ test.describe('compare and merge (issue 2107)', () => {
     await expect(dot(w, name)).toHaveCount(0);
     const newer = THEIRS.replace('two', 'MINE two');
     await write(newer);
-    await expect(lines(pane)).toContainText('nine by the AI', { timeout: 15_000 });
+    await holds(lines(pane), 'nine by the AI');
     await expect(bar(pane)).toHaveCount(0);
 
     await lines(pane).click();
     await w.keyboard.press('Control+z');
-    await expect(lines(pane)).not.toContainText('nine by the AI');
+    await holds(lines(pane), 'nine by the AI', false);
     await expect(bar(pane)).toContainText(`Undo went back to before ${session} changed this file.`);
     await w.keyboard.press('Control+s');
     await expect(dot(w, name)).toBeVisible();
@@ -396,7 +456,7 @@ test.describe('compare and merge (issue 2107)', () => {
   test('in a popped-out panel: begun in one window, finished in the other', async () => {
     skipPopoutOnLinux();
     const { w, file, name, pane } = await clashed();
-    await rows(pane).nth(0).getByTestId('compare-row-mine').click();
+    await (await goTo(pane, 1)).getByTestId('compare-row-mine').click();
     const button = pane.getByTestId('doc-popout');
     if (await button.isVisible()) await button.click();
     else {
@@ -409,13 +469,14 @@ test.describe('compare and merge (issue 2107)', () => {
     const out = editor(page, name);
     // the answer given in the main window came along
     await expect(counter(out)).toHaveText(/^\d of 2, 1 to choose$/, { timeout: 15_000 });
-    await rows(out).nth(1).getByTestId('compare-row-theirs').click();
+    await (await goTo(out, 2)).getByTestId('compare-row-theirs').click();
     await expect(counter(out)).toHaveText('1 of 1, 0 to choose');
     // typed in there, by the keys and once
-    await compare(out).locator('.editor.modified .view-line', { hasText: 'five' }).click();
-    await page.keyboard.press('Home');
+    await mine(out).click();
+    await page.keyboard.press('Control+Home');
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowDown');
     await page.keyboard.type('typed ');
-    await expect(mine(out)).toContainText('typed five');
+    await holds(mine(out), 'typed five');
     await expect(counter(out)).toHaveText(/^\d of 2, 1 to choose$/);
     await page.keyboard.press('Alt+F7');
     await expect(counter(out)).toHaveText(/^\d of 2, 0 to choose$/);

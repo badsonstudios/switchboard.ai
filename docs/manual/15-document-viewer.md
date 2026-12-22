@@ -501,8 +501,8 @@ for a file that turns into something that can't be edited here.
 The version on disk is on the left, with the session's name over it when it is
 known. **Yours is on the right.** That side is the file you are editing: you can
 type in it, and it is what gets saved. In a narrow panel the two are shown in one
-column, the disk's lines in red above yours in green. **Side by side** and
-**Inline** switch between the two, as in the Changes tab.
+column, the disk's lines in red above yours in green. In a wide one, **Side by
+side** and **Inline** choose between the two, as in the Changes tab.
 
 Every difference has two buttons over it, and a note of who made it when that is
 clear:
@@ -511,7 +511,7 @@ clear:
 - **Keep mine** leaves your lines as they are. Press it again to change your mind.
 
 The row at the top has the same two buttons for the difference you are on, the
-arrows to move between them, and **All the rest: theirs / mine** for every one you
+arrows to move between them, and **Rest: theirs / mine** for every one you
 haven't answered. By keyboard, `Alt+F5` and `Shift+Alt+F5` go to the next and
 the previous difference, `Alt+F6` uses theirs and `Alt+F7` keeps yours.
 
@@ -520,7 +520,9 @@ answer. Before that it saves nothing and takes you to the first one without.
 
 - **If the file changes again while you are merging**, you are told, and the
   comparison moves on to the newest version. Your text stays, and so do the
-  answers that still apply.
+  answers that still apply. The next difference without an answer comes into view,
+  unless your cursor is in the text: then nothing moves while you type, and the
+  arrows or `Ctrl+S` take you there.
 - **Back to editing** stops comparing. Your text stays as it is, still unsaved,
   and the bar stays. Compare again and you carry on where you were. Only if your
   text and the file both changed in between are you asked about every difference
