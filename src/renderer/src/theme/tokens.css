@@ -3258,6 +3258,185 @@ mark[data-feed-match-current] {
 .pdf-text[data-main-rotation='270'] {
   transform: rotate(270deg) translateX(-100%);
 }
+/* Data as a table or a tree (issue 2089). The rows' heights are CsvView's and
+   JsonView's ROW, which place them. */
+.doc-panes[data-beside='true'] {
+  flex-direction: column;
+}
+.doc-panes[data-beside='true'] > .doc-view-body {
+  flex: none;
+  order: -1;
+}
+.data-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  background: var(--chip);
+  color: var(--text);
+  font-size: 11px;
+  border-block-end: 1px solid var(--border);
+  box-shadow: inset 3px 0 0 0 var(--status-working-ink);
+}
+.data-notice > span {
+  flex: 1 1 200px;
+}
+.data-scroll {
+  flex: 1;
+  min-block-size: 0;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.data-scroll:focus-visible {
+  outline: 2px solid var(--status-working-ink);
+  outline-offset: -2px;
+}
+.data-sheet {
+  position: relative;
+  min-inline-size: 100%;
+}
+.data-scroll mark,
+.csv-detail mark {
+  background: var(--chip);
+  color: var(--text);
+  outline: 1px solid var(--status-working-ink);
+}
+.json-window {
+  position: absolute;
+  inset-inline-start: 0;
+  min-inline-size: 100%;
+  inline-size: max-content;
+}
+.json-row {
+  box-sizing: border-box;
+  block-size: 20px;
+  padding-inline-end: 12px;
+  line-height: 20px;
+  white-space: pre;
+  unicode-bidi: isolate;
+  color: var(--text);
+}
+.json-row[aria-expanded] {
+  cursor: pointer;
+}
+.json-row:hover {
+  background: var(--panel2);
+}
+.json-row[aria-selected='true'],
+.csv-cell[aria-selected='true'] {
+  background: color-mix(in srgb, var(--status-working-ink) 18%, transparent);
+}
+.json-twisty {
+  display: inline-block;
+  inline-size: 16px;
+  color: var(--muted);
+}
+.json-key {
+  color: var(--status-working-ink);
+}
+.json-string {
+  color: var(--status-done-ink);
+}
+.json-other {
+  color: var(--status-needs-input-ink);
+}
+.json-position,
+.json-count,
+.json-colon,
+.json-preview {
+  color: var(--muted);
+}
+.json-preview {
+  margin-inline-start: 8px;
+}
+.json-fault {
+  margin-inline-end: 12px;
+  color: var(--status-crashed-ink);
+}
+.csv-window {
+  position: absolute;
+  inset-inline: 0;
+}
+.csv-row {
+  display: flex;
+  box-sizing: border-box;
+  block-size: 22px;
+  line-height: 21px;
+  border-block-end: 1px solid var(--border);
+}
+.csv-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--panel2);
+  color: var(--muted);
+  font-weight: 600;
+}
+.csv-line {
+  flex: none;
+  box-sizing: border-box;
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  padding-inline: 6px;
+  overflow: hidden;
+  background: var(--panel2);
+  color: var(--muted);
+  border-inline-end: 1px solid var(--border);
+  text-align: end;
+  font-weight: 400;
+  user-select: none;
+}
+.csv-cell {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  padding-inline: 8px;
+  overflow: hidden;
+  border-inline-end: 1px solid var(--border);
+  text-overflow: ellipsis;
+  white-space: pre;
+  unicode-bidi: isolate;
+}
+.csv-cell[data-missing] {
+  background: repeating-linear-gradient(135deg, var(--chip) 0 3px, transparent 3px 7px);
+}
+.csv-cell[aria-selected='true'] {
+  outline: 1px solid var(--status-working-ink);
+  outline-offset: -1px;
+}
+.csv-edge {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.csv-edge:hover {
+  background: var(--status-working-ink);
+}
+.csv-detail {
+  flex: none;
+  box-sizing: border-box;
+  block-size: 60px;
+  padding: 4px 8px;
+  overflow: auto;
+  border-block-start: 1px solid var(--border);
+  font-size: 12px;
+}
+.csv-detail-place {
+  color: var(--muted);
+  font-size: 11px;
+}
+.csv-detail-text {
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
 .doc-panes[data-mode='split'] > .doc-rendered-wrap {
   border-inline-start: 1px solid var(--border);
 }

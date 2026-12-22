@@ -11,6 +11,7 @@ import { subscribeDocumentLine, takeDocumentFocus } from './document-reveal';
 export interface ViewPane {
   /** inside the scrollbar; 0 until it has been measured */
   readonly width: number;
+  readonly height: number;
   readonly ratio: number;
 }
 
@@ -23,7 +24,7 @@ export function useViewPane(
   /** is the box on screen at all? */
   shown: boolean
 ): { pane: ViewPane; onScroll: () => void; toTop: () => void } {
-  const [pane, setPane] = React.useState<ViewPane>({ width: 0, ratio: 1 });
+  const [pane, setPane] = React.useState<ViewPane>({ width: 0, height: 0, ratio: 1 });
   const place = React.useRef({ top: 0, left: 0 });
 
   React.useEffect(() => {
@@ -44,7 +45,8 @@ export function useViewPane(
       const width = el.clientWidth;
       if (width === 0) return; // behind another tab
       const ratio = view?.devicePixelRatio || 1;
-      setPane((p) => (p.width === width && p.ratio === ratio ? p : { width, ratio }));
+      const height = el.clientHeight;
+      setPane((p) => (p.width === width && p.height === height && p.ratio === ratio ? p : { width, height, ratio }));
       if (el.scrollTop === 0 && place.current.top > 0) el.scrollTop = place.current.top;
       if (el.scrollLeft === 0 && place.current.left > 0) el.scrollLeft = place.current.left;
     };

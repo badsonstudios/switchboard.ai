@@ -321,8 +321,12 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   );
   const [mode, setMode] = React.useState<EditorMode>(view.defaultMode);
 
+  /** the view sent the reader to Source, and is a strip above it (issue 2089) */
+  const [beside, setBeside] = React.useState(false);
+
   React.useEffect(() => {
     setMode(view.defaultMode);
+    setBeside(false);
   }, [view.defaultMode, current]);
 
   /**
@@ -348,6 +352,14 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     take();
     return subscribeDocumentLine(take);
   }, [current, view.source]);
+  const viewToSource = React.useCallback((at?: { line: number; column: number }): void => {
+    setMode('source');
+    setBeside(true);
+    if (!at) return;
+    revealSeq.current += 1;
+    setRevealLine({ ...at, seq: revealSeq.current });
+  }, []);
+  const viewMemory = React.useMemo((): { path: string; value?: unknown } => ({ path: current }), [current]);
   React.useEffect(() => {
     props.onTitleChange?.(name);
   }, [name, props.onTitleChange]);
@@ -782,7 +794,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const text = edit?.text ?? ok?.text ?? '';
   const isMarkdown = view.body === 'markdown';
   /** the view's own form of the file is on screen / its text is */
-  const showRich = !!ok && view.body !== 'text' && (mode !== 'source' || !view.source);
+  const showRich = !!ok && view.body !== 'text' && (mode !== 'source' || !view.source || beside);
   const showSource = !!ok && view.source && mode !== 'rendered';
 
   const front = React.useMemo(
@@ -810,6 +822,10 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   // search has to cover. The decoration effect still writes into `bodyRef` —
   // the rendered document is the only thing React does not own here.
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  const viewBody = React.useRef<HTMLDivElement | null>(null);
+  /** what the keyboard goes to where the text is not on show: the page, the table, the tree */
+  const readingPane = (): HTMLElement | null =>
+    scrollRef.current ?? viewBody.current?.querySelector<HTMLElement>('[role="grid"], [role="tree"]') ?? null;
   const bodyRef = React.useRef<HTMLDivElement | null>(null);
   const mainRef = React.useRef<HTMLDivElement | null>(null);
   const [outline, setOutline] = React.useState<readonly OutlineEntry[]>([]);
@@ -1064,15 +1080,16 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   /** Take the keyboard when the file was asked for by name (`document-open`'s `focus`). */
   React.useEffect(() => {
     const take = (): void => {
-      const into = showSource ? sourceEditor.current : scrollRef.current;
+      const pane = readingPane();
+      const into = showSource ? sourceEditor.current : pane;
       if (loading || !into) return; // tried again when it is there
-      const at = scrollRef.current?.ownerDocument ?? document;
+      const at = pane?.ownerDocument ?? document;
       const idle = document.activeElement === document.body && (at.activeElement ?? at.body) === at.body;
       if (takeDocumentFocus(current, idle)) into.focus();
     };
     take();
     return subscribeDocumentLine(take);
-  }, [current, loading, showSource, showRendered, sourceReady]);
+  }, [current, loading, showSource, showRendered, sourceReady, viewFind]);
 
   // --- clicks inside the rendered body ------------------------------------
   const activate = React.useCallback(
@@ -1113,7 +1130,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   );
 
   /** The button that was pressed goes with its bar; Ctrl+Z and typing belong in the text. */
-  const focusText = (): void => (showSource ? sourceEditor.current : scrollRef.current)?.focus();
+  const focusText = (): void => (showSource ? sourceEditor.current : readingPane())?.focus();
   const goneText = edit?.dirty ? t('document.goneUnsaved') : t('document.gone');
 
   // --- header -------------------------------------------------------------
@@ -1121,8 +1138,8 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
   const canRender = view.body !== 'text' && view.source;
   const canSplit = canRender && view.split === true;
   const richLabel = t(view.labelKey ?? 'document.rendered');
-  // a view of its own is drawn from the file, not from the text we were sent
-  const truncated = ok?.truncated === true && (isMarkdown || showSource);
+  // a view of its own is drawn from the file, unless it says it is drawn from the text
+  const truncated = ok?.truncated === true && (isMarkdown || showSource || view.fromText === true);
   // A file shown as anything but its text goes out the way a path in a reply
   // does (issue 1611): main opens it, and never one that can be run.
   // Known to be text, not only expected to be: until main has read it, a `.scr`
@@ -1173,6 +1190,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
     // toggle, and switches from driving us to delegating to Monaco, because
     // `modeFor` is asked of the live surface on every render.
     if (next === 'source' && mainRef.current) clearMatches(mainRef.current);
+    setBeside(false);
     setMode(next);
   };
 
@@ -1662,7 +1680,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
         // ONE box for every mode, its halves KEYED, so going to Split and back
         // keeps both alive: the rendered document is DOM this component wrote,
         // and a remount would leave it empty.
-        <div className="doc-panes" data-mode={mode} data-testid="doc-panes">
+        <div className="doc-panes" data-mode={mode} data-beside={beside} data-testid="doc-panes">
           {showSource ? (
             <div key="source" className="doc-body doc-source-wrap" data-testid="doc-source">
               <React.Suspense fallback={<div className="doc-body-message">{t('document.loading')}</div>}>
@@ -1785,7 +1803,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
             </div>
           ) : null}
           {showRich && typeof view.body === 'function' ? (
-            <div key={`view ${current}`} className="doc-view-body">
+            <div key={`view ${current}`} ref={viewBody} className="doc-view-body">
               <ContributionBoundary id={view.manifest.id}>
                 <ViewBody
                   render={view.body}
@@ -1800,6 +1818,12 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
                     setStatus: setViewStatus,
                     setFind: setViewFind,
                     openFind: () => openFindBar(panelId ?? null),
+                    truncated: ok?.truncated === true,
+                    // unsaved text is not what that read was
+                    unfinished: ok?.unfinished === true && !edit?.dirty,
+                    showSource: viewToSource,
+                    beside,
+                    memory: viewMemory,
                   }}
                 />
               </ContributionBoundary>
