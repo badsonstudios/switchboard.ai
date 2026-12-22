@@ -52,26 +52,32 @@ async function goTo(pane: Locator, n: number): Promise<Locator> {
   return compare(pane).locator('[data-testid="compare-row"][data-current="true"]');
 }
 
-/** All the text of an editor, the lines out of view too: the wheel turned over it, top to bottom. */
+/**
+ * All the text of an editor, the lines out of view too: the wheel turned over it, up to
+ * the top and then down. A turn is one notch to Monaco, about 50 px, whatever number is
+ * asked for: one of -10000 left a short panel's first lines out of view (issue 2134).
+ */
 async function read(view: Locator): Promise<string> {
   const page = view.page();
   const box = (await view.locator('xpath=ancestor::*[contains(@class, "monaco-scrollable-element")][1]').boundingBox())!;
   await page.mouse.move(box.x + 60, box.y + 20);
-  await page.mouse.wheel(0, -10_000);
-  const found = new Map<number, string>();
-  // the end: turned five times, and nothing new came
-  for (let still = 0; still < 5; ) {
-    const now = await view.evaluate(async (el) => {
-      // Monaco draws on a frame: let the one after the turn go by
-      for (let i = 0; i < 2; i += 1) await new Promise(requestAnimationFrame);
-      return [...el.querySelectorAll<HTMLElement>('.view-line')].map(
-        (l) => [parseFloat(l.style.top), l.textContent ?? ''] as const
-      );
-    });
-    const before = found.size;
-    for (const [top, text] of now) found.set(top, text.replace(/\s/g, ' '));
-    still = found.size === before ? still + 1 : 0;
-    await page.mouse.wheel(0, 60);
+  let found = new Map<number, string>();
+  for (const turn of [-60, 60]) {
+    found = new Map();
+    // the end: turned five times, and nothing new came
+    for (let still = 0; still < 5; ) {
+      const now = await view.evaluate(async (el) => {
+        // Monaco draws on a frame: let the one after the turn go by
+        for (let i = 0; i < 2; i += 1) await new Promise(requestAnimationFrame);
+        return [...el.querySelectorAll<HTMLElement>('.view-line')].map(
+          (l) => [parseFloat(l.style.top), l.textContent ?? ''] as const
+        );
+      });
+      const before = found.size;
+      for (const [top, text] of now) found.set(top, text.replace(/\s/g, ' '));
+      still = found.size === before ? still + 1 : 0;
+      await page.mouse.wheel(0, turn);
+    }
   }
   return [...found].sort(([x], [y]) => x - y).map(([, text]) => text).join('\n');
 }
@@ -210,6 +216,8 @@ test.describe('compare and merge (issue 2107)', () => {
       await fresh.getByTestId('compare-row-mine').click({ trial: true });
       await holds(mine(pane), 'MINE two');
       await holds(mine(pane), 'nine by the AI');
+      // the last look ended at the bottom: this one has to get back to the very top
+      await holds(mine(pane), 'one');
       // the answer about `two` still holds; the new one is open
       await expect(counter(pane)).toHaveText('2 of 2, 1 to choose');
       await w.keyboard.press('Control+s');

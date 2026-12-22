@@ -6374,7 +6374,9 @@ whole-window code mode).**
   - The text the edit started from is used for one thing: a note beside each
     difference saying who made it. It answers nothing.
   - **A newer version leads to what is open**: the next unanswered difference comes
-    into view, unless the keyboard is in the text, which never moves by itself.
+    into view, unless the keyboard is in the text, which never moves by itself. It is
+    put in view a second time once Monaco has made room for the lines, a moment later
+    or a second on a slow machine, but not when the reader has scrolled since (#2134).
   - One column under 560 px, wider than the Changes tab's 400: this side is typed
     in. The layout buttons are away there: they would change nothing, and in a panel
     beside a session every row above the text counts. Line endings, encoding and BOM that differ are said in words.

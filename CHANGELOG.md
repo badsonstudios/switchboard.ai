@@ -255,6 +255,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   it is written. (issue 2106)
 - **`Ctrl+F` searches the file you're in, even when a session has just finished
   beside it.** It used to open on the session instead. (issue 2106)
+- **Compare and merge no longer pulls you back.** When the file changed again, the
+  text could jump back to the new difference just after you had started scrolling
+  away from it, most often on a slow or busy computer. (issue 2134)
 
 ### Internal
 
