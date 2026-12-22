@@ -584,6 +584,65 @@ describe('FileWatchService (P2-E16-04)', () => {
       expect(states()).toEqual(['changed']);
     });
 
+    // The timer goes off while a read is running, and takes with it the sign that a
+    // change was pending. No hole: the `changed` it sends leaves after that read began,
+    // so whoever asked for the read reads again. Calling such a read unfinished instead
+    // would promise one more notice, and where reads are slower than the debounce every
+    // one of them would ask for the next.
+    describe('the change is reported while it is being read', () => {
+      const report = (): void => void vi.advanceTimersByTime(DEBOUNCE);
+      const seenBy = (during: () => void): { unfinished: boolean; told: string[] } => {
+        notices.length = 0;
+        return { unfinished: read(during), told: states() };
+      };
+      beforeEach(() => {
+        svc.watch(1, 'tok', FILE);
+        fs.write(FILE, 5); // half of it
+        fs.fire('PROGRESS.md');
+      });
+
+      it('the notice goes out during the read, once', () => {
+        expect(seenBy(report)).toEqual({ unfinished: false, told: ['changed'] });
+        vi.advanceTimersByTime(POLL * 2);
+        expect(states()).toEqual(['changed']);
+      });
+
+      it('the other half comes later: reported again, whoever read the first', () => {
+        seenBy(report);
+        fs.write(FILE, 40);
+        fs.fire('PROGRESS.md');
+        report();
+        expect(states()).toEqual(['changed', 'changed']);
+        expect(read()).toBe(false);
+      });
+
+      it('...or with no event at all, by the floor', () => {
+        seenBy(report);
+        fs.write(FILE, 40);
+        vi.advanceTimersByTime(POLL + DEBOUNCE);
+        expect(states()).toEqual(['changed', 'changed']);
+      });
+
+      it('the other half comes before the read is over: unfinished, and reported again', () => {
+        expect(seenBy(() => (report(), fs.write(FILE, 40)))).toEqual({ unfinished: true, told: ['changed'] });
+        report();
+        expect(states()).toEqual(['changed', 'changed']);
+        expect(read()).toBe(false);
+      });
+
+      it('nothing could be reported (it is held empty, or the scope could not answer): still one to come', () => {
+        expect(seenBy(() => (fs.write(FILE, 0), report()))).toEqual({ unfinished: true, told: [] });
+        fs.write(FILE, 5);
+        fs.fire('PROGRESS.md');
+        refusal = 'unreadable';
+        allowed = [];
+        expect(seenBy(report)).toEqual({ unfinished: true, told: [] });
+        allowed = [FILE, OTHER];
+        report();
+        expect(states()).toEqual(['changed']);
+      });
+    });
+
     it('written on and on: unfinished at each notice, and whole when it stops', () => {
       svc.watch(1, 'tok', FILE);
       keepWriting(1000);

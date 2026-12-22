@@ -834,6 +834,10 @@ describe('fs:watch / fs:unwatch (P2-E16-04)', () => {
   let handle: FsIpcHandle;
   let fire: (filename: string | null) => void;
   let closed: number;
+  /** what the watch sees of the file; still, unless a test moves it */
+  let stat: { mtimeMs: number; size: number; ino: number };
+
+  const CHANGED = { channel: 'fs:changed', payload: { token: 'v1', state: 'changed' } };
 
   /** A renderer, as `callerOf` sees one: an id and a one-shot `destroyed`. */
   function sender(id: number) {
@@ -850,6 +854,10 @@ describe('fs:watch / fs:unwatch (P2-E16-04)', () => {
     scope = new ReadScope({ sessionFolders: () => [ROOT], log: rec.log });
     closed = 0;
     fire = () => {};
+    stat = { mtimeMs: 1, size: 1, ino: 1 };
+    // The watch's timers run when a test says so, and the reads are real: how fast
+    // the machine is decides nothing. (The clock is left alone; nothing waits on it.)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     handle = registerFsIpc({
       broker: bus.broker,
       log: rec.log,
@@ -870,22 +878,23 @@ describe('fs:watch / fs:unwatch (P2-E16-04)', () => {
             },
           };
         },
-        probe: () => ({ mtimeMs: Date.now(), size: 1, ino: 1 }),
+        probe: () => stat,
       },
     });
   });
 
-  afterEach(() => handle.stop());
+  afterEach(() => {
+    handle.stop();
+    vi.useRealTimers();
+  });
 
   it('watches a file in scope and pushes its change on fs:changed', async () => {
     expect(await bus.callAs({}, 'fs:watch', { token: 'v1', path: FILE })).toMatchObject({
       ok: true,
     });
     fire('PROGRESS.md');
-    await new Promise((r) => setTimeout(r, 5));
-    expect(bus.sent).toEqual([
-      { channel: 'fs:changed', payload: { token: 'v1', state: 'changed' } },
-    ]);
+    vi.advanceTimersByTime(1);
+    expect(bus.sent).toEqual([CHANGED]);
   });
 
   it('refuses to watch what it would refuse to read, and logs it', async () => {
@@ -932,16 +941,36 @@ describe('fs:watch / fs:unwatch (P2-E16-04)', () => {
   it('a session saying it wrote a file that is open here is passed on, with no event at all', async () => {
     await bus.callAs({}, 'fs:watch', { token: 'v1', path: FILE });
     await handle.sessionWrote({ session: 'card-1', name: 'web' }, { file: FILE, at: Date.now() });
-    await vi.waitFor(() =>
-      expect(bus.sent).toEqual([{ channel: 'fs:changed', payload: { token: 'v1', state: 'changed' } }])
-    );
+    vi.advanceTimersByTime(1);
+    expect(bus.sent).toEqual([CHANGED]);
   });
 
   it('a read that a change is on its way behind says it may be half the file; unfollowed, it does not', async () => {
     expect(await bus.callAs({}, 'fs:read', FILE)).not.toHaveProperty('unfinished');
     await bus.callAs({}, 'fs:watch', { token: 'v1', path: FILE });
+    expect(await bus.callAs({}, 'fs:read', FILE)).not.toHaveProperty('unfinished');
     fire('PROGRESS.md');
     expect(await bus.callAs({}, 'fs:read', FILE)).toMatchObject({ ok: true, unfinished: true });
+    // and the change it was told of comes
+    expect(bus.sent).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(bus.sent).toEqual([CHANGED]);
+    expect(await bus.callAs({}, 'fs:read', FILE)).not.toHaveProperty('unfinished');
+  });
+
+  it('the change is reported while a read is running: the report is the word that another read is due', async () => {
+    await bus.callAs({}, 'fs:watch', { token: 'v1', path: FILE });
+    fire('PROGRESS.md');
+    const reading = bus.callAs({}, 'fs:read', FILE);
+    vi.advanceTimersByTime(1);
+    expect(bus.sent).toEqual([CHANGED]); // before the read has its answer
+    expect(await reading).not.toHaveProperty('unfinished');
+    // written on while it was read, it may have caught half: said, and reported again
+    const another = bus.callAs({}, 'fs:read', FILE);
+    stat = { ...stat, mtimeMs: 2, size: 9 };
+    expect(await another).toMatchObject({ unfinished: true });
+    vi.advanceTimersByTime(1);
+    expect(bus.sent).toEqual([CHANGED, CHANGED]);
   });
 
   it('stop() releases everything at quit', async () => {
