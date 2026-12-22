@@ -220,9 +220,6 @@
     inset 0 3px 0 var(--tab-stripe),
     inset 0 -2px 0 var(--link);
 }
-.editor-tab-symbol:empty {
-  display: none;
-}
 /* unsaved changes in an editor (E43 step 5): a dot in the tab's own ink */
 .editor-tab-dirty {
   flex-shrink: 0;

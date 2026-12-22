@@ -40,6 +40,8 @@ import { GROUP_PALETTE } from '../../../shared/group-palette';
 const NEUTRAL = 'neutral (group colours off)';
 // #1326: the one place a catalog id becomes its icon ink's token name
 import { aiInk, aiInkToken } from '../lib/ai-ink';
+// E43: which file wears which symbol, and in which of the inks measured below
+import { YOUR_MIX } from '../lib/file-symbols';
 
 const cssPath = path.join(__dirname, 'tokens.css');
 // normalized: a selector spanning two lines would never match against CRLF.
@@ -1306,6 +1308,70 @@ it('paints the AI icon in the ink this measures, as a mask (AiIcon.tsx)', () => 
   // what drew every icon black (#1326)
   // (a JSX element starts its own line; the comments only mention one)
   expect(src).not.toMatch(/^\s*<img\b/m);
+});
+
+// --- The Explorer's icons, in EVERY shipped theme (E43, §5.37) --------------
+//
+// A file symbol is one to three LETTERS at 10.5px, so it is text and owes
+// 4.5:1, not the 3:1 of a picture. The folder is a picture and owes 3:1, on its
+// EDGE: a light theme's fill is a pale yellow no white panel can hold a ratio
+// against, and the edge is what draws the shape. Measured on every surface one
+// can be drawn on: the panel, the selected row (--rail-row-selected is
+// --panel2, also an editor tab strip's), quick-open's lit row (--chip), the
+// lists' hover grey, and the workspace.
+const TREE_SURFACES = ['--panel', '--panel2', '--chip', '--rail-row-hover', '--bg'] as const;
+const FILE_INKS = TOKEN_GROUPS.find((g) => g.id === 'file-ink')?.tokens ?? [];
+
+it('has one ink per file symbol, and no ink nothing wears', () => {
+  const worn = new Set(
+    [...YOUR_MIX.byExtension.values(), ...YOUR_MIX.byName.values(), YOUR_MIX.other].map((s) => s.ink)
+  );
+  expect(FILE_INKS.length).toBeGreaterThan(2);
+  expect([...worn].sort()).toEqual([...FILE_INKS].sort());
+});
+
+describe.each(builtinThemes.map((t) => [t.id, t] as const))("%s: the Explorer's icons", (id, theme) => {
+  const tokens = resolved(theme);
+  /** a value, following one `var()`: the dark presets' folder edge IS --muted */
+  const value = (token: string): string => {
+    const ref = /^var\((--[a-z0-9-]+)\)$/.exec(tokens[token] ?? '');
+    const v = ref ? tokens[ref[1]] : tokens[token];
+    expect(v, `${id} ${token} must be #rrggbb to be measured`).toMatch(/^#[0-9a-f]{6}$/i);
+    return v;
+  };
+
+  it.each(FILE_INKS.flatMap((ink) => TREE_SURFACES.map((s) => [ink, s] as const)))(
+    '%s clears 4.5:1 on %s',
+    (ink, surface) => {
+      expect(
+        ratio(value(ink), value(surface)),
+        `${id}: ${value(ink)} on ${value(surface)}`
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  );
+
+  it.each(TREE_SURFACES)('the folder edge clears 3:1 on %s', (surface) => {
+    expect(ratio(value('--tree-folder-edge'), value(surface)), id).toBeGreaterThanOrEqual(3);
+  });
+
+  it('draws an outlined folder on a dark theme and a filled one on a light theme', () => {
+    const fill = tokens['--tree-folder-fill'];
+    if (theme.colorScheme === 'dark') {
+      expect(fill.endsWith(', 0)'), `${id}: ${fill} must be fully transparent`).toBe(true);
+      expect(value('--tree-folder-edge'), id).toBe(value('--muted'));
+    } else {
+      // yellow, inside an edge that is darker than it
+      const hue = hueOf(value('--tree-folder-fill'))!.hue;
+      expect(hue, id).toBeGreaterThan(40);
+      expect(hue, id).toBeLessThan(65);
+      expect(luminance(value('--tree-folder-edge')), id).toBeLessThan(luminance(fill));
+    }
+  });
+});
+
+it('paints the folder with the two tokens this measures (TreeIcons.tsx)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'TreeIcons.tsx'), 'utf8');
+  expect(src).toContain("fill: 'var(--tree-folder-fill)', stroke: 'var(--tree-folder-edge)'");
 });
 
 // --- No raw status hue is ever a TEXT colour, anywhere (#246) ---------------

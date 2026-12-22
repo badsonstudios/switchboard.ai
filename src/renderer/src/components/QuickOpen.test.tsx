@@ -182,6 +182,14 @@ describe('Go to file', () => {
     expect(document.body.querySelector('[data-testid="quick-open-row"]')?.textContent).toContain('recently opened');
   });
 
+  it("a row wears its file's type symbol, hidden from a screen reader", async () => {
+    await show();
+    await answers(listed({ files: ['src/PaymentHandler.cs', 'data.json'] }));
+    const marks = [...document.body.querySelectorAll<HTMLElement>('[data-testid="quick-open-row"] [data-file-symbol]')];
+    expect(marks.map((m) => m.textContent).sort()).toEqual(['C#', '{}']);
+    for (const m of marks) expect(m.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('says when the list is short, when it is old, and when there is none', async () => {
     await show();
     await answers(listed({ cut: 'count' }));

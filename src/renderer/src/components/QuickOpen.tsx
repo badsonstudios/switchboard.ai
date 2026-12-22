@@ -8,6 +8,7 @@ import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { getFileList, readFileList, subscribeFileLists } from '../lib/file-lists';
 import { useModalLayer } from '../lib/modal-layer';
+import { FileSymbol } from './FileSymbol';
 import { openDocument } from '../lib/document-open';
 import { parseFileQuery, rankFiles, type FileHit } from '../lib/quick-open-match';
 import {
@@ -222,6 +223,8 @@ function Finder(props: { target: QuickOpenTarget; platform: Platform }): React.J
                 whiteSpace: 'nowrap',
               }}
             >
+              {/* the Explorer's symbol for this type of file (§5.37, #2087) */}
+              <FileSymbol name={h.name} />
               <span style={{ flex: '0 1 auto', minInlineSize: 60, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 <Marked text={h.name} hits={h.nameHits} />
               </span>

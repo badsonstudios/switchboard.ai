@@ -246,9 +246,10 @@ the session is doing, and a word after the name:
 The full list, and how to dismiss a **waiting** you have seen, is in
 [Sessions › Status at a glance](02-sessions.md#status-at-a-glance).
 
-Yellow and orange are used for nothing else in the app, so anything in those
-colours is a session waiting for you; and the word says it without the colour
-at all. A session that has simply **finished** is not one of them:
+Yellow and orange mean a session is waiting for you, and the word says it
+without the colour at all. The one exception is the Explorer's
+[icons](21-files.md#what-the-icons-mean): folders are yellow on the light theme,
+and so is the symbol for a JSON file. A session that has simply **finished** is not one of them:
 it has its own, quieter count, **"N finished"**, and it clears when you look at
 it (see [Which ones need you, and which have
 finished](02-sessions.md#which-ones-need-you-and-which-have-finished)). The

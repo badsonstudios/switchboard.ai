@@ -176,6 +176,36 @@ export const TOKEN_GROUPS: readonly TokenGroup[] = [
     tokens: ['--prompt-bg', '--prompt-edge', '--prompt-ink', '--prompt-cap'],
   },
   {
+    // the Explorer's folder (E43, §5.37): its STYLE, as two colours. A
+    // transparent fill is the outlined folder of the dark themes, a colour is
+    // the filled one of the light themes (`components/TreeIcons.tsx`)
+    id: 'tree-folder',
+    layer: 1,
+    kind: 'color',
+    tokens: ['--tree-folder-fill', '--tree-folder-edge'],
+  },
+  {
+    // the coloured symbol per file type (E43, §5.37). Which file wears which
+    // is `lib/file-symbols.ts`; the drift test holds the two together
+    id: 'file-ink',
+    layer: 1,
+    kind: 'color',
+    tokens: [
+      '--file-csharp-ink',
+      '--file-python-ink',
+      '--file-powershell-ink',
+      '--file-html-ink',
+      '--file-css-ink',
+      '--file-json-ink',
+      '--file-markdown-ink',
+      '--file-pdf-ink',
+      '--file-csv-ink',
+      '--file-image-ink',
+      '--file-git-ink',
+      '--file-other-ink',
+    ],
+  },
+  {
     // a session's sticky note (#1544): paper, its folded edge, the ink on it,
     // and the blue that marks a note an AI wrote
     id: 'note',

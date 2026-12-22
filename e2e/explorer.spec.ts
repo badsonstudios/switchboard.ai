@@ -20,7 +20,7 @@ import { test, expect, Page } from '@playwright/test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { expectSaved, launchApp, LaunchedApp, registerTempDir, uiValue } from './fixtures/app';
+import { expectSaved, launchApp, LaunchedApp, registerTempDir, setTheme, uiValue } from './fixtures/app';
 
 /**
  * A project folder with something worth browsing in it.
@@ -245,6 +245,77 @@ test.describe('the activity bar and the Explorer (E43)', () => {
     await expect(tree(w)).toHaveCount(0);
     await icon(w, 'explorer').click();
     await expect(treeRow(w, 'WHILE-AWAY.md')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('the icons: a symbol per file type, and a folder that follows the theme live', async () => {
+    const { folder } = seededProject('icons');
+    const symbols: Record<string, string> = {
+      'a.cs': 'C#',
+      'b.py': 'py',
+      'c.ps1': '>_',
+      'd.html': '<>',
+      'e.css': '#',
+      'f.json': '{}',
+      'g.md': 'M',
+      'h.pdf': 'PDF',
+      'i.csv': 'csv',
+      'j.png': 'img',
+      '.gitignore': 'git',
+      LICENSE: '•',
+    };
+    for (const name of Object.keys(symbols)) fs.writeFileSync(path.join(folder, name), 'x\n');
+    a = await launchApp({ seedFolder: folder });
+    const w = a.window;
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (win.isMaximized()) win.unmaximize();
+      win.setContentSize(1008, 700);
+    });
+    await expect(w.locator('[data-testid="view-tabs"]').first()).toBeVisible({ timeout: 25_000 });
+    await setTheme(w, 'nordic');
+    await icon(w, 'explorer').click();
+    await expect(treeRow(w, 'LICENSE')).toBeVisible({ timeout: 15_000 });
+
+    for (const [name, symbol] of Object.entries(symbols)) {
+      const mark = treeRow(w, name).locator('[data-file-symbol]');
+      await expect(mark, name).toHaveText(symbol);
+      // drawn inside its own slot: three letters must not run into the name
+      const fits = await mark.evaluate((el) => el.scrollWidth <= el.clientWidth);
+      expect(fits, `${name}: "${symbol}" fits its slot`).toBe(true);
+    }
+
+    // shut, then open
+    const src = treeRow(w, 'src');
+    await expect(src.locator('[data-tree-icon="folder-closed"]')).toBeVisible();
+    await src.click();
+    await expect(src.locator('[data-tree-icon="folder-open"]')).toBeVisible();
+    await expect(src.locator('[data-tree-icon="arrow-open"]')).toBeVisible();
+
+    /** what the window really painted: the folder's fill and edge, one symbol */
+    const paint = (): Promise<{ fill: string; edge: string; json: string }> =>
+      w.evaluate(() => {
+        const at = (sel: string): CSSStyleDeclaration => getComputedStyle(document.querySelector(sel)!);
+        const folder = at('[data-tree-icon="folder-open"] path');
+        return { fill: folder.fill, edge: folder.stroke, json: at('[data-file-symbol="json"]').color };
+      });
+    const dark = await paint();
+    expect(dark.fill, 'an outlined folder on nordic').toBe('rgba(0, 0, 0, 0)');
+
+    // the same tree, repainted: nothing is closed, re-read or re-opened
+    await setTheme(w, 'daylight');
+    await expect.poll(async () => (await paint()).fill, { message: 'a yellow folder on daylight' }).toBe(
+      'rgb(242, 201, 76)'
+    );
+    const light = await paint();
+    expect(light.edge).not.toBe(dark.edge);
+    expect(light.json).not.toBe(dark.json);
+    await expect(src.locator('[data-tree-icon="folder-open"]')).toBeVisible();
+
+    // the file's own tab wears the same symbol, in the same ink
+    await treeRow(w, 'f.json').click();
+    const tabMark = w.locator('.dv-tab [data-file-symbol="json"]');
+    await expect(tabMark).toHaveText('{}', { timeout: 15_000 });
+    expect(await tabMark.evaluate((el) => getComputedStyle(el).color)).toBe(light.json);
   });
 
   test('THE REAL MAIN PROCESS refuses a real escape, and says nothing about it', async () => {
