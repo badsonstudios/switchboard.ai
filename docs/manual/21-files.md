@@ -123,8 +123,8 @@ Explorer share one width, so switching between them never moves your sessions.
 ## Opening and arranging files
 
 A file you click opens as an **editor panel**: a tab of its own, beside the
-session, so you can read it and watch the AI at the same time. For now you can
-read files here but not change them.
+session, so you can read it, [change it](15-document-viewer.md#editing-a-file) and
+watch the AI at the same time.
 
 - **Every file gets its own tab.** Click a file that's already open and its tab
   comes to the front instead of opening twice.
@@ -154,6 +154,75 @@ Around the text you'll find:
 
 [Reading files in the app](15-document-viewer.md) covers the rest: colouring,
 Markdown, finding text, and what happens when a file changes while it's open.
+
+## Making, renaming and deleting files
+
+**To make a file or a folder**, press one of the two buttons at the top of the
+Explorer, **New file** or **New folder**, or right-click in the list. A box
+appears in the list, in the folder you have selected or beside the file you have
+selected. Type the name and press Enter. A new file opens straight away.
+
+**To rename**, select the file or folder and press **F2**, or right-click it and
+choose **Rename…**. Type the new name and press Enter.
+
+- **Enter is what makes it happen.** `Esc` gives up, and so does clicking
+  somewhere else. Switching to another program doesn't: the box is still there
+  when you come back.
+- **If a name can't be used, the box stays open and says why.** The name may be
+  taken (nothing is ever replaced), or have a character in it that Windows doesn't
+  allow.
+- **A file you have open comes along.** Its tab gets the new name, and your
+  unsaved text, your undo and your place in it stay as they were. That goes for
+  everything open from a folder you rename, too.
+
+**To delete**, press **Delete** (`⌘⌫` on a Mac) or right-click and choose
+**Delete…**. switchboard asks first, and says what goes. Deleted files go to the
+**Recycle Bin** (the **Trash** on a Mac), so you can get them back from there.
+
+- **It never deletes for good.** If something can't go to the Recycle Bin, because
+  it's in use, too large, or on a network drive that has no bin, it stays where
+  it is and you're told.
+- **A folder goes with everything in it.** For a shortcut (a row marked **link**),
+  only the shortcut goes, and what it points to stays.
+- **If you have unsaved text in it**, the question says so. The text stays open in
+  its tab, and **Save it back** there makes the file again with your text in it.
+
+**To pick several**, hold `Ctrl` (`⌘` on a Mac) and click each one, or click the
+first and `Shift`-click the last. From the keyboard, `Shift` with ↑ or ↓ picks a
+run; `Ctrl` with ↑ or ↓ moves without picking and `Ctrl+Space` picks the row
+you're on. Delete then takes them all, with one question.
+
+**Right-click for the rest:**
+
+| Choice | What it does |
+|---|---|
+| **Add to prompt** | Puts the file in the prompt box of the session the Explorer is showing. See below. |
+| **Open in editor** | Opens the file in the program you chose in [Settings](10-settings.md) under **General ▸ Editor**. |
+| **Copy path** | Copies the full path. With several selected, one on each line. |
+| **Copy relative path** | Copies the path as it is from the session's folder. |
+| **Reveal in folder** | Shows it in your own file manager. |
+
+The menu key, or `Shift+F10`, opens the same menu on the row you're on.
+
+**If a session is writing the file**, you can't rename or delete it until that is
+done, and you're told which session it is.
+
+**Some things can't be changed from here:** the session's own folder, a folder
+another open session is working in, and the folder where switchboard.ai keeps its
+own files. You can still read that last one if you have a session open above it.
+
+## Giving a file to a session
+
+**Drag a file from the Explorer onto a session's prompt box.** It's attached, just
+as if you had [dragged it in from outside](03-session-view.md#attaching-files-paste-a-picture-or-drag-anything-in).
+Drag one of several selected files and they all go.
+
+**Hold `Shift` as you let go** to put the file's path in the box instead of the
+file. A folder always goes in as its path, and so does a file that can't be
+attached, such as a program.
+
+Nothing is sent until you press Enter. **Add to prompt** in the right-click menu
+does the same without dragging.
 
 ## Go to file
 
@@ -205,8 +274,9 @@ different:
 
 This is worth knowing, because it's the thing that surprises people:
 
-**The list does not update by itself while you're looking at it.** If Claude
-creates a file while the Explorer is open, it won't appear on its own.
+**The list does not update by itself while you're looking at it.** What you make,
+rename or delete in the Explorer shows at once, but if Claude creates a file while
+the Explorer is open, it won't appear on its own.
 
 Two things do refresh it:
 
@@ -226,7 +296,7 @@ Refresh when you want to see what's new.
 | **Reading…** | The folder is being read. Usually gone before you notice. |
 | **Nothing in this folder** | The folder is genuinely empty. |
 | **Only the first 500 entries are shown** | The folder has more files than the app will list at once. This is on purpose: some folders (`node_modules`, build output, log directories) hold tens of thousands of files, and reading all of them to show you a screenful would make the app stutter. |
-| **link** beside a name | A shortcut — a symlink or a Windows junction. The app doesn't follow shortcuts, so this one can't be opened or opened into from here. |
+| **link** beside a name | A shortcut — a symlink or a Windows junction. The app doesn't follow shortcuts, so this one can't be opened or opened into from here. You can rename or delete the shortcut itself. |
 | A message about a folder it wouldn't read | Something's changed since the list was made: the folder's gone, or it's outside the session's folder. The reason is spelled out on the row. |
 
 A couple of deliberate omissions:
@@ -240,12 +310,9 @@ A couple of deliberate omissions:
 
 ## What it won't do
 
-For now the Explorer is for looking and opening. It won't rename, delete, move,
-or create anything, and you can't drag a file out of it. Use your own file
-manager or ask Claude.
-
-Two things at the top are there but greyed out, because they aren't built yet:
-**New file** and **New folder**.
+The Explorer can't copy files or move them to another folder, and you can't drag a
+file out of it to another program. Use your own file manager or ask Claude. There
+is no undo for a rename: rename it back. A deleted file is in the Recycle Bin.
 
 ## What it can't reach
 

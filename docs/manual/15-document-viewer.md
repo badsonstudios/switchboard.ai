@@ -549,9 +549,14 @@ undo back to before that, your text no longer has the session's change in it. Th
 bar says so, and saving waits for your answer.
 
 **If the file is deleted or moved while you have unsaved changes**, your text
-stays on screen and a line above it says so. Copy it if you want to keep it: there
-is no file to save it to. If the file comes back, you get the bar. The same goes
-for a file that turns into something that can't be edited here.
+stays on screen and a line above it says so. Press **Save it back** in that line to
+make the file again, where it was, with your text in it. If there is another file
+of that name by then, or the folder is gone too, nothing is written and you're told.
+If the file comes back by itself, you get the bar. The same goes for a file that
+turns into something that can't be edited here.
+
+**If you rename the file in the [Explorer](21-files.md#making-renaming-and-deleting-files)**,
+its tab follows: your text, your undo and your place stay.
 
 ### Compare and merge
 

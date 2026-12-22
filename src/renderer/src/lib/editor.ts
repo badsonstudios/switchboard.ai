@@ -23,6 +23,7 @@ type EditorBridge = {
   set(pref: { choice: string }): Promise<boolean>;
   pickCustom(): Promise<boolean>;
   openFolder(cardId: string): Promise<'opened' | 'no-editor' | 'no-folder'>;
+  openFile?(path: string): Promise<'opened' | 'no-editor' | 'no-file'>;
 };
 
 function bridge(): EditorBridge | undefined {
@@ -93,6 +94,17 @@ export function openFolderInEditor(cardId: string): void {
     .then((r) => {
       if (r === 'no-editor') announce(String(i18next.t('editor.noEditor')));
       else if (r === 'no-folder') announce(String(i18next.t('editor.noFolder')));
+    })
+    .catch(() => undefined);
+}
+
+/** The same for one file (E43 step 8). */
+export function openFileInEditor(path: string): void {
+  void bridge()
+    ?.openFile?.(path)
+    .then((r) => {
+      if (r === 'no-editor') announce(String(i18next.t('editor.noEditor')));
+      else if (r !== 'opened') announce(String(i18next.t('editor.noFile')));
     })
     .catch(() => undefined);
 }

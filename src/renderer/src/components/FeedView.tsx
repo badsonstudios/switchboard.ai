@@ -139,13 +139,24 @@ import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_PAYLOAD_BYTES,
   MAX_ENCODED_FILE_BYTES,
+  attachmentCeiling,
   filesFrom,
   filesFromDrop,
   hasPlainText,
   readAttachments,
   toPromptAttachments,
 } from '../lib/composer-attachments';
-import { MAX_PROMPT_CHARS, isPromptTooLong } from '../../../shared/prompt-attachments';
+import { classifyAttachment, MAX_PROMPT_CHARS, isPromptTooLong } from '../../../shared/prompt-attachments';
+import { readAttachmentFile } from '../lib/file-actions';
+import {
+  decodeFiles,
+  FILE_DND_TYPE,
+  mediaTypeOf,
+  pathForPrompt,
+  subscribeFilesForPrompt,
+  takeFilesForPrompt,
+} from '../lib/file-drag';
+import type { TreeItem } from '../lib/tree-selection';
 import {
   COMPOSER_FONT_SIZE,
   COMPOSER_LINE_RATIO,
@@ -3448,7 +3459,9 @@ const Composer = React.memo(function Composer({
   const addFiles = (
     files: File[],
     origin: 'paste' | 'drop' = 'paste',
-    preRejected: AttachmentRejection | null = null
+    preRejected: AttachmentRejection | null = null,
+    /** what else there is to say, when nothing went wrong with these */
+    note: string | null = null
   ): void => {
     // A FOLDER is reported first, and that ORDER is the surviving half of a rule
     // worth keeping: a folder cannot be attached by any session in any mode, so a
@@ -3487,7 +3500,7 @@ const Composer = React.memo(function Composer({
         if (outcome.attachments.length > 0)
           setAttachments((prev) => [...prev, ...outcome.attachments].slice(0, MAX_ATTACHMENTS));
         const reason = outcome.rejected ?? preRejected;
-        setAttachNotice(reason ? attachMessage(reason) : null);
+        setAttachNotice(reason ? attachMessage(reason) : note);
       } catch {
         // `readAttachments` is DOCUMENTED not to throw, which is not the same
         // as being unable to: a `File`-like from an exotic drag source with no
@@ -3657,6 +3670,8 @@ const Composer = React.memo(function Composer({
    * the counter, so it cannot outlive the drag that set it.
    */
   const [dragContext, setDragContext] = React.useState(false);
+  /** …or files from the Explorer, which can go in as their paths too (E43 step 8) */
+  const [dragTree, setDragTree] = React.useState(false);
 
   /** a drag carrying FILES, as opposed to a text selection or an internal drag */
   const hasFiles = (dt: DataTransfer | null): boolean =>
@@ -3665,6 +3680,67 @@ const Composer = React.memo(function Composer({
   /** …and one carrying another session's CONTEXT CHIP (P2-E11-10, §5.5). */
   const hasContext = (dt: DataTransfer | null): boolean =>
     Array.from(dt?.types ?? []).includes(CONTEXT_DND_TYPE);
+
+  /** …and one carrying files from the Explorer (E43 step 8, issue 2095). */
+  const hasTreeFiles = (dt: DataTransfer | null): boolean =>
+    Array.from(dt?.types ?? []).includes(FILE_DND_TYPE);
+
+  /**
+   * Files from the Explorer, dropped here or sent by its menu. Each becomes the
+   * attachment it would be if it came from outside. A folder, and a file that
+   * cannot be carried or read, goes in as its path instead, and so does everything
+   * when `asPaths`. It is text in the box: nothing is sent until the user sends it.
+   */
+  const takeTreeFiles = async (items: readonly TreeItem[], asPaths: boolean): Promise<void> => {
+    const paths: TreeItem[] = [];
+    const files: File[] = [];
+    // one more than fits, so the usual "up to {max}" is said, and no more are read
+    const room = MAX_ATTACHMENTS - attachments.length + 1;
+    let gone: string | null = null;
+    for (const item of items) {
+      const type = mediaTypeOf(item.name);
+      const kind = classifyAttachment(type, item.name);
+      if (asPaths || item.kind === 'dir' || kind === 'unsupported') {
+        paths.push(item);
+      } else if (files.length < room) {
+        const read = await readAttachmentFile(item.path);
+        if (!read.ok && read.reason === 'not-found') gone = item.name;
+        else if (!read.ok || read.bytes.length === 0 || read.bytes.length > attachmentCeiling(kind)) paths.push(item);
+        else files.push(new File([new Uint8Array(read.bytes)], read.name, { type }));
+      }
+    }
+    if (paths.length > 0) {
+      const el = box.current;
+      // after what is selected, and not in its place: nobody typed over it
+      const at = el?.selectionEnd ?? 0;
+      const before = el?.value.slice(0, at) ?? '';
+      const after = el?.value.slice(at) ?? '';
+      const text = paths.map((p) => pathForPrompt(p.path)).join(' ');
+      replaceInBox(`${/\S$/.test(before) ? ' ' : ''}${text}${/^\s/.test(after) ? '' : ' '}`, at, at);
+    }
+    // a folder's path is what was meant; a file's is second best, and that is said
+    const instead = asPaths ? [] : paths.filter((p) => p.kind !== 'dir');
+    const note =
+      gone !== null
+        ? t('feedView.attach.gone', { name: gone })
+        : instead.length > 0
+          ? t('feedView.attach.pathInstead', { count: instead.length, name: instead[0].name })
+          : null;
+    if (files.length > 0) addFiles(files, 'drop', null, note);
+    else setAttachNotice(note);
+  };
+  const takeTreeFilesRef = React.useRef(takeTreeFiles);
+  takeTreeFilesRef.current = takeTreeFiles;
+  React.useEffect(() => {
+    const take = (): void => {
+      const items = takeFilesForPrompt(cardId);
+      if (items.length === 0) return;
+      box.current?.focus();
+      void takeTreeFilesRef.current(items, false);
+    };
+    take();
+    return subscribeFilesForPrompt(take);
+  }, [cardId]);
 
   /**
    * The offer behind a chip that has landed here — §5.5's drop dialog is open
@@ -3806,6 +3882,7 @@ const Composer = React.memo(function Composer({
     const clear = (): void => {
       setDragDepth(0);
       setDragContext(false);
+      setDragTree(false);
     };
     window.addEventListener('dragend', clear);
     window.addEventListener('drop', clear);
@@ -3816,14 +3893,15 @@ const Composer = React.memo(function Composer({
   }, []);
 
   const onDragEnter = (e: React.DragEvent<HTMLDivElement>): void => {
-    if (!hasFiles(e.dataTransfer) && !hasContext(e.dataTransfer)) return;
+    if (!hasFiles(e.dataTransfer) && !hasContext(e.dataTransfer) && !hasTreeFiles(e.dataTransfer)) return;
     e.preventDefault();
     setDragContext(hasContext(e.dataTransfer));
+    setDragTree(hasTreeFiles(e.dataTransfer));
     setDragDepth((d) => d + 1);
   };
 
   const onDragOver = (e: React.DragEvent<HTMLDivElement>): void => {
-    if (!hasFiles(e.dataTransfer) && !hasContext(e.dataTransfer)) return;
+    if (!hasFiles(e.dataTransfer) && !hasContext(e.dataTransfer) && !hasTreeFiles(e.dataTransfer)) return;
     // preventDefault on dragover is what MAKES this a drop target; without it
     // the browser refuses the drop and shows the "no entry" cursor
     e.preventDefault();
@@ -3858,6 +3936,13 @@ const Composer = React.memo(function Composer({
       // window-level listener that turns a drop into a new session.
       e.stopPropagation();
       onContextDrop(fromId);
+      return;
+    }
+    if (hasTreeFiles(e.dataTransfer)) {
+      const items = decodeFiles(e.dataTransfer.getData(FILE_DND_TYPE));
+      e.preventDefault();
+      e.stopPropagation();
+      void takeTreeFiles(items, e.shiftKey);
       return;
     }
     if (!hasFiles(e.dataTransfer)) return;
@@ -5159,7 +5244,13 @@ const Composer = React.memo(function Composer({
             zIndex: 2,
           }}
         >
-          {t(dragContext ? 'feedView.context.dropHint' : 'feedView.attach.dropHint')}
+          {t(
+            dragContext
+              ? 'feedView.context.dropHint'
+              : dragTree
+                ? 'feedView.attach.dropTreeHint'
+                : 'feedView.attach.dropHint'
+          )}
         </div>
       )}
       {/* "A list just opened", said out loud (#828).

@@ -289,6 +289,8 @@ export class ReadScope {
   private readonly lstat: (p: string) => { isSymbolicLink(): boolean };
   private readonly readlink: (p: string) => string;
   private readonly physicalDotDot: boolean;
+  /** what `once` has worked out, while a `steady` look is going on */
+  private seen: Map<string, unknown> | null = null;
 
   constructor(private readonly deps: ReadScopeDeps) {
     this.realpath = deps.realpath ?? ((p: string) => fs.realpathSync.native(p));
@@ -296,6 +298,29 @@ export class ReadScope {
     this.lstat = deps.lstat ?? ((p: string) => fs.lstatSync(p));
     this.readlink = deps.readlink ?? ((p: string) => fs.readlinkSync(p));
     this.physicalDotDot = deps.physicalDotDot ?? process.platform !== 'win32';
+  }
+
+  /**
+   * One look at the disk, in which nothing is asked twice. `look` must be
+   * synchronous and change nothing: then what it learns stays true as long as any
+   * answer from the disk does. For a delete of a thousand files, which would
+   * resolve every session's folder a thousand times (E43 step 8).
+   */
+  steady<T>(look: () => T): T {
+    if (this.seen) return look();
+    this.seen = new Map();
+    try {
+      return look();
+    } finally {
+      this.seen = null;
+    }
+  }
+
+  /** `make()`, or what it said before in this `steady` look. */
+  once<T>(key: string, make: () => T): T {
+    if (!this.seen) return make();
+    if (!this.seen.has(key)) this.seen.set(key, make());
+    return this.seen.get(key) as T;
   }
 
   /**
@@ -410,6 +435,10 @@ export class ReadScope {
    * instruction file the CLI reported are readable and not in here.
    */
   sessionRoots(): string[] {
+    return this.once('session roots', () => this.resolveSessionRoots());
+  }
+
+  private resolveSessionRoots(): string[] {
     const out: string[] = [];
     const seen = new Set<string>();
     for (const folder of this.sessionFolders()) {
@@ -421,6 +450,14 @@ export class ReadScope {
       if (real) out.push(real);
     }
     return out;
+  }
+
+  /** The open sessions' folders as they were opened: a link on the way counts too. */
+  sessionFolderNames(): string[] {
+    const spelled = this.sessionFolders()
+      .filter((folder) => typeof folder === 'string' && folder.length > 0)
+      .map((folder) => path.resolve(folder));
+    return [...new Set(spelled)];
   }
 
   /**

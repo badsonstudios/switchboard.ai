@@ -56,10 +56,13 @@ export function describeEdit(
   real: string,
   read: WholeRead,
   sessionRoots: readonly string[],
-  mayWrite: (file: string) => boolean = canWriteTo
+  mayWrite: (file: string) => boolean = canWriteTo,
+  heldBack: (file: string) => 'app-data' | null = () => null
 ): Pick<FileReadOk, 'edit' | 'editRefusal'> {
   const root = sessionRootOf(real, sessionRoots);
   if (!root) return { editRefusal: 'outside' };
+  const held = heldBack(real);
+  if (held) return { editRefusal: held };
   if (read.truncated) return { editRefusal: 'too-large' };
   if (markedReadOnly(read.stat) || isStream(real) || !mayWrite(real)) return { editRefusal: 'read-only' };
   if (!roundTrips(read.bytes, read.text, read.encoding, read.bom)) return { editRefusal: 'lossy' };

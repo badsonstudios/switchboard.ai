@@ -6,6 +6,8 @@
 // is pressed.
 import { answered } from '../../../shared/ipc/refusal';
 import type { DirListRefusal, FileListResult } from '../../../shared/ipc/fs';
+import { documentKey } from './document-panels';
+import { subscribeFileChanges, type FileChange } from './file-changes';
 import { indexFiles, type IndexedFile } from './quick-open-match';
 
 export interface FileList {
@@ -47,26 +49,79 @@ function bridge(): { listFiles?(root: string): Promise<FileListResult> } | undef
     .switchboard?.files;
 }
 
+/** What was renamed or deleted while a folder was being read: the read may not know. */
+const during = new Map<string, FileChange[]>();
+
+/** Which of `went` this name is, or is in: asked of its own folders, so a long `went` costs nothing more. */
+function goneWith(key: string, went: ReadonlyMap<string, string>): string | null {
+  for (let end = key.length; end > 0; end = key.lastIndexOf('/', end - 1)) {
+    const was = went.get(key.slice(0, end));
+    if (was !== undefined) return was;
+  }
+  return null;
+}
+
+/** `list` without the names that are gone, and with the new ones. The same list when it has neither. */
+function after(list: FileList, changes: readonly FileChange[]): FileList {
+  let names: readonly string[] | null = null;
+  const base = `${documentKey(list.root).replace(/\/+$/, '')}/`;
+  const nameIn = (path: string): string | null =>
+    documentKey(path).startsWith(base) ? path.slice(base.length).replace(/\\/g, '/') : null;
+  for (const c of changes) {
+    if (c.type === 'made') continue; // every opening of the finder reads the folder
+    const went = new Map<string, string>();
+    for (const p of c.type === 'moved' ? [c.from] : c.paths) {
+      const was = nameIn(p);
+      if (was !== null) went.set(documentKey(was), was);
+    }
+    if (went.size === 0) continue;
+    const to = c.type === 'moved' ? nameIn(c.to) : null;
+    const have = names ?? list.files.map((f) => f.path);
+    const next: string[] = [];
+    let any = false;
+    for (const f of have) {
+      const was = goneWith(documentKey(f), went);
+      any ||= was !== null;
+      if (was === null) next.push(f);
+      else if (to !== null) next.push(to + f.slice(was.length));
+    }
+    if (any) names = [...new Set(next)];
+  }
+  return names ? { ...list, files: indexFiles(names) } : list;
+}
+
+subscribeFileChanges((c) => {
+  for (const changes of during.values()) changes.push(c);
+  for (const [folder, state] of [...states]) {
+    const list = state.list && after(state.list, [c]);
+    if (list !== state.list) put(folder, { ...state, list });
+  }
+});
+
 /** Read the folder again. A read already on its way is the answer to this one. */
 export async function readFileList(folder: string): Promise<void> {
   const before = states.get(folder) ?? NOTHING;
   if (before.reading) return;
   put(folder, { ...before, reading: true });
+  during.set(folder, []);
   let result: FileListResult | undefined;
   try {
     result = answered(await bridge()?.listFiles?.(folder));
   } catch {
     // a call that never came back is a folder that could not be read
   }
-  const held = before.list;
+  const changes = during.get(folder) ?? [];
+  during.delete(folder);
+  const held = states.get(folder)?.list ?? before.list;
   if (result?.ok && result.cut === 'time' && held?.root === result.root && held.files.length > result.files.length) {
     // the disk was slow this time: a longer list from before is the better answer
     put(folder, { list: held, reading: false, refused: 'unreadable' });
   } else if (result?.ok) {
     const { root, files, cut, cap } = result;
-    put(folder, { list: { root, files: indexFiles(files), cut, cap }, reading: false, refused: null });
+    const list = after({ root, files: indexFiles(files), cut, cap }, changes);
+    put(folder, { list, reading: false, refused: null });
   } else {
-    put(folder, { list: before.list, reading: false, refused: result?.reason ?? 'unreadable' });
+    put(folder, { list: held, reading: false, refused: result?.reason ?? 'unreadable' });
   }
 }
 
@@ -89,4 +144,5 @@ export function subscribeFileLists(fn: () => void): () => void {
 /** Test seam. */
 export function resetFileLists(): void {
   states.clear();
+  during.clear();
 }

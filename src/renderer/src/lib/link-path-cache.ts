@@ -15,6 +15,7 @@
 // Nothing here is a boundary. Main answers inside the read scope only, and the
 // click re-checks everything; this only decides what to OFFER.
 import { MAX_LINK_STATS } from '../../../shared/ipc/fs';
+import { anyOf, subscribeFileChanges } from './file-changes';
 
 export type KnownKind = 'file' | 'dir' | 'missing';
 
@@ -27,6 +28,16 @@ export const MISSING_TTL_MS = 15_000;
 
 /** The most answers kept; the oldest go first past it. */
 export const MAX_CACHED_PATHS = 5_000;
+
+// a name that was made, renamed or deleted here is asked about again at once
+subscribeFileChanges((c) => {
+  const isIn = anyOf(c.type === 'moved' ? [c.from, c.to] : c.type === 'made' ? [c.path] : c.paths);
+  let any = false;
+  for (const path of [...cache.keys()]) {
+    if (isIn(path)) any = cache.delete(path) || any;
+  }
+  if (any) notify();
+});
 
 type Bridge = (paths: readonly string[]) => Promise<unknown>;
 

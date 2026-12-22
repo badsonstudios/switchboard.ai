@@ -1291,7 +1291,8 @@ diagram from a web page — and press **Ctrl+V** in the prompt box.
 
 **Drag files in.** Drag one or more files from Explorer (or Finder) onto the
 prompt box. A dashed outline appears saying *"Drop files to attach them to your
-prompt"*; let go and they attach.
+prompt"*; let go and they attach. Files in switchboard's own
+[Explorer](21-files.md#giving-a-file-to-a-session) can be dragged in the same way.
 
 Either way, a small chip appears above the box with the file's name and size —
 and, for a picture, a thumbnail of it. Type your question next to it and press

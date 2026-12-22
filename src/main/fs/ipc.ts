@@ -40,11 +40,22 @@ import { readCappedText, type WholeRead } from './read-file';
 import { readPdf } from './read-pdf';
 import type { PdfReadResult } from '../../shared/pdf';
 import { ReadScope, isWithinRoot } from './read-scope';
-import { isNetworkPath } from './doc-image';
+import { isNetworkPath, readWholeFile } from './doc-image';
 import { isViewableFile } from '../../shared/doc-image';
 import { listDirectory } from './list-dir';
+import { MAX_ATTACHMENT_PAYLOAD_BYTES } from '../../shared/prompt-attachments';
+import type {
+  FileAttachmentResult,
+  FileCreateRequest,
+  FileCreateResult,
+  FileRenameRequest,
+  FileRenameResult,
+  FileTrashResult,
+} from '../../shared/ipc/file-ops';
+import { createEntry, renameEntry, trashEntries, type FileOpsDeps } from './file-ops';
+import { forbidden } from './write-place';
 import { createFileLister, type ListFilesGit } from './list-files';
-import { describeEdit } from './edit-state';
+import { describeEdit, isStream } from './edit-state';
 import { writeDocument, WriteFileDeps } from './write-file';
 import { FileWatchDeps, FileWatchService } from './file-watch';
 import { FileWriters, type ToolWrite } from './file-writers';
@@ -75,6 +86,8 @@ export interface FsShell {
   openPath(p: string): Promise<string>;
   showItemInFolder(p: string): void;
   pickFile(win: BrowserWindow | null, defaultPath?: string): Promise<string | null>;
+  /** the Recycle Bin. Rejects when it cannot go there, and has then left it (E43 step 8) */
+  trashItem(p: string): Promise<void>;
 }
 
 /** The real one. */
@@ -82,6 +95,7 @@ export const electronFsShell: FsShell = {
   openExternal: (url) => shell.openExternal(url),
   openPath: (p) => shell.openPath(p),
   showItemInFolder: (p) => shell.showItemInFolder(p),
+  trashItem: (p) => shell.trashItem(p),
   pickFile: async (win, defaultPath) => {
     // `defaultPath` is WHERE THE DIALOG OPENS and nothing else (#569): it grants
     // no access, it is not validated against the read scope, and the scope is
@@ -166,8 +180,14 @@ export interface FsIpcDeps {
   editingAllowed?: () => boolean;
   /** the running sessions that know a file (`file-knowers.ts`), for the note after a save */
   knownBy?: (real: string) => FileKnower[];
+  /** the app's own data folder: read, and never changed, from here (issue 2130) */
+  appData?: () => string | undefined;
+  /** the bytes of a file dragged onto a prompt; production uses `MAX_ENCODED_FILE_BYTES` */
+  attachmentCap?: number;
   /** knobs for the save, for tests (E43 step 5) */
   write?: Pick<WriteFileDeps, 'rename' | 'retryMs'>;
+  /** …and for making, renaming and throwing away (E43 step 8) */
+  ops?: Pick<FileOpsDeps, 'retryMs' | 'answerMs' | 'link' | 'platform'>;
   /** the OS `fs:openFromReply` decides "runnable" for; tests pin both (#1611) */
   platform?: NodeJS.Platform;
   /** timing + injection knobs for the live-re-render watch (P2-E16-04) */
@@ -192,10 +212,13 @@ export interface FsIpcHandle {
 export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
   const cap = deps.cap ?? MAX_FILE_READ_BYTES;
   const editingAllowed = deps.editingAllowed ?? (() => false);
+  const place = { scope: deps.scope, appData: deps.appData };
   const writers = new FileWriters();
   const holders = new FileHolders();
   const describe = (real: string, read: WholeRead): Pick<FileReadOk, 'edit' | 'editRefusal'> => {
-    const said = describeEdit(real, read, deps.scope.sessionRoots());
+    const said = describeEdit(real, read, deps.scope.sessionRoots(), undefined, (file) =>
+      forbidden(file, 'write', place)
+    );
     const writer = said.edit && writers.writerOf(real, read.stat);
     return said.edit && writer ? { edit: { ...said.edit, writer } } : said;
   };
@@ -244,6 +267,9 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
     return unfinished ? { ...result, unfinished } : result;
   });
 
+  /** For a log line. The type of anything else: an object can throw as it is made into a string. */
+  const clip = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 200) : `(${typeof v})`);
+
   /** A PDF's bytes for the page view (issue 2088); the rules are `read-pdf.ts`'s. */
   deps.broker.handle('fs:readPdf', async (_e, target: unknown): Promise<PdfReadResult> => {
     const result = await readPdf(target, { scope: deps.scope, cap: deps.pdfCap });
@@ -275,7 +301,6 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
       // stringified when it is absent — a root-only listing is the common case,
       // and `path: "undefined"` on every one of those lines is noise in exactly
       // the filter this line exists for.
-      const clip = (v: unknown): string => (typeof v === 'string' ? v : String(v)).slice(0, 200);
       deps.log.warn(`fs:listDir refused: ${result.reason}`, {
         // BOTH strings when both were sent, because either one can be the
         // reason: a bad `path` under a good root and a good `path` under an
@@ -310,20 +335,79 @@ export function registerFsIpc(deps: FsIpcDeps): FsIpcHandle {
    */
   deps.broker.handle('fs:write', async (_e, req: unknown): Promise<FileWriteResult> => {
     const result = await writeDocument(req, {
-      scope: deps.scope,
+      ...place,
       log: deps.log,
       cap,
       allowed: editingAllowed,
       ...deps.write,
     });
-    // the type of anything else: an object can throw as it is made into a string
-    const clip = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 200) : `(${typeof v})`);
     const asked = (req ?? {}) as Partial<FileWriteRequest>;
     if (result.ok) deps.log.info('fs:write saved a file', { path: clip(asked.path), size: result.version.size });
     else {
       deps.log.warn(`fs:write refused: ${result.reason}`, { root: clip(asked.root), path: clip(asked.path) });
     }
     return result;
+  });
+
+  /**
+   * `fs:create`, `fs:rename`, `fs:trash` (E43 step 8, §5.37). The rules are
+   * `write-place.ts`'s and the doing is `file-ops.ts`'s. What was asked for is
+   * logged whatever came of it: these are the channels that move a user's files.
+   */
+  const ops: FileOpsDeps = {
+    ...place,
+    log: deps.log,
+    allowed: editingAllowed,
+    trashItem: (real) => (deps.shell ?? electronFsShell).trashItem(real),
+    holdersIn: (real) => holders.within(real),
+    release: (real) => watches.release(real),
+    moved: (from, to) => {
+      writers.moved(from, to);
+      watches.moved(from, to);
+    },
+    ...deps.ops,
+  };
+  deps.broker.handle('fs:create', (_e, req: unknown): FileCreateResult => {
+    const result = createEntry(req, ops);
+    const { root, dir, name } = (req ?? {}) as Partial<FileCreateRequest>;
+    if (result.ok) deps.log.info('fs:create made something', { path: result.path });
+    else deps.log.warn(`fs:create refused: ${result.reason}`, { root: clip(root), dir: clip(dir), name: clip(name) });
+    return result;
+  });
+  deps.broker.handle('fs:rename', async (_e, req: unknown): Promise<FileRenameResult> => {
+    const result = await renameEntry(req, ops);
+    const { root, path: target, name } = (req ?? {}) as Partial<FileRenameRequest>;
+    if (result.ok) deps.log.info('fs:rename renamed something', { from: result.from, path: result.path });
+    else deps.log.warn(`fs:rename refused: ${result.reason}`, { root: clip(root), path: clip(target), name: clip(name) });
+    return result;
+  });
+  deps.broker.handle('fs:trash', async (_e, req: unknown): Promise<FileTrashResult> => {
+    const result = await trashEntries(req, ops);
+    if (!result.ok) deps.log.warn(`fs:trash refused: ${result.reason}`);
+    else {
+      for (const one of result.results) {
+        if (one.ok) deps.log.info('fs:trash put something in the bin', { path: one.real });
+        else deps.log.warn(`fs:trash refused: ${one.reason}`, { path: clip(one.path) });
+      }
+    }
+    return result;
+  });
+
+  /**
+   * The bytes of a file from the tree, to attach to a prompt (the file half of
+   * issue 1519). `fs:read` answers text, and a picture is not text. The same
+   * scope, an ordinary file only, and no more than a prompt can carry.
+   */
+  deps.broker.handle('fs:readAttachment', async (_e, target: unknown): Promise<FileAttachmentResult> => {
+    const at = deps.scope.resolve(target);
+    const no = (reason: Extract<FileAttachmentResult, { ok: false }>['reason']): FileAttachmentResult => {
+      deps.log.warn(`fs:readAttachment refused: ${reason}`, { path: clip(target) });
+      return { ok: false, reason };
+    };
+    if (!at.ok) return no(at.reason);
+    if (isStream(at.path)) return no('invalid-path');
+    const file = await readWholeFile(at.path, deps.attachmentCap ?? MAX_ATTACHMENT_PAYLOAD_BYTES);
+    return file.ok ? { ok: true, name: path.basename(at.path), bytes: file.body } : no(file.reason === 'not-an-image' ? 'not-a-file' : file.reason);
   });
 
   deps.broker.handle('fs:knownBy', (_e, target: unknown): FileKnower[] => {

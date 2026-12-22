@@ -11,6 +11,7 @@
 import React from 'react';
 import { baseName, extensionOf } from './document-kind';
 import { detectLanguage, isLanguageKey, isUnknownType, type EditorLanguage } from './editor-language';
+import { pathAfter, subscribeFileChanges } from './file-changes';
 import { uiGet, uiSet } from './ui-state';
 
 /** The ui-blob key: `{ "*.xyz": "python", "makefile": "shell" }` */
@@ -103,6 +104,18 @@ export function pickLanguage(path: string, language: string): void {
   picked.set(path, language);
   emit();
 }
+
+// a choice made for one file is kept through a rename, extension and all
+subscribeFileChanges((c) => {
+  if (c.type !== 'moved') return;
+  for (const [path, language] of [...picked]) {
+    const to = pathAfter(path, c.from, c.to);
+    if (to === path) continue;
+    picked.delete(path);
+    picked.set(to, language);
+  }
+  emit();
+});
 
 /** An open file's language, and what the status bar needs to change it. */
 export interface FileLanguage extends EditorLanguage {

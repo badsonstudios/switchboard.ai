@@ -4,7 +4,7 @@
 // session, how to pick another, and the header.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileTree } from './FileTree';
+import { ExplorerFiles, type ExplorerFilesHandle } from './ExplorerFiles';
 import { RailGroupMenu } from './RailGroupMenu';
 import { NewFileIcon, NewFolderIcon, RefreshIcon } from './activity-icons';
 import { formatBinding, type Platform } from '../lib/commands';
@@ -12,7 +12,6 @@ import { openDocument } from '../lib/document-open';
 import { refreshFileList } from '../lib/file-lists';
 import { openQuickOpen } from '../lib/quick-open';
 import { explorerTarget, livePick, type ExplorerPick } from '../lib/explorer-target';
-import { rememberedOpenDirs, rememberOpenDirs } from '../lib/explorer-memory';
 import { getGitStatus, subscribeGitStatus } from '../lib/git-status-store';
 import { workFolderOf } from '../lib/groups';
 import type { RailSession } from '../model/types';
@@ -28,7 +27,7 @@ function HeaderButton(props: {
   name: string;
   title: string;
   testId: string;
-  /** absent: shown, greyed, and does nothing yet */
+  /** absent: shown, greyed, and does nothing */
   onClick?: () => void;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -77,6 +76,11 @@ export const ExplorerView = React.memo(function ExplorerView(props: {
   const git = React.useSyncExternalStore(subscribeGitStatus, () => getGitStatus(folder));
   const [refreshes, setRefreshes] = React.useState(0);
 
+  const files = React.useRef<ExplorerFilesHandle | null>(null);
+  /** something new, in the folder on show; nothing while there is none */
+  const startNew = (kind: 'file' | 'dir'): (() => void) | undefined =>
+    folder ? () => files.current?.startNew(kind) : undefined;
+
   const pickerRef = React.useRef<HTMLButtonElement | null>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const closeMenu = React.useCallback((restoreFocus: boolean): void => {
@@ -117,15 +121,17 @@ export const ExplorerView = React.memo(function ExplorerView(props: {
         </span>
         <HeaderButton
           name={t('explorer.newFile')}
-          title={t('activity.notYet', { name: t('explorer.newFile') })}
+          title={t('explorer.newFileHint')}
           testId="explorer-new-file"
+          onClick={startNew('file')}
         >
           <NewFileIcon />
         </HeaderButton>
         <HeaderButton
           name={t('explorer.newFolder')}
-          title={t('activity.notYet', { name: t('explorer.newFolder') })}
+          title={t('explorer.newFolderHint')}
           testId="explorer-new-folder"
+          onClick={startNew('dir')}
         >
           <NewFolderIcon />
         </HeaderButton>
@@ -318,14 +324,14 @@ export const ExplorerView = React.memo(function ExplorerView(props: {
 
       <div style={{ flex: '1 1 auto', minBlockSize: 0 }}>
         {target && folder ? (
-          <FileTree
+          <ExplorerFiles
             // a tree per folder: re-rooting never shows one folder's rows under
             // another's name, not even for a frame
             key={folder}
-            root={folder}
+            folder={folder}
+            cardId={target.id}
             refreshSignal={refreshes}
-            initialExpanded={rememberedOpenDirs(folder)}
-            onExpandedChange={rememberOpenDirs}
+            handle={files}
             // §5.30's placement policy, and §5.24 attribution by CARD id
             onOpenFile={(p) => openDocument(p, target.id)}
           />

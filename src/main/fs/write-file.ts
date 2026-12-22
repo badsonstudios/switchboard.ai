@@ -7,6 +7,7 @@
 // inside an open SESSION's folder. The read scope also holds files the user
 // picked, the bundled manual, and instruction files the CLI reported; without
 // it, declaring a picked file as its own folder would make that file writable.
+// They are in `write-place.ts`, which every channel that changes something asks.
 //
 // NOTHING IS LOST SILENTLY. The bytes on disk are compared with the copy the
 // text was made from, and anything else is `changed`: refused, not overwritten.
@@ -44,10 +45,11 @@ import {
 import { isOfferedTextEncoding } from '../../shared/text-encodings';
 import type { Logger } from '../log/logger';
 import { fsyncDir } from './durable-write';
-import { EXACT, hashOf, isStream, markedReadOnly, versionOf } from './edit-state';
+import { hashOf, markedReadOnly, versionOf } from './edit-state';
 import { encodeText, readsBackAs } from './encode-text';
 import { fsErrorCode } from './open-regular-file';
-import { isWithinRoot, ReadScope } from './read-scope';
+import { isWithinRoot } from './read-scope';
+import { fileToWrite, type Identity, type PlaceDeps } from './write-place';
 
 /**
  * How long to wait before each new try at a rename another program blocked. On
@@ -58,8 +60,7 @@ export const RENAME_RETRY_MS: readonly number[] = [20, 50, 100, 200, 400];
 
 const HELD = new Set(['EPERM', 'EACCES', 'EBUSY']);
 
-export interface WriteFileDeps {
-  scope: ReadScope;
+export interface WriteFileDeps extends PlaceDeps {
   log: Logger;
   /** the one switch (`shared/edit-files.ts`), asked on every write */
   allowed: () => boolean;
@@ -75,10 +76,10 @@ const refused = (reason: FileWriteRefusal): FileWriteResult => ({ ok: false, rea
 const isFileEncoding = (v: unknown): v is FileTextEncoding =>
   v === 'utf-16le' || v === 'utf-16be' || isOfferedTextEncoding(v);
 
-/** Writes to one file happen one after another; each then sees what the last one left. */
+/** What is done to one file happens one after another; each then sees what the last one left. */
 const queues = new Map<string, Promise<unknown>>();
 
-async function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
+export async function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
   const before = queues.get(key) ?? Promise.resolve();
   const mine = before.then(run, run);
   queues.set(key, mine);
@@ -89,12 +90,40 @@ async function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** the saves among them: a rename or a delete takes its turn too, and is not text that could be lost */
+const saves = new Map<Promise<unknown>, string>();
+
+/** folders that are being renamed or deleted, and the saves that wait for that */
+const moving = new Set<{ readonly folder: string; readonly done: Promise<void> }>();
+const waiting = new Set<Promise<unknown>>();
+
 /** Is any save still on its way to the disk? */
-export const savesRunning = (): boolean => queues.size > 0;
+export const savesRunning = (): boolean => saves.size + waiting.size > 0;
 
 /** Resolves once none is. Never rejects. */
 export async function savesLanded(): Promise<void> {
-  while (queues.size > 0) await Promise.allSettled([...queues.values()]);
+  while (savesRunning()) await Promise.allSettled([...saves.keys(), ...waiting]);
+}
+
+/**
+ * For whoever renames or deletes `folder`: once this answers no save of a file in
+ * there is running, and a new one waits until the answer is called. A save has a copy beside
+ * its file for a moment, and would leave it behind.
+ *
+ * NOT IN `inTurn`: a save that waits for this turn would be waited for.
+ */
+export async function keepSavesOut(folder: string): Promise<() => void> {
+  // and of no other file: one on a network drive that is gone can take for ever
+  const inThere = (): Array<Promise<unknown>> =>
+    [...saves].flatMap(([saving, real]) => (isWithinRoot(folder, real) ? [saving] : []));
+  while (inThere().length > 0) await Promise.allSettled(inThere());
+  let over = (): void => undefined;
+  const mine = { folder, done: new Promise<void>((r) => (over = r)) };
+  moving.add(mine);
+  return () => {
+    moving.delete(mine);
+    over();
+  };
 }
 
 /** Save `req.text`, or say why not. Never rejects. */
@@ -109,6 +138,16 @@ export async function writeDocument(req: unknown, deps: WriteFileDeps): Promise<
   const place = whereToWrite(req, deps);
   if ('reason' in place) return refused(place.reason);
   const { real } = place;
+  const held = [...moving].find(({ folder }) => isWithinRoot(folder, real));
+  if (held) {
+    const later = held.done.then(() => writeDocument(req, deps));
+    waiting.add(later);
+    try {
+      return await later;
+    } finally {
+      waiting.delete(later);
+    }
+  }
 
   // every byte is at least half a character in the widest encoding, so this
   // refuses nothing the check on the bytes below would allow
@@ -130,23 +169,20 @@ export async function writeDocument(req: unknown, deps: WriteFileDeps): Promise<
     const again = whereToWrite(req, deps);
     return 'real' in again && again.real === real;
   };
-  return inTurn(real, () => replaceContents(real, bytes, base, samePlace, cap, deps));
+  const saving = inTurn(real, () => replaceContents(real, bytes, base, samePlace, cap, deps));
+  saves.set(saving, real);
+  try {
+    return await saving;
+  } finally {
+    saves.delete(saving);
+  }
 }
 
 /** The real file a request may write to, or why there is none. */
 function whereToWrite(req: unknown, deps: WriteFileDeps): { real: string } | { reason: FileWriteRefusal } {
   if (!deps.allowed()) return { reason: 'off' };
   const { root, path: target } = (req ?? {}) as Partial<FileWriteRequest>;
-  const inFolder = deps.scope.resolve(root);
-  if (!inFolder.ok) return { reason: inFolder.reason === 'unreadable' ? 'failed' : inFolder.reason };
-  if (!deps.scope.sessionRoots().some((r) => isWithinRoot(r, inFolder.path, EXACT))) return { reason: 'out-of-scope' };
-  const file = deps.scope.resolve(target);
-  if (!file.ok) return { reason: file.reason === 'unreadable' ? 'failed' : file.reason };
-  const real = file.path;
-  if (real === inFolder.path || !isWithinRoot(inFolder.path, real, EXACT)) return { reason: 'out-of-scope' };
-  // `notes.txt:hidden` is a second stream inside a file, on Windows
-  if (isStream(real)) return { reason: 'invalid-path' };
-  return { real };
+  return fileToWrite(root, target, deps);
 }
 
 /** the copy's name starts with the file's own, so a rule that ignores `.env.*` in git covers it */
@@ -177,9 +213,6 @@ async function sweepOldCopies(real: string): Promise<void> {
     // tidying: the save itself is done
   }
 }
-
-/** Which file this is on its disk. `bigint`, because an index on Windows does not fit a number. */
-type Identity = Pick<fs.BigIntStats, 'ino' | 'dev'>;
 
 /** Is `name` still the very file we made there? */
 async function stillOurs(name: string, ours: Identity): Promise<boolean> {

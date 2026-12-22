@@ -150,6 +150,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   looks in another session's folder without leaving yours. Click the lit icon to
   close the column. **Search** is on the bar too, greyed out until it is built.
   (issue 2085)
+- **Make, rename and delete files in the Explorer.** **New file** and **New folder**
+  at its top, `F2` to rename, `Delete` to delete, and a right-click menu with
+  **Copy path**, **Reveal in folder** and **Open in editor**. A renamed file's tab
+  follows it, unsaved text and all. Deleting asks first and only ever uses the
+  Recycle Bin; if you had unsaved text in the file, **Save it back** makes it again.
+  Nothing is ever replaced. (issue 2095)
+- **Drag a file from the Explorer into a prompt** to attach it, or hold `Shift` to
+  put its path in instead. **Add to prompt** in the right-click menu does the same.
+  (issue 2095)
 - **You can edit and save files in switchboard.** Click in a file and type. A dot on
   its tab means it has unsaved changes, `Ctrl+S` saves, and closing or quitting with
   something unsaved asks first. A file keeps its encoding and line endings. If a save
@@ -226,8 +235,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   **Reveal in folder**, so a stray click can't start one. A file that can't be
   shown now says why. (issue 2088)
 
+- **switchboard.ai's own files can't be changed from its editor or Explorer**, not even
+  in a session opened on a folder above them. You can still read them. (issue 2130)
+
 ### Fixed
 
+- **An open file's tab changes its name when the file on show changes**, such as when
+  you follow a link in a document. (issue 2095)
 - **Source view keeps your place.** Looking at a file's rendered view and coming
   back used to put the source at the top again. (issue 2086)
 - **An open file never flashes empty or half-written.** When a session or another

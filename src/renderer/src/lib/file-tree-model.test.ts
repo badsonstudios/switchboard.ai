@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import type { DirEntry, DirListResult } from '../../../shared/ipc/fs';
 import {
+  applyChange,
   applyListing,
   createTree,
   invalidate,
@@ -16,6 +17,8 @@ import {
   openDirs,
   toggleDir,
   visibleRows,
+  withNaming,
+  type TreeState,
 } from './file-tree-model';
 
 const ROOT = '/r';
@@ -330,5 +333,66 @@ describe('the resolved root', () => {
     let s = applyListing(createTree(ROOT), ROOT, resolved('/real/r', ['src']));
     s = applyListing(s, '/real/r/src', { ok: false, reason: 'not-found' });
     expect(s.resolvedRoot).toBe('/real/r');
+  });
+});
+
+describe('after something was made, renamed or deleted here', () => {
+  const tree = (): TreeState => {
+    let s = applyListing(createTree(ROOT, ['/r/src']), ROOT, ok([entry('src', 'dir'), entry('a.txt', 'file'), entry('m.txt', 'file')]));
+    s = applyListing(s, '/r/src', { ...ok([entry('x.ts', 'file', '/r/src')]), path: '/r/src' } as DirListResult);
+    return s;
+  };
+  const drawn = (s: TreeState): string[] => visibleRows(s).map((r) => (r.type === 'entry' ? r.path : r.notice));
+
+  it('a new file is where a Refresh would put it', () => {
+    expect(drawn(applyChange(tree(), { type: 'made', dir: ROOT, path: '/r/B.txt', kind: 'file' }))).toEqual([
+      '/r/src', '/r/src/x.ts', '/r/a.txt', '/r/B.txt', '/r/m.txt',
+    ]);
+  });
+
+  it('a renamed folder keeps what was in it, and stays open', () => {
+    const s = applyChange(tree(), { type: 'moved', from: '/r/src', to: '/r/lib' });
+    expect(drawn(s)).toEqual(['/r/lib', '/r/lib/x.ts', '/r/a.txt', '/r/m.txt']);
+    expect(openDirs(s)).toEqual([ROOT, '/r/lib']);
+  });
+
+  it('a renamed file moves to its place; a listing that has it already does not have it twice', () => {
+    expect(drawn(applyChange(tree(), { type: 'moved', from: '/r/a.txt', to: '/r/z.txt' }))).toEqual([
+      '/r/src', '/r/src/x.ts', '/r/m.txt', '/r/z.txt',
+    ]);
+    expect(drawn(applyChange(tree(), { type: 'moved', from: '/r/a.txt', to: '/r/m.txt' }))).toEqual([
+      '/r/src', '/r/src/x.ts', '/r/m.txt',
+    ]);
+  });
+
+  it('what was deleted is gone, open or not; an emptied folder says it is empty', () => {
+    const s = applyChange(tree(), { type: 'gone', paths: ['/r/src/x.ts', '/r/a.txt'] });
+    expect(drawn(s)).toEqual(['/r/src', 'empty', '/r/m.txt']);
+    const t = applyChange(tree(), { type: 'gone', paths: ['/r/src'] });
+    expect(drawn(t)).toEqual(['/r/a.txt', '/r/m.txt']);
+    expect(openDirs(t)).toEqual([ROOT]);
+  });
+
+  it('one about another folder is the same tree', () => {
+    const s = tree();
+    expect(applyChange(s, { type: 'gone', paths: ['/other/a.txt'] })).toBe(s);
+    expect(applyChange(s, { type: 'made', dir: '/other', path: '/other/b', kind: 'dir' })).toBe(s);
+  });
+
+  it('the root goes by the name main gave it, too', () => {
+    const s = applyListing(createTree('/link'), '/link', ok([entry('a.txt', 'file')]));
+    expect(drawn(applyChange(s, { type: 'made', dir: '/link', path: '/r/b.txt', kind: 'file' }))).toEqual(['/r/a.txt', '/r/b.txt']);
+  });
+
+  it('a name is typed first in its folder, or in the row being renamed', () => {
+    const s = tree();
+    const kinds = (n: Parameters<typeof withNaming>[2]): string[] =>
+      withNaming(s, visibleRows(s), n).map((r) => (r.type === 'naming' ? `name@${r.depth}` : r.key));
+    expect(kinds({ type: 'new', dir: ROOT, kind: 'file' })[0]).toBe('name@0');
+    expect(kinds({ type: 'new', dir: '/r/src', kind: 'dir' }).slice(0, 3)).toEqual(['/r/src', 'name@1', '/r/src/x.ts']);
+    expect(kinds({ type: 'rename', path: '/r/a.txt', name: 'a.txt', kind: 'file' })).toEqual([
+      '/r/src', '/r/src/x.ts', 'name@0', '/r/m.txt',
+    ]);
+    expect(kinds({ type: 'new', dir: '/r/closed', kind: 'file' })).toEqual(kinds(null));
   });
 });

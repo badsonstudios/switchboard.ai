@@ -254,6 +254,10 @@ export function decodeUtf8(buffer: ArrayBuffer): string {
 
 let counter = 0;
 
+/** The most bytes a file of this kind can have: a picture and a PDF grow by a third on the way out. */
+export const attachmentCeiling = (kind: AttachmentKind): number =>
+  kind === 'text' ? MAX_ATTACHMENT_PAYLOAD_BYTES : MAX_ENCODED_FILE_BYTES;
+
 /**
  * Read files from a clipboard or a drop into attachments.
  *
@@ -300,8 +304,7 @@ export async function readAttachments(
     // spend a copy of them in memory. Text is not encoded, so it is measured
     // against the payload ceiling directly; image and PDF are base64'd on the
     // way out and get the 3/4 allowance.
-    const ceiling = kind === 'text' ? MAX_ATTACHMENT_PAYLOAD_BYTES : MAX_ENCODED_FILE_BYTES;
-    if (file.size > ceiling) {
+    if (file.size > attachmentCeiling(kind)) {
       rejected ??= 'too-large';
       continue;
     }

@@ -6409,6 +6409,49 @@ whole-window code mode).**
     JSON, JSON Lines, TOML and Vue by name although they borrow a grammar.
   - It decides colours and the breadcrumb's symbols. Which view opens a file goes
     by the file, and the Changes tab and approvals keep the built-in map.
+- **As built, step 8 (#2095, 2026-12-22): file operations.**
+  - **One place decides where** (`main/fs/write-place.ts`): §5.35's three checks and
+    step 5's fourth, for `fs:write` and for `fs:create`, `fs:rename` and
+    `fs:trash`. The last entry of a path is never followed, so a link is renamed or
+    deleted as itself. Its `forbidden()` keeps every one of them out of the app's own
+    data folder, and away from every folder and link it is reached through. Folders
+    are compared by name and by which folder they are on the disk: `\\localhost\C$`
+    is another name for a whole drive (first half of #2130; reading still works).
+  - **Checked and done with the folder held, on Windows.** A hidden file of ours, open
+    and shared with nobody, keeps the folder and all above it where they are, so none
+    can be swapped for a link in between. Not where the user may make no file: nothing can
+    be held there, and a program that swaps the folder in that instant has the same
+    done where its link leads. Linux and macOS have no such thing: there a
+    folder swapped in that instant has an entry of the same name renamed or binned
+    where the link leads.
+  - **Nothing is replaced.** A new file is made under a name of its own and linked to
+    the one asked for, which fails if that is taken; a file is renamed the same way,
+    and its old name goes only once it is known to be that file's still. What cannot
+    be linked (a folder, a link, a disk without hard links) takes the name with
+    something empty first and goes over that. Left: a program that puts its own file
+    in the place of that empty one, in the instant before the last step. A virus
+    scanner may open each new name for a moment and let nobody rename or delete it:
+    every step waits for that by itself, and a file that has its new name keeps it.
+  - **Delete is `shell.trashItem` and nothing after it.** Electron asks Windows to
+    recycle or stop. A folder with a file open in it can leave Windows without an
+    answer for ever, so that is tested for first (renaming it to its own name, which
+    fails exactly then), and a delete that has not answered in 15 s says so. A name
+    that ends in a dot or a space is refused: the shell would bin its neighbour.
+  - **A rename is an event, not a guess.** Main moves its watches and what it knows
+    of who wrote the file; the window tells one list of followers
+    (`lib/file-changes.ts`): the edit buffer, its panel and tab, the tree, the
+    finder's list, recent files, a chosen language and encoding. Another program's
+    rename still reads as a delete: nothing on disk says it was one.
+  - **The tree is edited, not listed again**, except a folder whose listing was still
+    on its way.
+  - **Leaving the name box gives up**, and the keyboard stays where the user went:
+    on a row again, what they type next would act on files. Only Enter takes a name. VS Code commits on a
+    click elsewhere; here a rename moves a file a session may be working on.
+  - **A dragged file is the attachment it would be from outside**, by the same
+    functions; main hands over the bytes after the read check (`fs:readAttachment`).
+    What travels on the drag is names. A path goes in quoted and on one line.
+  - Deletes show in the bin on Windows' CI. Linux' has no desktop bin, so there the
+    test gives Electron its own `trash-put`: it shows that the app asks, no more.
 - Rejected: **B** keeps the exclusive-tab problem; **D** demotes the fleet to a
   list, which is against the product, and C reaches D's look by dragging panels.
 

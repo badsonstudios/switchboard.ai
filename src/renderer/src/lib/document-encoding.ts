@@ -11,6 +11,7 @@
 // guess on pop-out would be a bug that looks like the guess was right.
 import type { FileReadOptions } from '../../../shared/ipc/fs';
 import type { OfferedTextEncoding } from '../../../shared/text-encodings';
+import { pathAfter, subscribeFileChanges } from './file-changes';
 
 const chosen = new Map<string, OfferedTextEncoding>();
 
@@ -28,6 +29,16 @@ export function documentReadOptions(path: string): FileReadOptions | undefined {
   const encoding = chosen.get(path);
   return encoding ? { encoding } : undefined;
 }
+
+subscribeFileChanges((c) => {
+  if (c.type !== 'moved') return;
+  for (const [path, encoding] of [...chosen]) {
+    const to = pathAfter(path, c.from, c.to);
+    if (to === path) continue;
+    chosen.delete(path);
+    chosen.set(to, encoding);
+  }
+});
 
 /** for tests */
 export function resetDocumentEncodings(): void {

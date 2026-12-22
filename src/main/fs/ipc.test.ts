@@ -95,6 +95,10 @@ describe('fs:read', () => {
       'fs:listDir',
       'fs:listFiles',
       'fs:write',
+      'fs:create',
+      'fs:rename',
+      'fs:trash',
+      'fs:readAttachment',
       'fs:knownBy',
       'fs:pickFile',
       'fs:manual',
@@ -376,6 +380,10 @@ function fakeShell() {
     shell: {
       openExternal: async (url: string) => {
         calls.push({ what: 'openExternal', arg: url });
+      },
+      trashItem: async (p: string) => {
+        calls.push({ what: 'trashItem', arg: p });
+        fs.renameSync(p, path.join(tempDir('sb-fsipc-bin-'), path.basename(p)));
       },
       openPath: async (p: string) => {
         calls.push({ what: 'openPath', arg: p });
@@ -1141,5 +1149,127 @@ describe('fs:read — the encoding option (issue 2022)', () => {
       const r = await bus.call('fs:read', LEGACY, opts);
       expect(r).toMatchObject({ ok: true, encodingSource: 'detected' });
     }
+  });
+});
+
+describe('making, renaming and throwing away, over the bridge (E43 step 8)', () => {
+  let bus: ReturnType<typeof fakeBroker>;
+  let rec: ReturnType<typeof recordingLog>;
+  let sh: ReturnType<typeof fakeShell>;
+  let handle: FsIpcHandle;
+  let root: string;
+  const writer = { session: 'c1', name: 'web' };
+
+  beforeEach(() => {
+    bus = fakeBroker();
+    rec = recordingLog();
+    sh = fakeShell();
+    root = fs.realpathSync.native(tempDir('sb-fsipc-ops-'));
+    fs.mkdirSync(path.join(root, 'src', 'deep'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'src', 'deep', 'a.txt'), 'one');
+    handle = registerFsIpc({
+      broker: bus.broker,
+      log: rec.log,
+      scope: new ReadScope({ sessionFolders: () => [root], log: rec.log }),
+      shell: sh.shell,
+      editingAllowed: () => true,
+      appData: () => path.join(root, 'app data'),
+      ops: { retryMs: [] },
+      watch: { debounceMs: 5, pollMs: 20 },
+    });
+  });
+  afterEach(() => handle.stop());
+
+  const at = (...names: string[]): string => path.join(root, ...names);
+  const notices = (): unknown[] => bus.sent.filter((s) => s.channel === 'fs:changed').map((s) => s.payload);
+  /** long enough for the floor to have looked at every file more than once */
+  const settled = (): Promise<void> => new Promise((r) => setTimeout(r, 80));
+
+  it('is off unless the switch is passed in', async () => {
+    const off = fakeBroker();
+    registerFsIpc({ broker: off.broker, log: rec.log, scope: new ReadScope({ sessionFolders: () => [root], log: rec.log }), shell: sh.shell });
+    const answers = [
+      await off.call('fs:create', { root, dir: root, name: 'x', kind: 'file' }),
+      await off.call('fs:rename', { root, path: at('src'), name: 'x' }),
+      await off.call('fs:trash', { root, paths: [at('src')] }),
+    ];
+    expect(answers).toEqual([1, 2, 3].map(() => ({ ok: false, reason: 'off' })));
+    expect(sh.calls).toEqual([]);
+  });
+
+  it('a folder with a file open in it can be renamed: our own watch lets go, and follows', async () => {
+    expect(await bus.call('fs:watch', { token: 't', path: at('src', 'deep', 'a.txt') })).toMatchObject({ ok: true });
+    expect(await bus.call('fs:rename', { root, path: at('src'), name: 'lib' })).toMatchObject({ ok: true, from: at('src'), path: at('lib') });
+    expect(handle.watchStats().watched).toEqual([at('lib', 'deep', 'a.txt')]);
+    await settled();
+    // it has not gone, and nobody is told that it has
+    expect(notices()).toEqual([]);
+    fs.writeFileSync(at('lib', 'deep', 'a.txt'), 'changed');
+    await vi.waitFor(() => expect(notices()).toContainEqual({ token: 't', state: 'changed' }));
+  });
+
+  it('a file that is thrown away has gone, and its viewers are told once', async () => {
+    await bus.call('fs:watch', { token: 't', path: at('src', 'deep', 'a.txt') });
+    expect(await bus.call('fs:trash', { root, paths: [at('src')] })).toMatchObject({ results: [{ ok: true, real: at('src') }] });
+    expect(sh.calls).toEqual([{ what: 'trashItem', arg: at('src') }]);
+    await vi.waitFor(() => expect(notices()).toEqual([{ token: 't', state: 'gone' }]));
+    await settled();
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('a refusal takes the watch up again', async () => {
+    await bus.call('fs:watch', { token: 't', path: at('src', 'deep', 'a.txt') });
+    fs.mkdirSync(at('lib'));
+    expect(await bus.call('fs:rename', { root, path: at('src'), name: 'lib' })).toEqual({ ok: false, reason: 'exists' });
+    fs.writeFileSync(at('src', 'deep', 'a.txt'), 'changed');
+    await vi.waitFor(() => expect(notices()).toContainEqual({ token: 't', state: 'changed' }));
+  });
+
+  it('not while a session is writing something in it, and says which', async () => {
+    const editing = (files: string[]): void => handle.sessionEditing({ liveId: 'l1', writer, files });
+    editing([at('src', 'deep', 'a.txt')]);
+    for (const p of [at('src'), at('src', 'deep', 'a.txt')]) {
+      expect(await bus.call('fs:rename', { root, path: p, name: 'x' })).toEqual({ ok: false, reason: 'session-writing', by: ['web'] });
+      expect(await bus.call('fs:trash', { root, paths: [p] })).toMatchObject({ results: [{ reason: 'session-writing', by: ['web'] }] });
+    }
+    editing([]);
+    expect(await bus.call('fs:rename', { root, path: at('src'), name: 'x' })).toMatchObject({ ok: true });
+  });
+
+  it('who wrote a file is still known under its new name', async () => {
+    await handle.sessionWrote(writer, { file: at('src', 'deep', 'a.txt'), at: Date.now() });
+    await bus.call('fs:rename', { root, path: at('src'), name: 'lib' });
+    expect(await bus.call('fs:read', at('lib', 'deep', 'a.txt'))).toMatchObject({ edit: { writer } });
+  });
+
+  it("the app's own files can be read and are read-only (issue 2130)", async () => {
+    fs.mkdirSync(at('app data'));
+    fs.writeFileSync(at('app data', 'workspace.json'), '{}');
+    const read = await bus.call('fs:read', at('app data', 'workspace.json'));
+    expect(read).toMatchObject({ ok: true, text: '{}', editRefusal: 'app-data' });
+    expect(read).not.toHaveProperty('edit');
+  });
+
+  it('the bytes of a file, whatever it is, for a prompt: in scope, ordinary, not too large', async () => {
+    const bytes = Buffer.from([0, 255, 137, 80]);
+    fs.writeFileSync(at('a.png'), bytes);
+    expect(await bus.call('fs:readAttachment', at('a.png'))).toEqual({ ok: true, name: 'a.png', bytes });
+    expect(await bus.call('fs:readAttachment', at('src'))).toEqual({ ok: false, reason: 'not-a-file' });
+    expect(await bus.call('fs:readAttachment', at('no'))).toEqual({ ok: false, reason: 'not-found' });
+    expect(await bus.call('fs:readAttachment', path.join(OUTSIDE, 'id_rsa'))).toEqual({ ok: false, reason: 'out-of-scope' });
+    const small = fakeBroker();
+    registerFsIpc({ broker: small.broker, log: rec.log, scope: new ReadScope({ sessionFolders: () => [root], log: rec.log }), attachmentCap: 3 });
+    expect(await small.call('fs:readAttachment', at('a.png'))).toEqual({ ok: false, reason: 'too-large' });
+  });
+
+  it('every refusal is written down', async () => {
+    await bus.call('fs:create', { root: OUTSIDE, dir: OUTSIDE, name: 'x', kind: 'file' });
+    await bus.call('fs:rename', { root, path: path.join(OUTSIDE, 'id_rsa'), name: 'x' });
+    await bus.call('fs:trash', { root, paths: [path.join(OUTSIDE, 'id_rsa')] });
+    for (const channel of ['fs:create', 'fs:rename', 'fs:trash']) {
+      expect(rec.lines.some((l) => l.level === 'warn' && l.msg === `${channel} refused: out-of-scope`), channel).toBe(true);
+    }
+    expect(fs.readdirSync(OUTSIDE)).toContain('id_rsa');
+    expect(fs.readdirSync(OUTSIDE)).not.toContain('x');
   });
 });

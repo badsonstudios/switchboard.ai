@@ -67,6 +67,15 @@ import type {
   FileWriteRequest,
   FileWriteResult,
 } from '../shared/ipc/fs';
+import type {
+  FileAttachmentResult,
+  FileCreateRequest,
+  FileCreateResult,
+  FileRenameRequest,
+  FileRenameResult,
+  FileTrashRequest,
+  FileTrashResult,
+} from '../shared/ipc/file-ops';
 import type { PdfReadResult } from '../shared/pdf';
 import type { AppLinkChoice, OpenAppLinkResult } from '../shared/app-links';
 import type {
@@ -369,6 +378,8 @@ const api = {
     pickCustom: (): Promise<boolean> => ipcRenderer.invoke('editor:pickCustom'),
     openFolder: (cardId: string): Promise<'opened' | 'no-editor' | 'no-folder'> =>
       ipcRenderer.invoke('editor:openFolder', cardId),
+    /** One file, in the same editor (E43 step 8). Main refuses one the app could not read itself. */
+    openFile: (p: string): Promise<'opened' | 'no-editor' | 'no-file'> => ipcRenderer.invoke('editor:openFile', p),
   },
   /** a display was (re)connected — new work areas (E8-06 reconnect offer) */
   onDisplaysChanged: (
@@ -1708,6 +1719,16 @@ const api = {
      * replaced whole or not at all.
      */
     write: (req: FileWriteRequest): Promise<FileWriteResult> => ipcRenderer.invoke('fs:write', req),
+    /**
+     * Make an empty file or a folder, give one another name, put some in the
+     * Recycle Bin (E43 step 8, §5.37). Main checks what it checks for `write`,
+     * overwrites nothing and deletes nothing for good; a refusal says why.
+     */
+    create: (req: FileCreateRequest): Promise<FileCreateResult> => ipcRenderer.invoke('fs:create', req),
+    rename: (req: FileRenameRequest): Promise<FileRenameResult> => ipcRenderer.invoke('fs:rename', req),
+    trash: (req: FileTrashRequest): Promise<FileTrashResult> => ipcRenderer.invoke('fs:trash', req),
+    /** A file's bytes, to attach to a prompt. `read`'s scope, and no more than a prompt can carry. */
+    readAttachment: (p: string): Promise<FileAttachmentResult> => ipcRenderer.invoke('fs:readAttachment', p),
     /** The running sessions that have read or changed this file in their conversation (E43 step 6c). */
     knownBy: (p: string): Promise<FileKnower[]> => ipcRenderer.invoke('fs:knownBy', p),
     /**

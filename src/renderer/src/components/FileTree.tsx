@@ -20,22 +20,60 @@ import { FolderArrow, FolderIcon } from './TreeIcons';
 import { getGitStatus, refreshGitStatus, subscribeGitStatus } from '../lib/git-status-store';
 import { decorationsFor, type Decoration } from '../lib/vcs-decorations';
 import {
+  applyChange,
   applyListing,
   createTree,
+  dirKey,
   invalidate,
   isExpandable,
+  isExpanded,
   isOpenable,
   openDirs,
   toggleDir,
   visibleRows,
+  withNaming,
+  type Naming,
   type TreeRow,
   type TreeState,
 } from '../lib/file-tree-model';
+import { subscribeFileChanges } from '../lib/file-changes';
+import { encodeFiles, FILE_DND_TYPE } from '../lib/file-drag';
+import type { SelectHow, TreeItem, TreeSelection } from '../lib/tree-selection';
+import { TreeNameField } from './TreeNameField';
 
 /** One level of one directory. The bridge's shape, so a test can stub it. */
 export type ListDir = (root: string, dir?: string) => Promise<DirListResult>;
 
 const bridgeListDir: ListDir = (root, dir) => window.switchboard.files.listDir(root, dir);
+
+/**
+ * What can be done to the files, by a host that can do it (E43 step 8). The tree
+ * says what was pressed and draws the answer. Without one it only opens things.
+ */
+export interface TreeOps {
+  readonly selection: TreeSelection;
+  readonly naming: Naming | null;
+  /** put the keyboard on this row, once for each `n`; null: on the one it was on last */
+  readonly focus: { readonly path: string | null; readonly n: number } | null;
+  /** `rows`, here and below: every row, top to bottom */
+  onSelect(how: SelectHow, item: TreeItem, rows: readonly TreeItem[]): void;
+  readonly onName: (name: string, here: () => boolean) => Promise<string | null>;
+  /** `back`: the keyboard is to go back to the tree */
+  readonly onNameCancel: (back: boolean) => void;
+  /** the folder something new was to go in is not to be seen: it has gone, or is in a closed one */
+  readonly onNoPlace: () => void;
+  /** no item: the empty part of the tree. `root` is the folder as main spells it. */
+  onMenu(at: { x: number; y: number }, item: TreeItem | null, rows: readonly TreeItem[], root: string): void;
+  onRename(item: TreeItem): void;
+  onTrash(item: TreeItem, rows: readonly TreeItem[]): void;
+  /** the rows that go along when this one is dragged */
+  dragged(item: TreeItem): readonly TreeItem[];
+}
+
+const isMac = (): boolean =>
+  (globalThis as { switchboard?: { platform?: string } }).switchboard?.platform === 'darwin';
+
+const itemOf = ({ path, name, kind }: TreeItem): TreeItem => ({ path, name, kind });
 
 /** px of indent per level — one ruler, used by the row and by nothing else. */
 const INDENT = 14;
@@ -127,8 +165,11 @@ export function FileTree(props: {
    * is what makes the Explorer and the Changes tab agree (design §4 item 11).
    */
   decorations?: Map<string, Decoration>;
+  /** making, renaming and deleting, when the host offers it */
+  ops?: TreeOps;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const { ops } = props;
   const list = props.listDir ?? bridgeListDir;
   const [state, setState] = React.useState<TreeState>(() => createTree(props.root, props.initialExpanded));
   /**
@@ -186,11 +227,15 @@ export function FileTree(props: {
     };
   }, []);
 
+  /** The last asking for each folder: an earlier one that lands later is dropped. */
+  const asked = React.useRef(new Map<string, number>());
   const fetchDir = React.useCallback(
     (dir: string, round: number) => {
       const root = props.root;
+      const ask = (asked.current.get(dir) ?? 0) + 1;
+      asked.current.set(dir, ask);
       const land = (result: DirListResult): void => {
-        if (gen.current !== round) return;
+        if (gen.current !== round || asked.current.get(dir) !== ask) return;
         setState((s) => (s.root === root ? applyListing(s, dir, result) : s));
       };
       void list(root, dir === root ? undefined : dir)
@@ -274,6 +319,23 @@ export function FileTree(props: {
     refreshGitStatus(props.root, { force: true });
   }, [props.active, props.refreshSignal, props.root, refresh]);
 
+  // Something was made, renamed or deleted here (E43 step 8). The rows change by
+  // themselves and nothing is listed again, except a folder whose listing is still
+  // on its way: that one may have been read before the change.
+  const stateNow = React.useRef(state);
+  stateNow.current = state;
+  React.useEffect(() => {
+    return subscribeFileChanges((c) => {
+      const next = applyChange(stateNow.current, c);
+      if (next === stateNow.current) return;
+      setState((s) => applyChange(s, c));
+      for (const dir of openDirs(next)) {
+        if (next.dirs[dir]?.status === 'loading') fetchDir(dir, gen.current);
+      }
+      refreshGitStatus(props.root, { force: true });
+    });
+  }, [fetchDir, props.root]);
+
   // Ask for a FRESH status whenever a folder is put on screen, for the reason
   // directly above: its listing is fresh. Without `force` the store answers from
   // whenever anyone last asked, so an Explorer re-opened after an hour of edits
@@ -282,7 +344,26 @@ export function FileTree(props: {
     refreshGitStatus(props.root, { force: true });
   }, [props.root]);
 
-  const rows = visibleRows(state);
+  const naming = ops?.naming;
+  // something new goes in a folder that is closed: open it, or there is no row for it
+  const namingIn = naming?.type === 'new' ? dirKey(state, naming.dir) : null;
+  React.useEffect(() => {
+    const now = stateNow.current;
+    if (namingIn === null || namingIn === now.root || isExpanded(now, namingIn)) return;
+    setState((s) => (isExpanded(s, namingIn) ? s : toggleDir(s, namingIn).state));
+    if (toggleDir(now, namingIn).fetch) fetchDir(namingIn, gen.current);
+  }, [namingIn, fetchDir]);
+
+  const rows = withNaming(state, visibleRows(state), naming);
+  const { onNoPlace } = ops ?? {};
+  const noPlace =
+    namingIn !== null &&
+    namingIn !== state.root &&
+    state.dirs[state.root]?.status === 'ready' &&
+    (state.dirs[namingIn]?.reason === 'not-found' || !rows.some((r) => r.type === 'entry' && r.path === namingIn));
+  React.useEffect(() => {
+    if (noPlace) onNoPlace?.();
+  });
   const entryRows = rows.filter((r): r is Extract<TreeRow, { type: 'entry' }> => r.type === 'entry');
   // The cursor may have been on a row that a refresh removed; fall back to the
   // first row rather than leaving the tree with no tab stop at all.
@@ -293,6 +374,30 @@ export function FileTree(props: {
     focusWanted.current = false;
     rowRefs.current.get(activeKey)?.focus();
   }, [activeKey, rows.length]);
+
+  // The host sent the keyboard to a row: back from a question, or to the one it made.
+  // Not if the user has gone on to something else by then.
+  const treeRef = React.useRef<HTMLDivElement | null>(null);
+  const focusSeen = React.useRef(0);
+  const sent = ops?.focus;
+  React.useEffect(() => {
+    if (!sent || focusSeen.current === sent.n) return;
+    const path = sent.path ?? activeKey;
+    const row = path === null ? undefined : rowRefs.current.get(path);
+    if (!row) {
+      // a named row is on its way; an empty tree has none to wait for
+      if (path === null) focusSeen.current = sent.n;
+      return;
+    }
+    focusSeen.current = sent.n;
+    const { activeElement, body } = row.ownerDocument;
+    if (activeElement && activeElement !== body && !treeRef.current?.contains(activeElement)) return;
+    setCursor(path);
+    row.focus();
+  });
+  const selected = React.useMemo(() => new Set(ops?.selection.items.map((i) => i.path)), [ops?.selection]);
+  const lit = (path: string): boolean => (selected.size > 0 ? selected.has(path) : path === activeKey);
+  const items = (): TreeItem[] => entryRows.map(itemOf);
 
   const open = React.useCallback(
     (row: Extract<TreeRow, { type: 'entry' }>) => {
@@ -319,34 +424,57 @@ export function FileTree(props: {
     [state, fetchDir, onOpenFile]
   );
 
-  const move = (from: string | null, delta: number): void => {
+  /** `how` null: only the keyboard moves (Ctrl), to pick more with Ctrl+Space */
+  const move = (from: string | null, delta: number, how: SelectHow | null = 'only'): void => {
     if (entryRows.length === 0) return;
     const at = entryRows.findIndex((r) => r.path === from);
     const next = at < 0 ? 0 : Math.min(entryRows.length - 1, Math.max(0, at + delta));
     focusWanted.current = true;
     setCursor(entryRows[next].path);
+    if (how) ops?.onSelect(how, itemOf(entryRows[next]), items());
   };
 
   const onKeyDown = (e: React.KeyboardEvent, row: Extract<TreeRow, { type: 'entry' }>): void => {
+    // the row itself has the keyboard, and not something typed inside it
+    if (e.target !== e.currentTarget) return;
+    const mod = isMac() ? e.metaKey : e.ctrlKey;
+    if (ops && !e.altKey && !e.shiftKey) {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        ops.onRename(itemOf(row));
+        return;
+      }
+      if (e.key === 'Delete' || (isMac() && e.metaKey && e.key === 'Backspace')) {
+        e.preventDefault();
+        ops.onTrash(itemOf(row), items());
+        return;
+      }
+      if (mod && e.key === ' ') {
+        e.preventDefault();
+        ops.onSelect('toggle', itemOf(row), items());
+        return;
+      }
+    }
+    const how = e.shiftKey ? 'range' : mod ? null : 'only';
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
-        move(row.path, 1);
+        move(row.path, 1, how);
         return;
       case 'ArrowUp':
         e.preventDefault();
-        move(row.path, -1);
+        move(row.path, -1, how);
         return;
       case 'Home':
         e.preventDefault();
         // `move` clamps, so "go to index 0" and "go to the last index" are the
         // same call with different anchors. Guarded because this handler is only
         // attached to entry rows but the array is read before the call.
-        if (entryRows.length > 0) move(entryRows[0].path, 0);
+        if (entryRows.length > 0) move(entryRows[0].path, 0, how);
         return;
       case 'End':
         e.preventDefault();
-        if (entryRows.length > 0) move(entryRows[entryRows.length - 1].path, 0);
+        if (entryRows.length > 0) move(entryRows[entryRows.length - 1].path, 0, how);
         return;
       case 'ArrowRight':
         if (isExpandable(row.kind) && !row.expanded) {
@@ -397,13 +525,31 @@ export function FileTree(props: {
       data-root={props.root}
     >
       <div
+        ref={treeRef}
         role="tree"
         aria-label={t('files.treeLabel')}
+        aria-multiselectable={ops ? true : undefined}
+        onContextMenu={(e) => {
+          if (!ops) return;
+          e.preventDefault();
+          ops.onMenu({ x: e.clientX, y: e.clientY }, null, items(), state.resolvedRoot ?? props.root);
+        }}
         style={{ flex: '1 1 auto', minBlockSize: 0, overflow: 'auto', padding: '4px 0' }}
         data-testid="file-tree-rows"
       >
         {rows.map((row) =>
-          row.type === 'notice' ? (
+          row.type === 'naming' ? (
+            ops && naming ? (
+              <TreeNameField
+                key={row.key}
+                naming={naming}
+                indent={6 + row.depth * INDENT + ARROW}
+                level={row.depth + 1}
+                onName={ops.onName}
+                onCancel={ops.onNameCancel}
+              />
+            ) : null
+          ) : row.type === 'notice' ? (
             <div
               key={row.key}
               role="treeitem"
@@ -433,11 +579,32 @@ export function FileTree(props: {
               tabIndex={row.path === activeKey ? 0 : -1}
               onFocus={() => setCursor(row.path)}
               onKeyDown={(e) => onKeyDown(e, row)}
-              onClick={() => {
+              onClick={(e) => {
                 focusWanted.current = false;
                 setCursor(row.path);
-                open(row);
+                const how = e.shiftKey ? 'range' : (isMac() ? e.metaKey : e.ctrlKey) ? 'toggle' : 'only';
+                ops?.onSelect(how, itemOf(row), items());
+                if (!ops || how === 'only') open(row);
               }}
+              {...(ops
+                ? {
+                    'aria-selected': lit(row.path),
+                    draggable: row.kind === 'file' || row.kind === 'dir',
+                    onDragStart: (e: React.DragEvent) => {
+                      e.dataTransfer.effectAllowed = 'copy';
+                      e.dataTransfer.setData(FILE_DND_TYPE, encodeFiles(ops.dragged(itemOf(row))));
+                    },
+                    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setCursor(row.path);
+                      // the keyboard's menu key has no pointer to go by
+                      const box = e.currentTarget.getBoundingClientRect();
+                      const at = e.clientX === 0 && e.clientY === 0 ? { x: box.left + 24, y: box.bottom } : { x: e.clientX, y: e.clientY };
+                      ops.onMenu(at, itemOf(row), items(), state.resolvedRoot ?? props.root);
+                    },
+                  }
+                : {})}
               title={
                 row.kind === 'link'
                   ? t('files.linkHint', { name: row.name })
@@ -459,7 +626,8 @@ export function FileTree(props: {
                 // A link and a device are shown but not offered — §5.8's rule
                 // that you can always SEE what exists, applied to a row.
                 color: row.kind === 'link' || row.kind === 'other' ? 'var(--muted)' : 'var(--text)',
-                background: row.path === activeKey ? 'var(--rail-row-selected)' : 'transparent',
+                background: lit(row.path) ? 'var(--rail-row-selected)' : 'transparent',
+                userSelect: ops ? 'none' : undefined, // a Shift press selects rows, not their text
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',

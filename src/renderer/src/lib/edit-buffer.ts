@@ -31,7 +31,9 @@ import type {
   FileWriter,
 } from '../../../shared/ipc/fs';
 import { answered } from '../../../shared/ipc/refusal';
+import type { FileCreateRequest, FileCreateResult } from '../../../shared/ipc/file-ops';
 import { chooseDocumentEncoding, documentReadOptions } from './document-encoding';
+import { announceFileChange, pathAfter, subscribeFileChanges } from './file-changes';
 import { putAside } from './unfinished-read';
 import {
   BREAK,
@@ -46,7 +48,7 @@ import type { Answers, LineEdit } from './merge-hunks';
 
 /** The file as it was read. The one record of it. */
 export interface LoadedFile {
-  /** the path the panel opened, which is also the one it is saved to */
+  /** the path the panel opened, or what that file is called now; it is saved to this one */
   readonly path: string;
   /** the open session's folder it is in, as main named it */
   readonly root: string;
@@ -99,8 +101,11 @@ export interface BufferModel {
  */
 export type HeldReason = 'session-writing' | 'session-typing';
 
+/** Two that only putting a deleted file back can meet (step 8, issue 2095). */
+export type SaveBackReason = 'name-taken' | 'folder-gone';
+
 export interface SaveProblem {
-  readonly reason: FileWriteRefusal | HeldReason;
+  readonly reason: FileWriteRefusal | HeldReason | SaveBackReason;
   /** the sessions, for a `HeldReason` */
   readonly by?: readonly FileWriter[];
   readonly char?: string;
@@ -128,10 +133,12 @@ export interface BufferState {
 }
 
 type Write = (req: FileWriteRequest) => Promise<FileWriteResult>;
+type Create = (req: FileCreateRequest) => Promise<FileCreateResult>;
 
 interface Bridge {
   canEdit?: boolean;
   write?: Write;
+  create?: Create;
   read?: (path: string, opts?: FileReadOptions) => Promise<FileReadResult>;
   setUnsaved?: (files: string[]) => void;
 }
@@ -194,7 +201,8 @@ export function diskCopy(path: string, read: FileReadOk): LoadedFile | null | un
     const { root, version, bom, writer } = read.edit;
     return { path, root, version, text: read.text, encoding: read.encoding, bom, ...(writer ? { writer } : {}) };
   }
-  return read.editRefusal === 'outside' || read.editRefusal === 'read-only' ? undefined : null;
+  const { editRefusal: why } = read;
+  return why === 'outside' || why === 'read-only' || why === 'app-data' ? undefined : null;
 }
 
 export class EditBuffer {
@@ -433,6 +441,17 @@ export class EditBuffer {
     }
   }
 
+  /**
+   * The file is called `to` now (step 8). Only its name: the text, what Undo can
+   * reach and what the disk holds are as they were.
+   */
+  moved(to: string): void {
+    this.loaded = { ...this.loaded, path: to };
+    const { theirs } = this.disk;
+    if (theirs) this.disk = { ...this.disk, theirs: { ...theirs, path: to } };
+    this.refresh(true);
+  }
+
   // --- while a session writes the file ------------------------------------------
   /**
    * These sessions are writing the file at this moment, or nobody is. Nothing is
@@ -548,11 +567,11 @@ export class EditBuffer {
    * being written, or held by another program, is looked at again for a moment.
    */
   private async look(): Promise<FileWriteRefusal | null> {
-    const { path } = this.loaded;
     const read = bridge()?.read;
     if (!read) return 'changed';
     for (let i = 0; i < LOOKS; i += 1) {
       if (i > 0) await new Promise((r) => setTimeout(r, LOOK_AGAIN_MS));
+      const { path } = this.loaded; // it can be renamed while this waits
       const before = this.seen;
       let found: FileReadResult | null = null;
       try {
@@ -564,12 +583,15 @@ export class EditBuffer {
       if (this.disposed) return 'changed';
       if (this.seen !== before) return null; // the panel saw a newer one meanwhile
       if (found?.ok && !putAside(found, null)) {
-        const copy = diskCopy(path, found);
-        if (copy === undefined) return found.editRefusal === 'read-only' ? 'read-only' : 'out-of-scope';
+        const copy = diskCopy(this.loaded.path, found);
+        if (copy === undefined) {
+          const { editRefusal: why } = found;
+          return why === 'read-only' || why === 'app-data' ? why : 'out-of-scope';
+        }
         this.sees(copy);
         return null;
       }
-      if (found && !found.ok && found.reason !== 'unreadable') return found.reason;
+      if (found && !found.ok && found.reason !== 'unreadable' && path === this.loaded.path) return found.reason;
     }
     return 'busy';
   }
@@ -601,6 +623,54 @@ export class EditBuffer {
     return !this.dirty;
   }
 
+  /**
+   * The file was deleted and this text is wanted: make it again, then save into it.
+   * Making it is what refuses a name that is in use by now, so nothing is written over.
+   */
+  async saveBack(): Promise<boolean> {
+    while (this.inFlight) await this.inFlight;
+    if (!this.dirty) return true;
+    this.inFlight = this.makeAgain().finally(() => {
+      this.inFlight = null;
+      this.refresh(true);
+    });
+    this.refresh(true);
+    await this.inFlight;
+    return !this.dirty;
+  }
+
+  private async makeAgain(): Promise<boolean> {
+    const { path, root } = this.loaded;
+    const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+    let made: FileCreateResult | null = null;
+    try {
+      made = answered(
+        // the slash stays: `C:` alone is not the drive's folder
+        await bridge()?.create?.({ root, dir: path.slice(0, cut + 1), name: path.slice(cut + 1), kind: 'file' })
+      ) ?? null;
+    } catch {
+      made = null;
+    }
+    // it is on the disk now, whatever comes of the text
+    if (made?.ok) announceFileChange({ type: 'made', dir: path.slice(0, cut + 1), path: made.path, kind: 'file' });
+    if (this.disposed) return false;
+    if (!made?.ok || !made.version) {
+      const why = made && !made.ok ? made.reason : null;
+      this.problem = {
+        reason:
+          why === 'exists' ? 'name-taken'
+          : why === 'not-found' ? 'folder-gone'
+          : why === 'out-of-scope' || why === 'app-data' ? why
+          : 'failed',
+      };
+      return false;
+    }
+    // the empty file is what this save may write over, and nothing else
+    this.disk = { hash: made.version.hash, theirs: null };
+    this.accepted = made.version.hash;
+    return this.saveOnce(bridge()?.write, false);
+  }
+
   private async saveOnce(write: Write | undefined, merged: boolean, tried = 0): Promise<boolean> {
     const from = this.loaded;
     const { base, after } = this;
@@ -624,6 +694,10 @@ export class EditBuffer {
       result = null;
     }
     if (!result?.ok) {
+      // it got another name while this was on its way: once more, under that one
+      if (result?.reason === 'not-found' && this.loaded.path !== from.path && tried < SAVE_AGAIN && !this.disposed) {
+        return this.saveOnce(write, merged, tried + 1);
+      }
       if (result?.reason === 'changed') {
         const why = await this.look();
         if (this.disposed) return false;
@@ -642,14 +716,15 @@ export class EditBuffer {
     }
     this.problem = null;
     this.saves += 1;
-    this.loaded = { path: from.path, root: from.root, text, encoding, bom, version: result.version };
+    const { path } = this.loaded; // and not `from.path`: it can have been renamed since
+    this.loaded = { path, root: from.root, text, encoding, bom, version: result.version };
     this.savedVersionId = versionId;
     this.savedBreaks = breaks;
     this.breaksAt.set(versionId, breaks);
     this.loadedAfter = after;
     // read again, it is this encoding and not a new guess at one
     if (encoding !== 'utf-8' && encoding !== 'utf-16le' && encoding !== 'utf-16be') {
-      chooseDocumentEncoding(from.path, encoding);
+      chooseDocumentEncoding(path, encoding);
     }
     // our own save is what the disk holds now, unless something newer was seen
     if (this.disk.hash === base || this.disk.hash === result.version.hash) {
@@ -661,7 +736,7 @@ export class EditBuffer {
       this.wantsCompare = false;
       this.answers = null;
     }
-    for (const cb of [...saveListeners]) cb({ path: from.path, before: replaced, after: text });
+    for (const cb of [...saveListeners]) cb({ path, before: replaced, after: text });
     return true;
   }
 
@@ -789,6 +864,19 @@ export function moveBuffer(from: string, to: string): void {
   buffers.set(to, buffer);
   announce();
 }
+
+subscribeFileChanges((c) => {
+  if (c.type !== 'moved') return;
+  let any = false;
+  for (const b of buffers.values()) {
+    const to = pathAfter(b.loaded.path, c.from, c.to);
+    if (to === b.loaded.path) continue;
+    b.moved(to);
+    any = true;
+  }
+  // once everything else has followed: `edit-note` asks whether its files are open still
+  if (any) queueMicrotask(announce);
+});
 
 /** Is this file being edited in any panel? */
 export const isFileOpen = (path: string): boolean => [...buffers.values()].some((b) => b.loaded.path === path);
