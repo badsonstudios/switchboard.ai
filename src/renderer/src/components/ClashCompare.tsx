@@ -106,7 +106,7 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
   const [again, setAgain] = useState(false);
   /** a save was asked for with something still open */
   const [asked, setAsked] = useState(false);
-  /** put the difference in view once more when Monaco has made room for its lines */
+  /** put the difference in view once more when Monaco has made room for its lines, unless the reader has moved on */
   const revealAgain = useRef<number | null>(null);
   /** the cursor is being moved by this file, not by the reader */
   const moving = useRef(false);
@@ -195,6 +195,11 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
     atNow.current = Math.max(0, Math.min(atNow.current, v.hunks.length - 1));
     setAt(atNow.current);
     announce(t('document.compare.allChosen'));
+  };
+
+  /** The reader scrolls, by wheel or by the scrollbar: not to be pulled back when Monaco is done. */
+  const readerMoves = (): void => {
+    revealAgain.current = null;
   };
 
   /** `hunk` was pressed on: is it still one of the differences? */
@@ -689,7 +694,7 @@ export default function ClashCompare(props: ClashCompareProps): React.JSX.Elemen
           {mineName}
         </span>
       </div>
-      <div ref={hostRef} className="compare-editor" />
+      <div ref={hostRef} className="compare-editor" onWheelCapture={readerMoves} onPointerDownCapture={readerMoves} />
     </div>
   );
 }
