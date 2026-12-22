@@ -69,7 +69,7 @@ const NEVER = new Set<string>(NEVER_LISTED_FOLDERS);
  * for themselves. `bin`, `obj`, `build` and `dist` are not here, because outside
  * a repository nothing says whether they are output or somebody's work.
  */
-const CACHES = new Set([
+export const CACHE_FOLDERS = new Set([
   '.venv',
   'venv',
   '__pycache__',
@@ -245,7 +245,7 @@ class Listing {
       if (kind === 'file') this.add(child);
       else if (kind === 'dir') {
         const name = entry.name.toLowerCase();
-        if (!NEVER.has(name) && !CACHES.has(name)) this.queue(child, false);
+        if (!NEVER.has(name) && !CACHE_FOLDERS.has(name)) this.queue(child, false);
       }
     }
   }

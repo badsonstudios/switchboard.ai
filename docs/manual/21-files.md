@@ -17,7 +17,8 @@ the left column can show:
 
 - **Sessions**: the list of your sessions.
 - **Explorer**: the files of the session you're working in.
-- **Search**: not built yet, so it's greyed out.
+- **Search**: looks for text in all the files of a session's folder. See
+  [Search across files](#search-across-files).
 
 Click an icon to switch the column to it. **Click the icon that's lit to close
 the column** and give the space to your sessions; click any icon to bring it
@@ -25,7 +26,8 @@ back. switchboard remembers what the column was showing when you restart it.
 
 From the keyboard, `Ctrl+Shift+E` opens and closes the Explorer, and `Ctrl+B`
 does the same for the Sessions list. Like most shortcuts, they wait while you're
-typing in a prompt box.
+typing in a prompt box. `Ctrl+Shift+F` opens Search, and that one works while
+you're typing too.
 
 If you list your sessions [across the top](07-workspace.md#listing-sessions-across-the-top-instead),
 the **Sessions** icon shows and hides that strip, and the Explorer opens down
@@ -166,8 +168,9 @@ selected. Type the name and press Enter. A new file opens straight away.
 choose **Rename…**. Type the new name and press Enter.
 
 - **Enter is what makes it happen.** `Esc` gives up, and so does clicking
-  somewhere else. Switching to another program doesn't: the box is still there
-  when you come back.
+  somewhere else, the magnifying glass included. Switching to another program
+  doesn't: the box is still there when you come back. Shortcuts such as
+  `Ctrl+Shift+F` do nothing until you're done with the name.
 - **If a name can't be used, the box stays open and says why.** The name may be
   taken (nothing is ever replaced), or have a character in it that Windows doesn't
   allow.
@@ -269,6 +272,68 @@ different:
 - **In a session's own pop-out window**, it searches that session's folder, but
   the box and the file open in the main window, which comes to the front and
   stays there.
+
+## Search across files
+
+**Go to file** finds a file by its name. **Search** finds words *inside* files.
+Click the magnifying glass on the activity bar, or press **`Ctrl+Shift+F`**
+(`⌘⇧F` on a Mac), and type. Results appear as they're found, grouped by file,
+with the words you looked for in bold on each line.
+
+- **Click a line** to open the file there. `Ctrl`+click opens it to the side.
+  Click a file's name to fold its lines away.
+- **Three buttons in the box** change what counts as a match: **Aa** for exact
+  capitals, **ab** for whole words only, and **.\*** for a regular expression. If
+  a regular expression has a mistake in it, the reason is shown under the box. A
+  search looks at one line at a time, so it can't find text that runs over two.
+- **Files to include** and **Files to exclude** narrow it down. Separate several
+  with commas. `*.ts` means every file ending in `.ts`, `src/main` means that
+  folder and everything in it, and `docs` means anything called `docs`, wherever
+  it is.
+- **If you'd selected something** in a file or a prompt, `Ctrl+Shift+F` looks for
+  that.
+
+**Whose files it searches.** The line under the title says. It's the session you're
+in, and it follows you when you go to another one. Click it to pick another
+session, or **Every open session** to look in all their folders at once; each file
+is listed once, with its session's name.
+
+**All of it works from the keyboard.** ↓ goes from the box into the results, and ↑
+and ↓ move through them. **Enter** opens the line and puts you in the file, **Space**
+opens it and leaves you in the list, and **`Ctrl+Enter`** opens it to the side. ←
+and → fold and unfold a file. **Esc** goes back to the box, and **Esc** again to
+where you were when you pressed `Ctrl+Shift+F`.
+
+**What it leaves out.** The same as **Go to file**: whatever your `.gitignore`
+covers, `node_modules`, and shortcuts to other places. It also skips files that
+aren't text (pictures, PDFs, programs) and files over 5 MB. Naming an ignored file
+in **Files to include** doesn't bring it back.
+
+**It looks at what's saved.** If you have changes in a file you haven't saved yet,
+they aren't searched. The results say so, and mark that file **unsaved**. Clicking a
+line in it still takes you to the right place, even if you've added lines above.
+
+**It doesn't redo itself when files change.** Press the round arrow at the top, or
+Enter in the box, to search again. Files you rename or delete in the Explorer are the
+exception: a renamed one keeps its lines under its new name, and a deleted one's lines
+go. If something else has moved or deleted a file, clicking its line says that the
+file isn't there any more. If you go to the Explorer and back, your search
+and its results are still there.
+
+| What it says | What it means |
+|---|---|
+| **Searching…** | Still going. What's been found so far is already in the list. |
+| **No results.** | It looked everywhere it was asked to and didn't find it. |
+| **Showing the first 5,000 lines…** | There are more. Type more of what you're after, or use the two file boxes. |
+| **The session's folder could not be opened…** | It was moved or deleted, or it's on a drive that isn't connected. |
+| **The search took too long and was stopped** | It gives up after 30 seconds, and keeps what it had found. |
+| **Some files or folders could not be read to the end…** | Another program had a file locked, you're not allowed to read it, or it turned out not to be text partway through. The rest was searched. The app's log says which, when it knows. |
+| **The search program that comes with switchboard.ai is missing…** | Searching is done by a small separate program, ripgrep, that's installed with the app. Something removed it or stopped it from starting, most likely a virus scanner. Everything else still works; installing the app again puts it back. |
+
+In a terminal, `Ctrl+Shift+F` belongs to the program running there. Click the
+magnifying glass, or press `Ctrl+Shift+P` and choose **Search across files**. From
+a session's own pop-out window, Search opens in the main window. It only finds: there
+is no replace.
 
 ## What refreshes, and when
 

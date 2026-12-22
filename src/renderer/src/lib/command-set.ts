@@ -115,6 +115,8 @@ export interface CommandDeps {
    */
   canGoToFile: (popoutCardId: string | null) => boolean;
   goToFile: (popoutCardId: string | null) => void;
+  /** The Search view, on its box (issue 2094): for that window's session, or the focused one's */
+  searchFiles: (popoutCardId: string | null, page?: Document) => void;
   /** Help ▸ User manual — opens the bundled manual in the document viewer */
   userManual: () => void;
   /** Help ▸ Report a problem… — opens the report dialog (#815) */
@@ -1000,6 +1002,21 @@ export function buildCommands(deps: CommandDeps): Command[] {
       enabled: (ctx) => deps.canGoToFile(ctx.popoutCardId ?? null),
       disabledReasonKey: 'commands.disabled.noSessionFolder',
       run: (ctx) => deps.goToFile(ctx.popoutCardId ?? null),
+    },
+    {
+      // Search across files (issue 2094, §5.37). Not the icon's toggle: the key
+      // always ends with the keyboard in the box, and what was selected in it.
+      //
+      // `typing-ok` for `view.goToFile`'s reason. A session terminal keeps this key
+      // too: nothing would be taken from the CLI, which cannot see a Ctrl+Shift+F,
+      // but `shared/terminal-accelerators` is for what the palette cannot do, and it
+      // can do this.
+      id: 'view.search',
+      titleKey: 'commands.searchFiles',
+      categoryKey: CATEGORY_VIEW,
+      binding: 'Mod+Shift+F',
+      scope: 'typing-ok',
+      run: (ctx) => deps.searchFiles(ctx.popoutCardId ?? null, ctx.page),
     },
     {
       // Help ▸ User manual. The MENU delivers this same id, so the palette and

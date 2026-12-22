@@ -55,6 +55,7 @@ function deps(): CommandDeps & DepMocks {
     openFile: vi.fn(),
     canGoToFile: vi.fn(() => true),
     goToFile: vi.fn(),
+    searchFiles: vi.fn(),
     reportProblem: vi.fn(),
     featureRequest: vi.fn(),
     userManual: vi.fn(),
@@ -159,6 +160,20 @@ describe('seed command set (E9-01)', () => {
       expect(cmd.enabled?.(ctxWith([]))).toBe(false);
       expect(cmd.disabledReasonKey).toBe('commands.disabled.noSessionFolder');
     });
+  });
+
+  it('Ctrl+Shift+F searches across files, from a text box too, and is never taken from a terminal (issue 2094)', () => {
+    const d = deps();
+    const cmds = buildCommands(d);
+    const cmd = byId(cmds, 'view.search');
+    expect(cmds.filter((c) => c.binding === 'Mod+Shift+F')).toEqual([cmd]);
+    expect(TERMINAL_ACCELERATORS.some((a) => a.binding === 'Mod+Shift+F')).toBe(false);
+    // the selected text is in the window the key was pressed in
+    const page = {} as Document;
+    cmd.run({ ...ctxWith(['a', 'b'], null), popoutCardId: 'b', page });
+    expect(d.searchFiles).toHaveBeenLastCalledWith('b', page);
+    cmd.run(ctxWith([]));
+    expect(d.searchFiles).toHaveBeenLastCalledWith(null, undefined);
   });
 
   it('binds Ctrl+1..9 to the first nine sessions in rail order', () => {
@@ -489,6 +504,9 @@ describe('seed command set (E9-01)', () => {
     // reasons: Mod+P does nothing in a text box of ours, and the prompt box and an
     // open file are where you are when you want another one.
     //
+    // `view.search` joined them with the Search view (issue 2094), for the same
+    // reasons, and with one more: what is selected in the file fills its box.
+    //
     // Anything else in this list is a bug — and NO scope whatsoever fires inside
     // a terminal (proven in commands.test.ts), which is what leaves the hosted
     // CLI's own `ctrl+o` alone.
@@ -502,6 +520,7 @@ describe('seed command set (E9-01)', () => {
       'palette.open',
       'view.goToFile',
       'view.openFile',
+      'view.search',
       'view.settings',
     ]);
   });

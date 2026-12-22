@@ -16,6 +16,8 @@ export interface QuickOpenTarget {
 let cameFrom: HTMLElement | null = null;
 let passed: HTMLElement | null = null;
 export const quickOpenCameFrom = (): HTMLElement | null => cameFrom;
+/** The same, for the Search view: null unless the palette is running a command now. */
+export const openingFromNow = (): HTMLElement | null => passed;
 
 /** Run `fn`; if it opens the finder, `from` is where the keyboard was before. */
 export function openingFrom(from: HTMLElement | null, fn: () => void): void {

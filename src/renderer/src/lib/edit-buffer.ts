@@ -33,6 +33,7 @@ import type {
 import { answered } from '../../../shared/ipc/refusal';
 import type { FileCreateRequest, FileCreateResult } from '../../../shared/ipc/file-ops';
 import { chooseDocumentEncoding, documentReadOptions } from './document-encoding';
+import { documentKey } from './document-panels';
 import { announceFileChange, pathAfter, subscribeFileChanges } from './file-changes';
 import { putAside } from './unfinished-read';
 import {
@@ -888,6 +889,13 @@ export function isUnsaved(panelId: string | undefined): boolean {
 /** Of these panels, the ones with unsaved text. */
 export function unsavedAmong(panelIds: readonly string[]): string[] {
   return panelIds.filter((id) => isUnsaved(id));
+}
+
+/** The text of this file as it is in the editor, if that is not what is saved. Any spelling of the path. */
+export function unsavedTextOf(path: string): string | null {
+  const key = documentKey(path);
+  const buffer = [...buffers.values()].find((b) => b.unsaved && documentKey(b.loaded.path) === key);
+  return buffer ? buffer.currentText() : null;
 }
 
 export function unsavedFiles(): string[] {

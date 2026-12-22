@@ -19,6 +19,7 @@ import '../lib/monaco-languages';
 // mounts first. Was declared and assigned here and in `DiffPane`, identically;
 // #972 needed it a third time and moved it instead of copying it again.
 import '../lib/monaco-worker';
+import '../lib/monaco-selection';
 import { defineDiffThemes, DIFF_THEME } from '../lib/monaco-theme';
 import { EDITING } from '../lib/monaco-editing';
 import { letPoppedOutEditorsType } from '../lib/monaco-popout';

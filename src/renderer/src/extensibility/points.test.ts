@@ -69,10 +69,10 @@ describe('the built-in renderer points', () => {
     }
   });
 
-  it('the activity bar ships Sessions, Explorer and a greyed Search; no Browser yet (E43)', () => {
+  it('the activity bar ships Sessions, Explorer and Search; no Browser yet (E43)', () => {
     const views = listActivityViews(createRendererRegistry());
     expect(views.map((v) => v.id)).toEqual(['sessions', 'explorer', 'search']);
-    expect(views.map(viewEnabled)).toEqual([true, true, false]);
+    expect(views.map(viewEnabled)).toEqual([true, true, true]);
   });
 
   it('⚠️ History is CLICKABLE now — it was a placeholder and two documents said it had shipped', () => {

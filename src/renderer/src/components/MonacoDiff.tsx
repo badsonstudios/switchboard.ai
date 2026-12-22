@@ -27,6 +27,7 @@ import '../lib/monaco-languages';
 // The single worker, assigned on import. See `lib/monaco-worker.ts` for why it is
 // a side effect and not an `install()` anyone could forget to call.
 import '../lib/monaco-worker';
+import '../lib/monaco-selection';
 import { answered } from '../../../shared/ipc/refusal';
 import { languageForPath } from '../lib/diff-language';
 import {

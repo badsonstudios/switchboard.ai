@@ -6203,7 +6203,7 @@ whole-window code mode).**
 - **As built, step 1 (#2085, 2026-12-21).**
   - The point is `activity-view`; the state is one pure module,
     `lib/activity-bar.ts`. The Browser icon is absent until #2083 registers it;
-    Search is greyed.
+    Search was greyed until step 7b.
   - **The sessions list is a view that can live elsewhere (#1143).** Listed
     across the top, its icon shows and hides that strip and the other views still
     open on the left. `Ctrl+B` is that icon, not "toggle the column": with the
@@ -6258,6 +6258,42 @@ whole-window code mode).**
   - **One route opens a file at a line:** `openDocument(path, card, { line,
     column, side, focus })` in `lib/document-open.ts`. Search (#2094) uses it.
   - One panel per file still holds, so "to the side" on an open file moves it.
+- **As built, step 7b (#2094, 2026-12-22): search across files.**
+  - **ripgrep 15, from `@vscode/ripgrep`:** one npm package per platform, so
+    nothing is downloaded at install or run time. The installer puts the program
+    and the licences beside the asar (`resources/ripgrep`); 5.4 MB on disk on
+    Windows, about 2 MB of installer. Without it the view says so and nothing
+    else changes.
+  - **The window chooses between sessions, never a path.** `fs:search` takes
+    folders and keeps those whose real path IS an open session's folder ("inside
+    one" is not enough). The text and the globs are joined to their options in one
+    argument; no shell, no config file, no links followed. What was measured is in
+    `spike/findings/2094-ripgrep-contract.md`.
+  - **Includes are matched by us, excludes by ripgrep.** To ripgrep an include
+    outranks the ignore rules: `*.log` would search the logs git ignores.
+  - One search per window, and its process ends with a new question, a cancel, the
+    view going away, a reload or a crash of the page, quitting, 5,000 lines or 30
+    seconds. Every answer carries its search's name, so a late one is dropped.
+  - **"No results" means it looked.** A file it could not read to the end, a folder
+    that went away, a line over 1 MB and a pattern with a line break in it are each
+    said. Files over 5 MB are not searched, which the manual says.
+  - **Load is bounded in both processes.** Four threads and the 5 MB limit cap what
+    ripgrep holds; main reads the first 64 KB of a line's list of matches, and
+    stops reading every few milliseconds to let the rest of the app run.
+  - Sorted in the window, not by ripgrep: `--sort` makes it use one thread.
+  - A session's folder inside another's is searched as itself, so with every open
+    session a file is listed once.
+  - **It reads what is saved.** The status line says when open files have unsaved
+    text; a hit in one opens at the nearest line that still holds the words.
+  - **A rename or a delete in the Explorer (step 8) is followed** through
+    `lib/file-changes.ts`: a renamed file's lines go under its new name, a deleted
+    one's go. Anybody else's is not known, and the click ends in the viewer's "isn't
+    there any more". The copies step 8 and a save make for a moment are not searched.
+  - Query, results and the row live in `lib/file-search.ts`, not the component, so
+    they outlast a switch to the Explorer. Nothing is kept across a restart.
+  - A terminal keeps `Ctrl+Shift+F` (`shared/terminal-accelerators.ts`, growth
+    rule 2); the activity bar and the palette reach it from there.
+  - A match is bold working ink on the chip fill: yellow is "needs you" (§5.32).
 - **As built, step 5 (#2091, 2026-12-21). On since step 6c.**
   - **One switch**, `src/shared/edit-files.ts`, which answers yes. Main asks it
     before it says a file can be edited and before every write; the window is told

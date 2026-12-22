@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "@babel/parser": "^7.29.7",
+    "@vscode/ripgrep": "1.18.0",
     "dockview-react": "^7.0.2",
     "dompurify": "^3.4.12",
     "i18next": "^26.3.6",

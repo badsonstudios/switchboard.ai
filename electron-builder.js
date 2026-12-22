@@ -111,6 +111,17 @@ module.exports = {
       to: 'manual',
       filter: ['*.md', 'img/*.png', '!_template.md', '!README.md'],
     },
+    /**
+     * ripgrep, for the Search view (issue 2094). Beside the app for the manual's
+     * reason and a harder one: a program cannot be started out of an archive.
+     * `src/main/fs/search/rg-binary.ts` looks for it here.
+     *
+     * From `node_modules`, but not through `files`: nothing `require()`s it. npm
+     * brings the package for the machine that packages, which is the machine the
+     * installer is for; x64 is `win.target`'s, below. Licences in the second entry.
+     */
+    { from: `node_modules/@vscode/ripgrep-${process.platform}-x64/bin`, to: 'ripgrep' },
+    { from: 'build/ripgrep-licenses.txt', to: 'ripgrep/LICENSES.txt' },
   ],
 
   /**
@@ -121,7 +132,9 @@ module.exports = {
    * process from a real path. With the PTY transport deleted there is no native
    * code in the package, so everything can live inside app.asar. If a native
    * dependency is ever added back, it needs a line here and a line in `files`,
-   * and `packaging.test.ts` is what will tell you.
+   * and `packaging.test.ts` is what will tell you. (ripgrep, issue 2094, is a
+   * program and not a module: it is started, never loaded, and ships in
+   * `extraResources` above.)
    */
 
   /**

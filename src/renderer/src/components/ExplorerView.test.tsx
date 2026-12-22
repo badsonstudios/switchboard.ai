@@ -190,11 +190,11 @@ describe('the Explorer', () => {
 });
 
 describe('the activity bar', () => {
-  const bar = (shown: string, onToggle = vi.fn()): Promise<void> =>
+  const bar = (shown: string, onToggle = vi.fn(), views = activityViews): Promise<void> =>
     act(async () =>
       root.render(
         <ActivityBar
-          views={activityViews}
+          views={views}
           isShown={(id) => id === shown}
           onToggle={onToggle}
           bindingFor={(id) => (id === 'view.explorer' ? 'Ctrl+Shift+E' : '')}
@@ -214,7 +214,8 @@ describe('the activity bar', () => {
 
   it('a greyed view can be reached and says why, and a click on it does nothing', async () => {
     const onToggle = vi.fn();
-    await bar('sessions', onToggle);
+    // none of ours is greyed today, so one is
+    await bar('sessions', onToggle, activityViews.map((v) => (v.id === 'search' ? { ...v, enabled: () => false } : v)));
     expect(btn('search').getAttribute('aria-disabled')).toBe('true');
     expect((btn('search') as HTMLButtonElement).disabled).toBe(false);
     expect(btn('search').title).toBe('Search: not built yet');
