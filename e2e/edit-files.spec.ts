@@ -7,17 +7,13 @@
 //   1. the REAL model's text, joined and encoded, is the file on disk to the
 //      byte apart from what was typed, for every kind of file a user might have;
 //   2. the keys, the dot, the close question and the quit question are joined up,
-//      in the main window and in a popped-out one;
-//   3. with the switch off, which is how it ships, a file is read-only as before.
+//      in the main window and in a popped-out one.
 //
 // Every test runs at 1008x700, the size the Windows CI screen really gives.
 import { test, expect, Page, Locator } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import { clickClosingItsWindow, launchApp, LaunchedApp, LaunchOptions, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
-
-/** the one switch: `src/shared/edit-files.ts` */
-const EDITING = { SWITCHBOARD_EDIT_FILES: '1' };
 
 const E_ACUTE = 0xe9;
 /** "cafe" with an accent and two curly quotes, in Windows-1252, on two lines */
@@ -71,7 +67,7 @@ test.describe('editing and saving files (issue 2091)', () => {
   });
 
   async function boot(folder: string, opts: LaunchOptions = {}): Promise<Page> {
-    a = await launchApp({ seedFolder: folder, ...opts, env: { ...EDITING, ...opts.env } });
+    a = await launchApp({ seedFolder: folder, ...opts, env: { ...opts.env } });
     const w = a.window;
     await a.app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0];
@@ -681,29 +677,11 @@ test.describe('editing and saving files (issue 2091)', () => {
     expect(fs.readFileSync(path.join(folder, 'crlf.txt'))).toEqual(FILES['crlf.txt']);
   });
 
-  test('with the switch off, which is how it ships, a file is read-only and main refuses a save', async () => {
+  test("an SVG's Source is typed in and saved like any other text", async () => {
     const folder = project();
-    const file = path.join(folder, 'crlf.txt');
-    const w = await boot(folder, { env: { SWITCHBOARD_EDIT_FILES: '' } });
-    const pane = await open(w, 'crlf.txt');
-    await expect(pane.getByTestId('doc-read-only')).toHaveText('Read-only');
-    await pane.locator('.view-line', { hasText: 'two' }).click();
-    await w.keyboard.type('zzz');
-    await save(w);
-    await expect(lines(pane)).not.toContainText('zzz');
-    await expect(w.getByTestId('editor-tab-dirty')).toHaveCount(0);
-    // asked directly, as a page that ignored the switch would
-    const answer = await w.evaluate(
-      ([root, target]) =>
-        window.switchboard.files.write({ root, path: target, text: 'x', encoding: 'utf-8', bom: false, base: '' }),
-      [folder, file]
-    );
-    expect(answer).toEqual({ ok: false, reason: 'off' });
-    expect(fs.readFileSync(file)).toEqual(FILES['crlf.txt']);
-
-    // an SVG's Source is text like any other
-    fs.writeFileSync(path.join(folder, 'plan.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>\n');
-    await w.getByRole('button', { name: 'Refresh' }).first().click();
+    const file = path.join(folder, 'plan.svg');
+    fs.writeFileSync(file, '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>\n');
+    const w = await boot(folder);
     const svg = await open(w, 'plan.svg');
     const source = svg.getByRole('button', { name: 'Source', exact: true });
     if (await source.isVisible()) await source.click();
@@ -713,8 +691,10 @@ test.describe('editing and saving files (issue 2091)', () => {
     }
     await svg.locator('.view-line', { hasText: '<svg' }).click();
     await w.keyboard.type('zzz');
-    await expect(lines(svg)).not.toContainText('zzz');
-    await expect(svg.getByTestId('doc-read-only')).toHaveText('Read-only');
+    await expect(lines(svg)).toContainText('zzz');
+    await expect(svg.getByTestId('doc-read-only')).toHaveCount(0);
+    await save(w);
     await expect(w.getByTestId('editor-tab-dirty')).toHaveCount(0);
+    expect(fs.readFileSync(file, 'utf8')).toContain('zzz');
   });
 });

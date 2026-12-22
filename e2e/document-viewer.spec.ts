@@ -266,7 +266,7 @@ test.describe('document viewer (P2-E16-02)', () => {
     await expect(statusBar).not.toContainText('2 sessions');
   });
 
-  test('the toggle round-trips to a real, read-only Monaco and back', async () => {
+  test('the toggle round-trips to a real Monaco and back', async () => {
     const { folder, doc } = seededProject();
     a = await launchApp({ seedFolder: folder, seedDocument: doc });
     const w = a.window;
@@ -279,11 +279,6 @@ test.describe('document viewer (P2-E16-02)', () => {
     await expect(w.locator('[data-testid="doc-source"] .view-lines')).toContainText(
       '# The document viewer'
     );
-
-    // READ-ONLY FOREVER (PHILOSOPHY §5). Typing into it changes nothing.
-    await w.locator('[data-testid="doc-source"] .view-lines').click();
-    await w.keyboard.type('EDITED');
-    await expect(w.locator('[data-testid="doc-source"] .view-lines')).not.toContainText('EDITED');
 
     await viewer(w).getByRole('button', { name: 'Rendered', exact: true }).click();
     await expect(rendered(w).locator('h1')).toHaveText('The document viewer');

@@ -150,12 +150,26 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   looks in another session's folder without leaving yours. Click the lit icon to
   close the column. **Search** is on the bar too, greyed out until it is built.
   (issue 2085)
+- **You can edit and save files in switchboard.** Click in a file and type. A dot on
+  its tab means it has unsaved changes, `Ctrl+S` saves, and closing or quitting with
+  something unsaved asks first. A file keeps its encoding and line endings. If a save
+  would lose something, it doesn't happen and you are told why. Only files inside an
+  open session's folder can be changed. (issue 2091)
+- **You and a session can work on the same file.** While a session is writing it,
+  the file says so and typing waits for that edit to finish. If it changed a file you
+  have unsaved changes in, a bar names the session and offers **Keep mine**, **Take
+  theirs**, or **Compare and merge**, which shows both versions side by side with a
+  choice for every difference. (issues 2106, 2107 and 2108)
+- **Tell a session what you changed.** Save a file a session has read, and one button
+  puts a short note with the file's name and line numbers in that session's prompt
+  box. Nothing is sent until you send it, unless you turn on **Settings ▸ Sessions ▸
+  Tell the AI when you change a file**. (issue 2108)
 - **Files open as panels beside your sessions.** Click a file in the Explorer
   and it opens in a tab next to the session, with a stripe in that session's
   colour. Drag the tab to any side of a session, or move it into a window of its
   own. The row above the text shows where the file is and which function your
   cursor is in; the row below shows the line, indentation, encoding, line endings
-  and language. Files are read-only for now. (issue 2086)
+  and language. (issue 2086)
 - **About 80 languages are coloured**, C#, Python, PowerShell, SQL and YAML among
   them, with folding, a small map of the file and go-to-line. (issue 2086)
 - **Choose a file's language yourself.** Click the language under the text, type
@@ -219,16 +233,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Internal
 
-- **Editing and saving files is built, and switched off.** Files stay read-only in
-  this version. It is turned on once you and a session changing the same file at
-  the same time is handled. (issue 2091)
-- **When a session changes a file you have unsaved changes in, a bar asks which
-  version to keep.** It names the session and offers **Keep mine** and **Take
-  theirs**. It is part of editing, so it is switched off too. (issue 2106)
-- **Compare and merge joins that bar.** It shows your version and the one on disk
-  together, with **Use theirs** and **Keep mine** for every difference, and saves
-  the result. Undoing back to before a session's change now asks before that change
-  is saved over. Switched off with the rest of editing. (issue 2107)
+- **Saving a file was reviewed by somebody told to break it.** A program that swaps
+  the temporary copy during a save can no longer make switchboard write to a file
+  outside the folder. (issue 2108)
 
 ## 0.8.162 — 2026-12-21
 

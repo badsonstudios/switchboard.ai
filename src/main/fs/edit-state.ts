@@ -9,7 +9,19 @@ import type { Stats } from 'fs';
 import type { FileReadOk, FileVersion } from '../../shared/ipc/fs';
 import { roundTrips } from './encode-text';
 import type { WholeRead } from './read-file';
-import { isWithinRoot } from './read-scope';
+import { HOST_STYLE, isWithinRoot, type PathStyle } from './read-scope';
+
+/**
+ * How a place is compared where something is WRITTEN: to the letter. Both sides are
+ * the disk's own spelling by then, and Windows can keep `proj` and `PROJ` as two
+ * folders, side by side, in a folder that is set to.
+ */
+export const EXACT: PathStyle = { ...HOST_STYLE, caseInsensitive: false };
+
+/** `notes.txt:hidden`: a second stream inside a file, on Windows. */
+export function isStream(real: string): boolean {
+  return process.platform === 'win32' && real.slice(2).includes(':');
+}
 
 export function hashOf(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
@@ -31,7 +43,7 @@ export function markedReadOnly(stat: Pick<Stats, 'mode'>): boolean {
 /** The open session's folder `real` is in: the deepest one, when they nest. */
 export function sessionRootOf(real: string, sessionRoots: readonly string[]): string | undefined {
   return sessionRoots
-    .filter((root) => root !== real && isWithinRoot(root, real))
+    .filter((root) => root !== real && isWithinRoot(root, real, EXACT))
     .sort((a, b) => b.length - a.length)[0];
 }
 
@@ -49,7 +61,7 @@ export function describeEdit(
   const root = sessionRootOf(real, sessionRoots);
   if (!root) return { editRefusal: 'outside' };
   if (read.truncated) return { editRefusal: 'too-large' };
-  if (markedReadOnly(read.stat) || !mayWrite(real)) return { editRefusal: 'read-only' };
+  if (markedReadOnly(read.stat) || isStream(real) || !mayWrite(real)) return { editRefusal: 'read-only' };
   if (!roundTrips(read.bytes, read.text, read.encoding, read.bom)) return { editRefusal: 'lossy' };
   return { edit: { root, version: versionOf(read.bytes, read.stat), bom: read.bom } };
 }

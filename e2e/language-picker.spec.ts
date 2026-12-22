@@ -229,7 +229,7 @@ for (const height of [700, 560]) {
     });
 
     test('recolouring moves nothing: unsaved text, the dot, undo, the cursor and the scroll', async () => {
-      const w = await boot({ 'long.xyz': LONG }, { env: { SWITCHBOARD_EDIT_FILES: '1' } });
+      const w = await boot({ 'long.xyz': LONG });
       const pane = await open(w, 'long.xyz');
       const dot = w.locator('.dv-tab').filter({ hasText: 'long.xyz' }).getByTestId('editor-tab-dirty');
       await pane.locator('.view-line', { hasText: 'totals' }).click();
@@ -267,7 +267,7 @@ for (const height of [700, 560]) {
     });
 
     test('in the middle of a merge: the compare is recoloured where it is, and its answers stay', async () => {
-      const w = await boot({ 'merge.xyz': PY }, { env: { SWITCHBOARD_EDIT_FILES: '1' } });
+      const w = await boot({ 'merge.xyz': PY });
       const pane = await open(w, 'merge.xyz');
       await pane.locator('.view-line', { hasText: 'totals' }).click();
       await w.keyboard.press('Home');

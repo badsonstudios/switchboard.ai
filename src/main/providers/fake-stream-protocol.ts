@@ -244,6 +244,8 @@ export interface FakeStreamHost {
    */
   script?(prompt: string): FakeScriptedTurn | undefined;
   writeFile(absPath: string, content: string): void;
+  /** for `!slowedit`, which runs until a test puts a file down */
+  exists?(absPath: string): boolean;
   stderr(line: string): void;
   exit(code: number): void;
   /** Absolute-path join/resolve, injected so path semantics are testable. */
@@ -339,9 +341,11 @@ const DEFAULT_TOOL_CALLS: FakeToolCall[] = [
 export class FakeStreamProtocol {
   private readonly pending = new Map<
     string,
-    { toolName: string; input: Record<string, unknown>; hang?: boolean }
+    { toolName: string; input: Record<string, unknown>; hang?: boolean; callId?: string }
   >();
   private requestSeq = 0;
+  /** a `!slowedit` or `!askedit` that has not been answered yet */
+  private openEdit: { id: string; filePath: string; content: string } | null = null;
   /**
    * What `system:init.model` reports (#721).
    *
@@ -936,6 +940,21 @@ export class FakeStreamProtocol {
       }
       this.emitAssistantText(said);
       this.emitResult();
+      return;
+    }
+
+    // An `Edit` that takes as long as a test needs it to (E43 step 6c): the call
+    // goes out, and the file is written when `<file>.go` is there. `!askedit` asks
+    // for permission first, naming the same call, as the real CLI does.
+    const slow = /^!(slowedit|askedit) (\S+) ([\s\S]*)$/.exec(text);
+    if (slow) {
+      const [, verb, target, content] = slow;
+      const filePath = this.host.resolve(cwd, target);
+      const id = `toolu_fake_edit_${++this.requestSeq}`;
+      this.openEdit = { id, filePath, content };
+      this.emitToolTurn([{ id, name: 'Edit', input: { file_path: filePath, old_string: '', new_string: content } }], '', false);
+      if (verb === 'askedit') this.askPermission('Edit', { file_path: filePath, content }, false, id);
+      else this.runOpenEdit(id);
       return;
     }
 
@@ -2053,6 +2072,8 @@ export class FakeStreamProtocol {
         response: { still_queued: [] },
       },
     });
+    // the open call is answered too, as failed (`spike/probes/1268/captures/subagent.json`)
+    if (this.openEdit) this.endOpenEdit('interrupted', true);
     this.emitAssistantText('INTERRUPTED');
     this.emitResult(true);
   }
@@ -2112,6 +2133,15 @@ export class FakeStreamProtocol {
     }
 
     const filePath = asDisplayString(req.input.file_path);
+    if (this.openEdit && this.openEdit.id === req.callId) {
+      if (inner.behavior === 'allow') this.runOpenEdit(req.callId);
+      else {
+        this.endOpenEdit('denied', true);
+        this.emitAssistantText(`denied write to ${filePath}`);
+        this.emitResult();
+      }
+      return;
+    }
     let said = '';
     if (inner.behavior === 'allow') {
       try {
@@ -2161,10 +2191,42 @@ export class FakeStreamProtocol {
     if (tick < 40) this.host.later?.(250, () => this.streamOnWhileHeld(requestId, tick + 1));
   }
 
-  /** Raises the request and returns its id. */
-  private askPermission(toolName: string, input: Record<string, unknown>, hang = false): string {
+  /** The open edit runs: it ends when the test says so, unless it was stopped. */
+  private runOpenEdit(id: string): void {
+    const edit = this.openEdit;
+    if (!edit || edit.id !== id) return;
+    if (!this.host.exists?.(`${edit.filePath}.go`)) {
+      this.host.later?.(25, () => this.runOpenEdit(id));
+      return;
+    }
+    this.host.writeFile(edit.filePath, edit.content);
+    this.host.fireHook?.({
+      hook_event_name: 'PostToolUse',
+      session_id: this.sessionId,
+      cwd: this.host.cwd(),
+      tool_name: 'Edit',
+      tool_input: { file_path: edit.filePath },
+      tool_response: {},
+      tool_use_id: id,
+      duration_ms: 1,
+    });
+    this.endOpenEdit('edited', false);
+    this.emitAssistantText(`edited ${edit.filePath}`);
+    this.emitResult();
+  }
+
+  private endOpenEdit(content: string, isError: boolean): void {
+    const id = this.openEdit?.id;
+    this.openEdit = null;
+    const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] };
+    this.emit({ type: 'user', message, session_id: this.sessionId, parent_tool_use_id: null });
+    this.transcribe('user', message);
+  }
+
+  /** Raises the request and returns its id. `callId` when its tool call was sent. */
+  private askPermission(toolName: string, input: Record<string, unknown>, hang = false, callId?: string): string {
     const request_id = `fake-req-${++this.requestSeq}`;
-    this.pending.set(request_id, { toolName, input, hang });
+    this.pending.set(request_id, { toolName, input, hang, callId });
     // A QUESTION carries none of the permission furniture (#563), and the real
     // capture is why: the CLI's `AskUserQuestion` request has no
     // `decision_reason`, no `decision_reason_type` and no
@@ -2195,7 +2257,7 @@ export class FakeStreamProtocol {
               permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
               classifier_approvable: true,
             }),
-        tool_use_id: `toolu_fake_${this.requestSeq}`,
+        tool_use_id: callId ?? `toolu_fake_${this.requestSeq}`,
       },
     });
     return request_id;

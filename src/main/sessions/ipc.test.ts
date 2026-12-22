@@ -6278,6 +6278,18 @@ describe('AI task labels — the cadence (#758, §5.11)', () => {
     });
   });
 
+  it('a prompt switchboard sent by itself is not what the session is about, nor somebody at it (issue 2108)', () => {
+    const { perms } = streamPerms();
+    const cleared = vi.spyOn(perms, 'clearDispatched');
+    const h = streamSession({ streamPermissions: perms });
+    expect(h.call('sessions:submitPrompt', 'live-1', 'I edited a file', [], true)).toBe(true);
+    expect(h.submitted).toHaveLength(1);
+    expect(stored(h).taskLabel).toBeUndefined();
+    expect(cleared).not.toHaveBeenCalled();
+    h.call('sessions:submitPrompt', 'live-1', 'fix the login redirect');
+    expect(cleared).toHaveBeenCalledWith('live-1');
+  });
+
   it('writes nothing when the send was REFUSED', () => {
     // `submitPrompt` answers false for a refused send and for a PTY session,
     // whose prompt does not travel this path at all. Labelling either would

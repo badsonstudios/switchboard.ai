@@ -109,7 +109,7 @@ test.describe('compare and merge (issue 2107)', () => {
     a = await launchApp({
       seedFolder: folder,
       ...opts,
-      env: { SWITCHBOARD_EDIT_FILES: '1', SWITCHBOARD_FAKE_PROVIDER: 'stream', ...opts.env },
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', ...opts.env },
     });
     const w = a.window;
     await a.app.evaluate(({ BrowserWindow }, high) => {

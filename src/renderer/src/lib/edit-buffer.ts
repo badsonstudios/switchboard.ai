@@ -93,8 +93,16 @@ export interface BufferModel {
   dispose(): void;
 }
 
+/**
+ * The two a session writing this file is the reason for (step 6c, issue 2108):
+ * a save, and a key that would have changed the text.
+ */
+export type HeldReason = 'session-writing' | 'session-typing';
+
 export interface SaveProblem {
-  readonly reason: FileWriteRefusal;
+  readonly reason: FileWriteRefusal | HeldReason;
+  /** the sessions, for a `HeldReason` */
+  readonly by?: readonly FileWriter[];
   readonly char?: string;
   readonly line?: number;
 }
@@ -110,6 +118,8 @@ export interface BufferState {
   /** the two are being compared, difference by difference */
   readonly comparing: boolean;
   readonly problem: SaveProblem | null;
+  /** sessions are writing the file at this moment: the text stays as it is until they are done */
+  readonly held: boolean;
   /** a moment behind the typing: for the rendered half and the outline */
   readonly text: string;
   readonly encoding: FileTextEncoding;
@@ -127,6 +137,10 @@ interface Bridge {
 }
 function bridge(): Bridge | undefined {
   return (window as unknown as { switchboard?: { files?: Bridge } }).switchboard?.files;
+}
+
+function isHeld(p: SaveProblem | null): boolean {
+  return p?.reason === 'session-writing' || p?.reason === 'session-typing';
 }
 
 /** Can files be edited in this build? Main's answer (`shared/edit-files.ts`). */
@@ -225,6 +239,10 @@ export class EditBuffer {
   private problem: SaveProblem | null = null;
   private inFlight: Promise<boolean> | null = null;
   private reloading = false;
+  /** the sessions writing the file now, as main says (step 6c) */
+  private writing: readonly FileWriter[] = [];
+  /** what the strip said before it had to say why no key does anything */
+  private covered: SaveProblem | null = null;
   /** closed: a save still running may finish, but must not begin again without the text */
   private disposed = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -415,6 +433,35 @@ export class EditBuffer {
     }
   }
 
+  // --- while a session writes the file ------------------------------------------
+  /**
+   * These sessions are writing the file at this moment, or nobody is. Nothing is
+   * saved and nothing typed meanwhile: whatever is on screen stays, and the disk
+   * is looked at when they are done.
+   */
+  hold(by: readonly FileWriter[]): void {
+    if (by.length === 0 && this.writing.length === 0) return;
+    this.writing = by;
+    if (by.length === 0 && isHeld(this.problem)) {
+      this.problem = this.covered;
+      this.covered = null;
+    }
+    this.refresh(true);
+  }
+
+  /** A key was pressed that would have changed the text. Say once why it did not. */
+  refuseTyping(): void {
+    if (this.writing.length === 0 || isHeld(this.problem)) return;
+    this.sayHeld('session-typing');
+  }
+
+  /** Why nothing happens. What was said before comes back with the keys. */
+  private sayHeld(reason: 'session-typing' | 'session-writing'): void {
+    if (!isHeld(this.problem)) this.covered = this.problem;
+    this.problem = { reason, by: this.writing };
+    this.refresh(true);
+  }
+
   // --- the clash guard ----------------------------------------------------------
   /**
    * Unsaved text, and a disk that has moved on from both the copy it was made
@@ -500,7 +547,7 @@ export class EditBuffer {
    * Null once `disk` says; otherwise why the save stays refused. A file that is
    * being written, or held by another program, is looked at again for a moment.
    */
-  private async look(): Promise<SaveProblem['reason'] | null> {
+  private async look(): Promise<FileWriteRefusal | null> {
     const { path } = this.loaded;
     const read = bridge()?.read;
     if (!read) return 'changed';
@@ -533,6 +580,11 @@ export class EditBuffer {
     // one at a time: a second Ctrl+S waits, then saves what was typed since
     while (this.inFlight) await this.inFlight;
     if (!this.dirty) return true;
+    // it would be written over, or write over what the session is in the middle of
+    if (this.writing.length > 0) {
+      this.sayHeld('session-writing');
+      return false;
+    }
     // merged: every difference has an answer, about this version and no later one
     const settled = this.state.comparing ? this.settled?.() : null;
     const merged = !!settled && this.choosing(settled);
@@ -560,6 +612,9 @@ export class EditBuffer {
     const versionId = this.model?.getAlternativeVersionId() ?? 0;
     const { breaks, encoding, bom } = this;
     const text = this.currentText();
+    // the copy this takes the place of: not the loaded one, after "Keep mine"
+    const { theirs } = this.disk;
+    const replaced = theirs?.version.hash === base ? theirs.text : from.text;
     let result: FileWriteResult | null = null;
     try {
       result = answered(
@@ -606,6 +661,7 @@ export class EditBuffer {
       this.wantsCompare = false;
       this.answers = null;
     }
+    for (const cb of [...saveListeners]) cb({ path: from.path, before: replaced, after: text });
     return true;
   }
 
@@ -631,6 +687,7 @@ export class EditBuffer {
       clash,
       comparing: this.wantsCompare && !!clash?.theirs,
       problem: this.problem,
+      held: this.writing.length > 0,
       text,
       encoding: this.encoding,
       bom: this.bom,
@@ -643,7 +700,7 @@ export class EditBuffer {
     const wasDirty = this.state.dirty;
     const wasUnsaved = wasDirty || this.state.saving;
     // undone: there is nothing left that could not be saved
-    if (!this.dirty) this.problem = null;
+    if (!this.dirty && this.problem?.reason !== 'session-typing') this.problem = null;
     // put back as it was: the choice this message sends the user to is gone
     if (this.problem?.reason === 'changed' && !this.inFlight && !this.clashNow()) this.problem = null;
     if (!this.clashNow()) {
@@ -669,6 +726,18 @@ export class EditBuffer {
 }
 
 // --- the open ones ------------------------------------------------------------
+
+/** One save that worked: the text the file had, and the text it has. */
+export interface SavedEdit {
+  readonly path: string;
+  readonly before: string;
+  readonly after: string;
+}
+const saveListeners = new Set<(s: SavedEdit) => void>();
+export function subscribeSaves(cb: (s: SavedEdit) => void): () => void {
+  saveListeners.add(cb);
+  return () => saveListeners.delete(cb);
+}
 
 const buffers = new Map<string, EditBuffer>();
 const watchers = new Set<() => void>();
@@ -720,6 +789,9 @@ export function moveBuffer(from: string, to: string): void {
   buffers.set(to, buffer);
   announce();
 }
+
+/** Is this file being edited in any panel? */
+export const isFileOpen = (path: string): boolean => [...buffers.values()].some((b) => b.loaded.path === path);
 
 export function isUnsaved(panelId: string | undefined): boolean {
   return bufferOf(panelId)?.unsaved === true;

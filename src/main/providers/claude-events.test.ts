@@ -296,6 +296,7 @@ describe('control frames — what the CLI announces (#1287)', () => {
         reasonType: 'safetyCheck',
         displayName: 'Write file',
         suggestions: [{ type: 'setMode', mode: 'acceptEdits' }],
+        toolCallId: 'toolu_1',
       },
     ]);
   });

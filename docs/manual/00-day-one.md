@@ -161,12 +161,15 @@ More: [Approvals & autonomy](04-approvals-and-autonomy.md).
 Files open in a reader beside your session, with syntax colouring, and Markdown
 is shown rendered.
 
-**The reader is read-only. You cannot type into a file in switchboard.** There
-are two ways to change one:
+There are three ways to change a file:
 
 - **Ask Claude to.** That's the usual way here, and you see the diff before it
   lands.
-- **Edit it yourself in your own editor.** Every open file has **Open
+- **Type in it.** Click in the text, make the change, and press `Ctrl+S`. A dot on
+  the tab means something isn't saved yet. If a session is working on the same
+  file, switchboard
+  [helps you keep both your changes and the AI's](15-document-viewer.md#when-you-and-the-ai-edit-the-same-file).
+- **Use your own editor.** Every open text file has **Open
   externally** in its header, which hands the file to whatever app you normally
   use for it, and **Reveal in folder** beside it. Save there; switchboard picks
   up the change.

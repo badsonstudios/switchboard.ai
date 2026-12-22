@@ -43,6 +43,7 @@ import { asDisplayString } from '../../shared/display-string';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { PLAN_LIMIT_WINDOW_MAX, type PlanLimitState } from '../../shared/plan-limit';
 import { workerFrames } from './claude-workers';
+import { toolRuns } from './claude-tool-runs';
 import { worktreeMakes } from './claude-worktree-made';
 import type { CliCommand, CommandOrigins } from '../../shared/slash-commands';
 import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/background-tasks';
@@ -705,6 +706,7 @@ function permissionRequest(m: Record<string, unknown>, req: Record<string, unkno
       reason: typeof req.decision_reason === 'string' ? req.decision_reason : undefined,
       reasonType: typeof req.decision_reason_type === 'string' ? req.decision_reason_type : undefined,
       displayName: typeof req.display_name === 'string' ? req.display_name : undefined,
+      toolCallId: typeof req.tool_use_id === 'string' && req.tool_use_id ? req.tool_use_id : undefined,
       suggestions: Array.isArray(req.permission_suggestions)
         ? (req.permission_suggestions as Array<Record<string, unknown>>)
         : undefined,
@@ -851,7 +853,7 @@ export const claudeEvents: EventCapability = {
         // `blocks` last: the auto-mode notice (issue 2015) FOLLOWS the turn's
         // end, so the turn ends as it always did and then the notice moves the
         // card to "needs you" (`stream-status.ts`), and the Feed draws it last.
-        const more = [...moves(frame), ...workers(frame), ...makes(frame), ...blocks(frame)];
+        const more = [...moves(frame), ...workers(frame), ...makes(frame), ...toolRuns(frame), ...blocks(frame)];
         return more.length > 0 ? [...events, ...more] : events;
       }
       const type = typeof frame.type === 'string' ? frame.type : '(no type)';

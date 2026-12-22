@@ -71,6 +71,7 @@ import { StreamPlanLimit } from './sessions/stream-plan-limit';
 import { ContinueAtReset } from './sessions/continue-at-reset';
 import { StreamBackground } from './sessions/stream-background';
 import { StreamWorkers } from './sessions/stream-workers';
+import { StreamFileEdits } from './sessions/stream-file-edits';
 import type { PlaceCandidate } from '../shared/session-workers';
 import { isInside, pathKey } from '../shared/projects';
 import { StreamSuggestions } from './sessions/stream-suggestions';
@@ -95,6 +96,9 @@ import { registerMcpIpc } from './mcp/ipc';
 import { samePath } from './project-key';
 import { registerFsIpc } from './fs/ipc';
 import type { ToolWrite } from './fs/file-writers';
+import { knowersOf } from './fs/file-knowers';
+import { isSameOrigin } from './same-origin';
+import type { FileWriter } from '../shared/ipc/fs';
 import { fileAppLinkStore, permissionAllowed, registerAppLinksIpc } from './app-links';
 import { registerDocImageProtocol } from './fs/doc-image';
 import { createPageShots, electronPageRenderer } from './fs/page-snapshot';
@@ -553,9 +557,6 @@ function confirmCloseWithBusySessions(win: BrowserWindow): boolean {
   return choice === 0;
 }
 
-/** May files be edited in this build (E43 step 5)? The switch is `shared/edit-files.ts`. */
-const mayEditFiles = (): boolean => editingAllowed(process.env, app.isPackaged);
-
 // Unsaved files (E43 step 5): the window reports them, closing the app asks.
 const unsavedFiles = new UnsavedFiles({
   ask: (box) => {
@@ -844,7 +845,7 @@ function createWindow(): BrowserWindow {
         // has to reach this side too, or a muted e2e run still makes a noise.
         `--switchboard-mute-audio=${audioMuted() ? 1 : 0}`,
         // E43 step 5: whether files can be edited here (`shared/edit-files.ts`)
-        `--switchboard-edit-files=${mayEditFiles() ? 1 : 0}`,
+        `--switchboard-edit-files=${editingAllowed() ? 1 : 0}`,
       ],
     },
   });
@@ -1082,7 +1083,7 @@ function createWindow(): BrowserWindow {
     // follows the main window's rule: http(s) to the browser, nothing else.
     child.webContents.on('will-navigate', (event, url) => {
       const origin = rendererOrigin();
-      if (!origin || !url.startsWith(origin)) event.preventDefault();
+      if (!isSameOrigin(url, origin)) event.preventDefault();
     });
     child.webContents.setWindowOpenHandler(({ url }) => {
       if (isSafeExternalUrl(url)) void shell.openExternal(url);
@@ -1120,7 +1121,7 @@ function createWindow(): BrowserWindow {
   // no top-frame navigation away from our own content
   win.webContents.on('will-navigate', (event, url) => {
     const origin = rendererOrigin();
-    if (!origin || !url.startsWith(origin)) event.preventDefault();
+    if (!isSameOrigin(url, origin)) event.preventDefault();
   });
 
   // A load that fails leaves Chromium's error page in the window, and with it
@@ -1941,11 +1942,22 @@ app
           )
       );
     };
+    // E43 step 6c: which file each session is writing now, for a viewer that has
+    // it open. FIRST in line for the events, because the router below can answer a
+    // request the moment it gets it. Late-bound: `fsIpc` is made further down.
+    let sessionEditsFiles: (liveId: string, files: readonly string[]) => void = () => {};
+    const fileEdits = new StreamFileEdits((liveId, files) => sessionEditsFiles(liveId, files), createLogger(sink, 'fs'));
+    manager.onEngineEvent((sessionId, ev) => fileEdits.ingest(sessionId, ev));
+    manager.onSessionExit((e) => fileEdits.forget(e.sessionId));
     // A permission request -> the approval bar (P2-E18-07). Answers go back
     // through the session's provider (its `approvals` control, #1287), which
     // only the manager can reach.
     const streamPermissions = new StreamPermissions(
-      (sessionId, requestId, decision) => manager.answerPermission(sessionId, requestId, decision),
+      (sessionId, requestId, decision) => {
+        const sent = manager.answerPermission(sessionId, requestId, decision);
+        if (sent) fileEdits.answered(sessionId, requestId, decision.behavior === 'allow');
+        return sent;
+      },
       // …and the answer ends `needs-permission` immediately, rather than when
       // the CLI next speaks (#310). Same collaborator the hook path gets.
       (sessionId, ev) => manager.apply(sessionId, ev),
@@ -4117,7 +4129,21 @@ app
       log: fsLog,
       scope: readScope,
       git: gitService,
-      editingAllowed: mayEditFiles,
+      editingAllowed,
+      knownBy: (real) =>
+        knowersOf(
+          real,
+          manager.list().flatMap((s) => {
+            const writer = writerFor(s.id);
+            return writer
+              ? [{ liveId: s.id, writer, folder: s.identity.folder, blocks: streamFeed.blocks(s.id) }]
+              : [];
+          }),
+          (f) => {
+            const at = readScope.resolve(f);
+            return at.ok ? at.path : null;
+          }
+        ),
       getWindow: () => currentWindow,
       // Help ▸ User manual. The installer copies `docs/manual` beside the app
       // as REAL FILES (`extraResources` in electron-builder.js) rather than
@@ -4147,11 +4173,25 @@ app
     });
     app.on('quit', () => htmlPreviews.closeAll());
     // E43 step 6a: which session wrote a file that is open here, by the name on its card
-    sessionWroteFile = (liveId, write) => {
+    const writerFor = (liveId: string): FileWriter | null => {
       const card = cardIdForLive(liveId);
       const name =
         workspace.listSessions().find((s) => s.id === card)?.identity.title ?? manager.get(liveId)?.identity.title;
-      if (name) void fsIpc.sessionWrote({ session: card ?? liveId, name }, write);
+      return name ? { session: card ?? liveId, name } : null;
+    };
+    sessionWroteFile = (liveId, write) => {
+      const writer = writerFor(liveId);
+      if (writer) void fsIpc.sessionWrote(writer, write);
+    };
+    // E43 step 6c: and which files it is writing at this moment. A session with no
+    // name any more still has to be able to say that it is done.
+    sessionEditsFiles = (liveId, files) => {
+      const folder = manager.get(liveId)?.identity.folder;
+      fsIpc.sessionEditing({
+        liveId,
+        writer: writerFor(liveId) ?? { session: liveId, name: '' },
+        files: files.flatMap((f) => (path.isAbsolute(f) ? [f] : folder ? [path.resolve(folder, f)] : [])),
+      });
     };
     // E43 step 5: the closing question's two halves (`unsaved-files.ts`)
     broker.handle('fs:unsaved', (_e, files: unknown) => unsavedFiles.report(files));

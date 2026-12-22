@@ -1930,7 +1930,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // (false), never downgraded to a text-only send — "what's wrong with this
   // screenshot?" with the screenshot quietly removed is worse than a prompt
   // that visibly did not go.
-  broker.handle('sessions:submitPrompt', (_e, sessionId: string, text: string, attachments?: unknown) => {
+  broker.handle('sessions:submitPrompt', (_e, sessionId: string, text: string, attachments?: unknown, unattended?: unknown) => {
     if (typeof sessionId !== 'string' || typeof text !== 'string') return false;
     // A CEILING ON THE WORDS (#499). The composer checks the same number and
     // says why; this is the check that holds when the caller is not the
@@ -1945,12 +1945,15 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     const clean = sanitizePromptAttachments(attachments);
     if (clean === null) return false;
     const sent = manager.submitPrompt(sessionId, text, clean);
+    // The note about a file the user changed (issue 2108), sent by itself: neither
+    // what the session is about, nor a sign that somebody is at it.
+    if (unattended === true) return sent;
     // Only once the prompt actually WENT (#883). `submitPrompt` answers false
     // for a refused send and for a PTY session, whose prompt does not travel
     // this way at all — labelling either would describe work nobody started.
     if (sent) noteProvisionalLabel(sessionId, text);
-    // ⚠️ AND A TYPED PROMPT MEANS SOMEBODY IS WATCHING (P2-E13-03). Every caller of
-    // this channel is a HUMAN GESTURE aimed at this card: the composer's Enter, and
+    // ⚠️ AND A TYPED PROMPT MEANS SOMEBODY IS WATCHING (P2-E13-03). Every other caller
+    // of this channel is a HUMAN GESTURE aimed at this card: the composer's Enter, and
     // the ⋯ menu's / composer row's `/clear` and `/compact` through
     // `sendSessionCommand`. (An earlier version of this note said "the composer's
     // Enter and nothing else", which review corrected — the behaviour is the same for

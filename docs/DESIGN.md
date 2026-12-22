@@ -6253,11 +6253,10 @@ whole-window code mode).**
   - **One route opens a file at a line:** `openDocument(path, card, { line,
     column, side, focus })` in `lib/document-open.ts`. Search (#2094) uses it.
   - One panel per file still holds, so "to the side" on an open file moves it.
-- **As built, step 5 (#2091, 2026-12-21). Off by default.**
-  - **One switch**, `src/shared/edit-files.ts`: on only in a development build
-    with `SWITCHBOARD_EDIT_FILES=1`. Main asks it before it says a file can be
-    edited and before every write; the window is told the answer. Step 6 (#2092)
-    turns it on by making it answer yes.
+- **As built, step 5 (#2091, 2026-12-21). On since step 6c.**
+  - **One switch**, `src/shared/edit-files.ts`, which answers yes. Main asks it
+    before it says a file can be edited and before every write; the window is told
+    the answer.
   - `fs:write` is §5.35's three checks and a fourth: the declared folder must be
     inside an open **session's** folder. The read scope also holds picked files,
     the manual and files the CLI reported, and none of those was granted for
@@ -6287,9 +6286,7 @@ whole-window code mode).**
     landed:** a running save counts as unsaved, and a save that is refused, fails
     or never answers keeps the app open. A tab asks from the window it is in.
 - **As built, step 6a (#2106, 2026-12-21): the clash guard's watcher and bar.**
-  Still off with step 5's switch; the reload rules apply to every reader. Compare
-  and merge is part (b), #2107; read-only while a write is in flight, telling the
-  session, and switching editing on are part (c), #2108.
+  The reload rules apply to every reader, editable or not.
   - **No second watcher.** The document viewer's (`main/fs/file-watch.ts`: the
     open file's folder, plus a stat every two seconds) already follows open files
     inside the read scope, and lets go when the panel closes.
@@ -6315,8 +6312,7 @@ whole-window code mode).**
   - **With the keyboard in an editor, Ctrl+S and Ctrl+F are that editor's**, and
     not dockview's active panel's (`lib/standalone-panels.ts`). `smart` focus makes a finished session's
     card active while the cursor stays in the editor, and Ctrl+S did nothing.
-- **As built, step 6b (#2107, 2026-12-22): compare and merge.** Off with the same
-  switch.
+- **As built, step 6b (#2107, 2026-12-22): compare and merge.**
   - **The merge is not a third copy.** The right side of the diff is the buffer's
     own text model (`components/ClashCompare.tsx`), so typing, Undo, the dot,
     popping out and the questions on the way out are the ones that were there, and
@@ -6345,6 +6341,49 @@ whole-window code mode).**
     knows which one each version of the text came after; text from before the last
     one raises the bar in its own words, and is not saved until answered. Undoing
     Take theirs is not one: that version was shown and answered.
+- **As built, step 6c (#2108, 2026-12-22): read-only while a session writes, a note
+  to the session, and editing switched on.**
+  - **The lock comes from the stream, not from a `PreToolUse` hook.** The hook costs
+    a process start on every edit (53 to 86 ms measured), fires before the permission
+    question, and says nothing when a call is refused or interrupted, so a lock taken
+    from it could stay. The stream carries the call (`tool_use`) and its end
+    (`tool_result`, an error one on refusal and interrupt) for nothing.
+    `StreamFileEdits` pairs them; `FileHolders` counts them per file, so two
+    sessions, or two subagents of one, can hold a file and it is free when the last
+    lets go.
+  - **A question is not a write.** A call waiting for approval holds nothing: a call
+    counts once nothing before it in its thread is running and 150 ms have passed
+    without a permission question, or once the question is answered yes.
+  - **The lock always ends**: with the call, the turn, the session, or by itself after
+    30 seconds, which is logged. It guards typing and saving only: main's compare
+    with the disk is what keeps the AI's write, lock or no lock.
+  - Codex and ACP sessions get no lock (their streams give no start for a write).
+    They get the note for the files their streams name, which for ACP is the edited
+    ones and not those only read. There is no terminal transport left to cover.
+  - **The note is the user's prompt, not ours (P7).** It goes behind what is typed in
+    the session's prompt box and waits. Nothing is put in the CLI's files or its
+    context. A session is offered when its own conversation has a tool call on that
+    file (`main/fs/file-knowers.ts`), as far back as the Feed keeps it.
+    What it has been told is kept for each session by itself.
+  - **File names are hostile text here.** Control characters, line breaks and
+    backticks never reach the note. Sent without asking (off by default), it goes
+    only for a name with no white space and nothing hidden, once saves have stopped
+    for three seconds, to a session that is idle or done and, asked again then, still
+    knows the file. It does not count as somebody being at a dispatched session. An
+    instruction spelled with dashes still passes as a name; the manual says so.
+  - **A previewed page (step 4c) has no part in any of this.** What comes back from its
+    box is pictures, a scroll position, a pointer shape, a link's address and the sites
+    it was refused, and none of those saves, writes text or offers a note. Ctrl+S with
+    the keyboard in the page is the app's and never reaches the page. A save by the user
+    ends "Allow for this file" like any other change: it is new text or a new script, and
+    the user allowed the old one.
+  - **The save was attacked before it was switched on.** The copy a save prepares
+    could be swapped for a link between being made and being written, and a file
+    outside the folder was overwritten. It is now made and written through one
+    handle that is checked to be a plain file with one name.
+  - Known and accepted: a write by the AI in the last instant of a save (a median of
+    0.4 ms with one session folder open, 7 ms with sixty) is lost, because no
+    operating system offers "replace only if unchanged".
 - **As built, step 9 (#2096, 2026-12-22): the language picker.**
   - The order is in one function, `detectLanguage`: the choice for this file, the
     remembered choice for its type, the built-in map, the shebang, plain text. A
