@@ -6435,6 +6435,56 @@ links open outside (#2090); Markdown (§5.30, gains Split). Binaries get a card.
   - **Comments and trailing commas are read and reported**, not refused, in
     `.json` as in `.jsonc`: `tsconfig.json` and its like are full of them. JSONL
     is strict. `.json5` stays text.
+- **As built, step 4c (#2090): HTML, sandboxed.** One registration (`editor-html`:
+  `.html`, `.htm`, and `.xhtml` read as XML), Preview first, with Source and Split.
+  Measurements are in `spike/probes/2090/`, Electron 43.1.1.
+  - **The page is not in the app's window.** Main draws it in a hidden offscreen
+    window (`src/main/html-preview/`), and the panel shows a canvas picture of it and
+    sends the mouse and keys back. An `<iframe sandbox>` was measured first: it needs
+    `frame-src` in the app's own policy, and WebRTC got packets out of it past every
+    rule. A `WebContentsView` would lie over the app's menus and approval cards. The
+    main window's and the popouts' policy and `webPreferences` are unchanged.
+  - **Scripts run** (the decision this step was to record): inline, `eval`, and files
+    beside the page. A mock-up without its scripts is often blank, and nothing below
+    relies on them being off. The page has an opaque origin (CSP `sandbox` without
+    `allow-same-origin`), a process of its own, no bridge, no storage, no workers and
+    no frames onto anything but its own text. Its only preload takes things away:
+    WebRTC, speech, and writing to the clipboard.
+  - **No network, in layers the page cannot undo.** Its policy names no remote
+    address, and reports what it refused to us, which is how the notice knows. Under
+    that, its session cancels every request that is not one of its own files. Under
+    that, the session is offline behind a proxy that is not there, for what is not a
+    request (preconnect). Name lookups got past all three, and a name can carry a
+    secret out: `<link rel=dns-prefetch>` is stopped by Blink's
+    `dnsPrefetchingEnabled=false`, and WebRTC, which looks up any TURN server it is
+    given, by not being there. A `javascript:` document would have it back, so the
+    policy refuses those by Trusted Types.
+  - **Local files**: the page and the styles, scripts, pictures, fonts, sound and
+    video in its session's folder, by spelled path and by real path. Not hidden files,
+    except beside a page that is itself in a hidden folder; never `.git`, `.ssh` and
+    their like; not JSON or text. A link on the way ends it before anything follows
+    it: asking what is behind one to another computer already tells that computer.
+  - **"Allow for this file" is main's to grant.** It ends when the preview goes, when
+    the user blocks again, and when any file the page used changes. The page's session
+    stays offline: main fetches for it (`web.ts`), GET only, without cookies or a
+    referrer, from public addresses only. The connection goes to the address that was
+    checked, or a name could answer differently the second time. What such a page could send
+    is said beside the button before it is pressed.
+  - **A page can do anything, so nothing waits for one.** Each load is a new window;
+    the old picture stays until the new one is ready. One that stops answering, holds
+    1.5 GB, dies, or floods main (requests, titles, console lines) is closed, and the
+    panel says which, with a Reload. The 10 s a page has to appear count from when its
+    scripts can run: before that it is not stuck, only slow. One that goes elsewhere or
+    says `stop()` while it loads has not failed, though Electron reports it so.
+    Pictures wait for the last one to be drawn. Closing a panel never asks the page.
+  - **Three Electron traps**, each found by a test or by the break-out review and kept
+    as a probe. The debugger's `setDeviceMetricsOverride` takes the whole app down if
+    the page's process has just died, so the page's size is corrected with plain window
+    sizes (`exact-size.ts`). So does a colour box or a dropdown opening at that moment, so a user
+    stylesheet draws dropdowns in the page and there is no colour or date box. And
+    `setInterceptFileChooserDialog` silently does nothing without `Page.enable`.
+  - **Left out**: paste, input methods, find, sound, WebGL, and a text version for
+    screen readers (the panel says that Source has the text).
 
 **Tree icons — "your mix".** Chevron to expand; a **folder icon that follows the
 theme** — outlined on dark themes, filled yellow on light — carried as a theme

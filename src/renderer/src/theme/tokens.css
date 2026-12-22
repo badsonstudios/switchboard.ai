@@ -3349,6 +3349,38 @@ mark[data-feed-match-current] {
   max-inline-size: 100%;
   max-block-size: 100%;
 }
+.html-stage {
+  position: relative;
+  flex: 1;
+  min-block-size: 0;
+  /* the picture can be a pixel or two larger than the box */
+  overflow: hidden;
+  /* what a page with no background of its own is on, in any theme */
+  background: #fff;
+  /* a drag selects in the page, not the panel's own text */
+  user-select: none;
+  touch-action: none;
+}
+.html-stage:focus-visible {
+  outline: 2px solid var(--status-working-ink);
+  outline-offset: -2px;
+}
+.html-stage > canvas {
+  display: block;
+  transform-origin: 0 0;
+}
+.html-stage > canvas[data-stale='true'] {
+  opacity: 0.4;
+}
+.html-loading {
+  position: absolute;
+  inset: 0;
+  background: var(--panel);
+}
+.html-allow-means {
+  flex-basis: 100%;
+  color: var(--muted);
+}
 .pdf-scroll {
   padding: 12px;
   background: var(--panel2);

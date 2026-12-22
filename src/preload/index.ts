@@ -21,6 +21,7 @@ import type {
   ProjectStats,
 } from '../shared/projects';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { HtmlInput, HtmlPreviewEvent, HtmlPreviewMessage, HtmlPreviewRequest, HtmlSurface } from '../shared/html-preview';
 import type { ContextMenuLabels } from '../shared/context-menu';
 import type { SessionNote, SessionNoteChange } from '../shared/session-note';
 import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
@@ -171,6 +172,13 @@ ipcRenderer.on('fs:changed', (_e, notice: FileWatchNotice) => {
   // A notice for a token that has already unsubscribed is ordinary: main may
   // have pushed it before the unwatch landed.
   fileWatchers.get(notice?.token)?.(notice);
+});
+
+/** Open HTML previews, by name (issue 2090). One listener for the window, for `fileWatchers`' reason. */
+let previewSeq = 0;
+const previewListeners = new Map<string, (event: HtmlPreviewEvent) => void>();
+ipcRenderer.on('htmlPreview:event', (_e, message: HtmlPreviewMessage) => {
+  previewListeners.get(message?.id)?.(message.event);
 });
 
 /**
@@ -2174,6 +2182,33 @@ const api = {
   feedback: {
     featureRequest: (draft: FeatureRequestDraft): Promise<FeedbackResult> =>
       ipcRenderer.invoke('feedback:featureRequest', draft),
+  },
+  /**
+   * A web page from a session's folder, drawn in a boxed window in main (issue
+   * 2090, §5.37). What arrives is pictures of it. `close` is the whole teardown.
+   */
+  htmlPreview: {
+    open: (request: HtmlPreviewRequest, onEvent: (event: HtmlPreviewEvent) => void) => {
+      const id = `html-${++previewSeq}`;
+      previewListeners.set(id, onEvent);
+      const say = (channel: string, ...args: unknown[]): void =>
+        void ipcRenderer.invoke(channel, id, ...args).catch(() => {});
+      say('htmlPreview:open', request);
+      return {
+        resize: (surface: HtmlSurface, visible: boolean): void => say('htmlPreview:resize', surface, visible),
+        input: (inputs: readonly HtmlInput[]): void => say('htmlPreview:input', inputs),
+        /** the last picture is on screen; the next one waits for this */
+        drawn: (): void => say('htmlPreview:drawn'),
+        reload: (): void => say('htmlPreview:reload'),
+        copy: (): void => say('htmlPreview:copy'),
+        /** Let it load things from the web, or stop it. Not `true`: it has changed since it was drawn. */
+        setRemote: (on: boolean): Promise<unknown> => ipcRenderer.invoke('htmlPreview:remote', id, on),
+        close: (): void => {
+          previewListeners.delete(id);
+          say('htmlPreview:close');
+        },
+      };
+    },
   },
   push: {
     getConfig: (): Promise<PushConfig> => ipcRenderer.invoke('push:getConfig'),

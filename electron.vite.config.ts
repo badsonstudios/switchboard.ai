@@ -106,6 +106,15 @@ export default defineConfig({
   preload: {
     plugins: [externalizeDepsPlugin()],
     define: buildDefine,
+    build: {
+      rollupOptions: {
+        input: {
+          index: 'src/preload/index.ts',
+          // what a previewed web page gets INSTEAD of the app's preload (issue 2090)
+          'page-guard': 'src/preload/page-guard.ts',
+        },
+      },
+    },
   },
   renderer: {
     plugins: [react(), cspMetaBackstop(), pdfAssetsPlugin(__dirname)],

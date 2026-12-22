@@ -40,6 +40,7 @@ const context = (text: string, extra: Partial<EditorViewContext> = {}): EditorVi
   version: 1,
   moved: 0,
   text,
+  unsaved: false,
   truncated: false,
   unfinished: false,
   size: text.length,

@@ -94,6 +94,12 @@ export const CAPABILITIES = [
   // disk, this changes it. Narrower than that scope as well: an open
   // session's folder only, not what the user picked, not the bundled
   // manual, not an instruction file the CLI reported.
+  'html.preview', // RUNS A PAGE from an open session's folder, scripts and all, in
+  // a hidden boxed window (issue 2090, §5.37). Not `fs.read`: that hands
+  // over bytes, and this executes them. The box has no network.
+  'html.remote', // lets ONE such page load things from the web until it is closed
+  // or changes. Its own word, because it is the only thing that can carry
+  // anything out of the box, and a user's click is what grants it.
   'dialog.open', // a NATIVE file dialog. Deliberately its own capability:
   // holding "sessions" must not imply the power to put an
   // OS dialog in front of the user.
@@ -347,6 +353,16 @@ export const CHANNEL_CAPABILITIES = {
   // notice carries no content, so this cannot become a second way to read.
   'fs:watch': 'fs.read',
   'fs:unwatch': 'fs.read',
+  // the HTML preview (issue 2090): open and close one, its size, the reader's
+  // mouse and keys, "I have drawn that picture", a reload, and Ctrl+C
+  'htmlPreview:open': 'html.preview',
+  'htmlPreview:close': 'html.preview',
+  'htmlPreview:resize': 'html.preview',
+  'htmlPreview:input': 'html.preview',
+  'htmlPreview:drawn': 'html.preview',
+  'htmlPreview:reload': 'html.preview',
+  'htmlPreview:copy': 'html.preview',
+  'htmlPreview:remote': 'html.remote',
   'git:fileVersions': 'git.read',
   // The commit history (E24 Git v2 item 1, §5.7). `git.read` and not a word of
   // its own: it reveals strictly less than `git:fileVersions` already hands over
@@ -857,6 +873,8 @@ export const CHANNEL_CAPABILITIES = {
   // a watched file moved, or went away (P2-E16-04). Same capability as asking
   // for the watch, and as the read the viewer answers it with.
   'fs:changed': 'fs.read',
+  // the preview's pictures and state (issue 2090)
+  'htmlPreview:event': 'html.preview',
   // the app is closing and the user said Save (E43 step 5): save every file
   // with unsaved text, then answer `fs:saveAllDone`
   'fs:saveAll': 'fs.write',

@@ -8,6 +8,7 @@ import { customProgramOk, detectEditors, editorPrefOf, launchEditor, realEditorE
 import {
   app,
   BrowserWindow,
+  clipboard,
   Menu,
   nativeImage,
   net,
@@ -97,6 +98,8 @@ import type { ToolWrite } from './fs/file-writers';
 import { fileAppLinkStore, permissionAllowed, registerAppLinksIpc } from './app-links';
 import { registerDocImageProtocol } from './fs/doc-image';
 import { createPageShots, electronPageRenderer } from './fs/page-snapshot';
+import { registerHtmlPreviewIpc } from './html-preview/ipc';
+import { HTML_PREVIEW_SCHEME } from '../shared/html-preview';
 import { feedPictures } from './feed/pictures';
 import { compactionSummaries, compactionSummaryAnswer } from './feed/compaction-summaries';
 import { createFeedPictureAnswer, emptyFeedPictureDir, openFeedPicture } from './feed/picture-serve';
@@ -1132,6 +1135,15 @@ function createWindow(): BrowserWindow {
   loadPage().catch(() => undefined);
   return win;
 }
+
+// The HTML preview's scheme (issue 2090). `standard`, so a page's relative
+// addresses work; `corsEnabled`, or its modules and fonts do not load. Not
+// `secure`: a previewed page gets none of the powers browsers keep for those.
+// ELECTRON TAKES THIS CALL ONCE, before it is ready, and a second one replaces the
+// first: another scheme goes in this list.
+protocol.registerSchemesAsPrivileged([
+  { scheme: HTML_PREVIEW_SCHEME, privileges: { standard: true, corsEnabled: true } },
+]);
 
 app
   .whenReady()
@@ -4120,6 +4132,20 @@ app
           appPath: app.getAppPath(),
         }),
     });
+    // E43 step 4c: web pages, each in a boxed window of its own (issue 2090)
+    const htmlPreviews = registerHtmlPreviewIpc({
+      broker,
+      log: fsLog,
+      scope: readScope,
+      getWindow: () => currentWindow,
+      fromPartition: (name) => session.fromPartition(name),
+      createWindow: (options) => new BrowserWindow(options),
+      // looked up per call, so an e2e stub in main is what runs
+      openExternal: (url) => shell.openExternal(url),
+      writeClipboard: (text) => clipboard.writeText(text),
+      processMemory: () => app.getAppMetrics(),
+    });
+    app.on('quit', () => htmlPreviews.closeAll());
     // E43 step 6a: which session wrote a file that is open here, by the name on its card
     sessionWroteFile = (liveId, write) => {
       const card = cardIdForLive(liveId);
