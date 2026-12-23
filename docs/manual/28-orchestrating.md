@@ -226,8 +226,8 @@ it did first. There are two ways to tidy up, and both only touch worker
 sessions that have **reported** or **ended**.
 
 **From the orchestrator's row.** Right-click the orchestrator's row (or its
-tab) and choose **Close finished workers**. The number after it is how many
-would be closed.
+tab) and choose **Close finished worker sessions**. The number after it is how
+many would be closed.
 
 1. Switchboard asks once for the lot.
 2. If closing them leaves a worktree with no session in it, that worktree is
@@ -237,8 +237,7 @@ would be closed.
 3. Press **Close**. The worker sessions' cards go, and so do the worktrees you
    ticked. The branches are kept. The conversations stay in History.
 
-The menu item is not there when none has finished. (By "workers" the menu means
-the worker sessions.)
+The menu item is not there when none has finished.
 
 **By the orchestrator itself.** An orchestrator can close a worker session it
 started, and ask for the worktree to be removed with it. Tell it to in your own
@@ -357,9 +356,9 @@ off.
   report made while the orchestrator's session is not running is kept, and the
   orchestrator is given it when its session is next running.
 - **Closing the orchestrator does not close its worker sessions.** They are
-  sessions of their own. Close them with **Close finished workers** before you
-  close the orchestrator, or one at a time afterwards. See [Cleaning up when
-  the work is done](#cleaning-up-when-the-work-is-done).
+  sessions of their own. Close them with **Close finished worker sessions**
+  before you close the orchestrator, or one at a time afterwards. See
+  [Cleaning up when the work is done](#cleaning-up-when-the-work-is-done).
 - **A worktree that never had a session, or whose worker session you closed
   without ticking its box,** is removed from the project card. See
   [Projects](26-projects.md).

@@ -46,7 +46,7 @@ export interface AddedItem {
   marker: string;
   /** the numbers it moved, each up by one, that nobody has changed since */
   moved: readonly Span[];
-  /** its line went too: what it moved has nothing to wait for */
+  /** its line went too, out of a list in order: what it moved waits for nobody */
   gone?: boolean;
 }
 
@@ -420,7 +420,7 @@ const oneLess = (line: string): string => line.replace(/\d+/, (digits) => String
 /**
  * Erased numbers give back what they moved: each of those goes down by one,
  * which is what it was. The newest first, and one waits while a newer number that
- * is still there moved the same lines. `null` when there is nothing to give back.
+ * is still there moved the same lines, unless its own line is gone as well. `null` when there is nothing to give back.
  */
 function giveBack(text: string, { adds, lists }: ListMarks): { text: string; marks: ListMarks } | null {
   const { lines, starts } = linesOf(text);
@@ -429,7 +429,8 @@ function giveBack(text: string, { adds, lists }: ListMarks): { text: string; mar
   for (let j = left.length - 1; j >= 0; j--) {
     const { moved } = left[j];
     if (!isErased(left[j])) continue;
-    if (!left[j].gone && left.slice(j + 1).some((b) => b.moved.some((m) => moved.some((n) => n.from === m.from)))) continue;
+    const newer = left.slice(j + 1).flatMap((b) => b.moved);
+    if (!left[j].gone && newer.some((m) => moved.some((n) => n.from === m.from))) continue;
     for (const m of moved) {
       const k = lineIndexAt(starts, m.from);
       lines[k] = oneLess(lines[k]);
@@ -439,7 +440,8 @@ function giveBack(text: string, { adds, lists }: ListMarks): { text: string; mar
   }
   if (changed.size === 0) return null;
   const after = lines.join('\n');
-  return { text: after, marks: withLists(linesOf(after), followLines(left, text, after, (k) => k, changed), lists, false) };
+  const followed = followLines(left, text, after, (k) => k, changed);
+  return { text: after, marks: withLists(linesOf(after), followed, lists, false) };
 }
 
 /**
@@ -485,7 +487,8 @@ function withAdded(
   // Under a number alone on its line there is no list to keep in order.
   const block = blockAround(now.lines, line);
   const near = block ? itemLines(now.lines, block.from, block.to).map((k) => followed[k]) : [];
-  followed[line] = near.find((l) => l?.chosen) ?? followed[line] ?? (parseItem(now.lines[line - 1]) ? followed[line - 1] : { chosen: true });
+  const above = parseItem(now.lines[line - 1] ?? '') ? followed[line - 1] : { chosen: true };
+  followed[line] = near.find((l) => l?.chosen) ?? followed[line] ?? above;
   const known = followLines(adds, before, after, where, new Set(moved));
   const at = markerSpan(now, line);
   if (at) {
@@ -928,10 +931,10 @@ export function renumberAfterDelete(
     erasing && was.lists.length === parts.lines.length
       ? null
       : closeUp(before, text, caret, was.lists, { adds, lists });
-  const now = closed ?? { text, start: caret, marks: { adds, lists } };
-  const back = giveBack(now.text, now.marks ?? { adds, lists });
+  const from = closed?.text ?? text;
+  const back = giveBack(from, closed?.marks ?? { adds, lists });
   if (!back) return closed;
-  const at = mapPos(now.text.split('\n'), back.text.split('\n'), now.start);
+  const at = mapPos(from.split('\n'), back.text.split('\n'), closed?.start ?? caret);
   return { text: back.text, start: at, end: at, marks: back.marks };
 }
 

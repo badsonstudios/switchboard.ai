@@ -108,7 +108,7 @@ describe('the conversation items (issue 1694)', () => {
   });
 });
 
-describe('Close finished workers (issue 1844)', () => {
+describe('Close finished worker sessions (issue 1844)', () => {
   const starter = { ...FACTS, session: { id: 'orch', title: 'orch', status: 'idle' } };
 
   it('is absent for a session with no finished workers, and when nothing can run it', () => {

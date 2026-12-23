@@ -18,6 +18,7 @@ import { rendererRegistry } from '../extensibility/registry-instance';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { SessionGrid, type CardParams } from './SessionGrid';
 import { restoredStarts, START_BATCH } from '../lib/start-queue';
+import { wakeCard } from '../lib/wake-cards';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -50,15 +51,22 @@ const disposable = { dispose: off };
 
 /** the cards `sessions.create` was asked to start, in order */
 let created: string[];
+/** the live session a card gets, when it is not its first one */
+let liveIds: Record<string, string>;
+let dropped: string[];
+let exited: Set<(e: { sessionId: string; code: number }) => void>;
 
 function installBridge(): void {
   created = [];
+  liveIds = {};
+  dropped = [];
+  exited = new Set();
   (window as unknown as { switchboard: unknown }).switchboard = {
     sessions: {
       create: (opts: { cardId: string }) => {
         created.push(opts.cardId);
         return Promise.resolve({
-          id: `live-${opts.cardId}`,
+          id: liveIds[opts.cardId] ?? `live-${opts.cardId}`,
           identity: { accentColor: 'var(--faint)' },
           autonomy: 'ask',
           status: 'idle',
@@ -72,9 +80,15 @@ function installBridge(): void {
       decidePermission: () => Promise.resolve(),
       allowAllSession: () => Promise.resolve(),
       closeCard: () => Promise.resolve(),
-      dropLive: () => Promise.resolve(),
+      dropLive: (cardId: string) => {
+        dropped.push(cardId);
+        return Promise.resolve();
+      },
       pendingPermissions: () => Promise.resolve([]),
-      onExited: () => off,
+      onExited: (cb: (e: { sessionId: string; code: number }) => void) => {
+        exited.add(cb);
+        return () => void exited.delete(cb);
+      },
       onUsage: () => off,
       currentModel: () => Promise.resolve(null),
       onModel: () => off,
@@ -175,6 +189,50 @@ afterEach(async () => {
   await act(async () => root!.unmount());
   host.remove();
   root = null;
+});
+
+// Resume opens a PM session whose card is on screen and says "Session ended" (issue 2172)
+describe('main opens a card’s session again', () => {
+  const overlay = (): HTMLButtonElement | undefined => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Restart');
+  const wake = async (cardId: string): Promise<void> => {
+    await act(async () => {
+      wakeCard({ cardId, folder: 'C:\\Projects\\acme', title: 'acme', onlyResume: false });
+      await Promise.resolve();
+    });
+    await flush();
+  };
+  const ends = (sessionId: string): Promise<void> => act(async () => exited.forEach((cb) => cb({ sessionId, code: 3 })));
+
+  it('its card takes the new session over, and nothing is ended or started a third time', async () => {
+    const id = `card-${++seq}`;
+    await mountCard(id, true);
+    await ends(`live-${id}`);
+    expect(overlay()).toBeDefined();
+    created = [];
+    liveIds[id] = `second-${id}`;
+    await wake(id);
+    expect(overlay()).toBeUndefined();
+    expect(sessionStore.cardIdForLive(`second-${id}`)).toBe(id);
+    // what main was asked for, and the card asking for the session it now has
+    expect(created).toEqual([id, id]);
+    expect(dropped).toEqual([]);
+    // and it is that session the card listens to
+    await ends(`live-${id}`);
+    expect(overlay()).toBeUndefined();
+    await ends(`second-${id}`);
+    expect(overlay()).toBeDefined();
+  });
+
+  it('a card that has that session already, and the card of another, are left alone', async () => {
+    const id = `card-${++seq}`;
+    await mountCard(id, true);
+    created = [];
+    await wake(id);
+    expect(created).toEqual([id]);
+    await ends(`live-${id}`);
+    await wake(`other-${id}`);
+    expect(overlay()).toBeDefined();
+  });
 });
 
 describe('a restored card waits its turn, and says so (issue 2040)', () => {

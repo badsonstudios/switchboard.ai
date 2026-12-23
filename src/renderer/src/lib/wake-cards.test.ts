@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WakeCardRequest } from '../../../shared/started-sessions';
 import { sessionStore } from '../store/session-store';
 import { createStartQueue } from './start-queue';
-import { startWaking, wakeCard } from './wake-cards';
+import { onCardWoken, startWaking, wakeCard } from './wake-cards';
 
 const req = (cardId: string, onlyResume = true): WakeCardRequest => ({ cardId, folder: `/f/${cardId}`, title: cardId, onlyResume });
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -42,6 +42,21 @@ describe('wakeCard', () => {
     expect(sessionStore.cardIdForLive('live-a')).toBe('a');
     expect(sessionStore.getPresentation('a')).toMatchObject({ ladder: 'hidden', suspended: false });
     expect(done).toHaveBeenCalledWith('a');
+  });
+
+  it('says which session a card has now, and says nothing of one that did not start', async () => {
+    const woken = vi.fn();
+    const off = onCardWoken(woken);
+    wakeCard(req('a'), createStartQueue());
+    await settle();
+    expect(woken.mock.calls).toEqual([['a', 'live-a']]);
+    create.mockResolvedValueOnce(null);
+    wakeCard(req('b'), createStartQueue());
+    await settle();
+    off();
+    wakeCard(req('c'), createStartQueue());
+    await settle();
+    expect(woken).toHaveBeenCalledTimes(1);
   });
 
   it('one that main refused is said to be over, and leaves its card as it was', async () => {
