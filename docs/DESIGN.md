@@ -93,6 +93,14 @@ and an operator who can connect any of them.
 └────────────────────────────────────────────────────────────────┘
 ```
 
+> **"Orchestrator" in this document means the main process** (note added
+> 2026-12-23): here, in §5.27 (the remote companion) and in §7 (the subwindow
+> model). It is the part of the app that owns the sessions, never a session
+> itself. A session that runs a job by handing its items to worker sessions is a
+> **PM session** (§5.38, §5.39, and `GLOSSARY.md`, which is the authority on the
+> words a user sees). The user manual also says "orchestrator" on a few pages, for an
+> ordinary session that was asked to start others.
+
 ### 5.1 Session lifecycle
 
 1. User adds a session: picks a folder (or "new worktree from repo X"), a provider,

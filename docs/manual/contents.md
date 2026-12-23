@@ -28,8 +28,10 @@ page at a time.
 | [Handing work to a fresh session](20-dispatch.md) | Dispatch: ⋯ → Dispatch… and the palette's per-role entries, why a reviewer deliberately does not get your conversation, the task line worth reading before you send it, getting the findings back, where a dispatched session sits in the list and when it closes itself |
 | [Using Codex](23-using-codex.md) | Running OpenAI's Codex in the same Session view: what you need, approvals and Stop, model and effort, what each mode means for Codex, resume, what is different from Claude, and what is not in yet |
 | [Switching a session to another AI](25-switching-ais.md) | The AI chip: moving a card from Claude Code to Codex and back, why switching back resumes, the question it asks while a turn is running, and what carries over |
-| [Running an orchestrator](28-orchestrating.md) | One session starting real sessions for a list of tasks, each in its own worktree: what the rows show ("started by", the count on the starter), how each one reports back once, what Switchboard tells the starter by itself, who answers approvals, the limit and how to turn it off |
-| [PM sessions](31-pm-sessions.md) | A draft: PM sessions are still being built. Handing a job to a PM session, the board and its row in the Sessions list, its settings page, and the two text files a PM session and its worker sessions work from: where they are, how to change them, how to get the shipped ones back |
+| [PM sessions](31-pm-sessions.md) | Handing a whole job to one session: starting it, the board and its stages, what to do when an item needs you, Pause and Stop, what is closed when an item ends and what is kept, the report, past jobs |
+| [PM session settings](32-pm-session-settings.md) | How many worker sessions run at once, their models and permission mode, slowing down near the weekly limit, who checks the work and what happens to it, stage templates, and the playbook and worker brief in full |
+| [Project rules for PM sessions](33-project-rules.md) | What one project does its own way: a start command such as `/start-ticket`, commands for when an item or the whole job is over, a line that lets your own skill move an item on the board, and extra instructions |
+| [Sessions that start other sessions](28-orchestrating.md) | Asking an ordinary session to start real sessions for a few tasks, and when a PM session suits better: what the rows show ("started by", the count on the starter), how each one reports back once, what Switchboard tells the starter by itself, who answers approvals, and how to turn it off |
 | [Work on a session from your phone](27-remote-control.md) | Remote Control: making a session reachable from the Claude app and claude.ai/code, on for every session by default and the setting for that, the phone badge, `/remote-control`, copying its link, turning it off, and who can drive it while it is on |
 
 ## Looking at the work
@@ -52,7 +54,7 @@ page at a time.
 | [Keyboard & commands](06-keyboard.md) | Shortcuts, the command list, the palette |
 | [Notifications & events](09-notifications.md) | Sounds, the Events drawer, who needs you, the announcement voice, when you get told what |
 | [Keeping the computer awake](30-keep-awake.md) | The cup in the status bar while sessions work and which sessions it names, why it does not on battery, the one warning at 15%, and the setting that turns it all off |
-| [Settings](10-settings.md) | The Settings window (`Ctrl+,`) and what is on each of its seven tabs, the chips that stayed on the title bar, and why |
+| [Settings](10-settings.md) | The Settings window (`Ctrl+,`) and what is on each of its eight tabs, the chips that stayed on the title bar, and why |
 | [Settings → AIs](24-ais.md) | Which AI new sessions start on, the AIs found on this computer and whether they are signed in, Log in, installing the ones not found, and adding another AI |
 | [MCP servers](17-mcp-servers.md) | `/mcp`: what tools a session is wired to, which scope each comes from, adding and removing them, and why one is waiting on you |
 

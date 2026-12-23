@@ -2,626 +2,373 @@
 
 # PM sessions
 
-> Status: draft
+> Status: current
 
-A **PM session** is a Claude session that runs a job for you: it splits the job
-into items, hands each item to a session of its own, checks what comes back,
-and keeps a record of where everything stands. This is being built in steps.
-You can start one now, watch its board, change its settings and the two texts it
-works from, and give a project rules of its own.
+A **PM session** is a Claude session that runs a whole job for you. You say what
+you want done, such as "tickets 12 to 20". It splits the job into pieces, gives
+each piece to a session of its own, checks what comes back, and keeps a board
+that shows where everything stands.
 
-## Starting a job
+![The board of a PM session, as a list](img/pm-board-list.png)
+
+This page is about using one. Two more pages go with it, and you need neither to
+begin:
+
+- [PM session settings](32-pm-session-settings.md): how many sessions run at
+  once, which models they use, who checks the work, and what happens to it.
+- [Project rules for PM sessions](33-project-rules.md): what one project does its
+  own way, such as a `/start-ticket` command of yours.
+
+## The words on this page
+
+| Word | What it means |
+|---|---|
+| **Job** | All the work you hand over in one go |
+| **Item** | One piece of the job, such as one ticket |
+| **Worker session** | A session the PM session started to work on one item |
+| **Stage** | Where an item is, such as *Working*, *QA* (being checked) or *PR* (pull request) |
+| **Board** | The page that shows every item and its stage |
+| **Needs you** | The mark on an item that is stuck until you do something |
+| **To report** | What a worker session does when it has finished, or can't: it tells the PM session |
+
+A worker session is an ordinary session. You can open it, read it, type in it and
+stop it, and its questions come to you.
+
+## Start your first job
+
+**Before you start:**
+
+- Open the repository as a project with **+ project**, if it is not one yet.
+  Switchboard then builds a separate folder (a *worktree*) for each item, so the
+  worker sessions don't get in each other's way. See [Projects](26-projects.md).
+- If the job is about tickets or pull requests, Claude has to be able to reach
+  them, just as in an ordinary session.
+
+Then:
 
 1. Press **+ PM** at the top of the Sessions list.
-2. **Project**: where the PM session works. It starts on the project of the
-   session in front of you. **Other folder…** picks any other folder.
-3. **The job**: say what you want done, in your own words. "The next 10
-   tickets", a list of ticket numbers, or a goal such as "write a manual page
-   for every feature that has none" all work.
-4. **Stage template**: the steps each item goes through. The line under the box
-   shows them.
-5. **Worker sessions at once**: how many it may have running side by side. A
-   session that checks another one's work counts too.
-6. **Start command**: leave it empty unless the project has a command that does a
-   whole item, such as `/start-ticket {item}`. If the project's rules name one, it
-   is filled in for you. See [Project rules](#project-rules).
-7. Press **Start the job**, or `Ctrl+Enter`.
+2. **Project**: where the work is. It starts on the project of the session in
+   front of you. **Other folder…** picks another git repository.
+3. **The job**: say what you want done, in your own words. All of these work:
+   - "The next 10 tickets"
+   - "Tickets 12, 13 and 14. Leave the payment code alone."
+   - "Write a manual page for every feature that has none"
+4. The first time, read the [two things to know first](#two-things-to-know-first), just
+   below.
+5. Leave the rest as it is, and press **Start the job** (or `Ctrl+Enter`).
 
-A new session opens with the job in front of it. It splits the job into items
-and starts worker sessions for them straight away. **Nothing asks you to approve
-the plan first**, so say in the job what it should leave alone.
+![The form that starts a job](img/pm-job-form.png)
 
-### Choices for this job only
+A new session opens with your job in front of it. It splits the job into items
+and starts worker sessions straight away. **Nothing asks you to approve the plan
+first**, so say in the job what it should leave alone.
 
-**Choices for this job only** opens the rest of the form. Each box starts on
-what Settings says, such as **Settings: Merge on green CI**, and a box you leave
-there keeps following Settings. A model and how hard it thinks go together:
-choose one, and this job keeps both.
+### Two things to know first
+
+**Good work is merged without asking you.** Switchboard tells the PM session to have
+each item reviewed by another session, and then to merge its pull request once its
+*CI* (the tests your code host runs) is green. It is told to merge nothing else.
+
+- To look at each pull request first, open **Choices for this job only** in the
+  form, and set **When an item's work is good** to **Open the PR and wait for me**.
+- In a repository where Switchboard finds no CI, it waits for you anyway.
+- If the project has a [start command](33-project-rules.md), that command decides
+  instead.
+
+**An approval nobody answers is declined after five minutes.** The session then goes
+on without it. How often you are asked depends on the *mode*:
+
+- A new PM session starts in the mode you set for
+  [new sessions](10-settings.md#new-sessions-start-in), so set that before you start the
+  job. In **ask** you are asked the most, in **auto-edit** less.
+- A worker session gets the mode its PM session has at that moment, unless you chose a
+  stricter one. If you change the PM session's mode later, under its message box, only
+  the worker sessions it starts after that get the new one.
+- **full-auto** hardly asks at all, and you can only choose it there, under the message box.
+  Read [what it really is](04-approvals-and-autonomy.md#what-full-auto-really-is) first.
+
+### What to do while it runs
+
+You can leave it alone. Look at the board now and then, and:
+
+- **An item says Needs you:** read why, beside it, and see
+  [When an item needs you](#when-an-item-needs-you).
+- **You want something changed:** type it to the PM session, as to any session.
+  "Do 14 first", "Also do ticket 21" and "Drop ticket 13" all work this way.
+- **You want no new work started:** press **Pause** on the board.
+
+When every item has ended, the PM session writes a final report: what was done, and
+what you should try for yourself.
+
+### The other boxes on the form
+
+- **Stage template**: the stages the board shows. They are listed under the box. **Code**
+  suits code, **General** suits writing, and **Simple** only says whether an item is
+  done. It does not change who checks the work or what is merged.
+- **Worker sessions at once**: how many may run side by side, 1 to 20. It starts
+  at 5. Each one uses your plan like a session you start yourself, and a session that
+  checks another one's work counts too.
+- **Start command**: usually empty. If your project has one, it is filled in
+  already. See [Project rules](33-project-rules.md).
+
+**Choices for this job only** opens the rest:
 
 | Box | What it decides |
 |---|---|
-| **When an item's work is good** | Merge it once CI is green, open the PR and wait for you, or leave the branch with no PR. In a repository with no CI, "merge" waits for you instead. |
-| **Who checks an item** | A separate reviewer session, or the worker session itself, and how many rounds of fixes it gets. |
-| **When an item is Done**, **When an item Fails or is Cancelled** | What becomes of the worker session and its worktree. See [When an item ends](#when-an-item-ends). |
-| **Worker sessions run on**, **Lighter items run on** | The model, and how hard it thinks. The PM session picks between the two for each item. |
-| **Worker permission mode** | How much a worker session asks you. It never gets a looser mode than the PM session has. |
+| **When an item's work is good** | **Merge on green CI**, **Open the PR and wait for me**, or **Leave the branch, no PR** |
+| **Who checks an item** | **A separate reviewer**, or **The worker session itself**. Once you pick either, a box appears for how many rounds of fixes it may take |
+| **When an item is Done**, **When an item Fails or is Cancelled** | What becomes of its worker session and its worktree. See [When an item ends](#when-an-item-ends) |
+| **Worker sessions run on**, **Lighter items run on** | The model, and how hard it thinks (its *effort*). The PM session picks one of the two for each item |
+| **Worker permission mode** | How much a worker session asks you before it acts. It never gets a looser mode than the PM session has |
+| **Finish command**, **Wrap-up command** | Commands to run when an item, or the whole job, is over. See [Project rules](33-project-rules.md#a-finish-command-and-a-wrap-up-command) |
 
-### Using a session you already have
-
-Right-click the session, in the list, on the strip or on its tab, and choose
-**Make this a PM session…**. The same form opens without the project, because
-the session already has a folder. It keeps its conversation.
-
-- The choice is there on **Claude** sessions only, and not on a session that
-  another session started.
-- The session has to be **running** to take a job. If it is not, resume it first.
-- Once its job has finished, **Start a job…** on the same menu gives it the next
-  one, and **Turn off the PM role** makes it an ordinary session again.
-- While a job is running the role cannot be turned off, and the menu item is
-  dimmed.
-
-### What you typed is not lost
-
-- Close the form and it is all there the next time you open it.
-- If the new session opens and does not take its job, the form comes back with
-  everything in it.
-- If the new session never starts, or Switchboard is closed first, the next
-  **+ PM** offers the job again and says so.
+A box that begins with **Settings:**, such as **Settings: Merge on green CI**, follows
+your [settings](32-pm-session-settings.md), also when you change them while the job
+runs. A box you change is fixed for this job. (The form has shorter names for some of
+the choices than the settings page. They mean the same.)
 
 ## The board
 
-A PM session has a **Board** tab beside its conversation. It shows the job, and
-every item in it.
+Click the **Board** tab beside the PM session's conversation. Only a PM session
+has one, and only while the session is running.
 
-![The board as a list](img/pm-board-list.png)
+### The top
 
-At the top is the job in your own words. Under it:
+Your job is at the top, in your own words. Under it:
 
-- **Template**: the list of stages the items go through.
-- **At once**: how many worker sessions are running, and how many this PM
-  session may run. Type another number to change it, for this PM session only.
-- **Merge**: what happens to a finished branch. If the job was to merge by
-  itself once the checks are green, and the project has no checks, it says
-  **waits for you (no CI found)**. With a start command it says **the start
-  command decides**.
-- **Week**: how much of your plan's weekly limit is used, when Claude has said.
+- **Template**: the stages the items go through.
+- **At once**: how many worker sessions have not reported yet, and how many may be
+  open like that. One that waits for your answer counts. Type another number to
+  change it for this job. Nothing is stopped if you lower it.
+- **Merge**: what happens to good work. **waits for you (no CI found)** means that
+  the job was to merge by itself, but Switchboard found no checks in the project.
+- **Week**: how much of your plan's weekly limit is used, once Claude has said.
 
-Each item then has one row:
+### The items
 
-- its **title** and number. Click the number to open its ticket.
-- its **stage**, and how far along the stages that is. See [Item stages](#item-stages).
-- the **worker session** that has it. **You're in this one** means you were the
-  last to write to that session, so the PM session leaves it alone until it
-  reports.
-- **Now**: what that session is doing this moment, such as the file it is
-  editing or the tests it is running.
+There is a row for each item, with:
+
+- its **title** and number. If the item has a ticket, click the number to open it.
+- its **stage**, and how far along that is.
+- its **worker session**. **You're in this one** means that you were the last to
+  type a message to it. The PM session is told to leave it alone until it reports.
+- **Now**: what that session is doing this moment, such as the file it is editing.
 - its **pull request**, if there is one.
 
-**What needs you comes first**, in amber, and says what to do. An item also
-counts as needing you when its session has asked you a question or is waiting
-for an approval.
+Items that need you come first, in amber. Items that have ended come last.
 
-**Click an item to open its worker session**, also when it is in a window of its
-own. If that session has been closed, or none has started yet, the board says so.
+**Click an item to open its worker session.** If none has started yet, or it has
+been closed, the board says so.
 
 ### List or columns
 
-**List** and **Columns** at the top right show the same items. Columns has one
+**List** and **Columns**, at the top right, show the same items. Columns has one
 column for each stage. Each PM session remembers which one you picked.
 
-![The board as columns](img/pm-board-columns.png)
+![The same board as columns](img/pm-board-columns.png)
+
+### An item can go back
+
+Checking often finds something to fix. The item then goes back to an earlier
+stage, and that is normal. **Round 2** beside a stage, as in **QA · round 2**,
+means that the item is there for the second time.
+
+**Point at the stage** to see every stage the item has been through, and when.
+With the keyboard, press `Tab` until you are on it, and `Escape` to close it.
+
+![The stages an item has been through](img/pm-item-stages.png)
+
+An item moves when its session says so. Every worker session is asked to do that. If
+one forgets, its item stays where it is until it is Done, so trust **Now** over the
+stage when the two don't fit.
 
 ### In the Sessions list
 
-A PM session stands first in its project and has a **PM** tag. The sessions it
-started are listed under it, each with the item it is on and that item's stage.
+A PM session stands first in its project, with a **PM** tag. Its worker sessions
+are under it, each with its item and that item's stage. The line under its name,
+and the coloured bar, say how the job stands.
 
 ![A PM session and its worker sessions in the Sessions list](img/pm-row-open.png)
 
-The line under its name says how the job stands, and the bar shows the same in
-colour. Press the small arrow to fold the worker sessions away; the line and the
-bar stay.
+Press the small arrow to fold the worker sessions away. The line and the bar stay.
 
 ![The same PM session, folded](img/pm-row-folded.png)
 
-## Item stages
+## When an item needs you
 
-Every worker session is told the stages of its job and asked to say when its
-item moves to another one, also when it goes back. That is what moves the item
-on the board. A session that only checks an item says when the checking begins,
-and the PM session moves the item on when nothing was found.
+An item that is stuck until you act is marked **Needs you**, with the reason beside
+it. The other items carry on.
 
-- **Round 2** beside a stage, as in **Implement · round 2**, means that the item
-  is at that stage for the second time.
-- **Point at the stage** to see every stage the item has been through, with the
-  time it got there. With the keyboard, press `Tab` until you are on it;
-  `Escape` closes the list again. The arrow keys scroll a long one.
-- In **Columns** the card moves back to the earlier column. The column already
-  says the stage, so a card carries it only once its item has gone back, or when
-  it says something else, such as **Needs you**. For the stages of any other
-  item, use **List**.
-
-![A stage with its round, and the stages the item has been through](img/pm-item-stages.png)
-
-An item starts at the first stage. If that is called **Queued**, the item moves
-to the second one, usually **Working**, by itself when its worker session
-starts. After that Switchboard guesses nothing: **an item whose session never
-reports a stage stays where it is until it is Done.**
-
-If a worker session's mode has it ask before it uses a tool, it asks before it
-reports a stage too, and the item says **Needs you** until you answer.
-
-### In your own skills
-
-If your worker sessions run a skill of yours, the skill can say when a stage
-begins. The line to paste into it is in **Settings ▸ PM sessions**, under the
-stage templates. Pick the **Template**, and whether the line goes in one place
-or at the step where one stage begins, then press **Copy**.
-
-One line for every stage of the **Code** template:
-
-```text
-If the tool `mcp__switchboard__set_item_stage` is available, call it each time the work moves to another stage, also when it goes back to an earlier one, with `stage` set to one of: "Working", "QA", "PR". If there is no such tool, skip this.
-```
-
-The line for the step where checking begins:
-
-```text
-If the tool `mcp__switchboard__set_item_stage` is available, call it now with `stage` set to "QA". If there is no such tool, skip this.
-```
-
-The name has to be a stage of the job's own template. If it is not, the session
-is told which names are. **Queued** and **Done** are left out, because
-Switchboard and the PM session set those. Outside Switchboard the tool does not
-exist, and the line does nothing.
-
-## When an item ends
-
-An item ends in one of three ways. Only the PM session ends an item.
-
-- **Done**: it reached the last stage.
-- **Failed**: a worker session could not finish it. A second, fresh worker
-  session tries first, in the same worktree, with everything the first one did
-  still there. Only when that fails too is the item Failed, with one line that
-  says why. Switchboard holds the PM session to this. A session that you closed,
-  or that ended because Switchboard was closed, does not count as a failed try.
-  Nor does one that was sent nothing, because the start command was not there.
-- **Cancelled**: you told the PM session to drop it.
-
-Then Switchboard does what you chose for that ending, in Settings or for this
-job only:
-
-| Choice | What happens |
+| Why | What to do |
 |---|---|
-| **Close it and remove the worktree** | The item's worker sessions are closed, the one that checked it as well, and the worktree's folder is deleted |
-| **Close it and keep the worktree** | The sessions are closed. The folder stays |
-| **Keep both** | Nothing is closed |
+| Its session is **asking you a question** | Click the item and answer. It waits as long as it takes |
+| Its session is **waiting for your approval** | Click the item, then allow or decline, within five minutes |
+| There is a **pull request to look at** | Click the pull request's number and read it. If it is good, merge it yourself, then tell the PM session. If not, tell the PM session what should change |
+| **Anything else**, such as a sign-in or a decision | Do what it says, then tell the PM session |
 
-A Cancelled item goes by the choice for an item that Fails.
-
-**Your work is not thrown away.** Some things stay whatever you chose, and the
-board lists them under **Not closed**, with the reason:
-
-- a session that is **working**, has not reported, or still has something
-  running in the background. It is closed when that is over. One that was cut off
-  because Switchboard was closed has not reported, so it stays too.
-- a session that is **waiting for your answer**.
-- a session you **pinned**, one **you were the last to write to** (from your phone
-  counts too), and one with **something in its message box that was not sent**.
-  These are yours to close. If you write to a session while it is working, it
-  stays open even when it reports straight after: its report may not take in
-  what you wrote.
-- a worktree with **changes that are not committed**, or with a file you have
-  open in Switchboard and did not save.
-- a worktree that Switchboard **did not make for this job**. If the PM session
-  used one that was there already, it is yours, and it stays.
-- a worktree that another session or another item still needs.
-- a worktree whose repository is not open as a project in Switchboard. Open it
-  as a project if you want worktrees removed for you.
-- a worktree that your project's [start command](#when-the-command-makes-its-own-worktree)
-  made for itself.
-
-The **branch is always kept**, with every commit on it.
-
-⚠️ Files that git is told to ignore, such as `node_modules` or a local `.env`,
-do not count as changes. They go with the folder. If an item makes ignored files
-that you want to keep, choose **Close it and keep the worktree**.
-
-### When every item has ended
-
-The job is **finished**. The PM session writes a final report: what was done,
-and a numbered list of what to test. If you have notifications on for a session
-that is done, the notice shows the report's first line. The board stays as it
-was, and the PM session waits. It never closes itself.
-
-- Ask for more ("also do the footer") and the same job opens again.
-- Or give it a new job. The finished one moves to
-  [Past jobs](#past-jobs).
+The mark goes away by itself once you have answered a question or an approval. In the
+other two cases the PM session takes it away, after you told it.
 
 ## Pause, Resume and Stop
 
 The buttons are at the top of the board.
 
 - **Pause**: nothing new is started. Worker sessions that are running carry on.
-  Switchboard refuses to start another one, or to give more work to one that has
-  reported, whatever the PM session tries. A session whose worktree was already
-  being built still opens.
-- **Resume**: the PM session is told to carry on. It has to be running for this;
-  if it is not, start it again first. After a restart that is done for you: see
-  [After a restart](#after-a-restart).
-- **Stop**: the same as Pause, and every worker session that is running is asked
-  to save its work, stop and report. No session is ended or closed. **Resume**
-  still works afterwards, and what a session reports because of **Stop** does
-  not count as a failed try.
+- **Stop**: the same, and the running worker sessions are also asked to save their
+  work, stop and report. No session is ended or closed.
+- **Resume**: the job goes on, after a Pause or after a Stop.
 
 ![A paused job](img/pm-job-paused.png)
 
-A job stays paused when you close Switchboard and open it again.
+**A pause holds back new work only.** The PM session can still finish an item whose
+work is ready, and that includes merging it. If you don't want that either, tell it so.
 
-**To end a stopped job for good**, tell the PM session to cancel what is left. A
-job that has no items yet ends as soon as you press **Stop**.
+**To end a job for good**, press **Stop**, and then tell the PM session to cancel what
+is left. It still answers you while the job is stopped.
 
-### Near the weekly limit
+### Near your weekly limit
 
-With **Slow down near the weekly limit** on, a job pauses by itself once that
-much of your plan's weekly limit is used. The line at the top says how much is
-used and when the limit resets. The job goes on when:
+A job also pauses by itself when 90% of your plan's weekly limit is used, so that
+some is left for you. The board says how much is used and when the limit resets. The
+job goes on by itself at the reset. To go on sooner, press **Resume**: it is not paused
+for the limit again before then.
 
-- the limit resets, or
-- you press **Resume**. It is not paused for the limit again before the reset.
-- you raise the number in Settings, or turn the setting off.
+You can change the number, or turn this off, in
+[the settings](32-pm-session-settings.md#running-a-job). If Claude has not said how
+much is used, nothing is paused.
 
-If Claude has not said how much is used, nothing is paused.
+## When an item ends
 
-## After a restart
+An item ends in one of three ways, and it is the PM session that ends it.
 
-You can close Switchboard in the middle of a job, or it can close for an update
-or a crash. When you open it again, the job carries on from where it was. You do
-not have to click anything, and the board shows the same items at the same
-stages.
+- **Done**: its work is good, and it was merged or left the way you chose. With **Open
+  the PR and wait for me**, that is after you merged it and said so.
+- **Failed**: a worker session could not do it, or its work was still not right after
+  the last round of fixes. Then a second, fresh one took over in the same folder, and
+  could not do it either. The board says why in one line.
+- **Cancelled**: you told the PM session to drop it.
 
-- **A session that was working goes on.** It opens again with its whole
-  conversation, looks at what it had done, and finishes. If it was waiting for
-  your answer, it asks again.
-- **A session that was quiet is opened and sent nothing.** Opening one uses none
-  of your plan.
-- **A session you were writing to is yours.** Nobody writes to it, and no other
-  session takes its place. Click it to go on.
-- **A session that is lost is replaced.** The PM session starts a new one in the
-  same worktree. The new one checks what is there, keeps what is good and does
-  the rest. A session that was lost because Switchboard closed does not count as
-  a failed try.
-- **The PM session gets one message** with everything Switchboard found: each
-  item, its session, its branch, files that are not committed, its pull request,
-  and any report that came in while it was away. Then it carries on with the
-  job. If there is nothing new to tell, it gets no message.
+**After a Done item**, its worker sessions are closed and its worktree, the folder
+they worked in, is removed. **After a Failed or Cancelled one**, everything stays, so
+that you can look. You can change both, in the settings or for one job.
 
-Some jobs are left alone:
+### Your work is not thrown away
 
-- **A paused job stays paused.** Nothing is opened until you press **Resume**.
-  That also opens the PM session if it is closed. A job that paused for the
-  weekly limit goes on by itself once the limit has reset.
-- **A job nobody was working on** waits until you open its PM session.
-- **A finished job** stays finished.
+**The branch is always kept**, with every commit on it.
 
-Good to know:
+⚠️ **Files that git ignores**, such as `node_modules` or a local `.env`, go with the
+folder. If you want to keep such files, choose **Close its worker session and keep the
+worktree** in the settings.
 
-- If a worktree is gone, its item says **needs you** and the others go on. Put
-  the folder back and open Switchboard again, or tell the PM session what to do
-  with the item.
-- If your plan's usage limit is reached when you open Switchboard, each session
-  tries once, and once more after the limit has reset. It does not keep trying.
-- A finish command that was cut off is not run again. The item says so.
-- A wrap-up command that was cut off is not run again either. The final report
-  says so. If the report itself was cut off, it is written when you open the PM
-  session.
-- If the PM session itself cannot be opened, the job waits. Click the session
-  to try again.
+These stay whatever you chose, and are yours to close or remove:
 
-## Past jobs
+- a session **you pinned**
+- a session **you were the last to type a message to**. Clicking an answer on a question
+  or an approval does not count, but a reply you typed in the message box does
+- a session with **something in its message box that you did not send**
+- a worktree with **changes that are not committed**, or with a file you have open in
+  Switchboard and did not save
+- a worktree that **Switchboard did not make for this job**
 
-A PM session can run one job after another. When it gets a new one, the finished
-job moves to **Past jobs**, under the items. The newest is first, each with how
-its items ended. Click one to see its board as it was left.
+A session that is still busy is closed a little later. Whatever stays is on the board
+under **Not closed**, with the reason.
+
+## When the job is finished
+
+A job is **finished** when every item has ended. The PM session is then asked for its
+final report: what was done, and a numbered list of what to test. If you get a notice
+when a session is done, it shows the first line.
+
+The PM session stays open and waits for you:
+
+- **Ask for more**, such as "also do the footer", and the same job opens again.
+- **Give it a new job**: right-click the session and choose **Start a job…**. The
+  finished one moves to **Past jobs**.
+- **Or close it**, as any session.
+
+### Past jobs
+
+Past jobs are under the items on the board, the newest first, each with how its items
+ended. Click one to see its board as it was left. The last 20 are kept.
 
 ![Past jobs under the board](img/pm-past-jobs.png)
 
-## Settings
+## After a restart
 
-Open **File ▸ Settings…** and pick the **PM sessions** tab, or press
-**`Ctrl+Shift+P`** and type *PM session settings*. Everything is stored the
-moment you change it, except the two texts at the bottom, which have a **Save**.
-Every setting has its own **Reset**.
+You can close Switchboard in the middle of a job, and it may also close for an update
+or a crash. Open it again, and the job goes on from where it was. You don't have to
+click anything.
 
-**Running a job**
+- **A worker session that was working** opens again with its whole conversation, and is asked
+  to look at what it had done and finish it. If it was waiting for your answer, it is to
+  ask you again.
+- **A quiet one** opens too, and is sent nothing.
+- **One you were the last to type a message to** is yours, and nobody writes to it. Click
+  it to go on. The other items don't wait for it.
+- **One that can't be opened again** is replaced: the PM session is asked to start a new one
+  in the same worktree, which keeps what is good and does the rest. That does not count as
+  a failed try.
 
-| Setting | What it does | To begin with |
-|---|---|---|
-| **Worker sessions at once** | How many worker sessions one PM session may have running at the same time, 1 to 20 | 5 |
-| **PM session model and effort** | What a new PM session starts on | Opus, high |
-| **Worker session model and effort** | What a worker session runs on | Opus, high |
-| **Light option for easy items** | A cheaper choice the PM session may use for a routine item | Sonnet, medium |
-| **Worker session permission mode** | The mode its worker sessions start in. One never gets a looser mode than its PM session has | Same as the PM session |
-| **Slow down near the weekly limit** | Pauses the job once this much of your weekly limit is used: nothing new is started. See [Pause, Resume and Stop](#pause-resume-and-stop) | On, from 90% |
+If there is news, the PM session gets one message with all of it, and then carries on.
 
-The lists of models and efforts come from a Claude session that is running. If
-none is, the page says so: start one, then press **Look again**.
+Some jobs wait:
 
-**Checking and finishing an item**
+- **A paused job** stays paused. Click the PM session in the Sessions list, and press
+  **Resume** on its board. A job that paused for the weekly limit goes on by itself after
+  the reset.
+- **A job with no worker session open** waits until you click its PM session. So does a final
+  report that was cut off.
 
-| Setting | What it does | To begin with |
-|---|---|---|
-| **Who checks an item** | A separate reviewer (a fresh worker session, which counts towards the worker sessions at once) or the worker session itself, and the most rounds of fixing and checking, 1 to 10 | A separate reviewer, 3 rounds |
-| **When an item's work is good** | Merge it once CI is green, open the pull request and wait for you, or leave the branch. In a repository with no CI, **Merge it** waits for you instead | Merge it once CI is green |
-| **When an item is Done** | Whether its worker session is closed, and whether its worktree is removed | Close it and remove the worktree |
-| **When an item Fails or is Cancelled** | The same, for an item that could not be finished, or that you told the PM session to drop | Keep both |
+If a worktree is gone, its item needs you and the others go on. Put the folder back and
+open Switchboard again, or tell the PM session what to do with the item.
 
-**Stages and the board**
+## Using a session you already have
 
-- **Stage templates** are the lists of stages an item goes through. Three come
-  with Switchboard: **Code**, **General** and **Simple**. Click one to open it.
-  Then you can rename it, and add, rename, reorder or remove its stages.
-  **Add a template** makes one of your own.
-- The last stage is where a Done item stands, so a new stage goes in just before
-  it.
-- If something is missing, such as a stage with no name, the reason is shown
-  and that template is not saved until it is right. **Undo this change** puts it
-  back. If you close Settings first, only that unfinished change is lost.
-- **Restore the built-in ones** brings back the three as they came and keeps
-  your own. If you had changed one of the three, it asks first.
-- A job that is already running keeps the stages it started with.
-- **Board layout**: a list with one row for each item, or columns with one for
-  each stage.
+If you have been talking something through with Claude and want to hand it over from
+there, turn that session into a PM session. It keeps its conversation and its model.
 
-**Instructions**
+1. Right-click the session, in the list or on its tab.
+2. Choose **Make this a PM session…**, and fill in the form as above. There is no
+   **Project** box: the session has a folder already.
 
-The **Playbook** and the **Worker brief** are here in full. Change the text and
-press **Save**. A mark beside the name says whether it is the text Switchboard
-came with, your own, or not saved yet. Text you have not saved is still there
-if you close Settings and come back, until you quit Switchboard.
+It has to be a **Claude** session, and it has to be running. A session that another
+session started can't become one.
 
-- **Open in editor** and **Show in folder** take you to the file itself.
-- **Reset to the built-in text** asks first, because your own text is thrown
-  away.
-- If the file was changed outside Switchboard while you had unsaved changes
-  here, nothing is written over. **Keep my text** replaces the file, and **Use
-  the file's text** drops your changes.
-
-## Changing the texts outside Switchboard
-
-Switchboard keeps two Markdown files you can open in any editor:
-
-- **`playbook.md`**: what a PM session is told. How to split a job, what to run
-  side by side, how to check and finish an item.
-- **`worker-brief.md`**: what every worker session it starts is told. How to
-  work, what never to do, and how to report back.
-
-They are in the `pm-sessions` folder inside Switchboard's own data folder:
-
-- **Windows:** `%APPDATA%\switchboard\pm-sessions`
-- **Mac:** `~/Library/Application Support/switchboard/pm-sessions`
-- **Linux:** `~/.config/switchboard/pm-sessions`
-
-1. Open the file and change what you want.
-2. Save it. There is nothing to restart: the next job, and the next worker
-   session, get the new text. One that is already running keeps what it was
-   given.
-
-To go back to the text Switchboard came with, use **Reset to the built-in
-text** in Settings, or delete the file. It is written again when it is next
-needed, or when Switchboard next starts.
-
-## Good to know
-
-- **A new version of Switchboard may ship better texts.** A file you never
-  changed is brought up to date by itself. A file you did change is yours, and
-  is left alone.
-- Some things are not in these files, because they have settings of their own:
-  how many worker sessions run at once, which model they use, and what happens
-  to finished work.
-- Leave `shipped.json` alone. It is how Switchboard knows whether you have
-  changed a file.
-
-## Project rules
-
-A project can have rules of its own for PM sessions. They are kept in a file in
-the repository, `.switchboard/pm-rules.md`, so once you commit it everyone who
-works on the project has the same ones.
-
-**To edit them:** press **⋯** on the project in the Sessions list and choose
-**Edit PM rules…**. The file is made the first time you save. You can also edit
-it by hand. The rules count only in a folder that is open as a project there.
-
-![Edit PM rules](img/pm-rules.png)
-
-| In the window | What it does |
-|---|---|
-| **Start command** | Each worker session runs this as its first message, in place of the worker brief |
-| **The start command makes its own branch and worktree** | Worker sessions start in the project's main folder, and Switchboard makes no worktree. Off unless you tick it |
-| **Stage template for the start command** | The stages the form picks when there is a start command. **Simple**, unless you choose another |
-| **Finish command** | Runs once an item is Done, in its worker session, before anything is closed |
-| **Wrap-up command** | Runs once in the PM session when every item has ended, before its report |
-| **Added to the playbook** | What every PM session in this project is told, after the playbook |
-| **Added to the worker brief** | What every worker session in this project is told, with a start command too |
-
-A job that is already running keeps the commands it began with. A change to
-the two texts reaches the next job, and the next worker session.
-
-### A start command, by example
-
-Say your project has a command file, `.claude/commands/start-ticket.md`, that
-does one ticket from beginning to end:
-
-```markdown
----
-argument-hint: <ticket>
----
-Do ticket $0.
-Make a branch, write the change and its tests, open a pull request, and
-merge it once the checks are green.
-```
-
-1. Open **Edit PM rules…** and type `/start-ticket {item}` as the **Start
-   command**. `{item}` stands for the item's id, so the worker session for ticket
-   12 gets `/start-ticket 12`.
-2. Press **Save**.
-3. Press **+ PM** and give it a job, such as "tickets 12, 13 and 14". The start
-   command is there already. You can type another one for this job only, or empty
-   the box to use the worker brief.
-
-> **In a command file, `$0` is the first word after the command and `$1` is the
-> second.** In `/start-ticket 12 urgent`, `$0` is `12` and `$1` is `urgent`. If
-> your file says `$1` for the ticket number, the number never gets there: Claude
-> reads the two characters `$1` instead.
-
-Good to know:
-
-- **The command decides about the pull request and the merge.** The box **When an
-  item's work is good** says **Let the start command decide** and can't be
-  changed. The PM session writes down the pull request and the merge, and does
-  neither itself.
-- **The command checks its own work too**, so no reviewer is started, unless you
-  choose one under **Choices for this job only**.
-- The worker session is still told to report back and to keep its stage up to
-  date. You don't see that in the conversation: the command is the whole first
-  message.
-- **If Claude does not have the command there, nothing is sent.** The item says it
-  needs you and names the command. A common reason is a command file that is not
-  committed, so a new worktree does not have it.
-- A start command begins with `/` and is one line. Claude's own settings
-  commands, such as `/permissions`, can't be used.
-- An item's id has to be one plain word, such as `12`, `#12` or `ABC-7`.
-
-### A finish command and a wrap-up command
-
-Some work is only right once an item is Done: move the ticket, tell the
-team, clean up. Put it in a command, say `.claude/commands/finish-ticket.md`:
-
-```markdown
----
-argument-hint: <ticket>
----
-Ticket $0 is done and its pull request is merged.
-Move the ticket to Done, and add a line about it to docs/shipped.md on main.
-```
-
-With `/start-ticket {item}` as the start command and `/finish-ticket {item}` as
-the **Finish command**, this is what happens to ticket 12:
-
-1. A worker session opens and its first message is `/start-ticket 12`. It does the
-   ticket and reports.
-2. The PM session ends the item as Done. The board says **Done. The finish command
-   is running**, and nothing is closed yet.
-3. Switchboard sends `/finish-ticket 12` to that same worker session.
-4. When it is over, Switchboard asks the session, in a second message, whether
-   everything was done. You see that message in the conversation.
-5. The answer is yes: the session is closed and its worktree removed, as your
-   settings say.
-
-**If it does not get through, the item needs you and nothing is closed.** The
-board says why. That is so when:
-
-- the session says that something failed, was left out or waits for you, or it
-  does not answer
-- the command was stopped or ended with an error, or took more than 30 minutes
-- Claude does not have the command there
-- the session is closed or suspended
-- you are in that session: you wrote to it last, or you typed something there and
-  did not send it. Switchboard does not run a command between your words
-
-When you have put it right, tell the PM session. It clears the mark, and the
-session is closed as usual, unless you wrote in it yourself: then it is yours to
-close. **The command is not run a second time**: run it yourself if it still has to.
-
-If the command asks you something, the item needs you until you answer. Then it
-goes on by itself, and the 30 minutes start again. A permission nobody answers is
-declined after five minutes, as everywhere, and the session goes on without it. In a
-session that asks before it uses tools, you may also be asked to allow
-`command_result`: that is how it answers Switchboard. Allow it, or the item needs you.
-
-Good to know:
-
-- Whether the command did its job is what the session says. Switchboard sees that
-  the command ended, not whether your ticket moved. Tell the command to check its
-  own work.
-- It runs in the newest session that *worked* on the item, also when there is no
-  start command. It never runs in a reviewer's session, or for an item that Failed
-  or was Cancelled. If no session worked on the item, it is not run at all.
-- A paused job still runs the finish command of an item that is Done.
-- If you quit Switchboard while one runs, it is not run again. The item needs you.
-
-The **wrap-up command** is for the end of the whole job, such as writing the
-release notes. The PM session runs it once, after the last finish command, and
-then writes its report. It can't have `{item}` in it. If it can't be run, the
-report says so. It is sent even while you are typing in the PM session; your words
-stay in the box. If you add items to a finished job, it runs again when those have
-ended.
-
-**For one job only:** open **Choices for this job only** in the **+ PM** form. Both
-commands are there. Type another one, or empty the box for none.
-
-### When the command makes its own worktree
-
-Tick **The start command makes its own branch and worktree** if it does. Worker
-sessions then all start in the project's main folder, and several can be there at
-once until each has moved to its own worktree. If your command only makes a
-branch and stays in that folder, two of them would get in each other's way: set
-**Worker sessions at once** to 1.
-
-**Switchboard does not remove these worktrees.** It did not make them, so when an
-item ends it closes the sessions and leaves every folder alone, also when you
-chose **Close it and remove the worktree**. The board says so under **Not
-closed**. When you no longer need one, remove it from the project's card. A
-second try at an item starts in the main folder as well, and the PM session
-tells it where the first one's work is.
-
-### The file
-
-```markdown
-# Project rules
-
-- Start command: /start-ticket {item}
-- Start command makes its own branch and worktree: no
-- Finish command: /finish-ticket {item}
-- Wrap-up command: /wrap-up
-- Stage template: Simple
-
-## Playbook
-
-Do the tickets marked "urgent" first.
-
-## Worker brief
-
-Never change the database by hand.
-```
-
-- A line Switchboard can't use is left out, and the rest still counts. **Edit PM
-  rules…** says which line and why, and so does the job form. The line stays in
-  the file until you change it.
-- While the file holds an unfinished merge, nothing in it is used. Finish the
-  merge in your editor first.
-- If the file changed while you were editing it in Switchboard, nothing is written
-  over until you choose **Keep my text** or **Use the file's text**.
-
-**These rules come with the repository.** Anyone who can change the repository can
-change what your worker sessions are told and which command they run, just as they
-can change its `CLAUDE.md`. The rules can't change a session's permission mode,
-but a command file can allow some tools by itself, and Claude honours that. In a
-repository you don't know, read the rules and the command they name before you
-start a job.
+To make it an ordinary session again, right-click it and choose **Turn off the PM
+role**. That is dimmed while a job is running.
 
 ## If something goes wrong
 
-- **Your change has no effect**: check that the file still has its name and is
-  not empty. An empty file, or one Switchboard cannot read, counts as "use the
-  text that came with Switchboard".
-- **The Board tab is missing**: only a PM session has one, and only while it is
-  running. Press **Resume** on one that was suspended.
-- **A very long text is cut**: only the first 60,000 characters are used. A
-  file longer than that can't be changed in Settings; shorten it in your editor.
-- **A setting says “That can't be used”**: the old value was kept. Try another
-  one.
+- **No worker session starts.** See whether the job is paused, and whether **At once** is
+  already reached. If the repository is not open as a project, open it with
+  **+ project** and tell the PM session to go on.
+- **An item stays at the same stage.** Read **Now**, or click the item and look. Its
+  worker session may not have said that it moved on.
+- **The Board tab is missing.** Either this is not a PM session, or it is not running.
+  Open it from the Sessions list and press **Resume** there.
+- **The PM session did not do as it was told.** What it should do is in two texts that you
+  can read and change. See
+  [The playbook and the worker brief](32-pm-session-settings.md#the-playbook-and-the-worker-brief).
+- **After a restart the job does not go on.** Click its PM session. If your plan's limit was used
+  up when you opened Switchboard, each session is tried once more when that limit resets. After
+  that, click it yourself.
+- **You closed the form by accident.** What you typed is there when you open it again.
+- **The form has a job in it that you gave before.** A new session was given that job and
+  never began it. Press **Start the job** to hand it over again.
+
+## Good to know
+
+- **A PM session is Claude, following instructions.** It can misread a job, and so can a
+  worker session. Read the final report and try the result, as you would with anybody's work.
+- **A PM session runs one job at a time.** For two jobs side by side, start two PM
+  sessions.
+- A PM session may start worker sessions even if you turned off **Let sessions start
+  other sessions** in Settings. You gave it a job, and that is how it does it.
+- For two or three small things on the side, an ordinary session can start others too.
+  See [Sessions that start other sessions](28-orchestrating.md).
 
 ---
+
+Next: [PM session settings →](32-pm-session-settings.md)
 
 [← Back to Contents](contents.md)

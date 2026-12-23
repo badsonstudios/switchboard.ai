@@ -373,6 +373,25 @@ async function around(w: Page, targets: Locator[], pad = 28): Promise<Clip> {
   };
 }
 
+/** A PM session's board down to its last line, and up to the Events tab that lies over its right edge. */
+async function boardClip(w: Page, board: Locator): Promise<Clip> {
+  const c = await around(w, [board], 0);
+  const end = await board.evaluate((el) =>
+    Math.max(...[...el.querySelectorAll('header, [data-pm-row], [data-pm-left-item], [data-pm-past-job]')].map((x) => x.getBoundingClientRect().bottom))
+  );
+  const tab = await w.locator('.events-tab').boundingBox();
+  const right = tab ? Math.min(c.x + c.width, tab.x) : c.x + c.width;
+  return { ...c, width: right - c.x, height: Math.min(c.height, end + 16 - c.y) };
+}
+
+/** Checks for a project, so "merge on green CI" means something there. */
+function withCi(dir: string): void {
+  fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), 'on: pull_request\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n', 'utf8');
+  git(dir, ['add', '.']);
+  git(dir, ['commit', '-m', 'Run the tests on every pull request']);
+}
+
 /**
  * Swap the two strings that only a fake produces for what a reader would see.
  *
@@ -1159,6 +1178,7 @@ test.describe('manual screenshots (#1082)', () => {
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
     const shop = storefront(parent);
     git(shop, ['checkout', '-q', '-f', 'main']);
+    withCi(shop);
     const run = (say: string, call: Record<string, unknown>): Record<string, unknown> => working(say, [['Read', { file_path: 'README.md' }, '9 lines'], ['Bash', call]]);
     const does: Record<string, Record<string, unknown>> = {
       'Add gift cards to the cart': run('The cart totals live in one hook.', { command: 'npm test -- cart', description: 'Run the cart tests' }),
@@ -1238,11 +1258,13 @@ test.describe('manual screenshots (#1082)', () => {
         await w.evaluate(([id, t]) => window.switchboard.sessions.submitPrompt(id, t, undefined, true), [liveId, text] as const);
       }
     }
+    await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!rate-limit allowed 200000 seven_day 0.41', undefined, true), pm.liveId);
     const pmRow = w.locator('nav [data-pm="true"]');
     await pmRow.locator('[data-rail-title]').click();
     await w.locator('[data-vtab="pm-board"]').click();
     await expect(w.locator('[data-pm-row="#212"] [data-pm-now]')).toContainText('cart tests', { timeout: 20_000 });
     await expect(w.locator('[data-pm-row="#204"] [data-pm-now]')).toContainText('order.ts');
+    await expect(w.locator('[data-pm-fact="week"]')).toContainText('41%');
     const still = async (): Promise<void> => {
       await w.mouse.move(2, 2);
       await w.waitForTimeout(500);
@@ -1252,7 +1274,7 @@ test.describe('manual screenshots (#1082)', () => {
     const block = w.locator('nav [data-pm-block]');
     const clipOf = async (l: Locator, pad: number): Promise<Clip> => around(w, [l], pad);
     await still();
-    await shot(w, 'pm-board-list', [], await clipOf(board, 0));
+    await shot(w, 'pm-board-list', [], await boardClip(w, board));
     await shot(w, 'pm-row-open', [], await clipOf(block, 6));
     const reviewed = w.locator('[data-pm-row="#204"]');
     await reviewed.locator('[data-pm-chip]').hover();
@@ -1261,7 +1283,7 @@ test.describe('manual screenshots (#1082)', () => {
     await shot(w, 'pm-item-stages', [], await around(w, [reviewed.locator('[data-pm-chip]'), trail, reviewed.locator('[data-pm-now]')], 12));
     await w.locator('[data-board-layout="columns"]').click();
     await still();
-    await shot(w, 'pm-board-columns', [], await clipOf(board, 0));
+    await shot(w, 'pm-board-columns', [], await boardClip(w, board));
     await w.locator('nav [data-pm-fold]').click();
     await still();
     await shot(w, 'pm-row-folded', [], await clipOf(block, 6));
@@ -1323,6 +1345,7 @@ test.describe('manual screenshots (#1082)', () => {
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
     const shop = storefront(parent);
     git(shop, ['checkout', '-q', '-f', 'main']);
+    withCi(shop);
     a = await launchApp({
       seedFolder: shop,
       env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' },
@@ -1380,13 +1403,35 @@ test.describe('manual screenshots (#1082)', () => {
     };
     const board = w.locator('[data-pm-board]');
     const others = process.env.SWITCHBOARD_MANUAL_SHOTS_DIR;
-    const take = async (name: string, manual = false): Promise<void> => {
-      if (!manual && !others) return;
+    const still = async (): Promise<void> => {
       await w.mouse.move(2, 2);
       await w.waitForTimeout(500);
       await tidy(w, parent, { ' 0.0.0': '', '=0.0.0': '' });
-      await shot(w, name, [], await around(w, [board], 0));
     };
+    const take = async (name: string, manual = false): Promise<void> => {
+      if (!manual && !others) return;
+      await still();
+      await shot(w, name, [], await boardClip(w, board));
+    };
+
+    // the form that starts a job, and the settings it follows
+    await w.locator('[data-rail-add-pm]').click();
+    const form = w.getByTestId('pm-job-dialog');
+    await form.locator('textarea').first().fill('Tickets 12, 13 and 14. Leave the payment code alone.');
+    await still();
+    await shot(w, 'pm-job-form', [], await around(w, [form], 0));
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    await expect(form).toHaveCount(0);
+    const settings = await openSettingsTab(w, 'pm');
+    await expect(settings.locator('[data-pm-settings="ready"]')).toBeVisible();
+    const finishing = settings.getByRole('group', { name: 'Checking and finishing an item' });
+    await finishing.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await still();
+    // down to the third question: the group is taller than the window
+    const top = await around(w, [finishing], 0);
+    const third = await around(w, [finishing.locator('[data-pm-choice]').nth(2)], 16);
+    await shot(w, 'pm-settings', [], { ...top, height: third.y + third.height - top.y });
+    await closeSettings(w);
 
     await job('Fix the three bugs from the support inbox');
     await work([

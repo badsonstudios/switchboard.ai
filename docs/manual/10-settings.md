@@ -37,7 +37,7 @@ It is organised in **eight tabs** along the top:
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, keeping the computer awake while sessions work, the voice that reads announcements out, quiet hours, phone push & webhooks |
 | **Sessions** | The mode [new sessions start in](#new-sessions-start-in), what happens to a finished dispatched session, the [quick phrases](#quick-phrases) under the prompt box, and how many sessions a session may [start](#sessions-started-by-sessions) |
-| **PM sessions** | How a PM session runs a job: how many worker sessions at once, models, permission mode, who checks the work, stage templates, and the two texts it works from. See [PM sessions](31-pm-sessions.md#settings) |
+| **PM sessions** | How a PM session runs a job: how many worker sessions at once, models, permission mode, who checks the work, stage templates, and the two texts it works from. See [PM session settings](32-pm-session-settings.md) |
 | **Diagnostics** | Detailed performance capture, and the file it writes — see [When it feels slow](19-performance.md) |
 | **Advanced** | Fork sessions (experimental), and which screen switchboard's own automated tests use — see [Testing](#testing-which-screen-the-automated-tests-use) |
 
@@ -337,7 +337,7 @@ quickest way here is **`Ctrl+Shift+P` → *new sessions start in***.
 - **It only decides where a new session begins.** After that, the 🛡 chip
   under the session's prompt box is still the one place to change its mode,
   and changing this setting never moves a session that is already open.
-- **What counts as a new session:** **+ session**, `Ctrl+N`, dropping a
+- **What counts as a new session:** **+ session**, **+ PM**, `Ctrl+N`, dropping a
   folder on the window, a group's **⊕**, a worktree's **⊕**, **Create &
   start** in the new-worktree dialog, and the "folder already in use" dialog.
 - **What keeps its own mode:** sessions restored when switchboard starts, or
@@ -470,7 +470,9 @@ is on to start with.
 
 **Settings ▸ Sessions ▸ Sessions started by sessions** has one switch, **Let
 sessions start other sessions**, for a session that hands work out to others
-(see [Running an orchestrator](28-orchestrating.md)). It is on to start with.
+(see [Sessions that start other sessions](28-orchestrating.md)). It is on to
+start with. A [PM session](31-pm-sessions.md) starts its worker sessions
+whatever this says.
 
 - **On:** there is no number to set. A session can start as many as it
   decides to.
