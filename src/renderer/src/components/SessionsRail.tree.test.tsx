@@ -333,10 +333,11 @@ describe('what was skipped when a worktree was made (issue 2175), in a tree', ()
 
 describe('the item number in front of a worker session’s name', () => {
   it('is left out when the name begins with it, and only then', () => {
-    for (const [title, id] of [['2166 review', '2166'], ['#2166: links', '2166'], ['2166', '#2166'], ['t-1 fix', 'T-1']]) {
+    const hash = (n: number): string => `#${n}`;
+    for (const [title, id] of [['2166 review', '2166'], ['#2166: links', '2166'], ['2166', hash(2166)], ['t-1 fix', 'T-1']]) {
       expect(namesItem(title, id), title).toBe(true);
     }
-    for (const [title, id] of [['21660 other', '2166'], ['review 2166', '2166'], ['size-chart', '#201'], ['x', ''], ['T-12', 'T-1']]) {
+    for (const [title, id] of [['21660 other', '2166'], ['review 2166', '2166'], ['size-chart', hash(201)], ['x', ''], ['T-12', 'T-1']]) {
       expect(namesItem(title, id), title).toBe(false);
     }
   });
