@@ -45,6 +45,7 @@ import type {
   PmTextOpened,
   PmTextSave,
 } from '../shared/pm';
+import type { PmRulesFile, PmRulesSave, ProjectRules } from '../shared/pm-rules';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
 import type { KeepAwakeState } from '../shared/keep-awake';
 import type { ClaudeExtraArgsSave } from '../shared/claude-extra-args';
@@ -1583,6 +1584,15 @@ const api = {
     resetText: (key: PmTextKey, seen?: string): Promise<PmTextSave | null> => ipcRenderer.invoke('pm:resetText', key, seen),
     /** the file itself, in the user's editor or in its folder */
     openText: (key: PmTextKey, where: PmTextOpenIn): Promise<PmTextOpened> => ipcRenderer.invoke('pm:openText', key, where),
+    /** a project's own rules, read from its file now; null = no such project */
+    getRules: (projectId: string): Promise<PmRulesFile | null> => ipcRenderer.invoke('pm:getRules', projectId),
+    /** the rules a job in this folder would follow; null when the folder has no project */
+    rulesFor: (folder: string): Promise<PmRulesFile | null> => ipcRenderer.invoke('pm:rulesFor', folder),
+    /** `seen`: the file's text as it was shown. A file that says something else by now is not written. */
+    setRules: (projectId: string, rules: ProjectRules, seen: string): Promise<PmRulesSave | null> =>
+      ipcRenderer.invoke('pm:setRules', projectId, rules, seen),
+    openRules: (projectId: string, where: PmTextOpenIn): Promise<PmTextOpened> =>
+      ipcRenderer.invoke('pm:openRules', projectId, where),
   },
   settings: {
     // `getAutoTrust` / `setAutoTrust` went with the folder-trust chip (#952).

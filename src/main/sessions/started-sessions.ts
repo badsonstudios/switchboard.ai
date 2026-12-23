@@ -59,6 +59,7 @@ import {
   closeBlockOf,
   describeStartSettings,
   isWorkerOutcome,
+  noCommandNote,
   startPrompt,
   type CloseCardRequest,
   type CloseCardResult,
@@ -74,7 +75,7 @@ import { START_ITEM_ARG, START_PURPOSE_ARG } from '../../shared/pm-tools';
 import type { ModelChoice } from '../../shared/pm';
 import type { StartOffer } from '../../shared/models';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
-import type { CardStart, PmGate, PmStart } from '../pm/pm-sessions';
+import type { CardStart, PmGate, PmStart, WorkerWords } from '../pm/pm-sessions';
 
 /** How long `start_session` waits for the window to start the session. */
 export const START_WAIT_MS = 8_000;
@@ -160,6 +161,8 @@ interface Began {
   sent: boolean;
   /** what went wrong setting what was asked for, one whole clause each; empty when all took */
   problems: string[];
+  /** the start command it was opened to run, which its AI does not have: nothing was sent (issue 2145) */
+  noCommand?: string;
 }
 
 /** What `applyStartSettings` needs of the session manager; a verdict is `shared/control.ts`'s. */
@@ -282,6 +285,8 @@ export type StartReceipt =
       allowAll?: boolean;
       /** sessions that were already running in that folder (issue 1821); absent when none were */
       sharing?: string[];
+      /** the start command that does not exist there, so nothing was sent (issue 2145) */
+      noCommand?: string;
     }
   /** the card was asked for and has not started yet */
   | {
@@ -356,7 +361,7 @@ export interface StartedSessionsDeps {
   /** the repository's worktrees as git lists them, or null when it is not a repository */
   worktrees(folder: string): Promise<readonly { path: string }[] | null>;
   /** the project this folder's repository is open as, or null */
-  projectFor(folder: string): Promise<{ id: string } | null>;
+  projectFor(folder: string): Promise<{ id: string; primaryPath?: string } | null>;
   branches(folder: string): Promise<ProjectBranches | null>;
   startJob(req: NewWorktreeRequest): Promise<WorktreeJob | null>;
   /** ask the window for a card; FALSE when there is no window */
@@ -598,14 +603,14 @@ export class StartedSessions {
     }
     const hasFolder = typeof args.folder === 'string' && args.folder.trim() !== '';
     const hasBranch = typeof args.branch === 'string' && args.branch.trim() !== '';
-    if (hasFolder === hasBranch) {
-      return {
-        ok: false,
-        reason:
-          'give exactly one of "folder" (an existing worktree of this repository) or "branch" (switchboard ' +
-          'builds a new worktree for it)',
-      };
-    }
+    // a PM session is asked below: its start command may make its own worktree
+    const nowhere = {
+      ok: false as const,
+      reason:
+        'give exactly one of "folder" (an existing worktree of this repository) or "branch" (switchboard ' +
+        'builds a new worktree for it)',
+    };
+    if (!asPm && hasFolder === hasBranch) return nowhere;
     if (args.name !== undefined && typeof args.name !== 'string') {
       return { ok: false, reason: 'the name must be text' };
     }
@@ -669,11 +674,22 @@ export class StartedSessions {
         return { ok: false, reason: `a worker session for item "${item?.id}" is already being started ("${twin.title}")` };
       }
     }
+    if (pm?.inMain ? hasBranch : hasFolder === hasBranch) {
+      return pm?.inMain
+        ? {
+            ok: false,
+            reason:
+              'the start command of this job makes its own branch and worktree, so switchboard builds none. Leave out ' +
+              '"branch" and "folder": the worker session opens in the project\'s main folder',
+          }
+        : nowhere;
+    }
 
     const byName = cleanSenderName(caller.name);
     const named = typeof args.name === 'string' ? cleanSenderName(args.name.trim()).slice(0, START_NAME_MAX) : '';
     const startId = crypto.randomUUID();
-    const prompt = pm ? this.workerPrompt(byCard, pm, byName, task) : startPrompt(byName, task);
+    const words = pm ? this.workerWords(byCard, pm, byName, task) : { prompt: startPrompt(byName, task) };
+    if (!words) return { ok: false, reason: 'switchboard could not put the start command of this job together' };
 
     // The slot is taken HERE, before the first await. An AI starts its workers
     // in one breath: ten calls that each awaited git before counting would all
@@ -684,7 +700,7 @@ export class StartedSessions {
       byCard,
       byName,
       title: named || (hasBranch ? (args.branch as string).trim() : 'worker'),
-      prompt,
+      ...words,
       folder: '',
       at: this.now(),
       // a PM session's workers run where the PM does, whatever the user's default AI is
@@ -718,13 +734,16 @@ export class StartedSessions {
   }
 
   /** A PM session's worker gets the brief and its item too; without them it still gets its task. */
-  private workerPrompt(byCard: string, pm: PmStart, byName: string, task: string): string {
+  private workerWords(byCard: string, pm: PmStart, byName: string, task: string): WorkerWords | null {
     try {
-      return this.deps.pm?.workerPromptFor(byCard, pm, byName, task) ?? startPrompt(byName, task);
+      const words = this.deps.pm?.workerPromptFor(byCard, pm, byName, task);
+      if (words) return words;
     } catch (err) {
       this.deps.log.error('started-sessions: a worker brief could not be put together', { error: errorText(err) });
-      return startPrompt(byName, task);
     }
+    // not with a start command: the project chose how its items are done, and
+    // doing one some other way is worse than not starting
+    return pm.command ? null : { prompt: startPrompt(byName, task) };
   }
 
   /** Everything `start` awaits. A refusal here gives the slot back (the caller does it). */
@@ -763,7 +782,8 @@ export class StartedSessions {
     };
 
     // ── an existing worktree ──
-    if (hasFolder) {
+    const inMain = held.pm?.inMain === true;
+    if (hasFolder || inMain) {
       const trees = await this.deps.worktrees(caller.folder).catch(() => null);
       if (!trees) {
         return {
@@ -771,8 +791,17 @@ export class StartedSessions {
           reason: 'this session is not working in a git repository, so there are no worktrees to start a session in',
         };
       }
-      const want = this.key(nativeFolder((args.folder as string).trim()));
+      const main = inMain ? await this.mainFolder(caller.folder, trees) : undefined;
+      const want = this.key(hasFolder ? nativeFolder((args.folder as string).trim()) : (main ?? ''));
       const hit = trees.find((t) => this.key(t.path) === want);
+      if (inMain && (!main || (hit && this.key(main) !== want))) {
+        return {
+          ok: false,
+          reason: main
+            ? `the start command of this job makes its own worktree, so its worker sessions open in the project's main folder, ${main}. Leave out "folder"`
+            : "switchboard could not tell which folder is the project's main one, and this job's start command has to start there",
+        };
+      }
       if (!hit) {
         const have = trees.map((t) => t.path).join(', ');
         return {
@@ -786,9 +815,11 @@ export class StartedSessions {
       // session in a busy folder is asked first; nobody is here to ask, and an
       // unanswered question would block the start, so it is started and the
       // starter is told. Read BEFORE the new one exists, so it is not counted.
-      const sharing = this.sharing(hit.path, callerId, trees, held);
+      // Not with a start command that makes its own worktree: several are meant
+      // to begin in the main folder, and the PM session was told so.
+      const sharing = inMain ? [] : this.sharing(hit.path, callerId, trees, held);
       const shared = sharing.length > 0 ? { sharing } : {};
-      const title = named || path.basename(hit.path) || 'worker';
+      const title = named || (inMain && held.pm?.item?.id) || path.basename(hit.path) || 'worker';
       held.title = title;
       held.folder = hit.path;
       const began = await this.askWindow(held);
@@ -810,6 +841,7 @@ export class StartedSessions {
             ...asked,
             ...shared,
             ...(began.problems.length > 0 ? { settingsProblems: began.problems } : {}),
+            ...(began.noCommand !== undefined ? { noCommand: began.noCommand } : {}),
           },
         };
       }
@@ -878,6 +910,13 @@ export class StartedSessions {
         ...asked,
       },
     };
+  }
+
+  /** The project's main folder, as one of its worktrees; the first in git's list when the project's own is not there. */
+  private async mainFolder(folder: string, trees: readonly { path: string }[]): Promise<string | undefined> {
+    const project = await this.deps.projectFor(folder).catch(() => null);
+    const primary = project?.primaryPath ? this.key(project.primaryPath) : undefined;
+    return (trees.find((t) => this.key(t.path) === primary) ?? trees[0])?.path;
   }
 
   /**
@@ -1199,14 +1238,29 @@ export class StartedSessions {
    * The session is live: spend the start, save the link, tell the window.
    * `sent` is whether the first prompt went in; when it did not, the starter
    * is told, because a started session with no task will never report.
+   * `noCommand`: nothing was sent, because its AI does not have this command.
    */
-  began(startId: string, cardId: string, liveId: string, sent: boolean, setup: readonly string[] = []): void {
+  began(
+    startId: string,
+    cardId: string,
+    liveId: string,
+    sent: boolean,
+    setup: readonly string[] = [],
+    noCommand?: string
+  ): void {
     const p = this.pending.get(startId);
     if (!p) return;
     const problems = [...(p.notes ?? []), ...setup];
     this.pending.delete(startId);
     if (p.jobId) this.toldSetup.delete(p.jobId);
-    const by: StartedBy = { cardId: p.byCard, name: p.byName, at: new Date(this.now()).toISOString() };
+    const by: StartedBy = {
+      cardId: p.byCard,
+      name: p.byName,
+      at: new Date(this.now()).toISOString(),
+      // idle for good unless the user types into it: it must not hold one of
+      // the PM session's places, and may be closed and started again
+      ...(noCommand !== undefined ? { reported: 'blocked' as const, noTask: true as const } : {}),
+    };
     try {
       const kept = this.deps.store.setCardStartedBy(cardId, by);
       this.deps.push({ cardId, startedBy: kept });
@@ -1215,7 +1269,7 @@ export class StartedSessions {
     }
     if (p.pm) {
       try {
-        this.deps.pm?.workerBegan(p.byCard, p.pm, cardId, p.title);
+        this.deps.pm?.workerBegan(p.byCard, p.pm, cardId, p.title, noCommand);
       } catch (err) {
         this.deps.log.error('could not tie a worker session to its item', { cardId, error: errorText(err) });
       }
@@ -1231,9 +1285,11 @@ export class StartedSessions {
     this.toldEnded.delete(cardId);
     const waiter = this.waiting.get(startId);
     // the `start` call is still waiting: its receipt says whether the task went in
-    if (waiter) waiter({ liveId, sent, problems: [...problems] });
+    if (waiter) waiter({ liveId, sent, problems: [...problems], ...(noCommand !== undefined ? { noCommand } : {}) });
     else {
-      if (!sent) {
+      if (noCommand !== undefined) {
+        this.tell(p.byCard, `[switchboard: the session "${p.title}" that you started is open. ${noCommandNote(noCommand)}]`);
+      } else if (!sent) {
         this.tell(
           p.byCard,
           `[switchboard: the session "${p.title}" that you started is open, but it would not take its task, so it ` +
@@ -1665,7 +1721,7 @@ export class StartedSessions {
     try {
       const mine = this.deps.cardIdFor(callerId);
       const link = this.deps.store.cardStartedBy(workerCard);
-      if (!mine || link?.cardId !== mine || !link.reported || link.untold !== undefined || !this.isPm(mine)) return null;
+      if (!mine || link?.cardId !== mine || !link.reported || link.noTask || link.untold !== undefined || !this.isPm(mine)) return null;
       return {
         note:
           '[switchboard: that is more work on the item you already reported. Your report is open again: when this is ' +
@@ -1699,7 +1755,16 @@ export class StartedSessions {
       if (READY.has(to) && this.outbox.has(cardId)) this.flush(cardId, liveId);
       if (READY.has(to)) this.armResume(cardId, liveId);
       if (this.pending.size > 0) this.sweep();
-      const link = this.deps.store.cardStartedBy(cardId);
+      let link = this.deps.store.cardStartedBy(cardId);
+      if (link?.noTask && to === 'working') {
+        // somebody gave it work after all: from here it is a worker session
+        // like any other, and it has its report still to make
+        const next = { ...link };
+        delete next.reported;
+        delete next.noTask;
+        link = next;
+        this.relink(cardId, () => next);
+      }
       if (!link || link.reported) return;
       if (to === 'crashed') return this.ended(liveId);
       // waiting on the user: the starter hears once if it lasts (issue 1824)

@@ -17,6 +17,7 @@ import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { readModels, type CliModel } from '../../../shared/models';
 import { pathKey } from '../../../shared/projects';
 import { jobRunning, pmDefaults, type PmSettings } from '../../../shared/pm';
+import type { PmRulesFile } from '../../../shared/pm-rules';
 import type { RailProject, RailSession } from '../model/types';
 import { announce } from '../lib/live-region';
 import { baseName } from '../lib/document-kind';
@@ -86,6 +87,9 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
   const [busy, setBusy] = React.useState(false);
   /** why the form `seq` would not start */
   const [error, setError] = React.useState<{ seq: number; words: string } | undefined>();
+  /** the project rules of the folder the open form is for; `null` = none */
+  const [rules, setRules] = React.useState<{ folder: string; file: PmRulesFile | null } | undefined>();
+  const reading = React.useRef<{ folder: string; file: Promise<PmRulesFile | null> } | undefined>(undefined);
   const [picked, setPicked] = React.useState<string | undefined>();
   const seq = React.useRef(0);
   const now = React.useRef(props);
@@ -218,9 +222,28 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     };
   }, [openSeq]);
 
+  // read each time the form opens and each time its folder changes: the file
+  // may have come in with a pull a minute ago
+  const folder = ask && (ask.cardId ? props.sessions.find((s) => s.id === ask.cardId)?.folder : ask.draft.folder);
+  React.useEffect(() => {
+    if (openSeq === undefined || !folder) return;
+    let live = true;
+    const file = Promise.resolve(window.switchboard.pm.rulesFor?.(folder))
+      .then((raw) => answered(raw) ?? null)
+      .catch(() => null); // main reads them itself when the job starts
+    reading.current = { folder, file };
+    void file.then((got) => {
+      if (live) setRules({ folder, file: got });
+    });
+    return () => {
+      live = false;
+    };
+  }, [openSeq, folder]);
+
   if (!ask || !settings) return null;
 
   const session = props.sessions.find((s) => s.id === ask.cardId);
+  const rulesFile = rules && rules.folder === folder ? (rules.file ?? undefined) : undefined;
   const setDraft = (draft: JobDraft): void => {
     setError(undefined);
     saveJobDraft(draft, ask.cardId);
@@ -229,7 +252,10 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
 
   /** Null when it started, else why not. */
   const startIt = async (draft: JobDraft): Promise<string | null> => {
-    const request = jobRequestOf(draft, settings);
+    // Start pressed before the file was read: wait for it, or the stages would be
+    // those of a job without a start command
+    const file = rulesFile ?? (reading.current?.folder === folder ? await reading.current?.file : null);
+    const request = jobRequestOf(draft, settings, file?.rules);
     if (ask.cardId) {
       const a = answered(await window.switchboard.pm.startJob(ask.cardId, request));
       if (!a?.ok) return pmRefusalWords(t, a ?? null);
@@ -289,6 +315,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
       onPickFolder={() => void pick()}
       settings={settings}
       models={models}
+      {...(rulesFile ? { rules: rulesFile } : {})}
       draft={ask.draft}
       onDraft={setDraft}
       {...(ask.note ? { note: t(`pmJob.note.${ask.note}`) } : {})}

@@ -101,6 +101,46 @@ export function writeSessionMcpConfig(
   return file;
 }
 
+const APPEND_FILE_FLAG = '--append-system-prompt-file';
+
+/**
+ * Words for the session's system prompt, as the flag that adds them (issue
+ * 2145). Measured on 2.1.356 (`spike/findings/2145-slash-command-args.md`):
+ *
+ *  - A FILE, not `--append-system-prompt`: on Windows a value with a line break
+ *    or a quote in it cannot be passed through the `.cmd` launcher at all.
+ *  - A file that is not there makes the CLI exit, so the flag goes in only once
+ *    the file is written, and a write that fails costs the words and not the
+ *    session (P6).
+ *  - The flag may be given once: a second one silently replaces the first. So a
+ *    file the person's own options name is read and put in front of ours, and
+ *    their flag is taken out of `extra` (changed in place). Their file was
+ *    going to be used, and ours has to be; this is the only way to have both.
+ */
+export function appendSystemPrompt(options: SpawnOptions, words: string, extra: string[]): string[] {
+  const texts: string[] = [];
+  for (let i = extra.length - 1; i >= 0; i--) {
+    if (!extra[i].startsWith(`${APPEND_FILE_FLAG}=`)) continue;
+    const theirs = path.resolve(options.cwd, extra[i].slice(APPEND_FILE_FLAG.length + 1));
+    try {
+      if (texts.length === 0) texts.push(fs.readFileSync(theirs, 'utf8').trim());
+    } catch {
+      return []; // theirs stands as it is, and the CLI says what is wrong with it
+    }
+    extra.splice(i, 1);
+  }
+  texts.push(words);
+  try {
+    const dir = path.join(options.stateDir, options.sessionId);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'system-prompt.md');
+    fs.writeFileSync(file, texts.filter((t) => t !== '').join('\n\n'));
+    return [APPEND_FILE_FLAG, file];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Claude's MCP config schema, built from the host's launch recipe (P2-E11-03).
  *
@@ -570,6 +610,8 @@ export const claudeAdapter: ProviderAdapter = {
     // §5.9 autonomy profiles -> CLI permission modes. EVERY profile names its
     // mode explicitly, including `ask`; see the note on AUTONOMY_PERMISSION_MODE.
     args.push('--permission-mode', AUTONOMY_PERMISSION_MODE[options.autonomy ?? 'ask']);
+    const extra = checkExtraArgs(options.extraArgs ?? []).argv;
+    if (options.appendSystemPrompt) args.push(...appendSystemPrompt(options, options.appendSystemPrompt, extra));
     // THE PERSON'S OWN OPTIONS (issue 1651), LAST, the way the Agent SDK's own
     // argument builder appends its `extraArgs`. Checked AGAIN here, whoever
     // checked them before: this is the last door before the argv, and a value
@@ -577,7 +619,7 @@ export const claudeAdapter: ProviderAdapter = {
     // one typed into the form. A refused line is dropped, not the session (P6);
     // `sessions:create` already logged it and recorded only the usable ones.
     // Each is one argv element, never a shell string.
-    args.push(...checkExtraArgs(options.extraArgs ?? []).argv);
+    args.push(...extra);
     return {
       command: cli,
       args,

@@ -165,6 +165,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   project with a **PM** tag, the sessions it started are listed under it, and one
   line and a small bar say how the job stands: "3 working · 1 QA · 1 needs you ·
   2 done of 8". Fold it and the line and the bar stay. (issue 2144)
+- **Project rules for PM sessions.** Press **⋯** on a project and choose **Edit PM
+  rules…** to add to what its PM sessions and worker sessions are told. They are
+  kept in a file in the repository, so everyone on the project shares them.
+  (issue 2145)
+- **A start command.** If a project has a command that does a whole ticket, such as
+  `/start-ticket {item}`, name it in the project's rules or in the **+ PM** form and
+  every worker session runs it. The command then decides about the pull request and
+  the merge. If it makes its own worktree, Switchboard can leave that to it. If it
+  does not exist, nothing is sent and the item says so. (issue 2145)
 
 ### Internal
 

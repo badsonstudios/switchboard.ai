@@ -124,6 +124,20 @@ const proto = new FakeStreamProtocol(
       fs.writeFileSync(p, content);
     },
     exists: (p) => fs.existsSync(p),
+    // a project's command files, as the real CLI finds them (issue 2145)
+    commands: () => {
+      try {
+        return fs
+          .readdirSync(path.join(process.cwd(), '.claude', 'commands'))
+          .flatMap((f) => (f.endsWith('.md') ? [f.slice(0, -3)] : []));
+      } catch {
+        return [];
+      }
+    },
+    systemPrompt: () => {
+      const i = process.argv.indexOf('--append-system-prompt-file');
+      return i < 0 ? '' : fs.readFileSync(process.argv[i + 1], 'utf8');
+    },
     stderr: (line) => process.stderr.write(line + '\n'),
     exit: (code) => process.exit(code),
     resolve: (cwd, target) => (path.isAbsolute(target) ? target : path.join(cwd, target)),

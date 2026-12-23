@@ -638,6 +638,13 @@ export interface SpawnOptions {
    * Absent or empty: the argv is exactly what it was before the feature.
    */
   extraArgs?: readonly string[];
+  /**
+   * Words to add to the AI's own system prompt (issue 2145). Give the SAME
+   * words on every launch of a conversation: Claude keeps the first ones with
+   * the conversation, and takes what the current launch gave after a compaction.
+   * An adapter that has no such thing ignores it.
+   */
+  appendSystemPrompt?: string;
   /** extra settings to inject at spawn (S-02 mechanism); hooks land in E2-05 */
   settings?: Record<string, unknown>;
   /**

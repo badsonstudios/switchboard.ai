@@ -21,6 +21,7 @@ import {
   type PmSettings,
   type StageTemplate,
 } from '../../../shared/pm';
+import { START_TEMPLATE, commandProblem, type CommandProblem, type ProjectRules } from '../../../shared/pm-rules';
 import { uiAll, uiDelete, uiGet, uiSetSoon } from './ui-state';
 
 export interface JobDraft {
@@ -33,6 +34,8 @@ export interface JobDraft {
   atOnce?: string;
   /** only what the user chose for this job; everything else follows Settings */
   overrides: JobOverrides;
+  /** the start command for this job only, '' = none; absent = the project's rules */
+  startCommand?: string;
   /** given to a NEW card, and not seen to begin yet: owed to the + PM form if that card goes */
   sent?: true;
 }
@@ -46,11 +49,28 @@ export function unsent(d: JobDraft): JobDraft {
   return back;
 }
 
-export type JobProblem = 'no-folder' | 'no-text' | 'too-long' | 'at-once';
+export type JobProblem = 'no-folder' | 'no-text' | 'too-long' | 'at-once' | `command-${CommandProblem}`;
 
-/** The template a draft names, or the first one when Settings no longer has it. */
-export function draftTemplate(d: JobDraft, settings: PmSettings): StageTemplate | undefined {
-  return settings.stageTemplates.find((x) => x.id === d.templateId) ?? settings.stageTemplates[0];
+/** The start command this job would run: the draft's own, or the project's. '' = none. */
+export function draftCommand(d: JobDraft, rules?: ProjectRules): string {
+  return (d.startCommand ?? rules?.startCommand ?? '').trim();
+}
+
+/** The template a draft names; else the one that goes with its start command, or the first one. */
+export function draftTemplate(d: JobDraft, settings: PmSettings, rules?: ProjectRules): StageTemplate | undefined {
+  const list = settings.stageTemplates;
+  const picked = list.find((x) => x.id === d.templateId);
+  if (picked || draftCommand(d, rules) === '') return picked ?? list[0];
+  const named = (name: string | undefined): StageTemplate | undefined =>
+    name ? list.find((x) => x.name.toLowerCase() === name.toLowerCase()) : undefined;
+  return named(rules?.template) ?? named(START_TEMPLATE) ?? list[0];
+}
+
+/** What was typed as this job's start command; the project's own again when it says the same. */
+export function withStartCommand(d: JobDraft, typed: string, rules?: ProjectRules): JobDraft {
+  const next: JobDraft = { ...d, startCommand: typed };
+  if (typed === (rules?.startCommand ?? '')) delete next.startCommand;
+  return next;
 }
 
 /** The number in the box: what was typed, or the setting. */
@@ -59,24 +79,36 @@ export function draftAtOnce(d: JobDraft, settings: PmSettings): string {
 }
 
 /** What stops this draft from being started, or null. */
-export function jobProblem(d: JobDraft, settings: PmSettings, needsFolder: boolean): JobProblem | null {
+export function jobProblem(
+  d: JobDraft,
+  settings: PmSettings,
+  needsFolder: boolean,
+  rules?: ProjectRules
+): JobProblem | null {
   if (needsFolder && !d.folder) return 'no-folder';
   const text = d.text.trim();
   if (text === '') return 'no-text';
   if (text.length > JOB_TEXT_MAX) return 'too-long';
   const n = draftAtOnce(d, settings).trim();
   if (!/^\d+$/.test(n) || Number(n) < AT_ONCE_MIN || Number(n) > AT_ONCE_MAX) return 'at-once';
+  const command = commandProblem(draftCommand(d, rules));
+  if (command) return `command-${command}`;
   return null;
 }
 
-/** What main is asked, for a draft with no `jobProblem`. */
-export function jobRequestOf(d: JobDraft, settings: PmSettings): JobRequest {
+/**
+ * What main is asked, for a draft with no `jobProblem`. With `rules`, the start
+ * command is always in it: what the form showed is what runs.
+ */
+export function jobRequestOf(d: JobDraft, settings: PmSettings, rules?: ProjectRules): JobRequest {
   const atOnce = atOnceOf(Number(draftAtOnce(d, settings)));
   return {
     text: d.text.trim(),
-    templateId: draftTemplate(d, settings)?.id ?? '',
+    templateId: draftTemplate(d, settings, rules)?.id ?? '',
     ...(atOnce === undefined ? {} : { atOnce }),
     ...(Object.keys(d.overrides).length > 0 ? { overrides: d.overrides } : {}),
+    ...(d.startCommand === undefined && !rules ? {} : { startCommand: draftCommand(d, rules) }),
+    ...(rules ? { ownBranch: rules.ownBranch } : {}),
   };
 }
 
@@ -107,6 +139,7 @@ function draftOf(raw: unknown): JobDraft | undefined {
     ...(typeof r.templateId === 'string' ? { templateId: r.templateId } : {}),
     ...(typeof r.atOnce === 'string' ? { atOnce: r.atOnce.slice(0, 10) } : {}),
     overrides: jobOverridesOf(r.overrides),
+    ...(typeof r.startCommand === 'string' ? { startCommand: r.startCommand.slice(0, 1000) } : {}),
     ...(r.sent === true ? { sent: true as const } : {}),
   };
 }

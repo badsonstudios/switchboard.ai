@@ -5,7 +5,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ModelChoice } from '../../../../../shared/pm';
-import { modelLabel } from '../../../lib/model-choices';
+import { modelLabel, unlistedModelLabel } from '../../../lib/model-choices';
 import { effortsFor, offerFor, type ModelOffer } from '../../../lib/pm-model-offers';
 import { pmNoteStyle } from './PmItem';
 
@@ -49,7 +49,7 @@ export function PmModelChoice(props: {
             style={selectStyle}
           >
             <option value="">{t('pmSettings.modelDefault')}</option>
-            {value.model !== '' && !entry && <option value={value.model}>{value.model}</option>}
+            {value.model !== '' && !entry && <option value={value.model}>{unlistedModelLabel(value.model)}</option>}
             {offers.map((o) => (
               <option key={o.value} value={o.value}>
                 {modelLabel(o)}

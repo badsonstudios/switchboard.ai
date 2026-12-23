@@ -8,6 +8,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
+import { readRules, type PmRulesFile } from '../../../shared/pm-rules';
 import { pathKey } from '../../../shared/projects';
 import { pmDefaults, type PmChange, type PmRecord } from '../../../shared/pm';
 import type { RailProject, RailSession } from '../model/types';
@@ -44,6 +45,7 @@ const pm = {
   startJob: vi.fn(),
   setRole: vi.fn(),
   getSettings: vi.fn(),
+  rulesFor: vi.fn<(folder: string) => Promise<PmRulesFile | null>>(),
   onChanged: (cb: (c: PmChange) => void) => {
     push = cb;
     return () => {};
@@ -110,6 +112,7 @@ beforeEach(() => {
   pm.all.mockResolvedValue([]);
   pm.getSettings.mockResolvedValue({ ...pmDefaults(), atOnce: 7 });
   pm.create.mockResolvedValue({ ok: true, startId: 's-1', folder: '/web', title: 'do it' });
+  pm.rulesFor.mockResolvedValue(null);
   pm.startJob.mockResolvedValue({ ok: true, jobId: 'j' });
   pm.setRole.mockResolvedValue({ ok: true });
   openCard.mockResolvedValue('new-card');
@@ -370,4 +373,93 @@ describe('turning the role off', () => {
     await off();
     expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('may still be on'));
   });
+});
+
+describe('the start command (issue 2145)', () => {
+  const rulesFile = (text: string): PmRulesFile => {
+    const { rules, problems, lock } = readRules(text);
+    return { projectId: 'p1', projectName: 'App', path: '/r/.switchboard/pm-rules.md', exists: true, text, rules, problems, ...(lock ? { lock } : {}) };
+  };
+  const command = (): HTMLInputElement => q('[data-pm-job-command]');
+  const RULES = '- Start command: /start-ticket {item}\n- The start command makes its own branch and worktree: yes\n';
+
+  it('comes from the rules of the project chosen, takes its stages, and decides about the merge', async () => {
+    pm.rulesFor.mockImplementation((folder) => Promise.resolve(folder === '/web' ? rulesFile(RULES) : null));
+    await mount();
+    await open();
+    expect(command().value).toBe('/start-ticket {item}');
+    expect(q('[data-pm-job-command-from]').textContent).toContain('PM rules');
+    expect(q('[data-pm-job-command-from]').textContent).toContain('Switchboard makes none');
+    expect(q('[data-pm-job-stages]').textContent).toBe('Queued → Working → Done');
+    await click('[data-pm-job-more]');
+    const merge = q<HTMLSelectElement>(choice('merge'));
+    expect(merge.disabled).toBe(true);
+    expect(merge.selectedOptions[0].textContent).toBe('Let the start command decide');
+    // another project, with no rules
+    await set('[data-pm-job-folder]', '/app');
+    await settle();
+    expect(command().value).toBe('');
+    expect(command().placeholder).toContain('follow the worker brief');
+    expect(merge.disabled).toBe(false);
+  });
+
+  it('Start pressed before the rules were read waits for them, for the stages too', async () => {
+    let answer: (f: PmRulesFile) => void = () => {};
+    pm.rulesFor.mockReturnValue(new Promise((r) => (answer = r)));
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'go');
+    await click('[data-pm-job-start]');
+    expect(pm.create).not.toHaveBeenCalled();
+    await act(async () => answer(rulesFile(RULES)));
+    await settle();
+    expect(pm.create).toHaveBeenCalledWith(
+      expect.objectContaining({ startCommand: '/start-ticket {item}', ownBranch: true, templateId: 'simple' })
+    );
+  });
+
+  it('typed here is for this job; the project’s own is sent as it was shown', async () => {
+    pm.rulesFor.mockResolvedValue(rulesFile(RULES));
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'go');
+    await click('[data-pm-job-start]');
+    expect(pm.create.mock.calls[0][0]).toMatchObject({ startCommand: '/start-ticket {item}', ownBranch: true });
+    await open();
+    await set('[data-pm-job-text]', 'go');
+    await set('[data-pm-job-command]', '/other {item}');
+    expect(q('[data-pm-job-command-from]').textContent).toContain('For this job only');
+    await click('[data-pm-job-start]');
+    expect(pm.create).toHaveBeenLastCalledWith(expect.objectContaining({ startCommand: '/other {item}' }));
+  });
+
+  it('one that is not a command stops the start and says so', async () => {
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'go');
+    await set('[data-pm-job-command]', 'start-ticket');
+    expect(form()!.textContent).toContain('begins with');
+    expect(q<HTMLButtonElement>('[data-pm-job-start]').disabled).toBe(true);
+  });
+
+  it('says which of the project’s rules are not used', async () => {
+    pm.rulesFor.mockResolvedValue(rulesFile('- Start command: start-ticket\n'));
+    await mount();
+    await open();
+    expect(command().value).toBe('');
+    expect(q('[data-pm-job-rules-problem]').textContent).toContain('Line 1: Start command has to begin with');
+  });
+});
+
+it('a model Settings names is written like the ones on the list (issue 2145)', async () => {
+  listModels.mockResolvedValue({
+    ok: true,
+    response: { models: [{ value: 'default', displayName: 'Default' }, { value: 'sonnet', displayName: 'Sonnet' }] },
+  });
+  await mount();
+  await open('a');
+  await click('[data-pm-job-more]');
+  const first = (name: string): string | null => q<HTMLSelectElement>(choice(name)).options[0].textContent;
+  expect(first('worker-model')).toBe('Settings: Opus');
+  expect(first('light-model')).toBe('Settings: Sonnet');
 });

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { pmDefaults, type PmSettings } from '../../shared/pm';
-import { workerPreamble } from '../../shared/started-sessions';
+import { NO_RULES } from '../../shared/pm-rules';
+import { commandPreamble, workerPreamble } from '../../shared/started-sessions';
 import { addItems, newJob } from './job-record';
-import { pmBriefing, settingsBlock, workerInstructions, workerPrompt } from './prompts';
+import { commandInstructions, pmBriefing, settingsBlock, withProjectText, workerInstructions, workerPrompt } from './prompts';
 
 const settings = (over: Partial<PmSettings> = {}): PmSettings => ({ ...pmDefaults(), ...over });
 
@@ -85,4 +86,53 @@ describe('a worker session', () => {
     expect(out).not.toContain('## Your item');
     expect(out).toContain('report_to_orchestrator');
   });
+});
+
+describe('a start command (issue 2145)', () => {
+  const start = { command: '/start-ticket {item}' };
+
+  it('the PM session: what is sent, who merges, who checks the work, and which folder', () => {
+    const out = settingsBlock(settings(), job({ start }));
+    expect(out).toContain('Start command: /start-ticket {item}.');
+    expect(out).toContain('Merge policy: the start command decides.');
+    expect(out).not.toContain('merges it once its CI checks are green');
+    expect(out).toContain('starts no reviewer');
+    expect(out).toContain('so give "branch" as usual');
+    const own = settingsBlock(settings(), job({ start: { ...start, ownBranch: true } }));
+    expect(own).toContain('Leave out "folder" and "branch"');
+  });
+
+  it('a check of the work the job chose itself still counts', () => {
+    const out = settingsBlock(settings(), job({ start, overrides: { qa: { mode: 'reviewer', maxRounds: 2 } } }));
+    expect(out).toContain('a separate, fresh worker session reviews each item');
+    expect(out).toContain('at most 2 fix-and-review rounds');
+  });
+
+  it('the worker session: its item, the project’s words, the note, and the report last; not the worker brief', () => {
+    const j = job({ start });
+    const out = commandInstructions({
+      pmName: 'Runner',
+      brief: '# Brief',
+      settings: settings(),
+      purpose: 'work',
+      task: 'Mind the tests',
+      job: j,
+      item: j.items[0],
+      command: '/start-ticket 12',
+      rules: { ...NO_RULES, workerBrief: 'Never touch the database.' },
+    });
+    const order = ['`/start-ticket 12`', 'Item: 12, "Fix it"', 'set_item_stage', 'Never touch the database.', 'Mind the tests'];
+    const at = order.map((w) => out.indexOf(w));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(out.endsWith(commandPreamble('Runner'))).toBe(true);
+    expect(out).not.toContain('# Brief');
+  });
+});
+
+it('a project’s own text goes under the app’s and is said to win; none adds nothing', () => {
+  expect(withProjectText('# Playbook\n', ' \n', 'playbook')).toBe('# Playbook');
+  const out = withProjectText('# Playbook\n', 'One at a time.', 'playbook');
+  expect(out.startsWith('# Playbook\n\n## What this project adds to the playbook')).toBe(true);
+  expect(out.endsWith('this is what counts.\n\nOne at a time.')).toBe(true);
 });

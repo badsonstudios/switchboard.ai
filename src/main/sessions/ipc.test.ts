@@ -152,6 +152,8 @@ function harness(
     streamPermissions?: ClaudeFedPermissions;
     /** the started-sessions policy (issue 1824); absent = the dep is not wired */
     startedSessions?: unknown;
+    /** what a session answers when asked for its commands (issue 2145) */
+    commands?: unknown;
     /** the Feed built from typed messages (P2-E18-10) — the real class, again */
     streamFeed?: ClaudeFedFeed;
     /**
@@ -280,6 +282,8 @@ function harness(
     autonomy?: string;
     /** the person's own Claude options it was started with (issue 1651) */
     extraArgs?: string[];
+    /** what the app tells a worker session with a start command (issue 2145) */
+    appendSystemPrompt?: string;
   }> = [];
   const upserted: PersistedSession[] = [];
   /** #1664: every immediate save, as the cards stood when it was asked for */
@@ -525,6 +529,10 @@ function harness(
           }
         );
       },
+      listCommands: (id: string) => {
+        controlCalls.push(['listCommands', id]);
+        return Promise.resolve(opts.commands ?? { ok: true, response: { commands: ['clear', 'start-ticket'] } });
+      },
       setEffort: (id: string, level: unknown) => {
         controlCalls.push(['setEffort', id, level]);
         return Promise.resolve(opts.setEffortVerdict ?? { ok: true, response: { effort: level } });
@@ -578,6 +586,7 @@ function harness(
           transport?: string;
           autonomy?: string;
           extraArgs?: readonly string[];
+          appendSystemPrompt?: string;
         }
       ) => {
         if (opts.throwOnSpawn) throw new Error('spawn exploded');
@@ -595,6 +604,7 @@ function harness(
           transport: o?.transport,
           ...(o?.autonomy ? { autonomy: o.autonomy } : {}),
           ...(o?.extraArgs ? { extraArgs: [...o.extraArgs] } : {}),
+          ...(o?.appendSystemPrompt ? { appendSystemPrompt: o.appendSystemPrompt } : {}),
         });
         const id = spawnIds.shift() ?? record.id;
         knownIds.add(id);
@@ -5658,6 +5668,97 @@ describe('a refused sessions call answers null and says why — it never throws 
       expect(sets.map((p) => p.payload)).toEqual([{ sessionId: rec.id, cardId: 'card-1', level: 'xhigh' }]);
       // and its prompts waited for it, the task included (issue 1875)
       expect(h.holds.map((x) => x.id)).toEqual([rec.id]);
+    });
+
+    // Issue 2145: a worker session whose first message is a start command.
+    describe('a start command (issue 2145)', () => {
+      const begin = async (commands?: unknown, settings?: unknown) => {
+        const began: unknown[][] = [];
+        const h = harness(undefined, dir, {
+          commands,
+          startedSessions: {
+            peek: () => ({
+              startId: 'start-1',
+              prompt: '/start-ticket 12',
+              command: 'start-ticket',
+              standing: 'Report back.',
+              ...(settings ? { settings } : {}),
+            }),
+            claim: () => undefined,
+            began: (...a: unknown[]) => void began.push(a),
+            statusChanged: () => undefined,
+            ended: () => undefined,
+          },
+        });
+        const rec = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'w', startId: 'start-1' }) as {
+          id: string;
+        };
+        await vi.waitFor(() => expect(began).toHaveLength(1));
+        return { h, rec, began: began[0] };
+      };
+
+      it('is sent alone once the session says it has it, after its settings, and the rest is kept on the card', async () => {
+        const { h, rec, began } = await begin(undefined, { effort: 'high' });
+        const calls = h.controlCalls.map((c) => c[0]).filter((c) => c === 'setEffort' || c === 'listCommands');
+        expect(calls).toEqual(['setEffort', 'listCommands']);
+        expect(h.submitted).toEqual([{ id: rec.id, text: '/start-ticket 12' }]);
+        expect(began.slice(3)).toEqual([true, [], undefined]);
+        expect(h.created[0].appendSystemPrompt).toBe('Report back.');
+        expect(h.upserted[0]?.standing).toBe('Report back.');
+        // anything typed meanwhile waits behind it
+        expect(h.holds.map((x) => x.id)).toEqual([rec.id]);
+      });
+
+      it('that is not there is not sent: the CLI would hand the text to the model as a question', async () => {
+        const { h, began } = await begin({ ok: true, response: { commands: ['clear'] } });
+        expect(h.submitted).toEqual([]);
+        expect(began.slice(3)).toEqual([false, [], 'start-ticket']);
+      });
+
+      it('typed into while it was being looked for, the session counts as at work once the link is there', async () => {
+        const order: unknown[][] = [];
+        const h = harness(undefined, dir, {
+          commands: { ok: true, response: { commands: ['clear'] } },
+          status: 'working',
+          startedSessions: {
+            peek: () => ({ startId: 'start-1', prompt: '/start-ticket 12', command: 'start-ticket', standing: 'Report back.' }),
+            claim: () => undefined,
+            began: () => void order.push(['began']),
+            statusChanged: (...a: unknown[]) => void order.push(['status', ...a]),
+            ended: () => undefined,
+          },
+        });
+        const rec = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'w', startId: 'start-1' }) as { id: string };
+        await vi.waitFor(() => expect(order.some((o) => o[0] === 'began')).toBe(true));
+        expect(order.slice(order.findIndex((o) => o[0] === 'began'))).toEqual([['began'], ['status', rec.id, 'working']]);
+      });
+
+      it('is sent when the session will not say, and the starter hears it was not checked', async () => {
+        const { h, began } = await begin({ ok: false, reason: 'timeout', message: 'x' });
+        expect(h.submitted).toHaveLength(1);
+        expect(began.slice(3)).toEqual([true, [expect.stringContaining('could not check')], undefined]);
+      });
+
+      it('its instructions go in again whenever the card is started again', () => {
+        const h = harness(undefined, dir, {
+          prior: {
+            id: 'card-1',
+            identity: { folder: dir, title: 'w', providerId: 'generic', nativeSessionId: 'mine' },
+            standing: 'Report back.',
+          } as unknown as PersistedSession,
+        });
+        h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'w' });
+        expect(h.created[0].appendSystemPrompt).toBe('Report back.');
+        expect(h.upserted[0]?.standing).toBe('Report back.');
+      });
+
+      it('no other session is given any', () => {
+        const h = harness(undefined, dir);
+        h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'w' });
+        expect(h.created[0]).not.toHaveProperty('appendSystemPrompt');
+        expect(h.upserted[0]).not.toHaveProperty('standing');
+        expect(h.controlCalls.some((c) => c[0] === 'listCommands')).toBe(false);
+      });
     });
 
     // Issue 1875: main, not the chip, puts a card's kept level back when the

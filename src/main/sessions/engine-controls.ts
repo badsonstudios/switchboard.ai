@@ -116,10 +116,13 @@ export interface ModeControl {
 
 /**
  * The engine runs `/commands` typed as a prompt, and advertises which
- * (`commands` events). No methods: a command TRAVELS as prompt text, which is
- * `SessionControls.prompt`. Declaring it is what keeps Compact and Clear live.
+ * (`commands` events). A command TRAVELS as prompt text, which is
+ * `SessionControls.prompt`. Declaring this is what keeps Compact and Clear live.
  */
-export type SlashCommandControl = Record<string, never>;
+export interface SlashCommandControl {
+  /** `{ commands: string[] }`: the names it has now, without the slash. Asked before the first prompt (issue 2145). */
+  list?(): Promise<ControlVerdict>;
+}
 
 /** The live MCP verbs (#729, #734). Names are untrusted; validate them. */
 export interface McpControl {

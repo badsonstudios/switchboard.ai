@@ -6,7 +6,9 @@
 // 2.1.356 (`spike/findings/2145-slash-command-args.md`), a conversation that
 // already exists ignores the flag when it is resumed. So "Make this a PM
 // session" could never use it, and one route that works for both beats two
-// that must be kept saying the same.
+// that must be kept saying the same. A worker session with a START COMMAND is
+// the exception: it is always new, and its first message is the command alone
+// (`commandInstructions`).
 //
 // What a prompt costs is that a long conversation is compacted and the prompt
 // with it; `read_job` hands the same text back for that day.
@@ -15,8 +17,9 @@
 // what a person sees in the folded message, and what switchboard quotes as the
 // session's goal.
 import { effectivePolicy, type Job, type JobItem, type JobPolicy, type ModelChoice, type PmSettings } from '../../shared/pm';
+import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import type { WorkerPurpose } from '../../shared/pm-tools';
-import { workerPreamble } from '../../shared/started-sessions';
+import { commandPreamble, workerPreamble } from '../../shared/started-sessions';
 
 const choice = (c: ModelChoice): string =>
   c.model || c.effort
@@ -25,6 +28,11 @@ const choice = (c: ModelChoice): string =>
 
 function mergeLine(p: JobPolicy): string {
   switch (p.mergePolicy) {
+    case 'start-command':
+      return (
+        "Merge policy: the start command decides. Its own workflow makes the item's pull request and merges it, or leaves " +
+        'that to the user. The PM session records both and never opens, merges or closes one itself.'
+      );
     case 'merge-on-green':
       return 'Merge policy: open a pull request, and the PM session merges it once its CI checks are green.';
     case 'open-pr':
@@ -38,10 +46,32 @@ function mergeLine(p: JobPolicy): string {
 }
 
 function reviewLine(p: JobPolicy): string {
+  if (p.qaByStartCommand) {
+    return (
+      "Review: the start command's own workflow checks the work. The PM session starts no reviewer, unless the user asked " +
+      'for one in the job.'
+    );
+  }
   const rounds = `at most ${p.qa.maxRounds} fix-and-review round${p.qa.maxRounds === 1 ? '' : 's'}`;
   return p.qa.mode === 'reviewer'
     ? `Review: a separate, fresh worker session reviews each item (it counts toward the number at once); ${rounds}.`
     : `Review: the worker session reviews its own work; ${rounds}.`;
+}
+
+/** What a start command changes for the PM session. Where the playbook says otherwise, this is what counts. */
+function startLines(job: Job): string[] {
+  if (!job.start) return [];
+  return [
+    `Start command: ${job.start.command}. It replaces the worker brief. The first message of a worker session that does ` +
+      "an item is this command and nothing else, with the item's id for {item}: switchboard sends it. What you write in " +
+      '"prompt" goes along as a note, so keep it to what the ticket does not say; one line is enough.',
+    job.start.ownBranch
+      ? 'The start command makes its own branch and worktree. Leave out "folder" and "branch" when you start a worker ' +
+        "session for an item: each one opens in the project's main folder, and moves to its own worktree from there. So " +
+        'several may be in that folder at once; that is the one exception to "never put two worker sessions in one folder". ' +
+        'If a report says it stayed in the main folder and only changed the branch there, run one at a time from then on.'
+      : 'The start command runs in the worktree switchboard makes for it, so give "branch" as usual.',
+  ];
 }
 
 /** The settings that apply to this job, one line each, as the PM session reads them. */
@@ -50,6 +80,7 @@ export function settingsBlock(settings: PmSettings, job: Job): string {
   return [
     `Stages (template "${job.template.name}"): ${job.template.stages.join(' > ')}`,
     `Worker sessions at once: ${job.atOnce}. Switchboard refuses a start over that.`,
+    ...startLines(job),
     `Worker default: ${choice(p.worker)}. Switchboard fills it in when you leave "model" and "effort" out.`,
     `Light option, for routine items: ${choice(p.light)}. Pass it yourself.`,
     mergeLine(p),
@@ -65,7 +96,14 @@ export function settingsBlock(settings: PmSettings, job: Job): string {
     .join('\n');
 }
 
-/** The first prompt of a job, for the PM session. */
+/** A project's own text under the app's, or nothing. */
+export function withProjectText(text: string, project: string, what: 'playbook' | 'worker brief'): string {
+  return project.trim() === ''
+    ? text.trim()
+    : `${text.trim()}\n\n## What this project adds to the ${what}\n\nWhere it differs from the text above, this is what counts.\n\n${project.trim()}`;
+}
+
+/** The first prompt of a job, for the PM session. `playbook` has the project's own text in it already. */
 export function pmBriefing(job: Job, settings: PmSettings, playbook: string): string {
   return (
     `${job.text}\n\n` +
@@ -82,6 +120,8 @@ export interface WorkerPromptInput {
   /** what the PM session wrote */
   task: string;
   brief: string;
+  /** the project's own rules, when it has any */
+  rules?: ProjectRules;
   settings: PmSettings;
   job?: Job;
   item?: JobItem;
@@ -93,27 +133,62 @@ export interface WorkerPromptInput {
  * and the job's stages, and last the report-back contract every started
  * session gets (`workerPreamble`), so what must not be forgotten is read last.
  *
- * APART FROM THE TASK ON PURPOSE. A start command (issue 2145) must be alone in
- * the first message, because the CLI hands everything after it to the command
- * as arguments, so these words will need a way in of their own there.
+ * A start command has words of its own: `commandInstructions`.
  */
 export function workerInstructions(w: Omit<WorkerPromptInput, 'task'>): string {
   const facts: string[] = [];
   if (w.item && w.job) {
     const p = effectivePolicy(w.settings, w.job);
     facts.push(
-      `Item: ${w.item.id}, "${w.item.title}"${w.item.link ? ` (${w.item.link})` : ''}`,
+      itemLine(w.item),
       w.purpose === 'review'
         ? 'You were started to REVIEW this item: read, check and report. Change nothing.'
         : 'You were started to do this item.',
-      `Stages of this job: ${w.job.template.stages.join(' > ')}. The item is at "${w.item.stage}" now. Call the ` +
-        'switchboard tool set_item_stage with one of these names on every change, including going back.',
+      stageLine(w.job, w.item),
       mergeLine(p),
       reviewLine(p)
     );
   }
   const item = facts.length > 0 ? `\n\n## Your item\n\n${facts.map((f) => `- ${f}`).join('\n')}` : '';
-  return `${w.brief.trim()}${item}\n\n${workerPreamble(w.pmName)}`;
+  return `${withProjectText(w.brief, (w.rules ?? NO_RULES).workerBrief, 'worker brief')}${item}\n\n${workerPreamble(w.pmName)}`;
+}
+
+/**
+ * What a worker session with a START COMMAND is told (issue 2145). It cannot be
+ * in the first message: the CLI hands everything after a command to the
+ * command as its arguments. So this is added to the session's system prompt,
+ * from a file, on every launch of it (`SpawnOptions.appendSystemPrompt`).
+ *
+ * The worker brief is NOT in it. The command's own workflow says how the item is
+ * done, and two sets of instructions for that would contradict each other. What
+ * the project adds to the brief is: whoever wrote it knows the command.
+ */
+export function commandInstructions(w: WorkerPromptInput & { command: string }): string {
+  const parts = [
+    '# This session works on one item of a larger job\n\n' +
+      `Your first message is a command, \`${w.command}\`. Do what it says. Its own workflow decides how the item is done, ` +
+      'and what happens to its branch, its pull request and the merge. Other worker sessions are working on other items ' +
+      'beside you: leave their folders and branches alone.',
+  ];
+  if (w.item && w.job) {
+    parts.push(`## Your item\n\n- ${itemLine(w.item)}\n- ${stageLine(w.job, w.item)}`);
+  }
+  const project = (w.rules ?? NO_RULES).workerBrief.trim();
+  if (project !== '') parts.push(`## What this project tells every worker session\n\n${project}`);
+  if (w.task.trim() !== '') parts.push(`## A note from the session that started you\n\n${w.task.trim()}`);
+  parts.push(commandPreamble(w.pmName));
+  return parts.join('\n\n');
+}
+
+function itemLine(item: JobItem): string {
+  return `Item: ${item.id}, "${item.title}"${item.link ? ` (${item.link})` : ''}`;
+}
+
+function stageLine(job: Job, item: JobItem): string {
+  return (
+    `Stages of this job: ${job.template.stages.join(' > ')}. The item is at "${item.stage}" now. Call the ` +
+    'switchboard tool set_item_stage with one of these names on every change, including going back.'
+  );
 }
 
 /** The first prompt of a worker session: the task, then everything else. */

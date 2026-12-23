@@ -240,6 +240,13 @@ export interface PersistedSession {
    */
   claudeExtraArgs?: string[];
   /**
+   * Words this card's sessions get in their system prompt, on every start
+   * (issue 2145): what a worker session with a start command was told. KEPT,
+   * because the CLI must be given the same words each time it is launched, and
+   * the job they came from may be over by then.
+   */
+  standing?: string;
+  /**
    * Which transport this card's sessions run on (P2-E18-08b). Stored per CARD,
    * not per live session, so the choice survives a resume the same way autonomy
    * does.

@@ -60,6 +60,7 @@ import type { PendingContinue, PlanLimitReport } from '../../shared/plan-limit';
 import type { StreamBackground } from './stream-background';
 import type { StreamWorkers } from './stream-workers';
 import {
+  SETTINGS_ROUND_TRIP_MS,
   applyStartSettings,
   settingsHoldMs,
   type StartedSessions,
@@ -68,6 +69,7 @@ import {
 import { siblingSenderId } from '../../shared/sibling-message';
 import type { StartedByChange } from '../../shared/started-sessions';
 import type { StartedCards } from '../pm/card-starts';
+import { hasCommand } from '../pm/start-command';
 import type { StreamSuggestions } from './stream-suggestions';
 import type { StreamRemoteControl } from './stream-remote-control';
 import { RemoteControlAuto } from './remote-control-auto';
@@ -3361,6 +3363,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         extraArgs = check.usable;
       }
 
+      // What a worker session with a start command is told (issue 2145): from
+      // the start main is holding, or kept on the card from an earlier one. The
+      // same words go in at every launch, a resume included.
+      const standing = started?.standing ?? (typeof prior?.standing === 'string' ? prior.standing : undefined);
+
       // WHICH TRANSPORT THIS SPAWN ASKS FOR, most specific first:
       //
       //  1. the CARD's own stored choice (P2-E18-08b) — an explicit answer
@@ -3470,6 +3477,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           autonomy,
           // issue 1651: checked above, and again by the adapter
           ...(extraArgs.length > 0 ? { extraArgs } : {}),
+          ...(standing ? { appendSystemPrompt: standing } : {}),
           resumeSessionId: plan.resumeSessionId,
           // What this card kept for THAT conversation (#1317) — the model and
           // effort an ACP `session/load` would otherwise reset. Never handed to
@@ -3544,9 +3552,26 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         }
       }
       let settling: Promise<string[]> | undefined;
-      if (startWants || restore) {
-        settling = applyStartSettings(startSettingsControls, record.id, startWants ?? { effort: restore });
-        manager.holdPrompts(record.id, settling, settingsHoldMs(startWants ?? { effort: restore }));
+      // A START COMMAND IS LOOKED FOR BEFORE IT IS SENT (issue 2145). The CLI
+      // has no error for a name it does not know: the text goes to the model as
+      // an ordinary prompt, which then guesses. So the session is asked which
+      // commands it has, after its settings and before its first prompt.
+      let noCommand: string | undefined;
+      const command = started?.command;
+      if (startWants || restore || command) {
+        const wants = startWants ?? (restore ? { effort: restore } : undefined);
+        settling = wants ? applyStartSettings(startSettingsControls, record.id, wants) : Promise.resolve([]);
+        if (command) {
+          settling = settling.then(async (problems) => {
+            const has = await hasCommand(manager, record.id, command);
+            if (has === false) noCommand = command;
+            if (has !== null) return problems;
+            // unreadable is not "missing": the command goes in, and the starter hears it was not checked
+            log.warn('could not read which commands a session has; its start command goes in unchecked', { cardId: opts.cardId, command });
+            return [...problems, `switchboard could not check that Claude has the command /${command} there`];
+          });
+        }
+        manager.holdPrompts(record.id, settling, (wants ? settingsHoldMs(wants) : 0) + (command ? SETTINGS_ROUND_TRIP_MS : 0));
         if (restore) {
           const level = restore;
           void settling.then((problems) => {
@@ -3785,6 +3810,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         // the card's OWN options (issue 1651): kept, or the ones this new card
         // was made with; absent keeps following the setting
         ...(ownExtra !== undefined ? { claudeExtraArgs: checkExtraArgs(ownExtra).usable } : {}),
+        ...(standing ? { standing } : {}),
         // an existing card keeps its membership; a new card takes the caller's
         groupId: prior?.groupId ?? (typeof opts.groupId === 'string' ? opts.groupId : undefined),
         // the switch this start was waiting for has now arrived (#1294) — so a
@@ -4075,8 +4101,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         const hand = (problems: string[]): void => {
           let sent = false;
           try {
-            sent = manager.submitPrompt(liveId, started.prompt);
-            if (!sent) log.error('a started session would not take its task', { cardId });
+            if (noCommand === undefined) sent = manager.submitPrompt(liveId, started.prompt);
+            else log.warn('a start command does not exist in this session; nothing was sent', { cardId, command: noCommand });
+            if (!sent && noCommand === undefined) log.error('a started session would not take its task', { cardId });
           } catch (err) {
             log.error('handing a started session its task threw; the session is live anyway', {
               cardId,
@@ -4084,12 +4111,16 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
             });
           }
           try {
-            deps.startedSessions?.began(started.startId, cardId, liveId, sent, problems);
+            deps.startedSessions?.began(started.startId, cardId, liveId, sent, problems, noCommand);
             // It died while its model and effort were being set. Its exit came
             // before the link existed, so nobody was told; now that there is a
             // link, say it ended rather than leave "sitting idle" standing.
             const now = manager.get(liveId);
             if (!sent && (!now || now.exitCode !== null)) deps.startedSessions?.ended(liveId);
+            // The user typed into it while the command was being looked for:
+            // it went to work before the link existed, so nobody heard that it
+            // has something to do after all (issue 2145).
+            else if (noCommand !== undefined && now?.status === 'working') deps.startedSessions?.statusChanged(liveId, 'working');
           } catch (err) {
             log.error('could not record a started session', { cardId, error: errorText(err) });
           }

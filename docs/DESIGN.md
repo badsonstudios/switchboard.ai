@@ -6711,6 +6711,29 @@ one slice of the record, so a job that moves redraws those and not the list. A
 stream is listened to only while a "Now" cell for that session is on screen, and
 redraws that cell only when its words change.
 
+#### Project rules and the start command (issue 2145, part A)
+
+- **The rules are a Markdown file in the repository**, `.switchboard/pm-rules.md`:
+  a few `- Name: value` lines and two headed texts. A person has to be able to
+  read it, edit it and merge it. It is read from the project's main folder each
+  time it is used. A line that cannot be used is dropped and named; a file with
+  merge markers in it, or that is a link, is not used at all, and the app will not
+  write to it.
+- **A start command is the whole first message.** The CLI gives everything after a
+  command to the command. What the session must also know, how to report above
+  all, goes in through `--append-system-prompt-file`, at every launch of that
+  session, and the words are kept on its card. A CLI that is given a file which is
+  not there stops, so when the file cannot be written the flag is left out.
+- **The command is looked for before it is sent.** The CLI has no error for a name
+  it does not know: the text goes to the model as a question. When the session
+  cannot say, the command is sent, and the PM session is told it was not checked.
+- **A repository now decides what a session runs**, so: one line, beginning with
+  "/", none of Claude's own settings commands, and an item id (written by an AI)
+  that is one plain word. The permission mode comes from the job and never from
+  the file.
+- **The job keeps the command it started with.** A pull in the middle of a job must
+  not change what its remaining items run.
+
 ## 6. Tech Stack — Decision
 
 **Chosen: Electron + TypeScript + xterm.js + node-pty + Monaco + React.**
