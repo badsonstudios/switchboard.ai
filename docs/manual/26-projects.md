@@ -448,7 +448,8 @@ Set it when your day-to-day branch isn't the remote's default, such as a
 
 Whenever Switchboard removes a worktree (**Discard worktree**, or **Remove
 worktree…** below), it unlinks shared folders first, so the real `node_modules`
-in your main folder is never touched.
+in your main folder is never touched. If the worktree can't be removed after all,
+the links are put back.
 
 ## When a folder is already in use
 
@@ -574,7 +575,23 @@ update the worktree from main, resolve it there, then try again.
 - **Open sessions in the worktree are closed first.** Their conversations stay
   in History (Claude Code keeps them, and Switchboard never deletes them).
 - **Linked folders such as `node_modules` are unlinked before anything is
-  deleted,** so the real folder in your main folder is never touched.
+  deleted,** so the real folder in your main folder is never touched. The same
+  goes for links you made yourself. If Git then refuses to remove the worktree,
+  every link is put back as it was. If one can't be, because something else is in
+  its place by then, the message says which one and where the link is now (a
+  folder beside the worktree, with `.links-` in its name, where the links are
+  numbered). If Switchboard can't look into a folder of the worktree to see
+  if there is a link in it, or can't take a link out, it deletes nothing and says
+  why. Links made in WSL are taken out the same way.
+- **Sometimes only the folder is left,** because a program still has it open. Git
+  no longer has the worktree then, so it is off the card. The message says what
+  is still in the folder, and where the links that were in it are. If you asked
+  for the branch to be deleted too, it was not. Once nothing uses the folder,
+  delete it yourself.
+- **A worktree that is locked in Git** (`git worktree lock`) is never removed,
+  not even with **Remove anyway**. The message says that it is locked, with the
+  reason if one was given. No session is closed and nothing in it is touched. To
+  remove it, run `git worktree unlock` with the worktree's folder first.
 
 If a different checkout has appeared at that folder since, Switchboard refuses
 and removes nothing. The main folder can't be removed.

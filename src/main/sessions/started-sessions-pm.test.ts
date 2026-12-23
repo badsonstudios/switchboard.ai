@@ -557,7 +557,7 @@ describe('closing the session of an item that has ended (issue 2147)', () => {
     const gone = await closing({ worktree: { removed: true, folder: '/wt' } });
     expect(await gone.close('/wt')).toEqual({ closed: true });
     expect(gone.asked[0].removeWorktree).toBe(true);
-    for (const [why, said] of [['dirty', 'dirty'], ['no-branch', 'no-branch'], ['not-offered', 'not-offered'], ['refused', 'refused']] as const) {
+    for (const [why, said] of [['dirty', 'dirty'], ['no-branch', 'no-branch'], ['not-offered', 'not-offered'], ['refused', 'refused'], ['locked', 'locked'], ['links-out', 'links-out'], ['folder-left', 'folder-left']] as const) {
       const c = await closing({ worktree: { removed: false, why } });
       expect(await c.close('/wt')).toEqual({ closed: true, worktree: said });
     }

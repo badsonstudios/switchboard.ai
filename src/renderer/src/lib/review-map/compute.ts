@@ -8,8 +8,10 @@
 // differences, both deliberate: whitespace is NOT ignored (a re-indent is a
 // change worth a box; the viewer's Ignore whitespace toggle may hide it), and
 // the time budget is shorter, because a map that waits 5 s per file is not a map.
-import { linesDiffComputers } from 'monaco-editor/esm/vs/editor/common/diff/linesDiffComputers.js';
+// Asked for through `line-diff.ts`, which puts back a changed line Monaco leaves
+// out, and counts it once: Monaco's own numbers are too high there (issue 2123).
 import { splitModelLines, type LineHunk } from '../comment-only';
+import { lineHunks as sharedLineHunks } from '../line-diff';
 import { buildReviewMap, type ChangeKind, type FileFacts, type MapNode } from './model';
 import { isScriptPath, outlineOf, type OutlineItem } from './outline';
 
@@ -46,19 +48,9 @@ export interface ComputeStats {
 }
 
 function lineHunks(o: string[], m: string[]): LineHunk[] {
-  const diff = linesDiffComputers.getDefault().computeDiff(o, m, {
-    ignoreTrimWhitespace: false,
-    maxComputationTimeMs: DIFF_BUDGET_MS,
-    computeMoves: false,
-  });
   // A diff that ran out of time still returns changes — coarser ones — and
   // coarse hunks are fine for a map: they only make boxes bigger.
-  return diff.changes.map((c) => ({
-    originalStart: c.original.startLineNumber,
-    originalEnd: c.original.endLineNumberExclusive,
-    modifiedStart: c.modified.startLineNumber,
-    modifiedEnd: c.modified.endLineNumberExclusive,
-  }));
+  return sharedLineHunks(o, m, { ignoreWhitespace: false, budgetMs: DIFF_BUDGET_MS }).hunks;
 }
 
 /** Lines a side really has: a final newline does not start one more. */

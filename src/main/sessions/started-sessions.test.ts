@@ -2095,6 +2095,19 @@ describe('close_session', () => {
     expect(d).toMatchObject({ ok: true, value: { worktree: { state: 'kept' } } });
     expect(d.ok && d.value.worktree && 'why' in d.value.worktree && d.value.worktree.why).toContain('uncommitted changes');
 
+    // issue 2166: locked is said as locked, with the reason somebody gave
+    for (const [kept, said] of [
+      [{ why: 'locked', detail: 'on a stick' }, 'it is locked in git, which somebody did on purpose (their reason: on a stick)'],
+      [{ why: 'locked' }, 'it is locked in git, which somebody did on purpose'],
+      [{ why: 'links-out', detail: 'Not back in place: a.' }, 'could not be put back (Not back in place: a.)'],
+      [{ why: 'folder-left', detail: '/wt is empty.' }, 'git has dropped it, but its folder could not be deleted (/wt is empty.)'],
+    ] as const) {
+      const c = closing((r3) => [{ requestId: r3.requestId, closed: true, worktree: { removed: false, ...kept } }]);
+      c.links.set('card-w1', { ...c.links.get('card-w1')!, reported: 'done' });
+      const k = await c.starts.close('sb-orch', 'sb-w1', { remove_worktree: true });
+      expect(k.ok && k.value.worktree && 'why' in k.value.worktree && k.value.worktree.why).toContain(said);
+    }
+
     const bad = await dirty.starts.close('sb-orch', 'sb-w1', { remove_worktree: 'yes' });
     expect(!bad.ok && bad.reason).toContain('must be true or false');
   });

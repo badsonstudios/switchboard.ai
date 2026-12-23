@@ -5,21 +5,72 @@
 // `node_modules` junction once wiped the REAL `node_modules` it pointed at: a
 // recursive delete that walks into a junction deletes the target's contents.
 // So every path in this app that deletes a worktree folder goes through
-// `removeWorktreeFolder` (or `unlinkShared` first), which takes each link out
-// as a link — the link entry itself, never what it points at — and then checks
-// that none is left before anything recursive runs. The test beside this file
-// proves the target survives.
+// `removeWorktreeFolder`, which takes each link out as a link — the link entry
+// itself, never what it points at — before anything recursive runs, and stops
+// when it cannot look into a folder. The test beside this file proves the
+// target survives.
+//
+// ⚠️ **THE FOLDER LISTING SAYS WHAT IS A LINK, NOT `lstat` (issue 2166).** Measured
+// on Windows, where the listing marks every reparse point as a link:
+//   - a junction to a VOLUME path (`mklink /J x \\?\Volume{guid}\folder`) is a plain
+//     directory to `lstat`, and to git, which walks into it and empties the target;
+//   - `lstat` cannot open a link made in WSL (every `node_modules/.bin` of an `npm
+//     install` there), a socket, or a volume junction whose target is missing.
+//     All of them can be moved and deleted as the entry they are;
+//   - a folder can carry a tag that leads nowhere (a cloud folder): `kindOf`.
+//
+// ⚠️ **SET ASIDE, NOT DELETED (issue 2166).** Git can still refuse once the links
+// are out, and then the worktree stays: every link in it must be back as it
+// was, also one the user made by hand. So a link is MOVED to a new folder beside
+// the worktree and moved back on a refusal. It is the same entry, so its target
+// (a relative one too) and its kind cannot change, and Windows asks no rights
+// for it, where making a directory symlink again would need them. The entries
+// are deleted only once the worktree is gone.
 //
 // On Windows a link is a directory JUNCTION: it needs no administrator rights
 // or Developer Mode (a symlink does), and Node creates one when asked for type
 // `junction`. Elsewhere the same call makes an ordinary directory symlink.
 import fs from 'fs';
 import path from 'path';
+import { clipCodeUnits } from '../../shared/clip-text';
+import { errorText } from '../../shared/error-text';
+
+/**
+ * What an entry of `parent`'s listing is. A `link` is never looked THROUGH, and
+ * that is the answer whenever it cannot be told: it can only be moved or deleted
+ * as one entry. A `file` has nothing under it, whatever its tag.
+ */
+async function kindOf(parent: string, e: fs.Dirent): Promise<'link' | 'folder' | 'file'> {
+  if (!e.isSymbolicLink()) return e.isDirectory() ? 'folder' : 'file';
+  if (process.platform !== 'win32') return 'link';
+  try {
+    const p = path.join(parent, e.name);
+    const at = await fs.promises.lstat(p);
+    if (at.isSymbolicLink()) return 'link';
+    if (!at.isDirectory()) return 'file';
+    // A directory that leads nowhere else is a real folder with a tag on it: its
+    // real path is its own. Both sides are resolved, so a short name, or a
+    // worktree that is itself reached through a link, compares equal. The drive
+    // is asked too: one mounted ONLY here has this folder as its real path.
+    const [real, realParent, home] = await Promise.all([
+      fs.promises.realpath(p),
+      fs.promises.realpath(parent),
+      fs.promises.stat(parent),
+    ]);
+    return real === path.join(realParent, e.name) && at.dev === home.dev ? 'folder' : 'link';
+  } catch {
+    return 'link';
+  }
+}
 
 /** Is `p` itself a link (symlink or junction)? Never follows it. */
 export async function isLink(p: string): Promise<boolean> {
   try {
-    return (await fs.promises.lstat(p)).isSymbolicLink();
+    if (process.platform !== 'win32') return (await fs.promises.lstat(p)).isSymbolicLink();
+    const parent = path.dirname(p);
+    const name = path.basename(p).toLowerCase();
+    const e = (await fs.promises.readdir(parent, { withFileTypes: true })).find((x) => x.name.toLowerCase() === name);
+    return !!e && (await kindOf(parent, e)) === 'link';
   } catch {
     return false;
   }
@@ -34,8 +85,8 @@ export async function linkDir(target: string, linkPath: string): Promise<void> {
 /**
  * Remove one link entry, leaving its target alone. `unlink` removes a junction
  * or a directory symlink on Windows as the reparse point it is; `rmdir` is the
- * fallback for a platform that insists a directory link is a directory. Both
- * act on the entry: neither descends.
+ * fallback where a directory link counts as a directory (a volume-path junction
+ * does). Both act on the entry: neither descends.
  */
 async function removeLinkEntry(p: string): Promise<void> {
   try {
@@ -45,52 +96,66 @@ async function removeLinkEntry(p: string): Promise<void> {
   }
 }
 
-/**
- * Take out every link at `rels` under `dir`. Returns what is STILL a link
- * afterwards (empty means safe to delete). A path that is not a link is left
- * alone: it is a real folder the worktree owns.
- */
-export async function unlinkShared(dir: string, rels: readonly string[]): Promise<string[]> {
-  const left: string[] = [];
-  for (const rel of rels) {
-    const p = path.join(dir, rel);
-    if (!(await isLink(p))) continue;
-    try {
-      await removeLinkEntry(p);
-    } catch {
-      /* reported below */
-    }
-    if (await isLink(p)) left.push(rel);
-  }
-  return left;
-}
-
 /** Deep enough for any real tree; a bound so a pathological one still ends. */
 export const FULL_DEPTH = 64;
 
+const TRIES = 5;
+const WAIT_MS = 100;
+
+/** Do it, waiting a moment for a scanner that has the thing open. */
+async function patiently<T>(step: () => Promise<T>): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await step();
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (i >= TRIES || (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES')) throw err;
+    }
+    await new Promise((r) => setTimeout(r, WAIT_MS));
+  }
+}
+
 /**
- * Every link in the top `depth` levels of `dir`, as paths relative to it. The
- * safety net under `unlinkShared`: a shared folder the settings no longer list
- * (it was removed from them after the worktree was made) is still a link, and
- * still must not be walked into. Links are not descended into; nor is `.git`.
+ * Links under `dir`, as paths relative to it. `strict`: throws when a folder
+ * could not be looked into, because a link could be in there.
  */
-export async function findLinks(dir: string, depth = 3): Promise<string[]> {
-  const found: string[] = [];
+async function walkLinks(dir: string, depth: number, strict: boolean): Promise<string[]> {
+  const links: string[] = [];
   const walk = async (rel: string, level: number): Promise<void> => {
+    const at = path.join(dir, rel);
+    const list = (): Promise<fs.Dirent[]> => fs.promises.readdir(at, { withFileTypes: true });
     let entries: fs.Dirent[];
     try {
-      entries = await fs.promises.readdir(path.join(dir, rel), { withFileTypes: true });
-    } catch {
-      return;
+      entries = await (strict ? patiently(list) : list());
+    } catch (err) {
+      // gone meanwhile: nothing in it
+      if (!strict || (err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw new Error(`could not look for links in ${rel || dir}: ${messageOf(err)}`);
     }
     for (const e of entries) {
       const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isSymbolicLink()) found.push(r);
-      else if (e.isDirectory() && e.name !== '.git' && level < depth) await walk(r, level + 1);
+      const kind = await kindOf(at, e);
+      if (kind === 'link') links.push(r);
+      else if (kind === 'file') continue;
+      else if (level < depth) await walk(r, level + 1);
+      else if (strict) throw new Error(`could not look for links in ${r}: it is too deep`);
     }
   };
   await walk('', 1);
-  return found;
+  return links;
+}
+
+/**
+ * Every link in the top `depth` levels of `dir`. Links are not descended into. A
+ * `.git` FOLDER is: it is a repository of its own inside the worktree, and it is
+ * deleted with it.
+ */
+export async function findLinks(dir: string, depth = 3): Promise<string[]> {
+  return walkLinks(dir, depth, false);
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : errorText(err);
 }
 
 const EMPTY_TRIES = 20;
@@ -119,25 +184,144 @@ export async function removeEmptyFolder(dir: string, waitMs = EMPTY_WAIT_MS): Pr
   return false;
 }
 
+/** Why a worktree folder was not deleted. Every link that was taken out has been put back, but for `out`. */
+export interface NotRemoved {
+  removed: false;
+  /**
+   * `link-left`: a link could not be taken out, or a folder could not be looked
+   * into for links, so nothing was deleted. `delete-failed`: the deleter
+   * refused. `folder-left`: git has dropped the worktree, but its folder is
+   * still there; nothing was put back into it.
+   */
+  why: 'link-left' | 'delete-failed' | 'folder-left';
+  reason: string;
+  /** links that are NOT back, each with its name in the folder beside the worktree they are in now */
+  out?: { links: Array<{ rel: string; as: string }>; folder: string };
+  /** `folder-left`: what is still in the folder */
+  remains?: { folder: string; names: string[] };
+  /** the folder the links were set aside in, when it could not be taken away */
+  leftover?: string;
+}
+/** Every link that is not back, with its number, for the log: the words name three. */
+export function linksOutForLog(r: NotRemoved): { linksNotPutBack: string[]; linksIn?: string } {
+  return { linksNotPutBack: (r.out?.links ?? []).map((l) => `${l.as}: ${l.rel}`), ...(r.out ? { linksIn: r.out.folder } : {}) };
+}
+export type FolderRemoval = { removed: true; leftover?: string } | NotRemoved;
+
+const some = (all: readonly string[]): string =>
+  all.slice(0, 3).join(', ') + (all.length > 3 ? ` and ${all.length - 3} more` : '');
+
+/** Why it stayed. What is left and where comes FIRST: a long text is cut at its end. */
+export function notRemovedWords(r: NotRemoved): string {
+  const said: string[] = [];
+  if (r.remains) {
+    const { folder, names } = r.remains;
+    said.push(names.length > 0 ? `${folder} still holds ${some(names)}.` : `${folder} is empty.`);
+  }
+  if (r.out) {
+    const links = some(r.out.links.map((l) => `${l.rel} (now ${l.as})`));
+    said.push(`${r.remains ? 'Links taken out of it' : 'Not back in place'}: ${links}. They are in ${r.out.folder}.`);
+  }
+  if (r.leftover) said.push(`The links taken out of it are still in ${r.leftover}.`);
+  return said.length > 0 ? `${said.join(' ')} (${r.reason})` : r.reason;
+}
+
+async function isThere(p: string): Promise<boolean> {
+  try {
+    await fs.promises.lstat(p);
+    return true;
+  } catch (err) {
+    // only a plain "no such file" is a no: anything else must not be written over
+    return (err as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
+
+/** Links that were set aside: where each belongs, and its name in the set-aside folder. */
+type SetAside = Array<{ rel: string; as: string }>;
+
+/** Put links back where they were, over nothing. Returns the ones that could not be. */
+async function putBack(dir: string, aside: string, taken: SetAside): Promise<SetAside> {
+  const out: SetAside = [];
+  for (const l of taken) {
+    const home = path.join(dir, l.rel);
+    try {
+      // the deleter may have got as far as the folder it was in
+      await fs.promises.mkdir(path.dirname(home), { recursive: true });
+      if (await isThere(home)) out.push(l);
+      else await patiently(() => fs.promises.rename(path.join(aside, l.as), home));
+    } catch {
+      out.push(l);
+    }
+  }
+  return out;
+}
+
 /**
- * Delete a worktree folder this app made, safely: unlink the named shared
- * folders and any other link near the top, refuse if one is still there, and
- * only then delete. `deleteFolder` is the caller's deleter (git's `worktree
- * remove --force`, then a plain recursive delete for whatever git left).
- *
- * Returns null on success, or why it stopped (nothing deleted in that case).
+ * Delete a worktree folder, safely: set every link in the WHOLE tree aside (a
+ * copied folder can carry one of its own at any depth, #1506 review), stop if
+ * one cannot be, and only then delete.
+ * `deleteFolder` is the caller's deleter (git's `worktree remove`); it refuses
+ * by throwing. Then the links go back, UNLESS `stillAWorktree` says that git has
+ * dropped it by now (it deletes the files and its own record, and can still
+ * fail on the folder): nothing is built again in what is left of it.
  */
 export async function removeWorktreeFolder(
   dir: string,
-  sharedRels: readonly string[],
-  deleteFolder: (dir: string) => Promise<void>
-): Promise<string | null> {
-  const named = await unlinkShared(dir, sharedRels);
-  // the WHOLE tree, not just the top (#1506 review): a copied folder can carry
-  // a link of its own at any depth, and it must not be walked into either
-  const others = await unlinkShared(dir, await findLinks(dir, FULL_DEPTH));
-  const left = [...named, ...others];
-  if (left.length > 0) return `a linked folder could not be unlinked (${left.join(', ')})`;
-  await deleteFolder(dir);
-  return null;
+  deleteFolder: (dir: string) => Promise<void>,
+  stillAWorktree: () => Promise<boolean> = () => Promise.resolve(true)
+): Promise<FolderRemoval> {
+  const taken: SetAside = [];
+  let aside: string | null = null;
+
+  const stop = async (why: NotRemoved['why'], reason: string): Promise<NotRemoved> => {
+    if (!aside) return { removed: false, why, reason };
+    const links = await putBack(dir, aside, taken);
+    if (links.length > 0) return { removed: false, why, reason, out: { links, folder: aside } };
+    // it is empty: `rmdir` takes nothing that has anything in it
+    const gone = await removeEmptyFolder(aside);
+    return { removed: false, why, reason, ...(gone ? {} : { leftover: aside }) };
+  };
+  /** Delete the set-aside entries, each as the link it is, then the empty folder: never anything recursive. */
+  const drop = async (): Promise<{ leftover?: string }> => {
+    if (!aside) return {};
+    for (const { as } of taken) await removeLinkEntry(path.join(aside, as)).catch(() => {});
+    return (await removeEmptyFolder(aside)) ? {} : { leftover: aside };
+  };
+
+  let rels: string[];
+  try {
+    rels = await walkLinks(dir, FULL_DEPTH, true);
+  } catch (err) {
+    return stop('link-left', messageOf(err));
+  }
+  for (const rel of rels) {
+    try {
+      // beside the worktree: on its drive, so a move stays a move, and out of git's reach
+      const to = (aside ??= await fs.promises.mkdtemp(path.join(path.dirname(dir), `${clipCodeUnits(path.basename(dir), 60)}.links-`)));
+      // a number and no more: a link's own name can be as long as a name may be
+      const as = String(taken.length + 1);
+      // the ENTRY is moved, never what it points at
+      await patiently(() => fs.promises.rename(path.join(dir, rel), path.join(to, as)));
+      taken.push({ rel, as });
+    } catch (err) {
+      return stop('link-left', `a linked folder could not be unlinked (${rel}): ${messageOf(err)}`);
+    }
+  }
+  try {
+    await deleteFolder(dir);
+  } catch (err) {
+    const reason = messageOf(err);
+    // it failed, but the folder is gone: putting links back would make it again
+    if (!(await isThere(dir))) return { removed: false, why: 'delete-failed', reason, ...(await drop()) };
+    if (await stillAWorktree()) return stop('delete-failed', reason);
+    const names = await fs.promises.readdir(dir).catch(() => []);
+    return {
+      removed: false,
+      why: 'folder-left',
+      reason,
+      remains: { folder: dir, names },
+      ...(aside ? { out: { links: taken, folder: aside } } : {}),
+    };
+  }
+  return { removed: true, ...(await drop()) };
 }

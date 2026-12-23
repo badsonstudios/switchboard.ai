@@ -10,6 +10,7 @@
 // Pure, so the whole format is pinned by `worktree-list.test.ts` without a git.
 
 import { WorktreeInfo } from '../../shared/projects';
+import { unquoteGitPath } from './git-status-parse';
 
 export function parseWorktreeList(text: string): WorktreeInfo[] {
   const out: WorktreeInfo[] = [];
@@ -45,6 +46,8 @@ export function parseWorktreeList(text: string): WorktreeInfo[] {
         break;
       case 'locked':
         cur.locked = true;
+        // git quotes a reason the way it quotes a path: "caf\303\251"
+        if (val) cur.lockReason = unquoteGitPath(val);
         break;
       case 'prunable':
         cur.prunable = true;
