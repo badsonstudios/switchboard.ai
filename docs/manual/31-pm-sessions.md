@@ -191,11 +191,19 @@ Done, so trust **Now** over the stage when the two don't fit.
 
 A PM session stands first in its project, with a **PM** tag. Its worker sessions
 are under it, each with its item and that item's stage. The line under its name,
-and the coloured bar, say how the job stands.
+and the coloured bar, say how the job stands. They count items, not sessions.
+
+**A review stands under the worker session it reviews**, one step further in. So
+six items being worked on are six rows under the PM session, whether or not some of
+them are being reviewed. When an item is tried again by a new worker session, each
+review stays with the one it was started for. If you close the worker session, its
+review moves up to the PM session.
 
 ![A PM session and its worker sessions in the Sessions list](img/pm-row-open.png)
 
 Press the small arrow to fold the worker sessions away. The line and the bar stay.
+A worker session with a review under it has an arrow of its own. While that one is
+folded, the worker session's row says so when the review needs you.
 
 ![The same PM session, folded](img/pm-row-folded.png)
 

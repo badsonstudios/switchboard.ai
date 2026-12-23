@@ -31,7 +31,7 @@ import { WorkerRollup } from './WorkerRow';
 import { StartedChip, StartedRollup, startedChipClicked } from './StartedBy';
 import { openStarterOf } from '../lib/started-sessions';
 import { NotesBadge, type NotesBadgeProps } from './WorktreeNotes';
-import { PmFold, PmSummary, PmTag, useItemWord, WorkerItem, type PmFoldProps } from './PmRow';
+import { FOLD_ROOM, PmFold, PmSummary, PmTag, useItemWord, WorkerItem, type PmFoldProps } from './PmRow';
 import { DEFAULT_TASK_LABEL_SIZE, LABEL_LINES } from '../../../shared/task-label-size';
 
 /**
@@ -284,9 +284,9 @@ export function SessionRow(props: {
   const waiting = props.waiting;
   const depth = props.depth;
   const indent = railDepthIndent(depth ?? (props.treeIndent ? props.treeDepth : undefined));
-  // in a tree the name keeps a readable part of a narrow list, and the state
-  // goes to a line of its own when the two do not fit side by side
-  const inTree = props.isPm || props.underPm !== undefined || props.treeDepth !== undefined || props.fold !== undefined;
+  // a row under another keeps the arrow's place when it has none, so its name
+  // starts further in than the name above it, which does have one (issue 2183)
+  const noArrow = !props.fold && depth === undefined && (props.underPm !== undefined || props.treeDepth !== undefined);
   // SELECTION OWNS THE FILL (#1405). A waiting row used to outrank selection
   // with a gold wash, so two waiting rows looked the same and the list could
   // not say which session was open. Waiting is said by the word (in its ink)
@@ -391,7 +391,7 @@ export function SessionRow(props: {
         // reading direction, not always to the right.
         paddingBlock: props.underPm === undefined ? 8 : 4,
         paddingInlineEnd: 8,
-        paddingInlineStart: (props.underPm === undefined ? 13 : 9) + indent,
+        paddingInlineStart: (props.underPm === undefined ? 13 : 9) + indent + (noArrow ? FOLD_ROOM : 0),
         borderRadius: 7,
         marginBlockEnd: 2,
         background: rowTint,
@@ -559,8 +559,8 @@ export function SessionRow(props: {
                 permission to run") leaves the visible row and stays in the
                 row button's accessible name, where nothing is lost to a
                 screen reader. */}
-            <div data-row-line={inTree ? 'tree' : undefined} style={{ display: 'flex', alignItems: 'baseline', gap: 6, inlineSize: '100%' }}>
-              {props.underPm !== undefined && <WorkerItem pmCard={props.underPm} cardId={s.id} id={summaryId} />}
+            <div data-row-line style={{ display: 'flex', alignItems: 'baseline', gap: 6, inlineSize: '100%' }}>
+              {props.underPm !== undefined && <WorkerItem pmCard={props.underPm} cardId={s.id} title={s.title} id={summaryId} />}
               {props.ordinal !== undefined && (
                 // Decoration, like every other mark on the row: the chord is a
                 // fact about the keyboard, not part of the session's name.
@@ -739,6 +739,7 @@ export function SessionRow(props: {
             </span>
           )}
           <div
+            data-row-actions
             style={{
               display: 'flex',
               // a worker session's row is one line, its buttons too
@@ -826,7 +827,7 @@ export function SessionRow(props: {
           {props.notes && (
             // a line of its own under the name: beside it, the button takes the
             // name's room, and in a narrow list lies on top of the state's word
-            <span data-row-notes style={{ flexBasis: '100%', display: 'flex', paddingInlineStart: props.fold ? 22 : 0 }}>
+            <span data-row-notes style={{ flexBasis: '100%', display: 'flex', paddingInlineStart: props.fold ? FOLD_ROOM : 0 }}>
               <NotesBadge {...props.notes} />
             </span>
           )}

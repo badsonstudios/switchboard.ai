@@ -945,6 +945,36 @@ A few things worth knowing:
   tinted row, a colored bar, a place in the `Ctrl+Space` queue — but it does not
   jump the list. Where you put a session is where it stays.
 
+## Sessions under other sessions
+
+The Sessions list is a tree. A session that another session started stands
+**under the one that started it**, a little further in, with a thin line down the
+side. In a [PM session's](31-pm-sessions.md#in-the-sessions-list) job, a review
+stands under the worker session whose work it reviews.
+
+- **Fold it with the small arrow** on the row above. Everything under that row is
+  put away, however deep. Each arrow folds only its own row, and it is still
+  folded after a restart. **Collapse everything** and **Expand everything**, in
+  the list's **⋯** menu, take these arrows along.
+- **A folded row tells you when something under it needs you**: "1 session under
+  it needs you". Open the arrow to see which.
+- **When you close a session that has others under it, they stay.** They move up
+  one level, to where the closed one stood: under the session above it, or, with
+  none above it, on their own.
+- You can drag a row above or below the others under the same session. Dragging a
+  row takes what is under it along.
+- **Pin** a session and what is under it comes to the top with it. Pin one that
+  is under another, and it leaves its place and stands at the top by itself.
+  Under a PM session it stays, and goes first there.
+- Sessions that work in worktrees of a project are in their worktree's box, and it
+  is the box that stands under the other: see [Putting worktrees in order inside a
+  project](26-projects.md#putting-worktrees-in-order-inside-a-project).
+
+The tree is about where a row is drawn. It does not change what a session may
+read, message or close. [**Close finished worker
+sessions**](28-orchestrating.md) still closes only the sessions that very session
+started.
+
 ## Pinning a session you always want to find
 
 Some sessions are the ones you keep coming back to all day. Pin one and

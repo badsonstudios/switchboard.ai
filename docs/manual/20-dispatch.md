@@ -275,7 +275,7 @@ small ↳ in front of its name. That is the whole of it — it is still an ordin
 row: you can click it, rename it, drag it, pin it, and jump to it with
 **Ctrl+1–9** exactly as you would any other. The numbering counts the indented
 rows in the order you see them, so what your eye reads as fourth is what Ctrl+4
-opens.
+opens. The small arrow on the sending session's row folds them away.
 
 The indent survives a restart. It also **quietly goes away** in the cases where
 drawing it would be a lie: close the sending session and its reviewer simply

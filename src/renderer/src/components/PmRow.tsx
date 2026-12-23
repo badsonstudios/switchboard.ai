@@ -24,6 +24,9 @@ export interface PmFoldProps {
   onToggle: () => void;
 }
 
+/** What the arrow takes of a row, the gap after it included (`.pm-fold`, and the row's own 9px). */
+export const FOLD_ROOM = 17;
+
 export function PmFold(props: PmFoldProps & { name: string }): React.JSX.Element {
   const { t } = useTranslation();
   return (
@@ -120,15 +123,22 @@ export function PmSummary(props: { cardId: string; id?: string; hiddenNeeding?: 
   );
 }
 
-/** The id of the item a worker session is on, in front of its name. */
-export function WorkerItem(props: { pmCard: string; cardId: string; id?: string }): React.JSX.Element | null {
+/** The id of the item a worker session is on, in front of its name, unless the name begins with it. */
+export function WorkerItem(props: { pmCard: string; cardId: string; title: string; id?: string }): React.JSX.Element | null {
   const item = useItemOfWorker(props.pmCard, props.cardId);
-  if (!item) return null;
+  if (!item || namesItem(props.title, item.id)) return null;
   return (
     <span id={props.id} className="pm-item-id" data-pm-item={item.id} title={item.title}>
       {item.id}
     </span>
   );
+}
+
+/** "2166 review" says its item, "#2166" or "2166"; "21660 other" does not. */
+export function namesItem(title: string, id: string): boolean {
+  const bare = (s: string): string => s.trim().replace(/^#/, '').toLowerCase();
+  const [name, want] = [bare(title), bare(id)];
+  return want !== '' && name.startsWith(want) && !/^[\p{L}\p{N}]/u.test(name.slice(want.length));
 }
 
 /**

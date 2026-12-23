@@ -59,12 +59,13 @@
   letter-spacing: 0.08em;
   line-height: 1.3;
 }
-.pm-fold {
+.rail-x.pm-fold {
   align-self: flex-start;
   flex-shrink: 0;
-  inline-size: 12px;
-  margin-block-start: 3px;
-  margin-inline-end: -4px;
+  /* with the row's 9px gap: FOLD_ROOM in PmRow.tsx */
+  inline-size: 16px;
+  margin-block-start: -1px;
+  margin-inline-end: -8px;
   font-size: 8px;
 }
 .pm-fold > span {
@@ -142,19 +143,49 @@
   margin-block-end: 4px;
   border-inline-start: 2px solid color-mix(in srgb, var(--pm-accent) 55%, transparent);
 }
-/* Line 1 of a row in a tree: the name keeps at least this much, and the
-   state's word, always last, goes to a line of its own when that leaves it no
-   room beside the name */
-[data-row-line='tree'] {
-  flex-wrap: wrap;
-  row-gap: 1px;
+/* THE LIST MADE NARROW (issue 2183). It goes down to 200 px, and there a name
+   had 10 to 30 px left beside its state and its buttons. The name keeps at
+   least 84 px, and what does not fit beside it goes to a second line.
+   `!important`: the row's own layout is inline. */
+.rail-scroll {
+  container: rail-list / inline-size;
 }
-[data-row-line='tree'] > [data-rail-title] {
-  flex-basis: 84px;
-}
-[data-row-line='tree'] > [data-rail-state] {
-  margin-inline-start: auto;
-  max-inline-size: 100%;
+@container rail-list (max-width: 240px) {
+  [data-row-line] {
+    flex-wrap: wrap;
+    row-gap: 1px;
+  }
+  [data-row-line] > [data-rail-title] {
+    flex-basis: 84px !important;
+  }
+  [data-row-line] > [data-rail-state] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* a worker session's buttons stand in a row: they go down too, onto the
+     state's line where that is the last one */
+  .rail-row[data-under-pm] {
+    flex-wrap: wrap !important;
+  }
+  .rail-row[data-under-pm] > .rail-row-open {
+    flex-basis: 84px !important;
+  }
+  .rail-row[data-under-pm] [data-rail-state] {
+    flex: 1 0 100% !important;
+    max-inline-size: calc(100% - 62px);
+  }
+  .rail-row[data-under-pm] > [data-row-actions] {
+    flex: 1 0 100% !important;
+    justify-content: flex-end;
+    align-self: auto !important;
+    pointer-events: none;
+  }
+  .rail-row[data-under-pm] > [data-row-actions] > * {
+    pointer-events: auto;
+  }
+  .rail-row[data-under-pm] > .rail-row-open:has(> [data-row-line]:last-child) ~ [data-row-actions] {
+    margin-block-start: -18px;
+  }
 }
 /* a pinned PM session stays in view while the list scrolls under it, and so do
    the sessions under it: enough of them to be useful, never the whole list */
