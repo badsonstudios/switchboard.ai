@@ -11,7 +11,7 @@
 >
 > **Order:** #2143 is split into three PRs under the one ticket: **A** core in main (record, tools, role, cap, settings store, built-in texts), **B** + PM button, job form and session menu, **C** the Settings page. A goes first, alone; then B, C and #2144 (board; closes #1898 by hand) · then #2145, #2146, #2147 · then #2148 · then #2149 last · then the small real job and the release.
 >
-> **Active:** #2147 (endings, past jobs, Pause/Resume/Stop) → `orch-8`, `feature/2147-item-endings`, PR #2164: built, and sent back once to be merged over the train below by the session that wrote it, because 14 files clash and it is the code that closes sessions and removes worktrees. Next: #2145 part B (the finish and wrap-up commands run; they plug into #2147's `src/main/pm/job-hooks.ts`) beside #2148, then #2149, then the small real job and the release. Handoffs in `C:\tmp\switchboard-orchestrator\`. Every other `orch-N` is finished and goes at the end of the run.
+> **Active:** nothing is being built. Steps 1 to 7 are done; this commit rides with the manual chapter and the release cut on `train/2026-12-23-c`. Left: tag `v0.8.164` from the merged commit, check the Release run, mark the dogfood rows released, clean up every `orch-N`, final report. #2150 (step 8) stays open and needs a sitting with Dan.
 >
 > **Usage:** weekly **0%** at the start (resets 2026-12-30 01:00Z; no 5-hour window on the Ultra plan). New tickets stop at 85%.
 >
@@ -29,7 +29,17 @@
 >
 > **To flip if Dan wants (rules, stages).** With a start command no separate reviewer unless the job asks for one · with the checkbox ticked, worker sessions may share the main folder and nothing enforces one at a time · a command file in a repository can still pre-allow tools, as the CLI honours that · the Sessions list shows the stage without the round · clicking a stage chip opens the trail, not the session.
 >
-> **Asked, not answered:** may PM and worker sessions update the board without asking (`set_item_stage`, `add_items`, `update_item`, `read_job` in `NO_ASK_TOOLS`, `src/main/providers/claude.ts`)? In ask mode every stage report now stops for him and shows "Needs you". Recommended yes, `end_item` excepted. Unchanged until he says.
+> **Merged:** **#2147** (PR #2164, merge commit `4226fb7e`): Done and Failed items close their session and remove its worktree by the setting, never forced; past jobs under the board; Pause, Resume, Stop; the weekly slow-down pauses a job by itself. Sent back twice: merged over the train above by its author (14 files), then red on Windows CI for a real bug, one folder under two names (short and long), with two more like it that could lose work, all fixed. Unit 22,366 passed. `main` green at that commit. NOT released.
+>
+> **Merged as one train** (`train/2026-12-23-b`, PR #2169, with #2167 and #2168, merge commit `1a308227`): **#2145 part B**, the finish command in an item's worker session once it is Done, `command_result` to say how it went, the wrap-up command once before the report (`src/main/pm/project-commands.ts`); **#2148**, a job goes on after a relaunch in the sessions' own conversations (`src/main/pm/job-resume.ts`). PR #2167's own run was red on both systems for a real bug: the new `prompt-over` event follows `turn-end` and `BackgroundDoneHold` read it as the session talking, so a finished background job was not announced; the prompt suggestion and the phone link did the same and are fixed too. Also fixed: a final report cut off by a quit was saved as written. Unit 22,537 passed, 22 skipped; related e2e 88 passed. NOT released.
+>
+> **The one small real job** (2026-12-23, on the merged tree, throwaway repo without a remote, Ask mode, PM on Opus, worker sessions on Sonnet): about 90 s from the form to the final report. Two items, two worker sessions, two reviewers, stages reported, finish commands run and answered, sessions closed, worktrees removed, wrap-up, report. Nothing to fix. It asked 32 times: 14 shell, 1 edit, 17 for Switchboard's own tools. Still never done by a real AI: a merge or a PR, a start command, a review with findings, a failed item, Pause or Stop, a resume.
+>
+> **#2149** (PR #2170): manual pages 31 to 33 (PM sessions, their settings, project rules), page 28 retitled, new pictures, the changelog told as one feature, seven dogfood rows in testing order.
+>
+> **To flip if Dan wants (endings, commands, restart).** Cancelled follows the Fails setting · git-ignored files go with a removed worktree · "done" after a finish command is the session's own word, with a 30-minute limit, and the command is never run twice · the wrap-up command is sent even while he types in the PM session · one try at a usage limit after a relaunch · a job paused for the week goes on by itself after the reset · Resume is only on the board, so a closed PM session has to be clicked first.
+>
+> **Asked, not answered:** may PM and worker sessions update the board without asking (`set_item_stage`, `add_items`, `update_item`, `read_job`, `command_result` in `NO_ASK_TOOLS`, `src/main/providers/claude.ts`)? In ask mode every stage report now stops for him and shows "Needs you". Recommended yes, `end_item` excepted. In the real job that was 11 of the 32 questions. Unchanged until he says.
 >
 > **Merge queue:** empty.
 
