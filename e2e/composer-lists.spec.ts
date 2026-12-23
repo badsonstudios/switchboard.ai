@@ -10,7 +10,7 @@
 // spec reads back the size it got, so it cannot pass only on a large desktop.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
+import { launchApp, LaunchedApp, sessionStatuses, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 const composer = (w: Page) => w.getByPlaceholder(/^Message .+…$/);
@@ -229,6 +229,26 @@ test.describe('Shift+Enter continues a list (issue 2141)', () => {
       await expect(box).toHaveValue(lines('1. a', '2. y', '3. b', '4. c'));
     }
 
+    // and one begun under a number alone on its line, filled in or not
+    for (const first of ['1.', '1. a']) {
+      await empty();
+      await box.pressSequentially('1.');
+      for (const word of ['b', 'c', 'd']) {
+        await box.press('Shift+Enter');
+        await box.pressSequentially(word);
+      }
+      await expect(box).toHaveValue(lines('1.', '2. b', '3. c', '4. d'));
+      await toEndOfFirst();
+      await box.pressSequentially(first.slice(2));
+      // select the line `3. c` with its line break
+      await box.press('ArrowDown');
+      await box.press('ArrowDown');
+      await box.press('Home');
+      await box.press('Shift+ArrowDown');
+      await box.press('Delete');
+      await expect(box).toHaveValue(lines(first, '2. b', '3. d'));
+    }
+
     // numbers with no dot go back too, with words typed after the new one
     await box.fill(lines('1', '2'));
     await toEndOfFirst();
@@ -265,6 +285,71 @@ test.describe('Shift+Enter continues a list (issue 2141)', () => {
     await box.pressSequentially('3 files are broken');
     await box.press('Shift+Enter');
     await expect(box).toHaveValue(lines('3 files are broken', ''));
+    expect(await prompts(w).count()).toBe(0);
+  });
+
+  test('a name picked from the @ list and a look at another tab leave the numbers the user chose', async () => {
+    test.setTimeout(120_000);
+    const folderA = tempProjectFolder();
+    const folderB = tempProjectFolder();
+    a = await launchApp({ seedFolder: folderA, env: DIRECT });
+    const w = a.window;
+    const alpha = path.basename(folderA);
+    const beta = path.basename(folderB);
+    await expect(w.getByText(alpha).first()).toBeVisible({ timeout: 25_000 });
+    await a.app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [dir] });
+    }, folderB);
+    await w.getByRole('button', { name: '+ session' }).click();
+    // both live, or the list has no session to offer; the box on screen is Beta's
+    await expect
+      .poll(async () => [...(await sessionStatuses(a)).values()].filter((s) => s === 'idle').length, { timeout: 30_000 })
+      .toBe(2);
+    const box = composer(w);
+    await expect(box).toHaveAttribute('placeholder', new RegExp(beta));
+
+    const his = lines('1. a', '2. b', '4. d');
+    /** the 3 the app adds between the user's 2 and 4, with Alpha's name picked in it */
+    const withName = async (): Promise<void> => {
+      await box.click();
+      await box.fill(his);
+      await box.press('Control+Home');
+      await box.press('ArrowDown');
+      await box.press('End');
+      await box.press('Shift+Enter');
+      await expect(box).toHaveValue(lines('1. a', '2. b', '3. ', '4. d'));
+      await box.pressSequentially(`@${alpha.slice(0, -1)}`);
+      await expect(w.locator('[data-completion-row="mention"]').first()).toBeVisible();
+      await box.press('Enter');
+      await expect(box).toHaveValue(lines('1. a', '2. b', `3. @${alpha}`, '4. d'));
+    };
+
+    await withName();
+    await box.press('Control+Home');
+    await box.press('ArrowDown');
+    await box.press('ArrowDown');
+    await box.press('End');
+    for (let k = 0; k < `3. @${alpha}`.length; k++) await box.press('Backspace');
+    await expect(box).toHaveValue(lines('1. a', '2. b', '', '4. d'));
+    await box.press('Backspace');
+    await expect(box).toHaveValue(his);
+
+    // another session's tab and back: the box is a new one, and still knows
+    await withName();
+    await w.locator('.dv-tab').filter({ hasText: alpha }).first().click();
+    await expect(box).toHaveAttribute('placeholder', new RegExp(alpha));
+    await expect(box).toHaveValue('');
+    await w.locator('.dv-tab').filter({ hasText: beta }).first().click();
+    await expect(box).toHaveAttribute('placeholder', new RegExp(beta));
+    await expect(box).toHaveValue(lines('1. a', '2. b', `3. @${alpha}`, '4. d'));
+    await box.click();
+    await box.press('Control+Home');
+    await box.press('ArrowDown');
+    await box.press('ArrowDown');
+    await box.press('Home');
+    await box.press('Shift+ArrowDown');
+    await box.press('Delete');
+    await expect(box).toHaveValue(his);
     expect(await prompts(w).count()).toBe(0);
   });
 

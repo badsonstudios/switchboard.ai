@@ -951,8 +951,7 @@ name, then the keys below.
     `2`, and `1.` gives `2. `. A longer number with no `.` or `)`, such as
     `2141` or `2026`, is just a number. If you leave the number it added empty,
     **Shift+Enter** again takes that number away and leaves a blank line. On an
-    empty number you typed yourself it counts on instead, and also on one in a
-    draft from before you restarted or moved the session to another window.
+    empty number you typed yourself it counts on instead.
   - **Shift+Enter keeps your numbers.** It counts on from the line you are on,
     so if you skip two questions and make a line `4. `, the next one is `5. `.
     Lines above never change. Below, only the numbers that would now be there
@@ -971,13 +970,16 @@ name, then the keys below.
     on an item that is already at the left edge.
   - **A list that is in order stays in order** (`1. `, `2. `, `3. `): add an item
     in the middle, delete one, or move one in or out, and the numbers below it
-    follow. It makes no difference who added the item, or with which key. A list
-    inside another list counts from 1. If you change the first number yourself
-    (say to `5.`), the rest count on from there.
+    follow. It makes no difference who added the item, or with which key, or
+    whether the first number has words behind it yet. A list inside another list
+    counts from 1. If you type another first number yourself (say `5.`), the rest
+    count on from there the next time you press **Enter** in that list.
   - **In a list with numbers you chose, a delete changes none of them.** That is a
     list that skips or repeats a number (`1. `, then `4. `), or has numbers with
     no `.` or `)`. Add items there with **Shift+Enter** and delete them again, and
-    your numbers are what they were. Deleting the line between two lists changes
+    your numbers are what they were. That stays so when you pick a name from the
+    `@` list, look at another tab or restart in between. Fill the gap yourself,
+    and it is a list in order again. Deleting the line between two lists changes
     no number either.
   - **Ctrl+Enter** sends from anywhere, inside a list too.
 - **Ctrl+B** puts `**` around the selected words (bold) and **Ctrl+I** puts `*`

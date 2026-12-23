@@ -162,7 +162,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   list that skips or repeats numbers (`1. `, then `4. `), mending a word used to
   put every number back in order. Now those numbers stay as you wrote them. A
   list that is in order still closes up when you delete an item, as before,
-  whoever added it. (Issue 2141)
+  whoever added it. The box remembers which of the two a list is when you pick a
+  name from the `@` list, change tabs or restart. (Issue 2141)
 - **In Ask mode, a job asks you less.** A worker session no longer asks before it
   says which stage its item is at, and a PM session no longer asks before it adds,
   changes or reads the items on its board. Starting a worker session, sending it a
