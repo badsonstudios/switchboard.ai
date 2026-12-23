@@ -11,11 +11,15 @@
 >
 > **Order:** #2143 is split into three PRs under the one ticket: **A** core in main (record, tools, role, cap, settings store, built-in texts), **B** + PM button, job form and session menu, **C** the Settings page. A goes first, alone; then B, C and #2144 (board; closes #1898 by hand) · then #2145, #2146, #2147 · then #2148 · then #2149 last · then the small real job and the release.
 >
-> **Active:** #2143 part A → `orch-1`, `feature/2143-pm-core`, opus high. Handoff: `C:\tmp\switchboard-orchestrator\2143a.md`.
+> **Active:** #2143 part B (+ PM, job form, session menu) → `orch-3`, `feature/2143-pm-form` · #2143 part C (Settings page) → `orch-4`, `feature/2143-pm-settings-page` · #2144 (board and row) → `orch-5`, `feature/2144-pm-board`. All opus high. Handoffs in `C:\tmp\switchboard-orchestrator\`: `2143b.md`, `2143c.md`, `2144.md`. #2143 is closed by hand when B and C are both merged; #1898 by hand when #2144 merges. `orch-1` and `orch-2` are finished and go at the end of the run.
 >
 > **Usage:** weekly **0%** at the start (resets 2026-12-30 01:00Z; no 5-hour window on the Ultra plan). New tickets stop at 85%.
 >
 > **Merged:** #2145's "verify first" measurement (PR #2153, squash, findings only; #2145 stays open for the feature). `spike/findings/2145-slash-command-args.md`, CLI 2.1.356, 16 short turns against about ten approved. Text after a slash command becomes its arguments, so the report-back text goes in a file passed with `--append-system-prompt-file` on every launch and resume, and the first message is the command alone. That text cannot be added to a conversation that already exists, so "Make this a PM session" sends the playbook as a message. An unknown command ends `success`: check `initialize.commands` first. Not measured: `/clear`, fork, Remote Control. Sent to the part A session.
+>
+> **Merged:** **#2143 part A** (PR #2154, squash `f0151f78`): the PM role, the job record, the tools `add_items`, `update_item`, `end_item`, `read_job` and `set_item_stage`, `item` and `purpose` on `start_session`, the at-once cap, the settings store, and the playbook and worker brief as files in `%APPDATA%\switchboard\pm-sessions`. Types in `src/shared/pm.ts`, main side in `src/main/pm/`, window API `window.switchboard.pm`. Unit 21749 passed, 22 skipped, 1 failed locally (`file-ops.test.ts` "nor by another name for the whole drive", a 5 s timeout under two uncapped shards; 59 of 59 alone, green on CI); shards are capped at 5 workers each since. e2e 42 passed. CI green on its first run, `main` green after it. No real model has followed the playbook yet. NOT released.
+>
+> **To flip if Dan wants (part A).** The job tools ask permission in ask mode · a worker session sent back may report once more · every start during a job must name an item, and a reviewer counts toward the at-once number · only the PM ends an item · PM sessions and their workers always run on Claude · "no CI" means no CI file found in the repository. The weekly slow-down is only an instruction until #2147.
 >
 > **Merge queue:** empty.
 
