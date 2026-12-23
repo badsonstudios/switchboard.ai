@@ -380,6 +380,33 @@ Rides along: **#1509** (live-follow, restore across relaunch) builds on #2086.
 Later and `needs-discussion`: **#1546** AI-line gutter, **#2083** the in-app
 browser (the Browser view on #2085's activity bar).
 
+### E44 — PM sessions: hand a session a job, it runs the items in parallel *(approved 2026-12-22)*
+
+> **Dan, 2026-12-22:** designed in a grilling session; *"Yes to all, and make
+> sure you keep the mockup and point to it."* Parent **#2142**; mockup
+> `mockups/pm-sessions.html`; terms in `GLOSSARY.md`; decision record
+> `docs/adr/0001-switchboard-owns-the-job-record.md`.
+
+The `/orchestrate` skill built into Switchboard and made generic: a **PM role**
+on a Claude session, a **job** split into **items**, worker sessions in
+worktrees (optional), a **Board**, and everything editable in Settings → PM
+sessions. A project can plug in its own workflow with start, finish and wrap-up
+commands (Dan's work `/start-ticket`).
+
+1. **#2143** foundation: PM role, + PM, job form, job record and tools, settings.
+2. **#2144** Board tab (List and Columns) and the PM's row summary (takes over **#1898**).
+3. **#2145** project rules: start, finish and wrap-up commands, worktree
+   checkbox. First: measure how the CLI treats text after a slash command.
+4. **#2146** item stages: reporting, history and rounds, skill-author snippet.
+5. **#2147** item endings, close/keep settings, finished and past jobs, Pause/Resume/Stop.
+6. **#2148** resume after a relaunch.
+7. **#2149** manual chapter.
+8. **#2150** after v1: review `/orchestrate` with Dan, then move its rules into
+   this repo's project rules (owner action).
+
+Related, not absorbed: **#1512** (mission control), **#1518** (Dispatch v2),
+**#2113** (change a running worker's model).
+
 ---
 
 ## Order
