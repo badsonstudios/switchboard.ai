@@ -127,14 +127,19 @@ export class JobEnds {
             this.stuck(ref, 'switchboard was closed while the finish command was running, so nothing was closed. See whether it got through');
           } else if (item.after?.step === 'close') this.later(() => this.deps.closer.moved(ref));
         }
-        // a turn that was cut off has not written it, and a command that was cut off is over
-        if (job === r.job && (job.report === 'wrap-up' || job.report === 'asked')) this.mark(cardId, job.id, 'owed');
+        if (job !== r.job) continue;
+        // a command that was cut off is over, and the report has to say so
+        if (job.report === 'wrap-up') this.deps.book.change(cardId, job.id, (j) => withNote(withReport(j, 'owed'), CUT_OFF));
+        // a turn that was cut off has not written it
+        else if (job.report === 'asked') this.mark(cardId, job.id, 'owed');
       }
     }
   }
 
   /** A session moved. `cardId` may be a PM session's or a worker session's. */
   moved(cardId: string, to: SessionStatus): void {
+    // quitting: a turn that ends now is cut off, and a report in it was not written
+    if (this.stopped) return;
     const job = this.deps.book.record(cardId).job;
     if (job?.report === 'asked' && (to === 'done' || to === 'idle')) this.mark(cardId, job.id, 'written');
     // the report is said; what the session says from here on is something else
@@ -285,6 +290,11 @@ export class JobEnds {
     this.timers.add(t);
   }
 }
+
+/** The app was closed while the wrap-up command waited for its turn, or ran: nobody knows how far it got. */
+const CUT_OFF =
+  "Switchboard was closed before the project's wrap-up command was over, and does not run it again. Say so in the report, as " +
+  'something that waits for the user, with what you can see of it that did and did not get done.';
 
 function wrapUpNote(r: HookResult): string {
   const said = lineOf(r.ok ? (r.note ?? '') : r.needsYou, ITEM_REASON_MAX);

@@ -47,6 +47,8 @@ export interface PickUp {
   /** reports it was never given, each in its own frame */
   reports: readonly string[];
   moreReports: number;
+  /** items that are Done and whose finish command did not get through, or was cut off: they wait for the user */
+  stuck: readonly { id: string; title: string; reason: string }[];
   /** other sessions it started, on no item that is open: not running, and never reported */
   strays: readonly string[];
   /** its own conversation is gone too: it is given the job from the start */
@@ -148,7 +150,14 @@ export function pickUpText(p: PickUp): string {
     p.strays.length === 0
       ? ''
       : `\n\nOther sessions you started that are not running and never reported: ${p.strays.map((n) => `"${n}"`).join(', ')}. No report is coming from them.`;
-  parts.push(`[switchboard: ${p.head}${lost}${reports}\n\n${items}${strays}\n\n${WHAT_TO_DO}]`, ...p.reports);
+  const stuck =
+    p.stuck.length === 0
+      ? ''
+      : '\n\nItems that are done and wait for the user, because the finish command is not known to have got through:\n' +
+        p.stuck.map((i) => `- [${i.id}] ${i.title}: ${i.reason}`).join('\n') +
+        '\nTell the user. Do not run that command, and start nothing for them. Once the user says one is put right, clear needs_you on ' +
+        'it with update_item.';
+  parts.push(`[switchboard: ${p.head}${lost}${reports}\n\n${items}${stuck}${strays}\n\n${WHAT_TO_DO}]`, ...p.reports);
   return parts.join('\n\n');
 }
 

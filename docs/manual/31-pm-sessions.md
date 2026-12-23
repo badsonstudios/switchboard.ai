@@ -312,6 +312,9 @@ Good to know:
 - If your plan's usage limit is reached when you open Switchboard, each session
   tries once, and once more after the limit has reset. It does not keep trying.
 - A finish command that was cut off is not run again. The item says so.
+- A wrap-up command that was cut off is not run again either. The final report
+  says so. If the report itself was cut off, it is written when you open the PM
+  session.
 - If the PM session itself cannot be opened, the job waits. Click the session
   to try again.
 

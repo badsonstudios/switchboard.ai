@@ -6734,6 +6734,11 @@ worktree, so nothing it does alone can lose work.
 - **Once per launch.** Nothing is tried in a loop. A turn the plan's usage limit
   refused is sent once more, after the reset the CLI named; with no reset named,
   not at all.
+- **The project's commands are not run again** (issue 2145). An item whose finish
+  command was cut off needs the user; the PM session is not started for that, and
+  hears it when it is told something anyway. A wrap-up command or a final report
+  that was cut off leaves the report owed (`reportNote` says what was cut off),
+  and it is asked for when the user opens the PM session, not at launch.
 - The rules are one pure function with a table of cases:
   `src/main/pm/resume-plan.ts`.
 

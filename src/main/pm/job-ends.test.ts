@@ -887,6 +887,26 @@ describe('the end of a job', () => {
     }
   });
 
+  it('a wrap-up command cut off by a quit is not run again, and the report is told so', async () => {
+    const wrapUpJob = vi.fn(() => new Promise<HookResult>(() => {}));
+    const { w, relaunch } = await running({ items: ['a'], hooks: { wrapUpJob } });
+    end(w, 'a', 'cancelled');
+    expect(job(w).report).toBe('wrap-up');
+    w.pmRuns = false;
+    relaunch();
+    expect(job(w)).toMatchObject({ report: 'owed', reportNote: expect.stringContaining('wrap-up command') as string });
+    // closed once more before anybody could hear it
+    relaunch();
+    w.pmRuns = true;
+    w.pm.statusChanged('s-pm', 'idle');
+    await settle();
+    expect(wrapUpJob).toHaveBeenCalledTimes(1);
+    expect(w.told).toHaveLength(1);
+    expect(w.told[0].text).toContain('final report');
+    expect(w.told[0].text).toContain("closed before the project's wrap-up command was over, and does not run it again");
+    expect(job(w)).not.toHaveProperty('reportNote');
+  });
+
   it('whoever runs the commands hears what the sessions do, and the one answer they give', async () => {
     const moved = vi.fn();
     const stop = vi.fn();

@@ -10,6 +10,7 @@ import type { WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
 import { CardWaker } from '../sessions/card-waker';
 import { StartedSessions } from '../sessions/started-sessions';
+import type { HookResult, PmHooks } from './job-hooks';
 import { withPmStarts } from './card-starts';
 import type { FolderLook } from './folder-look';
 import { PmSessions } from './pm-sessions';
@@ -56,6 +57,8 @@ class World {
   both!: ReturnType<typeof withPmStarts>;
   private n = 0;
   build: 'never' | 'none' = 'none';
+  /** the project's commands; without them both moments pass at once, as in a project that has none */
+  commands: Pick<PmHooks, 'finishItem' | 'wrapUpJob'> = {};
 
   constructor() {
     this.launch();
@@ -116,6 +119,7 @@ class World {
           return l !== undefined && l > Date.now() ? l : null;
         },
       },
+      hooks: { finishItem: (ctx) => this.commands.finishItem?.(ctx), wrapUpJob: (ctx) => this.commands.wrapUpJob?.(ctx) },
       text: () => 'THE PLAYBOOK',
       hasCi: () => Promise.resolve(true),
       projectOf: () => Promise.resolve({ id: 'p', name: 'Repo', copyInRepo: false }),
@@ -679,6 +683,125 @@ describe('nothing is left standing still without a word', () => {
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(w.to('pm')).toHaveLength(1);
     expect(w.to('pm')[0]).toContain('never reported: "early"');
+  });
+});
+
+describe('where the project’s own commands meet a relaunch (issue 2145)', () => {
+  const never = () => new Promise<HookResult>(() => {});
+  const cancel = (w: World, id: string): void => {
+    expect(w.pm.endItem(w.liveOf('pm')!, { item: id, ending: 'cancelled', reason: 'Not needed' }).ok).toBe(true);
+  };
+  /** Item `id` is Done, and its finish command is at work in its session. */
+  async function finishing(w: World, name: string, id: string): Promise<void> {
+    await w.worker(name, id);
+    w.report(name);
+    w.commands = { finishItem: vi.fn(never), wrapUpJob: vi.fn(never) };
+    w.pm.endItem(w.liveOf('pm')!, { item: id, ending: 'done' });
+    // the command, and then the question how it went: its session works on both
+    w.status(name, 'working');
+    expect(w.item(id).after?.step).toBe('finish');
+  }
+
+  it('the last item: the job is over, so nothing is started and nobody is told; the item needs the user', async () => {
+    const w = await running();
+    for (const id of ['b', 'c']) cancel(w, id);
+    await finishing(w, 'one', 'a');
+    w.status('pm', 'done');
+    expect(w.job.state).toBe('finished');
+    for (const how of ['quit', 'crash'] as const) {
+      await w.relaunch(how);
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+      expect(w.started).toEqual([]);
+      expect(w.item('a')).toMatchObject({ after: { step: 'stuck' }, needsYou: { reason: expect.stringContaining('finish command') as string } });
+    }
+    // the user opens the PM session: no report yet, and still no turn
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(w.sent).toEqual([]);
+    expect(w.commands.finishItem).toHaveBeenCalledTimes(1);
+    // put right: the item is closed, and only now is the job wrapped up
+    w.pm.updateItem(w.liveOf('pm')!, { item: 'a', needs_you: '' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.commands.finishItem).toHaveBeenCalledTimes(1);
+    expect(w.commands.wrapUpJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('an item in the middle of a job: its session is not sent on, and the PM session hears why the item waits', async () => {
+    const w = await running();
+    await w.worker('two', 'b');
+    await finishing(w, 'one', 'a');
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(w.started.sort()).toEqual(['pm', 'two']);
+    expect(w.to('one')).toEqual([]);
+    const text = w.to('pm')[0];
+    expect(text).toContain('[a] Item a: switchboard was closed while the finish command was running');
+    expect(text).toContain('Do not run that command');
+    expect(text).not.toContain('"one"');
+    expect(w.commands.finishItem).toHaveBeenCalledTimes(1);
+  });
+
+  it('...and nothing else in progress: the PM session is not started for it', async () => {
+    const w = await running();
+    await finishing(w, 'one', 'a');
+    w.status('pm', 'done');
+    expect(w.job.state).toBe('running');
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+    expect(w.started).toEqual([]);
+    expect(w.item('a').needsYou).toBeDefined();
+  });
+
+  it('the PM session closed and opened while a session is asked how the command went: nobody writes to that session', async () => {
+    const w = await running();
+    await finishing(w, 'one', 'a');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.sent = [];
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(w.sent).toEqual([]);
+    expect(w.item('a').after?.step).toBe('finish');
+  });
+
+  for (const [what, cut] of [
+    ['the wrap-up command', 'wrap-up'],
+    ['the final report', 'asked'],
+  ] as const) {
+    for (const how of ['quit', 'crash'] as const) {
+      it(`a finished job, with ${what} cut off by a ${how}: nothing starts, and the report is asked for once, when the user opens the PM session`, async () => {
+        const w = await running();
+        w.commands = { ...(cut === 'wrap-up' ? { wrapUpJob: vi.fn(never) } : {}) };
+        w.status('pm', 'working');
+        for (const id of ['a', 'b', 'c']) cancel(w, id);
+        expect(w.job).toMatchObject({ state: 'finished', report: cut });
+        await w.relaunch(how);
+        await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+        expect(w.started).toEqual([]);
+        expect(w.job.report).toBe('owed');
+        w.open('pm');
+        await vi.advanceTimersByTimeAsync(60 * 60_000);
+        expect(w.to('pm')).toHaveLength(1);
+        expect(w.to('pm')[0]).toContain('Write the final report');
+        expect(w.to('pm')[0].includes('wrap-up command was over')).toBe(cut === 'wrap-up');
+      });
+    }
+  }
+
+  it('the limit refuses the wrap-up command: it is not this that sends it again', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await w.relaunch();
+    w.commands = { wrapUpJob: vi.fn(never) };
+    w.report('one');
+    for (const id of ['a', 'b', 'c']) cancel(w, id);
+    w.live.get(w.liveOf('pm')!)!.limit = Date.now() + 60 * 60_000;
+    w.status('pm', 'done');
+    w.sent = [];
+    // it does not wait for the reset either: news for this PM session is not held back until then
+    expect(w.pm.isPickingUp('pm')).toBe(false);
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+    expect(w.sent).toEqual([]);
   });
 });
 

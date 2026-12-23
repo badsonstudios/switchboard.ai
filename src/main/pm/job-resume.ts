@@ -474,6 +474,9 @@ export class JobResume {
       head,
       job,
       items,
+      stuck: job.items.flatMap((i) =>
+        i.ending && i.after?.step === 'stuck' && i.needsYou ? [{ id: i.id, title: i.title, reason: i.needsYou.reason }] : []
+      ),
       strays: strays.map((s) => s.name || 'a session with no name'),
       reports: reports.texts,
       moreReports: reports.more,
@@ -556,6 +559,8 @@ export class JobResume {
     const pmCard = this.isPmCard(cardId) ? cardId : this.deps.jobOfSession(cardId)?.pmCard;
     // only what picking the job up set going: a limit in the middle of a job is not this module's
     if (!pmCard || !this.taken.has(pmCard) || !this.opened.has(cardId) || this.again.has(cardId)) return;
+    // the report and the project's commands are `JobEnds`'s, and it does not send them again
+    if (this.deps.book.record(pmCard).job?.state === 'finished') return;
     this.again.add(cardId);
     this.forReset.set(cardId, pmCard);
     this.deps.log.info('pm: the usage limit refused a session its turn; sent once more after the reset', { cardId });
