@@ -17,6 +17,7 @@ import { nativeConfirm } from '../../../lib/native-dialog';
 import { ask, pmApi } from '../../../lib/pm-settings';
 import { SettingItem, SettingsButton } from '../controls';
 import { pmNoteStyle, pmProblemStyle } from './PmItem';
+import { FileClash, longTextStyle } from './text-file';
 
 interface Draft {
   /** what the file said when the typing started */
@@ -126,18 +127,7 @@ export function PmTextEditor(props: {
         rows={14}
         spellCheck={false}
         onChange={(e) => type(e.currentTarget.value)}
-        style={{
-          background: 'var(--panel2)',
-          color: 'var(--text)',
-          border: '1px solid var(--control-edge)',
-          borderRadius: 4,
-          padding: '6px 8px',
-          fontSize: 12,
-          lineHeight: 1.45,
-          fontFamily: 'var(--font-mono)',
-          resize: 'vertical',
-          minInlineSize: 0,
-        }}
+        style={longTextStyle}
       />
       {file?.problem && (
         <span role="alert" data-pm-text-problem={file.problem} style={pmProblemStyle}>
@@ -150,27 +140,15 @@ export function PmTextEditor(props: {
         </span>
       )}
       {clash && (
-        <div
-          role="alert"
-          data-pm-text-clash
-          style={{ display: 'grid', gap: 6, border: '1px solid var(--status-crashed-ink)', borderRadius: 6, padding: '8px 10px' }}
-        >
-          <span style={{ fontSize: 11.5 }}>{t('pmSettings.text.clash')}</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            <SettingsButton disabled={busy || locked || over > 0} onClick={() => save(file.text)}>
-              {t('pmSettings.text.keepMine')}
-            </SettingsButton>
-            <SettingsButton
-              disabled={busy}
-              onClick={() => {
-                setDraft(undefined);
-                setSaid(null);
-              }}
-            >
-              {t('pmSettings.text.useFile')}
-            </SettingsButton>
-          </div>
-        </div>
+        <FileClash
+          keepDisabled={busy || locked || over > 0}
+          useDisabled={busy}
+          onKeep={() => save(file.text)}
+          onUse={() => {
+            setDraft(undefined);
+            setSaid(null);
+          }}
+        />
       )}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <SettingsButton

@@ -7,6 +7,7 @@ import { StartedSessions, type StartedSessionsDeps } from './started-sessions';
 import type { AutonomyMode, SessionSummary } from '../../shared/sessions';
 import type { StartCardRequest, StartedBy } from '../../shared/started-sessions';
 import { pmDefaults, type PmRecord } from '../../shared/pm';
+import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import type { WorktreeJob } from '../../shared/projects';
 import { PmSessions } from '../pm/pm-sessions';
 import type { Logger } from '../log/logger';
@@ -35,6 +36,7 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     submitted: [] as { liveId: string; text: string }[],
     starts: undefined as unknown as StartedSessions,
     pm: undefined as unknown as PmSessions,
+    rules: null as ProjectRules | null,
   };
   const running = (cardId: string): string | null =>
     [...w.cards].find(([live, c]) => c === cardId && !w.exited.has(live))?.[0] ?? null;
@@ -56,7 +58,8 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     submit: () => true,
     text: () => 'THE BRIEF',
     hasCi: () => Promise.resolve(true),
-    projectOf: () => Promise.resolve(null),
+    projectOf: () => Promise.resolve({ id: 'p', name: 'Repo', copyInRepo: false }),
+    rules: () => w.rules && { rules: w.rules },
     isFolder: () => true,
     stateOf: () => 'working',
     copy: () => {},
@@ -323,4 +326,89 @@ it('a PM feature that breaks leaves an ordinary start behind', async () => {
   const r = await w.starts.start('s-pm', { folder: '/wt', prompt: 'Do it' });
   expect(r.ok).toBe(true);
   expect(held(w)?.prompt).toContain('report_to_orchestrator');
+});
+
+describe('a start command (issue 2145)', () => {
+  async function commanded(rules: Partial<ProjectRules> = {}, over: Partial<StartedSessionsDeps> = {}): Promise<World> {
+    const w = world(over);
+    w.rules = { ...NO_RULES, startCommand: '/start-ticket {item}', ...rules };
+    const r = await w.pm.startJob('pm', { text: 'Tickets', templateId: 'simple' });
+    if (!r.ok) throw new Error(r.message);
+    w.pm.addItems('s-pm', { items: ['1', '2', '3'].map((id) => ({ id, title: `Item ${id}` })) });
+    return w;
+  }
+  const item = (w: World, n: number) => w.records.get('pm')!.job!.items[n];
+
+  it('the card is handed the command alone, its name, and the words that go beside it', async () => {
+    const w = await commanded();
+    expect((await start(w, { item: '1' })).ok).toBe(true);
+    expect(held(w)).toMatchObject({ prompt: '/start-ticket 1', command: 'start-ticket' });
+    expect(held(w)?.standing).toContain('Do it');
+    expect(held(w)?.standing).toContain('report_to_orchestrator');
+    // a mode is still never looser than the PM session's
+    w.mode = 'ask';
+    expect(held(w)?.mode).toBe('ask');
+  });
+
+  it('one that makes its own worktree: the main folder, none built, and several may be there', async () => {
+    const jobs = vi.fn(() => Promise.resolve(null));
+    const w = await commanded({ ownBranch: true }, { startJob: jobs, projectFor: () => Promise.resolve({ id: 'p', primaryPath: '/repo' }) });
+    const bare = (args: object) => w.starts.start('s-pm', { prompt: 'Do it', ...args });
+    const first = await bare({ item: '1' });
+    expect(first).toMatchObject({ ok: true, value: { folder: '/repo', name: '1' } });
+    expect(first.ok && first.value).not.toHaveProperty('sharing');
+    expect(await bare({ item: '2', name: 'Second' })).toMatchObject({ ok: true, value: { folder: '/repo', name: 'Second' } });
+    expect(await bare({ item: '3', folder: '/repo' })).toMatchObject({ ok: true });
+    expect(reason(await bare({ item: '3', branch: 'x' }))).toContain('already being started');
+    expect(jobs).not.toHaveBeenCalled();
+  });
+
+  it('it refuses a branch or another folder, and says what to do', async () => {
+    const w = await commanded({ ownBranch: true });
+    expect(reason(await w.starts.start('s-pm', { prompt: 'x', item: '1', branch: 'b' }))).toContain('Leave out "branch" and "folder"');
+    expect(reason(await w.starts.start('s-pm', { prompt: 'x', item: '1', folder: '/wt' }))).toContain('main folder, /repo');
+    // a reviewer works in the item's own worktree as ever
+    expect((await w.starts.start('s-pm', { prompt: 'x', item: '1', folder: '/wt', purpose: 'review' })).ok).toBe(true);
+    // and without the checkbox one of the two is needed as before
+    const plain = await commanded();
+    expect(reason(await plain.starts.start('s-pm', { prompt: 'x', item: '1' }))).toContain('exactly one of');
+  });
+
+  it('a command that is not there: nobody is at work, the place is free, and the item can start again', async () => {
+    const w = await commanded({}, { startWaitMs: 4_000 });
+    const asked = start(w, { item: '1' });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(1));
+    w.cards.set('s-w1', 'c-w1');
+    w.starts.began(w.pushed[0].startId, 'c-w1', 's-w1', false, [], 'start-ticket');
+    expect(await asked).toMatchObject({ ok: true, value: { state: 'started', tasked: false, noCommand: 'start-ticket' } });
+    expect(w.links.get('c-w1')).toMatchObject({ reported: 'blocked', noTask: true });
+    expect(w.starts.runningFor('pm')).toBe(0);
+    expect(item(w, 0).needsYou?.reason).toContain('/start-ticket');
+    // busy would refuse here
+    void start(w, { item: '1' });
+    await vi.waitFor(() => expect(w.pushed).toHaveLength(2));
+  });
+
+  it('told by message when the start was no longer waiting', async () => {
+    const w = await commanded();
+    await start(w, { item: '1' });
+    w.cards.set('s-w1', 'c-w1');
+    w.starts.began(w.pushed[0].startId, 'c-w1', 's-w1', false, [], 'start-ticket');
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0].text).toContain('no command "/start-ticket"');
+    expect(w.submitted[0].text).not.toContain('Send it the task');
+  });
+
+  it('the user typing into that session makes it a worker session that still has its report to make', async () => {
+    const w = await commanded();
+    await start(w, { item: '1' });
+    w.cards.set('s-w1', 'c-w1');
+    w.starts.began(w.pushed[0].startId, 'c-w1', 's-w1', false, [], 'start-ticket');
+    expect(w.starts.moreWork('s-pm', 'c-w1')).toBeNull();
+    w.starts.statusChanged('s-w1', 'working');
+    expect(w.links.get('c-w1')).not.toHaveProperty('reported');
+    expect(w.links.get('c-w1')).not.toHaveProperty('noTask');
+    expect(w.starts.runningFor('pm')).toBe(1);
+    expect(w.starts.report('s-w1', 'done', 'All good').ok).toBe(true);
+  });
 });

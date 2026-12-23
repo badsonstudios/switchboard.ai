@@ -244,6 +244,10 @@ export interface FakeStreamHost {
    */
   script?(prompt: string): FakeScriptedTurn | undefined;
   writeFile(absPath: string, content: string): void;
+  /** the commands this folder has, by name (issue 2145): what `initialize` lists beside the built-in ones */
+  commands?(): string[];
+  /** what the launch added to the system prompt (issue 2145), for `!system-prompt` */
+  systemPrompt?(): string;
   /** for `!slowedit`, which runs until a test puts a file down */
   exists?(absPath: string): boolean;
   stderr(line: string): void;
@@ -772,6 +776,12 @@ export class FakeStreamProtocol {
     if (text.startsWith('!stderr ')) {
       this.host.stderr(text.slice(8));
       this.emitAssistantText('wrote to stderr');
+      this.emitResult();
+      return;
+    }
+    // what this launch added to the system prompt (issue 2145)
+    if (text === '!system-prompt') {
+      this.emitAssistantText(`FAKE-SYSTEM: ${this.host.systemPrompt?.() ?? ''}`);
       this.emitResult();
       return;
     }
@@ -1814,10 +1824,17 @@ export class FakeStreamProtocol {
     // and the only field of it this fake models. The real answer is ~28 KB of
     // commands, agents and account data that nothing here reads.
     if (req?.subtype === 'initialize') {
-      this.promptSuggestions = (req as { promptSuggestions?: unknown }).promptSuggestions === true;
+      // absent changes nothing: a second `initialize` that only wants the
+      // command list (issue 2145) must not switch them off
+      const wanted = (req as { promptSuggestions?: unknown }).promptSuggestions;
+      if (wanted !== undefined) this.promptSuggestions = wanted === true;
       this.emit({
         type: 'control_response',
-        response: { subtype: 'success', request_id: requestId, response: { commands: [], models: FAKE_MODELS } },
+        response: { subtype: 'success', request_id: requestId, response: {
+            commands: ['clear', 'compact', ...(this.host.commands?.() ?? [])].map((name) => ({ name, description: '' })),
+            models: FAKE_MODELS,
+          },
+        },
       });
       return;
     }

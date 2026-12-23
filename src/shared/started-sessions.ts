@@ -62,6 +62,13 @@ export interface StartedBy {
    * spell after new work is news.
    */
   toldIdle?: true;
+  /**
+   * It was opened to run a start command Claude does not have there (issue
+   * 2145), so nothing was sent to it. Always with `reported: 'blocked'`: it is
+   * not at work, and must not hold a place. Both go once it does begin work,
+   * because the user typed into it.
+   */
+  noTask?: true;
 }
 
 /**
@@ -151,6 +158,7 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
     ...(typeof r.untold === 'string' ? { untold: r.untold.slice(0, REPORT_SUMMARY_CAP) } : {}),
     ...(r.toldEnded === true ? { toldEnded: true as const } : {}),
     ...(r.toldIdle === true ? { toldIdle: true as const } : {}),
+    ...(r.noTask === true ? { noTask: true as const } : {}),
   };
 }
 
@@ -188,6 +196,24 @@ export function workerPreamble(starterName: string): string {
 }
 
 /**
+ * The same contract for a session whose first message is a start command
+ * (issue 2145). These words are not in a message: they are added to its system
+ * prompt, so they stand for the whole conversation, and there is no "task
+ * above". A later command is part of the same item, not a new thing to report.
+ */
+export function commandPreamble(starterName: string): string {
+  return (
+    `[switchboard: this session was started by another session, "${starterName}", to run the command in its first ` +
+    'message. When the work that command does is finished, or you cannot finish it, call the switchboard tool ' +
+    'report_to_orchestrator EXACTLY ONCE with the outcome ("done", "failed" or "blocked") and a short summary of what ' +
+    `you did, with the address of the pull request if there is one, and what is left. That report is how "${starterName}" ` +
+    'learns you are finished: ending your turn without it tells it nothing. Do not report progress. After your report, ' +
+    'run any further command you are given, and report again only when a message says that your report is open again. If ' +
+    'you need a decision or an approval, ask the user in the normal way; the user sees this session like any other.]'
+  );
+}
+
+/**
  * The first prompt of a started session: the task, then the contract. The
  * task goes FIRST because the first lines of a first prompt are what a person
  * sees: the folded message at the top of the conversation, and the session's
@@ -195,6 +221,16 @@ export function workerPreamble(starterName: string): string {
  */
 export function startPrompt(starterName: string, task: string): string {
   return `${task}\n\n${workerPreamble(starterName)}`;
+}
+
+/** What a starter is told when the start command does not exist where the session opened (issue 2145). */
+export function noCommandNote(name: string): string {
+  return (
+    `Claude has no command "/${name}" there, so NOTHING was sent to it: it is idle, it will not report, and it does not ` +
+    'count toward your worker sessions at once. The item is marked as needing the user. Do not send it the work another ' +
+    'way. Go on with the other items if their command exists; when the user says the command is there, close that ' +
+    'session with close_session and start the item again.'
+  );
 }
 
 /** One started session, as a roll-up counts it. */

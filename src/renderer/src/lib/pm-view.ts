@@ -2,6 +2,7 @@
 // What is counted, and in which order, is `shared/pm-board`'s; this only says it.
 import type { TFunction } from 'i18next';
 import { limitReachedUntil, type PlanLimitReport } from '../../../shared/plan-limit';
+import { roundOf, type JobItem } from '../../../shared/pm';
 import { stageWord, type BoardRow, type CountPart, type JobCounts, type Tone } from '../../../shared/pm-board';
 import { resetWhen } from './plan-limit-view';
 
@@ -23,6 +24,14 @@ export function summaryWords(t: TFunction, c: JobCounts): { tone: Tone; text: st
 export function chipWord(t: TFunction, row: BoardRow): string {
   if (row.item.ending) return t(`pmBoard.ended.${row.item.ending.kind}`);
   return row.needsYou ? t('pmBoard.needsYou') : row.item.stage;
+}
+
+/** Is the chip's word the stage itself? Else it says that the item needs the user, or that it failed or was cancelled. */
+export const chipSaysStage = (row: BoardRow): boolean => !row.needsYou && (!row.item.ending || row.item.ending.kind === 'done');
+
+/** "Implement", and "Implement · round 2" when the item has come back to it. */
+export function stageAndRound(t: TFunction, item: Pick<JobItem, 'stage' | 'history'>, round = roundOf(item)): string {
+  return round > 1 ? t('pmBoard.round', { stage: item.stage, n: round }) : item.stage;
 }
 
 /** "#123" for an address that ends in a pull request's number, else the plain word. */

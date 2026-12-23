@@ -79,6 +79,7 @@ async function mount(
         onOpenPr={(f) => calls.push(`pr:${f}`)}
         onMergeLocal={(f) => calls.push(`merge:${f}`)}
         onRemoveWorktree={(f) => calls.push(`remove:${f}`)}
+        onPmRules={() => calls.push('pm-rules')}
       />
     );
   });
@@ -188,4 +189,14 @@ describe('ProjectCard: finishing a worktree', () => {
     expect(items.get('pr')?.getAttribute('aria-disabled')).toBe('true');
     expect(items.has('remove-worktree')).toBe(false);
   });
+});
+
+it('the project’s own menu edits its PM rules (issue 2145)', async () => {
+  const calls: string[] = [];
+  await mount(null, calls);
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-project-menu]')!.click());
+  const row = document.querySelector<HTMLButtonElement>('[data-group-menu-item="pm-rules"]')!;
+  expect(row.textContent).toBe('Edit PM rules…');
+  await act(async () => row.click());
+  expect(calls).toEqual(['pm-rules']);
 });

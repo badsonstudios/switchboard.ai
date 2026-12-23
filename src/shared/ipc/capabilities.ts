@@ -807,6 +807,10 @@ export const CHANNEL_CAPABILITIES = {
   'pm:resetText': 'settings.write',
   // starts the user's editor on one of our own two files, named by key
   'pm:openText': 'shell.openPath',
+  'pm:getRules': 'fs.read',
+  'pm:rulesFor': 'fs.read',
+  'pm:setRules': 'fs.write',
+  'pm:openRules': 'shell.openPath',
   'settings:setPromptSuggestions': 'settings.write',
   // #1847: THE ONE `settings.write` CHANNEL THAT CHANGES WHO CAN REACH A
   // SESSION: on, every Claude session is made drivable from outside this

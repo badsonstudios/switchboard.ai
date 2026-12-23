@@ -1,7 +1,9 @@
 // What the job form sends, and the words it keeps (issue 2143, part B).
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { JOB_TEXT_MAX, pmDefaults, unusableOverrides, type Job, type JobOverrides } from '../../../shared/pm';
+import { NO_RULES } from '../../../shared/pm-rules';
 import {
+  draftTemplate,
   dropJobDraft,
   emptyDraft,
   handDraftTo,
@@ -14,6 +16,7 @@ import {
   settleJobDrafts,
   takeUndelivered,
   withOverride,
+  withStartCommand,
   type JobDraft,
 } from './pm-job-draft';
 
@@ -54,6 +57,44 @@ describe('the request', () => {
 
   it('a template that left Settings is the first one, never a dead name', () => {
     expect(jobRequestOf(draft({ templateId: 'gone' }), S).templateId).toBe('code');
+  });
+});
+
+describe('the start command (issue 2145)', () => {
+  const rules = { ...NO_RULES, startCommand: '/start-ticket {item}' };
+
+  it('what the form showed is sent, so a file that changes meanwhile changes nothing', () => {
+    expect(jobRequestOf(draft(), S, rules)).toMatchObject({ startCommand: '/start-ticket {item}', ownBranch: false });
+    expect(jobRequestOf(draft(), S, { ...rules, ownBranch: true }).ownBranch).toBe(true);
+    expect(jobRequestOf(draft(), S, { ...NO_RULES }).startCommand).toBe('');
+    // no rules were read: main reads them
+    expect(jobRequestOf(draft(), S)).not.toHaveProperty('startCommand');
+  });
+
+  it('typed back to the project’s own, it is the project’s own again', () => {
+    expect(withStartCommand(withStartCommand(draft(), '/other', rules), '/start-ticket {item}', rules)).toEqual(draft());
+  });
+
+  it('one typed for the job is sent, and so is "none"', () => {
+    expect(jobRequestOf(withStartCommand(draft(), ' /other 1 ', rules), S, rules).startCommand).toBe('/other 1');
+    expect(jobRequestOf(withStartCommand(draft(), '', rules), S, rules).startCommand).toBe('');
+  });
+
+  it('picks the project’s template, or Simple, and never over one the user picked', () => {
+    const named = (d: JobDraft, r = rules): string | undefined => draftTemplate(d, S, r)?.name;
+    expect(named(draft())).toBe('Simple');
+    expect(named(draft(), { ...rules, template: 'CODE' })).toBe('Code');
+    expect(named(draft(), { ...rules, template: 'gone' })).toBe('Simple');
+    expect(named(draft({ templateId: 'code' }))).toBe('Code');
+    // no start command for this job: the first template, as ever
+    expect(named(withStartCommand(draft(), '', rules))).toBe('Code');
+  });
+
+  it('one that cannot be sent stops the start, and says which way', () => {
+    const problem = (typed: string) => jobProblem(withStartCommand(draft(), typed, rules), S, true, rules);
+    expect(problem('start-ticket')).toBe('command-not-a-command');
+    expect(problem('/permissions')).toBe('command-settings-command');
+    expect(problem('')).toBeNull();
   });
 });
 

@@ -31,12 +31,14 @@ import { ControlChannel, MCP_AUTHENTICATE_TIMEOUT_MS } from './claude-control-ch
 import {
   controlResponse,
   interruptRequest,
+  listCommandsRequest,
   listModelsRequest,
   mcpAuthenticateRequest,
   mcpClearAuthRequest,
   mcpReconnectRequest,
   mcpStatusRequest,
   mcpToggleRequest,
+  readCommandNames,
   setModelRequest,
   userMessage,
 } from './claude-protocol';
@@ -180,7 +182,18 @@ export function createClaudeControls(
 
     // `/clear`, `/compact` and the rest are typed into the real CLI as prompt
     // text; the list arrives on `system:init` (the translator's `commands`).
-    slashCommands: {},
+    // Before the first prompt there is no `system:init`, so a caller that must
+    // know a command exists before sending it asks (issue 2145).
+    slashCommands: {
+      async list(): Promise<ControlVerdict> {
+        const answer = await ask(listCommandsRequest);
+        if (!answer.ok) return answer;
+        const commands = readCommandNames(answer.response);
+        return commands
+          ? { ok: true, response: { commands } }
+          : { ok: false, reason: 'refused', message: 'the session did not say which commands it has' };
+      },
+    },
 
     mcp: {
       // #729: the ONLY source of the session's real MCP inventory. The answer

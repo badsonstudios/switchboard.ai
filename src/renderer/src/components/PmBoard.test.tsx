@@ -16,6 +16,7 @@ import { resetStartedForTest, setStartedBy } from '../lib/started-sessions';
 import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
 import { sessionStore } from '../store/session-store';
 import { PmBoard } from './PmBoard';
+import { TRAIL_CLOSE_MS, TRAIL_OPEN_MS } from './PmStageChip';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -145,6 +146,207 @@ describe('the two layouts are one record', () => {
   });
 });
 
+describe('rounds and the trail', () => {
+  const OWN = { id: 'own', name: 'Own', stages: ['Ingest', 'Plan', 'Implement', 'QA', 'Code review', 'PR', 'Done'] };
+  /** an item that has been through these, one an hour */
+  const been = (id: string, stages: string[], over: Partial<JobItem> = {}): JobItem =>
+    item(id, stages.at(-1)!, {
+      history: stages.map((stage, i) => ({ stage, at: new Date(Date.parse(AT) + i * 3_600_000).toISOString() })),
+      ...over,
+    });
+  const BACK = ['Ingest', 'Plan', 'Implement', 'QA', 'Implement'];
+  const chip = (id: string): HTMLButtonElement => rowOf(id).querySelector<HTMLButtonElement>('[data-pm-chip]')!;
+  const trail = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-pm-trail]');
+  const steps = (): string[] => [...trail()!.querySelectorAll('li > span')].map((s) => s.textContent);
+  const press = (el: Element, key: string): Promise<void> =>
+    act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+  const columns = (): Promise<void> => click($('[data-board-layout="columns"]'));
+
+  it('an item that went back says which round it is in, in both layouts, in the column it went back to', async () => {
+    await show(job({ template: OWN, items: [been('a', BACK), been('b', ['Ingest', 'Plan'])] }));
+    expect(chip('a').textContent).toBe('Implement · round 2');
+    expect(chip('b').textContent).toBe('Plan');
+    await columns();
+    const inColumn = (stage: string): HTMLElement => $(`[data-pm-column="${stage}"] [data-pm-row="a"]`);
+    expect(inColumn('Implement').querySelector('[data-pm-chip]')!.textContent).toBe('Implement · round 2');
+    // the column says the stage of one that only ever went forward
+    expect(chip('b')).toBeNull();
+    // and it moves on: there for the first time, but its trail is still at hand
+    await put({ cardId: PM, job: job({ template: OWN, items: [been('a', [...BACK, 'QA', 'Code review'])] }), past: [] });
+    expect(inColumn('Code review').querySelector('[data-pm-chip]')!.textContent).toBe('Code review');
+  });
+
+  it('the round is still said when the chip says something else', async () => {
+    const items = [
+      been('needs', BACK, { needsYou: { reason: 'Look', at: AT } }),
+      been('failed', BACK, { ending: { kind: 'failed', reason: 'no', at: AT } }),
+      been('done', ['Ingest', 'Done', 'Plan', 'Done'], { ending: { kind: 'done', at: AT } }),
+    ];
+    const said = (id: string): (string | undefined)[] => [chip(id).textContent, rowOf(id).querySelector('[data-pm-at]')?.textContent];
+    await show(job({ template: OWN, items }));
+    for (const layout of ['list', 'columns']) {
+      await click($(`[data-board-layout="${layout}"]`));
+      expect(said('needs'), layout).toEqual(['Needs you', 'at Implement · round 2']);
+      expect(said('failed'), layout).toEqual(['Failed', 'at Implement · round 2']);
+      expect(said('done'), layout).toEqual(['Done', undefined]);
+    }
+  });
+
+  it('hovering the chip shows every stage with its time; leaving takes it away', async () => {
+    vi.useFakeTimers();
+    try {
+      await show(job({ template: OWN, items: [been('a', BACK)] }));
+      const over = (el: Element, on: boolean): Promise<void> =>
+        act(async () => void el.dispatchEvent(new MouseEvent(on ? 'mouseover' : 'mouseout', { bubbles: true, relatedTarget: document.body })));
+      const wait = (ms: number): Promise<void> => act(async () => void vi.advanceTimersByTime(ms));
+      await over(chip('a'), true);
+      expect(trail()).toBeNull();
+      await wait(TRAIL_OPEN_MS);
+      expect(steps()).toEqual(['Ingest', 'Plan', 'Implement', 'QA', 'Implement · round 2']);
+      const times = [...trail()!.querySelectorAll('time')];
+      expect(times.map((x) => x.dateTime)).toEqual([10, 11, 12, 13, 14].map((h) => `2026-12-22T${h}:00:00.000Z`));
+      for (const x of times) expect(x.textContent).toMatch(/\d/);
+      // over to the trail itself, which may have to be scrolled
+      await over(chip('a'), false);
+      await over(trail()!, true);
+      await wait(TRAIL_CLOSE_MS + TRAIL_OPEN_MS);
+      expect(trail()).not.toBeNull();
+      // a click in it is not a click on the row
+      await click(trail()!);
+      expect(opened).toEqual([]);
+      await over(trail()!, false);
+      await wait(TRAIL_CLOSE_MS);
+      expect(trail()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the keyboard gets it too: focus opens it, Escape closes it and goes no further', async () => {
+    const heard = vi.fn();
+    host.addEventListener('keydown', heard);
+    await show(job({ template: OWN, items: [been('a', BACK, { ending: { kind: 'cancelled', reason: 'no', at: AT } }), been('b', ['Ingest'])] }));
+    await act(async () => chip('a').focus());
+    // what became of it is the last line
+    expect(steps()).toEqual(['Ingest', 'Plan', 'Implement', 'QA', 'Implement · round 2', 'Cancelled']);
+    expect(chip('a').getAttribute('aria-describedby')).toBe(trail()!.id);
+    expect(chip('a').getAttribute('aria-label')).toBe('Cancelled. Show its stages so far');
+    await press(chip('a'), 'Escape');
+    expect(trail()).toBeNull();
+    expect(heard).not.toHaveBeenCalled();
+    // Enter is a click on the chip: the trail, not the session
+    await click(chip('a'));
+    expect(trail()).not.toBeNull();
+    expect(opened).toEqual([]);
+    await act(async () => chip('b').focus());
+    expect(steps()).toEqual(['Ingest']);
+    // a long one is scrolled from the chip
+    const at = trail()!.scrollTop;
+    await press(chip('b'), 'ArrowDown');
+    expect(trail()!.scrollTop).toBeGreaterThan(at);
+    await act(async () => chip('b').blur());
+    expect(trail()).toBeNull();
+  });
+
+  it('the pointer passing over the chip the keyboard is on leaves its trail; another chip’s takes its place', async () => {
+    vi.useFakeTimers();
+    try {
+      await show(job({ template: OWN, items: [been('a', BACK), been('b', ['Ingest'])] }));
+      const pass = (id: string, kind: 'mouseover' | 'mouseout', ms: number): Promise<void> =>
+        act(async () => {
+          chip(id).dispatchEvent(new MouseEvent(kind, { bubbles: true, relatedTarget: document.body }));
+          vi.advanceTimersByTime(ms);
+        });
+      await act(async () => chip('a').focus());
+      await pass('a', 'mouseover', TRAIL_OPEN_MS);
+      await pass('a', 'mouseout', TRAIL_CLOSE_MS);
+      expect(steps()).toHaveLength(5);
+      await pass('b', 'mouseover', TRAIL_OPEN_MS);
+      expect(document.querySelectorAll('[data-pm-trail]')).toHaveLength(1);
+      expect(steps()).toEqual(['Ingest']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes when its chip is out of sight, and does not come back with the window', async () => {
+    let sight: ((seen: { isIntersecting: boolean }[]) => void) | undefined;
+    const watching = new Set<Element>();
+    class Observer {
+      constructor(f: typeof sight) {
+        sight = f;
+      }
+      observe = (el: Element) => void watching.add(el);
+      disconnect = () => watching.clear();
+    }
+    vi.stubGlobal('IntersectionObserver', Observer);
+    try {
+      await show(job({ template: OWN, items: [been('a', BACK)] }));
+      await act(async () => chip('a').focus());
+      expect([...watching]).toEqual([chip('a')]);
+      await act(async () => sight!([{ isIntersecting: true }]));
+      expect(trail()).not.toBeNull();
+      await act(async () => sight!([{ isIntersecting: false }]));
+      expect(trail()).toBeNull();
+      expect(watching.size).toBe(0);
+      // the window goes and comes back: the browser blurs and focuses a chip that never lost its place
+      const tell = (type: string): Promise<void> => act(async () => void chip('a').dispatchEvent(new FocusEvent(type, { bubbles: true })));
+      await tell('focusout');
+      await tell('focusin');
+      expect(trail()).toBeNull();
+      await click(chip('a'));
+      expect(trail()).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('Escape for another box closes a trail the pointer rests on, and still reaches that box', async () => {
+    vi.useFakeTimers();
+    const box = document.body.appendChild(document.createElement('textarea'));
+    try {
+      await show(job({ template: OWN, items: [been('a', BACK)] }));
+      const heard = vi.fn();
+      box.addEventListener('keydown', heard);
+      box.focus();
+      await act(async () => {
+        chip('a').dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }));
+        vi.advanceTimersByTime(TRAIL_OPEN_MS);
+      });
+      expect(trail()).not.toBeNull();
+      await press(box, 'Escape');
+      expect(trail()).toBeNull();
+      expect(heard).toHaveBeenCalledTimes(1);
+    } finally {
+      box.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it('an open trail follows the item, and a stream frame reads no history at all', async () => {
+    let block: ((p: { sessionId: string; block: unknown }) => void) | undefined;
+    (window as unknown as { switchboard: object }).switchboard = {
+      transcripts: { onBlock: (f: typeof block) => ((block = f), () => undefined), blocks: async () => [] },
+    };
+    let reads = 0;
+    const watched = (stages: string[]): JobItem => {
+      const it = been('a', stages, { sessions: [work('w2')] });
+      const { history } = it;
+      return Object.defineProperty(it, 'history', { enumerable: true, get: () => (reads++, history) });
+    };
+    await show(job({ template: OWN, items: [watched(BACK)] }));
+    await act(async () => chip('a').focus());
+    await put({ cardId: PM, job: job({ template: OWN, items: [watched([...BACK, 'QA'])] }), past: [] });
+    expect(steps().at(-1)).toBe('QA · round 2');
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    const tool = { name: 'Read', category: 'read', summary: 'x', filePath: '/r/cart.ts' };
+    await act(async () => block!({ sessionId: 'live-w2', block: { seq: 5, kind: 'tool', tool } }));
+    expect(rowOf('a').querySelector('[data-pm-now]')!.textContent).toContain('cart.ts');
+    expect(reads).toBe(0);
+  });
+});
+
 describe('opening an item', () => {
   it('goes to the session that has it: the reviewer while one is on it', async () => {
     await show(job());
@@ -243,6 +445,11 @@ describe('the header', () => {
   it('says when merging fell back because there is no CI', async () => {
     await show(job({ noCi: true }));
     expect(fact('merge')).toBe('waits for you (no CI found)');
+  });
+
+  it('says that the start command decides about the merge, CI or not (issue 2145)', async () => {
+    await show(job({ noCi: true, start: { command: '/start-ticket {item}' } }));
+    expect(fact('merge')).toBe('the start command decides');
   });
 
   it('the number at once is changed for this PM session only, and only to one it can be', async () => {

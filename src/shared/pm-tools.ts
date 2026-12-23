@@ -16,6 +16,15 @@ export function isWorkerPurpose(v: unknown): v is WorkerPurpose {
   return typeof v === 'string' && (WORKER_PURPOSES as readonly string[]).includes(v);
 }
 
+/**
+ * `set_item_stage` by the name a Claude session has it under: the CLI puts the
+ * server's name in front of every MCP tool, and may list a tool by name only
+ * until it is used. For words that leave the app (a line pasted into a skill)
+ * the short name would match nothing the session can see.
+ */
+export const SET_STAGE_TOOL = 'set_item_stage';
+export const SET_STAGE_TOOL_FULL = `mcp__switchboard__${SET_STAGE_TOOL}`;
+
 export const ITEMS_ARG = 'items';
 export const ITEM_ARG = 'item';
 export const ITEM_ID_ARG = 'id';

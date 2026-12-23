@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Job } from '../../shared/pm';
-import { addItems, endItem, itemIn, itemOfSession, linkSession, moveStage, newJob, noSuchItem, updateItem } from './job-record';
+import { roundOf, stageTrail, type Job } from '../../shared/pm';
+import { addItems, endItem, itemIn, itemOfSession, lastWord, linkSession, moveStage, newJob, noSuchItem, updateItem } from './job-record';
 
 const T0 = '2026-12-22T10:00:00.000Z';
 const T1 = '2026-12-22T11:00:00.000Z';
@@ -73,6 +73,56 @@ describe('moving an item', () => {
     expect(j.items[0].history.map((h) => h.stage)).toEqual(['Queued', 'QA', 'Working']);
     // staying put is not an arrival
     expect(job(moveStage(j, '1', 'Working', T1)).items[0].history).toHaveLength(3);
+  });
+
+  it('Ingest to Done with QA failing twice: every arrival is kept, and the rounds are counted', () => {
+    const template = { id: 'own', name: 'Own', stages: ['Ingest', 'Plan', 'Implement', 'QA', 'Code review', 'PR', 'Done'] };
+    let j = job(addItems({ ...start(), template }, [{ title: 'one' }], T0));
+    const at = (): [string, number] => [j.items[0].stage, roundOf(j.items[0])];
+    // the worker session has begun, and nothing is skipped over for it
+    j = job(linkSession(j, '1', { cardId: 'w', name: 'w', at: T0, purpose: 'work' }));
+    expect(at()).toEqual(['Ingest', 1]);
+    const seen: [string, number][] = [];
+    for (const stage of ['Plan', 'Implement', 'QA', 'Implement', 'QA', 'Implement', 'QA', 'Code review', 'PR']) {
+      // it makes no difference which of the two sessions says it, or that both do
+      j = job(moveStage(j, '1', stage, T1));
+      j = job(updateItem(j, '1', { stage }, T1));
+      seen.push(at());
+    }
+    j = job(endItem(j, '1', 'done', '', T1));
+    seen.push(at());
+    expect(seen).toEqual([
+      ['Plan', 1],
+      ['Implement', 1],
+      ['QA', 1],
+      ['Implement', 2],
+      ['QA', 2],
+      ['Implement', 3],
+      ['QA', 3],
+      ['Code review', 1],
+      ['PR', 1],
+      ['Done', 1],
+    ]);
+    expect(stageTrail(j.items[0]).map((s) => s.stage)).toEqual(['Ingest', ...seen.map(([stage]) => stage)]);
+  });
+
+  it.each([
+    // nothing is guessed: with no report an item stands where its worker session's start put it
+    [['Queued', 'Working', 'QA', 'PR', 'Done'], 'Working'],
+    [['Queued', 'Plan', 'Implement', 'Done'], 'Plan'],
+    [['Ingest', 'Plan', 'Done'], 'Ingest'],
+    [['Queued', 'Done'], 'Queued'],
+  ])('an item that never reports, in %j, stays at %s until it is Done', (stages, stays) => {
+    let j = job(addItems({ ...start(), template: { id: 'o', name: 'O', stages } }, [{ title: 'one' }], T0));
+    j = job(linkSession(j, '1', { cardId: 'w', name: 'w', at: T0, purpose: 'work' }));
+    // everything else that can happen to it on the way
+    j = job(updateItem(j, '1', { pr: 'https://x.test/pull/1', needs_you: 'look' }, T1));
+    j = job(linkSession(j, '1', { cardId: 'r', name: 'r', at: T1, purpose: 'review' }));
+    j = job(linkSession(j, '1', { cardId: 'w2', name: 'w2', at: T1, purpose: 'work' }));
+    j = lastWord(j, 'w2', true, T1) ?? j;
+    expect(j.items[0].stage).toBe(stays);
+    expect(roundOf(j.items[0])).toBe(1);
+    expect(job(endItem(j, '1', 'done', '', T1)).items[0].stage).toBe('Done');
   });
 
   it('a stage the job does not have is refused, with the ones it has', () => {

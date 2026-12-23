@@ -6690,6 +6690,27 @@ talks to a worker session by opening it.
   window; one model's weekly limit is not it. When it gave none, the board says
   so in words. Nothing is estimated.
 
+**Rounds (issue 2146).** Round N is the Nth time an item arrives at the stage it
+is at; the first is not shown. It is counted from the stage history and nothing
+else, so the number is always one the trail can be counted to, whoever moved the
+item. The alternative, one counter for the item that goes up on every step back,
+was not taken: a first code review would then say "round 3". The rule is written
+beside `stageTrail` in `src/shared/pm.ts`.
+
+- **The trail** hangs off the stage chip, for the pointer, the keyboard and a
+  click. In the columns a card has a chip only when it says what the column does
+  not: needs you, failed, cancelled, or that the item has gone back.
+- **Who moves the item**, so that a round is never written that did not happen.
+  With a separate reviewer the worker session stops short of the checking stage,
+  the reviewer reports only that checking has begun, and the PM session moves
+  the item on when nothing was found. Without one the worker session reports
+  every stage. Neither sets the last one: an item there counts as done, and only
+  the PM session knows that the work has landed. The line for skill authors
+  leaves that stage out too. All of it is asked of an AI, not enforced.
+- **That line uses the full tool name**, `mcp__switchboard__set_item_stage`. A
+  session may have a tool by name only until it first uses it, and the full name
+  is the only one it sees.
+
 **The Board tab is the one tab that is not on every card.** §5.8's rule is that
 a tab which is not READY is greyed, never hidden. This is another case: a board
 means nothing on a session that is not a PM session, so it is not there
@@ -6710,6 +6731,29 @@ With the sessions across the top there is the order, and no summary.
 one slice of the record, so a job that moves redraws those and not the list. A
 stream is listened to only while a "Now" cell for that session is on screen, and
 redraws that cell only when its words change.
+
+#### Project rules and the start command (issue 2145, part A)
+
+- **The rules are a Markdown file in the repository**, `.switchboard/pm-rules.md`:
+  a few `- Name: value` lines and two headed texts. A person has to be able to
+  read it, edit it and merge it. It is read from the project's main folder each
+  time it is used. A line that cannot be used is dropped and named; a file with
+  merge markers in it, or that is a link, is not used at all, and the app will not
+  write to it.
+- **A start command is the whole first message.** The CLI gives everything after a
+  command to the command. What the session must also know, how to report above
+  all, goes in through `--append-system-prompt-file`, at every launch of that
+  session, and the words are kept on its card. A CLI that is given a file which is
+  not there stops, so when the file cannot be written the flag is left out.
+- **The command is looked for before it is sent.** The CLI has no error for a name
+  it does not know: the text goes to the model as a question. When the session
+  cannot say, the command is sent, and the PM session is told it was not checked.
+- **A repository now decides what a session runs**, so: one line, beginning with
+  "/", none of Claude's own settings commands, and an item id (written by an AI)
+  that is one plain word. The permission mode comes from the job and never from
+  the file.
+- **The job keeps the command it started with.** A pull in the middle of a job must
+  not change what its remaining items run.
 
 ## 6. Tech Stack — Decision
 

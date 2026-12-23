@@ -17,7 +17,9 @@ import {
   ITEM_LINK_MAX,
   ITEM_REASON_MAX,
   ITEM_TITLE_MAX,
+  ITEM_STAGE_ARG,
   JOB_ITEMS_MAX,
+  SET_STAGE_TOOL_FULL,
   isItemEnding,
   isWorkerPurpose,
   type ItemEndingKind,
@@ -57,6 +59,35 @@ export function stageOnStart(stages: readonly string[], now: string): string {
   if (now !== stages[0] || now.toLowerCase() !== WAITING_STAGE) return now;
   // never into the last stage: that one is an ending
   return stages.length > 2 ? stages[1] : now;
+}
+
+/**
+ * The stages somebody working on an item has to report. Not "Queued", which the
+ * item leaves by itself, and not the last one: the PM session ends the item
+ * once its work has landed, and a worker session that said Done earlier would
+ * have it counted as done on the board. A template with nothing between the two
+ * gives its first, so that there is always one.
+ */
+export function stagesToReport(stages: readonly string[]): string[] {
+  const between = stages.slice(stages[0]?.toLowerCase() === WAITING_STAGE ? 1 : 0, -1);
+  return between.length > 0 ? between : stages.slice(0, 1);
+}
+
+/**
+ * The line a skill's author pastes into the skill, so that it moves its item on
+ * the board: for one stage, at the step where it begins, or for all of them.
+ * In any other session there is no such tool, and the line does nothing.
+ * English whatever the app's language is: it is read by the AI, like a prompt.
+ */
+export function stageSnippet(stages: readonly string[], at?: string): string {
+  const tool = `If the tool \`${SET_STAGE_TOOL_FULL}\` is available, call it`;
+  const skip = 'If there is no such tool, skip this.';
+  if (at !== undefined) return `${tool} now with \`${ITEM_STAGE_ARG}\` set to "${at}". ${skip}`;
+  const names = stagesToReport(stages).map((s) => `"${s}"`).join(', ');
+  return (
+    `${tool} each time the work moves to another stage, also when it goes back to an earlier one, ` +
+    `with \`${ITEM_STAGE_ARG}\` set to one of: ${names}. ${skip}`
+  );
 }
 
 /** The template's own spelling of a stage name, or undefined when it has none. */
@@ -461,6 +492,14 @@ export interface JobItem {
 export const JOB_STATES = ['running', 'paused', 'finished'] as const;
 export type JobState = (typeof JOB_STATES)[number];
 
+/** The job's start command (issue 2145), as it stood when the job started. */
+export interface JobStart {
+  /** what each worker session's first message is, with the item's id for `{item}` */
+  command: string;
+  /** it makes its own branch and worktree: worker sessions start in the project's main folder */
+  ownBranch?: true;
+}
+
 export interface Job {
   id: string;
   /** what the user asked for, in their words */
@@ -472,6 +511,8 @@ export interface Job {
   template: StageTemplate;
   atOnce: number;
   overrides: JobOverrides;
+  /** absent = worker sessions follow the worker brief */
+  start?: JobStart;
   /** no CI was found in the repository when the job started */
   noCi?: true;
   /** the readable copy is written into the repository (the project's choice when the job started) */
@@ -513,12 +554,17 @@ export function workerOf(item: JobItem): ItemSession | undefined {
   return item.sessions.filter((s) => s.purpose === 'work').at(-1);
 }
 
+/** With a start command, that command's own workflow makes the pull request and merges it. */
+export const BY_START_COMMAND = 'start-command';
+
 /** The settings as they stand for one job. */
 export interface JobPolicy {
-  mergePolicy: MergePolicy;
+  mergePolicy: MergePolicy | typeof BY_START_COMMAND;
   /** the policy asked for a merge on green CI, and the repository has no CI: it waits for the user instead */
   mergeFellBack: boolean;
   qa: QaSettings;
+  /** the start command's own workflow checks the work; `qa` applies only when the job chose it */
+  qaByStartCommand: boolean;
   workerMode: WorkerMode;
   whenDone: AfterEnding;
   whenFailed: AfterEnding;
@@ -527,14 +573,16 @@ export interface JobPolicy {
   slowDown: SlowDown;
 }
 
-export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides' | 'noCi'>): JobPolicy {
+export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides' | 'noCi' | 'start'>): JobPolicy {
   const o = job?.overrides ?? {};
+  const byCommand = job?.start !== undefined;
   const asked = o.mergePolicy ?? settings.mergePolicy;
-  const mergeFellBack = asked === 'merge-on-green' && job?.noCi === true;
+  const mergeFellBack = !byCommand && asked === 'merge-on-green' && job?.noCi === true;
   return {
-    mergePolicy: mergeFellBack ? 'open-pr' : asked,
+    mergePolicy: byCommand ? BY_START_COMMAND : mergeFellBack ? 'open-pr' : asked,
     mergeFellBack,
     qa: { ...(o.qa ?? settings.qa) },
+    qaByStartCommand: byCommand && o.qa === undefined,
     workerMode: o.workerMode ?? settings.workerMode,
     whenDone: o.whenDone ?? settings.whenDone,
     whenFailed: o.whenFailed ?? settings.whenFailed,
@@ -542,6 +590,46 @@ export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides
     light: { ...(o.light ?? settings.light) },
     slowDown: { ...settings.slowDown },
   };
+}
+
+/** One arrival, and which time it was at that stage. */
+export interface TrailStep extends StageStep {
+  round: number;
+}
+
+/**
+ * Every arrival at a stage, oldest first, each with its round.
+ *
+ * WHAT A ROUND IS: round N is the Nth time the item arrives at that stage. So
+ * Ingest, Plan, Implement, QA, Implement, QA, Code review ends in "Implement"
+ * and "QA" at round 2, and "Code review" at round 1, which nobody is shown.
+ * - An item cannot come to a stage again without having gone back, so a round
+ *   above 1 always means that it did. A jump back over several stages raises
+ *   only those it really comes to again.
+ * - The number is always one that can be counted in the trail. Hence an item
+ *   that goes back to a stage it had SKIPPED is there for the first time.
+ * - The same stage set twice in a row is no arrival (`arrive` in job-record.ts
+ *   records none), so a session that repeats itself makes no round.
+ * - Who moved it does not matter: its worker session, a reviewer, the PM session.
+ * - Only the newest `ITEM_HISTORY_MAX` arrivals are kept, and counted.
+ */
+export function stageTrail(item: Pick<JobItem, 'history'>): TrailStep[] {
+  const seen = new Map<string, number>();
+  return item.history.map((h) => {
+    const round = (seen.get(h.stage) ?? 0) + 1;
+    seen.set(h.stage, round);
+    return { ...h, round };
+  });
+}
+
+/** The round the item is in at the stage it stands at now; see `stageTrail`. */
+export function roundOf(item: Pick<JobItem, 'history' | 'stage'>): number {
+  return Math.max(1, item.history.filter((h) => h.stage === item.stage).length);
+}
+
+/** Has it ever come to a stage a second time? */
+export function wentBack(item: Pick<JobItem, 'history'>): boolean {
+  return new Set(item.history.map((h) => h.stage)).size < item.history.length;
 }
 
 // ── reading a record back ───────────────────────────────────────────────────
@@ -619,6 +707,10 @@ export function jobOf(raw: unknown): Job | undefined {
     if (items.length >= JOB_ITEMS_MAX) break;
   }
   const p = recordOf(r.project);
+  const start = recordOf(r.start);
+  // unreadable is still a start command: dropped, the job would go on by the
+  // merge policy in Settings, which the user never chose for it
+  const command = start && typeof start.command === 'string' ? lineOf(start.command, 1000) : '';
   // a finished job none of whose items can be read is still finished: open and
   // empty, it could never be ended
   const ended = items.length > 0 ? items.every((i) => i.ending) : r.state === 'finished';
@@ -632,6 +724,7 @@ export function jobOf(raw: unknown): Job | undefined {
     template,
     atOnce: atOnceOf(r.atOnce) ?? PM_SETTINGS_DEFAULTS.atOnce,
     overrides: jobOverridesOf(r.overrides),
+    ...(start ? { start: { command, ...(start.ownBranch === true ? { ownBranch: true as const } : {}) } } : {}),
     ...(r.noCi === true ? { noCi: true as const } : {}),
     ...(r.copyInRepo === true ? { copyInRepo: true as const } : {}),
     state,
@@ -672,6 +765,9 @@ export type PmRefusal =
   | 'no-tools'
   | 'no-text'
   | 'unknown-template'
+  | 'bad-command'
+  /** the project's rules cannot be used, and nobody chose a start command without them */
+  | 'rules-locked'
   | 'not-a-folder'
   | 'not-sent';
 
@@ -684,6 +780,14 @@ export interface JobRequest {
   /** absent = the setting */
   atOnce?: number;
   overrides?: JobOverrides;
+  /**
+   * '' = none, follow the worker brief; absent = the project's rules, read by
+   * main. The form sends what it SHOWED, so a file that changes under it cannot
+   * change what the user agreed to.
+   */
+  startCommand?: string;
+  /** the same, for whether that command makes its own branch and worktree */
+  ownBranch?: boolean;
 }
 
 /** `pm:create`: a job for a PM session that does not exist yet. */

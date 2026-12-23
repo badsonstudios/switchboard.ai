@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { pmDefaults, type PmSettings } from '../../shared/pm';
-import { workerPreamble } from '../../shared/started-sessions';
+import { NO_RULES } from '../../shared/pm-rules';
+import { commandPreamble, workerPreamble } from '../../shared/started-sessions';
 import { addItems, newJob } from './job-record';
-import { pmBriefing, settingsBlock, workerInstructions, workerPrompt } from './prompts';
+import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL } from '../../shared/pm-tools';
+import { BUS_SERVER_NAME } from '../bus/bus-paths';
+import { TOOLS } from '../bus/bus-tools';
+import { commandInstructions, pmBriefing, settingsBlock, withProjectText, workerInstructions, workerPrompt } from './prompts';
 
 const settings = (over: Partial<PmSettings> = {}): PmSettings => ({ ...pmDefaults(), ...over });
 
@@ -75,6 +79,42 @@ describe('a worker session', () => {
     expect(out).toContain('The item is at "Queued" now');
   });
 
+  it('is told every stage, the tool by both names, to report going back, and what is not its to set', () => {
+    const j = job({ template: { id: 'o', name: 'O', stages: ['Ingest', 'Implement', 'QA', 'Shipped'] } });
+    const out = workerInstructions({ ...base, job: j, item: j.items[0] });
+    expect(out).toContain('Stages of this job: Ingest > Implement > QA > Shipped.');
+    expect(out).toContain('set_item_stage (its full name is mcp__switchboard__set_item_stage)');
+    expect(out).toContain('goes back to an earlier one');
+    expect(out).toContain('Leave "Shipped" to the PM session');
+  });
+
+  it('the checking stage is the reviewer’s when there is one, or the first review would read as round 2', () => {
+    const j = job();
+    const told = (mode: 'reviewer' | 'self'): string =>
+      workerInstructions({ ...base, settings: settings({ qa: { mode, maxRounds: 3 } }), job: j, item: j.items[0] });
+    expect(told('reviewer')).toContain('leave the stage for that review, and every stage after it');
+    expect(told('self')).not.toContain('leave the stage for that review');
+    // and somebody moves it on when the review finds nothing: the PM session, which is the only one told so
+    expect(told('reviewer')).not.toContain('with update_item');
+    const pm = (mode: 'reviewer' | 'self'): string => settingsBlock(settings({ qa: { mode, maxRounds: 3 } }), j);
+    expect(pm('reviewer')).toContain('move the item to its next stage yourself, with update_item');
+    expect(pm('self')).not.toContain('with update_item');
+  });
+
+  it('a reviewer sets the checking stage and moves the item no further', () => {
+    const j = job();
+    const out = workerInstructions({ ...base, purpose: 'review', job: j, item: j.items[0] });
+    expect(out).toContain('Queued > Working > Done');
+    expect(out).toContain('the stage for checking the work');
+    expect(out).toContain('Do not move the item after that');
+    expect(out).not.toContain('counts the rounds');
+  });
+
+  it('the full name is the one the CLI makes of the server and the tool', () => {
+    expect(SET_STAGE_TOOL_FULL).toBe(`mcp__${BUS_SERVER_NAME}__${SET_STAGE_TOOL}`);
+    expect(TOOLS.map((x) => x.name)).toContain(SET_STAGE_TOOL);
+  });
+
   it('a reviewer is told to change nothing', () => {
     const j = job();
     expect(workerInstructions({ ...base, purpose: 'review', job: j, item: j.items[0] })).toContain('Change nothing.');
@@ -85,4 +125,53 @@ describe('a worker session', () => {
     expect(out).not.toContain('## Your item');
     expect(out).toContain('report_to_orchestrator');
   });
+});
+
+describe('a start command (issue 2145)', () => {
+  const start = { command: '/start-ticket {item}' };
+
+  it('the PM session: what is sent, who merges, who checks the work, and which folder', () => {
+    const out = settingsBlock(settings(), job({ start }));
+    expect(out).toContain('Start command: /start-ticket {item}.');
+    expect(out).toContain('Merge policy: the start command decides.');
+    expect(out).not.toContain('merges it once its CI checks are green');
+    expect(out).toContain('starts no reviewer');
+    expect(out).toContain('so give "branch" as usual');
+    const own = settingsBlock(settings(), job({ start: { ...start, ownBranch: true } }));
+    expect(own).toContain('Leave out "folder" and "branch"');
+  });
+
+  it('a check of the work the job chose itself still counts', () => {
+    const out = settingsBlock(settings(), job({ start, overrides: { qa: { mode: 'reviewer', maxRounds: 2 } } }));
+    expect(out).toContain('a separate, fresh worker session reviews each item');
+    expect(out).toContain('at most 2 fix-and-review rounds');
+  });
+
+  it('the worker session: its item, the project’s words, the note, and the report last; not the worker brief', () => {
+    const j = job({ start });
+    const out = commandInstructions({
+      pmName: 'Runner',
+      brief: '# Brief',
+      settings: settings(),
+      purpose: 'work',
+      task: 'Mind the tests',
+      job: j,
+      item: j.items[0],
+      command: '/start-ticket 12',
+      rules: { ...NO_RULES, workerBrief: 'Never touch the database.' },
+    });
+    const order = ['`/start-ticket 12`', 'Item: 12, "Fix it"', 'set_item_stage', 'Never touch the database.', 'Mind the tests'];
+    const at = order.map((w) => out.indexOf(w));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(out.endsWith(commandPreamble('Runner'))).toBe(true);
+    expect(out).not.toContain('# Brief');
+  });
+});
+
+it('a project’s own text goes under the app’s and is said to win; none adds nothing', () => {
+  expect(withProjectText('# Playbook\n', ' \n', 'playbook')).toBe('# Playbook');
+  const out = withProjectText('# Playbook\n', 'One at a time.', 'playbook');
+  expect(out.startsWith('# Playbook\n\n## What this project adds to the playbook')).toBe(true);
+  expect(out.endsWith('this is what counts.\n\nOne at a time.')).toBe(true);
 });

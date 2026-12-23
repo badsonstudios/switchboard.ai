@@ -21,8 +21,8 @@ export function withPmStarts(
     claim: (startId) => {
       if (!pm.claim(startId)) started.claim(startId);
     },
-    began: (startId, cardId, liveId, sent, problems) => {
-      if (!pm.began(startId, cardId, sent, problems ?? [])) started.began(startId, cardId, liveId, sent, problems);
+    began: (startId, cardId, liveId, sent, problems, ...rest) => {
+      if (!pm.began(startId, cardId, sent, problems ?? [])) started.began(startId, cardId, liveId, sent, problems, ...rest);
     },
     statusChanged: (liveId, to) => started.statusChanged(liveId, to),
     ended: (liveId) => started.ended(liveId),

@@ -239,6 +239,14 @@ export class SessionManager {
   }
 
   /**
+   * The slash commands this session has right now, before it has run a turn
+   * (issue 2145): `{ commands: string[] }`, names without the slash.
+   */
+  async listCommands(id: string): Promise<ControlVerdict> {
+    return this.ask(id, 'slashCommands', (c) => c.slashCommands?.list?.());
+  }
+
+  /**
    * The MCP servers this session really has (#729) — the provider's `mcp`
    * control. For Claude, THE ONLY SOURCE: the config files reach three of the
    * CLI's eight runtime scopes, and account connectors and plugin-supplied
@@ -517,6 +525,8 @@ export class SessionManager {
        * can show what it was started with.
        */
       extraArgs?: readonly string[];
+      /** words for the AI's system prompt (issue 2145), passed through to the adapter */
+      appendSystemPrompt?: string;
       settings?: Record<string, unknown>;
       /** Which transport to ASK the adapter for (P2-E18-08a). The adapter
        *  answers in the recipe; a provider that cannot speak it returns a PTY
@@ -600,6 +610,7 @@ export class SessionManager {
         autonomy: opts?.autonomy,
         // only when there are some: an adapter sees exactly what it saw before
         ...(opts?.extraArgs?.length ? { extraArgs: opts.extraArgs } : {}),
+        ...(opts?.appendSystemPrompt ? { appendSystemPrompt: opts.appendSystemPrompt } : {}),
         settings: Object.keys(settings).length > 0 ? settings : undefined,
         // Undefined when there is no bus, no `mcp` capability, or the adapter
         // declined — and the adapter then passes no `--mcp-config` at all, so

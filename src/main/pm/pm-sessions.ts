@@ -58,14 +58,15 @@ import {
   type WorkerPurpose,
 } from '../../shared/pm-tools';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
+import { NO_RULES, commandName, commandProblem, fillCommand, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
 import { pathKey } from '../../shared/projects';
 import { isAutonomyMode, type AutonomyMode } from '../../shared/sessions';
 import { hasUnsafeControl, normalizeNewlines } from '../../shared/sibling-message';
 import { START_NAME_MAX, isWorkerOutcome, type StartSettings } from '../../shared/started-sessions';
 import type { Logger } from '../log/logger';
 import type { QueryResult } from '../sessions/queries';
-import { addItems, endItem, itemIn, itemOfSession, lastWord, linkSession, moveStage, newJob, noSuchItem, updateItem } from './job-record';
-import { pmBriefing, settingsBlock, workerPrompt } from './prompts';
+import { addItems, endItem, itemIn, itemOfSession, lastWord, linkSession, moveStage, newJob, noSuchItem, takenUp, updateItem } from './job-record';
+import { commandInstructions, pmBriefing, settingsBlock, withProjectText, workerPrompt } from './prompts';
 
 /** A new PM session nobody opened a card for is forgotten after this. */
 export const PENDING_PM_TTL_MS = 15 * 60_000;
@@ -80,7 +81,14 @@ export interface CardStart {
   allowAll?: boolean;
   /** the AI it must run on; absent = the user's default */
   ai?: string;
+  /** words added to its system prompt, on this start and every later one of the card (issue 2145) */
+  standing?: string;
+  /** `prompt` is this command and nothing else; it goes in only when the AI has a command of this name */
+  command?: string;
 }
+
+/** What a worker session is given: its first prompt, and what cannot be in it. */
+export type WorkerWords = Pick<CardStart, 'prompt' | 'standing' | 'command'>;
 
 /** What a PM session's `start_session` was admitted as. */
 export interface PmStart {
@@ -92,6 +100,10 @@ export interface PmStart {
   worker: ModelChoice;
   light: ModelChoice;
   mode: WorkerMode;
+  /** the job's start command with the item's id in it (issue 2145); absent = the worker brief */
+  command?: string;
+  /** that command makes its own worktree: start in the project's main folder and build none */
+  inMain?: true;
 }
 
 /** Who a worker session just heard from, or that it has reported. A session is named by its live id. */
@@ -123,6 +135,8 @@ export interface PmSessionsDeps {
   text(key: PmTextKey): string;
   hasCi(folder: string): Promise<boolean>;
   projectOf(folder: string): Promise<{ id: string; name: string; copyInRepo: boolean } | null>;
+  /** the project's own rules as its file has them now; null = none that can be used */
+  rules(projectId: string): { rules: ProjectRules; lock?: RulesLock } | null;
   isFolder(folder: string): boolean;
   /** what a worker session is doing, in a word or two */
   stateOf(cardId: string): string;
@@ -210,7 +224,7 @@ export class PmSessions {
       // asked again: the reads above took a moment, and the session may have ended or been closed in it
       const after = this.canTake(cardId);
       if (!after.ok) return after;
-      const prompt = pmBriefing(made.job, this.deps.store.settings(), this.deps.text('playbook'));
+      const prompt = pmBriefing(made.job, this.deps.store.settings(), this.playbook(made.job));
       if (!this.deps.submit(after.liveId, prompt)) {
         return no('not-sent', 'The session would not take the job. Nothing was started.');
       }
@@ -262,7 +276,7 @@ export class PmSessions {
         folder: r.folder,
         at: this.now(),
         job: made.job,
-        prompt: pmBriefing(made.job, settings, this.deps.text('playbook')),
+        prompt: pmBriefing(made.job, settings, this.playbook(made.job)),
         ai: CLAUDE_PROVIDER_ID,
         ...(isAutonomyMode(r.mode) ? { mode: r.mode } : {}),
         ...(settings.pm.model || settings.pm.effort
@@ -293,6 +307,13 @@ export class PmSessions {
     // to wait and silently merges is the one mistake that cannot be taken back
     const bad = unusableOverrides(r.overrides);
     if (bad.length > 0) return no('bad-request', `This job has choices switchboard cannot read: ${bad.join(', ')}.`);
+    if (r.startCommand !== undefined && typeof r.startCommand !== 'string') {
+      return no('bad-command', 'The start command could not be read.');
+    }
+    const own = r.startCommand?.trim();
+    if (own !== undefined && commandProblem(own) !== null) {
+      return no('bad-command', 'The start command must be one line that begins with "/", and not one of Claude\'s own settings commands.');
+    }
     const settings = this.deps.store.settings();
     const template = settings.stageTemplates.find((t) => t.id === r.templateId);
     if (!template) return no('unknown-template', 'That stage template is no longer in Settings. Pick another one.');
@@ -301,6 +322,15 @@ export class PmSessions {
       this.deps.hasCi(folder).catch(() => false),
       this.deps.projectOf(folder).catch(() => null),
     ]);
+    // read once, here: editing the file later changes the next job, not this one
+    const { rules, lock } = this.rulesOf(project?.id);
+    // nobody saw a form without a start command, and going on without one would
+    // merge by the policy in Settings
+    if (own === undefined && lock) {
+      return no('rules-locked', `The project's PM rules cannot be used as they are now (${lock}), so its start command is not known.`);
+    }
+    const command = own ?? rules.startCommand;
+    const ownBranch = typeof r.ownBranch === 'boolean' ? r.ownBranch : rules.ownBranch;
     return {
       ok: true,
       job: newJob({
@@ -310,11 +340,27 @@ export class PmSessions {
         template: { ...template, stages: [...template.stages] },
         atOnce: atOnceOf(r.atOnce) ?? settings.atOnce,
         overrides: jobOverridesOf(r.overrides),
+        ...(command === '' ? {} : { start: { command, ...(ownBranch ? { ownBranch: true as const } : {}) } }),
         ...(ci ? {} : { noCi: true as const }),
         ...(project?.copyInRepo ? { copyInRepo: true as const } : {}),
         startedAt: this.stamp(),
       }),
     };
+  }
+
+  /** The project's rules, or none. A file nobody can read must not cost the user their job. */
+  private rulesOf(projectId: string | undefined): { rules: ProjectRules; lock?: RulesLock } {
+    try {
+      return (projectId !== undefined && this.deps.rules(projectId)) || { rules: NO_RULES };
+    } catch (err) {
+      this.deps.log.warn('pm: reading a project\'s rules threw', { projectId, error: errorText(err) });
+      return { rules: NO_RULES };
+    }
+  }
+
+  /** The playbook with what the job's project adds to it. */
+  private playbook(job: Job): string {
+    return withProjectText(this.deps.text('playbook'), this.rulesOf(job.project?.id).rules.playbook, 'playbook');
   }
 
   /** The job is the card's current one; a finished one before it is kept as a past job. */
@@ -440,41 +486,68 @@ export class PmSessions {
       );
     }
     const p = effectivePolicy(settings, job);
+    // a reviewer reads somebody else's work, so it follows the worker brief
+    const start = item && purpose === 'work' ? job?.start : undefined;
+    const command = start && item ? fillCommand(start.command, item.id) : undefined;
+    if (start && !command) {
+      return refuse(
+        `the start command of this job (${start.command || 'it cannot be read any more'}) cannot be run for item "${item?.id}". ` +
+          'Set needs_you on the item and tell the user; do not do the work another way'
+      );
+    }
     return {
       ok: true,
-      value: { atOnce, worker: p.worker, light: p.light, mode: p.workerMode, ...(item && job ? { item: { id: item.id, purpose, jobId: job.id } } : {}) },
+      value: {
+        atOnce,
+        worker: p.worker,
+        light: p.light,
+        mode: p.workerMode,
+        ...(item && job ? { item: { id: item.id, purpose, jobId: job.id } } : {}),
+        ...(command ? { command, ...(start?.ownBranch ? { inMain: true as const } : {}) } : {}),
+      },
     };
   }
 
-  /** The worker session's whole first prompt. */
-  workerPromptFor(cardId: string, start: PmStart, pmName: string, task: string): string {
+  /**
+   * The worker session's whole first prompt. With a start command that is the
+   * command ALONE, because Claude hands everything after a command to it as
+   * arguments; the rest is `standing`.
+   */
+  workerPromptFor(cardId: string, start: PmStart, pmName: string, task: string): WorkerWords {
     const job = this.recordOf(cardId).job;
     const item = job && start.item ? itemIn(job, start.item.id) : undefined;
-    return workerPrompt({
+    const words = {
       pmName,
       task,
       brief: this.deps.text('workerBrief'),
+      rules: this.rulesOf(job?.project?.id).rules,
       settings: this.deps.store.settings(),
       ...(job ? { job } : {}),
       ...(item ? { item } : {}),
       purpose: start.item?.purpose ?? 'work',
-    });
+    };
+    if (!start.command) return { prompt: workerPrompt(words) };
+    return {
+      prompt: start.command,
+      command: commandName(start.command),
+      standing: commandInstructions({ ...words, command: start.command }),
+    };
   }
 
-  /** The worker session is running: tie its card to the item. */
-  workerBegan(cardId: string, start: PmStart, workerCard: string, name: string): void {
+  /** The worker session is running: tie its card to the item. `noCommand`: open, and given nothing to do. */
+  workerBegan(cardId: string, start: PmStart, workerCard: string, name: string, noCommand?: string): void {
     const r = this.recordOf(cardId);
     if (!start.item) return;
     if (r.job?.id !== start.item.jobId) {
       this.deps.log.warn('pm: a worker session began for a job that is over', { cardId, item: start.item.id });
       return;
     }
-    const linked = linkSession(r.job, start.item.id, {
-      cardId: workerCard,
-      name: lineOf(name, START_NAME_MAX),
-      at: this.stamp(),
-      purpose: start.item.purpose,
-    });
+    const linked = linkSession(
+      r.job,
+      start.item.id,
+      { cardId: workerCard, name: lineOf(name, START_NAME_MAX), at: this.stamp(), purpose: start.item.purpose },
+      noCommand
+    );
     if (linked.ok) this.save({ ...r, job: linked.job });
     else this.deps.log.warn('pm: a worker session began for an item that is gone', { cardId, item: start.item.id });
   }
@@ -491,8 +564,10 @@ export class PmSessions {
       // some other session's message changes nothing: the user is still in it
       if (typeof from === 'object' && this.deps.cardIdFor(from.session) !== starter) return;
       const r = starter ? this.deps.store.record(starter) : undefined;
-      const job = r?.job && lastWord(r.job, cardId, from === 'user', this.stamp());
-      if (r && job) this.save({ ...r, job });
+      if (!r?.job) return;
+      const up = from === 'user' ? takenUp(r.job, cardId) : undefined;
+      const job = lastWord(up ?? r.job, cardId, from === 'user', this.stamp()) ?? up;
+      if (job) this.save({ ...r, job });
     } catch (err) {
       this.deps.log.warn('pm: noting who a worker session heard from threw', { cardId, error: errorText(err) });
     }
@@ -531,7 +606,7 @@ export class PmSessions {
   readJob(callerId: string, args: Record<string, unknown>): QueryResult<{ text: string }> {
     return this.asPm(callerId, 'read_job', (_r, job) => {
       const settings = settingsBlock(this.deps.store.settings(), job);
-      const playbook = args[JOB_PLAYBOOK_ARG] === true ? `\n\n${this.deps.text('playbook').trim()}` : '';
+      const playbook = args[JOB_PLAYBOOK_ARG] === true ? `\n\n${this.playbook(job)}` : '';
       return { ok: true, value: { text: `${this.describe(job)}\n\nSettings for this job:\n${settings}${playbook}` } };
     });
   }

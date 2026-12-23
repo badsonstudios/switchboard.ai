@@ -1,6 +1,7 @@
 // The PM channels (issue 2143) over a REAL store and real files: what the
 // window sets is what a relaunch reads.
 import { describe, expect, it, vi } from 'vitest';
+import fs from 'fs';
 import path from 'path';
 import { tempDir } from '../../test-temp-dirs';
 import { PM_SETTINGS_KEYS, pmDefaults, type PmSettings, type PmSettingsSave, type PmTextSave } from '../../shared/pm';
@@ -11,7 +12,9 @@ import { WorkspaceStore } from '../workspace/store';
 import { withPmStarts } from './card-starts';
 import { registerPmIpc } from './pm-ipc';
 import type { PmSessions } from './pm-sessions';
+import { PmRulesFiles } from './pm-rules-file';
 import { PmTexts } from './pm-texts';
+import { NO_RULES, type PmRulesFile, type PmRulesSave } from '../../shared/pm-rules';
 
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
 
@@ -32,6 +35,8 @@ function harness(dir = tempDir('sb-pm-')) {
     broker: { handle: (c: string, fn: (...a: unknown[]) => unknown) => handlers.set(c, fn) } as unknown as IpcBroker,
     pm: pm as unknown as PmSessions,
     texts: new PmTexts(path.join(dir, 'pm-sessions'), log),
+    rules: new PmRulesFiles(() => [{ id: 'p', name: 'Repo', primaryPath: path.join(dir, 'repo') }], log),
+    projectIdOf: (folder) => Promise.resolve(folder === path.join(dir, 'repo') ? 'p' : null),
     store,
     pushSettings: (s) => pushed.push(s),
     openFile,
@@ -176,5 +181,28 @@ describe('two kinds of held start, asked as one', () => {
     expect(calls.map((c) => c.split(' ')[0])).toEqual([
       'started.status', 'started.ended', 'started.closing', 'pm.closing', 'started.build',
     ]);
+  });
+});
+
+describe("a project's rules", () => {
+  it('are read and written by project, and found by folder', async () => {
+    const h = harness();
+    const repo = path.join(h.dir, 'repo');
+    fs.mkdirSync(repo);
+    expect(h.call('pm:getRules', 'gone')).toBeNull();
+    expect(h.call('pm:setRules', 'gone', NO_RULES, '')).toBeNull();
+    const none = h.call<PmRulesFile>('pm:getRules', 'p');
+    expect(none).toMatchObject({ exists: false, rules: NO_RULES });
+    // nothing is made by looking, and there is nothing to open yet
+    expect(h.call('pm:openRules', 'p', 'editor')).toBe('no-file');
+    expect(fs.readdirSync(repo)).toEqual([]);
+    const saved = h.call<PmRulesSave>('pm:setRules', 'p', { ...NO_RULES, startCommand: '/go {item}' }, none.text);
+    expect(saved).toMatchObject({ saved: true, file: { exists: true, rules: { startCommand: '/go {item}' } } });
+    expect(await h.call('pm:rulesFor', repo)).toMatchObject({ rules: { startCommand: '/go {item}' } });
+    expect(await h.call('pm:rulesFor', '/elsewhere')).toBeNull();
+    expect(await h.call('pm:rulesFor', 7)).toBeNull();
+    expect(h.call('pm:openRules', 'p', 'folder')).toBe('opened');
+    expect(h.call('pm:openRules', 'p', 'editor')).toBe('no-editor');
+    expect(h.openFile).toHaveBeenLastCalledWith(saved.file.path, 'editor');
   });
 });

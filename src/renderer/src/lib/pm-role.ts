@@ -118,6 +118,8 @@ const REFUSED: Record<PmRefusal, string> = {
   'no-tools': 'pmJob.refused.noTools',
   'no-text': 'pmJob.refused.noText',
   'unknown-template': 'pmJob.refused.unknownTemplate',
+  'bad-command': 'pmJob.refused.badCommand',
+  'rules-locked': 'pmJob.refused.rulesLocked',
   'not-a-folder': 'pmJob.refused.notAFolder',
   'not-sent': 'pmJob.refused.notSent',
 };

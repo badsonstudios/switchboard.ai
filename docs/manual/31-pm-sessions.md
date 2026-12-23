@@ -7,8 +7,8 @@
 A **PM session** is a Claude session that runs a job for you: it splits the job
 into items, hands each item to a session of its own, checks what comes back,
 and keeps a record of where everything stands. This is being built in steps.
-You can start one now, watch its board, and change its settings and the two texts
-it works from.
+You can start one now, watch its board, change its settings and the two texts it
+works from, and give a project rules of its own.
 
 ## Starting a job
 
@@ -22,7 +22,10 @@ it works from.
    shows them.
 5. **Worker sessions at once**: how many it may have running side by side. A
    session that checks another one's work counts too.
-6. Press **Start the job**, or `Ctrl+Enter`.
+6. **Start command**: leave it empty unless the project has a command that does a
+   whole item, such as `/start-ticket {item}`. If the project's rules name one, it
+   is filled in for you. See [Project rules](#project-rules).
+7. Press **Start the job**, or `Ctrl+Enter`.
 
 A new session opens with the job in front of it. It splits the job into items
 and starts worker sessions for them straight away. **Nothing asks you to approve
@@ -79,13 +82,14 @@ At the top is the job in your own words. Under it:
   session may run. Type another number to change it, for this PM session only.
 - **Merge**: what happens to a finished branch. If the job was to merge by
   itself once the checks are green, and the project has no checks, it says
-  **waits for you (no CI found)**.
+  **waits for you (no CI found)**. With a start command it says **the start
+  command decides**.
 - **Week**: how much of your plan's weekly limit is used, when Claude has said.
 
 Each item then has one row:
 
 - its **title** and number. Click the number to open its ticket.
-- its **stage**, and how far along the stages that is.
+- its **stage**, and how far along the stages that is. See [Item stages](#item-stages).
 - the **worker session** that has it. **You're in this one** means you were the
   last to write to that session, so the PM session leaves it alone until it
   reports.
@@ -119,6 +123,57 @@ colour. Press the small arrow to fold the worker sessions away; the line and the
 bar stay.
 
 ![The same PM session, folded](img/pm-row-folded.png)
+
+## Item stages
+
+Every worker session is told the stages of its job and asked to say when its
+item moves to another one, also when it goes back. That is what moves the item
+on the board. A session that only checks an item says when the checking begins,
+and the PM session moves the item on when nothing was found.
+
+- **Round 2** beside a stage, as in **Implement · round 2**, means that the item
+  is at that stage for the second time.
+- **Point at the stage** to see every stage the item has been through, with the
+  time it got there. With the keyboard, press `Tab` until you are on it;
+  `Escape` closes the list again. The arrow keys scroll a long one.
+- In **Columns** the card moves back to the earlier column. The column already
+  says the stage, so a card carries it only once its item has gone back, or when
+  it says something else, such as **Needs you**. For the stages of any other
+  item, use **List**.
+
+![A stage with its round, and the stages the item has been through](img/pm-item-stages.png)
+
+An item starts at the first stage. If that is called **Queued**, the item moves
+to the second one, usually **Working**, by itself when its worker session
+starts. After that Switchboard guesses nothing: **an item whose session never
+reports a stage stays where it is until it is Done.**
+
+If a worker session's mode has it ask before it uses a tool, it asks before it
+reports a stage too, and the item says **Needs you** until you answer.
+
+### In your own skills
+
+If your worker sessions run a skill of yours, the skill can say when a stage
+begins. The line to paste into it is in **Settings ▸ PM sessions**, under the
+stage templates. Pick the **Template**, and whether the line goes in one place
+or at the step where one stage begins, then press **Copy**.
+
+One line for every stage of the **Code** template:
+
+```text
+If the tool `mcp__switchboard__set_item_stage` is available, call it each time the work moves to another stage, also when it goes back to an earlier one, with `stage` set to one of: "Working", "QA", "PR". If there is no such tool, skip this.
+```
+
+The line for the step where checking begins:
+
+```text
+If the tool `mcp__switchboard__set_item_stage` is available, call it now with `stage` set to "QA". If there is no such tool, skip this.
+```
+
+The name has to be a stage of the job's own template. If it is not, the session
+is told which names are. **Queued** and **Done** are left out, because
+Switchboard and the PM session set those. Outside Switchboard the tool does not
+exist, and the line does nothing.
 
 ## Settings
 
@@ -215,6 +270,118 @@ needed, or when Switchboard next starts.
   to finished work.
 - Leave `shipped.json` alone. It is how Switchboard knows whether you have
   changed a file.
+
+## Project rules
+
+A project can have rules of its own for PM sessions. They are kept in a file in
+the repository, `.switchboard/pm-rules.md`, so once you commit it everyone who
+works on the project has the same ones.
+
+**To edit them:** press **⋯** on the project in the Sessions list and choose
+**Edit PM rules…**. The file is made the first time you save. You can also edit
+it by hand. The rules count only in a folder that is open as a project there.
+
+![Edit PM rules](img/pm-rules.png)
+
+| In the window | What it does |
+|---|---|
+| **Start command** | Each worker session runs this as its first message, in place of the worker brief |
+| **The start command makes its own branch and worktree** | Worker sessions start in the project's main folder, and Switchboard makes no worktree. Off unless you tick it |
+| **Stage template for the start command** | The stages the form picks when there is a start command. **Simple**, unless you choose another |
+| **Finish command**, **Wrap-up command** | Kept with the project for later. **Switchboard does not run these two yet** |
+| **Added to the playbook** | What every PM session in this project is told, after the playbook |
+| **Added to the worker brief** | What every worker session in this project is told, with a start command too |
+
+A job that is already running keeps the start command it began with. A change to
+the two texts reaches the next job, and the next worker session.
+
+### A start command, by example
+
+Say your project has a command file, `.claude/commands/start-ticket.md`, that
+does one ticket from beginning to end:
+
+```markdown
+---
+argument-hint: <ticket>
+---
+Do ticket $0.
+Make a branch, write the change and its tests, open a pull request, and
+merge it once the checks are green.
+```
+
+1. Open **Edit PM rules…** and type `/start-ticket {item}` as the **Start
+   command**. `{item}` stands for the item's id, so the worker session for ticket
+   12 gets `/start-ticket 12`.
+2. Press **Save**.
+3. Press **+ PM** and give it a job, such as "tickets 12, 13 and 14". The start
+   command is there already. You can type another one for this job only, or empty
+   the box to use the worker brief.
+
+> **In a command file, `$0` is the first word after the command and `$1` is the
+> second.** In `/start-ticket 12 urgent`, `$0` is `12` and `$1` is `urgent`. If
+> your file says `$1` for the ticket number, the number never gets there: Claude
+> reads the two characters `$1` instead.
+
+Good to know:
+
+- **The command decides about the pull request and the merge.** The box **When an
+  item's work is good** says **Let the start command decide** and can't be
+  changed. The PM session writes down the pull request and the merge, and does
+  neither itself.
+- **The command checks its own work too**, so no reviewer is started, unless you
+  choose one under **Choices for this job only**.
+- The worker session is still told to report back and to keep its stage up to
+  date. You don't see that in the conversation: the command is the whole first
+  message.
+- **If Claude does not have the command there, nothing is sent.** The item says it
+  needs you and names the command. A common reason is a command file that is not
+  committed, so a new worktree does not have it.
+- A start command begins with `/` and is one line. Claude's own settings
+  commands, such as `/permissions`, can't be used.
+- An item's id has to be one plain word, such as `12`, `#12` or `ABC-7`.
+
+### When the command makes its own worktree
+
+Tick **The start command makes its own branch and worktree** if it does. Worker
+sessions then all start in the project's main folder, and several can be there at
+once until each has moved to its own worktree. If your command only makes a
+branch and stays in that folder, two of them would get in each other's way: set
+**Worker sessions at once** to 1.
+
+### The file
+
+```markdown
+# Project rules
+
+- Start command: /start-ticket {item}
+- Start command makes its own branch and worktree: no
+- Finish command:
+- Wrap-up command:
+- Stage template: Simple
+
+## Playbook
+
+Do the tickets marked "urgent" first.
+
+## Worker brief
+
+Never change the database by hand.
+```
+
+- A line Switchboard can't use is left out, and the rest still counts. **Edit PM
+  rules…** says which line and why, and so does the job form. The line stays in
+  the file until you change it.
+- While the file holds an unfinished merge, nothing in it is used. Finish the
+  merge in your editor first.
+- If the file changed while you were editing it in Switchboard, nothing is written
+  over until you choose **Keep my text** or **Use the file's text**.
+
+**These rules come with the repository.** Anyone who can change the repository can
+change what your worker sessions are told and which command they run, just as they
+can change its `CLAUDE.md`. The rules can't change a session's permission mode,
+but a command file can allow some tools by itself, and Claude honours that. In a
+repository you don't know, read the rules and the command they name before you
+start a job.
 
 ## If something goes wrong
 

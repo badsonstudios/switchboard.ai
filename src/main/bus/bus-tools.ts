@@ -41,6 +41,7 @@ import {
   START_EFFORT_ARG,
   START_MODE_ARG,
   describeStartSettings,
+  noCommandNote,
   START_PROMPT_ARG,
   START_PROMPT_CAP,
   WORKER_OUTCOMES,
@@ -392,7 +393,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
           description:
             'The full path of an EXISTING worktree of this repository to start the session in. Leave out ' +
             'when you give "branch". A folder that already has a session running in it is shared, not ' +
-            'refused: the reply says who was there.',
+            'refused: the reply says who was there. (In a job whose start command makes its own worktree, leave ' +
+            'out both.)',
         },
         [START_BRANCH_ARG]: {
           type: 'string',
@@ -1045,6 +1047,9 @@ export function renderStart(payload: unknown): string {
   switch (p.state) {
     case 'started': {
       const s = asRecord(p.session);
+      if (typeof p.noCommand === 'string') {
+        return `Opened "${name}" [id ${asText(s.id, '?')}] in ${folder}. ${noCommandNote(flat(p.noCommand))}${count}`;
+      }
       if (p.tasked === false) {
         return (
           `Opened "${name}" [id ${asText(s.id, '?')}] in ${folder}, but it would NOT take its task, so it is sitting ` +
