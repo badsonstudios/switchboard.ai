@@ -61,9 +61,9 @@ export interface List {
 
 /**
  * What is known of the markers in the box besides the text. A marker that is
- * not in `adds` is the user's: so is every one in a draft that was restored or
- * moved (`marksOf`), because taking away or changing what a user typed is the
- * worse mistake.
+ * not in `adds` is the user's: so is every one in a text nothing is known of
+ * (`marksOf`), because taking away or changing what a user typed is the worse
+ * mistake.
  */
 export interface ListMarks {
   /** the items the app added, the oldest first */
