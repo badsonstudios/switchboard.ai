@@ -3,6 +3,12 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ RUNNING: PM SESSION JOB of 2026-12-23: five tickets, picked by the PM session and approved by Dan
+>
+> **Dan (2026-12-23):** *"The next five tickets, you decide which tickets you feel are necessary, and I will approve."* Asked, he chose **"Approve all five"** and, for the open question of the last run, **"Yes, stop asking"**: `set_item_stage`, `add_items`, `update_item`, `read_job` and `command_result` no longer ask in Ask mode (built in #2172); `start_session` and `end_item` still do. The first real job run by a PM session on this repository (the installed 0.8.164).
+>
+> **Items, side by side, one worktree each** (`feature/<n>-…`): #2166 hand-made links kept when git refuses a removal · #2126 page snapshots look no name up · #2123 a changed line the diff leaves out · #2141 Shift+Enter continues a list · #2172 PM sessions polish. Each is reviewed by a separate session, then merged on green CI by the PM session. **No release was asked for.** The board (`read_job`) is the live state; shared brief and handoffs in `C:\tmp\switchboard-orchestrator\`.
+
 > # ✅ RELEASED: 0.8.164 (tag `v0.8.164` on `96359035`, PR #2171, 2026-12-23). ORCHESTRATION RUN of 2026-12-22 ENDED: E44 PM sessions (epic #2142), steps 1 to 7 merged and released. Nothing is running
 >
 > **Dan (2026-12-22):** `/orchestrate 2142`. Asked at setup, he chose **"Merge all on green CI"** (user-facing included; he tests at release), **"Yes, one at the end"** (one release when steps 1 to 7 are merged), and for real Claude turns **"Command check + one small job"**: the few short turns #2145 needs, then one tiny real PM job in a throwaway repo before the release. #2150 (step 8) is out: it needs a sitting with him.
