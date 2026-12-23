@@ -27,6 +27,7 @@ import type { Logger } from '../log/logger';
 import type { Woken } from '../sessions/card-waker';
 import type { FolderLook } from './folder-look';
 import type { JobBook } from './job-ends';
+import type { PmOpened } from './job-pause';
 import { sessionIn, setFlag, setFolderGone, setStarting, setTurn, setWorking } from './job-record';
 import { planResume, type Found, type ResumePlan, type SessionFacts } from './resume-plan';
 import { GO_ON_AFTER_LIMIT, GO_ON_AFTER_RESTART, pausedReportsText, pickUpText, type ItemNow, type SessionNow } from './resume-words';
@@ -109,6 +110,8 @@ export class JobResume {
   private readonly toRestore = new Set<string>();
   /** ...and the ones that have */
   private readonly taken = new Set<string>();
+  /** PM sessions the user closed, and nobody has opened since: news alone does not open those */
+  private readonly closedByUser = new Set<string>();
   /** cards this opened, and when */
   private readonly opened = new Map<string, number>();
   /** cards whose turn began in this run of the app */
@@ -150,7 +153,9 @@ export class JobResume {
   ended(cardId: string, byUser: boolean): void {
     this.seen.delete(cardId);
     this.refused.delete(cardId);
-    if (byUser) this.mark(cardId, false);
+    if (!byUser) return;
+    this.mark(cardId, false);
+    if (this.isPmCard(cardId)) this.closedByUser.add(cardId);
   }
 
   starting(pmCard: string, jobId: string, itemId: string, start: Omit<ItemStart, 'at'> | undefined): void {
@@ -185,17 +190,25 @@ export class JobResume {
 
   /** A card's session has begun: a PM session whose job was left alone, opened by the user. */
   cardOpened(cardId: string): void {
+    this.closedByUser.delete(cardId);
     if (this.asleep.has(cardId)) this.soon(() => this.asleep.has(cardId) && this.take(cardId, { open: true }));
   }
 
-  /** There is news for a PM session that is not running. */
+  /** There is news for a PM session that is not running. One the user closed stays closed, and hears it when it is opened. */
   news(pmCard: string): void {
-    if (this.asleep.has(pmCard)) this.soon(() => this.asleep.has(pmCard) && this.take(pmCard));
+    if (this.asleep.has(pmCard) && !this.closedByUser.has(pmCard)) this.soon(() => this.asleep.has(pmCard) && this.take(pmCard));
   }
 
   /** Its job was left alone when the app opened, so going on with it takes more than a message. */
   isAsleep(pmCard: string): boolean {
     return this.asleep.has(pmCard);
+  }
+
+  /** Open its session for a Resume, before the job goes on. */
+  async openPm(pmCard: string): Promise<PmOpened> {
+    const own = this.deps.card(pmCard)?.folder;
+    if (own !== undefined && !this.deps.isFolder(own)) return 'no-folder';
+    return (await this.open(pmCard, false)).ok ? 'open' : 'failed';
   }
 
   /** Go on with a job that was left alone. `head` says why. */
@@ -234,6 +247,7 @@ export class JobResume {
     this.asleep.delete(cardId);
     this.toRestore.delete(cardId);
     for (const [waits, pmCard] of this.forReset) if (waits === cardId || pmCard === cardId) this.forReset.delete(waits);
+    this.closedByUser.delete(cardId);
     this.opened.delete(cardId);
     this.seen.delete(cardId);
     this.refused.delete(cardId);

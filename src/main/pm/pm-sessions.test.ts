@@ -393,6 +393,31 @@ describe('the tools', () => {
     expect(w.pushed).toHaveLength(pushes + 2);
   });
 
+  // nobody is asked before a stage is set, so this is the only guard (issue 2172)
+  it('a session at work on the item moves it, until it reports, and never to the last stage', async () => {
+    const states = new Map<string, string>();
+    const w = await running({ stateOf: (id) => states.get(id) ?? 'working' });
+    worker(w, 'w1', '12');
+    expect(reason(w.pm.setItemStage('s-w1', { stage: 'Done' }))).toContain('the PM session ends it');
+    expect(item(w, '12')).toMatchObject({ stage: 'Working' });
+    // it has reported, and a reviewer is on the item
+    states.set('c-w1', 'done');
+    const a = w.pm.admit('pm', { item: '12', purpose: 'review', folder: '/wt/w1' }, 0, () => false);
+    if (!a.ok) throw new Error(a.reason);
+    w.cards.set('r1', { providerId: 'claude-code', name: 'r1', folder: '/wt/w1', startedBy: { cardId: 'pm' } });
+    w.live.set('s-r1', 'r1');
+    w.pm.workerBegan('pm', a.value, 'r1', 'r1');
+    expect(reason(w.pm.setItemStage('s-w1', { stage: 'PR' }))).toBe(
+      'you have reported, so the PM session moves the item; if it sends you more work you can again'
+    );
+    expect(item(w, '12')).toMatchObject({ stage: 'Working' });
+    expect(w.pm.setItemStage('s-r1', { stage: 'QA' })).toMatchObject({ value: { stage: 'QA', moved: true } });
+    expect(w.pm.setItemStage('s-r1', { stage: 'Done' }).ok).toBe(false);
+    expect(item(w, '12')).toMatchObject({ stage: 'QA' });
+    // the PM session moves any item, whoever works on it
+    expect(w.pm.updateItem('s-pm', { item: '12', stage: 'Working' }).ok).toBe(true);
+  });
+
   it('goes on moving while its PM session is on another AI', async () => {
     const w = await running();
     worker(w, 'w1', '12');
@@ -438,7 +463,36 @@ describe('the tools', () => {
   it('a PM session with no job is told so', () => {
     const w = world();
     w.pm.setRole('pm', true);
-    expect(reason(w.pm.addItems('s-pm', { items: [{ title: 'x' }] }))).toContain('no job yet');
+    for (const tool of ['addItems', 'updateItem', 'readJob'] as const) {
+      expect(reason(w.pm[tool]('s-pm', { items: [{ title: 'x' }], item: '12', title: 'x' }))).toContain('no job yet');
+    }
+  });
+
+  // nobody is asked before these tools run (issue 2172), so this is the only guard
+  it('the tools that do not ask reach the caller’s own job and item, and no other', async () => {
+    const w = await running();
+    worker(w, 'w1', '12');
+    w.cards.set('pm2', { providerId: 'claude-code', name: 'Second', folder: '/repo' });
+    w.live.set('s-pm2', 'pm2');
+    expect((await w.pm.startJob('pm2', { ...JOB, text: 'The second job' })).ok).toBe(true);
+    w.pm.addItems('s-pm2', { items: [{ id: '77', title: 'Theirs' }] });
+    const first = structuredClone(w.records.get('pm'));
+    const second = structuredClone(w.records.get('pm2'));
+
+    // another PM session's item
+    expect(reason(w.pm.updateItem('s-pm2', { item: '12', stage: 'QA' }))).toContain('12');
+    expect(reason(w.pm.updateItem('s-pm', { item: '77', title: 'Mine now' }))).toContain('77');
+    const read = w.pm.readJob('s-pm2', {});
+    expect(read).toMatchObject({ ok: true, value: { text: expect.stringContaining('Theirs') as string } });
+    expect(JSON.stringify(read)).not.toContain('Do tickets 12 and 13');
+    // a worker session names no item: whatever it adds, it is its own that moves
+    expect(w.pm.setItemStage('s-w1', { stage: 'QA', item: '13' })).toMatchObject({ value: { id: '12', moved: true } });
+    expect(item(w, '13')).toEqual(first?.job?.items.find((i) => i.id === '13'));
+    expect(w.records.get('pm2')).toEqual(second);
+    // nobody was asked how a command went, whoever says so
+    for (const caller of ['s-pm', 's-w1', 's-pm2', 'nobody']) {
+      expect(w.pm.commandResult(caller, { outcome: 'done' }).ok).toBe(false);
+    }
   });
 
   it('ending the last item finishes the job', async () => {

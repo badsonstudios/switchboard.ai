@@ -37,8 +37,8 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
 - **The permission mode** never gets looser than the PM session's own, whatever you
   pick here. With **Same as the PM session** the two are alike.
 - **Slowing down** is the same as pressing **Pause**. The job goes on when the limit
-  resets, when you press **Resume** on its board, when you raise the number here above
-  what is used, or when you turn this off. See
+  resets, when you press **Resume** on its board or in its menu, when you raise the
+  number here above what is used, or when you turn this off. See
   [Near your weekly limit](31-pm-sessions.md#near-your-weekly-limit).
 
 ## Checking and finishing an item

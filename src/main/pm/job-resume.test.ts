@@ -236,6 +236,14 @@ class World {
     await vi.advanceTimersByTimeAsync(10);
   }
 
+  /** Resume, with the window there to open the PM session and then whatever else the job needs. */
+  async resume(): Promise<unknown> {
+    const said = this.pm.control('pm', 'resume');
+    await this.window();
+    await this.window();
+    return said;
+  }
+
   /** A quit says goodbye to everything first; a crash says nothing. */
   close(how: 'quit' | 'crash' = 'quit'): void {
     if (how === 'crash') return;
@@ -473,10 +481,180 @@ describe('a paused job', () => {
     w.pm.control('pm', 'pause');
     w.status('pm', 'done');
     await w.relaunch();
-    expect(w.pm.control('pm', 'resume')).toEqual({ ok: true });
-    await w.window();
+    expect(await w.resume()).toEqual({ ok: true });
     expect(w.started).toEqual(['pm']);
     expect(w.to('pm')).toHaveLength(1);
+  });
+
+  // Resume is in the PM session's menu too, where it can be closed (issue 2172)
+  it('Resume with the PM session closed and the app open all along: opened, told once, whatever is pressed twice', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.pm.control('pm', 'pause');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.sent = [];
+    w.started = [];
+    const twice = [w.pm.control('pm', 'resume'), w.pm.control('pm', 'resume')];
+    // it goes on once the PM session is there, and not before
+    expect(w.job.state).toBe('paused');
+    await w.window();
+    for (const said of twice) expect(await said).toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.pm.control('pm', 'resume')).toEqual({ ok: true });
+    expect(w.job.state).toBe('running');
+    // the worker session was running all the time, and is neither started nor written to
+    expect(w.started).toEqual(['pm']);
+    expect(w.sent.map((s) => s.to)).toEqual(['pm']);
+    expect(w.to('pm')[0]).toContain('the user has resumed this job.');
+    expect(w.to('pm')[0]).toContain('"one" is working');
+    expect(w.to('pm')[0]).not.toContain('The app was closed');
+  });
+
+  it('...after a Stop: it hears which ones are still stopping, and with what they reported meanwhile', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await w.worker('two', 'b');
+    w.pm.control('pm', 'stop');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.report('two', 'blocked', 'Half of it is saved.');
+    w.sent = [];
+    expect(await w.resume()).toEqual({ ok: true });
+    expect(w.sent.map((s) => s.to)).toEqual(['pm']);
+    expect(w.to('pm')[0]).toContain('"one" had been asked to save the work, stop and report');
+    expect(w.to('pm')[0]).not.toContain('"two" had been asked');
+    expect(w.to('pm')[0]).toContain('Half of it is saved.');
+  });
+
+  it('...and also when the PM session was opened and closed again in between', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.pm.control('pm', 'stop');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60_000);
+    w.exit('pm', true);
+    w.sent = [];
+    expect(await w.resume()).toEqual({ ok: true });
+    expect(w.sent.map((s) => s.to)).toEqual(['pm']);
+    expect(w.to('pm')[0]).toContain('"one" had been asked to save the work, stop and report');
+  });
+
+  // what "The job goes on" must not be said of (issue 2172)
+  for (const [when, relaunched] of [
+    ['with the app open all along', false],
+    ['after a relaunch', true],
+  ] as const) {
+    it(`the PM session cannot be opened, ${when}: the job stays paused, the user is told why, and Resume works once it can`, async () => {
+      const w = await running();
+      await w.worker('one', 'a');
+      w.pm.control('pm', 'pause');
+      const pause = structuredClone(w.job.paused);
+      w.status('pm', 'done');
+      if (relaunched) await w.relaunch();
+      else w.exit('pm', true);
+      w.sent = [];
+      w.started = [];
+      w.folders.delete('/repo');
+      expect(await w.resume()).toMatchObject({ ok: false, reason: 'folder-gone' });
+      expect(w.job).toMatchObject({ state: 'paused', paused: pause });
+      w.folders.add('/repo');
+      // the window tries, and nothing starts
+      const said = w.pm.control('pm', 'resume');
+      expect(w.waker.windowReady().map((r) => r.cardId)).toEqual(['pm']);
+      w.waker.done('pm');
+      expect(await said).toMatchObject({ ok: false, reason: 'not-opened' });
+      expect(w.job).toMatchObject({ state: 'paused', paused: pause });
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(w.started).toEqual([]);
+      expect(w.sent).toEqual([]);
+      expect(await w.resume()).toEqual({ ok: true });
+      expect(w.job.state).toBe('running');
+      expect(w.to('pm')).toHaveLength(1);
+    });
+  }
+
+  it('...and when it was on its way already, paused and resumed meanwhile', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await w.relaunch('quit', false);
+    w.pm.control('pm', 'pause');
+    const said = w.pm.control('pm', 'resume');
+    w.waker.windowReady();
+    w.waker.done('one');
+    w.waker.done('pm');
+    expect(await said).toMatchObject({ ok: false, reason: 'not-opened' });
+    expect(w.job).toMatchObject({ state: 'paused', paused: { why: 'user' } });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await w.resume()).toEqual({ ok: true });
+    expect(w.job.state).toBe('running');
+    expect(w.to('pm')).toHaveLength(1);
+  });
+
+  it('...but a quit just then does not pause the job again: it goes on when the app is back', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await w.relaunch('quit', false);
+    w.pm.control('pm', 'pause');
+    void w.pm.control('pm', 'resume');
+    await w.relaunch();
+    expect(w.job.state).toBe('running');
+    expect(w.started.sort()).toEqual(['one', 'pm']);
+  });
+
+  it('Stop while Resume is still opening it: the job stays stopped, and nobody is told that it goes on', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.pm.control('pm', 'pause');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.sent = [];
+    const said = w.pm.control('pm', 'resume');
+    await vi.advanceTimersByTimeAsync(1000);
+    w.pm.control('pm', 'stop');
+    await w.window();
+    expect(await said).toMatchObject({ ok: false, reason: 'paused-again' });
+    expect(w.job).toMatchObject({ state: 'paused', paused: { why: 'stop' } });
+    expect(w.to('pm').join()).not.toContain('resumed');
+  });
+
+  it('closed by the user before its message went in: a report does not open it again, and it hears both when it is opened', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.pm.control('pm', 'pause');
+    await w.relaunch();
+    const said = w.pm.control('pm', 'resume');
+    await w.window();
+    expect(await said).toEqual({ ok: true });
+    // the worker session is still on its way, and the message waits for it
+    expect(w.to('pm')).toEqual([]);
+    w.exit('pm', true);
+    await w.window();
+    w.report('one');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    await w.window();
+    expect(w.started).toEqual(['pm', 'one']);
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('the user has resumed this job');
+    expect(w.to('pm')[0]).toContain('All of it.');
+  });
+
+  it('Resume twice after a relaunch is one message', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.pm.control('pm', 'pause');
+    await w.relaunch();
+    void w.pm.control('pm', 'resume');
+    void w.pm.control('pm', 'resume');
+    await w.window();
+    await w.window();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.started.sort()).toEqual(['one', 'pm']);
+    expect(w.sent.map((s) => s.to).sort()).toEqual(['one', 'pm']);
   });
 
   it('paused for the week: goes on by itself once that week is over', async () => {
@@ -568,8 +746,11 @@ describe('nothing is left standing still without a word', () => {
     back(first);
     await vi.advanceTimersByTimeAsync(10);
     expect(w.sent).toEqual([]);
-    expect(w.pm.control('pm', 'resume')).toEqual({ ok: true });
+    const said = w.pm.control('pm', 'resume');
+    // it is being picked up already, so it goes on with that at once
+    expect(w.job.state).toBe('running');
     rest.forEach(back);
+    expect(await said).toEqual({ ok: true });
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(w.to('one')).toHaveLength(1);
     expect(w.to('two')).toHaveLength(1);
@@ -591,7 +772,7 @@ describe('nothing is left standing still without a word', () => {
     await vi.advanceTimersByTimeAsync(10);
     w.pm.heard('one', 'user');
     w.status('one', 'working');
-    w.pm.control('pm', 'resume');
+    void w.pm.control('pm', 'resume');
     back('pm');
     back('two');
     await vi.advanceTimersByTimeAsync(10);
@@ -607,7 +788,7 @@ describe('nothing is left standing still without a word', () => {
     w.pm.control('pm', 'pause');
     await w.window();
     expect(w.sent).toEqual([]);
-    w.pm.control('pm', 'resume');
+    void w.pm.control('pm', 'resume');
     await vi.advanceTimersByTimeAsync(10);
     expect(w.sent.map((s) => s.to)).toEqual(['one', 'pm']);
     expect(w.to('pm')[0]).toContain('"one" was cut off');
@@ -624,7 +805,7 @@ describe('nothing is left standing still without a word', () => {
     await vi.advanceTimersByTimeAsync(3 * 60 * 60_000);
     expect(w.to('one')).toEqual([]);
     w.sent = [];
-    w.pm.control('pm', 'resume');
+    void w.pm.control('pm', 'resume');
     await vi.advanceTimersByTimeAsync(10);
     expect(w.sent.map((s) => s.to)).toEqual(['one', 'pm']);
   });
@@ -720,7 +901,9 @@ describe('where the project’s own commands meet a relaunch (issue 2145)', () =
     expect(w.sent).toEqual([]);
     expect(w.commands.finishItem).toHaveBeenCalledTimes(1);
     // put right: the item is closed, and only now is the job wrapped up
-    w.pm.updateItem(w.liveOf('pm')!, { item: 'a', needs_you: '' });
+    expect(w.pm.updateItem(w.liveOf('pm')!, { item: 'a', needs_you: '' }).ok).toBe(false);
+    w.pm.heard('pm', 'user');
+    expect(w.pm.updateItem(w.liveOf('pm')!, { item: 'a', needs_you: '' }).ok).toBe(true);
     await vi.advanceTimersByTimeAsync(10);
     expect(w.commands.finishItem).toHaveBeenCalledTimes(1);
     expect(w.commands.wrapUpJob).toHaveBeenCalledTimes(1);
@@ -802,6 +985,52 @@ describe('where the project’s own commands meet a relaunch (issue 2145)', () =
     expect(w.pm.isPickingUp('pm')).toBe(false);
     await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
     expect(w.sent).toEqual([]);
+  });
+});
+
+// with the real reports, and the real way more work opens one again (issue 2172)
+describe('who moves an item', () => {
+  const move = (w: World, name: string, stage: string): string => {
+    const r = w.pm.setItemStage(w.liveOf(name)!, { stage });
+    return r.ok ? 'ok' : r.reason;
+  };
+  const sendBack = (w: World, name: string): void => {
+    const more = w.starts.moreWork(w.liveOf('pm')!, name);
+    if (!more || 'refused' in more) throw new Error(JSON.stringify(more));
+    more.sent();
+  };
+
+  it('a worker sent back after a review can, and its reviewer that has reported cannot; the same after a relaunch', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.report('one');
+    expect(move(w, 'one', 'PR')).toContain('you have reported');
+    await w.worker('check', 'a', '/wt/a', 'review');
+    expect(move(w, 'check', 'QA')).toBe('ok');
+    w.report('check');
+    sendBack(w, 'one');
+    expect(move(w, 'check', 'PR')).toContain('you have reported');
+    expect(move(w, 'one', 'Working')).toBe('ok');
+    expect(w.item('a').stage).toBe('Working');
+    await w.relaunch();
+    for (const s of ['one', 'check']) w.open(s);
+    expect(move(w, 'check', 'QA')).toContain('you have reported');
+    expect(move(w, 'one', 'PR')).toBe('ok');
+    expect(w.item('a').stage).toBe('PR');
+  });
+
+  it('a worker that died and was replaced cannot, also when it is opened again', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.exit('one');
+    await w.worker('two', 'a');
+    w.open('one');
+    expect(move(w, 'one', 'QA')).toContain('another session has taken over');
+    expect(move(w, 'two', 'QA')).toBe('ok');
+    // a reviewer takes nothing over from the one that works
+    await w.worker('check', 'a', '/wt/a', 'review');
+    expect(move(w, 'two', 'Working')).toBe('ok');
+    expect(move(w, 'one', 'QA')).toContain('another session has taken over');
   });
 });
 

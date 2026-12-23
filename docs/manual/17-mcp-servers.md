@@ -17,7 +17,7 @@ Two ways, and they do the same thing:
 - Open the command palette (`Ctrl+Shift+P`) and pick **MCP servers…**
 
 Either way you get a list of the servers **the session you're in** has
-configured — see [What this list doesn't show](#what-this-list-doesnt-show)
+configured — see [Where the list comes from](#where-the-list-comes-from)
 below for the ones that don't come from your files. If no session is active, it
 says so rather than showing you an empty list — an empty list would look like
 "you have none", which is a different thing.

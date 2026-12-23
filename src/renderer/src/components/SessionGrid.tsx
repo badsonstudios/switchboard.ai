@@ -31,7 +31,7 @@ import {
 } from './SessionNoteStrip';
 import { nativeAlert, nativeConfirm } from '../lib/native-dialog';
 import { restoredSessionCardIds, restoredStarts } from '../lib/start-queue';
-import { startWaking } from '../lib/wake-cards';
+import { onCardWoken, startWaking } from '../lib/wake-cards';
 import { placeMenuAtBox, type MenuPlacement } from '../lib/menu-placement';
 import { EmptyWorkspace, EmptyWorkspaceActions } from './EmptyWorkspace';
 import { ROOT_EDGE_DROP, rootEdgeDropAllowed } from '../lib/root-edge-drop';
@@ -2350,6 +2350,21 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     });
     return () => d.dispose();
   }, [props.api, cardId]);
+
+  // Its session ended while the card was here, and main has opened it again (a
+  // PM session's Resume, issue 2172). Let go of the old one, and the effect
+  // above asks for the card's session as for any card: it is handed the one
+  // that is running. A card that is starting by itself has neither, and is
+  // left to it.
+  React.useEffect(() => {
+    if (!cardId || (!ended && !live)) return;
+    return onCardWoken((id, liveId) => {
+      if (id !== cardId || (!ended && live?.id === liveId)) return;
+      setEnded(null);
+      setLive(null);
+      spawning.current = false;
+    });
+  }, [cardId, ended, live]);
 
   // The label can fill itself from the CLI's own conversation title (P2-E7-06),
   // and it can do it minutes after this card mounted — observed as late as line
@@ -7922,7 +7937,7 @@ export interface GridController {
    *  contract, E9-09). One confirm for the lot, not one per card. */
   closeAllCards: () => void;
   /**
-   * "Close finished workers" (#1844): close every session `starterCardId`
+   * "Close finished worker sessions" (#1844): close every session `starterCardId`
    * started that has reported or ended, sparing the pinned ones. One question
    * for the lot: the bulk closes' own, so worktrees it would leave empty are
    * listed with their unticked boxes.

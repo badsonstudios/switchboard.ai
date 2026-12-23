@@ -106,6 +106,7 @@ import {
   setFlag,
   takenUp,
   updateItem,
+  userWrote,
 } from './job-record';
 import { commandInstructions, describeJob, pmBriefing, settingsBlock, withProjectText, workerPrompt } from './prompts';
 
@@ -319,7 +320,12 @@ export class PmSessions {
       stateOf: (cardId) => this.deps.stateOf(cardId),
       tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
       isAsleep: (cardId) => this.resume?.isAsleep(cardId) === true,
-      pickUp: (cardId, head) => this.resume?.pickUp(cardId, head),
+      ...(deps.resume
+        ? {
+            open: (cardId: string) => this.resume?.openPm(cardId) ?? Promise.resolve('failed' as const),
+            pickUp: (cardId: string, head: string) => this.resume?.pickUp(cardId, head),
+          }
+        : {}),
       isPickingUp: (cardId) => this.isPickingUp(cardId),
       now: () => this.now(),
       log,
@@ -797,8 +803,10 @@ export class PmSessions {
     return { ok: true };
   }
 
-  /** The board's Pause, Resume and Stop. */
-  control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> {
+  /** The board's Pause, Resume and Stop, and Resume in the PM session's menu. Only Resume may have to wait. */
+  control(cardId: unknown, what: 'pause' | 'stop'): PmAnswer<{ asked?: number }>;
+  control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> | Promise<PmAnswer<{ asked?: number }>>;
+  control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> | Promise<PmAnswer<{ asked?: number }>> {
     if (typeof cardId !== 'string' || !isJobControl(what)) return no('bad-request', 'That request could not be read.');
     if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM session.');
     return this.pauses.control(cardId, what);
@@ -972,10 +980,12 @@ export class PmSessions {
    * item of a job is noted: "you're in this one" on the board, and the PM
    * session is told to leave it alone. Called for EVERY prompt the user types,
    * so everything that is not that leaves on the first line. `during`: a turn
-   * was already running when the user sent it.
+   * was already running when the user sent it. `scheduled`: the user's words,
+   * sent by the app at a time they chose, so they say nothing about now.
    */
-  heard(cardId: string, from: HeardFrom, during = false): void {
+  heard(cardId: string, from: HeardFrom, during = false, scheduled = false): void {
     try {
+      if (from === 'user' && !scheduled) this.userWrote(cardId);
       const starter = this.deps.store.card(cardId)?.startedBy?.cardId;
       // some other session's message changes nothing: the user is still in it
       if (typeof from === 'object' && 'session' in from && this.deps.cardIdFor(from.session) !== starter) return;
@@ -1004,6 +1014,17 @@ export class PmSessions {
     } catch (err) {
       this.deps.log.warn('pm: noting who a worker session heard from threw', { cardId, error: errorText(err) });
     }
+  }
+
+  /**
+   * The user has written to this session, or answered a question it put to them.
+   * To a PM session with a stuck item, that is what lets it clear the item.
+   */
+  userWrote(cardId: string): void {
+    this.quietly('what the user wrote', () => {
+      const job = this.deps.store.record(cardId)?.job;
+      if (job) this.note(cardId, job.id, userWrote);
+    });
   }
 
   /** The user was the last to message this worker session: it is not closed under them. */
@@ -1160,9 +1181,24 @@ export class PmSessions {
       if (!r.job || !item) {
         return refuse('this session is not working on an item of a running job, so there is no stage to set. Carry on without this tool');
       }
+      // two sessions moving one item would write rounds that never happened (issue 2172)
+      const purpose = sessionIn(r.job, cardId)?.purpose;
+      if (item.sessions.filter((s) => s.purpose === purpose).at(-1)?.cardId !== cardId) {
+        return refuse('another session has taken over from this one on the item, so this one no longer moves it. Carry on without this tool');
+      }
+      if (isWorkerOutcome(this.deps.stateOf(cardId))) {
+        return refuse('you have reported, so the PM session moves the item; if it sends you more work you can again');
+      }
       const v = moveStage(r.job, item.id, args[ITEM_STAGE_ARG], this.stamp());
       if (!v.ok) return v;
       const moved = v.item.stage !== item.stage;
+      const last = r.job.template.stages.at(-1);
+      if (moved && v.item.stage === last) {
+        return refuse(
+          `"${last}" is the last stage, and an item gets there when the PM session ends it. Carry on, and say in your report that ` +
+            'your work is finished'
+        );
+      }
       if (moved) this.save({ ...r, job: v.job });
       return { ok: true, value: { id: item.id, stage: v.item.stage, moved } };
     });
