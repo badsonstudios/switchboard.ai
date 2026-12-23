@@ -11,9 +11,11 @@
 >
 > **Order:** #2143 is split into three PRs under the one ticket: **A** core in main (record, tools, role, cap, settings store, built-in texts), **B** + PM button, job form and session menu, **C** the Settings page. A goes first, alone; then B, C and #2144 (board; closes #1898 by hand) · then #2145, #2146, #2147 · then #2148 · then #2149 last · then the small real job and the release.
 >
-> **Active:** #2143 part A → `orch-1`, `feature/2143-pm-core`, opus high · #2145's "verify first" measurement (findings only) → `orch-2`, `feature/2145-slash-args-probe`, opus high. Handoffs in `C:\tmp\switchboard-orchestrator\` (`2143a.md`, `2145-probe.md`).
+> **Active:** #2143 part A → `orch-1`, `feature/2143-pm-core`, opus high. Handoff: `C:\tmp\switchboard-orchestrator\2143a.md`.
 >
 > **Usage:** weekly **0%** at the start (resets 2026-12-30 01:00Z; no 5-hour window on the Ultra plan). New tickets stop at 85%.
+>
+> **Merged:** #2145's "verify first" measurement (PR #2153, squash, findings only; #2145 stays open for the feature). `spike/findings/2145-slash-command-args.md`, CLI 2.1.356, 16 short turns against about ten approved. Text after a slash command becomes its arguments, so the report-back text goes in a file passed with `--append-system-prompt-file` on every launch and resume, and the first message is the command alone. That text cannot be added to a conversation that already exists, so "Make this a PM session" sends the playbook as a message. An unknown command ends `success`: check `initialize.commands` first. Not measured: `/clear`, fork, Remote Control. Sent to the part A session.
 >
 > **Merge queue:** empty.
 
