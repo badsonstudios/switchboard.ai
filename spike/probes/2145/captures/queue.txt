@@ -1,0 +1,75 @@
+   0.2s CLI 2.1.356 (Claude Code) scenario=queue
+   0.2s [queue] SPAWN extra: (none)
+   0.2s [queue] -> "/start-skill 1\n\nSecond paragraph, for the skill."
+   0.9s [queue] <- command_lifecycle /start-skill 1 queued
+   4.5s [queue] <- command_lifecycle /start-skill 1 started
+   4.7s [queue] <- init model=claude-haiku-5-5 slash_commands has start-ticket=true start-skill=true
+   5.4s [queue] <- user replay (/start-skill 1) <command-message>start-skill</command-message>
+<command-name>/start-skill</command-name>
+<command-args>1
+
+Second paragraph, for the skill.</command-args>
+   7.0s [queue] <- assistant text ALL<<1
+
+Second paragraph, for the skill.>>
+ZERO<<1>>
+ONE<<Second>>
+   7.0s [queue] <- RESULT success is_error=false num_turns=1 api_ms=2253 out_tokens=394 result=ALL<<1
+
+Second paragraph, for the skill.>>
+ZERO<<1>>
+ONE<<Second>>
+   7.0s [queue] -> "/slow-ticket 1"
+   7.0s [queue] -> "/finish-ticket 1"
+   7.0s [queue] <- command_lifecycle /start-skill 1 completed
+   7.1s [queue] <- command_lifecycle slow queued
+   7.1s [queue] <- command_lifecycle slow started
+   7.1s [queue] <- command_lifecycle finish 1, straight after queued
+   7.1s [queue] <- init model=claude-haiku-5-5 slash_commands has start-ticket=true start-skill=true
+   7.6s [queue] <- user replay (slow) <command-message>slow-ticket</command-message>
+<command-name>/slow-ticket</command-name>
+<command-args>1</command-args>
+   8.2s [queue] <- assistant tool_use Bash {"command":"sleep 8","description":"Sleep for 8 seconds in the foreground"}
+  11.3s [queue] -> "The codeword is OTTER."
+  11.3s [queue] -> "/finish-ticket 2"
+  11.3s [queue] <- command_lifecycle plain, mid-turn queued
+  11.3s [queue] <- command_lifecycle finish 2, mid-turn queued
+  16.7s [queue] <- user [tool_result]
+  16.7s [queue] <- user replay (plain, mid-turn) The codeword is OTTER.
+  16.7s [queue] <- command_lifecycle plain, mid-turn started
+  17.5s [queue] <- assistant text SLOWDONE<<1>>
+OTTER
+  17.5s [queue] <- command_lifecycle plain, mid-turn completed
+  17.5s [queue] <- RESULT success is_error=false num_turns=2 api_ms=4112 out_tokens=185 result=SLOWDONE<<1>>
+OTTER
+  17.5s [queue] <- command_lifecycle slow completed
+  17.5s [queue] <- command_lifecycle finish 1, straight after started
+  17.5s [queue] <- init model=claude-haiku-5-5 slash_commands has start-ticket=true start-skill=true
+  18.1s [queue] <- user replay (finish 1, straight after) <command-message>finish-ticket</command-message>
+<command-name>/finish-ticket</command-name>
+<command-args>1</command-args>
+  18.1s [queue] <- assistant text FINISHED<<1>>
+  18.1s [queue] <- RESULT success is_error=false num_turns=1 api_ms=4677 out_tokens=12 result=FINISHED<<1>>
+  18.1s [queue] <- command_lifecycle finish 1, straight after completed
+  18.1s [queue] <- command_lifecycle finish 2, mid-turn started
+  18.2s [queue] <- init model=claude-haiku-5-5 slash_commands has start-ticket=true start-skill=true
+  18.8s [queue] <- user replay (finish 2, mid-turn) <command-message>finish-ticket</command-message>
+<command-name>/finish-ticket</command-name>
+<command-args>2</command-args>
+  18.8s [queue] <- assistant text FINISHED<<2>>
+  18.8s [queue] <- RESULT success is_error=false num_turns=1 api_ms=5306 out_tokens=12 result=FINISHED<<2>>
+  18.8s [queue] <- command_lifecycle finish 2, mid-turn completed
+  24.8s [queue] TIMEOUT waiting for result 5
+  26.0s [queue] exit 0 
+  26.0s transcript f190c68f-497e-4259-a4a1-f13b93eb6234: user and queued entries
+  26.0s   user "<command-message>start-skill</command-message>\n<command-name>/start-skill</command-name>\n<command-args>1\n\nSecond paragraph, for the skill.</command-args>"
+  26.0s   user (meta) "Base directory for this skill: C:\\tmp\\sb-2145-queue\\.claude\\skills\\start-skill\n\nReply with exactly these three lines and nothing before them:\nALL<<1\n\nSecond paragraph, for the skill.>>\nZERO<<1>>\nONE<<Second>>\nPrinting them is the whole task.\n"
+  26.0s   user "<command-message>slow-ticket</command-message>\n<command-name>/slow-ticket</command-name>\n<command-args>1</command-args>"
+  26.0s   user (meta) "Run this one Bash command in the foreground: sleep 8\nThen reply with exactly: SLOWDONE<<1>> and, on a second line, any codeword another message gave you during this turn.\n"
+  26.0s   user "[tool_result]"
+  26.0s   attachment queued_command [{"type":"text","text":"The codeword is OTTER."}]
+  26.0s   user "<command-message>finish-ticket</command-message>\n<command-name>/finish-ticket</command-name>\n<command-args>1</command-args>"
+  26.0s   user (meta) "Reply with exactly: FINISHED<<1>>\n"
+  26.0s   user "<command-message>finish-ticket</command-message>\n<command-name>/finish-ticket</command-name>\n<command-args>2</command-args>"
+  26.0s   user (meta) "Reply with exactly: FINISHED<<2>>\n"
+  26.0s stub bus, at the end: 0 report(s) so far

@@ -794,6 +794,10 @@ from "the flag does nothing".
 harness.** Assert that your input actually arrived *before* you read any verdict
 out of a probe.
 
+Text around a slash command, `$ARGUMENTS`/`$0`/`$1`, unknown commands, queued
+messages and what `--append-system-prompt-file` does on a resume:
+`spike/findings/2145-slash-command-args.md` (2.1.356).
+
 `spike/probes/721/` (control protocol, MCP verbs) and `spike/probes/760/`
 (attaching our own MCP server) are the other two sets. #760 collected the same
 lesson twice more, in new shapes:
