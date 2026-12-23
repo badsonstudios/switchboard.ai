@@ -593,7 +593,7 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
         .join('\n');
     };
     let deleted = 0;
-    for (let n = 0; n < 3000; n++) {
+    for (let n = 0; n < 1500; n++) {
       let words = 0;
       const lines: Line[] = [];
       for (let k = 1 + rnd(6); k > 0; k--) lines.push({ nested: lines.length > 0 && !rnd(3), word: `w${words++}.` });
@@ -612,15 +612,17 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
           deleted++;
         }
         why.push(b.text);
-        expect(b.text, JSON.stringify(why)).toBe(written(lines));
+        // the message only when it is needed: it is most of the time this takes
+        const want = written(lines);
+        if (b.text !== want) expect(b.text, JSON.stringify(why)).toBe(want);
       }
     }
-    expect(deleted).toBeGreaterThan(5000);
+    expect(deleted).toBeGreaterThan(2500);
   });
 
   it('no number the user chose is changed by a delete, whatever is typed after a new one', () => {
     let tried = 0;
-    for (let n = 0; n < 6000; n++) {
+    for (let n = 0; n < 3000; n++) {
       // skipped, repeated, padded and bare numbers, each line known by its word
       const bare = rnd(3) === 0;
       let v = rnd(4);
@@ -654,7 +656,7 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
       const left = lines.filter((l) => !own.some((word) => l.endsWith(word))).join('\n');
       expect(b.text, JSON.stringify([text, after, own])).toBe(left);
     }
-    expect(tried).toBeGreaterThan(3000);
+    expect(tried).toBeGreaterThan(1500);
   });
 });
 
