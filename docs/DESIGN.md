@@ -1338,7 +1338,11 @@ parent's — not into the parent's transcript (corrected 2026-09-15, #807; see
   (`~/switchboard-worktrees/<repo>/<branch>` by default, changeable app-wide and per
   project), built in the background with per-project copy / share-by-link (git-ignored
   folders only, junctions on Windows, unlinked before any delete) / setup steps, then a
-  session starts in it (#1506). Not the CLI's `--worktree` flag: measured in
+  session starts in it (#1506). A skipped step is a note, kept until dismissed and drawn
+  on the worktree it is about (its box, or its worker's row under a PM session), and once
+  on the project's header when two or more worktrees say the same; a build has a card of
+  its own only while it runs, when it failed, or when its worktree is not drawn (issue
+  2175). Not the CLI's `--worktree` flag: measured in
   `spike/findings/1506-cli-worktree-flag.md` (it always lands inside the repo, offers no
   named base, and exists only once the session has started). A plain session in a
   checkout another live session uses asks "new worktree or share", never creating one

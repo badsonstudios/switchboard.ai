@@ -29,6 +29,7 @@ import {
   isInside,
   isInsideRelative,
   pathKey,
+  warningKey,
   type NewWorktreeRequest,
   type ProjectRecord,
   type WorktreeJob,
@@ -354,9 +355,10 @@ export class WorktreeJobs {
 
   /**
    * The window starts the session: only once, and only when there is a folder
-   * to start in. A build with warnings stays on the card as `noted` until it is
-   * dismissed (#1709): the session starting must not wipe the one place that
-   * says the base could not be fetched, or a file was not copied.
+   * to start in. A build with warnings stays as `noted` until it is dismissed
+   * (#1709): the session starting must not wipe the one place that says the
+   * base could not be fetched, or a file was not copied. The window draws it on
+   * the worktree it is about (issue 2175).
    */
   claim(id: string): WorktreeJob | null {
     const s = this.jobs.get(id);
@@ -370,14 +372,45 @@ export class WorktreeJobs {
     return snapshot(s.job);
   }
 
-  /** Clear a failed job, or a finished one's warnings, from the card. A failed setup keeps its worktree. */
-  dismiss(id: string): boolean {
+  /**
+   * Clear a failed job, or a finished one's warnings, from the card. A failed
+   * setup keeps its worktree. With `notes` (`warningKey`s, issue 2175) only
+   * those warnings of a finished one go; the job goes with its last.
+   */
+  dismiss(id: string, notes?: readonly string[]): boolean {
     const s = this.jobs.get(id);
     if (!s || (s.job.phase !== 'failed' && s.job.phase !== 'setup-failed' && s.job.phase !== 'noted')) return false;
+    if (notes) {
+      if (s.job.phase !== 'noted') return false;
+      const left = s.job.warnings.filter((w) => !notes.includes(warningKey(w)));
+      if (left.length === s.job.warnings.length) return false;
+      s.job.warnings = left;
+      if (left.length > 0) {
+        this.push(s);
+        return true;
+      }
+    }
     s.job.phase = 'done';
     this.push(s);
     this.jobs.delete(id);
     return true;
+  }
+
+  /**
+   * Drop the notes of worktrees that are gone (issue 2175): a worker session
+   * closed with its worktree must not leave a card about a folder nobody has.
+   * Gone is the project's own `made` record no longer naming it, which is what
+   * a removal and `noticeGone` both write; a worktree on an unplugged drive
+   * keeps its record, and so its notes.
+   */
+  dropGone(projectId: string): void {
+    const p = this.deps.store.listProjects().find((x) => x.id === projectId);
+    if (!p) return;
+    const made = new Set((p.made ?? []).map(pathKey));
+    for (const s of [...this.jobs.values()]) {
+      if (s.job.projectId !== projectId || s.job.phase !== 'noted') continue;
+      if (s.madeKey !== null && !made.has(pathKey(s.madeKey))) this.dismiss(s.job.id);
+    }
   }
 
   /**
@@ -452,6 +485,7 @@ export class WorktreeJobs {
     // match (#1506, Windows CI). Our spelling only when git cannot say.
     const top = await git.root(s.job.path);
     s.madeKey = pathKey(top ? path.normalize(top) : s.job.path);
+    s.job.key = s.madeKey;
     // what it is for (#1638): the dialog's "What's it for?", which prefills the PR title
     const purpose = typeof req.title === 'string' ? clipCodeUnits(req.title.trim(), 200) : '';
     this.remember(project.id, s.madeKey, purpose);

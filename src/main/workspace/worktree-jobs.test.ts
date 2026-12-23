@@ -7,9 +7,9 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { GitService } from '../git/git-service';
-import { BASE_FETCH_BUDGET_MS, runSetupCommand, WorktreeJobs, worktreeRootFor } from './worktree-jobs';
+import { BASE_FETCH_BUDGET_MS, forgetWorktree, runSetupCommand, WorktreeJobs, worktreeRootFor } from './worktree-jobs';
 import { isLink } from './worktree-links';
-import { pathKey, type ProjectRecord, type WorktreeJob } from '../../shared/projects';
+import { pathKey, warningKey, type ProjectRecord, type WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
 import { tempDir } from '../../test-temp-dirs';
 import { copyGitFixture } from '../../test-git-fixture';
@@ -206,6 +206,45 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
         expect(await jobs.start({ projectId: 'p1', branch: `busy-${i}`, newBranch: true, runSetup: false })).not.toBeNull();
       }
       expect(await jobs.start({ projectId: 'p1', branch: 'one-too-many', newBranch: true, runSetup: false })).toBeNull();
+    });
+
+    /** a finished build whose session has started, with a warning per missing file */
+    async function notedJob(jobs: WorktreeJobs, branch: string): Promise<WorktreeJob> {
+      const j = await jobs.start({ projectId: 'p1', branch, newBranch: true, runSetup: false });
+      return jobs.claim((await settle(jobs, j!.id)).id)!;
+    }
+
+    it('some of the notes can be dismissed: the job goes with its last (issue 2175)', async () => {
+      records = [{ ...project, copyFiles: ['one.txt', 'two.txt'], sharedDirs: [] }];
+      const jobs = fakeJobs({ on: false });
+      const j = await notedJob(jobs, 'feat/two');
+      const [one, two] = j.warnings.map(warningKey);
+      expect(jobs.dismiss(j.id, ['not one of its notes'])).toBe(false);
+      expect(jobs.dismiss(j.id, [one])).toBe(true);
+      expect(jobs.list().map((x) => x.warnings.map((w) => w.entry))).toEqual([['two.txt']]);
+      // the window hears of it
+      expect(events.at(-1)).toMatchObject({ phase: 'noted', warnings: [{ entry: 'two.txt' }] });
+      expect(jobs.dismiss(j.id, [two])).toBe(true);
+      expect(jobs.list()).toEqual([]);
+      expect(events.at(-1)?.phase).toBe('done');
+    });
+
+    it('notes go with their worktree, and only then (issue 2175)', async () => {
+      records = [{ ...project, copyFiles: ['missing.txt'], sharedDirs: [] }];
+      const jobs = fakeJobs({ on: false });
+      const kept = await notedJob(jobs, 'feat/kept');
+      const removed = await notedJob(jobs, 'feat/removed');
+      // the folder in the spelling the card matches worktrees by
+      expect(records[0].made).toEqual([kept.key, removed.key]);
+      jobs.dropGone('p1');
+      expect(jobs.list()).toHaveLength(2);
+      // what removing it, and finding it gone, both write
+      records = [forgetWorktree(records[0], removed.key!)];
+      jobs.dropGone('another project');
+      expect(jobs.list()).toHaveLength(2);
+      jobs.dropGone('p1');
+      expect(jobs.list().map((x) => x.id)).toEqual([kept.id]);
+      expect(events.at(-1)).toMatchObject({ id: removed.id, phase: 'done' });
     });
   });
 

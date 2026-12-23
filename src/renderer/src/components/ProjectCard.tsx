@@ -51,6 +51,13 @@
 // rest, quieter: branch, numbers, chip and the box's buttons. A worker's box
 // (one drawn under its starter's) starts folded; the rail owns that rule
 // (`lib/rail-collapse`, `sectionFoldKey`).
+//
+// Issue 2175: what was skipped when a worktree was made is a small "notes"
+// button in ONE place: its box, or the row of the first worker session in it,
+// and on this card's header when several worktrees say the same. Worker rows
+// that are folded away hand theirs to the PM session's row, and that to its
+// box's header. A build has a card of its own only while it runs, when it
+// failed, or when its worktree is not drawn.
 import React from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
@@ -60,6 +67,7 @@ import {
   baseBranchName,
   isPullRequestUrl,
   pathKey,
+  warningKey,
   type ProjectPullRequests,
   type ProjectStats,
   type PullRequestInfo,
@@ -78,6 +86,15 @@ import { edgeAtY } from '../lib/strip-drag';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
 import { useWorktreeJobs } from '../lib/worktree-jobs';
+import { dismissals, sortNotes, type NotePlace, type WorktreeNote } from '../lib/worktree-notes';
+import {
+  besideNotesBadge,
+  findNotesBadge,
+  NotesBadge,
+  NotesPanel,
+  notesHint,
+  type NotesBadgeProps,
+} from './WorktreeNotes';
 import { useMinuteNow, useWorkersOf, workerRows } from '../lib/session-workers';
 import { useWorktreeClaims } from '../lib/worktree-claims';
 import { localDate } from '../lib/git-log-dto';
@@ -108,7 +125,8 @@ export interface ProjectCardProps {
     members: readonly RailSession[],
     bucket: string,
     surface: string,
-    worktreeMenuOf?: (at: NonNullable<UnderPm['section']>, s: RailSession) => WorktreeMenuOpener | undefined
+    worktreeMenuOf?: (at: NonNullable<UnderPm['section']>, s: RailSession) => WorktreeMenuOpener | undefined,
+    notesOf?: (s: RailSession) => NotesBadgeProps | undefined
   ) => React.JSX.Element[];
   /**
    * The sessions drawn under a PM session (issue 2144), by card id. A worktree
@@ -116,6 +134,8 @@ export interface ProjectCardProps {
    * the session's row.
    */
   underPm?: ReadonlyMap<string, UnderPm>;
+  /** are this PM session's worker rows folded away? Their notes are then on its own row (issue 2175) */
+  pmFolded?: (pmCardId: string) => boolean;
   collapsed: boolean;
   onToggle: () => void;
   needing: ReadonlySet<string>;
@@ -138,7 +158,8 @@ export interface ProjectCardProps {
   /** "Open folder in editor" on a worktree; absent when no editor resolves */
   onOpenInEditor?: (folder: string) => void;
   onStartJob?: (jobId: string) => void;
-  onDismissJob?: (jobId: string) => void;
+  /** `notes`: only these of a finished build's warnings (`warningKey`), not the whole job */
+  onDismissJob?: (jobId: string, notes?: string[]) => void;
   onDiscardJob?: (jobId: string) => void;
   // ── step 3 (#1638) ──
   /** ahead/behind and line counts per worktree, and whether the repo has a remote */
@@ -284,11 +305,78 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     (w) => project.hiddenWorktrees.includes(pathKey(w.path)) && !shown.has(pathKey(w.path))
   ).length;
   const bodyId = `project-body-${project.id}`;
+  const bodyRef = React.useRef<HTMLDivElement | null>(null);
   const made = new Set(project.made ?? []);
   const allJobs = useWorktreeJobs();
   const jobs = props.jobs ?? allJobs.filter((j) => j.projectId === project.id);
   // issue 1725: which sections are folded, and what the card's ⋯ can do about it
   const folded = (path: string): boolean => !!props.sectionFolded?.(path);
+  /** a worktree by the name its box has: a detached one leads with its folder (issue 1884) */
+  const worktreeName = (info: NonNullable<ProjectWorktreeRows<RailSession>['info']>): string =>
+    info.branch ?? t('projects.detachedIn', { folder: leaf(info.path), head: (info.head ?? '').slice(0, 7) });
+  // issue 2175: the one place each worktree's notes have on this card. Read off
+  // the rows this card draws: a PM session outside it has its workers there.
+  const boxPlace = (path: string): string => `box:${pathKey(path)}`;
+  const notePlaces = new Map<string, NotePlace>();
+  for (const s of props.sections) {
+    notePlaces.set(pathKey(s.path), { at: boxPlace(s.path) });
+    for (const m of s.members) {
+      const u = props.underPm?.get(m.id);
+      // the first session in a worktree has it; a reviewer beside it does not say it again
+      if (u?.section?.projectId !== project.id || notePlaces.has(pathKey(u.section.path))) continue;
+      notePlaces.set(
+        pathKey(u.section.path),
+        folded(s.path)
+          ? { at: boxPlace(s.path), away: true }
+          : props.pmFolded?.(u.pm)
+            ? { at: `pm:${u.pm}`, away: true }
+            : { at: `row:${m.id}` }
+      );
+    }
+  }
+  const worktreeNames = new Map((project.worktrees ?? []).map((w) => [pathKey(w.path), worktreeName(w)]));
+  const sorted = sortNotes(jobs, { placeOf: (k) => notePlaces.get(k), nameOf: (k) => worktreeNames.get(k) });
+  /** the open notes panel, by its place: '' is the project's own */
+  const [notesAt, setNotesAt] = React.useState<{ of: string; label: string } | null>(null);
+  const notesOf = (of: string): readonly WorktreeNote[] => (of === '' ? sorted.shared : (sorted.own.get(of) ?? []));
+  const dismissNotes = (notes: readonly WorktreeNote[]): void => {
+    for (const [jobId, keys] of dismissals(notes)) props.onDismissJob?.(jobId, keys);
+  };
+  const badgeOf = (of: string, label: string): NotesBadgeProps | undefined => {
+    const notes = notesOf(of);
+    if (notes.length === 0) return undefined;
+    return {
+      at: of,
+      label,
+      hint: notesHint(t, notes),
+      open: notesAt?.of === of,
+      panelId: `${bodyId}-notes`,
+      onOpen: () => setNotesAt((was) => (was?.of === of ? null : { of, label })),
+    };
+  };
+  /** the notes a session's row is the place for: a worker's own worktree, or all that is folded into a PM session */
+  const rowNotes = (s: RailSession): NotesBadgeProps | undefined => {
+    const at = props.underPm?.get(s.id)?.section;
+    return at
+      ? badgeOf(`row:${s.id}`, t('worktrees.notes.label', { name: worktreeName(at.info) }))
+      : badgeOf(`pm:${s.id}`, t('worktrees.notes.labelProject', { name: s.title }));
+  };
+  const projectNotes = badgeOf('', t('worktrees.notes.labelProject', { name: project.name }));
+  const openNotes = notesAt ? notesOf(notesAt.of) : [];
+  const cardEl = (): HTMLElement | null | undefined => bodyRef.current?.closest<HTMLElement>('[data-project-card]');
+  // its notes went elsewhere while it was open (a second worktree said the same,
+  // or they were dismissed): closed for good, not waiting to come back
+  const notesGone = notesAt !== null && openNotes.length === 0;
+  React.useEffect(() => {
+    if (!notesGone) return;
+    setNotesAt(null);
+    // the keyboard was in the panel that just went: not left nowhere
+    const card = cardEl();
+    const doc = card?.ownerDocument;
+    if (doc && doc.activeElement === doc.body) {
+      (findNotesBadge(card, '') ?? card.querySelector<HTMLElement>('[data-project-menu]'))?.focus();
+    }
+  }, [notesGone]);
   const anyOpen = props.sections.some((s) => !folded(s.path));
   const anyFolded = props.sections.some((s) => folded(s.path));
   // #1202: a COLLAPSED card draws no rows, so its header carries the approval
@@ -320,7 +408,6 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       : null;
     props.onMoveWorktrees(order);
   };
-  const bodyRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
     const p = pendingSectionFocus.current;
     if (!p || p.from === sectionOrderNow) return;
@@ -759,8 +846,9 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             display: 'flex',
             // a folded card's summary (issue 1982) goes onto a line of its own
             // on a narrow list rather than running out of the card. Folded
-            // only: an open card's line is what it always was
-            flexWrap: props.collapsed ? 'wrap' : undefined,
+            // only: an open card's line is what it always was, but for one with
+            // notes to say (issue 2175)
+            flexWrap: props.collapsed || projectNotes ? 'wrap' : undefined,
             columnGap: 8,
             rowGap: 2,
             minWidth: 0,
@@ -772,6 +860,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               {t('urgency.needYou', { n: needHere })}
             </span>
           )}
+          {projectNotes && <NotesBadge {...projectNotes} />}
           {/* what the sessions it hides are doing (issue 1982): "3 working",
               else "calm", in the folded group header's words. Folded only:
               open, the rows are on screen and say it themselves, as an open
@@ -816,10 +905,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         {props.sections.map((s, i) => {
           // a detached worktree leads with its folder (issue 1884): a pool
           // folder such as orch-docs is known by that name, not by a commit
-          const name = s.info
-            ? s.info.branch ??
-              t('projects.detachedIn', { folder: leaf(s.path), head: (s.info.head ?? '').slice(0, 7) })
-            : t('projects.unplaced');
+          const name = s.info ? worktreeName(s.info) : t('projects.unplaced');
           const isFolded = folded(s.path);
           const rowsId = `${bodyId}-wt-${i}`;
           // what a FOLDED section's header carries for the rows it hides
@@ -906,8 +992,10 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               )}
             </span>
           );
+          const notes = badgeOf(boxPlace(s.path), t('worktrees.notes.label', { name }));
           const rest = (
             <>
+              {notes && <NotesBadge {...notes} />}
               {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
               {s.info?.branch && props.pullRequests && (
                 <WorktreePrLabel
@@ -1061,7 +1149,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                 {s.members.length > 0 ? (
                   // the box names its surface (tokens.css), so a pinned block
                   // paints what is really behind the rows in every group style
-                  props.renderRows(s.members, s.bucket, 'var(--rail-surface, var(--rail-card))', menuOfLeftOut)
+                  props.renderRows(s.members, s.bucket, 'var(--rail-surface, var(--rail-card))', menuOfLeftOut, rowNotes)
                 ) : sectionWorkers.length > 0 ? null : (
                   <EmptyLine
                     known={
@@ -1092,12 +1180,15 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             </div>
           );
         })}
-        {jobs.map((j) => (
+        {sorted.cards.map((j) => (
           <JobRow
             key={j.id}
             job={j}
             onStart={() => props.onStartJob?.(j.id)}
-            onDismiss={() => props.onDismissJob?.(j.id)}
+            // a noted one says only its own notes here: the shared ones are on the header
+            onDismiss={() =>
+              j.phase === 'noted' ? props.onDismissJob?.(j.id, j.warnings.map(warningKey)) : props.onDismissJob?.(j.id)
+            }
             onDiscard={() => props.onDiscardJob?.(j.id)}
           />
         ))}
@@ -1111,6 +1202,26 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           items={menu.items}
           testId="project-menu"
           onClose={() => setMenu(null)}
+        />
+      )}
+      {notesAt && openNotes.length > 0 && (
+        <NotesPanel
+          key={notesAt.of}
+          id={`${bodyId}-notes`}
+          button={() => findNotesBadge(cardEl(), notesAt.of)}
+          label={notesAt.label}
+          notes={openNotes}
+          onDismiss={() => {
+            const beside = besideNotesBadge(findNotesBadge(cardEl(), notesAt.of));
+            setNotesAt(null);
+            dismissNotes(openNotes);
+            beside?.focus();
+          }}
+          onClose={(restoreFocus) => {
+            const button = findNotesBadge(cardEl(), notesAt.of);
+            setNotesAt(null);
+            if (restoreFocus) button?.focus();
+          }}
         />
       )}
     </div>

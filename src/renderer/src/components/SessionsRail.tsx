@@ -110,6 +110,7 @@ import { ProjectCard } from './ProjectCard';
 import type { ProjectPullRequests, ProjectStats } from '../../../shared/projects';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { SessionRow, type WorktreeMenuOpener } from './SessionRow';
+import type { NotesBadgeProps } from './WorktreeNotes';
 import { FolderGlyph } from './FolderGlyph';
 import { directionOf } from '../lib/writing-direction';
 import { useColumnWidth } from '../lib/use-column-width';
@@ -353,7 +354,7 @@ export function SessionsRail(props: {
     /** absent when no editor resolves */
     openInEditor?: (id: string, folder: string) => void;
     startJob?: (jobId: string) => void;
-    dismissJob?: (jobId: string) => void;
+    dismissJob?: (jobId: string, notes?: string[]) => void;
     discardJob?: (jobId: string) => void;
     // step 3 (#1638): finishing a worktree
     updateWorktree?: (id: string, folder: string) => void;
@@ -1286,6 +1287,7 @@ export function SessionsRail(props: {
       hides?: readonly RailSession[];
       under?: string;
       worktreeMenu?: WorktreeMenuOpener;
+      notes?: NotesBadgeProps;
     } = {}
   ): React.JSX.Element => (
     <SessionRow
@@ -1303,6 +1305,7 @@ export function SessionsRail(props: {
         : {})}
       {...(pm.under !== undefined ? { underPm: pm.under } : {})}
       {...(pm.worktreeMenu ? { worktreeMenu: pm.worktreeMenu } : {})}
+      {...(pm.notes ? { notes: pm.notes } : {})}
       needsYou={props.needing.has(s.id)}
       finished={props.finished?.has(s.id)}
       selected={s.id === props.selectedId}
@@ -1461,7 +1464,9 @@ export function SessionsRail(props: {
     /** the opaque surface the block paints, so rows slide UNDER it, not through */
     surface: string,
     /** the ⋯ of a worktree whose only sessions are drawn here (issue 2144) */
-    worktreeMenuOf?: (at: NonNullable<UnderPm['section']>, s: RailSession) => WorktreeMenuOpener | undefined
+    worktreeMenuOf?: (at: NonNullable<UnderPm['section']>, s: RailSession) => WorktreeMenuOpener | undefined,
+    /** the notes a PM session's row, or one under it, is the place for (issue 2175) */
+    notesOf?: (s: RailSession) => NotesBadgeProps | undefined
   ): React.JSX.Element[] => {
     // A PM session's row brings its worker sessions with it (issue 2144), as
     // one block: they are not members of their own, so the pinned prefix is
@@ -1476,11 +1481,13 @@ export function SessionsRail(props: {
       const key = pmFoldKey(m.id);
       const folded = collapsed.has(key);
       const listId = `pm-workers-${bodyKey(m.id)}`;
+      const notes = notesOf?.(m);
       return (
         <div key={m.id} data-pm-block={m.id}>
           {sessionRow(m, bucket, {
             fold: { folded, controls: listId, onToggle: () => toggleCollapsed(key) },
             ...(folded ? { hides: under } : {}),
+            ...(notes ? { notes } : {}),
           })}
           <div id={listId} hidden={folded} data-pm-workers={m.id}>
             {folded
@@ -1488,7 +1495,12 @@ export function SessionsRail(props: {
               : under.map((w) => {
                   const at = order.underPm.get(w.id)?.section;
                   const worktreeMenu = at ? worktreeMenuOf?.(at, w) : undefined;
-                  return sessionRow(w, bucket, { under: m.id, ...(worktreeMenu ? { worktreeMenu } : {}) });
+                  const own = notesOf?.(w);
+                  return sessionRow(w, bucket, {
+                    under: m.id,
+                    ...(worktreeMenu ? { worktreeMenu } : {}),
+                    ...(own ? { notes: own } : {}),
+                  });
                 })}
           </div>
         </div>
@@ -2800,6 +2812,7 @@ export function SessionsRail(props: {
                 project={project}
                 sections={op.worktrees}
                 underPm={order.underPm}
+                pmFolded={(pm) => collapsed.has(pmFoldKey(pm))}
                 renderRows={bucketRows}
                 collapsed={collapsed.has(key)}
                 onToggle={() => toggleCollapsed(key)}
