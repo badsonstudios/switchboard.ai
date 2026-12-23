@@ -394,18 +394,22 @@ describe('the tools', () => {
   });
 
   // nobody is asked before a stage is set, so this is the only guard (issue 2172)
-  it('only the newest session of an item moves it, and never to the last stage', async () => {
-    const w = await running();
+  it('a session at work on the item moves it, until it reports, and never to the last stage', async () => {
+    const states = new Map<string, string>();
+    const w = await running({ stateOf: (id) => states.get(id) ?? 'working' });
     worker(w, 'w1', '12');
     expect(reason(w.pm.setItemStage('s-w1', { stage: 'Done' }))).toContain('the PM session ends it');
     expect(item(w, '12')).toMatchObject({ stage: 'Working' });
-    // a reviewer is the newest one now
+    // it has reported, and a reviewer is on the item
+    states.set('c-w1', 'done');
     const a = w.pm.admit('pm', { item: '12', purpose: 'review', folder: '/wt/w1' }, 0, () => false);
     if (!a.ok) throw new Error(a.reason);
     w.cards.set('r1', { providerId: 'claude-code', name: 'r1', folder: '/wt/w1', startedBy: { cardId: 'pm' } });
     w.live.set('s-r1', 'r1');
     w.pm.workerBegan('pm', a.value, 'r1', 'r1');
-    expect(reason(w.pm.setItemStage('s-w1', { stage: 'PR' }))).toContain('only the newest one can set its stage');
+    expect(reason(w.pm.setItemStage('s-w1', { stage: 'PR' }))).toBe(
+      'you have reported, so the PM session moves the item; if it sends you more work you can again'
+    );
     expect(item(w, '12')).toMatchObject({ stage: 'Working' });
     expect(w.pm.setItemStage('s-r1', { stage: 'QA' })).toMatchObject({ value: { stage: 'QA', moved: true } });
     expect(w.pm.setItemStage('s-r1', { stage: 'Done' }).ok).toBe(false);

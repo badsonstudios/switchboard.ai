@@ -6714,13 +6714,14 @@ beside `stageTrail` in `src/shared/pm.ts`.
 - **Who moves the item**, so that a round is never written that did not happen.
   With a separate reviewer the worker session stops short of the checking stage,
   the reviewer reports only that checking has begun, and the PM session moves
-  the item from there: on when nothing was found, back when it sends the findings.
-  Without one the worker session reports every stage. Neither sets the last one:
-  an item there counts as done, and only the PM session knows that the work has
-  landed. The line for skill authors leaves that stage out too. **Two of these are
-  enforced (issue 2172):** `set_item_stage` is refused for a session that is not
-  the item's newest, and for the last stage. So a worker session that fixes what a
-  reviewer found cannot move its item any more. The rest is asked of an AI.
+  the item on when nothing was found. Without one the worker session reports
+  every stage. Neither sets the last one: an item there counts as done, and only
+  the PM session knows that the work has landed. The line for skill authors
+  leaves that stage out too. **Part of this is enforced (issue 2172):** a session at
+  work on the item can move it, until it reports, and never to the last stage. More
+  work from the PM session opens its report again, so a worker session that is sent
+  back after a review moves the item back itself. One that was replaced by another
+  of its own purpose cannot, also when it is opened again. The rest is asked of an AI.
 - **That line uses the full tool name**, `mcp__switchboard__set_item_stage`. A
   session may have a tool by name only until it first uses it, and the full name
   is the only one it sees.

@@ -183,10 +183,9 @@ With the keyboard, press `Tab` until you are on it, and `Escape` to close it.
 
 ![The stages an item has been through](img/pm-item-stages.png)
 
-An item moves when its newest session says so, and every worker session is asked to do
-that. Once another session checks the work, the PM session moves the item back or on.
-If one forgets, the item stays where it is until it is Done, so trust **Now** over the
-stage when the two don't fit.
+An item moves when a session at work on it says so, until that session reports. Every
+worker session is asked to do that. If one forgets, its item stays where it is until it is
+Done, so trust **Now** over the stage when the two don't fit.
 
 ### In the Sessions list
 

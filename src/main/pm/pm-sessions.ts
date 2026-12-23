@@ -1182,11 +1182,12 @@ export class PmSessions {
         return refuse('this session is not working on an item of a running job, so there is no stage to set. Carry on without this tool');
       }
       // two sessions moving one item would write rounds that never happened (issue 2172)
-      if (item.sessions.at(-1)?.cardId !== cardId) {
-        return refuse(
-          'another worker session was started on this item after this one, and only the newest one can set its stage. The PM ' +
-            'session moves the item for you. Carry on with your work without this tool'
-        );
+      const purpose = sessionIn(r.job, cardId)?.purpose;
+      if (item.sessions.filter((s) => s.purpose === purpose).at(-1)?.cardId !== cardId) {
+        return refuse('another session has taken over from this one on the item, so this one no longer moves it. Carry on without this tool');
+      }
+      if (isWorkerOutcome(this.deps.stateOf(cardId))) {
+        return refuse('you have reported, so the PM session moves the item; if it sends you more work you can again');
       }
       const v = moveStage(r.job, item.id, args[ITEM_STAGE_ARG], this.stamp());
       if (!v.ok) return v;

@@ -375,8 +375,8 @@ export function moveStage(job: Job, itemId: unknown, name: unknown, now: string)
 
 const stuckUntilUserWrites = (item: JobItem): string =>
   `item "${item.id}" is done, but its finish command did not get through, and the user has not written to you since. Clearing ` +
-  `"${ITEM_NEEDS_YOU_ARG}" closes its sessions, so that waits for the user. Tell them what has to be put right, end your turn, and ` +
-  'clear it when they say here that it is. Give the other changes of this call again without it';
+  `"${ITEM_NEEDS_YOU_ARG}" closes its sessions, so that waits for the user. Tell them what has to be put right, ask them to type it here as a ` +
+  'message once it is, and end your turn. Clear it when they have. Give the other changes of this call again without it';
 
 /** The user has written to the PM session: what was stuck by then may be cleared. */
 export function userWrote(job: Job): Job | undefined {

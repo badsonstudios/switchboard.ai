@@ -70,9 +70,7 @@ function reviewLine(p: JobPolicy, forPm = false): string {
   return p.qa.mode === 'reviewer'
     ? `Review: a separate, fresh worker session reviews each item (it counts toward the number at once); ${rounds}.` +
         (forPm
-          ? ' Only the newest worker session of an item can set its stage, so once a reviewer has started, the one that did the ' +
-            'work no longer can. Move the item yourself then, with update_item: back when you send it the findings, and on when ' +
-            'there are none.'
+          ? ' When a review finds nothing, no worker session is left to say so: move the item to its next stage yourself, with update_item.'
           : '')
     : `Review: the worker session reviews its own work; ${rounds}.`;
 }
@@ -260,15 +258,14 @@ function stagesLine(job: Job, item: JobItem, purpose: WorkerPurpose, reviewer: b
   // two sessions moving one item would write rounds that never happened
   return purpose === 'review'
     ? `${where} If one of them is the stage for checking the work, call ${tool} with that name as you start. ` +
-        'Do not move the item after that: whatever you find, the PM session moves it.'
+        'Do not move the item after that. If you find nothing, the PM session moves it on; if you do, the session ' +
+        'that fixes it moves it back.'
     : `${where} Call ${tool} with one of these names each time the work moves to another stage. Call it also when ` +
         'the item goes back to an earlier one, as when a review or a failed check sends you back to fix something: ' +
         'the board counts the rounds from that. ' +
         (reviewer
           ? 'A separate worker session reviews this item once you have reported: leave the stage for that review, and ' +
-            'every stage after it, to that session and the PM session, also if you have opened the pull request already. ' +
-            'Once that session has started, only it and the PM session can move the item. When you are sent something to fix ' +
-            'after that, do not call the tool. '
+            'every stage after it, to that session and the PM session, also if you have opened the pull request already. '
           : '') +
         `Leave "${stages[stages.length - 1]}" to the PM session, which ends the item once its work has landed.`;
 }

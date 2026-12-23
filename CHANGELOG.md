@@ -156,8 +156,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A finish command that got stuck now waits for you.** The PM session can take
   the "needs you" mark off that item, and close its worker session, only after
   you have written to it.
-- Only an item's newest worker session can change its stage, and only the PM
-  session can move an item to the last one.
+- A session at work on an item can change its stage, until it reports. Only the
+  PM session can move an item to the last stage.
 - The session menu now says **Close finished worker sessions**, and **Edit PM
   rules** says more clearly when to leave its box for a start command unticked.
 

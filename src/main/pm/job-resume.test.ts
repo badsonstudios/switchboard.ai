@@ -988,6 +988,52 @@ describe('where the project’s own commands meet a relaunch (issue 2145)', () =
   });
 });
 
+// with the real reports, and the real way more work opens one again (issue 2172)
+describe('who moves an item', () => {
+  const move = (w: World, name: string, stage: string): string => {
+    const r = w.pm.setItemStage(w.liveOf(name)!, { stage });
+    return r.ok ? 'ok' : r.reason;
+  };
+  const sendBack = (w: World, name: string): void => {
+    const more = w.starts.moreWork(w.liveOf('pm')!, name);
+    if (!more || 'refused' in more) throw new Error(JSON.stringify(more));
+    more.sent();
+  };
+
+  it('a worker sent back after a review can, and its reviewer that has reported cannot; the same after a relaunch', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.report('one');
+    expect(move(w, 'one', 'PR')).toContain('you have reported');
+    await w.worker('check', 'a', '/wt/a', 'review');
+    expect(move(w, 'check', 'QA')).toBe('ok');
+    w.report('check');
+    sendBack(w, 'one');
+    expect(move(w, 'check', 'PR')).toContain('you have reported');
+    expect(move(w, 'one', 'Working')).toBe('ok');
+    expect(w.item('a').stage).toBe('Working');
+    await w.relaunch();
+    for (const s of ['one', 'check']) w.open(s);
+    expect(move(w, 'check', 'QA')).toContain('you have reported');
+    expect(move(w, 'one', 'PR')).toBe('ok');
+    expect(w.item('a').stage).toBe('PR');
+  });
+
+  it('a worker that died and was replaced cannot, also when it is opened again', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.exit('one');
+    await w.worker('two', 'a');
+    w.open('one');
+    expect(move(w, 'one', 'QA')).toContain('another session has taken over');
+    expect(move(w, 'two', 'QA')).toBe('ok');
+    // a reviewer takes nothing over from the one that works
+    await w.worker('check', 'a', '/wt/a', 'review');
+    expect(move(w, 'two', 'Working')).toBe('ok');
+    expect(move(w, 'one', 'QA')).toContain('another session has taken over');
+  });
+});
+
 describe('a session that is lost', () => {
   it('died and the PM session was away: it is replaced in the same folder, and that is the one retry', async () => {
     const w = await running();

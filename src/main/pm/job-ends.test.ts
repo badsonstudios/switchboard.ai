@@ -384,7 +384,13 @@ describe('with a start command (issue 2145)', () => {
 
 describe('rounds (issue 2146)', () => {
   const trail = (w: World, id: string): string[] => stageTrail(item(w, id)).map((s) => `${s.stage} ${s.round}`);
-  const stage = (w: World, live: string, to: string) => w.pm.setItemStage(live, { stage: to });
+  /** Said by a session that is at work, as only such a one can (issue 2172). */
+  const stage = (w: World, live: string, to: string): void => {
+    const card = live.replace(/^s-/, '');
+    w.states.set(card, 'working');
+    expect(w.pm.setItemStage(live, { stage: to }).ok).toBe(true);
+    w.states.delete(card);
+  };
 
   it('a retry makes no round by starting; going back to work does, and Failed keeps the trail', async () => {
     const { w } = await running();
@@ -818,6 +824,7 @@ describe('the finish command', () => {
       for (const more of [{}, { pr: 'https://x.test/pull/1', title: 'Other' }]) {
         const no = why(w.pm.updateItem('s-pm', { item: 'a', needs_you: '', ...more }));
         expect(no).toContain('the user has not written to you since');
+        expect(no).toContain('ask them to type it here as a message');
         // no item is changed by half
         expect(job(w)).toEqual(before);
       }

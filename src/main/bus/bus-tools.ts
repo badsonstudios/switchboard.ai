@@ -569,8 +569,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
         [ITEM_STAGE_ARG]: {
           type: 'string',
           description:
-            "One of the job's stages, by name. The newest worker session of an item moves it, so this is for what that " +
-            'one does not say. Going back to an earlier stage is fine.',
+            "One of the job's stages, by name. A session at work on the item moves it, until it reports, so this is for what " +
+            'no session is there to say. Going back to an earlier stage is fine.',
         },
         [ITEM_PR_ARG]: { type: 'string', description: 'The http or https address of its pull request. Empty clears it.' },
         [ITEM_NEEDS_YOU_ARG]: {
@@ -630,8 +630,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
     description:
       'Only for a worker session that a switchboard PM session started: say which stage your item is at now. Your first prompt ' +
       'names the stages. Call it on every change, including when the item goes back to an earlier stage. A name ' +
-      'that is not one of them is refused, and the refusal lists them. It moves your own item and no other. Only the newest ' +
-      "session of an item can move it, and never to the last stage: that is the PM session's.",
+      'that is not one of them is refused, and the refusal lists them. It moves your own item and no other. A ' +
+      "session at work on the item can move it, until it reports, and never to the last stage: that is the PM session's.",
     inputSchema: {
       type: 'object',
       properties: { [ITEM_STAGE_ARG]: { type: 'string', description: 'The stage, by its name.' } },
