@@ -59,12 +59,13 @@
   letter-spacing: 0.08em;
   line-height: 1.3;
 }
-.pm-fold {
+.rail-x.pm-fold {
   align-self: flex-start;
   flex-shrink: 0;
-  inline-size: 12px;
-  margin-block-start: 3px;
-  margin-inline-end: -4px;
+  /* with the row's 9px gap: FOLD_ROOM in PmRow.tsx */
+  inline-size: 16px;
+  margin-block-start: -1px;
+  margin-inline-end: -8px;
   font-size: 8px;
 }
 .pm-fold > span {
@@ -124,10 +125,94 @@
 [data-working-look='fill'] .rail-row[data-session-status='working'] [data-rail-state]:is([data-tone='done'], [data-tone='failed']) {
   --tone-ink: var(--text);
 }
-[data-pm-workers] {
-  margin-inline-start: 14px;
+/* the sessions under a session (issue 2183): in a little, with a line down the
+   side. The step is small, and after three levels it is gone: a list 200 px
+   wide has to keep room for a name. */
+[data-rail-children] {
+  margin-inline-start: 7px;
+  border-inline-start: 1px solid var(--control-edge);
+}
+[data-rail-children][data-tree-level]:not([data-tree-level='1'], [data-tree-level='2'], [data-tree-level='3']) {
+  margin-inline-start: 0;
+}
+[data-rail-children][data-tree-dispatched] {
+  margin-inline-start: 0;
+  border-inline-start-width: 0;
+}
+[data-rail-children][data-pm-workers] {
   margin-block-end: 4px;
   border-inline-start: 2px solid color-mix(in srgb, var(--pm-accent) 55%, transparent);
+}
+/* THE LIST MADE NARROW (issue 2183). It goes down to 200 px, and there a name
+   had 10 to 30 px left beside its state and its buttons. The name keeps at
+   least 84 px, and what does not fit beside it goes to a second line.
+   `!important`: the row's own layout is inline. */
+.rail-scroll {
+  container: rail-list / inline-size;
+}
+@container rail-list (max-width: 240px) {
+  [data-row-line] {
+    flex-wrap: wrap;
+    row-gap: 1px;
+  }
+  [data-row-line] > [data-rail-title] {
+    flex-basis: 84px !important;
+  }
+  [data-row-line] > [data-rail-state] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* a worker session's buttons stand in a row: they go down too, onto the
+     state's line where that is the last one */
+  .rail-row[data-under-pm] {
+    flex-wrap: wrap !important;
+  }
+  .rail-row[data-under-pm] > .rail-row-open {
+    flex-basis: 84px !important;
+  }
+  .rail-row[data-under-pm] [data-rail-state] {
+    flex: 1 0 100% !important;
+    max-inline-size: calc(100% - 54px);
+  }
+  .rail-row[data-under-pm] > [data-row-actions] {
+    flex: 1 0 100% !important;
+    justify-content: flex-end;
+    gap: 0 !important;
+    align-self: auto !important;
+    pointer-events: none;
+  }
+  .rail-row[data-under-pm] > [data-row-actions] > * {
+    pointer-events: auto;
+  }
+  .rail-row[data-under-pm] > .rail-row-open:has(> [data-row-line]:last-child) ~ [data-row-actions] {
+    margin-block-start: -18px;
+  }
+  [data-worktree-head] > :is([data-worktree-line], [data-worktree-detail-line]) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  [data-worktree-head] [data-worktree-branch] {
+    flex-basis: 84px !important;
+  }
+  [data-worktree-head] [data-worktree-numbers] {
+    flex-wrap: wrap;
+  }
+}
+/* A worktree box's ⊕ and ⋯ never end up past its edge. At the list's usual
+   width its header is one line, and after the branch it is the numbers that
+   give way (the lines first), with a "…"; the tooltip has them whole. Narrower
+   than that it wraps, above. */
+[data-worktree-head] [data-worktree-numbers] {
+  flex-shrink: 1 !important;
+  min-inline-size: 0;
+}
+[data-worktree-head] [data-worktree-numbers] > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-worktree-head] [data-worktree-numbers] > [data-worktree-lines] {
+  flex-shrink: 1000;
 }
 /* a pinned PM session stays in view while the list scrolls under it, and so do
    the sessions under it: enough of them to be useful, never the whole list */

@@ -6799,6 +6799,26 @@ the rows it hides: the approval ring, held messages, the after-jump outline, and
 a count of sessions that need the user when no open item says it already.
 With the sessions across the top there is the order, and no summary.
 
+**The Sessions list is a tree** (issue 2183). `lib/session-tree.ts` answers, for
+every open session, which open one it is drawn under, and `railOrder` lays the
+list out from that answer:
+
+- a review in a PM session's job is under the worker session it reviews: the newest
+  session started to *work* on the same item before it. This is read from the job
+  record (`item`, `purpose`), never from a folder or a title;
+- any other session is under the one that started it, to any depth. When that one
+  is closed, it is under whatever that one was under;
+- a PM session is under nobody. A circle or a lost starter is the top level of its
+  place, so no session is ever left out.
+
+Under a PM session everything is a row. Elsewhere a session in another worktree
+keeps its box, and the box is drawn under its starter's box (issue 1869), now to
+any depth. **It is drawing only:** who may message, read or close whom, and what
+"Close finished worker sessions" closes, go by who started whom. Today only a
+review can be on a second level, because `start_session` refuses a session that was
+itself started (issue 1800); the list does not depend on that rule. Dispatched
+sessions (§5.15's `↳`) keep their own rules for when the indent goes away.
+
 **Cost.** The row's summary, each worker session's stage and the board each read
 one slice of the record, so a job that moves redraws those and not the list. A
 stream is listened to only while a "Now" cell for that session is on screen, and

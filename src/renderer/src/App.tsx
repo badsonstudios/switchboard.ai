@@ -650,6 +650,7 @@ export function App(): React.JSX.Element {
   // who started whom (#1800): the order of a project's worktree sections reads it (issue 1869)
   const starters = useSyncExternalStore(subscribeStore, () => sessionStore.getStarters());
   const pmCards = useSyncExternalStore(subscribeStore, () => sessionStore.getPmCards());
+  const reviews = useSyncExternalStore(subscribeStore, () => sessionStore.getReviews());
   // §5.15's ephemerality setting (#951). Straight from the store, like the rail
   // order beside it: the settings screen renders it and the grid's retire effect
   // reads it synchronously, so there is one value and no local copy to fall behind.
@@ -4227,7 +4228,6 @@ export function App(): React.JSX.Element {
           })();
         }}
         onPlace={(placement) => placeSessions(placement)}
-        lineage={lineage}
         onReorder={reorderBucket}
         onMoveGroup={moveGroup}
       />
@@ -4304,6 +4304,7 @@ export function App(): React.JSX.Element {
             lineage={lineage}
             starters={starters}
             pms={pmCards}
+            reviews={reviews}
             onReorder={reorderBucket}
             onMoveToGroup={moveToGroup}
             onOpenInGroup={openInGroup}
