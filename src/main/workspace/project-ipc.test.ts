@@ -138,6 +138,21 @@ describe('projects:open', () => {
 });
 
 describe('projects:update and projects:remove', () => {
+  it('the job copy in the repository is off until it is turned on, and only a boolean moves it (issue 2143)', async () => {
+    const h = harness();
+    const p = (await h.call('projects:open', { folder: repo })) as ProjectRecord;
+    expect(p.pmCopyInRepo).toBeUndefined();
+    expect(await h.call('projects:update', p.id, { pmCopyInRepo: 'yes' })).toBeNull();
+    expect(await h.call('projects:update', p.id, { pmCopyInRepo: true })).toMatchObject({ pmCopyInRepo: true });
+    store.save();
+    const again = new WorkspaceStore(path.join(dir, 'workspace.json'));
+    stores.push(again);
+    again.load();
+    expect(again.listProjects()[0].pmCopyInRepo).toBe(true);
+    const off = (await h.call('projects:update', p.id, { pmCopyInRepo: false })) as ProjectRecord;
+    expect(off).not.toHaveProperty('pmCopyInRepo');
+  });
+
   it('renames, recolours and hides worktrees; refuses a colour off the palette', async () => {
     const h = harness();
     const p = (await h.call('projects:open', { folder: repo })) as ProjectRecord;

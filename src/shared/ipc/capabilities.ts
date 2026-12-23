@@ -791,6 +791,20 @@ export const CHANNEL_CAPABILITIES = {
   // how many sessions one session may start (#1800); 0 = off
   'settings:getStartedSessionsOn': 'settings.read',
   'settings:setStartedSessionsOn': 'settings.write',
+  // PM sessions (issue 2143). The role and the job are a session's, and a job
+  // puts a prompt into one, so they are `sessions.*`; how PM sessions behave,
+  // the two Markdown files included, is `settings.*`.
+  'pm:all': 'sessions.read',
+  'pm:setRole': 'sessions.write',
+  'pm:startJob': 'sessions.write',
+  'pm:create': 'sessions.write',
+  'pm:setAtOnce': 'sessions.write',
+  'pm:getSettings': 'settings.read',
+  'pm:setSettings': 'settings.write',
+  'pm:resetSettings': 'settings.write',
+  'pm:getTexts': 'settings.read',
+  'pm:setText': 'settings.write',
+  'pm:resetText': 'settings.write',
   'settings:setPromptSuggestions': 'settings.write',
   // #1847: THE ONE `settings.write` CHANNEL THAT CHANGES WHO CAN REACH A
   // SESSION: on, every Claude session is made drivable from outside this
@@ -964,6 +978,9 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:worktreeClaims': 'sessions.read',
   // a card's "started by" link was made or changed (#1800)
   'sessions:startedByChanged': 'sessions.read',
+  // PM sessions (issue 2143): one card's role or job record moved, and the settings
+  'pm:changed': 'sessions.read',
+  'pm:settingsChanged': 'settings.read',
   // main asks the window to add a card for a session another session started (#1800)
   'sessions:startCard': 'sessions.read',
   // main asks the window to close a card for the session that started it (#1844)

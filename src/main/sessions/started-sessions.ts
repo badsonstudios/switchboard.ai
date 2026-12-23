@@ -70,6 +70,10 @@ import {
   type WorkerOutcome,
 } from '../../shared/started-sessions';
 import type { QueryResult } from './queries';
+import { START_ITEM_ARG, START_PURPOSE_ARG } from '../../shared/pm-tools';
+import type { ModelChoice } from '../../shared/pm';
+import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
+import type { CardStart, PmGate, PmStart } from '../pm/pm-sessions';
 
 /** How long `start_session` waits for the window to start the session. */
 export const START_WAIT_MS = 8_000;
@@ -114,14 +118,11 @@ export const MAX_QUEUED_NOTICES = 20;
 const READY: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['idle', 'done', 'working']);
 
 /** A start main is holding until the window's card asks for it. */
-export interface PendingStart {
-  startId: string;
+export interface PendingStart extends CardStart {
   /** the starter's CARD */
   byCard: string;
   byName: string;
   title: string;
-  /** the first prompt, contract included */
-  prompt: string;
   /** set while a worktree is being built for it */
   jobId?: string;
   folder: string;
@@ -134,6 +135,10 @@ export interface PendingStart {
   allowAll?: boolean;
   /** a card has taken it and is setting it up; no second card may */
   claimed?: boolean;
+  /** the starter is a PM session (issue 2143): the item it is for, and the settings that fill what was left out */
+  pm?: PmStart;
+  /** defaults from Settings that could not be used, one clause each; the starter is told */
+  notes?: string[];
 }
 
 /**
@@ -330,6 +335,14 @@ export type StartReceipt =
       allowAll?: boolean;
     };
 
+/** What a PM session's receipt says besides (issue 2143). */
+export interface PmReceipt {
+  /** how many worker sessions it may have at once, this one included */
+  atOnce?: number;
+  /** the item the session was started for */
+  item?: string;
+}
+
 /** What became of a `close_session` (#1844). */
 export interface CloseReceipt {
   /** the closed session's name */
@@ -367,6 +380,8 @@ export interface StartedSessionsDeps {
     /** "sessions may start sessions" (issue 1922: a switch, no count) */
     startingOn(): boolean;
   };
+  /** PM sessions (issue 2143). Absent: every session is an ordinary one. */
+  pm?: PmGate;
   /** the repository's worktrees as git lists them, or null when it is not a repository */
   worktrees(folder: string): Promise<readonly { path: string }[] | null>;
   /** the project this folder's repository is open as, or null */
@@ -566,7 +581,7 @@ export class StartedSessions {
 
   // ── start_session ─────────────────────────────────────────────────────────
 
-  async start(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt>> {
+  async start(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt & PmReceipt>> {
     try {
       return await this.startInner(callerId, args);
     } catch (err) {
@@ -575,8 +590,11 @@ export class StartedSessions {
     }
   }
 
-  private async startInner(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt>> {
-    if (!this.deps.store.startingOn()) {
+  private async startInner(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt & PmReceipt>> {
+    // a PM session starts worker sessions whatever the switch says: it is the
+    // user who made it one (issue 2143)
+    const asPm = this.isPm(this.deps.cardIdFor(callerId));
+    if (!asPm && !this.deps.store.startingOn()) {
       return {
         ok: false,
         reason:
@@ -650,15 +668,41 @@ export class StartedSessions {
       };
     }
 
+    const says = (arg: string): boolean => args[arg] !== undefined && args[arg] !== null && args[arg] !== '';
+    if (!asPm && (says(START_ITEM_ARG) || says(START_PURPOSE_ARG))) {
+      return {
+        ok: false,
+        reason:
+          `"${START_ITEM_ARG}" and "${START_PURPOSE_ARG}" are for a PM session, which runs a job made of items, and this ` +
+          'session is not one. Leave them out',
+      };
+    }
+
     this.sweep();
     if (this.pending.size >= MAX_PENDING_STARTS) {
       return { ok: false, reason: 'too many sessions are being started at once; try again shortly' };
     }
 
+    // Before the slot is taken and with no await between, so each of ten starts
+    // in one breath sees the ones before it.
+    let pm: PmStart | undefined;
+    if (asPm && this.deps.pm) {
+      const admitted = this.deps.pm.admit(byCard, args, this.runningFor(byCard), (card) => this.busy(card));
+      if (!admitted.ok) return admitted;
+      pm = admitted.value;
+      const item = pm.item;
+      const twin = [...this.pending.values()].find(
+        (p) => item && p.byCard === byCard && p.pm?.item?.id === item.id && p.pm.item.purpose === item.purpose
+      );
+      if (twin) {
+        return { ok: false, reason: `a worker session for item "${item?.id}" is already being started ("${twin.title}")` };
+      }
+    }
+
     const byName = cleanSenderName(caller.name);
     const named = typeof args.name === 'string' ? cleanSenderName(args.name.trim()).slice(0, START_NAME_MAX) : '';
     const startId = crypto.randomUUID();
-    const prompt = startPrompt(byName, task);
+    const prompt = pm ? this.workerPrompt(byCard, pm, byName, task) : startPrompt(byName, task);
 
     // The slot is taken HERE, before the first await. An AI starts its workers
     // in one breath: ten calls that each awaited git before counting would all
@@ -672,6 +716,8 @@ export class StartedSessions {
       prompt,
       folder: '',
       at: this.now(),
+      // a PM session's workers run where the PM does, whatever the user's default AI is
+      ...(pm ? { pm, ai: CLAUDE_PROVIDER_ID } : {}),
     };
     this.pending.set(startId, held);
     let placed: QueryResult<StartReceipt>;
@@ -681,8 +727,33 @@ export class StartedSessions {
       this.pending.delete(startId);
       throw err;
     }
-    if (!placed.ok) this.pending.delete(startId);
-    return placed;
+    if (!placed.ok) {
+      this.pending.delete(startId);
+      return placed;
+    }
+    return pm
+      ? { ok: true, value: { ...placed.value, atOnce: pm.atOnce, ...(pm.item ? { item: pm.item.id } : {}) } }
+      : placed;
+  }
+
+  /** Is this card a PM session? Never throws; unreadable is no. */
+  private isPm(cardId: string | null): boolean {
+    try {
+      return !!cardId && this.deps.pm?.isPm(cardId) === true;
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading a PM role threw', { error: errorText(err) });
+      return false;
+    }
+  }
+
+  /** A PM session's worker gets the brief and its item too; without them it still gets its task. */
+  private workerPrompt(byCard: string, pm: PmStart, byName: string, task: string): string {
+    try {
+      return this.deps.pm?.workerPromptFor(byCard, pm, byName, task) ?? startPrompt(byName, task);
+    } catch (err) {
+      this.deps.log.error('started-sessions: a worker brief could not be put together', { error: errorText(err) });
+      return startPrompt(byName, task);
+    }
   }
 
   /** Everything `start` awaits. A refusal here gives the slot back (the caller does it). */
@@ -697,13 +768,15 @@ export class StartedSessions {
     const callerId = caller.id;
 
     // ── the model and effort, checked before anything is built (#1809) ──
-    const wanted = await this.settingsFor(callerId, args);
+    const wanted = held.pm
+      ? await this.pmSettingsFor(callerId, args, held.pm, held)
+      : await this.settingsFor(callerId, args);
     if (!wanted.ok) return wanted;
     const settings = wanted.value;
     if (settings) held.settings = settings;
 
     // ── the permission mode: the starter's, or a stricter one it asked for (issue 1824) ──
-    const moded = this.modeFor(callerId, args);
+    const moded = this.modeFor(callerId, held.pm ? this.withPmMode(callerId, args, held.pm) : args);
     if (!moded.ok) return moded;
     const mode = moded.value.mode;
     if (mode) held.mode = mode;
@@ -890,6 +963,18 @@ export class StartedSessions {
     return { ok: true, value: { mode: want, own: false } };
   }
 
+  /**
+   * The mode for a PM session's workers (issue 2143), when the PM named none:
+   * the setting, or the PM's own where that is stricter. A setting is not a
+   * request to be refused: a user who picked auto-edit for workers and runs one
+   * PM session in ask gets ask, not a job that cannot start.
+   */
+  private withPmMode(callerId: string, args: Record<string, unknown>, pm: PmStart): Record<string, unknown> {
+    if (pm.mode === 'same' || (typeof args.mode === 'string' && args.mode.trim() !== '')) return args;
+    const own = this.modeNow(callerId);
+    return own && modeRank(pm.mode) < modeRank(own) ? { ...args, mode: pm.mode } : args;
+  }
+
   /** The mode a session is in now; null when it cannot be read. Never throws. */
   private modeNow(liveId: string): AutonomyMode | null {
     try {
@@ -1023,6 +1108,44 @@ export class StartedSessions {
     return { ok: true, value: { ...(entry ? { model: entry.value } : {}), effort: level } };
   }
 
+  /**
+   * `settingsFor` for a PM session (issue 2143): what it left out comes from
+   * Settings. What it ASKED for is checked and refused as ever. A default that
+   * this install does not offer is not its mistake and must not stop a job
+   * nobody is watching: the session starts without it, and the PM is told.
+   */
+  private async pmSettingsFor(
+    callerId: string,
+    args: Record<string, unknown>,
+    pm: PmStart,
+    held: PendingStart
+  ): Promise<QueryResult<StartSettings | undefined>> {
+    const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+    const asked = { model: text(args.model), effort: text(args.effort) };
+    const same = (c: ModelChoice): boolean => c.model !== '' && c.model.toLowerCase() === asked.model.toLowerCase();
+    // a model it picked brings the effort Settings has beside that model, if any
+    const from = !asked.model || same(pm.worker) ? pm.worker : same(pm.light) ? pm.light : undefined;
+    let model = asked.model || pm.worker.model;
+    const effort = asked.effort || from?.effort || '';
+    const drop = (what: string, reason: string): void => {
+      this.deps.log.warn('started-sessions: a worker default from Settings was not used', { what, reason });
+      (held.notes ??= []).push(`the worker default ${what} in Settings could not be used (${reason}), so it runs without it`);
+    };
+    if (!asked.model && model) {
+      const alone = await this.settingsFor(callerId, { model });
+      if (!alone.ok) {
+        drop(`model "${model}"`, alone.reason);
+        model = '';
+      }
+    }
+    const both = await this.settingsFor(callerId, { model, effort });
+    if (both.ok || asked.effort || !effort) return both;
+    const bare = await this.settingsFor(callerId, { model });
+    // with the model refused as well, that is the refusal to give
+    if (bare.ok) drop(`effort "${effort}"`, both.reason);
+    return bare;
+  }
+
   /** Ask the window for the card and wait, briefly, for its session to begin. */
   private askWindow(held: PendingStart): Promise<Began | null | 'no-window'> {
     return new Promise((resolve) => {
@@ -1106,9 +1229,10 @@ export class StartedSessions {
    * `sent` is whether the first prompt went in; when it did not, the starter
    * is told, because a started session with no task will never report.
    */
-  began(startId: string, cardId: string, liveId: string, sent: boolean, problems: readonly string[] = []): void {
+  began(startId: string, cardId: string, liveId: string, sent: boolean, setup: readonly string[] = []): void {
     const p = this.pending.get(startId);
     if (!p) return;
+    const problems = [...(p.notes ?? []), ...setup];
     this.pending.delete(startId);
     if (p.jobId) this.toldSetup.delete(p.jobId);
     const by: StartedBy = { cardId: p.byCard, name: p.byName, at: new Date(this.now()).toISOString() };
@@ -1117,6 +1241,13 @@ export class StartedSessions {
       this.deps.push({ cardId, startedBy: kept });
     } catch (err) {
       this.deps.log.error('could not save who started a session', { cardId, error: errorText(err) });
+    }
+    if (p.pm) {
+      try {
+        this.deps.pm?.workerBegan(p.byCard, p.pm, cardId, p.title);
+      } catch (err) {
+        this.deps.log.error('could not tie a worker session to its item', { cardId, error: errorText(err) });
+      }
     }
     this.deps.log.info('session started by a session', {
       cardId,
@@ -1538,12 +1669,52 @@ export class StartedSessions {
   /** Does `callerId` (a live session) own the session on `targetCardId`? */
   owns(callerId: string, targetCardId: string): boolean {
     try {
-      // off means off: with the switch off a starter's messages are held like anyone's
-      if (!this.deps.store.startingOn()) return false;
       const mine = this.deps.cardIdFor(callerId);
+      // off means off: with the switch off a starter's messages are held like
+      // anyone's, unless it is a PM session (issue 2143)
+      if (!this.deps.store.startingOn() && !this.isPm(mine)) return false;
       return !!mine && this.deps.store.cardStartedBy(targetCardId)?.cardId === mine;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * A PM session is sending a worker session that has REPORTED more to do
+   * (issue 2143): review findings, an answer to `blocked`. Its report is opened
+   * again, once per message. Without that it is working and counted by nobody:
+   * the at-once number and the one-worker-per-item rule both read `reported`,
+   * and the PM, told to end its turn and wait, would wait for ever.
+   *
+   * Only for a PM session. For any other starter one report stays one report.
+   * Null while the first report is still on its way: that one is the news.
+   */
+  moreWork(callerId: string, workerCard: string): { note: string; sent(): void } | null {
+    try {
+      const mine = this.deps.cardIdFor(callerId);
+      const link = this.deps.store.cardStartedBy(workerCard);
+      if (!mine || link?.cardId !== mine || !link.reported || link.untold !== undefined || !this.isPm(mine)) return null;
+      return {
+        note:
+          '[switchboard: that is more work on the item you already reported. Your report is open again: when this is ' +
+          'done, or you cannot finish it, call report_to_orchestrator exactly once more.]',
+        sent: () => {
+          try {
+            this.toldEnded.delete(workerCard);
+            this.relink(workerCard, (l) => {
+              const next = without(without(l, 'toldEnded'), 'toldIdle');
+              delete next.reported;
+              return next;
+            });
+            this.deps.log.info('a worker session was sent more work; it may report again', { cardId: workerCard, by: mine });
+          } catch (err) {
+            this.deps.log.error('could not open a report again', { cardId: workerCard, error: errorText(err) });
+          }
+        },
+      };
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading a link for more work threw', { error: errorText(err) });
+      return null;
     }
   }
 
@@ -2150,12 +2321,22 @@ export class StartedSessions {
     let n = 0;
     for (const p of this.pending.values()) if (p.byCard === byCard) n++;
     for (const c of this.deps.store.startedCards()) {
-      if (c.startedBy.cardId !== byCard || c.startedBy.reported) continue;
-      const liveId = this.deps.liveIdFor(c.cardId);
-      const s = liveId ? this.deps.resolve(liveId) : undefined;
-      if (liveId && s?.ok && s.value.id === liveId && !s.value.exited && s.value.status !== 'crashed') n++;
+      if (c.startedBy.cardId === byCard && !c.startedBy.reported && this.running(c.cardId)) n++;
     }
     return n;
+  }
+
+  /** Has this card a process that is running? */
+  private running(cardId: string): boolean {
+    const liveId = this.deps.liveIdFor(cardId);
+    const s = liveId ? this.deps.resolve(liveId) : undefined;
+    return !!liveId && !!s?.ok && s.value.id === liveId && !s.value.exited && s.value.status !== 'crashed';
+  }
+
+  /** A started session that is running and has not reported. */
+  private busy(cardId: string): boolean {
+    const link = this.deps.store.cardStartedBy(cardId);
+    return !!link && !link.reported && this.running(cardId);
   }
 
   private sweep(): void {

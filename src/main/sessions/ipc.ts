@@ -66,6 +66,7 @@ import {
   type StartSettingsControls,
 } from './started-sessions';
 import type { StartedByChange } from '../../shared/started-sessions';
+import type { StartedCards } from '../pm/card-starts';
 import type { StreamSuggestions } from './stream-suggestions';
 import type { StreamRemoteControl } from './stream-remote-control';
 import { RemoteControlAuto } from './remote-control-auto';
@@ -240,7 +241,7 @@ export interface SessionIpcDeps {
    * Optional for `dispatches`' reason: a wiring without it starts every card
    * as an ordinary session.
    */
-  startedSessions?: Pick<StartedSessions, 'peek' | 'claim' | 'began' | 'statusChanged' | 'ended'> &
+  startedSessions?: StartedCards &
     // a card closing for good (issue 1865): news its starter is owed moves off it first;
     // a start_session build's maker claim (issue 1901)
     Partial<Pick<StartedSessions, 'cardClosing' | 'onBuildClaim'>>;
@@ -3073,6 +3074,22 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         };
         return notStarted;
       }
+      // Asked ONCE, here, and the answer is used again where the mode is chosen
+      // and where the task goes in: one answer cannot disagree with itself.
+      // Guarded, because this runs before the spawn and nothing about a started
+      // session may cost a card its start (fail-open): unreadable is "not a
+      // started session".
+      let started: ReturnType<NonNullable<typeof deps.startedSessions>['peek']>;
+      try {
+        started = deps.startedSessions?.peek(opts.startId, opts.folder, opts.cardId);
+      } catch (err) {
+        log.error('could not check whether a card is a started session; starting it as an ordinary one', {
+          cardId: opts.cardId,
+          error: errorText(err),
+        });
+        started = undefined;
+      }
+      const startedOn = started?.ai;
       // ASK the provider what this session start involves; do not assume Claude
       // (P2-E15-01, §5.3). Everything Claude-shaped that used to be inline —
       // the provider id, hook settings, the transcript root, resume
@@ -3083,8 +3100,14 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           isRegistered: deps.isRegisteredProvider,
           // "the provider a card without one runs on" — for a dispatched card,
           // the one the dispatch chose (checked registered just above).
+          // A held start may name its AI too (issue 2143): a PM session and its
+          // worker sessions run on Claude whatever the user's default is.
           defaultProviderId:
-            dispatchedOn !== undefined ? () => dispatchedOn : deps.defaultProviderId,
+            dispatchedOn !== undefined
+              ? () => dispatchedOn
+              : startedOn !== undefined && deps.isRegisteredProvider(startedOn)
+                ? () => startedOn
+                : deps.defaultProviderId,
           folder: opts.folder,
           // where else this card's conversation may be filed (#1616, #1643):
           // the worktree its agent last worked in, which the CLI moved the
@@ -3290,20 +3313,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // session), and the same `peek` that will hand this card its task further
       // down checks that the start really is this card's.
       //
-      // Asked ONCE, here, and the answer is used again where the task goes in:
-      // one answer cannot disagree with itself. Guarded, because this now runs
-      // before the spawn and nothing about a started session may cost a card
-      // its start (fail-open): unreadable is "not a started session".
-      let started: ReturnType<NonNullable<typeof deps.startedSessions>['peek']>;
-      try {
-        started = deps.startedSessions?.peek(opts.startId, opts.folder, opts.cardId);
-      } catch (err) {
-        log.error('could not check whether a card is a started session; starting it as an ordinary one', {
-          cardId: opts.cardId,
-          error: errorText(err),
-        });
-        started = undefined;
-      }
+      // (`started` was read above the plan, which needs the AI it names.)
       const autonomy = prior?.autonomy ?? dispatch?.template.autonomy ?? started?.mode ?? wireAutonomy;
 
       // ── THE PERSON'S OWN CLAUDE OPTIONS (issue 1651) ─────────────────────

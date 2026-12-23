@@ -336,7 +336,10 @@ async function main(): Promise<void> {
     report: () => ({ ok: false as const, reason: 'not available in this check' }),
     close: () => Promise.resolve({ ok: false as const, reason: 'not available in this check' }),
   };
-  const host = new BusHost({ stateDir, log, queries, delivery, blackboard, notes, starts });
+  // the PM tools (issue 2143): no job here either, for the same reason
+  const pmNo = () => ({ ok: false as const, reason: 'not available in this check' });
+  const pm = { addItems: pmNo, updateItem: pmNo, endItem: pmNo, readJob: pmNo, setItemStage: pmNo };
+  const host = new BusHost({ stateDir, log, queries, delivery, blackboard, notes, starts, pm });
   const sessionId = 'sb-caller';
   const endpoint = await host.registerSession(sessionId);
   console.log(`[bus-check]      endpoint ${endpoint.pipePath}`);
@@ -379,9 +382,9 @@ async function main(): Promise<void> {
   const tools = (list.result as { tools?: { name?: string }[] } | undefined)?.tools ?? [];
   const toolNames = tools.map((t) => String(t.name)).sort().join(',');
   check('tools/list offers every bus tool, and nothing else',
-    toolNames === 'blackboard_publish,blackboard_read,blackboard_remove,close_session,get_session_context,' +
-      'get_session_diff,get_session_output,list_sessions,report_to_orchestrator,send_to_session,' +
-      'set_session_note,set_waiting_note,start_session',
+    toolNames === 'add_items,blackboard_publish,blackboard_read,blackboard_remove,close_session,end_item,' +
+      'get_session_context,get_session_diff,get_session_output,list_sessions,read_job,report_to_orchestrator,' +
+      'send_to_session,set_item_stage,set_session_note,set_waiting_note,start_session,update_item',
     toolNames);
 
   // ── the round trip, over a real endpoint ─────────────────────────────────

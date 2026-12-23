@@ -29,6 +29,20 @@ import type { SessionWorker, SessionWorkersChange } from '../shared/session-work
 import type { WorktreeClaim, WorktreeClaimsChange } from '../shared/worktree-maker';
 import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange } from '../shared/started-sessions';
 import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
+import type {
+  JobRequest,
+  NewPmRequest,
+  NewPmStart,
+  PmAnswer,
+  PmChange,
+  PmRecord,
+  PmSettings,
+  PmSettingsKey,
+  PmSettingsSave,
+  PmText,
+  PmTextKey,
+  PmTextSave,
+} from '../shared/pm';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
 import type { KeepAwakeState } from '../shared/keep-awake';
 import type { ClaudeExtraArgsSave } from '../shared/claude-extra-args';
@@ -1289,8 +1303,17 @@ const api = {
       ipcRenderer.invoke('projects:open', opts),
     update: (
       id: string,
-      /** `worktreeOrder` (issue 1869): the worktree sections' order; [] = git's */
-      patch: { name?: string; color?: string; hiddenWorktrees?: string[]; worktreeOrder?: string[] }
+      /**
+       * `worktreeOrder` (issue 1869): the worktree sections' order; [] = git's.
+       * `pmCopyInRepo` (issue 2143): write the readable copy of a PM session's job into the repository.
+       */
+      patch: {
+        name?: string;
+        color?: string;
+        hiddenWorktrees?: string[];
+        worktreeOrder?: string[];
+        pmCopyInRepo?: boolean;
+      }
     ): Promise<ProjectRecord | null> => ipcRenderer.invoke('projects:update', id, patch),
     /** take it off the sessions list; its sessions keep running */
     remove: (id: string): Promise<boolean> => ipcRenderer.invoke('projects:remove', id),
@@ -1515,6 +1538,45 @@ const api = {
      *  sign-in that did not finish (#734). Also refused by type for stdio. */
     clearAuth: (folder: string, liveId: string, name: string): Promise<ControlVerdict> =>
       ipcRenderer.invoke('mcp:clearAuth', folder, liveId, name),
+  },
+  /**
+   * PM sessions (issue 2143, epic 2142): a Claude session that runs a job
+   * through worker sessions. Main owns the record and the settings; the window
+   * draws what it is sent. An ask answers `{ok: false, reason, message}` when
+   * it was not done, and never rejects.
+   */
+  pm: {
+    /** every PM session's record, for a window that has just opened */
+    all: (): Promise<PmRecord[]> => ipcRenderer.invoke('pm:all'),
+    /** the switch on a session; off is refused while its job is running */
+    setRole: (cardId: string, on: boolean): Promise<PmAnswer> => ipcRenderer.invoke('pm:setRole', cardId, on),
+    /** hand a job to a session that is running, making it a PM session if it is not one */
+    startJob: (cardId: string, request: JobRequest): Promise<PmAnswer<{ jobId: string }>> =>
+      ipcRenderer.invoke('pm:startJob', cardId, request),
+    /** a job for a new session: add a card in `folder` called `title` with this `startId` */
+    create: (request: NewPmRequest): Promise<PmAnswer<NewPmStart>> => ipcRenderer.invoke('pm:create', request),
+    /** worker sessions at once, for the job it is running */
+    setAtOnce: (cardId: string, atOnce: number): Promise<PmAnswer> => ipcRenderer.invoke('pm:setAtOnce', cardId, atOnce),
+    /** one card's role or record moved; no `record` = it is not a PM session (any more) */
+    onChanged: (cb: (change: PmChange) => void): (() => void) => {
+      const h = (_e: unknown, change: PmChange): void => cb(change);
+      ipcRenderer.on('pm:changed', h);
+      return () => ipcRenderer.removeListener('pm:changed', h);
+    },
+    getSettings: (): Promise<PmSettings> => ipcRenderer.invoke('pm:getSettings'),
+    /** only the keys given; one that is not usable is named in `refused` and keeps what it had */
+    setSettings: (patch: Partial<PmSettings>): Promise<PmSettingsSave> => ipcRenderer.invoke('pm:setSettings', patch),
+    /** the named settings back to their defaults, or all of them */
+    resetSettings: (keys?: PmSettingsKey[]): Promise<PmSettings> => ipcRenderer.invoke('pm:resetSettings', keys),
+    onSettingsChanged: (cb: (settings: PmSettings) => void): (() => void) => {
+      const h = (_e: unknown, settings: PmSettings): void => cb(settings);
+      ipcRenderer.on('pm:settingsChanged', h);
+      return () => ipcRenderer.removeListener('pm:settingsChanged', h);
+    },
+    /** the playbook and the worker brief, read from their files now */
+    getTexts: (): Promise<PmText[]> => ipcRenderer.invoke('pm:getTexts'),
+    setText: (key: PmTextKey, text: string): Promise<PmTextSave | null> => ipcRenderer.invoke('pm:setText', key, text),
+    resetText: (key: PmTextKey): Promise<PmTextSave | null> => ipcRenderer.invoke('pm:resetText', key),
   },
   settings: {
     // `getAutoTrust` / `setAutoTrust` went with the folder-trust chip (#952).

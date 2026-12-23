@@ -1,0 +1,163 @@
+// The PM channels (issue 2143) over a REAL store and real files: what the
+// window sets is what a relaunch reads.
+import { describe, expect, it, vi } from 'vitest';
+import path from 'path';
+import { tempDir } from '../../test-temp-dirs';
+import { PM_SETTINGS_KEYS, pmDefaults, type PmSettings, type PmSettingsSave, type PmTextSave } from '../../shared/pm';
+import { CHANNEL_CAPABILITIES } from '../../shared/ipc/capabilities';
+import type { IpcBroker } from '../ipc/broker';
+import type { Logger } from '../log/logger';
+import { WorkspaceStore } from '../workspace/store';
+import { withPmStarts } from './card-starts';
+import { registerPmIpc } from './pm-ipc';
+import type { PmSessions } from './pm-sessions';
+import { PmTexts } from './pm-texts';
+
+const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
+
+function harness(dir = tempDir('sb-pm-')) {
+  const store = new WorkspaceStore(path.join(dir, 'workspace.json'));
+  store.load();
+  const handlers = new Map<string, (...a: unknown[]) => unknown>();
+  const pushed: PmSettings[] = [];
+  const pm = {
+    all: vi.fn(() => []),
+    setRole: vi.fn(() => ({ ok: true })),
+    startJob: vi.fn(() => Promise.resolve({ ok: true, jobId: 'j' })),
+    create: vi.fn(() => Promise.resolve({ ok: true, startId: 's', folder: '/r', title: 't' })),
+    setAtOnce: vi.fn(() => ({ ok: true })),
+  };
+  registerPmIpc({
+    broker: { handle: (c: string, fn: (...a: unknown[]) => unknown) => handlers.set(c, fn) } as unknown as IpcBroker,
+    pm: pm as unknown as PmSessions,
+    texts: new PmTexts(path.join(dir, 'pm-sessions'), log),
+    store,
+    pushSettings: (s) => pushed.push(s),
+    log,
+  });
+  const call = <T>(channel: string, ...args: unknown[]): T => handlers.get(channel)!({}, ...args) as T;
+  return { dir, store, handlers, pushed, pm, call };
+}
+
+/** One value per setting that is not its default. */
+const OTHER: PmSettings = {
+  stageTemplates: [{ id: 'mine', name: 'Mine', stages: ['Ingest', 'Shipped'] }],
+  atOnce: 2,
+  pm: { model: 'sonnet', effort: 'low' },
+  worker: { model: 'haiku', effort: '' },
+  light: { model: 'haiku', effort: 'low' },
+  mergePolicy: 'leave-branch',
+  qa: { mode: 'self', maxRounds: 1 },
+  workerMode: 'ask',
+  slowDown: { on: false, percent: 70 },
+  boardLayout: 'columns',
+  whenDone: 'keep',
+  whenFailed: 'close-keep',
+};
+
+describe('the settings through IPC', () => {
+  it('every one is set, survives a relaunch, and resets', () => {
+    const h = harness();
+    for (const key of PM_SETTINGS_KEYS) {
+      const got = h.call<PmSettingsSave>('pm:setSettings', { [key]: OTHER[key] });
+      expect(got.refused, key).toEqual([]);
+      expect(got.settings[key], key).toEqual(OTHER[key]);
+      expect(h.pushed.at(-1)?.[key], key).toEqual(OTHER[key]);
+    }
+    h.store.save();
+    const again = harness(h.dir);
+    expect(again.call('pm:getSettings')).toEqual(OTHER);
+    // one at a time...
+    expect(again.call<PmSettings>('pm:resetSettings', ['atOnce'])).toEqual({ ...OTHER, atOnce: 5 });
+    // ...and all of them; the user's own stage template is kept
+    const all = again.call<PmSettings>('pm:resetSettings');
+    expect({ ...all, stageTemplates: [] }).toEqual({ ...pmDefaults(), stageTemplates: [] });
+    expect(all.stageTemplates.map((t) => t.name)).toEqual(['Code', 'General', 'Simple', 'Mine']);
+    again.store.save();
+    expect(harness(h.dir).call('pm:getSettings')).toEqual(all);
+  });
+
+  it('a bad value is named and changes nothing; a reset of nothing real resets nothing', () => {
+    const h = harness();
+    h.call('pm:setSettings', { atOnce: 3 });
+    expect(h.call('pm:setSettings', { atOnce: 'x', mergePolicy: 'open-pr' })).toMatchObject({
+      refused: ['atOnce'],
+      settings: { atOnce: 3, mergePolicy: 'open-pr' },
+    });
+    expect(h.call('pm:setSettings', null)).toMatchObject({ refused: [], settings: { atOnce: 3 } });
+    for (const keys of [[], ['nope'], 'atOnce']) expect(h.call('pm:resetSettings', keys)).toMatchObject({ atOnce: 3 });
+  });
+});
+
+it('the two texts: read, saved, refused and put back', () => {
+  const h = harness();
+  const [playbook, brief] = h.call<{ key: string; text: string; builtIn: boolean }[]>('pm:getTexts');
+  expect([playbook.key, brief.key]).toEqual(['playbook', 'workerBrief']);
+  expect(playbook.builtIn).toBe(true);
+  expect(h.call<PmTextSave>('pm:setText', 'playbook', '# Mine')).toMatchObject({ saved: true, text: { text: '# Mine', builtIn: false } });
+  expect(h.call<PmTextSave>('pm:setText', 'playbook', 4)).toMatchObject({ saved: false, text: { text: '# Mine' } });
+  expect(h.call<PmTextSave>('pm:resetText', 'playbook')).toMatchObject({ saved: true, text: { text: playbook.text, builtIn: true } });
+  expect(h.call('pm:setText', '../evil', 'x')).toBeNull();
+  expect(h.call('pm:resetText', undefined)).toBeNull();
+});
+
+it('the asks go to the PM module as they came, and every channel has a capability', async () => {
+  const h = harness();
+  h.call('pm:setRole', 'c', true);
+  expect(h.pm.setRole).toHaveBeenCalledWith('c', true);
+  await h.call('pm:startJob', 'c', { text: 'x' });
+  expect(h.pm.startJob).toHaveBeenCalledWith('c', { text: 'x' });
+  await h.call('pm:create', { folder: '/r' });
+  expect(h.pm.create).toHaveBeenCalledWith({ folder: '/r' });
+  h.call('pm:setAtOnce', 'c', 3);
+  expect(h.pm.setAtOnce).toHaveBeenCalledWith('c', 3);
+  expect(h.call('pm:all')).toEqual([]);
+  for (const channel of h.handlers.keys()) expect(CHANNEL_CAPABILITIES).toHaveProperty([channel]);
+});
+
+describe('two kinds of held start, asked as one', () => {
+  function pair() {
+    const calls: string[] = [];
+    const say = (who: string) => (...a: unknown[]) => void calls.push(`${who} ${a.map(String).join(' ')}`);
+    const started = {
+      peek: (id: unknown) => (id === 'theirs' ? { startId: 'theirs', prompt: 'x' } : undefined),
+      claim: say('started.claim'),
+      began: say('started.began'),
+      statusChanged: say('started.status'),
+      ended: say('started.ended'),
+      cardClosing: say('started.closing'),
+      onBuildClaim: say('started.build'),
+    };
+    const pm = {
+      peek: (id: unknown) => (id === 'mine' ? { startId: 'mine', prompt: 'y' } : undefined),
+      claim: (id: string) => id === 'mine',
+      began: (id: string) => id === 'mine',
+      cardClosing: say('pm.closing'),
+    };
+    return { calls, both: withPmStarts(started as never, pm) };
+  }
+
+  it('each start goes to the one that made it', () => {
+    const { calls, both } = pair();
+    expect(both.peek('mine')?.prompt).toBe('y');
+    expect(both.peek('theirs')?.prompt).toBe('x');
+    expect(both.peek('nobody')).toBeUndefined();
+    both.claim('mine');
+    both.began('mine', 'c', 's', true);
+    expect(calls).toEqual([]);
+    both.claim('theirs');
+    both.began('theirs', 'c', 's', true, ['p']);
+    expect(calls).toEqual(['started.claim theirs', 'started.began theirs c s true p']);
+  });
+
+  it('a session’s life is passed on, and a closing card is told to both', () => {
+    const { calls, both } = pair();
+    both.statusChanged('s', 'done');
+    both.ended('s');
+    both.cardClosing('c');
+    both.onBuildClaim(String);
+    expect(calls.map((c) => c.split(' ')[0])).toEqual([
+      'started.status', 'started.ended', 'started.closing', 'pm.closing', 'started.build',
+    ]);
+  });
+});

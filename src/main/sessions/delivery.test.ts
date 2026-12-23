@@ -20,6 +20,7 @@ import {
   SIBLING_MESSAGE_CHAR_CAP,
   type SiblingAck,
   type SiblingMessage,
+  siblingMessageParts,
 } from '../../shared/sibling-message';
 import type { Logger } from '../log/logger';
 
@@ -167,6 +168,22 @@ describe('a session the sender started (#1800)', () => {
     expect(r).toMatchObject({ outcome: 'submitted', started: true });
     expect(h.submitted).toHaveLength(1);
     expect(h.pushed).toEqual([]);
+  });
+
+  it('more work for one that has reported (issue 2143): the note goes in with it, and it is noted once sent', async () => {
+    let sent = 0;
+    const more: Partial<DeliveryDeps> = {
+      ...owns,
+      moreWork: (from, card) => (from === 'live-a' && card === 'card-live-b' ? { note: '[report again]', sent: () => void sent++ } : null),
+    };
+    const h = harness({}, more);
+    await h.delivery.send('live-a', 'Beta', 'fix these');
+    expect(siblingMessageParts(h.submitted[0].text)).toEqual({ name: 'Alpha', text: 'fix these\n\n[report again]' });
+    expect(sent).toBe(1);
+    // held for the user: nothing went in, so nothing is noted
+    const waiting = harness({ sessions: [ALPHA, S({ id: 'live-b', name: 'Beta', status: 'needs-permission' })] }, more);
+    await waiting.delivery.send('live-a', 'Beta', 'fix these');
+    expect(sent).toBe(1);
   });
 
   it('is one-way: the started session’s own messages are still held', async () => {

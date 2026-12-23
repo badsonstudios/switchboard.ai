@@ -61,6 +61,13 @@ export const BUS_OPS = [
   'report_to_orchestrator',
   // a starter closing a session it started, once it has reported or ended (#1844)
   'close_session',
+  // PM sessions (issue 2143): a PM session keeping its own job's record...
+  'add_items',
+  'update_item',
+  'end_item',
+  'read_job',
+  // ...and a worker session moving its own item, both by the token rule
+  'set_item_stage',
 ] as const;
 
 export type BusOp = (typeof BUS_OPS)[number];

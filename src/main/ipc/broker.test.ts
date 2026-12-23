@@ -154,6 +154,8 @@ describe('the IPC capability map (the done-when: no channel is untagged)', () =>
       'src/main/power/keep-awake-wiring.ts',
       // the Search view (issue 2094): ask, stop asking, and the pushed hits
       'src/main/fs/search/ipc.ts',
+      // PM sessions (issue 2143); `pm:changed` and `pm:settingsChanged` are pushed from `index.ts`
+      'src/main/pm/pm-ipc.ts',
       // the going-in-circles setting (#1668)
       'src/main/events/repeated-failure-wiring.ts',
     ]

@@ -50,6 +50,7 @@ import type { SessionQueries } from '../sessions/queries';
 import type { BusDelivery } from '../sessions/delivery';
 import type { Blackboard } from '../sessions/blackboard';
 import type { BusStarts } from '../sessions/started-sessions';
+import type { BusPm } from '../pm/pm-sessions';
 import { REPORT_OUTCOME_ARG, REPORT_SUMMARY_ARG } from '../../shared/started-sessions';
 
 /**
@@ -111,6 +112,8 @@ export interface BusHostOptions {
    * call with the whole suite green.
    */
   starts: BusStarts;
+  /** the PM tools (issue 2143): a PM session's own job, and a worker session's own item */
+  pm: BusPm;
   log: Logger;
   /**
    * How long a replied-to connection may linger. Absent = `REPLY_LINGER_MS`.
@@ -259,6 +262,11 @@ type HostReply =
   | { ok: true; callerId: string; start: unknown }
   | { ok: true; callerId: string; report: unknown }
   | { ok: true; callerId: string; close: unknown }
+  | { ok: true; callerId: string; added: unknown }
+  | { ok: true; callerId: string; item: unknown }
+  | { ok: true; callerId: string; ended: unknown }
+  | { ok: true; callerId: string; job: unknown }
+  | { ok: true; callerId: string; stage: unknown }
   /**
    * `uncertain` (#765 review): this refusal is "I gave up waiting", not "the
    * answer is no". For a read the two cost the same; for a WRITE they differ —
@@ -1070,6 +1078,34 @@ export class BusHost {
           const result = await this.opts.starts.close(caller, ref, args);
           if (!result.ok) return { ok: false, reason: result.reason };
           return { ok: true, callerId: caller, close: result.value };
+        }
+        // The five PM tools (issue 2143). `caller` from the TOKEN decides whose
+        // job and whose item: `PmSessions` refuses a caller with the wrong role,
+        // and there is no argument through which one could name another's.
+        case 'add_items': {
+          const result = this.opts.pm.addItems(caller, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, added: result.value };
+        }
+        case 'update_item': {
+          const result = this.opts.pm.updateItem(caller, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, item: result.value };
+        }
+        case 'end_item': {
+          const result = this.opts.pm.endItem(caller, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, ended: result.value };
+        }
+        case 'read_job': {
+          const result = this.opts.pm.readJob(caller, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, job: result.value };
+        }
+        case 'set_item_stage': {
+          const result = this.opts.pm.setItemStage(caller, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, stage: result.value };
         }
         case 'send_to_session': {
           // `caller`, from the TOKEN — never anything the child said about

@@ -230,6 +230,13 @@ async function main(): Promise<void> {
       report: () => ({ ok: false as const, reason: 'not used by this check' }),
       close: () => Promise.resolve({ ok: false as const, reason: 'not used by this check' }),
     },
+    pm: {
+      addItems: () => ({ ok: false as const, reason: 'not used by this check' }),
+      updateItem: () => ({ ok: false as const, reason: 'not used by this check' }),
+      endItem: () => ({ ok: false as const, reason: 'not used by this check' }),
+      readJob: () => ({ ok: false as const, reason: 'not used by this check' }),
+      setItemStage: () => ({ ok: false as const, reason: 'not used by this check' }),
+    },
     // never called: this script sends no prompt, so no tool can run
     notes: {
       set: () => ({ ok: false, reason: 'mcp-attach-check never sets a note' }),

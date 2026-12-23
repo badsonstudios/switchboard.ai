@@ -45,6 +45,25 @@ import {
   START_PROMPT_CAP,
   WORKER_OUTCOMES,
 } from '../../shared/started-sessions';
+// Constant-only, no imports of its own: safe in the child graph (issue 2143).
+import {
+  ITEMS_ARG,
+  ITEM_ARG,
+  ITEM_ENDINGS,
+  ITEM_ENDING_ARG,
+  ITEM_ID_ARG,
+  ITEM_LINK_ARG,
+  ITEM_NEEDS_YOU_ARG,
+  ITEM_PR_ARG,
+  ITEM_REASON_ARG,
+  ITEM_STAGE_ARG,
+  ITEM_TITLE_ARG,
+  JOB_ITEMS_MAX,
+  JOB_PLAYBOOK_ARG,
+  START_ITEM_ARG,
+  START_PURPOSE_ARG,
+  WORKER_PURPOSES,
+} from '../../shared/pm-tools';
 import { askHost } from './pipe-client';
 import { Dispatch, ToolDescriptor, ToolResult, textResult } from './protocol';
 
@@ -413,6 +432,18 @@ export const TOOLS: readonly ToolDescriptor[] = [
             'in, with the user\'s allow-all if you have it. It can never have more permission than you: a ' +
             'looser mode than yours is refused, and a stricter one starts without the user\'s allow-all.',
         },
+        [START_ITEM_ARG]: {
+          type: 'string',
+          description:
+            'Only for a PM session running a job, and required there: the id of the job\'s item this session is ' +
+            'for (see add_items). Any other session leaves it out.',
+        },
+        [START_PURPOSE_ARG]: {
+          type: 'string',
+          enum: [...WORKER_PURPOSES],
+          description:
+            'Only with "item": "work" to do the item (the default), "review" to check work another session did on it.',
+        },
       },
       required: [START_PROMPT_ARG],
       additionalProperties: false,
@@ -482,6 +513,117 @@ export const TOOLS: readonly ToolDescriptor[] = [
         },
       },
       required: [SESSION_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'add_items',
+    // The four tools of a PM SESSION come first, then the one its workers have
+    // (issue 2143). Every session is offered all five and the role decides, so
+    // each says whose it is in its first words.
+    description:
+      'Only for a PM session: a switchboard session the user gave a job to run with worker sessions. Add items to your ' +
+      "job, in the order you mean to work through them. Each is one piece of work for one worker session. The " +
+      'user watches them move on a board. Every item gets an id, which start_session, update_item and end_item take.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [ITEMS_ARG]: {
+          type: 'array',
+          description: `The items to add, all or none. A job holds at most ${JOB_ITEMS_MAX}.`,
+          items: {
+            type: 'object',
+            properties: {
+              [ITEM_TITLE_ARG]: { type: 'string', description: 'What the item is, in one line.' },
+              [ITEM_ID_ARG]: {
+                type: 'string',
+                description: 'A short id used once in the job, such as the ticket number. Leave out for the next free number.',
+              },
+              [ITEM_LINK_ARG]: { type: 'string', description: 'The http or https address of its ticket, if it has one.' },
+            },
+            required: [ITEM_TITLE_ARG],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: [ITEMS_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'update_item',
+    description:
+      'Only for a switchboard PM session: change one item of your job. Set its stage, its pull request, its title or its ' +
+      'link, or mark that it needs the user. Give only what changes. Ending an item is end_item.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [ITEM_ARG]: { type: 'string', description: "The item's id." },
+        [ITEM_STAGE_ARG]: {
+          type: 'string',
+          description:
+            "One of the job's stages, by name. A worker session moves its own item, so this is for what no worker " +
+            'is there to say. Going back to an earlier stage is fine.',
+        },
+        [ITEM_PR_ARG]: { type: 'string', description: 'The http or https address of its pull request. Empty clears it.' },
+        [ITEM_NEEDS_YOU_ARG]: {
+          type: 'string',
+          description: 'What the user has to do or decide, in one line. Empty clears it once they have.',
+        },
+        [ITEM_TITLE_ARG]: { type: 'string', description: 'A new title.' },
+        [ITEM_LINK_ARG]: { type: 'string', description: 'The http or https address of its ticket. Empty clears it.' },
+      },
+      required: [ITEM_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'end_item',
+    description:
+      'Only for a switchboard PM session: end one item of your job, for good. "done" when its work is finished the way the ' +
+      'job asks, "failed" when it was given up on, "cancelled" when it is no longer wanted. An ended item does ' +
+      'not move again. The job is finished when every item has ended.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [ITEM_ARG]: { type: 'string', description: "The item's id." },
+        [ITEM_ENDING_ARG]: { type: 'string', enum: [...ITEM_ENDINGS], description: 'How it ended.' },
+        [ITEM_REASON_ARG]: {
+          type: 'string',
+          description: 'Why, in one line for the user. Required for "failed" and "cancelled".',
+        },
+      },
+      required: [ITEM_ARG, ITEM_ENDING_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'read_job',
+    description:
+      'Only for a PM session: read your job back from switchboard. What the user asked for, the settings that ' +
+      'apply, and every item with its stage, its worker session, its pull request and how it ended. Use it when ' +
+      'your conversation was shortened or resumed, instead of trusting your memory.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [JOB_PLAYBOOK_ARG]: {
+          type: 'boolean',
+          description: 'Also give the playbook, the instructions for running a job. It is long; leave out if you still have it.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'set_item_stage',
+    description:
+      'Only for a worker session that a switchboard PM session started: say which stage your item is at now. Your first prompt ' +
+      'names the stages. Call it on every change, including when the item goes back to an earlier stage. A name ' +
+      'that is not one of them is refused, and the refusal lists them. It moves your own item and no other.',
+    inputSchema: {
+      type: 'object',
+      properties: { [ITEM_STAGE_ARG]: { type: 'string', description: 'The stage, by its name.' } },
+      required: [ITEM_STAGE_ARG],
       additionalProperties: false,
     },
   },
@@ -847,9 +989,14 @@ export function renderStart(payload: unknown): string {
   const name = flat(p.name);
   const folder = asText(p.folder, '(unknown folder)');
   const running = typeof p.running === 'number' ? p.running : null;
-  // how many are running and unreported: no limit is named, there is none (issue 1922)
+  // how many are running and unreported: no limit is named, there is none
+  // (issue 1922), except for a PM session, whose job has one (issue 2143)
+  const atOnce = typeof p.atOnce === 'number' ? p.atOnce : null;
   const count =
-    running !== null
+    running !== null && atOnce !== null
+      ? ` ${typeof p.item === 'string' ? `It is the worker session for item ${flat(p.item)}. ` : ''}` +
+        `${running} of your ${atOnce} worker sessions at once ${running === 1 ? 'is' : 'are'} in use.`
+      : running !== null
       ? ` You now have ${running} started session${running === 1 ? '' : 's'} that ${running === 1 ? 'has' : 'have'} not reported.`
       : '';
   const wait =
@@ -956,6 +1103,61 @@ export function renderClose(payload: unknown): string {
         ? ' No session you started is still open.'
         : ` ${left} session${left === 1 ? '' : 's'} you started ${left === 1 ? 'is' : 'are'} still open.`;
   return `Closed ${name}. Its conversation is kept in History.${tree}${rest}`;
+}
+
+// ── the PM tools (issue 2143) ───────────────────────────────────────────────
+
+export function renderAdded(payload: unknown): string {
+  const p = asRecord(payload);
+  const items = (Array.isArray(p.items) ? p.items : []).map(asRecord);
+  if (items.length === 0) return 'switchboard could not tell what was added. Check with read_job.';
+  const total = typeof p.total === 'number' ? ` The job now has ${p.total}.` : '';
+  return (
+    `Added ${items.length} item${items.length === 1 ? '' : 's'}.${total}\n` +
+    items.map((i) => `- [${flat(i.id)}] ${flat(i.title)}`).join('\n')
+  );
+}
+
+export function renderItem(payload: unknown): string {
+  const p = asRecord(payload);
+  if (typeof p.id !== 'string') return 'switchboard could not tell what was changed. Check with read_job.';
+  const needs = asRecord(p.needsYou);
+  const bits = [
+    `at ${flat(p.stage)}`,
+    ...(typeof p.pr === 'string' ? [`PR ${flat(p.pr)}`] : []),
+    ...(typeof needs.reason === 'string' ? [`marked as needing the user: ${flat(needs.reason)}`] : []),
+  ];
+  return `Item ${flat(p.id)}, "${flat(p.title)}", is ${bits.join('; ')}.`;
+}
+
+export function renderEnded(payload: unknown): string {
+  const p = asRecord(payload);
+  const item = asRecord(p.item);
+  const kind = asRecord(item.ending).kind;
+  if (typeof item.id !== 'string' || typeof kind !== 'string') {
+    return 'switchboard could not tell whether the item ended. Check with read_job.';
+  }
+  const open = typeof p.open === 'number' ? p.open : null;
+  const rest =
+    p.finished === true
+      ? ' Every item has ended, so the job is finished. Tell the user how it went.'
+      : open !== null
+        ? ` ${open} item${open === 1 ? ' is' : 's are'} still open.`
+        : '';
+  return `Item ${flat(item.id)} has ended: ${flat(kind)}.${rest}`;
+}
+
+/** The record is laid out by main; the worker sessions' names in it are cleaned there. */
+export function renderJob(payload: unknown): string {
+  return asText(asRecord(payload).text, 'switchboard could not read the job.');
+}
+
+export function renderStage(payload: unknown): string {
+  const p = asRecord(payload);
+  if (typeof p.stage !== 'string') return 'switchboard could not tell where your item is now.';
+  return p.moved === false
+    ? `Your item ${flat(p.id)} was already at "${flat(p.stage)}". Carry on.`
+    : `Your item ${flat(p.id)} is now at "${flat(p.stage)}". Carry on.`;
 }
 
 /** Why a message to a session that accepts automatically was held anyway. */
@@ -1450,6 +1652,31 @@ const RENDERERS: Record<string, Renderer> = Object.assign(
       refused: 'Nothing was closed',
       failed:
         'switchboard could not confirm whether the session was closed. Check list_sessions before asking again',
+    },
+    add_items: {
+      field: 'added',
+      render: (r) => renderAdded(r.added),
+      refused: 'No items were added',
+      failed: 'switchboard could not confirm whether the items were added. Check with read_job before adding them again',
+    },
+    update_item: {
+      field: 'item',
+      render: (r) => renderItem(r.item),
+      refused: 'The item was NOT changed',
+      failed: 'switchboard could not confirm whether the item was changed. Check with read_job',
+    },
+    end_item: {
+      field: 'ended',
+      render: (r) => renderEnded(r.ended),
+      refused: 'The item was NOT ended',
+      failed: 'switchboard could not confirm whether the item was ended. Check with read_job',
+    },
+    read_job: { field: 'job', render: (r) => renderJob(r.job) },
+    set_item_stage: {
+      field: 'stage',
+      render: (r) => renderStage(r.stage),
+      refused: 'The stage was NOT changed',
+      failed: 'switchboard could not confirm whether the stage was changed. Carry on with your task either way',
     },
     send_to_session: {
       field: 'delivery',
