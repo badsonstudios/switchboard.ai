@@ -3,9 +3,9 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
-> # ✅ PM SESSION JOB of 2026-12-23 ENDED: seven tickets merged, none released. Nothing is running
+> # ✅ RELEASE 0.8.165 (2026-12-23), cut by the PR this line came with. PM SESSION JOB of 2026-12-23 ENDED: seven tickets merged. Nothing is running
 >
-> **Dan (2026-12-23):** *"The next five tickets, you decide which tickets you feel are necessary, and I will approve."* He chose **"Approve all five"** and, for the open question of the last run, **"Yes, stop asking"** (built in #2172: `set_item_stage`, `add_items`, `update_item`, `read_job` and `command_result` no longer ask in Ask mode; `start_session` and `end_item` still do). During the job he added #2175 and #2183. The first real job run by a PM session on this repository (the installed 0.8.164). **No release was asked for:** all of it is under `## 0.8.165 — unreleased`.
+> **Dan (2026-12-23):** *"The next five tickets, you decide which tickets you feel are necessary, and I will approve."* He chose **"Approve all five"** and, for the open question of the last run, **"Yes, stop asking"** (built in #2172: `set_item_stage`, `add_items`, `update_item`, `read_job` and `command_result` no longer ask in Ask mode; `start_session` and `end_item` still do). During the job he added #2175 and #2183. The first real job run by a PM session on this repository (the installed 0.8.164). After the final report Dan asked for the release: version, lock and changelog in one PR, the tag `v0.8.165` pushed from its merge commit (`gh release list` is the proof that it went out). `## 0.8.166 — unreleased` is open.
 >
 > **Merged, each reviewed by a separate session until nothing was left to fix, each with `main` green after it:** #2126 (PR #2176, `af05ed65`) page snapshots look no name up · #2172 (PR #2178, `02d67db7`) PM sessions polish, Resume from the menu, job tools stop asking · one train (PR #2185, `9a472bd5`) with #2166 (PR #2177) links kept when git refuses a removal, #2123 (PR #2180) the blank line the line diff left out, #2175 (PR #2182) worktree notes as a button · #2141 (PR #2179, `af3c5509`) Shift+Enter continues a list · #2183 (PR #2186, the PR this entry came with) the Sessions list is a tree.
 >

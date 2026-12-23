@@ -138,7 +138,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ---
 
-## 0.8.165 — unreleased
+## 0.8.166 — unreleased
+
+## 0.8.165 — 2026-12-23
 
 ### Added
 
@@ -175,7 +177,6 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   PM session can move an item to the last stage.
 - The session menu now says **Close finished worker sessions**, and **Edit PM
   rules** says more clearly when to leave its box for a start command unticked.
-
 - **The Sessions list is a tree.** Under a PM session, a review now stands under the
   worker session it reviews, one step further in, instead of beside it. So six items
   at work are six rows, and you can see which review belongs to which. Any other
