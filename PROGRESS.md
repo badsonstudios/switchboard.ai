@@ -3,6 +3,22 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ▶ RUNNING: ORCHESTRATION RUN of 2026-12-22: E44 PM sessions (epic #2142), steps 1 to 7
+>
+> **Dan (2026-12-22):** `/orchestrate 2142`. Asked at setup, he chose **"Merge all on green CI"** (user-facing included; he tests at release), **"Yes, one at the end"** (one release when steps 1 to 7 are merged), and for real Claude turns **"Command check + one small job"**: the few short turns #2145 needs, then one tiny real PM job in a throwaway repo before the release. #2150 (step 8) is out: it needs a sitting with him.
+>
+> **Rules carried from earlier runs:** real sessions from `start_session`, one new worktree per ticket (`orch-N`, `npm ci` then `node node_modules/electron/install.js`), model and effort from the skill's table, e2e specs in the area only (the full suite only for an `e2e/fixtures/` change, last and alone), trains (merge commit) for two or more finished PRs, `main`'s own run checked after every code merge, full clean-up at the end. The orchestrator is the only writer of this file. New in this run: workers run independent checks side by side (lint with typecheck, the unit suite in two shards), never beside an e2e run.
+>
+> **Order:** #2143 is split into three PRs under the one ticket: **A** core in main (record, tools, role, cap, settings store, built-in texts), **B** + PM button, job form and session menu, **C** the Settings page. A goes first, alone; then B, C and #2144 (board; closes #1898 by hand) · then #2145, #2146, #2147 · then #2148 · then #2149 last · then the small real job and the release.
+>
+> **Active:** #2143 part A → `orch-1`, `feature/2143-pm-core`, opus high. Handoff: `C:\tmp\switchboard-orchestrator\2143a.md`.
+>
+> **Usage:** weekly **0%** at the start (resets 2026-12-30 01:00Z; no 5-hour window on the Ultra plan). New tickets stop at 85%.
+>
+> **Merged:** #2145's "verify first" measurement (PR #2153, squash, findings only; #2145 stays open for the feature). `spike/findings/2145-slash-command-args.md`, CLI 2.1.356, 16 short turns against about ten approved. Text after a slash command becomes its arguments, so the report-back text goes in a file passed with `--append-system-prompt-file` on every launch and resume, and the first message is the command alone. That text cannot be added to a conversation that already exists, so "Make this a PM session" sends the playbook as a message. An unknown command ends `success`: check `initialize.commands` first. Not measured: `/clear`, fork, Remote Control. Sent to the part A session.
+>
+> **Merge queue:** empty.
+
 > # ✅ RELEASED: 0.8.163 (tag `v0.8.163` on `7fe26a7c`, PR #2139, 2026-12-22). ORCHESTRATION RUN of 2026-12-21 ENDED: E43 Files & editor (epic #2084), all 12 steps merged and released. Nothing is running
 >
 > **Dan (2026-12-21):** `/orchestrate 2084`. Asked at setup, he chose **"Merge all on green CI"** (user-facing included; he tests at release), **"Stop starting at 85%"** weekly, **"Yes, release at the end"**, and for #2092 (clash guard, size L, "split before starting") **"You split it, file the parts"**. Per the epic, editing (#2091) does not reach a release without the clash guard (#2092): if #2091 merges and #2092 has not, the release holds or the editor's save stays off.
