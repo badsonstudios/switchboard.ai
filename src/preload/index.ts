@@ -32,6 +32,7 @@ import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../sh
 import type {
   JobRequest,
   NewPmRequest,
+  JobControl,
   NewPmStart,
   PmAnswer,
   PmChange,
@@ -1560,6 +1561,9 @@ const api = {
     create: (request: NewPmRequest): Promise<PmAnswer<NewPmStart>> => ipcRenderer.invoke('pm:create', request),
     /** worker sessions at once, for the job it is running */
     setAtOnce: (cardId: string, atOnce: number): Promise<PmAnswer> => ipcRenderer.invoke('pm:setAtOnce', cardId, atOnce),
+    /** Pause, Resume or Stop its job; `asked`: worker sessions that were asked to wrap up */
+    control: (cardId: string, what: JobControl): Promise<PmAnswer<{ asked?: number }>> =>
+      ipcRenderer.invoke('pm:control', cardId, what),
     /** one card's role or record moved; no `record` = it is not a PM session (any more) */
     onChanged: (cb: (change: PmChange) => void): (() => void) => {
       const h = (_e: unknown, change: PmChange): void => cb(change);

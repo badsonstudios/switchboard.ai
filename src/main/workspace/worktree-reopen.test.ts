@@ -53,6 +53,23 @@ describe('reopenFolderIn', () => {
 });
 
 describe('longSpelling', () => {
+  it('gives one folder one name, and two folders two', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-2147-spell-'));
+    try {
+      const [one, two] = ['a-long-folder-name-1', 'a-long-folder-name-2'].map((n) => path.join(dir, n));
+      fs.mkdirSync(one);
+      fs.mkdirSync(two);
+      const alias = path.join(dir, 'alias');
+      fs.symlinkSync(one, alias, 'junction');
+      expect(longSpelling(alias)).toBe(longSpelling(one));
+      expect(longSpelling(path.join(alias, 'gone'))).toBe(longSpelling(path.join(one, 'gone')));
+      expect(longSpelling(two)).not.toBe(longSpelling(one));
+      expect(longSpelling(path.join(two, 'gone'))).not.toBe(longSpelling(path.join(one, 'gone')));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("spells a missing folder through its deepest existing ancestor, as the disk does", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-1643-spell-'));
     try {

@@ -93,6 +93,32 @@ export async function findLinks(dir: string, depth = 3): Promise<string[]> {
   return found;
 }
 
+const EMPTY_TRIES = 20;
+const EMPTY_WAIT_MS = 250;
+
+/**
+ * Take away a folder that is EMPTY, waiting up to 5 s for whoever still has it
+ * open (issue 2147). Windows keeps a process's folder for a moment after the
+ * process has ended: git deletes everything in a worktree, fails on the folder
+ * itself ("Permission denied"), and what is left is an empty folder that git no
+ * longer knows. `rmdir` takes nothing that has anything in it, so this can lose
+ * nothing. True when the folder is gone.
+ */
+export async function removeEmptyFolder(dir: string, waitMs = EMPTY_WAIT_MS): Promise<boolean> {
+  for (let i = 0; i < EMPTY_TRIES; i++) {
+    try {
+      await fs.promises.rmdir(dir);
+      return true;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') return true;
+      if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES') return false;
+    }
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  return false;
+}
+
 /**
  * Delete a worktree folder this app made, safely: unlink the named shared
  * folders and any other link near the top, refuse if one is still there, and

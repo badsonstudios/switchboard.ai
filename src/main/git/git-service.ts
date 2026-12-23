@@ -1322,6 +1322,14 @@ export class GitService {
     return r.ok && Number.isInteger(n) ? n : null;
   }
 
+  /** How many commits `rev` has that no branch, tag or remote has; null when unknown (issue 2147). */
+  async countLoose(folder: string, rev: unknown, budgetMs = WRITE_BUDGET_MS): Promise<number | null> {
+    if (!isRev(rev)) return null;
+    const r = await this.run(folder, ['rev-list', '--count', rev, '--not', '--branches', '--tags', '--remotes'], budgetMs);
+    const n = Number(r.out.trim());
+    return r.ok && r.out.trim() !== '' && Number.isInteger(n) ? n : null;
+  }
+
   /**
    * `git worktree remove` (with `--force` only when the user insisted on
    * removing uncommitted work). ⚠️ **UNLINK SHARED FOLDERS FIRST** (#916): the

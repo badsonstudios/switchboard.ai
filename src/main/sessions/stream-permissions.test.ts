@@ -2447,6 +2447,21 @@ describe('a request the CLI withdraws (#1258)', () => {
     expect(resolved).toEqual(['stream:s1:req-1']);
   });
 
+  it('is said as such (issue 2147); one that was refused with the window gone is not, however late the cancel', () => {
+    const back: string[] = [];
+    perms.onPermissionWithdrawn(() => {
+      throw new Error('a broken listener stops nothing');
+    });
+    perms.onPermissionWithdrawn((id) => back.push(id));
+    perms.offer('s1', canUseTool('req-1'));
+    perms.offer('s1', cancel('req-1'));
+    expect(back).toEqual(['s1']);
+    perms.offer('s1', canUseTool('req-2'));
+    perms.releaseHeld('window gone');
+    perms.offer('s1', cancel('req-2'));
+    expect(back).toEqual(['s1']);
+  });
+
   it('one of two withdrawn leaves the session waiting on the other', () => {
     perms.offer('s1', canUseTool('req-1'));
     perms.offer('s1', canUseTool('req-2', 'C:/p/.claude/other.sh'));

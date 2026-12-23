@@ -5,6 +5,7 @@
 //   pm:startJob         IN   hand a job to a running session: (cardId, JobRequest)
 //   pm:create           IN   a job for a session that does not exist yet: (NewPmRequest)
 //   pm:setAtOnce        IN   worker sessions at once, for the job that is running
+//   pm:control          IN   Pause, Resume or Stop the job: (cardId, JobControl)
 //   pm:changed          OUT  one card's role or record moved (`PmChange`)
 //
 //   pm:getSettings / pm:setSettings / pm:resetSettings   IN   Settings > PM sessions
@@ -67,6 +68,7 @@ export function registerPmIpc(deps: PmIpcDeps): void {
   );
   broker.handle('pm:create', (_e, request: unknown): Promise<PmAnswer<NewPmStart>> => pm.create(request));
   broker.handle('pm:setAtOnce', (_e, cardId: unknown, n: unknown): PmAnswer => pm.setAtOnce(cardId, n));
+  broker.handle('pm:control', (_e, cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> => pm.control(cardId, what));
 
   const save = (next: PmSettings): PmSettings => {
     const held = store.setPmSettings(next);

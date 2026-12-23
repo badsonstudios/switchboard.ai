@@ -85,8 +85,9 @@ export interface NowLine {
 export const sessionOnItem = (row: BoardRow): { cardId: string; name: string } | undefined => row.reviewer ?? row.worker;
 
 export function nowOf(row: BoardRow, w: WorkerNow | undefined): NowLine {
-  const { ending } = row.item;
-  if (ending) {
+  const { ending, after } = row.item;
+  // an ended item whose finish command did not go through is not over yet
+  if (ending && after?.step !== 'stuck') {
     return ending.reason ? { key: `${ending.kind}Why`, what: ending.reason, at: ending.at } : { key: ending.kind, at: ending.at };
   }
   if (row.needsYou) return row.needsYou.why === 'said' ? { key: 'needsYou', what: row.needsYou.reason } : { key: row.needsYou.why };

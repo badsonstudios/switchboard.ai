@@ -63,6 +63,7 @@ import {
   JOB_PLAYBOOK_ARG,
   START_ITEM_ARG,
   START_PURPOSE_ARG,
+  REPORT_ASK,
   WORKER_PURPOSES,
 } from '../../shared/pm-tools';
 import { askHost } from './pipe-client';
@@ -583,8 +584,10 @@ export const TOOLS: readonly ToolDescriptor[] = [
     name: 'end_item',
     description:
       'Only for a switchboard PM session: end one item of your job, for good. "done" when its work is finished the way the ' +
-      'job asks, "failed" when it was given up on, "cancelled" when it is no longer wanted. An ended item does ' +
-      'not move again. The job is finished when every item has ended.',
+      'job asks, "failed" when a second worker session could not finish it either (an item gets one retry, and switchboard ' +
+      'refuses the ending before that), "cancelled" when the user no longer wants it. An ended item does not move again. ' +
+      'Switchboard then closes its worker sessions and removes its worktree as the settings say. The job is finished when ' +
+      'every item has ended.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1145,11 +1148,20 @@ export function renderEnded(payload: unknown): string {
   const open = typeof p.open === 'number' ? p.open : null;
   const rest =
     p.finished === true
-      ? ' Every item has ended, so the job is finished. Tell the user how it went.'
+      ? p.report === 'later'
+        ? " Every item has ended. The project's own last step is still to run, so do not write the final report yet: end " +
+          'your turn, and switchboard asks you for it when that is over.'
+        : ` ${REPORT_ASK}`
       : open !== null
         ? ` ${open} item${open === 1 ? ' is' : 's are'} still open.`
         : '';
-  return `Item ${flat(item.id)} has ended: ${flat(kind)}.${rest}`;
+  const closing =
+    p.after === 'close-remove'
+      ? ' Switchboard closes its worker sessions and removes the worktree it made for the item by itself; read_job says what had to stay, and why.'
+      : p.after === 'close-keep'
+        ? ' Switchboard closes its worker sessions by itself; read_job says what had to stay, and why.'
+        : '';
+  return `Item ${flat(item.id)} has ended: ${flat(kind)}.${closing}${rest}`;
 }
 
 /** The record is laid out by main; the worker sessions' names in it are cleaned there. */

@@ -42,7 +42,7 @@ choose one, and this job keeps both.
 |---|---|
 | **When an item's work is good** | Merge it once CI is green, open the PR and wait for you, or leave the branch with no PR. In a repository with no CI, "merge" waits for you instead. |
 | **Who checks an item** | A separate reviewer session, or the worker session itself, and how many rounds of fixes it gets. |
-| **When an item is Done**, **When an item Fails** | What should become of the worker session and its worktree. The choice is kept with the job, but nothing acts on it yet. |
+| **When an item is Done**, **When an item Fails or is Cancelled** | What becomes of the worker session and its worktree. See [When an item ends](#when-an-item-ends). |
 | **Worker sessions run on**, **Lighter items run on** | The model, and how hard it thinks. The PM session picks between the two for each item. |
 | **Worker permission mode** | How much a worker session asks you. It never gets a looser mode than the PM session has. |
 
@@ -175,6 +175,111 @@ is told which names are. **Queued** and **Done** are left out, because
 Switchboard and the PM session set those. Outside Switchboard the tool does not
 exist, and the line does nothing.
 
+## When an item ends
+
+An item ends in one of three ways. Only the PM session ends an item.
+
+- **Done**: it reached the last stage.
+- **Failed**: a worker session could not finish it. A second, fresh worker
+  session tries first, in the same worktree, with everything the first one did
+  still there. Only when that fails too is the item Failed, with one line that
+  says why. Switchboard holds the PM session to this. A session that you closed,
+  or that ended because Switchboard was closed, does not count as a failed try.
+  Nor does one that was sent nothing, because the start command was not there.
+- **Cancelled**: you told the PM session to drop it.
+
+Then Switchboard does what you chose for that ending, in Settings or for this
+job only:
+
+| Choice | What happens |
+|---|---|
+| **Close it and remove the worktree** | The item's worker sessions are closed, the one that checked it as well, and the worktree's folder is deleted |
+| **Close it and keep the worktree** | The sessions are closed. The folder stays |
+| **Keep both** | Nothing is closed |
+
+A Cancelled item goes by the choice for an item that Fails.
+
+**Your work is not thrown away.** Some things stay whatever you chose, and the
+board lists them under **Not closed**, with the reason:
+
+- a session that is **working**, has not reported, or still has something
+  running in the background. It is closed when that is over. One that was cut off
+  because Switchboard was closed has not reported, so it stays too.
+- a session that is **waiting for your answer**.
+- a session you **pinned**, one **you were the last to write to** (from your phone
+  counts too), and one with **something in its message box that was not sent**.
+  These are yours to close. If you write to a session while it is working, it
+  stays open even when it reports straight after: its report may not take in
+  what you wrote.
+- a worktree with **changes that are not committed**, or with a file you have
+  open in Switchboard and did not save.
+- a worktree that Switchboard **did not make for this job**. If the PM session
+  used one that was there already, it is yours, and it stays.
+- a worktree that another session or another item still needs.
+- a worktree whose repository is not open as a project in Switchboard. Open it
+  as a project if you want worktrees removed for you.
+- a worktree that your project's [start command](#when-the-command-makes-its-own-worktree)
+  made for itself.
+
+The **branch is always kept**, with every commit on it.
+
+⚠️ Files that git is told to ignore, such as `node_modules` or a local `.env`,
+do not count as changes. They go with the folder. If an item makes ignored files
+that you want to keep, choose **Close it and keep the worktree**.
+
+### When every item has ended
+
+The job is **finished**. The PM session writes a final report: what was done,
+and a numbered list of what to test. If you have notifications on for a session
+that is done, the notice shows the report's first line. The board stays as it
+was, and the PM session waits. It never closes itself.
+
+- Ask for more ("also do the footer") and the same job opens again.
+- Or give it a new job. The finished one moves to
+  [Past jobs](#past-jobs).
+
+## Pause, Resume and Stop
+
+The buttons are at the top of the board.
+
+- **Pause**: nothing new is started. Worker sessions that are running carry on.
+  Switchboard refuses to start another one, or to give more work to one that has
+  reported, whatever the PM session tries. A session whose worktree was already
+  being built still opens.
+- **Resume**: the PM session is told to carry on. It has to be running for this;
+  if it is not, start it again first.
+- **Stop**: the same as Pause, and every worker session that is running is asked
+  to save its work, stop and report. No session is ended or closed. **Resume**
+  still works afterwards, and what a session reports because of **Stop** does
+  not count as a failed try.
+
+![A paused job](img/pm-job-paused.png)
+
+A job stays paused when you close Switchboard and open it again.
+
+**To end a stopped job for good**, tell the PM session to cancel what is left. A
+job that has no items yet ends as soon as you press **Stop**.
+
+### Near the weekly limit
+
+With **Slow down near the weekly limit** on, a job pauses by itself once that
+much of your plan's weekly limit is used. The line at the top says how much is
+used and when the limit resets. The job goes on when:
+
+- the limit resets, or
+- you press **Resume**. It is not paused for the limit again before the reset.
+- you raise the number in Settings, or turn the setting off.
+
+If Claude has not said how much is used, nothing is paused.
+
+## Past jobs
+
+A PM session can run one job after another. When it gets a new one, the finished
+job moves to **Past jobs**, under the items. The newest is first, each with how
+its items ended. Click one to see its board as it was left.
+
+![Past jobs under the board](img/pm-past-jobs.png)
+
 ## Settings
 
 Open **File ▸ Settings…** and pick the **PM sessions** tab, or press
@@ -191,7 +296,7 @@ Every setting has its own **Reset**.
 | **Worker session model and effort** | What a worker session runs on | Opus, high |
 | **Light option for easy items** | A cheaper choice the PM session may use for a routine item | Sonnet, medium |
 | **Worker session permission mode** | The mode its worker sessions start in. One never gets a looser mode than its PM session has | Same as the PM session |
-| **Slow down near the weekly limit** | Tells the PM session to start nothing new once this much of your weekly limit is gone. It is an instruction the PM session follows, not something Switchboard enforces | On, from 90% |
+| **Slow down near the weekly limit** | Pauses the job once this much of your weekly limit is used: nothing new is started. See [Pause, Resume and Stop](#pause-resume-and-stop) | On, from 90% |
 
 The lists of models and efforts come from a Claude session that is running. If
 none is, the page says so: start one, then press **Look again**.
@@ -203,7 +308,7 @@ none is, the page says so: start one, then press **Look again**.
 | **Who checks an item** | A separate reviewer (a fresh worker session, which counts towards the worker sessions at once) or the worker session itself, and the most rounds of fixing and checking, 1 to 10 | A separate reviewer, 3 rounds |
 | **When an item's work is good** | Merge it once CI is green, open the pull request and wait for you, or leave the branch. In a repository with no CI, **Merge it** waits for you instead | Merge it once CI is green |
 | **When an item is Done** | Whether its worker session is closed, and whether its worktree is removed | Close it and remove the worktree |
-| **When an item Fails** | The same, for an item that could not be finished | Keep both |
+| **When an item Fails or is Cancelled** | The same, for an item that could not be finished, or that you told the PM session to drop | Keep both |
 
 **Stages and the board**
 
@@ -347,6 +452,13 @@ sessions then all start in the project's main folder, and several can be there a
 once until each has moved to its own worktree. If your command only makes a
 branch and stays in that folder, two of them would get in each other's way: set
 **Worker sessions at once** to 1.
+
+**Switchboard does not remove these worktrees.** It did not make them, so when an
+item ends it closes the sessions and leaves every folder alone, also when you
+chose **Close it and remove the worktree**. The board says so under **Not
+closed**. When you no longer need one, remove it from the project's card. A
+second try at an item starts in the main folder as well, and the PM session
+tells it where the first one's work is.
 
 ### The file
 

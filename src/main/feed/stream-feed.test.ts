@@ -373,6 +373,26 @@ describe('every block type, from the stream', () => {
     expect(texts()).toEqual(['do the thing']);
   });
 
+  it('says once that a prompt arrived, by its id, and only for a prompt (issue 2147)', () => {
+    const heard: [string, string][] = [];
+    const off = feed.onPrompt((id, echo) => heard.push([id, echo]));
+    const frame = (text: string, uuid?: string) => ({
+      type: 'user',
+      message: { role: 'user', content: text },
+      isReplay: true,
+      ...(uuid ? { uuid } : {}),
+      parent_tool_use_id: null,
+    });
+    feed.offer(SID, frame('do the thing', 'u1'));
+    feed.offer(SID, frame('do the thing', 'u1'));
+    feed.offer(SID, frame('<local-command-stdout>Compacted </local-command-stdout>', 'u2'));
+    feed.offer(SID, frame('no id'));
+    expect(heard).toEqual([[SID, 'u1']]);
+    off();
+    feed.offer(SID, frame('more', 'u3'));
+    expect(heard).toHaveLength(1);
+  });
+
   // #491: the echo is the ONLY record of what was attached by the time the Feed
   // sees the turn — the composer's chips are already gone. An attachment-only
   // turn is the case that produced no block at all before.

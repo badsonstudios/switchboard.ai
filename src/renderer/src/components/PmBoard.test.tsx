@@ -502,3 +502,119 @@ describe('a record with less in it', () => {
     expect(all('[data-needs-you]')).toEqual([]);
   });
 });
+
+describe('Pause, Resume and Stop (issue 2147)', () => {
+  const control = vi.fn<(card: string, what: string) => Promise<unknown>>();
+  const buttons = (): string[] => all('[data-pm-control]').map((b) => b.dataset.pmControl!);
+  beforeEach(() => {
+    control.mockReset();
+    control.mockImplementation(async () => ({ ok: true }));
+    (window as unknown as { switchboard: { pm: object } }).switchboard.pm = { setAtOnce, control };
+  });
+
+  it('a job that runs can be paused or stopped; a finished one has no buttons', async () => {
+    await show(job());
+    expect(buttons()).toEqual(['pause', 'stop']);
+    expect($('[data-pm-paused]')).toBeNull();
+    await click($('[data-pm-control="pause"]'));
+    expect(control.mock.calls).toEqual([[PM, 'pause']]);
+    await show(job({ state: 'finished', finishedAt: AT }));
+    expect(buttons()).toEqual([]);
+  });
+
+  it('the buttons stand beside a merge the start command decides about, and a paused job still says so', async () => {
+    const start = { command: '/start-ticket {item}' };
+    for (const over of [{}, { state: 'paused' as const, paused: { why: 'user' as const, at: AT } }]) {
+      await show(job({ start, ...over }));
+      expect(buttons()).toEqual([over.state ? 'resume' : 'pause', 'stop']);
+      expect($('[data-pm-fact="merge"] dd').textContent).toBe('the start command decides');
+    }
+  });
+
+  it('each pause says why, and what ends it', async () => {
+    await show(job({ state: 'paused', paused: { why: 'user', at: AT } }));
+    expect(buttons()).toEqual(['resume', 'stop']);
+    expect($('[data-pm-paused="user"]').textContent).toContain('until you press Resume');
+    await show(job({ state: 'paused', paused: { why: 'week', at: AT, percent: 93, resetsAt: '2026-12-24T10:00:00.000Z' } }));
+    expect($('[data-pm-paused="week"]').textContent).toMatch(/93% of your weekly limit is used.*goes on by itself when the limit resets/);
+    await show(job({ state: 'paused', paused: { why: 'stop', at: AT } }));
+    // stopped already: there is no second Stop
+    expect(buttons()).toEqual(['resume']);
+    expect($('[data-pm-paused="stop"]').textContent).toContain('asked to wrap up');
+    await click($('[data-pm-control="resume"]'));
+    expect(control).toHaveBeenLastCalledWith(PM, 'resume');
+  });
+
+  it('Stop says how many were asked, and what could not be done is said too', async () => {
+    await show(job());
+    control.mockResolvedValue({ ok: true, asked: 2 });
+    await click($('[data-pm-control="stop"]'));
+    expect($('[data-pm-said]').textContent).toContain('2 worker sessions were asked');
+    control.mockResolvedValue({ ok: false, reason: 'not-running', message: 'x' });
+    await click($('[data-pm-control="pause"]'));
+    expect($('[data-pm-said]').textContent).toContain('The PM session is not running');
+    control.mockRejectedValue(new Error('gone'));
+    await click($('[data-pm-control="pause"]'));
+    expect($('[data-pm-said]').textContent).toContain('did not answer');
+  });
+});
+
+describe('under the items (issue 2147)', () => {
+  const ended = (id: string, over: Partial<JobItem>): JobItem => item(id, 'Done', { ending: { kind: 'done', at: AT }, ...over });
+
+  it('what was not closed, and why; a session closed since is not listed any more', async () => {
+    await show(
+      job({
+        items: [
+          ended('A', { after: { step: 'over', rule: 'close-remove', left: [{ cardId: 'w2', name: 'w2', what: 'session', why: 'pinned' }] } }),
+          ended('B', { after: { step: 'over', rule: 'close-remove', left: [{ cardId: 'gone', name: 'gone', what: 'session', why: 'draft' }] } }),
+          ended('C', { after: { step: 'over', rule: 'close-remove', left: [{ cardId: 'x', name: 'x', what: 'worktree', why: 'dirty', folder: 'C:\\wt\\c' }] } }),
+          ended('D', { after: { step: 'finish', rule: 'close-remove', left: [] } }),
+        ],
+      })
+    );
+    expect(all('[data-pm-left-item]').map((l) => `${l.dataset.pmLeftItem} ${l.dataset.why}`)).toEqual(['A pinned', 'C dirty', 'D finish']);
+    expect($('[data-pm-left-item="C"]').textContent).toBe('C: the worktree c was kept, because it had uncommitted changes.');
+    await click($('[data-pm-left-item="A"] button'));
+    expect(opened).toEqual(['w2']);
+    await show(job());
+    expect($('[data-pm-left]')).toBeNull();
+  });
+
+  it('says that the start command’s own worktrees stay, once a session of the job was closed', async () => {
+    const start = { command: '/start-ticket {item}', ownBranch: true as const };
+    const after = { step: 'over' as const, rule: 'close-keep' as const, left: [] };
+    await show(job({ start, items: [ended('A', { after }), ended('B', { after }), item('C', 'QA')] }));
+    expect(all('[data-pm-left] li')).toHaveLength(1);
+    expect($('[data-pm-left-own]').textContent).toContain('makes its own worktrees, so Switchboard removes none of them');
+    await show(job({ start }));
+    expect($('[data-pm-left]')).toBeNull();
+    await show(job({ items: [ended('A', { after })] }));
+    expect($('[data-pm-left]')).toBeNull();
+  });
+
+  it('an item whose finish command did not go through is Done and needs the user', async () => {
+    await show(job({ items: [ended('A', { needsYou: { reason: 'the deploy failed', at: AT }, after: { step: 'stuck', rule: 'keep', left: [] } })] }));
+    expect(rowOf('A').dataset.needsYou).toBe('true');
+    expect(rowOf('A').textContent).toContain('the deploy failed');
+  });
+
+  it('past jobs: newest first, closed, and one opens to the board it had', async () => {
+    const past = [
+      job({ id: 'old', text: 'The first job', state: 'finished', finishedAt: AT, items: [ended('O-1', {})] }),
+      job({ id: 'empty', text: 'The second job', state: 'finished', finishedAt: AT, items: [] }),
+    ];
+    await put({ cardId: PM, job: job({ items: [item('N-1', 'Working')] }), past });
+    await act(async () => root.render(<PmBoard cardId={PM} title="Export work" />));
+    expect(all('[data-pm-past-job]').map((j) => j.dataset.pmPastJob)).toEqual(['empty', 'old']);
+    expect($('[data-pm-past-job="empty"]').textContent).toContain('Stopped before it had any items');
+    expect(rowIds()).toEqual(['N-1']);
+    const old = $('[data-pm-past-job="old"] button');
+    expect(old.getAttribute('aria-expanded')).toBe('false');
+    await click(old);
+    expect(rowIds()).toEqual(['N-1', 'O-1']);
+    expect(old.getAttribute('aria-expanded')).toBe('true');
+    await click(old);
+    expect(rowIds()).toEqual(['N-1']);
+  });
+});

@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   clearDraft,
   draftKey,
+  hasDraft,
   loadDraft,
   loadDraftPastes,
   MAX_DRAFT_CHARS,
@@ -112,6 +113,15 @@ describe('saveDraft', () => {
     saveDraft('card-1', 'x'.repeat(MAX_DRAFT_CHARS + 1));
     vi.advanceTimersByTime(UI_PUSH_DELAY_MS);
     expect(loadDraft('card-1')).toBe('');
+    // not saved, and still there: a card is not closed over it (issue 2147)
+    expect(hasDraft('card-1')).toBe(true);
+    saveDraft('card-1', '  ');
+    expect(hasDraft('card-1')).toBe(false);
+    saveDraft('card-1', 'x'.repeat(MAX_DRAFT_CHARS + 1));
+    clearDraft('card-1');
+    expect(hasDraft('card-1')).toBe(false);
+    saveDraft('card-1', 'short');
+    expect(hasDraft('card-1')).toBe(true);
     saveDraft('card-2', 'x'.repeat(MAX_DRAFT_CHARS));
     vi.advanceTimersByTime(UI_PUSH_DELAY_MS);
     expect(loadDraft('card-2')).toHaveLength(MAX_DRAFT_CHARS);

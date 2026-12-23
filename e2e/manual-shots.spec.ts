@@ -1314,6 +1314,123 @@ test.describe('manual screenshots (#1082)', () => {
     await expect(rules).toHaveCount(0);
   });
 
+  // A job held up, what was not closed, and the jobs before it (issue 2147).
+  // The same theme switch as `the PM board`. The other states of the header are
+  // taken too when `SWITCHBOARD_MANUAL_SHOTS_DIR` points somewhere else; the
+  // manual shows only two.
+  test('a PM job paused, and past jobs', async () => {
+    test.setTimeout(180_000);
+    const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
+    const shop = storefront(parent);
+    git(shop, ['checkout', '-q', '-f', 'main']);
+    a = await launchApp({
+      seedFolder: shop,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' },
+    });
+    const w = await staged(a, 'acme-storefront');
+    if (process.env.SWITCHBOARD_MANUAL_SHOTS_THEME) await setTheme(w, process.env.SWITCHBOARD_MANUAL_SHOTS_THEME);
+    type Card = { cardId: string; title: string; liveId?: string };
+    const live = async (title: string): Promise<{ cardId: string; liveId: string }> => {
+      let c: Card | undefined;
+      await expect
+        .poll(async () => (c = ((await w.evaluate(() => window.switchboard.sessions.cards())) as Card[]).find((x) => x.title === title))?.liveId, { timeout: 25_000 })
+        .toBeTruthy();
+      return { cardId: c!.cardId, liveId: c!.liveId! };
+    };
+    // a worktree is removed through its project
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, shop);
+    await w.locator('[data-rail-open-project]').click();
+    const opening = w.getByTestId('open-project-dialog');
+    await opening.locator('[data-open-project-browse]').click();
+    await expect(opening.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
+    await opening.locator('[data-open-project-ok]').click();
+    await expect(w.locator('[data-project-card]')).toBeVisible({ timeout: 20_000 });
+    const pm = await live('acme-storefront');
+    const call = async (name: string, args: Record<string, unknown>, caller = pm.liveId): Promise<Record<string, unknown>> => {
+      const r = await a.app.evaluate(
+        (_e, [t, from, input]) => {
+          const g = globalThis as unknown as Record<string, unknown>;
+          type Fn = (c: string, i: unknown, s?: unknown) => Promise<{ ok: boolean; reason?: string; value?: Record<string, unknown> }>;
+          if (t === 'start') return (g.__switchboardStartSession as Fn)(from, input);
+          if (t === 'report') return (g.__switchboardWorkerReport as Fn)(from, input.outcome, input.summary);
+          return (g.__switchboardPm as Record<string, Fn>)[t](from, input);
+        },
+        [name, caller, args] as const
+      );
+      expect(r.ok, r.reason).toBe(true);
+      return r.value ?? {};
+    };
+    const job = (text: string): Promise<unknown> =>
+      w.evaluate(([cardId, t]) => window.switchboard.pm.startJob(cardId, { text: t, templateId: 'code' }), [pm.cardId, text] as const);
+    const dirs = new Map<string, string>();
+    const work = async (items: Array<[string, string, string]>): Promise<void> => {
+      await call('addItems', { items: items.map(([id, title]) => ({ id, title })) });
+      for (const [id, , name] of items) {
+        // built by Switchboard: only such a worktree is removed when its item ends
+        const begun = await call('start', { branch: `feature/${name}`, prompt: `Ticket ${id}`, name, item: id });
+        dirs.set(name, String(begun.folder));
+        const { cardId } = await live(name);
+        // `start` does not wait for a worktree that is built first
+        await expect
+          .poll(async () => (await w.evaluate(() => window.switchboard.sessions.startedAll())).map((x) => x.cardId), { timeout: 25_000 })
+          .toContain(cardId);
+      }
+    };
+    const board = w.locator('[data-pm-board]');
+    const others = process.env.SWITCHBOARD_MANUAL_SHOTS_DIR;
+    const take = async (name: string, manual = false): Promise<void> => {
+      if (!manual && !others) return;
+      await w.mouse.move(2, 2);
+      await w.waitForTimeout(500);
+      await tidy(w, parent, { ' 0.0.0': '', '=0.0.0': '' });
+      await shot(w, name, [], await around(w, [board], 0));
+    };
+
+    await job('Fix the three bugs from the support inbox');
+    await work([
+      ['#171', 'Prices round the wrong way', 'price-rounding'],
+      ['#174', 'The cart forgets the size', 'cart-size'],
+      ['#176', 'Search finds sold-out shoes', 'sold-out'],
+    ]);
+    for (const n of ['price-rounding', 'cart-size', 'sold-out']) await call('report', { outcome: 'done', summary: 'Fixed.' }, (await live(n)).liveId);
+    fs.writeFileSync(path.join(dirs.get('cart-size')!, 'notes.txt'), 'to do\n');
+    await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, 'Which test covers this?'), (await live('sold-out')).liveId);
+    await w.locator('nav [data-pm="true"] [data-rail-title]').click();
+    await w.locator('[data-vtab="pm-board"]').click();
+    await expect(board).toBeVisible();
+    for (const id of ['#171', '#174', '#176']) await call('endItem', { item: id, ending: 'done' });
+    await expect(w.locator('[data-pm-left-item="#174"]')).toHaveAttribute('data-why', 'dirty', { timeout: 60_000 });
+    await expect(w.locator('[data-pm-left-item="#176"]')).toHaveAttribute('data-why', 'yours', { timeout: 60_000 });
+    await take('pm-job-finished');
+
+    await job('Close the autumn tickets');
+    await work([
+      ['#212', 'Gift cards in the cart', 'gift-cards'],
+      ['#215', 'Stock on the product page', 'stock'],
+    ]);
+    await call('addItems', { items: [{ id: '#219', title: 'Faster search box' }] });
+    await take('pm-job-running');
+    await w.locator('[data-pm-past-job] button').first().click();
+    await take('pm-past-jobs', true);
+    await w.locator('[data-pm-past-job] button').first().click();
+    await w.locator('[data-pm-control="pause"]').click();
+    await expect(w.locator('[data-pm-paused="user"]')).toBeVisible();
+    await take('pm-job-paused', true);
+    await w.locator('[data-pm-control="stop"]').click();
+    await expect(w.locator('[data-pm-paused="stop"]')).toBeVisible();
+    await take('pm-job-stopped');
+    await w.locator('[data-pm-control="resume"]').click();
+    await expect(w.locator('[data-pm-paused]')).toHaveCount(0);
+    await w.evaluate(
+      (id) => window.switchboard.sessions.submitPrompt(id, '!rate-limit allowed_warning 200000 seven_day 0.93', undefined, true),
+      pm.liveId
+    );
+    await expect(w.locator('[data-pm-paused="week"]')).toBeVisible({ timeout: 15_000 });
+    await take('pm-job-paused-week');
+  });
+
   test('the AI colours', async () => {
     test.setTimeout(180_000);
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));

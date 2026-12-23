@@ -29,6 +29,7 @@ function harness(dir = tempDir('sb-pm-')) {
     startJob: vi.fn(() => Promise.resolve({ ok: true, jobId: 'j' })),
     create: vi.fn(() => Promise.resolve({ ok: true, startId: 's', folder: '/r', title: 't' })),
     setAtOnce: vi.fn(() => ({ ok: true })),
+    control: vi.fn(() => ({ ok: true })),
   };
   const openFile = vi.fn((_file: string, where: string) => where === 'folder');
   registerPmIpc({
@@ -132,7 +133,9 @@ it('the asks go to the PM module as they came, and every channel has a capabilit
   await h.call('pm:create', { folder: '/r' });
   expect(h.pm.create).toHaveBeenCalledWith({ folder: '/r' });
   h.call('pm:setAtOnce', 'c', 3);
+  h.call('pm:control', 'c', 'pause');
   expect(h.pm.setAtOnce).toHaveBeenCalledWith('c', 3);
+  expect(h.pm.control).toHaveBeenCalledWith('c', 'pause');
   expect(h.call('pm:all')).toEqual([]);
   for (const channel of h.handlers.keys()) expect(CHANNEL_CAPABILITIES).toHaveProperty([channel]);
 });
@@ -155,6 +158,8 @@ describe('two kinds of held start, asked as one', () => {
       claim: (id: string) => id === 'mine',
       began: (id: string) => id === 'mine',
       cardClosing: say('pm.closing'),
+      statusChanged: say('pm.status'),
+      ended: say('pm.ended'),
     };
     return { calls, both: withPmStarts(started as never, pm) };
   }
@@ -175,11 +180,11 @@ describe('two kinds of held start, asked as one', () => {
   it('a session’s life is passed on, and a closing card is told to both', () => {
     const { calls, both } = pair();
     both.statusChanged('s', 'done');
-    both.ended('s');
+    both.ended('s', true);
     both.cardClosing('c');
     both.onBuildClaim(String);
     expect(calls.map((c) => c.split(' ')[0])).toEqual([
-      'started.status', 'started.ended', 'started.closing', 'pm.closing', 'started.build',
+      'started.status', 'pm.status', 'started.ended', 'pm.ended', 'started.closing', 'pm.closing', 'started.build',
     ]);
   });
 });

@@ -123,7 +123,7 @@ import { planSessionStart } from './start-plan';
 import { ResourceClashes } from './resource-clash';
 import { MAX_SESSION_TITLE, uniqueSessionTitle } from './session-title';
 import type { SessionExitWire, SessionNotStarted, SuggestedTitle } from '../../shared/sessions';
-import { dispatchFactsOf } from '../../shared/sessions';
+import { dispatchFactsOf, isMidTurn } from '../../shared/sessions';
 import { pathKey } from '../../shared/projects';
 import { heldNativeIds, recordNativeId, resumeCandidates } from './lineage';
 import { arrivalMark, markArrived, patchMark, pendingArrival, switchCardAi } from './ai-switch';
@@ -531,8 +531,9 @@ export interface SessionIpcDeps {
   /**
    * A prompt a person sent reached this card (issue 2144). `from` names another
    * session when they only pressed Enter on its message: those are its words.
+   * `during`: a turn was already running when it was sent.
    */
-  onUserPrompt?: (cardId: string, from: 'user' | { session: string }) => void;
+  onUserPrompt?: (cardId: string, from: 'user' | { session: string }, during: boolean) => void;
 }
 
 /**
@@ -1059,7 +1060,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // ...and a STARTED session going away without its report is news for the
     // session that started it (#1800). Here, while the card binding it reads
     // is still in place.
-    tearDownStep(liveId, 'startedSessions.ended', () => deps.startedSessions?.ended(liveId));
+    tearDownStep(liveId, 'startedSessions.ended', () => deps.startedSessions?.ended(liveId, true));
     // its event leaves the Events panel with it
     tearDownStep(liveId, 'feed.forget', () => deps.feed.forget(liveId));
     // ...and anything keyed to it that can no longer happen. AFTER the harvest
@@ -1953,6 +1954,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     }
     const clean = sanitizePromptAttachments(attachments);
     if (clean === null) return false;
+    // read before it goes: sending it starts a turn
+    const during = isMidTurn(manager.get(sessionId)?.status);
     const sent = manager.submitPrompt(sessionId, text, clean);
     // The note about a file the user changed (issue 2108), sent by itself: neither
     // what the session is about, nor a sign that somebody is at it.
@@ -1965,7 +1968,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // `/clear` and `/compact` tidy a conversation: nobody asked it for anything
     if (card && !/^\/(clear|compact)(\s|$)/.test(text)) {
       const session = siblingSenderId(text);
-      deps.onUserPrompt?.(card, session === null ? 'user' : { session });
+      deps.onUserPrompt?.(card, session === null ? 'user' : { session }, during);
     }
     // ⚠️ AND A TYPED PROMPT MEANS SOMEBODY IS WATCHING (P2-E13-03). Every other caller
     // of this channel is a HUMAN GESTURE aimed at this card: the composer's Enter, and

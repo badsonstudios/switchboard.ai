@@ -12,6 +12,10 @@
 //    an argument.
 //  * Every change is saved, pushed to the window and copied to a readable
 //    file, in that order. The copy is the one that may fail.
+//  * What the user decided is held HERE, not in the PM session's instructions:
+//    a paused job starts nothing, and an item gets one retry before it ends as
+//    Failed (issue 2147). What follows an ending is `job-ends.ts`'s and
+//    `item-close.ts`'s; pausing is `job-pause.ts`'s.
 //  * Fail-open: nothing here throws at a caller, and a PM feature that breaks
 //    leaves an ordinary session behind.
 //
@@ -25,11 +29,12 @@ import {
   PAST_JOBS_MAX,
   atOnceOf,
   effectivePolicy,
+  isJobControl,
   jobOverridesOf,
   jobRunning,
   lineOf,
   unusableOverrides,
-  workerOf,
+  type AfterEnding,
   type ItemSession,
   type Job,
   type JobItem,
@@ -63,13 +68,42 @@ import { pathKey } from '../../shared/projects';
 import { isAutonomyMode, type AutonomyMode } from '../../shared/sessions';
 import { hasUnsafeControl, normalizeNewlines } from '../../shared/sibling-message';
 import { START_NAME_MAX, isWorkerOutcome, type StartSettings } from '../../shared/started-sessions';
+import type { PlanLimitReport } from '../../shared/plan-limit';
+import type { WorkerOutcome } from '../../shared/started-sessions';
+import type { SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
 import type { QueryResult } from '../sessions/queries';
-import { addItems, endItem, itemIn, itemOfSession, lastWord, linkSession, moveStage, newJob, noSuchItem, takenUp, updateItem } from './job-record';
-import { commandInstructions, pmBriefing, settingsBlock, withProjectText, workerPrompt } from './prompts';
+import { nativeFolder } from '../sessions/started-sessions';
+import { ItemCloser, closeLater, type ItemClose, type ItemRef } from './item-close';
+import { JobEnds, leftAsItIs, type JobBook } from './job-ends';
+import type { PmHooks } from './job-hooks';
+import { JobPauses } from './job-pause';
+import {
+  addItems,
+  endItem,
+  failedTooSoon,
+  itemIn,
+  itemOfSession,
+  lastWord,
+  linkSession,
+  markFailed,
+  moveStage,
+  newJob,
+  noSuchItem,
+  pausedWords,
+  retryOf,
+  sessionIn,
+  setFlag,
+  takenUp,
+  updateItem,
+} from './job-record';
+import { commandInstructions, describeJob, pmBriefing, settingsBlock, withProjectText, workerPrompt } from './prompts';
 
 /** A new PM session nobody opened a card for is forgotten after this. */
 export const PENDING_PM_TTL_MS = 15 * 60_000;
+
+/** Windows has said it may be ending the session: an exit this soon after it is no news. */
+export const QUIT_SOON_MS = 60_000;
 
 /** What `sessions:create` needs of a start main is holding for a card. */
 export interface CardStart {
@@ -107,10 +141,14 @@ export interface PmStart {
 }
 
 /** Who a worker session just heard from, or that it has reported. A session is named by its live id. */
-export type HeardFrom = 'user' | 'report' | { session: string };
+export type HeardFrom = 'user' | { report: WorkerOutcome } | { session: string };
+
 
 /** What `StartedSessions` asks of this module. */
-export type PmGate = Pick<PmSessions, 'isPm' | 'admit' | 'workerPromptFor' | 'workerBegan' | 'heard'>;
+export type PmGate = Pick<
+  PmSessions,
+  'isPm' | 'admit' | 'workerPromptFor' | 'workerBegan' | 'heard' | 'userIsIn' | 'isAsking' | 'onHold' | 'finishing' | 'diedByItself'
+>;
 
 /** What the bus host calls. */
 export type BusPm = Pick<PmSessions, 'addItems' | 'updateItem' | 'endItem' | 'readJob' | 'setItemStage'>;
@@ -132,13 +170,23 @@ export interface PmSessionsDeps {
   /** can this session reach the switchboard tools at all? */
   hasTools(liveId: string): boolean;
   submit(liveId: string, text: string): boolean;
+  /** a prompt from switchboard: now, or once the session is ready; false when it is not running */
+  tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
+  /** `close_session`'s own path, for a worker session of an item that has ended */
+  closeWorker(pmCard: string, workerCard: string, removeWorktree?: string): Promise<ItemClose>;
+  /** the plan limit as every session last reported it */
+  limits(): Iterable<PlanLimitReport>;
+  /** a project's own commands around an ending (issue 2145); absent = none */
+  hooks?: PmHooks;
   text(key: PmTextKey): string;
   hasCi(folder: string): Promise<boolean>;
   projectOf(folder: string): Promise<{ id: string; name: string; copyInRepo: boolean } | null>;
   /** the project's own rules as its file has them now; null = none that can be used */
   rules(projectId: string): { rules: ProjectRules; lock?: RulesLock } | null;
   isFolder(folder: string): boolean;
-  /** what a worker session is doing, in a word or two */
+  /** when the git checkout in this folder was made (ms); undefined = there is none, as after a half-done removal */
+  treeMadeAt(folder: string): number | undefined;
+  /** what a worker session is doing, in a word (`startedStateOf`), or 'closed' */
   stateOf(cardId: string): string;
   copy(job: Job, pmName: string): void;
   push(change: PmChange): void;
@@ -146,6 +194,8 @@ export interface PmSessionsDeps {
   spell?: (p: string) => string;
   log: Logger;
   now?: () => number;
+  closeRetryMs?: number;
+  recoverMs?: number;
 }
 
 interface PendingPm extends CardStart {
@@ -158,12 +208,88 @@ interface PendingPm extends CardStart {
 const no = (reason: PmRefusal, message: string): { ok: false; reason: PmRefusal; message: string } => ({ ok: false, reason, message });
 const refuse = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
 
+/** What `end_item` answers. `report`: whose move the final report is; `after`: the setting that applies to its sessions. */
+export interface EndedItem {
+  item: JobItem;
+  open: number;
+  finished: boolean;
+  report?: 'now' | 'later';
+  after?: AfterEnding;
+}
+
+const jobsOf = (r: PmRecord): Job[] => [...r.past, ...(r.job ? [r.job] : [])];
+
 export class PmSessions {
   private readonly pending = new Map<string, PendingPm>();
   /** cards with a `startJob` under way: a double click must not start two */
   private readonly starting = new Set<string>();
+  private readonly book: JobBook;
+  private readonly ends: JobEnds;
+  private readonly closer: ItemCloser;
+  private readonly pauses: JobPauses;
+  private stopped = false;
+  private quietUntil = 0;
+  /** worker sessions the user wrote to while a turn was running: a report in that turn is no answer to it */
+  private readonly midTurn = new Set<string>();
+  /** worker sessions whose question is on the screen now: only an answer ends that, not a message */
+  private readonly held = new Set<string>();
 
-  constructor(private readonly deps: PmSessionsDeps) {}
+  constructor(private readonly deps: PmSessionsDeps) {
+    this.book = {
+      cards: () => this.deps.store.pmCards(),
+      record: (cardId) => this.recordOf(cardId),
+      change: (cardId, jobId, f) => this.change(cardId, jobId, f),
+    };
+    const { log } = deps;
+    this.closer = new ItemCloser({
+      item: (ref) => jobsOf(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId)?.items.find((i) => i.id === ref.itemId),
+      save: (ref, after) =>
+        void this.change(ref.pmCard, ref.jobId, (j) => ({
+          ...j,
+          items: j.items.map((i) => (i.id === ref.itemId ? { ...i, after } : i)),
+        })),
+      isOpen: (ref, cardId) => this.deps.store.card(cardId)?.startedBy?.cardId === ref.pmCard,
+      close: (ref, cardId, remove) => this.deps.closeWorker(ref.pmCard, cardId, remove),
+      key: (folder) => this.key(folder),
+      isPmFolder: (ref, folder) => {
+        const own = jobsOf(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId)?.folder;
+        const now = this.deps.store.card(ref.pmCard)?.folder;
+        return [own, now].some((f) => f !== undefined && this.key(f) === this.key(folder));
+      },
+      isFolder: (folder) => this.deps.isFolder(folder),
+      built: (ref, folder) => {
+        const key = this.key(folder);
+        const job = jobsOf(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId);
+        const here = job?.items.flatMap((i) => i.sessions).filter((s) => s.built && !!s.folder && this.key(s.folder) === key) ?? [];
+        // one made after that session began is another one, in the same place
+        const made = here.length === 0 ? undefined : this.deps.treeMadeAt(folder);
+        return made !== undefined && here.some((s) => made <= Date.parse(s.at));
+      },
+      needed: (ref, folder) => this.folderNeeded(ref, folder),
+      log,
+      ...(deps.closeRetryMs !== undefined ? { retryMs: deps.closeRetryMs } : {}),
+    });
+    this.ends = new JobEnds({
+      book: this.book,
+      closer: this.closer,
+      ...(deps.hooks ? { hooks: deps.hooks } : {}),
+      policy: (job) => effectivePolicy(this.deps.store.settings(), job),
+      tell: (cardId, text, onSent, onLost) => this.deps.tell(cardId, text, onSent, onLost),
+      stamp: () => this.stamp(),
+      log,
+      ...(deps.recoverMs !== undefined ? { recoverMs: deps.recoverMs } : {}),
+    });
+    this.pauses = new JobPauses({
+      book: this.book,
+      slowDown: () => this.deps.store.settings().slowDown,
+      limits: () => this.deps.limits(),
+      isRunning: (cardId) => this.deps.runningFor(cardId) !== null,
+      stateOf: (cardId) => this.deps.stateOf(cardId),
+      tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
+      now: () => this.now(),
+      log,
+    });
+  }
 
   // ── the role ──────────────────────────────────────────────────────────────
 
@@ -367,8 +493,9 @@ export class PmSessions {
   private begin(cardId: string, job: Job): void {
     this.deps.store.setPm(cardId, true);
     const held = this.recordOf(cardId);
-    this.save({ cardId, job, past: [...held.past, ...(held.job ? [held.job] : [])].slice(-PAST_JOBS_MAX) });
+    this.save({ cardId, job, past: [...held.past, ...(held.job ? [leftAsItIs(held.job)] : [])].slice(-PAST_JOBS_MAX) });
     this.deps.log.info('pm: a job began', { cardId, jobId: job.id, template: job.template.name, atOnce: job.atOnce });
+    this.pauses.week(cardId);
   }
 
   // ── a new PM session's card (the same moments `StartedSessions` has) ──────
@@ -415,6 +542,126 @@ export class PmSessions {
   /** A card is closing for good; its record goes with it (the store's rule). */
   cardClosing(cardId: string): void {
     if (this.deps.store.pmCards().includes(cardId)) this.deps.push({ cardId });
+    this.quietly('a worker session closing', () => {
+      // still in the store at this moment; what is left of its item is looked at after
+      const ref = this.refOf(cardId);
+      if (ref && !this.stopped) setTimeout(() => this.closer.moved(ref), 0).unref?.();
+    });
+  }
+
+  // ── what the sessions themselves do ───────────────────────────────────────
+
+  /** A session's status moved: a PM session that is ready again, or a worker session that went quiet. */
+  statusChanged(liveId: string, to: SessionStatus): void {
+    this.quietly('a status change', () => {
+      const cardId = this.deps.cardIdFor(liveId);
+      if (!cardId) return;
+      if (to === 'crashed') return this.ended(liveId);
+      if (this.deps.store.record(cardId)?.job) {
+        this.ends.moved(cardId, to);
+        // a job that waited for the week goes on when its PM session is back
+        if (to === 'idle' || to === 'done') this.pauses.week(cardId);
+        return;
+      }
+      if (to === 'idle' || to === 'done') this.midTurn.delete(cardId);
+      if (to === 'needs-input' || to === 'needs-permission') {
+        this.held.add(cardId);
+        this.setAsking(cardId, true);
+      } else this.held.delete(cardId);
+      // started again: it is on the item after all, and what it does next is what counts
+      if (this.deps.stateOf(cardId) !== 'ended') {
+        this.mark(cardId, undefined, 'died');
+      }
+      if (to !== 'working' && to !== 'starting') this.tryClose(cardId);
+    });
+  }
+
+  /**
+   * A session's process is gone. One that had not reported could not finish its
+   * item, unless `tornDown`: the app ended it for the user, who closed it (or
+   * its window), restarted it or changed its AI. That says nothing about it.
+   */
+  ended(liveId: string, tornDown = false): void {
+    this.quietly('an exit', () => {
+      const cardId = this.deps.cardIdFor(liveId);
+      if (!cardId || this.stopped) return;
+      this.midTurn.delete(cardId);
+      this.held.delete(cardId);
+      this.ends.gone(cardId);
+      if (!this.deps.store.card(cardId)?.startedBy) return;
+      if (!tornDown && this.now() >= this.quietUntil && !isWorkerOutcome(this.deps.stateOf(cardId))) this.mark(cardId, 'died');
+      this.tryClose(cardId);
+    });
+  }
+
+  /** A person has answered a question or an approval of this session: here, on the phone, or by stopping the turn. */
+  questionAnswered(liveId: string): void {
+    this.quietly('an answer', () => {
+      const cardId = this.deps.cardIdFor(liveId);
+      // it may have asked two things at once; the status moves only with the last answer
+      if (!cardId || this.held.has(cardId)) return;
+      this.setAsking(cardId, false);
+      this.tryClose(cardId);
+    });
+  }
+
+  private setAsking(cardId: string, on: boolean): void {
+    const at = this.jobOfSession(cardId);
+    if (at) this.change(at.pmCard, at.job.id, (j) => setFlag(j, cardId, 'asking', on));
+  }
+
+  /** Background work of a session ended, or began. */
+  backgroundChanged(liveId: string): void {
+    this.quietly('background work', () => {
+      const cardId = this.deps.cardIdFor(liveId);
+      if (cardId) this.tryClose(cardId);
+    });
+  }
+
+  /** A session that is still open although its item has ended: may it be closed now? */
+  private tryClose(cardId: string): void {
+    const ref = this.refOf(cardId);
+    const item = ref && this.jobOfSession(cardId)?.job.items.find((i) => i.id === ref.itemId);
+    if (ref && item?.after?.step === 'close' && closeLater(item.after)) this.closer.moved(ref);
+  }
+
+  /** The weekly usage moved, or the setting did. */
+  weekChanged(): void {
+    this.quietly('the weekly usage', () => this.pauses.week());
+  }
+
+  /** The app has opened: take up what was under way when it closed. */
+  recover(): void {
+    this.quietly('taking up what was under way', () => {
+      this.ends.recover();
+      this.pauses.week();
+    });
+  }
+
+  /** Windows asks whether it may sign out or shut down. Another app may say no, so this is not `stop`. */
+  quitSoon(): void {
+    this.quietUntil = this.now() + QUIT_SOON_MS;
+  }
+
+  /** The app is quitting: every session is about to end, and none of that is news. */
+  stop(): void {
+    this.stopped = true;
+    this.ends.stop();
+    this.pauses.stop();
+  }
+
+  /** Is this session's turn that just ended the one with its job's final report? */
+  reportWritten(cardId: string): boolean {
+    const report = this.deps.store.record(cardId)?.job?.report;
+    return report === 'asked' || report === 'written';
+  }
+
+  private quietly(what: string, run: () => void): void {
+    try {
+      run();
+    } catch (err) {
+      this.deps.log.warn(`pm: ${what} threw`, { error: errorText(err) });
+    }
   }
 
   private sweep(): void {
@@ -437,6 +684,13 @@ export class PmSessions {
     return { ok: true };
   }
 
+  /** The board's Pause, Resume and Stop. */
+  control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> {
+    if (typeof cardId !== 'string' || !isJobControl(what)) return no('bad-request', 'That request could not be read.');
+    if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM session.');
+    return this.pauses.control(cardId, what);
+  }
+
   // ── start_session, for a PM session ───────────────────────────────────────
 
   /**
@@ -451,6 +705,8 @@ export class PmSessions {
     running: number,
     busy: (workerCard: string) => boolean
   ): QueryResult<PmStart> {
+    // asked here too: the usage may have moved with nobody reporting a change
+    this.pauses.week(cardId);
     const job = this.recordOf(cardId).job;
     const settings = this.deps.store.settings();
     const purpose = args[START_PURPOSE_ARG] ?? 'work';
@@ -458,6 +714,8 @@ export class PmSessions {
     const asked = args[START_ITEM_ARG];
     const named = asked !== undefined && asked !== null && asked !== '';
     let item: JobItem | undefined;
+    const held = job && pausedWords(job);
+    if (held) return refuse(held);
     if (jobRunning({ cardId, past: [], ...(job ? { job } : {}) }) && job) {
       if (!named) {
         return refuse(
@@ -474,6 +732,10 @@ export class PmSessions {
           `the worker session "${has.name}" is still on item "${item.id}" and has not reported. An item has one worker ` +
             'session at a time; send that one a message, or wait for its report'
         );
+      }
+      if (purpose === 'work') {
+        const wrong = this.retryInPlace(cardId, item, args.folder);
+        if (wrong) return refuse(wrong);
       }
     } else if (named) {
       return refuse('this PM session has no job running, so there is no item to start a worker session for');
@@ -508,6 +770,24 @@ export class PmSessions {
     };
   }
 
+  /** Why this item gets no further worker session, or not in that folder; undefined when it does. */
+  private retryInPlace(cardId: string, item: JobItem, folder: unknown): string | undefined {
+    const retry = retryOf(item);
+    if (!retry.ok) return retry.reason;
+    if (!retry.back || !this.holdsRetry(cardId, retry.back)) return undefined;
+    if (typeof folder === 'string' && this.key(nativeFolder(folder.trim())) === this.key(retry.back)) return undefined;
+    return (
+      `the first worker session on item "${item.id}" worked in ${retry.back}, and what it did is still there. Start the retry in ` +
+      'that same folder (pass it as "folder", and no "branch"), and tell the new session to keep what is good'
+    );
+  }
+
+  /** The PM session's own folder is no worktree of an item's, and one that is gone, or no checkout any more, holds nothing. */
+  private holdsRetry(cardId: string, folder: string): boolean {
+    const own = this.deps.store.card(cardId)?.folder;
+    return this.deps.treeMadeAt(folder) !== undefined && !(own && this.key(own) === this.key(folder));
+  }
+
   /**
    * The worker session's whole first prompt. With a start command that is the
    * command ALONE, because Claude hands everything after a command to it as
@@ -534,43 +814,166 @@ export class PmSessions {
     };
   }
 
-  /** The worker session is running: tie its card to the item. `noCommand`: open, and given nothing to do. */
-  workerBegan(cardId: string, start: PmStart, workerCard: string, name: string, noCommand?: string): void {
+  /**
+   * The worker session is running: tie its card to the item. `noCommand`: open,
+   * and given nothing to do. `built`: switchboard made its worktree for it.
+   */
+  workerBegan(cardId: string, start: PmStart, workerCard: string, name: string, noCommand?: string, built = false): void {
     const r = this.recordOf(cardId);
     if (!start.item) return;
     if (r.job?.id !== start.item.jobId) {
       this.deps.log.warn('pm: a worker session began for a job that is over', { cardId, item: start.item.id });
       return;
     }
+    // One whose start command makes its own worktree began in the project's MAIN
+    // folder, and so did its neighbours. That folder is not the item's, so it is not
+    // written down as one: nothing is then removed there, no retry is sent back to
+    // it, and another item's finish command does not hold this session open.
+    const folder = start.inMain ? undefined : this.deps.store.card(workerCard)?.folder;
     const linked = linkSession(
       r.job,
       start.item.id,
-      { cardId: workerCard, name: lineOf(name, START_NAME_MAX), at: this.stamp(), purpose: start.item.purpose },
+      {
+        cardId: workerCard,
+        name: lineOf(name, START_NAME_MAX),
+        at: this.stamp(),
+        purpose: start.item.purpose,
+        ...(folder ? { folder, ...(built ? { built: true as const } : {}) } : {}),
+      },
       noCommand
     );
-    if (linked.ok) this.save({ ...r, job: linked.job });
-    else this.deps.log.warn('pm: a worker session began for an item that is gone', { cardId, item: start.item.id });
+    if (linked.ok) {
+      this.save({ ...r, job: linked.job });
+      // the item ended while this one was starting: it goes the way the others go
+      if (linked.item.after?.step === 'over' || linked.item.after?.step === 'close') {
+        this.closeAgain({ pmCard: cardId, jobId: linked.job.id, itemId: linked.item.id });
+        // one that was given nothing to do has nothing to wrap up, and a message would set it to work
+      } else if (!linked.item.ending && noCommand === undefined) this.pauses.began(cardId, linked.job, workerCard);
+    } else this.deps.log.warn('pm: a worker session began for an item that is gone', { cardId, item: start.item.id });
   }
 
   /**
    * A message reached this card, or it reported. Only a worker session on an
    * item of a job is noted: "you're in this one" on the board, and the PM
    * session is told to leave it alone. Called for EVERY prompt the user types,
-   * so everything that is not that leaves on the first line.
+   * so everything that is not that leaves on the first line. `during`: a turn
+   * was already running when the user sent it.
    */
-  heard(cardId: string, from: HeardFrom): void {
+  heard(cardId: string, from: HeardFrom, during = false): void {
     try {
       const starter = this.deps.store.card(cardId)?.startedBy?.cardId;
       // some other session's message changes nothing: the user is still in it
-      if (typeof from === 'object' && this.deps.cardIdFor(from.session) !== starter) return;
-      const r = starter ? this.deps.store.record(starter) : undefined;
-      if (!r?.job) return;
-      const up = from === 'user' ? takenUp(r.job, cardId) : undefined;
-      const job = lastWord(up ?? r.job, cardId, from === 'user', this.stamp()) ?? up;
-      if (job) this.save({ ...r, job });
+      if (typeof from === 'object' && 'session' in from && this.deps.cardIdFor(from.session) !== starter) return;
+      const at = this.jobOfSession(cardId);
+      if (!at) return;
+      const report = typeof from === 'object' && 'report' in from ? from.report : undefined;
+      if (from === 'user' && during) this.midTurn.add(cardId);
+      else if (!report) this.midTurn.delete(cardId);
+      // the user wrote while it was working: it may have reported without having read that
+      const unread = report !== undefined && this.midTurn.has(cardId);
+      // told to stop half way is not a session that could not finish, and the job
+      // may have been resumed since
+      const stopped = at.job.paused?.why === 'stop' || sessionIn(at.job, cardId)?.wrapUp === true;
+      const steps: ((j: Job) => Job | undefined)[] = [
+        ...(from === 'user' ? [(j: Job) => takenUp(j, cardId)] : [(j: Job) => setFlag(j, cardId, 'wrapUp', false)]),
+        // refused with nobody there, it was told to go on without: a message or a report is past that
+        ...(this.held.has(cardId) ? [] : [(j: Job) => setFlag(j, cardId, 'asking', false)]),
+        ...(unread ? [] : [(j: Job) => lastWord(j, cardId, from === 'user', this.stamp())]),
+        ...(report ? [(j: Job) => markFailed(j, cardId, report === 'failed' && !stopped ? 'reported' : undefined)] : []),
+        ...(report && !stopped ? [(j: Job) => setFlag(j, cardId, 'tried', true)] : []),
+      ];
+      this.change(at.pmCard, at.job.id, (j) => {
+        const next = steps.reduce((now, step) => step(now) ?? now, j);
+        return next === j ? undefined : next;
+      });
     } catch (err) {
       this.deps.log.warn('pm: noting who a worker session heard from threw', { cardId, error: errorText(err) });
     }
+  }
+
+  /** The user was the last to message this worker session: it is not closed under them. */
+  userIsIn(cardId: string): boolean {
+    return sessionIn(this.jobOfSession(cardId)?.job, cardId)?.youAt !== undefined;
+  }
+
+  /** It asked the user something that no person has answered: it is not closed on its status. */
+  isAsking(cardId: string): boolean {
+    return sessionIn(this.jobOfSession(cardId)?.job, cardId)?.asking === true;
+  }
+
+  /** Its process ended without a report, and neither the user nor a quit did that. */
+  diedByItself(cardId: string): boolean {
+    return sessionIn(this.jobOfSession(cardId)?.job, cardId)?.failed === 'died';
+  }
+
+  /** Why this PM session gives out no work now: its job is held up. Undefined when it may. */
+  onHold(cardId: string): string | undefined {
+    // asked here too, for the reason `admit` gives
+    this.pauses.week(cardId);
+    const job = this.recordOf(cardId).job;
+    return job && pausedWords(job);
+  }
+
+  /**
+   * Is a finish command of this PM session's at work in this session's folder,
+   * or did one not get through there? Nothing in it is closed until that is over.
+   */
+  finishing(cardId: string): boolean {
+    const card = this.deps.store.card(cardId);
+    const pmCard = card?.startedBy?.cardId;
+    if (!pmCard) return false;
+    const key = card.folder ? this.key(card.folder) : undefined;
+    return jobsOf(this.recordOf(pmCard)).some((j) =>
+      j.items.some(
+        (i) =>
+          (i.after?.step === 'finish' || i.after?.step === 'stuck') &&
+          i.sessions.some((s) => s.cardId === cardId || (key !== undefined && !!s.folder && this.key(s.folder) === key))
+      )
+    );
+  }
+
+  /** `only`: leave a mark that says something else alone. */
+  private mark(cardId: string, failed: ItemSession['failed'], only?: ItemSession['failed']): void {
+    const at = this.jobOfSession(cardId);
+    const now = sessionIn(at?.job, cardId)?.failed;
+    if (at && (only === undefined || now === only)) this.change(at.pmCard, at.job.id, (j) => markFailed(j, cardId, failed));
+  }
+
+  /** The job this worker session was started for, a past one too. */
+  private jobOfSession(cardId: string): { pmCard: string; job: Job } | undefined {
+    const pmCard = this.deps.store.card(cardId)?.startedBy?.cardId;
+    const r = pmCard ? this.deps.store.record(pmCard) : undefined;
+    const job = r && [...jobsOf(r)].reverse().find((j) => itemOfSession(j, cardId));
+    return pmCard && job ? { pmCard, job } : undefined;
+  }
+
+  private refOf(cardId: string): ItemRef | undefined {
+    const at = this.jobOfSession(cardId);
+    const item = itemOfSession(at?.job, cardId);
+    return at && item ? { pmCard: at.pmCard, jobId: at.job.id, itemId: item.id } : undefined;
+  }
+
+  /** Does another item still need this folder? Every item that is open, or whose setting says its worktree stays. */
+  private folderNeeded(ref: ItemRef, folder: string): boolean {
+    const key = this.key(folder);
+    return this.deps.store.pmCards().some((pm) =>
+      jobsOf(this.recordOf(pm)).some((j) =>
+        j.items.some(
+          (i) =>
+            !(pm === ref.pmCard && j.id === ref.jobId && i.id === ref.itemId) &&
+            i.sessions.some((s) => s.folder && this.key(s.folder) === key) &&
+            (!i.ending || i.after === undefined || i.after.step === 'finish' || i.after.step === 'stuck' || i.after.rule !== 'close-remove')
+        )
+      )
+    );
+  }
+
+  private closeAgain(ref: ItemRef): void {
+    this.change(ref.pmCard, ref.jobId, (j) => ({
+      ...j,
+      items: j.items.map((i) => (i.id === ref.itemId && i.after ? { ...i, after: { ...i.after, step: 'close' as const } } : i)),
+    }));
+    this.closer.moved(ref);
   }
 
   // ── the tools ─────────────────────────────────────────────────────────────
@@ -589,17 +992,27 @@ export class PmSessions {
       const v = updateItem(job, args[ITEM_ARG], args, this.stamp());
       if (!v.ok) return v;
       this.save({ ...r, job: v.job });
+      this.ends.updated({ pmCard: r.cardId, jobId: job.id, itemId: v.item.id });
       return { ok: true, value: v.item };
     });
   }
 
-  endItem(callerId: string, args: Record<string, unknown>): QueryResult<{ item: JobItem; open: number; finished: boolean }> {
+  endItem(callerId: string, args: Record<string, unknown>): QueryResult<EndedItem> {
     return this.asPm(callerId, 'end_item', (r, job) => {
-      const v = endItem(job, args[ITEM_ARG], args[ITEM_ENDING_ARG], args[ITEM_REASON_ARG], this.stamp());
+      const kind = args[ITEM_ENDING_ARG];
+      const v = endItem(job, args[ITEM_ARG], kind, args[ITEM_REASON_ARG], this.stamp());
       if (!v.ok) return v;
-      this.save({ ...r, job: v.job });
+      const soon = kind === 'failed' ? failedTooSoon(job, itemIn(job, v.item.id)!, (c) => this.deps.stateOf(c), (f) => this.holdsRetry(r.cardId, f)) : undefined;
+      if (soon) return refuse(soon);
+      const after = this.ends.first(v.job, v.item.ending!.kind);
+      const item: JobItem = { ...v.item, ...(after ? { after } : {}) };
+      this.save({ ...r, job: { ...v.job, items: v.job.items.map((i) => (i.id === item.id ? item : i)) } });
+      const report = this.ends.ended({ pmCard: r.cardId, jobId: job.id, itemId: item.id });
       const open = v.job.items.filter((i) => !i.ending).length;
-      return { ok: true, value: { item: v.item, open, finished: v.job.state === 'finished' } };
+      return {
+        ok: true,
+        value: { item, open, finished: v.job.state === 'finished', ...(report ? { report } : {}), ...(after ? { after: after.rule } : {}) },
+      };
     });
   }
 
@@ -607,7 +1020,7 @@ export class PmSessions {
     return this.asPm(callerId, 'read_job', (_r, job) => {
       const settings = settingsBlock(this.deps.store.settings(), job);
       const playbook = args[JOB_PLAYBOOK_ARG] === true ? `\n\n${this.playbook(job)}` : '';
-      return { ok: true, value: { text: `${this.describe(job)}\n\nSettings for this job:\n${settings}${playbook}` } };
+      return { ok: true, value: { text: `${describeJob(job, (c) => this.deps.stateOf(c))}\n\nSettings for this job:\n${settings}${playbook}` } };
     });
   }
 
@@ -659,58 +1072,29 @@ export class PmSessions {
     }
   }
 
-  /** The user was the last to message this worker session: what that means for the PM session. */
-  private userIn(s: ItemSession): string[] {
-    const state = this.deps.stateOf(s.cardId);
-    // nobody is in a session that is gone, and the PM session must not wait for it
-    if (state === 'closed' || state === 'ended') return [];
-    return [
-      // one that has reported may never report again, so "until it reports" would be for ever
-      isWorkerOutcome(state)
-        ? `the user messaged "${s.name}" after it reported, so it may be working again: look before you send it anything`
-        : `THE USER IS IN "${s.name}" and messaged it last: leave that session alone until it reports`,
-    ];
-  }
-
-  /** The record in words, for the PM session. */
-  private describe(job: Job): string {
-    const line = (i: JobItem): string => {
-      const w = workerOf(i);
-      const review = i.sessions.filter((s) => s.purpose === 'review').at(-1);
-      // the newest one there is something to say about: an older one may be closed
-      const yours = i.ending ? [] : i.sessions.filter((s) => s.youAt).map((s) => this.userIn(s)).filter((l) => l.length > 0);
-      const bits = [
-        i.ending ? `ended ${i.ending.kind}${i.ending.reason ? ` (${i.ending.reason})` : ''}` : `at ${i.stage}`,
-        w ? `worker session "${w.name}" (${this.deps.stateOf(w.cardId)})` : 'no worker session yet',
-        ...(review ? [`reviewer "${review.name}" (${this.deps.stateOf(review.cardId)})`] : []),
-        ...(yours.at(-1) ?? []),
-        ...(i.pr ? [`PR ${i.pr}`] : []),
-        ...(i.needsYou ? [`NEEDS THE USER: ${i.needsYou.reason}`] : []),
-        ...(i.link ? [i.link] : []),
-      ];
-      return `- [${i.id}] ${i.title}: ${bits.join('; ')}`;
-    };
-    const open = job.items.filter((i) => !i.ending).length;
-    return (
-      `The job, ${job.state}, started ${job.startedAt}:\n${job.text}\n\n` +
-      (job.items.length === 0
-        ? 'It has no items yet. Add them with add_items.'
-        : `${job.items.length} items, ${open} still open:\n${job.items.map(line).join('\n')}`)
-    );
-  }
-
   // ── keeping it ────────────────────────────────────────────────────────────
 
   private recordOf(cardId: string): PmRecord {
     return this.deps.store.record(cardId) ?? { cardId, past: [] };
   }
 
-  private save(record: PmRecord): void {
+  /** Change one job of a record, the current one or a past one. */
+  private change(cardId: string, jobId: string, f: (job: Job) => Job | undefined): Job | undefined {
+    const r = this.deps.store.record(cardId);
+    const held = r && jobsOf(r).find((j) => j.id === jobId);
+    const next = held && f(held);
+    if (!r || !next) return undefined;
+    if (r.job?.id === jobId) this.save({ ...r, job: next });
+    else this.save({ ...r, past: r.past.map((j) => (j.id === jobId ? next : j)) }, next);
+    return next;
+  }
+
+  private save(record: PmRecord, changed: Job | undefined = record.job): void {
     this.deps.store.setRecord(record);
     this.push(record.cardId);
-    if (!record.job) return;
+    if (!changed) return;
     try {
-      this.deps.copy(record.job, this.deps.store.card(record.cardId)?.name ?? '');
+      this.deps.copy(changed, this.deps.store.card(record.cardId)?.name ?? '');
     } catch (err) {
       this.deps.log.warn('pm: the readable copy of a job could not be made', { error: errorText(err) });
     }

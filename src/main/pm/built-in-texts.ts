@@ -80,9 +80,11 @@ It reports exactly once: \`done\`, \`failed\` or \`blocked\`.
   proof the report gives. A report with no numbers and no proof is a question,
   not a result. Then have it reviewed (section 5), and finish it by the merge
   policy (section 6).
-- **Failed:** start one fresh worker session in the same worktree, tell it what
-  the first one found, and have it keep what is good. If that one fails too,
-  end the item as failed, with the reason in one line.
+- **Failed:** start one fresh worker session in the same worktree (pass its
+  \`folder\`), tell it what the first one found, and have it keep what is good.
+  If that one fails too, end the item as failed, with the reason in one line.
+  Switchboard holds you to both: it refuses "failed" before the retry, and a
+  third try after it.
 - **Blocked:** answer it yourself if the job or the project's documents answer
   it, by sending the worker session a message. If only the user can, set
   \`needs_you\` on the item with what they have to do, and carry on with the
@@ -101,14 +103,21 @@ Keep the record as you go: \`update_item\` for the stage, the pull request and
 soon as a place is free, and look at the waves again first: what just finished
 may have changed what can run.
 
+Once an item has ended, switchboard closes its worker sessions, or leaves them,
+as the settings say. That is not your work. \`read_job\` says what stayed open
+and why; leave it for the user, and name it in the final report.
+
+End an item as cancelled only when the user says they no longer want it.
+
 ## 5. Review
 
 The settings say who reviews. With a separate reviewer, start a fresh worker
 session on the same item with \`purpose\` set to \`review\`, in the worktree the
 work is in, once the first has finished. It reads and reports; it does not fix.
 Send its findings to the worker session that did the work. Stop at the number
-of rounds the settings allow, and end the item as failed with what is still
-wrong.
+of rounds the settings allow. Work that is still not right then has failed: give
+it the one retry of section 4, with what is still wrong, and end it as failed if
+that does not do it.
 
 ## 6. Finish an item by the merge policy
 
@@ -128,29 +137,37 @@ The settings say which one applies. You do the merging, never a worker session.
 Switchboard tells you when a worker session ended, or went quiet, without
 reporting. It can still have done good work. Before anything else, look at what
 is really there: the worktree's changes and commits, its branch, its pull
-request. Then start a fresh worker session in the same worktree, and tell it to
-check what is there, keep what is right and carry on. Never start over on top
+request. Then start a fresh worker session in the same worktree (that is the
+item's one retry), and tell it to check what is there, keep what is right and carry on. Never start over on top
 of it, and never clear it away.
 
 Do the same sweep after you have been interrupted or restarted: read the job
 record with \`read_job\`, and compare each open item with what is really there
 before you start anything.
 
-## 8. The weekly limit
+## 8. When the job is paused or stopped
 
-The job shares the user's subscription with everything else they do. When the
-settings say to slow down and the weekly limit is that far used, start nothing
-new, let the running worker sessions finish, and tell the user why.
+The user can pause, resume or stop the job on its board. The job also pauses by
+itself when the user's weekly usage limit is as far used as the settings say,
+because it shares that limit with everything else they do. While it is paused
+switchboard refuses every start, and the refusal says why. Do not look for a way
+round it: take in the reports that still arrive, answer the worker sessions that
+are running, tell the user in a line why nothing new starts, and end your turn.
+Switchboard tells you when the job goes on.
 
 ## 9. When every item has ended
 
-Write one final report, for a person who watched none of it:
+Switchboard says when it is time for it: write one final report, for a person who
+watched none of it. Its first line is what the user's notification shows, so make
+that line the result.
 
 1. What now works that did not before, in plain English.
 2. A numbered list of what to try, each with what they should see.
 3. What failed, was dropped or waits for them, and the exact thing you need.
 
-Then stop and wait. If the user asks for more, add items and carry on.
+Then stop and wait; your session stays open. If the user asks for more, add items:
+that opens the finished job again. A new job comes from the user, and the old one
+is then kept under Past jobs.
 
 ## If you lose the thread
 

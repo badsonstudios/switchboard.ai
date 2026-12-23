@@ -389,12 +389,14 @@ describe('the start command (issue 2145)', () => {
     await open();
     expect(command().value).toBe('/start-ticket {item}');
     expect(q('[data-pm-job-command-from]').textContent).toContain('PM rules');
-    expect(q('[data-pm-job-command-from]').textContent).toContain('Switchboard makes none');
+    expect(q('[data-pm-job-command-from]').textContent).toContain('Switchboard makes none, and removes none when an item ends');
     expect(q('[data-pm-job-stages]').textContent).toBe('Queued → Working → Done');
     await click('[data-pm-job-more]');
     const merge = q<HTMLSelectElement>(choice('merge'));
     expect(merge.disabled).toBe(true);
     expect(merge.selectedOptions[0].textContent).toBe('Let the start command decide');
+    // the same words as in Settings: a cancelled item goes by this one too
+    expect(q(choice('failed')).closest('label')!.textContent).toContain('When an item Fails or is Cancelled');
     // another project, with no rules
     await set('[data-pm-job-folder]', '/app');
     await settle();

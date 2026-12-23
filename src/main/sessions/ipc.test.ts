@@ -6378,10 +6378,17 @@ describe('AI task labels — the cadence (#758, §5.11)', () => {
     // tidying a conversation asks the session for nothing; another command does
     for (const c of ['/clear', '/compact keep the plan', '/compactor']) h.call('sessions:submitPrompt', 'live-1', c);
     expect(onUserPrompt.mock.calls).toEqual([
-      ['card-1', 'user'],
-      ['card-1', { session: 'x' }],
-      ['card-1', 'user'],
+      ['card-1', 'user', false],
+      ['card-1', { session: 'x' }, false],
+      ['card-1', 'user', false],
     ]);
+    // ...and whether a turn was running already when it was sent (issue 2147)
+    for (const [status, during] of [['working', true], ['needs-permission', true], ['needs-input', false]] as const) {
+      const said = vi.fn();
+      const busy = streamSession({ onUserPrompt: said, status });
+      busy.call('sessions:submitPrompt', 'live-1', 'also do the footer');
+      expect(said.mock.calls).toEqual([['card-1', 'user', during]]);
+    }
   });
 
   it('the instant label only ever fills a BLANK', () => {

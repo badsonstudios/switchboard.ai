@@ -284,6 +284,13 @@ export interface CloseCardRequest {
   cardId: string;
   /** also remove the worktree, when the close leaves it empty and it is clean */
   removeWorktree: boolean;
+  /**
+   * The ONE folder main decided about, in each spelling main knows for it: as
+   * the start wrote it down, and as the filesystem does (Windows has a short
+   * name for a folder, git answers with the long one). A card that works
+   * anywhere else keeps its worktree (issue 2147).
+   */
+  folders?: readonly string[];
 }
 
 /** Why a worktree stayed after a close that asked for its removal. */
@@ -292,12 +299,16 @@ export type WorktreeKept =
   | 'not-offered'
   /** uncommitted changes */
   | 'dirty'
+  /** a file of it is open in the app with changes that are not saved (issue 2147) */
+  | 'unsaved'
   /** git could not say what is in it */
   | 'unreadable'
   /** main's removal refused; `detail` is its code */
   | 'refused'
   /** a process still held the folder */
   | 'still-open'
+  /** it is on no branch, and has commits that would go with it (issue 2147) */
+  | 'no-branch'
   | 'failed';
 
 /** The window's answer to a `CloseCardRequest` (`sessions:closeStartedDone`). */
@@ -306,9 +317,11 @@ export interface CloseCardResult {
   closed: boolean;
   /**
    * Why it was not closed: the card is not in the window, the user pinned it,
-   * or by the time the window looked it was working or waiting on the user.
+   * by the time the window looked it was working or waiting on the user, or
+   * something is waiting in its message box: typed, attached, or sent there
+   * from elsewhere, and not sent on.
    */
-  notClosed?: 'gone' | 'pinned' | 'busy';
+  notClosed?: 'gone' | 'pinned' | 'busy' | 'draft';
   /**
    * Only when removal was asked for and the card was closed. `pending`: the
    * card is closed and the removal has started (it waits for the process to
@@ -327,13 +340,14 @@ export function closeCardResultOf(raw: unknown): CloseCardResult | undefined {
   const r = raw as Record<string, unknown>;
   if (typeof r.requestId !== 'string' || typeof r.closed !== 'boolean') return undefined;
   const out: CloseCardResult = { requestId: r.requestId, closed: r.closed };
-  if (r.notClosed === 'gone' || r.notClosed === 'pinned' || r.notClosed === 'busy') out.notClosed = r.notClosed;
+  const notClosed = (['gone', 'pinned', 'busy', 'draft'] as const).find((k) => k === r.notClosed);
+  if (notClosed) out.notClosed = notClosed;
   const w = r.worktree as Record<string, unknown> | undefined;
   if (w && typeof w === 'object') {
     if (w.pending === true && typeof w.folder === 'string') out.worktree = { pending: true, folder: w.folder.slice(0, 1000) };
     else if (w.removed === true && typeof w.folder === 'string') out.worktree = { removed: true, folder: w.folder.slice(0, 1000) };
     else if (w.removed === false && typeof w.why === 'string') {
-      const why = (['not-offered', 'dirty', 'unreadable', 'refused', 'still-open', 'failed'] as const).find((k) => k === w.why);
+      const why = (['not-offered', 'dirty', 'unsaved', 'unreadable', 'refused', 'still-open', 'no-branch', 'failed'] as const).find((k) => k === w.why);
       out.worktree = {
         removed: false,
         why: why ?? 'failed',

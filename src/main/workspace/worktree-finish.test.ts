@@ -711,6 +711,10 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
       // work committed on the detached HEAD is work main lacks
       commit(pool, 'c.txt', 'x\n', 'loose commit');
       expect(named(await finisher().cleanupList('p1'), pool)).toMatchObject({ detached: true, unmerged: 1 });
+      // ...and nothing else has it, which is what a removal nobody is asked about reads (issue 2147)
+      expect(await finisher().removeCheck('p1', pool)).toMatchObject({ branch: null, loose: 1 });
+      git(pool, 'branch', 'keeps-it');
+      expect(await finisher().removeCheck('p1', pool)).toMatchObject({ branch: null, loose: 0 });
     });
 
     it('a removal that names the commit it checked is refused once the worktree has moved, and the branch stays', async () => {

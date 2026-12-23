@@ -92,6 +92,7 @@ import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shar
 import { PmSessions } from './pm/pm-sessions';
 import { PmRulesFiles } from './pm/pm-rules-file';
 import { PmTexts } from './pm/pm-texts';
+import { reportLine } from './pm/report-line';
 import { JobCopies } from './pm/job-copy';
 import { hasCiConfig } from './pm/ci-config';
 import { withPmStarts } from './pm/card-starts';
@@ -202,7 +203,7 @@ import { SideCallUsage } from './usage/side-call-usage';
 import type { OneShotUsage, ProviderCapabilities } from './extensibility/contributions';
 import { priceUsage } from './usage/price';
 import { conversationFile } from './transcripts/paths';
-import { cardStatusOf } from '../shared/sessions';
+import { cardStatusOf, isMidTurn } from '../shared/sessions';
 import type { SessionNoteChange } from '../shared/session-note';
 import { DispatchResults } from './sessions/dispatch-results';
 import { runPreflight } from './preflight';
@@ -493,6 +494,8 @@ let onWindowBecameVisible: (() => void) | null = null;
 let recheckMainPlacement: (() => void) | null = null;
 let busySessions: () => string[] = () => [];
 let quitConfirmed = false;
+/** Windows may be signing out or shutting down (`maybe`), or is (`now`): sessions that end then ended with it */
+let systemEnding: { maybe(): void; now(): void } | null = null;
 
 function workAreas() {
   return screen.getAllDisplays().map((d) => d.workArea);
@@ -983,8 +986,11 @@ function createWindow(): BrowserWindow {
     // Windows asks first, and shows the user which app is holding it up. Their
     // unsaved text would otherwise go with no question at all (E43 step 5).
     if (!scriptedQuit() && unsavedFiles.any()) e.preventDefault();
+    else systemEnding?.maybe();
   });
   win.on('session-end', () => {
+    // no `will-quit` comes after this, and the sessions' processes are ending
+    systemEnding?.now();
     flushAtQuit(workspace, log.app, 'session-end');
   });
   // A window that can no longer answer a permission hold has to say so.
@@ -2114,10 +2120,11 @@ app
         return !!r && r.exitCode === null && r.status !== 'crashed';
       },
       submit: (sessionId, text) => {
+        const during = isMidTurn(manager.get(sessionId)?.status);
         const sent = manager.submitPrompt(sessionId, text);
         // the user's own words, sent when they asked for them to be (issue 2144)
         const cardId = sent ? cardIdForLive(sessionId) : null;
-        if (cardId) pmSessions.heard(cardId, 'user');
+        if (cardId) pmSessions.heard(cardId, 'user', during);
         return sent;
       },
       record: (sessionId, at) =>
@@ -3128,6 +3135,13 @@ app
           const req = sessionIpcRef?.pendingPermissionFor(e.sessionId);
           if (req) return permissionSummary(req, i18n.t);
         }
+        // a finished job is told by the PM session's own "done" (issue 2147):
+        // the first line of its report says more than "finished"
+        if (e.kind === 'done') {
+          const cardId = cardIdForLive(e.sessionId);
+          const said = cardId && pmSessions.reportWritten(cardId) ? reportLine(streamFeed.blocks(e.sessionId)) : undefined;
+          if (said) return said;
+        }
         return notificationBody(e.kind, i18n.t);
       },
       registry: ruleActions,
@@ -3797,7 +3811,7 @@ app
     // spec plays the tool calls through the production handlers, and a session
     // counts as having the tools. Non-packaged builds only.
     const e2ePm = !app.isPackaged && !!process.env.SWITCHBOARD_E2E_PM;
-    const pmSessions = new PmSessions({
+    const pmSessions: PmSessions = new PmSessions({
       store: {
         card: (cardId) => {
           const s = workspace.listSessions().find((x) => x.id === cardId);
@@ -3839,11 +3853,21 @@ app
           return false;
         }
       },
+      treeMadeAt: (folder) => {
+        try {
+          return fs.statSync(path.join(folder, '.git')).birthtimeMs;
+        } catch {
+          return undefined;
+        }
+      },
       stateOf: (cardId) => {
         const link = workspace.cardStartedBy(cardId);
         const live = liveNow(cardId);
         return link ? startedStateOf(link, live?.status, live !== null) : 'closed';
       },
+      tell: (cardId, text, onSent, onLost, wanted) => startedSessions.tell(cardId, text, onSent, onLost, wanted),
+      closeWorker: (pmCard, workerCard, remove) => startedSessions.closeForItem(pmCard, workerCard, remove),
+      limits: () => streamPlanLimit.all(),
       copy: (job, pmName) => jobCopies.write(job, pmName),
       push: (change) => broker.send(currentWindow, 'pm:changed', change),
       spell: longSpelling,
@@ -3857,7 +3881,11 @@ app
       rules: pmRules,
       projectIdOf: async (folder) => (await projectOfFolder(folder))?.id ?? null,
       store: workspace,
-      pushSettings: (settings) => broker.send(currentWindow, 'pm:settingsChanged', settings),
+      pushSettings: (settings) => {
+        broker.send(currentWindow, 'pm:settingsChanged', settings);
+        // the weekly threshold may be the one that moved
+        pmSessions.weekChanged();
+      },
       openFile: (file, where) => {
         if (where === 'folder') {
           shell.showItemInFolder(file);
@@ -3873,8 +3901,9 @@ app
     // the two files exist before the first job, so they can be found and edited;
     // after this stretch, so writing them cannot hold the window up
     if (!workspace.isReadOnly()) setImmediate(() => pmTexts.ensure());
-    const startedSessions = new StartedSessions({
+    const startedSessions: StartedSessions = new StartedSessions({
       pm: pmSessions,
+      inBackground: (liveId) => streamBackground.tasksFor(liveId).length > 0,
       resolve: (ref) => sessionQueries.resolve(ref),
       cardIdFor: (liveId) => cardIdForLive(liveId),
       liveIdFor: (cardId) => liveIdForCard(cardId),
@@ -3954,7 +3983,27 @@ app
       startedSessions.closeDone(closeCardResultOf(result));
     });
     // a quit ends every session; none of those exits is news for a starter
-    app.once('will-quit', () => startedSessions.stop());
+    const noMoreNews = (): void => {
+      pmSessions.stop();
+      startedSessions.stop();
+    };
+    app.once('will-quit', noMoreNews);
+    systemEnding = { maybe: () => pmSessions.quitSoon(), now: noMoreNews };
+    // a job pauses itself by the week, and an ended item's sessions are closed
+    // when what kept them is over (issue 2147)
+    streamPlanLimit.onChange(() => pmSessions.weekChanged());
+    // Typed on the phone, over Remote Control: it reaches the CLI past this app,
+    // and only its echo says that the user is in that session (issue 2147). The
+    // turn it began, and one that was running before it, look the same by then:
+    // taken as the latter, which leaves the session with the user.
+    streamFeed.onPrompt((sessionId, echoId) => {
+      const cardId = manager.isOwnPrompt(sessionId, echoId) ? null : cardIdForLive(sessionId);
+      if (cardId) pmSessions.heard(cardId, 'user', isMidTurn(manager.get(sessionId)?.status));
+    });
+    streamPermissions.onPermissionAnswered((a) => pmSessions.questionAnswered(a.sessionId));
+    streamPermissions.onPermissionWithdrawn((sessionId) => pmSessions.questionAnswered(sessionId));
+    streamBackground.onChange((sessionId) => pmSessions.backgroundChanged(sessionId));
+    if (!workspace.isReadOnly()) pmSessions.recover();
     // "sessions may start sessions" (issue 1922: a switch; the count is gone)
     broker.handle('settings:getStartedSessionsOn', (): boolean => workspace.getStartedSessionsOn());
     broker.handle('settings:setStartedSessionsOn', (_e, on: unknown): boolean => {
@@ -4606,7 +4655,7 @@ app
       streamBackground,
       streamWorkers,
       startedSessions: withPmStarts(startedSessions, pmSessions),
-      onUserPrompt: (cardId, from) => pmSessions.heard(cardId, from),
+      onUserPrompt: (cardId, from, during) => pmSessions.heard(cardId, from, during),
       streamSuggestions,
       promptSuggestions: {
         on: () => workspace.getPromptSuggestions(),

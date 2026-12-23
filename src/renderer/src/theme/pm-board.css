@@ -192,6 +192,38 @@
   font-weight: 600;
   box-shadow: inset 0 -2px 0 var(--pm-accent);
 }
+/* the buttons for the whole job; quiet, and the same for each */
+.pmb-control {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}
+.pmb-control > button {
+  padding: 2px 10px;
+  border: 1px solid var(--control-edge);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.pmb-control > button:hover:not(:disabled) {
+  background: var(--chip);
+}
+.pmb-control > button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.pmb-paused {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--pm-accent);
+  border-radius: 5px;
+  background: var(--panel2);
+  line-height: 1.45;
+}
 .pmb-facts {
   display: flex;
   flex-wrap: wrap;
@@ -229,6 +261,74 @@
 .pmb-empty {
   margin: 18px 0;
   color: var(--muted);
+}
+
+/* under the items: what was not closed, and the jobs before this one */
+.pmb-left,
+.pmb-past {
+  margin-block-start: 18px;
+}
+.pmb-left > h3,
+.pmb-past > h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.pmb-left > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pmb-left li {
+  padding-block: 2px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.pmb-past-job {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  inline-size: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-block-end: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.pmb-past-job:hover {
+  background: var(--panel2);
+}
+.pmb-past-fold {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 9px;
+}
+.pmb-past-fold[data-folded] {
+  transform: rotate(-90deg);
+}
+.pmb-past-text {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmb-past-count > [data-tone] {
+  color: var(--tone-ink);
+}
+.pmb-past-when {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.pmb-past-board {
+  padding-inline-start: 18px;
+  padding-block-end: 8px;
 }
 
 /* one item, in either layout */

@@ -513,7 +513,7 @@
     },
     "after": {
       "done": "When an item is Done",
-      "failed": "When an item Fails",
+      "failed": "When an item Fails or is Cancelled",
       "close-remove": "Close, remove worktree",
       "close-keep": "Close, keep worktree",
       "keep": "Keep both"
@@ -564,7 +564,8 @@
       "noCard": "There was nowhere to open the new session, so the job was not started. Try again.",
       "noAnswer": "Switchboard did not answer, so nothing was started. Try again.",
       "rulesLocked": "This project’s PM rules can’t be used as they are now. Choose Edit PM rules… on the project to see why.",
-      "badCommand": "That start command cannot be used. It has to be one line that begins with “/”."
+      "badCommand": "That start command cannot be used. It has to be one line that begins with “/”.",
+      "jobFinished": "This job has finished."
     },
     "offDone": "The PM role is off.",
     "offNoAnswer": "Switchboard did not answer, so the PM role may still be on. Try again.",
@@ -585,7 +586,7 @@
       "off": "Off for this job: its worker sessions follow the worker brief.",
       "project": "From this project’s PM rules. Each worker session runs it as its first message.",
       "job": "For this job only. Each worker session runs it as its first message.",
-      "ownBranch": "It makes its own branch and worktree, so Switchboard makes none."
+      "ownBranch": "It makes its own branch and worktree, so Switchboard makes none, and removes none when an item ends."
     },
     "rulesProblem": "Some of this project’s PM rules are not used:"
   },
@@ -615,7 +616,7 @@
     },
     "hint": {
       "startCommand": "Each worker session runs this as its first message, in place of the worker brief. {slot} is the item’s id. The command decides about the pull request and the merge.",
-      "ownBranch": "Worker sessions then start in the project’s main folder and Switchboard makes no worktree. Several can be in that folder at once, so tick this only if the command makes a worktree too. If it only makes a branch, run one worker session at a time.",
+      "ownBranch": "Worker sessions then start in the project’s main folder and Switchboard makes no worktree. Several can be in that folder at once, so tick this only if the command makes a worktree too. If it only makes a branch, run one worker session at a time. Switchboard does not remove the command’s worktrees when an item ends.",
       "finishCommand": "Kept with the project for later. Switchboard does not run it yet.",
       "wrapUpCommand": "Kept with the project for later. Switchboard does not run it yet.",
       "playbook": "Every PM session in this project reads this after the playbook.",
@@ -3669,7 +3670,7 @@
     },
     "slowDown": {
       "title": "Slow down near the weekly limit",
-      "blurb": "The PM session is told to start nothing new once this much of your weekly usage limit is gone, and to say so. This is an instruction it follows, not something Switchboard enforces.",
+      "blurb": "Once this much of your weekly usage limit is gone, Switchboard pauses every job: nothing new is started, and what is running finishes. A job goes on when the limit resets, or when you press Resume on its board.",
       "check": "Start nothing new near the weekly limit",
       "from": "From",
       "percent": "% of the weekly limit ({min} to {max})",
@@ -3694,7 +3695,7 @@
     },
     "ending": {
       "done": "When an item is Done",
-      "failed": "When an item Fails",
+      "failed": "When an item Fails or is Cancelled",
       "close-remove": "Close its worker session and remove the worktree",
       "close-keep": "Close its worker session and keep the worktree",
       "keep": "Keep both"
@@ -4226,6 +4227,56 @@
       "under": "under its limit",
       "near": "close to its limit",
       "reached": "limit reached"
+    },
+    "control": {
+      "label": "The job",
+      "pause": "Pause",
+      "pauseHint": "Start nothing new. Worker sessions that are running carry on.",
+      "resume": "Resume",
+      "resumeHint": "Let the PM session carry on with the job",
+      "stop": "Stop",
+      "notRunning": "The PM session is not running, so the job cannot go on. Start the session again first.",
+      "noAnswer": "Switchboard did not answer. Look at the board before you try again.",
+      "stopHint": "Start nothing new, and ask the running worker sessions to save their work, stop and report. No session is ended or closed.",
+      "asked": "{n, plural, =0 {No worker session was running.} one {# worker session was asked to save its work, stop and report.} other {# worker sessions were asked to save their work, stop and report.}}"
+    },
+    "paused": {
+      "user": "Paused {when}. Nothing new is started until you press Resume. Worker sessions that are running carry on.",
+      "stop": "Stopped {when}. Nothing new is started, and the worker sessions that were running were asked to wrap up. Press Resume to go on, or tell the PM session to cancel what is left to end the job.",
+      "week": "Paused {when}: {percent}% of your weekly limit is used. The job goes on by itself when the limit resets, {reset}. Press Resume to go on now."
+    },
+    "left": {
+      "label": "Not closed",
+      "finish": "{item}: the finish command is running. Nothing is closed before it is over.",
+      "session": {
+        "working": "({item}) is still working. It is closed when it stops.",
+        "unreported": "({item}) has not reported. It is closed once it has.",
+        "waiting": "({item}) is waiting for your answer, so it stays open.",
+        "background": "({item}) still has something running in the background. It is closed when that ends.",
+        "unsure": "({item}) could not be closed yet. Switchboard tries again.",
+        "pinned": "({item}) is pinned, so it is yours to close.",
+        "yours": "({item}) had its last message from you, so it is yours to close.",
+        "draft": "({item}) has something in its message box that was not sent, so it is yours to close."
+      },
+      "worktree": "{item}: the worktree {name} was kept, because {why}.",
+      "own": "The start command of this job makes its own worktrees, so Switchboard removes none of them. When you no longer need one, remove it from the project.",
+      "kept": {
+        "dirty": "it had uncommitted changes",
+        "unsaved": "you have a file of it open with changes that are not saved",
+        "in-use": "another session or another item still needs it",
+        "not-made": "Switchboard did not make it for this job",
+        "not-offered": "another session works in it, or its repository is not open as a project",
+        "no-branch": "it is on no branch and had commits that are nowhere else",
+        "no-session": "its session was closed before the item ended",
+        "unreadable": "git could not say what was in it",
+        "refused": "git would not remove it",
+        "still-open": "a program still had the folder open",
+        "failed": "removing it did not work"
+      }
+    },
+    "past": {
+      "label": "Past jobs",
+      "empty": "Stopped before it had any items."
     },
     "noJob": "This PM session has no job yet. Once it has one, the items of the job show here.",
     "noItems": "The PM session is splitting the job into items. They show here as soon as it has.",

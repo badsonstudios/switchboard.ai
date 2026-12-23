@@ -1,6 +1,7 @@
 // The board (issue 2144): what a PM session's items are doing, one row or one
-// card each. Read-only: the PM session moves the items, and the user talks to
-// a worker session by opening it, which is what a click does.
+// card each. Read-only for the items: the PM session moves them, and the user
+// talks to a worker session by opening it, which is what a click does. What the
+// user does decide here is whether the job goes on (`PmBoardJob`).
 //
 // Two drawings of ONE record. `shared/pm-board` decides the order, what needs
 // the user and what each item counts as; the list and the columns only place
@@ -16,11 +17,11 @@ import { useTranslation } from 'react-i18next';
 import { answered } from '../../../shared/ipc/refusal';
 import { AT_ONCE_MAX, AT_ONCE_MIN, BOARD_LAYOUTS, atOnceOf, effectivePolicy, roundOf, wentBack, type BoardLayout, type Job } from '../../../shared/pm';
 import { boardColumns, boardRows, pmState, type BoardRow, type WaitingOf } from '../../../shared/pm-board';
-import type { PlanLimitReport } from '../../../shared/plan-limit';
+import { weekOf, type PlanLimitReport } from '../../../shared/plan-limit';
 import { useActivity } from '../lib/live-activity';
 import { boardLayoutKey, usePmRecord, usePmSettings, useWaiting } from '../lib/pm-records';
 import { nowOf, sessionOnItem } from '../lib/pm-now';
-import { chipSaysStage, prLabel, stageAndRound, weekOf, weekWords } from '../lib/pm-view';
+import { chipSaysStage, prLabel, stageAndRound, weekWords } from '../lib/pm-view';
 import { asPlanLimitReport, resetWhen } from '../lib/plan-limit-view';
 import { useMinuteNow } from '../lib/session-workers';
 import { openSessionLink, sessionExited } from '../lib/session-link';
@@ -29,6 +30,7 @@ import { uiGet, uiSet } from '../lib/ui-state';
 import { useShownStatus } from '../lib/use-shown-status';
 import { sessionStore } from '../store/session-store';
 import type { RailSession } from '../model/types';
+import { JobButtons, LeftOpen, PastJobs, PausedLine } from './PmBoardJob';
 import { StageChip } from './PmStageChip';
 import { StatusMark } from './StatusMark';
 import '../theme/pm-board.css';
@@ -57,6 +59,7 @@ export function PmBoard(props: { cardId: string; title?: string }): React.JSX.El
   const [said, setSaid] = React.useState('');
   const layout = picked ?? settings.boardLayout;
   const job = record?.job;
+  const now = useMinuteNow(true);
 
   const open = (row: BoardRow): void => {
     // the session that is asking, when that is why the item needs the user
@@ -79,6 +82,7 @@ export function PmBoard(props: { cardId: string; title?: string }): React.JSX.El
             job={job}
             finished={pmState(record) === 'finished'}
             layout={layout}
+            onSaid={setSaid}
             onLayout={(l) => {
               setPicked(l);
               uiSet(boardLayoutKey(props.cardId), l);
@@ -89,15 +93,19 @@ export function PmBoard(props: { cardId: string; title?: string }): React.JSX.El
           </p>
           {job.items.length === 0 ? (
             <p className="pmb-empty" data-pm-empty="no-items">
-              {t('pmBoard.noItems')}
+              {t(job.state === 'finished' ? 'pmBoard.past.empty' : 'pmBoard.noItems')}
             </p>
           ) : layout === 'columns' ? (
             <Columns job={job} waiting={waiting} onOpen={open} />
           ) : (
             <List job={job} waiting={waiting} onOpen={open} />
           )}
+          <LeftOpen job={job} />
         </>
       )}
+      <PastJobs past={record?.past ?? []} waiting={waiting} now={now}>
+        {(past) => <List job={past} waiting={waiting} onOpen={open} />}
+      </PastJobs>
     </section>
   );
 }
@@ -110,6 +118,7 @@ function JobHead(props: {
   finished: boolean;
   layout: BoardLayout;
   onLayout: (l: BoardLayout) => void;
+  onSaid: (words: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const { job } = props;
@@ -123,6 +132,7 @@ function JobHead(props: {
         <h2 className="pmb-job" title={job.text}>
           {job.text}
         </h2>
+        <JobButtons cardId={props.cardId} job={job} onSaid={props.onSaid} />
         <div role="group" aria-label={t('pmBoard.layout.label')} className="pmb-switch">
           {BOARD_LAYOUTS.map((l) => (
             <button key={l} type="button" data-board-layout={l} aria-pressed={props.layout === l} onClick={() => props.onLayout(l)}>
@@ -144,14 +154,13 @@ function JobHead(props: {
         <Fact name={t('pmBoard.week.label')} fact="week" hint={week.hint}>
           {week.text}
         </Fact>
-        {(props.finished || job.state === 'paused') && (
+        {props.finished && job.finishedAt && (
           <Fact name={t('pmBoard.state')} fact="state">
-            {props.finished && job.finishedAt
-              ? t('pmBoard.finishedAt', { when: resetWhen(Date.parse(job.finishedAt), now) })
-              : t('pmBoard.row.paused')}
+            {t('pmBoard.finishedAt', { when: resetWhen(Date.parse(job.finishedAt), now) })}
           </Fact>
         )}
       </dl>
+      <PausedLine job={job} now={now} />
     </header>
   );
 }

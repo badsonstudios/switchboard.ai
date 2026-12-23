@@ -267,6 +267,11 @@ export interface RemoveCheck {
   /** linked (shared) folders that will be unlinked first */
   links: string[];
   base: string | null;
+  /**
+   * Only when no branch is checked out: commits it stands on that no branch,
+   * tag or remote has, so they would go with it. Null when git could not say.
+   */
+  loose?: number | null;
 }
 
 /**
@@ -338,6 +343,11 @@ export interface RemoveRequest {
    * not be deleted on an answer about an older one.
    */
   expectHead?: string;
+  /**
+   * Nobody was asked about any session in there (issue 2147): refused as `busy`
+   * when a card other than these, which were just closed, works in it.
+   */
+  unusedBut?: string[];
 }
 
 export type RemoveOutcome =

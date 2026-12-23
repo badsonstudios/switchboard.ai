@@ -1860,7 +1860,13 @@ describe('the PM tools (issue 2143)', () => {
     const item = { id: '12', ending: { kind: 'done' } };
     expect(renderEnded({ item, open: 1, finished: false })).toBe('Item 12 has ended: done. 1 item is still open.');
     expect(renderEnded({ item, open: 3, finished: false })).toContain('3 items are still open');
-    expect(renderEnded({ item, open: 0, finished: true })).toContain('the job is finished');
+    const over = renderEnded({ item, open: 0, finished: true, report: 'now' });
+    expect(over).toContain('the job is finished');
+    expect(over).toContain('Write the final report for the user now');
+    // the project's own last step comes first, and switchboard asks after it
+    expect(renderEnded({ item, open: 0, finished: true, report: 'later' })).toContain('do not write the final report yet');
+    expect(renderEnded({ item, open: 1, finished: false, after: 'close-remove' })).toContain('removes the worktree it made for the item by itself');
+    expect(renderEnded({ item, open: 1, finished: false, after: 'keep' })).not.toContain('closes');
     expect(renderEnded({})).toMatch(/could not tell/);
   });
 

@@ -70,6 +70,11 @@ export class StreamPlanLimit {
     return r ? { ...r } : null;
   }
 
+  /** What every session last reported: the limit is the account's, so any of them may know best (issue 2147). */
+  all(): PlanLimitReport[] {
+    return [...this.bySession.values()].map((r) => ({ ...r }));
+  }
+
   /**
    * The latest reset any session says the limit is reached until, if it is
    * still ahead of `now`; else `null`. The limit is the ACCOUNT's, so a later

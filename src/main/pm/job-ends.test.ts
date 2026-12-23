@@ -1,0 +1,948 @@
+// What follows an ending (issue 2147): the one retry, the finish and wrap-up
+// commands, what is closed and what never is, the final report, and the jobs
+// before this one. The store, the window and the sessions are plain objects;
+// `closeForItem`'s own refusals are tested with `StartedSessions`.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ItemClose } from './item-close';
+import type { HookResult, PmHooks } from './job-hooks';
+import { PmSessions, QUIT_SOON_MS } from './pm-sessions';
+import { pmDefaults, roundOf, stageTrail, type AfterEnding, type Job, type JobItem, type PmRecord } from '../../shared/pm';
+import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
+import type { Logger } from '../log/logger';
+
+const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
+const T0 = Date.parse('2026-12-22T10:00:00.000Z');
+
+interface Card {
+  providerId: string;
+  name: string;
+  folder: string;
+  startedBy?: { cardId: string };
+}
+
+function world(hooks?: PmHooks) {
+  const w = {
+    cards: new Map<string, Card>([['pm', { providerId: 'claude-code', name: 'Runner', folder: '/repo' }]]),
+    records: new Map<string, PmRecord>(),
+    settings: pmDefaults(),
+    rules: null as ProjectRules | null,
+    folders: new Set(['/repo', '/wt/a', '/wt/b']),
+    /** folders that are no git checkout any more */
+    plain: new Set<string>(),
+    /** when a worktree was made, if not before everything here */
+    madeAt: new Map<string, number>(),
+    /** worker card -> what it is doing; absent = it reported done */
+    states: new Map<string, string>(),
+    /** worker card -> how a close of it goes; absent = it closes, and its worktree goes with it */
+    answers: new Map<string, ItemClose>(),
+    closes: [] as { cardId: string; remove?: string }[],
+    told: [] as { cardId: string; text: string }[],
+    /** false: the PM session is not running */
+    pmRuns: true,
+    pm: undefined as unknown as PmSessions,
+  };
+  const make = (): PmSessions =>
+    new PmSessions({
+      store: {
+        card: (id) => w.cards.get(id),
+        pmCards: () => ['pm'],
+        setPm: () => {},
+        record: (id) => structuredClone(w.records.get(id)),
+        setRecord: (r) => void w.records.set(r.cardId, structuredClone(r)),
+        settings: () => w.settings,
+      },
+      cardIdFor: (live) => live.replace(/^s-/, ''),
+      runningFor: (id) => (id !== 'pm' || w.pmRuns ? `s-${id}` : null),
+      hasTools: () => true,
+      submit: () => true,
+      tell: (cardId, text, onSent) => {
+        if (cardId === 'pm' && !w.pmRuns) return false;
+        w.told.push({ cardId, text });
+        onSent?.();
+        return true;
+      },
+      closeWorker: (_pm, cardId, remove) => {
+        w.closes.push({ cardId, ...(remove ? { remove } : {}) });
+        const r = w.answers.get(cardId) ?? { closed: true };
+        if (r.closed) {
+          w.cards.delete(cardId);
+          if (remove && !r.worktree) w.folders.delete(remove);
+        }
+        return Promise.resolve(r);
+      },
+      limits: () => [],
+      ...(hooks ? { hooks } : {}),
+      text: () => '',
+      hasCi: () => Promise.resolve(true),
+      projectOf: () => Promise.resolve({ id: 'p', name: 'Repo', copyInRepo: false }),
+      rules: () => w.rules && { rules: w.rules },
+      isFolder: (f) => w.folders.has(f),
+      treeMadeAt: (f) => (w.folders.has(f) && !w.plain.has(f) ? (w.madeAt.get(f) ?? T0 - 1) : undefined),
+      stateOf: (id) => (w.cards.has(id) ? (w.states.get(id) ?? 'done') : 'closed'),
+      copy: () => {},
+      push: () => {},
+      log,
+      now: () => Date.now(),
+      closeRetryMs: 5_000,
+    });
+  w.pm = make();
+  return { ...w, w, relaunch: () => ((w.pm.stop(), (w.pm = make())), w.pm.recover()) };
+}
+type World = ReturnType<typeof world>['w'];
+
+async function running(over: { hooks?: PmHooks; items?: string[]; done?: AfterEnding; failed?: AfterEnding; rules?: Partial<ProjectRules> } = {}) {
+  const h = world(over.hooks);
+  if (over.rules) h.w.rules = { ...NO_RULES, startCommand: '/start-ticket {item}', ...over.rules };
+  if (over.done) h.w.settings.whenDone = over.done;
+  if (over.failed) h.w.settings.whenFailed = over.failed;
+  const r = await h.w.pm.startJob('pm', { text: 'Do it', templateId: 'code' });
+  if (!r.ok) throw new Error(r.message);
+  h.w.pm.addItems('s-pm', { items: (over.items ?? ['a', 'b']).map((id) => ({ id, title: `Item ${id}` })) });
+  return { w: h.w, relaunch: h.relaunch };
+}
+
+function admit(w: World, item: string, args: Record<string, unknown> = {}) {
+  return w.pm.admit('pm', { item, ...args }, 0, () => false);
+}
+/** `built`: switchboard made the worktree for it, which is what a start with a branch does. */
+function worker(w: World, id: string, item: string, folder = '/wt/a', purpose: 'work' | 'review' = 'work', built = true): void {
+  w.cards.set(id, { providerId: 'claude-code', name: id, folder, startedBy: { cardId: 'pm' } });
+  const a = admit(w, item, { purpose, folder });
+  if (!a.ok) throw new Error(a.reason);
+  w.pm.workerBegan('pm', a.value, id, id, undefined, built);
+}
+const end = (w: World, item: string, ending: string, reason = 'because') => w.pm.endItem('s-pm', { item, ending, reason });
+const job = (w: World): Job => w.records.get('pm')!.job!;
+const item = (w: World, id: string): JobItem => job(w).items.find((i) => i.id === id)!;
+const why = (r: { ok: boolean }): string => (r as { reason?: string }).reason ?? '';
+const read = (w: World): string => {
+  const r = w.pm.readJob('s-pm', {});
+  return r.ok ? r.value.text : '';
+};
+/** Everything that was promised has happened; no timer has moved. */
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+beforeEach(() => void vi.useFakeTimers({ now: T0 }));
+afterEach(() => void vi.useRealTimers());
+
+describe('one retry, then Failed', () => {
+  it('failed is refused before a second worker session has tried, and says what to do instead', async () => {
+    const { w } = await running();
+    expect(why(end(w, 'a', 'failed'))).toContain('has had no worker session');
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'working');
+    expect(why(end(w, 'a', 'failed'))).toContain('has not reported');
+    w.states.set('w1', 'idle');
+    expect(why(end(w, 'a', 'failed'))).toContain('Send it a message');
+    w.states.set('w1', 'failed');
+    w.pm.heard('w1', { report: 'failed' });
+    const no = why(end(w, 'a', 'failed'));
+    expect(no).toContain('gets one retry');
+    expect(no).toContain('/wt/a');
+    expect(item(w, 'a').ending).toBeUndefined();
+    // the other two endings need no retry
+    expect(end(w, 'a', 'cancelled').ok).toBe(true);
+  });
+
+  it('the retry goes into the same folder, there is only one, and then Failed keeps its reason', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'failed' });
+    expect(why(admit(w, 'a', { branch: 'x' }))).toContain('/wt/a');
+    expect(why(admit(w, 'a', { folder: '/wt/b' }))).toContain('that same folder');
+    // a reviewer is not a retry
+    expect(admit(w, 'a', { purpose: 'review', folder: '/wt/b' }).ok).toBe(true);
+    worker(w, 'w2', 'a');
+    w.pm.heard('w2', { report: 'failed' });
+    expect(why(admit(w, 'a', { folder: '/wt/a' }))).toContain('has had its one retry');
+    expect(end(w, 'a', 'failed', 'the tests never pass')).toMatchObject({ ok: true });
+    expect(item(w, 'a').ending).toMatchObject({ kind: 'failed', reason: 'the tests never pass' });
+  });
+
+  it('a folder that is gone, or is the PM session’s own, does not hold the retry', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'failed' });
+    w.folders.delete('/wt/a');
+    expect(admit(w, 'a', { branch: 'x' }).ok).toBe(true);
+    worker(w, 'w3', 'b', '/repo');
+    w.pm.heard('w3', { report: 'failed' });
+    expect(admit(w, 'b', { branch: 'x' }).ok).toBe(true);
+  });
+
+  it('nor does one that a half-done removal left behind: no session can be started there', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'failed' });
+    expect(why(end(w, 'a', 'failed'))).toContain('in the same folder (/wt/a)');
+    w.plain.add('/wt/a');
+    expect(admit(w, 'a', { branch: 'x' }).ok).toBe(true);
+    expect(why(end(w, 'a', 'failed'))).toContain('gets one retry');
+    expect(why(end(w, 'a', 'failed'))).not.toContain('/wt/a');
+  });
+
+  it('Windows signing out ends the processes first: that is no try, and a crash much later is', async () => {
+    const { w } = await running();
+    const failed = (): string | undefined => item(w, 'a').sessions[0].failed;
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'ended');
+    w.pm.quitSoon();
+    w.pm.ended('s-w1');
+    expect(failed()).toBeUndefined();
+    expect(w.pm.diedByItself('w1')).toBe(false);
+    // another app said no, and the user went on working
+    vi.advanceTimersByTime(QUIT_SOON_MS);
+    w.pm.ended('s-w1');
+    expect(failed()).toBe('died');
+  });
+
+  it('a process that ended without a report is a try; one the user closed or started again, or a quit, is not', async () => {
+    const { w } = await running();
+    const failed = (id: string) => job(w).items.flatMap((i) => i.sessions).find((s) => s.cardId === id)?.failed;
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'ended');
+    w.pm.ended('s-w1');
+    expect(failed('w1')).toBe('died');
+    // an exit may still say "done" after itself: that is no restart
+    w.pm.statusChanged('s-w1', 'done');
+    expect(failed('w1')).toBe('died');
+    w.states.set('w1', 'idle');
+    w.pm.statusChanged('s-w1', 'idle');
+    expect(failed('w1')).toBeUndefined();
+    // closed, suspended with its window, restarted, or on another AI: the app ended it
+    w.states.set('w1', 'ended');
+    w.pm.ended('s-w1', true);
+    w.pm.cardClosing('w1');
+    expect(failed('w1')).toBeUndefined();
+    expect(w.pm.diedByItself('w1')).toBe(false);
+    // it died, and the user closed what was left of it: it did die
+    w.pm.ended('s-w1');
+    w.pm.ended('s-w1', true);
+    w.pm.cardClosing('w1');
+    expect(failed('w1')).toBe('died');
+    worker(w, 'w2', 'b', '/wt/b');
+    w.states.set('w2', 'ended');
+    w.pm.stop();
+    w.pm.ended('s-w2');
+    expect(failed('w2')).toBeUndefined();
+  });
+
+  it('a report that takes the failure back does, and one made because the job was stopped is no failure', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'failed' });
+    w.pm.heard('w1', { report: 'done' });
+    expect(item(w, 'a').sessions[0].failed).toBeUndefined();
+    w.pm.control('pm', 'stop');
+    w.pm.heard('w1', { report: 'failed' });
+    expect(item(w, 'a').sessions[0].failed).toBeUndefined();
+  });
+});
+
+describe('what counts as a try', () => {
+  it('a session the user closed does not; one that reported does, whatever it said', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'ended');
+    w.pm.ended('s-w1', true);
+    w.pm.cardClosing('w1');
+    w.cards.delete('w1');
+    worker(w, 'w2', 'a');
+    w.pm.heard('w2', { report: 'failed' });
+    expect(why(end(w, 'a', 'failed'))).toContain('only one worker session has had a full try');
+    worker(w, 'w3', 'a');
+    w.pm.heard('w3', { report: 'done' });
+    expect(end(w, 'a', 'failed').ok).toBe(true);
+  });
+
+  it('a second one that is open and silent is asked first', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'failed' });
+    worker(w, 'w2', 'a');
+    w.states.set('w2', 'idle');
+    expect(why(end(w, 'a', 'failed'))).toContain('is open and has not reported');
+  });
+});
+
+describe('with a start command (issue 2145)', () => {
+  const inMain = { ownBranch: true };
+
+  it('one that makes its own worktree: sessions share the main folder, and ending one item touches neither it nor the others', async () => {
+    const { w } = await running({ rules: inMain, failed: 'close-remove' });
+    // the PM session itself is in a worktree, so the main folder is not its own
+    w.cards.get('pm')!.folder = '/wt/pm';
+    worker(w, 'w1', 'a', '/repo');
+    worker(w, 'w2', 'b', '/repo');
+    // the reviewer works in the worktree the command made
+    worker(w, 'r1', 'a', '/wt/a', 'review');
+    expect(end(w, 'a', 'done')).toMatchObject({ value: { after: 'close-keep' } });
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1' }, { cardId: 'r1' }]);
+    expect(item(w, 'a').after).toEqual({ step: 'over', rule: 'close-keep', left: [] });
+    expect(end(w, 'b', 'cancelled').ok).toBe(true);
+    await settle();
+    expect(w.closes.some((c) => c.remove !== undefined)).toBe(false);
+    expect([...w.folders]).toEqual(['/repo', '/wt/a', '/wt/b']);
+  });
+
+  it('a finish command that is at work on one item, or stuck there, does not hold the session of another', async () => {
+    let over: (r: HookResult) => void = () => {};
+    const { w } = await running({
+      rules: inMain,
+      hooks: { finishItem: ({ item: i }) => (i.id === 'a' ? new Promise<HookResult>((r) => (over = r)) : undefined) },
+    });
+    worker(w, 'w1', 'a', '/repo');
+    worker(w, 'w2', 'b', '/repo');
+    end(w, 'a', 'done');
+    expect(w.pm.finishing('w1')).toBe(true);
+    expect(w.pm.finishing('w2')).toBe(false);
+    over({ ok: false, needsYou: 'the merge failed' });
+    await settle();
+    expect(item(w, 'a').after?.step).toBe('stuck');
+    expect(w.pm.finishing('w2')).toBe(false);
+    end(w, 'b', 'done');
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w2' }]);
+  });
+
+  it('a retry starts in the main folder too, and is told where to look; there is still only one', async () => {
+    const { w } = await running({ rules: inMain });
+    w.cards.get('pm')!.folder = '/wt/pm';
+    worker(w, 'w1', 'a', '/repo');
+    w.pm.heard('w1', { report: 'failed' });
+    expect(why(end(w, 'a', 'failed'))).toContain('leave "folder" and "branch" out');
+    expect(why(end(w, 'a', 'failed'))).not.toContain('/repo');
+    expect(admit(w, 'a')).toMatchObject({ ok: true, value: { inMain: true, command: '/start-ticket a' } });
+    worker(w, 'w2', 'a', '/repo');
+    w.pm.heard('w2', { report: 'failed' });
+    expect(why(admit(w, 'a'))).toContain('has had its one retry');
+    expect(end(w, 'a', 'failed').ok).toBe(true);
+  });
+
+  it('one that works in switchboard’s worktree keeps every rule: the same folder for the retry, and the folder goes at the end', async () => {
+    const { w } = await running({ rules: {} });
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'failed' });
+    expect(why(admit(w, 'a', { branch: 'x' }))).toContain('/wt/a');
+    worker(w, 'w2', 'a');
+    end(w, 'a', 'done');
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1' }, { cardId: 'w2', remove: '/wt/a' }]);
+  });
+
+  /** The session opened, and Claude has no such command: nothing was sent to it. */
+  function noCommand(w: World, id: string, itemId: string, folder: string): void {
+    w.cards.set(id, { providerId: 'claude-code', name: id, folder, startedBy: { cardId: 'pm' } });
+    const a = admit(w, itemId, { folder });
+    if (!a.ok) throw new Error(a.reason);
+    w.pm.workerBegan('pm', a.value, id, id, 'start-ticket');
+    // what `startedStateOf` makes of a session that was given nothing to do
+    w.states.set(id, 'blocked');
+  }
+
+  it('a command that is not there uses up no try, and the retry still goes where the first one worked', async () => {
+    const { w } = await running({ rules: {} });
+    noCommand(w, 'n1', 'a', '/wt/a');
+    expect(item(w, 'a').needsYou?.reason).toContain('/start-ticket');
+    // its process ends, and the PM session closes it: that is no try either
+    w.pm.ended('s-n1');
+    expect(why(end(w, 'a', 'failed'))).toContain('no worker session has had a full try');
+    worker(w, 'w1', 'a');
+    expect(item(w, 'a').needsYou).toBeUndefined();
+    w.pm.heard('w1', { report: 'failed' });
+    noCommand(w, 'n2', 'a', '/wt/a');
+    expect(why(end(w, 'a', 'failed'))).toContain('only one worker session has had a full try');
+    expect(why(admit(w, 'a', { folder: '/wt/b' }))).toContain('worked in /wt/a');
+    worker(w, 'w2', 'a');
+    w.pm.heard('w2', { report: 'failed' });
+    expect(end(w, 'a', 'failed').ok).toBe(true);
+  });
+
+  it('one that opened after Stop with no command is not told to wrap up: a message would set it to work', async () => {
+    const { w } = await running({ rules: {} });
+    const a = admit(w, 'a', { folder: '/wt/a' });
+    w.pm.control('pm', 'stop');
+    w.told.length = 0;
+    w.cards.set('n1', { providerId: 'claude-code', name: 'n1', folder: '/wt/a', startedBy: { cardId: 'pm' } });
+    if (a.ok) w.pm.workerBegan('pm', a.value, 'n1', 'n1', 'start-ticket');
+    expect(w.told).toEqual([]);
+    expect(item(w, 'a').needsYou?.reason).toContain('/start-ticket');
+  });
+
+  it('the user typing into a session with nothing to do: the item is being worked on, and the session is theirs', async () => {
+    const { w } = await running({ rules: {} });
+    noCommand(w, 'n1', 'a', '/wt/a');
+    w.pm.heard('n1', 'user');
+    expect(item(w, 'a').needsYou).toBeUndefined();
+    end(w, 'a', 'done');
+    await settle();
+    expect(w.closes).toEqual([]);
+    expect(item(w, 'a').after?.left).toMatchObject([{ why: 'yours' }]);
+  });
+});
+
+describe('rounds (issue 2146)', () => {
+  const trail = (w: World, id: string): string[] => stageTrail(item(w, id)).map((s) => `${s.stage} ${s.round}`);
+  const stage = (w: World, live: string, to: string) => w.pm.setItemStage(live, { stage: to });
+
+  it('a retry makes no round by starting; going back to work does, and Failed keeps the trail', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    stage(w, 's-w1', 'QA');
+    w.pm.heard('w1', { report: 'failed' });
+    worker(w, 'w2', 'a');
+    expect(trail(w, 'a')).toEqual(['Queued 1', 'Working 1', 'QA 1']);
+    stage(w, 's-w2', 'Working');
+    stage(w, 's-w2', 'QA');
+    expect(trail(w, 'a').slice(3)).toEqual(['Working 2', 'QA 2']);
+    w.pm.heard('w2', { report: 'failed' });
+    end(w, 'a', 'failed');
+    expect(item(w, 'a').stage).toBe('QA');
+    expect(roundOf(item(w, 'a'))).toBe(2);
+  });
+
+  it('a finished job that is opened again keeps every trail, and its new item starts at round 1', async () => {
+    const { w } = await running({ items: ['a'] });
+    worker(w, 'w1', 'a');
+    for (const s of ['QA', 'Working', 'QA']) stage(w, 's-w1', s);
+    end(w, 'a', 'done');
+    const before = trail(w, 'a');
+    expect(before).toEqual(['Queued 1', 'Working 1', 'QA 1', 'Working 2', 'QA 2', 'Done 1']);
+    w.pm.addItems('s-pm', { items: [{ id: 'c', title: 'The footer too' }] });
+    expect(job(w).state).toBe('running');
+    expect(trail(w, 'a')).toEqual(before);
+    worker(w, 'w3', 'c', '/wt/b');
+    expect(trail(w, 'c')).toEqual(['Queued 1', 'Working 1']);
+    end(w, 'c', 'done');
+    expect(job(w).state).toBe('finished');
+    expect(trail(w, 'a')).toEqual(before);
+  });
+});
+
+describe('what is closed when an item ends', () => {
+  it('Done: every session of the item, and the worktree with the last one', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    worker(w, 'r1', 'a', '/wt/a', 'review');
+    expect(end(w, 'a', 'done')).toMatchObject({ value: { after: 'close-remove', open: 1, finished: false } });
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1' }, { cardId: 'r1', remove: '/wt/a' }]);
+    expect(item(w, 'a').after).toEqual({ step: 'over', rule: 'close-remove', left: [] });
+  });
+
+  it('each setting does what it says, a job’s own choice wins, and Cancelled goes by the Fails one', async () => {
+    const kept = await running({ done: 'close-keep' });
+    worker(kept.w, 'w1', 'a');
+    end(kept.w, 'a', 'done');
+    await settle();
+    expect(kept.w.closes).toEqual([{ cardId: 'w1' }]);
+
+    const keep = await running({ done: 'keep' });
+    worker(keep.w, 'w1', 'a');
+    end(keep.w, 'a', 'done');
+    // the default for Fails is to keep both
+    worker(keep.w, 'w2', 'b', '/wt/b');
+    end(keep.w, 'b', 'cancelled');
+    await settle();
+    expect(keep.w.closes).toEqual([]);
+    expect(item(keep.w, 'b').after).toBeUndefined();
+
+    const own = await running({ done: 'keep' });
+    const r = own.w.records.get('pm')!;
+    own.w.records.set('pm', { ...r, job: { ...r.job!, overrides: { whenFailed: 'close-remove' } } });
+    worker(own.w, 'w1', 'a');
+    end(own.w, 'a', 'cancelled');
+    await settle();
+    expect(own.w.closes).toEqual([{ cardId: 'w1', remove: '/wt/a' }]);
+  });
+
+  it('a session that stays keeps the worktree, and is said on the item', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    worker(w, 'r1', 'a', '/wt/a', 'review');
+    w.answers.set('w1', { closed: false, why: 'pinned' });
+    end(w, 'a', 'done');
+    await settle();
+    // the reviewer goes, and nothing asks for the folder the pinned one is in
+    expect(w.closes).toEqual([{ cardId: 'w1' }, { cardId: 'r1' }]);
+    expect(item(w, 'a').after).toEqual({ step: 'over', rule: 'close-remove', left: [{ cardId: 'w1', name: 'w1', what: 'session', why: 'pinned' }] });
+    expect(read(w)).toContain('STILL OPEN: "w1", because the user pinned it');
+    // it is the user's: nothing asks again
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(w.closes).toHaveLength(2);
+  });
+
+  it('a session the user was the last to message is never asked for', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', 'user');
+    end(w, 'a', 'done');
+    await settle();
+    expect(w.closes).toEqual([]);
+    expect(item(w, 'a').after?.left).toMatchObject([{ why: 'yours' }]);
+    expect(w.folders.has('/wt/a')).toBe(true);
+  });
+
+  it('a worktree switchboard did not make for the job is the user’s: never asked for, and said', async () => {
+    const { w } = await running();
+    // the PM session was pointed at one that was there already
+    worker(w, 'w1', 'a', '/wt/a', 'work', false);
+    end(w, 'a', 'done');
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1' }]);
+    expect(w.folders.has('/wt/a')).toBe(true);
+    expect(item(w, 'a').after).toEqual({
+      step: 'over',
+      rule: 'close-remove',
+      left: [{ cardId: 'w1', name: 'w1', what: 'worktree', why: 'not-made', folder: '/wt/a' }],
+    });
+    expect(read(w)).toContain('WORKTREE KEPT (/wt/a): switchboard did not make it for this job');
+    // the same when its session had gone before
+    worker(w, 'w2', 'b', '/wt/b', 'work', false);
+    w.cards.delete('w2');
+    end(w, 'b', 'done');
+    await settle();
+    expect(item(w, 'b').after?.left).toMatchObject([{ what: 'worktree', why: 'not-made' }]);
+    // the next job has the same folder in it: what was made for an earlier one is no longer its own either
+    const again = await running();
+    worker(again.w, 'w1', 'a');
+    again.w.cards.delete('w1');
+    end(again.w, 'a', 'cancelled');
+    end(again.w, 'b', 'cancelled');
+    expect((await again.w.pm.startJob('pm', { text: 'Next', templateId: 'code' })).ok).toBe(true);
+    again.w.pm.addItems('s-pm', { items: [{ id: 'z', title: 'z' }] });
+    worker(again.w, 'w9', 'z', '/wt/a', 'work', false);
+    end(again.w, 'z', 'done');
+    await settle();
+    expect(again.w.closes).toEqual([{ cardId: 'w9' }]);
+  });
+
+  it('a retry and a reviewer sent into the worktree switchboard made do not make it the user’s', async () => {
+    const { w, relaunch } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'failed' });
+    worker(w, 'w2', 'a', '/wt/a', 'work', false);
+    worker(w, 'r1', 'a', '/wt/a', 'review', false);
+    relaunch();
+    end(w, 'a', 'done');
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1' }, { cardId: 'w2' }, { cardId: 'r1', remove: '/wt/a' }]);
+  });
+
+  it('what the user wrote while it was working is not answered by a report of that same turn', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', 'user', true);
+    w.pm.heard('w1', { report: 'done' });
+    expect(w.pm.userIsIn('w1')).toBe(true);
+    end(w, 'a', 'done');
+    await settle();
+    expect(w.closes).toEqual([]);
+    expect(item(w, 'a').after?.left).toMatchObject([{ why: 'yours' }]);
+    // written between two turns, or read in the turn after: the report is the answer
+    for (const next of [
+      () => w.pm.heard('w2', 'user', false),
+      () => {
+        w.pm.heard('w2', 'user', true);
+        w.pm.statusChanged('s-w2', 'done');
+      },
+    ]) {
+      if (!w.cards.has('w2')) worker(w, 'w2', 'b', '/wt/b');
+      next();
+      expect(w.pm.userIsIn('w2')).toBe(true);
+      w.pm.heard('w2', { report: 'done' });
+      expect(w.pm.userIsIn('w2')).toBe(false);
+    }
+  });
+
+  it('one that asked the user something stays until a person has answered, whatever its status says', async () => {
+    const { w, relaunch } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'done' });
+    // it asks BEFORE its item ends, and the app quits: the approval is refused with
+    // nobody answering, a turn goes on for a moment, and the process ends
+    w.pm.statusChanged('s-w1', 'needs-permission');
+    w.pm.statusChanged('s-w1', 'working');
+    w.pm.statusChanged('s-w1', 'done');
+    w.pm.ended('s-w1', true);
+    relaunch();
+    end(w, 'a', 'done');
+    const left = () => item(w, 'a').after?.left[0]?.why;
+    await settle();
+    expect(left()).toBe('waiting');
+    // it is started again, and is idle with nothing on its screen
+    w.pm.statusChanged('s-w1', 'idle');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(left()).toBe('waiting');
+    expect(w.closes).toEqual([]);
+    // it asks again, and the user answers: it goes on, and is closed when it stops
+    w.pm.statusChanged('s-w1', 'needs-permission');
+    w.answers.set('w1', { closed: false, why: 'working' });
+    w.pm.statusChanged('s-w1', 'working');
+    w.pm.questionAnswered('s-w1');
+    await settle();
+    expect(left()).toBe('working');
+    w.answers.delete('w1');
+    w.pm.statusChanged('s-w1', 'done');
+    await settle();
+    expect(item(w, 'a').after).toEqual({ step: 'over', rule: 'close-remove', left: [] });
+    expect(w.cards.has('w1')).toBe(false);
+  });
+
+  it('two questions at once: the answer to one leaves the other the user’s, also when the app then quits', async () => {
+    const { w, relaunch } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'done' });
+    w.pm.statusChanged('s-w1', 'needs-permission');
+    // the status stays where it is: the other one still waits
+    w.pm.questionAnswered('s-w1');
+    w.pm.statusChanged('s-w1', 'working');
+    w.pm.ended('s-w1', true);
+    relaunch();
+    end(w, 'a', 'done');
+    await settle();
+    expect(item(w, 'a').after?.left).toMatchObject([{ why: 'waiting' }]);
+    expect(w.closes).toEqual([]);
+  });
+
+  it('a question nobody answered is over once the session has reported; one that is on the screen is not', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.statusChanged('s-w1', 'needs-permission');
+    // a message leaves the question where it is
+    w.pm.heard('w1', { session: 's-pm' });
+    expect(w.pm.isAsking('w1')).toBe(true);
+    // its time runs out, it works on without, and reports
+    w.pm.statusChanged('s-w1', 'working');
+    expect(w.pm.isAsking('w1')).toBe(true);
+    w.pm.heard('w1', { report: 'done' });
+    expect(w.pm.isAsking('w1')).toBe(false);
+    end(w, 'a', 'done');
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1', remove: '/wt/a' }]);
+  });
+
+  it('a worktree made in the same place later is another one, and not switchboard’s', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    vi.advanceTimersByTime(60_000);
+    w.madeAt.set('/wt/a', Date.now());
+    worker(w, 'w2', 'a', '/wt/a', 'work', false);
+    end(w, 'a', 'done');
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1' }, { cardId: 'w2' }]);
+    expect(item(w, 'a').after?.left).toMatchObject([{ what: 'worktree', why: 'not-made' }]);
+  });
+
+  it('the user stepping into the second one while the first is closed is seen', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    worker(w, 'r1', 'a', '/wt/a', 'review');
+    w.pm.endItem('s-pm', { item: 'a', ending: 'done' });
+    // the first close is under way; its answer has not arrived
+    w.pm.heard('r1', 'user');
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1' }]);
+    expect(item(w, 'a').after?.left).toMatchObject([{ cardId: 'r1', why: 'yours' }]);
+  });
+
+  it('one that is not done yet is closed when it is, with its worktree', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.answers.set('w1', { closed: false, why: 'unreported' });
+    end(w, 'a', 'done');
+    await settle();
+    expect(item(w, 'a').after).toMatchObject({ step: 'close', left: [{ why: 'unreported' }] });
+    w.answers.delete('w1');
+    w.pm.statusChanged('s-w1', 'working');
+    await settle();
+    expect(w.closes).toHaveLength(1);
+    w.pm.statusChanged('s-w1', 'done');
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1', remove: '/wt/a' }, { cardId: 'w1', remove: '/wt/a' }]);
+    expect(item(w, 'a').after).toEqual({ step: 'over', rule: 'close-remove', left: [] });
+  });
+
+  it('one the window could not close is tried again by itself', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.answers.set('w1', { closed: false, why: 'unsure' });
+    end(w, 'a', 'done');
+    await settle();
+    w.answers.delete('w1');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(w.closes).toHaveLength(2);
+    expect(item(w, 'a').after?.step).toBe('over');
+  });
+
+  it('a worktree that had to stay is said, with where it is', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.answers.set('w1', { closed: true, worktree: 'dirty' });
+    end(w, 'a', 'done');
+    await settle();
+    expect(item(w, 'a').after).toEqual({
+      step: 'over',
+      rule: 'close-remove',
+      left: [{ cardId: 'w1', name: 'w1', what: 'worktree', why: 'dirty', folder: '/wt/a' }],
+    });
+    expect(read(w)).toContain('WORKTREE KEPT (/wt/a): it has uncommitted changes');
+  });
+
+  it('a worktree another item needs is not asked for: open, or ended with a setting that keeps it', async () => {
+    const { w } = await running({ failed: 'close-keep' });
+    worker(w, 'w1', 'a');
+    worker(w, 'w2', 'b');
+    end(w, 'a', 'done');
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1' }]);
+    expect(item(w, 'a').after?.left).toMatchObject([{ what: 'worktree', why: 'in-use' }]);
+
+    const other = await running({ failed: 'close-keep' });
+    worker(other.w, 'w2', 'b');
+    end(other.w, 'b', 'cancelled');
+    await settle();
+    worker(other.w, 'w1', 'a');
+    end(other.w, 'a', 'done');
+    await settle();
+    expect(other.w.closes).toEqual([{ cardId: 'w2' }, { cardId: 'w1' }]);
+    expect(other.w.folders.has('/wt/a')).toBe(true);
+  });
+
+  it('the PM session’s own folder, and one nobody knows, are never asked for', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a', '/repo');
+    worker(w, 'w2', 'b', '');
+    end(w, 'a', 'done');
+    end(w, 'b', 'done');
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1' }, { cardId: 'w2' }]);
+    expect(item(w, 'a').after?.left).toEqual([]);
+  });
+
+  it('a session closed before its item ended leaves its worktree, and that is said', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.cards.delete('w1');
+    end(w, 'a', 'done');
+    await settle();
+    expect(w.closes).toEqual([]);
+    expect(item(w, 'a').after?.left).toMatchObject([{ what: 'worktree', why: 'no-session' }]);
+  });
+
+  it('closing that a quit cut short is taken up again, after a while', async () => {
+    const { w, relaunch } = await running();
+    worker(w, 'w1', 'a');
+    w.answers.set('w1', { closed: false, why: 'working' });
+    end(w, 'a', 'done');
+    await settle();
+    w.answers.delete('w1');
+    relaunch();
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(w.closes).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(w.closes).toHaveLength(2);
+  });
+});
+
+describe('the finish command', () => {
+  function held() {
+    let done: (r: HookResult) => void = () => {};
+    let broke: (e: Error) => void = () => {};
+    const seen: { item: string; worker?: string; stillOpen: number }[] = [];
+    const hooks: PmHooks = {
+      finishItem: (ctx) => {
+        seen.push({ item: ctx.item.id, ...(ctx.worker ? { worker: ctx.worker.cardId } : {}), stillOpen: 0 });
+        return new Promise((resolve, reject) => {
+          done = resolve;
+          broke = reject;
+        });
+      },
+    };
+    return { hooks, seen, done: (r: HookResult) => done(r), broke: (e: Error) => broke(e) };
+  }
+
+  it('runs after Done and before anything is closed; the report waits for it', async () => {
+    const h = held();
+    const { w } = await running({ hooks: h.hooks, items: ['a'] });
+    worker(w, 'w1', 'a');
+    expect(end(w, 'a', 'done')).toMatchObject({ value: { finished: true, report: 'later' } });
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(h.seen).toMatchObject([{ item: 'a', worker: 'w1' }]);
+    expect(w.closes).toEqual([]);
+    expect(read(w)).toContain('the finish command is running');
+    expect(w.told).toEqual([]);
+    h.done({ ok: true });
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1', remove: '/wt/a' }]);
+    expect(w.told).toHaveLength(1);
+    expect(w.told[0].text).toContain('Write the final report');
+    expect(job(w).report).toBe('asked');
+  });
+
+  it('one that fails, or throws, makes the item need the user and closes nothing until that is cleared', async () => {
+    for (const how of ['no', 'throw'] as const) {
+      const h = held();
+      const { w } = await running({ hooks: h.hooks, items: ['a'] });
+      worker(w, 'w1', 'a');
+      end(w, 'a', 'done');
+      if (how === 'no') h.done({ ok: false, needsYou: 'the deploy asked for a password' });
+      else h.broke(new Error('spawn failed'));
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      expect(w.closes).toEqual([]);
+      expect(item(w, 'a').needsYou?.reason).toContain(how === 'no' ? 'asked for a password' : 'spawn failed');
+      expect(w.told.map((m) => m.text).join()).toContain('finish command did not go through');
+      expect(w.told.map((m) => m.text).join()).not.toContain('Write the final report');
+      w.pm.updateItem('s-pm', { item: 'a', needs_you: '' });
+      await settle();
+      expect(h.seen).toHaveLength(1);
+      expect(w.closes).toEqual([{ cardId: 'w1', remove: '/wt/a' }]);
+      expect(w.told.at(-1)?.text).toContain('Write the final report');
+    }
+  });
+
+  it('is not for Failed or Cancelled, and one that has nothing to run holds nothing up', async () => {
+    const finishItem = vi.fn(() => undefined);
+    const { w } = await running({ hooks: { finishItem } });
+    worker(w, 'w1', 'a');
+    end(w, 'a', 'cancelled');
+    expect(finishItem).not.toHaveBeenCalled();
+    worker(w, 'w2', 'b', '/wt/b');
+    expect(end(w, 'b', 'done')).toMatchObject({ value: { report: 'now' } });
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w2', remove: '/wt/b' }]);
+  });
+
+  it('a new job lets go of an item that was stuck, or gets stuck after it: its sessions stay, and the PM session may close them', async () => {
+    for (const late of [false, true]) {
+      const h = held();
+      const { w } = await running({ hooks: h.hooks, items: ['a'] });
+      worker(w, 'w1', 'a');
+      end(w, 'a', 'done');
+      const over = async (): Promise<void> => {
+        h.done({ ok: false, needsYou: 'sign in' });
+        await settle();
+      };
+      if (!late) await over();
+      expect(w.pm.finishing('w1')).toBe(true);
+      expect((await w.pm.startJob('pm', { text: 'Next', templateId: 'code' })).ok).toBe(true);
+      if (late) await over();
+      expect(w.records.get('pm')!.past[0].items[0].after).toEqual({ step: 'over', rule: 'keep', left: [] });
+      expect(w.pm.finishing('w1')).toBe(false);
+      expect(w.closes).toEqual([]);
+    }
+  });
+
+  it('a quit while it runs: the item needs the user, and nothing is closed', async () => {
+    const h = held();
+    const { w, relaunch } = await running({ hooks: h.hooks, items: ['a'] });
+    worker(w, 'w1', 'a');
+    end(w, 'a', 'done');
+    relaunch();
+    h.done({ ok: true });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(item(w, 'a')).toMatchObject({ after: { step: 'stuck' }, needsYou: { reason: expect.stringContaining('while the finish command was running') as string } });
+    expect(w.closes).toEqual([]);
+  });
+});
+
+describe('the end of a job', () => {
+  it('the wrap-up command runs once, before the report, and what went wrong is passed on', async () => {
+    let done: (r: HookResult) => void = () => {};
+    const wrapUpJob = vi.fn(() => new Promise<HookResult>((r) => (done = r)));
+    const { w } = await running({ hooks: { wrapUpJob } });
+    end(w, 'a', 'cancelled');
+    expect(wrapUpJob).not.toHaveBeenCalled();
+    expect(end(w, 'b', 'cancelled')).toMatchObject({ value: { report: 'later' } });
+    w.pm.statusChanged('s-pm', 'done');
+    await settle();
+    expect(w.told).toEqual([]);
+    done({ ok: false, needsYou: 'the release notes were not written' });
+    await settle();
+    expect(wrapUpJob).toHaveBeenCalledTimes(1);
+    expect(w.told).toHaveLength(1);
+    expect(w.told[0].text).toContain('the release notes were not written');
+  });
+
+  it('the report is the caller’s own next words, marked for the notice until the turn after it', async () => {
+    const { w } = await running({ items: ['a'] });
+    expect(w.pm.reportWritten('pm')).toBe(false);
+    expect(end(w, 'a', 'cancelled')).toMatchObject({ value: { finished: true, report: 'now' } });
+    expect(job(w)).toMatchObject({ state: 'finished', report: 'asked' });
+    expect(w.pm.reportWritten('pm')).toBe(true);
+    w.pm.statusChanged('s-pm', 'done');
+    expect(job(w).report).toBe('written');
+    expect(w.pm.reportWritten('pm')).toBe(true);
+    w.pm.statusChanged('s-pm', 'working');
+    expect(w.pm.reportWritten('pm')).toBe(false);
+    expect(w.told).toEqual([]);
+  });
+
+  it('a report cut off by a quit is asked for again, once the PM session is ready', async () => {
+    const { w, relaunch } = await running({ items: ['a'] });
+    end(w, 'a', 'cancelled');
+    w.pmRuns = false;
+    relaunch();
+    expect(job(w).report).toBe('owed');
+    expect(read(w)).toContain('final report is still to be written');
+    w.pmRuns = true;
+    w.pm.statusChanged('s-pm', 'idle');
+    expect(w.told).toHaveLength(1);
+    expect(job(w).report).toBe('asked');
+    w.pm.statusChanged('s-pm', 'idle');
+    expect(w.told).toHaveLength(1);
+  });
+
+  it('a report cut off by a crash is asked for again when the PM session is back', async () => {
+    const { w } = await running({ items: ['a'] });
+    worker(w, 'w1', 'a');
+    end(w, 'a', 'done');
+    w.pm.ended('s-pm');
+    expect(job(w).report).toBe('owed');
+    w.told.length = 0;
+    w.pm.statusChanged('s-pm', 'idle');
+    expect(w.told.filter((t) => t.text.includes('final report'))).toHaveLength(1);
+    expect(job(w).report).toBe('asked');
+  });
+
+  it('a wrap-up command of a job that was opened again says nothing about the next finish', async () => {
+    const runs: ((r: HookResult) => void)[] = [];
+    const { w } = await running({ items: ['a'], hooks: { wrapUpJob: () => new Promise((r) => runs.push(r)) } });
+    end(w, 'a', 'cancelled');
+    w.pm.addItems('s-pm', { items: [{ id: 'b', title: 'B' }] });
+    end(w, 'b', 'cancelled');
+    expect(runs).toHaveLength(2);
+    w.told.length = 0;
+    runs[0]({ ok: true });
+    await settle();
+    expect(w.told).toEqual([]);
+    runs[1]({ ok: true });
+    await settle();
+    expect(w.told).toHaveLength(1);
+  });
+
+  it('more items open a finished job again, and it finishes again with a report of its own', async () => {
+    const { w } = await running({ items: ['a'] });
+    end(w, 'a', 'cancelled');
+    expect(w.pm.addItems('s-pm', { items: [{ id: 'x', title: 'Also this' }] }).ok).toBe(true);
+    expect(job(w)).toMatchObject({ state: 'running' });
+    expect(job(w).report).toBeUndefined();
+    expect(end(w, 'x', 'done')).toMatchObject({ value: { finished: true, report: 'now' } });
+  });
+
+  it('a new job puts the finished one under past jobs, where its closing still goes on', async () => {
+    const { w } = await running({ items: ['a'] });
+    worker(w, 'w1', 'a');
+    w.answers.set('w1', { closed: false, why: 'unreported' });
+    end(w, 'a', 'done');
+    await settle();
+    expect((await w.pm.startJob('pm', { text: 'Next', templateId: 'code' })).ok).toBe(true);
+    expect(w.records.get('pm')).toMatchObject({ job: { text: 'Next' }, past: [{ text: 'Do it', state: 'finished' }] });
+    w.answers.delete('w1');
+    w.pm.statusChanged('s-w1', 'done');
+    await settle();
+    expect(w.records.get('pm')?.past[0].items[0].after?.step).toBe('over');
+    expect(w.folders.has('/wt/a')).toBe(false);
+  });
+});

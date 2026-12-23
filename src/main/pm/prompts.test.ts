@@ -139,6 +139,11 @@ describe('a start command (issue 2145)', () => {
     expect(out).toContain('so give "branch" as usual');
     const own = settingsBlock(settings(), job({ start: { ...start, ownBranch: true } }));
     expect(own).toContain('Leave out "folder" and "branch"');
+    // the playbook sends a retry to the first one's folder; here that is the main one
+    expect(own).toContain('A retry starts the same way');
+    expect(own).toContain('removes none of them when an item ends');
+    expect(own).toContain('When an item is Done: switchboard closes its worker sessions and leaves the worktree');
+    expect(out).toContain('When an item is Done: switchboard closes its worker sessions and removes its worktree');
   });
 
   it('a check of the work the job chose itself still counts', () => {
