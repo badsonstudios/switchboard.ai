@@ -20,6 +20,9 @@ declare global {
 let root: Root | null = null;
 const noop = (): void => {};
 
+/** the + PM presses (issue 2143); `null` = the list was not told how */
+let pmPresses: number | null = null;
+
 async function mountRail(onNewSession?: () => void, groupsMade: string[] = []): Promise<HTMLElement> {
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -37,6 +40,7 @@ async function mountRail(onNewSession?: () => void, groupsMade: string[] = []): 
         onClose={noop}
         onCreateGroup={(name) => groupsMade.push(name)}
         {...(onNewSession ? { onNewSession } : {})}
+        {...(pmPresses === null ? {} : { onNewPm: () => void (pmPresses = (pmPresses ?? 0) + 1) })}
         onRenameGroup={noop}
         onRecolorGroup={noop}
         onDeleteGroup={noop}
@@ -57,6 +61,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  pmPresses = null;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   document.body.innerHTML = '';
   uiDelete(['railCollapsed', 'railWidth']);
@@ -110,5 +115,25 @@ describe('"+ session" in the Sessions list (issue 1163)', () => {
   it('is not drawn for a list that was not told how to open one', async () => {
     const host = await mountRail();
     expect(host.querySelector('[data-rail-add-session]')).toBeNull();
+  });
+});
+
+describe('"+ PM" in the Sessions list (issue 2143)', () => {
+  it('is the last of the "+" buttons, and opens the job form', async () => {
+    pmPresses = 0;
+    const host = await mountRail(noop);
+    const buttons = Array.from(host.querySelector('[data-rail-add-buttons]')!.children);
+    expect(buttons.map((c) => c.textContent)).toEqual([
+      i18next.t('rail.addGroup'),
+      i18next.t('rail.addSession'),
+      i18next.t('pmJob.add'),
+    ]);
+    await act(async () => (buttons[2] as HTMLElement).click());
+    expect(pmPresses).toBe(1);
+  });
+
+  it('is not drawn for a list that was not told how to open one', async () => {
+    const host = await mountRail(noop);
+    expect(host.querySelector('[data-rail-add-pm]')).toBeNull();
   });
 });

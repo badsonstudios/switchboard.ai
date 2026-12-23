@@ -32,6 +32,7 @@ import {
   startedByFor,
   starterIsOpen,
 } from './started-sessions';
+import { pmMenuItems } from './pm-role';
 import React from 'react';
 import type { DockviewApi } from 'dockview-react';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
@@ -46,6 +47,8 @@ export interface SessionMenuFacts {
     id: string;
     title: string;
     status?: string;
+    /** which AI it is on (issue 2143): only a Claude session can be a PM session */
+    providerId?: string;
     groupId?: string;
     /** the conversation main says a start would reopen (#1694); absent = none yet */
     conversation?: ConversationHandle;
@@ -79,6 +82,12 @@ export interface SessionMenuRuns {
    * popped-out tab's menu is in its own window.
    */
   copy: (text: string) => void;
+  /**
+   * Put the keyboard back where the menu was opened from, for an item that
+   * opens a form (issue 2143): the form hands focus back to whatever had it,
+   * and a menu item is gone by then.
+   */
+  back?: () => void;
 }
 
 /**
@@ -182,6 +191,14 @@ export function sessionMenuItems(
           },
         ]
       : []),
+    // issue 2143: the PM role, and a job for it
+    ...pmMenuItems(s, t, f.view).map((item) => ({
+      ...item,
+      run: () => {
+        run.back?.();
+        item.run();
+      },
+    })),
     { id: 'close', label: t('rail.menuClose'), can: true, run: run.close },
     ...(finishedWorkers > 0
       ? [
@@ -270,6 +287,7 @@ export function sessionTabMenuItems(
       : []),
     ...(x.fork ? [{ id: 'fork', label: t('tabMenu.fork'), can: true, run: x.fork }] : []),
     ...section([...take('diff'), ...take('editor'), ...take('pin'), ...take('seen'), ...take('go-starter')]),
+    ...section(shared.filter((i) => i.id.startsWith('pm-'))),
     ...moves,
     ...section([
       {

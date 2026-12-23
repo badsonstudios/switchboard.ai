@@ -118,6 +118,9 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'remoteControl.menuHint': 'shown only when the AI declares `remoteControl` (Claude only)',
   'remoteControl.menuCopyLinkHint': 'shown only when the AI declares `remoteControl` (Claude only)',
   'remoteControl.badgeOn': 'shown only when the AI declares `remoteControl` (Claude only)',
+  // Issue 2143: a PM session and its worker sessions run on Claude in v1 (the
+  // epic's decision), and main refuses the role on anything else.
+  'pmJob.refused.notClaude': 'says which AI a PM session needs, which is true for any reader',
   'remoteControlAuto.toggle': 'a Settings switch about Claude Code sessions only: no other AI declares `remoteControl`',
   'remoteControlAuto.blurb': 'a Settings switch about Claude Code sessions only: no other AI declares `remoteControl`',
   // Issue 1920: the "Billing an API key" badge draws only from an `api-key`

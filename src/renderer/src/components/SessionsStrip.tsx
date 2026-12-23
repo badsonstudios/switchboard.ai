@@ -1100,6 +1100,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
             ran('session', s.id);
             if (!here) props.onMoveToGroup(s.id, gid);
           },
+          back: () => controlOf('session', s.id)?.focus(),
           copy: (text) => {
             ran('session', s.id);
             copyText(window, text);

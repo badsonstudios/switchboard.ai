@@ -1,0 +1,302 @@
+// When the job form is open, and what its buttons do (issue 2143, part B).
+//
+// Mounted once by App. The + PM button and the session menu reach it through
+// `lib/pm-role.ts`, and it is drawn in the window it was asked for in: a
+// popped-out session's menu opens it there (`SessionGrid`'s `inDocument`, for
+// its reason).
+//
+// THE USER'S WORDS OUTLIVE THE FORM. They are saved as they are typed and go
+// only when `pm:changed` shows the job. A new session that opened and would
+// not take its job brings the form back; one that never started has its job
+// offered by the next + PM.
+import React from 'react';
+import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import { answered } from '../../../shared/ipc/refusal';
+import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
+import { readModels, type CliModel } from '../../../shared/models';
+import { pathKey } from '../../../shared/projects';
+import { jobRunning, pmDefaults, type PmSettings } from '../../../shared/pm';
+import type { RailProject, RailSession } from '../model/types';
+import { announce } from '../lib/live-region';
+import { baseName } from '../lib/document-kind';
+import { nativeAlert } from '../lib/native-dialog';
+import { getNewSessionMode } from '../lib/new-session-mode';
+import {
+  dropJobDraft,
+  emptyDraft,
+  handDraftTo,
+  jobHandedBack,
+  jobRequestOf,
+  loadJobDraft,
+  saveJobDraft,
+  settleJobDrafts,
+  takeUndelivered,
+  type JobDraft,
+} from '../lib/pm-job-draft';
+import { applyPmChange, initPmRoles, pmRefusalWords, pmRoleOf, setPmActions } from '../lib/pm-role';
+import { PmJobDialog, type PmJobFolder, type PmJobTarget } from './PmJobDialog';
+
+export interface PmJobHostProps {
+  sessions: readonly RailSession[];
+  projects: readonly RailProject[];
+  activeCard: string | null | undefined;
+  /** add the card that takes the start main is holding; its id, or null when there is nowhere to put one */
+  openCard: (folder: string, title: string, startId: string) => Promise<string | null>;
+}
+
+type Note = 'notSent' | 'undelivered';
+interface Ask {
+  seq: number;
+  /** absent: a new PM session */
+  cardId?: string;
+  doc: Document | null;
+  /** where the keyboard was, for when the form has done its work */
+  from: HTMLElement | null;
+  draft: JobDraft;
+  note?: Note;
+}
+
+const isRunning = (s: RailSession | undefined): boolean =>
+  !!s?.liveId && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
+
+/** The folder a new PM session starts at: the project of the session in front of you, or that session's own. */
+function folderInFront(p: Pick<PmJobHostProps, 'sessions' | 'projects' | 'activeCard'>): string | undefined {
+  const here = p.sessions.find((s) => s.id === p.activeCard);
+  const mine = here?.repoKey ? p.projects.find((x) => pathKey(x.commonDir) === here.repoKey) : undefined;
+  return mine?.primaryPath ?? here?.folder ?? p.projects[0]?.primaryPath;
+}
+
+/** The projects, and the folder in use when it is not one of theirs. */
+export function jobFolders(projects: readonly RailProject[], ...others: (string | undefined)[]): PmJobFolder[] {
+  const out: PmJobFolder[] = projects.map((p) => ({ path: p.primaryPath, name: p.name }));
+  for (const f of others) {
+    if (f && !out.some((o) => pathKey(o.path) === pathKey(f))) out.push({ path: f, name: baseName(f) });
+  }
+  return out;
+}
+
+export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
+  const { t } = useTranslation();
+  // the first is on screen; one behind it is a job that was handed back while
+  // another form was open
+  const [asks, setAsks] = React.useState<readonly Ask[]>([]);
+  const [settings, setSettings] = React.useState<PmSettings | null>(null);
+  const [models, setModels] = React.useState<readonly CliModel[]>([]);
+  const [busy, setBusy] = React.useState(false);
+  /** why the form `seq` would not start */
+  const [error, setError] = React.useState<{ seq: number; words: string } | undefined>();
+  const [picked, setPicked] = React.useState<string | undefined>();
+  const seq = React.useRef(0);
+  const now = React.useRef(props);
+  now.current = props;
+  const busyNow = React.useRef(false);
+  const ask = asks[0] as Ask | undefined;
+  const openForms = React.useRef(asks);
+  openForms.current = asks;
+
+  const close = React.useCallback((one: Ask): void => {
+    setAsks((all) => all.filter((a) => a.seq !== one.seq));
+  }, []);
+
+  const open = React.useCallback(
+    (cardId?: string, view?: Window, note?: Note): void => {
+      // a start under way owns the form until main has answered it
+      if (busyNow.current && !note) return;
+      const p = now.current;
+      let draft = loadJobDraft(cardId);
+      let why = note;
+      if (!cardId && !draft) {
+        draft = takeUndelivered(
+          p.sessions,
+          openForms.current.map((a) => a.cardId)
+        );
+        if (draft) why = 'undelivered';
+      }
+      draft ??= emptyDraft();
+      if (!cardId && !draft.folder) draft = { ...draft, folder: folderInFront(p) };
+      const doc = view && !view.closed ? view.document : null;
+      const one: Ask = {
+        seq: ++seq.current,
+        ...(cardId ? { cardId } : {}),
+        doc,
+        from: (doc ?? document).activeElement as HTMLElement | null,
+        draft,
+        ...(why ? { note: why } : {}),
+      };
+      // asked for by hand it takes the screen (the one it replaces is saved);
+      // handed back, it waits its turn
+      setAsks((all) => {
+        const others = all.filter((a) => a.cardId !== cardId);
+        return note ? [...others, one] : [one, ...others.filter((a) => a.note === 'notSent')];
+      });
+      // asked for in a popped-out window that then closes: the form goes with
+      // it, and its words are kept
+      if (doc) view?.addEventListener('pagehide', () => close(one), { once: true });
+    },
+    [close]
+  );
+
+  // ── the role, and the news about a job ────────────────────────────────────
+  React.useEffect(() => {
+    const pm = window.switchboard?.pm;
+    if (!pm) return;
+    const off = pm.onChanged?.((c) => {
+      if (typeof c?.cardId !== 'string') return;
+      applyPmChange(c);
+      if (jobRunning(c.record)) dropJobDraft(c.cardId);
+      if (typeof c.notSent === 'string') {
+        jobHandedBack(c.cardId, c.notSent);
+        open(c.cardId, undefined, 'notSent');
+      }
+    });
+    void pm
+      .all?.()
+      .then((all) => {
+        const list = answered(all);
+        if (!Array.isArray(list)) return;
+        initPmRoles(list);
+        settleJobDrafts(list);
+      })
+      .catch(() => undefined); // fail-open: no role is known until the next push
+    return off;
+  }, [open]);
+
+  React.useEffect(() => {
+    // a bridge without PM sessions offers none of this
+    if (!window.switchboard?.pm) return;
+    setPmActions({
+      openForm: (cardId, view) => open(cardId, view),
+      turnOff: (cardId, view) => {
+        const refused = (words: string): void => nativeAlert(words, view);
+        void Promise.resolve(window.switchboard.pm.setRole(cardId, false))
+          .then((raw) => {
+            const a = answered(raw);
+            if (a?.ok) announce(t('pmJob.offDone'));
+            else if (!a) refused(t('pmJob.offNoAnswer'));
+            // the menu that was open had not heard of the job yet
+            else refused(a.reason === 'job-running' ? t('pmJob.menu.offRunning') : pmRefusalWords(t, a));
+          })
+          .catch(() => refused(t('pmJob.offNoAnswer')));
+      },
+    });
+    return () => setPmActions(null);
+  }, [open, t]);
+
+  // ── what the open form reads ──────────────────────────────────────────────
+  const openSeq = ask?.seq;
+  React.useEffect(() => {
+    if (openSeq === undefined) return;
+    setError(undefined);
+    setPicked(undefined);
+    let live = true;
+    const pm = window.switchboard.pm;
+    const off = pm.onSettingsChanged?.((s) => {
+      if (live) setSettings(s);
+    });
+    void Promise.resolve(pm.getSettings?.())
+      .then((raw) => answered(raw))
+      .catch(() => undefined)
+      // unreadable: the shipped settings, so the form still works, and main
+      // checks whatever it sends
+      .then((s) => {
+        if (live) setSettings((held) => s ?? held ?? pmDefaults());
+      });
+    // any running Claude session can say which models this install has
+    const asked = now.current.sessions.find((s) => s.providerId === CLAUDE_PROVIDER_ID && isRunning(s))?.liveId;
+    if (asked) {
+      void Promise.resolve(window.switchboard.sessions?.listModels?.(asked))
+        .then((raw) => {
+          const v = answered(raw);
+          if (live && v?.ok) setModels(readModels(v.response));
+        })
+        .catch(() => undefined); // the names in Settings are offered instead
+    }
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [openSeq]);
+
+  if (!ask || !settings) return null;
+
+  const session = props.sessions.find((s) => s.id === ask.cardId);
+  const setDraft = (draft: JobDraft): void => {
+    setError(undefined);
+    saveJobDraft(draft, ask.cardId);
+    setAsks((all) => all.map((a) => (a.seq === ask.seq ? { ...a, draft } : a)));
+  };
+
+  /** Null when it started, else why not. */
+  const startIt = async (draft: JobDraft): Promise<string | null> => {
+    const request = jobRequestOf(draft, settings);
+    if (ask.cardId) {
+      const a = answered(await window.switchboard.pm.startJob(ask.cardId, request));
+      if (!a?.ok) return pmRefusalWords(t, a ?? null);
+      dropJobDraft(ask.cardId);
+      return null;
+    }
+    const a = answered(
+      await window.switchboard.pm.create({ ...request, folder: draft.folder ?? '', mode: getNewSessionMode() })
+    );
+    if (!a?.ok) return pmRefusalWords(t, a ?? null);
+    const cardId = await props.openCard(a.folder, a.title, a.startId);
+    if (!cardId) return t('pmJob.refused.noCard');
+    handDraftTo(cardId, draft);
+    // the push may have beaten the line above
+    if (pmRoleOf(cardId) === 'running') dropJobDraft(cardId);
+    return null;
+  };
+  const start = async (): Promise<void> => {
+    if (busyNow.current) return;
+    busyNow.current = true;
+    setBusy(true);
+    setError(undefined);
+    saveJobDraft(ask.draft, ask.cardId);
+    const refused = await startIt(ask.draft).catch(() => t('pmJob.refused.noAnswer'));
+    busyNow.current = false;
+    setBusy(false);
+    if (refused !== null) return setError({ seq: ask.seq, words: refused });
+    close(ask);
+    announce(t('pmJob.started'));
+    // a new session's card takes the keyboard itself
+    if (ask.cardId) requestAnimationFrame(() => ask.from?.focus?.());
+  };
+
+  const pick = async (): Promise<void> => {
+    const chosen = answered(await window.switchboard.sessions.pickFolder().catch(() => null));
+    if (!chosen) return;
+    // one already in the list is that entry, however the picker spelled it
+    const folder = props.projects.find((p) => pathKey(p.primaryPath) === pathKey(chosen))?.primaryPath ?? chosen;
+    setPicked(folder);
+    setDraft({ ...ask.draft, folder });
+  };
+
+  const target: PmJobTarget = ask.cardId
+    ? {
+        kind: 'session',
+        title: session?.title ?? '',
+        make: pmRoleOf(ask.cardId) === 'none',
+        running: isRunning(session),
+      }
+    : { kind: 'new' };
+
+  const form = (
+    <PmJobDialog
+      key={ask.seq}
+      target={target}
+      folders={jobFolders(props.projects, folderInFront(props), picked, ask.draft.folder)}
+      onPickFolder={() => void pick()}
+      settings={settings}
+      models={models}
+      draft={ask.draft}
+      onDraft={setDraft}
+      {...(ask.note ? { note: t(`pmJob.note.${ask.note}`) } : {})}
+      {...(error?.seq === ask.seq ? { error: error.words } : {})}
+      busy={busy}
+      onStart={() => void start()}
+      onCancel={() => close(ask)}
+    />
+  );
+  return ask.doc && ask.doc !== document && ask.doc.body ? createPortal(form, ask.doc.body) : form;
+}

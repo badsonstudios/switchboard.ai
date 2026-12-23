@@ -1,0 +1,373 @@
+// @vitest-environment jsdom
+// The job form (issue 2143, part B), as the user meets it: opened by + PM or by
+// a session's menu, filled in, started, refused, handed back. The bridge is
+// faked; `e2e/pm-form.spec.ts` drives the real one.
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, Root } from 'react-dom/client';
+import { initI18nForTests } from '../i18n/test-i18n';
+import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
+import { GROUP_PALETTE } from '../../../shared/group-palette';
+import { pathKey } from '../../../shared/projects';
+import { pmDefaults, type PmChange, type PmRecord } from '../../../shared/pm';
+import type { RailProject, RailSession } from '../model/types';
+import { resetNewSessionModeForTests } from '../lib/new-session-mode';
+import { emptyDraft, loadJobDraft, resetJobDraftsForTest, saveJobDraft } from '../lib/pm-job-draft';
+import { openNewPmForm, pmMenuItems, pmRoleOf, resetPmRolesForTest } from '../lib/pm-role';
+import { PmJobHost, jobFolders } from './PmJobHost';
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+
+const project = (id: string, folder: string): RailProject => ({
+  id,
+  name: id.toUpperCase(),
+  color: GROUP_PALETTE[0],
+  commonDir: `${folder}/.git`,
+  primaryPath: folder,
+  hiddenWorktrees: [],
+  worktrees: null,
+});
+const PROJECTS = [project('app', '/app'), project('web', '/web')];
+const SESSIONS: RailSession[] = [
+  { id: 'a', title: 'Alpha', folder: '/web/wt', repoKey: '/web/.git', status: 'idle', liveId: 'live-a', providerId: CLAUDE_PROVIDER_ID },
+  { id: 'z', title: 'Zed', folder: '/loose', status: 'suspended', providerId: CLAUDE_PROVIDER_ID },
+];
+
+let root: Root | null = null;
+let push: (c: PmChange) => void;
+const openCard = vi.fn<(folder: string, title: string, startId: string) => Promise<string | null>>();
+const pm = {
+  all: vi.fn<() => Promise<PmRecord[]>>(),
+  create: vi.fn(),
+  startJob: vi.fn(),
+  setRole: vi.fn(),
+  getSettings: vi.fn(),
+  onChanged: (cb: (c: PmChange) => void) => {
+    push = cb;
+    return () => {};
+  },
+};
+const pickFolder = vi.fn();
+const listModels = vi.fn();
+
+const q = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
+const settle = (): Promise<void> => act(async () => new Promise((r) => setTimeout(r, 0)));
+
+async function mount(activeCard: string | null = 'a'): Promise<void> {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(<PmJobHost sessions={SESSIONS} projects={PROJECTS} activeCard={activeCard} openCard={openCard} />);
+  });
+}
+async function open(cardId?: string): Promise<void> {
+  await act(async () => {
+    if (cardId) pmMenuItems(SESSIONS.find((s) => s.id === cardId)!, (k) => k)[0].run();
+    else openNewPmForm();
+  });
+  await settle();
+}
+/** React's own value setter, so its onChange fires */
+async function set(sel: string, value: string): Promise<void> {
+  const el = q(sel);
+  const proto =
+    el.tagName === 'TEXTAREA' ? HTMLTextAreaElement : el.tagName === 'SELECT' ? HTMLSelectElement : HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto.prototype, 'value')?.set?.call(el, value);
+    el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  });
+}
+async function click(sel: string): Promise<void> {
+  await act(async () => q(sel).click());
+  await settle();
+}
+const form = (): HTMLElement | null => document.querySelector('[data-testid="pm-job-dialog"]');
+const text = (): string => q<HTMLTextAreaElement>('[data-pm-job-text]').value;
+const choice = (name: string): string => `[data-pm-job-choice="${name}"]`;
+const running = (cardId: string): PmChange => ({
+  cardId,
+  record: {
+    cardId,
+    past: [],
+    job: {
+      id: 'j', text: 'x', folder: '/r', template: { id: 'code', name: 'Code', stages: ['Queued', 'Done'] },
+      atOnce: 5, overrides: {}, state: 'running', startedAt: '2026-12-22T10:00:00Z', items: [],
+    },
+  },
+});
+
+beforeAll(async () => initI18nForTests());
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  document.body.innerHTML = '';
+  resetPmRolesForTest();
+  resetJobDraftsForTest();
+  resetNewSessionModeForTests();
+  vi.clearAllMocks();
+  pm.all.mockResolvedValue([]);
+  pm.getSettings.mockResolvedValue({ ...pmDefaults(), atOnce: 7 });
+  pm.create.mockResolvedValue({ ok: true, startId: 's-1', folder: '/web', title: 'do it' });
+  pm.startJob.mockResolvedValue({ ok: true, jobId: 'j' });
+  pm.setRole.mockResolvedValue({ ok: true });
+  openCard.mockResolvedValue('new-card');
+  listModels.mockResolvedValue({ ok: true, response: { models: [{ value: 'haiku', displayName: 'Haiku' }] } });
+  window.switchboard = {
+    pm,
+    sessions: { pickFolder, listModels },
+    workspace: { setUi: () => {} },
+  } as unknown as typeof window.switchboard;
+});
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = null;
+});
+
+describe('+ PM', () => {
+  it('starts at the project in front of you, the first template and the setting\'s number, folded', async () => {
+    await mount();
+    await open();
+    expect(q<HTMLSelectElement>('[data-pm-job-folder]').value).toBe('/web');
+    expect(q('[data-pm-job-stages]').textContent).toBe('Queued → Working → QA → PR → Done');
+    expect(q<HTMLInputElement>('[data-pm-job-at-once]').value).toBe('7');
+    expect(document.querySelector('[data-pm-job-choices]')).toBeNull();
+    expect(document.activeElement).toBe(q('[data-pm-job-text]'));
+    expect(q<HTMLButtonElement>('[data-pm-job-start]').disabled).toBe(true);
+  });
+
+  it('sends every field, opens the card with the start, and keeps the words until the job is there', async () => {
+    resetNewSessionModeForTests('auto-edit');
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'do 1 and 2');
+    await set('[data-pm-job-folder]', '/app');
+    await set('[data-pm-job-template]', 'simple');
+    await set('[data-pm-job-at-once]', '3');
+    await click('[data-pm-job-more]');
+    await set(choice('merge'), 'open-pr');
+    await set(choice('qa'), 'reviewer');
+    await set(choice('rounds'), '2');
+    await set(choice('done'), 'keep');
+    await set(choice('failed'), 'close-keep');
+    await set(choice('mode'), 'plan');
+    await set(choice('worker-model'), 'haiku');
+    await set(choice('light-effort'), 'low');
+    await click('[data-pm-job-start]');
+    expect(pm.create).toHaveBeenCalledWith({
+      folder: '/app',
+      // the window's mode for new sessions, not a fixed one
+      mode: 'auto-edit',
+      text: 'do 1 and 2',
+      templateId: 'simple',
+      atOnce: 3,
+      overrides: {
+        mergePolicy: 'open-pr',
+        qa: { mode: 'reviewer', maxRounds: 2 },
+        whenDone: 'keep',
+        whenFailed: 'close-keep',
+        workerMode: 'plan',
+        // the half that was not chosen is Settings' own
+        worker: { model: 'haiku', effort: 'high' },
+        light: { model: 'sonnet', effort: 'low' },
+      },
+    });
+    expect(openCard).toHaveBeenCalledWith('/web', 'do it', 's-1');
+    expect(form()).toBeNull();
+    expect(loadJobDraft('new-card')?.text).toBe('do 1 and 2');
+    await act(async () => push(running('new-card')));
+    expect(loadJobDraft('new-card')).toBeUndefined();
+    expect(pmRoleOf('new-card')).toBe('running');
+  });
+
+  it('a refusal is said in the form, and nothing typed is lost', async () => {
+    pm.create.mockResolvedValue({ ok: false, reason: 'not-a-folder', message: 'x' });
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'my job');
+    await click('[data-pm-job-start]');
+    expect(q('[data-pm-job-status]').textContent).toBe('That folder is not there any more. Pick another one.');
+    expect(text()).toBe('my job');
+    expect(openCard).not.toHaveBeenCalled();
+    // no answer at all is said too, and the button is alive again
+    pm.create.mockRejectedValue(new Error('gone'));
+    await click('[data-pm-job-start]');
+    expect(q('[data-pm-job-status]').textContent).toContain('did not answer');
+    expect(q<HTMLButtonElement>('[data-pm-job-start]').disabled).toBe(false);
+  });
+
+  it('a session that would not take its job brings the form back with everything in it', async () => {
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'my job');
+    await set('[data-pm-job-at-once]', '2');
+    await click('[data-pm-job-start]');
+    await act(async () => push({ cardId: 'new-card', record: { cardId: 'new-card', past: [] }, notSent: 'my job' }));
+    await settle();
+    expect(text()).toBe('my job');
+    expect(q<HTMLInputElement>('[data-pm-job-at-once]').value).toBe('2');
+    expect(q('[data-pm-job-note]').textContent).toContain('did not take its job');
+    // it is that session's form now, not another new one
+    expect(document.querySelector('[data-pm-job-folder]')).toBeNull();
+    await click('[data-pm-job-start]');
+    expect(pm.startJob).toHaveBeenCalledWith('new-card', expect.objectContaining({ text: 'my job', atOnce: 2 }));
+    expect(form()).toBeNull();
+  });
+
+  it('a second + PM while the first job is being handed over is an empty form, not the same job', async () => {
+    openCard.mockResolvedValue('a');
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'my job');
+    await click('[data-pm-job-start]');
+    // its card is live already, and main has not said the job began
+    await open();
+    expect(text()).toBe('');
+    expect(loadJobDraft('a')?.text).toBe('my job');
+  });
+
+  it('a job main already has on record when the window loads is not offered again', async () => {
+    saveJobDraft({ ...emptyDraft(), text: 'my job', sent: true }, 'a');
+    pm.all.mockResolvedValue([running('a').record!]);
+    await mount();
+    await settle();
+    await open();
+    expect(text()).toBe('');
+  });
+
+  it('a model chosen for the job shows both halves it fixes, and "Settings:" hands both back', async () => {
+    const value = (name: string): string => q<HTMLSelectElement>(choice(name)).value;
+    await mount();
+    await open('a');
+    await set('[data-pm-job-text]', 'go');
+    await click('[data-pm-job-more]');
+    const asSettings = value('worker-model');
+    await set(choice('worker-effort'), 'low');
+    expect([value('worker-model'), value('worker-effort')]).toEqual([pmDefaults().worker.model, 'low']);
+    expect(loadJobDraft('a')?.overrides.worker).toEqual({ ...pmDefaults().worker, effort: 'low' });
+    await set(choice('worker-model'), asSettings);
+    expect([value('worker-model'), value('worker-effort')]).toEqual([asSettings, asSettings]);
+    expect(loadJobDraft('a')?.overrides).toEqual({});
+  });
+
+  it('handed back while another form is open, it waits its turn', async () => {
+    await mount();
+    await open('a');
+    await set('[data-pm-job-text]', 'for alpha');
+    await act(async () => push({ cardId: 'late', record: { cardId: 'late', past: [] }, notSent: 'the late one' }));
+    await settle();
+    expect(text()).toBe('for alpha');
+    await click('[data-pm-job-cancel]');
+    expect(text()).toBe('the late one');
+  });
+
+  it('closing the form keeps the words for next time', async () => {
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'half a thou');
+    await act(async () => {
+      q('[data-pm-job-text]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(form()).toBeNull();
+    await open();
+    expect(text()).toBe('half a thou');
+  });
+
+  it('Ctrl+Enter starts it, once', async () => {
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'go');
+    await act(async () => {
+      for (let i = 0; i < 2; i++) {
+        q('[data-pm-job-text]').dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })
+        );
+      }
+    });
+    await settle();
+    expect(pm.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('a folder that is not a project can be picked', async () => {
+    pickFolder.mockResolvedValue('/elsewhere');
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'go');
+    await click('[data-pm-job-browse]');
+    expect(q<HTMLSelectElement>('[data-pm-job-folder]').value).toBe('/elsewhere');
+    await click('[data-pm-job-start]');
+    expect(pm.create).toHaveBeenCalledWith(expect.objectContaining({ folder: '/elsewhere' }));
+  });
+
+  it('a project picked by hand is that project, however the picker spelled it', async () => {
+    pickFolder.mockResolvedValue('/WEB/');
+    await mount('z');
+    await open();
+    await click('[data-pm-job-browse]');
+    const spelledTheSame = pathKey('/WEB/') === pathKey('/web');
+    expect(q<HTMLSelectElement>('[data-pm-job-folder]').value).toBe(spelledTheSame ? '/web' : '/WEB/');
+  });
+
+  it('names the projects once each, and a loose session\'s own folder', () => {
+    expect(jobFolders(PROJECTS, '/app', '/loose', undefined, '/loose').map((f) => f.name)).toEqual(['APP', 'WEB', 'loose']);
+  });
+});
+
+describe('a session\'s own form', () => {
+  it('has no project to choose, and starts the job in that session', async () => {
+    await mount();
+    await open('a');
+    expect(form()!.getAttribute('aria-label')).toBe('Make “Alpha” a PM session');
+    expect(document.querySelector('[data-pm-job-folder]')).toBeNull();
+    await set('[data-pm-job-text]', 'go');
+    await click('[data-pm-job-start]');
+    expect(pm.startJob).toHaveBeenCalledWith('a', { text: 'go', templateId: 'code', atOnce: 7 });
+    expect(pm.create).not.toHaveBeenCalled();
+    expect(form()).toBeNull();
+    expect(loadJobDraft('a')).toBeUndefined();
+  });
+
+  it('says at once that a session that is not running must be resumed first', async () => {
+    await mount();
+    await open('z');
+    expect(q('[data-pm-job-asleep]').textContent).toContain('Resume it first');
+  });
+
+  it('is drawn in the popped-out window the menu was in, and goes with it', async () => {
+    await mount();
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const view = frame.contentWindow!;
+    await act(async () => pmMenuItems(SESSIONS[0], (k) => k, view)[0].run());
+    await settle();
+    expect(form()).toBeNull();
+    expect(view.document.querySelector('[data-testid="pm-job-dialog"]')).not.toBeNull();
+    await act(async () => {
+      view.dispatchEvent(new Event('pagehide'));
+    });
+    expect(view.document.querySelector('[data-testid="pm-job-dialog"]')).toBeNull();
+  });
+});
+
+describe('turning the role off', () => {
+  const off = async (): Promise<void> => {
+    await act(async () => pmMenuItems(SESSIONS[0], (k) => k).find((i) => i.id === 'pm-off')!.run());
+    await settle();
+  };
+
+  it('asks main, and says why when main will not', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    pm.all.mockResolvedValue([{ cardId: 'a', past: [] }]);
+    await mount();
+    await off();
+    expect(pm.setRole).toHaveBeenCalledWith('a', false);
+    expect(alert).not.toHaveBeenCalled();
+    pm.setRole.mockResolvedValue({ ok: false, reason: 'job-running', message: 'x' });
+    await off();
+    expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('can be turned off once every item has ended'));
+    pm.setRole.mockRejectedValue(new Error('gone'));
+    await off();
+    expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('may still be on'));
+  });
+});

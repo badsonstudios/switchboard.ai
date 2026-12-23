@@ -140,6 +140,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.164 — unreleased
 
+### Added
+
+- **Hand a whole job to a PM session.** Press **+ PM** at the top of the
+  Sessions list, say what the job is ("the next 10 tickets", a list, or a goal
+  in your own words) and press **Start the job**. A new session opens, splits
+  the job into items and starts worker sessions for them at once. To use a
+  session you already have, right-click it and choose **Make this a PM
+  session…**. What you typed is kept until the job has really begun. Claude
+  sessions only. (issue 2143)
+
 ### Internal
 
 - Groundwork for PM sessions, a session that runs a whole job by handing its

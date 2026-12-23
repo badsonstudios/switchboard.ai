@@ -18,6 +18,8 @@ import { rememberEffortSet } from './components/EffortChip';
 import { NewWorktreeDialog } from './components/NewWorktreeDialog';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
+import { PmJobHost } from './components/PmJobHost';
+import { openNewPmForm } from './lib/pm-role';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
 import { bulkRemoveWords, removeEach, removeWorktreeSteps, type RemoveStepsOutcome } from './lib/worktree-remove';
@@ -4239,6 +4241,7 @@ export function App(): React.JSX.Element {
             urgency={urgency}
             onCreateGroup={createGroup}
             onNewSession={() => void grid.current?.newSessionHere()}
+            onNewPm={bridge.pm ? openNewPmForm : undefined}
             onRenameGroup={renameGroup}
             onRecolorGroup={recolorGroup}
             pinned={pinned}
@@ -4392,6 +4395,14 @@ export function App(): React.JSX.Element {
               />
             );
           })()}
+        <PmJobHost
+          sessions={sessions}
+          projects={projects}
+          activeCard={activeCard}
+          openCard={async (folder, title, startId) =>
+            (await grid.current?.addPmSessionCard(folder, title, startId)) ?? null
+          }
+        />
         {busyAsk && (
           <BusyFolderDialog
             others={busyAsk.others.map((o) => o.title)}

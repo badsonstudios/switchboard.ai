@@ -32,9 +32,16 @@ export function nativeConfirm(message: string, inWindow?: Window): boolean {
   }
 }
 
-/** `window.alert`, then put the keyboard back. */
-export function nativeAlert(message: string): void {
+/** `window.alert`, then put the keyboard back. `inWindow` as for `nativeConfirm`. */
+export function nativeAlert(message: string, inWindow?: Window): void {
   try {
+    if (inWindow && inWindow !== window) {
+      try {
+        if (!inWindow.closed) return inWindow.alert(message);
+      } catch {
+        // fall through to this window's own
+      }
+    }
     window.alert(message);
   } finally {
     refocus();
