@@ -356,6 +356,7 @@ export class StreamPermissions {
   private readonly requestListeners = new Set<(r: PermissionRequest) => void>();
   private readonly resolvedListeners = new Set<(requestId: string) => void>();
   private readonly answeredListeners = new Set<(a: PermissionAnswered) => void>();
+  private readonly withdrawnListeners = new Set<(sessionId: string) => void>();
   /**
    * LIVE sessions where the user chose "Allow all (this session)" (#319).
    *
@@ -1552,6 +1553,13 @@ export class StreamPermissions {
     }
     this.log.info('stream permission withdrawn by the CLI', { requestId, sessionId });
     this.notifyResolved(requestId);
+    for (const l of this.withdrawnListeners) {
+      try {
+        l(sessionId);
+      } catch (err) {
+        this.log.error('permission withdrawn listener threw', { requestId, error: errorText(err) });
+      }
+    }
   }
 
   /** Is this router still holding a request for the session, other than this one? */
@@ -1905,6 +1913,16 @@ export class StreamPermissions {
   onPermissionAnswered(l: (a: PermissionAnswered) => void): () => void {
     this.answeredListeners.add(l);
     return () => this.answeredListeners.delete(l);
+  }
+
+  /**
+   * The CLI took a request back while its session runs (issue 2147): it was
+   * answered on the phone (spike/findings/1782), or the user stopped the turn.
+   * Not a deadline, a lost window or a teardown: those let go of it first.
+   */
+  onPermissionWithdrawn(l: (sessionId: string) => void): () => void {
+    this.withdrawnListeners.add(l);
+    return () => this.withdrawnListeners.delete(l);
   }
 
   private notifyAnswered(a: PermissionAnswered): void {

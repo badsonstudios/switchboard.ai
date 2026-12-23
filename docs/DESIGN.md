@@ -6667,9 +6667,10 @@ switchboard owns the job record is `docs/adr/0001`; the look is
 `mockups/pm-sessions.html`, which the owner picked. This section is only what
 those three do not say.
 
-**The board is drawn from the record and writes nothing.** The PM session moves
-the items. The user changes one thing on the board, the number at once, and
-talks to a worker session by opening it.
+**The board is drawn from the record and never moves an item.** The PM session
+does that. The user changes two things on the board, the number at once and
+whether the job runs (Pause, Resume, Stop: §5.39), and talks to a worker session
+by opening it.
 
 - **Needs you is a flag, not a stage**, so the columns are the job's stages and
   nothing else. (The mockup has a sixth column for it.) An item that needs the
@@ -6754,6 +6755,92 @@ redraws that cell only when its words change.
   the file.
 - **The job keeps the command it started with.** A pull in the middle of a job must
   not change what its remaining items run.
+
+### 5.39 PM sessions: endings, closing, and a job that is held up
+
+Epic 2142, issue 2147 (2026-12-23). This step closes sessions and deletes
+worktrees, so its first rule is that **nobody's work is lost**. Whatever cannot
+be shown to be safe stays, and is listed.
+
+**What the core holds the PM session to, whatever its playbook says.**
+
+- One retry, then Failed. `end_item` refuses Failed until two worker sessions
+  have had their go at the item. That is a report, whatever it said (a reviewer
+  can send "done" back until the rounds run out), or a process that ended by
+  itself without one. Not counted: one the user closed or restarted, one that
+  ended with the app, and a report made because of Stop.
+- A paused job starts nothing, and sends no more work to a worker session that
+  has reported. Main refuses both. It is asked again just before anything is
+  built or opened; a worktree that is already being built still gets its session,
+  because a card without its task would be worse.
+- A session without a process is not over for that reason: a relaunch ends every
+  process. One that never reported stays, unless it was seen to end by itself
+  (closing its window, a restart and another AI are the app ending it), and so
+  does one that was asking the user something. A question is over when a person
+  has answered it (here, on the phone, or by stopping the turn), or the session
+  has gone past it (a message or a report since). Never because the status moved:
+  a quit, a lost window and a deadline refuse it with nobody answering. Windows
+  signing out ends the processes before the app; an exit just after Windows has
+  asked is no try either.
+- A report clears "the user wrote to it last", because it is the answer. Not
+  when the user wrote while a turn was running and the report came in that same
+  turn: it may have been made without reading that.
+- A prompt typed on the phone (Remote Control) makes a session the user's, like
+  one typed here. The app never sends it, so it is known by its echo: a prompt
+  whose id is none of ours (`isOwnPrompt`).
+- Closing goes through the same window path as `close_session`, never forced,
+  and the record is read again before each close, so an answer that is seconds
+  old cannot close a session that has become the user's since.
+
+**Decided here.**
+
+- Cancelled goes by the Fails setting. A dropped item is as likely to hold half
+  a change as a failed one, and a third setting would not earn its place.
+- An item's reviewer session goes with its worker session. The worktree goes
+  with the last session in it, and only when nothing on the item had to stay.
+- A worktree stays when it is dirty, when it is on no branch and has commits
+  that are nowhere else, when a file of it is open in the app and not saved, when
+  another item still needs it, and when it is the PM session's own folder.
+- **Only a worktree switchboard built for this job is removed.** The session that
+  it was built for carries that mark in the record (`built`), and a worktree made
+  in that place later is another one. A PM session can
+  also start work in a worktree that was there already; that one may be the
+  user's own, with files in it that git does not mention. It stays, and is
+  listed. Git-ignored files in one that switchboard built do not count (as with
+  every worktree removal in the app); the manual says so.
+- **A start command that makes its own worktree** (issue 2145). Its worker
+  sessions all begin in the project's main folder, so that folder is no item's:
+  the record gives those sessions no folder. Hence nothing is removed there, one
+  item's finish command or changes hold up no other item, and a retry begins
+  there too, with the PM session saying where the first one's work is. The
+  worktrees themselves are never removed by an ending, whatever the setting:
+  switchboard did not make them, and cannot tell for certain where they are. The
+  board, the form and the manual say so. A project that wants them gone has its
+  finish command for it.
+- A session that was sent nothing, because its start command does not exist, has
+  not had a go: it uses up no retry. While the job is held up it is given no work
+  either.
+- A retry makes no round. The round is counted when the item comes back to a
+  stage, and starting a session moves it only off the waiting stage (issue 2146).
+- Text, pastes or attachments not sent block a close. That now holds for
+  `close_session` too, and so does "the user wrote to it last".
+- What a worker session reports because of Stop is no try at its item, also when
+  the job was resumed before it reported. The mark is on the session (`wrapUp`)
+  from the moment it was really asked. A session that could not be asked yet, and
+  the job goes on, is not asked any more. Resume tells the PM session which ones
+  are still stopping, so that it sends them on.
+- Pause tells no AI anything: a refused start says it. Resume prompts the PM
+  session, so it needs one that is running.
+- The week pause ends at the reset, on Resume (which passes it until that
+  reset), or when the setting is raised or turned off. A reading that is missing
+  neither pauses nor resumes.
+
+**Two hooks, for a project's own commands** (`src/main/pm/job-hooks.ts`; issue
+2145 plugs them in). `finishItem` runs after an item is Done and before anything
+is closed; if it fails, needs an answer, or the app closes while it runs, the
+item needs the user and nothing is closed until that is cleared. When the next
+job begins, an item that is still stuck is left as it is. `wrapUpJob`
+runs once when the last item has ended, before the final report is asked for.
 
 ## 6. Tech Stack — Decision
 

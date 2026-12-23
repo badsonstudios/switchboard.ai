@@ -57,7 +57,7 @@ import { errorText } from '../../shared/error-text';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { createPr, labelPr, prsForBranch, prsForRepo, type GhFailure, type GhRunner } from './gh-cli';
 import { forgetWorktree } from './worktree-jobs';
-import { findLinks, isLink, linkDir, removeWorktreeFolder } from './worktree-links';
+import { findLinks, isLink, linkDir, removeEmptyFolder, removeWorktreeFolder } from './worktree-links';
 import { RepoGitQueue } from './repo-git-queue';
 
 /** A read that feeds the card gets this long; the card shows nothing past it. */
@@ -96,6 +96,7 @@ export interface FinishGit {
   mergeAbort(folder: string): Promise<GitWriteResult>;
   remoteNames(folder: string): Promise<string[] | null>;
   countNotOn(folder: string, rev: unknown, base: unknown): Promise<number | null>;
+  countLoose(folder: string, rev: unknown): Promise<number | null>;
   /** one remote branch, the base's own (#1723): its remote, and whatever the clone's refspec covers */
   fetchBranch(
     folder: string,
@@ -501,10 +502,11 @@ export class WorktreeFinisher {
     const { project, repo, wt } = at;
     const exists = await isDirectory(wt.path);
     const base = await this.baseOf(project, repo);
-    const [dirty, merged, links] = await Promise.all([
+    const [dirty, merged, links, loose] = await Promise.all([
       exists ? this.dirtyFiles(wt.path, project) : Promise.resolve([] as string[]),
       this.mergedState(repo, wt, base),
       exists ? this.linksIn(project, wt.path) : Promise.resolve([] as string[]),
+      wt.branch ? undefined : this.deps.git.countLoose(repo, wt.head),
     ]);
     return {
       path: wt.path,
@@ -514,6 +516,7 @@ export class WorktreeFinisher {
       mergedPr: merged.mergedPr,
       links,
       base: base ? baseBranchName(base) : null,
+      ...(loose !== undefined ? { loose } : {}),
     };
   }
 
@@ -628,7 +631,8 @@ export class WorktreeFinisher {
         const why = await removeWorktreeFolder(wt.path, shared, async (dir) => {
           // in the repository's turn (issue 1770): a build may be adding beside it
           const r = await this.gitQueue.run(repo, () => git.worktreeRemove(repo, dir, req.force === true));
-          if (!r.ok) throw new Error(r.reason ?? 'git could not remove the worktree');
+          // everything in it is gone and only the folder itself was still held
+          if (!r.ok && !(await removeEmptyFolder(dir))) throw new Error(r.reason ?? 'git could not remove the worktree');
         }).catch((e: unknown) => errorText(e));
         if (why) {
           log.warn('worktree removal stopped', { projectId: project.id, reason: why });

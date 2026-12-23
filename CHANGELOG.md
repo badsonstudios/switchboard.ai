@@ -180,6 +180,25 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   been through and when. If your worker sessions run skills of your own,
   **Settings ▸ PM sessions** has a line to paste into them, so that they move
   their items on the board too. (issue 2146)
+- **What happens when an item ends.** An item is Done, Failed or Cancelled, and
+  Switchboard then closes its session and removes its worktree, or keeps them, as
+  you chose. An item gets a second try in a fresh session before it can be
+  Failed. Uncommitted changes, a session you pinned or wrote to last, anything
+  you typed and did not send, and a worktree that Switchboard did not make for
+  the job are never touched: the board lists what was not closed, and why. The
+  branch is always kept. (issue 2147)
+- **Pause, Resume and Stop on the board.** A paused job starts nothing new, also
+  after you close Switchboard and open it again. **Stop** also asks the running
+  worker sessions to save their work and report. A job pauses by itself near your
+  weekly limit, says so, and goes on when the limit resets. (issue 2147)
+- **Past jobs.** A finished job keeps its board. Give the PM session a new job
+  and the old one moves to a list under it. (issue 2147)
+
+### Fixed
+
+- Removing a worktree on Windows right after its session ended could say "git
+  could not remove it" and leave an empty folder behind. Switchboard now waits a
+  moment for Windows to let go of the folder. (issue 2147)
 
 ### Internal
 

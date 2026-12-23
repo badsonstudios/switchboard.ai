@@ -6,7 +6,9 @@ import type { StartedSessions } from '../sessions/started-sessions';
 import type { CardStart, PmSessions } from './pm-sessions';
 
 /** What `sessions:create` and a session's life ask of a held start. */
-export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 'statusChanged' | 'ended'> {
+export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 'statusChanged'> {
+  /** `tornDown`: the app ended it for the user (a close, a restart), it did not end by itself */
+  ended(liveId: string, tornDown?: boolean): void;
   peek(startId: unknown, folder?: unknown, cardId?: unknown): CardStart | undefined;
 }
 
@@ -14,7 +16,7 @@ type Started = StartedCards & Pick<StartedSessions, 'cardClosing' | 'onBuildClai
 
 export function withPmStarts(
   started: Started,
-  pm: Pick<PmSessions, 'peek' | 'claim' | 'began' | 'cardClosing'>
+  pm: Pick<PmSessions, 'peek' | 'claim' | 'began' | 'cardClosing' | 'statusChanged' | 'ended'>
 ): Started {
   return {
     peek: (startId, folder, cardId) => started.peek(startId, folder, cardId) ?? pm.peek(startId, folder, cardId),
@@ -24,8 +26,14 @@ export function withPmStarts(
     began: (startId, cardId, liveId, sent, problems, ...rest) => {
       if (!pm.began(startId, cardId, sent, problems ?? [])) started.began(startId, cardId, liveId, sent, problems, ...rest);
     },
-    statusChanged: (liveId, to) => started.statusChanged(liveId, to),
-    ended: (liveId) => started.ended(liveId),
+    statusChanged: (liveId, to) => {
+      started.statusChanged(liveId, to);
+      pm.statusChanged(liveId, to);
+    },
+    ended: (liveId, tornDown) => {
+      started.ended(liveId);
+      pm.ended(liveId, tornDown);
+    },
     cardClosing: (cardId) => {
       // the news its starter is owed first; a PM session's own record goes with the card
       started.cardClosing(cardId);

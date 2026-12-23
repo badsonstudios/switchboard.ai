@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { findLinks, isLink, linkDir, removeWorktreeFolder, unlinkShared } from './worktree-links';
+import { findLinks, isLink, linkDir, removeEmptyFolder, removeWorktreeFolder, unlinkShared } from './worktree-links';
 import { tempDir } from '../../test-temp-dirs';
 
 /** a "primary checkout" with a real node_modules, and an empty worktree folder */
@@ -27,6 +27,27 @@ describe('linkDir', () => {
     expect(await isLink(link)).toBe(true);
     expect(fs.readFileSync(path.join(link, 'left-pad', 'index.js'), 'utf8')).toContain('module.exports');
     await unlinkShared(worktree, ['node_modules']);
+  });
+});
+
+describe('removeEmptyFolder (issue 2147)', () => {
+  it('never takes a folder with something in it', async () => {
+    const { worktree } = setup();
+    expect(await removeEmptyFolder(worktree, 1)).toBe(false);
+    expect(fs.readFileSync(path.join(worktree, 'README.md'), 'utf8')).toBe('# wt\n');
+  });
+
+  it('waits for whoever still has it open, and gives up in the end', async () => {
+    const dir = tempDir('sb-links-empty-');
+    const held = Object.assign(new Error('held'), { code: 'EBUSY' });
+    const rmdir = vi.spyOn(fs.promises, 'rmdir').mockRejectedValue(held);
+    expect(await removeEmptyFolder(dir, 0)).toBe(false);
+    rmdir.mockRestore();
+    const twice = vi.spyOn(fs.promises, 'rmdir').mockRejectedValueOnce(held).mockRejectedValueOnce(held);
+    expect(await removeEmptyFolder(dir, 0)).toBe(true);
+    twice.mockRestore();
+    expect(fs.existsSync(dir)).toBe(false);
+    expect(await removeEmptyFolder(dir, 0)).toBe(true);
   });
 });
 

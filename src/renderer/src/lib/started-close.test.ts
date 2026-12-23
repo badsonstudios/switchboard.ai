@@ -2,7 +2,7 @@
 // never closed, and that a worktree goes only through the close question's
 // own rule and reads.
 import { describe, expect, it } from 'vitest';
-import { closeStartedCard, type StartedCloseDeps } from './started-close';
+import { closeStartedCard, forgetGone, type StartedCloseDeps } from './started-close';
 import type { CloseCardResult } from '../../../shared/started-sessions';
 import type { RemoveCheck, RemoveOutcome } from '../../../shared/projects';
 import type { RailProject, RailSession } from '../model/types';
@@ -34,6 +34,9 @@ function run(over: Partial<StartedCloseDeps> & { list?: RailSession[] } = {}) {
     projects: () => [project],
     pinned: () => false,
     busy: () => false,
+    draft: () => false,
+    leaving: new Set(),
+    unsaved: () => false,
     retire: (id) => {
       retired.push(id);
       list = list.filter((s) => s.id !== id);
@@ -160,6 +163,86 @@ describe('closeStartedCard', () => {
     await closeStartedCard(main.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
     expect(main.removed).toEqual([]);
     expect(main.answers[0].worktree).toEqual({ removed: false, why: 'not-offered' });
+  });
+
+  it('two closed one after the other: the first is still in the list, and does not keep the worktree', async () => {
+    const list = [card('orch', '/repo'), card('w1', '/wt/orch-1'), card('r1', '/wt/orch-1')];
+    const waitedFor: (readonly string[])[] = [];
+    const w = run({
+      sessions: () => list,
+      // main has not said yet that either is gone
+      retire: () => true,
+      remove: (_p, _f, closed) => {
+        waitedFor.push(closed);
+        return Promise.resolve<RemoveStepsOutcome>({ kind: 'removed', branchKept: null });
+      },
+    });
+    await closeStartedCard(w.deps, { requestId: '1', cardId: 'w1', removeWorktree: false });
+    await closeStartedCard(w.deps, { requestId: '2', cardId: 'r1', removeWorktree: true });
+    expect(w.answers.at(-1)).toEqual({ requestId: '2', closed: true, worktree: { removed: true, folder: '/wt/orch-1' } });
+    // the removal waits for both, and main is told not to count either
+    expect([...waitedFor[0]].sort()).toEqual(['r1', 'w1']);
+  });
+
+  it('a closed card that has gone and is opened again counts as somebody working there', async () => {
+    const leaving = new Set(['w1']);
+    forgetGone(leaving, [{ id: 'w1' }, { id: 'r1' }]);
+    expect([...leaving]).toEqual(['w1']);
+    forgetGone(leaving, [{ id: 'r1' }]);
+    expect(leaving.size).toBe(0);
+    const w = run({ leaving, list: [card('orch', '/repo'), card('w1', '/wt/orch-1'), card('r1', '/wt/orch-1')] });
+    await closeStartedCard(w.deps, { requestId: 'r', cardId: 'r1', removeWorktree: true });
+    expect(w.removed).toEqual([]);
+  });
+
+  it('keeps a worktree with a file that is open and not saved', async () => {
+    const asked: string[] = [];
+    const w = run({ unsaved: (folder) => (asked.push(folder), true) });
+    await closeStartedCard(w.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(asked).toEqual(['/wt/orch-1']);
+    expect(w.removed).toEqual([]);
+    expect(w.answers[1].worktree).toEqual({ removed: false, why: 'unsaved' });
+    // typed into while the removal waited for the session to end: App does not remove it, and that is why
+    let typed = false;
+    const late = run({
+      unsaved: () => typed,
+      remove: () => ((typed = true), Promise.resolve<RemoveStepsOutcome>({ kind: 'failed' })),
+    });
+    await closeStartedCard(late.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(late.answers[1].worktree).toEqual({ removed: false, why: 'unsaved' });
+  });
+
+  it('leaves a session the user has typed something into, worktree and all', async () => {
+    const typed = run({ draft: () => true });
+    await closeStartedCard(typed.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(typed.retired).toEqual([]);
+    expect(typed.removed).toEqual([]);
+    expect(typed.answers).toEqual([{ requestId: 'r', closed: false, notClosed: 'draft' }]);
+  });
+
+  it('keeps a worktree on no branch whose commits nothing else has, or may not have', async () => {
+    for (const [loose, removed] of [[2, false], [null, false], [undefined, false], [0, true]] as const) {
+      const w = run({ load: () => Promise.resolve({ check: { ...clean, branch: null, ...(loose === undefined ? {} : { loose }) }, dry: ready }) });
+      await closeStartedCard(w.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+      expect(w.removed).toEqual(removed ? ['/wt/orch-1'] : []);
+      expect(w.answers[1].worktree).toEqual(removed ? { removed: true, folder: '/wt/orch-1' } : { removed: false, why: 'no-branch' });
+    }
+  });
+
+  it('removes only the folder main meant', async () => {
+    const other = run();
+    await closeStartedCard(other.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true, folder: '/wt/orch-2' });
+    expect(other.removed).toEqual([]);
+    expect(other.answers).toEqual([{ requestId: 'r', closed: true, worktree: { removed: false, why: 'not-offered' } }]);
+    const same = run();
+    await closeStartedCard(same.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true, folder: '/wt/orch-1/' });
+    expect(same.removed).toEqual(['/wt/orch-1']);
+  });
+
+  it('a session that opened while the removal was checked keeps the worktree', async () => {
+    const w = run({ remove: () => Promise.resolve<RemoveStepsOutcome>({ kind: 'session-opened' }) });
+    await closeStartedCard(w.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(w.answers[1].worktree).toEqual({ removed: false, why: 'not-offered' });
   });
 
   it('says why a removal that started did not finish', async () => {

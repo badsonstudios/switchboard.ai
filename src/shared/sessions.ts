@@ -664,3 +664,8 @@ export interface SessionSummary {
    */
   suspended?: true;
 }
+
+/** Is a turn running, so that a message sent now reaches it half way, or after it? */
+export function isMidTurn(status: SessionStatus | undefined): boolean {
+  return status === 'working' || status === 'needs-permission';
+}

@@ -74,6 +74,9 @@ export function claudePermissionAnswer(requestId: string, decision: PermissionDe
   return controlResponse(requestId, decision);
 }
 
+/** An echo comes back within the turn, so only the newest are needed. */
+const OWN_PROMPTS_MAX = 500;
+
 /** One Claude session's controls. Exported for tests; the app reaches it
  *  through `claudeControls`. `suggestionsOff` is injectable for tests; the
  *  app reads the user's `~/.claude/settings.json`. */
@@ -90,6 +93,8 @@ export function createClaudeControls(
     },
   });
   const ask = channel.request.bind(channel, session.id);
+  /** the ids of the prompts this app sent, newest last: any other was typed on the user's phone */
+  const ownPrompts = new Set<string>();
 
   return {
     approvals: {
@@ -244,7 +249,14 @@ export function createClaudeControls(
 
     // The `user` frame (P2-E18-06): attachments first, the text last, a fresh
     // `uuid` per delivery and `origin: human`. See `userMessage`.
-    prompt: (text, attachments) => session.send(userMessage(text, attachments)),
+    prompt: (text, attachments) => {
+      const message = userMessage(text, attachments);
+      // before it is written: the echo cannot then arrive first
+      ownPrompts.add(message.uuid);
+      if (ownPrompts.size > OWN_PROMPTS_MAX) ownPrompts.delete(ownPrompts.values().next().value as string);
+      return session.send(message);
+    },
+    isOwnPrompt: (echoId) => ownPrompts.has(echoId),
 
     receive(frame) {
       for (const l of listeners) l(session.id, frame);

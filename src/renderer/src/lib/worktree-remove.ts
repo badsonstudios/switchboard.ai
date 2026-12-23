@@ -35,6 +35,8 @@ export interface RemoveStepsDeps {
   allSessions: () => readonly RailSession[];
   /** close these cards, without asking (the grid's `retireCards`) */
   retireCards: (cardIds: string[]) => void;
+  /** nobody was asked about any other session: one that is there keeps the folder (issue 2147) */
+  closesNone?: boolean;
   wait: (ms: number) => Promise<void>;
   /** the sessions are gone and the real removal starts */
   onWorking?: () => void;
@@ -53,7 +55,12 @@ export async function removeWorktreeSteps(
 ): Promise<RemoveStepsOutcome> {
   const ask = (dryRun: boolean): Promise<RemoveOutcome | null> =>
     deps
-      .removeWorktree({ projectId, path: folder, ...opts, ...(dryRun ? { dryRun: true } : {}) })
+      .removeWorktree({
+        projectId,
+        path: folder,
+        ...opts,
+        ...(dryRun ? { dryRun: true } : deps.closesNone ? { unusedBut: [...alreadyClosed] } : {}),
+      })
       .catch(() => null);
   const ready = await ask(true);
   if (ready?.kind === 'refused') return refused(ready);
@@ -61,6 +68,9 @@ export async function removeWorktreeSteps(
   const closed = new Set(alreadyClosed);
   // only THIS worktree's sessions are waited for: a bulk close's other cards,
   // in other folders, hold nothing here and must not hold this removal up
+  // a card that has just opened has no session yet, so "is it live" would miss it
+  const other = (): boolean => deps.closesNone === true && deps.sessionsHere().some((s) => !closed.has(s.id));
+  if (other()) return { kind: 'session-opened' };
   const here = deps.sessionsHere();
   const ids = new Set(here.map((s) => s.id));
   const toRetire = here.filter((s) => !closed.has(s.id)).map((s) => s.id);
@@ -68,6 +78,7 @@ export async function removeWorktreeSteps(
   const live = (): boolean => deps.allSessions().some((s) => ids.has(s.id) && !!s.liveId);
   for (let i = 0; i < WAIT_TRIES && live(); i++) await deps.wait(WAIT_MS);
   if (live()) return { kind: 'still-open' };
+  if (other()) return { kind: 'session-opened' };
   deps.onWorking?.();
   const r = await ask(false);
   if (r?.kind === 'removed') return { kind: 'removed', branchKept: r.branchKept ?? null };

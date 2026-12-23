@@ -192,7 +192,7 @@ export interface QaSettings {
   maxRounds: number;
 }
 
-/** What becomes of a worker session and its worktree once its item has ended (applied by issue 2147). */
+/** What becomes of an item's worker sessions and their worktree once it has ended. */
 export const AFTER_ENDING = ['close-remove', 'close-keep', 'keep'] as const;
 export type AfterEnding = (typeof AFTER_ENDING)[number];
 
@@ -462,6 +462,85 @@ export interface ItemSession {
    * PM session messages it or it has reported.
    */
   youAt?: string;
+  /** where it was started: a fresh one carries on there, with what is there */
+  folder?: string;
+  /**
+   * Switchboard built the worktree at `folder` for this start. Only such a
+   * worktree is ever removed with nobody watching: any other is somebody's own.
+   */
+  built?: true;
+  /**
+   * It was asked to save its work and stop (Stop). Its next report is about
+   * that, so it is no try at the item. Gone once it has reported, or its PM
+   * session has sent it on.
+   */
+  wrapUp?: true;
+  /**
+   * It asked the user something, and no person has answered. A quit, a lost
+   * window and a deadline refuse a question too, and then its status says
+   * nothing of it any more; nor does it after a relaunch.
+   */
+  asking?: true;
+  /**
+   * It could not finish the item: it said so, or its process ended without a
+   * report. Kept here because the card may be closed: an item gets one fresh
+   * worker session after the first, and this is what is counted.
+   */
+  failed?: 'reported' | 'died';
+  /** it has reported, whatever it said: it had its go at the item */
+  tried?: true;
+}
+
+/**
+ * Why a worker session of an ended item is still open.
+ *
+ * NOT YET: it is asked again when the session goes quiet. THE USER'S: the
+ * session is theirs to close, and it is never asked again.
+ */
+export const NOT_CLOSED_YET = ['working', 'unreported', 'waiting', 'background', 'unsure'] as const;
+export const NOT_CLOSED_USER = ['pinned', 'yours', 'draft'] as const;
+/** Why its worktree stayed although the setting is to remove it. */
+export const WORKTREE_STAYED = [
+  'dirty',
+  /** a file of it is open in the app with changes that are not saved */
+  'unsaved',
+  'in-use',
+  /** switchboard did not build it for this job: it is somebody's own */
+  'not-made',
+  'not-offered',
+  'no-branch',
+  'no-session',
+  'unreadable',
+  'refused',
+  'still-open',
+  'failed',
+] as const;
+export type SessionLeft = (typeof NOT_CLOSED_YET)[number] | (typeof NOT_CLOSED_USER)[number];
+export type WorktreeLeft = (typeof WORKTREE_STAYED)[number];
+
+/** One thing the setting said to close or remove, and that is still there. */
+export type ItemLeft = { cardId: string; name: string } & (
+  | { what: 'session'; why: SessionLeft }
+  /** `cardId` is the session that worked in it, closed by now */
+  | { what: 'worktree'; why: WorktreeLeft; folder: string }
+);
+
+/**
+ * What happens to an ended item's worker sessions and worktree (issue 2147).
+ * Absent: nothing was to be closed.
+ *
+ *  * `finish`: the finish command is running. NOTHING is closed before it is over.
+ *  * `stuck`: it did not go through. The item needs the user, and nothing is
+ *    closed until the PM session clears that.
+ *  * `close`: being closed, or waiting until it can be.
+ *  * `over`: no more will be closed.
+ */
+export const AFTER_STEPS = ['finish', 'stuck', 'close', 'over'] as const;
+export interface ItemAfter {
+  step: (typeof AFTER_STEPS)[number];
+  /** the setting as it stood when the item ended */
+  rule: AfterEnding;
+  left: ItemLeft[];
 }
 
 export interface ItemEnding {
@@ -486,9 +565,9 @@ export interface JobItem {
   pr?: string;
   needsYou?: { reason: string; at: string };
   ending?: ItemEnding;
+  after?: ItemAfter;
 }
 
-/** `paused` is read and kept; nothing sets it until issue 2147. */
 export const JOB_STATES = ['running', 'paused', 'finished'] as const;
 export type JobState = (typeof JOB_STATES)[number];
 
@@ -499,6 +578,25 @@ export interface JobStart {
   /** it makes its own branch and worktree: worker sessions start in the project's main folder */
   ownBranch?: true;
 }
+
+/** Who or what paused a job. `stop` also asked its worker sessions to wrap up. */
+export const PAUSE_REASONS = ['user', 'stop', 'week'] as const;
+export interface JobPause {
+  why: (typeof PAUSE_REASONS)[number];
+  at: string;
+  /** `week`: how much of the weekly limit was used, in percent */
+  percent?: number;
+  /** `week`: when it resets, and the job resumes by itself */
+  resetsAt?: string;
+}
+
+/**
+ * The final report of a finished job. `wrap-up`: the wrap-up command is
+ * running, and the report waits for it. `owed`: the PM session has not been
+ * asked for it. `asked`: it has. `written`: the turn after that has ended.
+ */
+export const REPORT_STEPS = ['wrap-up', 'owed', 'asked', 'written'] as const;
+export type ReportStep = (typeof REPORT_STEPS)[number];
 
 export interface Job {
   id: string;
@@ -518,12 +616,18 @@ export interface Job {
   /** the readable copy is written into the repository (the project's choice when the job started) */
   copyInRepo?: true;
   state: JobState;
+  /** there exactly while `state` is `paused` */
+  paused?: JobPause;
+  /** the user resumed it past the weekly threshold, until this reset */
+  weekOk?: string;
+  /** only on a finished job, until its report is history */
+  report?: ReportStep;
   startedAt: string;
   finishedAt?: string;
   items: JobItem[];
 }
 
-/** A PM session's jobs. `past` is oldest first; its list is issue 2147's to draw. */
+/** A PM session's jobs. `past` is oldest first. */
 export interface PmRecord {
   /** the PM session's card */
   cardId: string;
@@ -543,6 +647,8 @@ export const JOB_TEXT_MAX = 20_000;
 export const PAST_JOBS_MAX = 20;
 export const ITEM_HISTORY_MAX = 100;
 export const ITEM_SESSIONS_MAX = 20;
+/** Worker sessions an item gets before it can end as Failed: the first, and one retry. */
+export const WORKER_TRIES = 2;
 
 /** Is a job under way on this record? A paused one is. */
 export function jobRunning(r: PmRecord | undefined): boolean {
@@ -557,6 +663,11 @@ export function workerOf(item: JobItem): ItemSession | undefined {
 /** With a start command, that command's own workflow makes the pull request and merges it. */
 export const BY_START_COMMAND = 'start-command';
 
+/** What becomes of an item that ended this way. Cancelled is unfinished work too, so it goes by the Fails setting. */
+export function ruleFor(policy: Pick<JobPolicy, 'whenDone' | 'whenFailed'>, ending: ItemEndingKind): AfterEnding {
+  return ending === 'done' ? policy.whenDone : policy.whenFailed;
+}
+
 /** The settings as they stand for one job. */
 export interface JobPolicy {
   mergePolicy: MergePolicy | typeof BY_START_COMMAND;
@@ -568,6 +679,8 @@ export interface JobPolicy {
   workerMode: WorkerMode;
   whenDone: AfterEnding;
   whenFailed: AfterEnding;
+  /** a worktree was to be removed, and is not: the start command made it, so it is not switchboard's to delete */
+  treesKept: boolean;
   worker: ModelChoice;
   light: ModelChoice;
   slowDown: SlowDown;
@@ -578,14 +691,21 @@ export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides
   const byCommand = job?.start !== undefined;
   const asked = o.mergePolicy ?? settings.mergePolicy;
   const mergeFellBack = !byCommand && asked === 'merge-on-green' && job?.noCi === true;
+  const done = o.whenDone ?? settings.whenDone;
+  const failed = o.whenFailed ?? settings.whenFailed;
+  // its worker sessions share the project's main folder, and where each one went
+  // from there is the command's business: the sessions are closed, no folder is touched
+  const ownTrees = job?.start?.ownBranch === true;
+  const ending = (a: AfterEnding): AfterEnding => (ownTrees && a === 'close-remove' ? 'close-keep' : a);
   return {
     mergePolicy: byCommand ? BY_START_COMMAND : mergeFellBack ? 'open-pr' : asked,
     mergeFellBack,
     qa: { ...(o.qa ?? settings.qa) },
     qaByStartCommand: byCommand && o.qa === undefined,
     workerMode: o.workerMode ?? settings.workerMode,
-    whenDone: o.whenDone ?? settings.whenDone,
-    whenFailed: o.whenFailed ?? settings.whenFailed,
+    whenDone: ending(done),
+    whenFailed: ending(failed),
+    treesKept: ownTrees && (done === 'close-remove' || failed === 'close-remove'),
     worker: { ...(o.worker ?? settings.worker) },
     light: { ...(o.light ?? settings.light) },
     slowDown: { ...settings.slowDown },
@@ -647,6 +767,42 @@ export function webAddressOf(v: unknown): string | undefined {
   }
 }
 
+const FOLDER_MAX = 1000;
+const folderOf = (v: unknown): string => (typeof v === 'string' && v.length <= FOLDER_MAX ? v : '');
+
+function leftOf(raw: unknown): ItemLeft | undefined {
+  const r = recordOf(raw);
+  if (!r || typeof r.cardId !== 'string' || r.cardId === '' || r.cardId.length > 200) return undefined;
+  const who = { cardId: r.cardId, name: typeof r.name === 'string' ? lineOf(r.name, ITEM_TITLE_MAX) : '' };
+  const session = oneOf([...NOT_CLOSED_YET, ...NOT_CLOSED_USER], r.why);
+  if (r.what === 'session' && session) return { ...who, what: 'session', why: session };
+  const tree = oneOf(WORKTREE_STAYED, r.why);
+  return r.what === 'worktree' && tree ? { ...who, what: 'worktree', why: tree, folder: folderOf(r.folder) } : undefined;
+}
+
+function afterOf(raw: unknown): ItemAfter | undefined {
+  const r = recordOf(raw);
+  const step = oneOf(AFTER_STEPS, r?.step);
+  const rule = oneOf(AFTER_ENDING, r?.rule);
+  // unreadable is nothing to close: never a guess that ends in a removal
+  if (!r || !step || !rule) return undefined;
+  return { step, rule, left: (Array.isArray(r.left) ? (r.left as unknown[]) : []).flatMap((l) => leftOf(l) ?? []) };
+}
+
+function pauseOf(raw: unknown, startedAt: string): JobPause {
+  const r = recordOf(raw);
+  const why = oneOf(PAUSE_REASONS, r?.why);
+  // paused and nobody can say why: the user's own pause, which only they end
+  if (!r || !why) return { why: 'user', at: startedAt };
+  const percent = clampInt(r.percent, 0, 100);
+  return {
+    why,
+    at: isTime(r.at) ? r.at : startedAt,
+    ...(percent !== undefined ? { percent } : {}),
+    ...(isTime(r.resetsAt) ? { resetsAt: r.resetsAt } : {}),
+  };
+}
+
 function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   const r = recordOf(raw);
   if (!r || typeof r.id !== 'string' || typeof r.title !== 'string') return undefined;
@@ -670,6 +826,11 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
       at: e.at,
       purpose: isWorkerPurpose(e.purpose) ? e.purpose : 'work',
       ...(isTime(e.youAt) ? { youAt: e.youAt } : {}),
+      ...(folderOf(e.folder) ? { folder: folderOf(e.folder), ...(e.built === true ? { built: true as const } : {}) } : {}),
+      ...(e.wrapUp === true ? { wrapUp: true as const } : {}),
+      ...(e.asking === true ? { asking: true as const } : {}),
+      ...(e.failed === 'reported' || e.failed === 'died' ? { failed: e.failed } : {}),
+      ...(e.tried === true ? { tried: true as const } : {}),
     });
   }
   const link = webAddressOf(r.link);
@@ -678,6 +839,8 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   const needsReason = typeof needs?.reason === 'string' ? lineOf(needs.reason, ITEM_REASON_MAX) : '';
   const end = recordOf(r.ending);
   const endReason = typeof end?.reason === 'string' ? lineOf(end.reason, ITEM_REASON_MAX) : '';
+  const ended = end && isItemEnding(end.kind) && isTime(end.at);
+  const after = ended ? afterOf(r.after) : undefined;
   return {
     id,
     title,
@@ -690,6 +853,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
     ...(end && isItemEnding(end.kind) && isTime(end.at)
       ? { ending: { kind: end.kind, ...(endReason ? { reason: endReason } : {}), at: end.at } }
       : {}),
+    ...(after ? { after } : {}),
   };
 }
 
@@ -716,6 +880,7 @@ export function jobOf(raw: unknown): Job | undefined {
   const ended = items.length > 0 ? items.every((i) => i.ending) : r.state === 'finished';
   // the state follows from the items; only `paused` is a fact of its own
   const state: JobState = ended ? 'finished' : r.state === 'paused' ? 'paused' : 'running';
+  const report = state === 'finished' ? oneOf(REPORT_STEPS, r.report) : undefined;
   return {
     id: r.id,
     text: clipCodeUnits(r.text, JOB_TEXT_MAX),
@@ -728,6 +893,9 @@ export function jobOf(raw: unknown): Job | undefined {
     ...(r.noCi === true ? { noCi: true as const } : {}),
     ...(r.copyInRepo === true ? { copyInRepo: true as const } : {}),
     state,
+    ...(state === 'paused' ? { paused: pauseOf(r.paused, r.startedAt) } : {}),
+    ...(isTime(r.weekOk) ? { weekOk: r.weekOk } : {}),
+    ...(report ? { report } : {}),
     startedAt: r.startedAt,
     ...(state === 'finished' ? { finishedAt: isTime(r.finishedAt) ? r.finishedAt : r.startedAt } : {}),
     items,
@@ -769,7 +937,15 @@ export type PmRefusal =
   /** the project's rules cannot be used, and nobody chose a start command without them */
   | 'rules-locked'
   | 'not-a-folder'
-  | 'not-sent';
+  | 'not-sent'
+  | 'job-finished';
+
+/** `pm:control`: the three buttons on a board. */
+export const JOB_CONTROLS = ['pause', 'resume', 'stop'] as const;
+export type JobControl = (typeof JOB_CONTROLS)[number];
+export function isJobControl(v: unknown): v is JobControl {
+  return oneOf(JOB_CONTROLS, v) !== undefined;
+}
 
 export type PmAnswer<T = object> = ({ ok: true } & T) | { ok: false; reason: PmRefusal; message: string };
 

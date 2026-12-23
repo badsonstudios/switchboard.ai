@@ -106,6 +106,14 @@ export function pruneDrafts(known: ReadonlySet<string>): void {
  */
 const held = new Map<string, { text: string; pastes: FoldedPaste[] }>();
 
+/** Cards whose box holds more than is ever saved, so nothing else here knows of it. */
+const tooLong = new Set<string>();
+
+/** Is there anything typed there and not sent? Asked before a card is closed with nobody looking (issue 2147). */
+export function hasDraft(cardId: string): boolean {
+  return tooLong.has(cardId) || loadDraft(cardId).trim() !== '' || loadDraftPastes(cardId).length > 0;
+}
+
 function isPaste(v: unknown): v is FoldedPaste {
   const p = v as FoldedPaste;
   return (
@@ -158,6 +166,8 @@ export function saveDraft(
   // tokens that stand for nothing, and send the token's words.
   const size = text.length + pastes.reduce((n, p) => n + p.text.length + p.token.length, 0);
   const keep = text.trim().length > 0 && size <= MAX_DRAFT_CHARS;
+  if (!keep && text.trim().length > 0) tooLong.add(cardId);
+  else tooLong.delete(cardId);
   uiSetSoon(draftKey(cardId), keep ? text : undefined);
   uiSetSoon(pastesKey(cardId), keep && pastes.length > 0 ? pastes.map((p) => ({ ...p })) : undefined);
   if (!keep && pastes.length > 0 && text.trim().length > 0) {
@@ -190,5 +200,6 @@ export function loadDraftPastes(cardId: string | undefined): FoldedPaste[] {
 export function clearDraft(cardId: string | undefined): void {
   if (!cardId) return;
   held.delete(cardId);
+  tooLong.delete(cardId);
   uiDelete([draftKey(cardId), pastesKey(cardId)]);
 }

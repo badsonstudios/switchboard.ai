@@ -64,6 +64,26 @@ describe('removeWorktreeSteps', () => {
     expect(d.retired).toEqual([['b']]);
   });
 
+  it('one that closes nobody stops for any other card there, also one whose session is only starting (issue 2147)', async () => {
+    const here = [sess('a', 'L1')];
+    const at = async (when: 'before' | 'while waiting' | 'never') => {
+      const list = when === 'before' ? [...here, sess('new')] : [...here];
+      const d = { ...deps({ here: list, endsAfter: 1 }), closesNone: true };
+      const wait = d.wait;
+      d.wait = (ms) => {
+        if (when === 'while waiting') list.push(sess('new'));
+        return wait(ms);
+      };
+      const r = await removeWorktreeSteps(d, 'p1', '/wt/feat', { force: false, keepBranch: true }, ['a']);
+      // main looks once more, by its own list of cards
+      expect(d.calls.filter((c) => !c.dryRun).map((c) => c.unusedBut)).toEqual(r.kind === 'removed' ? [['a']] : []);
+      return [r.kind, d.calls.filter((c) => !c.dryRun).length, d.retired.length];
+    };
+    expect(await at('before')).toEqual(['session-opened', 0, 0]);
+    expect(await at('while waiting')).toEqual(['session-opened', 0, 0]);
+    expect(await at('never')).toEqual(['removed', 1, 0]);
+  });
+
   it('a card the bulk close shut in ANOTHER folder, still ending, does not hold this removal up', async () => {
     const d = deps({ here: [sess('a', 'L1')], endsAfter: 1 });
     const elsewhere = sess('slow', 'L9');

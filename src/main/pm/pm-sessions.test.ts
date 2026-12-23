@@ -29,6 +29,7 @@ function world(over: Partial<PmSessionsDeps> = {}) {
     submitted: [] as { liveId: string; text: string }[],
     pushed: [] as PmChange[],
     copies: [] as Job[],
+    told: [] as { cardId: string; text: string }[],
     now: Date.parse('2026-12-22T10:00:00.000Z'),
     rules: null as ProjectRules | null,
     lock: undefined as RulesLock | undefined,
@@ -55,7 +56,18 @@ function world(over: Partial<PmSessionsDeps> = {}) {
     projectOf: () => Promise.resolve({ id: 'p', name: 'Repo', copyInRepo: false }),
     rules: () => w.rules && { rules: w.rules, ...(w.lock ? { lock: w.lock } : {}) },
     isFolder: (f) => f === '/repo',
+    treeMadeAt: (f) => (f === '/repo' ? 0 : undefined),
     stateOf: () => 'working',
+    tell: (cardId, text, onSent) => {
+      w.told.push({ cardId, text });
+      onSent?.();
+      return true;
+    },
+    closeWorker: (_pm, cardId) => {
+      w.cards.delete(cardId);
+      return Promise.resolve({ closed: true });
+    },
+    limits: () => [],
     copy: (job) => void w.copies.push(job),
     push: (c) => void w.pushed.push(structuredClone(c)),
     log,
@@ -330,8 +342,8 @@ describe('what a PM session may start', () => {
     // a reviewer may join it, and a new worker may follow one that has reported or stopped
     expect(w.pm.admit('pm', { item: '12', purpose: 'review' }, 1, (c) => c === 'c-w1').ok).toBe(true);
     expect(w.pm.admit('pm', { item: '12' }, 1, none).ok).toBe(true);
-    w.pm.endItem('s-pm', { item: '12', ending: 'failed', reason: 'x' });
-    expect(reason(w.pm.admit('pm', { item: '12' }, 0, none))).toContain('already ended (failed)');
+    w.pm.endItem('s-pm', { item: '12', ending: 'cancelled', reason: 'x' });
+    expect(reason(w.pm.admit('pm', { item: '12' }, 0, none))).toContain('already ended (cancelled)');
   });
 
   it('hands over the defaults and the mode the job runs with', async () => {
@@ -432,8 +444,8 @@ describe('the tools', () => {
   it('ending the last item finishes the job', async () => {
     const w = await running();
     expect(w.pm.endItem('s-pm', { item: '12', ending: 'done' })).toMatchObject({ value: { open: 1, finished: false } });
-    expect(w.pm.endItem('s-pm', { item: '13', ending: 'failed', reason: 'three rounds' })).toMatchObject({
-      value: { open: 0, finished: true, item: { ending: { kind: 'failed', reason: 'three rounds' } } },
+    expect(w.pm.endItem('s-pm', { item: '13', ending: 'cancelled', reason: 'not wanted' })).toMatchObject({
+      value: { open: 0, finished: true, report: 'now', item: { ending: { kind: 'cancelled', reason: 'not wanted' } } },
     });
     expect(w.records.get('pm')?.job?.state).toBe('finished');
   });
@@ -477,7 +489,7 @@ describe('the tools', () => {
     expect(told()).toContain('THE USER IS IN "w1"');
     // it reported, then the user wrote: it may never report again
     state = 'done';
-    expect(told()).toContain('messaged "w1" after it reported');
+    expect(told()).toContain('messaged "w1" last, and its report may not take that in');
     state = 'closed';
     expect(told()).not.toContain('messaged');
     // another session's message does not take the user out of it; the PM session's does
@@ -486,7 +498,7 @@ describe('the tools', () => {
     w.pm.heard('c-w1', { session: 's-pm' });
     expect(mark()).toBeUndefined();
     w.pm.heard('c-w1', 'user');
-    w.pm.heard('c-w1', 'report');
+    w.pm.heard('c-w1', { report: 'done' });
     expect(mark()).toBeUndefined();
     expect(w.pushed).toHaveLength(4);
   });

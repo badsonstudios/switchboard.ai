@@ -188,6 +188,12 @@ export interface SessionControls {
    */
   prompt?: (text: string, attachments: readonly PromptAttachment[]) => boolean;
   /**
+   * Is this the id of a prompt `prompt` sent (`MessageEvent.echoId`)? One that
+   * is not was typed somewhere else, such as on the user's phone (issue 2147).
+   * Absent: this engine cannot tell.
+   */
+  isOwnPrompt?: (echoId: string) => boolean;
+  /**
    * Every inbound frame of this session, after the translator has had it —
    * how a provider correlates the REPLIES to what its controls asked. Must
    * not throw (a throw is caught and logged per frame).

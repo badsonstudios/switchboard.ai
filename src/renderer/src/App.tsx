@@ -33,7 +33,10 @@ import { initWorktreeClaims, setWorktreeClaims } from './lib/worktree-claims';
 import { initStarted, setFinishedCloser, setStartedBy, startedCloseBlock } from './lib/started-sessions';
 import { initPmRecords, setPmRecord, setPmSettings } from './lib/pm-records';
 import { setSessionOpener } from './lib/session-link';
-import { closeStartedCard, type StartedCloseDeps } from './lib/started-close';
+import { loadStashedAttachments } from './lib/composer-attachment-draft';
+import { hasDraft } from './lib/composer-draft';
+import { heldMessages, isSendInFlight } from './lib/sibling-inbox';
+import { closeStartedCard, forgetGone, type StartedCloseDeps } from './lib/started-close';
 import { bulkClose } from './lib/pinning';
 import { getBusyFolder, initBusyFolder, liveInCheckout, recommendWorktree, setBusyFolder } from './lib/busy-folder';
 import { setBusyFolderGate } from './components/SessionGrid';
@@ -234,6 +237,7 @@ import { isDocumentPanelId } from './lib/document-panels';
 import { baseName } from './lib/document-kind';
 import { isGitPanelId } from './lib/diff-panels';
 import {
+  isInside,
   isPullRequestUrl,
   pathKey,
   prefillPullRequest,
@@ -2143,6 +2147,10 @@ export function App(): React.JSX.Element {
   // `close_session` arrives from main already decided; what it needs of this
   // window is below the removal path, so it is read through a ref.
   const startedClose = React.useRef<Omit<StartedCloseDeps, 'answer'> | null>(null);
+  const leavingCards = React.useRef(new Set<string>());
+  useEffect(() => {
+    return sessionStore.subscribe(() => forgetGone(leavingCards.current, sessionStore.getState().sessions));
+  }, []);
   useEffect(() => {
     setFinishedCloser((starterCard, inWindow) => grid.current?.closeFinishedWorkers(starterCard, inWindow));
     return () => setFinishedCloser(null);
@@ -3547,7 +3555,11 @@ export function App(): React.JSX.Element {
     sessions: () => sessionStore.getState().sessions,
     projects: () => sessionStore.getState().projects,
     pinned: (cardId) => bulkClose([cardId], sessionStore.getPins()).doomed.length === 0,
-    busy: (cardId) => startedCloseBlock(cardId) !== null,
+    // a prompt that is on its way has left the box and not reached the session
+    busy: (cardId) => startedCloseBlock(cardId) !== null || isSendInFlight(cardId),
+    draft: (cardId) => hasDraft(cardId) || loadStashedAttachments(cardId).length > 0 || heldMessages(cardId).length > 0,
+    leaving: leavingCards.current,
+    unsaved: (folder) => unsavedFiles().some((file) => isInside(file, folder)),
     retire: (cardId) => {
       if (!grid.current) return false;
       grid.current.retireCards([cardId]);
@@ -3555,15 +3567,20 @@ export function App(): React.JSX.Element {
     },
     load: closeWorktree ? (projectId, folder) => closeWorktree.load(projectId, folder, () => true) : null,
     // The dialogs' steps, with ONE difference: nobody was asked about any
-    // other session, so this removal closes none. One that turns up in the
-    // worktree meanwhile keeps the folder (the steps wait, then give up).
+    // other session, so this removal closes none (`closesNone`). One that turns
+    // up in the worktree meanwhile, running or not yet, keeps the folder.
     remove: (projectId, folder, closed) =>
       removeWorktreeSteps(
         {
-          removeWorktree: async (req) => answered(await bridge.projects?.removeWorktree?.(req)) ?? null,
+          // asked again right before the folder goes: no answer is "not removed"
+          removeWorktree: async (req) =>
+            !req.dryRun && startedClose.current?.unsaved(folder)
+              ? null
+              : (answered(await bridge.projects?.removeWorktree?.(req)) ?? null),
           sessionsHere: () => hereSessions(projectId, folder),
           allSessions: () => sessionStore.getState().sessions,
           retireCards: () => undefined,
+          closesNone: true,
           wait: (ms) => new Promise((r) => setTimeout(r, ms)),
         },
         projectId,

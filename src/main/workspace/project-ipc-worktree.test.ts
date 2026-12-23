@@ -41,7 +41,11 @@ afterEach(() => {
   cleanupTempDirs();
 });
 
-function harness(over: Partial<ProjectIpcExtras['git']> = {}, editor?: ProjectIpcExtras['openInEditor']) {
+function harness(
+  over: Partial<ProjectIpcExtras['git']> = {},
+  editor?: ProjectIpcExtras['openInEditor'],
+  finisher?: ProjectIpcExtras['finisher']
+) {
   const handlers = new Map<string, Handler>();
   const warnings: string[] = [];
   const broker = { handle: (c: string, fn: Handler) => handlers.set(c, fn) } as unknown as IpcBroker;
@@ -79,10 +83,32 @@ function harness(over: Partial<ProjectIpcExtras['git']> = {}, editor?: ProjectIp
     defaultRoot: path.join(dir, 'default-wts'),
     git: extrasGit,
     ...(editor ? { openInEditor: editor } : {}),
+    ...(finisher ? { finisher } : {}),
   });
   const call = (c: string, ...args: unknown[]) => handlers.get(c)!({}, ...args);
   return { call, warnings, worktrees };
 }
+
+it('a removal nobody was asked about stops for any card in the folder but the ones just closed (issue 2147)', async () => {
+  const removed: unknown[] = [];
+  const h = harness({}, undefined, { remove: async (r: unknown) => (removed.push(r), { kind: 'removed' }) } as never);
+  const wt = path.join(repo, 'wt');
+  const card = (id: string, folder: string): void =>
+    void store.upsertSession({ id, identity: { title: id, folder, providerId: 'claude-code' }, layoutSlot: 0, suspendedAt: '2026-12-22T00:00:00.000Z' });
+  const ask = (more: object): unknown => h.call('projects:removeWorktree', { projectId: 'p', path: wt, force: false, keepBranch: true, ...more });
+  card('closed', wt);
+  card('beside', `${wt}-2`);
+  expect(await ask({ unusedBut: ['closed'] })).toEqual({ kind: 'removed' });
+  card('new', path.join(wt, 'packages'));
+  expect(await ask({ unusedBut: ['closed'] })).toEqual({ kind: 'refused', code: 'busy' });
+  expect(removed).toHaveLength(1);
+  // one that opened elsewhere and whose agent has gone into the worktree since
+  store.removeSession('new');
+  store.upsertSession({ ...store.listSessions().find((s) => s.id === 'beside')!, workFolder: wt });
+  expect(await ask({ unusedBut: ['closed'] })).toEqual({ kind: 'refused', code: 'busy' });
+  // the dialogs asked the user about every session there
+  expect(await ask({})).toEqual({ kind: 'removed' });
+});
 
 async function openProject(h: ReturnType<typeof harness>): Promise<ProjectRecord> {
   return (await h.call('projects:open', { folder: repo })) as ProjectRecord;

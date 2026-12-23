@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import {
   ITEM_HISTORY_MAX,
   ITEM_SESSIONS_MAX,
+  WORKER_TRIES,
   lineOf,
   stageNamed,
   stageOnStart,
@@ -12,6 +13,7 @@ import {
   type ItemSession,
   type Job,
   type JobItem,
+  type JobPause,
 } from '../../shared/pm';
 import {
   ITEM_ENDINGS,
@@ -59,12 +61,12 @@ export function noSuchItem(job: Job, id: unknown): string {
 /** The state follows the items: every item ended is a finished job, an open one reopens it. */
 function settle(job: Job, now: string): Job {
   const ended = job.items.length > 0 && job.items.every((i) => i.ending);
-  if (ended && job.state !== 'finished') {
-    job.state = 'finished';
-    job.finishedAt = now;
-  } else if (!ended && job.state === 'finished') {
+  if (ended && job.state !== 'finished') finish(job, now);
+  else if (!ended && job.state === 'finished') {
     job.state = 'running';
     delete job.finishedAt;
+    // it will finish again, and that is a report of its own
+    delete job.report;
   }
   return job;
 }
@@ -79,6 +81,159 @@ export function noCommandReason(name: string): string {
   );
 }
 
+function finish(job: Job, now: string): void {
+  job.state = 'finished';
+  job.finishedAt = now;
+  delete job.paused;
+}
+
+// ── Pause, Resume and Stop ──────────────────────────────────────────────────
+
+export function pauseJob(job: Job, pause: JobPause): Job {
+  return { ...copy(job), state: 'paused', paused: pause };
+}
+
+/** `weekOk`: the user goes on past the weekly threshold, until that reset. */
+export function resumeJob(job: Job, weekOk?: string): Job {
+  const next: Job = { ...copy(job), state: 'running', ...(weekOk ? { weekOk } : {}) };
+  delete next.paused;
+  return next;
+}
+
+/** A job that never had an item: there is nothing to wrap up, so stopping it ends it. */
+export function endEmptyJob(job: Job, now: string): Job {
+  const next = copy(job);
+  finish(next, now);
+  return next;
+}
+
+/** Why nothing new may be started, for the PM session; undefined when it may. */
+export function pausedWords(job: Job): string | undefined {
+  if (job.state !== 'paused') return undefined;
+  const p = job.paused;
+  const wait =
+    'You can still answer the worker sessions that are running and take in their reports. When there is nothing left to do, ' +
+    'end your turn: switchboard tells you when the job goes on';
+  if (p?.why === 'stop') {
+    return `the user has STOPPED this job, so nothing new is started. ${wait}`;
+  }
+  if (p?.why === 'week') {
+    const used = p.percent !== undefined ? ` (${p.percent}% is used)` : '';
+    return (
+      `this job is PAUSED because the user's weekly usage limit is nearly used up${used}, so nothing new is started. It goes ` +
+      `on when the limit resets${p.resetsAt ? ` (${p.resetsAt})` : ''}, or when the user presses Resume. ${wait}`
+    );
+  }
+  return `the user has PAUSED this job, so nothing new is started until they press Resume. ${wait}`;
+}
+
+// ── one retry, then Failed ──────────────────────────────────────────────────
+
+const workOn = (item: JobItem): ItemSession[] => item.sessions.filter((s) => s.purpose === 'work');
+const failedTries = (item: JobItem): number => workOn(item).filter((s) => s.failed).length;
+/**
+ * The sessions that had their go: one that reported (a reviewer may have sent
+ * its "done" back until the rounds ran out), or whose process ended by itself.
+ * One the user closed, or that ended with the app, has not had it.
+ */
+const goes = (item: JobItem): number => workOn(item).filter((s) => s.failed || s.tried).length;
+
+/**
+ * May this item end as Failed? Only after a second worker session has tried
+ * it. `state` is what a session is doing, in a word (`startedStateOf`).
+ */
+export function failedTooSoon(
+  job: Job,
+  item: JobItem,
+  state: (cardId: string) => string,
+  /** does the retry have to be in this folder? A worktree that is gone, or is none any more, holds nothing */
+  holds: (folder: string) => boolean
+): string | undefined {
+  const tries = workOn(item);
+  const last = tries.at(-1);
+  if (!last) {
+    return (
+      `item "${item.id}" has had no worker session, so it cannot end as failed. Start one for it; or, if it cannot be started ` +
+      'without the user, say what they have to do with update_item (needs_you); or, if the user no longer wants it, end it as ' +
+      'cancelled'
+    );
+  }
+  const now = state(last.cardId);
+  if (now === 'working' || now === 'waiting') {
+    return `the worker session "${last.name}" is still on item "${item.id}" and has not reported, so the item cannot end as failed yet`;
+  }
+  if (now === 'idle') {
+    return (
+      `the worker session "${last.name}" on item "${item.id}" is open and has not reported. Send it a message that asks it to ` +
+      'finish, or to report that it cannot. If it does not answer, set needs_you on the item and ask the user to close that ' +
+      'session; you can then start a fresh one'
+    );
+  }
+  const had = goes(item);
+  if (had < WORKER_TRIES) {
+    const retry = retryOf(item);
+    const folder = (retry.ok && retry.back) || last.folder;
+    const where = job.start?.ownBranch
+      ? ' (leave "folder" and "branch" out, and say in "prompt" which branch and worktree the first one made)'
+      : !folder
+        ? ' in the same worktree'
+        : holds(folder)
+          ? ` in the same folder (${folder})`
+          : '';
+    return (
+      `${had === 0 ? 'no worker session has' : 'only one worker session has'} had a full try at item "${item.id}" (one the user ` +
+      'closed, or that ended with switchboard, does not count), and an item gets one retry before it ends as failed. Start a fresh worker ' +
+      `session for it${where}, tell it what went wrong ` +
+      'and to build on what is there. End the item as failed only when that one cannot finish it either' +
+      (job.state === 'paused' ? '. The job is paused now, so leave the item open until it goes on' : '')
+    );
+  }
+  return undefined;
+}
+
+/** May another worker session be started to work on this item? `back`: the folder the retry has to be in. */
+export function retryOf(item: JobItem): { ok: true; back?: string } | { ok: false; reason: string } {
+  if (failedTries(item) >= WORKER_TRIES) {
+    return no(
+      `item "${item.id}" has had its one retry, and that worker session could not finish it either. End it as failed with ` +
+        'end_item and say why in one line. If the user wants another try, add a new item for it'
+    );
+  }
+  // not simply the last one: one that was closed since, or was given nothing to do, left nothing behind
+  const first = workOn(item).find((s) => s.failed);
+  return { ok: true, ...(first?.folder ? { back: first.folder } : {}) };
+}
+
+/**
+ * Whether a worker session could not finish its item: it said so (`reported`),
+ * or its process ended without a report (`died`). `undefined` takes the mark
+ * off. Undefined back when that changes nothing.
+ */
+export function markFailed(job: Job, cardId: string, failed: ItemSession['failed']): Job | undefined {
+  const had = sessionIn(job, cardId);
+  if (!had || had.failed === failed) return undefined;
+  const next = copy(job);
+  const s = sessionIn(next, cardId)!;
+  if (failed) s.failed = failed;
+  else delete s.failed;
+  return next;
+}
+
+/**
+ * Yes-or-no facts of a worker session. `tried`: it has reported, so it had its
+ * go. `wrapUp`: asked to save its work and stop. `asking`: its question is still
+ * the user's. Undefined back when that changes nothing.
+ */
+export function setFlag(job: Job, cardId: string, flag: 'tried' | 'wrapUp' | 'asking', on: boolean): Job | undefined {
+  const had = sessionIn(job, cardId);
+  if (!had || (had[flag] === true) === on) return undefined;
+  const next = copy(job);
+  const s = sessionIn(next, cardId)!;
+  if (on) s[flag] = true;
+  else delete s[flag];
+  return next;
+}
+
 /** `add_items`: all of them or none, so a refused call can simply be sent again. */
 export function addItems(
   job: Job,
@@ -86,6 +241,10 @@ export function addItems(
   now: string
 ): { ok: true; job: Job; items: JobItem[] } | { ok: false; reason: string } {
   if (!Array.isArray(raw) || raw.length === 0) return no('give "items": a list with at least one item, each with a title');
+  // a PM session that was still splitting it up must not bring it back to life
+  if (job.state === 'finished' && job.items.length === 0) {
+    return no('the user stopped this job before it had any items, so it is over. Add nothing; wait for what the user asks next');
+  }
   if (job.items.length + raw.length > JOB_ITEMS_MAX) {
     return no(`a job holds at most ${JOB_ITEMS_MAX} items, and this one has ${job.items.length}`);
   }
@@ -250,10 +409,10 @@ export function takenUp(job: Job, cardId: string): Job | undefined {
  * record is saved on the turn of it and not on every message.
  */
 export function lastWord(job: Job, cardId: string, user: boolean, now: string): Job | undefined {
-  const had = itemOfSession(job, cardId)?.sessions.find((s) => s.cardId === cardId);
+  const had = sessionIn(job, cardId);
   if (!had || user === (had.youAt !== undefined)) return undefined;
   const next = copy(job);
-  const s = itemOfSession(next, cardId)!.sessions.find((x) => x.cardId === cardId)!;
+  const s = sessionIn(next, cardId)!;
   if (user) s.youAt = now;
   else delete s.youAt;
   return next;
@@ -262,4 +421,8 @@ export function lastWord(job: Job, cardId: string, user: boolean, now: string): 
 /** The item a worker session's card was started for, or undefined. */
 export function itemOfSession(job: Job | undefined, cardId: string): JobItem | undefined {
   return job?.items.find((i) => i.sessions.some((s) => s.cardId === cardId));
+}
+
+export function sessionIn(job: Job | undefined, cardId: string): ItemSession | undefined {
+  return itemOfSession(job, cardId)?.sessions.find((s) => s.cardId === cardId);
 }

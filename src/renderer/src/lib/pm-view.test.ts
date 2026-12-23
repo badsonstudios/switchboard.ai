@@ -2,10 +2,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import i18next from 'i18next';
 import { initI18nForTests } from '../i18n/test-i18n';
-import type { PlanLimitReport } from '../../../shared/plan-limit';
+import { weekOf, type PlanLimitReport } from '../../../shared/plan-limit';
 import type { Job, JobItem } from '../../../shared/pm';
 import { jobCounts } from '../../../shared/pm-board';
-import { prLabel, summaryWords, weekOf, weekWords } from './pm-view';
+import { prLabel, summaryWords, weekWords } from './pm-view';
 
 beforeAll(async () => {
   await initI18nForTests();

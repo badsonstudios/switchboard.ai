@@ -16,10 +16,24 @@
 // THE USER'S WORDS COME FIRST in each of them: the first lines of a prompt are
 // what a person sees in the folded message, and what switchboard quotes as the
 // session's goal.
-import { effectivePolicy, type Job, type JobItem, type JobPolicy, type ModelChoice, type PmSettings } from '../../shared/pm';
+import {
+  effectivePolicy,
+  workerOf,
+  type AfterEnding,
+  type ItemLeft,
+  type ItemSession,
+  type Job,
+  type JobItem,
+  type JobPolicy,
+  type ModelChoice,
+  type PmSettings,
+  type SessionLeft,
+  type WorktreeLeft,
+} from '../../shared/pm';
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL, type WorkerPurpose } from '../../shared/pm-tools';
-import { commandPreamble, workerPreamble } from '../../shared/started-sessions';
+import { commandPreamble, isWorkerOutcome, workerPreamble } from '../../shared/started-sessions';
+import { pausedWords } from './job-record';
 
 const choice = (c: ModelChoice): string =>
   c.model || c.effort
@@ -72,10 +86,19 @@ function startLines(job: Job): string[] {
       ? 'The start command makes its own branch and worktree. Leave out "folder" and "branch" when you start a worker ' +
         "session for an item: each one opens in the project's main folder, and moves to its own worktree from there. So " +
         'several may be in that folder at once; that is the one exception to "never put two worker sessions in one folder". ' +
-        'If a report says it stayed in the main folder and only changed the branch there, run one at a time from then on.'
+        'If a report says it stayed in the main folder and only changed the branch there, run one at a time from then on. ' +
+        'A retry starts the same way, whatever the playbook says about its folder: leave "folder" and "branch" out, and ' +
+        'say in "prompt" which branch and worktree the first one made, so that it builds on them. Switchboard did not make ' +
+        'these worktrees, so it removes none of them when an item ends. Neither do you: leave them for the user.'
       : 'The start command runs in the worktree switchboard makes for it, so give "branch" as usual.',
   ];
 }
+
+const AFTER_WORDS: Record<AfterEnding, string> = {
+  'close-remove': 'switchboard closes its worker sessions and removes its worktree, when switchboard made it for this job. The branch stays',
+  'close-keep': 'switchboard closes its worker sessions and leaves the worktree',
+  keep: 'its worker sessions and its worktree stay as they are',
+};
 
 /** The settings that apply to this job, one line each, as the PM session reads them. */
 export function settingsBlock(settings: PmSettings, job: Job): string {
@@ -92,8 +115,10 @@ export function settingsBlock(settings: PmSettings, job: Job): string {
       ? 'Permission mode of worker sessions: the same as yours.'
       : `Permission mode of worker sessions: ${p.workerMode}, or yours if that is stricter.`,
     p.slowDown.on
-      ? `Weekly limit: from ${p.slowDown.percent}% used, start nothing new and tell the user.`
+      ? `Weekly limit: from ${p.slowDown.percent}% used, switchboard pauses the job by itself and refuses every start until the limit resets or the user resumes it.`
       : 'Weekly limit: no slow-down.',
+    `When an item is Done: ${AFTER_WORDS[p.whenDone]}. When it is Failed or Cancelled: ${AFTER_WORDS[p.whenFailed]}. ` +
+      'Switchboard does this by itself; do not close the sessions of an item before it has ended.',
   ]
     .map((l) => `- ${l}`)
     .join('\n');
@@ -104,6 +129,90 @@ export function withProjectText(text: string, project: string, what: 'playbook' 
   return project.trim() === ''
     ? text.trim()
     : `${text.trim()}\n\n## What this project adds to the ${what}\n\nWhere it differs from the text above, this is what counts.\n\n${project.trim()}`;
+}
+
+// ── the record in words (`read_job`) ────────────────────────────────────────
+
+/** Why a session of an ended item is still open. */
+const SESSION_LEFT: Record<SessionLeft, string> = {
+  working: 'it is working; it is closed once it has stopped',
+  unreported: 'it is running and has not reported; it is closed once it has',
+  waiting: 'it has a question or an approval waiting for the user',
+  background: 'something it started is still running in the background',
+  unsure: 'switchboard could not close it yet and tries again',
+  pinned: 'the user pinned it, so it is theirs to close',
+  yours: 'the user is in it, so it is theirs to close',
+  draft: 'something is waiting in its message box and was not sent, so it is theirs to close',
+};
+/** Why a worktree the setting says to remove was kept. */
+const WORKTREE_LEFT: Record<WorktreeLeft, string> = {
+  dirty: 'it has uncommitted changes',
+  unsaved: 'the user has a file of it open with changes that are not saved',
+  'not-made': 'switchboard did not make it for this job, so it may be the user\'s own',
+  'in-use': 'another session is starting in it, or another item still needs it',
+  'not-offered': 'another session works in it, or its repository is not open as a project in switchboard',
+  'no-branch': 'it is on no branch and has commits that are nowhere else',
+  'no-session': 'its session was closed before the item ended',
+  unreadable: 'git could not say what is in it',
+  refused: 'the removal was refused',
+  'still-open': 'a program still held the folder',
+  failed: 'the removal did not go through',
+};
+
+function leftWords(l: ItemLeft): string {
+  return l.what === 'session'
+    ? `STILL OPEN: "${l.name}", because ${SESSION_LEFT[l.why]}`
+    : `WORKTREE KEPT${l.folder ? ` (${l.folder})` : ''}: ${WORKTREE_LEFT[l.why]}. Leave it for the user`;
+}
+
+/** The user was the last to message this worker session: what that means for the PM session. */
+function userIn(s: ItemSession, state: string): string[] {
+  // nobody is in a session that is gone, and the PM session must not wait for it
+  if (state === 'closed' || state === 'ended') return [];
+  return [
+    // one that has reported may never report again, so "until it reports" would be for ever
+    isWorkerOutcome(state)
+      ? `the user messaged "${s.name}" last, and its report may not take that in, so it may be working on it: look before you send it anything`
+      : `THE USER IS IN "${s.name}" and messaged it last: leave that session alone until it reports`,
+  ];
+}
+
+/** The record in words. `stateOf` is what a session is doing, in a word. */
+export function describeJob(job: Job, stateOf: (cardId: string) => string): string {
+  const line = (i: JobItem): string => {
+    const w = workerOf(i);
+    const review = i.sessions.filter((s) => s.purpose === 'review').at(-1);
+    const tries = i.sessions.filter((s) => s.failed).length;
+    // the newest one there is something to say about: an older one may be closed
+    const yours = i.ending ? [] : i.sessions.filter((s) => s.youAt).map((s) => userIn(s, stateOf(s.cardId))).filter((l) => l.length > 0);
+    const bits = [
+      i.ending ? `ended ${i.ending.kind}${i.ending.reason ? ` (${i.ending.reason})` : ''}` : `at ${i.stage}`,
+      w ? `worker session "${w.name}" (${stateOf(w.cardId)})` : 'no worker session yet',
+      ...(tries > 0 && !i.ending ? [`${tries} worker session${tries === 1 ? '' : 's'} could not finish it`] : []),
+      ...(review ? [`reviewer "${review.name}" (${stateOf(review.cardId)})`] : []),
+      ...(yours.at(-1) ?? []),
+      ...(i.pr ? [`PR ${i.pr}`] : []),
+      ...(i.needsYou ? [`NEEDS THE USER: ${i.needsYou.reason}`] : []),
+      ...(i.after?.step === 'finish' ? ['the finish command is running, and nothing is closed before it is over'] : []),
+      ...(i.after?.step === 'stuck' ? ['nothing is closed until you clear needs_you'] : []),
+      // a session that was closed since is not open any more, whoever closed it
+      ...(i.after?.left ?? []).filter((l) => l.what === 'worktree' || stateOf(l.cardId) !== 'closed').map(leftWords),
+      ...(i.link ? [i.link] : []),
+    ];
+    return `- [${i.id}] ${i.title}: ${bits.join('; ')}`;
+  };
+  const open = job.items.filter((i) => !i.ending).length;
+  const held = pausedWords(job);
+  return (
+    `The job, ${job.state}, started ${job.startedAt}:\n${job.text}\n\n` +
+    (held ? `NOTE: ${held}.\n\n` : '') +
+    (job.report === 'owed' ? 'Its final report is still to be written.\n\n' : '') +
+    (job.items.length === 0
+      ? job.state === 'finished'
+        ? 'The user stopped it before it had any items.'
+        : 'It has no items yet. Add them with add_items.'
+      : `${job.items.length} items, ${open} still open:\n${job.items.map(line).join('\n')}`)
+  );
 }
 
 /** The first prompt of a job, for the PM session. `playbook` has the project's own text in it already. */

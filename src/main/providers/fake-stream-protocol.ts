@@ -817,7 +817,7 @@ export class FakeStreamProtocol {
       return;
     }
     // The plan's usage limit (issue 2042, for issue 1607's card line):
-    // `!rate-limit <status> [seconds-until-reset] [window]`, e.g.
+    // `!rate-limit <status> [seconds-until-reset] [window] [used, 0 to 1]`, e.g.
     // `!rate-limit rejected 3600 five_hour` or `!rate-limit allowed`. One
     // `rate_limit_event` in the shape read off CLI 2.1.337
     // (`spike/findings/1607-rate-limit-event.md`): `resetsAt` in epoch
@@ -831,12 +831,13 @@ export class FakeStreamProtocol {
     // but never measured, and the card reads only this frame. The turn here
     // ends like any other.
     if (text.startsWith('!rate-limit ')) {
-      const [status = '', secs, window] = text.slice(12).trim().split(/\s+/);
+      const [status = '', secs, window, used] = text.slice(12).trim().split(/\s+/);
       const info: Record<string, unknown> = { status };
       const ahead = Number(secs);
       // absent or not a number: no reset, which the schema allows
       if (Number.isFinite(ahead)) info.resetsAt = Math.round(Date.now() / 1000 + ahead);
       if (window) info.rateLimitType = window;
+      if (used) info.utilization = Number(used);
       this.emit({
         type: 'rate_limit_event',
         rate_limit_info: info,

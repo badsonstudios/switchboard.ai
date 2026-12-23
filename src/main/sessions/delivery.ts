@@ -158,9 +158,11 @@ export interface DeliveryDeps {
   /**
    * Is this a PM session giving more work to a worker session of its own that
    * has already reported (issue 2143)? Then `note` goes in after the message
-   * and `sent` is called once it has. Null (or absent): an ordinary message.
+   * and `sent` is called once it has. `refused`: its job is paused, so it gives
+   * out no more work, and the message does not go (issue 2147). Null (or
+   * absent): an ordinary message.
    */
-  moreWork?(callerId: string, cardId: string): { note: string; sent(): void } | null;
+  moreWork?(callerId: string, cardId: string): { note: string; sent(): void } | { refused: string } | null;
   /**
    * Send a prompt on the session's own typed-message transport.
    *
@@ -263,13 +265,14 @@ export class SiblingDelivery {
     const from = this.sender(callerId);
 
     // ── The ONE call to `submit` in this module. ──
+    const more = this.deps.moreWork?.(callerId, cardId);
+    if (more && 'refused' in more) return { ok: false, reason: more.refused };
     const verdict = this.autoSubmitVerdict(cardId, target, callerId);
     if (verdict.go) {
       let took = false;
       try {
         // A FRESH ref, never returned to the sender — see `formatSiblingPrompt`.
         const unseen = markerRef(crypto.randomUUID());
-        const more = this.deps.moreWork?.(callerId, cardId);
         // inside the message's markers, so the conversation still folds it to
         // who sent it and what they said (`siblingMessageParts`)
         const text = more ? `${message}\n\n${more.note}` : message;

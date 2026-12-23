@@ -3,7 +3,7 @@
 // Sessions list and its bar all read THIS, so they cannot disagree about how
 // many items need the user or how many are done.
 //
-// EVERY ITEM IS COUNTED ONCE: how it ended, else that it needs the user, else
+// EVERY ITEM IS COUNTED ONCE: that it needs the user, else how it ended, else
 // the stage it stands at. So the parts always add up to "of N".
 //
 // Pure: no window, no words for a person (the drawing side has those).
@@ -66,11 +66,13 @@ export function stageWord(stage: string): string {
  * Does this item need the user? The PM session's own word first (it says what
  * to do), else a session on the item that is waiting on a question or an
  * approval: the PM session may not have heard of that yet, and the session's
- * own row is already lit for it. An item that has ended needs nobody.
+ * own row is already lit for it. An item that has ended needs nobody, unless
+ * its finish command did not go through (issue 2147), which the record says.
  */
 export function needsYouOf(item: JobItem, waiting: WaitingOf): NeedsYou | undefined {
-  if (item.ending) return undefined;
+  if (item.ending && item.after?.step !== 'stuck') return undefined;
   if (item.needsYou) return { why: 'said', reason: item.needsYou.reason };
+  if (item.ending) return undefined;
   for (const s of [...item.sessions].reverse()) {
     const why = waiting(s.cardId);
     if (why) return { why, cardId: s.cardId };
@@ -87,7 +89,7 @@ export function boardRow(job: Job, item: JobItem, waiting: WaitingOf): BoardRow 
   return {
     item,
     ...(needsYou ? { needsYou } : {}),
-    tone: item.ending?.kind ?? (needsYou ? 'needs' : stageTone(stages, stageIndex)),
+    tone: needsYou ? 'needs' : (item.ending?.kind ?? stageTone(stages, stageIndex)),
     stageIndex,
     ...(worker ? { worker } : {}),
     // only while it is the newest: once the work goes on, the review is over

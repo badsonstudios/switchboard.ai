@@ -165,6 +165,7 @@ export class StreamFeed {
   private readonly sessions = new Map<string, StreamedSession>();
   private readonly blockListeners = new Set<(sessionId: string, b: FeedBlock) => void>();
   private readonly resetListeners = new Set<(sessionId: string, cause?: 'clear') => void>();
+  private readonly promptListeners = new Set<(sessionId: string, echoId: string) => void>();
 
   /**
    * Both optional so a test can construct one bare; the app always passes them.
@@ -876,6 +877,15 @@ export class StreamFeed {
           s.buffer.push({ ...withTurnId(intent.block, ev.echoId), streaming: false }, { sidechain: false }, intent.pictures);
       if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block);
     }
+    if (ev.role === 'user' && ev.echoId !== undefined && intents.some((i) => i.t !== 'tool-result' && i.block.kind === 'user')) {
+      for (const l of this.promptListeners) {
+        try {
+          l(sessionId, ev.echoId);
+        } catch (err) {
+          this.log?.warn('a prompt listener threw', { sessionId, error: errorText(err) });
+        }
+      }
+    }
     // Tokens are done for whatever this message named; anything still open is
     // either a block a LATER message in the same turn will claim (the real
     // CLI sends one message per content block — see `claim`) or an orphan.
@@ -1089,6 +1099,15 @@ export class StreamFeed {
   onReset(l: (sessionId: string, cause?: 'clear') => void): () => void {
     this.resetListeners.add(l);
     return () => this.resetListeners.delete(l);
+  }
+
+  /**
+   * A live prompt was drawn, once for each delivery, whoever sent it: the ones
+   * the CLI writes itself (a command's output, a task's end) are not prompts.
+   */
+  onPrompt(l: (sessionId: string, echoId: string) => void): () => void {
+    this.promptListeners.add(l);
+    return () => this.promptListeners.delete(l);
   }
 
   /** The session is gone; so are its blocks. */

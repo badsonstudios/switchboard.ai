@@ -15,6 +15,12 @@
 // here, so `remove` is given steps that close nothing: a session that turns
 // up in the worktree meanwhile keeps it.
 //
+// CARDS THIS WINDOW HAS JUST CLOSED (issue 2147). A card stays in the list until
+// main reports it gone, which takes a moment. An item's worker session and the
+// one that checked it are closed one straight after the other, in one worktree:
+// without `leaving`, the first would still look like somebody working there, and
+// the worktree would never go. They are waited for, as the closed card is.
+//
 // THE WORKTREE goes through the path every other close uses, and nothing new:
 // `closeWorktreeOffer` decides whether the close leaves a worktree empty (the
 // rule behind the close question), `removeBlock` reads the same two answers
@@ -34,6 +40,12 @@ export interface StartedCloseDeps {
   pinned: (cardId: string) => boolean;
   /** by now it is working, or has something waiting on the user (`closeBlockOf`, read again) */
   busy: (cardId: string) => boolean;
+  /** something is waiting in its message box, typed or put there, and not sent: closing would lose it */
+  draft: (cardId: string) => boolean;
+  /** cards closed here that the list still has; `forgetGone` takes them out */
+  leaving: Set<string>;
+  /** is a file under this folder open in the app with changes that are not saved? */
+  unsaved: (folder: string) => boolean;
   /** close the card without asking (the grid's `retireCards`); FALSE when there is no grid to do it */
   retire: (cardId: string) => boolean;
   /** what the close question reads about a worktree; null when no removal path exists */
@@ -42,6 +54,16 @@ export interface StartedCloseDeps {
   remove: (projectId: string, folder: string, closed: readonly string[]) => Promise<RemoveStepsOutcome>;
   /** an answer for main; called once, or twice when a removal is under way */
   answer: (r: CloseCardResult) => void;
+}
+
+/**
+ * The list moved: a card that is no longer in it has gone. Called on every
+ * change, because the same card can be opened again, and is then not leaving.
+ */
+export function forgetGone(leaving: Set<string>, sessions: readonly { id: string }[]): void {
+  if (leaving.size === 0) return;
+  const open = new Set(sessions.map((s) => s.id));
+  for (const id of leaving) if (!open.has(id)) leaving.delete(id);
 }
 
 function kept(requestId: string, why: WorktreeKept, detail?: string): CloseCardResult {
@@ -61,16 +83,21 @@ export async function closeStartedCard(deps: StartedCloseDeps, req: CloseCardReq
     if (!sessions.some((s) => s.id === cardId)) return deps.answer({ requestId, closed: false, notClosed: 'gone' });
     if (deps.pinned(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'pinned' });
     if (deps.busy(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'busy' });
+    if (deps.draft(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'draft' });
 
     // read BEFORE the close, as the close question does: afterwards the card
     // is no longer in the list to say which worktree it worked in
     const me = sessions.find((s) => s.id === cardId);
-    const offer = req.removeWorktree ? closeWorktreeOffer(cardId, sessions, deps.projects()) : null;
+    const staying = (): RailSession[] => deps.sessions().filter((s) => s.id !== cardId && !deps.leaving.has(s.id));
+    const offer = req.removeWorktree && me ? closeWorktreeOffer(cardId, [...staying(), me], deps.projects()) : null;
 
     if (!deps.retire(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'gone' });
     closed = true;
+    deps.leaving.add(cardId);
     if (!req.removeWorktree) return deps.answer({ requestId, closed: true });
     if (!offer || !deps.load) return deps.answer(kept(requestId, 'not-offered'));
+    // main asked who else needs THIS folder; the card works in another one
+    if (req.folder !== undefined && pathKey(req.folder) !== pathKey(offer.folder)) return deps.answer(kept(requestId, 'not-offered'));
 
     // the card is closed and main is told so now; reading the worktree and
     // removing it (it waits for the process to let go, then deletes a
@@ -85,16 +112,26 @@ export async function closeStartedCard(deps: StartedCloseDeps, req: CloseCardReq
       if (block.kind === 'refused') return deps.answer(kept(requestId, 'refused', refusedDetail(block.code, block.detail)));
       return deps.answer(kept(requestId, 'failed'));
     }
+    // a removal keeps the branch, and here there is none: what was committed
+    // would be reachable from nothing (the dialogs show this to a person)
+    if (facts.check?.branch === null && facts.check.loose !== 0) return deps.answer(kept(requestId, 'no-branch'));
     // a session started in that worktree while the facts were read keeps it
     // (asked of who is open NOW, plus the closed card itself, which the rule
     // needs in the list to say which worktree is meant)
-    const now = deps.sessions().filter((s) => s.id !== cardId);
-    const still = me ? closeWorktreeOffer(cardId, [...now, me], deps.projects()) : null;
+    const still = me ? closeWorktreeOffer(cardId, [...staying(), me], deps.projects()) : null;
     if (!still || pathKey(still.folder) !== pathKey(offer.folder)) return deps.answer(kept(requestId, 'not-offered'));
+    // git cannot see it: what the user has typed into a file here and not saved
+    if (deps.unsaved(offer.folder)) return deps.answer(kept(requestId, 'unsaved'));
 
-    const r = await deps.remove(offer.projectId, offer.folder, [cardId]).catch((): RemoveStepsOutcome => ({ kind: 'failed' }));
+    const going = [...new Set([cardId, ...deps.leaving])];
+    const r = await deps.remove(offer.projectId, offer.folder, going).catch((): RemoveStepsOutcome => ({ kind: 'failed' }));
     if (r.kind === 'removed') return deps.answer({ requestId, closed: true, worktree: { removed: true, folder: offer.folder } });
+    // it can take a while until the real removal: typed into and not saved since
+    if (r.kind === 'failed' && deps.unsaved(offer.folder)) return deps.answer(kept(requestId, 'unsaved'));
+    // main saw a session there that this window had not heard of yet
+    if (r.kind === 'refused' && r.code === 'busy') return deps.answer(kept(requestId, 'not-offered'));
     if (r.kind === 'refused') return deps.answer(kept(requestId, r.code === 'dirty' ? 'dirty' : 'refused', refusedDetail(r.code, r.detail)));
+    if (r.kind === 'session-opened') return deps.answer(kept(requestId, 'not-offered'));
     return deps.answer(kept(requestId, r.kind === 'still-open' ? 'still-open' : 'failed'));
   } catch {
     try {

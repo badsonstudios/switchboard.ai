@@ -41,6 +41,7 @@ import {
   type ProjectRecord,
   type ProjectSettingProblem,
   type ProjectWorktrees,
+  type RemoveRequest,
   type WorktreeInfo,
 } from '../../shared/projects';
 import { WORKTREE_ORDER_MAX, worktreeOrderOf } from '../../shared/worktree-order';
@@ -422,6 +423,18 @@ interface ConfigurePatch {
  * the busy-folder read are `git.read`; discarding a failed build is
  * `git.write`; the job list and dismissing one organise the rail (`groups.*`).
  */
+/** Does a card other than these work in the folder, or below it? By its own folder, or where its agent went since. */
+function usedBy(store: WorkspaceStore, folder: string, but: readonly unknown[]): boolean {
+  const key = pathKey(folder);
+  return store.listSessions().some((s) => {
+    if (but.includes(s.id)) return false;
+    return [s.identity.folder, s.workFolder].some((f) => {
+      const at = f === undefined ? undefined : pathKey(f);
+      return at !== undefined && (at === key || at.startsWith(`${key}/`));
+    });
+  });
+}
+
 function registerWorktreeIpc(
   store: WorkspaceStore,
   git: ProjectGit,
@@ -613,7 +626,14 @@ function registerWorktreeIpc(
     broker.handle('projects:removeCheck', (_e, id: unknown, folder: unknown) =>
       safe('projects:removeCheck', null, () => fin.removeCheck(id, folder))()
     );
-    broker.handle('projects:removeWorktree', (_e, req: unknown) => fin.remove(req as never));
+    broker.handle('projects:removeWorktree', (_e, req: unknown) => {
+      const { unusedBut, path: folder } = (req && typeof req === 'object' ? req : {}) as Partial<RemoveRequest>;
+      if (Array.isArray(unusedBut) && typeof folder === 'string' && usedBy(store, folder, unusedBut)) {
+        refuse('projects:removeWorktree', 'a session is open there', null);
+        return { kind: 'refused' as const, code: 'busy' as const };
+      }
+      return fin.remove(req as never);
+    });
     broker.handle('projects:cleanupList', (_e, id: unknown) =>
       safe('projects:cleanupList', null, () => fin.cleanupList(id))()
     );

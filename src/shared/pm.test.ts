@@ -300,16 +300,25 @@ describe('stage templates', () => {
 
 describe('a job off disk', () => {
   it('comes back exactly as it was saved, a paused one and past ones included', () => {
-    const past = job({ id: 'job-0', state: 'finished', finishedAt: AT });
+    const past = job({ id: 'job-0', state: 'finished', finishedAt: AT, report: 'written', weekOk: AT });
     past.items[0].ending = { kind: 'failed', reason: 'three rounds', at: AT };
+    past.items[0].after = {
+      step: 'close',
+      rule: 'close-remove',
+      left: [
+        { cardId: 'w', name: 'w', what: 'session', why: 'pinned' },
+        { cardId: 'v', name: 'v', what: 'worktree', why: 'dirty', folder: '/wt/v' },
+      ],
+    };
     const now = job({
       state: 'paused',
+      paused: { why: 'week', at: AT, percent: 91, resetsAt: AT },
       project: { id: 'p', name: 'Repo' },
       overrides: { mergePolicy: 'open-pr', qa: { mode: 'self', maxRounds: 2 } },
       noCi: true,
       copyInRepo: true,
     });
-    now.items[0].sessions = [{ cardId: 'w', name: 'w', at: AT, purpose: 'work', youAt: AT }];
+    now.items[0].sessions = [{ cardId: 'w', name: 'w', at: AT, purpose: 'work', youAt: AT, folder: '/wt/w', built: true, wrapUp: true, asking: true, failed: 'died' }];
     const saved = [{ cardId: 'pm', job: now, past: [past] }];
     expect(pmRecordsOf(JSON.parse(JSON.stringify(saved)), () => true)).toEqual(saved);
   });
@@ -324,6 +333,19 @@ describe('a job off disk', () => {
     });
     expect(back({ command: 7, ownBranch: 'yes' })?.start).toEqual({ command: '' });
     expect(back(undefined)).not.toHaveProperty('start');
+  });
+
+  it('a pause nobody can read is the user’s own, and an unreadable closing is nothing to close', () => {
+    expect(jobOf({ ...job(), state: 'paused', paused: { why: 'moon' } })?.paused).toEqual({ why: 'user', at: job().startedAt });
+    expect(jobOf({ ...job(), paused: { why: 'week', at: AT } })?.paused).toBeUndefined();
+    const raw = job();
+    raw.items[0].ending = { kind: 'done', at: AT };
+    const read = (after: unknown) => jobOf({ ...raw, items: [{ ...raw.items[0], after }] })?.items[0].after;
+    expect(read({ step: 'close', rule: 'remove everything', left: [] })).toBeUndefined();
+    expect(read({ step: 'boom', rule: 'close-remove', left: [] })).toBeUndefined();
+    expect(read({ step: 'over', rule: 'keep', left: [null, { cardId: 'w', what: 'session', why: 'dirty' }] })).toEqual({ step: 'over', rule: 'keep', left: [] });
+    // and an item that has not ended has nothing after its ending
+    expect(jobOf({ ...job(), items: [{ ...job().items[0], after: { step: 'close', rule: 'close-remove', left: [] } }] })?.items[0].after).toBeUndefined();
   });
 
   it('is dropped when it is not one, and never throws', () => {
@@ -415,6 +437,14 @@ describe('the policy of one job', () => {
     const chose = { overrides: { qa: { mode: 'self' as const, maxRounds: 1 } }, start };
     expect(effectivePolicy(pmDefaults(), chose)).toMatchObject({ qaByStartCommand: false, qa: { mode: 'self' } });
     expect(effectivePolicy(pmDefaults(), { overrides: {} }).qaByStartCommand).toBe(false);
+  });
+
+  it('a worktree the start command made is not switchboard’s to remove, whatever was chosen', () => {
+    const own = { command: '/start-ticket {item}', ownBranch: true as const };
+    const p = (overrides: object, start: object = own) => effectivePolicy(pmDefaults(), { overrides, start } as never);
+    expect(p({ whenFailed: 'close-remove' })).toMatchObject({ whenDone: 'close-keep', whenFailed: 'close-keep', treesKept: true });
+    expect(p({ whenDone: 'keep' })).toMatchObject({ whenDone: 'keep', whenFailed: 'keep', treesKept: false });
+    expect(p({}, { command: '/start-ticket {item}' })).toMatchObject({ whenDone: 'close-remove', treesKept: false });
   });
 
   it('overrides from the window: only the keys a job may choose', () => {

@@ -53,3 +53,10 @@ export const ITEM_TITLE_MAX = 200;
 export const ITEM_LINK_MAX = 500;
 /** The longest reason an ending or a "needs you" keeps. */
 export const ITEM_REASON_MAX = 500;
+
+/** What the PM session is told once its job has finished, in `end_item`'s answer or by a prompt (issue 2147). */
+export const REPORT_ASK =
+  'Every item has ended, so the job is finished. Write the final report for the user now, as your playbook says: what now ' +
+  'works, in plain English, with the most important thing in the first line; then a numbered list of what to try and what ' +
+  'they should see; then what failed or was cancelled and what waits for them. Then stop and wait. Your session stays open, ' +
+  'and add_items opens this job again when the user asks for more on it.';

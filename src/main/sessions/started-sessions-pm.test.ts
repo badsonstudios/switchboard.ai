@@ -4,8 +4,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { StartOffer } from '../../shared/models';
 import { StartedSessions, type StartedSessionsDeps } from './started-sessions';
-import type { AutonomyMode, SessionSummary } from '../../shared/sessions';
-import type { StartCardRequest, StartedBy } from '../../shared/started-sessions';
+import type { AutonomyMode, SessionStatus, SessionSummary } from '../../shared/sessions';
+import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedBy } from '../../shared/started-sessions';
 import { pmDefaults, type PmRecord } from '../../shared/pm';
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import type { WorktreeJob } from '../../shared/projects';
@@ -61,7 +61,11 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     projectOf: () => Promise.resolve({ id: 'p', name: 'Repo', copyInRepo: false }),
     rules: () => w.rules && { rules: w.rules },
     isFolder: () => true,
+    treeMadeAt: () => 0,
     stateOf: () => 'working',
+    tell: () => true,
+    closeWorker: (pmCard, cardId, remove) => w.starts.closeForItem(pmCard, cardId, remove),
+    limits: () => [],
     copy: () => {},
     push: () => {},
     log,
@@ -192,7 +196,7 @@ describe('the cap', () => {
     open(w, 'w1');
     vi.spyOn(w.pm, 'heard').mockImplementation(heard);
     w.starts.report('s-w1', 'done', 'did it');
-    expect(heard.mock.calls).toEqual([['c-w1', 'report']]);
+    expect(heard.mock.calls).toEqual([['c-w1', { report: 'done' }]]);
   });
 
   it('a refused start takes no place', async () => {
@@ -238,10 +242,11 @@ describe('sent back with more to do', () => {
     w.starts.report('s-w1', 'done', 'did it');
     expect(w.starts.runningFor('pm')).toBe(0);
     const more = w.starts.moreWork('s-pm', 'c-w1');
-    expect(more?.note).toContain('call report_to_orchestrator exactly once more');
+    if (!more || 'refused' in more) throw new Error('it was not taken');
+    expect(more.note).toContain('call report_to_orchestrator exactly once more');
     // nothing moves until the message has really gone in
     expect(w.links.get('c-w1')?.reported).toBe('done');
-    more?.sent();
+    more.sent();
     expect(w.starts.runningFor('pm')).toBe(1);
     expect(reason(await start(w, { item: '1' }))).toContain('has not reported');
     expect(reason(await start(w, { item: '2' }))).toContain('may have 1 at once');
@@ -261,6 +266,44 @@ describe('sent back with more to do', () => {
     expect(w.starts.moreWork('s-plain', 'c-w1')).toBeNull();
     expect(w.starts.moreWork('s-pm', 'c-w1')).toBeNull();
     expect(w.starts.moreWork('nobody', 'c-w1')).toBeNull();
+  });
+});
+
+describe('a job that is held up (issue 2147)', () => {
+  it('gives a worker session that has reported no more work, and says why', async () => {
+    const w = await withJob();
+    await start(w, { item: '1' });
+    open(w, 'w1');
+    w.starts.report('s-w1', 'done', 'did it');
+    w.pm.control('pm', 'pause');
+    expect(w.starts.moreWork('s-pm', 'c-w1')).toMatchObject({ refused: expect.stringContaining('PAUSED') as string });
+    expect(w.links.get('c-w1')?.reported).toBe('done');
+  });
+
+  it('a start that was still being checked when the user pressed Pause opens nothing', async () => {
+    let answer: (o: { value: string; efforts: string[] }[]) => void = () => {};
+    const w = await withJob({ offers: () => new Promise((r) => (answer = r as never)) });
+    const r = start(w, { item: '1' });
+    await Promise.resolve();
+    w.pm.control('pm', 'pause');
+    // the model list is asked for more than once
+    const again = setInterval(() => answer([]), 1);
+    expect(reason(await r)).toContain('PAUSED');
+    clearInterval(again);
+    expect(w.pushed).toEqual([]);
+  });
+
+  it('nor does one that was still reading git, for a folder or for a branch', async () => {
+    for (const args of [{ folder: '/wt' }, { folder: undefined, branch: 'feat/x' }]) {
+      const built: string[] = [];
+      const w: World = await withJob({
+        worktrees: () => (w.pm.control('pm', 'pause'), Promise.resolve([{ path: '/repo' }, { path: '/wt' }])),
+        branches: () => (w.pm.control('pm', 'pause'), Promise.resolve({ local: ['main'], remote: [], defaultBase: 'main' })),
+        startJob: (req) => (built.push(req.branch), Promise.resolve(null)),
+      });
+      expect(reason(await start(w, { item: '1', ...args }))).toContain('PAUSED');
+      expect([...w.pushed, ...built]).toEqual([]);
+    }
   });
 });
 
@@ -322,7 +365,7 @@ it('a PM feature that breaks leaves an ordinary start behind', async () => {
   const bad = (): never => {
     throw new Error('x');
   };
-  const w = world({ pm: { isPm: bad, admit: bad, workerPromptFor: bad, workerBegan: bad, heard: bad } });
+  const w = world({ pm: { isPm: bad, admit: bad, workerPromptFor: bad, workerBegan: bad, heard: bad, userIsIn: bad, isAsking: bad, onHold: bad, finishing: bad, diedByItself: bad } });
   const r = await w.starts.start('s-pm', { folder: '/wt', prompt: 'Do it' });
   expect(r.ok).toBe(true);
   expect(held(w)?.prompt).toContain('report_to_orchestrator');
@@ -410,5 +453,210 @@ describe('a start command (issue 2145)', () => {
     expect(w.links.get('c-w1')).not.toHaveProperty('noTask');
     expect(w.starts.runningFor('pm')).toBe(1);
     expect(w.starts.report('s-w1', 'done', 'All good').ok).toBe(true);
+  });
+
+  it('a paused job gives a session with nothing to do no work either', async () => {
+    const w = await commanded();
+    await start(w, { item: '1' });
+    w.cards.set('s-w1', 'c-w1');
+    w.starts.began(w.pushed[0].startId, 'c-w1', 's-w1', false, [], 'start-ticket');
+    w.pm.control('pm', 'pause');
+    const more = w.starts.moreWork('s-pm', 'c-w1');
+    expect(more && 'refused' in more ? more.refused : '').toContain('PAUSED');
+  });
+
+  it('one that has nothing to do is closed with its item; one in the main folder leaves that folder alone', async () => {
+    const asked: CloseCardRequest[] = [];
+    const pushClose = (req: CloseCardRequest): boolean => {
+      asked.push(req);
+      queueMicrotask(() => w.starts.closeDone({ requestId: req.requestId, closed: true }));
+      return true;
+    };
+    const w = await commanded({ ownBranch: true }, {
+      pushClose,
+      projectFor: () => Promise.resolve({ id: 'p', primaryPath: '/repo' }),
+    });
+    for (const n of [1, 2]) {
+      expect((await w.starts.start('s-pm', { prompt: 'Do it', item: String(n) })).ok).toBe(true);
+      w.cards.set(`s-w${n}`, `c-w${n}`);
+      w.starts.began(w.pushed[n - 1].startId, `c-w${n}`, `s-w${n}`, n === 2, [], n === 1 ? 'start-ticket' : undefined);
+    }
+    // both are in /repo, and neither has it as its own
+    expect(item(w, 0).sessions[0]).not.toHaveProperty('folder');
+    expect(item(w, 1).sessions[0]).not.toHaveProperty('folder');
+    // the fake says every session is in a turn; this one's is over
+    w.exited.add('s-w1');
+    expect(w.pm.endItem('s-pm', { item: '1', ending: 'done' }).ok).toBe(true);
+    await vi.waitFor(() => expect(item(w, 0).after?.step).toBe('over'));
+    expect(asked).toMatchObject([{ cardId: 'c-w1', removeWorktree: false }]);
+  });
+});
+
+describe('closing the session of an item that has ended (issue 2147)', () => {
+  /** One worker session that has reported, and a window that answers `how` to every close. */
+  async function closing(how?: Partial<CloseCardResult> | 'silent', over: Partial<StartedSessionsDeps> = {}) {
+    const asked: CloseCardRequest[] = [];
+    const status = { now: 'done' as SessionStatus };
+    const w = await withJob({
+      pushClose: (req) => {
+        asked.push(req);
+        if (how !== 'silent') queueMicrotask(() => w.starts.closeDone({ requestId: req.requestId, closed: true, ...how }));
+        return true;
+      },
+      ...over,
+    });
+    const resolve = w.starts as unknown as { deps: StartedSessionsDeps };
+    const real = resolve.deps.resolve.bind(resolve.deps);
+    resolve.deps.resolve = (ref) => {
+      const r = real(ref);
+      return r.ok && ref === 's-w1' ? { ok: true, value: { ...r.value, status: status.now } } : r;
+    };
+    await start(w, { item: '1' });
+    open(w, 'w1');
+    w.starts.report('s-w1', 'done', 'did it');
+    return { w, asked, status, close: (remove?: string) => w.starts.closeForItem('pm', 'c-w1', remove) };
+  }
+
+  it('closes it, and says how its worktree went', async () => {
+    const plain = await closing();
+    expect(await plain.close()).toEqual({ closed: true });
+    expect(plain.asked).toMatchObject([{ cardId: 'c-w1', removeWorktree: false }]);
+    const gone = await closing({ worktree: { removed: true, folder: '/wt' } });
+    expect(await gone.close('/wt')).toEqual({ closed: true });
+    expect(gone.asked[0].removeWorktree).toBe(true);
+    for (const [why, said] of [['dirty', 'dirty'], ['no-branch', 'no-branch'], ['not-offered', 'not-offered'], ['refused', 'refused']] as const) {
+      const c = await closing({ worktree: { removed: false, why } });
+      expect(await c.close('/wt')).toEqual({ closed: true, worktree: said });
+    }
+  });
+
+  it('never asks the window while it works, waits for the user, has not reported, or the user is in it', async () => {
+    const c = await closing();
+    for (const [now, why] of [['working', 'working'], ['needs-input', 'waiting'], ['needs-permission', 'waiting']] as const) {
+      c.status.now = now;
+      expect(await c.close('/wt')).toEqual({ closed: false, why });
+    }
+    c.status.now = 'idle';
+    c.w.links.set('c-w1', { ...c.w.links.get('c-w1')!, reported: undefined });
+    expect(await c.close('/wt')).toEqual({ closed: false, why: 'unreported' });
+    c.w.links.set('c-w1', { ...c.w.links.get('c-w1')!, reported: 'done' });
+    c.w.pm.heard('c-w1', 'user');
+    expect(await c.close('/wt')).toEqual({ closed: false, why: 'yours' });
+    // ...and the PM session cannot close it by hand either
+    expect(reason(await c.w.starts.close('s-pm', 'c-w1', { remove_worktree: true }))).toContain('the user was the last to message');
+    expect(c.asked).toEqual([]);
+  });
+
+  it('nor one with work in the background, or one another session started', async () => {
+    const c = await closing(undefined, { inBackground: () => true });
+    expect(await c.close('/wt')).toEqual({ closed: false, why: 'background' });
+    expect(await c.w.starts.closeForItem('plain', 'c-w1', '/wt')).toEqual({ closed: false, why: 'gone' });
+    expect(await c.w.starts.closeForItem('pm', 'c-nobody')).toEqual({ closed: false, why: 'gone' });
+    expect(c.asked).toEqual([]);
+  });
+
+  it('what the window will not close is said the way it says it', async () => {
+    for (const [notClosed, why] of [['pinned', 'pinned'], ['draft', 'draft'], ['busy', 'working'], ['gone', 'unsure']] as const) {
+      const c = await closing({ closed: false, notClosed });
+      expect(await c.close('/wt')).toEqual({ closed: false, why });
+    }
+    const none = await closing(undefined, { pushClose: () => false });
+    expect(await none.close('/wt')).toEqual({ closed: false, why: 'unsure' });
+  });
+
+  it('one whose process is gone before it reported stays: a relaunch ends every process, and it may be half way', async () => {
+    const c = await closing();
+    c.w.exited.add('s-w1');
+    c.w.links.set('c-w1', { ...c.w.links.get('c-w1')!, reported: undefined });
+    expect(await c.close('/wt')).toEqual({ closed: false, why: 'unreported' });
+    expect(c.asked).toEqual([]);
+    // the user suspended it, or is starting it again: the same
+    c.w.pm.ended('s-w1', true);
+    expect(await c.close('/wt')).toEqual({ closed: false, why: 'unreported' });
+    // it ended by itself: there is nothing to wait for
+    const died = await closing();
+    died.w.links.set('c-w1', { ...died.w.links.get('c-w1')!, reported: undefined });
+    died.w.pm.ended('s-w1');
+    died.w.exited.add('s-w1');
+    expect(await died.close('/wt')).toMatchObject({ closed: true });
+  });
+
+  it('a question no person has answered keeps it open when its status no longer shows it, for the PM session too', async () => {
+    const c = await closing();
+    c.w.pm.statusChanged('s-w1', 'needs-input');
+    c.status.now = 'idle';
+    expect(await c.close('/wt')).toEqual({ closed: false, why: 'waiting' });
+    expect(reason(await c.w.starts.close('s-pm', 'c-w1', {}))).toContain('waiting for the user');
+    expect(c.asked).toEqual([]);
+    c.w.pm.statusChanged('s-w1', 'working');
+    c.w.pm.questionAnswered('s-w1');
+    expect(await c.close('/wt')).toMatchObject({ closed: true });
+  });
+
+  it('nothing is closed under a finish command, not by the PM session either', async () => {
+    const c = await closing();
+    const r = structuredClone(c.w.records.get('pm')!);
+    r.job!.items[0].after = { step: 'finish', rule: 'close-remove', left: [] };
+    c.w.records.set('pm', r);
+    expect(await c.close('/wt')).toEqual({ closed: false, why: 'unsure' });
+    expect(reason(await c.w.starts.close('s-pm', 'c-w1', { remove_worktree: true }))).toContain('finish command');
+    expect(c.asked).toEqual([]);
+  });
+
+  it('the window is told which folder was meant', async () => {
+    const c = await closing();
+    await c.close('/wt');
+    expect(c.asked[0]).toMatchObject({ removeWorktree: true, folder: '/wt' });
+  });
+
+  it('a worktree another session is being started in is not asked for', async () => {
+    const c = await closing();
+    await start(c.w, { item: '2' });
+    expect(await c.close('/wt')).toEqual({ closed: true, worktree: 'in-use' });
+    expect(c.asked[0].removeWorktree).toBe(false);
+  });
+
+  it('only a worktree that was built for the start is written down as switchboard’s own', async () => {
+    const w = await withJob();
+    await start(w, { item: '1' });
+    open(w, 'w1');
+    await w.starts.start('s-pm', { branch: 'feat-2', prompt: 'Do it', item: '2' });
+    const startId = [...(w.starts as unknown as { pending: Map<string, unknown> }).pending.keys()][0];
+    w.cards.set('s-w2', 'c-w2');
+    w.starts.began(startId, 'c-w2', 's-w2', true);
+    const built = w.records.get('pm')!.job!.items.slice(0, 2).map((i) => i.sessions[0].built);
+    expect(built).toEqual([undefined, true]);
+  });
+
+  it('a message that waited is dropped when it is no longer wanted by the time it can go', async () => {
+    const c = await closing();
+    c.status.now = 'needs-input';
+    let wanted = true;
+    const sent: string[] = [];
+    const say = (text: string, still?: () => boolean): void =>
+      void c.w.starts.tell('c-w1', text, () => sent.push(text), undefined, still);
+    say('stop', () => wanted);
+    say('news');
+    wanted = false;
+    c.w.submitted.length = 0;
+    c.status.now = 'idle';
+    c.w.starts.statusChanged('s-w1', 'idle');
+    expect(c.w.submitted.map((m) => m.text)).toEqual(['news']);
+    expect(sent).toEqual(['news']);
+    // nothing left to say: nothing is sent, and nothing waits
+    c.status.now = 'needs-input';
+    say('stop', () => wanted);
+    c.w.starts.statusChanged('s-w1', 'idle');
+    expect(c.w.submitted).toHaveLength(1);
+  });
+
+  it('it is closed once: a second ask while the first is under way waits its turn', async () => {
+    const c = await closing('silent');
+    const first = c.close('/wt');
+    expect(await c.close('/wt')).toEqual({ closed: false, why: 'unsure' });
+    expect(c.asked).toHaveLength(1);
+    c.w.starts.closeDone({ requestId: c.asked[0].requestId, closed: true, worktree: { pending: true, folder: '/wt' } });
+    c.w.starts.closeDone({ requestId: c.asked[0].requestId, closed: true, worktree: { removed: true, folder: '/wt' } });
+    expect(await first).toEqual({ closed: true });
   });
 });

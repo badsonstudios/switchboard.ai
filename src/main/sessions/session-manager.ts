@@ -1035,6 +1035,11 @@ export class SessionManager {
     return true;
   }
 
+  /** Did this app send the prompt with this id? Yes when the engine cannot tell. */
+  isOwnPrompt(id: string, echoId: string): boolean {
+    return this.sessionControls.get(id)?.controls.isOwnPrompt?.(echoId) ?? true;
+  }
+
   /** Write one prompt frame; false when it did not go. */
   private writePrompt(
     id: string,

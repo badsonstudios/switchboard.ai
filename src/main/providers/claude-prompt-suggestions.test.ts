@@ -110,6 +110,14 @@ describe("Claude's promptSuggestions control", () => {
     return { sent, session: { id: 's1', send: (f: unknown) => (sent.push(f), true) } };
   };
 
+  it('knows a prompt it sent by its id, and one typed on the phone by not knowing it (issue 2147)', () => {
+    const { sent, session: s } = session();
+    const controls = createClaudeControls(s, () => false);
+    controls.prompt?.('hello', []);
+    expect(controls.isOwnPrompt?.((sent[0] as { uuid: string }).uuid)).toBe(true);
+    expect(controls.isOwnPrompt?.('another-id')).toBe(false);
+  });
+
   it('enable writes initialize with the option, and says it did', () => {
     const { sent, session: s } = session();
     const controls = createClaudeControls(s, () => false);

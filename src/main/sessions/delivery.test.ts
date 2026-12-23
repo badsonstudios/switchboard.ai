@@ -186,6 +186,13 @@ describe('a session the sender started (#1800)', () => {
     expect(sent).toBe(1);
   });
 
+  it('a job that is held up gives out no more work: the message goes nowhere, and says why (issue 2147)', async () => {
+    const h = harness({}, { ...owns, moreWork: () => ({ refused: 'the job is PAUSED' }) });
+    expect(await h.delivery.send('live-a', 'Beta', 'fix these')).toEqual({ ok: false, reason: 'the job is PAUSED' });
+    expect(h.submitted).toEqual([]);
+    expect(h.pushed).toEqual([]);
+  });
+
   it('is one-way: the started session’s own messages are still held', async () => {
     const h = harness({}, owns);
     expect(value(await h.delivery.send('live-b', 'Alpha', 'a question')).outcome).toBe('held');

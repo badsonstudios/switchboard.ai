@@ -32,6 +32,8 @@
 //    a worker reports: the user reads what it did first. A worktree goes only
 //    when asked, only when the close leaves it empty, and only through the
 //    window's own removal path, which is never forced.
+//  * When an item of a PM session's job has ended, switchboard closes its
+//    worker sessions by the same rules (`closeForItem`, issue 2147).
 //  * Fail-open: nothing here throws, and a failed start touches nothing else.
 //
 // TRANSPORT-FREE like `delivery.ts`: the window, git, the job runner and the
@@ -72,7 +74,8 @@ import {
 } from '../../shared/started-sessions';
 import type { QueryResult } from './queries';
 import { START_ITEM_ARG, START_PURPOSE_ARG } from '../../shared/pm-tools';
-import type { ModelChoice } from '../../shared/pm';
+import type { ModelChoice, SessionLeft } from '../../shared/pm';
+import type { ItemClose } from '../pm/item-close';
 import type { StartOffer } from '../../shared/models';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import type { CardStart, PmGate, PmStart, WorkerWords } from '../pm/pm-sessions';
@@ -85,6 +88,8 @@ export const START_WAIT_MS = 8_000;
  * receipt then says it is under way, and the starter is told only if it fails.
  */
 export const CLOSE_WAIT_MS = 8_000;
+/** ...and how long the close of an ended item's session waits: nobody holds a tool call open for it. */
+export const ITEM_CLOSE_WAIT_MS = 10 * 60_000;
 /** A close whose removal never answered is forgotten after this. */
 export const CLOSE_LATE_TTL_MS = 10 * 60_000;
 /**
@@ -415,6 +420,8 @@ export interface StartedSessionsDeps {
   startWaitMs?: number;
   idleNoticeMs?: number;
   closeWaitMs?: number;
+  /** has this session work running in the background? (issue 2147) Absent: not known, and not asked */
+  inBackground?(liveId: string): boolean;
 }
 
 /** A link with one of its optional marks taken off. */
@@ -469,10 +476,14 @@ function keptWords(w: { why: string; detail?: string }): string {
       return 'it is not a worktree that the close left empty (it is the main checkout, it is not part of a project, or another session is still working in it)';
     case 'dirty':
       return 'it has uncommitted changes, and switchboard never removes a worktree that would lose work';
+    case 'unsaved':
+      return 'the user has a file of it open in switchboard with changes that are not saved';
     case 'unreadable':
       return 'git could not say what is in it, so it was left alone';
     case 'still-open':
       return 'a process was still holding the folder';
+    case 'no-branch':
+      return 'it is on no branch and has commits that are nowhere else, which would be lost with it';
     case 'refused':
       return `switchboard's removal refused${w.detail ? ` (${reasonText(w.detail)})` : ''}`;
     default:
@@ -497,7 +508,7 @@ export class StartedSessions {
   private readonly waiting = new Map<string, (r: Began | null) => void>();
   private stopped = false;
   /** starter card → messages it was not ready for, oldest first */
-  private readonly outbox = new Map<string, { text: string; onSent?: () => void; onLost?: () => void }[]>();
+  private readonly outbox = new Map<string, { text: string; onSent?: () => void; onLost?: () => void; wanted?: () => boolean }[]>();
   /** worker cards whose starter has been told it ended without reporting */
   private readonly toldEnded = new Set<string>();
   /** worker cards whose starter has been told it sat idle, or has it queued to be said */
@@ -781,6 +792,10 @@ export class StartedSessions {
       ...(allowAll ? { allowAll: true } : {}),
     };
 
+    // Asked right before something is opened or built: Pause may have been pressed
+    // while this start was being checked. From there on it is under way (issue 2147).
+    const onHold = (): string | undefined => (held.pm?.item ? this.deps.pm?.onHold(byCard) : undefined);
+
     // ── an existing worktree ──
     const inMain = held.pm?.inMain === true;
     if (hasFolder || inMain) {
@@ -822,6 +837,8 @@ export class StartedSessions {
       const title = named || (inMain && held.pm?.item?.id) || path.basename(hit.path) || 'worker';
       held.title = title;
       held.folder = hit.path;
+      const wait = onHold();
+      if (wait) return { ok: false, reason: wait };
       const began = await this.askWindow(held);
       const count = this.runningFor(byCard);
       if (began === 'no-window') {
@@ -866,6 +883,8 @@ export class StartedSessions {
         ? args.base.trim()
         : (branches?.projectBase ?? branches?.defaultBase ?? undefined);
     const title = named || branch;
+    const wait = onHold();
+    if (wait) return { ok: false, reason: wait };
     const job = await this.deps
       .startJob({
         projectId: project.id,
@@ -1269,7 +1288,7 @@ export class StartedSessions {
     }
     if (p.pm) {
       try {
-        this.deps.pm?.workerBegan(p.byCard, p.pm, cardId, p.title, noCommand);
+        this.deps.pm?.workerBegan(p.byCard, p.pm, cardId, p.title, noCommand, p.jobId !== undefined);
       } catch (err) {
         this.deps.log.error('could not tie a worker session to its item', { cardId, error: errorText(err) });
       }
@@ -1429,7 +1448,7 @@ export class StartedSessions {
       }
       const kept = this.deps.store.setCardStartedBy(cardId, { ...link, reported: outcome });
       this.deps.push({ cardId, startedBy: kept });
-      this.deps.pm?.heard(cardId, 'report');
+      this.deps.pm?.heard(cardId, { report: outcome });
       this.clearIdle(cardId);
       this.clearHeld(cardId);
       const me = this.deps.resolve(callerId);
@@ -1547,7 +1566,7 @@ export class StartedSessions {
     const target = hits[0];
     const live = !!target.session && !target.session.exited;
     const block = closeBlockOf(target.startedBy, target.session?.status, live);
-    if (block === 'waiting') {
+    if (block === 'waiting' || this.deps.pm?.isAsking(target.cardId)) {
       return {
         ok: false,
         reason:
@@ -1571,44 +1590,30 @@ export class StartedSessions {
           'has reported or its process has ended. If its work is no longer wanted, tell the user',
       };
     }
+    if (this.deps.pm?.userIsIn(target.cardId)) {
+      return {
+        ok: false,
+        reason:
+          `the user was the last to message "${target.name}", so it is theirs now, and a session the user is in is never ` +
+          'closed for you. They close it themselves',
+      };
+    }
+    if (this.deps.pm?.finishing(target.cardId)) {
+      return {
+        ok: false,
+        reason:
+          `the project's finish command for the item of "${target.name}" is running there, or did not get through, so nothing ` +
+          'in that folder is closed. If it did not get through, clear needs_you on the item once that has been put right',
+      };
+    }
     if (!this.deps.pushClose) return { ok: false, reason: 'closing a session is not available here' };
 
     this.sweepCloses();
-    // a card stays in the store until the window reports it gone, so a second
-    // call for it would pass every check above and close it twice
-    if ([...this.closing.values()].some((c) => c.cardId === target.cardId)) {
+    if (this.beingClosed(target.cardId)) {
       return { ok: false, reason: `"${target.name}" is already being closed. Do not ask again` };
     }
-    const requestId = crypto.randomUUID();
-    // closing ends its process: that exit is not news for the session that asked for it
-    const wasTold = this.toldEnded.has(target.cardId);
-    this.toldEnded.add(target.cardId);
-    const answer = await new Promise<CloseCardResult | null | 'no-window'>((resolve) => {
-      const entry: PendingClose = { byCard, cardId: target.cardId, name: target.name, at: this.now(), settle: null };
-      const settle = (r: CloseCardResult | null | 'no-window'): void => {
-        if (!entry.settle) return;
-        entry.settle = null;
-        clearTimeout(timer);
-        // kept only while a removal is still to be heard from
-        if (r === null || r === 'no-window' || !(r.worktree && 'pending' in r.worktree)) this.closing.delete(requestId);
-        resolve(r);
-      };
-      entry.settle = settle;
-      // the window said "closed, removing" and nothing since: that is the answer
-      const timer = setTimeout(() => settle(entry.closedPending ?? null), this.deps.closeWaitMs ?? CLOSE_WAIT_MS);
-      timer.unref?.();
-      this.closing.set(requestId, entry);
-      let pushed = false;
-      try {
-        pushed = this.deps.pushClose!({ requestId, cardId: target.cardId, removeWorktree: remove === true });
-      } catch (err) {
-        this.deps.log.error('close_session: asking the window threw', { error: errorText(err) });
-      }
-      if (!pushed) settle('no-window');
-    });
-
+    const answer = await this.askToClose(byCard, target, remove === true, this.deps.closeWaitMs ?? CLOSE_WAIT_MS);
     if (answer === 'no-window' || answer === null || !answer.closed) {
-      if (!wasTold) this.toldEnded.delete(target.cardId);
       if (answer === 'no-window') return { ok: false, reason: 'no switchboard window is open to close the session in' };
       if (answer === null) {
         return {
@@ -1623,21 +1628,17 @@ export class StartedSessions {
         reason:
           answer.notClosed === 'pinned'
             ? `the user has pinned "${target.name}", and a pinned session is kept. It was not closed`
-            : answer.notClosed === 'busy'
-              ? `"${target.name}" started working again, or now has something waiting for the user, so it was ` +
-                'not closed. Look at it with list_sessions before asking again'
-              : `"${target.name}" is no longer open in the window, so there was nothing to close`,
+            : answer.notClosed === 'draft'
+              ? `something is waiting in the message box of "${target.name}" and was not sent, and closing it would lose that. It was ` +
+                'not closed; leave it for the user'
+              : answer.notClosed === 'busy'
+                ? `"${target.name}" started working again, or now has something waiting for the user, so it was ` +
+                  'not closed. Look at it with list_sessions before asking again'
+                : `"${target.name}" is no longer open in the window, so there was nothing to close`,
       };
     }
-    this.clearIdle(target.cardId);
-    this.toldIdle.delete(target.cardId);
     const left = mine.length - 1;
     const w = answer.worktree;
-    this.deps.log.info('a starter closed a session it started', {
-      by: byCard,
-      cardId: target.cardId,
-      worktree: !w ? 'not asked' : 'pending' in w ? 'pending' : w.removed ? 'removed' : w.why,
-    });
     return {
       ok: true,
       value: {
@@ -1655,6 +1656,134 @@ export class StartedSessions {
           : {}),
       },
     };
+  }
+
+  /**
+   * A card stays in the store until the window reports it gone, so a second
+   * ask for it would pass every check and close it twice.
+   */
+  private beingClosed(cardId: string): boolean {
+    return [...this.closing.values()].some((c) => c.cardId === cardId);
+  }
+
+  /** Have the window close a card. Null: it did not answer in time, and may or may not have done it. */
+  private async askToClose(
+    byCard: string,
+    target: { cardId: string; name: string },
+    /** a string: only when the card works in that folder */
+    remove: boolean | string,
+    waitMs: number
+  ): Promise<CloseCardResult | null | 'no-window'> {
+    const requestId = crypto.randomUUID();
+    // closing ends its process: that exit is not news for the session that asked for it
+    const wasTold = this.toldEnded.has(target.cardId);
+    this.toldEnded.add(target.cardId);
+    const answer = await new Promise<CloseCardResult | null | 'no-window'>((resolve) => {
+      const entry: PendingClose = { byCard, cardId: target.cardId, name: target.name, at: this.now(), settle: null };
+      const settle = (r: CloseCardResult | null | 'no-window'): void => {
+        if (!entry.settle) return;
+        entry.settle = null;
+        clearTimeout(timer);
+        // kept only while a removal is still to be heard from
+        if (r === null || r === 'no-window' || !(r.worktree && 'pending' in r.worktree)) this.closing.delete(requestId);
+        resolve(r);
+      };
+      entry.settle = settle;
+      // the window said "closed, removing" and nothing since: that is the answer
+      const timer = setTimeout(() => settle(entry.closedPending ?? null), waitMs);
+      timer.unref?.();
+      this.closing.set(requestId, entry);
+      let pushed = false;
+      try {
+        pushed = this.deps.pushClose!({
+          requestId,
+          cardId: target.cardId,
+          removeWorktree: remove !== false,
+          ...(typeof remove === 'string' ? { folder: remove } : {}),
+        });
+      } catch (err) {
+        this.deps.log.error('close_session: asking the window threw', { error: errorText(err) });
+      }
+      if (!pushed) settle('no-window');
+    });
+
+    if (answer === 'no-window' || answer === null || !answer.closed) {
+      if (!wasTold) this.toldEnded.delete(target.cardId);
+      return answer;
+    }
+    this.clearIdle(target.cardId);
+    this.toldIdle.delete(target.cardId);
+    const w = answer.worktree;
+    this.deps.log.info('a starter closed a session it started', {
+      by: byCard,
+      cardId: target.cardId,
+      worktree: !w ? 'not asked' : 'pending' in w ? 'pending' : w.removed ? 'removed' : w.why,
+    });
+    return answer;
+  }
+
+  /**
+   * An item of `byCard`'s job has ended, and the setting says its sessions go
+   * (issue 2147): close ONE of them, by every rule `close` keeps. Two things
+   * are stricter, because no AI and no user is asking: a session with work in
+   * the background stays, and a worktree another session is being started in is
+   * not asked for. Waits for the worktree's removal and says how it ended.
+   * `removeWorktree`: the folder to remove with it; absent = leave it. A
+   * relaunch ends every process, and a session without one looks over: what it
+   * was in the middle of is asked of the record.
+   */
+  async closeForItem(byCard: string, cardId: string, removeWorktree?: string): Promise<ItemClose> {
+    const stay = (why: SessionLeft | 'gone'): ItemClose => ({ closed: false, why });
+    try {
+      const card = this.deps.store.startedCards().find((c) => c.cardId === cardId);
+      if (!card || card.startedBy.cardId !== byCard) return stay('gone');
+      const liveId = this.deps.liveIdFor(cardId);
+      const s = liveId ? this.deps.resolve(liveId) : undefined;
+      const session = liveId && s?.ok && s.value.id === liveId ? s.value : undefined;
+      const live = !!session && !session.exited;
+      const block = closeBlockOf(card.startedBy, session?.status, live);
+      if (block) return stay(block === 'running' ? 'unreported' : block);
+      if (this.deps.pm?.userIsIn(cardId)) return stay('yours');
+      if (this.deps.pm?.isAsking(cardId)) return stay('waiting');
+      if (this.deps.pm?.finishing(cardId)) return stay('unsure');
+      if (!live) {
+        // it never reported, and it did not end by itself either: switchboard was
+        // closed under it, or the user ended it. It may be half way.
+        if (!card.startedBy.reported && !this.deps.pm?.diedByItself(cardId)) return stay('unreported');
+      }
+      if (live && liveId && this.deps.inBackground?.(liveId)) return stay('background');
+      this.sweepCloses();
+      if (this.stopped || !this.deps.pushClose || this.beingClosed(cardId)) return stay('unsure');
+      const key = removeWorktree === undefined ? undefined : this.key(removeWorktree);
+      const starts = key === undefined ? [] : [...this.pending.values()];
+      // a start whose folder is not known yet may be for this one: asked again in a moment
+      if (starts.some((p) => !p.folder)) return stay('unsure');
+      const coming = starts.some((p) => this.key(p.folder) === key);
+      const target = { cardId, name: cleanSenderName(session?.name ?? card.title ?? '') };
+      const answer = await this.askToClose(byCard, target, !coming && removeWorktree !== undefined ? removeWorktree : false, ITEM_CLOSE_WAIT_MS);
+      if (answer === 'no-window' || answer === null) return stay('unsure');
+      if (!answer.closed) {
+        switch (answer.notClosed) {
+          case 'pinned':
+          case 'draft':
+            return stay(answer.notClosed);
+          case 'busy':
+            return stay('working');
+          default:
+            // the window has no such card, or none yet: it is loading. The next look tells.
+            return stay('unsure');
+        }
+      }
+      if (key === undefined) return { closed: true };
+      if (coming) return { closed: true, worktree: 'in-use' };
+      const w = answer.worktree;
+      if (!w || 'pending' in w) return { closed: true, worktree: 'failed' };
+      if (w.removed) return { closed: true };
+      return { closed: true, worktree: w.why };
+    } catch (err) {
+      this.deps.log.error('closing the session of an ended item threw', { cardId, error: errorText(err) });
+      return stay('unsure');
+    }
   }
 
   /**
@@ -1717,11 +1846,16 @@ export class StartedSessions {
    * Only for a PM session. For any other starter one report stays one report.
    * Null while the first report is still on its way: that one is the news.
    */
-  moreWork(callerId: string, workerCard: string): { note: string; sent(): void } | null {
+  moreWork(callerId: string, workerCard: string): { note: string; sent(): void } | { refused: string } | null {
     try {
       const mine = this.deps.cardIdFor(callerId);
       const link = this.deps.store.cardStartedBy(workerCard);
-      if (!mine || link?.cardId !== mine || !link.reported || link.noTask || link.untold !== undefined || !this.isPm(mine)) return null;
+      if (!mine || link?.cardId !== mine || !link.reported || link.untold !== undefined || !this.isPm(mine)) return null;
+      // more work is new work, and a job that is held up gives out none (issue 2147);
+      // a session that was given nothing to do yet is no exception
+      const held = this.deps.pm?.onHold(mine);
+      if (held) return { refused: held };
+      if (link.noTask) return null;
       return {
         note:
           '[switchboard: that is more work on the item you already reported. Your report is open again: when this is ' +
@@ -2300,9 +2434,10 @@ export class StartedSessions {
    * when it is ready, queued in memory when it is waiting on the user. FALSE
    * when it is not running at all; then nobody is told and the caller says so.
    * `onLost` runs for a queued message that is dropped instead (the starter
-   * ended, or the queue overflowed); not when this returns false.
+   * ended, or the queue overflowed); not when this returns false. `wanted` is
+   * asked when a queued message goes out: by then it may be wrong to say.
    */
-  private tell(starterCard: string, text: string, onSent?: () => void, onLost?: () => void): boolean {
+  tell(starterCard: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean {
     if (this.stopped) return false;
     const liveId = this.deps.liveIdFor(starterCard);
     const s = liveId ? this.deps.resolve(liveId) : undefined;
@@ -2318,7 +2453,7 @@ export class StartedSessions {
     // starter ended, the app quit, or the queue overflowed): whatever it
     // records as said must not be recorded for a message nobody received.
     const q = this.outbox.get(starterCard) ?? [];
-    q.push({ text, ...(onSent ? { onSent } : {}), ...(onLost ? { onLost } : {}) });
+    q.push({ text, ...(onSent ? { onSent } : {}), ...(onLost ? { onLost } : {}), ...(wanted ? { wanted } : {}) });
     while (q.length > MAX_QUEUED_NOTICES) this.run(q.shift()?.onLost, 'recording a lost notice');
     this.outbox.set(starterCard, q);
     return true;
@@ -2334,12 +2469,21 @@ export class StartedSessions {
   }
 
   private flush(starterCard: string, liveId: string): void {
-    const q = this.outbox.get(starterCard);
-    if (!q || q.length === 0) return;
+    const q = (this.outbox.get(starterCard) ?? []).filter((e) => this.stillWanted(e.wanted));
+    if (q.length === 0) return void this.outbox.delete(starterCard);
     // one prompt, so a starter that was away for five reports takes one turn
     if (!this.send(liveId, q.map((e) => e.text).join('\n\n'))) return;
     this.outbox.delete(starterCard);
     for (const e of q) this.run(e.onSent, 'recording a sent notice');
+  }
+
+  private stillWanted(wanted: (() => boolean) | undefined): boolean {
+    try {
+      return wanted?.() !== false;
+    } catch (err) {
+      this.deps.log.warn('started-sessions: asking whether a notice still counts threw', { error: errorText(err) });
+      return true;
+    }
   }
 
   private send(liveId: string, text: string): boolean {
