@@ -98,11 +98,14 @@ import { reportLine } from './pm/report-line';
 import { JobCopies } from './pm/job-copy';
 import { hasCiConfig } from './pm/ci-config';
 import { withPmStarts } from './pm/card-starts';
+import { lookAtFolder } from './pm/folder-look';
+import { CardWaker } from './sessions/card-waker';
+import { limitReachedUntil } from '../shared/plan-limit';
 import { registerPmIpc } from './pm/pm-ipc';
 import type { WorktreeJob } from '../shared/projects';
 import { WorktreeFinisher } from './workspace/worktree-finish';
 import { RepoGitQueue } from './workspace/repo-git-queue';
-import { fakeGhOf, runGh } from './workspace/gh-cli';
+import { fakeGhOf, prsForBranch, runGh } from './workspace/gh-cli';
 import { registerMcpIpc } from './mcp/ipc';
 import { samePath } from './project-key';
 import { registerFsIpc } from './fs/ipc';
@@ -3499,11 +3502,12 @@ app
     });
     // Step 3 (#1638): finishing a worktree (update, PR via `gh`, local merge
     // without a remote, safe removal), every action re-checked against git.
+    // the e2e seam (issue 1667): a stand-in that only lists PRs, unpackaged only
+    const gh = fakeGhOf(process.env, app.isPackaged) ?? runGh;
     const worktreeFinisher = new WorktreeFinisher({
       queue: worktreeGitQueue,
       git: gitService,
-      // the e2e seam (issue 1667): a stand-in that only lists PRs, unpackaged only
-      gh: fakeGhOf(process.env, app.isPackaged) ?? runGh,
+      gh,
       store: workspace,
       log: projectLog,
     });
@@ -3882,15 +3886,67 @@ app
       stateOf: (cardId) => {
         const link = workspace.cardStartedBy(cardId);
         const live = liveNow(cardId);
+        // on its way back after a relaunch: it has its item, and its place
+        if (link && !live && !link.reported && cardWaker.isWaking(cardId)) return 'working';
         return link ? startedStateOf(link, live?.status, live !== null) : 'closed';
       },
       tell: (cardId, text, onSent, onLost, wanted) => startedSessions.tell(cardId, text, onSent, onLost, wanted),
       closeWorker: (pmCard, workerCard, remove) => startedSessions.closeForItem(pmCard, workerCard, remove),
       limits: () => streamPlanLimit.all(),
+      // picking a job up after a relaunch (issue 2148)
+      resume: {
+        wake: (cardId, onlyResume) => cardWaker.wake(cardId, onlyResume),
+        link: (cardId) => workspace.cardStartedBy(cardId),
+        closedUntold: (pmCard) => startedSessions.closedUntold(pmCard),
+        stoppedUntold: (pmCard) => startedSessions.stoppedUntold(pmCard),
+        idleOwed: (workerCard) => startedSessions.isIdleOwed(workerCard),
+        briefed: (pmCard) => cardWaker.briefed(pmCard),
+        reports: (pmCard) => startedSessions.owedReports(pmCard),
+        said: (workerCard, pmCard, what) => startedSessions.saidOf(workerCard, pmCard, what),
+        look: (folder) =>
+          lookAtFolder(folder, {
+            status: (f) => gitService.status(f),
+            base: async (f) => {
+              const b = await gitService.branches(f, 5_000, (await projectOfFolder(f))?.baseRef);
+              return b ? (b.projectBase ?? b.defaultBase) : null;
+            },
+            countNotOn: (f, rev, base) => gitService.countNotOn(f, rev, base, 5_000),
+            prs: (f, branch) => prsForBranch(gh, f, branch, 10_000),
+          }),
+        quiet: (liveId) => {
+          const status = manager.get(liveId)?.status;
+          return (status === 'done' || status === 'idle') && streamBackground.tasksFor(liveId).length === 0;
+        },
+        limitedUntil: (liveId) => limitReachedUntil(streamPlanLimit.reportFor(liveId), Date.now()),
+      },
       copy: (job, pmName) => jobCopies.write(job, pmName),
       push: (change) => broker.send(currentWindow, 'pm:changed', change),
       spell: longSpelling,
       log: pmLog,
+    });
+    // A card starts its session when it is shown. These are started unseen: the
+    // sessions of a job that was running when the app closed (issue 2148).
+    const cardWaker: CardWaker = new CardWaker({
+      card: (cardId) => {
+        const s = workspace.listSessions().find((x) => x.id === cardId);
+        return s && { folder: s.identity.folder, title: s.identity.title };
+      },
+      runningFor: (cardId) => liveNow(cardId)?.liveId ?? null,
+      push: (req) => {
+        const win = currentWindow;
+        try {
+          if (!win || win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isCrashed()) return false;
+        } catch {
+          return false;
+        }
+        broker.send(win, 'sessions:wakeCard', req);
+        return true;
+      },
+      log: pmLog,
+    });
+    broker.handle('sessions:wakeReady', () => cardWaker.windowReady());
+    broker.handle('sessions:wakeCardDone', (_e, cardId: unknown): void => {
+      if (typeof cardId === 'string') cardWaker.done(cardId);
     });
     if (e2ePm) (globalThis as { __switchboardPm?: PmSessions }).__switchboardPm = pmSessions;
     registerPmIpc({
@@ -3923,6 +3979,7 @@ app
     const startedSessions: StartedSessions = new StartedSessions({
       pm: pmSessions,
       inBackground: (liveId) => streamBackground.tasksFor(liveId).length > 0,
+      isWaking: (cardId) => cardWaker.isWaking(cardId),
       resolve: (ref) => sessionQueries.resolve(ref),
       cardIdFor: (liveId) => cardIdForLive(liveId),
       liveIdFor: (cardId) => liveIdForCard(cardId),
@@ -4005,6 +4062,7 @@ app
     const noMoreNews = (): void => {
       pmSessions.stop();
       startedSessions.stop();
+      cardWaker.stop();
     };
     app.once('will-quit', noMoreNews);
     systemEnding = { maybe: () => pmSessions.quitSoon(), now: noMoreNews };
@@ -4673,7 +4731,7 @@ app
       continueAtReset,
       streamBackground,
       streamWorkers,
-      startedSessions: withPmStarts(startedSessions, pmSessions),
+      startedSessions: withPmStarts(startedSessions, pmSessions, cardWaker),
       onUserPrompt: (cardId, from, during) => pmSessions.heard(cardId, from, during),
       streamSuggestions,
       promptSuggestions: {

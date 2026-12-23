@@ -23,6 +23,15 @@ export interface JobPausesDeps {
   stateOf(cardId: string): string;
   /** `wanted`: asked again when a message that had to wait goes out; false drops it */
   tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
+  /**
+   * The app was closed since this job was paused, and nothing of it has been
+   * opened again (issue 2148). `pickUp` does that, its PM session included, and
+   * tells it everything in one message; `head` says why the job goes on.
+   */
+  isAsleep?(cardId: string): boolean;
+  pickUp?(cardId: string, head: string): void;
+  /** its job is being picked up just now, and the message with everything is still to come */
+  isPickingUp?(cardId: string): boolean;
   now(): number;
   log: Logger;
 }
@@ -118,10 +127,18 @@ export class JobPauses {
 
   private resume(cardId: string, job: Job): PmAnswer<{ asked?: number }> {
     if (job.state !== 'paused') return { ok: true };
-    if (!this.deps.isRunning(cardId)) {
+    const asleep = this.deps.isAsleep?.(cardId) === true;
+    // on its way, and it is told where everything stands once it is there
+    const coming = !asleep && !this.deps.isRunning(cardId) && this.deps.isPickingUp?.(cardId) === true;
+    if (!asleep && !coming && !this.deps.isRunning(cardId)) {
       return no('not-running', 'This PM session is not running, so it could not carry on. Start the session again first.');
     }
     this.go(cardId, job, this.over()?.resetsAt ?? aheadOf(job.paused?.resetsAt, this.deps.now()));
+    if (asleep) {
+      this.deps.pickUp?.(cardId, 'the user has resumed this job.');
+      return { ok: true };
+    }
+    if (coming) return { ok: true };
     const stopping = job.items
       .filter((i) => !i.ending)
       .flatMap((i) => i.sessions)
@@ -147,6 +164,9 @@ export class JobPauses {
       if (job.state === 'paused' && (job.paused?.why !== 'week' || !this.weekGone(job.paused))) continue;
       if (over && !(job.weekOk && over.resetsAt <= Date.parse(job.weekOk) + SAME_RESET_MS)) {
         this.pause(cardId, job, { why: 'week', at: this.stamp(), percent: over.percent, resetsAt: iso(over.resetsAt) });
+      } else if (job.state === 'paused' && this.deps.isAsleep?.(cardId)) {
+        this.go(cardId, job);
+        this.deps.pickUp?.(cardId, 'the weekly usage limit no longer holds this job up, so it goes on.');
       } else if (job.state === 'paused' && this.deps.isRunning(cardId)) {
         // one that is not running goes on when it is: a job without its PM session is not running
         this.go(cardId, job);

@@ -365,7 +365,24 @@ it('a PM feature that breaks leaves an ordinary start behind', async () => {
   const bad = (): never => {
     throw new Error('x');
   };
-  const w = world({ pm: { isPm: bad, admit: bad, workerPromptFor: bad, workerBegan: bad, heard: bad, userIsIn: bad, isAsking: bad, onHold: bad, finishing: bad, diedByItself: bad } });
+  const w = world({
+    pm: {
+      isPm: bad,
+      admit: bad,
+      workerPromptFor: bad,
+      startUnderWay: bad,
+      workerBegan: bad,
+      heard: bad,
+      userIsIn: bad,
+      isAsking: bad,
+      onHold: bad,
+      finishing: bad,
+      diedByItself: bad,
+      catchUp: bad,
+      isPickingUp: bad,
+      owes: bad,
+    },
+  });
   const r = await w.starts.start('s-pm', { folder: '/wt', prompt: 'Do it' });
   expect(r.ok).toBe(true);
   expect(held(w)?.prompt).toContain('report_to_orchestrator');

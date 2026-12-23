@@ -31,6 +31,7 @@ import {
 } from './SessionNoteStrip';
 import { nativeAlert, nativeConfirm } from '../lib/native-dialog';
 import { restoredSessionCardIds, restoredStarts } from '../lib/start-queue';
+import { startWaking } from '../lib/wake-cards';
 import { placeMenuAtBox, type MenuPlacement } from '../lib/menu-placement';
 import { EmptyWorkspace, EmptyWorkspaceActions } from './EmptyWorkspace';
 import { ROOT_EDGE_DROP, rootEdgeDropAllowed } from '../lib/root-edge-drop';
@@ -9464,6 +9465,7 @@ export function SessionGrid(props: {
         // §5.25.
         gridReady = true;
         applyLayout(api, 'react');
+        startWaking();
       }
     },
     [] // onReady fires exactly once; props.seedPanels is read at that moment

@@ -247,7 +247,8 @@ The buttons are at the top of the board.
   reported, whatever the PM session tries. A session whose worktree was already
   being built still opens.
 - **Resume**: the PM session is told to carry on. It has to be running for this;
-  if it is not, start it again first.
+  if it is not, start it again first. After a restart that is done for you: see
+  [After a restart](#after-a-restart).
 - **Stop**: the same as Pause, and every worker session that is running is asked
   to save its work, stop and report. No session is ended or closed. **Resume**
   still works afterwards, and what a session reports because of **Stop** does
@@ -271,6 +272,48 @@ used and when the limit resets. The job goes on when:
 - you raise the number in Settings, or turn the setting off.
 
 If Claude has not said how much is used, nothing is paused.
+
+## After a restart
+
+You can close Switchboard in the middle of a job, or it can close for an update
+or a crash. When you open it again, the job carries on from where it was. You do
+not have to click anything, and the board shows the same items at the same
+stages.
+
+- **A session that was working goes on.** It opens again with its whole
+  conversation, looks at what it had done, and finishes. If it was waiting for
+  your answer, it asks again.
+- **A session that was quiet is opened and sent nothing.** Opening one uses none
+  of your plan.
+- **A session you were writing to is yours.** Nobody writes to it, and no other
+  session takes its place. Click it to go on.
+- **A session that is lost is replaced.** The PM session starts a new one in the
+  same worktree. The new one checks what is there, keeps what is good and does
+  the rest. A session that was lost because Switchboard closed does not count as
+  a failed try.
+- **The PM session gets one message** with everything Switchboard found: each
+  item, its session, its branch, files that are not committed, its pull request,
+  and any report that came in while it was away. Then it carries on with the
+  job. If there is nothing new to tell, it gets no message.
+
+Some jobs are left alone:
+
+- **A paused job stays paused.** Nothing is opened until you press **Resume**.
+  That also opens the PM session if it is closed. A job that paused for the
+  weekly limit goes on by itself once the limit has reset.
+- **A job nobody was working on** waits until you open its PM session.
+- **A finished job** stays finished.
+
+Good to know:
+
+- If a worktree is gone, its item says **needs you** and the others go on. Put
+  the folder back and open Switchboard again, or tell the PM session what to do
+  with the item.
+- If your plan's usage limit is reached when you open Switchboard, each session
+  tries once, and once more after the limit has reset. It does not keep trying.
+- A finish command that was cut off is not run again. The item says so.
+- If the PM session itself cannot be opened, the job waits. Click the session
+  to try again.
 
 ## Past jobs
 

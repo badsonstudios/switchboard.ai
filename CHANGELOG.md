@@ -198,6 +198,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   weekly limit, says so, and goes on when the limit resets. (issue 2147)
 - **Past jobs.** A finished job keeps its board. Give the PM session a new job
   and the old one moves to a list under it. (issue 2147)
+- **A job carries on after a restart.** Close Switchboard in the middle of a job,
+  and when you open it again the sessions that were working go on by themselves,
+  with the same items and stages on the board. The PM session is told what
+  Switchboard found, and starts a new session in the same worktree for one that
+  was lost, so its work is kept. A paused job stays paused, and a job nobody was
+  working on starts nothing. (issue 2148)
 
 ### Fixed
 
