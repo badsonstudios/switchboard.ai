@@ -20,7 +20,7 @@ import { attentionPaint, presentStatus, waitPaint, type RailStatusName } from '.
 import { useBackgroundTasks } from '../lib/use-background';
 import { RemoteControlBadge, useRemoteControlOn } from './RemoteControl';
 import { backgroundTooltip } from '../lib/background-view';
-import { approvalAttrs, approvalHint, approvalLeftWord, NO_APPROVAL, NO_CARDS } from '../lib/approval-watch';
+import { approvalAttrs, approvalHint, approvalLeftWord, NO_APPROVAL, NO_CARDS, type ApprovalWatch } from '../lib/approval-watch';
 import { useApprovalWatch } from '../lib/use-approval-watch';
 import { useShownStatus } from '../lib/use-shown-status';
 import { dismissWaiting, isDismissClick } from '../lib/seen';
@@ -30,6 +30,7 @@ import { useSessionNote } from '../lib/session-notes';
 import { WorkerRollup } from './WorkerRow';
 import { StartedChip, StartedRollup, startedChipClicked } from './StartedBy';
 import { openStarterOf } from '../lib/started-sessions';
+import { PmFold, PmSummary, PmTag, useItemWord, WorkerItem, type PmFoldProps } from './PmRow';
 import { DEFAULT_TASK_LABEL_SIZE, LABEL_LINES } from '../../../shared/task-label-size';
 
 /**
@@ -148,8 +149,34 @@ function baseSpokenName(
   });
 }
 
+/** A worktree's own menu, opened from the row of the one session in it (issue 2144). */
+export interface WorktreeMenuOpener {
+  label: string;
+  /** its branch and folder, for the hover */
+  hint: string;
+  open: (e: React.MouseEvent<HTMLElement>) => void;
+}
+
 export function SessionRow(props: {
   session: RailSession;
+  /**
+   * This is a PM session (issue 2144): it wears the PM tag and a light tint,
+   * and says how its job stands instead of what it is about.
+   */
+  isPm?: boolean;
+  /** the button that folds the worker sessions listed under it; absent when there are none, or nowhere to fold them */
+  pmFold?: PmFoldProps;
+  /**
+   * What the folded worker sessions would have said on their own rows: which
+   * of them need the user, and the approval one of them is waiting on.
+   */
+  pmHides?: { needing: readonly string[]; approval: ApprovalWatch };
+  /**
+   * The PM session this one works for: the row is one line, led by the item it
+   * is on. "Started by" is not said again, since it is drawn under its starter.
+   */
+  underPm?: string;
+  worktreeMenu?: WorktreeMenuOpener;
   /** is this session one of the N its list's "N need you" is counting (#1137) */
   needsYou: boolean;
   /** finished, and nobody has looked (#1219): the OTHER count, never both */
@@ -225,7 +252,8 @@ export function SessionRow(props: {
   // ...the CLOCK is read for every held approval (#1351: a dismissed one is
   // still held, and its word says how long it has left), but the PULSE stays
   // the count's (#1202): it never claims an approval the count has dropped
-  const pulse = paint.lit && !paint.finished ? approval : NO_APPROVAL;
+  const own = paint.lit && !paint.finished ? approval : NO_APPROVAL;
+  const pulse = own.active ? own : (props.pmHides?.approval ?? NO_APPROVAL);
   // #1351: a session WAITING on you says so whether or not the count is still
   // on it; `paint.lit` keeps the 4px bar and the bold
   const wait = waitPaint(s.status, paint);
@@ -247,7 +275,7 @@ export function SessionRow(props: {
   // with a gold wash, so two waiting rows looked the same and the list could
   // not say which session was open. Waiting is said by the word (in its ink)
   // and the start bar (in its hue); the tint is the open session's alone.
-  const rowTint = selected ? tint(accent, 10) : 'transparent';
+  const rowTint = selected ? tint(accent, 10) : props.isPm ? 'var(--pm-tint)' : 'transparent';
   // the state's word, the same as every other surface's since #1752, and an
   // approval's time left beside it (#1202's clock, said on the row now)
   const word = t(p.shortKey);
@@ -255,13 +283,17 @@ export function SessionRow(props: {
   const stateWord = left ? t('rail.stateClock', { state: word, left }) : word;
   // a finished turn nobody has dismissed (#1413): `s` is the SHOWN status, so
   // a dismissed one already reads calm here
-  const dismissable = s.status === 'done';
+  const dismissable = s.status === 'done' && props.underPm === undefined;
   // what it is waiting on, when that is background work (#1752)
   const background = useBackgroundTasks(s.id);
   const backgroundHint = s.status === 'background' ? backgroundTooltip(t, background) : undefined;
   // Remote Control (#1782): the badge is decoration inside this labelled
   // button, so the label says it
   const remoteOn = useRemoteControlOn(s.id);
+  // under a PM session, where its item stands says more than "working" does
+  // (unless the row is one of the N that need you: then the count and the word agree)
+  const itemWord = useItemWord(props.needsYou ? undefined : props.underPm, s.id, s.status);
+  const summaryId = React.useId();
 
   return (
     <div
@@ -290,6 +322,8 @@ export function SessionRow(props: {
       // glyph: the protection is a fact about the row that the e2e suite has
       // to be able to read, and styling may want it later.
       data-pinned={isPinned}
+      data-pm={props.isPm ? 'true' : undefined}
+      data-under-pm={props.underPm}
       // #559: the row a drop would land against, and which side of it. Read
       // by the e2e — an insertion line is a 2px bar and nothing else on the
       // page can be asked whether it is in the right place.
@@ -336,7 +370,7 @@ export function SessionRow(props: {
         // (#951). Logical rather than `padding: '8px 8px 8px 13px'` because the
         // rail is mirrored in RTL and a nested row has to indent toward the
         // reading direction, not always to the right.
-        paddingBlock: 8,
+        paddingBlock: props.underPm === undefined ? 8 : 4,
         paddingInlineEnd: 8,
         paddingInlineStart: 13 + indent,
         borderRadius: 7,
@@ -385,6 +419,7 @@ export function SessionRow(props: {
           background: wait.washed ? hue : selected ? accent : tint(accent, 45),
         }}
       />
+      {props.pmFold && <PmFold {...props.pmFold} name={s.title} />}
       {depth !== undefined && (
         // THE CONNECTOR. `aria-hidden` like every other glyph on the row: the
         // relationship is already in the card's own TITLE, which
@@ -445,6 +480,9 @@ export function SessionRow(props: {
             // "this is the session the grid is showing" — a fact about the
             // rail's own list, which is what aria-current is for
             aria-current={selected ? 'true' : undefined}
+            // the label replaces what is inside, and how the job stands, or
+            // which item it is on and where that is, are inside
+            aria-describedby={props.isPm ? `${summaryId}-tag ${summaryId}` : props.underPm !== undefined ? `${summaryId} ${summaryId}-state` : undefined}
             onClick={(e) => {
               // the row div below already focuses on click; without this the
               // mouse would run it twice
@@ -500,6 +538,7 @@ export function SessionRow(props: {
                 row button's accessible name, where nothing is lost to a
                 screen reader. */}
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, inlineSize: '100%' }}>
+              {props.underPm !== undefined && <WorkerItem pmCard={props.underPm} cardId={s.id} id={summaryId} />}
               {props.ordinal !== undefined && (
                 // Decoration, like every other mark on the row: the chord is a
                 // fact about the keyboard, not part of the session's name.
@@ -545,12 +584,15 @@ export function SessionRow(props: {
               >
                 {s.title}
               </span>
+              {props.isPm && <PmTag id={`${summaryId}-tag`} />}
               <span
                 // Named, like the title and the label beside it: the visible
                 // state moved from the long ask on line 2 to this short word
                 // (#877), and a spec that looks for it by its words is a spec
                 // that breaks the next time the vocabulary is reworded.
                 data-rail-state={s.id}
+                id={props.underPm !== undefined ? `${summaryId}-state` : undefined}
+                data-tone={itemWord?.tone}
                 // the click target that dismisses "waiting" (#1413). Read by
                 // the button's own click above; a keyboard user has the tab's
                 // word, the card header's pill and "Mark as seen" in the menu
@@ -566,11 +608,11 @@ export function SessionRow(props: {
                   // 4px edge bar and the bold name all still carry it
                   // …and a BLOCKED session whose event was dismissed keeps
                   // the ink without the rest: off the count, still asking
-                  color: paint.stateInk ? ink : 'var(--muted)',
+                  color: itemWord ? 'var(--tone-ink)' : paint.stateInk ? ink : 'var(--muted)',
                   whiteSpace: 'nowrap',
                 }}
               >
-                {stateWord}
+                {itemWord ? itemWord.word : stateWord}
               </span>
             </div>
             {/* LINES 2…N — the task label, in its own space.
@@ -580,6 +622,9 @@ export function SessionRow(props: {
                 ONE line open when there is no label yet: §5.11 asks that the
                 row not reflow when one lands, and a label arrives late or
                 never. */}
+            {props.isPm && <PmSummary cardId={s.id} id={summaryId} hiddenNeeding={props.pmHides?.needing} />}
+            {/* a worker session's row is one line: its item says what it is about */}
+            {props.underPm === undefined && !props.isPm && (
             <span
               // The clamp is the only thing the size setting DOES, and it is
               // a computed style — so e2e needs a name to measure it on.
@@ -599,11 +644,12 @@ export function SessionRow(props: {
             >
               {s.taskLabel ?? '—'}
             </span>
+            )}
             {/* the workers this session started (#1776): nothing for none */}
             <WorkerRollup cardId={s.id} />
             {/* the real sessions this one started (#1800), and who started it */}
-            <StartedRollup cardId={s.id} idle={s.status === 'done' || s.status === 'idle'} />
-            <StartedChip cardId={s.id} />
+            {!props.isPm && <StartedRollup cardId={s.id} idle={s.status === 'done' || s.status === 'idle'} />}
+            {props.underPm === undefined && <StartedChip cardId={s.id} />}
           </button>
           {/* §5.8's pin (E9-09), on the row itself. AFTER the name block and
               not before it: a marker in front of the title would indent the
@@ -664,13 +710,27 @@ export function SessionRow(props: {
           <div
             style={{
               display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'flex-end',
+              // a worker session's row is one line, its buttons too
+              flexDirection: props.underPm === undefined ? 'column' : 'row',
+              alignItems: props.underPm === undefined ? 'flex-end' : 'center',
               gap: 4,
               flexShrink: 0,
               alignSelf: 'stretch',
             }}
           >
+            {props.worktreeMenu && (
+              <button
+                className="rail-x"
+                data-worktree-menu
+                title={`${props.worktreeMenu.label}\n${props.worktreeMenu.hint}`}
+                aria-label={props.worktreeMenu.label}
+                aria-haspopup="menu"
+                onClick={props.worktreeMenu.open}
+                style={{ fontSize: 11 }}
+              >
+                {t('projects.moreIcon')}
+              </button>
+            )}
             <button
               className="rail-x"
               title={t('rail.closeSession')}

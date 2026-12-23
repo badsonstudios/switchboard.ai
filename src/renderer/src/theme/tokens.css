@@ -4078,7 +4078,8 @@ mark[data-feed-match-current] {
   inline-size: 20px !important;
   block-size: 20px !important;
 }
-:is([data-working-look='fill'], [data-working-look='strip']) :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) :is([data-rail-state], [data-strip-pill-state], [data-strip-group-summary]) {
+:is([data-working-look='fill'], [data-working-look='strip']) :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) :is([data-rail-state]:not([data-tone]), [data-strip-pill-state], [data-strip-group-summary]) {
+  /* `data-tone`: a stage's word, not "working", and it has a colour of its own (pm-board.css) */
   color: var(--status-working-ink) !important;
 }
 

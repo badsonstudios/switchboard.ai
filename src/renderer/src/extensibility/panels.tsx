@@ -13,6 +13,7 @@ import { safely } from './boundary';
 import { DiffPane } from '../components/DiffPane';
 import { FeedView } from '../components/FeedView';
 import { HistoryPane } from '../components/HistoryPane';
+import { PmBoard } from '../components/PmBoard';
 import { ReviewMapPane } from '../components/ReviewMapPane';
 import { openAtChange } from '../lib/review-map/open-at';
 import { isMapShowing } from '../lib/review-map/showing';
@@ -28,6 +29,14 @@ const manifest = (id: string, displayName: string) => manifestFor(id, displayNam
  */
 export function listPanels(registry: RendererRegistry): PanelContribution[] {
   return [...registry.list('panel')].sort((a, b) => a.order - b.order);
+}
+
+/**
+ * The panels THIS card shows. A throw counts as "not on this one": a broken
+ * test must not put a stranger's tab on every session.
+ */
+export function panelsFor(registry: RendererRegistry, ctx: PanelContext): PanelContribution[] {
+  return listPanels(registry).filter((p) => safely(p.manifest.id, 'applies()', () => p.applies?.(ctx) ?? true, false));
 }
 
 /** Is this panel selectable right now? A throw counts as "no". */
@@ -234,6 +243,17 @@ export const sessionPanels: PanelContribution[] = [
           onOpen={(path, line) => openAtChange(ctx.cardId, ctx.setView, path, line)}
         />
       ) : null,
+  },
+  {
+    // The board of a PM session (issue 2144): the one tab that is only on some
+    // cards, by `applies`. Second, where the owner's mockup has it.
+    manifest: manifest('panel-pm-board', 'Board'),
+    id: 'pm-board',
+    titleKey: 'pmBoard.tab',
+    order: 15,
+    applies: (ctx) => ctx.pmItems !== undefined,
+    badge: (ctx) => (ctx.pmItems ? ctx.pmItems : null),
+    render: (ctx) => (ctx.cardId ? <PmBoard cardId={ctx.cardId} title={ctx.title} /> : null),
   },
   // THE TERMINAL TAB IS GONE (#873, owner call 2026-09-19): *"we don't need the
   // Terminal tab anymore, and we don't need the option to switch to Terminal in

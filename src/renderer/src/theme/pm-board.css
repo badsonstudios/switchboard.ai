@@ -1,0 +1,461 @@
+/* PM sessions (issue 2144): the PM session's row in the Sessions list and its
+ * board. Its own file rather than the end of tokens.css, which every parallel
+ * branch appends to. Imported by `PmRow` and `PmBoard`, the only things that
+ * draw these classes. The look is `mockups/pm-sessions.html`, which the owner
+ * picked.
+ *
+ * TONES. An item's colour is one word on an element (`data-tone`), and this is
+ * the one place that says which colour a word is. Every element that has a tone
+ * also has the word written in it or beside it. `--tone` is a fill (a bar, a
+ * wash), `--tone-ink` is for words and thin marks and reads on every surface in
+ * every theme (`pm-board.test.ts` measures it). */
+:root {
+  --pm-accent: var(--accent-violet);
+  --pm-tint: color-mix(in srgb, var(--pm-accent) 8%, transparent);
+  /* the palette's violet and teal are one value for every theme; half of the
+     theme's own text in them makes them readable on its surfaces */
+  --tone-review-ink: color-mix(in srgb, var(--accent-violet) 50%, var(--text));
+  --tone-pr-ink: color-mix(in srgb, var(--accent-teal) 45%, var(--text));
+}
+[data-tone] {
+  --tone: var(--muted);
+  --tone-ink: var(--muted);
+}
+[data-tone='working'] {
+  --tone: var(--status-working);
+  --tone-ink: var(--status-working-ink);
+}
+[data-tone='review'] {
+  --tone: var(--accent-violet);
+  --tone-ink: var(--tone-review-ink);
+}
+[data-tone='pr'] {
+  --tone: var(--accent-teal);
+  --tone-ink: var(--tone-pr-ink);
+}
+[data-tone='done'] {
+  --tone: var(--status-done);
+  --tone-ink: var(--status-done-ink);
+}
+[data-tone='needs'] {
+  --tone: var(--status-needs-input);
+  --tone-ink: var(--status-needs-input-ink);
+}
+[data-tone='failed'] {
+  --tone: var(--status-crashed);
+  --tone-ink: var(--status-crashed-ink);
+}
+
+/* ── the row in the Sessions list ─────────────────────────────────────────── */
+.pm-tag {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--pm-accent);
+  color: var(--accent-ink-on-fill);
+  font-family: var(--font-ui);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+}
+.pm-fold {
+  align-self: flex-start;
+  flex-shrink: 0;
+  inline-size: 12px;
+  margin-block-start: 3px;
+  margin-inline-end: -4px;
+  font-size: 8px;
+}
+.pm-fold > span {
+  display: inline-block;
+}
+.pm-fold > span[data-folded] {
+  transform: rotate(-90deg);
+}
+.pm-summary {
+  display: block;
+  inline-size: 100%;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.pm-counts {
+  display: block;
+}
+.pm-counts > [data-tone] {
+  color: var(--tone-ink);
+  font-weight: 600;
+  /* a count and its word stay together; the line breaks between counts */
+  white-space: nowrap;
+}
+.pm-dot {
+  white-space: pre-wrap;
+}
+.pm-bar {
+  display: flex;
+  block-size: 4px;
+  margin-block-start: 4px;
+  border-radius: 2px;
+  background: var(--chip);
+  overflow: hidden;
+}
+.pm-bar > [data-tone] {
+  /* the inks, not the fills: a sliver has to be told from its neighbour and
+     from the track on a white card too */
+  background: var(--tone-ink);
+}
+.pm-bar > [data-tone='queued'] {
+  background: transparent;
+}
+.pm-item-id {
+  flex-shrink: 1;
+  max-inline-size: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+/* a working session's row is filled with its own colour, and the green and the
+   red do not read on every one of those: there the word is plain text */
+[data-working-look='fill'] .rail-row[data-session-status='working'] [data-rail-state]:is([data-tone='done'], [data-tone='failed']) {
+  --tone-ink: var(--text);
+}
+[data-pm-workers] {
+  margin-inline-start: 14px;
+  margin-block-end: 4px;
+  border-inline-start: 2px solid color-mix(in srgb, var(--pm-accent) 55%, transparent);
+}
+/* a pinned PM session stays in view while the list scrolls under it, and so do
+   the sessions under it: enough of them to be useful, never the whole list */
+[data-pinned-block] [data-pm-workers] {
+  max-block-size: 30vh;
+  overflow-y: auto;
+}
+
+/* ── the board ────────────────────────────────────────────────────────────── */
+.pmb {
+  block-size: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px 14px 24px;
+  background: var(--card-bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  container-type: inline-size;
+}
+.pmb-head {
+  margin-block-end: 4px;
+}
+.pmb-job-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.pmb-job {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  /* a job is what somebody typed, and can be a page of it: the hover has it all */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.pmb-switch {
+  display: flex;
+  flex-shrink: 0;
+  border: 1px solid var(--control-edge);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.pmb-switch > button {
+  padding: 2px 9px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.pmb-switch > button[aria-pressed='true'] {
+  background: var(--chip);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--pm-accent);
+}
+.pmb-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 6px 0 0;
+}
+.pmb-facts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.pmb-facts dt {
+  color: var(--muted);
+}
+.pmb-facts dd {
+  margin: 0;
+}
+.pmb-facts input {
+  inline-size: 44px;
+  padding: 1px 4px;
+  border: 1px solid var(--control-edge);
+  border-radius: 4px;
+  background: var(--panel2);
+  color: var(--text);
+  font: inherit;
+}
+.pmb-said {
+  margin: 0;
+  color: var(--muted);
+}
+.pmb-said:not(:empty) {
+  margin-block: 6px;
+}
+.pmb-empty {
+  margin: 18px 0;
+  color: var(--muted);
+}
+
+/* one item, in either layout */
+.pmb-item {
+  cursor: pointer;
+}
+.pmb-title {
+  display: block;
+  max-inline-size: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pmb-item:hover .pmb-title {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.pmb-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+.pmb-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  text-align: start;
+  cursor: pointer;
+}
+.pmb-pr {
+  color: var(--tone-pr-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.pmb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+  padding-inline: 8px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: var(--tone-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.pmb-chip::before {
+  content: '';
+  flex-shrink: 0;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pmb-strip {
+  display: flex;
+  gap: 3px;
+  margin-block-start: 4px;
+}
+.pmb-strip > i {
+  flex: 0 1 16px;
+  block-size: 3px;
+  border-radius: 2px;
+  background: var(--chip);
+}
+.pmb-strip > i[data-on] {
+  background: var(--tone-ink);
+}
+.pmb-at {
+  display: block;
+  margin-block-start: 2px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.pmb-now {
+  /* two lines of it: a test command or a question can be long, the hover has it all */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+[data-needs-you='true'] > * > .pmb-now {
+  color: var(--text);
+}
+.pmb-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.pmb-who[data-pm-who='closed'] {
+  color: var(--muted);
+}
+.pmb-who-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmb-yours {
+  display: inline-block;
+  margin-block-start: 3px;
+  padding-inline: 6px;
+  border: 1px solid var(--control-edge);
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+/* the list */
+.pmb-list {
+  margin-block-start: 8px;
+}
+.pmb-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2.6fr) minmax(98px, 1fr) minmax(0, 1.4fr) minmax(0, 2fr) minmax(42px, 0.5fr);
+  gap: 0 16px;
+  padding: 7px 8px;
+  border-block-end: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.pmb-row > * {
+  min-inline-size: 0;
+}
+.pmb-heads {
+  padding-block: 4px;
+  border-block-end-color: var(--border);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.pmb-row.pmb-item:hover {
+  background: var(--panel2);
+}
+.pmb-row[data-needs-you='true'],
+.pmb-row[data-needs-you='true']:hover {
+  background: color-mix(in srgb, var(--status-needs-input) 8%, transparent);
+  box-shadow: inset 3px 0 0 var(--status-needs-input);
+}
+/* a narrow card stacks an item's facts under its title */
+@container (max-width: 640px) {
+  .pmb-row {
+    grid-template-columns: minmax(0, 1fr) minmax(98px, auto);
+    gap: 4px 12px;
+  }
+  .pmb-heads {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .pmb-cell-now {
+    grid-column: 1 / -1;
+  }
+}
+
+/* the columns */
+.pmb-cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(150px, 1fr);
+  gap: 10px;
+  margin-block-start: 10px;
+  overflow-x: auto;
+}
+.pmb-col {
+  min-block-size: 220px;
+  padding-block-end: 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel2);
+}
+.pmb-col > h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 9px;
+  border-block-end: 1px solid var(--border);
+  color: var(--tone-ink);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+}
+.pmb-col > h3 > span:first-child {
+  text-transform: uppercase;
+}
+.pmb-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 8px 8px 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.pmb-card > * {
+  max-inline-size: 100%;
+}
+.pmb-card .pmb-who {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.pmb-card[data-needs-you='true'] {
+  border-color: var(--status-needs-input);
+  box-shadow: inset 3px 0 0 var(--status-needs-input);
+}

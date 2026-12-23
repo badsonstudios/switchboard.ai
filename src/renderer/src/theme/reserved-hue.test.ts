@@ -244,6 +244,9 @@ describe('who paints with the "needs you" colours', () => {
     'components/ProjectGroupHeader.tsx',
     'components/SessionsStrip.tsx',
     'extensibility/status-bar-items.tsx',
+    // an item of a PM session's job that needs the user (issue 2144): its row
+    // and card on the board, and its count in the PM session's row
+    'theme/pm-board.css',
     'theme/tokens.css',
     'theme/tokens.ts',
   ]);

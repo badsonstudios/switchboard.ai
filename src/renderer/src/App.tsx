@@ -28,6 +28,7 @@ import { applyJob, setJobs } from './lib/worktree-jobs';
 import { initWorkers, setWorkers } from './lib/session-workers';
 import { initWorktreeClaims, setWorktreeClaims } from './lib/worktree-claims';
 import { initStarted, setFinishedCloser, setStartedBy, startedCloseBlock } from './lib/started-sessions';
+import { initPmRecords, setPmRecord, setPmSettings } from './lib/pm-records';
 import { setSessionOpener } from './lib/session-link';
 import { closeStartedCard, type StartedCloseDeps } from './lib/started-close';
 import { bulkClose } from './lib/pinning';
@@ -639,6 +640,7 @@ export function App(): React.JSX.Element {
   const lineage = useSyncExternalStore(subscribeStore, () => sessionStore.getLineage());
   // who started whom (#1800): the order of a project's worktree sections reads it (issue 1869)
   const starters = useSyncExternalStore(subscribeStore, () => sessionStore.getStarters());
+  const pmCards = useSyncExternalStore(subscribeStore, () => sessionStore.getPmCards());
   // §5.15's ephemerality setting (#951). Straight from the store, like the rail
   // order beside it: the settings screen renders it and the grid's retire effect
   // reads it synchronously, so there is one value and no local copy to fall behind.
@@ -2080,6 +2082,34 @@ export function App(): React.JSX.Element {
         /* fail-open: no worker rows until the next push */
       });
     return off;
+  }, []);
+  // PM sessions and their jobs (issue 2144): the rows, the boards and the
+  // list's order read them. Push, then the pull for a window that loaded late;
+  // the settings beside them, for a board's default layout and merge policy.
+  useEffect(() => {
+    const pm = window.switchboard?.pm;
+    const offRecord = pm?.onChanged?.((c) => setPmRecord(c));
+    const offSettings = pm?.onSettingsChanged?.((s) => setPmSettings(s));
+    void pm
+      ?.all?.()
+      .then((all) => {
+        const list = answered(all);
+        if (Array.isArray(list)) initPmRecords(list);
+      })
+      .catch(() => {
+        /* fail-open: PM sessions look like ordinary ones until the next push */
+      });
+    void pm
+      ?.getSettings?.()
+      .then((s) => {
+        const held = answered(s);
+        if (held) setPmSettings(held);
+      })
+      .catch(() => undefined);
+    return () => {
+      offRecord?.();
+      offSettings?.();
+    };
   }, []);
   // The worktrees each card's session made (issue 1884): an empty worktree
   // box names its maker. Push, then the pull for a window that loaded late.
@@ -4140,6 +4170,7 @@ export function App(): React.JSX.Element {
         projects={projects}
         projectGroups={projectGroups}
         order={railOrderNow}
+        pms={pmCards}
         needing={needing}
         finished={finished}
         pinned={pinned}
@@ -4246,6 +4277,7 @@ export function App(): React.JSX.Element {
             manualOrder={manualOrder}
             lineage={lineage}
             starters={starters}
+            pms={pmCards}
             onReorder={reorderBucket}
             onMoveToGroup={moveToGroup}
             onOpenInGroup={openInGroup}

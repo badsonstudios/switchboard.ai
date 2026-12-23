@@ -65,6 +65,7 @@ import {
   type StartedSessions,
   type StartSettingsControls,
 } from './started-sessions';
+import { siblingSenderId } from '../../shared/sibling-message';
 import type { StartedByChange } from '../../shared/started-sessions';
 import type { StartedCards } from '../pm/card-starts';
 import type { StreamSuggestions } from './stream-suggestions';
@@ -525,6 +526,11 @@ export interface SessionIpcDeps {
    * work moved on, so it must not rename the card.
    */
   handoffTurnEnded?: (liveId: string) => boolean;
+  /**
+   * A prompt a person sent reached this card (issue 2144). `from` names another
+   * session when they only pressed Enter on its message: those are its words.
+   */
+  onUserPrompt?: (cardId: string, from: 'user' | { session: string }) => void;
 }
 
 /**
@@ -1953,6 +1959,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // for a refused send and for a PTY session, whose prompt does not travel
     // this way at all — labelling either would describe work nobody started.
     if (sent) noteProvisionalLabel(sessionId, text);
+    const card = sent ? cardOfLive.get(sessionId) : undefined;
+    // `/clear` and `/compact` tidy a conversation: nobody asked it for anything
+    if (card && !/^\/(clear|compact)(\s|$)/.test(text)) {
+      const session = siblingSenderId(text);
+      deps.onUserPrompt?.(card, session === null ? 'user' : { session });
+    }
     // ⚠️ AND A TYPED PROMPT MEANS SOMEBODY IS WATCHING (P2-E13-03). Every other caller
     // of this channel is a HUMAN GESTURE aimed at this card: the composer's Enter, and
     // the ⋯ menu's / composer row's `/clear` and `/compact` through

@@ -3806,5 +3806,127 @@
     "noReason": "no reason was given",
     "dismiss": "Dismiss",
     "slashDescription": "Turn Remote Control on or off, so you can work on this session from your phone. Add a name to list it under that name."
+  },
+  "pmBoard": {
+    "tab": "Board",
+    "label": "Board of {name}",
+    "needsYou": "Needs you",
+    "pr": "PR",
+    "prNumber": "PR {number}",
+    "count": {
+      "stage": "{n} {stage}",
+      "needs": "{n, plural, one {# needs you} other {# need you}}",
+      "failed": "{n} failed",
+      "cancelled": "{n} cancelled",
+      "done": "{n} done",
+      "doneOf": "{n} done of {total}"
+    },
+    "ended": {
+      "done": "Done",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "row": {
+      "tag": "PM",
+      "tagHint": "This is a PM session: it runs a job by handing its items to worker sessions",
+      "fold": "Worker sessions of {name}",
+      "join": " · ",
+      "noJob": "No job yet",
+      "noItems": "Splitting the job into items",
+      "finished": "Finished",
+      "paused": "Paused",
+      "hiddenNeeds": "{n, plural, one {# session needs you} other {# sessions need you}}"
+    },
+    "layout": {
+      "label": "Board layout",
+      "list": "List",
+      "columns": "Columns"
+    },
+    "head": {
+      "item": "Item",
+      "stage": "Stage",
+      "worker": "Worker session",
+      "now": "Now",
+      "pr": "PR"
+    },
+    "template": "Template",
+    "state": "Job",
+    "finishedAt": "finished {when}",
+    "atOnce": {
+      "label": "At once",
+      "hint": "Worker sessions running now, and how many this PM session may have at once. Changing the number starts or stops nothing by itself.",
+      "running": "{n} of",
+      "input": "Worker sessions at once"
+    },
+    "merge": {
+      "label": "Merge",
+      "merge-on-green": "on green CI",
+      "open-pr": "waits for you",
+      "leave-branch": "branch is left as it is",
+      "fellBack": "{merge} (no CI found)",
+      "fellBackHint": "The job was to merge once CI is green. This repository has no CI that switchboard could find, so nothing is merged without you."
+    },
+    "week": {
+      "label": "Week",
+      "hint": "The weekly limit of your plan, as your sessions last reported it",
+      "resets": "Your plan's weekly limit, as your sessions last reported it. Resets {when}.",
+      "used": "{n}% used",
+      "unknown": "not reported yet",
+      "under": "under its limit",
+      "near": "close to its limit",
+      "reached": "limit reached"
+    },
+    "noJob": "This PM session has no job yet. Once it has one, the items of the job show here.",
+    "noItems": "The PM session is splitting the job into items. They show here as soon as it has.",
+    "openHint": "{title}\n\nOpen its worker session",
+    "openNone": "No worker session has started on {item} yet, so there is nothing to open.",
+    "openClosed": "The worker session of {item} has been closed, so there is nothing to open.",
+    "stageAt": "{stage}, stage {n} of {total}",
+    "at": "at {stage}",
+    "closed": "(closed)",
+    "closedHint": "The worker session \"{name}\" has been closed",
+    "reviewer": "Review: {name}",
+    "yours": "You're in this one",
+    "yoursHint": "You were the last to message this worker session, so the PM session leaves it alone until it reports",
+    "now": {
+      "done": "Done {when}",
+      "doneWhy": "Done {when}: {what}",
+      "failed": "Failed {when}",
+      "failedWhy": "Failed: {what}",
+      "cancelled": "Cancelled {when}",
+      "cancelledWhy": "Cancelled: {what}",
+      "needsYou": "{what}",
+      "question": "Its session is asking you a question",
+      "approval": "Its session is waiting for your approval",
+      "notStarted": "Not started yet",
+      "closed": "Its worker session was closed; the PM session has it",
+      "stopped": "Its worker session is not running",
+      "turnEnded": "Finished a turn; no report yet",
+      "background": "Waiting for work in the background",
+      "reported": {
+        "done": "Reported done; the PM session is checking it",
+        "failed": "Reported failed; the PM session decides what is next",
+        "blocked": "Reported blocked; the PM session decides what is next"
+      },
+      "working": "Working",
+      "tests": "Running tests",
+      "testsWhat": "Running tests: {what}",
+      "command": "Running a command",
+      "commandWhat": "Running: {what}",
+      "edit": "Editing",
+      "editWhat": "Editing {what}",
+      "read": "Reading",
+      "readWhat": "Reading {what}",
+      "search": "Searching",
+      "searchWhat": "Searching for {what}",
+      "web": "Looking on the web",
+      "webWhat": "Looking on the web: {what}",
+      "subagent": "Working with a subagent",
+      "subagentWhat": "Subagent: {what}",
+      "tool": "Using a tool",
+      "toolWhat": "Using {what}",
+      "thinking": "Thinking",
+      "writing": "Writing"
+    }
   }
 }

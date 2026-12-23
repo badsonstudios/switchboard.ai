@@ -39,7 +39,8 @@ import { rendererRegistry } from '../extensibility/registry-instance';
 import { sessionStore } from '../store/session-store';
 import { LABEL_LINES } from '../../../shared/task-label-size';
 import { DEFAULT_PANEL_ID, PanelContext, PanelId } from '../extensibility/contributions';
-import { listPanels, panelBadge, panelEnabled } from '../extensibility/panels';
+import { panelBadge, panelEnabled, panelsFor } from '../extensibility/panels';
+import { usePmItemCount } from '../lib/pm-records';
 import { ContributionBoundary } from '../extensibility/boundary';
 import { FileSymbol } from './FileSymbol';
 import { IdentityChip, identityWash } from './IdentityChip';
@@ -1089,7 +1090,8 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
         groups: state.groups,
         pinned: sessionStore.isPinned(cardId),
         ...(tabWindow ? { view: tabWindow } : {}),
-        inProject: isProjectMember(rec?.repoKey, state.projects),
+        // ...or its PM session says where it is listed (issue 2144)
+        inProject: isProjectMember(rec?.repoKey, state.projects) || sessionStore.getRailOrder().underPm.has(cardId),
         // ...or a "waiting" to dismiss: the same action since #1413
         finished: sessionStore.getFinishedCards().has(cardId) || sessionStore.canDismissWait(cardId),
       },
@@ -3097,7 +3099,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // Contributed view tabs (§5.23). The strip and the panel bodies below both
   // render from this list, so a new tab is a contribution plus a bootstrap
   // line — this file is not edited again.
+  const pmItems = usePmItemCount(cardId);
   const panelCtx: PanelContext = {
+    pmItems,
     sessionId: live?.id ?? '',
     cardId,
     // The store's answer first; `props.api.title` only as the boot-order net
@@ -3153,7 +3157,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     onSwitchAi: cardId ? switchAiHere : undefined,
     setView,
   };
-  const panels = listPanels(rendererRegistry);
+  const panels = panelsFor(rendererRegistry, panelCtx);
   // is the find bar open on THIS card? (P2-E17-02) — published by the Ctrl+F
   // command, which runs in App's keydown handler and cannot reach this tree
   const findBar = React.useSyncExternalStore(subscribeFindBar, findBarState);
@@ -4173,7 +4177,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                     // selection — with manual activation the two come apart the
                     // moment you arrow anywhere, and a stop left behind on the
                     // selected tab would lose your place on the way back in.
-                    tabIndex={(tabFocus ?? active?.id) === p.id ? 0 : -1}
+                    tabIndex={(panels.some((q) => q.id === tabFocus) ? tabFocus : active?.id) === p.id ? 0 : -1}
                     title={on ? undefined : t(p.disabledTitleKey ?? 'grid.viewSoon')}
                     style={vtabStyle(selected, !on, live.accent)}
                     onClick={() => on && setView(p.id)}

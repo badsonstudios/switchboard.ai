@@ -342,6 +342,15 @@ export function siblingMessageParts(prompt: string): { name: string; text: strin
 }
 
 /**
+ * The session id in the header `formatSiblingPrompt` wrote, or `null` for any
+ * other prompt. Not a trust decision either, for the same reason.
+ */
+export function siblingSenderId(prompt: string): string | null {
+  if (siblingMessageParts(prompt) === null) return null;
+  return /^\[Message [^\n]*? \(session id ([^)\n]+)\)\. /.exec(prompt)?.[1] ?? null;
+}
+
+/**
  * The marker reference for a delivery — the first stretch of an id the sender
  * was never told (`deliveryId` in the renderer, a fresh UUID on main's
  * automatic path). Eight hex characters: unguessable for this purpose, short

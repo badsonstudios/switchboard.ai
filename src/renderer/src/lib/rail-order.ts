@@ -181,11 +181,29 @@ export function applyManualOrder<T extends { id: string }>(
 /** ids through lib/pinning's one sort rule. Ids and not rows because that is
  *  what an order IS here; the mapping is cheaper than a second copy of the
  *  rule, and a second copy is how "sorts first" ends up meaning two things. */
-function pinnedFirstIds(ids: readonly string[], pins: PinSet): string[] {
-  return sortPinnedFirst(
+function pinnedFirstIds(ids: readonly string[], pins: PinSet, pms: ReadonlySet<string>): string[] {
+  return sortFirst(
     ids.map((id) => ({ id })),
-    pins
+    pins,
+    pms
   ).map((o) => o.id);
+}
+
+/** No PM sessions: the common case, and one shared value for it. */
+export const NO_PMS: ReadonlySet<string> = new Set<string>();
+
+/**
+ * What stands at the front of a bucket whatever the user arranged: the pinned
+ * sessions, then the PM sessions (issue 2144: a PM session is first in its
+ * project, because it speaks for the sessions listed under it). A pin is the
+ * user's own word, so it still wins. Stable, and the same array when there is
+ * nothing to lift.
+ */
+export function sortFirst<T extends { id: string }>(members: T[], pins: PinSet, pms: ReadonlySet<string>): T[] {
+  const pinned = sortPinnedFirst(members, pins);
+  if (pms.size === 0 || !pinned.some((m) => pms.has(m.id) && !pins.has(m.id))) return pinned;
+  const rank = (m: T): number => (pins.has(m.id) ? 0 : pms.has(m.id) ? 1 : 2);
+  return [...pinned].sort((a, b) => rank(a) - rank(b));
 }
 
 /**
@@ -302,14 +320,16 @@ export function planReorder(
   toIndex: number,
   pins: PinSet = NO_PINS,
   /** #951's dispatch nesting — see `nestPinAware` */
-  lineage: LineageMap = NO_LINEAGE
+  lineage: LineageMap = NO_LINEAGE,
+  /** the PM sessions, which stand first — see `sortFirst` */
+  pms: ReadonlySet<string> = NO_PMS
 ): string[] | null {
   const from = displayIds.indexOf(cardId);
   if (from < 0) return null;
   const rest = displayIds.filter((id) => id !== cardId);
   const at = Math.max(0, Math.min(rest.length, Math.trunc(toIndex)));
   const moved = [...rest.slice(0, at), cardId, ...rest.slice(at)];
-  const settled = nestPinAware(pinnedFirstIds(moved, pins), pins, lineage).ids;
+  const settled = nestPinAware(pinnedFirstIds(moved, pins, pms), pins, lineage).ids;
   // Copied on the way out because `NestedIds.ids` is readonly and a plan is a list
   // its caller persists: handing back the pass's own array would let a bucket order
   // be mutated behind the function that computed it.
@@ -329,7 +349,8 @@ export function stepReorder(
   cardId: string,
   delta: -1 | 1,
   pins: PinSet = NO_PINS,
-  lineage: LineageMap = NO_LINEAGE
+  lineage: LineageMap = NO_LINEAGE,
+  pms: ReadonlySet<string> = NO_PMS
 ): string[] | null {
   const from = displayIds.indexOf(cardId);
   if (from < 0) return null;
@@ -350,7 +371,7 @@ export function stepReorder(
     delta === 1
       ? from + subtreeSpan(displayIds, cardId, lineage, pins)
       : rootAbove(displayIds, from, lineage, pins);
-  return planReorder(displayIds, cardId, to, pins, lineage);
+  return planReorder(displayIds, cardId, to, pins, lineage, pms);
 }
 
 /**

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { pathKey } from '../../../shared/projects';
 import { autoGroupDrop, computeAutoGroups, groupChangeLanded, railOrder } from './groups';
 
 describe('computeAutoGroups (E12-05 emergent repo/folder groups)', () => {
@@ -415,5 +416,84 @@ describe('autoGroupDrop (#1603): what a drop on an automatic folder group does',
   it('another folder (grouped or not): the automatic group becomes yours', () => {
     expect(autoGroupDrop({ id: 'c', folder: 'C:/p/other' }, ag)).toBe('promote');
     expect(autoGroupDrop({ id: 'c', folder: 'C:/p/other', groupId: 'g1' }, ag)).toBe('promote');
+  });
+});
+
+describe('railOrder: a PM session and the sessions it started (issue 2144)', () => {
+  const wt = (path: string, primary = false) => ({ path, primary, branch: path.slice(1), head: 'a', detached: false });
+  const P = {
+    id: 'p',
+    commonDir: '/p/.git',
+    primaryPath: '/p',
+    hiddenWorktrees: [] as string[],
+    worktrees: [wt('/p', true), wt('/w1'), wt('/w2')],
+  };
+  const at = (id: string, folder: string) => ({ id, folder, autoKey: folder, repoKey: pathKey('/p/.git') });
+  const by = (o: Record<string, string>) => new Map(Object.entries(o));
+  const order = (
+    sessions: ReturnType<typeof at>[],
+    starters: Record<string, string>,
+    pms: string[] = ['pm'],
+    pins: string[] = []
+  ) => railOrder(sessions, [], new Set(pins), undefined, undefined, [P], by(starters), new Set(pms));
+  const flat = (r: ReturnType<typeof order>): string[] => r.flat.map((s) => s.id);
+
+  it('it stands first, its worker sessions right under it, wherever they work', () => {
+    const r = order([at('mine', '/p'), at('w1', '/w1'), at('pm', '/p'), at('w2', '/w2')], { w1: 'pm', w2: 'pm' });
+    expect(flat(r)).toEqual(['pm', 'w1', 'w2', 'mine']);
+    expect(r.projects[0].worktrees.map((w) => [w.path, w.members.map((m) => m.id)])).toEqual([['/p', ['pm', 'w1', 'w2', 'mine']]]);
+  });
+
+  it('a worker session is in no bucket, so there is nothing to drag it to', () => {
+    const r = order([at('mine', '/p'), at('pm', '/p'), at('w1', '/w1')], { w1: 'pm' });
+    const key = r.projects[0].worktrees[0].bucket;
+    expect(r.buckets.get(key)).toEqual(['pm', 'mine']);
+    expect(r.bucketOf.has('w1')).toBe(false);
+    expect(r.underPm.get('w1')).toMatchObject({ pm: 'pm', section: { projectId: 'p', path: '/w1' } });
+  });
+
+  it('a worktree somebody else works in too keeps its own section', () => {
+    const r = order([at('pm', '/p'), at('w1', '/w1'), at('other', '/w1')], { w1: 'pm' });
+    expect(r.projects[0].worktrees.map((w) => [w.path, w.members.map((m) => m.id)])).toEqual([
+      ['/p', ['pm', 'w1']],
+      ['/w1', ['other']],
+      ['/w2', []],
+    ]);
+    expect(r.underPm.get('w1')).toEqual({ pm: 'pm' });
+  });
+
+  it('a hidden worktree keeps its menu too, on the row of the session in it', () => {
+    const hidden = { ...P, hiddenWorktrees: [pathKey('/w1'), pathKey('/w2')] };
+    const r = railOrder([at('pm', '/p'), at('w1', '/w1')], [], undefined, undefined, undefined, [hidden], by({ w1: 'pm' }), new Set(['pm']));
+    expect(r.projects[0].worktrees.map((w) => w.path)).toEqual(['/p']);
+    expect(r.underPm.get('w1')?.section?.path).toBe('/w1');
+  });
+
+  it('nobody is lost: every session is in the list once', () => {
+    const all = [at('mine', '/p'), at('w1', '/w1'), at('pm', '/p'), at('w2', '/w1'), at('pm2', '/w2'), at('w3', '/w2')];
+    const r = order(all, { w1: 'pm', w2: 'pm', w3: 'pm2', pm2: 'pm' }, ['pm', 'pm2']);
+    expect([...flat(r)].sort()).toEqual(all.map((s) => s.id).sort());
+    // a PM session is never under another one
+    expect(r.underPm.has('pm2')).toBe(false);
+    expect(r.underPm.get('w3')?.pm).toBe('pm2');
+  });
+
+  it('a pin still wins, and a pinned PM session takes its worker sessions with it', () => {
+    const list = [at('mine', '/p'), at('pin', '/p'), at('pm', '/p'), at('w1', '/w1')];
+    expect(flat(order(list, { w1: 'pm' }, ['pm'], ['pin']))).toEqual(['pin', 'pm', 'w1', 'mine']);
+    expect(flat(order(list, { w1: 'pm' }, ['pm'], ['pm']))).toEqual(['pm', 'w1', 'mine', 'pin']);
+  });
+
+  it('when the PM session is closed, or is none, its worker sessions go back where they work', () => {
+    const list = [at('mine', '/p'), at('w1', '/w1')];
+    for (const r of [order(list, { w1: 'pm' }), order([...list, at('pm', '/p')], { w1: 'pm' }, [])]) {
+      expect(r.underPm.size).toBe(0);
+      expect(r.projects[0].worktrees.find((w) => w.path === '/w1')!.members.map((m) => m.id)).toEqual(['w1']);
+    }
+  });
+
+  it('outside a project too', () => {
+    const r = railOrder([{ id: 'a' }, { id: 'w' }, { id: 'pm' }], [], undefined, undefined, undefined, [], by({ w: 'pm' }), new Set(['pm']));
+    expect(r.flat.map((s) => s.id)).toEqual(['pm', 'w', 'a']);
   });
 });

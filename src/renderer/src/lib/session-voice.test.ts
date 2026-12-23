@@ -81,6 +81,27 @@ describe('a dismissed "waiting" says what its group now reads (#1413)', () => {
     sayWaitDismissed(c);
     expect(heard[1]).toBe('gamma is no longer marked waiting. Work: calm');
   });
+
+  it('counts the worker sessions under a PM session in the group, as its header does (issue 2144)', () => {
+    const [pm, w1, w2] = [card(), card(), card()];
+    const g = { id: `g-${pm}`, name: 'Work', color: 'var(--status-working)' };
+    sessionStore.setGroups([g]);
+    sessionStore.setSessions([
+      session(pm, 'lead', { groupId: g.id }),
+      session(w1, 'one', { status: 'done' }),
+      session(w2, 'two', { status: 'done' }),
+    ]);
+    sessionStore.setStarters(new Map([[w1, pm], [w2, pm]]));
+    sessionStore.setPmCards(new Set([pm]));
+    try {
+      sessionStore.dismissWait(w1);
+      sayWaitDismissed(w1);
+      expect(heard).toEqual(['one is no longer marked waiting. Work: 1 waiting']);
+    } finally {
+      sessionStore.setStarters(new Map());
+      sessionStore.setPmCards(new Set());
+    }
+  });
 });
 
 describe('the words, through the real ICU chain', () => {

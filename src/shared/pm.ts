@@ -393,6 +393,12 @@ export interface ItemSession {
   name: string;
   at: string;
   purpose: WorkerPurpose;
+  /**
+   * The user, not the PM session, was the last to message it, since this ISO
+   * time. The PM session leaves it alone until it reports; gone again once the
+   * PM session messages it or it has reported.
+   */
+  youAt?: string;
 }
 
 export interface ItemEnding {
@@ -543,6 +549,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
       name: typeof e.name === 'string' ? lineOf(e.name, ITEM_TITLE_MAX) : '',
       at: e.at,
       purpose: isWorkerPurpose(e.purpose) ? e.purpose : 'work',
+      ...(isTime(e.youAt) ? { youAt: e.youAt } : {}),
     });
   }
   const link = webAddressOf(r.link);

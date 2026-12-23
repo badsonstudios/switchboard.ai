@@ -67,7 +67,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { RailGroup, RailProject, RailSession } from '../model/types';
 import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
-import { autoGroupDrop, autoGroupName, isProjectMember, railOrder } from '../lib/groups';
+import { autoGroupDrop, autoGroupName, isProjectMember, railOrder, type UnderPm } from '../lib/groups';
 import { jumpToAgentSoon } from '../lib/prompt-port';
 import { setStarterOpener } from '../lib/started-sessions';
 import {
@@ -109,7 +109,7 @@ import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { ProjectCard } from './ProjectCard';
 import type { ProjectPullRequests, ProjectStats } from '../../../shared/projects';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
-import { SessionRow } from './SessionRow';
+import { SessionRow, type WorktreeMenuOpener } from './SessionRow';
 import { FolderGlyph } from './FolderGlyph';
 import { directionOf } from '../lib/writing-direction';
 import { useColumnWidth } from '../lib/use-column-width';
@@ -139,6 +139,7 @@ import {
   canFold,
   foldKeys,
   type FoldState,
+  pmFoldKey,
   projectFoldKey,
   foldedIn,
   pruneWorktreeFolds,
@@ -408,6 +409,12 @@ export function SessionsRail(props: {
    * the ones the user moves. Absent: every section is the user's.
    */
   starters?: ReadonlyMap<string, string>;
+  /**
+   * The cards that are PM sessions (issue 2144): the store's mirror. Such a row
+   * stands first in its place, with the sessions it started under it. Absent:
+   * there are none.
+   */
+  pms?: ReadonlySet<string>;
   /** the whole of one group's new order, after a drag */
   onReorder: (bucketKey: string, orderedIds: string[]) => void;
 }): React.JSX.Element {
@@ -919,11 +926,14 @@ export function SessionsRail(props: {
     props.manualOrder,
     lineage,
     props.projects ?? [],
-    props.starters
+    props.starters,
+    props.pms
   );
   const grouped = new Map(order.groups.map((g) => [g.id, g.members]));
   /** drawn in a project (#1637): group moves do not apply to it */
   const inProject = (cardId: string): boolean =>
+    // ...nor to a worker session under its PM session, which goes where that goes
+    order.underPm.has(cardId) ||
     isProjectMember(props.sessions.find((s) => s.id === cardId)?.repoKey, props.projects ?? []);
 
   // ── arranging the PROJECTS block (#1714, and project groups, #1801) ───────
@@ -1224,9 +1234,10 @@ export function SessionsRail(props: {
     // is no index to find, and "not found" reads as "the end" — so the one
     // gesture that means nothing would have sent the session to the bottom.
     if (dragged === rowId) return null;
-    if (order.bucketOf.get(dragged) !== bucket) return null;
+    // a worker session under its PM session is no place to land beside
+    if (order.bucketOf.get(dragged) !== bucket || order.bucketOf.get(rowId) !== bucket) return null;
     const ids = order.buckets.get(bucket) ?? [];
-    return planReorder(ids, dragged, insertIndex(ids, dragged, rowId, edge), props.pinned, lineage);
+    return planReorder(ids, dragged, insertIndex(ids, dragged, rowId, edge), props.pinned, lineage, props.pms);
   };
 
   /**
@@ -1261,15 +1272,38 @@ export function SessionsRail(props: {
   };
 
   const now = Date.now();
-  const sessionRow = (s: RailSession, bucket: string): React.JSX.Element => (
+  const sessionRow = (
+    s: RailSession,
+    bucket: string,
+    /** a PM session's own fold, or the PM session this one is drawn under (issue 2144) */
+    pm: {
+      fold?: { folded: boolean; controls: string; onToggle: () => void };
+      /** folded: the worker sessions out of sight, whose marks this row carries, as a closed group's header does */
+      hides?: readonly RailSession[];
+      under?: string;
+      worktreeMenu?: WorktreeMenuOpener;
+    } = {}
+  ): React.JSX.Element => (
     <SessionRow
       key={s.id}
       session={s}
+      isPm={props.pms?.has(s.id)}
+      {...(pm.fold ? { pmFold: pm.fold } : {})}
+      {...(pm.hides
+        ? {
+            pmHides: {
+              needing: pm.hides.filter((w) => props.needing.has(w.id)).map((w) => w.id),
+              approval: approvalOf(waitingOnApproval(pm.hides, props.needing)),
+            },
+          }
+        : {})}
+      {...(pm.under !== undefined ? { underPm: pm.under } : {})}
+      {...(pm.worktreeMenu ? { worktreeMenu: pm.worktreeMenu } : {})}
       needsYou={props.needing.has(s.id)}
       finished={props.finished?.has(s.id)}
       selected={s.id === props.selectedId}
       pinned={props.pinned.has(s.id)}
-      waiting={waitingCounts.get(s.id) ?? 0}
+      waiting={[s, ...(pm.hides ?? [])].reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0)}
       // §5.15's "↳ Review of X" (#951). THE ORDER'S OWN ANSWER, not a lineage
       // lookup: `depthOf` holds a row only if `railOrder` really placed it under the
       // session that dispatched it, so a connector can never be drawn pointing at a
@@ -1280,7 +1314,7 @@ export function SessionsRail(props: {
       folded={props.folded?.has(s.id) ?? false}
       // one render's worth of "now", read once above: reading the clock per
       // row could put two rows on opposite sides of the same deadline
-      flash={props.urgency ? isLit(props.urgency, s.id, now) : false}
+      flash={props.urgency ? [s, ...(pm.hides ?? [])].some((m) => isLit(props.urgency!, m.id, now)) : false}
       editing={editing === s.id}
       draft={draft}
       onDraftChange={setDraft}
@@ -1421,12 +1455,42 @@ export function SessionsRail(props: {
     members: readonly RailSession[],
     bucket: string,
     /** the opaque surface the block paints, so rows slide UNDER it, not through */
-    surface: string
+    surface: string,
+    /** the ⋯ of a worktree whose only sessions are drawn here (issue 2144) */
+    worktreeMenuOf?: (at: NonNullable<UnderPm['section']>, s: RailSession) => WorktreeMenuOpener | undefined
   ): React.JSX.Element[] => {
-    const cut = members.findIndex((m) => !props.pinned.has(m.id));
-    const pins = cut === -1 ? members : members.slice(0, cut);
-    const rest = cut === -1 ? [] : members.slice(cut);
-    const out = rest.map((m) => sessionRow(m, bucket));
+    // A PM session's row brings its worker sessions with it (issue 2144), as
+    // one block: they are not members of their own, so the pinned prefix is
+    // read without them.
+    const own = members.filter((m) => !order.underPm.has(m.id));
+    const cut = own.findIndex((m) => !props.pinned.has(m.id));
+    const pins = cut === -1 ? own : own.slice(0, cut);
+    const rest = cut === -1 ? [] : own.slice(cut);
+    const row = (m: RailSession): React.JSX.Element => {
+      const under = members.filter((w) => order.underPm.get(w.id)?.pm === m.id);
+      if (under.length === 0) return sessionRow(m, bucket);
+      const key = pmFoldKey(m.id);
+      const folded = collapsed.has(key);
+      const listId = `pm-workers-${bodyKey(m.id)}`;
+      return (
+        <div key={m.id} data-pm-block={m.id}>
+          {sessionRow(m, bucket, {
+            fold: { folded, controls: listId, onToggle: () => toggleCollapsed(key) },
+            ...(folded ? { hides: under } : {}),
+          })}
+          <div id={listId} hidden={folded} data-pm-workers={m.id}>
+            {folded
+              ? null
+              : under.map((w) => {
+                  const at = order.underPm.get(w.id)?.section;
+                  const worktreeMenu = at ? worktreeMenuOf?.(at, w) : undefined;
+                  return sessionRow(w, bucket, { under: m.id, ...(worktreeMenu ? { worktreeMenu } : {}) });
+                })}
+          </div>
+        </div>
+      );
+    };
+    const out = rest.map(row);
     if (pins.length === 0) return out;
     out.unshift(
       <div
@@ -1441,7 +1505,7 @@ export function SessionsRail(props: {
           background: surface,
         }}
       >
-        {pins.map((m) => sessionRow(m, bucket))}
+        {pins.map(row)}
       </div>
     );
     return out;
@@ -1535,7 +1599,7 @@ export function SessionsRail(props: {
     // refuses, as it always did.
     const droppable = !isAuto || !!props.onPromoteAutoGroup;
     const autoDrop = (cardId: string | null) =>
-      cardId && isAuto && opts.autoKey !== undefined
+      cardId && isAuto && opts.autoKey !== undefined && !order.underPm.has(cardId)
         ? autoGroupDrop(
             props.sessions.find((s) => s.id === cardId),
             { key: opts.autoKey, memberIds: opts.members.map((m) => m.id) }
@@ -2331,7 +2395,9 @@ export function SessionsRail(props: {
     ...order.autoGroups.map((ag) => `auto:${ag.key}`),
     ...(order.loose.length > 0 && hasOtherCards ? ['ungrouped'] : []),
   ];
-  const everyKey = [...projectKeys, ...sectionKeys, ...groupKeys];
+  // ...and every PM session with worker sessions to fold away (issue 2144)
+  const pmKeys = [...new Set([...order.underPm.values()].map((u) => pmFoldKey(u.pm)))];
+  const everyKey = [...projectKeys, ...sectionKeys, ...groupKeys, ...pmKeys];
   // The heading counts PROJECTS (#1801 review): one is out of sight when its
   // own card is folded or the group it is in is. With no groups that is the
   // cards' own folds, as before.
@@ -2705,6 +2771,7 @@ export function SessionsRail(props: {
                 key={key}
                 project={project}
                 sections={op.worktrees}
+                underPm={order.underPm}
                 renderRows={bucketRows}
                 collapsed={collapsed.has(key)}
                 onToggle={() => toggleCollapsed(key)}

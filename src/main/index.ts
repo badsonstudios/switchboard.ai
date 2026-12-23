@@ -164,6 +164,7 @@ import {
 import { registerRulesIpc } from './events/rules-ipc';
 import { registerDigestIpc } from './events/digest-ipc';
 import { DEFAULT_SOUND } from '../shared/sounds';
+import { siblingSenderId } from '../shared/sibling-message';
 import { SoundActions } from './events/sound-actions';
 import { createRendererAudioSink } from './events/audio-sink';
 import { registerSoundIpc } from './events/sound-ipc';
@@ -2110,7 +2111,13 @@ app
         const r = manager.get(sessionId);
         return !!r && r.exitCode === null && r.status !== 'crashed';
       },
-      submit: (sessionId, text) => manager.submitPrompt(sessionId, text),
+      submit: (sessionId, text) => {
+        const sent = manager.submitPrompt(sessionId, text);
+        // the user's own words, sent when they asked for them to be (issue 2144)
+        const cardId = sent ? cardIdForLive(sessionId) : null;
+        if (cardId) pmSessions.heard(cardId, 'user');
+        return sent;
+      },
       record: (sessionId, at) =>
         streamFeed.placeMarker(
           sessionId,
@@ -3570,7 +3577,14 @@ app
       // a session takes its starter's messages without a keypress (#1800)
       startedBy: (callerId, cardId) => startedSessions.owns(callerId, cardId),
       moreWork: (callerId, cardId) => startedSessions.moreWork(callerId, cardId),
-      submit: (liveId, text) => manager.submitPrompt(liveId, text),
+      submit: (liveId, text) => {
+        const sent = manager.submitPrompt(liveId, text);
+        // a worker session on a job may have heard from its PM session (issue 2144)
+        const cardId = sent ? cardIdForLive(liveId) : null;
+        const session = siblingSenderId(text);
+        if (cardId && session !== null) pmSessions.heard(cardId, { session });
+        return sent;
+      },
       push: (message) => pushSiblingMessage(broker, currentWindow, message),
       log: busLog,
     });
@@ -4576,6 +4590,7 @@ app
       streamBackground,
       streamWorkers,
       startedSessions: withPmStarts(startedSessions, pmSessions),
+      onUserPrompt: (cardId, from) => pmSessions.heard(cardId, from),
       streamSuggestions,
       promptSuggestions: {
         on: () => workspace.getPromptSuggestions(),

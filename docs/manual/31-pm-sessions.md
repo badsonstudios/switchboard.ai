@@ -7,9 +7,64 @@
 A **PM session** is a Claude session that runs a job for you: it splits the job
 into items, hands each item to a session of its own, checks what comes back,
 and keeps a record of where everything stands. This is being built in steps.
-The buttons to start one, its board and its settings page are not in the app
-yet, so this page covers the one part you can already look at and change: the
-two texts a PM session works from.
+The buttons to start one and its settings page are not in the app yet, so this
+page covers the parts that are: the board, and the two texts a PM session works
+from.
+
+## The board
+
+A PM session has a **Board** tab beside its conversation. It shows the job, and
+every item in it.
+
+![The board as a list](img/pm-board-list.png)
+
+At the top is the job in your own words. Under it:
+
+- **Template**: the list of stages the items go through.
+- **At once**: how many worker sessions are running, and how many this PM
+  session may run. Type another number to change it, for this PM session only.
+- **Merge**: what happens to a finished branch. If the job was to merge by
+  itself once the checks are green, and the project has no checks, it says
+  **waits for you (no CI found)**.
+- **Week**: how much of your plan's weekly limit is used, when Claude has said.
+
+Each item then has one row:
+
+- its **title** and number. Click the number to open its ticket.
+- its **stage**, and how far along the stages that is.
+- the **worker session** that has it. **You're in this one** means you were the
+  last to write to that session, so the PM session leaves it alone until it
+  reports.
+- **Now**: what that session is doing this moment, such as the file it is
+  editing or the tests it is running.
+- its **pull request**, if there is one.
+
+**What needs you comes first**, in amber, and says what to do. An item also
+counts as needing you when its session has asked you a question or is waiting
+for an approval.
+
+**Click an item to open its worker session**, also when it is in a window of its
+own. If that session has been closed, or none has started yet, the board says so.
+
+### List or columns
+
+**List** and **Columns** at the top right show the same items. Columns has one
+column for each stage. Each PM session remembers which one you picked.
+
+![The board as columns](img/pm-board-columns.png)
+
+### In the Sessions list
+
+A PM session stands first in its project and has a **PM** tag. The sessions it
+started are listed under it, each with the item it is on and that item's stage.
+
+![A PM session and its worker sessions in the Sessions list](img/pm-row-open.png)
+
+The line under its name says how the job stands, and the bar shows the same in
+colour. Press the small arrow to fold the worker sessions away; the line and the
+bar stay.
+
+![The same PM session, folded](img/pm-row-folded.png)
 
 ## Changing how a PM session works
 
@@ -50,6 +105,8 @@ again when it is next needed, or when Switchboard next starts.
 - **Your change has no effect**: check that the file still has its name and is
   not empty. An empty file, or one Switchboard cannot read, counts as "use the
   text that came with Switchboard".
+- **The Board tab is missing**: only a PM session has one, and only while it is
+  running. Press **Resume** on one that was suspended.
 - **A very long text is cut**: only the first 60,000 characters are used.
 
 ---

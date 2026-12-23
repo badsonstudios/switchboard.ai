@@ -140,6 +140,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.164 — unreleased
 
+### Added
+
+- **A board for PM sessions.** A PM session, one that runs a whole job by handing
+  its items to other sessions, has a **Board** tab. It lists every item with its
+  stage, the session working on it, what that session is doing right now, and its
+  pull request. **List** and **Columns** show the same items, and each PM session
+  remembers which you picked. Click an item to open its session. What needs you
+  comes first. (issue 2144)
+- **A PM session is one entry in the Sessions list.** It stands first in its
+  project with a **PM** tag, the sessions it started are listed under it, and one
+  line and a small bar say how the job stands: "3 working · 1 QA · 1 needs you ·
+  2 done of 8". Fold it and the line and the bar stay. (issue 2144)
+
 ### Internal
 
 - Groundwork for PM sessions, a session that runs a whole job by handing its
