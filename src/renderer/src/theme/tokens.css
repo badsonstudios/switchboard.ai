@@ -2130,23 +2130,24 @@ mark[data-feed-match-current] {
  * group style keeps it: it is drawn outside the box, in the indent. */
 [data-project-worktree][data-worktree-under] {
   position: relative;
-  /* ProjectCard's drop line after the last worker reaches back by the same 12px */
-  margin-inline-start: 12px;
+  /* a step a level (`--tree-step`, pm-board.css). ProjectCard's drop line after
+     the last worker reaches back by the same */
+  margin-inline-start: calc(var(--tree-step) * var(--tree-depth, 1));
 }
 [data-project-worktree][data-worktree-under]::before,
 [data-project-worktree][data-worktree-under]:not([data-worktree-under-end])::after {
   content: '';
   position: absolute;
   pointer-events: none;
-  /* from the padding box: past the 3px start edge, 4px more, mid-gutter */
-  inset-inline-start: -10px;
+  /* from the padding box: past the 3px start edge, mid-gutter */
+  inset-inline-start: calc(var(--tree-step) / -2 - 4px);
   border-inline-start: 1px solid var(--wt-edge);
 }
 /* the turn in: from the gap above (top border + 5px gap) to the header's middle */
 [data-project-worktree][data-worktree-under]::before {
   inset-block-start: -6px;
   block-size: 16px;
-  inline-size: 7px;
+  inline-size: calc(var(--tree-step) / 2 + 1px);
   border-block-end: 1px solid var(--wt-edge);
   border-end-start-radius: 3px;
 }

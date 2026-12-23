@@ -31,7 +31,7 @@ import { WorkerRollup } from './WorkerRow';
 import { StartedChip, StartedRollup, startedChipClicked } from './StartedBy';
 import { openStarterOf } from '../lib/started-sessions';
 import { NotesBadge, type NotesBadgeProps } from './WorktreeNotes';
-import { PmFold, PmSummary, PmTag, useItemWord, WorkerItem, type PmFoldProps } from './PmRow';
+import { FOLD_ROOM, PmFold, PmSummary, PmTag, useItemWord, WorkerItem, type PmFoldProps } from './PmRow';
 import { DEFAULT_TASK_LABEL_SIZE, LABEL_LINES } from '../../../shared/task-label-size';
 
 /**
@@ -165,16 +165,16 @@ export function SessionRow(props: {
    * and says how its job stands instead of what it is about.
    */
   isPm?: boolean;
-  /** the button that folds the worker sessions listed under it; absent when there are none, or nowhere to fold them */
-  pmFold?: PmFoldProps;
+  /** the button that folds the sessions listed under it (issues 2144, 2183); absent when there are none, or nowhere to fold them */
+  fold?: PmFoldProps;
   /**
-   * What the folded worker sessions would have said on their own rows: which
+   * What the folded sessions would have said on their own rows: which
    * of them need the user, and the approval one of them is waiting on.
    */
-  pmHides?: { needing: readonly string[]; approval: ApprovalWatch };
+  hides?: { needing: readonly string[]; approval: ApprovalWatch };
   /**
-   * The PM session this one works for: the row is one line, led by the item it
-   * is on. "Started by" is not said again, since it is drawn under its starter.
+   * The PM session whose tree this one is in: the row is one line, led by the
+   * item it is on. "Started by" is not said again: the tree says it.
    */
   underPm?: string;
   worktreeMenu?: WorktreeMenuOpener;
@@ -195,6 +195,13 @@ export function SessionRow(props: {
   /** how deep the list nested this row under the session that dispatched it
    *  (#951); `undefined` for a row that is not nested at all */
   depth: number | undefined;
+  /**
+   * How deep the row is in the tree of who started whom (issue 2183); absent
+   * at the top. The list it is in draws that: `treeIndent` for one with no
+   * containers of its own to indent (the strip's lists).
+   */
+  treeDepth?: number;
+  treeIndent?: boolean;
   /**
    * How many lines the task label may take (#877) — `LABEL_LINES` from the
    * shared size vocabulary, never a number invented by a caller. Omitted reads
@@ -259,7 +266,7 @@ export function SessionRow(props: {
   // still held, and its word says how long it has left), but the PULSE stays
   // the count's (#1202): it never claims an approval the count has dropped
   const own = paint.lit && !paint.finished ? approval : NO_APPROVAL;
-  const pulse = own.active ? own : (props.pmHides?.approval ?? NO_APPROVAL);
+  const pulse = own.active ? own : (props.hides?.approval ?? NO_APPROVAL);
   // #1351: a session WAITING on you says so whether or not the count is still
   // on it; `paint.lit` keeps the 4px bar and the bold
   const wait = waitPaint(s.status, paint);
@@ -276,7 +283,10 @@ export function SessionRow(props: {
   const noteVars = useNoteVars('session');
   const waiting = props.waiting;
   const depth = props.depth;
-  const indent = railDepthIndent(depth);
+  const indent = railDepthIndent(depth ?? (props.treeIndent ? props.treeDepth : undefined));
+  // a row under another keeps the arrow's place when it has none, so its name
+  // starts further in than the name above it, which does have one (issue 2183)
+  const noArrow = !props.fold && depth === undefined && (props.underPm !== undefined || props.treeDepth !== undefined);
   // SELECTION OWNS THE FILL (#1405). A waiting row used to outrank selection
   // with a gold wash, so two waiting rows looked the same and the list could
   // not say which session was open. Waiting is said by the word (in its ink)
@@ -356,7 +366,7 @@ export function SessionRow(props: {
       // #951: how deep the nesting put this row. An attribute because the e2e
       // has to be able to ask — indentation is a few pixels of padding and
       // nothing else on the page can be asked whether it is right.
-      data-rail-depth={depth ?? undefined}
+      data-rail-depth={depth ?? props.treeDepth}
       data-flash={props.flash ? 'true' : undefined}
       // hover shows this session's last prompt (#631, `LastPromptHover`)
       data-last-prompt-for={s.id}
@@ -381,7 +391,7 @@ export function SessionRow(props: {
         // reading direction, not always to the right.
         paddingBlock: props.underPm === undefined ? 8 : 4,
         paddingInlineEnd: 8,
-        paddingInlineStart: 13 + indent,
+        paddingInlineStart: 13 + indent + (noArrow ? FOLD_ROOM : 0),
         borderRadius: 7,
         marginBlockEnd: 2,
         background: rowTint,
@@ -428,7 +438,7 @@ export function SessionRow(props: {
           background: wait.washed ? hue : selected ? accent : tint(accent, 45),
         }}
       />
-      {props.pmFold && <PmFold {...props.pmFold} name={s.title} />}
+      {props.fold && <PmFold {...props.fold} name={s.title} />}
       {depth !== undefined && (
         // THE CONNECTOR. `aria-hidden` like every other glyph on the row: the
         // relationship is already in the card's own TITLE, which
@@ -483,7 +493,10 @@ export function SessionRow(props: {
                 ? t(rowNote.by === 'ai' ? 'rail.rowNoteAi' : 'rail.rowNote', { label: name, note: rowNote.text })
                 : name;
               // the waiting note (#1544 part 4) leads: it is what the AI needs
-              const said = rowWaiting ? t('rail.rowWaitingNote', { label: noted, note: rowWaiting.text }) : noted;
+              const asked = rowWaiting ? t('rail.rowWaitingNote', { label: noted, note: rowWaiting.text }) : noted;
+              // ...and what is folded away under it: the label replaces the words on the row
+              const under = props.isPm ? 0 : (props.hides?.needing.length ?? 0);
+              const said = under > 0 ? t('rail.rowDetail', { detail: t('rail.tree.needYou', { n: under }), state: asked }) : asked;
               return props.folded ? t('strip.pillFolded', { name: said }) : said;
             })()}
             // "this is the session the grid is showing" — a fact about the
@@ -546,8 +559,8 @@ export function SessionRow(props: {
                 permission to run") leaves the visible row and stays in the
                 row button's accessible name, where nothing is lost to a
                 screen reader. */}
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, inlineSize: '100%' }}>
-              {props.underPm !== undefined && <WorkerItem pmCard={props.underPm} cardId={s.id} id={summaryId} />}
+            <div data-row-line style={{ display: 'flex', alignItems: 'baseline', gap: 6, inlineSize: '100%' }}>
+              {props.underPm !== undefined && <WorkerItem pmCard={props.underPm} cardId={s.id} title={s.title} id={summaryId} />}
               {props.ordinal !== undefined && (
                 // Decoration, like every other mark on the row: the chord is a
                 // fact about the keyboard, not part of the session's name.
@@ -631,7 +644,7 @@ export function SessionRow(props: {
                 ONE line open when there is no label yet: §5.11 asks that the
                 row not reflow when one lands, and a label arrives late or
                 never. */}
-            {props.isPm && <PmSummary cardId={s.id} id={summaryId} hiddenNeeding={props.pmHides?.needing} />}
+            {props.isPm && <PmSummary cardId={s.id} id={summaryId} hiddenNeeding={props.hides?.needing} />}
             {/* a worker session's row is one line: its item says what it is about */}
             {props.underPm === undefined && !props.isPm && (
             <span
@@ -653,6 +666,15 @@ export function SessionRow(props: {
             >
               {s.taskLabel ?? '—'}
             </span>
+            )}
+            {/* what a fold hides, for a session with no summary to say it in (issue 2183) */}
+            {!props.isPm && (props.hides?.needing.length ?? 0) > 0 && (
+              <span
+                data-tree-needs={props.hides!.needing.length}
+                style={{ fontFamily: 'var(--font-ui)', fontSize: 10, fontWeight: 600, color: 'var(--status-needs-input-ink)' }}
+              >
+                {t('rail.tree.needYou', { n: props.hides!.needing.length })}
+              </span>
             )}
             {/* the workers this session started (#1776): nothing for none */}
             <WorkerRollup cardId={s.id} />
@@ -717,6 +739,7 @@ export function SessionRow(props: {
             </span>
           )}
           <div
+            data-row-actions
             style={{
               display: 'flex',
               // a worker session's row is one line, its buttons too
@@ -804,7 +827,7 @@ export function SessionRow(props: {
           {props.notes && (
             // a line of its own under the name: beside it, the button takes the
             // name's room, and in a narrow list lies on top of the state's word
-            <span data-row-notes style={{ flexBasis: '100%', display: 'flex', paddingInlineStart: props.pmFold ? 22 : 0 }}>
+            <span data-row-notes style={{ flexBasis: '100%', display: 'flex', paddingInlineStart: props.fold ? FOLD_ROOM : 0 }}>
               <NotesBadge {...props.notes} />
             </span>
           )}

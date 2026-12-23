@@ -62,6 +62,7 @@ import React from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
 import type { ProjectWorktreeRows, UnderPm } from '../lib/groups';
+import { MAX_RAIL_DEPTH } from '../lib/dispatch-lineage';
 import type { WorktreeMenuOpener } from './SessionRow';
 import {
   baseBranchName,
@@ -134,8 +135,8 @@ export interface ProjectCardProps {
    * the session's row.
    */
   underPm?: ReadonlyMap<string, UnderPm>;
-  /** are this PM session's worker rows folded away? Their notes are then on its own row (issue 2175) */
-  pmFolded?: (pmCardId: string) => boolean;
+  /** the row this session's row is folded away into, if it is: its notes are then there (issues 2175, 2183) */
+  foldedInto?: (cardId: string) => string | undefined;
   collapsed: boolean;
   onToggle: () => void;
   needing: ReadonlySet<string>;
@@ -243,6 +244,9 @@ function leaf(p: string): string {
 /** A section the app places, or the "could not tell" one: neither moves by hand (issue 1869). */
 const fixedSection = (s: ProjectWorktreeRows<RailSession>): boolean => !s.info || !!s.placed;
 
+/** How many steps in a section under other sections is drawn (issue 2183); the step is the stylesheet's. */
+const stepsIn = (depth: number | undefined): number => Math.min(depth ?? 0, MAX_RAIL_DEPTH);
+
 const tagStyle = (dashed: boolean): React.CSSProperties => ({
   fontFamily: 'var(--font-ui)',
   fontSize: 8.5,
@@ -318,20 +322,26 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   // the rows this card draws: a PM session outside it has its workers there.
   const boxPlace = (path: string): string => `box:${pathKey(path)}`;
   const notePlaces = new Map<string, NotePlace>();
+  /** a row's own place: by its worktree when that has no box, else by the session */
+  const rowPlace = (id: string): string => (props.underPm?.get(id)?.section ? `row:${id}` : `pm:${id}`);
   for (const s of props.sections) {
     notePlaces.set(pathKey(s.path), { at: boxPlace(s.path) });
     for (const m of s.members) {
       const u = props.underPm?.get(m.id);
-      // the first session in a worktree has it; a reviewer beside it does not say it again
-      if (u?.section?.projectId !== project.id || notePlaces.has(pathKey(u.section.path))) continue;
-      notePlaces.set(
-        pathKey(u.section.path),
-        folded(s.path)
-          ? { at: boxPlace(s.path), away: true }
-          : props.pmFolded?.(u.pm)
-            ? { at: `pm:${u.pm}`, away: true }
-            : { at: `row:${m.id}` }
-      );
+      if (u?.section?.projectId !== project.id) continue;
+      const key = pathKey(u.section.path);
+      const was = notePlaces.get(key);
+      // the first session in a worktree that is on screen has it (a reviewer
+      // beside it does not say it again); with none on screen, whatever the
+      // first of them is folded into
+      if (was && !was.away) continue;
+      const into = props.foldedInto?.(m.id);
+      const place: NotePlace = folded(s.path)
+        ? { at: boxPlace(s.path), away: true }
+        : into !== undefined
+          ? { at: rowPlace(into), away: true }
+          : { at: `row:${m.id}` };
+      if (!was || !place.away) notePlaces.set(key, place);
     }
   }
   const worktreeNames = new Map((project.worktrees ?? []).map((w) => [pathKey(w.path), worktreeName(w)]));
@@ -357,12 +367,14 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         ),
     };
   };
-  /** the notes a session's row is the place for: a worker's own worktree, or all that is folded into a PM session */
+  /** the notes a session's row is the place for: its own worktree's, and all that is folded into it */
   const rowNotes = (s: RailSession): NotesBadgeProps | undefined => {
     const at = props.underPm?.get(s.id)?.section;
-    return at
-      ? badgeOf(`row:${s.id}`, t('worktrees.notes.label', { name: worktreeName(at.info) }))
-      : badgeOf(`pm:${s.id}`, t('worktrees.notes.labelProject', { name: s.title }));
+    const place = rowPlace(s.id);
+    // one that says other worktrees' notes too is called by the session
+    return at && !notesOf(place).some((n) => n.named)
+      ? badgeOf(place, t('worktrees.notes.label', { name: worktreeName(at.info) }))
+      : badgeOf(place, t('worktrees.notes.labelProject', { name: s.title }));
   };
   const projectNotes = badgeOf('', t('worktrees.notes.labelProject', { name: project.name }));
   const openNotes = notesAt ? notesOf(notesAt.of) : [];
@@ -937,8 +949,16 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           // issue 1868: a worker's section hangs off its starter's, indented
           // and joined by a line (tokens.css); the last of them ends the line
           const under = s.under !== undefined;
-          const underEnd = under && props.sections[i + 1]?.under !== s.under;
-          const head = under ? props.sections.find((x) => pathKey(x.path) === pathKey(s.under ?? '')) : undefined;
+          const later = (of: string | undefined): boolean => props.sections.slice(i + 1).some((x) => x.under === of);
+          const underEnd = under && !later(s.under);
+          const headOf = (x: ProjectWorktreeRows<RailSession> | undefined): ProjectWorktreeRows<RailSession> | undefined =>
+            x?.under === undefined ? undefined : props.sections.find((y) => pathKey(y.path) === pathKey(x.under ?? ''));
+          const head = headOf(s);
+          // issue 2183: the lines of the sections above it that go on below it
+          const guides: number[] = [];
+          for (let up = head; up?.under !== undefined; up = headOf(up)) {
+            if (later(up.under) && stepsIn(up.underDepth) < stepsIn(s.underDepth)) guides.push(stepsIn(up.underDepth));
+          }
           const headName = head?.info ? head.info.branch ?? leaf(head.path) : undefined;
           const pathHint = s.info
             ? headName !== undefined
@@ -1029,7 +1049,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                 </span>
               )}
               {s.info && (
-                <>
+                // one piece: in a narrow list they go to the next line together
+                <span data-worktree-buttons style={{ display: 'flex', gap: 6, flexShrink: 0, marginInlineStart: 'auto' }}>
                   <button
                     className="rail-x"
                     data-worktree-new-session
@@ -1056,7 +1077,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                   >
                     {t('projects.moreIcon')}
                   </button>
-                </>
+                </span>
               )}
             </>
           );
@@ -1069,10 +1090,29 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               data-worktree-placed={s.placed ? 'true' : undefined}
               data-worktree-under={under ? s.under : undefined}
               data-worktree-under-end={underEnd ? 'true' : undefined}
+              data-worktree-under-depth={under ? s.underDepth : undefined}
               {...(canMoveSections ? sectionDropZone(s) : {})}
               // for the drop line, which sits in the gap between boxes
-              style={canMoveSections ? { position: 'relative' } : undefined}
+              style={{
+                ...(canMoveSections ? { position: 'relative' } : {}),
+                ...(under ? { ['--tree-depth' as string]: stepsIn(s.underDepth) } : {}),
+              }}
             >
+              {guides.map((at) => (
+                <span
+                  key={at}
+                  aria-hidden
+                  data-worktree-guide
+                  style={{
+                    position: 'absolute',
+                    insetBlock: '-6px',
+                    // from this box's padding edge (past its 3px start border) to that line's place
+                    insetInlineStart: `calc(var(--tree-step) * ${at - stepsIn(s.underDepth) - 0.5} - 4px)`,
+                    borderInlineStart: '1px solid var(--wt-edge)',
+                    pointerEvents: 'none',
+                  }}
+                />
+              ))}
               {dropEdge && (
                 <span
                   aria-hidden
@@ -1081,7 +1121,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                     position: 'absolute',
                     // after a starter's last worker (issue 1868): out to the
                     // starter's edge, or it reads as "join the workers"
-                    insetInlineStart: under ? -12 : 0,
+                    insetInlineStart: under ? `calc(var(--tree-step) * ${-stepsIn(s.underDepth)})` : 0,
                     insetInlineEnd: 0,
                     [dropEdge === 'before' ? 'insetBlockStart' : 'insetBlockEnd']: -4,
                     blockSize: 2,

@@ -83,7 +83,8 @@ under the orchestrator's worktree**, indented and joined to it by a thin line,
 in the order git lists them. The orchestrator's worktree is not moved to the
 top: it stays where you put it, and if you move it, its worker sessions' boxes
 move with it. When you close the orchestrator, they become ordinary worktree
-boxes again. See [Putting worktrees in order inside a
+boxes again. A worker session in the orchestrator's own worktree is a row under the
+orchestrator's row. See [Putting worktrees in order inside a
 project](26-projects.md#putting-worktrees-in-order-inside-a-project).
 
 Each worker session's box **arrives folded**, as two lines: the worker

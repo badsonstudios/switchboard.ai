@@ -461,7 +461,7 @@ switchboard first, never removed by git under an open card.
    - **The tool is not offered** (an older installed app): you cannot close
      another session's card. Leave the worktree of any session still listed
      and name each card in the final report with the one action Dan takes
-     (right-click the orchestrator's row, **Close finished workers**).
+     (right-click the orchestrator's row, **Close finished worker sessions**).
    - Never close a worker the moment it reports. Closing is for the end of
      the run; Dan may read a worker while the run is going.
 2. **Remove every other worktree this run created** (`orch-1..N` that held

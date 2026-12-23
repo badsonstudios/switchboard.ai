@@ -41,7 +41,6 @@ import { RailGroup, RailProject, RailSession } from '../model/types';
 import { autoGroupDrop, autoGroupName, isProjectMember, RailOrderResult } from '../lib/groups';
 import { dropGroup, stepGroup } from '../lib/group-order';
 import { LOOSE_BUCKET, planReorder } from '../lib/rail-order';
-import { LineageMap, NO_LINEAGE } from '../lib/dispatch-lineage';
 import { getDraggedCard, setDraggedCard } from '../lib/drag-context';
 import { DND_TYPE, GROUP_DND_TYPE } from '../lib/rail-dnd';
 import { edgeAtX, edgeAtY, insertIndex } from '../lib/strip-drag';
@@ -156,9 +155,6 @@ export interface SessionsStripProps {
   /** list the sessions somewhere else — the strip's own door to the setting */
   onPlace: (placement: SessionsPlacement) => void;
   // ── dragging
-  /** which session dispatched which (#951): a reorder keeps a child with its
-   *  parent, exactly as the rail's does. Omitted reads as "nothing nested". */
-  lineage?: LineageMap;
   /** the whole of one bucket's new order, after a drag */
   onReorder: (bucketKey: string, orderedIds: string[]) => void;
   /** the cards that are PM sessions, which stand first (issue 2144); absent = none */
@@ -678,7 +674,9 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   }, [props.urgency]);
 
   // ── what a drag would do ───────────────────────────────────────────────────
-  const lineage = props.lineage ?? NO_LINEAGE;
+  /** nested because it was DISPATCHED (#951), which has a mark of its own; not because another session started it */
+  const dispatchDepth = (id: string): number | undefined =>
+    order.nesting.carried.has(id) ? undefined : order.depthOf.get(id);
   const groupIds = order.groups.map((g) => g.id);
   // a worker session under its PM session (issue 2144) is placed by the app: no pill to reorder
   const looseIds = order.loose.filter((s) => !order.underPm.has(s.id)).map((s) => s.id);
@@ -710,7 +708,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
     if (!types.includes(DND_TYPE)) return null;
     const d = dragging.current;
     if (!d || d.kind !== 'card' || d.id === pillId || !looseIds.includes(d.id) || !looseIds.includes(pillId)) return null;
-    return planReorder(looseIds, d.id, insertIndex(looseIds, d.id, pillId, edge), props.pinned, lineage, props.pms);
+    return planReorder(looseIds, d.id, insertIndex(looseIds, d.id, pillId, edge), props.pinned, order.nesting.links, props.pms, order.nesting.carried);
   };
   /** its project (#1637), or the PM session it works for (issue 2144), says where it is drawn */
   const placedForUser = (s: RailSession): boolean =>
@@ -886,8 +884,9 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
       d.id,
       insertIndex(bucket.ids, d.id, rowId, edge),
       props.pinned,
-      lineage,
-      props.pms
+      order.nesting.links,
+      props.pms,
+      order.nesting.carried
     );
     return next ? { key: bucket.key, next } : null;
   };
@@ -1245,7 +1244,8 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
         selected={s.id === props.selectedId}
         pinned={props.pinned.has(s.id)}
         waiting={waiting.get(s.id) ?? 0}
-        depth={order.depthOf.get(s.id)}
+        depth={dispatchDepth(s.id)}
+        {...(order.nesting.carried.has(s.id) ? { treeDepth: order.depthOf.get(s.id), treeIndent: true } : {})}
         labelLines={props.labelLines}
         isPm={props.pms?.has(s.id)}
         underPm={order.underPm.get(s.id)?.pm}
@@ -1640,7 +1640,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
                 // session only if the order really put it straight after the
                 // one that dispatched it, so the mark never points at a pill
                 // that is not the one before it
-                nested={order.depthOf.has(s.id)}
+                nested={order.depthOf.has(s.id) && !order.underPm.has(s.id)}
                 folded={props.folded.has(s.id)}
                 flash={flashing(s.id)}
                 onFocus={() => props.onFocus(s.id)}

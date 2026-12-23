@@ -19,6 +19,7 @@
 //   section) is drawn directly under that section, wherever the user put it.
 //   Moving the starter's section carries its workers' along, because they
 //   take no slot of their own.
+//   To any depth (issue 2183): a worker's own worker is under the worker.
 // - Any other placed section (mixed starters, a starter in another project)
 //   stays just after the section it follows in git's order (`anchorOf`), as
 //   issue 1869 left it.
@@ -87,8 +88,9 @@ function anchorOf<S extends OrderedSection>(
 
 /**
  * The placed sections that sit under a head (issue 1868), each to its head's
- * `pathKey`. A head must be another section in the list that does not sit
- * under one itself: one level, and never a loop.
+ * `pathKey`. A head is another section in the list, and may sit under one
+ * itself (issue 2183). Never a loop: a section that would end up under itself
+ * is under nothing.
  */
 export function headsOf<S extends OrderedSection>(
   gitOrder: readonly S[],
@@ -103,8 +105,17 @@ export function headsOf<S extends OrderedSection>(
     const k = pathKey(h);
     if (k !== pathKey(s.path) && keys.has(k)) wanted.set(s, k);
   }
-  const under = new Set([...wanted.keys()].map((s) => pathKey(s.path)));
-  return new Map([...wanted].filter(([, k]) => !under.has(k)));
+  const up = new Map([...wanted].map(([s, k]) => [pathKey(s.path), k]));
+  const loops = (s: S): boolean => {
+    const start = pathKey(s.path);
+    const seen = new Set<string>();
+    for (let k = up.get(start); k !== undefined && !seen.has(k); k = up.get(k)) {
+      if (k === start) return true;
+      seen.add(k);
+    }
+    return false;
+  };
+  return new Map([...wanted].filter(([s]) => !loops(s)));
 }
 
 /**
@@ -143,8 +154,11 @@ export function orderSections<S extends OrderedSection>(
     gitOrder.filter((s) => !heads.has(s)),
     placed
   );
-  // a section, then the workers' sections under it, in git's order
-  const withWorkers = (h: S): S[] => [h, ...gitOrder.filter((s) => heads.get(s) === pathKey(h.path))];
+  // a section, then the workers' sections under it, in git's order, each with its own
+  const withWorkers = (h: S): S[] => [
+    h,
+    ...gitOrder.filter((s) => heads.get(s) === pathKey(h.path)).flatMap(withWorkers),
+  ];
   const after = (anchor: S | null): S[] =>
     gitOrder.filter((s) => anchors.has(s) && anchors.get(s) === anchor).flatMap(withWorkers);
   return [...after(null), ...movable.flatMap((s) => [...withWorkers(s), ...after(s)])];

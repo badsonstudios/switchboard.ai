@@ -69,6 +69,7 @@
 // resume and an order keyed by one would shuffle itself on restart.
 import { LineageMap, NestedIds, nestWithin, NO_LINEAGE } from './dispatch-lineage';
 import { NO_PINS, PinSet, sortPinnedFirst } from './pinning';
+import { withoutCircles } from './session-tree';
 
 /** bucket key -> the card ids in that bucket, in the order the user left them */
 export type ManualOrder = ReadonlyMap<string, readonly string[]>;
@@ -227,14 +228,28 @@ export function sortFirst<T extends { id: string }>(members: T[], pins: PinSet, 
  * is the property that matters: what the rail paints and what a drag is planned
  * against are the same function, so a drop can never be offered at a position the
  * rail would immediately undo.
+ *
+ * `carried` (issue 2183): sessions another session STARTED. A pinned starter
+ * takes these with it, as a pinned PM session does: they are its tree, and the
+ * pin is on the tree's top. The other way round the pin still wins: a pinned
+ * one leaves an unpinned starter and stands at the top.
  */
 export function nestPinAware(
   ids: readonly string[],
   pins: PinSet,
-  lineage: LineageMap
+  lineage: LineageMap,
+  carried: ReadonlySet<string> = NO_CARRIED
 ): NestedIds {
   if (lineage.size === 0 || ids.length < 2) return { ids, depth: EMPTY_DEPTH };
   const cut = ids.findIndex((id) => !pins.has(id));
+  if (cut > 0 && carried.size > 0) {
+    // one pass over the whole list, with the links that may not cross taken
+    // out: the pinned tops are first in it, each with everything it carries
+    const kept = new Map(
+      [...lineage].filter(([c, p]) => pins.has(c) === pins.has(p) || (carried.has(c) && !pins.has(c)))
+    );
+    return nestWithin(ids, withoutCircles(kept));
+  }
   // no pinned prefix, or nothing BUT one: there is only one block, so the split
   // would be a copy of the list and a merge of one map
   if (cut <= 0) return nestWithin(ids, lineage);
@@ -244,6 +259,9 @@ export function nestPinAware(
   for (const [id, d] of tail.depth) depth.set(id, d);
   return { ids: [...head.ids, ...tail.ids], depth: depth.size > 0 ? depth : EMPTY_DEPTH };
 }
+
+/** Nothing another session started. */
+export const NO_CARRIED: ReadonlySet<string> = new Set<string>();
 
 /** Shared for the identity reason `NO_ORDER` is shared. */
 const EMPTY_DEPTH: ReadonlyMap<string, number> = new Map<string, number>();
@@ -269,12 +287,13 @@ export function subtreeSpan(
   displayIds: readonly string[],
   cardId: string,
   lineage: LineageMap,
-  pins: PinSet = NO_PINS
+  pins: PinSet = NO_PINS,
+  carried: ReadonlySet<string> = NO_CARRIED
 ): number {
   if (lineage.size === 0) return 1;
   const at = displayIds.indexOf(cardId);
   if (at < 0) return 1;
-  const { depth } = nestPinAware(displayIds, pins, lineage);
+  const { depth } = nestPinAware(displayIds, pins, lineage, carried);
   const base = depth.get(cardId) ?? 0;
   let span = 1;
   while (at + span < displayIds.length && (depth.get(displayIds[at + span]) ?? 0) > base) span++;
@@ -322,14 +341,16 @@ export function planReorder(
   /** #951's dispatch nesting — see `nestPinAware` */
   lineage: LineageMap = NO_LINEAGE,
   /** the PM sessions, which stand first — see `sortFirst` */
-  pms: ReadonlySet<string> = NO_PMS
+  pms: ReadonlySet<string> = NO_PMS,
+  /** the ones another session started — see `nestPinAware` */
+  carried: ReadonlySet<string> = NO_CARRIED
 ): string[] | null {
   const from = displayIds.indexOf(cardId);
   if (from < 0) return null;
   const rest = displayIds.filter((id) => id !== cardId);
   const at = Math.max(0, Math.min(rest.length, Math.trunc(toIndex)));
   const moved = [...rest.slice(0, at), cardId, ...rest.slice(at)];
-  const settled = nestPinAware(pinnedFirstIds(moved, pins, pms), pins, lineage).ids;
+  const settled = nestPinAware(pinnedFirstIds(moved, pins, pms), pins, lineage, carried).ids;
   // Copied on the way out because `NestedIds.ids` is readonly and a plan is a list
   // its caller persists: handing back the pass's own array would let a bucket order
   // be mutated behind the function that computed it.
@@ -350,7 +371,8 @@ export function stepReorder(
   delta: -1 | 1,
   pins: PinSet = NO_PINS,
   lineage: LineageMap = NO_LINEAGE,
-  pms: ReadonlySet<string> = NO_PMS
+  pms: ReadonlySet<string> = NO_PMS,
+  carried: ReadonlySet<string> = NO_CARRIED
 ): string[] | null {
   const from = displayIds.indexOf(cardId);
   if (from < 0) return null;
@@ -363,36 +385,39 @@ export function stepReorder(
   // reason a user can see. So a step always aims at a SIBLING boundary:
   //
   //   down  past the end of my own subtree
-  //   up    to the top of the subtree immediately above me
+  //   up    to the top of the sibling immediately above me, whose subtree the
+  //         rows in between are (issue 2183: at any depth, not only the top)
   //
   // The span is 1 and the walk is a single decrement for every row on a workspace
   // that has never dispatched, so this is the arithmetic it has always been.
   const to =
     delta === 1
-      ? from + subtreeSpan(displayIds, cardId, lineage, pins)
-      : rootAbove(displayIds, from, lineage, pins);
-  return planReorder(displayIds, cardId, to, pins, lineage, pms);
+      ? from + subtreeSpan(displayIds, cardId, lineage, pins, carried)
+      : siblingAbove(displayIds, from, lineage, pins, carried);
+  return planReorder(displayIds, cardId, to, pins, lineage, pms, carried);
 }
 
 /**
- * The index of the ROOT of the subtree sitting immediately above `from`.
+ * The index of the row's nearest SIBLING above it.
  *
- * `from - 1` when that row is already top-level, which is every row on a
- * workspace with no lineage. Otherwise it walks back over the nested rows to the
- * row they belong to, so "move up" lands ABOVE that whole group rather than
- * inside it.
+ * `from - 1` on a workspace with no lineage. Otherwise it walks back over the
+ * rows nested deeper than this one to the row they belong to, so "move up"
+ * lands ABOVE that whole group rather than inside it. `from` itself, a move
+ * that changes nothing, when the row above is its own parent.
  */
-function rootAbove(
+function siblingAbove(
   displayIds: readonly string[],
   from: number,
   lineage: LineageMap,
-  pins: PinSet
+  pins: PinSet,
+  carried: ReadonlySet<string>
 ): number {
   if (lineage.size === 0 || from <= 0) return from - 1;
-  const { depth } = nestPinAware(displayIds, pins, lineage);
+  const { depth } = nestPinAware(displayIds, pins, lineage, carried);
+  const own = depth.get(displayIds[from]) ?? 0;
   let at = from - 1;
-  while (at > 0 && (depth.get(displayIds[at]) ?? 0) > 0) at--;
-  return at;
+  while (at > 0 && (depth.get(displayIds[at]) ?? 0) > own) at--;
+  return (depth.get(displayIds[at]) ?? 0) < own ? from : at;
 }
 
 /**

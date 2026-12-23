@@ -14,6 +14,7 @@ import { pmDefaults, type JobItem, type PmChange, type PmRecord, type PmSettings
 import type { WaitingOf, WorkerWait } from '../../../shared/pm-board';
 import { sessionStore } from '../store/session-store';
 import { shownStatus } from './rail-view';
+import { reviewTargets } from './session-tree';
 import { uiDelete } from './ui-state';
 
 /** ui key: the layout the user picked on this PM session's board (List or Columns) */
@@ -32,9 +33,11 @@ const subscribe = (l: () => void): (() => void) => {
 
 function hold(next: ReadonlyMap<string, PmRecord>): void {
   byCard = next;
-  // the Sessions list's order is derived from WHICH cards are PM sessions; this
-  // module is the store's only writer of it, and an unchanged set costs nothing
+  // the Sessions list's order is derived from WHICH cards are PM sessions, and
+  // from which session reviews which (issue 2183); this module is the store's
+  // only writer of both, and an unchanged answer costs nothing
   sessionStore.setPmCards(new Set(byCard.keys()));
+  sessionStore.setReviews(reviewTargets(byCard.values()));
   emit();
 }
 

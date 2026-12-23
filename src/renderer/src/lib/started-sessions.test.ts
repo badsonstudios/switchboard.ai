@@ -44,6 +44,20 @@ describe('finishedWorkersOf', () => {
     expect(got).not.toContain('asking');
   });
 
+  it('takes no session of a session it started, though the list draws those under it too (issue 2183)', () => {
+    const deep = new Map<string, StartedBy>([
+      ['w', by('done')],
+      ['helper', { ...by('done'), cardId: 'w' }],
+    ]);
+    const open = [
+      { id: 'w', status: 'idle', liveId: 'l1' },
+      { id: 'helper', status: 'idle', liveId: 'l2' },
+    ];
+    expect(finishedWorkersOf('orch', deep, open)).toEqual(['w']);
+    expect(finishedWorkersOf('orch', deep, [open[1]])).toEqual([]);
+    expect(startedCountsFor('orch', deep, open)).toMatchObject({ total: 1 });
+  });
+
   it('is empty for a session that started none', () => {
     expect(finishedWorkersOf('nobody', links, sessions)).toEqual([]);
   });

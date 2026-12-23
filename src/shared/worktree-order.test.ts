@@ -150,22 +150,22 @@ describe('orderSections: workers under their starter (issue 1868)', () => {
     expect(paths(orderSections(l, undefined, isPlaced, headOf))).toEqual([MAIN, ZORCH, W1, odd]);
   });
 
-  it('a placed section with no head, a head that is not there, or a head that is itself under one stays as issue 1869 placed it', () => {
+  it('a placed section with no head, or a head that is not there, stays as issue 1869 placed it; a head may be under one itself (issue 2183)', () => {
     // no head, and a head that is not there: after the movable section before them in git's order
     const l = [h(MAIN), { path: W1, placed: true } as H, h(W2, 'C:/wt/gone'), h(TICKETS)];
     expect(paths(orderSections(l, ['c:/wt/tickets', 'c:/repo'], isPlaced, headOf))).toEqual([TICKETS, MAIN, W1, W2]);
-    // W3's head W2 sits under tickets itself: one level only, so W3 falls back
-    // to following the movable section before it in git's order (main)
+    // W3's head W2 sits under tickets itself: W3 is under W2
     const chain = [h(MAIN), h(W3, W2), h(TICKETS), h(W1, TICKETS), h(W2, TICKETS)];
     expect(paths(orderSections(chain, ['c:/wt/tickets', 'c:/repo'], isPlaced, headOf))).toEqual([
       TICKETS,
       W1,
       W2,
-      MAIN,
       W3,
+      MAIN,
     ]);
-    // a section named as its own head
+    // a section named as its own head, and two that name each other
     expect(paths(orderSections([h(MAIN), h(W1, W1)], undefined, isPlaced, headOf))).toEqual([MAIN, W1]);
+    expect(paths(orderSections([h(MAIN), h(W1, W2), h(W2, W1), h(W3, W1)], undefined, isPlaced, headOf))).toEqual([MAIN, W1, W3, W2]);
   });
 
   it('a placed section after a worker’s section in git’s order is still drawn (review of issue 1868)', () => {

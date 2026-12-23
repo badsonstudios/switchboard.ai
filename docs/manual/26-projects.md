@@ -197,7 +197,9 @@ Good to know:
   - A line showing where a dragged worktree will land never falls between a
     starter and its worker sessions: "below the starter" means below the last
     one of them.
-  - One level of indent is all there is.
+  - A worktree whose sessions were started from one of those stands under that
+    one in turn, one step further in. After three levels the steps stop, and in a
+    very narrow list they are smaller, so the names keep their room.
   - The box of such a worktree starts folded, showing the worker session's name
     and state (see [Folding a project or a worktree](#folding-a-project-or-a-worktree)).
     Folding the starter's worktree folds only that box; the others stay as they
@@ -205,9 +207,13 @@ Good to know:
   - A worktree with worker sessions of two different starters, or of a starter
     in another project, is not indented. It stays just after the worktree it
     follows in git's list.
-  - Once the starter is closed, or you start a session of your own in such a
-    worktree, it becomes an ordinary worktree: no indent, it goes to the bottom,
-    and you can move it.
+  - A session started in the **same** worktree as its starter has no box of its
+    own to indent. It is a row under the starter's row, with an arrow to fold it:
+    see [Sessions under other sessions](02-sessions.md#sessions-under-other-sessions).
+  - When the starter is closed, the worktree moves up to the session above it. If
+    there is none, or you start a session of your own in such a worktree, it
+    becomes an ordinary worktree: no indent, it goes to the bottom, and you can
+    move it.
 - With [the sessions across the top](07-workspace.md#listing-sessions-across-the-top-instead),
   a project is one pill with no worktree boxes inside, so there is nothing to
   drag there. Its sessions are listed in your worktree order.
@@ -356,8 +362,8 @@ press `Enter`: the note opens with a **Dismiss** button. `Escape` closes it and
 keeps the note. **Dismiss** on the project's header clears the note for all the
 worktrees it names, and leaves any other notes they have.
 
-When a row is folded away, its note moves to what is still showing: the PM
-session's own row, or the header of the box around it, and it then says which
+When a row is folded away, its note moves to what is still showing: the row it is
+folded under, or the header of the box around it, and it then says which
 branch it is about. When the **whole project** is folded, only the notes that
 several worktrees share are on its header. Open the project to see the others.
 

@@ -176,6 +176,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - The session menu now says **Close finished worker sessions**, and **Edit PM
   rules** says more clearly when to leave its box for a start command unticked.
 
+- **The Sessions list is a tree.** Under a PM session, a review now stands under the
+  worker session it reviews, one step further in, instead of beside it. So six items
+  at work are six rows, and you can see which review belongs to which. Any other
+  session stands under the one that started it. Each of these rows has a small arrow
+  that folds what is under it, and a folded row says when something under it needs
+  you. When you close a session that has others under it, they move up one level.
+  The counts on a PM session's row are the same as before. (issue 2183)
+- **Names stay readable in a narrow Sessions list.** When you make the list narrow,
+  the state and the buttons go to a second line, so the name keeps its room. A worker
+  session's item number is no longer shown twice when its name begins with it.
+  (issue 2183)
+
 ### Fixed
 
 - **The picture of a web page no longer gives anything away.** When a reply names a
@@ -216,6 +228,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   several worktrees have the same note, it is said once, on the project's header.
   Point at it to read it, or click it to read and dismiss it. A worktree that
   could not be made, or whose setup failed, still has its own row. (issue 2175)
+- **A worktree's ⊕ and ⋯ buttons stay in reach in a narrow list.** Next to long
+  numbers or a "PR draft" label they were pushed past the edge of the box. (issue
+  2183)
+- **A closed session leaves the list at once.** After a restart, closing a session
+  you had not opened yet could leave its row there until something else changed.
+  (issue 2183)
 
 ## 0.8.164 — 2026-12-23
 
