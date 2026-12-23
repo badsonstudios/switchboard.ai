@@ -352,6 +352,30 @@ export function controlRequest(
   return { type: 'control_request', request_id: requestId, request };
 }
 
+/**
+ * `initialize` with nothing in it, asked for its command list (issue 2145):
+ * the only answer that carries one before the first prompt.
+ *
+ * SAFE ON A SESSION THAT HAS HAD ONE. Measured on 2.1.356: a second
+ * `initialize` answers `success` with the full list again, 3 ms after the first.
+ * ⚠️ NO `promptSuggestions` FIELD: on a first `initialize` the CLI takes that
+ * field when it is there, so asking for the list must not say anything about it.
+ */
+export function listCommandsRequest(requestId: string): StreamControlRequest {
+  return controlRequest(requestId, { subtype: 'initialize' });
+}
+
+/** The names in an `initialize` answer, or null when it has no list. */
+export function readCommandNames(response: unknown): string[] | null {
+  const list = (response as { commands?: unknown } | null | undefined)?.commands;
+  if (!Array.isArray(list)) return null;
+  return (list as unknown[]).flatMap((c) => {
+    const e = (c && typeof c === 'object' ? c : {}) as { name?: unknown; aliases?: unknown };
+    const names = [e.name, ...(Array.isArray(e.aliases) ? (e.aliases as unknown[]) : [])];
+    return names.filter((n): n is string => typeof n === 'string' && n !== '').map((n) => n.replace(/^\//, ''));
+  });
+}
+
 /** `list_models` — the lean call. `initialize` carries the same array inside ~28 KB. */
 export function listModelsRequest(requestId: string): StreamControlRequest {
   return controlRequest(requestId, { subtype: 'list_models' });

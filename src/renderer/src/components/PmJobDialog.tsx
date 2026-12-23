@@ -24,8 +24,18 @@ import {
   type QaMode,
   type WorkerMode,
 } from '../../../shared/pm';
-import { draftAtOnce, draftTemplate, jobProblem, withOverride, type JobDraft } from '../lib/pm-job-draft';
-import { modelLabel } from '../lib/model-choices';
+import { COMMAND_MAX, type PmRulesFile } from '../../../shared/pm-rules';
+import {
+  draftAtOnce,
+  draftCommand,
+  draftTemplate,
+  jobProblem,
+  withOverride,
+  withStartCommand,
+  type JobDraft,
+} from '../lib/pm-job-draft';
+import { modelLabel, unlistedModelLabel } from '../lib/model-choices';
+import { rulesLockWords, rulesProblemWords } from '../lib/pm-rules';
 import { NEW_SESSION_MODES } from '../lib/new-session-mode';
 import { ProjectDialogFrame, dialogButton, dialogField, dialogLabel, primaryButton } from './ProjectDialogFrame';
 
@@ -48,6 +58,8 @@ export interface PmJobDialogProps {
   settings: PmSettings;
   /** what a running Claude session says it can run on; empty = nobody to ask */
   models: readonly CliModel[];
+  /** the rules of the project it works in; absent = none, or not read yet */
+  rules?: PmRulesFile;
   draft: JobDraft;
   onDraft: (next: JobDraft) => void;
   /** why the form came up with words already in it */
@@ -86,8 +98,10 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
   const moreId = React.useId();
   const statusId = React.useId();
 
-  const template = draftTemplate(draft, settings);
-  const problem = jobProblem(draft, settings, isNew);
+  const rules = props.rules?.rules;
+  const command = draftCommand(draft, rules);
+  const template = draftTemplate(draft, settings, rules);
+  const problem = jobProblem(draft, settings, isNew, rules);
   const ready = problem === null && !props.busy;
   const start = (): void => {
     if (ready) props.onStart();
@@ -101,7 +115,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
     props.error ??
     (problem === 'no-text' || problem === null
       ? undefined
-      : t(`pmJob.problem.${problem}`, { min: AT_ONCE_MIN, max: AT_ONCE_MAX, limit: JOB_TEXT_MAX }));
+      : t(`pmJob.problem.${problem}`, { min: AT_ONCE_MIN, max: AT_ONCE_MAX, limit: JOB_TEXT_MAX, commandMax: COMMAND_MAX }));
 
   /** A choice this job can make for itself, or leave to Settings. */
   const choice = <V extends string>(p: {
@@ -112,17 +126,19 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
     options: readonly V[];
     word: (v: V) => string;
     onPick: (v: V | undefined) => void;
+    /** there is nothing to choose: the first option says who decides */
+    fixed?: boolean;
   }): React.JSX.Element => (
     <label style={column}>
       <span style={dialogLabel}>{p.label}</span>
       <select
         data-pm-job-choice={p.name}
-        disabled={props.busy}
-        value={p.value ?? FROM_SETTINGS}
+        disabled={props.busy || p.fixed}
+        value={p.fixed ? FROM_SETTINGS : (p.value ?? FROM_SETTINGS)}
         onChange={(e) => p.onPick(p.options.find((v) => v === e.target.value))}
         style={dialogField}
       >
-        <option value={FROM_SETTINGS}>{fromSettings(p.held)}</option>
+        <option value={FROM_SETTINGS}>{p.held}</option>
         {p.options.map((v) => (
           <option key={v} value={v}>
             {p.word(v)}
@@ -146,7 +162,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
   const modelNames = (held: string): { value: string; label: string }[] => {
     const known = props.models.map((m) => ({ value: m.value, label: modelLabel(m) }));
     for (const v of [settings.pm.model, settings.worker.model, settings.light.model, held]) {
-      if (v && !known.some((k) => k.value === v)) known.push({ value: v, label: v });
+      if (v && !known.some((k) => k.value === v)) known.push({ value: v, label: unlistedModelLabel(v) });
     }
     return known;
   };
@@ -160,7 +176,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
     const names = modelNames(now?.model ?? held.model);
     if (held.model === '') names.unshift({ value: '', label: t('pmJob.model.default') });
     const efforts = held.effort === '' ? ['', ...EFFORTS] : EFFORTS;
-    const word = (v: string): string => names.find((n) => n.value === v)?.label ?? (v || t('pmJob.model.default'));
+    const word = (v: string): string => names.find((n) => n.value === v)?.label ?? (v ? unlistedModelLabel(v) : t('pmJob.model.default'));
     const label = t(`pmJob.model.${key}`);
     return (
       <div role="group" aria-label={label} style={column}>
@@ -327,6 +343,41 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
           <span style={hint}>{t('pmJob.atOnceHint')}</span>
         </label>
       </div>
+      <label style={column}>
+        <span style={dialogLabel}>{t('pmJob.start-command.label')}</span>
+        <input
+          type="text"
+          data-pm-job-command
+          spellCheck={false}
+          disabled={props.busy}
+          value={draft.startCommand ?? rules?.startCommand ?? ''}
+          placeholder={t('pmJob.start-command.none')}
+          onChange={(e) => onDraft(withStartCommand(draft, e.target.value, rules))}
+          style={{ ...dialogField, fontFamily: 'var(--font-mono)' }}
+        />
+        <span data-pm-job-command-from={draft.startCommand === undefined ? 'project' : 'job'} style={hint}>
+          {[
+            command === ''
+              ? t(rules?.startCommand ? 'pmJob.start-command.off' : 'pmJob.start-command.hint')
+              : t(draft.startCommand === undefined ? 'pmJob.start-command.project' : 'pmJob.start-command.job'),
+            command !== '' && rules?.ownBranch ? t('pmJob.start-command.ownBranch') : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        </span>
+      </label>
+      {props.rules && (props.rules.lock || props.rules.problems.length > 0) && (
+        <div role="alert" data-pm-job-rules-problem style={{ fontSize: 11.5, color: 'var(--status-crashed-ink)' }}>
+          {t('pmJob.rulesProblem')}
+          <ul style={{ margin: '2px 0 0', paddingInlineStart: 18 }}>
+            {props.rules.lock ? (
+              <li>{rulesLockWords(t, props.rules.lock)}</li>
+            ) : (
+              props.rules.problems.slice(0, 5).map((p, i) => <li key={i}>{rulesProblemWords(t, p)}</li>)
+            )}
+          </ul>
+        </div>
+      )}
       <div>
         <button
           type="button"
@@ -351,7 +402,8 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
                 name: 'merge',
                 label: t('pmJob.merge.label'),
                 value: o.mergePolicy,
-                held: merge(settings.mergePolicy),
+                held: command === '' ? fromSettings(merge(settings.mergePolicy)) : t('pmJob.merge.start-command'),
+                fixed: command !== '',
                 options: MERGE_POLICIES,
                 word: merge,
                 onPick: (v) => set('mergePolicy', v),
@@ -361,7 +413,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
                   name: 'qa',
                   label: t('pmJob.qa.label'),
                   value: o.qa?.mode,
-                  held: qa(settings.qa.mode),
+                  held: command === '' ? fromSettings(qa(settings.qa.mode)) : t('pmJob.merge.start-command'),
                   options: QA_MODES,
                   word: qa,
                   onPick: (v) =>
@@ -390,7 +442,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
                 name: 'done',
                 label: t('pmJob.after.done'),
                 value: o.whenDone,
-                held: after(settings.whenDone),
+                held: fromSettings(after(settings.whenDone)),
                 options: AFTER_ENDING,
                 word: after,
                 onPick: (v) => set('whenDone', v),
@@ -399,7 +451,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
                 name: 'failed',
                 label: t('pmJob.after.failed'),
                 value: o.whenFailed,
-                held: after(settings.whenFailed),
+                held: fromSettings(after(settings.whenFailed)),
                 options: AFTER_ENDING,
                 word: after,
                 onPick: (v) => set('whenFailed', v),
@@ -410,7 +462,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
                 name: 'mode',
                 label: t('pmJob.mode.label'),
                 value: o.workerMode,
-                held: mode(settings.workerMode),
+                held: fromSettings(mode(settings.workerMode)),
                 // full-auto is not offered, as for new sessions: a worker
                 // session never gets a looser mode than its PM session, so
                 // "same" already covers the one case where it could apply

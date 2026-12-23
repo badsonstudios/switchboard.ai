@@ -159,6 +159,62 @@ describe('claudeAdapter.buildSpawn', () => {
     expect(recipe.args).not.toContain('--settings');
   });
 
+  // Issue 2145. Measured on 2.1.356: the CLI stops when the file is not there,
+  // and a second flag silently replaces the first.
+  describe('instructions the app adds for a session (issue 2145)', () => {
+    const FLAG = '--append-system-prompt-file';
+    const FILE = (): string => path.join(tmp, 'st', 's', 'system-prompt.md');
+    const build = (o: { resumeSessionId?: string; extraArgs?: string[]; words?: string } = {}): string[] =>
+      claudeAdapter.buildSpawn({
+        cwd: tmp,
+        sessionId: 's',
+        stateDir: path.join(tmp, 'st'),
+        appendSystemPrompt: o.words ?? 'Report back when it is done.',
+        ...(o.resumeSessionId ? { resumeSessionId: o.resumeSessionId } : {}),
+        ...(o.extraArgs ? { extraArgs: o.extraArgs } : {}),
+      }).args;
+    const flags = (args: string[]): string[] => args.filter((a) => a.startsWith(FLAG));
+
+    it('goes in a file on a start and on a resume alike, written again each time', () => {
+      withCliOnPath();
+      const first = build();
+      expect(first[first.indexOf(FLAG) + 1]).toBe(FILE());
+      expect(fs.readFileSync(FILE(), 'utf8')).toBe('Report back when it is done.');
+      fs.rmSync(path.join(tmp, 'st'), { recursive: true });
+      const again = build({ resumeSessionId: 'native-1' });
+      expect(again).toContain('native-1');
+      expect(again[again.indexOf(FLAG) + 1]).toBe(FILE());
+      expect(fs.readFileSync(FILE(), 'utf8')).toBe('Report back when it is done.');
+    });
+
+    it('no flag when the file could not be written: the CLI would not start at all', () => {
+      withCliOnPath();
+      fs.writeFileSync(path.join(tmp, 'st'), 'a file where the folder should be');
+      expect(flags(build())).toEqual([]);
+    });
+
+    it('a person’s own file is kept: both texts in one, theirs first, and one flag', () => {
+      withCliOnPath();
+      fs.writeFileSync(path.join(tmp, 'mine.md'), 'Be brief.\n');
+      const args = build({ extraArgs: [`${FLAG} mine.md`, '--append-system-prompt Be kind.', '--brief'] });
+      expect(flags(args)).toEqual([FLAG]);
+      expect(fs.readFileSync(FILE(), 'utf8')).toBe('Be brief.\n\nReport back when it is done.');
+      // their inline text is a different option, and the CLI takes both
+      expect(args.slice(-2)).toEqual(['--append-system-prompt=Be kind.', '--brief']);
+    });
+
+    it('a person’s own file that cannot be read stays theirs to fix', () => {
+      withCliOnPath();
+      expect(flags(build({ extraArgs: [`${FLAG} not-there.md`] }))).toEqual([`${FLAG}=not-there.md`]);
+    });
+
+    it('a session with no such instructions is started exactly as before', () => {
+      withCliOnPath();
+      expect(flags(build({ words: '' }))).toEqual([]);
+      expect(fs.existsSync(FILE())).toBe(false);
+    });
+  });
+
   describe('the person’s own options (issue 1651)', () => {
     const build = (extraArgs?: readonly string[]) =>
       claudeAdapter.buildSpawn({

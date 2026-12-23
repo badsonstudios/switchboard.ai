@@ -461,6 +461,14 @@ export interface JobItem {
 export const JOB_STATES = ['running', 'paused', 'finished'] as const;
 export type JobState = (typeof JOB_STATES)[number];
 
+/** The job's start command (issue 2145), as it stood when the job started. */
+export interface JobStart {
+  /** what each worker session's first message is, with the item's id for `{item}` */
+  command: string;
+  /** it makes its own branch and worktree: worker sessions start in the project's main folder */
+  ownBranch?: true;
+}
+
 export interface Job {
   id: string;
   /** what the user asked for, in their words */
@@ -472,6 +480,8 @@ export interface Job {
   template: StageTemplate;
   atOnce: number;
   overrides: JobOverrides;
+  /** absent = worker sessions follow the worker brief */
+  start?: JobStart;
   /** no CI was found in the repository when the job started */
   noCi?: true;
   /** the readable copy is written into the repository (the project's choice when the job started) */
@@ -513,12 +523,17 @@ export function workerOf(item: JobItem): ItemSession | undefined {
   return item.sessions.filter((s) => s.purpose === 'work').at(-1);
 }
 
+/** With a start command, that command's own workflow makes the pull request and merges it. */
+export const BY_START_COMMAND = 'start-command';
+
 /** The settings as they stand for one job. */
 export interface JobPolicy {
-  mergePolicy: MergePolicy;
+  mergePolicy: MergePolicy | typeof BY_START_COMMAND;
   /** the policy asked for a merge on green CI, and the repository has no CI: it waits for the user instead */
   mergeFellBack: boolean;
   qa: QaSettings;
+  /** the start command's own workflow checks the work; `qa` applies only when the job chose it */
+  qaByStartCommand: boolean;
   workerMode: WorkerMode;
   whenDone: AfterEnding;
   whenFailed: AfterEnding;
@@ -527,14 +542,16 @@ export interface JobPolicy {
   slowDown: SlowDown;
 }
 
-export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides' | 'noCi'>): JobPolicy {
+export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides' | 'noCi' | 'start'>): JobPolicy {
   const o = job?.overrides ?? {};
+  const byCommand = job?.start !== undefined;
   const asked = o.mergePolicy ?? settings.mergePolicy;
-  const mergeFellBack = asked === 'merge-on-green' && job?.noCi === true;
+  const mergeFellBack = !byCommand && asked === 'merge-on-green' && job?.noCi === true;
   return {
-    mergePolicy: mergeFellBack ? 'open-pr' : asked,
+    mergePolicy: byCommand ? BY_START_COMMAND : mergeFellBack ? 'open-pr' : asked,
     mergeFellBack,
     qa: { ...(o.qa ?? settings.qa) },
+    qaByStartCommand: byCommand && o.qa === undefined,
     workerMode: o.workerMode ?? settings.workerMode,
     whenDone: o.whenDone ?? settings.whenDone,
     whenFailed: o.whenFailed ?? settings.whenFailed,
@@ -619,6 +636,10 @@ export function jobOf(raw: unknown): Job | undefined {
     if (items.length >= JOB_ITEMS_MAX) break;
   }
   const p = recordOf(r.project);
+  const start = recordOf(r.start);
+  // unreadable is still a start command: dropped, the job would go on by the
+  // merge policy in Settings, which the user never chose for it
+  const command = start && typeof start.command === 'string' ? lineOf(start.command, 1000) : '';
   // a finished job none of whose items can be read is still finished: open and
   // empty, it could never be ended
   const ended = items.length > 0 ? items.every((i) => i.ending) : r.state === 'finished';
@@ -632,6 +653,7 @@ export function jobOf(raw: unknown): Job | undefined {
     template,
     atOnce: atOnceOf(r.atOnce) ?? PM_SETTINGS_DEFAULTS.atOnce,
     overrides: jobOverridesOf(r.overrides),
+    ...(start ? { start: { command, ...(start.ownBranch === true ? { ownBranch: true as const } : {}) } } : {}),
     ...(r.noCi === true ? { noCi: true as const } : {}),
     ...(r.copyInRepo === true ? { copyInRepo: true as const } : {}),
     state,
@@ -672,6 +694,9 @@ export type PmRefusal =
   | 'no-tools'
   | 'no-text'
   | 'unknown-template'
+  | 'bad-command'
+  /** the project's rules cannot be used, and nobody chose a start command without them */
+  | 'rules-locked'
   | 'not-a-folder'
   | 'not-sent';
 
@@ -684,6 +709,14 @@ export interface JobRequest {
   /** absent = the setting */
   atOnce?: number;
   overrides?: JobOverrides;
+  /**
+   * '' = none, follow the worker brief; absent = the project's rules, read by
+   * main. The form sends what it SHOWED, so a file that changes under it cannot
+   * change what the user agreed to.
+   */
+  startCommand?: string;
+  /** the same, for whether that command makes its own branch and worktree */
+  ownBranch?: boolean;
 }
 
 /** `pm:create`: a job for a PM session that does not exist yet. */

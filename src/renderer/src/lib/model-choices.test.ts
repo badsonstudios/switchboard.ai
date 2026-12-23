@@ -17,7 +17,7 @@
 //     genuinely never said. Ticking `default` there would be inventing the one
 //     fact these surfaces exist to report.
 import { describe, it, expect } from 'vitest';
-import { currentIndex, failureText, modelLabel, rowSubtitle } from './model-choices';
+import { currentIndex, failureText, modelLabel, rowSubtitle, unlistedModelLabel } from './model-choices';
 import { CLI_MODELS as MODELS, modelAt as at } from './fixtures/cli-models';
 
 describe('currentIndex — exactly one row, and which', () => {
@@ -109,4 +109,10 @@ describe('failureText — the CLI speaks for itself', () => {
   it('falls back rather than showing an empty refusal', () => {
     expect(failureText({ ok: false, reason: 'refused', message: '' }, t)).toBe('model.failed');
   });
+});
+
+it('a model that is not on the list reads like the ones that are; a full id is its own name', () => {
+  expect(unlistedModelLabel('opus')).toBe('Opus');
+  expect(unlistedModelLabel('sonnet[1m]')).toBe('Sonnet[1m]');
+  expect(unlistedModelLabel('claude-opus-5-6')).toBe('claude-opus-5-6');
 });

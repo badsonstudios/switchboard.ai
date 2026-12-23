@@ -250,6 +250,18 @@ describe('a job off disk', () => {
     expect(pmRecordsOf(JSON.parse(JSON.stringify(saved)), () => true)).toEqual(saved);
   });
 
+  // dropped, the job would go on by the merge policy in Settings, which nobody chose for it
+  it('a start command that cannot be read is still one, so nothing is merged for it', () => {
+    const back = (start: unknown): Job | undefined =>
+      jobOf({ ...job(), start }) ?? undefined;
+    expect(back({ command: '/start-ticket {item}', ownBranch: true })?.start).toEqual({
+      command: '/start-ticket {item}',
+      ownBranch: true,
+    });
+    expect(back({ command: 7, ownBranch: 'yes' })?.start).toEqual({ command: '' });
+    expect(back(undefined)).not.toHaveProperty('start');
+  });
+
   it('is dropped when it is not one, and never throws', () => {
     for (const raw of [null, 3, [], {}, job({ id: '../x' }), job({ startedAt: 'soon' }), { ...job(), template: null }, { ...job(), text: 1 }]) {
       expect(jobOf(raw)).toBeUndefined();
@@ -326,6 +338,19 @@ describe('the policy of one job', () => {
       mergePolicy: 'leave-branch',
       mergeFellBack: false,
     });
+  });
+
+  // Issue 2145: its command makes the pull request and merges it
+  it('with a start command that command decides, whatever Settings or the job say and whether or not there is CI', () => {
+    const start = { command: '/start-ticket {item}' };
+    expect(effectivePolicy(pmDefaults(), { overrides: { mergePolicy: 'open-pr' }, noCi: true, start })).toMatchObject({
+      mergePolicy: 'start-command',
+      mergeFellBack: false,
+      qaByStartCommand: true,
+    });
+    const chose = { overrides: { qa: { mode: 'self' as const, maxRounds: 1 } }, start };
+    expect(effectivePolicy(pmDefaults(), chose)).toMatchObject({ qaByStartCommand: false, qa: { mode: 'self' } });
+    expect(effectivePolicy(pmDefaults(), { overrides: {} }).qaByStartCommand).toBe(false);
   });
 
   it('overrides from the window: only the keys a job may choose', () => {

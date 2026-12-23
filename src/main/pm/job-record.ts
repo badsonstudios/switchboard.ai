@@ -28,6 +28,8 @@ import {
   isItemEnding,
 } from '../../shared/pm-tools';
 
+import { ITEM_SLOT, commandName, itemIdFits } from '../../shared/pm-rules';
+
 export type Changed = { ok: true; job: Job; item: JobItem } | { ok: false; reason: string };
 
 const copy = (job: Job): Job => JSON.parse(JSON.stringify(job)) as Job;
@@ -67,6 +69,16 @@ function settle(job: Job, now: string): Job {
   return job;
 }
 
+/** What the user reads on an item whose start command Claude does not have (issue 2145). */
+export function noCommandReason(name: string): string {
+  return lineOf(
+    `Claude has no command /${name} in this project, so nothing was sent to the worker session. Add the command ` +
+      'and commit it, so that a new worktree has it too, then tell the PM session to start this item again. A job keeps the start ' +
+      'command it began with: to use another one, start a new job',
+    ITEM_REASON_MAX
+  );
+}
+
 /** `add_items`: all of them or none, so a refused call can simply be sent again. */
 export function addItems(
   job: Job,
@@ -93,6 +105,12 @@ export function addItems(
       let k = next.items.length + 1;
       while (itemIn(next, String(k))) k++;
       id = String(k);
+    }
+    if (next.start?.command.includes(ITEM_SLOT) && !itemIdFits(id)) {
+      return no(
+        `the id "${id}" cannot be used: it goes into the start command (${next.start.command}) as one word. Use letters, ` +
+          'digits and . _ - / # only, such as the ticket number, and put the rest in the title'
+      );
     }
     const askedLink = e[ITEM_LINK_ARG];
     const link = webAddressOf(askedLink);
@@ -193,14 +211,37 @@ export function endItem(job: Job, itemId: unknown, ending: unknown, reason: unkn
   return { ok: true, job: settle(next, now), item };
 }
 
-/** A worker session has started for an item. The first one to WORK on it takes it off the waiting stage. */
-export function linkSession(job: Job, itemId: string, session: ItemSession): Changed {
+/**
+ * A worker session has started for an item. The first one to WORK on it takes
+ * it off the waiting stage. `noCommand`: it is open, but the start command does
+ * not exist there, so nobody works on the item and the user has to act.
+ */
+export function linkSession(job: Job, itemId: string, session: ItemSession, noCommand?: string): Changed {
   if (!itemIn(job, itemId)) return no(noSuchItem(job, itemId));
   const next = copy(job);
   const item = itemIn(next, itemId)!;
   item.sessions = [...item.sessions.filter((s) => s.cardId !== session.cardId), session].slice(-ITEM_SESSIONS_MAX);
-  if (session.purpose === 'work' && !item.ending) arrive(item, stageOnStart(next.template.stages, item.stage), session.at);
+  if (session.purpose !== 'work' || item.ending) return { ok: true, job: next, item };
+  if (noCommand !== undefined) item.needsYou = { reason: noCommandReason(noCommand), at: session.at };
+  else {
+    arrive(item, stageOnStart(next.template.stages, item.stage), session.at);
+    settled(next, item);
+  }
   return { ok: true, job: next, item };
+}
+
+/** The start command ran after all: what the item said it needed is no longer so. True when that changed it. */
+function settled(job: Job, item: JobItem): boolean {
+  if (!item.needsYou || item.needsYou.reason !== noCommandReason(commandName(job.start?.command ?? ''))) return false;
+  delete item.needsYou;
+  return true;
+}
+
+/** The user has typed into a worker session that was given nothing to do: its item is being worked on now. */
+export function takenUp(job: Job, cardId: string): Job | undefined {
+  const next = copy(job);
+  const item = itemOfSession(next, cardId);
+  return item && settled(next, item) ? next : undefined;
 }
 
 /**

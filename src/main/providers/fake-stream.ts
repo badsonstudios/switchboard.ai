@@ -12,7 +12,7 @@ import { SlashCommand } from '../../shared/slash-commands';
 import { conversationExists } from '../transcripts/paths';
 import { locateFiledConversation } from '../transcripts/locate';
 import { ensureFolderTrusted } from '../sessions/trust';
-import { claudeProjectsRoot, readAiTitle, writeSessionSettings } from './claude';
+import { appendSystemPrompt, claudeProjectsRoot, readAiTitle, writeSessionSettings } from './claude';
 import { claudeEvents } from './claude-events';
 import { readClaudeTranscriptEntry } from './claude-transcript';
 import { claudeControls } from './claude-controls';
@@ -167,6 +167,9 @@ export const fakeStreamAdapter: ProviderAdapter = {
     // that cannot say no cannot test the request" hole as the ignored
     // transport above, on the flag next to it.
     if (options.resumeSessionId) args.push('--resume', options.resumeSessionId);
+    // the real adapter's own flag and file (issue 2145), so a spec can see that
+    // a session has them on a start and on a resume
+    if (options.appendSystemPrompt) args.push(...appendSystemPrompt(options, options.appendSystemPrompt, []));
     return {
       // process.execPath in the main process IS the Electron binary; with
       // ELECTRON_RUN_AS_NODE it runs plain Node, which is how the four

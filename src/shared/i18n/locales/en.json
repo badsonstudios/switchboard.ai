@@ -502,7 +502,8 @@
       "label": "When an item’s work is good",
       "merge-on-green": "Merge on green CI",
       "open-pr": "Open the PR and wait for me",
-      "leave-branch": "Leave the branch, no PR"
+      "leave-branch": "Leave the branch, no PR",
+      "start-command": "Let the start command decide"
     },
     "qa": {
       "label": "Who checks an item",
@@ -540,7 +541,11 @@
     "problem": {
       "no-folder": "Pick a project or a folder to work in.",
       "too-long": "That is too long for a job: the limit is {limit, number} characters.",
-      "at-once": "Worker sessions at once must be a number from {min} to {max}."
+      "at-once": "Worker sessions at once must be a number from {min} to {max}.",
+      "command-not-a-command": "A start command begins with “/” and a command’s name, such as /start-ticket.",
+      "command-not-one-line": "The start command has to be one line of plain text.",
+      "command-too-long": "The start command is too long: the limit is {commandMax, number} characters.",
+      "command-settings-command": "That is one of Claude’s own settings commands, and a job cannot run it."
     },
     "refused": {
       "badRequest": "Switchboard could not read that. Check the job and try again.",
@@ -557,7 +562,9 @@
       "notAFolder": "That folder is not there any more. Pick another one.",
       "notSent": "The session did not take the job, so nothing was started. Try again.",
       "noCard": "There was nowhere to open the new session, so the job was not started. Try again.",
-      "noAnswer": "Switchboard did not answer, so nothing was started. Try again."
+      "noAnswer": "Switchboard did not answer, so nothing was started. Try again.",
+      "rulesLocked": "This project’s PM rules can’t be used as they are now. Choose Edit PM rules… on the project to see why.",
+      "badCommand": "That start command cannot be used. It has to be one line that begins with “/”."
     },
     "offDone": "The PM role is off.",
     "offNoAnswer": "Switchboard did not answer, so the PM role may still be on. Try again.",
@@ -570,6 +577,79 @@
       "off": "Turn off the PM role",
       "offHint": "It goes back to being an ordinary session. Its conversation stays.",
       "offRunning": "A job is running. The PM role can be turned off once every item has ended."
+    },
+    "start-command": {
+      "label": "Start command",
+      "none": "None: worker sessions follow the worker brief",
+      "hint": "Optional. A command such as /start-ticket '{item}' that does the work in place of the worker brief.",
+      "off": "Off for this job: its worker sessions follow the worker brief.",
+      "project": "From this project’s PM rules. Each worker session runs it as its first message.",
+      "job": "For this job only. Each worker session runs it as its first message.",
+      "ownBranch": "It makes its own branch and worktree, so Switchboard makes none."
+    },
+    "rulesProblem": "Some of this project’s PM rules are not used:"
+  },
+  "pmRules": {
+    "menu": "Edit PM rules…",
+    "menuHint": "What PM sessions and their worker sessions do differently in this project",
+    "title": "PM rules: {project}",
+    "blurb": "What this project adds for PM sessions and their worker sessions. It is a file in the repository, so it is shared with everyone who works on it. A job that is already running keeps the commands it started with.",
+    "notYet": "{path} (made when you first save)",
+    "close": "Close",
+    "save": "Save",
+    "atLine": "Line {line}: {what}",
+    "notUsed": "Not used from this file:",
+    "field": {
+      "startCommand": "Start command",
+      "ownBranch": "The start command makes its own branch and worktree",
+      "finishCommand": "Finish command",
+      "wrapUpCommand": "Wrap-up command",
+      "template": "Stage template for the start command",
+      "playbook": "Added to the playbook",
+      "workerBrief": "Added to the worker brief"
+    },
+    "example": {
+      "startCommand": "/start-ticket '{item}'",
+      "finishCommand": "/finish-ticket '{item}'",
+      "wrapUpCommand": "/wrap-up"
+    },
+    "hint": {
+      "startCommand": "Each worker session runs this as its first message, in place of the worker brief. {slot} is the item’s id. The command decides about the pull request and the merge.",
+      "ownBranch": "Worker sessions then start in the project’s main folder and Switchboard makes no worktree. Several can be in that folder at once, so tick this only if the command makes a worktree too. If it only makes a branch, run one worker session at a time.",
+      "finishCommand": "Kept with the project for later. Switchboard does not run it yet.",
+      "wrapUpCommand": "Kept with the project for later. Switchboard does not run it yet.",
+      "playbook": "Every PM session in this project reads this after the playbook.",
+      "workerBrief": "Every worker session in this project reads this, with a start command too."
+    },
+    "templateDefault": "{name}, unless you pick another",
+    "templateGone": "{name} (not in your Settings)",
+    "lock": {
+      "unreadable": "This file could not be read, so nothing in it is used and it can’t be changed here. The log has the reason.",
+      "too-long": "This file is longer than {max, number} characters, so nothing in it is used and it can’t be changed here. Shorten it in your editor.",
+      "conflict": "This file holds an unfinished merge, so nothing in it is used. Finish the merge in your editor, then open this again.",
+      "link": "This file or its folder is a link to somewhere else, so it is not used. Put a real file in its place."
+    },
+    "problem": {
+      "not-a-command": "{field} has to begin with “/” and a command’s name, such as /start-ticket.",
+      "not-one-line": "{field} has to be one line of plain text.",
+      "too-long": "{field} is too long: the limit is {commandMax, number} characters.",
+      "settings-command": "{field} can’t be one of Claude’s own settings commands.",
+      "not-yes-or-no": "“{field}” has to be yes or no, and this says “{said}”. It counts as no.",
+      "repeated": "{field} is there twice. The first one counts.",
+      "unknown-line": "“{said}” is not something Switchboard knows.",
+      "text-too-long": "{field} is too long: the limit is {textMax, number} characters.",
+      "merge-mark": "{field} can’t have a line like the ones git leaves in an unfinished merge.",
+      "reserved-heading": "{field} can’t have a heading that is just “Playbook” or “Worker brief”: the file uses those two itself."
+    },
+    "said": {
+      "reading": "Reading the file…",
+      "unread": "The project’s rules could not be read. The log has the reason.",
+      "unsaved": "Not saved yet",
+      "saved": "The PM rules are saved.",
+      "failed": "That could not be saved. The log has the reason.",
+      "changed": "The file had changed outside Switchboard, so nothing was written. This is what it says now.",
+      "no-editor": "No editor found. Pick one in Settings ▸ General ▸ Editor.",
+      "no-file": "That file could not be opened."
     }
   },
   "projects": {
@@ -4121,7 +4201,8 @@
       "open-pr": "waits for you",
       "leave-branch": "branch is left as it is",
       "fellBack": "{merge} (no CI found)",
-      "fellBackHint": "The job was to merge once CI is green. This repository has no CI that switchboard could find, so nothing is merged without you."
+      "fellBackHint": "The job was to merge once CI is green. This repository has no CI that switchboard could find, so nothing is merged without you.",
+      "start-command": "the start command decides"
     },
     "week": {
       "label": "Week",

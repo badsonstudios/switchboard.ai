@@ -90,6 +90,7 @@ import { startOffersOf } from '../shared/models';
 import { StartedSessions } from './sessions/started-sessions';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
 import { PmSessions } from './pm/pm-sessions';
+import { PmRulesFiles } from './pm/pm-rules-file';
 import { PmTexts } from './pm/pm-texts';
 import { JobCopies } from './pm/job-copy';
 import { hasCiConfig } from './pm/ci-config';
@@ -3785,6 +3786,7 @@ app
     const pmLog = createLogger(sink, 'pm');
     const pmDir = path.join(app.getPath('userData'), 'pm-sessions');
     const pmTexts = new PmTexts(pmDir, pmLog);
+    const pmRules = new PmRulesFiles(() => workspace.listProjects(), pmLog);
     const jobCopies = new JobCopies(path.join(pmDir, 'jobs'), pmLog);
     const liveNow = (cardId: string) => {
       const liveId = liveIdForCard(cardId);
@@ -3829,6 +3831,7 @@ app
         const p = await projectOfFolder(folder);
         return p ? { id: p.id, name: p.name, copyInRepo: p.pmCopyInRepo === true } : null;
       },
+      rules: (projectId) => pmRules.read(projectId),
       isFolder: (folder) => {
         try {
           return fs.statSync(folder).isDirectory();
@@ -3851,6 +3854,8 @@ app
       broker,
       pm: pmSessions,
       texts: pmTexts,
+      rules: pmRules,
+      projectIdOf: async (folder) => (await projectOfFolder(folder))?.id ?? null,
       store: workspace,
       pushSettings: (settings) => broker.send(currentWindow, 'pm:settingsChanged', settings),
       openFile: (file, where) => {

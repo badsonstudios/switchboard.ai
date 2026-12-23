@@ -245,6 +245,11 @@ describe('the header', () => {
     expect(fact('merge')).toBe('waits for you (no CI found)');
   });
 
+  it('says that the start command decides about the merge, CI or not (issue 2145)', async () => {
+    await show(job({ noCi: true, start: { command: '/start-ticket {item}' } }));
+    expect(fact('merge')).toBe('the start command decides');
+  });
+
   it('the number at once is changed for this PM session only, and only to one it can be', async () => {
     await show(job());
     const input = $<HTMLInputElement>('[data-pm-at-once]');

@@ -47,6 +47,16 @@ export function modelLabel(m: CliModel): string {
 }
 
 /**
+ * A model that is not on the list, by a name that reads like the ones that are.
+ * A Claude that runs Opus by default lists it as "Default", so the plain name
+ * `opus` in Settings has no entry to take a label from. A full model id stays
+ * as it is: that IS its name.
+ */
+export function unlistedModelLabel(value: string): string {
+  return /^[a-z]+(\[\w+\])?$/.test(value) ? value[0].toUpperCase() + value.slice(1) : value;
+}
+
+/**
  * WHICH ONE ROW is the session running — an index, or `-1`.
  *
  * MATCHED ON TWO FIELDS, because the two sides speak different dialects:

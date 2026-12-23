@@ -12,6 +12,9 @@
 //   pm:getTexts / pm:setText / pm:resetText              IN   the two Markdown files
 //   pm:openText         IN   one of them in the user's editor, or in its folder: (key, where)
 //
+//   pm:getRules / pm:setRules / pm:openRules   IN   a project's rules file, by project id (issue 2145)
+//   pm:rulesFor         IN   the rules a job in this folder would follow; null when it has no project
+//
 // Asks answer `PmAnswer`: a code the window has words for, and a sentence.
 // Settings answer the truth: what is held now, and what of the change was not
 // taken. The rules are `PmSessions`' and `shared/pm.ts`'s; this is transport.
@@ -32,15 +35,20 @@ import {
   type PmTextOpened,
   type PmTextSave,
 } from '../../shared/pm';
+import type { PmRulesFile, PmRulesSave } from '../../shared/pm-rules';
 import type { IpcBroker } from '../ipc/broker';
 import type { Logger } from '../log/logger';
 import type { PmSessions } from './pm-sessions';
+import type { PmRulesFiles } from './pm-rules-file';
 import type { PmTexts } from './pm-texts';
 
 export interface PmIpcDeps {
   broker: IpcBroker;
   pm: PmSessions;
   texts: PmTexts;
+  rules: PmRulesFiles;
+  /** the project a folder belongs to */
+  projectIdOf(folder: string): Promise<string | null>;
   store: { getPmSettings(): PmSettings; setPmSettings(next: PmSettings): PmSettings };
   /** tell the window the settings moved */
   pushSettings(settings: PmSettings): void;
@@ -50,7 +58,7 @@ export interface PmIpcDeps {
 }
 
 export function registerPmIpc(deps: PmIpcDeps): void {
-  const { broker, pm, texts, store, log } = deps;
+  const { broker, pm, texts, rules, store, log } = deps;
 
   broker.handle('pm:all', (): PmRecord[] => pm.all());
   broker.handle('pm:setRole', (_e, cardId: unknown, on: unknown): PmAnswer => pm.setRole(cardId, on));
@@ -93,6 +101,21 @@ export function registerPmIpc(deps: PmIpcDeps): void {
   broker.handle('pm:resetText', (_e, key: unknown, seen?: unknown): PmTextSave | null =>
     isPmTextKey(key) ? texts.change(key, 'shipped', seen) : null
   );
+  // by PROJECT, never by path: only a project the user has open has a file here
+  broker.handle('pm:getRules', (_e, projectId: unknown): PmRulesFile | null => rules.read(projectId));
+  broker.handle('pm:rulesFor', async (_e, folder: unknown): Promise<PmRulesFile | null> => {
+    if (typeof folder !== 'string' || folder === '') return null;
+    return rules.read(await deps.projectIdOf(folder).catch(() => null));
+  });
+  broker.handle('pm:setRules', (_e, projectId: unknown, next: unknown, seen: unknown): PmRulesSave | null =>
+    rules.change(projectId, next, seen)
+  );
+  broker.handle('pm:openRules', (_e, projectId: unknown, where: unknown): PmTextOpened => {
+    const file = rules.fileFor(projectId);
+    if (!file) return 'no-file';
+    return deps.openFile(file, where === 'folder' ? 'folder' : 'editor') ? 'opened' : 'no-editor';
+  });
+
   // by KEY, never by path: `editor:openFile` and `fs:reveal` are held to the
   // sessions' folders, and these two files are in the app's own
   broker.handle('pm:openText', (_e, key: unknown, where: unknown): PmTextOpened => {

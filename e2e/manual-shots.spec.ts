@@ -1262,6 +1262,53 @@ test.describe('manual screenshots (#1082)', () => {
     await shot(w, 'pm-row-folded', [], await clipOf(block, 6));
   });
 
+  // A project's PM rules, and the form that takes its start command from them (issue 2145).
+  test('the PM rules', async () => {
+    test.setTimeout(120_000);
+    const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
+    const shop = storefront(parent);
+    git(shop, ['checkout', '-q', '-f', 'main']);
+    fs.mkdirSync(path.join(shop, '.switchboard'));
+    fs.writeFileSync(
+      path.join(shop, '.switchboard', 'pm-rules.md'),
+      [
+        '- Start command: /start-ticket {item}',
+        '- Finish command: /finish-ticket {item}',
+        '## Playbook',
+        'Do the tickets marked "urgent" first.',
+        '## Worker brief',
+        'Never change the database by hand.',
+        '',
+      ].join('\n'),
+      'utf8'
+    );
+    a = await launchApp({ seedFolder: shop, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_PM: '1' } });
+    const w = await staged(a, 'acme-storefront');
+    if (process.env.SWITCHBOARD_MANUAL_SHOTS_THEME) await setTheme(w, process.env.SWITCHBOARD_MANUAL_SHOTS_THEME);
+    const still = async (): Promise<void> => {
+      await w.mouse.move(2, 2);
+      await w.waitForTimeout(500);
+      await tidy(w, parent, { ' 0.0.0': '', '=0.0.0': '' });
+    };
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, shop);
+    await w.locator('[data-rail-open-project]').click();
+    const opening = w.getByTestId('open-project-dialog');
+    await opening.locator('[data-open-project-browse]').click();
+    await expect(opening.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
+    await opening.locator('[data-open-project-ok]').click();
+    await expect(opening).toBeHidden();
+    await w.locator('nav [data-project-menu]').first().click();
+    await w.getByRole('menuitem', { name: 'Edit PM rules…' }).click();
+    const rules = w.getByTestId('pm-rules-dialog');
+    await expect(rules.locator('[data-pm-rule="startCommand"]')).toHaveValue('/start-ticket {item}', { timeout: 15_000 });
+    await still();
+    await shot(w, 'pm-rules', [], await around(w, [rules], 0));
+    await w.keyboard.press('Escape');
+    await expect(rules).toHaveCount(0);
+  });
+
   test('the AI colours', async () => {
     test.setTimeout(180_000);
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));

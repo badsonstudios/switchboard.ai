@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { PENDING_PM_TTL_MS, PmSessions, type PmSessionsDeps } from './pm-sessions';
 import { pmDefaults, type Job, type PmChange, type PmRecord } from '../../shared/pm';
+import { NO_RULES, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
 import type { Logger } from '../log/logger';
 
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
@@ -29,6 +30,8 @@ function world(over: Partial<PmSessionsDeps> = {}) {
     pushed: [] as PmChange[],
     copies: [] as Job[],
     now: Date.parse('2026-12-22T10:00:00.000Z'),
+    rules: null as ProjectRules | null,
+    lock: undefined as RulesLock | undefined,
     pm: undefined as unknown as PmSessions,
   };
   w.pm = new PmSessions({
@@ -50,6 +53,7 @@ function world(over: Partial<PmSessionsDeps> = {}) {
     text: (key) => (key === 'playbook' ? 'THE PLAYBOOK' : 'THE BRIEF'),
     hasCi: () => Promise.resolve(w.ci),
     projectOf: () => Promise.resolve({ id: 'p', name: 'Repo', copyInRepo: false }),
+    rules: () => w.rules && { rules: w.rules, ...(w.lock ? { lock: w.lock } : {}) },
     isFolder: (f) => f === '/repo',
     stateOf: () => 'working',
     copy: (job) => void w.copies.push(job),
@@ -349,7 +353,9 @@ describe('what a PM session may start', () => {
     const w = await running();
     const a = w.pm.admit('pm', { item: '12' }, 0, none);
     if (!a.ok) throw new Error(a.reason);
-    const text = w.pm.workerPromptFor('pm', a.value, 'Runner', 'Fix the thing');
+    const words = w.pm.workerPromptFor('pm', a.value, 'Runner', 'Fix the thing');
+    expect(words).toEqual({ prompt: words.prompt });
+    const text = words.prompt;
     expect(text.startsWith('Fix the thing\n\n')).toBe(true);
     expect(text).toContain('THE BRIEF');
     expect(text).toContain('Item: 12, "First"');
@@ -499,5 +505,165 @@ describe('the tools', () => {
       },
     });
     expect(reason(broken.pm.readJob('s-pm', {}))).toContain('could not read or change');
+  });
+});
+
+describe('project rules (issue 2145)', () => {
+  const none = (): boolean => false;
+  const RULES: ProjectRules = { ...NO_RULES, startCommand: '/start-ticket {item}', playbook: 'OUR PLAYS', workerBrief: 'OUR BRIEF' };
+  const withRules = async (rules: ProjectRules | null, request: object = JOB, over: Partial<PmSessionsDeps> = {}): Promise<World> => {
+    const w = world(over);
+    w.rules = rules;
+    const r = await w.pm.startJob('pm', request);
+    if (!r.ok) throw new Error(`${r.reason}: ${r.message}`);
+    return w;
+  };
+  const admit = (w: World, item: string, purpose?: string) => w.pm.admit('pm', { item, ...(purpose ? { purpose } : {}) }, 0, none);
+  const job = (w: World): Job => w.records.get('pm')!.job!;
+
+  it("the project's texts follow the playbook and the worker brief, read when they are used", async () => {
+    const w = await withRules({ ...RULES, startCommand: '' });
+    expect(job(w).start).toBeUndefined();
+    const briefing = w.submitted[0].text;
+    expect(briefing.indexOf('THE PLAYBOOK')).toBeLessThan(briefing.indexOf('OUR PLAYS'));
+    expect(briefing).not.toContain('OUR BRIEF');
+    w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }] });
+    const a = admit(w, '12');
+    if (!a.ok) throw new Error(a.reason);
+    const words = w.pm.workerPromptFor('pm', a.value, 'Runner', 'Fix it');
+    expect(words.prompt).toContain('THE BRIEF');
+    expect(words.prompt).toContain('OUR BRIEF');
+    expect(words.standing).toBeUndefined();
+    w.rules = { ...RULES, playbook: 'NEW PLAYS' };
+    const read = w.pm.readJob('s-pm', { playbook: true });
+    expect(read.ok && read.value.text).toContain('NEW PLAYS');
+  });
+
+  it('a start command is the whole first message, and everything else is kept apart from it', async () => {
+    const w = await withRules(RULES);
+    expect(job(w).start).toEqual({ command: '/start-ticket {item}' });
+    expect(w.submitted[0].text).toContain('Start command: /start-ticket {item}.');
+    expect(w.submitted[0].text).toContain('Merge policy: the start command decides.');
+    expect(w.submitted[0].text).not.toContain('merges it once its CI checks are green');
+    w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First', link: 'https://x.test/12' }] });
+    const a = admit(w, '12');
+    if (!a.ok) throw new Error(a.reason);
+    expect(a.value).toMatchObject({ command: '/start-ticket 12', item: { id: '12' } });
+    expect(a.value.inMain).toBeUndefined();
+    const words = w.pm.workerPromptFor('pm', a.value, 'Runner', 'Mind the cache');
+    expect(words.prompt).toBe('/start-ticket 12');
+    expect(words.command).toBe('start-ticket');
+    for (const part of ['`/start-ticket 12`', 'Item: 12, "First" (https://x.test/12)', 'set_item_stage', 'Queued > Working', 'OUR BRIEF', 'Mind the cache', 'report_to_orchestrator EXACTLY ONCE']) {
+      expect(words.standing).toContain(part);
+    }
+    // the brief it replaces, and words that point at a task that is not there
+    expect(words.standing).not.toContain('THE BRIEF');
+    expect(words.standing).not.toContain('task above');
+  });
+
+  it('a reviewer follows the worker brief, not the start command', async () => {
+    const w = await withRules({ ...RULES, ownBranch: true });
+    w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }] });
+    const a = admit(w, '12', 'review');
+    if (!a.ok) throw new Error(a.reason);
+    expect(a.value.command).toBeUndefined();
+    expect(a.value.inMain).toBeUndefined();
+    expect(w.pm.workerPromptFor('pm', a.value, 'Runner', 'Look').prompt).toContain('THE BRIEF');
+  });
+
+  it("the job keeps the command it started with, and a job's own choice wins over the project's", async () => {
+    const w = await withRules({ ...RULES, ownBranch: true });
+    w.rules = { ...RULES, startCommand: '/other {item}' };
+    w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }] });
+    const a = admit(w, '12');
+    expect(a.ok && a.value).toMatchObject({ command: '/start-ticket 12', inMain: true });
+    expect(job(await withRules(RULES, { ...JOB, startCommand: ' /mine ' })).start).toEqual({ command: '/mine' });
+    expect(job(await withRules(RULES, { ...JOB, startCommand: '' })).start).toBeUndefined();
+    expect(job(await withRules(null, { ...JOB, startCommand: '/mine {item}' })).start).toEqual({ command: '/mine {item}' });
+  });
+
+  it.each(['no slash', '/a\n/b', '/config x', 7])('a job that asks for the start command %j is refused', async (startCommand) => {
+    const w = world();
+    expect(await w.pm.startJob('pm', { ...JOB, startCommand })).toMatchObject({ ok: false, reason: 'bad-command' });
+    expect(w.submitted).toEqual([]);
+  });
+
+  it('an id that could change the command is refused when it is added, and the reason says what fits', async () => {
+    const w = await withRules(RULES);
+    for (const id of ['12 --force', '12;rm', '$(x)', '/config', '-x']) {
+      const r = w.pm.addItems('s-pm', { items: [{ id: '1', title: 'Fine' }, { id, title: 'Bad' }] });
+      expect(r).toMatchObject({ ok: false });
+      expect((r as { reason: string }).reason).toContain('as one word');
+    }
+    expect(job(w).items).toEqual([]);
+    // with nothing to fill in, any id will do; and without a start command too
+    const plain = await withRules({ ...RULES, startCommand: '/go' });
+    expect(plain.pm.addItems('s-pm', { items: [{ id: 'fix the login', title: 'x' }] }).ok).toBe(true);
+    const none2 = await withRules(null);
+    expect(none2.pm.addItems('s-pm', { items: [{ id: 'fix the login', title: 'x' }] }).ok).toBe(true);
+  });
+
+  it('a start command that cannot be read back starts nothing, and never turns into the merge policy in Settings', async () => {
+    const w = await withRules(RULES);
+    w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }] });
+    for (const start of [{ command: '' }, { command: 'rm -rf' }, { command: '/config x' }]) {
+      w.records.set('pm', { ...w.records.get('pm')!, job: { ...job(w), start } });
+      const r = admit(w, '12');
+      expect(r).toMatchObject({ ok: false });
+      expect((r as { reason: string }).reason).toContain('do not do the work another way');
+    }
+  });
+
+  it('a command that does not exist: the item needs the user, stays queued, and is put right once it runs', async () => {
+    const w = await withRules(RULES);
+    w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }] });
+    const a = admit(w, '12');
+    if (!a.ok) throw new Error(a.reason);
+    w.pm.workerBegan('pm', a.value, 'c-1', 'First', 'start-ticket');
+    expect(job(w).items[0]).toMatchObject({ stage: 'Queued', sessions: [{ cardId: 'c-1' }] });
+    expect(job(w).items[0].needsYou?.reason).toContain('no command /start-ticket');
+    w.pm.workerBegan('pm', a.value, 'c-2', 'First');
+    expect(job(w).items[0].stage).toBe('Working');
+    expect(job(w).items[0].needsYou).toBeUndefined();
+  });
+
+  it('the user typing into that session clears it too, and clears nothing else', async () => {
+    const w = await withRules(RULES);
+    w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }] });
+    const a = admit(w, '12');
+    if (!a.ok) throw new Error(a.reason);
+    w.pm.workerBegan('pm', a.value, 'c-w', 'First', 'start-ticket');
+    w.cards.set('c-w', { providerId: 'claude-code', name: 'w', folder: '/repo', startedBy: { cardId: 'pm' } });
+    w.pm.heard('c-w', 'user');
+    expect(job(w).items[0].needsYou).toBeUndefined();
+    w.pm.updateItem('s-pm', { item: '12', needs_you: 'Pick a colour' });
+    w.pm.heard('c-w', 'user');
+    expect(job(w).items[0].needsYou?.reason).toBe('Pick a colour');
+  });
+
+  it('what the form showed is what runs, whatever the file says by now', async () => {
+    const own = await withRules(RULES, { ...JOB, startCommand: '/shown {item}', ownBranch: true });
+    expect(job(own).start).toEqual({ command: '/shown {item}', ownBranch: true });
+    const off = await withRules({ ...RULES, ownBranch: true }, { ...JOB, startCommand: '/shown {item}', ownBranch: false });
+    expect(job(off).start).toEqual({ command: '/shown {item}' });
+  });
+
+  it('a file that cannot be used stops a job nobody chose a command for: it would merge by Settings instead', async () => {
+    const w = world();
+    w.rules = NO_RULES;
+    w.lock = 'conflict';
+    expect(await w.pm.startJob('pm', JOB)).toMatchObject({ ok: false, reason: 'rules-locked' });
+    // the form said "none", with the problem beside it
+    expect(await w.pm.startJob('pm', { ...JOB, startCommand: '' })).toMatchObject({ ok: true });
+  });
+
+  it('rules that cannot be read cost the job nothing', async () => {
+    const w = await withRules(null, JOB, {
+      rules: () => {
+        throw new Error('no');
+      },
+    });
+    expect(job(w).start).toBeUndefined();
+    expect(w.submitted[0].text).toContain('THE PLAYBOOK');
   });
 });
