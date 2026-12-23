@@ -3662,6 +3662,19 @@
         "repeated-stage": "Not saved yet: two stages have the same name."
       }
     },
+    "snippet": {
+      "title": "For your own skills",
+      "blurb": "A worker session that runs a skill of yours moves its item on the board when the skill tells it to. Paste this line into the skill. Outside Switchboard the tool does not exist, and the line does nothing.",
+      "template": "Template",
+      "where": "Goes in",
+      "once": "One place, for every stage",
+      "at": "The step where {stage} begins",
+      "copy": "Copy",
+      "copyLabel": "Copy the line for your skill",
+      "copied": "Copied",
+      "copyFailed": "It could not be copied. Select the text and copy it yourself.",
+      "leftOut": "Left out: {stages}. Switchboard and the PM session set those."
+    },
     "text": {
       "unread": "The two files could not be read. The log has the reason.",
       "playbook": "Playbook",
@@ -4140,6 +4153,12 @@
     "openClosed": "The worker session of {item} has been closed, so there is nothing to open.",
     "stageAt": "{stage}, stage {n} of {total}",
     "at": "at {stage}",
+    "round": "{stage} · round {n}",
+    "trail": {
+      "show": "{stage}. Show its stages so far",
+      "title": "Stages so far",
+      "cut": "Only the last {n} are kept"
+    },
     "closed": "(closed)",
     "closedHint": "The worker session \"{name}\" has been closed",
     "reviewer": "Review: {name}",

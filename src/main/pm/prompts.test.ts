@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { pmDefaults, type PmSettings } from '../../shared/pm';
 import { workerPreamble } from '../../shared/started-sessions';
 import { addItems, newJob } from './job-record';
+import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL } from '../../shared/pm-tools';
+import { BUS_SERVER_NAME } from '../bus/bus-paths';
+import { TOOLS } from '../bus/bus-tools';
 import { pmBriefing, settingsBlock, workerInstructions, workerPrompt } from './prompts';
 
 const settings = (over: Partial<PmSettings> = {}): PmSettings => ({ ...pmDefaults(), ...over });
@@ -73,6 +76,42 @@ describe('a worker session', () => {
     expect(out.endsWith(workerPreamble('Runner'))).toBe(true);
     expect(out).toContain('Item: 12, "Fix it" (https://x.test/12)');
     expect(out).toContain('The item is at "Queued" now');
+  });
+
+  it('is told every stage, the tool by both names, to report going back, and what is not its to set', () => {
+    const j = job({ template: { id: 'o', name: 'O', stages: ['Ingest', 'Implement', 'QA', 'Shipped'] } });
+    const out = workerInstructions({ ...base, job: j, item: j.items[0] });
+    expect(out).toContain('Stages of this job: Ingest > Implement > QA > Shipped.');
+    expect(out).toContain('set_item_stage (its full name is mcp__switchboard__set_item_stage)');
+    expect(out).toContain('goes back to an earlier one');
+    expect(out).toContain('Leave "Shipped" to the PM session');
+  });
+
+  it('the checking stage is the reviewer’s when there is one, or the first review would read as round 2', () => {
+    const j = job();
+    const told = (mode: 'reviewer' | 'self'): string =>
+      workerInstructions({ ...base, settings: settings({ qa: { mode, maxRounds: 3 } }), job: j, item: j.items[0] });
+    expect(told('reviewer')).toContain('leave the stage for that review, and every stage after it');
+    expect(told('self')).not.toContain('leave the stage for that review');
+    // and somebody moves it on when the review finds nothing: the PM session, which is the only one told so
+    expect(told('reviewer')).not.toContain('with update_item');
+    const pm = (mode: 'reviewer' | 'self'): string => settingsBlock(settings({ qa: { mode, maxRounds: 3 } }), j);
+    expect(pm('reviewer')).toContain('move the item to its next stage yourself, with update_item');
+    expect(pm('self')).not.toContain('with update_item');
+  });
+
+  it('a reviewer sets the checking stage and moves the item no further', () => {
+    const j = job();
+    const out = workerInstructions({ ...base, purpose: 'review', job: j, item: j.items[0] });
+    expect(out).toContain('Queued > Working > Done');
+    expect(out).toContain('the stage for checking the work');
+    expect(out).toContain('Do not move the item after that');
+    expect(out).not.toContain('counts the rounds');
+  });
+
+  it('the full name is the one the CLI makes of the server and the tool', () => {
+    expect(SET_STAGE_TOOL_FULL).toBe(`mcp__${BUS_SERVER_NAME}__${SET_STAGE_TOOL}`);
+    expect(TOOLS.map((x) => x.name)).toContain(SET_STAGE_TOOL);
   });
 
   it('a reviewer is told to change nothing', () => {

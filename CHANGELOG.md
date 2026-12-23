@@ -165,6 +165,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   project with a **PM** tag, the sessions it started are listed under it, and one
   line and a small bar say how the job stands: "3 working · 1 QA · 1 needs you ·
   2 done of 8". Fold it and the line and the bar stay. (issue 2144)
+- **See when an item goes back, and where it has been.** When a check fails and
+  an item returns to an earlier stage, the board says so: "Implement · round 2".
+  Point at the stage, or reach it with `Tab`, to see every stage the item has
+  been through and when. If your worker sessions run skills of your own,
+  **Settings ▸ PM sessions** has a line to paste into them, so that they move
+  their items on the board too. (issue 2146)
 
 ### Internal
 

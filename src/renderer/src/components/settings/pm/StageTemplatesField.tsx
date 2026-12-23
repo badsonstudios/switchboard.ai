@@ -12,6 +12,7 @@ import { nativeConfirm } from '../../../lib/native-dialog';
 import type { PmSettingsState } from '../../../lib/pm-settings';
 import { SettingsButton } from '../controls';
 import { PmItem } from './PmItem';
+import { StageSnippet } from './StageSnippet';
 import { StageTemplateRow } from './StageTemplateRow';
 
 /** What a new template starts with: the shortest built-in one. */
@@ -154,7 +155,7 @@ export function StageTemplatesField(props: { state: PmSettingsState }): React.JS
           {t('pmSettings.templates.add')}
         </SettingsButton>
       </div>
-      {/* issue 2146 puts its snippet for skill authors here, under the list */}
+      <StageSnippet templates={list} />
     </PmItem>
   );
 }

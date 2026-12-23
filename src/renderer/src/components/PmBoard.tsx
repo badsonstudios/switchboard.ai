@@ -14,13 +14,13 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { answered } from '../../../shared/ipc/refusal';
-import { AT_ONCE_MAX, AT_ONCE_MIN, BOARD_LAYOUTS, atOnceOf, effectivePolicy, type BoardLayout, type Job } from '../../../shared/pm';
+import { AT_ONCE_MAX, AT_ONCE_MIN, BOARD_LAYOUTS, atOnceOf, effectivePolicy, roundOf, wentBack, type BoardLayout, type Job } from '../../../shared/pm';
 import { boardColumns, boardRows, pmState, type BoardRow, type WaitingOf } from '../../../shared/pm-board';
 import type { PlanLimitReport } from '../../../shared/plan-limit';
 import { useActivity } from '../lib/live-activity';
 import { boardLayoutKey, usePmRecord, usePmSettings, useWaiting } from '../lib/pm-records';
 import { nowOf, sessionOnItem } from '../lib/pm-now';
-import { chipWord, prLabel, weekOf, weekWords } from '../lib/pm-view';
+import { chipSaysStage, prLabel, stageAndRound, weekOf, weekWords } from '../lib/pm-view';
 import { asPlanLimitReport, resetWhen } from '../lib/plan-limit-view';
 import { useMinuteNow } from '../lib/session-workers';
 import { openSessionLink, sessionExited } from '../lib/session-link';
@@ -29,6 +29,7 @@ import { uiGet, uiSet } from '../lib/ui-state';
 import { useShownStatus } from '../lib/use-shown-status';
 import { sessionStore } from '../store/session-store';
 import type { RailSession } from '../model/types';
+import { StageChip } from './PmStageChip';
 import { StatusMark } from './StatusMark';
 import '../theme/pm-board.css';
 
@@ -308,8 +309,9 @@ function Columns(props: LayoutProps): React.JSX.Element {
             >
               <Title row={row} onOpen={props.onOpen} />
               <Sub row={row} withPr />
-              {/* the column says the stage; only what it does not say needs a chip */}
-              {(row.needsYou || (row.item.ending && row.item.ending.kind !== 'done')) && <StageChip row={row} />}
+              {/* the column says the stage; only what it does not say needs a chip, and that it went back is such a thing */}
+              {(!chipSaysStage(row) || wentBack(row.item)) && <StageChip row={row} />}
+              {!chipSaysStage(row) && roundOf(row.item) > 1 && <StageAt row={row} />}
               <div className="pmb-card-now">
                 <Now row={row} />
               </div>
@@ -382,11 +384,12 @@ function PrLink(props: { row: BoardRow; worded?: boolean }): React.JSX.Element |
   );
 }
 
-function StageChip(props: { row: BoardRow }): React.JSX.Element {
+/** "at PR · round 2", under a chip that says something other than the stage. */
+function StageAt(props: { row: BoardRow }): React.JSX.Element {
   const { t } = useTranslation();
   return (
-    <span className="pmb-chip" data-pm-chip data-tone={props.row.tone}>
-      {chipWord(t, props.row)}
+    <span className="pmb-at" data-pm-at>
+      {t('pmBoard.at', { stage: stageAndRound(t, props.row.item) })}
     </span>
   );
 }
@@ -394,9 +397,8 @@ function StageChip(props: { row: BoardRow }): React.JSX.Element {
 /** How far through the stages it is; and which one, in words, when the chip says something else. */
 function StageStrip(props: { row: BoardRow; stages: readonly string[] }): React.JSX.Element {
   const { t } = useTranslation();
-  const { stageIndex, item, needsYou } = props.row;
+  const { stageIndex, item } = props.row;
   const at = t('pmBoard.stageAt', { stage: item.stage, n: stageIndex + 1, total: props.stages.length });
-  const chipSaysOther = !!needsYou || (!!item.ending && item.ending.kind !== 'done');
   return (
     <>
       <span role="img" aria-label={at} title={at} className="pmb-strip" data-tone={props.row.tone}>
@@ -404,7 +406,7 @@ function StageStrip(props: { row: BoardRow; stages: readonly string[] }): React.
           <i key={s} data-on={i <= stageIndex ? 'true' : undefined} />
         ))}
       </span>
-      {chipSaysOther && <span className="pmb-at">{t('pmBoard.at', { stage: item.stage })}</span>}
+      {!chipSaysStage(props.row) && <StageAt row={props.row} />}
     </>
   );
 }
@@ -448,8 +450,6 @@ function Who(props: { row: BoardRow }): React.JSX.Element | null {
 /**
  * What is happening on the item this moment. The one part of the board that
  * moves with a session's stream, so it subscribes for itself.
- *
- * (The review round, "Round 1 of 3", is issue 2146's, and goes in front of it.)
  */
 function Now(props: { row: BoardRow }): React.JSX.Element {
   const { t } = useTranslation();

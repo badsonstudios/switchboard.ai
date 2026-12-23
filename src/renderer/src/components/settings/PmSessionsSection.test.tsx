@@ -15,6 +15,7 @@ import {
   pmDefaults,
   resetPmSettings,
   samePmText,
+  stageSnippet,
   type PmSettings,
   type PmSettingsKey,
   type PmText,
@@ -573,6 +574,48 @@ describe('stage templates', () => {
       $('[data-pm-template-down]', row('code')).click();
     });
     expect(names()).toEqual(['General', 'First', 'Simple']);
+  });
+});
+
+describe('the line for your own skills', () => {
+  const text = (): string => $('[data-pm-snippet-text]').textContent;
+  const pick = (which: string): HTMLSelectElement => $<HTMLSelectElement>(`[data-pm-snippet-${which}]`);
+  const said = (): string | undefined => $('[data-pm-snippet] [role="status"]').dataset.pmSnippetSaid;
+
+  it('names the stages of the template that is picked, or the one step it goes in, and copies what it shows', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await mount();
+    expect(text()).toBe(stageSnippet(['Queued', 'Working', 'QA', 'PR', 'Done']));
+    expect($('[data-pm-snippet-left-out]').textContent).toContain('Queued, Done');
+    await type(pick('template'), 'general');
+    expect(text()).toContain('"Working", "Review"');
+    await type(pick('at'), 'Review');
+    expect(text()).toContain('set to "Review"');
+    await click(button($('[data-pm-snippet]'), 'Copy'));
+    expect(writeText.mock.calls).toEqual([[text()]]);
+    expect(said()).toBe('copied');
+    // another template has no such stage: the line for all of its stages, not copied yet
+    await type(pick('template'), 'simple');
+    expect(text()).toBe(stageSnippet(['Queued', 'Working', 'Done']));
+    expect(said()).toBeUndefined();
+  });
+
+  it('follows an edit of the template, and a template that is gone', async () => {
+    await mount();
+    await type(pick('template'), 'general');
+    held = { ...held, stageTemplates: [{ id: 'mine', name: 'Mine', stages: ['Ingest', 'Plan', 'Done'] }] };
+    await act(async () => told!(held));
+    expect(pick('template').value).toBe('mine');
+    expect(text()).toContain('"Ingest", "Plan"');
+    expect($('[data-pm-snippet-left-out]').textContent).toContain('Done');
+  });
+
+  it('a copy that was refused says so', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.reject(new Error('no')) } });
+    await mount();
+    await click(button($('[data-pm-snippet]'), 'Copy'));
+    expect(said()).toBe('failed');
   });
 });
 

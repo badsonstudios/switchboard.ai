@@ -6690,6 +6690,27 @@ talks to a worker session by opening it.
   window; one model's weekly limit is not it. When it gave none, the board says
   so in words. Nothing is estimated.
 
+**Rounds (issue 2146).** Round N is the Nth time an item arrives at the stage it
+is at; the first is not shown. It is counted from the stage history and nothing
+else, so the number is always one the trail can be counted to, whoever moved the
+item. The alternative, one counter for the item that goes up on every step back,
+was not taken: a first code review would then say "round 3". The rule is written
+beside `stageTrail` in `src/shared/pm.ts`.
+
+- **The trail** hangs off the stage chip, for the pointer, the keyboard and a
+  click. In the columns a card has a chip only when it says what the column does
+  not: needs you, failed, cancelled, or that the item has gone back.
+- **Who moves the item**, so that a round is never written that did not happen.
+  With a separate reviewer the worker session stops short of the checking stage,
+  the reviewer reports only that checking has begun, and the PM session moves
+  the item on when nothing was found. Without one the worker session reports
+  every stage. Neither sets the last one: an item there counts as done, and only
+  the PM session knows that the work has landed. The line for skill authors
+  leaves that stage out too. All of it is asked of an AI, not enforced.
+- **That line uses the full tool name**, `mcp__switchboard__set_item_stage`. A
+  session may have a tool by name only until it first uses it, and the full name
+  is the only one it sees.
+
 **The Board tab is the one tab that is not on every card.** §5.8's rule is that
 a tab which is not READY is greyed, never hidden. This is another case: a board
 means nothing on a session that is not a PM session, so it is not there

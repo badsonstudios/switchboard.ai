@@ -15,7 +15,7 @@
 // what a person sees in the folded message, and what switchboard quotes as the
 // session's goal.
 import { effectivePolicy, type Job, type JobItem, type JobPolicy, type ModelChoice, type PmSettings } from '../../shared/pm';
-import type { WorkerPurpose } from '../../shared/pm-tools';
+import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL, type WorkerPurpose } from '../../shared/pm-tools';
 import { workerPreamble } from '../../shared/started-sessions';
 
 const choice = (c: ModelChoice): string =>
@@ -37,10 +37,13 @@ function mergeLine(p: JobPolicy): string {
   }
 }
 
-function reviewLine(p: JobPolicy): string {
+function reviewLine(p: JobPolicy, forPm = false): string {
   const rounds = `at most ${p.qa.maxRounds} fix-and-review round${p.qa.maxRounds === 1 ? '' : 's'}`;
   return p.qa.mode === 'reviewer'
-    ? `Review: a separate, fresh worker session reviews each item (it counts toward the number at once); ${rounds}.`
+    ? `Review: a separate, fresh worker session reviews each item (it counts toward the number at once); ${rounds}.` +
+        (forPm
+          ? ' When a review finds nothing, no worker session is left to say so: move the item to its next stage yourself, with update_item.'
+          : '')
     : `Review: the worker session reviews its own work; ${rounds}.`;
 }
 
@@ -53,7 +56,7 @@ export function settingsBlock(settings: PmSettings, job: Job): string {
     `Worker default: ${choice(p.worker)}. Switchboard fills it in when you leave "model" and "effort" out.`,
     `Light option, for routine items: ${choice(p.light)}. Pass it yourself.`,
     mergeLine(p),
-    reviewLine(p),
+    reviewLine(p, true),
     p.workerMode === 'same'
       ? 'Permission mode of worker sessions: the same as yours.'
       : `Permission mode of worker sessions: ${p.workerMode}, or yours if that is stricter.`,
@@ -75,6 +78,26 @@ export function pmBriefing(job: Job, settings: PmSettings, playbook: string): st
     'start_session.]\n\n' +
     `${playbook.trim()}\n\n## The settings for this job\n\n${settingsBlock(settings, job)}`
   );
+}
+
+/** The stages, and who says when the item moves to which. */
+function stagesLine(job: Job, item: JobItem, purpose: WorkerPurpose, reviewer: boolean): string {
+  const stages = job.template.stages;
+  const tool = `the switchboard tool ${SET_STAGE_TOOL} (its full name is ${SET_STAGE_TOOL_FULL})`;
+  const where = `Stages of this job: ${stages.join(' > ')}. The item is at "${item.stage}" now.`;
+  // two sessions moving one item would write rounds that never happened
+  return purpose === 'review'
+    ? `${where} If one of them is the stage for checking the work, call ${tool} with that name as you start. ` +
+        'Do not move the item after that. If you find nothing, the PM session moves it on; if you do, the session ' +
+        'that fixes it moves it back.'
+    : `${where} Call ${tool} with one of these names each time the work moves to another stage. Call it also when ` +
+        'the item goes back to an earlier one, as when a review or a failed check sends you back to fix something: ' +
+        'the board counts the rounds from that. ' +
+        (reviewer
+          ? 'A separate worker session reviews this item once you have reported: leave the stage for that review, and ' +
+            'every stage after it, to that session and the PM session, also if you have opened the pull request already. '
+          : '') +
+        `Leave "${stages[stages.length - 1]}" to the PM session, which ends the item once its work has landed.`;
 }
 
 export interface WorkerPromptInput {
@@ -106,8 +129,7 @@ export function workerInstructions(w: Omit<WorkerPromptInput, 'task'>): string {
       w.purpose === 'review'
         ? 'You were started to REVIEW this item: read, check and report. Change nothing.'
         : 'You were started to do this item.',
-      `Stages of this job: ${w.job.template.stages.join(' > ')}. The item is at "${w.item.stage}" now. Call the ` +
-        'switchboard tool set_item_stage with one of these names on every change, including going back.',
+      stagesLine(w.job, w.item, w.purpose, p.qa.mode === 'reviewer'),
       mergeLine(p),
       reviewLine(p)
     );

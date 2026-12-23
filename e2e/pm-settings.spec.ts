@@ -56,6 +56,21 @@ test.describe('Settings > PM sessions (issue 2143)', () => {
     await expect(code.locator('[data-pm-template-problem="empty-stage"]')).toBeVisible();
     await expect(code.locator('[data-pm-template-trail]')).toHaveText('Queued → Working → Checks → PR → Done');
 
+    // ── the line for a skill has the renamed stage in it, and is what is copied
+    const snippet = d.locator('[data-pm-snippet]');
+    await expect(snippet.locator('[data-pm-snippet-text]')).toContainText('"Working", "Checks", "PR"');
+    // the clipboard belongs to whoever is at this machine, so a stand-in takes it
+    await first.window.evaluate(() => {
+      navigator.clipboard.writeText = (text) => {
+        document.body.dataset.copied = text;
+        return Promise.resolve();
+      };
+    });
+    await snippet.getByRole('button').click();
+    await expect(snippet.locator('[data-pm-snippet-said="copied"]')).toBeVisible();
+    expect(await first.window.evaluate(() => document.body.dataset.copied)).toBe(await snippet.locator('[data-pm-snippet-text]').innerText());
+    expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
     // ── the worker brief, saved over a file that changed outside ─────────────
     const file = path.join(path.dirname(workspaceJsonPath(first.home)), 'pm-sessions', 'worker-brief.md');
     const brief = d.locator('[data-settings-item="pm-workerBrief"]');
