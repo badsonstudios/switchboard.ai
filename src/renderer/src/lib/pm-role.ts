@@ -1,5 +1,6 @@
 // Which sessions are PM sessions, as far as the + PM button and the session
-// menu need to know (issue 2143, part B): is the role on, and is a job running.
+// menu need to know (issue 2143, part B): is the role on, and is a job running
+// or paused.
 // Not the job record: the board (issue 2144) keeps that.
 //
 // `started-sessions.ts`'s shape, for its reason: a module-level map, so the
@@ -12,13 +13,14 @@ import type { RailGroupMenuItem } from '../components/RailGroupMenu';
 import { startedByFor } from './started-sessions';
 
 /** `idle`: a PM session with no job, or a finished one */
-export type PmRole = 'none' | 'idle' | 'running';
+export type PmRole = 'none' | 'idle' | 'running' | 'paused';
 
 let roles = new Map<string, Exclude<PmRole, 'none'>>();
 /** cards a push has spoken for: newer than the first pull, whenever that answers */
 let pushed = new Set<string>();
 
-const roleOf = (r: PmRecord): Exclude<PmRole, 'none'> => (jobRunning(r) ? 'running' : 'idle');
+const roleOf = (r: PmRecord): Exclude<PmRole, 'none'> =>
+  !jobRunning(r) ? 'idle' : r.job?.state === 'paused' ? 'paused' : 'running';
 
 /** `pm:changed`. */
 export function applyPmChange(change: PmChange): void {
@@ -44,6 +46,8 @@ export interface PmActions {
   /** open the job form for this session; for a new PM session when there is none */
   openForm: (cardId?: string, view?: Window) => void;
   turnOff: (cardId: string, view?: Window) => void;
+  /** the board's Resume (`pm:control`); main opens the session when it is closed */
+  resume: (cardId: string, view?: Window) => void;
 }
 let actions: PmActions | null = null;
 
@@ -66,6 +70,8 @@ type Translate = (key: string, vars?: Record<string, unknown>) => string;
  *    dimmed where it cannot yet (a session that never started).
  *  * A PM session with no job running: start one, or turn the role off.
  *  * A PM session at work: off is there, dimmed, and says why.
+ *  * Its job is paused: Resume too, whether the session is running or closed,
+ *    because the board is only there while it runs (issue 2172).
  */
 export function pmMenuItems(
   s: { id: string; status?: string; providerId?: string },
@@ -87,8 +93,20 @@ export function pmMenuItems(
   if (role === 'none') {
     return claude && !startedByFor(s.id) ? [form('pm-make', 'pmJob.menu.make')] : [];
   }
-  const running = role === 'running';
+  const running = role !== 'idle';
   return [
+    // on another AI main could only refuse
+    ...(role === 'paused' && claude
+      ? [
+          {
+            id: 'pm-resume',
+            label: t('pmJob.menu.resume'),
+            can: true,
+            title: t('pmJob.menu.resumeHint'),
+            run: () => act.resume(s.id, view),
+          },
+        ]
+      : []),
     ...(running || !claude ? [] : [form('pm-job', 'pmJob.menu.startJob')]),
     {
       id: 'pm-off',
@@ -122,6 +140,9 @@ const REFUSED: Record<PmRefusal, string> = {
   'rules-locked': 'pmJob.refused.rulesLocked',
   'not-a-folder': 'pmJob.refused.notAFolder',
   'not-sent': 'pmJob.refused.notSent',
+  'folder-gone': 'pmJob.refused.folderGone',
+  'not-opened': 'pmJob.refused.notOpened',
+  'paused-again': 'pmJob.refused.pausedAgain',
   'job-finished': 'pmJob.refused.jobFinished',
 };
 export const PM_REFUSALS = Object.keys(REFUSED) as PmRefusal[];

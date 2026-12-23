@@ -602,7 +602,7 @@ test.describe('sessions started by sessions (#1800)', () => {
     const two = await cardOf('T-22');
     const rollup = row(w, 'lead-repo').locator('[data-rail-started]');
     await expect(rollup).toContainText('2 sessions started:');
-    const item = w.getByRole('menuitem', { name: /Close finished workers/ });
+    const item = w.getByRole('menuitem', { name: /Close finished worker sessions/ });
 
     // ── nothing has reported: the tool refuses, and the row does not offer it ──
     const early = await close(lead.liveId, one.liveId);
@@ -634,9 +634,9 @@ test.describe('sessions started by sessions (#1800)', () => {
     // closing a card asks nothing of the user when its starter does it
     expect(native).toEqual([]);
 
-    // ── the row: Close finished workers, with the emptied worktree offered, unticked ──
+    // ── the row: Close finished worker sessions, with the emptied worktree offered, unticked ──
     await row(w, 'lead-repo').click({ button: 'right' });
-    await expect(item).toHaveText('Close finished workers (1)');
+    await expect(item).toHaveText('Close finished worker sessions (1)');
     await item.click();
     const dlg = w.getByTestId('bulk-close-dialog');
     await expect(dlg.locator('[data-bulk-close-question]')).toContainText('Close the 1 session this one started');

@@ -2032,7 +2032,7 @@ export class StartedSessions {
 
   /**
    * A card is about to leave the store for good (issue 1865): the user closed
-   * it, by hand or with "Close finished workers", or its starter asked for it.
+   * it, by hand or with "Close finished worker sessions", or its starter asked for it.
    * Called after its session was torn down (so `ended` has run) and before the
    * card is removed, while its link can still be read.
    *

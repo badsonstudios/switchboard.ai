@@ -68,7 +68,7 @@ export function registerPmIpc(deps: PmIpcDeps): void {
   );
   broker.handle('pm:create', (_e, request: unknown): Promise<PmAnswer<NewPmStart>> => pm.create(request));
   broker.handle('pm:setAtOnce', (_e, cardId: unknown, n: unknown): PmAnswer => pm.setAtOnce(cardId, n));
-  broker.handle('pm:control', (_e, cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> => pm.control(cardId, what));
+  broker.handle('pm:control', (_e, cardId: unknown, what: unknown) => pm.control(cardId, what));
 
   const save = (next: PmSettings): PmSettings => {
     const held = store.setPmSettings(next);

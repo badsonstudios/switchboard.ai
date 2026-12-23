@@ -2143,7 +2143,7 @@ export function App(): React.JSX.Element {
   // then the pushes), and main asking for a card when a session calls
   // `start_session` on a worktree that already exists.
   //
-  // CLOSING THEM (#1844). The row's "Close finished workers" is the grid's
+  // CLOSING THEM (#1844). The row's "Close finished worker sessions" is the grid's
   // (it asks first, with the bulk closes' own question). A starter's
   // `close_session` arrives from main already decided; what it needs of this
   // window is below the removal path, so it is read through a ref.

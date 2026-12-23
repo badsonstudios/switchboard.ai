@@ -53,8 +53,8 @@ test.describe('a project’s start, finish and wrap-up commands (issue 2145)', (
     }, `no live session for "${title}"`);
 
   /** One call of a tool, by the session `from`, through the production handler. */
-  const must = async (name: string, from: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
-    const r = await a!.app.evaluate(
+  const call = (name: string, from: string, args: Record<string, unknown>): Promise<Answer> =>
+    a!.app.evaluate(
       (_e, [t, caller, input]) => {
         const g = globalThis as unknown as Record<string, unknown>;
         type Fn = (c: string, i: unknown, s?: unknown) => Answer | Promise<Answer>;
@@ -64,6 +64,8 @@ test.describe('a project’s start, finish and wrap-up commands (issue 2145)', (
       },
       [name, from, args] as const
     );
+  const must = async (name: string, from: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const r = await call(name, from, args);
     expect(r.ok, `${name}: ${r.reason}`).toBe(true);
     return r.value ?? {};
   };
@@ -148,6 +150,14 @@ test.describe('a project’s start, finish and wrap-up commands (issue 2145)', (
     const runner = says(w, 'cmd-repo');
     await expect(runner.getByText(/LOCAL-OUTPUT for \/wrap-up/)).toHaveCount(0);
     expect((await titles()).map((c) => c.title)).toContain('T-13');
+    // only the user can say that it is put right, so the PM session cannot clear it before they wrote (issue 2172)
+    const early = await call('updateItem', pm.liveId, { item: '13', needs_you: '' });
+    expect(early.ok).toBe(false);
+    expect(early.reason).toContain('has not written to you since');
+    expect((await titles()).map((c) => c.title)).toContain('T-13');
+    await w.locator('textarea:visible').last().fill('13 is put right');
+    await w.locator('textarea:visible').last().press('Enter');
+    await expect(runner.getByText('13 is put right').first()).toBeVisible({ timeout: 25_000 });
     // 13 was put right by hand, so the command does not run again
     await must('updateItem', pm.liveId, { item: '13', needs_you: '' });
 
