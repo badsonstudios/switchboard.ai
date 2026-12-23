@@ -1373,6 +1373,7 @@ export class StartedSessions {
       }
       const kept = this.deps.store.setCardStartedBy(cardId, { ...link, reported: outcome });
       this.deps.push({ cardId, startedBy: kept });
+      this.deps.pm?.heard(cardId, 'report');
       this.clearIdle(cardId);
       this.clearHeld(cardId);
       const me = this.deps.resolve(callerId);

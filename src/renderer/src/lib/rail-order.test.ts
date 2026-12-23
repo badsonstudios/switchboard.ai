@@ -20,6 +20,7 @@ import {
   persistableManualOrder,
   planReorder,
   pruneManualOrder,
+  sortFirst,
   stepReorder,
   subtreeSpan,
   withBucketOrder,
@@ -365,5 +366,21 @@ describe('planReorder — #951 nesting is re-applied, like the pin sort', () => 
   it('is exactly as it was with no lineage — the default changes nothing', () => {
     expect(planReorder(['a', 'b', 'c'], 'c', 0)).toEqual(['c', 'a', 'b']);
     expect(planReorder(['a', 'b', 'c'], 'c', 0, NO_PINS, new Map())).toEqual(['c', 'a', 'b']);
+  });
+});
+
+describe('a PM session stands first (issue 2144)', () => {
+  const pms = new Set(['pm']);
+  it('a drag cannot put another session above it, and one below it lands where it was dropped', () => {
+    expect(planReorder(['pm', 'a', 'b'], 'b', 0, NO_PINS, undefined, pms)).toEqual(['pm', 'b', 'a']);
+    expect(planReorder(['pm', 'a', 'b'], 'a', 0, NO_PINS, undefined, pms)).toBeNull();
+    expect(planReorder(['pm', 'a'], 'pm', 1, NO_PINS, undefined, pms)).toBeNull();
+  });
+  it('a pinned session stays above it', () => {
+    expect(ids(sortFirst(rows('a', 'pm', 'pin'), new Set(['pin']), pms))).toEqual(['pin', 'pm', 'a']);
+  });
+  it('the same array comes back when there is no PM session to lift', () => {
+    const list = rows('a', 'b');
+    expect(sortFirst(list, NO_PINS, pms)).toBe(sortFirst(list, NO_PINS, new Set()));
   });
 });

@@ -54,7 +54,8 @@
 import React from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
-import type { ProjectWorktreeRows } from '../lib/groups';
+import type { ProjectWorktreeRows, UnderPm } from '../lib/groups';
+import type { WorktreeMenuOpener } from './SessionRow';
 import {
   baseBranchName,
   isPullRequestUrl,
@@ -103,7 +104,18 @@ export interface ProjectCardProps {
   project: RailProject;
   sections: ReadonlyArray<ProjectWorktreeRows<RailSession>>;
   /** the rail's own rows for one bucket (pins, drag, menus and all) */
-  renderRows: (members: readonly RailSession[], bucket: string, surface: string) => React.JSX.Element[];
+  renderRows: (
+    members: readonly RailSession[],
+    bucket: string,
+    surface: string,
+    worktreeMenuOf?: (at: NonNullable<UnderPm['section']>, s: RailSession) => WorktreeMenuOpener | undefined
+  ) => React.JSX.Element[];
+  /**
+   * The sessions drawn under a PM session (issue 2144), by card id. A worktree
+   * whose every session is one of these has no box here; its menu opens from
+   * the session's row.
+   */
+  underPm?: ReadonlyMap<string, UnderPm>;
   collapsed: boolean;
   onToggle: () => void;
   needing: ReadonlySet<string>;
@@ -238,7 +250,12 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
 
   const members = props.sections.flatMap((s) => s.members);
   const needHere = members.filter((m) => props.needing.has(m.id)).length;
-  const worktreeCount = props.sections.filter((s) => s.info).length;
+  // a worktree left out because its sessions are under a PM session is still
+  // one of the project's worktrees
+  const leftOut = new Set(
+    [...(props.underPm?.values() ?? [])].flatMap((u) => (u.section?.projectId === project.id ? [pathKey(u.section.path)] : []))
+  );
+  const worktreeCount = props.sections.filter((s) => s.info).length + leftOut.size;
   // The workers this card's sessions started (#1776): a subagent an
   // orchestrator handed a ticket to, drawn in the worktree it works in. One
   // with no section of its own is drawn under its session's, while it runs.
@@ -260,7 +277,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   }
   // only the hidden ones actually left out: a hidden worktree with a session
   // in it is still drawn, so "Show N hidden" must not promise it
-  const shown = new Set(props.sections.map((s) => pathKey(s.path)));
+  const shown = new Set([...props.sections.map((s) => pathKey(s.path)), ...leftOut]);
   const hiddenCount = (project.worktrees ?? []).filter(
     (w) => project.hiddenWorktrees.includes(pathKey(w.path)) && !shown.has(pathKey(w.path))
   ).length;
@@ -548,6 +565,18 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     ...finishItems(s),
   ];
 
+  /** the ⋯ of a worktree that has no box, for the row of the session in it (issue 2144) */
+  const menuOfLeftOut = (at: NonNullable<UnderPm['section']>, s: RailSession): WorktreeMenuOpener | undefined => {
+    if (at.projectId !== project.id) return undefined;
+    const name = at.info.branch ?? leaf(at.path);
+    const section: ProjectWorktreeRows<RailSession> = { path: at.path, info: at.info, bucket: '', members: [s], placed: true };
+    return {
+      label: t('projects.worktreeMenuLabel', { name }),
+      hint: `${name}\n${at.path}`,
+      open: (e) => openMenuAt(e, t('projects.worktreeMenuLabel', { name }), worktreeItems(section)),
+    };
+  };
+
   const commitRename = (): void => {
     setEditing(false);
     const name = draft.trim();
@@ -793,7 +822,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           // started that have no worktree to be drawn in
           const sectionWorkers = [
             ...(s.path ? (workers.placed.get(pathKey(s.path)) ?? []) : []),
-            ...s.members.flatMap((m) => workers.loose.get(m.id) ?? []),
+            // a session under a PM session says its own count on its row
+            ...s.members.filter((m) => !props.underPm?.has(m.id)).flatMap((m) => workers.loose.get(m.id) ?? []),
           ];
           const movable = canMoveSections && !fixedSection(s);
           const dropEdge = sectionDropAt && pathKey(sectionDropAt.path) === pathKey(s.path) ? sectionDropAt.edge : null;
@@ -1018,7 +1048,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                 {s.members.length > 0 ? (
                   // the box names its surface (tokens.css), so a pinned block
                   // paints what is really behind the rows in every group style
-                  props.renderRows(s.members, s.bucket, 'var(--rail-surface, var(--rail-card))')
+                  props.renderRows(s.members, s.bucket, 'var(--rail-surface, var(--rail-card))', menuOfLeftOut)
                 ) : sectionWorkers.length > 0 ? null : (
                   <EmptyLine
                     known={

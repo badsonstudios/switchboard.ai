@@ -12,6 +12,9 @@
 // off the set.
 import { pathKey } from '../../../shared/projects';
 
+/** the worker sessions under a PM session's row (issue 2144); its summary and bar stay when they are folded */
+export const pmFoldKey = (cardId: string): string => `pm:${cardId}`;
+
 /** a project card's key in the set */
 export const projectFoldKey = (projectId: string): string => `project:${projectId}`;
 

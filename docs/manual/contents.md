@@ -29,7 +29,7 @@ page at a time.
 | [Using Codex](23-using-codex.md) | Running OpenAI's Codex in the same Session view: what you need, approvals and Stop, model and effort, what each mode means for Codex, resume, what is different from Claude, and what is not in yet |
 | [Switching a session to another AI](25-switching-ais.md) | The AI chip: moving a card from Claude Code to Codex and back, why switching back resumes, the question it asks while a turn is running, and what carries over |
 | [Running an orchestrator](28-orchestrating.md) | One session starting real sessions for a list of tasks, each in its own worktree: what the rows show ("started by", the count on the starter), how each one reports back once, what Switchboard tells the starter by itself, who answers approvals, the limit and how to turn it off |
-| [PM sessions](31-pm-sessions.md) | A draft: PM sessions are still being built. For now, their settings page, and the two text files a PM session and its worker sessions work from: where they are, how to change them, how to get the shipped ones back |
+| [PM sessions](31-pm-sessions.md) | A draft: PM sessions are still being built. Handing a job to a PM session, the board and its row in the Sessions list, its settings page, and the two text files a PM session and its worker sessions work from: where they are, how to change them, how to get the shipped ones back |
 | [Work on a session from your phone](27-remote-control.md) | Remote Control: making a session reachable from the Claude app and claude.ai/code, on for every session by default and the setting for that, the phone badge, `/remote-control`, copying its link, turning it off, and who can drive it while it is on |
 
 ## Looking at the work

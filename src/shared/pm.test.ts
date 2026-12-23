@@ -245,6 +245,7 @@ describe('a job off disk', () => {
       noCi: true,
       copyInRepo: true,
     });
+    now.items[0].sessions = [{ cardId: 'w', name: 'w', at: AT, purpose: 'work', youAt: AT }];
     const saved = [{ cardId: 'pm', job: now, past: [past] }];
     expect(pmRecordsOf(JSON.parse(JSON.stringify(saved)), () => true)).toEqual(saved);
   });

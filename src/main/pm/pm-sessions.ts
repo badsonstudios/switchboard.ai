@@ -30,6 +30,7 @@ import {
   lineOf,
   unusableOverrides,
   workerOf,
+  type ItemSession,
   type Job,
   type JobItem,
   type JobRequest,
@@ -60,10 +61,10 @@ import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import { pathKey } from '../../shared/projects';
 import { isAutonomyMode, type AutonomyMode } from '../../shared/sessions';
 import { hasUnsafeControl, normalizeNewlines } from '../../shared/sibling-message';
-import { START_NAME_MAX, type StartSettings } from '../../shared/started-sessions';
+import { START_NAME_MAX, isWorkerOutcome, type StartSettings } from '../../shared/started-sessions';
 import type { Logger } from '../log/logger';
 import type { QueryResult } from '../sessions/queries';
-import { addItems, endItem, itemIn, itemOfSession, linkSession, moveStage, newJob, noSuchItem, updateItem } from './job-record';
+import { addItems, endItem, itemIn, itemOfSession, lastWord, linkSession, moveStage, newJob, noSuchItem, updateItem } from './job-record';
 import { pmBriefing, settingsBlock, workerPrompt } from './prompts';
 
 /** A new PM session nobody opened a card for is forgotten after this. */
@@ -93,8 +94,11 @@ export interface PmStart {
   mode: WorkerMode;
 }
 
+/** Who a worker session just heard from, or that it has reported. A session is named by its live id. */
+export type HeardFrom = 'user' | 'report' | { session: string };
+
 /** What `StartedSessions` asks of this module. */
-export type PmGate = Pick<PmSessions, 'isPm' | 'admit' | 'workerPromptFor' | 'workerBegan'>;
+export type PmGate = Pick<PmSessions, 'isPm' | 'admit' | 'workerPromptFor' | 'workerBegan' | 'heard'>;
 
 /** What the bus host calls. */
 export type BusPm = Pick<PmSessions, 'addItems' | 'updateItem' | 'endItem' | 'readJob' | 'setItemStage'>;
@@ -475,6 +479,25 @@ export class PmSessions {
     else this.deps.log.warn('pm: a worker session began for an item that is gone', { cardId, item: start.item.id });
   }
 
+  /**
+   * A message reached this card, or it reported. Only a worker session on an
+   * item of a job is noted: "you're in this one" on the board, and the PM
+   * session is told to leave it alone. Called for EVERY prompt the user types,
+   * so everything that is not that leaves on the first line.
+   */
+  heard(cardId: string, from: HeardFrom): void {
+    try {
+      const starter = this.deps.store.card(cardId)?.startedBy?.cardId;
+      // some other session's message changes nothing: the user is still in it
+      if (typeof from === 'object' && this.deps.cardIdFor(from.session) !== starter) return;
+      const r = starter ? this.deps.store.record(starter) : undefined;
+      const job = r?.job && lastWord(r.job, cardId, from === 'user', this.stamp());
+      if (r && job) this.save({ ...r, job });
+    } catch (err) {
+      this.deps.log.warn('pm: noting who a worker session heard from threw', { cardId, error: errorText(err) });
+    }
+  }
+
   // ── the tools ─────────────────────────────────────────────────────────────
 
   addItems(callerId: string, args: Record<string, unknown>): QueryResult<{ items: { id: string; title: string }[]; total: number }> {
@@ -561,15 +584,31 @@ export class PmSessions {
     }
   }
 
+  /** The user was the last to message this worker session: what that means for the PM session. */
+  private userIn(s: ItemSession): string[] {
+    const state = this.deps.stateOf(s.cardId);
+    // nobody is in a session that is gone, and the PM session must not wait for it
+    if (state === 'closed' || state === 'ended') return [];
+    return [
+      // one that has reported may never report again, so "until it reports" would be for ever
+      isWorkerOutcome(state)
+        ? `the user messaged "${s.name}" after it reported, so it may be working again: look before you send it anything`
+        : `THE USER IS IN "${s.name}" and messaged it last: leave that session alone until it reports`,
+    ];
+  }
+
   /** The record in words, for the PM session. */
   private describe(job: Job): string {
     const line = (i: JobItem): string => {
       const w = workerOf(i);
       const review = i.sessions.filter((s) => s.purpose === 'review').at(-1);
+      // the newest one there is something to say about: an older one may be closed
+      const yours = i.ending ? [] : i.sessions.filter((s) => s.youAt).map((s) => this.userIn(s)).filter((l) => l.length > 0);
       const bits = [
         i.ending ? `ended ${i.ending.kind}${i.ending.reason ? ` (${i.ending.reason})` : ''}` : `at ${i.stage}`,
         w ? `worker session "${w.name}" (${this.deps.stateOf(w.cardId)})` : 'no worker session yet',
         ...(review ? [`reviewer "${review.name}" (${this.deps.stateOf(review.cardId)})`] : []),
+        ...(yours.at(-1) ?? []),
         ...(i.pr ? [`PR ${i.pr}`] : []),
         ...(i.needsYou ? [`NEEDS THE USER: ${i.needsYou.reason}`] : []),
         ...(i.link ? [i.link] : []),

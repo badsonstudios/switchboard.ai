@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest';
 import { manifestFor, PanelContext, StatusBarContext } from './contributions';
 import { listActivityViews, viewEnabled } from './activity-views';
 import { createRendererRegistry } from '../bootstrap';
-import { listPanels, panelBadge, panelEnabled } from './panels';
+import { listPanels, panelBadge, panelEnabled, panelsFor } from './panels';
 import { listStatusBarItems } from './status-bar-items';
 import { renderFeedBlock } from './feed-render';
 import { FeedBlockDto } from '../lib/feed';
@@ -41,7 +41,7 @@ function ctx(over: Partial<PanelContext> = {}): PanelContext {
 // would have stayed green while the strip drifted.
 
 describe('the built-in renderer points', () => {
-  it('ships four panels in a fixed order', () => {
+  it('ships five panels in a fixed order', () => {
     // Terminal was a fifth, deliberately last. It went with the tab (#873);
     // the PTY code behind it stayed. `files` arrived with #521 layer 2 and left
     // with E43: the tree is the Explorer now, at the `activity-view` point.
@@ -51,8 +51,9 @@ describe('the built-in renderer points', () => {
     // trailing off." History works as of E24 Git v2 item 2, so the order is now
     // simply the order: the conversation, then the working tree, then the
     // repository behind it, then the Review map (issue 1116), where §5.36 puts it.
+    // The Board (issue 2144) is second, and only on a PM session: see below.
     const ids = listPanels(createRendererRegistry()).map((p) => p.id);
-    expect(ids).toEqual(['feed', 'diff', 'history', 'review-map']);
+    expect(ids).toEqual(['feed', 'pm-board', 'diff', 'history', 'review-map']);
   });
 
   it('a tab is never HIDDEN, only greyed — §5.8: you can see what exists', () => {
@@ -61,12 +62,41 @@ describe('the built-in renderer points', () => {
     // also keeps `view.changes` from selecting a tab that isn't there.
     const r = createRendererRegistry();
     const folderless = ctx({ folder: undefined });
-    expect(listPanels(r).map((p) => p.id)).toEqual(['feed', 'diff', 'history', 'review-map']);
+    expect(panelsFor(r, folderless).map((p) => p.id)).toEqual(['feed', 'diff', 'history', 'review-map']);
     for (const id of ['diff', 'history']) {
       const panel = listPanels(r).find((p) => p.id === id)!;
       expect(panelEnabled(panel, folderless)).toBe(false);
       expect(panelEnabled(panel, ctx())).toBe(true);
     }
+  });
+
+  it('the Board is on a PM session and on no other (issue 2144), with a job or without one', () => {
+    // Not the exception to "never hidden" it looks like: that rule is about a
+    // tab that is not READY. This is a tab that means nothing on another kind
+    // of session, and an ordinary session's strip is what it always was.
+    const r = createRendererRegistry();
+    const ids = (c: PanelContext): string[] => panelsFor(r, c).map((p) => p.id);
+    expect(ids(ctx())).toEqual(['feed', 'diff', 'history', 'review-map']);
+    for (const pmItems of [0, 8]) expect(ids(ctx({ pmItems }))).toEqual(['feed', 'pm-board', 'diff', 'history', 'review-map']);
+    const board = listPanels(r).find((p) => p.id === 'pm-board')!;
+    expect(panelEnabled(board, ctx({ pmItems: 0, folder: undefined }))).toBe(true);
+    expect(panelBadge(board, ctx({ pmItems: 0 }))).toBeNull();
+    expect(panelBadge(board, ctx({ pmItems: 8 }))).toBe(8);
+  });
+
+  it('a panel whose applies() throws is on no card, and the others stay', () => {
+    const r = createRendererRegistry();
+    r.register('panel', {
+      manifest: manifestFor('panel-odd', 'Odd', 'panel.render'),
+      id: 'odd',
+      titleKey: 'x.odd',
+      order: 1,
+      applies: () => {
+        throw new Error('boom');
+      },
+      render: () => null,
+    });
+    expect(panelsFor(r, ctx()).map((p) => p.id)).toEqual(['feed', 'diff', 'history', 'review-map']);
   });
 
   it('the activity bar ships Sessions, Explorer and Search; no Browser yet (E43)', () => {
@@ -257,6 +287,7 @@ describe('the done-when: extending needs no edit to the consumers', () => {
     });
     expect(listPanels(r).map((p) => p.id)).toEqual([
       'feed',
+      'pm-board',
       'diff',
       'notes',
       'history',

@@ -99,6 +99,7 @@ import {
   persistableManualOrder,
   pruneManualOrder,
   stepReorder,
+  NO_PMS,
   withBucketOrder,
 } from '../lib/rail-order';
 
@@ -190,6 +191,12 @@ export interface SessionState {
    * workers is placed by the app, not by the saved order).
    */
   readonly starters: ReadonlyMap<string, string>;
+  /**
+   * The cards that are PM sessions (issue 2144). A MIRROR like `starters`, with
+   * one writer, `lib/pm-records`: a PM session stands first in its bucket and
+   * the sessions it started are drawn under it.
+   */
+  readonly pmCards: ReadonlySet<string>;
   /**
    * What happens to a dispatched session that owes nothing (#951, §5.15's
    * "ephemeral by default").
@@ -288,6 +295,7 @@ const EMPTY: SessionState = {
   manualOrder: NO_ORDER,
   lineage: NO_LINEAGE,
   starters: NO_STARTERS,
+  pmCards: NO_PMS,
   dispatchRetire: DEFAULT_DISPATCH_RETIRE,
   pendingPermissions: [],
   taskLabelSize: DEFAULT_TASK_LABEL_SIZE,
@@ -649,7 +657,8 @@ export class SessionStore {
       'pinned' in patch ||
       'manualOrder' in patch ||
       'lineage' in patch ||
-      'starters' in patch
+      'starters' in patch ||
+      'pmCards' in patch
     ) {
       this.derivedRail = railOrder(
         this.state.sessions,
@@ -658,7 +667,8 @@ export class SessionStore {
         this.state.manualOrder,
         this.state.lineage,
         this.state.projects,
-        this.state.starters
+        this.state.starters,
+        this.state.pmCards
       );
     }
     // The queue is derived from the SILENCED-FILTERED feed (P2-E9-10), so it
@@ -1483,7 +1493,7 @@ export class SessionStore {
     const bucket = this.derivedRail.bucketOf.get(cardId);
     if (!bucket) return false;
     const ids = this.derivedRail.buckets.get(bucket) ?? [];
-    const next = stepReorder(ids, cardId, delta, this.state.pinned, this.state.lineage);
+    const next = stepReorder(ids, cardId, delta, this.state.pinned, this.state.lineage, this.state.pmCards);
     if (!next) return false;
     this.setBucketOrder(bucket, next);
     return true;
@@ -1563,6 +1573,18 @@ export class SessionStore {
     const now = this.state.starters;
     if (now.size === starters.size && [...starters].every(([k, v]) => now.get(k) === v)) return;
     this.set({ starters });
+  }
+
+  /** Which cards are PM sessions (issue 2144's mirror of `lib/pm-records`). */
+  getPmCards(): ReadonlySet<string> {
+    return this.state.pmCards;
+  }
+
+  /** The one writer is `lib/pm-records`; an unchanged set changes nothing. */
+  setPmCards(pmCards: ReadonlySet<string>): void {
+    const now = this.state.pmCards;
+    if (now.size === pmCards.size && [...pmCards].every((id) => now.has(id))) return;
+    this.set({ pmCards });
   }
 
   /** Seed from the ui blob at boot. Does not persist — it just read it. */

@@ -33,6 +33,11 @@ export interface PlanLimitReport {
    * five-hour window at all.
    */
   window?: string;
+  /**
+   * How much of that window is used, 0 to 1 (over 1 when past it). Absent when
+   * the AI did not say, which is usual while there is plenty left.
+   */
+  used?: number;
 }
 
 /** The longest window name kept. The CLI's own names are well under it. */

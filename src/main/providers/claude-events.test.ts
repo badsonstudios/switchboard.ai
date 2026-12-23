@@ -516,6 +516,15 @@ describe('rate_limit_event — the plan limit (issue 1607)', () => {
     expect(skipped).toHaveLength(4);
   });
 
+  it('how much of the window is used is passed on when it is said, and only a fraction is', () => {
+    expect(translateClaudeFrame(frame({ status: 'allowed_warning', rateLimitType: 'seven_day', utilization: 0.41 }))).toEqual([
+      { type: 'plan-limit', state: 'warning', window: 'seven_day', used: 0.41 },
+    ]);
+    for (const utilization of ['41', -1, Number.NaN, 41]) {
+      expect(translateClaudeFrame(frame({ status: 'allowed', utilization }))).toEqual([{ type: 'plan-limit', state: 'allowed' }]);
+    }
+  });
+
   it('a reset time that is not plausible seconds is left off; the state still goes', () => {
     const skipped: string[] = [];
     const t = claudeEvents.createTranslator({ onSkipped: (w) => skipped.push(w) });
