@@ -403,12 +403,12 @@ function withLists(
       // The app's above all of the user's were put under a number alone on its
       // line. They are a list of their own: its first number is not the user's.
       const own = users.find((k) => lists[k]) ?? users[0] ?? 0;
-      const above = items.filter((k) => app.has(items[0]) && k < own);
-      const head = lists[above.find((k) => ordinary(k) && lists[k] !== one) ?? -1] ?? { chosen: false };
+      const theirs = (k: number): boolean => app.has(k) && k < own && ordinary(k) && lists[k] !== one;
+      const head = lists[items.find(theirs) ?? -1] ?? { chosen: false };
       for (const k of items) {
         if (users.length === 0) lists[k] ??= one;
-        else if (!above.includes(k)) lists[k] = one;
-        else if (!ordinary(k)) lists[k] = head;
+        else if (k < own && app.has(items[0])) lists[k] = ordinary(k) ? lists[k] : head;
+        else if (!theirs(k)) lists[k] = one;
       }
       continue;
     }

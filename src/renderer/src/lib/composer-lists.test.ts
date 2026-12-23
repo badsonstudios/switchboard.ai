@@ -577,9 +577,34 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
     const end = b.text.indexOf(word) + word.length;
     const from = b.text.lastIndexOf('\n', end - 1) + 1;
     b.caret = end;
-    if (byKey && from > 0) b.backspace(end - from + 1);
+    // counted by lines: numbers below lose a digit on the way
+    const count = b.text.split('\n').length;
+    if (byKey && from > 0) while (b.text.split('\n').length === count) b.backspace();
     else if (end < b.text.length) b.cut(from, end + 1);
     else b.cut(Math.max(from - 1, 0), end);
+  };
+  const NAME = ' @Bob';
+  /** what the app put in between is no part of what is compared */
+  const plain = (text: string): string => text.replaceAll(NAME, '');
+  const chosenLines = (b: Box): number => b.marks.lists.filter((l) => l?.chosen).length;
+  /**
+   * Behind one of `words`: a name the app puts in, or a paste that is undone or
+   * deleted again. False when the paste put chosen numbers in order: from there
+   * on it is a list in order, and no longer what the test is about.
+   */
+  const passing = (b: Box, words: readonly string[]): boolean => {
+    const { text, caret } = b.after(pick([...words]));
+    const chosen = chosenLines(b);
+    if (!rnd(3)) {
+      b.replace(text.slice(0, caret) + NAME + text.slice(caret), 'insert', rnd(2) ? -1 : caret + NAME.length);
+      return true;
+    }
+    const junk = pick(['p\n9. q', '\n9. q\n2. r', '\n1. q', '\n04. z', ' and\nplain', '\n\n7. far', '\n- dot']);
+    b.paste(junk);
+    if (chosenLines(b) < chosen) return false;
+    if (rnd(2)) b.replace(text, 'undo', rnd(2) ? -1 : caret);
+    else b.cut(caret, caret + junk.length);
+    return true;
   };
   const shuffled = (words: string[]): string[] => {
     const left = [...words];
@@ -595,35 +620,52 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
       return lines
         .map(({ nested, word }) => {
           sub = nested ? sub + 1 : 0;
-          return nested ? `   ${sub}. ${word}` : `${++top}. ${word}`;
+          return nested ? `   ${sub}. ${word}` : `${++top}.${word && ' ' + word}`;
         })
         .join('\n');
     };
     let deleted = 0;
+    let passed = 0;
     for (let n = 0; n < 1500; n++) {
       let words = 0;
       const lines: Line[] = [];
-      for (let k = 1 + rnd(6); k > 0; k--) lines.push({ nested: lines.length > 0 && !rnd(3), word: `w${words++}.` });
+      // one in three is begun under a number alone on its line, filled in later or never
+      if (n % 3 === 0) lines.push({ nested: false, word: '' });
+      else for (let k = 1 + rnd(6); k > 0; k--) lines.push({ nested: lines.length > 0 && !rnd(3), word: `w${words++}.` });
       const b = box().paste(written(lines));
       const why = [b.text];
       for (let step = 0; step < 10; step++) {
         const at = rnd(lines.length);
         const { nested, word } = lines[at];
-        if (rnd(2)) {
+        const known = lines.flatMap((l) => l.word || []);
+        const op = rnd(9);
+        if (op === 8) {
+          if (known.length > 0) passing(b, known);
+          passed++;
+        } else if (word === '') {
+          b.after('1.');
           const added = { nested, word: `w${words++}.` };
-          b.after(word).press(rnd(2) ? ENTER : SHIFT_ENTER).type(added.word);
+          if (op < 6) b.press(SHIFT_ENTER).type(added.word);
+          else b.type(' ' + added.word);
+          lines.splice(op < 6 ? 1 : 0, op < 6 ? 0 : 1, added);
+        } else if (op < 4) {
+          const added = { nested, word: `w${words++}.` };
+          b.after(word);
+          while (b.text.startsWith(NAME, b.caret)) b.caret += NAME.length;
+          b.press(rnd(2) ? ENTER : SHIFT_ENTER).type(added.word);
           lines.splice(at + 1, 0, added);
         } else if (lines.length > 1 && (nested || !lines[at + 1]?.nested)) {
-          takeAway(b, word, rnd(2) === 0);
+          takeAway(b, b.text.split('\n').find((l) => l.includes(word))!, rnd(2) === 0);
           lines.splice(at, 1);
           deleted++;
         }
         why.push(b.text);
         // the message only when it is needed: it is most of the time this takes
         const want = written(lines);
-        if (b.text !== want) expect(b.text, JSON.stringify(why)).toBe(want);
+        if (plain(b.text) !== want) expect(plain(b.text), JSON.stringify(why)).toBe(want);
       }
     }
+    expect(passed).toBeGreaterThan(1000);
     expect(deleted).toBeGreaterThan(2500);
   });
 
@@ -632,15 +674,18 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
     for (let n = 0; n < 3000; n++) {
       // skipped, repeated, padded and bare numbers, each line known by its word
       const bare = rnd(3) === 0;
+      const head = !bare && rnd(4) === 0;
       let v = rnd(4);
       const lines: string[] = [];
       for (let k = rnd(6) + 1; k > 0; k--) {
         v += [1, 1, 1, 0, 2, 5][rnd(6)];
-        const marker = bare ? `${v}` : pick([`${v}. `, `${v}. `, `${v}) `, `0${v}. `, '- ']);
-        lines.push(bare ? marker : pick(['', '', '', '   ']) + marker + `u${k}.`);
+        // or the first alone is bare: `6.` over `8. x`
+        const marker = bare ? `${v}` : head && lines.length === 0 ? `${v}.` : pick([`${v}. `, `${v}. `, `${v}) `, `0${v}. `, '- ']);
+        const alone = bare || marker === `${v}.`;
+        lines.push(alone ? marker : pick(['', '', '', '   ']) + marker + `u${k}.`);
       }
       const text = lines.join('\n');
-      if (!bare && marksOf(text).lists.every((l) => !l?.chosen)) continue; // in order: the rule above
+      if (!bare && !head && marksOf(text).lists.every((l) => !l?.chosen)) continue; // in order: the rule above
       const b = box().paste(text);
       const added: string[] = [];
       for (let k = 1 + rnd(3); k > 0; k--) {
@@ -649,19 +694,21 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
         const word = `P${added.length}.`;
         b.press(SHIFT_ENTER).type(pick([' ', '', ' and ']) + word);
         added.push(word);
+        if (rnd(3) === 0 && !passing(b, added)) added.length = k = 0;
       }
       if (added.length === 0) continue;
       tried++;
       const { text: after, caret, marks } = b;
-      for (const word of shuffled(added)) takeAway(b, word, rnd(2) === 0);
-      expect(b.text, JSON.stringify([text, after])).toBe(text);
-      if (bare) continue;
+      const lineOf = (word: string): string => b.text.split('\n').find((l) => l.includes(word))!;
+      for (const word of shuffled(added)) takeAway(b, lineOf(word), rnd(2) === 0);
+      expect(plain(b.text), JSON.stringify([text, after])).toBe(text);
+      if (bare || head) continue;
       // with some of his own lines deleted among them, the rest keep their numbers
       Object.assign(b, { text: after, caret, marks });
       const own = lines.map((l) => /u.*/.exec(l)![0]).filter(() => rnd(3) === 0);
-      for (const word of shuffled([...added, ...own])) takeAway(b, word, false);
+      for (const word of shuffled([...added, ...own])) takeAway(b, lineOf(word), false);
       const left = lines.filter((l) => !own.some((word) => l.endsWith(word))).join('\n');
-      expect(b.text, JSON.stringify([text, after, own])).toBe(left);
+      expect(plain(b.text), JSON.stringify([text, after, own])).toBe(left);
     }
     expect(tried).toBeGreaterThan(1500);
   });
