@@ -131,12 +131,13 @@ header. A folded worktree with no sessions keeps its branch name on top, with
 *no sessions* under it. A worktree that is still being built stays in view
 whatever is folded.
 
-**A worker's worktree starts folded.** When an orchestrator starts a worker in
-a worktree, that worktree's box arrives folded, so a run with several workers
-takes a few lines instead of filling the column. Click it to open it. Each box
-you open or fold yourself stays that way. When a different worker later starts
-in the same folder, its box starts folded again. See
-[Running an orchestrator](28-orchestrating.md).
+**A worker session's worktree starts folded.** When a session starts another
+one in a worktree, that worktree's box arrives folded, so a run with several
+worker sessions takes a few lines instead of filling the column. Click it to
+open it. Each box you open or fold yourself stays that way. When a different
+worker session later starts in the same folder, its box starts folded again. See
+[PM sessions](31-pm-sessions.md) and
+[Sessions that start other sessions](28-orchestrating.md).
 
 Folds are kept when you restart. If a worktree is removed, its fold is
 forgotten with it.
@@ -184,29 +185,29 @@ Good to know:
   the bottom. A removed worktree simply drops out.
 - The main folder moves like any other worktree.
 - A worktree can't be dragged into another project.
-- **Workers' worktrees are placed for you.** A worktree that holds only
-  sessions another session started (an orchestrator's workers) has no Move
-  items and can't be dragged. It sits **directly under the orchestrator's
-  worktree**, a little indented, with a thin line joining it to the
-  orchestrator's box, so the card reads top-down as "this one runs those".
-  Hover a worker's worktree strip to see whose it is.
-  - The orchestrator's worktree stays wherever you put it. Move it (drag, or
-    **Move worktree up / down**) and its workers' worktrees come along.
-  - A line showing where a dragged worktree will land never falls between an
-    orchestrator and its workers: "below the orchestrator" means below its
-    last worker.
-  - A worker that started workers of its own: those sit under the same
-    orchestrator too, at the same depth. One level of indent is all there is.
-  - A worker's worktree box starts folded, showing the worker's name and
-    state (see [Folding a project or a worktree](#folding-a-project-or-a-worktree)).
-    Folding the orchestrator's worktree folds only that box; its workers'
-    boxes stay as they were, and each folds on its own.
-  - A worktree holding workers of two different orchestrators, or a worker whose
-    orchestrator is in another project, is not indented. It stays just after
-    the worktree it follows in git's list.
-  - Once the session that started them is closed, or you start a session of
-    your own in a worker's worktree, it becomes an ordinary worktree: no
-    indent, it goes to the bottom, and you can move it.
+- **Worktrees of worker sessions are placed for you.** A worktree that holds
+  only sessions another session started has no Move items and can't be dragged.
+  It sits **directly under the worktree of the session that started them** (the
+  *starter* below), a little indented, with a thin line joining the two boxes,
+  so the card reads top-down as "this one runs those". Hover its strip to see
+  whose it is.
+  - The starter's worktree stays wherever you put it. Move it (drag, or
+    **Move worktree up / down**) and the worktrees of its worker sessions come
+    along.
+  - A line showing where a dragged worktree will land never falls between a
+    starter and its worker sessions: "below the starter" means below the last
+    one of them.
+  - One level of indent is all there is.
+  - The box of such a worktree starts folded, showing the worker session's name
+    and state (see [Folding a project or a worktree](#folding-a-project-or-a-worktree)).
+    Folding the starter's worktree folds only that box; the others stay as they
+    were, and each folds on its own.
+  - A worktree with worker sessions of two different starters, or of a starter
+    in another project, is not indented. It stays just after the worktree it
+    follows in git's list.
+  - Once the starter is closed, or you start a session of your own in such a
+    worktree, it becomes an ordinary worktree: no indent, it goes to the bottom,
+    and you can move it.
 - With [the sessions across the top](07-workspace.md#listing-sessions-across-the-top-instead),
   a project is one pill with no worktree boxes inside, so there is nothing to
   drag there. Its sessions are listed in your worktree order.

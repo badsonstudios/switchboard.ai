@@ -87,7 +87,7 @@ describe('the line for a skill', () => {
   });
 
   it('the manual quotes it as it is', () => {
-    const page = readFileSync(path.join(__dirname, '../../docs/manual/31-pm-sessions.md'), 'utf8');
+    const page = readFileSync(path.join(__dirname, '../../docs/manual/33-project-rules.md'), 'utf8');
     expect(page).toContain(stageSnippet(code));
     expect(page).toContain(stageSnippet(code, 'QA'));
   });

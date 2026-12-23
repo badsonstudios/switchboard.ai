@@ -48,7 +48,7 @@ anywhere else.
 | [07 — Organizing your workspace](07-workspace.md) | The Sessions list (down the left or across the top), groups, pop-out windows, layout, arranging cards with one click, the tab's right-click menu, bringing the window to the front | draft |
 | [08 — Changes & git](08-changes-and-git.md) | The Changes tab: the four groups, name-first rows, per-file line counts, the branch and push/pull line, filtering, giving a diff its own panel or window, syntax colouring | draft |
 | [09 — Notifications & events](09-notifications.md) | Sounds, the Events drawer, who needs you, the announcement voice, when you get told what | draft |
-| [10 — Settings](10-settings.md) | The Settings window (`Ctrl+,`) and what is on each of its seven tabs, the chips that stayed on the title bar, and why | current |
+| [10 — Settings](10-settings.md) | The Settings window (`Ctrl+,`) and what is on each of its eight tabs, the chips that stayed on the title bar, and why | current |
 | [11 — Troubleshooting](11-troubleshooting.md) | The Help menu; when a session won't start, hangs, or vanishes; sending a problem report; asking for a feature | draft |
 | [12 — Direct mode](12-direct-mode.md) | How sessions talk to Claude: fixes the `.claude` double-prompt, costs you the terminal | draft |
 | [13 — Updates](13-updates.md) | When it checks for a new version, what the release box offers, what Skip means, beta releases | draft |
@@ -64,6 +64,14 @@ anywhere else.
 | [23 — Using Codex](23-using-codex.md) | Running OpenAI's Codex in the same Session view: what you need, approvals and Stop, model and effort, what each mode means for Codex (and the one it never uses), resume, what is different from Claude, the 5-hour and weekly limits, and what is not in yet | draft |
 | [24 — Settings → AIs](24-ais.md) | The AIs tab: which AI new sessions start on, what was found on this computer and whether it is signed in, Log in (the AI's own sign-in), installing the ones not found, Add an AI from the list or as Something else, Test, and what "unknown" means | draft |
 | [25 — Switching a session to another AI](25-switching-ais.md) | The AI chip before the model chip: moving a card from Claude Code to Codex and back, why switching back resumes the conversation it had there, the question it asks while a turn is running, and what does and does not carry over | draft |
+| [26 — Projects](26-projects.md) | Opening a git repo as a project, its worktrees and the sessions in each, project settings, removing a worktree or a project | draft |
+| [27 — Work on a session from your phone](27-remote-control.md) | Remote Control: which sessions are reachable, the phone badge, copying a link, turning it off | draft |
+| [28 — Sessions that start other sessions](28-orchestrating.md) | An ordinary session starting real sessions for a few tasks, when a PM session suits better, how each one reports back, and how to turn it off | draft |
+| [29 — The review map](29-review-map.md) | An early version of the map of what a session changed | draft |
+| [30 — Keeping the computer awake](30-keep-awake.md) | The cup in the status bar, and the setting that turns it off | draft |
+| [31 — PM sessions](31-pm-sessions.md) | Handing a whole job to one session: starting it, the board, Needs you, Pause and Stop, endings, past jobs | current |
+| [32 — PM session settings](32-pm-session-settings.md) | Every setting on the PM sessions tab, stage templates, the playbook and the worker brief | current |
+| [33 — Project rules for PM sessions](33-project-rules.md) | A start command with a worked example, finish and wrap-up commands, the line for your own skills, the rules file | current |
 
 Backfilled 2026-07-24 from the shipped app (Phase 1 + Phase 2 epics E7, E8,
 E10, E12) — written against the actual UI strings and behavior, not from

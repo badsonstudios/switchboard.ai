@@ -138,85 +138,72 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ---
 
-## 0.8.164 — unreleased
+## 0.8.165 — unreleased
+
+## 0.8.164 — 2026-12-23
 
 ### Added
 
-- **Hand a whole job to a PM session.** Press **+ PM** at the top of the
-  Sessions list, say what the job is ("the next 10 tickets", a list, or a goal
-  in your own words) and press **Start the job**. A new session opens, splits
-  the job into items and starts worker sessions for them at once. To use a
-  session you already have, right-click it and choose **Make this a PM
-  session…**. What you typed is kept until the job has really begun. Claude
-  sessions only. (issue 2143)
-- **Settings ▸ PM sessions**: how a PM session will run a job. Set how many
-  worker sessions run at once, which models they use, who checks the work, what
-  happens to it when it is good, and the stages an item goes through. You can
-  read and rewrite the two texts that steer it, too. Every setting has its own
-  reset, and a text you changed in another program is never written over without
-  asking. (issue 2143)
-- **A board for PM sessions.** A PM session, one that runs a whole job by handing
-  its items to other sessions, has a **Board** tab. It lists every item with its
-  stage, the session working on it, what that session is doing right now, and its
-  pull request. **List** and **Columns** show the same items, and each PM session
-  remembers which you picked. Click an item to open its session. What needs you
-  comes first. (issue 2144)
+- **PM sessions: hand over a whole job at once.** Say what you want done ("the
+  next 10 tickets", a list, or a goal in your own words). A PM session splits it
+  into items, gives each one to a worker session of its own, has the work
+  checked, and writes you a report at the end. Press **+ PM** at the top of the
+  Sessions list and then **Start the job**. Or right-click a Claude session you
+  already have and choose **Make this a PM session…**. Good work is merged once
+  its checks are green, unless you choose to look first. The rest of this list is
+  what comes with it, and the manual has a new chapter on it. (issues 2143, 2149)
+- **A board shows where everything stands.** A PM session has a **Board** tab with
+  every item, its stage, the session working on it, what that session is doing
+  right now, and its pull request. What needs you comes first. Click an item to
+  open its session. **List** and **Columns** show the same items. (issue 2144)
 - **A PM session is one entry in the Sessions list.** It stands first in its
-  project with a **PM** tag, the sessions it started are listed under it, and one
-  line and a small bar say how the job stands: "3 working · 1 QA · 1 needs you ·
-  2 done of 8". Fold it and the line and the bar stay. (issue 2144)
-- **Project rules for PM sessions.** Press **⋯** on a project and choose **Edit PM
-  rules…** to add to what its PM sessions and worker sessions are told. They are
-  kept in a file in the repository, so everyone on the project shares them.
-  (issue 2145)
-- **A start command.** If a project has a command that does a whole ticket, such as
-  `/start-ticket {item}`, name it in the project's rules or in the **+ PM** form and
-  every worker session runs it. The command then decides about the pull request and
-  the merge. If it makes its own worktree, Switchboard can leave that to it. If it
-  does not exist, nothing is sent and the item says so. (issue 2145)
-- **A finish command and a wrap-up command.** Name a command in the project's rules,
-  such as `/finish-ticket {item}`, and it runs in the worker session once its item is
-  Done. Only when the session says it worked is anything closed; if not, the item
-  needs you and nothing is lost. A wrap-up command runs once at the end of the job,
-  before the PM session writes its report. (issue 2145)
-- **See when an item goes back, and where it has been.** When a check fails and
-  an item returns to an earlier stage, the board says so: "Implement · round 2".
-  Point at the stage, or reach it with `Tab`, to see every stage the item has
-  been through and when. If your worker sessions run skills of your own,
-  **Settings ▸ PM sessions** has a line to paste into them, so that they move
-  their items on the board too. (issue 2146)
-- **What happens when an item ends.** An item is Done, Failed or Cancelled, and
-  Switchboard then closes its session and removes its worktree, or keeps them, as
-  you chose. An item gets a second try in a fresh session before it can be
-  Failed. Uncommitted changes, a session you pinned or wrote to last, anything
-  you typed and did not send, and a worktree that Switchboard did not make for
-  the job are never touched: the board lists what was not closed, and why. The
-  branch is always kept. (issue 2147)
-- **Pause, Resume and Stop on the board.** A paused job starts nothing new, also
-  after you close Switchboard and open it again. **Stop** also asks the running
-  worker sessions to save their work and report. A job pauses by itself near your
-  weekly limit, says so, and goes on when the limit resets. (issue 2147)
-- **Past jobs.** A finished job keeps its board. Give the PM session a new job
-  and the old one moves to a list under it. (issue 2147)
+  project with a **PM** tag, its worker sessions are under it, and one line and a
+  small bar say how the job stands: "3 working · 1 QA · 1 needs you · 2 done of
+  8". Fold it, and the line and the bar stay. (issue 2144)
+- **See when an item goes back, and where it has been.** When a check finds
+  something and an item returns to an earlier stage, the board says so: "QA ·
+  round 2". Point at the stage, or reach it with `Tab`, to see every stage the
+  item has been through and when. (issue 2146)
+- **Pause, Resume and Stop.** A paused job starts nothing new, also after you
+  close Switchboard and open it again. **Stop** also asks the running worker
+  sessions to save their work and report. Near your weekly limit a job pauses by
+  itself, says so, and goes on when the limit resets. (issue 2147)
 - **A job carries on after a restart.** Close Switchboard in the middle of a job,
   and when you open it again the sessions that were working go on by themselves,
   with the same items and stages on the board. The PM session is told what
   Switchboard found, and starts a new session in the same worktree for one that
   was lost, so its work is kept. A paused job stays paused, and a job nobody was
   working on starts nothing. (issue 2148)
+- **It tidies up after itself, and leaves your work alone.** When an item is Done,
+  its session is closed and its worktree removed, unless you chose otherwise. The
+  branch is always kept. So are changes that are not committed, a session you
+  pinned or wrote to last, anything you typed and did not send, and a worktree
+  Switchboard did not make for the job. The board lists what was not closed, and
+  why. An item gets a second try in a fresh session before it counts as Failed.
+  (issue 2147)
+- **Past jobs.** Give a PM session its next job, and the finished one keeps its
+  board in a list under the new one. (issue 2147)
+- **Settings ▸ PM sessions.** Set how many worker sessions run at once, which
+  models they use, who checks the work, what happens to it when it is good, and
+  the stages an item goes through. You can read and rewrite the two texts that
+  tell the sessions what to do, too. Every setting has its own reset. (issue 2143)
+- **A project can have rules of its own.** Press **⋯** on a project and choose
+  **Edit PM rules…** to add to what its PM sessions and worker sessions are told.
+  The rules are a file in the repository, so everyone on the project shares them.
+  (issue 2145)
+- **Use the commands you already have.** If a project has a command that does a
+  whole ticket, such as `/start-ticket {item}`, name it in the project's rules and
+  every worker session runs it. The command then decides about the pull request
+  and the merge. A second command, such as `/finish-ticket {item}`, can run once an
+  item is Done, before anything is closed, and a third one at the end of the job.
+  **Settings ▸ PM sessions** has a line to paste into your own skills, so that they
+  move their items on the board. (issues 2145, 2146)
 
 ### Fixed
 
 - Removing a worktree on Windows right after its session ended could say "git
   could not remove it" and leave an empty folder behind. Switchboard now waits a
   moment for Windows to let go of the folder. (issue 2147)
-
-### Internal
-
-- Groundwork for PM sessions, a session that runs a whole job by handing its
-  items to other sessions. There is nothing to click yet. Two text files that
-  will steer it, `playbook.md` and `worker-brief.md`, now appear in
-  Switchboard's data folder and can be edited. (issue 2143)
 
 ## 0.8.163 — 2026-12-22
 
