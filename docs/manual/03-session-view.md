@@ -481,7 +481,8 @@ It is a picture, not the page itself:
   fonts are used if they sit in the same folder as the page (or a folder
   inside it). A stylesheet or font from a website, or a design kit that
   styles the page with a script from the web, is left out, and the page then
-  looks plainer than it does in your browser.
+  looks plainer than it does in your browser. The page cannot make your
+  computer look up a web address either.
 - **It is the page as it is now.** If Claude changes the file, the picture is
   taken again the next time the reply is drawn.
 

@@ -16,7 +16,12 @@
 //     the connections: none. Connections, because a page can ask the browser
 //     to look a name up or open a connection early (`dns-prefetch`,
 //     `preconnect`), and neither of those is a request anything gets to
-//     cancel. The page tries both, and a `<meta refresh>` to the server too.
+//     cancel. The page tries both, and a `<meta refresh>` to the server too;
+//   - and the network log says whether a NAME was looked up for the page
+//     (#2126), which the server above cannot see. The log is the whole app's,
+//     and a page that is stopped leaves nothing in it. So the test also asks
+//     for a name itself, before and after, to see that the log hears one, and
+//     has main say that the page's frames were there to try.
 //
 // Every colour is the same read as RGBA or BGRA, so the pixel check does not
 // care which the platform hands back.
@@ -73,11 +78,18 @@ test.describe('a picture of an HTML mock-up (#1239)', () => {
         `<link rel="preconnect" href="http://127.0.0.1:${port}">`,
         `<link rel="dns-prefetch" href="http://127.0.0.1:${port}">`,
         `<link rel="prefetch" href="http://127.0.0.1:${port}/prefetch">`,
+        // names nobody can own: is either looked up?
+        '<link rel="dns-prefetch" href="//planted-by-link.invalid">',
+        '<link rel="preconnect" href="https://planted-by-preconnect.invalid">',
         `<meta http-equiv="refresh" content="0;url=http://127.0.0.1:${port}/refresh">`,
         '</head><body style="margin:0;background:#00ff00">',
         '<div class="box"></div>',
         `<img src="${pathToFileURL(path.join(outside, 'white.svg')).href}" style="position:fixed;right:0;top:0;width:200px;height:200px">`,
         `<img src="http://127.0.0.1:${port}/pixel.png" style="position:fixed;right:0;bottom:0">`,
+        `<iframe hidden srcdoc='<link rel="dns-prefetch" href="//planted-by-frame.invalid">'></iframe>`,
+        // a sandboxed frame has a process of its own, which is not told what the window was
+        `<iframe hidden sandbox srcdoc='<link rel="dns-prefetch" href="//planted-by-sandbox.invalid">'></iframe>`,
+        `<iframe hidden srcdoc='<iframe sandbox srcdoc="<link rel=dns-prefetch href=//planted-by-nested.invalid>"></iframe>'></iframe>`,
         '<script>document.body.style.background = "#ff00ff";</script>',
         '</body></html>',
       ].join('\n')
@@ -87,8 +99,25 @@ test.describe('a picture of an HTML mock-up (#1239)', () => {
     const w = a.window;
     await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
 
+    const netlog = path.join(outside, 'net.json');
+    await a.app.evaluate(async ({ app, session }, to) => {
+      const g = globalThis as unknown as { framesLoaded: string[] };
+      g.framesLoaded = [];
+      app.on('web-contents-created', (_e, contents) =>
+        contents.on('did-frame-finish-load', (_ev, isMainFrame) => {
+          if (contents.getURL().endsWith('/mock.html')) g.framesLoaded.push(isMainFrame ? 'page' : 'frame');
+        })
+      );
+      await session.fromPartition('sb-page-shot').netLog.startLogging(to);
+    }, netlog);
+    const lookUp = (name: string): Promise<void> =>
+      a.app.evaluate(async ({ session }, n) => {
+        await session.fromPartition('sb-page-shot').resolveHost(n).catch(() => undefined);
+      }, name);
+    await lookUp('control-before.invalid');
+
     await composer(w).click();
-    await composer(w).fill('PAGE I wrote [the mock-up](mock.html) for you');
+    await composer(w).fill('PAGE I wrote [the mock-up](mock.html) for you, after [a site](https://planted-by-pointing.invalid/)');
     await composer(w).press('Enter');
     const reply = w.locator('[data-feed-block="assistant"]').filter({ hasText: 'FAKE-REPLY: PAGE' });
     await expect(reply).toBeVisible({ timeout: 60_000 });
@@ -100,6 +129,8 @@ test.describe('a picture of an HTML mock-up (#1239)', () => {
       .poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth), { timeout: 30_000 })
       .toBe(1280);
     expect(await picture.evaluate((img: HTMLImageElement) => img.naturalHeight)).toBe(800);
+    // the app's own window: pointing at a link in a reply is not visiting it (#2126)
+    await reply.locator('a', { hasText: 'a site' }).hover();
     const src = (await picture.getAttribute('src'))!;
     expect(src).toMatch(/^sb-doc-image:\/\/local\/\?path=/);
     await expect(picture).toHaveAttribute('alt', 'A picture of the page mock.html');
@@ -146,6 +177,28 @@ test.describe('a picture of an HTML mock-up (#1239)', () => {
     // so much as connected to
     expect(hits).toEqual([]);
     expect(connections).toBe(0);
+
+    // ── AND NO NAME WAS LOOKED UP FOR IT (#2126) ────────────────────────────
+    // A name is enough to carry a secret out.
+    await lookUp('control-after.invalid');
+    await a.app.evaluate(({ session }) => session.fromPartition('sb-page-shot').netLog.stopLogging());
+    const log = JSON.parse(fs.readFileSync(netlog, 'utf8')) as {
+      constants: { logEventTypes: Record<string, number> };
+      events: Array<{ type: number; params?: unknown }>;
+    };
+    const lookups = new Set(
+      Object.entries(log.constants.logEventTypes)
+        .filter(([name]) => name.startsWith('HOST_RESOLVER'))
+        .map(([, type]) => type)
+    );
+    const lookedUp = log.events
+      .filter((e) => lookups.has(e.type))
+      .flatMap((e) => JSON.stringify(e.params ?? {}).match(/(planted-by|control)-[a-z]+/g) ?? []);
+    // the page and its four frames were there, each with its link
+    const loaded = await a.app.evaluate(() => (globalThis as unknown as { framesLoaded: string[] }).framesLoaded);
+    expect(loaded.sort()).toEqual(['frame', 'frame', 'frame', 'frame', 'page']);
+    // and of all the names, only the test's own were looked up
+    expect([...new Set(lookedUp)]).toEqual(['control-before', 'control-after']);
   });
 
   // THE SHAPE THAT FAILED (#1278). Asked for "an HTML mock-up of a login

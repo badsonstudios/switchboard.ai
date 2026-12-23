@@ -11,7 +11,8 @@
 //   - names are not looked up. None of the above stops `<link rel=dns-prefetch>`,
 //     and a name is enough to carry a secret out. Measured (`spike/probes/2090`):
 //     neither the offline session, nor `x-dns-prefetch-control`, nor Chromium's
-//     `--dns-prefetch-disable` stops it; Blink's own setting does.
+//     `--dns-prefetch-disable` stops it; Blink's own setting does. The whole app has
+//     it (`no-name-lookups.ts`), and the window is given it as well.
 //
 //   - WebRTC looks names up too, on a road of its own that ends in none of those,
 //     so a page has no WebRTC at all (`page-guard.ts`).
@@ -22,6 +23,7 @@ import path from 'path';
 import { errorText } from '../../shared/error-text';
 import { HTML_PREVIEW_SCHEME, type HtmlSurface } from '../../shared/html-preview';
 import type { Logger } from '../log/logger';
+import { NO_NAME_LOOKUPS } from '../no-name-lookups';
 import { judgeRequest, type PageRequestVerdict } from './requests';
 import { turns } from './turns';
 import { fetchFromWeb } from './web';
@@ -171,7 +173,7 @@ export function boxedWindow(ses: Electron.Session, surface: HtmlSurface): Electr
       navigateOnDragDrop: false,
       spellcheck: false,
       autoplayPolicy: 'document-user-activation-required',
-      additionalArguments: ['--blink-settings=dnsPrefetchingEnabled=false'],
+      additionalArguments: [NO_NAME_LOOKUPS],
     },
   };
 }
