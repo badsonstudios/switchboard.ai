@@ -49,7 +49,7 @@ let root: Root;
 let dismissed: Array<[string, string[] | undefined]>;
 let toggled: string[];
 
-async function mount(jobs: WorktreeJob[], over: { project?: RailProject; sections?: typeof sections } = {}): Promise<void> {
+async function mount(jobs: WorktreeJob[], over: { project?: RailProject; sections?: typeof sections; folded?: boolean } = {}): Promise<void> {
   await act(async () => {
     root.render(
       <ProjectCard
@@ -59,6 +59,8 @@ async function mount(jobs: WorktreeJob[], over: { project?: RailProject; section
         collapsed={false}
         onToggle={() => toggled.push('card')}
         onToggleSection={(p) => toggled.push(p)}
+        sectionFolded={() => !!over.folded}
+        onMoveWorktrees={() => {}}
         needing={new Set()}
         palette={GROUP_PALETTE}
         onNewSessionIn={() => {}}
@@ -73,7 +75,8 @@ async function mount(jobs: WorktreeJob[], over: { project?: RailProject; section
   });
 }
 
-const $ = <T extends HTMLElement = HTMLElement>(sel: string): T | null => document.querySelector<T>(sel);
+const $ = <T extends HTMLElement = HTMLElement>(sel: string, within: ParentNode = document): T | null =>
+  within.querySelector<T>(sel);
 const cards = (): Array<string | undefined> =>
   [...document.querySelectorAll<HTMLElement>('[data-worktree-job]')].map((e) => e.dataset.worktreeJob);
 const badges = (): number => document.querySelectorAll('[data-worktree-notes]').length;
@@ -192,6 +195,27 @@ describe('ProjectCard: the notes of a new worktree (issue 2175)', () => {
     await mount([job(1, [ENV])], { sections: moved(2) });
     await click($('[data-worktree-notes-dismiss]'));
     expect(document.activeElement).toBe($('[data-project-worktree="/wt/1"] [data-worktree-menu]'));
+  });
+
+  it('have a line of their own in the box’s header, folded and open; a press beside the button does nothing to the box', async () => {
+    for (const isFolded of [false, true]) {
+      toggled = [];
+      await mount([job(1, [ENV])], { folded: isFolded });
+      const line = $('[data-project-worktree="/wt/1"] [data-worktree-head] > [data-worktree-notes-line]')!;
+      expect(line.contains(onBox(1))).toBe(true);
+      expect($('[data-worktree-menu]', line)).toBeNull();
+      await click(line);
+      expect(toggled).toEqual([]);
+      // the box itself still drags by its header; this line does not start one
+      expect(line.parentElement!.draggable).toBe(true);
+      const drag = new Event('dragstart', { bubbles: true, cancelable: true });
+      await act(async () => void onBox(1)!.dispatchEvent(drag));
+      expect(drag.defaultPrevented).toBe(true);
+      await click(line.parentElement);
+      expect(toggled).toEqual(['/wt/1']);
+    }
+    // a box with nothing to say has no such line
+    expect($('[data-project-worktree="/wt/2"] [data-worktree-notes-line]')).toBeNull();
   });
 
   it('a right-click on the button closes the panel, so the menu it opens stands alone; a left press leaves it to the click', async () => {

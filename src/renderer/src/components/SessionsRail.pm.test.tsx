@@ -314,6 +314,19 @@ describe('a worker session’s row', () => {
       expect($('[data-worktree-notes-panel]')).toBeNull();
     });
 
+    it('the row its open panel hangs from leaves: the keyboard goes to the button on the other session’s row', async () => {
+      const REVIEW = at('w3', '/wt/1', 'working');
+      await job(TWO);
+      await mount([...ALL, REVIEW]);
+      await act(async () => setJobs([made(1, [ENV])]));
+      await act(async () => badge(row('w1'))!.click());
+      expect($('[data-worktree-notes-dismiss]')).toBe(document.activeElement);
+      await mount([...ALL.filter((s) => s.id !== 'w1'), REVIEW]);
+      expect($('[data-worktree-notes-panel]')).toBeNull();
+      expect(badge(row('w3'))).not.toBeNull();
+      expect(document.activeElement).toBe(badge(row('w3')));
+    });
+
     it('a note only one worker has is on the PM session’s row while the workers are folded, and on the box’s header while that is', async () => {
       await job(TWO);
       await mount();

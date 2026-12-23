@@ -336,8 +336,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   }
   const worktreeNames = new Map((project.worktrees ?? []).map((w) => [pathKey(w.path), worktreeName(w)]));
   const sorted = sortNotes(jobs, { placeOf: (k) => notePlaces.get(k), nameOf: (k) => worktreeNames.get(k) });
-  /** the open notes panel, by its place: '' is the project's own */
-  const [notesAt, setNotesAt] = React.useState<{ of: string; label: string } | null>(null);
+  /** the open notes panel, by its place ('' is the project's own), and the builds its notes came from */
+  const [notesAt, setNotesAt] = React.useState<{ of: string; label: string; jobs: string[] } | null>(null);
   const notesOf = (of: string): readonly WorktreeNote[] => (of === '' ? sorted.shared : (sorted.own.get(of) ?? []));
   const dismissNotes = (notes: readonly WorktreeNote[]): void => {
     for (const [jobId, keys] of dismissals(notes)) props.onDismissJob?.(jobId, keys);
@@ -351,7 +351,10 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       hint: notesHint(t, notes),
       open: notesAt?.of === of,
       panelId: `${bodyId}-notes`,
-      onOpen: () => setNotesAt((was) => (was?.of === of ? null : { of, label })),
+      onOpen: () =>
+        setNotesAt((was) =>
+          was?.of === of ? null : { of, label, jobs: notes.flatMap((n) => n.from.map((f) => f.jobId)) }
+        ),
     };
   };
   /** the notes a session's row is the place for: a worker's own worktree, or all that is folded into a PM session */
@@ -365,16 +368,21 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const openNotes = notesAt ? notesOf(notesAt.of) : [];
   const cardEl = (): HTMLElement | null | undefined => bodyRef.current?.closest<HTMLElement>('[data-project-card]');
   // its notes went elsewhere while it was open (a second worktree said the same,
-  // or they were dismissed): closed for good, not waiting to come back
+  // the row they were on left, or they were dismissed): closed for good, not
+  // waiting to come back
   const notesGone = notesAt !== null && openNotes.length === 0;
   React.useEffect(() => {
     if (!notesGone) return;
     setNotesAt(null);
-    // the keyboard was in the panel that just went: not left nowhere
+    // the keyboard was in the panel that just went: to the button its notes are
+    // behind now, on another row or on the header, and never left nowhere
     const card = cardEl();
     const doc = card?.ownerDocument;
     if (doc && doc.activeElement === doc.body) {
-      (findNotesBadge(card, '') ?? card.querySelector<HTMLElement>('[data-project-menu]'))?.focus();
+      const moved = [...sorted.own].find(([, notes]) =>
+        notes.some((n) => n.from.some((f) => notesAt.jobs.includes(f.jobId)))
+      );
+      (findNotesBadge(card, moved?.[0] ?? '') ?? card.querySelector<HTMLElement>('[data-project-menu]'))?.focus();
     }
   }, [notesGone]);
   const anyOpen = props.sections.some((s) => !folded(s.path));
@@ -995,7 +1003,6 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           const notes = badgeOf(boxPlace(s.path), t('worktrees.notes.label', { name }));
           const rest = (
             <>
-              {notes && <NotesBadge {...notes} />}
               {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
               {s.info?.branch && props.pullRequests && (
                 <WorktreePrLabel
@@ -1142,6 +1149,22 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                         {t('urgency.needYou', { n: needInside })}
                       </span>
                     )}
+                  </div>
+                )}
+                {notes && (
+                  // a line of its own (issue 2175): on the branch's, a narrow
+                  // list has no room left for the ⊕ and ⋯. A press on it is
+                  // for the button: it neither folds the box nor drags it
+                  <div
+                    data-worktree-notes-line
+                    onClick={(e) => e.stopPropagation()}
+                    draggable={movable}
+                    onDragStart={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                  >
+                    <NotesBadge {...notes} />
                   </div>
                 )}
               </div>
