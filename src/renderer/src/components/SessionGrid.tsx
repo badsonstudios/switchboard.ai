@@ -306,9 +306,10 @@ export interface CardParams {
    * the card drops it once main has answered, so a relaunch does not start a
    * hidden card.
    *
-   * Since issue 1892 no card is MADE with it: a started session is spawned with
-   * no card at all (`startCardUnopened`). It is still read, for a layout saved
-   * by an earlier version while a start was in flight.
+   * Since issue 1892 a session ANOTHER session started has no card made for it
+   * (`startCardUnopened`). A card is made with it for a new PM session (issue
+   * 2143): the user asked for that one, so it opens in front of them, and main
+   * gives it the role, the job and the PM's model and mode.
    */
   startId?: string;
   /**
@@ -1083,6 +1084,7 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
           id: cardId,
           title,
           status: rec ? rec.status : 'not-started',
+          providerId: rec?.providerId,
           groupId: rec?.groupId,
           conversation: rec?.conversation,
         },
@@ -1112,6 +1114,7 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
           if (!here) actions?.moveToGroup(cardId, gid);
           back();
         },
+        back: () => tabEl()?.focus(),
         // the TAB's window, as Copy folder path below: a popped-out tab's
         // document is the focused one, and the only one allowed to write
         copy: (text) => {
@@ -5233,6 +5236,8 @@ export async function addSessionCardTo(
     title?: string;
     /** this new card's own Claude options (issue 1651); see `CardParams.claudeExtraArgs` */
     claudeExtraArgs?: string[];
+    /** the start main is holding for a new PM session (issue 2143); see `CardParams.startId` */
+    startId?: string;
   } = {}
 ): Promise<string | null> {
   if (!api) return null;
@@ -5297,6 +5302,7 @@ export async function addSessionCardTo(
       dispatchId,
       dispatchedAs,
       ...(startMode ? { startMode } : {}),
+      ...(opts.startId ? { startId: opts.startId } : {}),
       ...(opts.claudeExtraArgs ? { claudeExtraArgs: opts.claudeExtraArgs } : {}),
     } satisfies CardParams,
     // (A session another session started used to arrive here as a tab behind
@@ -7752,6 +7758,12 @@ export interface GridController {
    */
   addNamedSessionCard: (folder: string, title: string, startId?: string) => Promise<void>;
   /**
+   * The card of a new PM session (issue 2143), opened in front of the user:
+   * `startId` is the job main is holding for it. Its card id, or null when
+   * there was nowhere to put it.
+   */
+  addPmSessionCard: (folder: string, title: string, startId: string) => Promise<string | null>;
+  /**
    * The whole ⊕ gesture — pick a folder, then add the card (E3-02/E3-04).
    *
    * Lands in the popped-out window the user is IN, when there is one, and in
@@ -8559,6 +8571,7 @@ export function SessionGrid(props: {
     props.controller.current = {
       addSessionCard,
       addNamedSessionCard: startTitledCard,
+      addPmSessionCard: (folder, title, startId) => addSessionCardTo(apiRef.current, folder, { title, startId }),
       newSessionInFolder,
       newSession,
       newSessionHere: newSessionInGrid,

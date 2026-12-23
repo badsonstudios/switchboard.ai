@@ -290,6 +290,8 @@ export function SessionsRail(props: {
    * opening sessions has no reason to supply it.
    */
   onNewSession?: () => void;
+  /** "+ PM" (issue 2143): the job form for a new PM session. Absent draws no button. */
+  onNewPm?: () => void;
   onRenameGroup: (id: string, name: string) => void;
   onRecolorGroup: (id: string, color: string) => void;
   onDeleteGroup: (id: string) => void;
@@ -2593,6 +2595,30 @@ export function SessionsRail(props: {
               {t('rail.addSession')}
             </button>
           )}
+          {props.onNewPm && (
+            <button
+              className="rail-add-group"
+              data-rail-add-pm
+              aria-haspopup="dialog"
+              onClick={props.onNewPm}
+              title={t('pmJob.addHint')}
+              style={{
+                fontFamily: 'var(--font-ui)',
+                fontSize: 10.5,
+                // the PM's violet (the approved mockup) is on the EDGE only: words
+                // never take an accent (tokens.drift.test.ts)
+                color: 'var(--text)',
+                background: 'transparent',
+                border: '1px solid color-mix(in srgb, var(--accent-violet) 55%, var(--control-edge))',
+                borderRadius: 5,
+                padding: '2px 8px',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {t('pmJob.add')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -3138,6 +3164,8 @@ export function SessionsRail(props: {
               groupId: live ? live.groupId : menu.session.groupId,
               // what is copied is what main says NOW (#1694), like the group
               conversation: live ? live.conversation : menu.session.conversation,
+              // ...and the AI it is on NOW, which a switch can have changed
+              providerId: live ? live.providerId : menu.session.providerId,
               // #687's gating stays the SNAPSHOT's (see `notStartedRow`)
               status: notStartedRow ? 'not-started' : menu.session.status,
             };
@@ -3201,6 +3229,7 @@ export function SessionsRail(props: {
                   closeMenu(true);
                   props.onMoveToGroup(menu.session.id, gid);
                 },
+                back: () => closeMenu(true),
                 copy: (text) => {
                   // the row gets its focus back: nothing about the list changed
                   closeMenu(true);

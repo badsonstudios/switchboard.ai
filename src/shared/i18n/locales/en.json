@@ -474,6 +474,104 @@
       "hint": "Off: a session that tries to start one is told you have turned this off. Sessions already started keep running."
     }
   },
+  "pmJob": {
+    "add": "+ PM",
+    "addHint": "Give a job to a new PM session. It splits the job into items and runs them side by side in worker sessions.",
+    "title": {
+      "new": "New PM session",
+      "make": "Make “{session}” a PM session",
+      "again": "Start a job in “{session}”"
+    },
+    "blurb": {
+      "new": "The PM session splits the job into items and starts worker sessions for them at once. There is nothing to approve first.",
+      "make": "It keeps its conversation, splits the job into items and starts worker sessions for them at once. There is nothing to approve first.",
+      "again": "It splits the job into items and starts worker sessions for them at once. Its last job moves to its past jobs."
+    },
+    "project": "Project",
+    "noProject": "Pick a project or a folder",
+    "otherFolder": "Other folder…",
+    "job": "The job",
+    "jobHint": "A list of tickets, “the next 10 tickets”, or a goal in your own words",
+    "template": "Stage template",
+    "atOnce": "Worker sessions at once",
+    "atOnceHint": "A reviewer counts as one.",
+    "more": "Choices for this job only",
+    "moreHint": "“Settings:” means the job follows what Settings says.",
+    "fromSettings": "Settings: {value}",
+    "merge": {
+      "label": "When an item’s work is good",
+      "merge-on-green": "Merge on green CI",
+      "open-pr": "Open the PR and wait for me",
+      "leave-branch": "Leave the branch, no PR"
+    },
+    "qa": {
+      "label": "Who checks an item",
+      "reviewer": "A separate reviewer",
+      "self": "The worker session itself",
+      "rounds": "Rounds of fixes, at most"
+    },
+    "after": {
+      "done": "When an item is Done",
+      "failed": "When an item Fails",
+      "close-remove": "Close, remove worktree",
+      "close-keep": "Close, keep worktree",
+      "keep": "Keep both"
+    },
+    "mode": {
+      "label": "Worker permission mode",
+      "same": "Same as the PM session"
+    },
+    "model": {
+      "worker": "Worker sessions run on",
+      "light": "Lighter items run on",
+      "default": "its own default",
+      "modelOf": "{which}: model",
+      "effortOf": "{which}: effort"
+    },
+    "cancel": "Cancel",
+    "start": "Start the job",
+    "starting": "Starting…",
+    "startKey": "Ctrl+Enter",
+    "started": "The job is starting.",
+    "note": {
+      "notSent": "The new session opened but did not take its job. What you wrote is here: press Start the job to hand it over again.",
+      "undelivered": "This job was given to a new PM session that never began it. What you wrote is here to start again."
+    },
+    "problem": {
+      "no-folder": "Pick a project or a folder to work in.",
+      "too-long": "That is too long for a job: the limit is {limit, number} characters.",
+      "at-once": "Worker sessions at once must be a number from {min} to {max}."
+    },
+    "refused": {
+      "badRequest": "Switchboard could not read that. Check the job and try again.",
+      "unknownSession": "That session is no longer open.",
+      "notClaude": "Only a Claude session can be a PM session.",
+      "startedSession": "Another session started this one, and a session started that way cannot run a job of its own.",
+      "notAPm": "This session is not a PM session.",
+      "noJob": "This PM session has no job.",
+      "jobRunning": "This PM session is already running a job, and it runs one at a time.",
+      "notRunning": "This session is not running. Resume it first, then give it the job.",
+      "noTools": "This session cannot reach the Switchboard tools a PM session needs. Restart it, then try again.",
+      "noText": "Say what the job is first.",
+      "unknownTemplate": "That stage template is no longer in Settings. Pick another one.",
+      "notAFolder": "That folder is not there any more. Pick another one.",
+      "notSent": "The session did not take the job, so nothing was started. Try again.",
+      "noCard": "There was nowhere to open the new session, so the job was not started. Try again.",
+      "noAnswer": "Switchboard did not answer, so nothing was started. Try again."
+    },
+    "offDone": "The PM role is off.",
+    "offNoAnswer": "Switchboard did not answer, so the PM role may still be on. Try again.",
+    "menu": {
+      "make": "Make this a PM session…",
+      "makeHint": "Give this session a job to split into items and run in worker sessions.",
+      "startJob": "Start a job…",
+      "startJobHint": "Give this PM session its next job.",
+      "notStarted": "This session has not started yet.",
+      "off": "Turn off the PM role",
+      "offHint": "It goes back to being an ordinary session. Its conversation stays.",
+      "offRunning": "A job is running. The PM role can be turned off once every item has ended."
+    }
+  },
   "projects": {
     "section": "Projects",
     "open": "+ project",

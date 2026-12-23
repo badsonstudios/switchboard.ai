@@ -7,9 +7,63 @@
 A **PM session** is a Claude session that runs a job for you: it splits the job
 into items, hands each item to a session of its own, checks what comes back,
 and keeps a record of where everything stands. This is being built in steps.
-The buttons to start one, its board and its settings page are not in the app
-yet, so this page covers the one part you can already look at and change: the
-two texts a PM session works from.
+You can start one now, and change the two texts it works from. The rest is on
+its way.
+
+## Starting a job
+
+1. Press **+ PM** at the top of the Sessions list.
+2. **Project**: where the PM session works. It starts on the project of the
+   session in front of you. **Other folder…** picks any other folder.
+3. **The job**: say what you want done, in your own words. "The next 10
+   tickets", a list of ticket numbers, or a goal such as "write a manual page
+   for every feature that has none" all work.
+4. **Stage template**: the steps each item goes through. The line under the box
+   shows them.
+5. **Worker sessions at once**: how many it may have running side by side. A
+   session that checks another one's work counts too.
+6. Press **Start the job**, or `Ctrl+Enter`.
+
+A new session opens with the job in front of it. It splits the job into items
+and starts worker sessions for them straight away. **Nothing asks you to approve
+the plan first**, so say in the job what it should leave alone.
+
+### Choices for this job only
+
+**Choices for this job only** opens the rest of the form. Each box starts on
+what Settings says, such as **Settings: Merge on green CI**, and a box you leave
+there keeps following Settings. A model and how hard it thinks go together:
+choose one, and this job keeps both.
+
+| Box | What it decides |
+|---|---|
+| **When an item's work is good** | Merge it once CI is green, open the PR and wait for you, or leave the branch with no PR. In a repository with no CI, "merge" waits for you instead. |
+| **Who checks an item** | A separate reviewer session, or the worker session itself, and how many rounds of fixes it gets. |
+| **When an item is Done**, **When an item Fails** | What should become of the worker session and its worktree. The choice is kept with the job, but nothing acts on it yet. |
+| **Worker sessions run on**, **Lighter items run on** | The model, and how hard it thinks. The PM session picks between the two for each item. |
+| **Worker permission mode** | How much a worker session asks you. It never gets a looser mode than the PM session has. |
+
+### Using a session you already have
+
+Right-click the session, in the list, on the strip or on its tab, and choose
+**Make this a PM session…**. The same form opens without the project, because
+the session already has a folder. It keeps its conversation.
+
+- The choice is there on **Claude** sessions only, and not on a session that
+  another session started.
+- The session has to be **running** to take a job. If it is not, resume it first.
+- Once its job has finished, **Start a job…** on the same menu gives it the next
+  one, and **Turn off the PM role** makes it an ordinary session again.
+- While a job is running the role cannot be turned off, and the menu item is
+  dimmed.
+
+### What you typed is not lost
+
+- Close the form and it is all there the next time you open it.
+- If the new session opens and does not take its job, the form comes back with
+  everything in it.
+- If the new session never starts, or Switchboard is closed first, the next
+  **+ PM** offers the job again and says so.
 
 ## Changing how a PM session works
 

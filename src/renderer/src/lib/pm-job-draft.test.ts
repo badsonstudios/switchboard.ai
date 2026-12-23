@@ -1,0 +1,161 @@
+// What the job form sends, and the words it keeps (issue 2143, part B).
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { JOB_TEXT_MAX, pmDefaults, unusableOverrides, type Job, type JobOverrides } from '../../../shared/pm';
+import {
+  dropJobDraft,
+  emptyDraft,
+  handDraftTo,
+  jobHandedBack,
+  jobProblem,
+  jobRequestOf,
+  loadJobDraft,
+  resetJobDraftsForTest,
+  saveJobDraft,
+  settleJobDrafts,
+  takeUndelivered,
+  withOverride,
+  type JobDraft,
+} from './pm-job-draft';
+
+const S = pmDefaults();
+const draft = (over: Partial<JobDraft> = {}): JobDraft => ({ ...emptyDraft(), text: 'do 1 and 2', folder: '/r', ...over });
+
+beforeEach(() => {
+  vi.useRealTimers();
+  resetJobDraftsForTest();
+});
+
+describe('the request', () => {
+  it('sends the text, the first template and the setting\'s number, and no choice nobody made', () => {
+    expect(jobRequestOf(draft({ text: '  do 1 and 2 \n' }), S)).toEqual({ text: 'do 1 and 2', templateId: 'code', atOnce: 5 });
+  });
+
+  it('sends every choice that was made, in a shape main can read', () => {
+    const chosen: Required<JobOverrides> = {
+      mergePolicy: 'open-pr',
+      qa: { mode: 'self', maxRounds: 2 },
+      workerMode: 'ask',
+      whenDone: 'keep',
+      whenFailed: 'close-keep',
+      worker: { model: 'sonnet', effort: 'high' },
+      light: { model: 'haiku', effort: 'low' },
+    };
+    let d = draft({ templateId: 'simple', atOnce: '3' });
+    for (const k of Object.keys(chosen) as (keyof JobOverrides)[]) d = withOverride(d, k, chosen[k]);
+    const r = jobRequestOf(d, S);
+    expect(r).toEqual({ text: 'do 1 and 2', templateId: 'simple', atOnce: 3, overrides: chosen });
+    expect(unusableOverrides(r.overrides)).toEqual([]);
+  });
+
+  it('a choice handed back to Settings is not sent', () => {
+    const d = withOverride(withOverride(draft(), 'mergePolicy', 'open-pr'), 'mergePolicy', undefined);
+    expect(jobRequestOf(d, S)).not.toHaveProperty('overrides');
+  });
+
+  it('a template that left Settings is the first one, never a dead name', () => {
+    expect(jobRequestOf(draft({ templateId: 'gone' }), S).templateId).toBe('code');
+  });
+});
+
+describe('what stops a start', () => {
+  it.each([
+    [draft({ folder: undefined }), true, 'no-folder'],
+    [draft({ folder: undefined }), false, null],
+    [draft({ text: ' \n ' }), true, 'no-text'],
+    [draft({ text: 'x'.repeat(JOB_TEXT_MAX + 1) }), true, 'too-long'],
+    [draft({ atOnce: '' }), true, 'at-once'],
+    [draft({ atOnce: '0' }), true, 'at-once'],
+    [draft({ atOnce: '21' }), true, 'at-once'],
+    [draft({ atOnce: '2.5' }), true, 'at-once'],
+    [draft({ atOnce: '20' }), true, null],
+  ] as const)('%#', (d, needsFolder, problem) => {
+    expect(jobProblem(d, S, needsFolder)).toBe(problem);
+  });
+});
+
+describe('the words', () => {
+  it('are kept per form, and an empty one leaves nothing behind', () => {
+    saveJobDraft(draft());
+    saveJobDraft(draft({ text: 'mine' }), 'a');
+    expect([loadJobDraft()?.text, loadJobDraft('a')?.text]).toEqual(['do 1 and 2', 'mine']);
+    saveJobDraft(emptyDraft());
+    dropJobDraft('a');
+    expect([loadJobDraft(), loadJobDraft('a')]).toEqual([undefined, undefined]);
+  });
+
+  it('go with the card they were given to, and a card still starting keeps them', () => {
+    saveJobDraft(draft());
+    handDraftTo('new-card', draft());
+    expect(loadJobDraft()).toBeUndefined();
+    expect(loadJobDraft('new-card')).toMatchObject({ text: 'do 1 and 2', sent: true });
+    // not listed yet, then listed and starting
+    expect(takeUndelivered([])).toBeUndefined();
+    expect(takeUndelivered([{ id: 'new-card', status: 'starting' }])).toBeUndefined();
+  });
+
+  it('are NOT offered again while main is still setting the model: the job would run twice', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const live = [{ id: 'c', status: 'idle', liveId: 'l' }];
+    handDraftTo('c', draft());
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(takeUndelivered(live)).toBeUndefined();
+    expect(loadJobDraft('c')).toBeDefined();
+    // main never said a word about it
+    vi.setSystemTime(Date.now() + 61_000);
+    expect(takeUndelivered(live)).toEqual(draft());
+  });
+
+  it.each([
+    ['was closed since', [{ id: 'other' }]],
+    ['is still there', [{ id: 'c', status: 'idle', liveId: 'l' }]],
+  ])('of a job its session would not take come back to + PM when that session %s', (_why, cards) => {
+    handDraftTo('c', draft({ atOnce: '2' }));
+    jobHandedBack('c', 'do 1 and 2');
+    // its own form is open with them: one place at a time
+    expect(takeUndelivered(cards, ['c'])).toBeUndefined();
+    expect(takeUndelivered(cards)).toEqual(draft({ atOnce: '2' }));
+    expect(loadJobDraft('c')).toBeUndefined();
+  });
+
+  it('go when main has the job on record, though the news of it was missed', () => {
+    const job = { id: 'j' } as unknown as Job;
+    for (const id of ['ran', 'over', 'empty', 'own']) saveJobDraft({ ...draft(), ...(id === 'own' ? {} : { sent: true }) }, id);
+    settleJobDrafts([
+      { cardId: 'ran', job, past: [] },
+      { cardId: 'over', past: [job] },
+      { cardId: 'empty', past: [] },
+      { cardId: 'own', job, past: [] },
+    ]);
+    expect(['ran', 'over', 'empty', 'own'].map((id) => !!loadJobDraft(id))).toEqual([false, false, true, true]);
+  });
+
+  it('come back to + PM when the card never started', () => {
+    handDraftTo('c', draft());
+    expect(takeUndelivered([{ id: 'c', status: 'not-started' }])).toEqual(draft());
+    // once: they are the + PM form's own now
+    expect(loadJobDraft('c')).toBeUndefined();
+    expect(loadJobDraft()).toEqual(draft());
+  });
+
+  it('come back when the card never appeared, or was closed', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    handDraftTo('c', draft());
+    vi.setSystemTime(Date.now() + 121_000);
+    expect(takeUndelivered([{ id: 'other' }])?.text).toBe('do 1 and 2');
+  });
+
+  it('come back after the app quit first: no card given a job in this run is still starting', () => {
+    saveJobDraft({ ...draft(), sent: true }, 'c');
+    expect(takeUndelivered([{ id: 'c', status: 'suspended' }])?.text).toBe('do 1 and 2');
+  });
+
+  it('typed into a session\'s own form are never offered to a new one, and go with the session', () => {
+    saveJobDraft(draft(), 'open');
+    saveJobDraft(draft(), 'closed');
+    expect(takeUndelivered([])).toBeUndefined();
+    expect(loadJobDraft('closed')).toBeDefined();
+    expect(takeUndelivered([{ id: 'open' }])).toBeUndefined();
+    expect(loadJobDraft('open')).toBeDefined();
+    expect(loadJobDraft('closed')).toBeUndefined();
+  });
+});
