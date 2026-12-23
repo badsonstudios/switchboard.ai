@@ -37,7 +37,7 @@
 // session gets `settleMs` of quiet before its row is released after all.
 //
 // What keeps that from announcing twice: ANY engine traffic from the session
-// stops the window for good (the row stays owed to the two rules above), and
+// (but for `BOOKKEEPING`) stops the window for good (the row stays owed to the two rules above), and
 // traffic during a turn that has not ended yet means no window opens at all.
 // The wake turn's `system:init` is its first frame, well before the model's
 // reply, so a slow reply cannot outlast the window; and when the window runs
@@ -70,6 +70,7 @@
 import type { SessionStatus } from '../../shared/sessions';
 import { errorText } from '../../shared/error-text';
 import type { Logger } from '../log/logger';
+import type { EngineEvent } from '../sessions/engine-events';
 import type { FeedEvent } from './feed';
 
 /**
@@ -79,6 +80,28 @@ import type { FeedEvent } from './feed';
  * waiting is a late beep in a rare case.
  */
 export const BACKGROUND_SETTLE_MS = 3000;
+
+/**
+ * Events that are bookkeeping, not the session talking. Read as talk they would
+ * "stir" a session that is quiet: its fallback would never run, and its wake
+ * turn would not be recognised as one.
+ *
+ *  * `background-work`: the list itself; `backgroundChanged` has it.
+ *  * `worker` (#1776): about a subagent, sent beside the very frames that end a
+ *    background job, before the job's end is even offered.
+ *  * `prompt-over` (issue 2145): whose turn it was that ended, sent right AFTER
+ *    that turn's `turn-end`.
+ *  * `prompt-suggestion` (#1635): a guess at the next prompt, about a second after
+ *    the turn's end.
+ *  * `remote-control` (#1782): the phone link going up or down, at any moment.
+ */
+const BOOKKEEPING: ReadonlySet<string> = new Set<EngineEvent['type']>([
+  'background-work',
+  'worker',
+  'prompt-over',
+  'prompt-suggestion',
+  'remote-control',
+]);
 
 export interface BackgroundDoneHoldDeps {
   /** Is something listed in this session's background right now? (`StreamBackground`) */
@@ -183,11 +206,7 @@ export class BackgroundDoneHold {
    * its own end will settle the row.
    */
   engineEvent(sessionId: string, ev: { type: string }): void {
-    // `worker` (#1776) is bookkeeping about a subagent, sent beside the very
-    // frames that end a background job. It is not the session talking: read as
-    // that, it "stirred" the session before the job's end was even offered,
-    // and the wake turn's announcement was never recognised as one.
-    if (ev.type === 'background-work' || ev.type === 'worker' || !this.owed.has(sessionId)) return;
+    if (BOOKKEEPING.has(ev.type) || !this.owed.has(sessionId)) return;
     if (ev.type === 'turn-end') {
       this.turnEnded(sessionId);
       return;
