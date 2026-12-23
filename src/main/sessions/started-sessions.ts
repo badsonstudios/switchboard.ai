@@ -1699,7 +1699,7 @@ export class StartedSessions {
           requestId,
           cardId: target.cardId,
           removeWorktree: remove !== false,
-          ...(typeof remove === 'string' ? { folder: remove } : {}),
+          ...(typeof remove === 'string' ? { folders: [...new Set([remove, this.spelled(remove)])] } : {}),
         });
       } catch (err) {
         this.deps.log.error('close_session: asking the window threw', { error: errorText(err) });
@@ -2524,14 +2524,17 @@ export class StartedSessions {
     for (const p of [...this.pending.values()]) if (this.expired(p)) this.expire(p);
   }
 
-  private key(p: string): string {
-    let spelled = p;
+  /** The same folder, as the filesystem writes it; as given when that cannot be told. */
+  private spelled(p: string): string {
     try {
-      spelled = this.deps.spell?.(p) ?? p;
+      return this.deps.spell?.(p) ?? p;
     } catch {
-      // the folder as given
+      return p;
     }
-    return pathKey(path.normalize(spelled));
+  }
+
+  private key(p: string): string {
+    return pathKey(path.normalize(this.spelled(p)));
   }
 
   private now(): number {

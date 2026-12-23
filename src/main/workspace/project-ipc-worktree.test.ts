@@ -4,6 +4,7 @@
 // busy-folder read and Open in editor. Refusals answer a value and log; none
 // throws. Real store on a temp file; git is a stand-in.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'fs';
 import path from 'path';
 import { registerProjectIpc, type ProjectIpcExtras } from './project-ipc';
 import { WorkspaceStore } from './store';
@@ -108,6 +109,29 @@ it('a removal nobody was asked about stops for any card in the folder but the on
   expect(await ask({ unusedBut: ['closed'] })).toEqual({ kind: 'refused', code: 'busy' });
   // the dialogs asked the user about every session there
   expect(await ask({})).toEqual({ kind: 'removed' });
+});
+
+it('knows a card in the folder by any name the disk has for it, and never takes the folder beside it for it (issue 2147)', async () => {
+  const h = harness({}, undefined, { remove: async () => ({ kind: 'removed' }) } as never);
+  const wt = path.join(repo, 'wt');
+  // a second name for a folder, as a Windows short name is; every disk can make these
+  const alias = (to: string): string => {
+    fs.mkdirSync(path.join(to, 'packages'), { recursive: true });
+    const at = path.join(dir, `to-${path.basename(to)}`);
+    fs.symlinkSync(to, at, 'junction');
+    return at;
+  };
+  const same = alias(wt);
+  const beside = alias(`${wt}-2`);
+  const ask = async (cardFolder: string, folder = wt): Promise<unknown> => {
+    store.upsertSession({ id: 'c', identity: { title: 'c', folder: cardFolder, providerId: 'claude-code' }, layoutSlot: 0, suspendedAt: '2026-12-22T00:00:00.000Z' });
+    return h.call('projects:removeWorktree', { projectId: 'p', path: folder, force: false, keepBranch: true, unusedBut: [] });
+  };
+  const busy = { kind: 'refused', code: 'busy' };
+  expect(await ask(same)).toEqual(busy);
+  expect(await ask(path.join(same, 'packages'))).toEqual(busy);
+  expect(await ask(wt, same)).toEqual(busy);
+  for (const other of [beside, path.join(beside, 'packages'), `${wt}-2`, repo]) expect(await ask(other)).toEqual({ kind: 'removed' });
 });
 
 async function openProject(h: ReturnType<typeof harness>): Promise<ProjectRecord> {

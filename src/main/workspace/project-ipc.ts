@@ -47,7 +47,7 @@ import {
 import { WORKTREE_ORDER_MAX, worktreeOrderOf } from '../../shared/worktree-order';
 import { isRev } from '../git/git-log';
 import { isAbsoluteLocal } from '../git/worktree-git';
-import { worktreeRootFor, type WorktreeJobs } from './worktree-jobs';
+import { longSpelling, worktreeRootFor, type WorktreeJobs } from './worktree-jobs';
 import type { WorktreeFinisher } from './worktree-finish';
 import { IpcBroker } from '../ipc/broker';
 import { errorText } from '../../shared/error-text';
@@ -423,15 +423,21 @@ interface ConfigurePatch {
  * the busy-folder read are `git.read`; discarding a failed build is
  * `git.write`; the job list and dismissing one organise the rail (`groups.*`).
  */
-/** Does a card other than these work in the folder, or below it? By its own folder, or where its agent went since. */
+/**
+ * Does a card other than these work in the folder, or below it? By its own
+ * folder, or where its agent went since. As written, or as the filesystem
+ * spells both: a card can have Windows' short name for a folder git lists by
+ * its long one, and missing that card would remove the folder under it.
+ */
 function usedBy(store: WorkspaceStore, folder: string, but: readonly unknown[]): boolean {
+  const within = (at: string, key: string): boolean => at === key || at.startsWith(`${key}/`);
   const key = pathKey(folder);
+  const long = pathKey(longSpelling(folder));
   return store.listSessions().some((s) => {
     if (but.includes(s.id)) return false;
-    return [s.identity.folder, s.workFolder].some((f) => {
-      const at = f === undefined ? undefined : pathKey(f);
-      return at !== undefined && (at === key || at.startsWith(`${key}/`));
-    });
+    return [s.identity.folder, s.workFolder].some(
+      (f) => f !== undefined && (within(pathKey(f), key) || within(pathKey(longSpelling(f)), long))
+    );
   });
 }
 

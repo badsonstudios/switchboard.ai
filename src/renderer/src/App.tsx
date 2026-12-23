@@ -36,6 +36,7 @@ import { setSessionOpener } from './lib/session-link';
 import { loadStashedAttachments } from './lib/composer-attachment-draft';
 import { hasDraft } from './lib/composer-draft';
 import { heldMessages, isSendInFlight } from './lib/sibling-inbox';
+import { isAt } from './lib/file-changes';
 import { closeStartedCard, forgetGone, type StartedCloseDeps } from './lib/started-close';
 import { bulkClose } from './lib/pinning';
 import { getBusyFolder, initBusyFolder, liveInCheckout, recommendWorktree, setBusyFolder } from './lib/busy-folder';
@@ -3559,7 +3560,8 @@ export function App(): React.JSX.Element {
     busy: (cardId) => startedCloseBlock(cardId) !== null || isSendInFlight(cardId),
     draft: (cardId) => hasDraft(cardId) || loadStashedAttachments(cardId).length > 0 || heldMessages(cardId).length > 0,
     leaving: leavingCards.current,
-    unsaved: (folder) => unsavedFiles().some((file) => isInside(file, folder)),
+    // `isAt` knows the file's real path too, when it was opened through a link
+    unsaved: (names) => unsavedFiles().some((file) => names.some((folder) => isInside(file, folder) || isAt(file, folder))),
     retire: (cardId) => {
       if (!grid.current) return false;
       grid.current.retireCards([cardId]);
@@ -3569,12 +3571,12 @@ export function App(): React.JSX.Element {
     // The dialogs' steps, with ONE difference: nobody was asked about any
     // other session, so this removal closes none (`closesNone`). One that turns
     // up in the worktree meanwhile, running or not yet, keeps the folder.
-    remove: (projectId, folder, closed) =>
+    remove: (projectId, folder, closed, names) =>
       removeWorktreeSteps(
         {
           // asked again right before the folder goes: no answer is "not removed"
           removeWorktree: async (req) =>
-            !req.dryRun && startedClose.current?.unsaved(folder)
+            !req.dryRun && startedClose.current?.unsaved(names)
               ? null
               : (answered(await bridge.projects?.removeWorktree?.(req)) ?? null),
           sessionsHere: () => hereSessions(projectId, folder),

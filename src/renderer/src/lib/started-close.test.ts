@@ -197,9 +197,10 @@ describe('closeStartedCard', () => {
 
   it('keeps a worktree with a file that is open and not saved', async () => {
     const asked: string[] = [];
-    const w = run({ unsaved: (folder) => (asked.push(folder), true) });
-    await closeStartedCard(w.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
-    expect(asked).toEqual(['/wt/orch-1']);
+    const w = run({ unsaved: (names) => (asked.push(...names), true) });
+    // the file may be open under any name the folder has here
+    await closeStartedCard(w.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true, folders: ['/W~1/orch-1', '/wt/orch-1'] });
+    expect(asked).toEqual(['/wt/orch-1', '/W~1/orch-1']);
     expect(w.removed).toEqual([]);
     expect(w.answers[1].worktree).toEqual({ removed: false, why: 'unsaved' });
     // typed into while the removal waited for the session to end: App does not remove it, and that is why
@@ -231,12 +232,29 @@ describe('closeStartedCard', () => {
 
   it('removes only the folder main meant', async () => {
     const other = run();
-    await closeStartedCard(other.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true, folder: '/wt/orch-2' });
+    await closeStartedCard(other.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true, folders: ['/wt/orch-2'] });
     expect(other.removed).toEqual([]);
     expect(other.answers).toEqual([{ requestId: 'r', closed: true, worktree: { removed: false, why: 'not-offered' } }]);
     const same = run();
-    await closeStartedCard(same.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true, folder: '/wt/orch-1/' });
+    await closeStartedCard(same.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true, folders: ['/wt/orch-1/'] });
     expect(same.removed).toEqual(['/wt/orch-1']);
+  });
+
+  it('knows the folder by any name main has for it, and never takes another one for it', async () => {
+    const closing = async (folders: string[], list?: RailSession[]): Promise<string[]> => {
+      const w = run(list ? { list } : {});
+      await closeStartedCard(w.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true, folders });
+      return w.removed;
+    };
+    // the short name the start wrote down, and the filesystem's own
+    expect(await closing(['/W~1/ORCH-1~1', '/wt/orch-1'])).toEqual(['/wt/orch-1']);
+    // names that only look alike: beside it, above it, below it, and a short name alone
+    for (const other of ['/wt/orch-10', '/wt/orch', '/wt', '/wt/orch-1/packages', '/W~1/ORCH-1~1']) {
+      expect(await closing([other])).toEqual([]);
+    }
+    // it opened in the folder main means, and its agent has gone into orch-1 since: orch-1 is not what main meant
+    const moved = { ...card('w1', '/wt/orch-2'), workFolder: '/wt/orch-1', autoKey: '/wt/orch-1' } as unknown as RailSession;
+    expect(await closing(['/wt/orch-2'], [card('orch', '/repo'), moved])).toEqual([]);
   });
 
   it('a session that opened while the removal was checked keeps the worktree', async () => {

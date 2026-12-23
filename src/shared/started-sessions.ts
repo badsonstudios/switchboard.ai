@@ -284,8 +284,13 @@ export interface CloseCardRequest {
   cardId: string;
   /** also remove the worktree, when the close leaves it empty and it is clean */
   removeWorktree: boolean;
-  /** the folder main decided about; a card that works anywhere else keeps its worktree (issue 2147) */
-  folder?: string;
+  /**
+   * The ONE folder main decided about, in each spelling main knows for it: as
+   * the start wrote it down, and as the filesystem does (Windows has a short
+   * name for a folder, git answers with the long one). A card that works
+   * anywhere else keeps its worktree (issue 2147).
+   */
+  folders?: readonly string[];
 }
 
 /** Why a worktree stayed after a close that asked for its removal. */

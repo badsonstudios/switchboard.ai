@@ -606,7 +606,13 @@ describe('closing the session of an item that has ended (issue 2147)', () => {
   it('the window is told which folder was meant', async () => {
     const c = await closing();
     await c.close('/wt');
-    expect(c.asked[0]).toMatchObject({ removeWorktree: true, folder: '/wt' });
+    expect(c.asked[0]).toMatchObject({ removeWorktree: true, folders: ['/wt'] });
+  });
+
+  it('and by the filesystem’s name for it too, when the start wrote down another', async () => {
+    const c = await closing(undefined, { spell: (p: string) => p.replace('/W~1', '/wt') });
+    await c.close('/W~1');
+    expect(c.asked[0].folders).toEqual(['/W~1', '/wt']);
   });
 
   it('a worktree another session is being started in is not asked for', async () => {

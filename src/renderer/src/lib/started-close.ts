@@ -44,14 +44,14 @@ export interface StartedCloseDeps {
   draft: (cardId: string) => boolean;
   /** cards closed here that the list still has; `forgetGone` takes them out */
   leaving: Set<string>;
-  /** is a file under this folder open in the app with changes that are not saved? */
-  unsaved: (folder: string) => boolean;
+  /** is a file under this folder, by any of these names for it, open in the app with changes that are not saved? */
+  unsaved: (names: readonly string[]) => boolean;
   /** close the card without asking (the grid's `retireCards`); FALSE when there is no grid to do it */
   retire: (cardId: string) => boolean;
   /** what the close question reads about a worktree; null when no removal path exists */
   load: ((projectId: string, folder: string) => Promise<{ check: RemoveCheck | null; dry: RemoveOutcome | null }>) | null;
-  /** the removal steps, never forced, the branch kept, closing NO session; `closed` is waited for */
-  remove: (projectId: string, folder: string, closed: readonly string[]) => Promise<RemoveStepsOutcome>;
+  /** the removal steps, never forced, the branch kept, closing NO session; `closed` is waited for, `names` is for `unsaved` */
+  remove: (projectId: string, folder: string, closed: readonly string[], names: readonly string[]) => Promise<RemoveStepsOutcome>;
   /** an answer for main; called once, or twice when a removal is under way */
   answer: (r: CloseCardResult) => void;
 }
@@ -96,8 +96,13 @@ export async function closeStartedCard(deps: StartedCloseDeps, req: CloseCardReq
     deps.leaving.add(cardId);
     if (!req.removeWorktree) return deps.answer({ requestId, closed: true });
     if (!offer || !deps.load) return deps.answer(kept(requestId, 'not-offered'));
-    // main asked who else needs THIS folder; the card works in another one
-    if (req.folder !== undefined && pathKey(req.folder) !== pathKey(offer.folder)) return deps.answer(kept(requestId, 'not-offered'));
+    // main asked who else needs THIS folder; the card works in another one.
+    // Never compared with the card's own folder: its agent may have gone from
+    // there into another worktree, and that one is what `offer` names then
+    if (req.folders && !req.folders.some((f) => pathKey(f) === pathKey(offer.folder))) return deps.answer(kept(requestId, 'not-offered'));
+    // a file is open under the name it was opened by, which need not be git's.
+    // Here one name too many only keeps a folder
+    const names = [...new Set([offer.folder, ...(req.folders ?? []), ...[me?.folder, me?.workFolder].filter((f) => f !== undefined)])];
 
     // the card is closed and main is told so now; reading the worktree and
     // removing it (it waits for the process to let go, then deletes a
@@ -121,13 +126,13 @@ export async function closeStartedCard(deps: StartedCloseDeps, req: CloseCardReq
     const still = me ? closeWorktreeOffer(cardId, [...staying(), me], deps.projects()) : null;
     if (!still || pathKey(still.folder) !== pathKey(offer.folder)) return deps.answer(kept(requestId, 'not-offered'));
     // git cannot see it: what the user has typed into a file here and not saved
-    if (deps.unsaved(offer.folder)) return deps.answer(kept(requestId, 'unsaved'));
+    if (deps.unsaved(names)) return deps.answer(kept(requestId, 'unsaved'));
 
     const going = [...new Set([cardId, ...deps.leaving])];
-    const r = await deps.remove(offer.projectId, offer.folder, going).catch((): RemoveStepsOutcome => ({ kind: 'failed' }));
+    const r = await deps.remove(offer.projectId, offer.folder, going, names).catch((): RemoveStepsOutcome => ({ kind: 'failed' }));
     if (r.kind === 'removed') return deps.answer({ requestId, closed: true, worktree: { removed: true, folder: offer.folder } });
     // it can take a while until the real removal: typed into and not saved since
-    if (r.kind === 'failed' && deps.unsaved(offer.folder)) return deps.answer(kept(requestId, 'unsaved'));
+    if (r.kind === 'failed' && deps.unsaved(names)) return deps.answer(kept(requestId, 'unsaved'));
     // main saw a session there that this window had not heard of yet
     if (r.kind === 'refused' && r.code === 'busy') return deps.answer(kept(requestId, 'not-offered'));
     if (r.kind === 'refused') return deps.answer(kept(requestId, r.code === 'dirty' ? 'dirty' : 'refused', refusedDetail(r.code, r.detail)));
