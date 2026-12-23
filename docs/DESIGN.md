@@ -6813,7 +6813,12 @@ list out from that answer:
 
 Under a PM session everything is a row. Elsewhere a session in another worktree
 keeps its box, and the box is drawn under its starter's box (issue 1869), now to
-any depth. **It is drawing only:** who may message, read or close whom, and what
+any depth. Rows and boxes take the same step to the right, 12 px a level
+(`--tree-step`), for three levels. It was 8 px at first; Dan asked for 12, to see
+it at a glance. Where a name would be left with less than about 50 px something
+gives: in a list narrower than about 215 px, a project with boxes two or more
+levels deep goes back to 8 px, and a third level of rows has its state below the
+name already at the usual width. **It is drawing only:** who may message, read or close whom, and what
 "Close finished worker sessions" closes, go by who started whom. Today only a
 review can be on a second level, because `start_session` refuses a session that was
 itself started (issue 1800); the list does not depend on that rule. Dispatched

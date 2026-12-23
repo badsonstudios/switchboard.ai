@@ -126,10 +126,14 @@
   --tone-ink: var(--text);
 }
 /* the sessions under a session (issue 2183): in a little, with a line down the
-   side. The step is small, and after three levels it is gone: a list 200 px
-   wide has to keep room for a name. */
+   side. One step for these and for the worktree boxes (tokens.css), line and
+   all, and the same 12px as `railDepthIndent`. After three levels it is gone: a
+   list 200 px wide has to keep room for a name. */
+:root {
+  --tree-step: 12px;
+}
 [data-rail-children] {
-  margin-inline-start: 7px;
+  margin-inline-start: calc(var(--tree-step) - 1px);
   border-inline-start: 1px solid var(--control-edge);
 }
 [data-rail-children][data-tree-level]:not([data-tree-level='1'], [data-tree-level='2'], [data-tree-level='3']) {
@@ -140,6 +144,7 @@
   border-inline-start-width: 0;
 }
 [data-rail-children][data-pm-workers] {
+  margin-inline-start: calc(var(--tree-step) - 2px);
   margin-block-end: 4px;
   border-inline-start: 2px solid color-mix(in srgb, var(--pm-accent) 55%, transparent);
 }
@@ -196,6 +201,25 @@
   }
   [data-worktree-head] [data-worktree-numbers] {
     flex-wrap: wrap;
+  }
+}
+/* the list at about 215 px or less, and boxes two or more deep: with the whole
+   step a name in the deepest had 35 px */
+@container rail-list (max-width: 195px) {
+  [data-project-card]:has([data-worktree-under-depth]:not([data-worktree-under-depth='1'])) {
+    --tree-step: 8px;
+  }
+}
+/* three levels of rows at the usual width: a name had 30 px beside its state,
+   so there the state goes below it already */
+@container rail-list (max-width: 300px) {
+  [data-tree-level='3'] [data-row-line] {
+    flex-wrap: wrap;
+    row-gap: 1px;
+  }
+  [data-tree-level='3'] [data-row-line] > [data-rail-title] {
+    /* room beside it for its item number */
+    flex-basis: 50px !important;
   }
 }
 /* A worktree box's ⊕ and ⋯ never end up past its edge. At the list's usual

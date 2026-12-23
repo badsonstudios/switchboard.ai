@@ -62,6 +62,7 @@ import React from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
 import type { ProjectWorktreeRows, UnderPm } from '../lib/groups';
+import { MAX_RAIL_DEPTH } from '../lib/dispatch-lineage';
 import type { WorktreeMenuOpener } from './SessionRow';
 import {
   baseBranchName,
@@ -243,13 +244,8 @@ function leaf(p: string): string {
 /** A section the app places, or the "could not tell" one: neither moves by hand (issue 1869). */
 const fixedSection = (s: ProjectWorktreeRows<RailSession>): boolean => !s.info || !!s.placed;
 
-/**
- * How far in a section under other sections is drawn (issue 2183), in pixels.
- * The first step is issue 1868's; after three it stops moving right, or a deep
- * one would have no room for its name.
- */
-const sectionIndent = (depth: number | undefined): number =>
-  !depth ? 0 : 12 + (Math.min(depth, 3) - 1) * 8;
+/** How many steps in a section under other sections is drawn (issue 2183); the step is the stylesheet's. */
+const stepsIn = (depth: number | undefined): number => Math.min(depth ?? 0, MAX_RAIL_DEPTH);
 
 const tagStyle = (dashed: boolean): React.CSSProperties => ({
   fontFamily: 'var(--font-ui)',
@@ -961,7 +957,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           // issue 2183: the lines of the sections above it that go on below it
           const guides: number[] = [];
           for (let up = head; up?.under !== undefined; up = headOf(up)) {
-            if (later(up.under) && sectionIndent(up.underDepth) < sectionIndent(s.underDepth)) guides.push(sectionIndent(up.underDepth));
+            if (later(up.under) && stepsIn(up.underDepth) < stepsIn(s.underDepth)) guides.push(stepsIn(up.underDepth));
           }
           const headName = head?.info ? head.info.branch ?? leaf(head.path) : undefined;
           const pathHint = s.info
@@ -1099,7 +1095,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               // for the drop line, which sits in the gap between boxes
               style={{
                 ...(canMoveSections ? { position: 'relative' } : {}),
-                ...(under ? { marginInlineStart: sectionIndent(s.underDepth) } : {}),
+                ...(under ? { ['--tree-depth' as string]: stepsIn(s.underDepth) } : {}),
               }}
             >
               {guides.map((at) => (
@@ -1111,7 +1107,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                     position: 'absolute',
                     insetBlock: '-6px',
                     // from this box's padding edge (past its 3px start border) to that line's place
-                    insetInlineStart: at - (at === sectionIndent(1) ? 7 : 5) - sectionIndent(s.underDepth) - 3,
+                    insetInlineStart: `calc(var(--tree-step) * ${at - stepsIn(s.underDepth) - 0.5} - 4px)`,
                     borderInlineStart: '1px solid var(--wt-edge)',
                     pointerEvents: 'none',
                   }}
@@ -1125,7 +1121,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                     position: 'absolute',
                     // after a starter's last worker (issue 1868): out to the
                     // starter's edge, or it reads as "join the workers"
-                    insetInlineStart: under ? -sectionIndent(s.underDepth) : 0,
+                    insetInlineStart: under ? `calc(var(--tree-step) * ${-stepsIn(s.underDepth)})` : 0,
                     insetInlineEnd: 0,
                     [dropEdge === 'before' ? 'insetBlockStart' : 'insetBlockEnd']: -4,
                     blockSize: 2,

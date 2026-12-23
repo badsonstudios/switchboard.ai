@@ -263,8 +263,9 @@ export function nestWithin(ids: readonly string[], lineage: LineageMap): NestedI
  *
  * THE ONE PLACE A DEPTH BECOMES A NUMBER, for `LABEL_LINES`' reason: the rail row
  * and anything that later wants to line up with it must not each pick their own
- * step. Clamped at `MAX_RAIL_DEPTH` — see that constant for why the clamp is here
- * and not in the data.
+ * step. The tree of rows and boxes (issue 2183) takes the same number from
+ * pm-board.css, `--tree-step`. Clamped at `MAX_RAIL_DEPTH` — see that constant
+ * for why the clamp is here and not in the data.
  */
 export function railDepthIndent(depth: number | undefined): number {
   if (!depth || depth < 1) return 0;
