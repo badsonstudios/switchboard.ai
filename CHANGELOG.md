@@ -140,6 +140,22 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.165 — unreleased
 
+### Changed
+
+- **Shift+Enter continues a list in the prompt box.** Type `1. `, your answer,
+  and Shift+Enter: the next line starts with `2. `, ready for your next answer.
+  It also counts on from a number alone on its line (`1` or `1.`), and adds the
+  next `- ` in a list of dashes. It counts on from the line you are on and keeps
+  the numbers you chose: after `4. ` comes `5. `. Shift+Enter on a number it
+  added and you left empty takes the number away again, and so does Backspace;
+  the numbers below go back too. Enter and Ctrl+Enter do what they did, and
+  outside a list Shift+Enter is still a plain new line. The same setting turns
+  it off: Settings ▸ Sessions ▸ Lists and bold in the prompt box. (Issue 2141)
+- **Deleting text in the prompt box no longer changes numbers you chose.** In a
+  list that skips or repeats numbers (`1. `, then `4. `), mending a word used to
+  put every number back in order. Now only a list that was in order closes up
+  when you delete an item. (Issue 2141)
+
 ### Fixed
 
 - **The picture of a web page no longer gives anything away.** When a reply names a

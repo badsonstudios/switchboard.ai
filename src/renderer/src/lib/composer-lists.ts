@@ -1,10 +1,10 @@
 // Lists and bold in the prompt box (issue 1669).
 //
 // Small, familiar editing behaviour for a plain textarea: type `1. ` or `- ` at
-// the start of a line and Enter continues the list, Tab and Shift+Tab nest an
-// item, numbers keep themselves in order, and Ctrl/Cmd+B or +I wraps the
-// selection in `**` or `*`. What the box holds, and what is sent, is still
-// plain Markdown text: P7, nothing about the prompt changes.
+// the start of a line and Enter or Shift+Enter continues the list, Tab and
+// Shift+Tab nest an item, numbers keep themselves in order, and Ctrl/Cmd+B or +I
+// wraps the selection in `**` or `*`. What the box holds, and what is sent, is
+// still plain Markdown text: P7, nothing about the prompt changes.
 //
 // Everything here is pure (text and selection in, text and selection out), so
 // it is tested without a DOM. The composer applies the result as ONE edit the
@@ -14,13 +14,53 @@
 // THE FLOOR (Dan, 2026-12-14): Enter OUTSIDE a list sends, exactly as before.
 // So every function answers `null` when the key is not ours, and the caller
 // falls through to what it always did.
+//
+// SHIFT+ENTER (Dan, issue 2141) is for answering questions one by one, so the
+// numbers are the QUESTIONS' and it is careful with them where Enter tidies up:
+// it counts on from the number the caret is on, changes nothing at or above it,
+// and below it moves only the numbers the new one runs into. It also counts on
+// from a number alone on its line (`1`, `1.`), and from an empty item the user
+// typed. An empty item the APP added is taken away again. Which of the two an
+// empty item is cannot be read off the text: `ListMarks` remembers it.
 
 /** The box's words and selection, before or after an edit. */
 export interface ComposerEdit {
   text: string;
   start: number;
   end: number;
+  /** what is known of the markers after it, where the edit itself can say */
+  marks?: ListMarks;
 }
+
+/** A piece of the text: from one position up to another. */
+export interface Span {
+  from: number;
+  to: number;
+}
+
+/** An item the app put in, and the numbers below it that moved up for it. */
+export interface AddedItem {
+  /** its number or bullet, or what is left of it; empty once it is erased */
+  at: Span;
+  /** as the app wrote it: `2.`, `2)`, `2` or `-` */
+  marker: string;
+  /** the numbers it moved, each up by one, that nobody has changed since */
+  moved: readonly Span[];
+}
+
+/**
+ * What is known of the markers in the box besides the text. A marker that is
+ * not here is the user's: so is every one in a draft that was restored or moved,
+ * because taking away or changing what a user typed is the worse mistake.
+ */
+export interface ListMarks {
+  /** the items the app added, the oldest first */
+  adds: readonly AddedItem[];
+  /** the change that led here was a delete that took the last of one away */
+  erased: boolean;
+}
+
+export const NO_MARKS: ListMarks = { adds: [], erased: false };
 
 /** The key, reduced to what the rules read. `mod` is Ctrl, or Cmd on a Mac. */
 export interface ComposerKey {
@@ -46,6 +86,11 @@ interface Item {
 // A list item is a marker and at least one space at the start of a line:
 // `- `, `* `, `+ `, `1. `, `1) `. `-word` and `1.5` are not items.
 const ITEM = /^([ \t]*)(?:(\d{1,9})([.)])|([-*+]))([ \t]+)/;
+// A number alone on its line: `1`, `1.`, `1)`. A list only to Shift+Enter.
+const NUMBER_ALONE = /^([ \t]*)(\d{1,9})([.)]?)([ \t]*)$/;
+// With no `.` or `)` only a short one counts on: `2141` is a ticket and `2026`
+// a year.
+const MAX_BARE_DIGITS = 2;
 const FENCE = /^[ \t]*(```|~~~)/;
 
 function parseItem(line: string): Item | null {
@@ -58,6 +103,20 @@ function parseItem(line: string): Item | null {
     gap: m[5],
     prefixLen: m[0].length,
   };
+}
+
+/** An item, or a number alone on its line (`mark` is '' with no `.` or `)`). */
+function parseMarker(line: string): Item | null {
+  const item = parseItem(line);
+  if (item) return item;
+  const m = NUMBER_ALONE.exec(line);
+  return m && { indent: m[1], num: m[2], mark: m[3], gap: m[4], prefixLen: m[0].length };
+}
+
+/** The marker of a line as written, without its indent. */
+function markerOf(line: string): string | null {
+  const item = parseMarker(line);
+  return item && (item.num ?? '') + item.mark;
 }
 
 /** Lines of `text`, and where each starts. */
@@ -201,6 +260,342 @@ function enterInList(text: string, start: number, end: number): ComposerEdit | n
   return { text: lines.join('\n'), start: caret, end: caret };
 }
 
+/** Where the marker of line `k` is in the text, or `null` for no marker. */
+function markerSpan({ lines, starts }: ReturnType<typeof linesOf>, k: number): Span | null {
+  const item = parseMarker(lines[k]);
+  if (!item) return null;
+  const from = starts[k] + item.indent.length;
+  return { from, to: from + (item.num ?? '').length + item.mark.length };
+}
+
+const isErased = (item: AddedItem): boolean => item.at.from === item.at.to;
+
+/**
+ * The items still known, once each was followed to the new text (`null`: it
+ * could not be, or the user wrote on it). What a lost one had moved is lost to
+ * the others too: with its number there to stay, those numbers are right.
+ */
+function settle(followed: readonly { item: AddedItem; known: boolean }[]): AddedItem[] {
+  const lost = new Set(followed.filter((f) => !f.known).flatMap((f) => f.item.moved.map((m) => m.from)));
+  return followed
+    .filter((f) => f.known)
+    .map((f) => ({ ...f.item, moved: f.item.moved.filter((m) => !lost.has(m.from)) }))
+    .filter((item) => !isErased(item) || item.moved.length > 0);
+}
+
+/**
+ * Follow the items through an edit of the app's that keeps lines whole: line `k`
+ * went to `where(k)`. A number the edit changed is the user's no longer to give
+ * back, except on the lines of `moved`.
+ */
+function followLines(
+  adds: readonly AddedItem[],
+  before: string,
+  after: string,
+  where: (k: number) => number,
+  moved: ReadonlySet<number>
+): AddedItem[] {
+  const old = linesOf(before);
+  const now = linesOf(after);
+  const follow = (s: Span, sameNumber: boolean): { at: Span; marker: string } | null => {
+    const k = lineIndexAt(old.starts, s.from);
+    const was = markerSpan(old, k);
+    const at = was?.from === s.from && was.to === s.to ? markerSpan(now, where(k)) : null;
+    if (!at) return null;
+    const marker = after.slice(at.from, at.to);
+    if (sameNumber && marker !== before.slice(s.from, s.to) && !moved.has(where(k))) return null;
+    return { at, marker };
+  };
+  return settle(
+    adds.map((a) => {
+      const to = isErased(a) ? null : follow(a.at, false);
+      const whole = before.slice(a.at.from, a.at.to) === a.marker;
+      return {
+        item: {
+          at: to?.at ?? a.at,
+          marker: to && whole ? to.marker : a.marker,
+          moved: a.moved.flatMap((m) => follow(m, true)?.at ?? []),
+        },
+        known: isErased(a) || to !== null,
+      };
+    })
+  );
+}
+
+/** Is line `k` one whose marker the app put there? */
+function isOurs(adds: readonly AddedItem[], text: ReturnType<typeof linesOf>, k: number): boolean {
+  const at = markerSpan(text, k);
+  return at !== null && adds.some((a) => !isErased(a) && a.at.from === at.from);
+}
+
+/**
+ * Erased numbers give back what they moved: each of those goes down by one,
+ * which is what it was. The newest first, and one waits while a newer number that
+ * is still there moved the same lines. `null` when there is nothing to give back.
+ */
+function giveBack(text: string, adds: readonly AddedItem[]): { text: string; adds: AddedItem[] } | null {
+  const { lines, starts } = linesOf(text);
+  const left = [...adds];
+  const changed = new Set<number>();
+  for (let j = left.length - 1; j >= 0; j--) {
+    const { moved } = left[j];
+    if (!isErased(left[j])) continue;
+    if (left.slice(j + 1).some((b) => b.moved.some((m) => moved.some((n) => n.from === m.from)))) continue;
+    for (const m of moved) {
+      const k = lineIndexAt(starts, m.from);
+      const item = parseMarker(lines[k])!;
+      const digits = item.indent.length + item.num!.length;
+      lines[k] = item.indent + String(Number(item.num) - 1) + lines[k].slice(digits);
+      changed.add(k);
+    }
+    left.splice(j, 1);
+  }
+  if (changed.size === 0) return null;
+  const after = lines.join('\n');
+  return { text: after, adds: followLines(left, text, after, (k) => k, changed) };
+}
+
+/**
+ * Make room for the number `first` on the line above `from`: the numbers below
+ * that it runs into move up by one, in place. The lines that moved. Only numbers
+ * at the depth of `like` count; what is nested under them is passed over. It
+ * stops at the first that is not next or is written like `02`, so numbers
+ * somebody chose are left alone.
+ */
+function makeRoom(lines: string[], from: number, like: Item, first: number): number[] {
+  const moved: number[] = [];
+  for (let k = from; k < lines.length; k++) {
+    const item = parseMarker(lines[k]);
+    if (item && item.indent.length === like.indent.length) {
+      const next = first + moved.length;
+      if ((item.mark === '') !== (like.mark === '') || item.num !== String(next)) break;
+      lines[k] = item.indent + String(next + 1) + lines[k].slice(item.indent.length + item.num.length);
+      moved.push(k);
+    } else if (
+      like.mark === '' ||
+      !/^[ \t]+\S/.test(lines[k]) ||
+      (item && item.indent.length < like.indent.length)
+    ) {
+      break;
+    }
+  }
+  return moved;
+}
+
+/** What is known after the app put an item on line `line` and moved `moved`. */
+function withAdded(
+  adds: readonly AddedItem[],
+  before: string,
+  after: string,
+  where: (k: number) => number,
+  line: number,
+  moved: readonly number[]
+): ListMarks {
+  const now = linesOf(after);
+  const at = markerSpan(now, line);
+  const known = followLines(adds, before, after, where, new Set(moved));
+  if (at) {
+    const marker = after.slice(at.from, at.to);
+    known.push({ at, marker, moved: moved.map((k) => markerSpan(now, k)!) });
+  }
+  return { adds: known, erased: false };
+}
+
+/** Shift+Enter on a list line (see the top of this file), or `null`. */
+function shiftEnterInList(text: string, start: number, end: number, marks: ListMarks): ComposerEdit | null {
+  // a selection is replaced first, as typing would
+  const base = text.slice(0, start) + text.slice(end);
+  let { adds } = marksAfter(marks, text, base, 'delete', start);
+  const parts = linesOf(base);
+  let { lines } = parts;
+  const i = lineIndexAt(parts.starts, start);
+  if (insideFence(lines, i)) return null;
+  const line = lines[i];
+  const item = parseMarker(line);
+  if (!item) return null;
+  const caretCol = start - parts.starts[i];
+  const ours = isOurs(adds, parts, i);
+  if (!parseItem(line)) {
+    // a number alone: only with the caret behind it, or it is cut like words
+    if (caretCol !== line.length) return null;
+    if (item.mark === '' && item.num!.length > MAX_BARE_DIGITS && !ours) return null;
+  }
+  /** `like` on line `at`, which was made for it, before `words` */
+  const put = (before: string, where: (k: number) => number, at: number, like: Item, words: string): ComposerEdit => {
+    const prefix = like.indent + (like.num ?? '') + like.mark + like.gap;
+    lines[at] = prefix + words;
+    const moved = like.num === null ? [] : makeRoom(lines, at + 1, like, Number(like.num));
+    const after = lines.join('\n');
+    const caret = linesOf(after).starts[at] + prefix.length;
+    return { text: after, start: caret, end: caret, marks: withAdded(adds, before, after, where, at, moved) };
+  };
+
+  if (ours && line.slice(item.prefixLen).trim() === '') {
+    const from = markerSpan(parts, i)!.from;
+    adds = adds.map((a) => (a.at.from === from && !isErased(a) ? { ...a, at: { from, to: from } } : a));
+    lines[i] = '';
+    let gone = lines.join('\n');
+    adds = followLines(adds, base, gone, (k) => k, new Set());
+    const back = giveBack(gone, adds);
+    if (back) {
+      ({ text: gone, adds } = back);
+      lines = gone.split('\n');
+    }
+    if (item.indent.length > 0 && item.mark !== '') {
+      // a nested one steps out a level first, as with Enter
+      const parent = parentOf(lines, i, item.indent.length);
+      const num = item.num && String(parent?.num ? Number(parent.num) + 1 : item.num);
+      return put(gone, (k) => k, i, { ...item, indent: parent?.indent ?? '', num, gap: ' ' }, '');
+    }
+    const at = linesOf(gone).starts[i];
+    return { text: gone, start: at, end: at, marks: { adds, erased: false } };
+  }
+  // The spaces at a cut stay on the line above (Enter drops them), so that
+  // taking the new number away again gives back exactly what was there.
+  let col = Math.max(caretCol, item.prefixLen);
+  while (/[ \t]/.test(line.charAt(col))) col++;
+  lines.splice(i, 1, line.slice(0, col), '');
+  const next: Item = {
+    ...item,
+    num: item.num && String(Number(item.num) + 1),
+    gap: item.mark === '' ? item.gap : ' ',
+  };
+  return put(base, (k) => (k <= i ? k : k + 1), i + 1, next, line.slice(col));
+}
+
+/** The item that one at `depth` on line `index` is nested under, if any. */
+function parentOf(lines: string[], index: number, depth: number): Item | null {
+  for (let k = index - 1; k >= 0; k--) {
+    const above = parseItem(lines[k]);
+    if (above && above.indent.length < depth) return above;
+    if (!above && !/^[ \t]+\S/.test(lines[k])) return null; // not a continuation
+  }
+  return null;
+}
+
+/** What is known after Enter: it numbers a list its own way, so read it off. */
+function marksAfterEnter(
+  marks: ListMarks,
+  text: string,
+  start: number,
+  end: number,
+  edit: ComposerEdit
+): ListMarks | undefined {
+  const base = text.slice(0, start) + text.slice(end);
+  const old = base.split('\n');
+  const { lines, starts } = linesOf(edit.text);
+  if (lines.length !== old.length + 1) return undefined;
+  const line = lineIndexAt(starts, edit.start);
+  const item = parseItem(lines[line]);
+  if (!item) return undefined;
+  const moved: number[] = [];
+  for (let k = line + 1; k < lines.length; k++) {
+    const now = parseItem(lines[k]);
+    if (!now || now.indent.length > item.indent.length) {
+      if (/^[ \t]+\S/.test(lines[k])) continue;
+      break;
+    }
+    const was = parseItem(old[k - 1]);
+    if (now.indent.length < item.indent.length || now.num === null || !was?.num) break;
+    if (now.num !== String(Number(was.num) + 1) || was.num !== String(Number(was.num))) break;
+    moved.push(k);
+  }
+  const { adds } = marksAfter(marks, text, base, 'delete', start);
+  return withAdded(adds, base, edit.text, (k) => (k < line ? k : k + 1), line, moved);
+}
+
+/**
+ * Who changed the box: `app` is an edit of its own, `insert` and `delete` are
+ * the user's, `undo` is Ctrl+Z or its opposite.
+ */
+export type BoxChange = 'app' | 'insert' | 'delete' | 'undo';
+
+/** The one span a change replaced. The caret says where, if text repeats. */
+function changeAt(before: string, after: string, caret: number): { at: number; remove: number; insert: number } {
+  const grown = after.length - before.length;
+  const at = grown > 0 ? caret - grown : caret;
+  const remove = Math.max(-grown, 0);
+  const insert = Math.max(grown, 0);
+  if (at >= 0 && before.slice(0, at) === after.slice(0, at) && before.slice(at + remove) === after.slice(at + insert)) {
+    return { at, remove, insert };
+  }
+  const change = smallestChange(before, after);
+  return { at: change.at, remove: change.remove, insert: change.insert.length };
+}
+
+/**
+ * What is known of the markers after the box went from `before` to `after`, with
+ * the caret now at `caret`. A number is forgotten, and so the user's, as soon as
+ * he writes on it or it cannot be followed.
+ */
+export function marksAfter(
+  marks: ListMarks,
+  before: string,
+  after: string,
+  by: BoxChange,
+  caret: number
+): ListMarks {
+  if (before === after) return marks;
+  if (marks.adds.length === 0) return NO_MARKS;
+  const old = linesOf(before);
+  const now = linesOf(after);
+  if (by === 'app' && old.lines.length === now.lines.length) {
+    return { adds: followLines(marks.adds, before, after, (k) => k, new Set()), erased: false };
+  }
+  const { at, remove, insert } = changeAt(before, after, caret);
+  const follow = ({ from, to }: Span): Span => {
+    if (to <= at) return { from, to };
+    if (from >= at + remove) return { from: from + insert - remove, to: to + insert - remove };
+    return { from: Math.min(from, at), to: to > at + remove ? to + insert - remove : at };
+  };
+  const markerAt = (from: number): Span | null => markerSpan(now, lineIndexAt(now.starts, from));
+
+  // a marker the user wrote takes the place of one he erased
+  let wrote = false;
+  if (by !== 'delete') {
+    const first = lineIndexAt(now.starts, at);
+    const last = lineIndexAt(now.starts, at + insert);
+    const was = markerOf(old.lines[lineIndexAt(old.starts, at)]);
+    for (let k = first; k <= last; k++) {
+      const marker = markerOf(now.lines[k]);
+      if (marker !== null && (first !== last || marker !== was)) wrote = true;
+    }
+  }
+  let erased = false;
+  const adds = settle(
+    marks.adds.map((a) => {
+      const moved = a.moved.flatMap((m) => {
+        const to = follow(m);
+        const marker = markerAt(to.from);
+        const same = marker?.from === to.from && marker.to === to.to;
+        return same && after.slice(to.from, to.to) === before.slice(m.from, m.to) ? to : [];
+      });
+      if (isErased(a)) return { item: { ...a, moved }, known: !wrote };
+      const to = follow(a.at);
+      if (by === 'delete') {
+        if (to.from === to.to) erased = true;
+        return { item: { ...a, at: to, moved }, known: true };
+      }
+      const marker = markerAt(to.from);
+      const whole = marker !== null && after.slice(marker.from, marker.to) === a.marker;
+      return { item: { ...a, at: marker ?? to, moved }, known: whole };
+    })
+  );
+  return { adds, erased };
+}
+
+/**
+ * The delete that led to `text` took away the last of a number the app had
+ * added, so the numbers that moved up for it go back to what they were. `null`
+ * when it did not, or when none are left that nobody has changed since.
+ */
+export function giveBackAfterErase(text: string, caret: number, marks: ListMarks): ComposerEdit | null {
+  const back = marks.erased ? giveBack(text, marks.adds) : null;
+  if (!back) return null;
+  const at = mapPos(text.split('\n'), back.text.split('\n'), caret);
+  return { text: back.text, start: at, end: at, marks: { adds: back.adds, erased: false } };
+}
+
 /** The item lines from `first` to `last`, the ones Tab moves. */
 function selectedItemLines(lines: string[], first: number, last: number): number[] {
   const out: number[] = [];
@@ -335,9 +730,16 @@ export function toggleEmphasis(text: string, start: number, end: number, marks: 
  * box should do what it always did (Enter sends, Tab moves focus or accepts).
  *
  * The caller runs this AFTER the `/` and `@` lists and the suggestion have had
- * their keys, and never for an IME composition or a held Enter.
+ * their keys, and never for an IME composition or a held Enter. `marks` is what
+ * `marksAfter` says of `text`; what Enter does with the text does not depend on it.
  */
-export function composerKeyEdit(text: string, start: number, end: number, k: ComposerKey): ComposerEdit | null {
+export function composerKeyEdit(
+  text: string,
+  start: number,
+  end: number,
+  k: ComposerKey,
+  marks: ListMarks = NO_MARKS
+): ComposerEdit | null {
   if (k.mod && !k.alt && !k.shift) {
     const key = k.key.toLowerCase();
     if (key === 'b') return toggleEmphasis(text, start, end, '**');
@@ -345,7 +747,11 @@ export function composerKeyEdit(text: string, start: number, end: number, k: Com
     return null;
   }
   if (k.mod || k.alt) return null;
-  if (k.key === 'Enter') return k.shift ? null : enterInList(text, start, end);
+  if (k.key === 'Enter') {
+    if (k.shift) return shiftEnterInList(text, start, end, marks);
+    const edit = enterInList(text, start, end);
+    return edit && { ...edit, marks: marksAfterEnter(marks, text, start, end, edit) };
+  }
   if (k.key === 'Tab') {
     const { lines, first } = lineSpan(text, start, end);
     if (!parseItem(lines[first]) || insideFence(lines, first)) return null;
@@ -362,11 +768,25 @@ export function composerKeyEdit(text: string, start: number, end: number, k: Com
  * `before` is the box's text before the delete: the list there says what
  * number it started from, so deleting the first item of `1. 2. 3.` gives
  * `1. 2.`, while a list the user started at 5 still starts at 5.
+ *
+ * WHEN IN DOUBT IT CHANGES NO NUMBER (issue 2141). It closes up what was ONE
+ * list, in order, before the delete. Numbers the user chose (`1. 4.`, two
+ * questions skipped), two lists that a deleted line between them has joined, and
+ * an item he is changing the number or the indent of all stay as they are. When what
+ * went is an item the app had added (`marks`), only the app's own numbers follow:
+ * the user's were there first.
  */
-export function renumberAfterDelete(before: string, text: string, caret: number): ComposerEdit | null {
+export function renumberAfterDelete(
+  before: string,
+  text: string,
+  caret: number,
+  marks: ListMarks = NO_MARKS
+): ComposerEdit | null {
   const { lines, starts } = linesOf(text);
   const i = lineIndexAt(starts, caret);
   if (insideFence(lines, i)) return null;
+  // half a number left (`   2.` in a nested list reads as a continuation line)
+  if (!parseItem(lines[i]) && parseMarker(lines[i])) return null;
   const block = blockAround(lines, i);
   if (!block) return null;
   // Everything before the caret is unchanged by a delete, so the list's first
@@ -376,9 +796,18 @@ export function renumberAfterDelete(before: string, text: string, caret: number)
   const old = linesOf(before).lines;
   let topStart: number | undefined;
   const oldBlock = blockAround(old, Math.min(block.from, old.length - 1));
+  const went = old.length - lines.length;
+  if (!oldBlock || oldBlock.from !== block.from || oldBlock.to < block.to + went) return null;
+  const inOrder = [...old];
+  renumberBlock(inOrder, oldBlock.from, oldBlock.to);
+  if (inOrder.some((l, k) => l !== old[k])) return null;
+  // Within one line only one thing counts: the list's first number was changed,
+  // and the rest follow it.
+  const first = i === block.from && leadLen(old[i]) === leadLen(lines[i]) && parseItem(lines[i]);
+  if (went === 0 && !first) return null;
   const wordsOf = (line: string): string => line.slice(parseItem(line)?.prefixLen ?? 0);
   const firstWent = wordsOf(old[block.from] ?? '') !== wordsOf(lines[block.from]);
-  if (oldBlock && oldBlock.from === block.from && firstWent) {
+  if (firstWent) {
     for (let k = oldBlock.from; k <= oldBlock.to; k++) {
       const item = parseItem(old[k]);
       if (item?.num != null && item.indent.length === leadLen(old[oldBlock.from])) {
@@ -390,6 +819,10 @@ export function renumberAfterDelete(before: string, text: string, caret: number)
   const was = [...lines];
   renumberBlock(lines, block.from, block.to, topStart);
   if (lines.every((l, k) => l === was[k])) return null;
+  if (marks.erased) {
+    const now = linesOf(text);
+    if (lines.some((l, k) => l !== was[k] && !isOurs(marks.adds, now, k))) return null;
+  }
   const at = mapPos(was, lines, caret);
   return { text: lines.join('\n'), start: at, end: at };
 }
