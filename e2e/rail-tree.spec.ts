@@ -196,7 +196,7 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
     const ids: Record<string, string> = {};
     for (const n of ['T-1', 'T-1 same', 'T-1 other']) ids[n] = (await cardOf(n)).cardId;
     type Linked = { id?: string; startedBy?: { cardId: string } };
-    const linked = (ws: PersistedWorkspaceFile): Linked[] => (ws.sessions ?? []) as Linked[];
+    const linked = (ws: PersistedWorkspaceFile): Linked[] => (ws.sessions ?? []);
     await expectSaved(home, (ws) => linked(ws).filter((s) => s.startedBy?.cardId === boss.cardId).length === 4, 'the four links');
     await a!.close();
 
