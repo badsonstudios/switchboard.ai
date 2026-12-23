@@ -10,7 +10,7 @@
 // spec reads back the size it got, so it cannot pass only on a large desktop.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
-import { launchApp, LaunchedApp, tempProjectFolder } from './fixtures/app';
+import { launchApp, LaunchedApp, sessionStatuses, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
 
 const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 const composer = (w: Page) => w.getByPlaceholder(/^Message .+…$/);
@@ -99,5 +99,277 @@ test.describe('lists and bold in the prompt box (issue 1669)', () => {
     await expect(turn).toContainText('1. read the **logs**');
     await expect(turn).toContainText('2. fix it');
     await expect(turn).toContainText('Thanks');
+  });
+});
+
+test.describe('Shift+Enter continues a list (issue 2141)', () => {
+  let a: LaunchedApp;
+  test.afterEach(async () => a?.cleanup());
+
+  /** answering questions one by one: what the ticket is for */
+  async function answersInOrder(p: Page): Promise<void> {
+    const box = composer(p);
+    await box.click();
+    await box.pressSequentially('1. first answer');
+    await box.press('Shift+Enter');
+    await box.pressSequentially('second answer');
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. first answer', '2. second answer', '3. '));
+    await expect(box).toBeFocused();
+    expect(await prompts(p).count()).toBe(0);
+  }
+
+  test('it numbers the next line, ends on its own empty number, and Ctrl+Z takes each back in one step', async () => {
+    test.setTimeout(120_000);
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder, env: DIRECT });
+    const w = a.window;
+    await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
+    const box = composer(w);
+    const empty = async (): Promise<void> => {
+      await box.press('Control+a');
+      await box.press('Delete');
+      await expect(box).toHaveValue('');
+    };
+
+    await answersInOrder(w);
+    // on the number it added and nobody filled in, it takes the number away
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. first answer', '2. second answer', ''));
+    await box.press('Control+z');
+    await expect(box).toHaveValue(lines('1. first answer', '2. second answer', '3. '));
+    await box.press('Control+z');
+    await expect(box).toHaveValue(lines('1. first answer', '2. second answer'));
+
+    // a new item in the middle moves the numbers below it; one Ctrl+Z for both
+    const toEndOfFirst = async (): Promise<void> => {
+      await box.press('Control+Home');
+      await box.press('End');
+    };
+    await toEndOfFirst();
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. first answer', '2. ', '3. second answer'));
+    await box.press('Control+z');
+    await expect(box).toHaveValue(lines('1. first answer', '2. second answer'));
+
+    // Backspace over the new number: a plain line, and the numbers below go back
+    // (undo leaves the caret where the edit was, on line 2: put it back first)
+    await toEndOfFirst();
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. first answer', '2. ', '3. second answer'));
+    for (let k = 0; k < 3; k++) await box.press('Backspace');
+    await box.pressSequentially('and more');
+    await expect(box).toHaveValue(lines('1. first answer', 'and more', '2. second answer'));
+
+    // a number the user chose stays on its answer
+    await empty();
+    await box.pressSequentially('1. yes');
+    await box.press('Shift+Enter');
+    for (let k = 0; k < 3; k++) await box.press('Backspace');
+    await box.pressSequentially('4. no');
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. yes', '4. no', '5. '));
+
+    // its own empty number between items that came in as one edit goes again, and
+    // after Ctrl+Z it is still known as its own (`fill` and not a paste: this
+    // machine's clipboard belongs to whoever is using it)
+    await box.fill(lines('1. q1', '2. q2', '3. q3'));
+    await expect(box).toHaveValue(lines('1. q1', '2. q2', '3. q3'));
+    await toEndOfFirst();
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. q1', '2. ', '3. q2', '4. q3'));
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. q1', '', '2. q2', '3. q3'));
+    await box.press('Control+z');
+    await expect(box).toHaveValue(lines('1. q1', '2. ', '3. q2', '4. q3'));
+    await toEndOfFirst();
+    await box.press('ArrowDown');
+    await box.press('End');
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. q1', '', '2. q2', '3. q3'));
+
+    // stepping all the way back over numbers the user chose changes none of them
+    await box.fill(lines('1. yes', '4. no'));
+    await toEndOfFirst();
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. yes', '2. ', '4. no'));
+    for (let k = 0; k < 4; k++) await box.press('Backspace');
+    await expect(box).toHaveValue(lines('1. yes', '4. no'));
+    // nor does taking back one that made room, or a digit typed again
+    await box.fill(lines('1. a', '2. b', '4. d'));
+    await toEndOfFirst();
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. a', '2. ', '3. b', '4. d'));
+    await box.press('Home');
+    await box.press('Delete');
+    await box.pressSequentially('2');
+    await expect(box).toHaveValue(lines('1. a', '2. ', '3. b', '4. d'));
+    await box.press('End');
+    await box.press('Shift+Home');
+    await box.press('Shift+ArrowLeft');
+    await box.press('Backspace');
+    await expect(box).toHaveValue(lines('1. a', '2. b', '4. d'));
+
+    // a list that was in order closes up when an item the app added is deleted,
+    // whichever key added it
+    for (const key of ['Enter', 'Shift+Enter']) {
+      await box.fill(lines('1. a', '2. b', '3. c'));
+      await toEndOfFirst();
+      await box.press(key);
+      await box.pressSequentially('x');
+      await box.press(key);
+      await box.pressSequentially('y');
+      await expect(box).toHaveValue(lines('1. a', '2. x', '3. y', '4. b', '5. c'));
+      // select the line `2. x` with its line break
+      await toEndOfFirst();
+      await box.press('ArrowDown');
+      await box.press('Home');
+      await box.press('Shift+ArrowDown');
+      await box.press('Delete');
+      await expect(box).toHaveValue(lines('1. a', '2. y', '3. b', '4. c'));
+    }
+
+    // and one begun under a number alone on its line, filled in or not
+    for (const first of ['1.', '1. a']) {
+      await empty();
+      await box.pressSequentially('1.');
+      for (const word of ['b', 'c', 'd']) {
+        await box.press('Shift+Enter');
+        await box.pressSequentially(word);
+      }
+      await expect(box).toHaveValue(lines('1.', '2. b', '3. c', '4. d'));
+      await toEndOfFirst();
+      await box.pressSequentially(first.slice(2));
+      // select the line `3. c` with its line break
+      await box.press('ArrowDown');
+      await box.press('ArrowDown');
+      await box.press('Home');
+      await box.press('Shift+ArrowDown');
+      await box.press('Delete');
+      await expect(box).toHaveValue(lines(first, '2. b', '3. d'));
+    }
+
+    // numbers with no dot go back too, with words typed after the new one
+    await box.fill(lines('1', '2'));
+    await toEndOfFirst();
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1', '2', '3'));
+    await box.pressSequentially(' foo');
+    for (let k = 0; k < 6; k++) await box.press('Backspace');
+    await expect(box).toHaveValue(lines('1', '2'));
+
+    // a ticket number is not a list
+    await empty();
+    await box.pressSequentially('2141');
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('2141', ''));
+
+    // a number alone on its line counts on, in the style typed
+    await empty();
+    await box.pressSequentially('1');
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1', '2'));
+    await box.press('Control+z');
+    await expect(box).toHaveValue('1');
+    await box.pressSequentially('.');
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1.', '2. '));
+    // take its number away, type one by hand: that one counts on
+    for (let k = 0; k < 3; k++) await box.press('Backspace');
+    await box.pressSequentially('2.');
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1.', '2.', '3. '));
+
+    // not a list: a plain new line
+    await empty();
+    await box.pressSequentially('3 files are broken');
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('3 files are broken', ''));
+    expect(await prompts(w).count()).toBe(0);
+  });
+
+  test('a name picked from the @ list and a look at another tab leave the numbers the user chose', async () => {
+    test.setTimeout(120_000);
+    const folderA = tempProjectFolder();
+    const folderB = tempProjectFolder();
+    a = await launchApp({ seedFolder: folderA, env: DIRECT });
+    const w = a.window;
+    const alpha = path.basename(folderA);
+    const beta = path.basename(folderB);
+    await expect(w.getByText(alpha).first()).toBeVisible({ timeout: 25_000 });
+    await a.app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [dir] });
+    }, folderB);
+    await w.getByRole('button', { name: '+ session' }).click();
+    // both live, or the list has no session to offer; the box on screen is Beta's
+    await expect
+      .poll(async () => [...(await sessionStatuses(a)).values()].filter((s) => s === 'idle').length, { timeout: 30_000 })
+      .toBe(2);
+    const box = composer(w);
+    await expect(box).toHaveAttribute('placeholder', new RegExp(beta));
+
+    const his = lines('1. a', '2. b', '4. d');
+    /** the 3 the app adds between the user's 2 and 4, with Alpha's name picked in it */
+    const withName = async (): Promise<void> => {
+      await box.click();
+      await box.fill(his);
+      await box.press('Control+Home');
+      await box.press('ArrowDown');
+      await box.press('End');
+      await box.press('Shift+Enter');
+      await expect(box).toHaveValue(lines('1. a', '2. b', '3. ', '4. d'));
+      await box.pressSequentially(`@${alpha.slice(0, -1)}`);
+      await expect(w.locator('[data-completion-row="mention"]').first()).toBeVisible();
+      await box.press('Enter');
+      await expect(box).toHaveValue(lines('1. a', '2. b', `3. @${alpha}`, '4. d'));
+    };
+
+    await withName();
+    await box.press('Control+Home');
+    await box.press('ArrowDown');
+    await box.press('ArrowDown');
+    await box.press('End');
+    for (let k = 0; k < `3. @${alpha}`.length; k++) await box.press('Backspace');
+    await expect(box).toHaveValue(lines('1. a', '2. b', '', '4. d'));
+    await box.press('Backspace');
+    await expect(box).toHaveValue(his);
+
+    // another session's tab and back: the box is a new one, and still knows
+    await withName();
+    await w.locator('.dv-tab').filter({ hasText: alpha }).first().click();
+    await expect(box).toHaveAttribute('placeholder', new RegExp(alpha));
+    await expect(box).toHaveValue('');
+    await w.locator('.dv-tab').filter({ hasText: beta }).first().click();
+    await expect(box).toHaveAttribute('placeholder', new RegExp(beta));
+    await expect(box).toHaveValue(lines('1. a', '2. b', `3. @${alpha}`, '4. d'));
+    await box.click();
+    await box.press('Control+Home');
+    await box.press('ArrowDown');
+    await box.press('ArrowDown');
+    await box.press('Home');
+    await box.press('Shift+ArrowDown');
+    await box.press('Delete');
+    await expect(box).toHaveValue(his);
+    expect(await prompts(w).count()).toBe(0);
+  });
+
+  test('it does the same in a popped-out session window', async () => {
+    skipPopoutOnLinux();
+    test.setTimeout(120_000);
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder, env: DIRECT });
+    const w = a.window;
+    await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
+    await w.getByTitle('Pop out into its own window').click();
+    await expect.poll(() => a.app.windows().length, { timeout: 15_000 }).toBe(2);
+    const popout = a.app.windows().find((p) => p !== w)!;
+    await popout.waitForLoadState('domcontentloaded');
+
+    await answersInOrder(popout);
+    const box = composer(popout);
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1. first answer', '2. second answer', ''));
+    await box.press('Control+z');
+    await expect(box).toHaveValue(lines('1. first answer', '2. second answer', '3. '));
   });
 });

@@ -75,7 +75,17 @@ import {
   type FoldedPaste,
 } from '../lib/paste-fold';
 import { getPasteFoldLines, usePasteFoldLines } from '../lib/paste-fold-pref';
-import { composerKeyEdit, renumberAfterDelete, smallestChange, type ComposerEdit } from '../lib/composer-lists';
+import {
+  composerKeyEdit,
+  marksAfter,
+  marksOf,
+  renumberAfterDelete,
+  smallestChange,
+  type BoxChange,
+  type ComposerEdit,
+  type ListMarks,
+} from '../lib/composer-lists';
+import { loadMarks, saveMarks, type KnownMarks } from '../lib/composer-marks';
 import { useComposerLists } from '../lib/composer-lists-pref';
 import {
   loadStashedAttachments,
@@ -2765,6 +2775,10 @@ function withReason(reason: string | null, el: React.JSX.Element): React.JSX.Ele
   );
 }
 
+/** how many texts of the box `marksSeen` keeps, and how long one may be */
+const MARKS_SEEN = 60;
+const MARKS_SEEN_LENGTH = 20_000;
+
 /**
  * Prompt composer (P2-E10-02, Â§5.10): an INPUT ROUTE to the real CLI â€” the
  * text is written to the session's PTY exactly as if typed in the terminal
@@ -3553,6 +3567,61 @@ const Composer = React.memo(function Composer({
   };
 
   /**
+   * Which numbers and bullets in the box the app added, and which list each
+   * number belongs to (issue 2141): on an empty one of its own Shift+Enter ends
+   * the list, on one the user typed it counts on. Kept with the draft, because
+   * the box goes and comes back with every tab switch.
+   *
+   * ANYTHING MAY CHANGE THE DRAFT: a picked name, a prompt put back, a note from
+   * the document panel. What is known is followed to the text that is there now.
+   * To start again from the text would make the user's own `1. 2. 4.` with a 3
+   * added a list in order, and turn the 4 into a 3 when that 3 goes.
+   */
+  const marks = React.useRef<KnownMarks | null>(null);
+  const marksIn = (text: string): ListMarks => {
+    const known = marks.current ?? loadMarks(cardId);
+    if (!known) return marksOf(text);
+    return known.text === text ? known.marks : marksAfter(known.marks, known.text, text, 'insert', -1);
+  };
+  const setMarks = (text: string, next: ListMarks): void => {
+    marks.current = { text, marks: next };
+    saveMarks(cardId, marks.current);
+  };
+  /** what was known around list edits and deletes, for Ctrl+Z to come back to */
+  const marksSeen = React.useRef(new Map<string, ListMarks>());
+  /** the list edit being made, and what it says of the markers after it */
+  const listEdit = React.useRef<{ marks?: ListMarks } | null>(null);
+  const noteMarks = (from: string, to: string, by: BoxChange, caretAt: number): void => {
+    if (!composerLists) return;
+    const was = marksIn(from);
+    const known = by === 'undo' ? marksSeen.current.get(to) : by === 'app' ? listEdit.current?.marks : undefined;
+    const next = known ?? marksAfter(was, from, to, by, caretAt);
+    setMarks(to, next);
+    // typing is followed back key by key; anything larger is remembered
+    const large = Math.abs(to.length - from.length) > 1;
+    if (by === 'undo' || (by === 'insert' && !large) || (by === 'delete' && was.adds.length === 0)) return;
+    const seen = marksSeen.current;
+    for (const [text, then] of [
+      [from, was],
+      [to, next],
+    ] as const) {
+      seen.delete(text);
+      if (text.length <= MARKS_SEEN_LENGTH) seen.set(text, then);
+    }
+    while (seen.size > MARKS_SEEN) seen.delete(seen.keys().next().value!);
+  };
+
+  /** who made an edit of the box's own: the list rules, or a paste, a cut, a drop */
+  const ownChange = (from: string, to: string): BoxChange => {
+    if (listEdit.current) return 'app';
+    return to.length < from.length ? 'delete' : 'insert';
+  };
+  // Whatever changed the draft without going through the box is followed here.
+  React.useLayoutEffect(() => {
+    if (composerLists && marks.current?.text !== draft) setMarks(draft, marksIn(draft));
+  }, [draft]);
+
+  /**
    * Put `insert` in the box over `from`..`to` (the selection, by default),
    * as an EDIT THE BROWSER MAKES: `execCommand` keeps the box's own undo
    * history, so Ctrl+Z undoes a folded paste, an expanded chip or a removed
@@ -3581,6 +3650,7 @@ const Composer = React.memo(function Composer({
       ownEdit.current = false;
     }
     if (done && el.value === expected) return;
+    noteMarks(draft, expected, ownChange(draft, expected), start + insert.length);
     setDraft(expected);
     markInUse(true);
     setDismissed(false);
@@ -3595,7 +3665,12 @@ const Composer = React.memo(function Composer({
   const applyComposerEdit = (from: string, edit: ComposerEdit): void => {
     if (edit.text !== from) {
       const change = smallestChange(from, edit.text);
-      replaceInBox(change.insert, change.at, change.at + change.remove);
+      listEdit.current = { marks: edit.marks };
+      try {
+        replaceInBox(change.insert, change.at, change.at + change.remove);
+      } finally {
+        listEdit.current = null;
+      }
     }
     setPendingCaret({ pos: edit.start, end: edit.end });
   };
@@ -4304,13 +4379,14 @@ const Composer = React.memo(function Composer({
   // text before a person's delete; once the box shows the result, the list
   // around the caret is renumbered as a second edit, so the first Ctrl+Z gives
   // back exactly what the delete left and the second restores the delete.
-  const renumberFrom = React.useRef<string | null>(null);
+  const renumberFrom = React.useRef<{ text: string; marks: ListMarks } | null>(null);
   React.useLayoutEffect(() => {
     const before = renumberFrom.current;
     renumberFrom.current = null;
     const el = box.current;
     if (before === null || !el) return;
-    const fix = renumberAfterDelete(before, el.value, el.selectionStart ?? el.value.length);
+    const at = el.selectionStart ?? el.value.length;
+    const fix = renumberAfterDelete(before.text, el.value, at, before.marks);
     if (fix) applyComposerEdit(el.value, fix);
   }, [draft]);
 
@@ -4318,12 +4394,17 @@ const Composer = React.memo(function Composer({
     if (row.kind === 'mention' && mention !== null) {
       // Replaces only the `@partial` — a mention is mid-sentence, so the text
       // before the `@` and after the caret both survive.
-      setDraft(insertMention(draft, mention, caret, row.name));
+      const next = insertMention(draft, mention, caret, row.name);
+      const at = caretAfterMention(mention, row.name); // after "@name "
+      noteMarks(draft, next, 'insert', at);
+      setDraft(next);
       setDismissed(true); // closed until the token changes again
-      setPendingCaret({ pos: caretAfterMention(mention, row.name) }); // after "@name "
+      setPendingCaret({ pos: at });
       return;
     }
-    setDraft(insertCommand(draft, caret, row.name));
+    const next = insertCommand(draft, caret, row.name);
+    noteMarks(draft, next, 'insert', row.name.length + 2);
+    setDraft(next);
     setDismissed(true); // closed until the token changes again
     setPendingCaret({ pos: row.name.length + 2 }); // after "/name "
   };
@@ -5585,8 +5666,8 @@ const Composer = React.memo(function Composer({
         // (review, #828).
         aria-label={
           title?.trim()
-            ? t('feedView.composerLabel', { name: title.trim() })
-            : t('feedView.composerLabelUnnamed')
+            ? t('feedView.composerLabel', { name: title.trim(), lists: composerLists ? 'on' : 'off' })
+            : t('feedView.composerLabelUnnamed', { lists: composerLists ? 'on' : 'off' })
         }
         // ── the completion relations (#828) ────────────────────────────────
         //
@@ -5636,8 +5717,20 @@ const Composer = React.memo(function Composer({
           const inputType = (e.nativeEvent as InputEvent).inputType ?? '';
           renumberFrom.current =
             composerLists && !ownEdit.current && inputType.startsWith('delete') && inputType !== 'deleteByDrag'
-              ? draft
+              ? { text: draft, marks: marksIn(draft) }
               : null;
+          noteMarks(
+            draft,
+            snapped ? snapped.value : el.value,
+            ownEdit.current
+              ? ownChange(draft, el.value)
+              : inputType.startsWith('delete')
+                ? 'delete'
+                : inputType.startsWith('history')
+                  ? 'undo'
+                  : 'insert',
+            snapped ? snapped.caret : (el.selectionStart ?? 0)
+          );
           // the words changing is using the box however they changed — a
           // paste from a context menu, an IME, a test's `fill` (#1777)
           markInUse(true);
@@ -5774,16 +5867,18 @@ const Composer = React.memo(function Composer({
           }
           // LISTS AND BOLD (issue 1669), after every list and suggestion above
           // has had its keys. `null` is "not ours": Enter outside a list still
-          // sends just below, Tab outside one still moves focus. A held Enter
-          // is never a list's (#1237): it falls through and sends nothing.
+          // sends just below, Shift+Enter there is the box's own new line, Tab
+          // still moves focus. A held Enter is never a list's (#1237): it falls
+          // through and sends nothing.
           if (composerLists && !(e.key === 'Enter' && e.repeat)) {
             const el = e.currentTarget;
-            const edit = composerKeyEdit(el.value, el.selectionStart, el.selectionEnd, {
-              key: e.key,
-              shift: e.shiftKey,
-              mod: e.ctrlKey || e.metaKey,
-              alt: e.altKey,
-            });
+            const edit = composerKeyEdit(
+              el.value,
+              el.selectionStart,
+              el.selectionEnd,
+              { key: e.key, shift: e.shiftKey, mod: e.ctrlKey || e.metaKey, alt: e.altKey },
+              marksIn(el.value)
+            );
             if (edit) {
               e.preventDefault();
               applyComposerEdit(el.value, edit);

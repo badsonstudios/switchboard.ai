@@ -1,10 +1,10 @@
 // Lists and bold in the prompt box (issue 1669).
 //
 // Small, familiar editing behaviour for a plain textarea: type `1. ` or `- ` at
-// the start of a line and Enter continues the list, Tab and Shift+Tab nest an
-// item, numbers keep themselves in order, and Ctrl/Cmd+B or +I wraps the
-// selection in `**` or `*`. What the box holds, and what is sent, is still
-// plain Markdown text: P7, nothing about the prompt changes.
+// the start of a line and Enter or Shift+Enter continues the list, Tab and
+// Shift+Tab nest an item, numbers keep themselves in order, and Ctrl/Cmd+B or +I
+// wraps the selection in `**` or `*`. What the box holds, and what is sent, is
+// still plain Markdown text: P7, nothing about the prompt changes.
 //
 // Everything here is pure (text and selection in, text and selection out), so
 // it is tested without a DOM. The composer applies the result as ONE edit the
@@ -14,12 +14,62 @@
 // THE FLOOR (Dan, 2026-12-14): Enter OUTSIDE a list sends, exactly as before.
 // So every function answers `null` when the key is not ours, and the caller
 // falls through to what it always did.
+//
+// SHIFT+ENTER (Dan, issue 2141) is for answering questions one by one, so the
+// numbers are the QUESTIONS' and it is careful with them where Enter tidies up:
+// it counts on from the number the caret is on, changes nothing at or above it,
+// and below it moves only the numbers the new one runs into. It also counts on
+// from a number alone on its line (`1`, `1.`), and from an empty item the user
+// typed. An empty item the APP added is taken away again. Which of the two an
+// empty item is cannot be read off the text: `ListMarks` remembers it.
 
 /** The box's words and selection, before or after an edit. */
 export interface ComposerEdit {
   text: string;
   start: number;
   end: number;
+  /** what is known of the markers after it, where the edit itself can say */
+  marks?: ListMarks;
+}
+
+/** A piece of the text: from one position up to another. */
+export interface Span {
+  from: number;
+  to: number;
+}
+
+/** An item the app put in, and the numbers below it that moved up for it. */
+export interface AddedItem {
+  /** its number or bullet, or what is left of it; empty once it is erased */
+  at: Span;
+  /** as the app wrote it: `2.`, `2)`, `2` or `-` */
+  marker: string;
+  /** the numbers it moved, each up by one, that nobody has changed since */
+  moved: readonly Span[];
+  /** its line went too, with the list it was in if that one was in order */
+  gone?: { list: List | null };
+}
+
+/**
+ * One list, as a thing of its own: which numbers were together before a delete
+ * or a blank line cannot be read off the text. Compared by identity.
+ */
+export interface List {
+  /** its numbers were not 1, 2, 3 in order when the user wrote them */
+  readonly chosen: boolean;
+}
+
+/**
+ * What is known of the markers in the box besides the text. A marker that is
+ * not in `adds` is the user's: so is every one in a text nothing is known of
+ * (`marksOf`), because taking away or changing what a user typed is the worse
+ * mistake.
+ */
+export interface ListMarks {
+  /** the items the app added, the oldest first */
+  adds: readonly AddedItem[];
+  /** for each line, the list its item is in; `null` where there is none */
+  lists: readonly (List | null)[];
 }
 
 /** The key, reduced to what the rules read. `mod` is Ctrl, or Cmd on a Mac. */
@@ -46,7 +96,15 @@ interface Item {
 // A list item is a marker and at least one space at the start of a line:
 // `- `, `* `, `+ `, `1. `, `1) `. `-word` and `1.5` are not items.
 const ITEM = /^([ \t]*)(?:(\d{1,9})([.)])|([-*+]))([ \t]+)/;
+// A number alone on its line: `1`, `1.`, `1)`. A list only to Shift+Enter.
+const NUMBER_ALONE = /^([ \t]*)(\d{1,9})([.)]?)([ \t]*)$/;
+// With no `.` or `)` only a short one counts on: `2141` is a ticket and `2026`
+// a year.
+const MAX_BARE_DIGITS = 2;
 const FENCE = /^[ \t]*(```|~~~)/;
+
+// The marker of a line for following it: words may stand right behind it.
+const WRITTEN = /^([ \t]*)(\d{1,9}[.)]?(?![\d.)])|[-*+])/;
 
 function parseItem(line: string): Item | null {
   const m = ITEM.exec(line);
@@ -60,8 +118,27 @@ function parseItem(line: string): Item | null {
   };
 }
 
+/** An item, or a number alone on its line (`mark` is '' with no `.` or `)`). */
+function parseMarker(line: string): Item | null {
+  const item = parseItem(line);
+  if (item) return item;
+  const m = NUMBER_ALONE.exec(line);
+  return m && { indent: m[1], num: m[2], mark: m[3], gap: m[4], prefixLen: m[0].length };
+}
+
+/** The marker of a line as written, without its indent. */
+function markerOf(line: string): string | null {
+  const item = parseMarker(line);
+  return item && (item.num ?? '') + item.mark;
+}
+
+interface Lines {
+  lines: string[];
+  starts: number[];
+}
+
 /** Lines of `text`, and where each starts. */
-function linesOf(text: string): { lines: string[]; starts: number[] } {
+function linesOf(text: string): Lines {
   const lines = text.split('\n');
   const starts: number[] = [];
   let at = 0;
@@ -85,6 +162,8 @@ function insideFence(lines: string[], index: number): boolean {
   return open;
 }
 
+const inBlock = (line: string): boolean => parseItem(line) !== null || /^[ \t]+\S/.test(line);
+
 /**
  * The run of lines around `index` that belong to one list: item lines, plus
  * indented non-blank lines (an item's continuation). A blank line, or an
@@ -92,7 +171,6 @@ function insideFence(lines: string[], index: number): boolean {
  * a list at all.
  */
 function blockAround(lines: string[], index: number): { from: number; to: number } | null {
-  const inBlock = (l: string): boolean => parseItem(l) !== null || /^[ \t]+\S/.test(l);
   if (index < 0 || index >= lines.length || !inBlock(lines[index])) return null;
   let from = index;
   while (from > 0 && inBlock(lines[from - 1])) from--;
@@ -199,6 +277,590 @@ function enterInList(text: string, start: number, end: number): ComposerEdit | n
   for (let k = 0; k <= i; k++) caret += lines[k].length + 1;
   caret += parseItem(lines[i + 1])?.prefixLen ?? marker.length;
   return { text: lines.join('\n'), start: caret, end: caret };
+}
+
+/** Where the marker of line `k` is in the text, or `null` for no marker. */
+function markerSpan({ lines, starts }: Lines, k: number): Span | null {
+  const item = parseMarker(lines[k]);
+  if (!item) return null;
+  const from = starts[k] + item.indent.length;
+  return { from, to: from + (item.num ?? '').length + item.mark.length };
+}
+
+/**
+ * The same for FOLLOWING a marker, which stays what it was with words typed
+ * against it (`2 foo`, `2.x`) but not with a digit, a dot or a bracket there.
+ */
+function writtenSpan({ lines, starts }: Lines, k: number): Span | null {
+  const m = WRITTEN.exec(lines[k]);
+  if (!m) return null;
+  const from = starts[k] + m[1].length;
+  return { from, to: from + m[2].length };
+}
+
+const sameSpan = (a: Span | null, b: Span | null): boolean => a?.from === b?.from && a?.to === b?.to;
+
+const isErased = (item: AddedItem): boolean => item.at.from === item.at.to;
+
+/** Is its line gone, and all it moved given back? */
+const isSpent = (item: AddedItem): boolean => item.gone !== undefined && item.moved.length === 0;
+
+/** The lines from `from` to `to` that are items. */
+function itemLines(lines: string[], from: number, to: number): number[] {
+  const out: number[] = [];
+  for (let k = from; k <= to; k++) if (parseItem(lines[k])) out.push(k);
+  return out;
+}
+
+function inOrder(lines: string[], from: number, to: number): boolean {
+  const tidy = lines.slice(from, to + 1);
+  renumberBlock(tidy, 0, tidy.length - 1);
+  return tidy.every((l, k) => l === lines[from + k]);
+}
+
+/** The lines with an item of the app's, as it wrote it or half erased. */
+function appLines(text: Lines, adds: readonly AddedItem[]): Set<number> {
+  return new Set(adds.filter((a) => !isErased(a)).map((a) => lineIndexAt(text.starts, a.at.from)));
+}
+
+/**
+ * Would the numbers of the lines `chosen` be in order without the app's items (the
+ * lines `app`), each `less` than it is now by what was moved for those? The other
+ * numbers are right as they are.
+ */
+function chosenInOrder(
+  lines: string[],
+  items: readonly number[],
+  app: ReadonlySet<number>,
+  chosen: (k: number) => boolean,
+  less: (k: number) => number
+): boolean {
+  /** the number that comes next at each depth: `null` for any, 0 for none */
+  const stack: { indent: number; next: number | null }[] = [];
+  for (const k of items) {
+    const item = parseItem(lines[k])!;
+    const depth = item.indent.length;
+    while (stack.length > 0 && stack[stack.length - 1].indent > depth) stack.pop();
+    if (stack[stack.length - 1]?.indent !== depth) stack.push({ indent: depth, next: stack.length > 0 ? 1 : null });
+    if (app.has(k)) continue;
+    const top = stack[stack.length - 1];
+    const n = Number(item.num) - less(k);
+    // Behind a bullet any number begins a run. That makes no chosen one right.
+    if (item.num !== null && chosen(k) && top.next !== null && top.next !== n) return false;
+    top.next = item.num === null ? 0 : n + 1;
+  }
+  return true;
+}
+
+/**
+ * Say of the items around the lines `touched` which list each is in, once
+ * `followed` was brought along to `text`.
+ *
+ * ONLY WHAT THE USER WROTE CAN MAKE A LIST A CHOSEN ONE. It is in order when it
+ * is so now and would be with the app's items taken out and what they moved
+ * given back: `1. 2. 4.` with a 3 added is not. An item with no list yet was just
+ * written. Out of order, it is the one that is chosen, and the list around it is
+ * as it was once that item has gone; unless it was `rewritten` over a number of
+ * that list, which then is chosen as a whole.
+ *
+ * A delete (`judge` false) never puts a chosen list in order: half erased, or
+ * without its 4, `1. 2. 4.` can look so.
+ */
+function withLists(
+  text: Lines,
+  adds: readonly AddedItem[],
+  followed: readonly (List | null)[],
+  touched: (k: number) => boolean,
+  judge = true,
+  rewritten = false
+): ListMarks {
+  const lists = [...followed];
+  const { lines } = text;
+  const app = appLines(text, adds);
+  const shift = new Map<number, number>();
+  for (const m of adds.flatMap((a) => a.moved)) {
+    const k = lineIndexAt(text.starts, m.from);
+    shift.set(k, (shift.get(k) ?? 0) + 1);
+  }
+  const less = (k: number): number => shift.get(k) ?? 0;
+  for (let from = 0, to = 0; from < lines.length; from = to + 1) {
+    to = from;
+    if (!inBlock(lines[from])) continue;
+    let here = touched(from);
+    while (to + 1 < lines.length && inBlock(lines[to + 1])) here = touched(++to) || here;
+    if (!here) continue;
+    const items = itemLines(lines, from, to);
+    const users = items.filter((k) => !app.has(k));
+    const isChosen = (k: number): boolean => lists[k]?.chosen === true;
+    const sorted = inOrder(lines, from, to);
+    if (
+      sorted &&
+      (judge || !users.some(isChosen)) &&
+      chosenInOrder(lines, items, app, isChosen, less)
+    ) {
+      const ordinary = (k: number): boolean => lists[k]?.chosen === false;
+      const one = lists[users.find(ordinary) ?? items.find(ordinary) ?? -1] ?? { chosen: false };
+      // The app's above all of the user's were put under a number alone on its
+      // line. They are a list of their own: its first number is not the user's.
+      const own = users.find((k) => lists[k]) ?? users[0] ?? 0;
+      const theirs = (k: number): boolean => app.has(k) && k < own && ordinary(k) && lists[k] !== one;
+      const head = lists[items.find(theirs) ?? -1] ?? { chosen: false };
+      for (const k of items) {
+        if (users.length === 0) lists[k] ??= one;
+        else if (k < own && app.has(items[0])) lists[k] = ordinary(k) ? lists[k] : head;
+        else if (!theirs(k)) lists[k] = one;
+      }
+      continue;
+    }
+    const fresh = { chosen: true };
+    for (const k of items) {
+      if (app.has(k)) lists[k] ??= { chosen: !sorted };
+      else if (!lists[k] || rewritten) lists[k] = fresh;
+    }
+    // what is in order no longer, also without the chosen numbers, he made so
+    const theirs = new Set(users.map((k) => lists[k]));
+    const rest = items.filter((k) => !isChosen(k) && theirs.has(lists[k])).map((k) => lines[k]);
+    if ((judge || users.some(isChosen)) && !inOrder(rest, 0, rest.length - 1)) {
+      for (const k of users) lists[k] = fresh;
+    }
+  }
+  return { adds, lists };
+}
+
+/** The one list the items from line `from` to `to` are in, `null` for none that may be put in order. */
+function oneList(text: Lines, { adds, lists }: ListMarks, from: number, to: number): List | null {
+  const app = appLines(text, adds);
+  const items = itemLines(text.lines, from, to);
+  const there = new Set(items.filter((k) => !app.has(k) || lists[k]?.chosen).map((k) => lists[k]));
+  if (there.size === 0 && items.length > 0) return lists[items[0]];
+  const [list] = there;
+  return there.size === 1 && list && !list.chosen ? list : null;
+}
+
+/** What is known of a text that came from somewhere else: only what it says. */
+export function marksOf(text: string): ListMarks {
+  const parts = linesOf(text);
+  return withLists(parts, [], parts.lines.map(() => null), () => true);
+}
+
+/**
+ * The items still known, once each was followed to the new text (`null`: it
+ * could not be, or the user wrote on it). What a lost one had moved is lost to
+ * the others too: with its number there to stay, those numbers are right.
+ */
+function settle(followed: readonly { item: AddedItem; known: boolean }[]): AddedItem[] {
+  const lost = new Set(followed.filter((f) => !f.known).flatMap((f) => f.item.moved.map((m) => m.from)));
+  return followed
+    .filter((f) => f.known)
+    .map((f) => ({ ...f.item, moved: f.item.moved.filter((m) => !lost.has(m.from)) }));
+}
+
+/**
+ * Follow the items through an edit of the app's that keeps lines whole: line `k`
+ * went to `where(k)`. A number the edit changed is the user's no longer to give
+ * back, except on the lines of `moved`.
+ */
+function followLines(
+  adds: readonly AddedItem[],
+  before: string,
+  after: string,
+  where: (k: number) => number,
+  moved: ReadonlySet<number>
+): AddedItem[] {
+  const old = linesOf(before);
+  const now = linesOf(after);
+  const follow = (s: Span, sameNumber: boolean): { at: Span; marker: string } | null => {
+    const k = lineIndexAt(old.starts, s.from);
+    const at = sameSpan(writtenSpan(old, k), s) ? writtenSpan(now, where(k)) : null;
+    if (!at) return null;
+    const marker = after.slice(at.from, at.to);
+    if (sameNumber && marker !== before.slice(s.from, s.to) && !moved.has(where(k))) return null;
+    return { at, marker };
+  };
+  return settle(
+    adds.map((a) => {
+      const to = isErased(a) ? null : follow(a.at, false);
+      const whole = before.slice(a.at.from, a.at.to) === a.marker;
+      // where an erased one was: at the same place in its line
+      const k = lineIndexAt(old.starts, a.at.from);
+      const gone = now.starts[where(k)] + Math.min(a.at.from - old.starts[k], now.lines[where(k)].length);
+      return {
+        item: {
+          at: to?.at ?? { from: gone, to: gone },
+          marker: to && whole ? to.marker : a.marker,
+          moved: a.moved.flatMap((m) => follow(m, true)?.at ?? []),
+          gone: a.gone,
+        },
+        known: isErased(a) ? !isSpent(a) : to !== null,
+      };
+    })
+  );
+}
+
+/** Is line `k` one whose marker the app put there? */
+function isOurs(adds: readonly AddedItem[], text: Lines, k: number): boolean {
+  const at = markerSpan(text, k);
+  return at !== null && adds.some((a) => !isErased(a) && a.at.from === at.from);
+}
+
+/** A line with its number down by one. */
+const oneLess = (line: string): string => line.replace(/\d+/, (digits) => String(Number(digits) - 1));
+
+/**
+ * Erased numbers give back what they moved: each of those goes down by one,
+ * which is what it was. The newest first, and one waits while a newer number that
+ * is still there moved the same lines, unless its own line is gone as well.
+ * `null` when there is nothing to give back.
+ */
+function giveBack(text: string, { adds, lists }: ListMarks): { text: string; marks: ListMarks } | null {
+  const { lines, starts } = linesOf(text);
+  const left = [...adds];
+  const changed = new Set<number>();
+  for (let j = left.length - 1; j >= 0; j--) {
+    const { moved } = left[j];
+    if (!isErased(left[j])) continue;
+    const newer = left.slice(j + 1).flatMap((b) => b.moved);
+    if (!left[j].gone && newer.some((m) => moved.some((n) => n.from === m.from))) continue;
+    for (const m of moved) {
+      const k = lineIndexAt(starts, m.from);
+      lines[k] = oneLess(lines[k]);
+      changed.add(k);
+    }
+    left[j] = { ...left[j], moved: [] };
+  }
+  if (changed.size === 0) return null;
+  const after = lines.join('\n');
+  const followed = followLines(left, text, after, (k) => k, changed);
+  return { text: after, marks: withLists(linesOf(after), followed, lists, (k) => changed.has(k), false) };
+}
+
+/**
+ * Make room for the number `first` on the line above `from`: the numbers below
+ * that it runs into move up by one, in place. The lines that moved. Only numbers
+ * at the depth of `like` count; what is nested under them is passed over. It
+ * stops at the first that is not next or is written like `02`, so numbers
+ * somebody chose are left alone.
+ */
+function makeRoom(lines: string[], from: number, like: Item, first: number): number[] {
+  const moved: number[] = [];
+  for (let k = from; k < lines.length; k++) {
+    const item = parseMarker(lines[k]);
+    if (item && item.indent.length === like.indent.length) {
+      const next = first + moved.length;
+      if ((item.mark === '') !== (like.mark === '') || item.num !== String(next)) break;
+      lines[k] = item.indent + String(next + 1) + lines[k].slice(item.indent.length + item.num.length);
+      moved.push(k);
+    } else if (
+      like.mark === '' ||
+      !/^[ \t]+\S/.test(lines[k]) ||
+      (item && item.indent.length < like.indent.length)
+    ) {
+      break;
+    }
+  }
+  return moved;
+}
+
+/** What is known after the app put an item on line `line` and moved `moved`. */
+function withAdded(
+  { adds, lists }: ListMarks,
+  before: string,
+  after: string,
+  where: (k: number) => number,
+  line: number,
+  moved: readonly number[]
+): ListMarks {
+  const now = linesOf(after);
+  const followed: (List | null)[] = now.lines.map(() => null);
+  lists.forEach((list, k) => (followed[where(k)] = list));
+  followed[line] ??= parseItem(now.lines[line - 1] ?? '') ? followed[line - 1] : null;
+  const known = followLines(adds, before, after, where, new Set(moved));
+  const at = markerSpan(now, line);
+  if (at) {
+    const marker = after.slice(at.from, at.to);
+    known.push({ at, marker, moved: moved.map((k) => writtenSpan(now, k)!) });
+  }
+  return withLists(now, known, followed, (k) => k === line);
+}
+
+/** Shift+Enter on a list line (see the top of this file), or `null`. */
+function shiftEnterInList(text: string, start: number, end: number, marks: ListMarks): ComposerEdit | null {
+  // a selection is replaced first, as typing would
+  const base = text.slice(0, start) + text.slice(end);
+  const parts = linesOf(base);
+  const cut = marksAfter(marks, text, base, 'delete', start);
+  const i = lineIndexAt(parts.starts, start);
+  // what he wrote or took away since is judged now: the app adds to it as it is
+  let known = withLists(parts, cut.adds, cut.lists, (k) => k === i);
+  let { lines } = parts;
+  if (insideFence(lines, i)) return null;
+  const line = lines[i];
+  const item = parseMarker(line);
+  if (!item) return null;
+  const caretCol = start - parts.starts[i];
+  const ours = isOurs(known.adds, parts, i);
+  if (!parseItem(line)) {
+    // a number alone: only with the caret behind it, or it is cut like words
+    if (caretCol !== line.length) return null;
+    if (item.mark === '' && item.num!.length > MAX_BARE_DIGITS && !ours) return null;
+  }
+  /** `like` on line `at`, which was made for it, before `words` */
+  const put = (before: string, where: (k: number) => number, at: number, like: Item, words: string): ComposerEdit => {
+    const prefix = like.indent + (like.num ?? '') + like.mark + like.gap;
+    lines[at] = prefix + words;
+    const moved = like.num === null ? [] : makeRoom(lines, at + 1, like, Number(like.num));
+    const after = lines.join('\n');
+    const caret = linesOf(after).starts[at] + prefix.length;
+    return { text: after, start: caret, end: caret, marks: withAdded(known, before, after, where, at, moved) };
+  };
+
+  if (ours && line.slice(item.prefixLen).trim() === '') {
+    const from = markerSpan(parts, i)!.from;
+    const adds = known.adds.map((a) => (a.at.from === from && !isErased(a) ? { ...a, at: { from, to: from } } : a));
+    lines[i] = '';
+    let gone = lines.join('\n');
+    known = withLists(linesOf(gone), followLines(adds, base, gone, (k) => k, new Set()), known.lists, (k) => k === i, false);
+    const back = giveBack(gone, known);
+    if (back) {
+      ({ text: gone, marks: known } = back);
+      lines = gone.split('\n');
+    }
+    if (item.indent.length > 0 && item.mark !== '') {
+      // a nested one steps out a level first, as with Enter
+      const parent = parentOf(lines, i, item.indent.length);
+      const num = item.num && String(parent?.num ? Number(parent.num) + 1 : item.num);
+      return put(gone, (k) => k, i, { ...item, indent: parent?.indent ?? '', num, gap: ' ' }, '');
+    }
+    const at = linesOf(gone).starts[i];
+    return { text: gone, start: at, end: at, marks: known };
+  }
+  // The spaces at a cut stay on the line above (Enter drops them), so that
+  // taking the new number away again gives back exactly what was there.
+  let col = Math.max(caretCol, item.prefixLen);
+  while (/[ \t]/.test(line.charAt(col))) col++;
+  lines.splice(i, 1, line.slice(0, col), '');
+  const next: Item = {
+    ...item,
+    num: item.num && String(Number(item.num) + 1),
+    gap: item.mark === '' ? item.gap : ' ',
+  };
+  return put(base, (k) => (k <= i ? k : k + 1), i + 1, next, line.slice(col));
+}
+
+/** The item that one at `depth` on line `index` is nested under, if any. */
+function parentOf(lines: string[], index: number, depth: number): Item | null {
+  for (let k = index - 1; k >= 0; k--) {
+    const above = parseItem(lines[k]);
+    if (above && above.indent.length < depth) return above;
+    if (!above && !/^[ \t]+\S/.test(lines[k])) return null; // not a continuation
+  }
+  return null;
+}
+
+/**
+ * A number the app put in order is not one the user chose: of the lines `old`, now
+ * `now`, those with another number forget what list they were in.
+ */
+function withoutRenumbered(
+  lists: readonly (List | null)[],
+  old: readonly string[],
+  now: (k: number) => string
+): (List | null)[] {
+  return lists.map((list, k) => (parseItem(old[k])?.num === parseItem(now(k))?.num ? list : null));
+}
+
+/** What is known after Enter: it numbers a list its own way, so read it off. */
+function marksAfterEnter(
+  marks: ListMarks,
+  text: string,
+  start: number,
+  end: number,
+  edit: ComposerEdit
+): ListMarks | undefined {
+  const base = text.slice(0, start) + text.slice(end);
+  const old = base.split('\n');
+  const { lines, starts } = linesOf(edit.text);
+  if (lines.length !== old.length + 1) return undefined;
+  const line = lineIndexAt(starts, edit.start);
+  const item = parseItem(lines[line]);
+  if (!item) return undefined;
+  const moved: number[] = [];
+  for (let k = line + 1; k < lines.length; k++) {
+    const now = parseItem(lines[k]);
+    if (!now || now.indent.length > item.indent.length) {
+      if (/^[ \t]+\S/.test(lines[k])) continue;
+      break;
+    }
+    const was = parseItem(old[k - 1]);
+    if (now.indent.length < item.indent.length || now.num === null || !was?.num) break;
+    // one that stayed what it was took up the new one, in a gap above it
+    if (now.num === was.num) break;
+    if (now.num === String(Number(was.num) + 1)) moved.push(k);
+  }
+  const cut = marksAfter(marks, text, base, 'delete', start);
+  const parts = linesOf(base);
+  const known = withLists(parts, cut.adds, cut.lists, (k) => k === lineIndexAt(parts.starts, start));
+  const where = (k: number): number => (k < line ? k : k + 1);
+  const lists = withoutRenumbered(known.lists, old, (k) => (moved.includes(where(k)) ? old[k] : lines[where(k)]));
+  return withAdded({ ...known, lists }, base, edit.text, where, line, moved);
+}
+
+/**
+ * Who changed the box: `app` is an edit of its own, `insert` and `delete` are
+ * the user's, `undo` is Ctrl+Z or its opposite.
+ */
+export type BoxChange = 'app' | 'insert' | 'delete' | 'undo';
+
+/** The one span a change replaced. The caret says where, if text repeats. */
+function changeAt(before: string, after: string, caret: number): { at: number; remove: number; insert: number } {
+  const grown = after.length - before.length;
+  const at = grown > 0 ? caret - grown : caret;
+  const remove = Math.max(-grown, 0);
+  const insert = Math.max(grown, 0);
+  if (at >= 0 && before.slice(0, at) === after.slice(0, at) && before.slice(at + remove) === after.slice(at + insert)) {
+    return { at, remove, insert };
+  }
+  const change = smallestChange(before, after);
+  const found = { at: change.at, remove: change.remove, insert: change.insert.length };
+  // Between lines that begin alike the same change can be read in several places
+  // (`9. q` out of `9. q`, `9. u`): take the one that is whole lines, if one is.
+  const [text, size] = grown > 0 ? [after, grown] : [before, -grown];
+  if (Math.max(found.remove, found.insert) !== size) return found;
+  for (let from = found.at; ; from--) {
+    if (text[from] === '\n' || (text[from + size - 1] === '\n' && (from === 0 || text[from - 1] === '\n'))) {
+      return { ...found, at: from };
+    }
+    if (from === 0 || text[from - 1] !== text[from + size - 1]) return found;
+  }
+}
+
+/**
+ * What is known of the markers after the box went from `before` to `after`, with
+ * the caret now at `caret`. A number is forgotten, and so the user's, as soon as
+ * he writes on it or it cannot be followed.
+ */
+export function marksAfter(
+  marks: ListMarks,
+  before: string,
+  after: string,
+  by: BoxChange,
+  caret: number
+): ListMarks {
+  if (before === after) return marks;
+  const now = linesOf(after);
+  const old = before.split('\n');
+  if (by === 'app' && old.length === now.lines.length) {
+    const adds = followLines(marks.adds, before, after, (k) => k, new Set());
+    const lists = withoutRenumbered(marks.lists, old, (k) => now.lines[k]);
+    return withLists(now, adds, lists, (k) => old[k] !== now.lines[k]);
+  }
+  const { adds, lists, first, last, rewritten, retyped } = followChange(marks, before, after, by, caret);
+  // only words changed, as with nearly every key: no list did
+  const words =
+    adds.length === marks.adds.length && first === last && old.length === now.lines.length;
+  if (words && startOf(old[first]) === startOf(now.lines[first])) return { adds, lists };
+  if (by === 'delete') {
+    const left = withLists(now, adds, lists, (k) => k >= first && k <= last, retyped);
+    return withoutClosedLists(after, left);
+  }
+  return withLists(now, adds, lists, (k) => k >= first && k <= last, true, rewritten);
+}
+
+/** What of a line decides whether it is in a list, and as what. */
+function startOf(line: string): string {
+  return ITEM.exec(line)?.[0] ?? String(inBlock(line));
+}
+
+interface Followed extends ListMarks {
+  adds: AddedItem[];
+  /** the lines of the new text that changed */
+  first: number;
+  last: number;
+  /** he wrote a number over one of his own */
+  rewritten: boolean;
+  /** he took digits off one of his own */
+  retyped: boolean;
+}
+
+/** The items and the lists after a change that was not one of whole lines. */
+function followChange(
+  marks: ListMarks,
+  before: string,
+  after: string,
+  by: BoxChange,
+  caret: number
+): Followed {
+  const old = linesOf(before);
+  const now = linesOf(after);
+  const { at, remove, insert } = changeAt(before, after, caret);
+  const grown = insert - remove;
+  const first = lineIndexAt(old.starts, at);
+  const last = lineIndexAt(now.starts, at + insert);
+  const oldLast = lineIndexAt(old.starts, at + remove);
+
+  // the lists: line by line, and in the lines that changed marker by marker
+  const ourLines = appLines(old, marks.adds);
+  let retyped = false;
+  const listOf = (k: number): List | null => {
+    const s = writtenSpan(now, k);
+    // a line with no marker keeps in mind that one of the user's was there
+    if (!s) return k === first && !ourLines.has(first) ? marks.lists[first] : null;
+    if (s.to <= at && sameSpan(writtenSpan(old, first), s)) return marks.lists[first];
+    const was = { from: s.from - grown, to: s.to - grown };
+    if (s.from >= at + insert && sameSpan(writtenSpan(old, oldLast), was)) return marks.lists[oldLast];
+    // a marker he wrote is judged by the text
+    if (by !== 'delete') return null;
+    // he took digits off one, or made two of a list into one
+    if (first === oldLast && !ourLines.has(first)) retyped = true;
+    if (writtenSpan(old, oldLast)?.to === was.to) return marks.lists[oldLast];
+    if (s.to <= at && writtenSpan(old, first)?.from === s.from) return marks.lists[first];
+    if (oldLast > first && marks.lists[first] === marks.lists[oldLast]) return marks.lists[first];
+    // or the words after a marker look like one
+    retyped = false;
+    return { chosen: true };
+  };
+  const changed = now.lines.slice(first, last + 1).map((_, n) => listOf(first + n));
+  const lists = [...marks.lists.slice(0, first), ...changed, ...marks.lists.slice(oldLast + 1)];
+  const carried = changed.some((l) => l !== null && l === marks.lists[first]);
+  const rewritten = by !== 'delete' && !ourLines.has(first) && marks.lists[first]?.chosen === false && !carried;
+
+  const follow = ({ from, to }: Span): Span => {
+    if (to <= at) return { from, to };
+    if (from >= at + remove) return { from: from + grown, to: to + grown };
+    return { from: Math.min(from, at), to: to > at + remove ? to + grown : at };
+  };
+  const writtenAt = (from: number): Span | null => writtenSpan(now, lineIndexAt(now.starts, from));
+
+  // a marker the user wrote takes the place of one he erased on that line
+  const wrote = (item: AddedItem): boolean => {
+    if (by === 'delete' || lineIndexAt(old.starts, item.at.from) !== first) return false;
+    const marker = markerOf(now.lines[lineIndexAt(now.starts, follow(item.at).from)]);
+    return marker !== null && marker !== markerOf(old.lines[first]);
+  };
+  const adds = settle(
+    marks.adds.map((a) => {
+      const to = isErased(a) ? { from: follow(a.at).from, to: follow(a.at).from } : follow(a.at);
+      const k = lineIndexAt(old.starts, a.at.from);
+      const list = by === 'delete' && marks.lists[k]?.chosen === false ? marks.lists[k] : null;
+      const lineWent = old.lines.length > now.lines.length && k >= first && k <= oldLast;
+      const gone = lineWent && to.from === to.to ? { list } : undefined;
+      const moved = a.moved.flatMap((m) => {
+        const next = follow(m);
+        const same = sameSpan(writtenAt(next.from), next);
+        if (!same || after.slice(next.from, next.to) !== before.slice(m.from, m.to)) return [];
+        const n = lineIndexAt(now.starts, next.from);
+        const wasItem = parseItem(old.lines[lineIndexAt(old.starts, m.from)]) !== null;
+        // `closeUp` sees to a list in order: what is no item of it now stays as it is
+        return list !== null && lists[n] === list && wasItem && !parseItem(now.lines[n]) ? [] : next;
+      });
+      if (isErased(a)) return { item: { ...a, at: to, moved, gone: a.gone ?? gone }, known: !isSpent(a) && !wrote(a) };
+      if (by === 'delete') return { item: { ...a, at: to, moved, gone }, known: true };
+      const marker = writtenAt(to.from);
+      const whole = marker !== null && after.slice(marker.from, marker.to) === a.marker;
+      return { item: { ...a, at: marker ?? to, moved }, known: whole };
+    })
+  );
+  return { adds, lists, first, last, rewritten, retyped };
 }
 
 /** The item lines from `first` to `last`, the ones Tab moves. */
@@ -335,9 +997,16 @@ export function toggleEmphasis(text: string, start: number, end: number, marks: 
  * box should do what it always did (Enter sends, Tab moves focus or accepts).
  *
  * The caller runs this AFTER the `/` and `@` lists and the suggestion have had
- * their keys, and never for an IME composition or a held Enter.
+ * their keys, and never for an IME composition or a held Enter. `marks` is what
+ * `marksAfter` says of `text`; what Enter does with the text does not depend on it.
  */
-export function composerKeyEdit(text: string, start: number, end: number, k: ComposerKey): ComposerEdit | null {
+export function composerKeyEdit(
+  text: string,
+  start: number,
+  end: number,
+  k: ComposerKey,
+  marks: ListMarks = marksOf(text)
+): ComposerEdit | null {
   if (k.mod && !k.alt && !k.shift) {
     const key = k.key.toLowerCase();
     if (key === 'b') return toggleEmphasis(text, start, end, '**');
@@ -345,7 +1014,11 @@ export function composerKeyEdit(text: string, start: number, end: number, k: Com
     return null;
   }
   if (k.mod || k.alt) return null;
-  if (k.key === 'Enter') return k.shift ? null : enterInList(text, start, end);
+  if (k.key === 'Enter') {
+    if (k.shift) return shiftEnterInList(text, start, end, marks);
+    const edit = enterInList(text, start, end);
+    return edit && { ...edit, marks: marksAfterEnter(marks, text, start, end, edit) };
+  }
   if (k.key === 'Tab') {
     const { lines, first } = lineSpan(text, start, end);
     if (!parseItem(lines[first]) || insideFence(lines, first)) return null;
@@ -356,19 +1029,115 @@ export function composerKeyEdit(text: string, start: number, end: number, k: Com
 
 /**
  * After the user deleted something (a line, a selection, a character), put the
- * numbers of the list around the caret back in order, or `null` when nothing
- * needs to change.
+ * numbers around it right, or `null` when nothing needs to change.
  *
  * `before` is the box's text before the delete: the list there says what
  * number it started from, so deleting the first item of `1. 2. 3.` gives
- * `1. 2.`, while a list the user started at 5 still starts at 5.
+ * `1. 2.`, while a list the user started at 5 still starts at 5. `was` is what
+ * was known of it.
+ *
+ * A LIST THAT WAS IN ORDER CLOSES UP. IN ANY OTHER NO NUMBER CHANGES (issue
+ * 2141): not in one whose numbers the user chose (`1. 4.`, two questions
+ * skipped), and not where the delete joined two lists. There, and where the line
+ * of an erased item is still there, an item the app had added only gives back
+ * what it moved.
  */
-export function renumberAfterDelete(before: string, text: string, caret: number): ComposerEdit | null {
+export function renumberAfterDelete(
+  before: string,
+  text: string,
+  caret: number,
+  was: ListMarks = marksOf(before)
+): ComposerEdit | null {
+  const { adds, lists } = followChange(was, before, text, 'delete', caret);
+  const parts = linesOf(text);
+  const line = lineIndexAt(parts.starts, caret);
+  // one of the app's that is being erased, key by key
+  const erasing = adds.some(
+    (a) =>
+      lineIndexAt(parts.starts, a.at.from) === line &&
+      (!parseItem(parts.lines[line]) || text.slice(a.at.from, a.at.to) !== a.marker)
+  );
+  const closed =
+    erasing && was.lists.length === parts.lines.length
+      ? null
+      : closeUp(before, text, caret, was.lists, { adds, lists });
+  const from = closed?.text ?? text;
+  const back = giveBack(from, withoutClosedLists(from, closed?.marks ?? { adds, lists }));
+  if (!back) return closed;
+  const at = mapPos(from.split('\n'), back.text.split('\n'), closed?.start ?? caret);
+  return { text: back.text, start: at, end: at, marks: back.marks };
+}
+
+/**
+ * A list that may be put in order was, by `closeUp`: an item whose line is gone
+ * from it has nothing there to give back.
+ */
+function withoutClosedLists(text: string, marks: ListMarks): ListMarks {
+  const parts = linesOf(text);
+  const closes = (k: number, list: List): boolean => {
+    const block = blockAround(parts.lines, k);
+    return marks.lists[k] === list && block !== null && oneList(parts, marks, block.from, block.to) !== null;
+  };
+  const adds = marks.adds.map((a) => {
+    const list = a.gone?.list;
+    return list ? { ...a, moved: a.moved.filter((m) => !closes(lineIndexAt(parts.starts, m.from), list)) } : a;
+  });
+  return { ...marks, adds };
+}
+
+const numberOf = (line: string): number => Number(parseItem(line)?.num ?? 0);
+
+/**
+ * A number that closed up by `down(line)` over items of the app's has that much
+ * less to give back: first for those that are gone, then for the newest. What
+ * closed up over the user's own takes nothing off it.
+ */
+function withoutClosed(
+  adds: readonly AddedItem[],
+  starts: number[],
+  down: (k: number) => number
+): AddedItem[] {
+  const used = new Map<number, number>();
+  const gone = adds.filter((a) => a.gone).length;
+  const left = (a: AddedItem): AddedItem => {
+    const moved = a.moved.filter((m) => {
+      const k = lineIndexAt(starts, m.from);
+      const n = used.get(k) ?? 0;
+      if (down(k) >= 0 && n >= Math.min(down(k), gone)) return true;
+      used.set(k, n + 1);
+      return false;
+    });
+    return { ...a, moved };
+  };
+  const out = [...adds];
+  for (const free of [true, false]) {
+    for (let j = out.length - 1; j >= 0; j--) if ((out[j].gone !== undefined) === free) out[j] = left(out[j]);
+  }
+  return out;
+}
+
+/** Put the list around the caret in order, if it is one and may be. */
+function closeUp(
+  before: string,
+  text: string,
+  caret: number,
+  oldLists: readonly (List | null)[],
+  { adds, lists }: ListMarks
+): ComposerEdit | null {
   const { lines, starts } = linesOf(text);
   const i = lineIndexAt(starts, caret);
   if (insideFence(lines, i)) return null;
-  const block = blockAround(lines, i);
+  // An item of the app's under a number alone, erased key by key: the next of
+  // the app's takes its place.
+  const above = adds.find((a) => isErased(a) && a.gone && lineIndexAt(starts, a.at.from) === i);
+  const place = above && !parseItem(lines[i]) && parseMarker(lines[i]) ? parseMarker(above.marker) : null;
+  const next = place?.num && isOurs(adds, { lines, starts }, i + 1) ? parseItem(lines[i + 1]) : null;
+  // it is the next one still, or was that and had its number moved back already
+  const takesOver = next !== null && [place!.num, String(Number(place!.num) + 1)].includes(next.num);
+  const block = blockAround(lines, takesOver ? i + 1 : i);
   if (!block) return null;
+  const list = oneList({ lines, starts }, { adds, lists }, block.from, block.to);
+  if (!list) return null;
   // Everything before the caret is unchanged by a delete, so the list's first
   // line has the same index in the old text. The old start number only
   // counts when that first item went (its words are not the words there now):
@@ -382,16 +1151,39 @@ export function renumberAfterDelete(before: string, text: string, caret: number)
     for (let k = oldBlock.from; k <= oldBlock.to; k++) {
       const item = parseItem(old[k]);
       if (item?.num != null && item.indent.length === leadLen(old[oldBlock.from])) {
-        topStart = Number(item.num);
+        // the number of another list says nothing about this one
+        const head = itemLines(lines, block.from, block.to).find((n) => parseItem(lines[n])!.num !== null);
+        if (head !== undefined && oldLists[k] === lists[head]) topStart = Number(item.num);
         break;
       }
     }
   }
-  const was = [...lines];
-  renumberBlock(lines, block.from, block.to, topStart);
-  if (lines.every((l, k) => l === was[k])) return null;
-  const at = mapPos(was, lines, caret);
-  return { text: lines.join('\n'), start: at, end: at };
+  if (takesOver) topStart = Number(place!.num);
+  const were = [...lines];
+  // The app's items under a number alone close up by themselves. The list the
+  // user has below them starts where it did, less what they had moved it.
+  const items = itemLines(lines, block.from, block.to);
+  const own = items.find((k) => lists[k] === list)!;
+  if (own > items[0]) {
+    renumberBlock(lines, block.from, own - 1, topStart);
+    for (const m of adds.flatMap((a) => (a.gone ? a.moved : []))) {
+      const k = lineIndexAt(starts, m.from);
+      if (k >= own && k <= block.to && parseItem(lines[k])?.num) lines[k] = oneLess(lines[k]);
+    }
+    const first = oldBlock ? itemLines(old, oldBlock.from, oldBlock.to).find((k) => oldLists[k] === list) : undefined;
+    const went = first !== undefined && wordsOf(old[first]) !== wordsOf(lines[own]);
+    renumberBlock(lines, own, block.to, went ? numberOf(old[first]) || undefined : undefined);
+  } else {
+    renumberBlock(lines, block.from, block.to, topStart);
+  }
+  if (lines.every((l, k) => l === were[k])) return null;
+  const changed = new Set(lines.flatMap((l, k) => (l === were[k] ? [] : [k])));
+  const at = mapPos(were, lines, caret);
+  const after = lines.join('\n');
+  const left = withoutClosed(adds, starts, (k) => numberOf(were[k]) - numberOf(lines[k]));
+  const followed = followLines(left, text, after, (k) => k, changed);
+  const marks = withLists(linesOf(after), followed, lists, (k) => changed.has(k), false);
+  return { text: after, start: at, end: at, marks };
 }
 
 /**

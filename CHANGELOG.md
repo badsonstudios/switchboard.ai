@@ -149,6 +149,21 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Changed
 
+- **Shift+Enter continues a list in the prompt box.** Type `1. `, your answer,
+  and Shift+Enter: the next line starts with `2. `, ready for your next answer.
+  It also counts on from a number alone on its line (`1` or `1.`), and adds the
+  next `- ` in a list of dashes. It counts on from the line you are on and keeps
+  the numbers you chose: after `4. ` comes `5. `. Shift+Enter on a number it
+  added and you left empty takes the number away again, and so does Backspace;
+  the numbers below go back too. Enter and Ctrl+Enter do what they did, and
+  outside a list Shift+Enter is still a plain new line. The same setting turns
+  it off: Settings ▸ Sessions ▸ Lists and bold in the prompt box. (Issue 2141)
+- **Deleting text in the prompt box no longer changes numbers you chose.** In a
+  list that skips or repeats numbers (`1. `, then `4. `), mending a word used to
+  put every number back in order. Now those numbers stay as you wrote them. A
+  list that is in order still closes up when you delete an item, as before,
+  whoever added it. The box remembers which of the two a list is when you pick a
+  name from the `@` list, change tabs or restart. (Issue 2141)
 - **In Ask mode, a job asks you less.** A worker session no longer asks before it
   says which stage its item is at, and a PM session no longer asks before it adds,
   changes or reads the items on its board. Starting a worker session, sending it a
