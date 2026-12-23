@@ -161,6 +161,8 @@ export interface SessionsStripProps {
   lineage?: LineageMap;
   /** the whole of one bucket's new order, after a drag */
   onReorder: (bucketKey: string, orderedIds: string[]) => void;
+  /** the cards that are PM sessions, which stand first (issue 2144); absent = none */
+  pms?: ReadonlySet<string>;
   /** put the group `id` just before `beforeId`, or last when that is `null` */
   onMoveGroup: (id: string, beforeId: string | null) => void;
 }
@@ -678,7 +680,8 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   // ── what a drag would do ───────────────────────────────────────────────────
   const lineage = props.lineage ?? NO_LINEAGE;
   const groupIds = order.groups.map((g) => g.id);
-  const looseIds = order.loose.map((s) => s.id);
+  // a worker session under its PM session (issue 2144) is placed by the app: no pill to reorder
+  const looseIds = order.loose.filter((s) => !order.underPm.has(s.id)).map((s) => s.id);
   const rtlOf = (el: Element): boolean => directionOf(el) === 'rtl';
   const setDropAtIfNew = (id: string, edge: 'before' | 'after'): void =>
     setDropAt((was) => (was?.id === id && was.edge === edge ? was : { id, edge }));
@@ -706,9 +709,12 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
     // it describes the last drag that began here, not necessarily this one.
     if (!types.includes(DND_TYPE)) return null;
     const d = dragging.current;
-    if (!d || d.kind !== 'card' || d.id === pillId || !looseIds.includes(d.id)) return null;
-    return planReorder(looseIds, d.id, insertIndex(looseIds, d.id, pillId, edge), props.pinned, lineage);
+    if (!d || d.kind !== 'card' || d.id === pillId || !looseIds.includes(d.id) || !looseIds.includes(pillId)) return null;
+    return planReorder(looseIds, d.id, insertIndex(looseIds, d.id, pillId, edge), props.pinned, lineage, props.pms);
   };
+  /** its project (#1637), or the PM session it works for (issue 2144), says where it is drawn */
+  const placedForUser = (s: RailSession): boolean =>
+    order.underPm.has(s.id) || isProjectMember(s.repoKey, props.projects ?? []);
   /** may the session in flight join this group? Not one it is already in, and
    *  not a card main has never heard of (#687): a group that lights up and
    *  then does nothing is what wasted the owner's time the first time. */
@@ -720,7 +726,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
       s.groupId !== groupId &&
       s.status !== 'not-started' &&
       // its project places it (#1637 review): the move would change nothing seen
-      !isProjectMember(s.repoKey, props.projects ?? [])
+      !placedForUser(s)
     );
   };
   /** the session being dragged: one of our pills if THIS drag carries our
@@ -728,7 +734,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   /** what a drop of this session on an AUTOMATIC entry would do (#1603);
    *  'none' when there is no way to make a group, or nothing in flight */
   const autoDrop = (e: Entry, cardId: string | null): 'none' | 'ungroup' | 'promote' => {
-    if (!cardId || e.autoKey === undefined || !props.onPromoteAutoGroup) return 'none';
+    if (!cardId || e.autoKey === undefined || !props.onPromoteAutoGroup || order.underPm.has(cardId)) return 'none';
     return autoGroupDrop(
       order.flat.find((x) => x.id === cardId),
       { key: e.autoKey, memberIds: e.members.map((m) => m.id) }
@@ -758,7 +764,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
     // to clear, and nothing a drop could change (#687 for the not-started half).
     // A project member's `groupId` is out of sight and kept for when the
     // project is removed (#1637 review): never cleared from here.
-    return s?.groupId && s.status !== 'not-started' && !isProjectMember(s.repoKey, props.projects ?? [])
+    return s?.groupId && s.status !== 'not-started' && !placedForUser(s)
       ? s.id
       : null;
   };
@@ -880,7 +886,8 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
       d.id,
       insertIndex(bucket.ids, d.id, rowId, edge),
       props.pinned,
-      lineage
+      lineage,
+      props.pms
     );
     return next ? { key: bucket.key, next } : null;
   };
@@ -1067,7 +1074,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
           session: s,
           groups: props.groups,
           pinned: props.pinned.has(s.id),
-          inProject: isProjectMember(s.repoKey, props.projects ?? []),
+          inProject: placedForUser(s),
           // ...or a "waiting" to dismiss: the same action since #1413
           finished: (props.finished?.has(s.id) ?? false) || sessionStore.canDismissWait(s.id),
         },
@@ -1100,6 +1107,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
             ran('session', s.id);
             if (!here) props.onMoveToGroup(s.id, gid);
           },
+          back: () => controlOf('session', s.id)?.focus(),
           copy: (text) => {
             ran('session', s.id);
             copyText(window, text);
@@ -1239,6 +1247,8 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
         waiting={waiting.get(s.id) ?? 0}
         depth={order.depthOf.get(s.id)}
         labelLines={props.labelLines}
+        isPm={props.pms?.has(s.id)}
+        underPm={order.underPm.get(s.id)?.pm}
         ordinal={n !== undefined && n <= LAST_CHORD ? n : undefined}
         flash={flashing(s.id)}
         folded={props.folded.has(s.id)}

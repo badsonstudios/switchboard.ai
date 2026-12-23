@@ -707,7 +707,7 @@ test.describe('sessions rail', () => {
       expect(m.labelScroll, `"${m.text}" is cut at ${m.nav} px`).toBeLessThanOrEqual(m.labelClient);
       // headroom: two more digits and Linux's wider glyphs still fit
       expect(m.words * 1.05 + 2 * (m.words / m.text.length), `room for "${m.text}" at ${m.nav} px`).toBeLessThan(m.room);
-      expect(m.buttons.length).toBe(4); // + group, + project, + session, ⋯
+      expect(m.buttons.length).toBe(5); // + group, + project, + session, + PM, ⋯
       for (const b of m.buttons) {
         expect(b.left, `${b.name} past the start at ${m.nav} px`).toBeGreaterThanOrEqual(-0.5);
         expect(b.right, `${b.name} past the end at ${m.nav} px`).toBeGreaterThanOrEqual(-0.5);

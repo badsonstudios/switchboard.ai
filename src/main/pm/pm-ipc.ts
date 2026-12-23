@@ -10,6 +10,7 @@
 //   pm:getSettings / pm:setSettings / pm:resetSettings   IN   Settings > PM sessions
 //   pm:settingsChanged  OUT  the settings, whole, after any change
 //   pm:getTexts / pm:setText / pm:resetText              IN   the two Markdown files
+//   pm:openText         IN   one of them in the user's editor, or in its folder: (key, where)
 //
 // Asks answer `PmAnswer`: a code the window has words for, and a sentence.
 // Settings answer the truth: what is held now, and what of the change was not
@@ -28,6 +29,7 @@ import {
   type PmSettingsKey,
   type PmSettingsSave,
   type PmText,
+  type PmTextOpened,
   type PmTextSave,
 } from '../../shared/pm';
 import type { IpcBroker } from '../ipc/broker';
@@ -42,6 +44,8 @@ export interface PmIpcDeps {
   store: { getPmSettings(): PmSettings; setPmSettings(next: PmSettings): PmSettings };
   /** tell the window the settings moved */
   pushSettings(settings: PmSettings): void;
+  /** show a file outside the app; false when no editor could be found */
+  openFile(file: string, where: 'editor' | 'folder'): boolean;
   log: Logger;
 }
 
@@ -83,12 +87,17 @@ export function registerPmIpc(deps: PmIpcDeps): void {
   });
 
   broker.handle('pm:getTexts', (): PmText[] => PM_TEXTS.map((key) => texts.read(key)));
-  broker.handle('pm:setText', (_e, key: unknown, text: unknown): PmTextSave | null => {
-    if (!isPmTextKey(key)) return null;
-    return { saved: texts.write(key, text), text: texts.read(key) };
-  });
-  broker.handle('pm:resetText', (_e, key: unknown): PmTextSave | null => {
-    if (!isPmTextKey(key)) return null;
-    return { saved: texts.reset(key), text: texts.read(key) };
+  broker.handle('pm:setText', (_e, key: unknown, text: unknown, seen?: unknown): PmTextSave | null =>
+    isPmTextKey(key) ? texts.change(key, { text }, seen) : null
+  );
+  broker.handle('pm:resetText', (_e, key: unknown, seen?: unknown): PmTextSave | null =>
+    isPmTextKey(key) ? texts.change(key, 'shipped', seen) : null
+  );
+  // by KEY, never by path: `editor:openFile` and `fs:reveal` are held to the
+  // sessions' folders, and these two files are in the app's own
+  broker.handle('pm:openText', (_e, key: unknown, where: unknown): PmTextOpened => {
+    const file = isPmTextKey(key) ? texts.fileFor(key) : null;
+    if (!file) return 'no-file';
+    return deps.openFile(file, where === 'folder' ? 'folder' : 'editor') ? 'opened' : 'no-editor';
   });
 }

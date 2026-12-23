@@ -41,6 +41,7 @@ export class StreamPlanLimit {
     const report: PlanLimitReport = { state: ev.state };
     if (ev.resetsAt !== undefined) report.resetsAt = ev.resetsAt;
     if (ev.window !== undefined) report.window = ev.window;
+    if (ev.used !== undefined) report.used = ev.used;
     const before = this.bySession.get(sessionId);
     if (before && sameReport(before, report)) return;
     this.bySession.set(sessionId, report);
@@ -90,5 +91,5 @@ export class StreamPlanLimit {
 }
 
 function sameReport(a: PlanLimitReport, b: PlanLimitReport): boolean {
-  return a.state === b.state && a.resetsAt === b.resetsAt && a.window === b.window;
+  return a.state === b.state && a.resetsAt === b.resetsAt && a.window === b.window && a.used === b.used;
 }

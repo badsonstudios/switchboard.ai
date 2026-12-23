@@ -16,6 +16,7 @@ export function asPlanLimitReport(raw: unknown): PlanLimitReport | null {
   const out: PlanLimitReport = { state: r.state };
   if (typeof r.resetsAt === 'number' && Number.isFinite(r.resetsAt)) out.resetsAt = r.resetsAt;
   if (typeof r.window === 'string') out.window = r.window;
+  if (typeof r.used === 'number' && Number.isFinite(r.used) && r.used >= 0) out.used = r.used;
   return out;
 }
 

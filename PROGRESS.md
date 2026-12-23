@@ -11,7 +11,7 @@
 >
 > **Order:** #2143 is split into three PRs under the one ticket: **A** core in main (record, tools, role, cap, settings store, built-in texts), **B** + PM button, job form and session menu, **C** the Settings page. A goes first, alone; then B, C and #2144 (board; closes #1898 by hand) · then #2145, #2146, #2147 · then #2148 · then #2149 last · then the small real job and the release.
 >
-> **Active:** #2143 part B (+ PM, job form, session menu) → `orch-3`, `feature/2143-pm-form` · #2143 part C (Settings page) → `orch-4`, `feature/2143-pm-settings-page` · #2144 (board and row) → `orch-5`, `feature/2144-pm-board`. All opus high. Handoffs in `C:\tmp\switchboard-orchestrator\`: `2143b.md`, `2143c.md`, `2144.md`. #2143 is closed by hand when B and C are both merged; #1898 by hand when #2144 merges. `orch-1` and `orch-2` are finished and go at the end of the run.
+> **Active:** wave 3, started when the train below lands: #2145 (project rules) → `orch-6`, `feature/2145-project-rules` · #2146 (stage history and rounds) → `orch-7`, `feature/2146-item-stages` · #2147 (endings, past jobs, Pause/Resume/Stop) → `orch-8`, `feature/2147-item-endings`. Handoffs in `C:\tmp\switchboard-orchestrator\<issue>.md`. Then #2148, then #2149, then the small real job and the release. `orch-1` to `orch-5` are finished and go at the end of the run.
 >
 > **Usage:** weekly **0%** at the start (resets 2026-12-30 01:00Z; no 5-hour window on the Ultra plan). New tickets stop at 85%.
 >
@@ -20,6 +20,10 @@
 > **Merged:** **#2143 part A** (PR #2154, squash `f0151f78`): the PM role, the job record, the tools `add_items`, `update_item`, `end_item`, `read_job` and `set_item_stage`, `item` and `purpose` on `start_session`, the at-once cap, the settings store, and the playbook and worker brief as files in `%APPDATA%\switchboard\pm-sessions`. Types in `src/shared/pm.ts`, main side in `src/main/pm/`, window API `window.switchboard.pm`. Unit 21749 passed, 22 skipped, 1 failed locally (`file-ops.test.ts` "nor by another name for the whole drive", a 5 s timeout under two uncapped shards; 59 of 59 alone, green on CI); shards are capped at 5 workers each since. e2e 42 passed. CI green on its first run, `main` green after it. No real model has followed the playbook yet. NOT released.
 >
 > **To flip if Dan wants (part A).** The job tools ask permission in ask mode · a worker session sent back may report once more · every start during a job must name an item, and a reviewer counts toward the at-once number · only the PM ends an item · PM sessions and their workers always run on Claude · "no CI" means no CI file found in the repository. The weekly slow-down is only an instruction until #2147.
+>
+> **Merged as one train** (`train/2026-12-22-a`, PRs #2158, #2160, #2159): **#2143 part B**, + PM, the job form, "Make this a PM session" and every refusal in plain words (`src/renderer/src/lib/pm-role.ts`); **#2143 part C**, Settings ▸ PM sessions with a reset for each setting, and the two text editors, which never write over a change made outside the app; **#2144**, the Board tab (List and Columns), the live Now column, "You're in this one", and the PM session's one entry in the Sessions list (`src/renderer/src/lib/pm-records.ts` is the window's copy of the records; DESIGN section 5.38). #2143 closed by hand; #1898 closed by hand, taken over by #2144. On the merged tree: unit 22061 passed, 22 skipped; the related e2e specs passed. No real AI has run any of it. NOT released.
+>
+> **To flip if Dan wants (parts B, C, board).** + PM has a violet edge and normal words, and is not on the top strip · full-auto is not offered to worker sessions in the form · the Settings window is 660 px wide instead of 560 · no separate "Needs you" column · pinned sessions stay above the PM session · a suspended PM session shows no board until resumed · no summary line with the sessions across the top.
 >
 > **Merge queue:** empty.
 

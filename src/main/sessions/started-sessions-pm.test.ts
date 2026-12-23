@@ -1,8 +1,9 @@
 // `start_session` for a PM session (issue 2143): the switch it overrides, the
 // cap, the item, and what Settings fills in. The real `PmSessions` decides, so
 // what is held here is the two modules together.
-import { describe, expect, it } from 'vitest';
-import { StartedSessions, type StartOffer, type StartedSessionsDeps } from './started-sessions';
+import { describe, expect, it, vi } from 'vitest';
+import type { StartOffer } from '../../shared/models';
+import { StartedSessions, type StartedSessionsDeps } from './started-sessions';
 import type { AutonomyMode, SessionSummary } from '../../shared/sessions';
 import type { StartCardRequest, StartedBy } from '../../shared/started-sessions';
 import { pmDefaults, type PmRecord } from '../../shared/pm';
@@ -181,6 +182,16 @@ describe('the cap', () => {
     expect((await start(w, { item: '3' })).ok).toBe(true);
   });
 
+  it('a report ends "the user is in this one" (issue 2144)', async () => {
+    const heard = vi.fn();
+    const w = await withJob({}, 1);
+    await start(w, { item: '1' });
+    open(w, 'w1');
+    vi.spyOn(w.pm, 'heard').mockImplementation(heard);
+    w.starts.report('s-w1', 'done', 'did it');
+    expect(heard.mock.calls).toEqual([['c-w1', 'report']]);
+  });
+
   it('a refused start takes no place', async () => {
     const w = await withJob({}, 1);
     expect((await start(w, { item: '1', folder: '/nowhere' })).ok).toBe(false);
@@ -308,7 +319,7 @@ it('a PM feature that breaks leaves an ordinary start behind', async () => {
   const bad = (): never => {
     throw new Error('x');
   };
-  const w = world({ pm: { isPm: bad, admit: bad, workerPromptFor: bad, workerBegan: bad } });
+  const w = world({ pm: { isPm: bad, admit: bad, workerPromptFor: bad, workerBegan: bad, heard: bad } });
   const r = await w.starts.start('s-pm', { folder: '/wt', prompt: 'Do it' });
   expect(r.ok).toBe(true);
   expect(held(w)?.prompt).toContain('report_to_orchestrator');

@@ -140,6 +140,32 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.164 — unreleased
 
+### Added
+
+- **Hand a whole job to a PM session.** Press **+ PM** at the top of the
+  Sessions list, say what the job is ("the next 10 tickets", a list, or a goal
+  in your own words) and press **Start the job**. A new session opens, splits
+  the job into items and starts worker sessions for them at once. To use a
+  session you already have, right-click it and choose **Make this a PM
+  session…**. What you typed is kept until the job has really begun. Claude
+  sessions only. (issue 2143)
+- **Settings ▸ PM sessions**: how a PM session will run a job. Set how many
+  worker sessions run at once, which models they use, who checks the work, what
+  happens to it when it is good, and the stages an item goes through. You can
+  read and rewrite the two texts that steer it, too. Every setting has its own
+  reset, and a text you changed in another program is never written over without
+  asking. (issue 2143)
+- **A board for PM sessions.** A PM session, one that runs a whole job by handing
+  its items to other sessions, has a **Board** tab. It lists every item with its
+  stage, the session working on it, what that session is doing right now, and its
+  pull request. **List** and **Columns** show the same items, and each PM session
+  remembers which you picked. Click an item to open its session. What needs you
+  comes first. (issue 2144)
+- **A PM session is one entry in the Sessions list.** It stands first in its
+  project with a **PM** tag, the sessions it started are listed under it, and one
+  line and a small bar say how the job stands: "3 working · 1 QA · 1 needs you ·
+  2 done of 8". Fold it and the line and the bar stay. (issue 2144)
+
 ### Internal
 
 - Groundwork for PM sessions, a session that runs a whole job by handing its

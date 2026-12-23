@@ -69,3 +69,32 @@ export function readModels(response: Record<string, unknown>): CliModel[] {
   return out;
 }
 
+/**
+ * One model the install offers, as `start_session` checks a request against
+ * it (#1809). `efforts` is empty for a model with no effort levels.
+ */
+export interface StartOffer {
+  value: string;
+  efforts: string[];
+}
+
+/**
+ * The offers out of a `models.list()` answer. Lenient like `readModels`: an
+ * entry with no usable `value` is dropped. `supportedEffortLevels` is the
+ * name the Claude CLI's list measured with (`claude-effort.ts`).
+ */
+export function startOffersOf(response: Record<string, unknown>): StartOffer[] {
+  const raw = response.models;
+  if (!Array.isArray(raw)) return [];
+  const out: StartOffer[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as Record<string, unknown>;
+    if (typeof e.value !== 'string' || !e.value) continue;
+    const efforts = Array.isArray(e.supportedEffortLevels)
+      ? e.supportedEffortLevels.filter((l): l is string => typeof l === 'string' && !!l)
+      : [];
+    out.push({ value: e.value, efforts });
+  }
+  return out;
+}

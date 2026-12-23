@@ -28,7 +28,7 @@ it moves to the next control in the same setting, or to the window itself, and
 **Escape** still closes Settings. A button that was only greyed while it
 worked gets the keyboard back when it is done, unless you moved on.
 
-It is organised in **seven tabs** along the top:
+It is organised in **eight tabs** along the top:
 
 | Tab | Holds |
 |---|---|
@@ -37,6 +37,7 @@ It is organised in **seven tabs** along the top:
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, keeping the computer awake while sessions work, the voice that reads announcements out, quiet hours, phone push & webhooks |
 | **Sessions** | The mode [new sessions start in](#new-sessions-start-in), what happens to a finished dispatched session, the [quick phrases](#quick-phrases) under the prompt box, and how many sessions a session may [start](#sessions-started-by-sessions) |
+| **PM sessions** | How a PM session runs a job: how many worker sessions at once, models, permission mode, who checks the work, stage templates, and the two texts it works from. See [PM sessions](31-pm-sessions.md#settings) |
 | **Diagnostics** | Detailed performance capture, and the file it writes — see [When it feels slow](19-performance.md) |
 | **Advanced** | Fork sessions (experimental), and which screen switchboard's own automated tests use — see [Testing](#testing-which-screen-the-automated-tests-use) |
 
@@ -56,7 +57,8 @@ another tab is lost when you switch: a half-typed push key is still there when
 you come back.
 
 Muscle memory still works: **`Ctrl+Shift+P` → *quiet hours*** (or *phone push*,
-or *task label size*, or *new sessions start in*) opens Settings on the right tab.
+or *task label size*, or *new sessions start in*, or *PM session settings*)
+opens Settings on the right tab.
 
 ## The chips that stayed in the title bar
 

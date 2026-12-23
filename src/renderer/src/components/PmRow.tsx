@@ -1,0 +1,146 @@
+// What a PM session's row in the Sessions list says beyond an ordinary one
+// (issue 2144): the PM tag, how its job stands, a bar of its items by stage,
+// and the fold for the worker sessions listed under it. And, on a worker
+// session's row, the item it is on.
+//
+// Everything inside the row's own button is a span: a button inside a button
+// is not a thing. The fold is the one button, and it stands outside it.
+//
+// EACH PIECE READS ITS OWN SLICE, so a job that moves redraws these spans and
+// not the Sessions list around them.
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+import { boardRow, jobCounts, needsYouOf, pmState, stageWord, type CountPart, type Tone } from '../../../shared/pm-board';
+import { useItemOfWorker, usePmRecord, useWaiting } from '../lib/pm-records';
+import { chipWord, summaryWords } from '../lib/pm-view';
+import '../theme/pm-board.css';
+
+export interface PmFoldProps {
+  folded: boolean;
+  /** the id of the list it folds */
+  controls: string;
+  onToggle: () => void;
+}
+
+export function PmFold(props: PmFoldProps & { name: string }): React.JSX.Element {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      className="rail-x pm-fold"
+      data-pm-fold
+      aria-expanded={!props.folded}
+      aria-controls={props.controls}
+      aria-label={t('pmBoard.row.fold', { name: props.name })}
+      onClick={(e) => {
+        e.stopPropagation();
+        props.onToggle();
+      }}
+      // a double-click here is two folds, not a rename
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <span aria-hidden data-folded={props.folded ? 'true' : undefined}>
+        {t('projects.caret')}
+      </span>
+    </button>
+  );
+}
+
+export function PmTag(props: { id?: string }): React.JSX.Element {
+  const { t } = useTranslation();
+  return (
+    <span id={props.id} className="pm-tag" data-pm-tag title={t('pmBoard.row.tagHint')}>
+      {t('pmBoard.row.tag')}
+    </span>
+  );
+}
+
+/** One segment per kind of item, as wide as its share of the job. The words beside it say the same. */
+export function StageBar(props: { parts: readonly CountPart[]; total: number }): React.JSX.Element {
+  return (
+    <span aria-hidden className="pm-bar" data-pm-bar>
+      {props.parts.map((p) => (
+        <span
+          key={`${p.tone}:${p.stage ?? ''}`}
+          data-tone={p.tone}
+          data-count={p.count}
+          style={{ inlineSize: `${(p.count / Math.max(1, props.total)) * 100}%` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * "3 working · 1 QA · 1 needs you · 2 done of 8", and the bar under it.
+ *
+ * `hiddenNeeding`: the worker sessions folded away that need the user. Most are
+ * the "needs you" already counted. One that is not (its item has ended, or was
+ * an earlier job's) gets a word of its own, or nothing on screen would say
+ * where the "needs you" in the project's header is.
+ */
+export function PmSummary(props: { cardId: string; id?: string; hiddenNeeding?: readonly string[] }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const record = usePmRecord(props.cardId);
+  const waiting = useWaiting();
+  if (!record) return null;
+  const state = pmState(record);
+  const job = record.job;
+  const counts = job && jobCounts(job, waiting);
+  const lead = state === 'finished' ? t('pmBoard.row.finished') : job?.state === 'paused' ? t('pmBoard.row.paused') : undefined;
+  const lifted = new Set(job?.items.flatMap((i) => (needsYouOf(i, waiting) ? i.sessions.map((s) => s.cardId) : [])));
+  const more = (props.hiddenNeeding ?? []).filter((c) => !lifted.has(c)).length;
+  const plain = !job ? t('pmBoard.row.noJob') : counts?.total === 0 ? t('pmBoard.row.noItems') : undefined;
+  return (
+    <span id={props.id} className="pm-summary" data-pm-summary={props.cardId} data-pm-state={state} title={job?.text}>
+      <span className="pm-counts">
+        {lead && <b>{lead}</b>}
+        {plain !== undefined || !counts
+          ? plain
+          : summaryWords(t, counts).map((w, i) => (
+              <React.Fragment key={w.text}>
+                {(i > 0 || lead) && <span className="pm-dot">{t('pmBoard.row.join')}</span>}
+                <span data-tone={w.tone}>{w.text}</span>
+              </React.Fragment>
+            ))}
+        {more > 0 && (
+          <>
+            <span className="pm-dot">{t('pmBoard.row.join')}</span>
+            <span data-tone="needs" data-pm-hidden-needs={more}>
+              {t('pmBoard.row.hiddenNeeds', { n: more })}
+            </span>
+          </>
+        )}
+      </span>
+      {counts && counts.total > 0 && <StageBar parts={counts.bar} total={counts.total} />}
+    </span>
+  );
+}
+
+/** The id of the item a worker session is on, in front of its name. */
+export function WorkerItem(props: { pmCard: string; cardId: string; id?: string }): React.JSX.Element | null {
+  const item = useItemOfWorker(props.pmCard, props.cardId);
+  if (!item) return null;
+  return (
+    <span id={props.id} className="pm-item-id" data-pm-item={item.id} title={item.title}>
+      {item.id}
+    </span>
+  );
+}
+
+/**
+ * Where a worker session's item stands: "QA", "needs you", "done". Undefined
+ * when its session's own state is the news: no item, or it has stopped, crashed
+ * or is waiting on the user itself, which the row already says in its own word.
+ */
+export function useItemWord(pmCard: string | undefined, cardId: string, status: string | undefined): { tone: Tone; word: string } | undefined {
+  const { t } = useTranslation();
+  const item = useItemOfWorker(pmCard, cardId);
+  const job = usePmRecord(pmCard)?.job;
+  if (!item || !job) return undefined;
+  if (!['working', 'starting', 'idle', 'done', 'background'].includes(status ?? '')) return undefined;
+  // its own state, not a sibling's: the other session on this item says its own
+  const row = boardRow(job, item, () => undefined);
+  const word = chipWord(t, row);
+  return { tone: row.tone, word: row.item.ending || row.needsYou ? word.toLowerCase() : stageWord(word) };
+}

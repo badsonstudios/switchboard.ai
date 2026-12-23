@@ -656,6 +656,10 @@ function planLimitEvent(m: Record<string, unknown>, skipped?: TranslatorHooks['o
   if (typeof i.rateLimitType === 'string' && i.rateLimitType.trim()) {
     ev.window = clipCodeUnits(i.rateLimitType.trim(), PLAN_LIMIT_WINDOW_MAX);
   }
+  // optional, a fraction of the limiting window (the schema's `utilization`)
+  const used = i.utilization;
+  if (typeof used === 'number' && Number.isFinite(used) && used >= 0 && used <= 10) ev.used = used;
+  else if (used !== undefined && used !== null) skipped?.('rate_limit_event utilization ignored', { got: kind(used) });
   return [ev];
 }
 

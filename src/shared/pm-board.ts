@@ -1,0 +1,156 @@
+// The board, before anybody draws it (issue 2144): a job record in, rows,
+// counts and bar segments out. The list, the columns, the PM's row in the
+// Sessions list and its bar all read THIS, so they cannot disagree about how
+// many items need the user or how many are done.
+//
+// EVERY ITEM IS COUNTED ONCE: how it ended, else that it needs the user, else
+// the stage it stands at. So the parts always add up to "of N".
+//
+// Pure: no window, no words for a person (the drawing side has those).
+import { jobRunning, workerOf, type ItemSession, type Job, type JobItem, type PmRecord } from './pm';
+
+/** What a worker session's own state adds to the record's "needs you". */
+export type WorkerWait = 'question' | 'approval';
+/** Is this card's session waiting on the user right now? */
+export type WaitingOf = (cardId: string) => WorkerWait | undefined;
+
+/** Why an item needs the user: the PM session said so, or a session on it is waiting. */
+export type NeedsYou = { why: 'said'; reason: string } | { why: WorkerWait; cardId: string };
+
+/**
+ * The colour an item is drawn in. A tone never travels alone: whoever paints
+ * it also writes the word.
+ */
+export type Tone = 'queued' | 'working' | 'review' | 'pr' | 'done' | 'needs' | 'failed' | 'cancelled';
+
+export interface BoardRow {
+  item: JobItem;
+  needsYou?: NeedsYou;
+  tone: Tone;
+  /** where it stands in the job's own list of stages */
+  stageIndex: number;
+  /** the worker session that has it, and the one that is reviewing it */
+  worker?: ItemSession;
+  reviewer?: ItemSession;
+}
+
+/** The stage where nothing has started yet. Same rule as `stageOnStart`: by name. */
+const isQueued = (stage: string): boolean => stage.toLowerCase() === 'queued';
+
+const KNOWN: Readonly<Record<string, Tone | undefined>> = {
+  queued: 'queued',
+  working: 'working',
+  qa: 'review',
+  review: 'review',
+  'in review': 'review',
+  pr: 'pr',
+  'pull request': 'pr',
+};
+const BY_PLACE = ['working', 'review', 'pr'] as const;
+
+/** The tone of a stage: the names switchboard ships have their own, others take one by place. */
+export function stageTone(stages: readonly string[], index: number): Tone {
+  if (index >= stages.length - 1) return 'done';
+  const known = KNOWN[(stages[index] ?? '').toLowerCase()];
+  if (known) return known;
+  const before = stages.slice(0, index).filter((s) => !isQueued(s)).length;
+  return BY_PLACE[before % BY_PLACE.length];
+}
+
+/** A stage's name in the middle of a sentence: "working", but "QA" and "PR". */
+export function stageWord(stage: string): string {
+  return /^.+\p{Lu}/u.test(stage) ? stage : stage.toLowerCase();
+}
+
+/**
+ * Does this item need the user? The PM session's own word first (it says what
+ * to do), else a session on the item that is waiting on a question or an
+ * approval: the PM session may not have heard of that yet, and the session's
+ * own row is already lit for it. An item that has ended needs nobody.
+ */
+export function needsYouOf(item: JobItem, waiting: WaitingOf): NeedsYou | undefined {
+  if (item.ending) return undefined;
+  if (item.needsYou) return { why: 'said', reason: item.needsYou.reason };
+  for (const s of [...item.sessions].reverse()) {
+    const why = waiting(s.cardId);
+    if (why) return { why, cardId: s.cardId };
+  }
+  return undefined;
+}
+
+export function boardRow(job: Job, item: JobItem, waiting: WaitingOf): BoardRow {
+  const stages = job.template.stages;
+  const stageIndex = Math.max(0, stages.indexOf(item.stage));
+  const needsYou = needsYouOf(item, waiting);
+  const worker = workerOf(item);
+  const last = item.sessions.at(-1);
+  return {
+    item,
+    ...(needsYou ? { needsYou } : {}),
+    tone: item.ending?.kind ?? (needsYou ? 'needs' : stageTone(stages, stageIndex)),
+    stageIndex,
+    ...(worker ? { worker } : {}),
+    // only while it is the newest: once the work goes on, the review is over
+    ...(last?.purpose === 'review' ? { reviewer: last } : {}),
+  };
+}
+
+/** The rows as they are drawn: what needs the user, then what is open, then what has ended. */
+export function boardRows(job: Job, waiting: WaitingOf): BoardRow[] {
+  const rank = (r: BoardRow): number => (r.needsYou ? 0 : r.item.ending ? 2 : 1);
+  // the sort is stable, so within each the PM session's own order stands
+  return job.items.map((i) => boardRow(job, i, waiting)).sort((a, b) => rank(a) - rank(b));
+}
+
+export interface CountPart {
+  tone: Tone;
+  /** the stage this counts; absent for needs you, failed, cancelled and done */
+  stage?: string;
+  count: number;
+}
+
+export interface JobCounts {
+  /** in reading order, without the empty ones and without done */
+  parts: CountPart[];
+  done: number;
+  total: number;
+  /** every item, as the bar draws it: done first, what has not started last */
+  bar: CountPart[];
+}
+
+export function jobCounts(job: Job, waiting: WaitingOf): JobCounts {
+  const stages = job.template.stages;
+  const at = stages.map(() => 0);
+  const flat = { needs: 0, failed: 0, cancelled: 0, done: 0 };
+  for (const item of job.items) {
+    const { tone, stageIndex } = boardRow(job, item, waiting);
+    if (tone === 'needs' || tone === 'failed' || tone === 'cancelled' || tone === 'done') flat[tone]++;
+    else at[stageIndex]++;
+  }
+  const stagePart = (stage: string, i: number): CountPart => ({ tone: stageTone(stages, i), stage, count: at[i] });
+  const all = stages.slice(0, -1).map(stagePart);
+  const moving = all.filter((p) => !isQueued(p.stage ?? ''));
+  const queued = all.filter((p) => isQueued(p.stage ?? ''));
+  const ended = (tone: 'failed' | 'cancelled'): CountPart => ({ tone, count: flat[tone] });
+  const needs: CountPart = { tone: 'needs', count: flat.needs };
+  const done: CountPart = { tone: 'done', count: flat.done };
+  const some = (list: CountPart[]): CountPart[] => list.filter((p) => p.count > 0);
+  return {
+    parts: some([...moving, needs, ended('failed'), ended('cancelled'), ...queued]),
+    done: flat.done,
+    total: job.items.length,
+    bar: some([done, ...[...moving].reverse(), needs, ended('failed'), ended('cancelled'), ...queued]),
+  };
+}
+
+/** What a PM session has to show for itself. */
+export function pmState(record: PmRecord | undefined): 'no-job' | 'running' | 'finished' {
+  return !record?.job ? 'no-job' : jobRunning(record) ? 'running' : 'finished';
+}
+
+/** The items under each stage of the job, for the columns: every stage, also the empty ones. */
+export function boardColumns(job: Job, waiting: WaitingOf): { stage: string; tone: Tone; rows: BoardRow[] }[] {
+  const rows = boardRows(job, waiting);
+  const stages = job.template.stages;
+  return stages.map((stage, i) => ({ stage, tone: stageTone(stages, i), rows: rows.filter((r) => r.stageIndex === i) }));
+}

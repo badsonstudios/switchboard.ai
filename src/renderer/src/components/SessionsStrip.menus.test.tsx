@@ -646,3 +646,17 @@ describe('the keyboard goes back to what was acted on', () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 });
+
+describe('a worker session under a PM session (issue 2144)', () => {
+  it('is not offered a group to move to: it is listed where its PM session is', async () => {
+    const list = [s('lead'), s('w1'), s('other')];
+    const order = railOrder(list, [BACK, DOCS], new Set(), undefined, undefined, [], new Map([['w1', 'lead']]), new Set(['lead']));
+    const host = await mount({ order }, list);
+    const moves = async (id: string): Promise<number> => {
+      await rightClick(pill(host, id));
+      return items(host).filter((el) => el.hasAttribute('data-move-item') || el.dataset.groupMenuItem?.startsWith('move:')).length;
+    };
+    expect(await moves('other')).toBeGreaterThan(0);
+    expect(await moves('w1')).toBe(0);
+  });
+});

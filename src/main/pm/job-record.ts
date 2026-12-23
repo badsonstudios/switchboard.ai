@@ -203,6 +203,21 @@ export function linkSession(job: Job, itemId: string, session: ItemSession): Cha
   return { ok: true, job: next, item };
 }
 
+/**
+ * Who a worker session last heard from: the user, or not them (its PM session
+ * wrote to it, or it has reported). Undefined when that changes nothing, so the
+ * record is saved on the turn of it and not on every message.
+ */
+export function lastWord(job: Job, cardId: string, user: boolean, now: string): Job | undefined {
+  const had = itemOfSession(job, cardId)?.sessions.find((s) => s.cardId === cardId);
+  if (!had || user === (had.youAt !== undefined)) return undefined;
+  const next = copy(job);
+  const s = itemOfSession(next, cardId)!.sessions.find((x) => x.cardId === cardId)!;
+  if (user) s.youAt = now;
+  else delete s.youAt;
+  return next;
+}
+
 /** The item a worker session's card was started for, or undefined. */
 export function itemOfSession(job: Job | undefined, cardId: string): JobItem | undefined {
   return job?.items.find((i) => i.sessions.some((s) => s.cardId === cardId));

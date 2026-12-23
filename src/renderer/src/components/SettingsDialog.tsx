@@ -91,6 +91,7 @@ import { ApiKeyBadgeSection } from './settings/ApiKeyBadgeSection';
 import { StartedSessionsSection } from './settings/StartedSessionsSection';
 import { CacheCountdownSection } from './settings/CacheCountdownSection';
 import { NewSessionModeSection } from './settings/NewSessionModeSection';
+import { PmSessionsSection } from './settings/PmSessionsSection';
 
 /** One setting to open scrolled to, and which ask this is (see `item`). */
 export interface SettingsItemRequest {
@@ -388,7 +389,8 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
           }
         }}
         style={{
-          inlineSize: 'min(560px, 94vw)',
+          // wide enough for the eight tabs on one row, Linux's wider fonts included
+          inlineSize: 'min(660px, 94vw)',
           // ONE height for every tab (#1199): a window that grows and shrinks
           // under the pointer as you move along the tabs moves the tabs too.
           // A column of three: the title and tabs, the part that scrolls, and
@@ -630,6 +632,11 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             <CacheCountdownSection />
           </div>
         )}
+
+        {/* How PM sessions run a job (issue 2143). Self-contained: main holds it
+            all. Told when it is the tab showing, because its two texts are files
+            that can change outside the app and are read again each time. */}
+        {heading('pm', <PmSessionsSection shown={tab === 'pm'} />)}
 
         {heading(
           'diagnostics',

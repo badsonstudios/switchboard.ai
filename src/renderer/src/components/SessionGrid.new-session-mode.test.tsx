@@ -84,9 +84,16 @@ describe('cards that keep what they did before the setting (ask)', () => {
     ['a Fork', { forkFrom: { sourceSessionId: 'native-1', sourceFolder: 'C:/acme' } }],
     ['a dispatched session', { dispatchId: 'd-1' }],
     ['a Duplicate', { duplicate: true }],
+    // main holds its mode, with the job (issue 2143)
+    ['a new PM session', { startId: 'st-1' }],
   ])('%s is not stamped', async (_name, opts) => {
     await addSessionCardTo(api, 'C:/acme', { into: group, ...opts });
     expect(lastParams().startMode).toBeUndefined();
+  });
+
+  it('a new PM session carries the start main is holding for it, and answers its card id', async () => {
+    const id = await addSessionCardTo(api, 'C:/acme', { into: group, title: 'Next 10 tickets', startId: 'st-1' });
+    expect(lastParams()).toMatchObject({ cardId: id, folder: 'C:/acme', title: 'Next 10 tickets', startId: 'st-1' });
   });
 
   it('Duplicate is not stamped through the naming step either', async () => {

@@ -474,6 +474,104 @@
       "hint": "Off: a session that tries to start one is told you have turned this off. Sessions already started keep running."
     }
   },
+  "pmJob": {
+    "add": "+ PM",
+    "addHint": "Give a job to a new PM session. It splits the job into items and runs them side by side in worker sessions.",
+    "title": {
+      "new": "New PM session",
+      "make": "Make “{session}” a PM session",
+      "again": "Start a job in “{session}”"
+    },
+    "blurb": {
+      "new": "The PM session splits the job into items and starts worker sessions for them at once. There is nothing to approve first.",
+      "make": "It keeps its conversation, splits the job into items and starts worker sessions for them at once. There is nothing to approve first.",
+      "again": "It splits the job into items and starts worker sessions for them at once. Its last job moves to its past jobs."
+    },
+    "project": "Project",
+    "noProject": "Pick a project or a folder",
+    "otherFolder": "Other folder…",
+    "job": "The job",
+    "jobHint": "A list of tickets, “the next 10 tickets”, or a goal in your own words",
+    "template": "Stage template",
+    "atOnce": "Worker sessions at once",
+    "atOnceHint": "A reviewer counts as one.",
+    "more": "Choices for this job only",
+    "moreHint": "“Settings:” means the job follows what Settings says.",
+    "fromSettings": "Settings: {value}",
+    "merge": {
+      "label": "When an item’s work is good",
+      "merge-on-green": "Merge on green CI",
+      "open-pr": "Open the PR and wait for me",
+      "leave-branch": "Leave the branch, no PR"
+    },
+    "qa": {
+      "label": "Who checks an item",
+      "reviewer": "A separate reviewer",
+      "self": "The worker session itself",
+      "rounds": "Rounds of fixes, at most"
+    },
+    "after": {
+      "done": "When an item is Done",
+      "failed": "When an item Fails",
+      "close-remove": "Close, remove worktree",
+      "close-keep": "Close, keep worktree",
+      "keep": "Keep both"
+    },
+    "mode": {
+      "label": "Worker permission mode",
+      "same": "Same as the PM session"
+    },
+    "model": {
+      "worker": "Worker sessions run on",
+      "light": "Lighter items run on",
+      "default": "its own default",
+      "modelOf": "{which}: model",
+      "effortOf": "{which}: effort"
+    },
+    "cancel": "Cancel",
+    "start": "Start the job",
+    "starting": "Starting…",
+    "startKey": "Ctrl+Enter",
+    "started": "The job is starting.",
+    "note": {
+      "notSent": "The new session opened but did not take its job. What you wrote is here: press Start the job to hand it over again.",
+      "undelivered": "This job was given to a new PM session that never began it. What you wrote is here to start again."
+    },
+    "problem": {
+      "no-folder": "Pick a project or a folder to work in.",
+      "too-long": "That is too long for a job: the limit is {limit, number} characters.",
+      "at-once": "Worker sessions at once must be a number from {min} to {max}."
+    },
+    "refused": {
+      "badRequest": "Switchboard could not read that. Check the job and try again.",
+      "unknownSession": "That session is no longer open.",
+      "notClaude": "Only a Claude session can be a PM session.",
+      "startedSession": "Another session started this one, and a session started that way cannot run a job of its own.",
+      "notAPm": "This session is not a PM session.",
+      "noJob": "This PM session has no job.",
+      "jobRunning": "This PM session is already running a job, and it runs one at a time.",
+      "notRunning": "This session is not running. Resume it first, then give it the job.",
+      "noTools": "This session cannot reach the Switchboard tools a PM session needs. Restart it, then try again.",
+      "noText": "Say what the job is first.",
+      "unknownTemplate": "That stage template is no longer in Settings. Pick another one.",
+      "notAFolder": "That folder is not there any more. Pick another one.",
+      "notSent": "The session did not take the job, so nothing was started. Try again.",
+      "noCard": "There was nowhere to open the new session, so the job was not started. Try again.",
+      "noAnswer": "Switchboard did not answer, so nothing was started. Try again."
+    },
+    "offDone": "The PM role is off.",
+    "offNoAnswer": "Switchboard did not answer, so the PM role may still be on. Try again.",
+    "menu": {
+      "make": "Make this a PM session…",
+      "makeHint": "Give this session a job to split into items and run in worker sessions.",
+      "startJob": "Start a job…",
+      "startJobHint": "Give this PM session its next job.",
+      "notStarted": "This session has not started yet.",
+      "off": "Turn off the PM role",
+      "offHint": "It goes back to being an ordinary session. Its conversation stays.",
+      "offRunning": "A job is running. The PM role can be turned off once every item has ended."
+    }
+  },
   "projects": {
     "section": "Projects",
     "open": "+ project",
@@ -2759,7 +2857,8 @@
     "conversationTextBigger": "Conversation text: bigger",
     "conversationTextSmaller": "Conversation text: smaller",
     "conversationTextReset": "Conversation text: normal size",
-    "newSessionMode": "New sessions start in… — the mode (ask, plan or auto-edit) a new session begins at"
+    "newSessionMode": "New sessions start in… — the mode (ask, plan or auto-edit) a new session begins at",
+    "pmSettings": "PM session settings… — how PM sessions and their worker sessions run a job"
   },
   "palette": {
     "label": "Command palette",
@@ -3443,6 +3542,163 @@
     "idleReadFailed": "Couldn't read this setting, so it can't be changed here. The log has the reason.",
     "idleBlurb": "When a session has sat untouched for this long and has no note, its AI reads the end of the conversation and writes one line saying where it was left off, marked as automatic. It never writes over a note that is already there, and it does not write again until the session has been used and gone idle again. This is a short separate request on a small model, counted in the usage total; the conversation itself is not touched. Works whether or not waiting notes are on."
   },
+  "pmSettings": {
+    "title": "PM sessions",
+    "unreadable": "Couldn't read these settings, so they can't be changed here. The log has the reason.",
+    "reset": "Reset",
+    "resetOne": "{reset}: {name}",
+    "notSaved": {
+      "refused": "That can't be used, so the old value was kept.",
+      "failed": "That could not be saved, so the old value was kept. The log has the reason."
+    },
+    "range": "{min} to {max}",
+    "limited": "It has to be from {min} to {max}, so it is now {now}.",
+    "group": {
+      "run": "Running a job",
+      "finish": "Checking and finishing an item",
+      "board": "Stages and the board",
+      "texts": "Instructions"
+    },
+    "atOnce": {
+      "title": "Worker sessions at once",
+      "blurb": "How many worker sessions one PM session may have running at the same time. Each job starts with this number, and a job that is already running keeps its own."
+    },
+    "model": "Model",
+    "modelOf": "Model: {name}",
+    "modelDefault": "Whatever Claude is set to",
+    "effort": "Effort",
+    "effortOf": "Effort: {name}",
+    "effortDefault": "The model's own",
+    "unlisted": "“{model}” is not on the list Claude gives here, so Claude may not accept it. Pick one from the list to be sure.",
+    "noEfforts": "This model has no effort levels.",
+    "models": {
+      "pm": "PM session model and effort",
+      "pmBlurb": "What a new PM session starts on. An ordinary session you turn into a PM session keeps the model it has.",
+      "worker": "Worker session model and effort",
+      "workerBlurb": "What a worker session runs on, unless the PM session picks the light option for its item.",
+      "light": "Light option for easy items",
+      "lightBlurb": "A cheaper choice the PM session may use for a routine item.",
+      "asking": "Asking Claude which models it has…",
+      "none": "The list of models comes from a running Claude session, and none answered. What is set is still shown. Start a Claude session, then look again.",
+      "again": "Look again"
+    },
+    "workerMode": {
+      "title": "Worker session permission mode",
+      "blurb": "A worker session never gets a looser mode than its PM session has, whatever you pick here.",
+      "same": "Same as the PM session"
+    },
+    "slowDown": {
+      "title": "Slow down near the weekly limit",
+      "blurb": "The PM session is told to start nothing new once this much of your weekly usage limit is gone, and to say so. This is an instruction it follows, not something Switchboard enforces.",
+      "check": "Start nothing new near the weekly limit",
+      "from": "From",
+      "percent": "% of the weekly limit ({min} to {max})",
+      "percentLabel": "Percent of the weekly limit"
+    },
+    "merge": {
+      "title": "When an item's work is good",
+      "blurb": "In a repository with no CI there is nothing to turn green, so “Merge it” opens the pull request and waits for you instead.",
+      "merge-on-green": "Merge it once CI is green",
+      "open-pr": "Open the pull request and wait for me",
+      "leave-branch": "Leave the branch, with no pull request"
+    },
+    "qa": {
+      "title": "Who checks an item",
+      "reviewer": "A separate reviewer",
+      "reviewerNote": "A fresh worker session that did not write the work. It counts towards the worker sessions at once.",
+      "self": "The worker session checks its own work",
+      "selfNote": "Quicker and cheaper, and less likely to notice its own mistakes.",
+      "rounds": "At most",
+      "roundsLabel": "Most rounds of fixing and checking",
+      "roundsAfter": "rounds of fixing and checking ({min} to {max})"
+    },
+    "ending": {
+      "done": "When an item is Done",
+      "failed": "When an item Fails",
+      "close-remove": "Close its worker session and remove the worktree",
+      "close-keep": "Close its worker session and keep the worktree",
+      "keep": "Keep both"
+    },
+    "layout": {
+      "title": "Board layout",
+      "blurb": "How a PM session's board is first drawn.",
+      "list": "List",
+      "listNote": "One row for each item.",
+      "columns": "Columns",
+      "columnsNote": "One column for each stage."
+    },
+    "templates": {
+      "title": "Stage templates",
+      "blurb": "The stages an item goes through. You pick a template for each job, and a job keeps the stages it started with. The last stage is where a Done item stands.",
+      "reset": "Restore the built-in ones",
+      "add": "Add a template",
+      "fresh": "New template",
+      "freshNumbered": "New template {n}",
+      "openIcon": "▾",
+      "closedIcon": "▸",
+      "then": " → ",
+      "name": "Name",
+      "stagesOf": "Stages of {name}",
+      "stageLabel": "Stage {n}",
+      "stagePlaceholder": "Name this stage",
+      "addStage": "Add a stage",
+      "moveUp": "Move “{name}” up",
+      "moveDown": "Move “{name}” down",
+      "delete": "Delete “{name}”",
+      "lastOne": "This is the only template, and a job needs one.",
+      "removeStage": "Remove “{name}”",
+      "confirmDelete": "Delete the stage template “{name}”? Jobs already using it keep their stages.",
+      "confirmReset": "Put the built-in stage templates back as they came? Your changes to these are thrown away: {names}. Templates you added stay.",
+      "undo": "Undo this change",
+      "unsaved": " · not saved yet",
+      "problem": {
+        "no-name": "Not saved yet: the template needs a name.",
+        "name-taken": "Not saved yet: another template already has this name.",
+        "name-too-long": "Not saved yet: a template's name can be {nameMax} characters at most.",
+        "too-few-stages": "Not saved yet: a template needs at least {min} stages.",
+        "too-many-stages": "Not saved yet: a template can have {max} stages at most.",
+        "empty-stage": "Not saved yet: every stage needs a name.",
+        "stage-too-long": "Not saved yet: a stage's name can be {stageMax} characters at most.",
+        "repeated-stage": "Not saved yet: two stages have the same name."
+      }
+    },
+    "text": {
+      "unread": "The two files could not be read. The log has the reason.",
+      "playbook": "Playbook",
+      "playbookBlurb": "What every PM session is told: how to split a job into items, what to run side by side, how to check and finish an item. A job that is already running keeps the text it was given.",
+      "workerBrief": "Worker brief",
+      "workerBriefBlurb": "What every worker session is told: how to work on its item, what never to do, and how to report back.",
+      "state": {
+        "builtIn": "Built-in text",
+        "changed": "Changed from the built-in text",
+        "unsaved": "Not saved yet"
+      },
+      "save": "Save",
+      "saveOf": "Save: {name}",
+      "reset": "Reset to the built-in text",
+      "confirmReset": "Put the built-in text back in “{name}”? Your own text is thrown away.",
+      "open": "Open in editor",
+      "openOf": "Open in editor: {name}",
+      "folder": "Show in folder",
+      "folderOf": "Show in folder: {name}",
+      "keepMine": "Keep my text",
+      "useFile": "Use the file's text",
+      "clash": "This file was changed outside Switchboard while you had unsaved changes here. Keep my text replaces the file. Use the file's text throws your changes away.",
+      "over": "{count, plural, one {# character} other {# characters}} too long. The limit is {max, number}.",
+      "problem": {
+        "unreadable": "This file could not be read, so it can't be changed here. The built-in text is shown, and PM sessions use that for now.",
+        "too-long": "This file is longer than {max, number} characters. Only its start is shown and used, so it can't be changed here. Shorten it in your editor."
+      },
+      "said": {
+        "saved": "Saved.",
+        "reset": "The built-in text is back.",
+        "failed": "That could not be saved. The log has the reason.",
+        "changed": "The file had changed outside Switchboard, so nothing was written. This is what it says now.",
+        "no-editor": "No editor found. Pick one in Settings ▸ General ▸ Editor.",
+        "no-file": "That file could not be opened."
+      }
+    }
+  },
   "newSessionMode": {
     "title": "New sessions start in",
     "blurb": "The mode a brand-new session begins at. After that, the shield chip under its prompt box is where you change it. Sessions you restart or resume keep their own mode, dispatched sessions start at their role's mode, and Duplicate and Fork start at ask.",
@@ -3709,13 +3965,14 @@
     "title": "Settings",
     "open": "Settings…",
     "close": "Done",
-    "intro": "Everything you set once and forget. Most of this takes effect the moment you change it, with nothing to save — the exception is the credential boxes under Phone push, which have their own Save because the value goes straight to your operating system's credential store.",
+    "intro": "Everything you set once and forget. Most of this takes effect the moment you change it, with nothing to save — the exceptions have a Save of their own: the credential boxes under Phone push, because the value goes straight to your operating system's credential store, and longer texts such as the two under PM sessions.",
     "section": {
       "appearance": "Appearance",
       "general": "General",
       "ais": "AIs",
       "attention": "Notifications",
       "sessions": "Sessions",
+      "pm": "PM sessions",
       "advanced": "Advanced",
       "diagnostics": "Diagnostics"
     },
@@ -3806,5 +4063,127 @@
     "noReason": "no reason was given",
     "dismiss": "Dismiss",
     "slashDescription": "Turn Remote Control on or off, so you can work on this session from your phone. Add a name to list it under that name."
+  },
+  "pmBoard": {
+    "tab": "Board",
+    "label": "Board of {name}",
+    "needsYou": "Needs you",
+    "pr": "PR",
+    "prNumber": "PR {number}",
+    "count": {
+      "stage": "{n} {stage}",
+      "needs": "{n, plural, one {# needs you} other {# need you}}",
+      "failed": "{n} failed",
+      "cancelled": "{n} cancelled",
+      "done": "{n} done",
+      "doneOf": "{n} done of {total}"
+    },
+    "ended": {
+      "done": "Done",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "row": {
+      "tag": "PM",
+      "tagHint": "This is a PM session: it runs a job by handing its items to worker sessions",
+      "fold": "Worker sessions of {name}",
+      "join": " · ",
+      "noJob": "No job yet",
+      "noItems": "Splitting the job into items",
+      "finished": "Finished",
+      "paused": "Paused",
+      "hiddenNeeds": "{n, plural, one {# session needs you} other {# sessions need you}}"
+    },
+    "layout": {
+      "label": "Board layout",
+      "list": "List",
+      "columns": "Columns"
+    },
+    "head": {
+      "item": "Item",
+      "stage": "Stage",
+      "worker": "Worker session",
+      "now": "Now",
+      "pr": "PR"
+    },
+    "template": "Template",
+    "state": "Job",
+    "finishedAt": "finished {when}",
+    "atOnce": {
+      "label": "At once",
+      "hint": "Worker sessions running now, and how many this PM session may have at once. Changing the number starts or stops nothing by itself.",
+      "running": "{n} of",
+      "input": "Worker sessions at once"
+    },
+    "merge": {
+      "label": "Merge",
+      "merge-on-green": "on green CI",
+      "open-pr": "waits for you",
+      "leave-branch": "branch is left as it is",
+      "fellBack": "{merge} (no CI found)",
+      "fellBackHint": "The job was to merge once CI is green. This repository has no CI that switchboard could find, so nothing is merged without you."
+    },
+    "week": {
+      "label": "Week",
+      "hint": "The weekly limit of your plan, as your sessions last reported it",
+      "resets": "Your plan's weekly limit, as your sessions last reported it. Resets {when}.",
+      "used": "{n}% used",
+      "unknown": "not reported yet",
+      "under": "under its limit",
+      "near": "close to its limit",
+      "reached": "limit reached"
+    },
+    "noJob": "This PM session has no job yet. Once it has one, the items of the job show here.",
+    "noItems": "The PM session is splitting the job into items. They show here as soon as it has.",
+    "openHint": "{title}\n\nOpen its worker session",
+    "openNone": "No worker session has started on {item} yet, so there is nothing to open.",
+    "openClosed": "The worker session of {item} has been closed, so there is nothing to open.",
+    "stageAt": "{stage}, stage {n} of {total}",
+    "at": "at {stage}",
+    "closed": "(closed)",
+    "closedHint": "The worker session \"{name}\" has been closed",
+    "reviewer": "Review: {name}",
+    "yours": "You're in this one",
+    "yoursHint": "You were the last to message this worker session, so the PM session leaves it alone until it reports",
+    "now": {
+      "done": "Done {when}",
+      "doneWhy": "Done {when}: {what}",
+      "failed": "Failed {when}",
+      "failedWhy": "Failed: {what}",
+      "cancelled": "Cancelled {when}",
+      "cancelledWhy": "Cancelled: {what}",
+      "needsYou": "{what}",
+      "question": "Its session is asking you a question",
+      "approval": "Its session is waiting for your approval",
+      "notStarted": "Not started yet",
+      "closed": "Its worker session was closed; the PM session has it",
+      "stopped": "Its worker session is not running",
+      "turnEnded": "Finished a turn; no report yet",
+      "background": "Waiting for work in the background",
+      "reported": {
+        "done": "Reported done; the PM session is checking it",
+        "failed": "Reported failed; the PM session decides what is next",
+        "blocked": "Reported blocked; the PM session decides what is next"
+      },
+      "working": "Working",
+      "tests": "Running tests",
+      "testsWhat": "Running tests: {what}",
+      "command": "Running a command",
+      "commandWhat": "Running: {what}",
+      "edit": "Editing",
+      "editWhat": "Editing {what}",
+      "read": "Reading",
+      "readWhat": "Reading {what}",
+      "search": "Searching",
+      "searchWhat": "Searching for {what}",
+      "web": "Looking on the web",
+      "webWhat": "Looking on the web: {what}",
+      "subagent": "Working with a subagent",
+      "subagentWhat": "Subagent: {what}",
+      "tool": "Using a tool",
+      "toolWhat": "Using {what}",
+      "thinking": "Thinking",
+      "writing": "Writing"
+    }
   }
 }

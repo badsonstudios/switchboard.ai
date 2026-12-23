@@ -39,7 +39,8 @@ import { rendererRegistry } from '../extensibility/registry-instance';
 import { sessionStore } from '../store/session-store';
 import { LABEL_LINES } from '../../../shared/task-label-size';
 import { DEFAULT_PANEL_ID, PanelContext, PanelId } from '../extensibility/contributions';
-import { listPanels, panelBadge, panelEnabled } from '../extensibility/panels';
+import { panelBadge, panelEnabled, panelsFor } from '../extensibility/panels';
+import { usePmItemCount } from '../lib/pm-records';
 import { ContributionBoundary } from '../extensibility/boundary';
 import { FileSymbol } from './FileSymbol';
 import { IdentityChip, identityWash } from './IdentityChip';
@@ -306,9 +307,10 @@ export interface CardParams {
    * the card drops it once main has answered, so a relaunch does not start a
    * hidden card.
    *
-   * Since issue 1892 no card is MADE with it: a started session is spawned with
-   * no card at all (`startCardUnopened`). It is still read, for a layout saved
-   * by an earlier version while a start was in flight.
+   * Since issue 1892 a session ANOTHER session started has no card made for it
+   * (`startCardUnopened`). A card is made with it for a new PM session (issue
+   * 2143): the user asked for that one, so it opens in front of them, and main
+   * gives it the role, the job and the PM's model and mode.
    */
   startId?: string;
   /**
@@ -1083,13 +1085,15 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
           id: cardId,
           title,
           status: rec ? rec.status : 'not-started',
+          providerId: rec?.providerId,
           groupId: rec?.groupId,
           conversation: rec?.conversation,
         },
         groups: state.groups,
         pinned: sessionStore.isPinned(cardId),
         ...(tabWindow ? { view: tabWindow } : {}),
-        inProject: isProjectMember(rec?.repoKey, state.projects),
+        // ...or its PM session says where it is listed (issue 2144)
+        inProject: isProjectMember(rec?.repoKey, state.projects) || sessionStore.getRailOrder().underPm.has(cardId),
         // ...or a "waiting" to dismiss: the same action since #1413
         finished: sessionStore.getFinishedCards().has(cardId) || sessionStore.canDismissWait(cardId),
       },
@@ -1112,6 +1116,7 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
           if (!here) actions?.moveToGroup(cardId, gid);
           back();
         },
+        back: () => tabEl()?.focus(),
         // the TAB's window, as Copy folder path below: a popped-out tab's
         // document is the focused one, and the only one allowed to write
         copy: (text) => {
@@ -3097,7 +3102,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // Contributed view tabs (§5.23). The strip and the panel bodies below both
   // render from this list, so a new tab is a contribution plus a bootstrap
   // line — this file is not edited again.
+  const pmItems = usePmItemCount(cardId);
   const panelCtx: PanelContext = {
+    pmItems,
     sessionId: live?.id ?? '',
     cardId,
     // The store's answer first; `props.api.title` only as the boot-order net
@@ -3153,7 +3160,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     onSwitchAi: cardId ? switchAiHere : undefined,
     setView,
   };
-  const panels = listPanels(rendererRegistry);
+  const panels = panelsFor(rendererRegistry, panelCtx);
   // is the find bar open on THIS card? (P2-E17-02) — published by the Ctrl+F
   // command, which runs in App's keydown handler and cannot reach this tree
   const findBar = React.useSyncExternalStore(subscribeFindBar, findBarState);
@@ -4173,7 +4180,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                     // selection — with manual activation the two come apart the
                     // moment you arrow anywhere, and a stop left behind on the
                     // selected tab would lose your place on the way back in.
-                    tabIndex={(tabFocus ?? active?.id) === p.id ? 0 : -1}
+                    tabIndex={(panels.some((q) => q.id === tabFocus) ? tabFocus : active?.id) === p.id ? 0 : -1}
                     title={on ? undefined : t(p.disabledTitleKey ?? 'grid.viewSoon')}
                     style={vtabStyle(selected, !on, live.accent)}
                     onClick={() => on && setView(p.id)}
@@ -5233,6 +5240,8 @@ export async function addSessionCardTo(
     title?: string;
     /** this new card's own Claude options (issue 1651); see `CardParams.claudeExtraArgs` */
     claudeExtraArgs?: string[];
+    /** the start main is holding for a new PM session (issue 2143); see `CardParams.startId` */
+    startId?: string;
   } = {}
 ): Promise<string | null> {
   if (!api) return null;
@@ -5297,6 +5306,7 @@ export async function addSessionCardTo(
       dispatchId,
       dispatchedAs,
       ...(startMode ? { startMode } : {}),
+      ...(opts.startId ? { startId: opts.startId } : {}),
       ...(opts.claudeExtraArgs ? { claudeExtraArgs: opts.claudeExtraArgs } : {}),
     } satisfies CardParams,
     // (A session another session started used to arrive here as a tab behind
@@ -7752,6 +7762,12 @@ export interface GridController {
    */
   addNamedSessionCard: (folder: string, title: string, startId?: string) => Promise<void>;
   /**
+   * The card of a new PM session (issue 2143), opened in front of the user:
+   * `startId` is the job main is holding for it. Its card id, or null when
+   * there was nowhere to put it.
+   */
+  addPmSessionCard: (folder: string, title: string, startId: string) => Promise<string | null>;
+  /**
    * The whole ⊕ gesture — pick a folder, then add the card (E3-02/E3-04).
    *
    * Lands in the popped-out window the user is IN, when there is one, and in
@@ -8559,6 +8575,7 @@ export function SessionGrid(props: {
     props.controller.current = {
       addSessionCard,
       addNamedSessionCard: startTitledCard,
+      addPmSessionCard: (folder, title, startId) => addSessionCardTo(apiRef.current, folder, { title, startId }),
       newSessionInFolder,
       newSession,
       newSessionHere: newSessionInGrid,

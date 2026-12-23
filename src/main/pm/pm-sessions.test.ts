@@ -449,6 +449,42 @@ describe('the tools', () => {
     expect(long.ok && long.value.text).toContain('THE PLAYBOOK');
   });
 
+  it('a user in a worker session is noted once, and the PM session is told to leave it alone', async () => {
+    let state = 'working';
+    const w = await running({ stateOf: () => state });
+    worker(w, 'w1', '12');
+    const told = (): string => {
+      const got = w.pm.readJob('s-pm', {});
+      return got.ok ? got.value.text : '';
+    };
+    const mark = () => item(w, '12')?.sessions[0].youAt;
+    w.pushed.length = 0;
+    w.pm.heard('c-w1', { session: 's-pm' });
+    w.pm.heard('pm', 'user'); // the PM session is nobody's worker session
+    w.pm.heard('nobody', 'user');
+    expect(w.pushed).toEqual([]);
+    w.pm.heard('c-w1', 'user');
+    w.now += 1000;
+    w.pm.heard('c-w1', 'user');
+    expect(w.pushed).toHaveLength(1);
+    expect(mark()).toBe('2026-12-22T10:00:00.000Z');
+    expect(told()).toContain('THE USER IS IN "w1"');
+    // it reported, then the user wrote: it may never report again
+    state = 'done';
+    expect(told()).toContain('messaged "w1" after it reported');
+    state = 'closed';
+    expect(told()).not.toContain('messaged');
+    // another session's message does not take the user out of it; the PM session's does
+    w.pm.heard('c-w1', { session: 's-other' });
+    expect(mark()).toBeDefined();
+    w.pm.heard('c-w1', { session: 's-pm' });
+    expect(mark()).toBeUndefined();
+    w.pm.heard('c-w1', 'user');
+    w.pm.heard('c-w1', 'report');
+    expect(mark()).toBeUndefined();
+    expect(w.pushed).toHaveLength(4);
+  });
+
   it('something breaking underneath is an answer, never a throw', async () => {
     const w = await running({
       copy: () => {

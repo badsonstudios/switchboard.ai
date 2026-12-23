@@ -72,6 +72,7 @@ import {
 import type { QueryResult } from './queries';
 import { START_ITEM_ARG, START_PURPOSE_ARG } from '../../shared/pm-tools';
 import type { ModelChoice } from '../../shared/pm';
+import type { StartOffer } from '../../shared/models';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import type { CardStart, PmGate, PmStart } from '../pm/pm-sessions';
 
@@ -260,36 +261,6 @@ export async function applyStartSettings(
     }
   }
   return problems;
-}
-
-/**
- * One model the install offers, as `start_session` checks a request against
- * it (#1809). `efforts` is empty for a model with no effort levels.
- */
-export interface StartOffer {
-  value: string;
-  efforts: string[];
-}
-
-/**
- * The offers out of a `models.list()` answer. Lenient like `readModels`: an
- * entry with no usable `value` is dropped. `supportedEffortLevels` is the
- * name the Claude CLI's list measured with (`claude-effort.ts`).
- */
-export function startOffersOf(response: Record<string, unknown>): StartOffer[] {
-  const raw = response.models;
-  if (!Array.isArray(raw)) return [];
-  const out: StartOffer[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== 'object') continue;
-    const e = entry as Record<string, unknown>;
-    if (typeof e.value !== 'string' || !e.value) continue;
-    const efforts = Array.isArray(e.supportedEffortLevels)
-      ? e.supportedEffortLevels.filter((l): l is string => typeof l === 'string' && !!l)
-      : [];
-    out.push({ value: e.value, efforts });
-  }
-  return out;
 }
 
 export type StartReceipt =
@@ -1402,6 +1373,7 @@ export class StartedSessions {
       }
       const kept = this.deps.store.setCardStartedBy(cardId, { ...link, reported: outcome });
       this.deps.push({ cardId, startedBy: kept });
+      this.deps.pm?.heard(cardId, 'report');
       this.clearIdle(cardId);
       this.clearHeld(cardId);
       const me = this.deps.resolve(callerId);

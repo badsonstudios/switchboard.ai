@@ -1152,6 +1152,116 @@ test.describe('manual screenshots (#1082)', () => {
   // default; `ai-colours` registers the fake ACP agent as `codex` and `gemini`
   // too, so those two sessions are on those AIs by id and their badges draw the
   // catalog's Codex and Gemini icons, exactly as the real ones would.
+  // The board of a PM session, and its row in the Sessions list (issue 2144).
+  // `SWITCHBOARD_MANUAL_SHOTS_THEME=daylight` takes the same pictures in a light theme.
+  test('the PM board', async () => {
+    test.setTimeout(180_000);
+    const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
+    const shop = storefront(parent);
+    git(shop, ['checkout', '-q', '-f', 'main']);
+    const run = (say: string, call: Record<string, unknown>): Record<string, unknown> => working(say, [['Read', { file_path: 'README.md' }, '9 lines'], ['Bash', call]]);
+    const does: Record<string, Record<string, unknown>> = {
+      'Add gift cards to the cart': run('The cart totals live in one hook.', { command: 'npm test -- cart', description: 'Run the cart tests' }),
+      'Show stock on the product page': working('I will start with the product page.', [['Edit', { file_path: 'src/pages/ProductPage.tsx', old_string: 'a', new_string: 'b' }]]),
+      'Speed up the search box': run('First the numbers as they are now.', { command: 'npm run bench', description: 'Measure the search box' }),
+      'Review the order e-mails': working('Reading the change first.', [['Read', { file_path: 'src/email/order.ts' }]]),
+      'Keep the filters after a reload': { say: 'Done and pushed.' },
+      'Fix the broken size chart': { say: 'Done and pushed.' },
+    };
+    const scriptFile = path.join(parent, 'script.json');
+    // a worker session's first prompt has its brief around the task, so each is sent on its own below
+    fs.writeFileSync(scriptFile, JSON.stringify(does), 'utf8');
+    a = await launchApp({
+      seedFolder: shop,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_FAKE_SCRIPT: scriptFile, SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' },
+    });
+    const w = await staged(a, 'acme-storefront');
+    if (process.env.SWITCHBOARD_MANUAL_SHOTS_THEME) await setTheme(w, process.env.SWITCHBOARD_MANUAL_SHOTS_THEME);
+    type Card = { cardId: string; title: string; liveId?: string };
+    const live = async (title: string): Promise<{ cardId: string; liveId: string }> => {
+      let c: Card | undefined;
+      await expect
+        .poll(async () => (c = ((await w.evaluate(() => window.switchboard.sessions.cards())) as Card[]).find((x) => x.title === title))?.liveId, { timeout: 25_000 })
+        .toBeTruthy();
+      return { cardId: c!.cardId, liveId: c!.liveId! };
+    };
+    const pm = await live('acme-storefront');
+    await w.evaluate(
+      ([cardId, text]) => window.switchboard.pm.startJob(cardId, { text, templateId: 'code', atOnce: 8 }),
+      [pm.cardId, 'Close the eight tickets for the autumn release'] as const
+    );
+    const call = async (name: string, args: Record<string, unknown>, caller = pm.liveId): Promise<void> => {
+      const r = await a.app.evaluate(
+        (_e, [t, from, input]) => {
+          const g = globalThis as unknown as Record<string, unknown>;
+          type Fn = (c: string, i: unknown) => Promise<{ ok: boolean; reason?: string }>;
+          return t === 'start' ? (g.__switchboardStartSession as Fn)(from, input) : (g.__switchboardPm as Record<string, Fn>)[t](from, input);
+        },
+        [name, caller, args] as const
+      );
+      expect(r.ok, r.reason).toBe(true);
+    };
+    const link = (n: number): string => `https://github.com/acme/storefront/issues/${n}`;
+    const items: Array<[number, string, string]> = [
+      [212, 'Gift cards in the cart', 'gift-cards'],
+      [215, 'Stock on the product page', 'stock'],
+      [219, 'Faster search box', 'search-speed'],
+      [204, 'Order e-mails in the customer’s language', 'order-emails'],
+      [198, 'Filters survive a reload', 'filters'],
+      [201, 'Size chart opens on phones', 'size-chart'],
+      [190, 'Broken link in the footer', 'footer-link'],
+      [193, 'Typo on the returns page', 'returns-typo'],
+    ];
+    await call('addItems', { items: items.map(([n, title]) => ({ id: `#${n}`, title, link: link(n) })) });
+    for (const [n, , name] of items.slice(0, 6)) {
+      const dir = path.join(parent, name);
+      git(shop, ['worktree', 'add', '-q', '-b', `feature/${n}-${name}`, dir]);
+      await call('start', { folder: dir, prompt: `Ticket ${n}`, name, item: `#${n}` });
+      await live(name);
+    }
+    await call('start', { folder: path.join(parent, 'order-emails'), prompt: 'Review it', name: 'review-emails', item: '#204', purpose: 'review' });
+    const pr = (n: number): string => `https://github.com/acme/storefront/pull/${n}`;
+    await call('updateItem', { item: '#204', stage: 'QA' });
+    await call('updateItem', { item: '#198', stage: 'PR', pr: pr(231) });
+    await call('updateItem', { item: '#201', stage: 'PR', pr: pr(229), needs_you: 'Try the size chart on your phone, then merge it' });
+    await call('updateItem', { item: '#190', pr: pr(226) });
+    await call('updateItem', { item: '#193', pr: pr(227) });
+    await call('endItem', { item: '#190', ending: 'done' });
+    await call('endItem', { item: '#193', ending: 'done' });
+    const prompt = streamPrompter(a);
+    const sessions = ['gift-cards', 'stock', 'search-speed', 'review-emails', 'filters', 'size-chart'];
+    // the user talks to one of them; the others are given their work as the PM session would
+    for (const [i, text] of Object.keys(does).entries()) {
+      if (sessions[i] === 'stock') await prompt(sessions[i], text);
+      else {
+        const { liveId } = await live(sessions[i]);
+        await w.evaluate(([id, t]) => window.switchboard.sessions.submitPrompt(id, t, undefined, true), [liveId, text] as const);
+      }
+    }
+    const pmRow = w.locator('nav [data-pm="true"]');
+    await pmRow.locator('[data-rail-title]').click();
+    await w.locator('[data-vtab="pm-board"]').click();
+    await expect(w.locator('[data-pm-row="#212"] [data-pm-now]')).toContainText('cart tests', { timeout: 20_000 });
+    await expect(w.locator('[data-pm-row="#204"] [data-pm-now]')).toContainText('order.ts');
+    const still = async (): Promise<void> => {
+      await w.mouse.move(2, 2);
+      await w.waitForTimeout(500);
+      await tidy(w, parent, { ' 0.0.0': '', '=0.0.0': '' });
+    };
+    const board = w.locator('[data-pm-board]');
+    const block = w.locator('nav [data-pm-block]');
+    const clipOf = async (l: Locator, pad: number): Promise<Clip> => around(w, [l], pad);
+    await still();
+    await shot(w, 'pm-board-list', [], await clipOf(board, 0));
+    await shot(w, 'pm-row-open', [], await clipOf(block, 6));
+    await w.locator('[data-board-layout="columns"]').click();
+    await still();
+    await shot(w, 'pm-board-columns', [], await clipOf(board, 0));
+    await w.locator('nav [data-pm-fold]').click();
+    await still();
+    await shot(w, 'pm-row-folded', [], await clipOf(block, 6));
+  });
+
   test('the AI colours', async () => {
     test.setTimeout(180_000);
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));

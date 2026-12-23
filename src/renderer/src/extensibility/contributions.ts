@@ -275,6 +275,8 @@ export interface PanelContext {
   dockEpoch: number;
   /** the session's working folder; absent for a session with none */
   folder?: string;
+  /** how many items the job of this PM session has; absent = not a PM session (issue 2144) */
+  pmItems?: number;
   /** the ACTIVE theme's id — an open set, so never switch on it */
   theme: ThemeId;
   /**
@@ -411,10 +413,20 @@ export interface PanelContribution {
   /** ascending; Terminal is deliberately last (owner call 2026-07-22) */
   order: number;
   /**
+   * Does a session of THIS KIND have the tab at all? Absent: every one does.
+   *
+   * ⚠️ NOT "is it available": that is `enabled`, below, and a tab that is only
+   * not ready yet must grey, never vanish. This is for a tab that means nothing
+   * on another kind of session: the Board belongs to a PM session (issue 2144),
+   * and a dead Board on every ordinary session would teach nobody anything.
+   */
+  applies?(ctx: PanelContext): boolean;
+  /**
    * Clickable? A false greys the tab but STILL SHOWS IT — §5.8: the user can
    * always see what exists, even when it isn't available yet. There is
-   * deliberately no "hide it entirely" option: a tab that vanishes teaches the
-   * user the app is unpredictable, and a greyed one teaches them why.
+   * deliberately no "hide it because it is not ready" option: a tab that
+   * vanishes teaches the user the app is unpredictable, and a greyed one
+   * teaches them why.
    */
   enabled?(ctx: PanelContext): boolean;
   /**

@@ -191,8 +191,10 @@ export function sayWaitDismissed(cardId: string): void {
   const title = titleOf(cardId);
   if (!title) return;
   const order = sessionStore.getRailOrder();
-  const bucket = order.bucketOf.get(cardId);
-  const ids = bucket ? (order.buckets.get(bucket) ?? []) : [];
+  // a worker session is listed where its PM session is, and counted there (issue 2144)
+  const bucket = order.bucketOf.get(order.underPm.get(cardId)?.pm ?? cardId);
+  const own = bucket ? (order.buckets.get(bucket) ?? []) : [];
+  const ids = [...own, ...[...order.underPm].flatMap(([id, u]) => (own.includes(u.pm) ? [id] : []))];
   if (!bucket || ids.length === 0) {
     announce(waitDismissedSaid(t, { title }));
     return;

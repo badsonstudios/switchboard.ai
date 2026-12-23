@@ -1,0 +1,428 @@
+// The job form (issue 2143, part B): what + PM and "Make this a PM session"
+// open. What the job is, how its items are staged and how many run at once;
+// everything else follows Settings unless it is chosen here, in a part that
+// starts folded so the short form stays short.
+//
+// It draws and collects. `PmJobHost` owns when it is open, keeps the draft and
+// talks to main.
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+import type { CliModel } from '../../../shared/models';
+import {
+  AFTER_ENDING,
+  AT_ONCE_MAX,
+  AT_ONCE_MIN,
+  JOB_TEXT_MAX,
+  MERGE_POLICIES,
+  QA_MODES,
+  QA_ROUNDS_MAX,
+  type AfterEnding,
+  type JobOverrides,
+  type MergePolicy,
+  type ModelChoice,
+  type PmSettings,
+  type QaMode,
+  type WorkerMode,
+} from '../../../shared/pm';
+import { draftAtOnce, draftTemplate, jobProblem, withOverride, type JobDraft } from '../lib/pm-job-draft';
+import { modelLabel } from '../lib/model-choices';
+import { NEW_SESSION_MODES } from '../lib/new-session-mode';
+import { ProjectDialogFrame, dialogButton, dialogField, dialogLabel, primaryButton } from './ProjectDialogFrame';
+
+/** What the form is for. */
+export type PmJobTarget =
+  | { kind: 'new' }
+  /** `make`: the session is not a PM session yet */
+  | { kind: 'session'; title: string; make: boolean; running: boolean };
+
+export interface PmJobFolder {
+  path: string;
+  name: string;
+}
+
+export interface PmJobDialogProps {
+  target: PmJobTarget;
+  /** where a new PM session can work: the projects, and a folder picked by hand */
+  folders: readonly PmJobFolder[];
+  onPickFolder: () => void;
+  settings: PmSettings;
+  /** what a running Claude session says it can run on; empty = nobody to ask */
+  models: readonly CliModel[];
+  draft: JobDraft;
+  onDraft: (next: JobDraft) => void;
+  /** why the form came up with words already in it */
+  note?: string;
+  /** why the last try did not start */
+  error?: string;
+  busy: boolean;
+  onStart: () => void;
+  onCancel: () => void;
+}
+
+/** not '': that is a model or effort left at its own default */
+const FROM_SETTINGS = ':settings';
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+const hint: React.CSSProperties = { fontSize: 11, color: 'var(--muted)' };
+// `minmax(0, …)`: a select is as wide as its longest option, and a grid track
+// left to itself grows to fit it, which pushed the form off its own side
+const column: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  gap: 4,
+  minWidth: 0,
+  alignContent: 'start',
+};
+const pair = 'minmax(0, 1fr) minmax(0, 1fr)';
+
+export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
+  const { t } = useTranslation();
+  const { target, settings, draft, onDraft } = props;
+  const isNew = target.kind === 'new';
+  const o = draft.overrides;
+  // open when there is something in it to see: a choice made earlier must not
+  // be sent from behind a fold
+  const [more, setMore] = React.useState(Object.keys(o).length > 0);
+  const moreId = React.useId();
+  const statusId = React.useId();
+
+  const template = draftTemplate(draft, settings);
+  const problem = jobProblem(draft, settings, isNew);
+  const ready = problem === null && !props.busy;
+  const start = (): void => {
+    if (ready) props.onStart();
+  };
+  const set = <K extends keyof JobOverrides>(key: K, value: JobOverrides[K]): void =>
+    onDraft(withOverride(draft, key, value));
+  const fromSettings = (value: string): string => t('pmJob.fromSettings', { value });
+
+  // a blank job is not a mistake yet, so it is not said; the button is dimmed
+  const said =
+    props.error ??
+    (problem === 'no-text' || problem === null
+      ? undefined
+      : t(`pmJob.problem.${problem}`, { min: AT_ONCE_MIN, max: AT_ONCE_MAX, limit: JOB_TEXT_MAX }));
+
+  /** A choice this job can make for itself, or leave to Settings. */
+  const choice = <V extends string>(p: {
+    name: string;
+    label: string;
+    value: V | undefined;
+    held: string;
+    options: readonly V[];
+    word: (v: V) => string;
+    onPick: (v: V | undefined) => void;
+  }): React.JSX.Element => (
+    <label style={column}>
+      <span style={dialogLabel}>{p.label}</span>
+      <select
+        data-pm-job-choice={p.name}
+        disabled={props.busy}
+        value={p.value ?? FROM_SETTINGS}
+        onChange={(e) => p.onPick(p.options.find((v) => v === e.target.value))}
+        style={dialogField}
+      >
+        <option value={FROM_SETTINGS}>{fromSettings(p.held)}</option>
+        {p.options.map((v) => (
+          <option key={v} value={v}>
+            {p.word(v)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  const merge = (v: MergePolicy): string => t(`pmJob.merge.${v}`);
+  const qa = (v: QaMode): string => t(`pmJob.qa.${v}`);
+  const after = (v: AfterEnding): string => t(`pmJob.after.${v}`);
+  const mode = (v: WorkerMode): string => (v === 'same' ? t('pmJob.mode.same') : t(`autonomy.menu.name.${v}`));
+  const effortWord = (v: string): string =>
+    (EFFORTS as readonly string[]).includes(v) ? t(`effort.level.${v}`) : v || t('pmJob.model.default');
+
+  /**
+   * The names on offer: what a session says this install runs, else the ones
+   * Settings already uses. The one held is always among them.
+   */
+  const modelNames = (held: string): { value: string; label: string }[] => {
+    const known = props.models.map((m) => ({ value: m.value, label: modelLabel(m) }));
+    for (const v of [settings.pm.model, settings.worker.model, settings.light.model, held]) {
+      if (v && !known.some((k) => k.value === v)) known.push({ value: v, label: v });
+    }
+    return known;
+  };
+  const model = (key: 'worker' | 'light'): React.JSX.Element => {
+    const now = o[key];
+    const held = settings[key];
+    // Main reads a pair, so a choice of one fixes the other at what Settings
+    // says today, and both boxes then name their value. "Settings:" in either
+    // hands the pair back.
+    const pick = (part: Partial<ModelChoice>): void => set(key, { ...held, ...now, ...part });
+    const names = modelNames(now?.model ?? held.model);
+    if (held.model === '') names.unshift({ value: '', label: t('pmJob.model.default') });
+    const efforts = held.effort === '' ? ['', ...EFFORTS] : EFFORTS;
+    const word = (v: string): string => names.find((n) => n.value === v)?.label ?? (v || t('pmJob.model.default'));
+    const label = t(`pmJob.model.${key}`);
+    return (
+      <div role="group" aria-label={label} style={column}>
+        <span style={dialogLabel}>{label}</span>
+        <div style={{ display: 'grid', gridTemplateColumns: pair, gap: 6 }}>
+          <select
+            data-pm-job-choice={`${key}-model`}
+            aria-label={t('pmJob.model.modelOf', { which: label })}
+            disabled={props.busy}
+            value={now ? now.model : FROM_SETTINGS}
+            onChange={(e) => (e.target.value === FROM_SETTINGS ? set(key, undefined) : pick({ model: e.target.value }))}
+            style={dialogField}
+          >
+            <option value={FROM_SETTINGS}>{fromSettings(word(held.model))}</option>
+            {names.map((n) => (
+              <option key={n.value} value={n.value}>
+                {n.label}
+              </option>
+            ))}
+          </select>
+          <select
+            data-pm-job-choice={`${key}-effort`}
+            aria-label={t('pmJob.model.effortOf', { which: label })}
+            disabled={props.busy}
+            value={now ? now.effort : FROM_SETTINGS}
+            onChange={(e) => (e.target.value === FROM_SETTINGS ? set(key, undefined) : pick({ effort: e.target.value }))}
+            style={dialogField}
+          >
+            <option value={FROM_SETTINGS}>{fromSettings(effortWord(held.effort))}</option>
+            {efforts.map((v) => (
+              <option key={v} value={v}>
+                {effortWord(v)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+    );
+  };
+
+  const title = isNew
+    ? t('pmJob.title.new')
+    : t(target.make ? 'pmJob.title.make' : 'pmJob.title.again', { session: target.title });
+
+  return (
+    <ProjectDialogFrame
+      testId="pm-job-dialog"
+      title={title}
+      blurb={t(isNew ? 'pmJob.blurb.new' : target.make ? 'pmJob.blurb.make' : 'pmJob.blurb.again')}
+      width={560}
+      busy={props.busy}
+      onCancel={props.onCancel}
+      onAccept={start}
+      // in the footer, beside the button it is about: the form scrolls
+      note={
+        <span
+          id={statusId}
+          role="status"
+          data-pm-job-status
+          style={{ fontSize: 12, color: said ? 'var(--status-crashed-ink)' : 'var(--muted)' }}
+        >
+          {said}
+        </span>
+      }
+      buttons={
+        <>
+          <button type="button" data-pm-job-cancel disabled={props.busy} onClick={props.onCancel} style={dialogButton}>
+            {t('pmJob.cancel')}
+          </button>
+          <button type="button" data-pm-job-start disabled={!ready} onClick={start} style={primaryButton(ready)}>
+            {t(props.busy ? 'pmJob.starting' : 'pmJob.start')}
+            <span style={{ fontSize: 10, color: 'var(--muted)', marginInlineStart: 6 }}>{t('pmJob.startKey')}</span>
+          </button>
+        </>
+      }
+    >
+      {props.note && (
+        <div role="status" data-pm-job-note style={{ fontSize: 12 }}>
+          {props.note}
+        </div>
+      )}
+      {target.kind === 'session' && !target.running && (
+        <div role="status" data-pm-job-asleep style={{ fontSize: 12 }}>
+          {t('pmJob.refused.notRunning')}
+        </div>
+      )}
+      {isNew && (
+        <div style={column}>
+          <label htmlFor={`${moreId}-folder`} style={dialogLabel}>
+            {t('pmJob.project')}
+          </label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <select
+              // a generated id, for the label beside a button
+              id={`${moreId}-folder`}
+              data-pm-job-folder
+              disabled={props.busy}
+              value={draft.folder ?? ''}
+              onChange={(e) => onDraft({ ...draft, folder: e.target.value || undefined })}
+              style={{ ...dialogField, flex: 1 }}
+            >
+              {!draft.folder && <option value="">{t('pmJob.noProject')}</option>}
+              {props.folders.map((f) => (
+                <option key={f.path} value={f.path}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+            <button type="button" data-pm-job-browse disabled={props.busy} onClick={props.onPickFolder} style={{ ...dialogButton, whiteSpace: 'nowrap' }}>
+              {t('pmJob.otherFolder')}
+            </button>
+          </div>
+          <span data-pm-job-path style={{ ...hint, overflowWrap: 'anywhere' }}>
+            {draft.folder}
+          </span>
+        </div>
+      )}
+      <label style={column}>
+        <span style={dialogLabel}>{t('pmJob.job')}</span>
+        <textarea
+          data-autofocus
+          data-pm-job-text
+          rows={6}
+          value={draft.text}
+          disabled={props.busy}
+          aria-describedby={statusId}
+          placeholder={t('pmJob.jobHint')}
+          onChange={(e) => onDraft({ ...draft, text: e.target.value })}
+          style={{ ...dialogField, resize: 'vertical', minBlockSize: 72, lineHeight: 1.45 }}
+        />
+      </label>
+      <div style={{ display: 'grid', gridTemplateColumns: pair, gap: 10 }}>
+        <label style={column}>
+          <span style={dialogLabel}>{t('pmJob.template')}</span>
+          <select
+            data-pm-job-template
+            disabled={props.busy}
+            value={template?.id ?? ''}
+            onChange={(e) => onDraft({ ...draft, templateId: e.target.value })}
+            style={dialogField}
+          >
+            {settings.stageTemplates.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+          <span data-pm-job-stages style={hint}>
+            {template?.stages.join(' → ')}
+          </span>
+        </label>
+        <label style={column}>
+          <span style={dialogLabel}>{t('pmJob.atOnce')}</span>
+          <input
+            type="number"
+            data-pm-job-at-once
+            min={AT_ONCE_MIN}
+            max={AT_ONCE_MAX}
+            disabled={props.busy}
+            value={draftAtOnce(draft, settings)}
+            onChange={(e) => onDraft({ ...draft, atOnce: e.target.value })}
+            style={dialogField}
+          />
+          <span style={hint}>{t('pmJob.atOnceHint')}</span>
+        </label>
+      </div>
+      <div>
+        <button
+          type="button"
+          data-pm-job-more
+          aria-expanded={more}
+          aria-controls={moreId}
+          onClick={() => setMore(!more)}
+          style={{ ...dialogButton, background: 'transparent', border: 'none', padding: '2px 0', color: 'var(--muted)' }}
+        >
+          <span aria-hidden style={{ display: 'inline-block', inlineSize: 14 }}>
+            {more ? '▾' : '▸'}
+          </span>
+          {t('pmJob.more')}
+        </button>
+        <div id={moreId} hidden={!more}>
+          {more && (
+            <div
+              data-pm-job-choices
+              style={{ display: 'grid', gridTemplateColumns: pair, gap: 10, marginBlockStart: 8 }}
+            >
+              {choice<MergePolicy>({
+                name: 'merge',
+                label: t('pmJob.merge.label'),
+                value: o.mergePolicy,
+                held: merge(settings.mergePolicy),
+                options: MERGE_POLICIES,
+                word: merge,
+                onPick: (v) => set('mergePolicy', v),
+              })}
+              <div style={column}>
+                {choice<QaMode>({
+                  name: 'qa',
+                  label: t('pmJob.qa.label'),
+                  value: o.qa?.mode,
+                  held: qa(settings.qa.mode),
+                  options: QA_MODES,
+                  word: qa,
+                  onPick: (v) =>
+                    set('qa', v && { mode: v, maxRounds: o.qa?.maxRounds ?? settings.qa.maxRounds }),
+                })}
+                {o.qa && (
+                  <label style={{ ...hint, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {t('pmJob.qa.rounds')}
+                    <select
+                      data-pm-job-choice="rounds"
+                      disabled={props.busy}
+                      value={o.qa.maxRounds}
+                      onChange={(e) => set('qa', { mode: o.qa!.mode, maxRounds: Number(e.target.value) })}
+                      style={{ ...dialogField, padding: '2px 4px' }}
+                    >
+                      {Array.from({ length: QA_ROUNDS_MAX }, (_, i) => i + 1).map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {choice<AfterEnding>({
+                name: 'done',
+                label: t('pmJob.after.done'),
+                value: o.whenDone,
+                held: after(settings.whenDone),
+                options: AFTER_ENDING,
+                word: after,
+                onPick: (v) => set('whenDone', v),
+              })}
+              {choice<AfterEnding>({
+                name: 'failed',
+                label: t('pmJob.after.failed'),
+                value: o.whenFailed,
+                held: after(settings.whenFailed),
+                options: AFTER_ENDING,
+                word: after,
+                onPick: (v) => set('whenFailed', v),
+              })}
+              {model('worker')}
+              {model('light')}
+              {choice<WorkerMode>({
+                name: 'mode',
+                label: t('pmJob.mode.label'),
+                value: o.workerMode,
+                held: mode(settings.workerMode),
+                // full-auto is not offered, as for new sessions: a worker
+                // session never gets a looser mode than its PM session, so
+                // "same" already covers the one case where it could apply
+                options: ['same', ...NEW_SESSION_MODES],
+                word: mode,
+                onPick: (v) => set('workerMode', v),
+              })}
+              <span style={{ ...hint, alignSelf: 'end' }}>{t('pmJob.moreHint')}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </ProjectDialogFrame>
+  );
+}

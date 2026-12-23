@@ -10,7 +10,7 @@
 // entry must not cost the user their workspace). What comes from a person or a
 // tool goes through the same shapes, and the caller says what was refused.
 import { clipCodeUnits } from './clip-text';
-import { stripUnsafeControls } from './sibling-message';
+import { normalizeNewlines, stripUnsafeControls } from './sibling-message';
 import { isAutonomyMode, type AutonomyMode } from './sessions';
 import {
   ITEM_ID_MAX,
@@ -121,13 +121,23 @@ export function stageTemplatesOf(raw: unknown): StageTemplate[] {
 /** The built-in templates back as shipped; the user's own ones are kept. */
 export function resetStageTemplates(held: readonly StageTemplate[]): StageTemplate[] {
   const own = held.filter((t) => !BUILT_IN_STAGE_TEMPLATES.some((b) => b.id === t.id));
+  // no room for the three: nothing is changed, because one of the user's would go
+  if (own.length + BUILT_IN_STAGE_TEMPLATES.length > TEMPLATES_MAX) return stageTemplatesOf(held);
   // a built-in's shipped name wins over a template of the user's that took it
-  return stageTemplatesOf([...BUILT_IN_STAGE_TEMPLATES, ...own.map((t) => freeName(t))]);
+  const taken = new Set([...BUILT_IN_STAGE_TEMPLATES, ...own].map((t) => t.name.toLowerCase()));
+  return stageTemplatesOf([...BUILT_IN_STAGE_TEMPLATES, ...own.map((t) => freeName(t, taken))]);
 }
 
-function freeName(t: StageTemplate): StageTemplate {
-  const taken = BUILT_IN_STAGE_TEMPLATES.some((b) => b.name.toLowerCase() === t.name.toLowerCase());
-  return taken ? { ...t, name: `${clipCodeUnits(t.name, TEMPLATE_NAME_MAX - 6)} (own)` } : t;
+/** The template under a name no other has, when a built-in one needs its name back. */
+function freeName(t: StageTemplate, taken: Set<string>): StageTemplate {
+  if (!BUILT_IN_STAGE_TEMPLATES.some((b) => b.name.toLowerCase() === t.name.toLowerCase())) return t;
+  for (let n = 1; ; n++) {
+    const tail = n === 1 ? ' (own)' : ` (own ${n})`;
+    const name = `${clipCodeUnits(t.name, TEMPLATE_NAME_MAX - tail.length)}${tail}`;
+    if (taken.has(name.toLowerCase())) continue;
+    taken.add(name.toLowerCase());
+    return { ...t, name };
+  }
 }
 
 // ── settings ────────────────────────────────────────────────────────────────
@@ -331,13 +341,35 @@ export interface PmText {
   text: string;
   /** it says exactly what this version of the app ships */
   builtIn: boolean;
+  /**
+   * `text` is not all of what is in the file, so the file must not be written
+   * from it: it could not be read (`text` is then the shipped one), or it is
+   * over `PM_TEXT_MAX` (`text` is then its start).
+   */
+  problem?: 'unreadable' | 'too-long';
+}
+
+/** Two texts that differ only in line endings, or at the very end, are one text. */
+export function samePmText(a: string, b: string): boolean {
+  return plainPmText(a) === plainPmText(b);
+}
+
+/** A text without what an editor adds by itself: a byte order mark, its line endings, a last newline. */
+export function plainPmText(text: string): string {
+  return normalizeNewlines(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).trimEnd();
 }
 
 /** `pm:setText` / `pm:resetText`: what the file says now, and whether the change got there. */
 export interface PmTextSave {
   saved: boolean;
+  /** not written, because the file no longer says what the caller had been shown */
+  changed?: true;
   text: PmText;
 }
+
+/** Where `pm:openText` shows a file: the user's editor, or its folder. */
+export type PmTextOpenIn = 'editor' | 'folder';
+export type PmTextOpened = 'opened' | 'no-editor' | 'no-file';
 
 /** `pm:setSettings`: what is held now, and which of the changes were not usable. */
 export interface PmSettingsSave {
@@ -393,6 +425,12 @@ export interface ItemSession {
   name: string;
   at: string;
   purpose: WorkerPurpose;
+  /**
+   * The user, not the PM session, was the last to message it, since this ISO
+   * time. The PM session leaves it alone until it reports; gone again once the
+   * PM session messages it or it has reported.
+   */
+  youAt?: string;
 }
 
 export interface ItemEnding {
@@ -543,6 +581,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
       name: typeof e.name === 'string' ? lineOf(e.name, ITEM_TITLE_MAX) : '',
       at: e.at,
       purpose: isWorkerPurpose(e.purpose) ? e.purpose : 'work',
+      ...(isTime(e.youAt) ? { youAt: e.youAt } : {}),
     });
   }
   const link = webAddressOf(r.link);

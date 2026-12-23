@@ -4,6 +4,7 @@ import {
   cleanSenderName,
   formatSiblingPrompt,
   siblingMessageParts,
+  siblingSenderId,
   hasUnsafeControl,
   isSiblingAck,
   markerRef,
@@ -56,6 +57,8 @@ describe('siblingMessageParts reads back what formatSiblingPrompt wrote', () => 
     for (const how of ['user', 'automatic'] as const) {
       const prompt = formatSiblingPrompt(from, text, how, 'ab12cd34');
       expect(siblingMessageParts(prompt)).toEqual({ name: 'PropaneMon', text });
+      expect(siblingSenderId(prompt)).toBeTruthy();
+      expect(prompt).toContain(`(session id ${siblingSenderId(prompt)})`);
     }
   });
 

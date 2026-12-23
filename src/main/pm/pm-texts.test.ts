@@ -74,6 +74,45 @@ describe('the playbook and the worker brief as files', () => {
     expect(t.read('workerBrief')).toMatchObject({ text: '# Brief one\n', builtIn: true });
   });
 
+  it('a change is not written over an edit the person had not seen, and that edit is handed back', () => {
+    const t = make(tempDir('sb-pm-'));
+    t.ensure();
+    fs.writeFileSync(t.pathOf('playbook'), '# Theirs');
+    expect(t.change('playbook', { text: '# Mine' }, '# One')).toMatchObject({ saved: false, changed: true, text: { text: '# Theirs' } });
+    expect(t.change('playbook', 'shipped', '# One')).toMatchObject({ saved: false, changed: true });
+    expect(fs.readFileSync(t.pathOf('playbook'), 'utf8')).toBe('# Theirs');
+    // seen now, so it is theirs to replace
+    expect(t.change('playbook', { text: '# Mine' }, '# Theirs')).toMatchObject({ saved: true, text: { text: '# Mine' } });
+    expect(t.change('playbook', 'shipped', '# Mine')).toMatchObject({ saved: true, text: { builtIn: true } });
+  });
+
+  it('a file only part of which is shown is never written from that part, only reset', () => {
+    const t = make(tempDir('sb-pm-'));
+    const long = 'x'.repeat(PM_TEXT_MAX + 5);
+    fs.writeFileSync(t.pathOf('playbook'), long);
+    const cut = t.read('playbook');
+    expect(cut).toMatchObject({ problem: 'too-long', builtIn: false });
+    expect(t.change('playbook', { text: 'short' }, cut.text)).toMatchObject({ saved: false });
+    expect(fs.readFileSync(t.pathOf('playbook'), 'utf8')).toBe(long);
+    expect(t.change('playbook', 'shipped', cut.text)).toMatchObject({ saved: true });
+
+    fs.rmSync(t.pathOf('workerBrief'), { force: true });
+    fs.mkdirSync(t.pathOf('workerBrief')); // there, and cannot be read
+    expect(t.read('workerBrief').problem).toBe('unreadable');
+    expect(t.change('workerBrief', { text: 'mine' }, V1.workerBrief)).toMatchObject({ saved: false });
+    expect(t.change('workerBrief', 'shipped', V1.workerBrief)).toMatchObject({ saved: false });
+    expect(t.fileFor('workerBrief')).toBeNull();
+  });
+
+  it('a file with Windows line endings keeps them when a text box saves it', () => {
+    const t = make(tempDir('sb-pm-'));
+    const lines = (...l: string[]): string => l.join(String.fromCharCode(13, 10));
+    fs.writeFileSync(t.pathOf('playbook'), lines('# A', 'b', ''));
+    expect(t.write('playbook', ['# A', 'c', ''].join(String.fromCharCode(10)))).toBe(true);
+    expect(fs.readFileSync(t.pathOf('playbook'), 'utf8')).toBe(lines('# A', 'c', ''));
+    expect(t.fileFor('playbook')).toBe(t.pathOf('playbook'));
+  });
+
   it('a folder that cannot be made costs the files and nothing else', () => {
     const file = path.join(tempDir('sb-pm-'), 'taken');
     fs.writeFileSync(file, '');

@@ -4,6 +4,7 @@
 // obeys them. Both are needed: a pure function nobody calls correctly is still
 // a Claude-shaped session start.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { formatSiblingPrompt } from '../../shared/sibling-message';
 import { ClaudeFedCommands, ClaudeFedModel, ClaudeFedPermissions } from './fixtures/claude-fed-stores';
 import fs from 'fs';
 import path from 'path';
@@ -251,6 +252,7 @@ function harness(
     /** issue 1607: the plan limit each session reported, and the user's scheduled continue */
     streamPlanLimit?: StreamPlanLimit;
     continueAtReset?: ContinueAtReset;
+    onUserPrompt?: SessionIpcDeps['onUserPrompt'];
     /** issue 1847: "Remote Control for every session", the workspace's switch */
     remoteControlAuto?: SessionIpcDeps['remoteControlAuto'];
     /** issue 1651: Settings ▸ AIs ▸ Claude ▸ Extra command-line options */
@@ -857,6 +859,7 @@ function harness(
     streamFastMode: opts.streamFastMode,
     streamPlanLimit: opts.streamPlanLimit,
     continueAtReset: opts.continueAtReset,
+    onUserPrompt: opts.onUserPrompt,
     remoteControlAuto: opts.remoteControlAuto,
     claudeExtraArgs: opts.claudeExtraArgs,
   } as unknown as SessionIpcDeps;
@@ -6262,6 +6265,22 @@ describe('AI task labels — the cadence (#758, §5.11)', () => {
     expect(labels(h).at(-1)).toEqual({ cardId: 'card-1', label: 'fix the login redirect' });
     // …and it is FREE: no model call was made to produce it.
     expect(h.oneShotCalls).toEqual([]);
+  });
+
+  it('says who a prompt was from: the user, or a held message they only sent on (issue 2144)', () => {
+    const onUserPrompt = vi.fn();
+    const h = streamSession({ onUserPrompt });
+    h.call('sessions:submitPrompt', 'live-1', 'try the other way');
+    h.call('sessions:submitPrompt', 'live-1', formatSiblingPrompt({ id: 'x', name: 'Runner' }, 'carry on', 'user', 'abcd1234'));
+    // the app's own note about a changed file: nobody typed it
+    h.call('sessions:submitPrompt', 'live-1', 'a file changed', undefined, true);
+    // tidying a conversation asks the session for nothing; another command does
+    for (const c of ['/clear', '/compact keep the plan', '/compactor']) h.call('sessions:submitPrompt', 'live-1', c);
+    expect(onUserPrompt.mock.calls).toEqual([
+      ['card-1', 'user'],
+      ['card-1', { session: 'x' }],
+      ['card-1', 'user'],
+    ]);
   });
 
   it('the instant label only ever fills a BLANK', () => {

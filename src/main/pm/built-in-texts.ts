@@ -93,6 +93,9 @@ its report again: it reports once more when that is done, which is what wakes
 you, and until then it counts as running. So send it a message only when there
 is something to do.
 
+The user can open any worker session and take it over. \`read_job\` says when
+they were the last to message one: leave that session alone until it reports.
+
 Keep the record as you go: \`update_item\` for the stage, the pull request and
 "needs you"; \`end_item\` the moment an item is over. Start the next item as
 soon as a place is free, and look at the waves again first: what just finished

@@ -6660,6 +6660,57 @@ formats (#2088–#2090) → editing with the clash guard (#2091 + #2092) → qui
 and search (#2093, #2094) → file ops (#2095) → language picker (#2096). Viewer
 before editor, so placement and lifecycle settle before anything can write.
 
+### 5.38 PM sessions: the board and the PM session's row
+
+Epic 2142, issue 2144 (2026-12-22). The words are in `GLOSSARY.md`; that
+switchboard owns the job record is `docs/adr/0001`; the look is
+`mockups/pm-sessions.html`, which the owner picked. This section is only what
+those three do not say.
+
+**The board is drawn from the record and writes nothing.** The PM session moves
+the items. The user changes one thing on the board, the number at once, and
+talks to a worker session by opening it.
+
+- **Needs you is a flag, not a stage**, so the columns are the job's stages and
+  nothing else. (The mockup has a sixth column for it.) An item that needs the
+  user is first in its own column, and first in the list, in the needs-input
+  colours. It counts as needing the user when the PM session said so OR when a
+  session on it is itself waiting for an answer: the row of that session is
+  already lit, and a board that looked calm beside it would be wrong.
+- **Every item is counted once**: how it ended, else that it needs the user,
+  else its stage. So the summary always adds up to "of N".
+- **"Now" is read, never asked for.** It is the newest tool call in the worker
+  session's own stream, or the state that session is in. No AI writes it.
+- **"You're in this one"** is kept by main: the user, not the PM session, was
+  the last to message that worker session. It ends when the PM session writes
+  to it or the worker session reports. Another session's message does not end
+  it, and `/clear` or `/compact` does not begin it. `read_job` says the same to
+  the PM session, because that is the only place it can learn it.
+- **The week** is the number the CLI last reported for the plan's own weekly
+  window; one model's weekly limit is not it. When it gave none, the board says
+  so in words. Nothing is estimated.
+
+**The Board tab is the one tab that is not on every card.** §5.8's rule is that
+a tab which is not READY is greyed, never hidden. This is another case: a board
+means nothing on a session that is not a PM session, so it is not there
+(`applies` on a panel; `enabled` still greys). A PM session without a job has
+the tab, and it says that there is no job yet.
+
+**In the Sessions list** a PM session is first in its place, after anything the
+user pinned, with the sessions it started under it whichever worktree they work
+in. A worktree whose only sessions are drawn there has no box of its own; its ⋯
+menu moves to that session's row. This is `railOrder`'s, so `Ctrl+1..9` counts
+the same order the list shows. Folding hides the worker sessions; the summary
+and the bar stay, and the row carries what a closed group's header carries for
+the rows it hides: the approval ring, held messages, the after-jump outline, and
+a count of sessions that need the user when no open item says it already.
+With the sessions across the top there is the order, and no summary.
+
+**Cost.** The row's summary, each worker session's stage and the board each read
+one slice of the record, so a job that moves redraws those and not the list. A
+stream is listened to only while a "Now" cell for that session is on screen, and
+redraws that cell only when its words change.
+
 ## 6. Tech Stack — Decision
 
 **Chosen: Electron + TypeScript + xterm.js + node-pty + Monaco + React.**

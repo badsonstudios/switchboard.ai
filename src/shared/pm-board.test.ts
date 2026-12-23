@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import type { Job, JobItem } from './pm';
+import { boardColumns, boardRows, jobCounts, needsYouOf, pmState, stageTone, stageWord, type WaitingOf } from './pm-board';
+
+const AT = '2026-12-22T10:00:00.000Z';
+const CODE = ['Queued', 'Working', 'QA', 'PR', 'Done'];
+const nobody: WaitingOf = () => undefined;
+
+function item(id: string, stage: string, over: Partial<JobItem> = {}): JobItem {
+  return { id, title: `Item ${id}`, stage, history: [{ stage, at: AT }], sessions: [], ...over };
+}
+function job(items: JobItem[], stages = CODE): Job {
+  return {
+    id: 'j',
+    text: 'Do it',
+    folder: '/r',
+    template: { id: 't', name: 'T', stages },
+    atOnce: 5,
+    overrides: {},
+    state: 'running',
+    startedAt: AT,
+    items,
+  };
+}
+const work = (cardId: string, purpose: 'work' | 'review' = 'work') => ({ cardId, name: cardId, at: AT, purpose });
+const said = (c: ReturnType<typeof jobCounts>): string =>
+  [...c.parts.map((p) => `${p.count} ${p.stage ? stageWord(p.stage) : p.tone}`), `${c.done} done of ${c.total}`].join(' · ');
+
+describe('the counts', () => {
+  const eight = [
+    item('1', 'Working'),
+    item('2', 'Working'),
+    item('3', 'Working'),
+    item('4', 'QA'),
+    item('5', 'PR'),
+    item('6', 'PR', { needsYou: { reason: 'merge it', at: AT } }),
+    item('7', 'Done', { ending: { kind: 'done', at: AT } }),
+    item('8', 'Done', { ending: { kind: 'done', at: AT } }),
+  ];
+
+  it('reads as the design says it', () => {
+    expect(said(jobCounts(job(eight), nobody))).toBe('3 working · 1 QA · 1 PR · 1 needs · 2 done of 8');
+  });
+
+  it('counts every item exactly once, whatever state it is in', () => {
+    const items = [
+      ...eight,
+      item('9', 'Queued'),
+      item('10', 'QA', { ending: { kind: 'failed', reason: 'x', at: AT } }),
+      // ended wins over a flag that was somehow left on it
+      item('11', 'Queued', { ending: { kind: 'cancelled', reason: 'x', at: AT }, needsYou: { reason: 'old', at: AT } }),
+      // at the last stage and not ended yet
+      item('12', 'Done'),
+    ];
+    const c = jobCounts(job(items), nobody);
+    const sum = (l: { count: number }[]): number => l.reduce((n, p) => n + p.count, 0);
+    expect(sum(c.parts) + c.done).toBe(12);
+    expect(sum(c.bar)).toBe(12);
+    expect(said(c)).toBe('3 working · 1 QA · 1 PR · 1 needs · 1 failed · 1 cancelled · 1 queued · 3 done of 12');
+    expect(c.bar.map((p) => p.tone)).toEqual(['done', 'pr', 'review', 'working', 'needs', 'failed', 'cancelled', 'queued']);
+  });
+
+  it('a worker session waiting on the user counts, though the record says nothing', () => {
+    const items = [item('1', 'Working', { sessions: [work('w1')] }), item('2', 'Working', { sessions: [work('w2')] })];
+    const c = jobCounts(job(items), (card) => (card === 'w2' ? 'approval' : undefined));
+    expect(said(c)).toBe('1 working · 1 needs · 0 done of 2');
+  });
+
+  it('no items is nothing of nothing, not an error', () => {
+    expect(jobCounts(job([]), nobody)).toEqual({ parts: [], done: 0, total: 0, bar: [] });
+  });
+});
+
+describe('needs you', () => {
+  it("the PM session's own words win, a reviewer's question counts, an ended item needs nobody", () => {
+    const waiting: WaitingOf = (c) => (c === 'r' ? 'question' : undefined);
+    const sessions = [work('w'), work('r', 'review')];
+    expect(needsYouOf(item('1', 'QA', { sessions }), waiting)).toEqual({ why: 'question', cardId: 'r' });
+    expect(needsYouOf(item('1', 'QA', { sessions, needsYou: { reason: 'pick', at: AT } }), waiting)).toEqual({ why: 'said', reason: 'pick' });
+    expect(needsYouOf(item('1', 'QA', { sessions, ending: { kind: 'done', at: AT } }), waiting)).toBeUndefined();
+  });
+
+  it('sorts first, ended items sort last, and the rest keep their order', () => {
+    const items = [
+      item('1', 'Done', { ending: { kind: 'done', at: AT } }),
+      item('2', 'Working'),
+      item('3', 'Queued'),
+      item('4', 'PR', { needsYou: { reason: 'merge', at: AT } }),
+    ];
+    expect(boardRows(job(items), nobody).map((r) => r.item.id)).toEqual(['4', '2', '3', '1']);
+  });
+});
+
+describe('stages', () => {
+  it("the job's own stages are the columns, the empty ones too, and every row is in one", () => {
+    const items = [item('1', 'Ingest'), item('2', 'Plan', { ending: { kind: 'failed', reason: 'x', at: AT } })];
+    const cols = boardColumns(job(items, ['Ingest', 'Plan', 'Execute', 'Out']), nobody);
+    expect(cols.map((c) => [c.stage, c.tone, c.rows.map((r) => r.item.id)])).toEqual([
+      ['Ingest', 'working', ['1']],
+      ['Plan', 'review', ['2']],
+      ['Execute', 'pr', []],
+      ['Out', 'done', []],
+    ]);
+  });
+
+  it('the shipped names have their own colour wherever they stand', () => {
+    expect(CODE.map((_, i) => stageTone(CODE, i))).toEqual(['queued', 'working', 'review', 'pr', 'done']);
+    expect(stageTone(['Queued', 'Review', 'Done'], 1)).toBe('review');
+  });
+
+  it('a stage in a sentence is lower case, unless its capitals mean something', () => {
+    expect(['Working', 'QA', 'PR', 'In review', 'iOS build'].map(stageWord)).toEqual(['working', 'QA', 'PR', 'in review', 'iOS build']);
+  });
+});
+
+it('a reviewer is on the item only while its session is the newest', () => {
+  const [r] = boardRows(job([item('1', 'QA', { sessions: [work('w'), work('r', 'review')] })]), nobody);
+  expect([r.worker?.cardId, r.reviewer?.cardId]).toEqual(['w', 'r']);
+  const [again] = boardRows(job([item('1', 'QA', { sessions: [work('r', 'review'), work('w')] })]), nobody);
+  expect(again.reviewer).toBeUndefined();
+});
+
+it('what a PM session has to show', () => {
+  expect(pmState(undefined)).toBe('no-job');
+  expect(pmState({ cardId: 'c', past: [], job: job([]) })).toBe('running');
+  expect(pmState({ cardId: 'c', past: [], job: { ...job([]), state: 'finished' } })).toBe('finished');
+});
