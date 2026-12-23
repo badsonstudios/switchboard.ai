@@ -50,8 +50,8 @@ export function withoutCircles(links: Parents): Parents {
  * Who each open session is drawn under. Only open sessions are in the answer,
  * on both sides, and it never holds a circle.
  *
- * `starters`: who started whom, closed sessions included as far as they are
- * known (`lib/started-sessions` adds them). `pms`: a PM session is never under
+ * `starters`: who started whom. The window keeps a closed card's link until it
+ * is reloaded, which is what rule 3 climbs. `pms`: a PM session is never under
  * another session.
  */
 export function drawnParents(

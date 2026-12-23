@@ -71,7 +71,6 @@ import {
   type StartedBy,
   type StartedByChange,
   type WorkerOutcome,
-  viaOf,
 } from '../../shared/started-sessions';
 import type { QueryResult } from './queries';
 import { START_ITEM_ARG, START_PURPOSE_ARG } from '../../shared/pm-tools';
@@ -1316,13 +1315,10 @@ export class StartedSessions {
     const problems = [...(p.notes ?? []), ...setup];
     this.pending.delete(startId);
     if (p.jobId) this.toldSetup.delete(p.jobId);
-    // where the list draws it once its starter is closed (issue 2183)
-    const via = viaOf(this.deps.store.cardStartedBy(p.byCard));
     const by: StartedBy = {
       cardId: p.byCard,
       name: p.byName,
       at: new Date(this.now()).toISOString(),
-      ...(via.length > 0 ? { via } : {}),
       // idle for good unless the user types into it: it must not hold one of
       // the PM session's places, and may be closed and started again
       ...(noCommand !== undefined ? { reported: 'blocked' as const, noTask: true as const } : {}),

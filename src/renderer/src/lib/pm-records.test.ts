@@ -27,6 +27,24 @@ describe('the window’s PM records', () => {
     off();
   });
 
+  it('a review started for an item moves the list; the item moving on does not (issue 2183)', () => {
+    const job = (sessions: unknown[], stage: string): PmRecord =>
+      ({ cardId: 'a', past: [], job: { id: 'j', items: [{ id: '1', stage, sessions }] } }) as unknown as PmRecord;
+    const work = { cardId: 'w', name: 'w', purpose: 'work', startedAt: '2026-12-20T10:00:00.000Z' };
+    const review = { cardId: 'r', name: 'r', purpose: 'review', startedAt: '2026-12-20T11:00:00.000Z' };
+    setPmRecord({ cardId: 'a', record: job([work], 'Working') });
+    expect(sessionStore.getReviews().size).toBe(0);
+    setPmRecord({ cardId: 'a', record: job([work, review], 'QA') });
+    expect([...sessionStore.getReviews()]).toEqual([['r', 'w']]);
+    const told = vi.fn();
+    const off = sessionStore.subscribe(told);
+    setPmRecord({ cardId: 'a', record: job([work, review], 'PR') });
+    expect(told).not.toHaveBeenCalled();
+    off();
+    setPmRecord({ cardId: 'a' });
+    expect(sessionStore.getReviews().size).toBe(0);
+  });
+
   it('one that did not move is the same object, whatever the others do', () => {
     setPmRecord({ cardId: 'a', record: rec('a', 'one') });
     const held = pmRecordFor('a');
