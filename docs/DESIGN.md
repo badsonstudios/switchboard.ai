@@ -6591,9 +6591,10 @@ links open outside (#2090); Markdown (§5.30, gains Split). Binaries get a card.
     that, the session is offline behind a proxy that is not there, for what is not a
     request (preconnect). Name lookups got past all three, and a name can carry a
     secret out: `<link rel=dns-prefetch>` is stopped by Blink's
-    `dnsPrefetchingEnabled=false`, and WebRTC, which looks up any TURN server it is
-    given, by not being there. A `javascript:` document would have it back, so the
-    policy refuses those by Trusted Types.
+    `dnsPrefetchingEnabled=false` (for the whole app since issue 2126, because a
+    window's own does not reach a sandboxed frame), and WebRTC, which looks up any
+    TURN server it is given, by not being there. A `javascript:` document would have
+    it back, so the policy refuses those by Trusted Types.
   - **Local files**: the page and the styles, scripts, pictures, fonts, sound and
     video in its session's folder, by spelled path and by real path. Not hidden files,
     except beside a page that is itself in a hidden folder; never `.git`, `.ssh` and

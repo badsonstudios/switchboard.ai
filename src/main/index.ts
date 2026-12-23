@@ -39,6 +39,7 @@ import { WorkspaceStore, displayFingerprint } from './workspace/store';
 import { flushAtQuit } from './workspace/quit-flush';
 import os from 'os';
 import { LogSink, createLogger } from './log/logger';
+import { noNameLookups } from './no-name-lookups';
 import { registerBuiltinContributions, registerCustomAi, unregisterCustomAi } from './bootstrap';
 import { AisStore } from './ai-catalog/ais-store';
 import { AiCatalogService } from './ai-catalog/service';
@@ -335,6 +336,9 @@ const APP_NAME = 'switchboard.ai';
 
 // Safe-by-default for every window this app will ever open (§5.29 posture).
 app.enableSandbox();
+// A page somebody else wrote cannot have a name looked up (issue 2126). Here, before
+// `ready`, because every process has to be started with it.
+noNameLookups(app.commandLine);
 
 // Tell Windows who we are BEFORE anything can raise a notification (#471; found
 // in #422's self-review). Without this, every toast is filed in the Action

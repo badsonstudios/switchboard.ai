@@ -161,6 +161,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - The session menu now says **Close finished worker sessions**, and **Edit PM
   rules** says more clearly when to leave its box for a start command unticked.
 
+### Fixed
+
+- **The picture of a web page no longer gives anything away.** When a reply names a
+  page that Claude wrote, Switchboard shows a picture of it and loads nothing from
+  the web. One thing still got out: the page could make your computer look up a web
+  address of its choosing, and a few words can be hidden in an address. That is
+  stopped. The pictures look the same as before. (issue 2126)
+- **Pointing at a link no longer looks its address up.** Your computer used to ask for
+  the address of a link in a reply as soon as the pointer was over it. Now nothing
+  happens until you click. (issue 2126)
+
 ## 0.8.164 — 2026-12-23
 
 ### Added

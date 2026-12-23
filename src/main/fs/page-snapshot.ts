@@ -22,11 +22,19 @@
 //     sit inside the page's own folder and inside the read scope, decided on
 //     the real path. Every other request is cancelled before it leaves. The
 //     page's content policy says the same thing again. And the session is
-//     OFFLINE with a proxy that is not there, for the two things a page can
-//     ask for that are not requests and that nothing above gets to cancel:
-//     looking a name up, and opening a connection early (`dns-prefetch`,
-//     `preconnect`). A remote stylesheet, font or tracking pixel is simply
+//     OFFLINE with a proxy that is not there, for what is not a request and
+//     nothing above gets to cancel: opening a connection early
+//     (`preconnect`). A remote stylesheet, font or tracking pixel is simply
 //     absent from the picture.
+//   - NO NAME IS LOOKED UP. None of those three stops `<link
+//     rel="dns-prefetch">`, and a name is enough to carry a secret out. A
+//     setting of Blink's does, and it has to be given to the WHOLE APP
+//     (`noNameLookups`, at the top of `index.ts`): the window's own does not
+//     reach a sandboxed frame, which gets a process of its own. Measured with
+//     a name server that listens (`spike/findings/2126-page-snapshot-names.md`).
+//     Neither stops WebRTC, which looks names up too; no script running does,
+//     so a window that ran them would need the preview's guard
+//     (`preload/page-guard.ts`).
 //   - It cannot navigate, open a window, download, or be granted a permission.
 //
 // NOTHING IS SAVED. A picture is kept in memory, and only for as long as the
@@ -49,6 +57,7 @@ import {
   PAGE_SHOT_WIDTH,
 } from '../../shared/doc-image';
 import type { Logger } from '../log/logger';
+import { NO_NAME_LOOKUPS } from '../no-name-lookups';
 import { readWholeFile } from './doc-image';
 import type { DocImageRefusal } from './doc-image';
 import { isWithinRoot } from './read-scope';
@@ -455,6 +464,7 @@ export function electronPageRenderer(deps: ElectronPageRendererDeps): PageRender
         nodeIntegration: false,
         webgl: false,
         plugins: false,
+        additionalArguments: [NO_NAME_LOOKUPS],
       },
     }) as ShotWindowLike;
     drawing = mine;
