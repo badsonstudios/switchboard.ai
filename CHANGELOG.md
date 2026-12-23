@@ -150,6 +150,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Pointing at a link no longer looks its address up.** Your computer used to ask for
   the address of a link in a reply as soon as the pointer was over it. Now nothing
   happens until you click. (issue 2126)
+- **A blank line changed at the end of a file is counted right.** When a line of
+  spaces was added or removed there, the Review map could show too many changed
+  lines, and Hide comment-only changes could leave a file alone although only its
+  comments had changed. Changes to code were never missed. (issue 2123)
 
 ## 0.8.164 — 2026-12-23
 
