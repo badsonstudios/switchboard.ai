@@ -101,7 +101,7 @@ test.describe('the job form (issue 2143)', () => {
     // ── at work, the role stays on, and the menu says why ──
     await row(w, JOB).click({ button: 'right' });
     await expect(railItem(w, 'pm-off')).toHaveAttribute('aria-disabled', 'true');
-    await expect(railItem(w, 'pm-off')).toHaveAttribute('title', /A job is running/);
+    await expect(railItem(w, 'pm-off')).toHaveAttribute('title', /The job is not finished/);
     await expect(railItem(w, 'pm-make')).toHaveCount(0);
     await w.keyboard.press('Escape');
     // the job is there, so the form is empty again

@@ -6714,18 +6714,21 @@ beside `stageTrail` in `src/shared/pm.ts`.
 - **Who moves the item**, so that a round is never written that did not happen.
   With a separate reviewer the worker session stops short of the checking stage,
   the reviewer reports only that checking has begun, and the PM session moves
-  the item on when nothing was found. Without one the worker session reports
-  every stage. Neither sets the last one: an item there counts as done, and only
-  the PM session knows that the work has landed. The line for skill authors
-  leaves that stage out too. All of it is asked of an AI, not enforced.
+  the item from there: on when nothing was found, back when it sends the findings.
+  Without one the worker session reports every stage. Neither sets the last one:
+  an item there counts as done, and only the PM session knows that the work has
+  landed. The line for skill authors leaves that stage out too. **Two of these are
+  enforced (issue 2172):** `set_item_stage` is refused for a session that is not
+  the item's newest, and for the last stage. So a worker session that fixes what a
+  reviewer found cannot move its item any more. The rest is asked of an AI.
 - **That line uses the full tool name**, `mcp__switchboard__set_item_stage`. A
   session may have a tool by name only until it first uses it, and the full name
   is the only one it sees.
 
 **What asks the user, and what does not (issue 2172, decided by the owner,
 2026-12-23).** In Ask mode these job tools run without a question:
-`set_item_stage`, `add_items`, `update_item`, `read_job` and `command_result`. Each
-only keeps the job record, and a question for every stage made Ask mode unusable
+`set_item_stage`, `add_items`, `update_item`, `read_job` and `command_result`. They
+keep the job record, and a question for every stage made Ask mode unusable
 for a job. `start_session`, `end_item`, `send_to_session` and `close_session` keep
 asking, as does every other tool.
 
@@ -6735,10 +6738,14 @@ asking, as does every other tool.
   `command_result` counts only from the session that was asked, while it is asked.
 - **Every Claude session starts with the whole list**, because the CLI reads it at
   its start and a session can become a PM session later.
-- **One of the five can set something going.** `update_item` that clears "needs you"
-  on a Done item whose finish command was stuck lets the closing go on, and the
-  worktree with it. `end_item` has asked by then, and what is not safe to remove
-  stays, whoever calls (§5.39).
+- **One of the five can set something going, so that one waits for the user.**
+  `update_item` that clears "needs you" on a Done item whose finish command is
+  stuck lets the closing go on, and the worktree with it. Main refuses that until
+  the user has written to the PM session, or answered a question of it, since the
+  item got stuck. The whole call is refused, so no other field is half applied.
+  The mark is on the item (`ItemAfter.userWrote`) and survives a relaunch. A
+  message the app sends by itself, from another session or at a reset, does not
+  count. That the user's words are about this item is not checked.
 
 **After a relaunch (issue 2148).** The app finds out and puts back; the PM
 session decides. With no AI in the loop the app only opens sessions that were
@@ -6932,8 +6939,14 @@ be shown to be safe stays, and is listed.
   are still stopping, so that it sends them on.
 - Pause tells no AI anything: a refused start says it. Resume prompts the PM
   session, and opens it when it is closed. The board is only there while that session
-  runs, so Resume is in its menu as well, by the same call (issue 2172). The job is
-  running from the first press on, so a second one sends nothing.
+  runs, so Resume is in its menu as well, by the same call (issue 2172). A closed
+  one is opened FIRST and the job goes on once it is there: when it cannot be
+  opened, the job stays paused and the user is told why. A second press shares the
+  first one's answer. A card that is on screen with its session ended takes the
+  new session over (`onCardWoken`).
+- A PM session the user closed is not opened by news. It hears it when somebody
+  opens it, or on Resume. (The weekly reset and the retry after a usage limit
+  still open one.)
 - The week pause ends at the reset, on Resume (which passes it until that
   reset), or when the setting is raised or turned off. A reading that is missing
   neither pauses nor resumes.

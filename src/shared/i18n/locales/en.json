@@ -561,6 +561,9 @@
       "unknownTemplate": "That stage template is no longer in Settings. Pick another one.",
       "notAFolder": "That folder is not there any more. Pick another one.",
       "notSent": "The session did not take the job, so nothing was started. Try again.",
+      "folderGone": "The job is still paused. The folder of its PM session is not there any more, so the session could not be opened. Put the folder back, then resume the job.",
+      "notOpened": "The job is still paused, because its PM session could not be opened. Click that session to see why, then resume the job.",
+      "pausedAgain": "The job is still paused. It was paused again before its PM session was open.",
       "noCard": "There was nowhere to open the new session, so the job was not started. Try again.",
       "noAnswer": "Switchboard did not answer, so nothing was started. Try again.",
       "rulesLocked": "This project’s PM rules can’t be used as they are now. Choose Edit PM rules… on the project to see why.",
@@ -581,7 +584,7 @@
       "resumeHint": "The paused job goes on. If this session is closed, it is opened.",
       "off": "Turn off the PM role",
       "offHint": "It goes back to being an ordinary session. Its conversation stays.",
-      "offRunning": "A job is running. The PM role can be turned off once every item has ended."
+      "offRunning": "The job is not finished. The PM role can be turned off once every item has ended."
     },
     "start-command": {
       "label": "Start command",

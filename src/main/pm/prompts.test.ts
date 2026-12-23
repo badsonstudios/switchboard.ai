@@ -94,10 +94,12 @@ describe('a worker session', () => {
       workerInstructions({ ...base, settings: settings({ qa: { mode, maxRounds: 3 } }), job: j, item: j.items[0] });
     expect(told('reviewer')).toContain('leave the stage for that review, and every stage after it');
     expect(told('self')).not.toContain('leave the stage for that review');
-    // and somebody moves it on when the review finds nothing: the PM session, which is the only one told so
+    // once the reviewer is there the PM session moves it, back and on, and is the only one told so (issue 2172)
+    expect(told('reviewer')).toContain('only it and the PM session can move the item');
+    expect(told('self')).not.toContain('only it and the PM session');
     expect(told('reviewer')).not.toContain('with update_item');
     const pm = (mode: 'reviewer' | 'self'): string => settingsBlock(settings({ qa: { mode, maxRounds: 3 } }), j);
-    expect(pm('reviewer')).toContain('move the item to its next stage yourself, with update_item');
+    expect(pm('reviewer')).toContain('Move the item yourself then, with update_item: back when you send it the findings, and on when there are none');
     expect(pm('self')).not.toContain('with update_item');
   });
 

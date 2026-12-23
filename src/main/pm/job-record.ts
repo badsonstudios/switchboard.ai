@@ -373,6 +373,20 @@ export function moveStage(job: Job, itemId: unknown, name: unknown, now: string)
   return { ok: true, job: next, item };
 }
 
+const stuckUntilUserWrites = (item: JobItem): string =>
+  `item "${item.id}" is done, but its finish command did not get through, and the user has not written to you since. Clearing ` +
+  `"${ITEM_NEEDS_YOU_ARG}" closes its sessions, so that waits for the user. Tell them what has to be put right, end your turn, and ` +
+  'clear it when they say here that it is. Give the other changes of this call again without it';
+
+/** The user has written to the PM session: what was stuck by then may be cleared. */
+export function userWrote(job: Job): Job | undefined {
+  const waits = (i: JobItem): boolean => i.after?.step === 'stuck' && !i.after.userWrote;
+  if (!job.items.some(waits)) return undefined;
+  const next = copy(job);
+  for (const i of next.items.filter(waits)) i.after!.userWrote = true;
+  return next;
+}
+
 /** `update_item`: every field that was given, or none of them. */
 export function updateItem(job: Job, itemId: unknown, args: Record<string, unknown>, now: string): Changed {
   const found = itemIn(job, itemId);
@@ -409,8 +423,12 @@ export function updateItem(job: Job, itemId: unknown, args: Record<string, unkno
     const raw = args[ITEM_NEEDS_YOU_ARG];
     if (typeof raw !== 'string') return no(`"${ITEM_NEEDS_YOU_ARG}" must be text: what the user has to do, or empty to clear it`);
     const reason = lineOf(raw, ITEM_REASON_MAX);
-    if (reason === '') delete item.needsYou;
-    else if (item.ending) return no(endedAlready(item));
+    if (reason === '') {
+      // clearing it closes the item's sessions and may remove its worktree, and
+      // nobody is asked before this tool runs (issue 2172)
+      if (item.after?.step === 'stuck' && !item.after.userWrote) return no(stuckUntilUserWrites(item));
+      delete item.needsYou;
+    } else if (item.ending) return no(endedAlready(item));
     else item.needsYou = { reason, at: now };
   }
   return { ok: true, job: next, item };

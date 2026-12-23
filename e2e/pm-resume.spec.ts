@@ -283,6 +283,41 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     expect(all.find((m) => m.to === pm.cardId)?.text).toContain('the user has resumed this job');
   });
 
+  test('Resume with the PM session on screen and its process ended: its card takes the new session over (issue 2172)', async () => {
+    test.setTimeout(180_000);
+    const { repo, at } = repository(['1', '2']);
+    const before = await jobOfThree(repo, at);
+    const w = a!.window;
+    await openChat(w);
+    await w.locator('[data-vtab="pm-board"]').click();
+    await w.locator('[data-pm-control="pause"]').click();
+    await expect(w.locator('[data-pm-paused="user"]')).toBeVisible();
+    await w.locator('[data-vtab="feed"]').click();
+    await say(before.cardId, '!exit 3');
+    // not by the words alone: the playbook in the conversation has them too
+    const over = w.getByTestId('card-overlay').getByText('Session ended');
+    await expect(over).toBeVisible({ timeout: 25_000 });
+
+    await w.locator('nav [data-pm="true"] [data-rail-title]').click({ button: 'right' });
+    await w.locator('[data-rail-menu-item="pm-resume"]').click();
+    // an ended session keeps its id until the next one is there
+    await expect.poll(async () => (await cardOf('job-repo')).liveId).not.toBe(before.liveId);
+    const now = await cardOf('job-repo');
+    expect(now.cardId).toBe(before.cardId);
+    // the card on screen shows that session: its message is there, and nothing offers to restart it
+    await expect(over).toHaveCount(0);
+    await expect(w.getByText('the user has resumed this job').first()).toBeVisible({ timeout: 40_000 });
+    await expect(w.getByRole('button', { name: 'Restart', exact: true })).toHaveCount(0);
+    // it is the one main started, and stays so: no third one
+    await must('start', now.liveId, { folder: at('2'), prompt: 'Do 3', name: 'W-3', item: '3' });
+    await cardOf('W-3');
+    expect(await cardOf('job-repo')).toEqual(now);
+    await w.locator('textarea:visible').last().fill('still there?');
+    await w.locator('textarea:visible').last().press('Enter');
+    await expect(w.getByText('still there?').first()).toBeVisible({ timeout: 25_000 });
+    expect(await cardOf('job-repo')).toEqual(now);
+  });
+
   test('closed again right after it opened: nothing is started twice, and the job is still picked up', async () => {
     test.setTimeout(180_000);
     const { repo, at } = repository(['1', '2']);

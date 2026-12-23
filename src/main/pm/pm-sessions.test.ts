@@ -393,6 +393,27 @@ describe('the tools', () => {
     expect(w.pushed).toHaveLength(pushes + 2);
   });
 
+  // nobody is asked before a stage is set, so this is the only guard (issue 2172)
+  it('only the newest session of an item moves it, and never to the last stage', async () => {
+    const w = await running();
+    worker(w, 'w1', '12');
+    expect(reason(w.pm.setItemStage('s-w1', { stage: 'Done' }))).toContain('the PM session ends it');
+    expect(item(w, '12')).toMatchObject({ stage: 'Working' });
+    // a reviewer is the newest one now
+    const a = w.pm.admit('pm', { item: '12', purpose: 'review', folder: '/wt/w1' }, 0, () => false);
+    if (!a.ok) throw new Error(a.reason);
+    w.cards.set('r1', { providerId: 'claude-code', name: 'r1', folder: '/wt/w1', startedBy: { cardId: 'pm' } });
+    w.live.set('s-r1', 'r1');
+    w.pm.workerBegan('pm', a.value, 'r1', 'r1');
+    expect(reason(w.pm.setItemStage('s-w1', { stage: 'PR' }))).toContain('only the newest one can set its stage');
+    expect(item(w, '12')).toMatchObject({ stage: 'Working' });
+    expect(w.pm.setItemStage('s-r1', { stage: 'QA' })).toMatchObject({ value: { stage: 'QA', moved: true } });
+    expect(w.pm.setItemStage('s-r1', { stage: 'Done' }).ok).toBe(false);
+    expect(item(w, '12')).toMatchObject({ stage: 'QA' });
+    // the PM session moves any item, whoever works on it
+    expect(w.pm.updateItem('s-pm', { item: '12', stage: 'Working' }).ok).toBe(true);
+  });
+
   it('goes on moving while its PM session is on another AI', async () => {
     const w = await running();
     worker(w, 'w1', '12');

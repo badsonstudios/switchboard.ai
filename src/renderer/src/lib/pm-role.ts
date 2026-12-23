@@ -140,6 +140,9 @@ const REFUSED: Record<PmRefusal, string> = {
   'rules-locked': 'pmJob.refused.rulesLocked',
   'not-a-folder': 'pmJob.refused.notAFolder',
   'not-sent': 'pmJob.refused.notSent',
+  'folder-gone': 'pmJob.refused.folderGone',
+  'not-opened': 'pmJob.refused.notOpened',
+  'paused-again': 'pmJob.refused.pausedAgain',
   'job-finished': 'pmJob.refused.jobFinished',
 };
 export const PM_REFUSALS = Object.keys(REFUSED) as PmRefusal[];

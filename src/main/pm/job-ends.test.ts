@@ -794,12 +794,73 @@ describe('the finish command', () => {
       expect(item(w, 'a').needsYou?.reason).toContain(how === 'no' ? 'asked for a password' : 'spawn failed');
       expect(w.told.map((m) => m.text).join()).toContain('finish command did not go through');
       expect(w.told.map((m) => m.text).join()).not.toContain('Write the final report');
-      w.pm.updateItem('s-pm', { item: 'a', needs_you: '' });
+      w.pm.heard('pm', 'user');
+      expect(w.pm.updateItem('s-pm', { item: 'a', needs_you: '' }).ok).toBe(true);
       await settle();
       expect(h.seen).toHaveLength(1);
       expect(w.closes).toEqual([{ cardId: 'w1', remove: '/wt/a' }]);
       expect(w.told.at(-1)?.text).toContain('Write the final report');
     }
+  });
+
+  // nobody is asked before `update_item` runs, and this one closes sessions (issue 2172)
+  it('one that is stuck is cleared only after the user has written to the PM session since', async () => {
+    const h = held();
+    const { w, relaunch } = await running({ hooks: h.hooks });
+    worker(w, 'w1', 'a');
+    // before it got stuck says nothing about it
+    w.pm.heard('pm', 'user');
+    end(w, 'a', 'done');
+    h.done({ ok: false, needsYou: 'the user stopped it' });
+    await settle();
+    const before = structuredClone(job(w));
+    const refused = (): void => {
+      for (const more of [{}, { pr: 'https://x.test/pull/1', title: 'Other' }]) {
+        const no = why(w.pm.updateItem('s-pm', { item: 'a', needs_you: '', ...more }));
+        expect(no).toContain('the user has not written to you since');
+        // no item is changed by half
+        expect(job(w)).toEqual(before);
+      }
+    };
+    refused();
+    // none of these is the user writing to the PM session
+    w.pm.heard('pm', { session: 's-w1' });
+    w.pm.heard('pm', { report: 'done' });
+    w.pm.heard('w1', 'user');
+    w.pm.heard('w1', { report: 'done' });
+    w.pm.heard('pm', 'user', false, true);
+    w.pm.questionAnswered('s-pm');
+    before.items = structuredClone(job(w)).items;
+    refused();
+    // the rest of the item can be changed as ever, and so can another item's mark
+    expect(w.pm.updateItem('s-pm', { item: 'a', pr: 'https://x.test/pull/2' }).ok).toBe(true);
+    expect(w.pm.updateItem('s-pm', { item: 'b', needs_you: 'look' }).ok).toBe(true);
+    expect(w.pm.updateItem('s-pm', { item: 'b', needs_you: '' }).ok).toBe(true);
+    before.items = structuredClone(job(w)).items;
+    relaunch();
+    refused();
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(w.closes).toEqual([]);
+
+    w.pm.heard('pm', 'user');
+    relaunch();
+    expect(w.pm.updateItem('s-pm', { item: 'a', needs_you: '' }).ok).toBe(true);
+    await settle();
+    // the user wrote to that session last, so it is theirs; the item itself goes on
+    expect(item(w, 'a').after?.step).not.toBe('stuck');
+  });
+
+  it('...an answer to a question of the PM session counts as writing to it', async () => {
+    const h = held();
+    const { w } = await running({ hooks: h.hooks });
+    worker(w, 'w1', 'a');
+    end(w, 'a', 'done');
+    h.done({ ok: false, needsYou: 'x' });
+    await settle();
+    w.pm.userWrote('pm');
+    expect(w.pm.updateItem('s-pm', { item: 'a', needs_you: '' }).ok).toBe(true);
+    await settle();
+    expect(w.closes).toEqual([{ cardId: 'w1', remove: '/wt/a' }]);
   });
 
   it('is not for Failed or Cancelled, and one that has nothing to run holds nothing up', async () => {

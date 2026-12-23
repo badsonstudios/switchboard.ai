@@ -20,7 +20,7 @@ import { NO_ASK_JOB_TOOLS } from '../../shared/pm-tools';
  * refuses it for a session nobody started, and a prompt for it is a report
  * that never arrives when the user is away (a started session begins in ask,
  * and an unanswered request is declined after five minutes). The job tools
- * (issue 2172) only keep the job record, and main refuses them for a session
+ * (issue 2172) keep the job record, and main refuses them for a session
  * they are not meant for. Every Claude session gets the whole list: a session
  * can become a PM session while it runs, and this is read when it starts.
  */
@@ -538,7 +538,7 @@ export const claudeAdapter: ProviderAdapter = {
         // be friction with nothing to protect, and for the automatic waiting
         // note it would turn every waiting turn into an approval request. So is
         // a started session's one report (#1844), and so are the job tools that
-        // only keep the job record (issue 2172; see `NO_ASK_TOOLS`). The
+        // keep the job record (issue 2172; see `NO_ASK_TOOLS`). The
         // CLI decides with this, as the Agent SDK's own argument builder passes
         // it (`--allowedTools a,b`); every other bus tool still asks.
         args.push('--allowedTools', NO_ASK_TOOLS.map((t) => `mcp__${BUS_SERVER_NAME}__${t}`).join(','));

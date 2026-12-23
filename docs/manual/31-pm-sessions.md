@@ -183,8 +183,9 @@ With the keyboard, press `Tab` until you are on it, and `Escape` to close it.
 
 ![The stages an item has been through](img/pm-item-stages.png)
 
-An item moves when its session says so. Every worker session is asked to do that. If
-one forgets, its item stays where it is until it is Done, so trust **Now** over the
+An item moves when its newest session says so, and every worker session is asked to do
+that. Once another session checks the work, the PM session moves the item back or on.
+If one forgets, the item stays where it is until it is Done, so trust **Now** over the
 stage when the two don't fit.
 
 ### In the Sessions list
@@ -212,13 +213,16 @@ it. The other items carry on.
 | **Anything else**, such as a sign-in or a decision | Do what it says, then tell the PM session |
 
 The mark goes away by itself once you have answered a question or an approval. In the
-other two cases the PM session takes it away, after you told it.
+other two cases the PM session takes it away, after you told it. When an item is done and
+only its [finish command](33-project-rules.md#if-the-finish-command-does-not-get-through)
+is stuck, it can't take the mark away before you have written to it.
 
 ## Pause, Resume and Stop
 
 The buttons are at the top of the board. While a job is paused or stopped, **Resume the job**
 is also in the PM session's own menu: right-click it in the Sessions list. That works when the
-session is closed too, and opens it.
+session is closed too, and opens it. If it can't be opened, for example because its folder is
+gone, the job stays paused and Switchboard says why.
 
 - **Pause**: nothing new is started. Worker sessions that are running carry on.
 - **Stop**: the same, and the running worker sessions are also asked to save their
@@ -348,7 +352,7 @@ It has to be a **Claude** session, and it has to be running. A session that anot
 session started can't become one.
 
 To make it an ordinary session again, right-click it and choose **Turn off the PM
-role**. That is dimmed while a job is running.
+role**. That is dimmed until every item of its job has ended.
 
 ## If something goes wrong
 

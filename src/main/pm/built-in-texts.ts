@@ -114,7 +114,8 @@ End an item as cancelled only when the user says they no longer want it.
 The settings say who reviews. With a separate reviewer, start a fresh worker
 session on the same item with \`purpose\` set to \`review\`, in the worktree the
 work is in, once the first has finished. It reads and reports; it does not fix.
-Send its findings to the worker session that did the work. Stop at the number
+Send its findings to the worker session that did the work, and move the item
+back with \`update_item\`: that session no longer can. Stop at the number
 of rounds the settings allow. Work that is still not right then has failed: give
 it the one retry of section 4, with what is still wrong, and end it as failed if
 that does not do it.

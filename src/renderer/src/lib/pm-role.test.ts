@@ -90,7 +90,7 @@ describe('the PM items on a session menu', () => {
       applyPmChange({ cardId: 'a', record: record(state) });
       const off = pmMenuItems(S, t).find((i) => i.id === 'pm-off');
       expect(off?.can).toBe(false);
-      expect(off?.title).toContain('A job is running');
+      expect(off?.title).toContain('The job is not finished');
     }
   });
 

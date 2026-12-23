@@ -2129,7 +2129,7 @@ app
         const sent = manager.submitPrompt(sessionId, text);
         // the user's own words, sent when they asked for them to be (issue 2144)
         const cardId = sent ? cardIdForLive(sessionId) : null;
-        if (cardId) pmSessions.heard(cardId, 'user', during);
+        if (cardId) pmSessions.heard(cardId, 'user', during, true);
         return sent;
       },
       record: (sessionId, at) =>
@@ -4077,7 +4077,11 @@ app
       const cardId = manager.isOwnPrompt(sessionId, echoId) ? null : cardIdForLive(sessionId);
       if (cardId) pmSessions.heard(cardId, 'user', isMidTurn(manager.get(sessionId)?.status));
     });
-    streamPermissions.onPermissionAnswered((a) => pmSessions.questionAnswered(a.sessionId));
+    streamPermissions.onPermissionAnswered((a) => {
+      pmSessions.questionAnswered(a.sessionId);
+      const cardId = a.kind === 'question' && a.decision === 'allow' ? cardIdForLive(a.sessionId) : null;
+      if (cardId) pmSessions.userWrote(cardId);
+    });
     streamPermissions.onPermissionWithdrawn((sessionId) => pmSessions.questionAnswered(sessionId));
     streamBackground.onChange((sessionId) => pmSessions.backgroundChanged(sessionId));
     if (!workspace.isReadOnly()) pmSessions.recover();

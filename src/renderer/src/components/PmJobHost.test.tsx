@@ -397,6 +397,16 @@ describe('Resume in the menu (issue 2172)', () => {
     pm.control.mockResolvedValue({ ok: false, reason: 'not-running', message: 'x' });
     await resume();
     expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('is not running'));
+    for (const [reason, words] of [
+      ['folder-gone', 'The folder of its PM session is not there any more'],
+      ['not-opened', 'could not be opened'],
+      ['paused-again', 'paused again'],
+    ] as const) {
+      pm.control.mockResolvedValue({ ok: false, reason, message: 'x' });
+      await resume();
+      expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('still paused'));
+      expect(alert).toHaveBeenLastCalledWith(expect.stringContaining(words));
+    }
     pm.control.mockRejectedValue(new Error('gone'));
     await resume();
     expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('may still be paused'));

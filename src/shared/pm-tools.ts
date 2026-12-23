@@ -32,7 +32,8 @@ export const COMMAND_OUTCOMES = ['done', 'needs_user'] as const;
 
 /**
  * The job tools a session uses without a question to the user, also in Ask mode
- * (issue 2172, the owner's decision): each only keeps the job record. The ones
+ * (issue 2172, the owner's decision): each keeps the job record, and what one of
+ * them can set going waits for the user's own words (`updateItem`). The ones
  * that start, end, write to or close a session are not here, and keep asking.
  *
  * The question was a guard too, so main refuses each of these for a caller it is
