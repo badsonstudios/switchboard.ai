@@ -391,7 +391,7 @@ export function SessionRow(props: {
         // reading direction, not always to the right.
         paddingBlock: props.underPm === undefined ? 8 : 4,
         paddingInlineEnd: 8,
-        paddingInlineStart: (props.underPm === undefined ? 13 : 9) + indent + (noArrow ? FOLD_ROOM : 0),
+        paddingInlineStart: 13 + indent + (noArrow ? FOLD_ROOM : 0),
         borderRadius: 7,
         marginBlockEnd: 2,
         background: rowTint,

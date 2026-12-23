@@ -157,8 +157,8 @@ describe('the rows', () => {
     expect(box('/wt/1').dataset.worktreeUnder).toBe('/p');
     expect(box('/wt/2').dataset.worktreeUnder).toBe('/wt/1');
     expect(box('/wt/2').dataset.worktreeUnderDepth).toBe('2');
-    const inset = (path: string): number => Number.parseFloat(box(path).style.marginInlineStart);
-    expect(inset('/wt/2')).toBeGreaterThan(inset('/wt/1'));
+    const steps = (path: string): string => box(path).style.getPropertyValue('--tree-depth');
+    expect([steps('/p'), steps('/wt/1'), steps('/wt/2')]).toEqual(['', '1', '2']);
     expect(rows().slice(0, 2)).toEqual(['0 boss', '1 here']);
     // it is no dispatched session: no ↳
     expect($('[data-rail-lineage]')).toBeNull();

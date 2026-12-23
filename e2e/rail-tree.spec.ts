@@ -156,11 +156,13 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
     // two rows straight under it, and the line still counts items
     await expect(w.locator('nav [data-pm-workers] > [data-tree-block]')).toHaveCount(2);
     await expect(counts).toHaveText('2 working · 0 done of 2');
-    // drawn indented: each level starts further in than the one above it
+    // drawn indented: each level starts 12px further in than the one above it
+    // (by the arrows where both have one: a worker session's item number stands
+    // between its arrow and its name)
     const x = async (t: string): Promise<number> => (await row(w, t).locator('[data-rail-title]').boundingBox())!.x;
-    const [pmX, workerX, reviewX] = [await x('tree-pm'), await x('W-1'), await x('W-1 review')];
-    expect(workerX).toBeGreaterThan(pmX);
-    expect(reviewX).toBeGreaterThan(workerX);
+    const arrow = async (t: string): Promise<number> => (await fold(w, t).boundingBox())!.x;
+    expect((await arrow('W-1')) - (await arrow('tree-pm'))).toBeCloseTo(12, 0);
+    expect((await x('W-1 review')) - (await x('W-1'))).toBeCloseTo(12, 0);
 
     // ── folded by keyboard, and the fold is this row's alone ─────────────────
     await fold(w, 'W-1').focus();
@@ -216,8 +218,17 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
     const BOXES = ['0 tree-plain', '1 tree-plain-wt-one', '2 tree-plain-wt-two', '1 tree-plain-wt-zed'];
     await expect.poll(order, { timeout: 40_000 }).toEqual(BOXES);
     const left = async (branch: string): Promise<number> => (await box(branch).boundingBox())!.x;
-    expect(await left('feat/two')).toBeGreaterThan(await left('feat/one'));
+    // the same 12px a level as the rows under a PM session
+    expect((await left('feat/one')) - (await left('main'))).toBeCloseTo(12, 0);
+    expect((await left('feat/two')) - (await left('feat/one'))).toBeCloseTo(12, 0);
     expect(await left('feat/zed')).toBe(await left('feat/one'));
+    // the line down to zed goes past two, in one piece: where zed's own line is
+    const line = (await box('feat/two').locator('[data-worktree-guide]').boundingBox())!.x;
+    const zeds = await box('feat/zed').evaluate(
+      (el) => el.getBoundingClientRect().left + el.clientLeft + Number.parseFloat(getComputedStyle(el, '::before').insetInlineStart)
+    );
+    // (borders are rounded to the screen's own pixels, a third of one here)
+    expect(line).toBeCloseTo(zeds, 0);
 
     // in T-1's own worktree: a row under its row
     const toggle = box('feat/one').locator('[data-worktree-toggle]');

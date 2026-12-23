@@ -198,8 +198,8 @@ Good to know:
     starter and its worker sessions: "below the starter" means below the last
     one of them.
   - A worktree whose sessions were started from one of those stands under that
-    one in turn, one step further in. After three levels the steps stop, so the
-    names keep their room.
+    one in turn, one step further in. After three levels the steps stop, and in a
+    very narrow list they are smaller, so the names keep their room.
   - The box of such a worktree starts folded, showing the worker session's name
     and state (see [Folding a project or a worktree](#folding-a-project-or-a-worktree)).
     Folding the starter's worktree folds only that box; the others stay as they
