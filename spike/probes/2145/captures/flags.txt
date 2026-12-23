@@ -1,0 +1,10 @@
+   0.2s CLI 2.1.356 (Claude Code) scenario=flags
+   0.2s [file-only] SPAWN extra: --append-system-prompt-file x.txt
+   0.2s [file-and-inline] SPAWN extra: --append-system-prompt-file x.txt --append-system-prompt inline
+   0.2s [file-missing] SPAWN extra: --append-system-prompt-file gone.txt
+   0.5s [file-missing] exit 1 Error: Append system prompt file not found: C:\tmp\sb-2145-flags\.probe-state\gone.txt
+   0.5s [file-missing] did NOT answer
+   1.0s [file-only] started: answered get_settings
+   1.0s [file-and-inline] started: answered get_settings
+   2.5s [file-and-inline] exit 0 
+   2.5s [file-only] exit 0 
