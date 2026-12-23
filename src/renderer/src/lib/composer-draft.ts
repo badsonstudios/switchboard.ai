@@ -33,6 +33,7 @@
 // its payload is whatever they pasted.
 import { uiAll, uiDelete, uiGet, uiSetSoon } from './ui-state';
 import type { FoldedPaste } from './paste-fold';
+import { forgetMarks, marksKey, MARKS_PREFIX, pruneMarks } from './composer-marks';
 
 const PREFIX = 'composerDraft.';
 /**
@@ -80,14 +81,17 @@ export function staleDraftKeys(
   return Object.keys(blob).filter(
     (k) =>
       (k.startsWith(PREFIX) && !known.has(k.slice(PREFIX.length))) ||
-      (k.startsWith(PASTES_PREFIX) && !known.has(k.slice(PASTES_PREFIX.length)))
+      (k.startsWith(PASTES_PREFIX) && !known.has(k.slice(PASTES_PREFIX.length))) ||
+      (k.startsWith(MARKS_PREFIX) && !known.has(k.slice(MARKS_PREFIX.length)))
   );
 }
 
 /** Retire the drafts of cards that no longer exist. */
 export function pruneDrafts(known: ReadonlySet<string>): void {
   uiDelete(staleDraftKeys(uiAll(), known));
-  if (known.size > 0) for (const id of [...held.keys()]) if (!known.has(id)) held.delete(id);
+  if (known.size === 0) return;
+  for (const id of [...held.keys()]) if (!known.has(id)) held.delete(id);
+  pruneMarks(known);
 }
 
 /**
@@ -201,5 +205,6 @@ export function clearDraft(cardId: string | undefined): void {
   if (!cardId) return;
   held.delete(cardId);
   tooLong.delete(cardId);
-  uiDelete([draftKey(cardId), pastesKey(cardId)]);
+  forgetMarks(cardId);
+  uiDelete([draftKey(cardId), pastesKey(cardId), marksKey(cardId)]);
 }

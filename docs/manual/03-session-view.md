@@ -936,7 +936,8 @@ type, it says which session that is: **Message Switchboard.ai - for tickets…**
 A very long name is cut short with an `…`. A screen reader hears the whole
 name, then the keys below.
 
-- **Enter** sends. **Shift+Enter** starts a new line. Only a fresh press of
+- **Enter** sends. **Shift+Enter** starts a new line, and in a list it starts
+  the next item (below). Only a fresh press of
   Enter sends: holding the key down, or an Enter still held from a button you
   pressed a moment before, does not.
 - **Lists type themselves.** Start a line with `1. ` or `- ` (also `* `, `+ `
@@ -944,16 +945,43 @@ name, then the keys below.
   - **Enter** adds the next item (`2. `, `3. ` …, or another `- `) instead of
     sending. **Enter on an empty item** ends the list, and the Enter after
     that sends as usual. Enter anywhere outside a list still sends.
+  - **Shift+Enter** adds the next item too, so you can answer questions one by
+    one: type `1. `, your answer, **Shift+Enter**, and `2. ` is there for the
+    next answer. It also counts on from a number alone on its line: `1` gives
+    `2`, and `1.` gives `2. `. A longer number with no `.` or `)`, such as
+    `2141` or `2026`, is just a number. If you leave the number it added empty,
+    **Shift+Enter** again takes that number away and leaves a blank line. On an
+    empty number you typed yourself it counts on instead.
+  - **Shift+Enter keeps your numbers.** It counts on from the line you are on,
+    so if you skip two questions and make a line `4. `, the next one is `5. `.
+    Lines above never change. Below, only the numbers that would now be there
+    twice move up. (**Enter** puts the whole list in order from its first
+    number.)
+  - For a second line inside one answer, press **Shift+Enter** and take the new
+    number away with **Backspace**. Numbers below that moved up to make room go
+    back to what they were, except any you have changed since. If another number
+    was added among them after this one, they go back once that one is gone too.
+  - A number followed by words is not a list without its `.` or `)`: after
+    `3 files are broken`, Shift+Enter is a plain new line. So it is anywhere
+    outside a list, and inside a fenced block of code.
   - **Tab** moves an item in under the one above it; **Shift+Tab** moves it
     back out. Outside a list, Tab does what it always did, and so does Tab on
     a list's first item (there is nothing above it to go under) and Shift+Tab
     on an item that is already at the left edge.
-  - Numbers stay in order: add an item in the middle, delete one, or move one
-    in or out, and the numbers below it follow. A list inside another list
-    counts from 1. If you change the first number yourself (say to `5.`), the
-    rest count on from there.
-  - **Shift+Enter** is still a plain new line, and **Ctrl+Enter** sends from
-    anywhere, inside a list too.
+  - **A list that is in order stays in order** (`1. `, `2. `, `3. `): add an item
+    in the middle, delete one, or move one in or out, and the numbers below it
+    follow. It makes no difference who added the item, or with which key, or
+    whether the first number has words behind it yet. A list inside another list
+    counts from 1. If you type another first number yourself (say `5.`), the rest
+    count on from there the next time you press **Enter** in that list.
+  - **In a list with numbers you chose, a delete changes none of them.** That is a
+    list that skips or repeats a number (`1. `, then `4. `), or has numbers with
+    no `.` or `)`. Add items there with **Shift+Enter** and delete them again, and
+    your numbers are what they were. That stays so when you pick a name from the
+    `@` list, look at another tab or restart in between. Fill the gap yourself,
+    and it is a list in order again. Deleting the line between two lists changes
+    no number either.
+  - **Ctrl+Enter** sends from anywhere, inside a list too.
 - **Ctrl+B** puts `**` around the selected words (bold) and **Ctrl+I** puts `*`
   around them (italic); on a Mac, **Cmd+B** and **Cmd+I**. Press it again on
   the same words to take the stars off. With nothing selected you get a pair
@@ -961,7 +989,8 @@ name, then the keys below.
 - Every one of these is a normal edit: **Ctrl+Z** takes it back. What is sent
   is the plain text you see in the box, stars and numbers included; Claude
   reads it as Markdown. To turn all of it off, untick **Settings ▸ Sessions ▸
-  Lists and bold in the prompt box**.
+  Lists and bold in the prompt box**. Shift+Enter is then a plain new line
+  everywhere.
 - The box grows to fit what you have written — including long text that wraps
   onto several lines by itself, so a pasted paragraph is never half-hidden. It
   stops growing at twelve lines and scrolls inside itself after that, and it
