@@ -180,6 +180,17 @@ describe('ProjectCard: finishing a worktree', () => {
     expect(w.title).toBe('Could not resolve host: github.com');
     await act(async () => document.querySelector<HTMLButtonElement>('[data-worktree-job-dismiss]')!.click());
     expect(calls).toEqual(['dismiss:j1']);
+    await act(async () => root!.unmount());
+    root = null;
+    document.body.innerHTML = '';
+
+    // git dropped the worktree and its folder stayed (issue 2166): nothing to start in, nothing to discard again
+    await mount(stats(true), calls, { jobs: [job({ phase: 'failed', folderLeft: true, detail: '/wt/feat-dev still holds a.txt.' })] });
+    expect(document.querySelector('[data-worktree-job-words]')?.textContent).toBe(
+      "Git no longer has this worktree, but its folder couldn't be deleted. /wt/feat-dev still holds a.txt."
+    );
+    expect(document.querySelector('[data-worktree-job-dismiss]')).not.toBeNull();
+    expect(document.querySelector('[data-worktree-job-discard]')).toBeNull();
   });
 
   it('the primary checkout on main cannot be updated from main, opened as a PR, or removed', async () => {

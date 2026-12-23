@@ -1,6 +1,6 @@
 // The rules of Compare and merge (issue 2107), on Monaco's real line diff and a
 // stand-in for its text model.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { FakeModel } from './edit-buffer.fake';
 import { diffLines } from './merge-diff';
 import {
@@ -63,11 +63,6 @@ describe('taking their lines', () => {
 });
 
 describe('every line that differs is in a difference', () => {
-  // Leaving one out trips a check of Monaco's own, which it reports by throwing in a
-  // timer. The answer it gives all the same is what this is about.
-  beforeEach(() => void vi.useFakeTimers());
-  afterEach(() => void vi.useRealTimers());
-
   /** nothing between two differences, or around them, is different */
   function check(theirs: string[], mine: string[]): void {
     const hunks = diffLines(theirs, mine);

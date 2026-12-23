@@ -1363,7 +1363,8 @@ const api = {
     jobs: (): Promise<WorktreeJob[]> => ipcRenderer.invoke('projects:jobs'),
     /** the window starts the session: answers the job once, null after */
     claimJob: (id: string): Promise<WorktreeJob | null> => ipcRenderer.invoke('projects:claimJob', id),
-    dismissJob: (id: string): Promise<boolean> => ipcRenderer.invoke('projects:dismissJob', id),
+    /** `notes`: only these of a finished build's warnings (`warningKey`); absent, the whole job */
+    dismissJob: (id: string, notes?: string[]): Promise<boolean> => ipcRenderer.invoke('projects:dismissJob', id, notes),
     /** throw away a build whose setup failed (shared folders are unlinked first) */
     discardJob: (id: string): Promise<boolean> => ipcRenderer.invoke('projects:discardJob', id),
     onJobChanged: (cb: (job: WorktreeJob) => void): (() => void) => {

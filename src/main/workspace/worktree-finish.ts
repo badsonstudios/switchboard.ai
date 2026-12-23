@@ -18,8 +18,10 @@
 // ── REMOVAL ─────────────────────────────────────────────────────────────────
 // Refuses uncommitted work unless the user insists; keeps a branch with
 // commits that are not on the base (and no merged PR) unless the user unticks
-// it; refuses when a different checkout now sits at that path; and UNLINKS
-// SHARED FOLDERS BEFORE DELETING ANYTHING (#916) through `worktree-links.ts`.
+// it; refuses when a different checkout now sits at that path, or when the
+// worktree is LOCKED in git, which is somebody's deliberate keep (issue 2166);
+// and takes EVERY LINK OUT BEFORE DELETING ANYTHING (#916) through
+// `worktree-links.ts`, which puts them all back when git refuses.
 // It never touches the conversations Claude Code filed for the folder: the
 // CLI resumes a conversation by id from any folder, even once its own folder
 // is gone (measured, CLI 2.1.322; see the findings note), so History keeps it.
@@ -57,7 +59,7 @@ import { errorText } from '../../shared/error-text';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { createPr, labelPr, prsForBranch, prsForRepo, type GhFailure, type GhRunner } from './gh-cli';
 import { forgetWorktree } from './worktree-jobs';
-import { findLinks, isLink, linkDir, removeEmptyFolder, removeWorktreeFolder } from './worktree-links';
+import { findLinks, isLink, linksOutForLog, notRemovedWords, removeEmptyFolder, removeWorktreeFolder } from './worktree-links';
 import { RepoGitQueue } from './repo-git-queue';
 
 /** A read that feeds the card gets this long; the card shows nothing past it. */
@@ -602,6 +604,10 @@ export class WorktreeFinisher {
       const { git, log } = this.deps;
       const { project, repo, wt } = at;
       if (wt.primary) return refused('is-primary');
+      // Before anything else, forced or not, and also when its folder is away: a
+      // lock is for a drive that is not plugged in. Git refuses too, but only
+      // once the links are out and the sessions closed (issue 2166)
+      if (wt.locked) return refused('locked', wt.lockReason);
       // decided about one commit, removed only on that commit (#1666)
       if (typeof req.expectHead === 'string' && wt.head !== req.expectHead) return refused('changed');
       const exists = await isDirectory(wt.path);
@@ -627,20 +633,30 @@ export class WorktreeFinisher {
       const { unmerged } = await this.mergedState(repo, wt, base, false);
       // unlink first, then git, then a plain check that nothing is left
       if (exists) {
-        const shared = (project.sharedDirs ?? []).filter((r) => typeof r === 'string');
-        const why = await removeWorktreeFolder(wt.path, shared, async (dir) => {
+        const gone = await removeWorktreeFolder(wt.path, async (dir) => {
           // in the repository's turn (issue 1770): a build may be adding beside it
           const r = await this.gitQueue.run(repo, () => git.worktreeRemove(repo, dir, req.force === true));
           // everything in it is gone and only the folder itself was still held
           if (!r.ok && !(await removeEmptyFolder(dir))) throw new Error(r.reason ?? 'git could not remove the worktree');
-        }).catch((e: unknown) => errorText(e));
-        if (why) {
-          log.warn('worktree removal stopped', { projectId: project.id, reason: why });
-          if (why.startsWith('a linked folder')) return refused('link-left', why);
-          // git refused AFTER the links were taken out: put the shared folders back
-          const relinked = await relink(project, wt.path);
-          return refused('git-failed', relinked ? `${why} (${relinked})` : why);
+        }, () => this.stillListed(repo, wt.path));
+        if (!gone.removed) {
+          log.warn('worktree removal stopped', {
+            projectId: project.id,
+            reason: gone.reason,
+            why: gone.why,
+            ...linksOutForLog(gone),
+            ...(gone.leftover ? { leftover: gone.leftover } : {}),
+          });
+          if (gone.why === 'folder-left') {
+            // git has dropped it, so the app does too; its branch is left alone
+            this.forgetAll(project.id, wt.path, req.path);
+            const kept = wt.branch && req.keepBranch === false ? `The branch ${wt.branch} was NOT deleted. ` : '';
+            return refused('folder-left', kept + notRemovedWords(gone));
+          }
+          if (gone.out) return refused('links-out', notRemovedWords(gone));
+          return refused(gone.why === 'link-left' ? 'link-left' : 'git-failed', notRemovedWords(gone));
         }
+        if (gone.leftover) log.warn('the folder a removed worktree\'s links were set aside in is still there', { folder: gone.leftover });
       }
       // re-check git's records: an entry for a folder that is gone is pruned
       let after = await git.worktreeList(repo);
@@ -717,6 +733,12 @@ export class WorktreeFinisher {
     const wt = all?.find((w) => !w.bare && pathKey(w.path) === pathKey(folder));
     if (!all || !wt) return { code: 'no-worktree' };
     return { project, repo, wt, all };
+  }
+
+  /** Does git still have this worktree? A list that could not be read is a yes: only a plain no counts. */
+  private async stillListed(repo: string, folder: string): Promise<boolean> {
+    const list = await this.deps.git.worktreeList(repo).catch(() => null);
+    return !list || list.some((w) => pathKey(w.path) === pathKey(folder));
   }
 
   /** One action per worktree at a time; refusals and throws come back as values. */
@@ -820,25 +842,6 @@ export class WorktreeFinisher {
     for (const k of keys) if (typeof k === 'string') p = forgetWorktree(p, k);
     this.deps.store.upsertProject(p);
   }
-}
-
-/**
- * Put the project's shared folders back into a worktree whose removal git
- * refused after they had been unlinked. Says which ones could not be.
- */
-async function relink(project: ProjectRecord, folder: string): Promise<string | null> {
-  const missed: string[] = [];
-  for (const rel of project.sharedDirs ?? []) {
-    const from = path.join(project.primaryPath, rel);
-    const to = path.join(folder, rel);
-    try {
-      if (!(await isDirectory(from)) || (await isLink(to)) || fs.existsSync(to)) continue;
-      await linkDir(from, to);
-    } catch {
-      missed.push(rel);
-    }
-  }
-  return missed.length > 0 ? `not linked back: ${missed.join(', ')}` : null;
 }
 
 /**

@@ -278,6 +278,7 @@ These stay whatever you chose, and are yours to close or remove:
 - a session with **something in its message box that you did not send**
 - a worktree with **changes that are not committed**, or with a file you have open in
   Switchboard and did not save
+- a worktree that is **locked in Git** (`git worktree lock`)
 - a worktree that **Switchboard did not make for this job**
 
 A session that is still busy is closed a little later. Whatever stays is on the board

@@ -2,6 +2,7 @@
 // the model tests hand-write hunks, so this is where the two are proven to fit.
 import { describe, it, expect } from 'vitest';
 import { computeFile, computeMap } from './compute';
+import { LEFT_OUT, leftOut, randomPairs } from '../line-diff.samples';
 import { countLevel, type MapNode } from './model';
 
 const NL = String.fromCharCode(10);
@@ -117,5 +118,30 @@ describe('computeFile (issue 1116)', () => {
     expect(countLevel(map, 'file')).toBe(2);
     expect(stats.outlinedFiles).toBe(1);
     expect(stats.parseMs).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('no change is left off the map (issue 2123)', () => {
+  const facts = (o: string[], m: string[], path = 'src/x.ts') =>
+    computeFile({ path, kind: 'modified', original: o.join(NL), modified: m.join(NL) });
+
+  it.each(LEFT_OUT)('beside blank lines, where Monaco leaves a line out: %s', (_name, o, m) => {
+    expect(leftOut(o, m, facts(o, m).hunks)).toEqual([]);
+  });
+
+  it('a line of spaces removed: the box says one line removed, as git does', () => {
+    const [o, m] = [['# A', '    ', ''], ['# A', '']];
+    const { map } = computeMap([{ path: 'a.md', kind: 'modified', original: o.join(NL), modified: m.join(NL) }]);
+    const file = map.children[0].children[0];
+    // Monaco's own answer was one added and one removed
+    expect(file).toMatchObject({ adds: 0, dels: 1 });
+  });
+
+  it('whatever the two texts are', () => {
+    for (const [o, m] of randomPairs(3000)) {
+      const { hunks } = facts(o, m, 'a.md');
+      expect({ o, m, left: leftOut(o, m, hunks) }).toEqual({ o, m, left: [] });
+      expect(hunks.length > 0).toBe(o.join(NL) !== m.join(NL));
+    }
   });
 });

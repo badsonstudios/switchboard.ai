@@ -527,6 +527,12 @@ export const WORKTREE_STAYED = [
   'no-branch',
   'no-session',
   'unreadable',
+  /** somebody locked it in git */
+  'locked',
+  /** refused, and a link in it could not be put back */
+  'links-out',
+  /** git has dropped it, but its folder could not be deleted */
+  'folder-left',
   'refused',
   'still-open',
   'failed',

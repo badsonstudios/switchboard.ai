@@ -30,6 +30,8 @@ export interface WorktreeInfo {
   detached: boolean;
   bare?: boolean;
   locked?: boolean;
+  /** what `git worktree lock --reason` was given, when it was */
+  lockReason?: string;
   /** git thinks the folder is gone; `git worktree prune` would drop it */
   prunable?: boolean;
 }
@@ -148,6 +150,12 @@ export type FinishRefusal =
   | 'conflicts'
   | 'other-checkout'
   | 'link-left'
+  /** it was not removed AND a link in it could not be put back; `detail` says which and where (issue 2166) */
+  | 'links-out'
+  /** git has dropped the worktree, but its folder could not be deleted; `detail` says what is left and where */
+  | 'folder-left'
+  /** locked in git (`git worktree lock`); `detail` is the reason somebody gave, if any */
+  | 'locked'
   | 'is-primary'
   | 'no-remote'
   | 'busy'
@@ -442,8 +450,9 @@ export interface NewWorktreeRequest {
  * - (`fetching`) → `creating` → `copying` → `linking` → `setup` → `ready`: the
  *   session starts (the window claims the job and starts it). `fetching` only
  *   when the base is a remote's branch (#1709); its `detail` is that base.
- * - `noted`: claimed, but some step was skipped (a warning); the row stays on
- *   the card with the warnings until it is dismissed, so they are seen.
+ * - `noted`: claimed, but some step was skipped (a warning); the job stays
+ *   until its notes are dismissed, so they are seen. Drawn as a "notes" button
+ *   on the worktree it is about, not as a card of its own (issue 2175).
  * - `failed`: git could not make the worktree; nothing was left behind.
  * - `setup-failed`: the worktree exists but the setup command failed; the card
  *   offers to start the session anyway, keep the worktree, or discard it.
@@ -467,11 +476,18 @@ export interface WorktreeJob {
   branch: string;
   /** the worktree's folder (native separators) */
   path: string;
+  /**
+   * That folder as git spells it, a `pathKey`, once git has made it: what to
+   * match against the project's worktrees. `path` can be an 8.3 short name.
+   */
+  key?: string;
   /** the session's name when it starts */
   title: string;
   phase: WorktreeJobPhase;
   /** git's words on failure, or the setup command's last line (not translated: quoted) */
   detail?: string;
+  /** `failed`, because a discard got rid of all but the folder (issue 2166): `detail` says what is where */
+  folderLeft?: true;
   /** fetch / copy / share steps that were skipped (fail-open); the window words them */
   warnings: WorktreeWarning[];
   /** another session asked for this worktree (#1800): passed on to the card that starts in it */
@@ -494,6 +510,11 @@ export interface WorktreeWarning {
   entry: string;
   /** the system's own words, when there are any */
   detail?: string;
+}
+
+/** One warning's identity: the same on two worktrees is the same thing to say (issue 2175). */
+export function warningKey(w: WorktreeWarning): string {
+  return JSON.stringify([w.code, w.entry, w.detail ?? '']);
 }
 
 /** Why `projects:configure` left an entry out; the window words it. */

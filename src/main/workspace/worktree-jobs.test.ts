@@ -7,9 +7,9 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { GitService } from '../git/git-service';
-import { BASE_FETCH_BUDGET_MS, runSetupCommand, WorktreeJobs, worktreeRootFor } from './worktree-jobs';
+import { BASE_FETCH_BUDGET_MS, forgetWorktree, runSetupCommand, WorktreeJobs, worktreeRootFor } from './worktree-jobs';
 import { isLink } from './worktree-links';
-import { pathKey, type ProjectRecord, type WorktreeJob } from '../../shared/projects';
+import { pathKey, warningKey, type ProjectRecord, type WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
 import { tempDir } from '../../test-temp-dirs';
 import { copyGitFixture } from '../../test-git-fixture';
@@ -168,6 +168,7 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
             return ok;
           },
           worktreeRemoveForce: async () => ok,
+          worktreeList: async () => [],
           deleteBranch: async () => ok,
           revParse: async () => 'a'.repeat(40),
           isIgnored: async () => true,
@@ -206,6 +207,45 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
         expect(await jobs.start({ projectId: 'p1', branch: `busy-${i}`, newBranch: true, runSetup: false })).not.toBeNull();
       }
       expect(await jobs.start({ projectId: 'p1', branch: 'one-too-many', newBranch: true, runSetup: false })).toBeNull();
+    });
+
+    /** a finished build whose session has started, with a warning per missing file */
+    async function notedJob(jobs: WorktreeJobs, branch: string): Promise<WorktreeJob> {
+      const j = await jobs.start({ projectId: 'p1', branch, newBranch: true, runSetup: false });
+      return jobs.claim((await settle(jobs, j!.id)).id)!;
+    }
+
+    it('some of the notes can be dismissed: the job goes with its last (issue 2175)', async () => {
+      records = [{ ...project, copyFiles: ['one.txt', 'two.txt'], sharedDirs: [] }];
+      const jobs = fakeJobs({ on: false });
+      const j = await notedJob(jobs, 'feat/two');
+      const [one, two] = j.warnings.map(warningKey);
+      expect(jobs.dismiss(j.id, ['not one of its notes'])).toBe(false);
+      expect(jobs.dismiss(j.id, [one])).toBe(true);
+      expect(jobs.list().map((x) => x.warnings.map((w) => w.entry))).toEqual([['two.txt']]);
+      // the window hears of it
+      expect(events.at(-1)).toMatchObject({ phase: 'noted', warnings: [{ entry: 'two.txt' }] });
+      expect(jobs.dismiss(j.id, [two])).toBe(true);
+      expect(jobs.list()).toEqual([]);
+      expect(events.at(-1)?.phase).toBe('done');
+    });
+
+    it('notes go with their worktree, and only then (issue 2175)', async () => {
+      records = [{ ...project, copyFiles: ['missing.txt'], sharedDirs: [] }];
+      const jobs = fakeJobs({ on: false });
+      const kept = await notedJob(jobs, 'feat/kept');
+      const removed = await notedJob(jobs, 'feat/removed');
+      // the folder in the spelling the card matches worktrees by
+      expect(records[0].made).toEqual([kept.key, removed.key]);
+      jobs.dropGone('p1');
+      expect(jobs.list()).toHaveLength(2);
+      // what removing it, and finding it gone, both write
+      records = [forgetWorktree(records[0], removed.key!)];
+      jobs.dropGone('another project');
+      expect(jobs.list()).toHaveLength(2);
+      jobs.dropGone('p1');
+      expect(jobs.list().map((x) => x.id)).toEqual([kept.id]);
+      expect(events.at(-1)).toMatchObject({ id: removed.id, phase: 'done' });
     });
   });
 
@@ -557,6 +597,7 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
           return ok;
         },
         worktreeRemoveForce: async () => ok,
+        worktreeList: async () => [],
         deleteBranch: async () => ok,
         revParse: async () => 'a'.repeat(40),
         isIgnored: async () => true,
@@ -612,6 +653,59 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
     expect(git(repo, 'branch', '--list', 'feat/bad')).toBe('');
     expect(records[0].made ?? []).toEqual([]);
     expect(jobs.list()).toEqual([]);
+  });
+
+  it('a discard git refuses leaves every link in the worktree as it was (issue 2166)', async () => {
+    records = [{ ...project, setupCommand: 'node -e "process.exit(3)"' }];
+    const jobs = makeJobs();
+    const j = await jobs.start({ projectId: 'p1', branch: 'feat/kept', newBranch: true, base: 'main', runSetup: true });
+    const failed = await settle(jobs, j!.id);
+    const hand = path.join(failed.path, 'by-hand');
+    fs.symlinkSync(path.join(repo, 'node_modules'), hand, 'junction');
+    const linked = async (): Promise<boolean[]> => [await isLink(hand), await isLink(path.join(failed.path, 'node_modules'))];
+    git(repo, 'worktree', 'lock', '--reason', 'mine', failed.path);
+    expect(await jobs.discard(failed.id)).toBe(false);
+    expect(jobs.list()[0]).toMatchObject({
+      phase: 'setup-failed',
+      detail: 'this worktree is locked in git (mine); unlock it first (git worktree unlock)',
+    });
+    expect(await linked()).toEqual([true, true]);
+    // the lock went on after the look: git refuses, and the links go back
+    const list = vi.spyOn(gitSvc, 'worktreeList').mockResolvedValueOnce([]);
+    expect(await jobs.discard(failed.id)).toBe(false);
+    list.mockRestore();
+    expect(jobs.list()[0].phase).toBe('setup-failed');
+    expect(await linked()).toEqual([true, true]);
+    // unlocked, it goes
+    git(repo, 'worktree', 'unlock', failed.path);
+    expect(await jobs.discard(failed.id)).toBe(true);
+    expect(fs.existsSync(failed.path)).toBe(false);
+    expect(fs.existsSync(path.join(repo, 'node_modules', 'pkg', 'index.js'))).toBe(true);
+  });
+
+  it('a discard that leaves only the folder builds nothing in it, and says what is where (issue 2166)', async () => {
+    records = [{ ...project, setupCommand: 'node -e "process.exit(3)"' }];
+    const jobs = makeJobs();
+    const j = await jobs.start({ projectId: 'p1', branch: 'feat/left', newBranch: true, base: 'main', runSetup: true });
+    const failed = await settle(jobs, j!.id);
+    const remove = gitSvc.worktreeRemoveForce.bind(gitSvc);
+    const half = vi.spyOn(gitSvc, 'worktreeRemoveForce').mockImplementation(async (...args) => {
+      const r = await remove(...args);
+      fs.mkdirSync(failed.path, { recursive: true });
+      fs.writeFileSync(path.join(failed.path, 'held.log'), 'x');
+      return { ...r, ok: false, reason: 'Permission denied' };
+    });
+    expect(await jobs.discard(failed.id)).toBe(false);
+    half.mockRestore();
+    expect(fs.readdirSync(failed.path)).toEqual(['held.log']);
+    // no worktree is left to start in or to discard again: only words, to be dismissed
+    expect(jobs.list()[0]).toMatchObject({ phase: 'failed', folderLeft: true });
+    expect(jobs.claim(failed.id)).toBeNull();
+    expect(await jobs.discard(failed.id)).toBe(false);
+    const detail = jobs.list()[0].detail ?? '';
+    for (const said of [failed.path, 'held.log', 'node_modules (now 1)', '.links-', 'Permission denied']) expect(detail).toContain(said);
+    expect(records[0].made ?? []).toEqual([]);
+    expect(fs.existsSync(path.join(repo, 'node_modules', 'pkg', 'index.js'))).toBe(true);
   });
 
   it('a failed setup can still start the session (claim), keeping the worktree', async () => {

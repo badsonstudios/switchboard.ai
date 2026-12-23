@@ -59,9 +59,14 @@ const linesOf = (theirs: readonly string[], mine: readonly string[], h: Hunk): s
 /**
  * `hunks` made to cover every line that differs. Monaco's diff now and then leaves
  * one out beside lines of nothing but spaces, and what is in no difference is
- * never asked about.
+ * never asked about. `sameLine` is the rule the diff was made with.
  */
-export function covering(theirs: readonly string[], mine: readonly string[], hunks: readonly Hunk[]): Hunk[] {
+export function covering(
+  theirs: readonly string[],
+  mine: readonly string[],
+  hunks: readonly Hunk[],
+  sameLine: (a: string, b: string) => boolean = (a, b) => a === b
+): Hunk[] {
   const out: Hunk[] = [];
   const add = (h: Hunk): void => {
     const last = out[out.length - 1];
@@ -75,8 +80,8 @@ export function covering(theirs: readonly string[], mine: readonly string[], hun
   let [t, m] = [1, 1];
   for (const h of [...hunks, null]) {
     let [tEnd, mEnd] = h ? [h.theirs.start, h.mine.start] : [theirs.length + 1, mine.length + 1];
-    while (t < tEnd && m < mEnd && theirs[t - 1] === mine[m - 1]) [t, m] = [t + 1, m + 1];
-    while (tEnd > t && mEnd > m && theirs[tEnd - 2] === mine[mEnd - 2]) [tEnd, mEnd] = [tEnd - 1, mEnd - 1];
+    while (t < tEnd && m < mEnd && sameLine(theirs[t - 1], mine[m - 1])) [t, m] = [t + 1, m + 1];
+    while (tEnd > t && mEnd > m && sameLine(theirs[tEnd - 2], mine[mEnd - 2])) [tEnd, mEnd] = [tEnd - 1, mEnd - 1];
     if (t < tEnd || m < mEnd) add({ theirs: { start: t, end: tEnd }, mine: { start: m, end: mEnd } });
     if (!h) break;
     add(h);

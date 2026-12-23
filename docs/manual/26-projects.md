@@ -338,9 +338,38 @@ something goes wrong, the card says what, and nothing else is affected:
   seconds). The worktree is still made, from the copy of that branch already on
   your computer, so it may be behind. Hover the line for git's own words.
 
-When any of those lines appear, the row stays on the card after the session
-starts, marked **Made, with notes**, so you can read them. Click **Dismiss**
-when you have.
+### Notes on a new worktree
+
+A line that begins **Not copied**, **Not shared** or **Couldn't fetch** is a
+note: the worktree was made, and one step was skipped. Once its session has
+started, the note is behind a small **notes** button:
+
+- on the worktree's own box;
+- on the row of the worker session in it, when a [PM session](31-pm-sessions.md)
+  started it (the first row, when several sessions work in that worktree);
+- on the **project's header**, when two or more worktrees have the same note. It
+  is said once there, with the branches it is about. A file on your copy list
+  that is not in the main folder does this, because every new worktree misses it.
+
+Point at the button to read the note. Or click it, or reach it with `Tab` and
+press `Enter`: the note opens with a **Dismiss** button. `Escape` closes it and
+keeps the note. **Dismiss** on the project's header clears the note for all the
+worktrees it names, and leaves any other notes they have.
+
+When a row is folded away, its note moves to what is still showing: the PM
+session's own row, or the header of the box around it, and it then says which
+branch it is about. When the **whole project** is folded, only the notes that
+several worktrees share are on its header. Open the project to see the others.
+
+A worktree that is not shown on the card, such as one you have hidden, keeps a
+row at the bottom, marked **Made, with notes**, for the notes only it has. A
+note it shares with other worktrees is on the project's header, with its branch.
+
+To stop a **Not copied** note for good, put the file in the main folder, or take
+it off the copy list in [Project settings](#project-settings).
+
+Switchboard keeps the notes of the eight worktrees it started last, until you
+dismiss them, remove the worktree, or close Switchboard.
 
 ### Where worktrees go
 
@@ -413,7 +442,8 @@ Set it when your day-to-day branch isn't the remote's default, such as a
 
 Whenever Switchboard removes a worktree (**Discard worktree**, or **Remove
 worktree…** below), it unlinks shared folders first, so the real `node_modules`
-in your main folder is never touched.
+in your main folder is never touched. If the worktree can't be removed after all,
+the links are put back.
 
 ## When a folder is already in use
 
@@ -539,7 +569,23 @@ update the worktree from main, resolve it there, then try again.
 - **Open sessions in the worktree are closed first.** Their conversations stay
   in History (Claude Code keeps them, and Switchboard never deletes them).
 - **Linked folders such as `node_modules` are unlinked before anything is
-  deleted,** so the real folder in your main folder is never touched.
+  deleted,** so the real folder in your main folder is never touched. The same
+  goes for links you made yourself. If Git then refuses to remove the worktree,
+  every link is put back as it was. If one can't be, because something else is in
+  its place by then, the message says which one and where the link is now (a
+  folder beside the worktree, with `.links-` in its name, where the links are
+  numbered). If Switchboard can't look into a folder of the worktree to see
+  if there is a link in it, or can't take a link out, it deletes nothing and says
+  why. Links made in WSL are taken out the same way.
+- **Sometimes only the folder is left,** because a program still has it open. Git
+  no longer has the worktree then, so it is off the card. The message says what
+  is still in the folder, and where the links that were in it are. If you asked
+  for the branch to be deleted too, it was not. Once nothing uses the folder,
+  delete it yourself.
+- **A worktree that is locked in Git** (`git worktree lock`) is never removed,
+  not even with **Remove anyway**. The message says that it is locked, with the
+  reason if one was given. No session is closed and nothing in it is touched. To
+  remove it, run `git worktree unlock` with the worktree's folder first.
 
 If a different checkout has appeared at that folder since, Switchboard refuses
 and removes nothing. The main folder can't be removed.

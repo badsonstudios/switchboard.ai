@@ -696,6 +696,23 @@ describe('what is closed when an item ends', () => {
     expect(read(w)).toContain('WORKTREE KEPT (/wt/a): it has uncommitted changes');
   });
 
+  it('a locked worktree is said to be locked, and one whose link is not back says that (issue 2166)', async () => {
+    for (const [worktree, said] of [
+      ['locked', 'it is locked in git'],
+      ['links-out', 'a linked folder in it could not be put back'],
+      ['folder-left', 'git has dropped it, but the folder could not be deleted'],
+    ] as const) {
+      const { w } = await running();
+      worker(w, 'w1', 'a');
+      w.answers.set('w1', { closed: true, worktree });
+      end(w, 'a', 'done');
+      await settle();
+      expect(item(w, 'a').after?.left).toMatchObject([{ what: 'worktree', why: worktree }]);
+      expect(read(w)).toContain(`WORKTREE KEPT (/wt/a): `);
+      expect(read(w)).toContain(said);
+    }
+  });
+
   it('a worktree another item needs is not asked for: open, or ended with a setting that keeps it', async () => {
     const { w } = await running({ failed: 'close-keep' });
     worker(w, 'w1', 'a');

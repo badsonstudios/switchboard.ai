@@ -30,6 +30,7 @@ import { useSessionNote } from '../lib/session-notes';
 import { WorkerRollup } from './WorkerRow';
 import { StartedChip, StartedRollup, startedChipClicked } from './StartedBy';
 import { openStarterOf } from '../lib/started-sessions';
+import { NotesBadge, type NotesBadgeProps } from './WorktreeNotes';
 import { PmFold, PmSummary, PmTag, useItemWord, WorkerItem, type PmFoldProps } from './PmRow';
 import { DEFAULT_TASK_LABEL_SIZE, LABEL_LINES } from '../../../shared/task-label-size';
 
@@ -177,6 +178,11 @@ export function SessionRow(props: {
    */
   underPm?: string;
   worktreeMenu?: WorktreeMenuOpener;
+  /**
+   * What was skipped when a worktree was made (issue 2175), when this row is
+   * the place for it: the worktree has no box, or its rows are folded into this one.
+   */
+  notes?: NotesBadgeProps;
   /** is this session one of the N its list's "N need you" is counting (#1137) */
   needsYou: boolean;
   /** finished, and nobody has looked (#1219): the OTHER count, never both */
@@ -365,7 +371,10 @@ export function SessionRow(props: {
         position: 'relative',
         display: 'flex',
         alignItems: 'center',
-        gap: 9,
+        columnGap: 9,
+        // only for the line the notes have (issue 2175); every other row is one line
+        flexWrap: props.notes && !props.editing ? 'wrap' : undefined,
+        rowGap: 3,
         // LOGICAL padding, and the inline-start edge carries the nesting indent
         // (#951). Logical rather than `padding: '8px 8px 8px 13px'` because the
         // rail is mirrored in RTL and a nested row has to indent toward the
@@ -792,6 +801,13 @@ export function SessionRow(props: {
             <RemoteControlBadge cardId={s.id} decorative />
             <AiBadge providerId={s.providerId} status={s.status} needsYou={props.needsYou} />
           </div>
+          {props.notes && (
+            // a line of its own under the name: beside it, the button takes the
+            // name's room, and in a narrow list lies on top of the state's word
+            <span data-row-notes style={{ flexBasis: '100%', display: 'flex', paddingInlineStart: props.pmFold ? 22 : 0 }}>
+              <NotesBadge {...props.notes} />
+            </span>
+          )}
         </>
       )}
     </div>

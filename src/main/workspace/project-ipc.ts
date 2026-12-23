@@ -395,6 +395,8 @@ export function registerProjectIpc(
     if (!listed) log.debug('could not read a project’s worktrees', { projectId: id });
     // one removed outside the app drops out, with its app records (#1638)
     const worktrees = listed && extras?.finisher ? extras.finisher.noticeGone(id, listed, before) : listed;
+    // ...and so do the notes of one that is gone, however it went (issue 2175)
+    extras?.jobs.dropGone(id);
     return { projectId: id, worktrees };
   });
 
@@ -473,9 +475,15 @@ function registerWorktreeIpc(
   broker.handle('projects:claimJob', (_e, id: unknown) =>
     typeof id === 'string' ? extras.jobs.claim(id) : refuse('projects:claimJob', 'id must be a string', null)
   );
-  broker.handle('projects:dismissJob', (_e, id: unknown) =>
-    typeof id === 'string' ? extras.jobs.dismiss(id) : refuse('projects:dismissJob', 'id must be a string', false)
-  );
+  // `notes`: only these of a finished build's warnings (issue 2175), as `warningKey`s
+  broker.handle('projects:dismissJob', (_e, id: unknown, notes: unknown) => {
+    if (typeof id !== 'string') return refuse('projects:dismissJob', 'id must be a string', false);
+    if (notes === undefined) return extras.jobs.dismiss(id);
+    if (!Array.isArray(notes) || !notes.every((n) => typeof n === 'string')) {
+      return refuse('projects:dismissJob', 'notes must be strings', false);
+    }
+    return extras.jobs.dismiss(id, notes);
+  });
   broker.handle('projects:discardJob', async (_e, id: unknown) =>
     typeof id === 'string' ? extras.jobs.discard(id) : refuse('projects:discardJob', 'id must be a string', false)
   );

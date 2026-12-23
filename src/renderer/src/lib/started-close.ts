@@ -70,8 +70,10 @@ function kept(requestId: string, why: WorktreeKept, detail?: string): CloseCardR
   return { requestId, closed: true, worktree: { removed: false, why, ...(detail ? { detail } : {}) } };
 }
 
-function refusedDetail(code: FinishRefusal, detail?: string): string {
-  return detail ? `${code}: ${detail}` : code;
+/** Main refused: with a reason of its own when there is one, else as `refused` with main's code. */
+function keptRefused(requestId: string, code: FinishRefusal, detail?: string): CloseCardResult {
+  if (code === 'locked' || code === 'links-out' || code === 'folder-left') return kept(requestId, code, detail);
+  return kept(requestId, code === 'dirty' ? 'dirty' : 'refused', detail ? `${code}: ${detail}` : code);
 }
 
 /** Never throws: an answer always goes back, so the asking session is not left waiting. */
@@ -116,7 +118,7 @@ export async function closeStartedCard(deps: StartedCloseDeps, req: CloseCardReq
     if (block) {
       if (block.kind === 'dirty') return deps.answer(kept(requestId, 'dirty'));
       if (block.kind === 'dirty-unknown') return deps.answer(kept(requestId, 'unreadable'));
-      if (block.kind === 'refused') return deps.answer(kept(requestId, 'refused', refusedDetail(block.code, block.detail)));
+      if (block.kind === 'refused') return deps.answer(keptRefused(requestId, block.code, block.detail));
       return deps.answer(kept(requestId, 'failed'));
     }
     // a removal keeps the branch, and here there is none: what was committed
@@ -137,7 +139,7 @@ export async function closeStartedCard(deps: StartedCloseDeps, req: CloseCardReq
     if (r.kind === 'failed' && deps.unsaved(names)) return deps.answer(kept(requestId, 'unsaved'));
     // main saw a session there that this window had not heard of yet
     if (r.kind === 'refused' && r.code === 'busy') return deps.answer(kept(requestId, 'not-offered'));
-    if (r.kind === 'refused') return deps.answer(kept(requestId, r.code === 'dirty' ? 'dirty' : 'refused', refusedDetail(r.code, r.detail)));
+    if (r.kind === 'refused') return deps.answer(keptRefused(requestId, r.code, r.detail));
     if (r.kind === 'session-opened') return deps.answer(kept(requestId, 'not-offered'));
     return deps.answer(kept(requestId, r.kind === 'still-open' ? 'still-open' : 'failed'));
   } catch {
