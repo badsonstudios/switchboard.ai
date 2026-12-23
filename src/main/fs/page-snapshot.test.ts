@@ -546,6 +546,8 @@ describe('the hidden window, against stand-ins', () => {
       contextIsolation: true,
       nodeIntegration: false,
       offscreen: true,
+      // beside the setting for the whole app: see `no-name-lookups.ts`
+      additionalArguments: ['--blink-settings=dnsPrefetchingEnabled=false'],
     });
     // a display at 200% hands back twice the pixels: the picture is the size that was promised
     expect(calls).toContain('resize 1280x800');
