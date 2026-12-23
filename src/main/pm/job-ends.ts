@@ -63,6 +63,11 @@ const withReport = (job: Job, report: ReportStep | undefined): Job => {
   if (!report) delete next.report;
   return next;
 };
+const withNote = (job: Job, note: string): Job => {
+  const next = { ...job, ...(note ? { reportNote: note } : {}) };
+  if (!note) delete next.reportNote;
+  return next;
+};
 const allJobs = (r: PmRecord): Job[] => [...r.past, ...(r.job ? [r.job] : [])];
 
 /**
@@ -198,17 +203,20 @@ export class JobEnds {
     if (job.report !== undefined && job.report !== 'owed') return undefined;
     if (job.report === undefined && this.deps.hooks?.wrapUpJob) {
       this.mark(cardId, jobId, 'wrap-up');
-      const run = this.start(() => this.deps.hooks?.wrapUpJob?.({ pmCard: cardId, job }));
+      const mine = {};
+      this.wrapping.set(jobId, mine);
+      const wanted = (): boolean => {
+        const now = this.deps.book.record(cardId).job;
+        return !this.stopped && this.wrapping.get(jobId) === mine && now?.id === jobId && now.report === 'wrap-up';
+      };
+      const run = this.start(() => this.deps.hooks?.wrapUpJob?.({ pmCard: cardId, job, wanted }));
       if (run) {
-        const mine = {};
-        this.wrapping.set(jobId, mine);
         void run.then((r) => {
-          if (this.wrapping.get(jobId) !== mine) return;
+          if (!wanted()) return;
           this.wrapping.delete(jobId);
-          const now = this.deps.book.record(cardId).job;
-          if (this.stopped || now?.id !== jobId || now.report !== 'wrap-up') return;
-          this.mark(cardId, jobId, 'owed');
-          this.ask(cardId, jobId, r.ok ? '' : lineOf(r.needsYou, ITEM_REASON_MAX));
+          // with the job, not in memory: the PM session may not be there to hear it before the app is closed
+          this.deps.book.change(cardId, jobId, (j) => withNote(withReport(j, 'owed'), wrapUpNote(r)));
+          this.ask(cardId, jobId);
         });
         return 'later';
       }
@@ -218,23 +226,21 @@ export class JobEnds {
       return 'now';
     }
     this.mark(cardId, jobId, 'owed');
-    this.ask(cardId, jobId, '');
+    this.ask(cardId, jobId);
     return 'later';
   }
 
   /** Ask for the report by a prompt. Not running: it stays owed, and is asked for when the session is ready. */
-  private ask(cardId: string, jobId: string, wrong: string): void {
+  private ask(cardId: string, jobId: string): void {
     if (this.asking.has(jobId)) return;
     this.asking.add(jobId);
-    const note = wrong
-      ? ` The project's wrap-up command did not go through; say so in the report, as something that waits for the user. It says: ${wrong}.`
-      : '';
+    const note = this.deps.book.record(cardId).job?.reportNote;
     const told = this.deps.tell(
       cardId,
-      `[switchboard: ${REPORT_ASK}${note}]`,
+      `[switchboard: ${REPORT_ASK}${note ? ` ${note}` : ''}]`,
       () => {
         this.asking.delete(jobId);
-        this.deps.book.change(cardId, jobId, (j) => (j.report === 'owed' ? withReport(j, 'asked') : undefined));
+        this.deps.book.change(cardId, jobId, (j) => (j.report === 'owed' ? withNote(withReport(j, 'asked'), '') : undefined));
       },
       () => this.asking.delete(jobId)
     );
@@ -278,6 +284,12 @@ export class JobEnds {
     t.unref?.();
     this.timers.add(t);
   }
+}
+
+function wrapUpNote(r: HookResult): string {
+  const said = lineOf(r.ok ? (r.note ?? '') : r.needsYou, ITEM_REASON_MAX);
+  if (r.ok) return said && `${said}.`;
+  return `The project's wrap-up command did not go through; say so in the report, as something that waits for the user. It says: ${said}.`;
 }
 
 function one<K extends string, V>(key: K, value: V | undefined): { [k in K]?: V } {

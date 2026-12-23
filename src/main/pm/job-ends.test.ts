@@ -865,6 +865,44 @@ describe('the end of a job', () => {
     expect(w.told[0].text).toContain('the release notes were not written');
   });
 
+  it('what a wrap-up command leaves to say is kept until the PM session can hear it', async () => {
+    for (const [r, said] of [
+      [{ ok: false, needsYou: 'it was closed' }, 'wrap-up command did not go through'],
+      [{ ok: true, note: 'The wrap-up command has just run' }, 'The wrap-up command has just run.'],
+    ] as [HookResult, string][]) {
+      let done: (r: HookResult) => void = () => {};
+      const { w, relaunch } = await running({ items: ['a'], hooks: { wrapUpJob: () => new Promise((ok) => (done = ok)) } });
+      end(w, 'a', 'cancelled');
+      w.pmRuns = false;
+      done(r);
+      await settle();
+      expect(w.told).toEqual([]);
+      expect(job(w).report).toBe('owed');
+      relaunch();
+      w.pmRuns = true;
+      w.pm.statusChanged('s-pm', 'idle');
+      expect(w.told).toHaveLength(1);
+      expect(w.told[0].text).toContain(said);
+      expect(job(w)).not.toHaveProperty('reportNote');
+    }
+  });
+
+  it('whoever runs the commands hears what the sessions do, and the one answer they give', async () => {
+    const moved = vi.fn();
+    const stop = vi.fn();
+    const commandResult = vi.fn(() => ({ ok: true as const, value: { done: true } }));
+    const { w } = await running({ hooks: { moved, stop, commandResult } });
+    w.pm.statusChanged('s-pm', 'done');
+    w.pm.ended('s-pm');
+    w.pm.statusChanged('s-pm', 'crashed');
+    expect(moved.mock.calls).toEqual([['s-pm'], ['s-pm', true], ['s-pm', true]]);
+    expect(w.pm.commandResult('s-w', { outcome: 'done' })).toEqual({ ok: true, value: { done: true } });
+    expect(commandResult).toHaveBeenCalledWith('s-w', { outcome: 'done' });
+    w.pm.stop();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect((await running()).w.pm.commandResult('s-w', {})).toMatchObject({ ok: false });
+  });
+
   it('the report is the caller’s own next words, marked for the notice until the turn after it', async () => {
     const { w } = await running({ items: ['a'] });
     expect(w.pm.reportWritten('pm')).toBe(false);
@@ -908,11 +946,16 @@ describe('the end of a job', () => {
 
   it('a wrap-up command of a job that was opened again says nothing about the next finish', async () => {
     const runs: ((r: HookResult) => void)[] = [];
-    const { w } = await running({ items: ['a'], hooks: { wrapUpJob: () => new Promise((r) => runs.push(r)) } });
+    const wanted: (() => boolean)[] = [];
+    const wrapUpJob: PmHooks['wrapUpJob'] = (ctx) => (wanted.push(ctx.wanted), new Promise((r) => runs.push(r)));
+    const { w } = await running({ items: ['a'], hooks: { wrapUpJob } });
     end(w, 'a', 'cancelled');
+    expect(wanted[0]()).toBe(true);
     w.pm.addItems('s-pm', { items: [{ id: 'b', title: 'B' }] });
+    expect(wanted[0]()).toBe(false);
     end(w, 'b', 'cancelled');
     expect(runs).toHaveLength(2);
+    expect(wanted.map((f) => f())).toEqual([false, true]);
     w.told.length = 0;
     runs[0]({ ok: true });
     await settle();

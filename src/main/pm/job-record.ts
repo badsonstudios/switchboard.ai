@@ -67,6 +67,7 @@ function settle(job: Job, now: string): Job {
     delete job.finishedAt;
     // it will finish again, and that is a report of its own
     delete job.report;
+    delete job.reportNote;
   }
   return job;
 }
@@ -265,9 +266,10 @@ export function addItems(
       while (itemIn(next, String(k))) k++;
       id = String(k);
     }
-    if (next.start?.command.includes(ITEM_SLOT) && !itemIdFits(id)) {
+    const into = [next.start?.command, next.finish].find((c) => c?.includes(ITEM_SLOT));
+    if (into && !itemIdFits(id)) {
       return no(
-        `the id "${id}" cannot be used: it goes into the start command (${next.start.command}) as one word. Use letters, ` +
+        `the id "${id}" cannot be used: it goes into the project's command (${into}) as one word. Use letters, ` +
           'digits and . _ - / # only, such as the ticket number, and put the rest in the title'
       );
     }

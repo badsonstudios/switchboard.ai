@@ -184,9 +184,11 @@ export interface SessionControls {
    * Send one user turn. Plumbing rather than a declared control — every engine
    * takes a prompt — but it is the provider's, because the turn's FRAME is a
    * wire format (Claude's `user` message with its `uuid` and `origin`).
-   * Absent or `false`: the prompt did not go.
+   * Absent or `false`: the prompt did not go. `promptId`: a uuid to send it
+   * under, so its own `prompt-over` event can be told from every other turn's
+   * (issue 2145); an engine without such ids ignores it and never sends one.
    */
-  prompt?: (text: string, attachments: readonly PromptAttachment[]) => boolean;
+  prompt?: (text: string, attachments: readonly PromptAttachment[], promptId?: string) => boolean;
   /**
    * Is this the id of a prompt `prompt` sent (`MessageEvent.echoId`)? One that
    * is not was typed somewhere else, such as on the user's phone (issue 2147).

@@ -527,6 +527,7 @@ export class StreamFeed {
       // somebody's decision rather than a silent no-op.
       case 'activity':
       case 'permission-request':
+      case 'prompt-over': // the project commands' (issue 2145): whose turn it was that ended
       case 'permission-withdrawn':
       case 'background-work':
       case 'worker':

@@ -68,6 +68,8 @@ export const BUS_OPS = [
   'read_job',
   // ...and a worker session moving its own item, both by the token rule
   'set_item_stage',
+  // ...and saying how the finish command went that switchboard asked it about (issue 2145)
+  'command_result',
 ] as const;
 
 export type BusOp = (typeof BUS_OPS)[number];

@@ -90,6 +90,8 @@ export const START_WAIT_MS = 8_000;
 export const CLOSE_WAIT_MS = 8_000;
 /** ...and how long the close of an ended item's session waits: nobody holds a tool call open for it. */
 export const ITEM_CLOSE_WAIT_MS = 10 * 60_000;
+/** The window looks into its own memory to answer this one. */
+export const LOOK_WAIT_MS = 10_000;
 /** A close whose removal never answered is forgotten after this. */
 export const CLOSE_LATE_TTL_MS = 10 * 60_000;
 /**
@@ -534,6 +536,8 @@ export class StartedSessions {
   private readonly toldSetup = new Set<string>();
   /** request id → a close the window has been asked for (#1844) */
   private readonly closing = new Map<string, PendingClose>();
+  /** `unsentIn`'s questions the window has not answered yet */
+  private readonly looks = new Map<string, (r: CloseCardResult | null) => void>();
   /**
    * Builds `start` answered "building" for (issue 1901): job id → the
    * starter's card and the branch, so the claim that card made the worktree
@@ -1723,6 +1727,32 @@ export class StartedSessions {
   }
 
   /**
+   * Is something waiting in this card's message box: typed, attached or put
+   * there, and not sent? Only the window knows (issue 2145). Null: it did not
+   * say, or has no such card.
+   */
+  unsentIn(cardId: string): Promise<boolean | null> {
+    return new Promise((resolve) => {
+      const requestId = crypto.randomUUID();
+      const settle = (r: CloseCardResult | null): void => {
+        clearTimeout(timer);
+        this.looks.delete(requestId);
+        resolve(r === null || r.notClosed === 'gone' ? null : r.notClosed === 'draft');
+      };
+      const timer = setTimeout(() => settle(null), LOOK_WAIT_MS);
+      timer.unref?.();
+      this.looks.set(requestId, settle);
+      let pushed = false;
+      try {
+        pushed = this.deps.pushClose?.({ requestId, cardId, removeWorktree: false, look: true }) ?? false;
+      } catch (err) {
+        this.deps.log.warn('started-sessions: asking the window about a message box threw', { error: errorText(err) });
+      }
+      if (!pushed) settle(null);
+    });
+  }
+
+  /**
    * An item of `byCard`'s job has ended, and the setting says its sessions go
    * (issue 2147): close ONE of them, by every rule `close` keeps. Two things
    * are stricter, because no AI and no user is asking: a session with work in
@@ -1794,6 +1824,8 @@ export class StartedSessions {
   closeDone(result: CloseCardResult | undefined): void {
     try {
       if (!result) return;
+      const look = this.looks.get(result.requestId);
+      if (look) return look(result);
       const entry = this.closing.get(result.requestId);
       if (!entry) return;
       const pending = !!result.worktree && 'pending' in result.worktree;

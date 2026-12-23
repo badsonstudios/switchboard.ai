@@ -335,6 +335,18 @@ describe('a job off disk', () => {
     expect(back(undefined)).not.toHaveProperty('start');
   });
 
+  // dropped, the item's sessions would be closed before the project had finished with them
+  it('a finish or wrap-up command that cannot be read is still one', () => {
+    const back = jobOf({ ...job(), finish: '/finish {item}', wrapUp: '/wrap-up' });
+    expect(back).toMatchObject({ finish: '/finish {item}', wrapUp: '/wrap-up' });
+    expect(jobOf({ ...job(), finish: 7, wrapUp: null })).toMatchObject({ finish: '', wrapUp: '' });
+    const over = { ...job(), items: [], state: 'finished', finishedAt: AT, reportNote: 'It was closed.' };
+    expect(jobOf({ ...over, report: 'owed' })?.reportNote).toBe('It was closed.');
+    expect(jobOf(over)).not.toHaveProperty('reportNote');
+    expect(jobOf(job())).not.toHaveProperty('finish');
+    expect(jobOf(job())).not.toHaveProperty('wrapUp');
+  });
+
   it('a pause nobody can read is the user’s own, and an unreadable closing is nothing to close', () => {
     expect(jobOf({ ...job(), state: 'paused', paused: { why: 'moon' } })?.paused).toEqual({ why: 'user', at: job().startedAt });
     expect(jobOf({ ...job(), paused: { why: 'week', at: AT } })?.paused).toBeUndefined();

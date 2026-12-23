@@ -38,8 +38,9 @@ export interface ProjectRules {
   startCommand: string;
   /** the start command makes its own branch and worktree, so switchboard makes none */
   ownBranch: boolean;
-  /** stored and edited here; made to run by issue 2145, part B */
+  /** '' = none. Run in an item's worker session once the item is Done, before anything is closed */
   finishCommand: string;
+  /** '' = none. Run once by the PM session when its job has finished, before the final report */
   wrapUpCommand: string;
   /** a stage template's NAME, because ids differ between two people's Settings; '' = `START_TEMPLATE` */
   template: string;
@@ -64,7 +65,7 @@ export const NO_RULES: Readonly<ProjectRules> = {
 
 // ── a command ───────────────────────────────────────────────────────────────
 
-export type CommandProblem = 'not-a-command' | 'not-one-line' | 'too-long' | 'settings-command';
+export type CommandProblem = 'not-a-command' | 'not-one-line' | 'too-long' | 'settings-command' | 'no-item-here';
 
 /**
  * Claude's own commands that change what a session may do, which AI account it
@@ -99,14 +100,16 @@ export function commandName(command: string): string {
 }
 
 /** Why this cannot be a start, finish or wrap-up command, or null. '' is no command, and fine. */
-export function commandProblem(command: string): CommandProblem | null {
+export function commandProblem(command: string, field: CommandField = 'startCommand'): CommandProblem | null {
   if (command === '') return null;
   // before anything else: a second line would be a second instruction
   if (/[\r\n\u2028\u2029]/.test(command) || hasUnsafeControl(command)) return 'not-one-line';
   if (command.length > COMMAND_MAX) return 'too-long';
   const name = commandName(command);
   if (name === '') return 'not-a-command';
-  return SETTINGS_COMMANDS.has(name.toLowerCase()) ? 'settings-command' : null;
+  if (SETTINGS_COMMANDS.has(name.toLowerCase())) return 'settings-command';
+  // it runs once, for the whole job, so there is no item for the slot to stand for
+  return field === 'wrapUpCommand' && command.includes(ITEM_SLOT) ? 'no-item-here' : null;
 }
 
 /**
@@ -286,7 +289,7 @@ export function readRules(raw: string): RulesRead {
     } else if (field === 'template') {
       rules.template = value.slice(0, TEMPLATE_NAME_MAX);
     } else {
-      const what = commandProblem(value);
+      const what = commandProblem(value, field);
       if (what === null) rules[field] = value;
       else problems.push({ what, field, line, said: clip(value) });
     }
@@ -338,7 +341,7 @@ export function rulesProblems(typed: ProjectRules): RulesProblem[] {
   const r = tidy(typed);
   const out: RulesProblem[] = [];
   for (const field of COMMAND_FIELDS) {
-    const what = commandProblem(r[field]);
+    const what = commandProblem(r[field], field);
     if (what) out.push({ what, field });
   }
   for (const { field } of PARTS) {

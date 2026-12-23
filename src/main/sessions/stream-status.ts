@@ -59,6 +59,7 @@ export function streamStatusEvent(e: EngineEvent): SessionEvent | null {
     // router lets the request go and applies `permission-withdrawn` itself
     // (#1258, #1340) — only it knows whether another is still held.
     case 'permission-withdrawn':
+    case 'prompt-over': // whose turn it was (issue 2145); that it ended is `turn-end`
     case 'worker': // `StreamWorkers`' (#1776): who is working where, never the session's status
     case 'tool-run': // `StreamFileEdits`' (issue 2108): which file is being written
     case 'worktree-made': // who made which worktree (issue 1884), never the session's status

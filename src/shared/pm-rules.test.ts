@@ -48,6 +48,16 @@ describe('a command', () => {
     ['/add-dir C:/', 'settings-command'],
   ])('refuses %j as %s', (c, why) => expect(commandProblem(c)).toBe(why));
 
+  it('a wrap-up command runs for the whole job, so there is no item to name', () => {
+    expect(commandProblem('/wrap-up {item}', 'wrapUpCommand')).toBe('no-item-here');
+    expect(commandProblem('/wrap-up', 'wrapUpCommand')).toBeNull();
+    expect(commandProblem('/finish {item}', 'finishCommand')).toBeNull();
+    expect(readRules('- Wrap-up command: /wrap-up {item}\n')).toMatchObject({
+      rules: { wrapUpCommand: '' },
+      problems: [{ what: 'no-item-here', field: 'wrapUpCommand', line: 1 }],
+    });
+  });
+
   it('knows the name', () => {
     expect(commandName('/start-ticket {item}')).toBe('start-ticket');
     expect(commandName('hello')).toBe('');

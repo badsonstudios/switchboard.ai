@@ -180,6 +180,26 @@ export interface TurnEndEvent {
 }
 
 /**
+ * The turn that took these prompts has ended (issue 2145). `ids` are the ids
+ * the prompts were SENT under, so whoever sent one with an id of its own knows
+ * that turn from the next one: a prompt sent to a busy session waits, and the
+ * turn that ends first is not its turn. Sent beside the `turn-end`, never in
+ * place of it. An engine without such ids never sends one.
+ *
+ * `failed`: the turn ended with an error, or the prompt was cancelled or
+ * dropped before it had a turn. A turn that failed without naming anybody sends
+ * only its `turn-end`.
+ *
+ * NOT failed says the turn ended by itself and no more: not that the AI did
+ * what it was asked.
+ */
+export interface PromptOverEvent {
+  type: 'prompt-over';
+  ids: string[];
+  failed: boolean;
+}
+
+/**
  * The engine is waiting on a decision from a person, and what it is asking.
  *
  * The status machine reads only that it happened (`permission-held`); the
@@ -521,6 +541,7 @@ export type EngineEvent =
   | ChunkCloseEvent
   | MessageEvent
   | TurnEndEvent
+  | PromptOverEvent
   | PermissionRequestEvent
   | PermissionWithdrawnEvent
   | BackgroundWorkEvent

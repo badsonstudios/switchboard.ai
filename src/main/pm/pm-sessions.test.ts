@@ -600,6 +600,41 @@ describe('project rules (issue 2145)', () => {
     expect(w.submitted).toEqual([]);
   });
 
+  it('the finish and wrap-up commands are the job’s from its start, and can be its own', async () => {
+    const all = { ...RULES, finishCommand: '/finish {item}', wrapUpCommand: '/wrap-up' };
+    const w = await withRules(all);
+    w.rules = { ...all, finishCommand: '/other', wrapUpCommand: '' };
+    expect(job(w)).toMatchObject({ finish: '/finish {item}', wrapUp: '/wrap-up' });
+    expect(w.submitted[0].text).toContain('Finish command: /finish {item}.');
+    expect(w.submitted[0].text).toContain('Wrap-up command: /wrap-up.');
+    const own = job(await withRules(all, { ...JOB, finishCommand: ' /mine ', wrapUpCommand: '' }));
+    expect(own.finish).toBe('/mine');
+    expect(own).not.toHaveProperty('wrapUp');
+    const none2 = await withRules(RULES);
+    expect(job(none2)).not.toHaveProperty('finish');
+    expect(none2.submitted[0].text).not.toContain('Finish command');
+  });
+
+  it.each([
+    [{ finishCommand: 'finish' }, 'finish command must be one line'],
+    [{ finishCommand: '/permissions' }, 'finish command must be one line'],
+    [{ wrapUpCommand: '/a\n/b' }, 'wrap-up command must be one line'],
+    [{ wrapUpCommand: 7 }, 'wrap-up command could not be read'],
+    [{ wrapUpCommand: '/wrap-up {item}' }, 'cannot have {item} in it'],
+  ])('the same guards as the start command: %j is refused', async (own, said) => {
+    const w = world();
+    const r = await w.pm.startJob('pm', { ...JOB, ...own });
+    expect(r).toMatchObject({ ok: false, reason: 'bad-command', message: expect.stringContaining(said) as string });
+    expect(w.submitted).toEqual([]);
+  });
+
+  it('an id has to fit a finish command too, with no start command', async () => {
+    const w = await withRules({ ...NO_RULES, finishCommand: '/finish {item}' });
+    const r = w.pm.addItems('s-pm', { items: [{ id: '12 --force', title: 'x' }] });
+    expect(r).toMatchObject({ ok: false, reason: expect.stringContaining('/finish {item}') as string });
+    expect(w.pm.addItems('s-pm', { items: [{ id: '12', title: 'x' }] }).ok).toBe(true);
+  });
+
   it('an id that could change the command is refused when it is added, and the reason says what fits', async () => {
     const w = await withRules(RULES);
     for (const id of ['12 --force', '12;rm', '$(x)', '/config', '-x']) {
@@ -666,7 +701,9 @@ describe('project rules (issue 2145)', () => {
     w.lock = 'conflict';
     expect(await w.pm.startJob('pm', JOB)).toMatchObject({ ok: false, reason: 'rules-locked' });
     // the form said "none", with the problem beside it
-    expect(await w.pm.startJob('pm', { ...JOB, startCommand: '' })).toMatchObject({ ok: true });
+    // a form that showed one command did not show the other two
+    expect(await w.pm.startJob('pm', { ...JOB, startCommand: '' })).toMatchObject({ ok: false, reason: 'rules-locked' });
+    expect(await w.pm.startJob('pm', { ...JOB, startCommand: '', finishCommand: '', wrapUpCommand: '' })).toMatchObject({ ok: true });
   });
 
   it('rules that cannot be read cost the job nothing', async () => {

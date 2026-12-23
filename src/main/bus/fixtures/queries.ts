@@ -190,6 +190,10 @@ export function stubPm(): BusPm & { calls: { op: string; callerId: string; args:
       calls.push({ op: 'set_item_stage', callerId, args });
       return { ok: true, value: { id: '12', stage: 'QA', moved: true } };
     },
+    commandResult: (callerId, args) => {
+      calls.push({ op: 'command_result', callerId, args });
+      return { ok: true, value: { done: true } };
+    },
   };
 }
 

@@ -249,8 +249,8 @@ export function createClaudeControls(
 
     // The `user` frame (P2-E18-06): attachments first, the text last, a fresh
     // `uuid` per delivery and `origin: human`. See `userMessage`.
-    prompt: (text, attachments) => {
-      const message = userMessage(text, attachments);
+    prompt: (text, attachments, promptId) => {
+      const message = userMessage(text, attachments, promptId);
       // before it is written: the echo cannot then arrive first
       ownPrompts.add(message.uuid);
       if (ownPrompts.size > OWN_PROMPTS_MAX) ownPrompts.delete(ownPrompts.values().next().value as string);

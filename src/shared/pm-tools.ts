@@ -25,6 +25,13 @@ export function isWorkerPurpose(v: unknown): v is WorkerPurpose {
 export const SET_STAGE_TOOL = 'set_item_stage';
 export const SET_STAGE_TOOL_FULL = `mcp__switchboard__${SET_STAGE_TOOL}`;
 
+/** How a finish command went, said by the session that ran it, only when switchboard asks (issue 2145). */
+export const COMMAND_RESULT_TOOL = 'command_result';
+export const COMMAND_RESULT_TOOL_FULL = `mcp__switchboard__${COMMAND_RESULT_TOOL}`;
+export const COMMAND_OUTCOMES = ['done', 'needs_user'] as const;
+export const COMMAND_OUTCOME_ARG = 'outcome';
+export const COMMAND_REASON_ARG = 'reason';
+
 export const ITEMS_ARG = 'items';
 export const ITEM_ARG = 'item';
 export const ITEM_ID_ARG = 'id';

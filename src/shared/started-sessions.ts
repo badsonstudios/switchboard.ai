@@ -291,6 +291,8 @@ export interface CloseCardRequest {
    * anywhere else keeps its worktree (issue 2147).
    */
   folders?: readonly string[];
+  /** close NOTHING: only say whether something is waiting in its message box, as `notClosed: 'draft'` (issue 2145) */
+  look?: true;
 }
 
 /** Why a worktree stayed after a close that asked for its removal. */

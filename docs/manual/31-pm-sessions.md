@@ -393,11 +393,12 @@ it by hand. The rules count only in a folder that is open as a project there.
 | **Start command** | Each worker session runs this as its first message, in place of the worker brief |
 | **The start command makes its own branch and worktree** | Worker sessions start in the project's main folder, and Switchboard makes no worktree. Off unless you tick it |
 | **Stage template for the start command** | The stages the form picks when there is a start command. **Simple**, unless you choose another |
-| **Finish command**, **Wrap-up command** | Kept with the project for later. **Switchboard does not run these two yet** |
+| **Finish command** | Runs once an item is Done, in its worker session, before anything is closed |
+| **Wrap-up command** | Runs once in the PM session when every item has ended, before its report |
 | **Added to the playbook** | What every PM session in this project is told, after the playbook |
 | **Added to the worker brief** | What every worker session in this project is told, with a start command too |
 
-A job that is already running keeps the start command it began with. A change to
+A job that is already running keeps the commands it began with. A change to
 the two texts reaches the next job, and the next worker session.
 
 ### A start command, by example
@@ -445,6 +446,74 @@ Good to know:
   commands, such as `/permissions`, can't be used.
 - An item's id has to be one plain word, such as `12`, `#12` or `ABC-7`.
 
+### A finish command and a wrap-up command
+
+Some work is only right once an item is Done: move the ticket, tell the
+team, clean up. Put it in a command, say `.claude/commands/finish-ticket.md`:
+
+```markdown
+---
+argument-hint: <ticket>
+---
+Ticket $0 is done and its pull request is merged.
+Move the ticket to Done, and add a line about it to docs/shipped.md on main.
+```
+
+With `/start-ticket {item}` as the start command and `/finish-ticket {item}` as
+the **Finish command**, this is what happens to ticket 12:
+
+1. A worker session opens and its first message is `/start-ticket 12`. It does the
+   ticket and reports.
+2. The PM session ends the item as Done. The board says **Done. The finish command
+   is running**, and nothing is closed yet.
+3. Switchboard sends `/finish-ticket 12` to that same worker session.
+4. When it is over, Switchboard asks the session, in a second message, whether
+   everything was done. You see that message in the conversation.
+5. The answer is yes: the session is closed and its worktree removed, as your
+   settings say.
+
+**If it does not get through, the item needs you and nothing is closed.** The
+board says why. That is so when:
+
+- the session says that something failed, was left out or waits for you, or it
+  does not answer
+- the command was stopped or ended with an error, or took more than 30 minutes
+- Claude does not have the command there
+- the session is closed or suspended
+- you are in that session: you wrote to it last, or you typed something there and
+  did not send it. Switchboard does not run a command between your words
+
+When you have put it right, tell the PM session. It clears the mark, and the
+session is closed as usual, unless you wrote in it yourself: then it is yours to
+close. **The command is not run a second time**: run it yourself if it still has to.
+
+If the command asks you something, the item needs you until you answer. Then it
+goes on by itself, and the 30 minutes start again. A permission nobody answers is
+declined after five minutes, as everywhere, and the session goes on without it. In a
+session that asks before it uses tools, you may also be asked to allow
+`command_result`: that is how it answers Switchboard. Allow it, or the item needs you.
+
+Good to know:
+
+- Whether the command did its job is what the session says. Switchboard sees that
+  the command ended, not whether your ticket moved. Tell the command to check its
+  own work.
+- It runs in the newest session that *worked* on the item, also when there is no
+  start command. It never runs in a reviewer's session, or for an item that Failed
+  or was Cancelled. If no session worked on the item, it is not run at all.
+- A paused job still runs the finish command of an item that is Done.
+- If you quit Switchboard while one runs, it is not run again. The item needs you.
+
+The **wrap-up command** is for the end of the whole job, such as writing the
+release notes. The PM session runs it once, after the last finish command, and
+then writes its report. It can't have `{item}` in it. If it can't be run, the
+report says so. It is sent even while you are typing in the PM session; your words
+stay in the box. If you add items to a finished job, it runs again when those have
+ended.
+
+**For one job only:** open **Choices for this job only** in the **+ PM** form. Both
+commands are there. Type another one, or empty the box for none.
+
 ### When the command makes its own worktree
 
 Tick **The start command makes its own branch and worktree** if it does. Worker
@@ -467,8 +536,8 @@ tells it where the first one's work is.
 
 - Start command: /start-ticket {item}
 - Start command makes its own branch and worktree: no
-- Finish command:
-- Wrap-up command:
+- Finish command: /finish-ticket {item}
+- Wrap-up command: /wrap-up
 - Stage template: Simple
 
 ## Playbook

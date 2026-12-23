@@ -67,6 +67,12 @@ describe('which fact "Now" says', () => {
     expect(nowOf(row({ ending: { kind: 'done', at: AT } }), undefined)).toEqual({ key: 'done', at: AT });
   });
 
+  it('Done with its finish command still running says so, and what that asks of the user', () => {
+    const at = { ending: { kind: 'done' as const, at: AT }, after: { step: 'finish' as const, rule: 'close-keep' as const, left: [] } };
+    expect(nowOf(row(at), w())).toEqual({ key: 'finishing' });
+    expect(nowOf(row(at, { needsYou: { why: 'approval', cardId: 'w' } }), w())).toEqual({ key: 'approval' });
+  });
+
   it('what the user has to do, before what the session is doing', () => {
     expect(nowOf(row({}, { needsYou: { why: 'said', reason: 'merge it' } }), w())).toEqual({ key: 'needsYou', what: 'merge it' });
     expect(nowOf(row({}, { needsYou: { why: 'approval', cardId: 'w' } }), w())).toEqual({ key: 'approval' });

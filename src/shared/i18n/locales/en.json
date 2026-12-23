@@ -564,7 +564,7 @@
       "noCard": "There was nowhere to open the new session, so the job was not started. Try again.",
       "noAnswer": "Switchboard did not answer, so nothing was started. Try again.",
       "rulesLocked": "This project’s PM rules can’t be used as they are now. Choose Edit PM rules… on the project to see why.",
-      "badCommand": "That start command cannot be used. It has to be one line that begins with “/”.",
+      "badCommand": "One of the commands cannot be used. Each has to be one line that begins with “/”.",
       "jobFinished": "This job has finished."
     },
     "offDone": "The PM role is off.",
@@ -587,6 +587,14 @@
       "project": "From this project’s PM rules. Each worker session runs it as its first message.",
       "job": "For this job only. Each worker session runs it as its first message.",
       "ownBranch": "It makes its own branch and worktree, so Switchboard makes none, and removes none when an item ends."
+    },
+    "ending": {
+      "none": "None",
+      "off": "Off for this job.",
+      "project": "From this project’s PM rules.",
+      "job": "For this job only.",
+      "finishCommand": "Runs in an item’s worker session once the item is Done, before anything is closed.",
+      "wrapUpCommand": "Runs once in the PM session when every item has ended, before its report."
     },
     "rulesProblem": "Some of this project’s PM rules are not used:"
   },
@@ -617,8 +625,8 @@
     "hint": {
       "startCommand": "Each worker session runs this as its first message, in place of the worker brief. {slot} is the item’s id. The command decides about the pull request and the merge.",
       "ownBranch": "Worker sessions then start in the project’s main folder and Switchboard makes no worktree. Several can be in that folder at once, so tick this only if the command makes a worktree too. If it only makes a branch, run one worker session at a time. Switchboard does not remove the command’s worktrees when an item ends.",
-      "finishCommand": "Kept with the project for later. Switchboard does not run it yet.",
-      "wrapUpCommand": "Kept with the project for later. Switchboard does not run it yet.",
+      "finishCommand": "Once an item is Done, its worker session runs this, and only then is anything closed. {slot} is the item’s id. If it doesn’t get through, the item needs you and nothing is closed.",
+      "wrapUpCommand": "When every item has ended, the PM session runs this once, before it writes its report.",
       "playbook": "Every PM session in this project reads this after the playbook.",
       "workerBrief": "Every worker session in this project reads this, with a start command too."
     },
@@ -635,6 +643,7 @@
       "not-one-line": "{field} has to be one line of plain text.",
       "too-long": "{field} is too long: the limit is {commandMax, number} characters.",
       "settings-command": "{field} can’t be one of Claude’s own settings commands.",
+      "no-item-here": "{field} runs once for the whole job, so it can’t have {slot} in it.",
       "not-yes-or-no": "“{field}” has to be yes or no, and this says “{said}”. It counts as no.",
       "repeated": "{field} is there twice. The first one counts.",
       "unknown-line": "“{said}” is not something Switchboard knows.",
@@ -4304,6 +4313,7 @@
       "cancelled": "Cancelled {when}",
       "cancelledWhy": "Cancelled: {what}",
       "needsYou": "{what}",
+      "finishing": "Done. The finish command is running",
       "question": "Its session is asking you a question",
       "approval": "Its session is waiting for your approval",
       "notStarted": "Not started yet",

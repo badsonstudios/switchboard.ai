@@ -611,6 +611,10 @@ export interface Job {
   overrides: JobOverrides;
   /** absent = worker sessions follow the worker brief */
   start?: JobStart;
+  /** the project's finish command as it was when the job started; '' = there is one and it cannot be read any more */
+  finish?: string;
+  /** the same for its wrap-up command */
+  wrapUp?: string;
   /** no CI was found in the repository when the job started */
   noCi?: true;
   /** the readable copy is written into the repository (the project's choice when the job started) */
@@ -622,6 +626,8 @@ export interface Job {
   weekOk?: string;
   /** only on a finished job, until its report is history */
   report?: ReportStep;
+  /** what the message that asks for the report has to say about the wrap-up command, until it has gone */
+  reportNote?: string;
   startedAt: string;
   finishedAt?: string;
   items: JobItem[];
@@ -890,12 +896,16 @@ export function jobOf(raw: unknown): Job | undefined {
     atOnce: atOnceOf(r.atOnce) ?? PM_SETTINGS_DEFAULTS.atOnce,
     overrides: jobOverridesOf(r.overrides),
     ...(start ? { start: { command, ...(start.ownBranch === true ? { ownBranch: true as const } : {}) } } : {}),
+    // the same: one that cannot be read is not "none", which would close what it was to finish first
+    ...(r.finish === undefined ? {} : { finish: typeof r.finish === 'string' ? lineOf(r.finish, 1000) : '' }),
+    ...(r.wrapUp === undefined ? {} : { wrapUp: typeof r.wrapUp === 'string' ? lineOf(r.wrapUp, 1000) : '' }),
     ...(r.noCi === true ? { noCi: true as const } : {}),
     ...(r.copyInRepo === true ? { copyInRepo: true as const } : {}),
     state,
     ...(state === 'paused' ? { paused: pauseOf(r.paused, r.startedAt) } : {}),
     ...(isTime(r.weekOk) ? { weekOk: r.weekOk } : {}),
     ...(report ? { report } : {}),
+    ...(report && typeof r.reportNote === 'string' && r.reportNote ? { reportNote: lineOf(r.reportNote, 1000) } : {}),
     startedAt: r.startedAt,
     ...(state === 'finished' ? { finishedAt: isTime(r.finishedAt) ? r.finishedAt : r.startedAt } : {}),
     items,
@@ -964,6 +974,9 @@ export interface JobRequest {
   startCommand?: string;
   /** the same, for whether that command makes its own branch and worktree */
   ownBranch?: boolean;
+  /** the same, for the two commands at the end of an item and of the job; '' = none */
+  finishCommand?: string;
+  wrapUpCommand?: string;
 }
 
 /** `pm:create`: a job for a PM session that does not exist yet. */

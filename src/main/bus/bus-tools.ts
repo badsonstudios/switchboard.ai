@@ -58,6 +58,10 @@ import {
   ITEM_PR_ARG,
   ITEM_REASON_ARG,
   ITEM_STAGE_ARG,
+  COMMAND_OUTCOMES,
+  COMMAND_OUTCOME_ARG,
+  COMMAND_REASON_ARG,
+  COMMAND_RESULT_TOOL,
   ITEM_TITLE_ARG,
   JOB_ITEMS_MAX,
   JOB_PLAYBOOK_ARG,
@@ -633,6 +637,30 @@ export const TOOLS: readonly ToolDescriptor[] = [
     },
   },
   {
+    name: COMMAND_RESULT_TOOL,
+    description:
+      'Only for a session that switchboard has just asked how a command went: say whether it did everything it asks for. ' +
+      'Refused at any other time. It is not a report on your task, and changes nothing about the one you made.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [COMMAND_OUTCOME_ARG]: {
+          type: 'string',
+          enum: [...COMMAND_OUTCOMES],
+          description:
+            '"done" when everything the command asks for is done. "needs_user" when any of it failed, was left out or waits ' +
+            'for the user, or when you are not sure.',
+        },
+        [COMMAND_REASON_ARG]: {
+          type: 'string',
+          description: 'Required for "needs_user": what the user has to know or do, in one plain sentence.',
+        },
+      },
+      required: [COMMAND_OUTCOME_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'blackboard_read',
     description:
       'Read what other switchboard sessions have left on the shared blackboard — the workspace ' +
@@ -1177,6 +1205,12 @@ export function renderStage(payload: unknown): string {
     : `Your item ${flat(p.id)} is now at "${flat(p.stage)}". Carry on.`;
 }
 
+export function renderCommandResult(payload: unknown): string {
+  return asRecord(payload).done === true
+    ? 'Noted: the command did what it had to. End your turn; there is nothing left to do here.'
+    : 'Noted: the user is told what you said, and nothing is closed. End your turn.';
+}
+
 /** Why a message to a session that accepts automatically was held anyway. */
 function heldReason(p: Record<string, unknown>, plain: string): string | null {
   const auto = `${plain} normally accepts messages from other sessions automatically, but`;
@@ -1694,6 +1728,12 @@ const RENDERERS: Record<string, Renderer> = Object.assign(
       render: (r) => renderStage(r.stage),
       refused: 'The stage was NOT changed',
       failed: 'switchboard could not confirm whether the stage was changed. Carry on with your task either way',
+    },
+    command_result: {
+      field: 'result',
+      render: (r) => renderCommandResult(r.result),
+      refused: 'Your answer was NOT taken',
+      failed: 'switchboard could not confirm that it has your answer. Give it once more',
     },
     send_to_session: {
       field: 'delivery',

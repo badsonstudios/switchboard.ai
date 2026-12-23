@@ -90,6 +90,8 @@ import { startOffersOf } from '../shared/models';
 import { StartedSessions } from './sessions/started-sessions';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
 import { PmSessions } from './pm/pm-sessions';
+import { ProjectCommands } from './pm/project-commands';
+import { hasCommand } from './pm/start-command';
 import { PmRulesFiles } from './pm/pm-rules-file';
 import { PmTexts } from './pm/pm-texts';
 import { reportLine } from './pm/report-line';
@@ -3811,7 +3813,24 @@ app
     // spec plays the tool calls through the production handlers, and a session
     // counts as having the tools. Non-packaged builds only.
     const e2ePm = !app.isPackaged && !!process.env.SWITCHBOARD_E2E_PM;
+    // The project's finish and wrap-up commands (issue 2145). Which commands a
+    // session has is what it said at its last turn; one that has had none is asked.
+    const projectCommands = new ProjectCommands({
+      live: liveNow,
+      userIsIn: (cardId) => pmSessions.userIsIn(cardId),
+      unsentIn: (cardId) => startedSessions.unsentIn(cardId),
+      isHeld: (liveId) => streamPermissions.pendingRequests().some((r) => r.sessionId === liveId),
+      gotNoTask: (cardId) => workspace.cardStartedBy(cardId)?.noTask === true,
+      hasCommand: async (liveId, name) => {
+        const said = streamCommands.commandsFor(liveId);
+        return said && said.length > 0 ? said.some((c) => c.name === name) : hasCommand(manager, liveId, name);
+      },
+      submit: (liveId, text, promptId) => manager.submitPrompt(liveId, text, [], promptId),
+      log: pmLog,
+    });
+    manager.onEngineEvent((sessionId, ev) => projectCommands.ingest(sessionId, ev));
     const pmSessions: PmSessions = new PmSessions({
+      hooks: projectCommands,
       store: {
         card: (cardId) => {
           const s = workspace.listSessions().find((x) => x.id === cardId);

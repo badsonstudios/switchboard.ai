@@ -517,6 +517,22 @@ describe('closing the session of an item that has ended (issue 2147)', () => {
     return { w, asked, status, close: (remove?: string) => w.starts.closeForItem('pm', 'c-w1', remove) };
   }
 
+  it('asks the window whether something is unsent there, and closes nothing for it', async () => {
+    const asked: CloseCardRequest[] = [];
+    const w = await withJob({ pushClose: (req) => (asked.push(req), true) });
+    const answer = async (r: Partial<CloseCardResult>): Promise<boolean | null> => {
+      const said = w.starts.unsentIn('c-w1');
+      w.starts.closeDone({ requestId: asked.at(-1)!.requestId, closed: false, ...r });
+      return said;
+    };
+    expect(await answer({ notClosed: 'draft' })).toBe(true);
+    expect(await answer({})).toBe(false);
+    expect(await answer({ notClosed: 'gone' })).toBeNull();
+    expect(asked[0]).toMatchObject({ cardId: 'c-w1', removeWorktree: false, look: true });
+    const shut = await withJob({ pushClose: () => false });
+    expect(await shut.starts.unsentIn('c-w1')).toBeNull();
+  });
+
   it('closes it, and says how its worktree went', async () => {
     const plain = await closing();
     expect(await plain.close()).toEqual({ closed: true });

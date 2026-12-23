@@ -81,6 +81,8 @@ export async function closeStartedCard(deps: StartedCloseDeps, req: CloseCardReq
   try {
     const sessions = deps.sessions();
     if (!sessions.some((s) => s.id === cardId)) return deps.answer({ requestId, closed: false, notClosed: 'gone' });
+    // before anything that closes: a finish command is about to be sent there (issue 2145)
+    if (req.look) return deps.answer({ requestId, closed: false, ...(deps.draft(cardId) ? { notClosed: 'draft' as const } : {}) });
     if (deps.pinned(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'pinned' });
     if (deps.busy(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'busy' });
     if (deps.draft(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'draft' });

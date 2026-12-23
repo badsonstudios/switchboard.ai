@@ -63,7 +63,16 @@ import {
   type WorkerPurpose,
 } from '../../shared/pm-tools';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
-import { NO_RULES, commandName, commandProblem, fillCommand, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
+import {
+  COMMAND_FIELDS,
+  NO_RULES,
+  commandName,
+  commandProblem,
+  fillCommand,
+  type CommandField,
+  type ProjectRules,
+  type RulesLock,
+} from '../../shared/pm-rules';
 import { pathKey } from '../../shared/projects';
 import { isAutonomyMode, type AutonomyMode } from '../../shared/sessions';
 import { hasUnsafeControl, normalizeNewlines } from '../../shared/sibling-message';
@@ -151,7 +160,7 @@ export type PmGate = Pick<
 >;
 
 /** What the bus host calls. */
-export type BusPm = Pick<PmSessions, 'addItems' | 'updateItem' | 'endItem' | 'readJob' | 'setItemStage'>;
+export type BusPm = Pick<PmSessions, 'addItems' | 'updateItem' | 'endItem' | 'readJob' | 'setItemStage' | 'commandResult'>;
 
 export interface PmSessionsDeps {
   store: {
@@ -216,6 +225,12 @@ export interface EndedItem {
   report?: 'now' | 'later';
   after?: AfterEnding;
 }
+
+const COMMAND_WORDS: Record<CommandField, string> = {
+  startCommand: 'start command',
+  finishCommand: 'finish command',
+  wrapUpCommand: 'wrap-up command',
+};
 
 const jobsOf = (r: PmRecord): Job[] => [...r.past, ...(r.job ? [r.job] : [])];
 
@@ -433,12 +448,20 @@ export class PmSessions {
     // to wait and silently merges is the one mistake that cannot be taken back
     const bad = unusableOverrides(r.overrides);
     if (bad.length > 0) return no('bad-request', `This job has choices switchboard cannot read: ${bad.join(', ')}.`);
-    if (r.startCommand !== undefined && typeof r.startCommand !== 'string') {
-      return no('bad-command', 'The start command could not be read.');
-    }
-    const own = r.startCommand?.trim();
-    if (own !== undefined && commandProblem(own) !== null) {
-      return no('bad-command', 'The start command must be one line that begins with "/", and not one of Claude\'s own settings commands.');
+    const own: Partial<Record<CommandField, string>> = {};
+    for (const field of COMMAND_FIELDS) {
+      const said = r[field];
+      if (said === undefined) continue;
+      if (typeof said !== 'string') return no('bad-command', `The ${COMMAND_WORDS[field]} could not be read.`);
+      const problem = commandProblem(said.trim(), field);
+      if (problem === 'no-item-here') return no('bad-command', 'The wrap-up command runs once for the whole job, so it cannot have {item} in it.');
+      if (problem !== null) {
+        return no(
+          'bad-command',
+          `The ${COMMAND_WORDS[field]} must be one line that begins with "/", and not one of Claude's own settings commands.`
+        );
+      }
+      own[field] = said.trim();
     }
     const settings = this.deps.store.settings();
     const template = settings.stageTemplates.find((t) => t.id === r.templateId);
@@ -450,12 +473,15 @@ export class PmSessions {
     ]);
     // read once, here: editing the file later changes the next job, not this one
     const { rules, lock } = this.rulesOf(project?.id);
-    // nobody saw a form without a start command, and going on without one would
-    // merge by the policy in Settings
-    if (own === undefined && lock) {
-      return no('rules-locked', `The project's PM rules cannot be used as they are now (${lock}), so its start command is not known.`);
+    // nobody saw a form without them. Going on without the start command would
+    // merge by the policy in Settings; without the finish command it would close
+    // sessions that the project has something to do in first
+    if (lock && COMMAND_FIELDS.some((f) => own[f] === undefined)) {
+      return no('rules-locked', `The project's PM rules cannot be used as they are now (${lock}), so its commands are not known.`);
     }
-    const command = own ?? rules.startCommand;
+    const command = own.startCommand ?? rules.startCommand;
+    const finish = own.finishCommand ?? rules.finishCommand;
+    const wrapUp = own.wrapUpCommand ?? rules.wrapUpCommand;
     const ownBranch = typeof r.ownBranch === 'boolean' ? r.ownBranch : rules.ownBranch;
     return {
       ok: true,
@@ -467,6 +493,8 @@ export class PmSessions {
         atOnce: atOnceOf(r.atOnce) ?? settings.atOnce,
         overrides: jobOverridesOf(r.overrides),
         ...(command === '' ? {} : { start: { command, ...(ownBranch ? { ownBranch: true as const } : {}) } }),
+        ...(finish === '' ? {} : { finish }),
+        ...(wrapUp === '' ? {} : { wrapUp }),
         ...(ci ? {} : { noCi: true as const }),
         ...(project?.copyInRepo ? { copyInRepo: true as const } : {}),
         startedAt: this.stamp(),
@@ -553,6 +581,7 @@ export class PmSessions {
 
   /** A session's status moved: a PM session that is ready again, or a worker session that went quiet. */
   statusChanged(liveId: string, to: SessionStatus): void {
+    if (to !== 'crashed') this.quietly('a project command', () => this.deps.hooks?.moved?.(liveId));
     this.quietly('a status change', () => {
       const cardId = this.deps.cardIdFor(liveId);
       if (!cardId) return;
@@ -582,6 +611,7 @@ export class PmSessions {
    * its window), restarted it or changed its AI. That says nothing about it.
    */
   ended(liveId: string, tornDown = false): void {
+    this.quietly('a project command', () => this.deps.hooks?.moved?.(liveId, true));
     this.quietly('an exit', () => {
       const cardId = this.deps.cardIdFor(liveId);
       if (!cardId || this.stopped) return;
@@ -646,6 +676,8 @@ export class PmSessions {
   /** The app is quitting: every session is about to end, and none of that is news. */
   stop(): void {
     this.stopped = true;
+    // before anything else: a session that ends because of the quit is no news to a command in it
+    this.deps.hooks?.stop?.();
     this.ends.stop();
     this.pauses.stop();
   }
@@ -1049,6 +1081,15 @@ export class PmSessions {
       if (moved) this.save({ ...r, job: v.job });
       return { ok: true, value: { id: item.id, stage: v.item.stage, moved } };
     });
+  }
+
+  /** `command_result`: a session that was asked how a project's command went (issue 2145). */
+  commandResult(callerId: string, args: Record<string, unknown>): QueryResult<{ done: boolean }> {
+    return this.guarded(
+      'command_result',
+      callerId,
+      () => this.deps.hooks?.commandResult?.(callerId, args) ?? refuse('this job runs no commands of its project')
+    );
   }
 
   /** Run a PM tool for the caller's own job, or say in a sentence why it cannot. */

@@ -94,6 +94,27 @@ function startLines(job: Job): string[] {
   ];
 }
 
+/** The project's commands at the end of an item and of the job (issue 2145). Switchboard runs them, not the PM session. */
+function endLines(job: Job): string[] {
+  return [
+    ...(job.finish === undefined
+      ? []
+      : [
+          `Finish command: ${job.finish || 'it cannot be read any more'}. Switchboard runs it by itself in an item's worker ` +
+            'session once you have ended the item as done, before it closes anything. Do not run it, and do not ask a worker ' +
+            'session to. If it does not get through, the item needs the user and nothing is closed: tell the user what it ' +
+            'says, and clear needs_you once they say it is put right. Switchboard then closes the sessions and does not run it again. ' +
+            'An item that no worker session worked on has none run.',
+        ]),
+    ...(job.wrapUp === undefined
+      ? []
+      : [
+          `Wrap-up command: ${job.wrapUp || 'it cannot be read any more'}. Switchboard sends it to THIS session once every item has ` +
+            'ended. Do what it says when it comes, and do not run it before that. Switchboard asks you for the final report after it.',
+        ]),
+  ];
+}
+
 const AFTER_WORDS: Record<AfterEnding, string> = {
   'close-remove': 'switchboard closes its worker sessions and removes its worktree, when switchboard made it for this job. The branch stays',
   'close-keep': 'switchboard closes its worker sessions and leaves the worktree',
@@ -107,6 +128,7 @@ export function settingsBlock(settings: PmSettings, job: Job): string {
     `Stages (template "${job.template.name}"): ${job.template.stages.join(' > ')}`,
     `Worker sessions at once: ${job.atOnce}. Switchboard refuses a start over that.`,
     ...startLines(job),
+    ...endLines(job),
     `Worker default: ${choice(p.worker)}. Switchboard fills it in when you leave "model" and "effort" out.`,
     `Light option, for routine items: ${choice(p.light)}. Pass it yourself.`,
     mergeLine(p),

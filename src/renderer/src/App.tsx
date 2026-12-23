@@ -3558,7 +3558,8 @@ export function App(): React.JSX.Element {
     pinned: (cardId) => bulkClose([cardId], sessionStore.getPins()).doomed.length === 0,
     // a prompt that is on its way has left the box and not reached the session
     busy: (cardId) => startedCloseBlock(cardId) !== null || isSendInFlight(cardId),
-    draft: (cardId) => hasDraft(cardId) || loadStashedAttachments(cardId).length > 0 || heldMessages(cardId).length > 0,
+    draft: (cardId) =>
+      hasDraft(cardId) || loadStashedAttachments(cardId).length > 0 || heldMessages(cardId).length > 0 || isSendInFlight(cardId),
     leaving: leavingCards.current,
     // `isAt` knows the file's real path too, when it was opened through a link
     unsaved: (names) => unsavedFiles().some((file) => names.some((folder) => isInside(file, folder) || isAt(file, folder))),
