@@ -191,6 +191,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   several worktrees have the same note, it is said once, on the project's header.
   Point at it to read it, or click it to read and dismiss it. A worktree that
   could not be made, or whose setup failed, still has its own row. (issue 2175)
+- **A worktree's ⊕ and ⋯ buttons stay in reach in a narrow list.** Next to long
+  numbers or a "PR draft" label they were pushed past the edge of the box. (issue
+  2183)
+- **A closed session leaves the list at once.** After a restart, closing a session
+  you had not opened yet could leave its row there until something else changed.
+  (issue 2183)
 
 ## 0.8.164 — 2026-12-23
 

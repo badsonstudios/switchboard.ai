@@ -1053,7 +1053,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                 </span>
               )}
               {s.info && (
-                <>
+                // one piece: in a narrow list they go to the next line together
+                <span data-worktree-buttons style={{ display: 'flex', gap: 6, flexShrink: 0, marginInlineStart: 'auto' }}>
                   <button
                     className="rail-x"
                     data-worktree-new-session
@@ -1080,7 +1081,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                   >
                     {t('projects.moreIcon')}
                   </button>
-                </>
+                </span>
               )}
             </>
           );

@@ -135,19 +135,22 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
 
   /**
    * The box's own ⊕ and ⋯ stay inside it and can be pressed, folded and open,
-   * with numbers and a pull request in its header, at these widths of the list.
+   * with few and many numbers and a pull request in its header, at every width of the list.
    * The numbers and the pull request are given to the window in main's place:
    * what is measured is the layout, and this repo has no GitHub.
    */
-  const keepsItsButtons = async (box: Locator, widths: { noPr: number[]; draft: number[] }): Promise<void> => {
+  const keepsItsButtons = async (box: Locator): Promise<void> => {
     const w = a!.window;
     const list = box.locator('xpath=ancestor::nav');
     const folder = (await box.getAttribute('data-project-worktree'))!;
     const url = 'https://github.com/o/r/pull/7';
-    for (const pr of [null, { number: 7, url, state: 'OPEN', draft: true }]) {
+    const few = { ahead: 1, behind: 0, added: 5, removed: 1 };
+    const many = { ahead: 12, behind: 3, added: 1340, removed: 38 };
+    const draft = { number: 7, url, state: 'OPEN', draft: true };
+    for (const [pr, counts] of [[null, few], [null, many], [draft, few], [draft, many]] as const) {
       await a!.app.evaluate(
-        ({ ipcMain }, [at, label]) => {
-          const numbers = { path: at, base: 'main', ahead: 1, behind: 0, added: 5, removed: 1, unpushed: null };
+        ({ ipcMain }, [at, label, n]) => {
+          const numbers = { path: at, base: 'main', ...n, unpushed: null };
           ipcMain.removeHandler('projects:worktreeStats');
           ipcMain.handle('projects:worktreeStats', (_e, projectId: string) => ({
             projectId,
@@ -158,13 +161,13 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
           ipcMain.removeHandler('projects:worktreePrs');
           ipcMain.handle('projects:worktreePrs', (_e, projectId: string) => ({ projectId, branches: { 'feature/one': label } }));
         },
-        [folder, pr] as const
+        [folder, pr, counts] as const
       );
       // coming back to the window is when it asks for both
       await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
-      await expect(box.locator('[data-worktree-numbers]')).toBeVisible({ timeout: 15_000 });
+      await expect(box.locator('[data-worktree-numbers]')).toContainText(String(counts.added), { timeout: 15_000 });
       await expect(box.locator('[data-worktree-pr]')).toHaveText(pr ? 'PR draft' : 'no PR', { timeout: 15_000 });
-      for (const width of pr ? widths.draft : widths.noPr) {
+      for (const width of [286, 240, 200]) {
         const start = (await list.boundingBox())!.x;
         const grip = (await list.locator('.rail-resize').boundingBox())!;
         await w.mouse.move(grip.x + 2, grip.y + 300);
@@ -175,7 +178,7 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
         const toggle = box.locator('[data-worktree-toggle]');
         const first = (await toggle.getAttribute('aria-expanded')) === 'true';
         for (const open of [first, !first]) {
-          const at = `${width}px, ${pr ? 'PR draft' : 'no PR'}, ${open ? 'open' : 'folded'}`;
+          const at = `${width}px, ${pr ? 'PR draft' : 'no PR'}, +${counts.added}, ${open ? 'open' : 'folded'}`;
           await expect(toggle, at).toHaveAttribute('aria-expanded', String(open));
           const reach = await box.evaluate((el) => {
             const edgeOfBox = el.getBoundingClientRect().right;
@@ -258,15 +261,14 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
     expect(one.ok, one.reason).toBe(true);
     const box = card.locator('[data-project-worktree][data-worktree-kind="linked"]');
     await expect(box.locator('[data-worktree-notes]')).toHaveCount(1, { timeout: 30_000 });
-    // hung off its starter's box, so indented. At 200px a "PR draft" there puts
-    // the ⋯ out of reach with or without a note, so that one is not asked
+    // hung off its starter's box, so indented: the narrowest of all (issue 2183)
     await expect(box).toHaveAttribute('data-worktree-under', /.+/);
-    await keepsItsButtons(box, { noPr: [286, 240, 200], draft: [286, 240] });
+    await keepsItsButtons(box);
     // its starter closed: a box of the full width
     await w.evaluate((id) => window.switchboard.sessions.closeCard(id), boss.cardId);
     await expect(box).not.toHaveAttribute('data-worktree-under', /.*/, { timeout: 15_000 });
     await expect(box.locator('[data-worktree-notes]')).toHaveCount(1);
-    await keepsItsButtons(box, { noPr: [286, 240, 200], draft: [286, 240, 200] });
+    await keepsItsButtons(box);
   });
 
   test('a plain session’s workers are a box each and nothing else; the note is on the box, then once on the project', async () => {

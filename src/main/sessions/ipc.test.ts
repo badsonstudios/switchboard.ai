@@ -4125,6 +4125,14 @@ describe('a card gaining or losing its live session announces itself (#170)', ()
     return cards.find((c) => c.cardId === CARD)!.status;
   };
 
+  it('closing a card with no session running says so too, once the card is gone (issue 2183)', () => {
+    const h = harness(undefined, dir, { prior: card() });
+    expect(cardsPushes(h)).toBe(0);
+    h.call('sessions:closeCard', CARD);
+    expect(h.removedCards).toEqual([CARD]);
+    expect(cardsPushes(h)).toBe(1);
+  });
+
   it('the suspend -> resume round trip ends with a LIVE status, unprompted', async () => {
     const h = harness(undefined, dir, { prior: card(), liveIds: ['live-1'] });
 

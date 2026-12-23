@@ -172,11 +172,12 @@
   }
   .rail-row[data-under-pm] [data-rail-state] {
     flex: 1 0 100% !important;
-    max-inline-size: calc(100% - 62px);
+    max-inline-size: calc(100% - 54px);
   }
   .rail-row[data-under-pm] > [data-row-actions] {
     flex: 1 0 100% !important;
     justify-content: flex-end;
+    gap: 0 !important;
     align-self: auto !important;
     pointer-events: none;
   }
@@ -185,6 +186,22 @@
   }
   .rail-row[data-under-pm] > .rail-row-open:has(> [data-row-line]:last-child) ~ [data-row-actions] {
     margin-block-start: -18px;
+  }
+  /* a worktree box's header: the branch keeps its room, and the numbers, the
+     labels and the buttons that do not fit beside it go down. Nothing in it is
+     wider than the narrowest box, so ⊕ and ⋯ never end up past its edge */
+  [data-worktree-line],
+  [data-worktree-detail-line] {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  [data-worktree-head] [data-worktree-branch] {
+    flex-basis: 84px !important;
+  }
+  [data-worktree-head] [data-worktree-numbers] {
+    flex-shrink: 1 !important;
+    min-inline-size: 0;
+    flex-wrap: wrap;
   }
 }
 /* a pinned PM session stays in view while the list scrolls under it, and so do

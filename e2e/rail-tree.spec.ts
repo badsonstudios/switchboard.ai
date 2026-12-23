@@ -187,12 +187,12 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
 
   test('a session under a worker session, in the same worktree and in another: a row and a box, one level deeper', async () => {
     test.setTimeout(180_000);
-    const { boss, at } = await openProject('tree-plain', ['one', 'two', 'three']);
+    const { boss, at } = await openProject('tree-plain', ['one', 'two', 'zed']);
     const home = a!.home;
     await start(boss.liveId, { folder: at('one'), name: 'T-1' });
     await start(boss.liveId, { folder: at('one'), name: 'T-1 same' });
     await start(boss.liveId, { folder: at('two'), name: 'T-1 other' });
-    await start(boss.liveId, { folder: at('three'), name: 'T-2' });
+    await start(boss.liveId, { folder: at('zed'), name: 'T-2' });
     const ids: Record<string, string> = {};
     for (const n of ['T-1', 'T-1 same', 'T-1 other']) ids[n] = (await cardOf(n)).cardId;
     type Linked = { id?: string; startedBy?: { cardId: string } };
@@ -213,11 +213,11 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
       card.locator('[data-project-worktree]').evaluateAll((els) =>
         els.map((e) => `${e.getAttribute('data-worktree-under-depth') ?? '0'} ${e.getAttribute('data-project-worktree')!.replace(/^.*[\\/]/, '')}`)
       );
-    const BOXES = ['0 tree-plain', '1 tree-plain-wt-one', '2 tree-plain-wt-two', '1 tree-plain-wt-three'];
+    const BOXES = ['0 tree-plain', '1 tree-plain-wt-one', '2 tree-plain-wt-two', '1 tree-plain-wt-zed'];
     await expect.poll(order, { timeout: 40_000 }).toEqual(BOXES);
     const left = async (branch: string): Promise<number> => (await box(branch).boundingBox())!.x;
     expect(await left('feat/two')).toBeGreaterThan(await left('feat/one'));
-    expect(await left('feat/three')).toBe(await left('feat/one'));
+    expect(await left('feat/zed')).toBe(await left('feat/one'));
 
     // in T-1's own worktree: a row under its row
     const toggle = box('feat/one').locator('[data-worktree-toggle]');
@@ -229,9 +229,14 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
     await expect(row(w2, 'T-1 same')).toBeVisible();
 
     // ── T-1 closes: its box stays for the session still in it, and what was
-    //    under T-1 goes up to the session above it, not to the bottom of the list
+    //    under T-1 goes up to the session above it (boxes in git's order there)
     await closeRow(w2, 'T-1');
-    await expect.poll(order).toEqual(['0 tree-plain', '1 tree-plain-wt-one', '1 tree-plain-wt-two', '1 tree-plain-wt-three']);
+    await expect.poll(order).toEqual(['0 tree-plain', '1 tree-plain-wt-one', '1 tree-plain-wt-two', '1 tree-plain-wt-zed']);
+    // a worker's box is open for the sessions that were in it (issue 1893), so
+    // this one is folded again, under the name of the session still there
+    await expect(box('feat/one').locator('[data-worktree-session-name]')).toHaveText('T-1 same');
+    await toggle.click();
+    await expect.poll(async () => (await rows(w2)).filter((r) => r.includes('T-1 same'))).toEqual(['0 T-1 same']);
     await expect(row(w2, 'T-1 same')).toBeVisible();
   });
 });

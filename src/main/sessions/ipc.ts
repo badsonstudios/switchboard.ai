@@ -4920,6 +4920,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       log.warn('could not keep a closed card\'s news for its starter', { cardId, error: errorText(err) });
     }
     deps.persist.remove(cardId);
+    // a card with no session running ends none, so nothing else says it is gone
+    // and its row stayed in the list (issue 2183)
+    cardsChanged();
     // the worktrees it made (issue 1884): card ids are reused
     if (worktreeClaims.forget(cardId)) {
       const gone: WorktreeClaimsChange = { cardId, claims: [] };

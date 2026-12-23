@@ -10,6 +10,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
+import { FOLD_ROOM, namesItem } from './PmRow';
 import { RailProject, RailSession } from '../model/types';
 import { NO_ORDER } from '../lib/rail-order';
 import { initI18nForTests } from '../i18n/test-i18n';
@@ -327,5 +328,28 @@ describe('what was skipped when a worktree was made (issue 2175), in a tree', ()
     expect($('[data-worktree-notes]', row('w1'))!.title).toContain('.env');
     await click(fold('pm'));
     expect(notes()).toEqual(['pm: In feature/1, In feature/3']);
+  });
+});
+
+describe('the item number in front of a worker session’s name', () => {
+  it('is left out when the name begins with it, and only then', () => {
+    for (const [title, id] of [['2166 review', '2166'], ['#2166: links', '2166'], ['2166', '#2166'], ['t-1 fix', 'T-1']]) {
+      expect(namesItem(title, id), title).toBe(true);
+    }
+    for (const [title, id] of [['21660 other', '2166'], ['review 2166', '2166'], ['size-chart', '#201'], ['x', ''], ['T-12', 'T-1']]) {
+      expect(namesItem(title, id), title).toBe(false);
+    }
+  });
+});
+
+describe('the room the arrow takes', () => {
+  it('is kept by a row under another that has no arrow, so its name starts further in', async () => {
+    await pm();
+    const start = (id: string): number => Number.parseFloat(row(id).style.paddingInlineStart);
+    expect(start('r1') - start('w1')).toBe(FOLD_ROOM);
+    await mount({ project: false, sessions: [loose('boss'), loose('w'), loose('x')], starters: { w: 'boss' } });
+    expect(start('w') - start('boss')).toBe(FOLD_ROOM);
+    // a row that is in no tree is where it always was
+    expect(start('x')).toBe(start('boss'));
   });
 });
