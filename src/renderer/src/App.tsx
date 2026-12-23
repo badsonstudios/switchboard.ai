@@ -3630,7 +3630,7 @@ export function App(): React.JSX.Element {
         }
       : {}),
     startJob,
-    dismissJob: (jobId: string) => void bridge.projects?.dismissJob?.(jobId),
+    dismissJob: (jobId: string, notes?: string[]) => void bridge.projects?.dismissJob?.(jobId, notes),
     discardJob: (jobId: string) =>
       void bridge.projects?.discardJob?.(jobId).then(() => refreshProjects()),
     ...(bridge.projects?.updateWorktree

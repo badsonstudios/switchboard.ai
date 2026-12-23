@@ -193,6 +193,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   spaces was added or removed there, the Review map could show too many changed
   lines, and Hide comment-only changes could leave a file alone although only its
   comments had changed. Changes to code were never missed. (issue 2123)
+- **A new worktree is no longer listed twice on its project.** When a step was
+  skipped while a worktree was made, such as a file on the copy list that is not
+  in the main folder, the project got an extra "Made, with notes" row for every
+  worktree, below the sessions already working in them. Now there is a small
+  **notes** button on the worktree itself, or on its worker session's row. When
+  several worktrees have the same note, it is said once, on the project's header.
+  Point at it to read it, or click it to read and dismiss it. A worktree that
+  could not be made, or whose setup failed, still has its own row. (issue 2175)
 
 ## 0.8.164 — 2026-12-23
 

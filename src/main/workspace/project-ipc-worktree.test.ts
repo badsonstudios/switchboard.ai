@@ -87,8 +87,29 @@ function harness(
     ...(finisher ? { finisher } : {}),
   });
   const call = (c: string, ...args: unknown[]) => handlers.get(c)!({}, ...args);
-  return { call, warnings, worktrees };
+  return { call, warnings, worktrees, jobs };
 }
+
+it('dismisses a build, or only some of its notes, and refuses notes that are not strings (issue 2175)', async () => {
+  const h = harness();
+  const asked: unknown[][] = [];
+  h.jobs.dismiss = (...args) => (asked.push(args), true);
+  expect(await h.call('projects:dismissJob', 'j')).toBe(true);
+  expect(await h.call('projects:dismissJob', 'j', ['a'])).toBe(true);
+  expect(asked).toEqual([['j'], ['j', ['a']]]);
+  for (const bad of ['a', [1], null]) expect(await h.call('projects:dismissJob', 'j', bad)).toBe(false);
+  expect(asked).toHaveLength(2);
+  expect(h.warnings).toHaveLength(3);
+});
+
+it('reading a project’s worktrees drops the notes of one that is gone (issue 2175)', async () => {
+  store.upsertProject({ id: 'p', name: 'P', color: '#5e9fe6', commonDir: path.join(repo, '.git'), primaryPath: repo, hiddenWorktrees: [] });
+  const h = harness();
+  const told: string[] = [];
+  h.jobs.dropGone = (id) => void told.push(id);
+  await h.call('projects:worktrees', 'p');
+  expect(told).toEqual(['p']);
+});
 
 it('a removal nobody was asked about stops for any card in the folder but the ones just closed (issue 2147)', async () => {
   const removed: unknown[] = [];

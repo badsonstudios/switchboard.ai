@@ -349,6 +349,14 @@
       "share-failed": "Not shared: {entry} could not be linked",
       "fetch-failed": "Couldn't fetch {entry}: started from the copy already on this computer"
     },
+    "notes": {
+      "badge": "notes",
+      "label": "Notes on {name}",
+      "labelProject": "Notes on the new worktrees of {name}",
+      "spoken": "{label}: {notes}",
+      "in": "In {list}",
+      "dismiss": "Dismiss"
+    },
     "settings": {
       "title": "{name} · project settings",
       "blurb": "What a new worktree is missing (files git ignores), in three steps: copy small files, share big folders by link, then run a command.",

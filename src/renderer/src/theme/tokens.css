@@ -1264,6 +1264,8 @@ mark[data-feed-match-current] {
 .rail-x:focus-visible,
 /* a worktree's pull-request label (issue 1667) */
 .worktree-pr-label:focus-visible,
+/* what was skipped when a worktree was made (issue 2175) */
+.worktree-notes-badge:focus-visible,
 .rail-menu-item:focus-visible,
 /* the footer model chip's quick-switch menu (#747) — the same rows in the same
  * shape as the rail's menu, so they get the same ring rather than Chromium's
@@ -2068,6 +2070,35 @@ mark[data-feed-match-current] {
 /* issue 1667: the PR label is quiet until you reach for it */
 .worktree-pr-label:hover {
   text-decoration: underline;
+}
+/* issue 2175: a skipped step is worth a look, not a demand, so the button is
+   drawn like the PRIMARY tag, in the muted ink */
+.worktree-notes-badge {
+  flex-shrink: 0;
+  align-self: center;
+  font-family: var(--font-ui);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 4px;
+  border: 1px solid var(--control-edge);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.worktree-notes-badge:hover,
+.worktree-notes-badge[aria-expanded='true'] {
+  color: var(--text);
+  border-color: var(--text);
+}
+/* the button on a worktree's box: the last line of its header, under the name */
+[data-worktree-notes-line] {
+  display: flex;
+  padding-block: 0 4px;
+  padding-inline: 20px 5px;
+  cursor: default;
 }
 /* what a folded box hides, on a line of its own under the branch */
 [data-worktree-folded-line] {

@@ -450,8 +450,9 @@ export interface NewWorktreeRequest {
  * - (`fetching`) → `creating` → `copying` → `linking` → `setup` → `ready`: the
  *   session starts (the window claims the job and starts it). `fetching` only
  *   when the base is a remote's branch (#1709); its `detail` is that base.
- * - `noted`: claimed, but some step was skipped (a warning); the row stays on
- *   the card with the warnings until it is dismissed, so they are seen.
+ * - `noted`: claimed, but some step was skipped (a warning); the job stays
+ *   until its notes are dismissed, so they are seen. Drawn as a "notes" button
+ *   on the worktree it is about, not as a card of its own (issue 2175).
  * - `failed`: git could not make the worktree; nothing was left behind.
  * - `setup-failed`: the worktree exists but the setup command failed; the card
  *   offers to start the session anyway, keep the worktree, or discard it.
@@ -475,6 +476,11 @@ export interface WorktreeJob {
   branch: string;
   /** the worktree's folder (native separators) */
   path: string;
+  /**
+   * That folder as git spells it, a `pathKey`, once git has made it: what to
+   * match against the project's worktrees. `path` can be an 8.3 short name.
+   */
+  key?: string;
   /** the session's name when it starts */
   title: string;
   phase: WorktreeJobPhase;
@@ -504,6 +510,11 @@ export interface WorktreeWarning {
   entry: string;
   /** the system's own words, when there are any */
   detail?: string;
+}
+
+/** One warning's identity: the same on two worktrees is the same thing to say (issue 2175). */
+export function warningKey(w: WorktreeWarning): string {
+  return JSON.stringify([w.code, w.entry, w.detail ?? '']);
 }
 
 /** Why `projects:configure` left an entry out; the window words it. */
