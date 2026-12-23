@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PM session: Sessions-list row and Board tab (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #1e222a; --canvas: #242933; --card: #2b313d; --card2: #313847; --hover: #333a48;
+    --border: #3b4252; --text: #e5e9f0; --muted: #a5aec0; --faint: #6f7889;
+    --amber: #e3b341; --blue: #58a6ff; --green: #3fb950; --red: #f85149;
+    --teal: #39c5bb; --indigo: #7c8cf8; --violet: #a78bfa; --coral: #f0776b;
+    --pm: #a78bfa;
+    --font-ui: 'IBM Plex Sans', system-ui, sans-serif; --font-mono: 'IBM Plex Mono', monospace;
+  }
+  body.light {
+    --bg: #e4e8ee; --canvas: #f4f6f9; --card: #ffffff; --card2: #f6f8fb; --hover: #eef1f6;
+    --border: #dde1e7; --text: #1b2230; --muted: #5b6470; --faint: #8b93a1;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-ui); font-size: 12.5px; }
+  header.top { padding: 18px 24px 4px; }
+  header.top h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+  header.top p { margin: 0; color: var(--muted); max-width: 1100px; line-height: 1.45; }
+  .toolbar { display: flex; gap: 8px; padding: 10px 24px 14px; flex-wrap: wrap; align-items: center; }
+  .toolbar button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  .toolbar button.on { border-color: var(--pm); color: var(--pm); }
+  .toolbar .sep { width: 1px; height: 20px; background: var(--border); margin: 0 6px; }
+  .toolbar .lbl { color: var(--faint); }
+
+  .app { display: grid; grid-template-columns: 320px 1fr; gap: 0; margin: 0 24px 40px; border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden; height: 640px; }
+
+  /* rail */
+  .rail { background: var(--canvas); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+  .rail-head { display: flex; align-items: center; gap: 6px; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  .rail-head .title { font-weight: 600; font-size: 11px; letter-spacing: .08em; color: var(--muted); flex: 1; }
+  .rail-head .btn { font-size: 10.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 2px 8px; }
+  .rail-head .btn.pm { color: var(--pm); border-color: color-mix(in srgb, var(--pm) 55%, var(--border)); }
+  .rail-body { flex: 1; overflow-y: auto; padding: 10px; }
+  .section-label { font-size: 10px; letter-spacing: .09em; color: var(--faint); font-weight: 600; margin: 4px 2px 6px; }
+  .chev { display: inline-block; width: 12px; color: var(--muted); font-size: 9px; transition: transform .12s; flex: none; }
+  .chev.open { transform: rotate(90deg); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .pcard { background: var(--card); border: 1px solid var(--border); border-radius: 7px; margin-bottom: 7px; overflow: hidden; }
+  .phead { display: flex; align-items: center; gap: 7px; padding: 7px 8px; }
+  .phead .name { font-weight: 600; flex: 1; }
+  .pbody { padding: 0 7px 7px; }
+  .wt { border: 1px solid var(--border); border-radius: 6px; margin-top: 6px; background: var(--card2); }
+  .wthead { display: flex; align-items: center; gap: 6px; padding: 4px 7px; font-family: var(--font-mono); font-size: 11px; }
+  .badge { font-family: var(--font-ui); font-size: 9px; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--border);
+    border-radius: 3px; padding: 0 4px; }
+  .srow { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); cursor: pointer; }
+  .srow:hover { background: var(--hover); }
+  .srow .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srow .st { font-size: 10.5px; color: var(--muted); }
+  .sdot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .sdot.working { background: var(--blue); animation: pulse 1.4s infinite; }
+  .sdot.waiting { background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 30%, transparent); }
+  .sdot.done { background: var(--green); }
+  .sdot.idle { background: transparent; border: 1.5px solid var(--faint); }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  /* the PM row */
+  .pmrow { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); background: color-mix(in srgb, var(--pm) 8%, transparent); }
+  .pmrow .line1 { display: flex; align-items: center; gap: 8px; padding: 6px 8px 2px; cursor: pointer; }
+  .pmrow .label { flex: 1; font-weight: 600; }
+  .pmtag { font-size: 9px; font-weight: 700; letter-spacing: .08em; color: #1b2029; background: var(--pm); border-radius: 3px; padding: 1px 5px; }
+  .pmsum { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 8px 6px 24px; font-size: 10.5px; color: var(--muted); }
+  .pmsum b { font-weight: 600; }
+  .c-working { color: var(--blue); } .c-qa { color: var(--violet); } .c-pr { color: var(--teal); } .c-done { color: var(--green); }
+  .c-blocked { color: var(--amber); } .c-failed { color: var(--red); } .c-queued { color: var(--faint); }
+  .workers { border-left: 2px solid color-mix(in srgb, var(--pm) 55%, transparent); margin: 0 0 4px 14px; }
+  .workers .srow { border-top: none; padding: 3px 8px; }
+  .workers .item-no { font-family: var(--font-mono); font-size: 10.5px; color: var(--faint); }
+  .meter { height: 4px; background: var(--card2); border-radius: 2px; overflow: hidden; display: flex; margin: 0 8px 7px 24px; }
+  .meter span { display: block; height: 100%; }
+
+  /* main area */
+  .main { display: flex; flex-direction: column; background: var(--bg); min-width: 0; }
+  .card-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--canvas); }
+  .card-head .name { font-weight: 600; }
+  .card-head .meta { color: var(--muted); font-size: 11px; }
+  .tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--border); background: var(--canvas); }
+  .tab { padding: 7px 12px; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; }
+  .tab.on { color: var(--text); border-bottom-color: var(--pm); }
+  .tab .cnt { font-size: 10px; color: var(--faint); margin-left: 4px; }
+  .view { flex: 1; overflow: auto; padding: 12px 14px; }
+  .jobline { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+  .jobline .job { font-weight: 600; font-size: 13.5px; }
+  .jobline .k { color: var(--faint); }
+  .chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 9px; padding: 0 8px; font-size: 10.5px; font-weight: 600; line-height: 18px; white-space: nowrap;
+    background: color-mix(in srgb, currentColor 16%, transparent); }
+  .chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  /* list layout */
+  table.board { width: 100%; border-collapse: collapse; }
+  table.board th { text-align: left; font-size: 10px; letter-spacing: .08em; color: var(--faint); font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+  table.board td { padding: 7px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); vertical-align: top; }
+  table.board tr.row { cursor: pointer; }
+  table.board tr.row:hover td { background: var(--hover); }
+  table.board tr.blocked td { background: color-mix(in srgb, var(--amber) 8%, transparent); }
+  .ititle { font-weight: 500; }
+  .isub { color: var(--faint); font-size: 10.5px; font-family: var(--font-mono); }
+  .doing { color: var(--muted); }
+  .pr { font-family: var(--font-mono); font-size: 11px; color: var(--teal); }
+  .stagebar { display: flex; gap: 3px; margin-top: 4px; }
+  .stagebar i { width: 16px; height: 3px; border-radius: 2px; background: var(--card2); }
+  .stagebar i.fill { background: currentColor; }
+
+  /* columns layout */
+  .cols { display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr)); gap: 10px; }
+  .col { background: var(--canvas); border: 1px solid var(--border); border-radius: 7px; min-height: 420px; }
+  .col h3 { margin: 0; padding: 7px 9px; font-size: 11px; letter-spacing: .06em; display: flex; justify-content: space-between; border-bottom: 1px solid var(--border); }
+  .kcard { margin: 7px; background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 7px 8px; cursor: pointer; }
+  .kcard:hover { background: var(--hover); }
+  .kcard .ititle { margin-bottom: 3px; }
+  .kcard .doing { font-size: 11px; margin-top: 4px; }
+  .kcard .who { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--muted); margin-top: 5px; }
+  .kcard.blocked { border-color: color-mix(in srgb, var(--amber) 60%, var(--border)); }
+
+  .notes { margin: 0 24px 12px; color: var(--muted); line-height: 1.5; max-width: 1100px; }
+  .notes li { margin-bottom: 3px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>PM session: the Sessions-list row and the Board tab</h1>
+  <p>Mockup only. A PM session running the job "Next 8 tickets in Phase 3". Toggle the row folded/open, and switch the board between the two layouts. Clicking any item or worker row would jump to that worker session.</p>
+</header>
+
+<div class="toolbar">
+  <span class="lbl">Row:</span>
+  <button id="b-open" class="on" onclick="setFold(false)">Open</button>
+  <button id="b-fold" onclick="setFold(true)">Folded</button>
+  <span class="sep"></span>
+  <span class="lbl">Board:</span>
+  <button id="b-list" class="on" onclick="setLayout('list')">L1 · List</button>
+  <button id="b-cols" onclick="setLayout('cols')">L2 · Columns</button>
+  <span class="sep"></span>
+  <button onclick="document.body.classList.toggle('light')">Light / dark</button>
+</div>
+
+<ul class="notes">
+  <li><b>Row:</b> the PM sits first in its project with a <b>PM</b> tag, a one-line summary of the job, and a thin bar coloured by stage. Its worker sessions hang under it, each prefixed with its item. Folded, the summary line and bar stay, so you still see that work is running.</li>
+  <li><b>L1 List:</b> one row per item: stage, worker session, what it is doing now, PR. Dense, sorts well, good for 10–30 items.</li>
+  <li><b>L2 Columns:</b> one column per stage (from the job's stage template). Easier to see the flow at a glance, worse with many items.</li>
+</ul>
+
+<div class="app">
+  <aside class="rail">
+    <div class="rail-head">
+      <span class="title">SESSIONS · 14</span>
+      <span class="btn">+ group</span><span class="btn">+ project</span><span class="btn">+ session</span><span class="btn pm">+ PM</span>
+    </div>
+    <div class="rail-body">
+      <div class="section-label">PROJECTS · 2</div>
+
+      <div class="pcard">
+        <div class="phead"><span class="chev open">▶</span><span class="dot" style="background:var(--violet)"></span><span class="name">Switchboard.ai</span><span style="color:var(--faint)">+ ⋯</span></div>
+        <div class="pbody">
+          <div class="wt">
+            <div class="wthead"><span class="chev open">▶</span><span style="flex:1">main</span><span class="badge">PRIMARY</span></div>
+
+            <div class="pmrow">
+              <div class="line1" onclick="setFold(!folded)"><span class="chev open" id="pmchev">▶</span><span class="sdot working"></span><span class="label">Phase 3 batch</span><span class="pmtag">PM</span></div>
+              <div class="pmsum">
+                <span class="c-working"><b>3</b> working</span><span class="c-qa"><b>1</b> QA</span><span class="c-pr"><b>1</b> PR</span><span class="c-blocked"><b>1</b> needs you</span><span class="c-done"><b>2</b> done</span><span class="c-queued">of 8</span>
+              </div>
+              <div class="meter">
+                <span style="width:25%;background:var(--green)"></span><span style="width:12.5%;background:var(--teal)"></span><span style="width:12.5%;background:var(--violet)"></span><span style="width:37.5%;background:var(--blue)"></span><span style="width:12.5%;background:var(--amber)"></span>
+              </div>
+              <div class="workers" id="workers">
+                <div class="srow"><span class="sdot working"></span><span class="label"><span class="item-no">1982</span> Folded project indicator</span><span class="st c-working">working</span></div>
+                <div class="srow"><span class="sdot working"></span><span class="label"><span class="item-no">2113</span> Change a worker's model</span><span class="st c-working">working</span></div>
+                <div class="srow"><span class="sdot working"></span><span class="label"><span class="item-no">1898</span> PM mark on rows</span><span class="st c-working">working</span></div>
+                <div class="srow"><span class="sdot working"></span><span class="label"><span class="item-no">1982</span> Review: folded indicator</span><span class="st c-qa">QA</span></div>
+                <div class="srow"><span class="sdot waiting"></span><span class="label"><span class="item-no">2020</span> MCP sign-in needs you</span><span class="st c-blocked">needs you</span></div>
+              </div>
+            </div>
+
+            <div class="srow"><span class="sdot idle"></span><span class="label">Ad-hoc questions</span><span class="st">calm</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pcard">
+        <div class="phead"><span class="chev">▶</span><span class="dot" style="background:var(--green)"></span><span class="name">Ashenfall</span><span style="color:var(--faint)">+ ⋯</span></div>
+        <div style="padding:0 8px 7px 30px;color:var(--muted);font-size:10.5px">2 worktrees · 4 sessions</div>
+      </div>
+    </div>
+  </aside>
+
+  <section class="main">
+    <div class="card-head"><span class="pmtag">PM</span><span class="name">Phase 3 batch</span><span class="meta">Switchboard.ai · main · Opus high</span></div>
+    <div class="tabs">
+      <span class="tab">Conversation</span><span class="tab on">Board <span class="cnt">8</span></span><span class="tab">Changes</span>
+    </div>
+    <div class="view">
+      <div class="jobline">
+        <span class="job">Next 8 tickets in Phase 3</span>
+        <span><span class="k">Template</span> Code</span>
+        <span><span class="k">At once</span> 5 of 5</span>
+        <span><span class="k">Merge</span> on green CI</span>
+        <span><span class="k">Week</span> 41% used</span>
+      </div>
+
+      <!-- L1 list -->
+      <table class="board" id="L1">
+        <thead><tr><th>ITEM</th><th>STAGE</th><th>WORKER SESSION</th><th>NOW</th><th>PR</th></tr></thead>
+        <tbody>
+          <tr class="row blocked"><td><div class="ititle">MCP sign-in marks the session as needing you</div><div class="isub">#2020</div></td>
+            <td><span class="chip c-blocked">Needs you</span></td><td>MCP sign-in</td><td class="doing">Asked: sign in to the GitHub MCP server to continue</td><td></td></tr>
+          <tr class="row"><td><div class="ititle">Folded project shows working counts</div><div class="isub">#1982</div></td>
+            <td><span class="chip c-qa">QA</span><div class="stagebar c-qa"><i class="fill"></i><i class="fill"></i><i class="fill"></i><i></i><i></i></div></td><td>Review: folded indicator</td><td class="doing">Round 1 of 3: 2 findings sent back</td><td class="pr">#2131</td></tr>
+          <tr class="row"><td><div class="ititle">Change a running worker's model or effort</div><div class="isub">#2113</div></td>
+            <td><span class="chip c-working">Working</span><div class="stagebar c-working"><i class="fill"></i><i class="fill"></i><i></i><i></i><i></i></div></td><td>Change a worker's model</td><td class="doing">Running unit tests (412 / 1,930)</td><td></td></tr>
+          <tr class="row"><td><div class="ititle">Mark rows run by a PM session</div><div class="isub">#1898</div></td>
+            <td><span class="chip c-working">Working</span><div class="stagebar c-working"><i class="fill"></i><i class="fill"></i><i></i><i></i><i></i></div></td><td>PM mark on rows</td><td class="doing">Editing SessionRow.tsx</td><td></td></tr>
+          <tr class="row"><td><div class="ititle">Post-it clears on send: e2e coverage</div><div class="isub">#2140</div></td>
+            <td><span class="chip c-working">Working</span><div class="stagebar c-working"><i class="fill"></i><i class="fill"></i><i></i><i></i><i></i></div></td><td>Post-it e2e</td><td class="doing">Planning</td><td></td></tr>
+          <tr class="row"><td><div class="ititle">Diff gutter: mark AI-written lines</div><div class="isub">#1546</div></td>
+            <td><span class="chip c-pr">PR</span><div class="stagebar c-pr"><i class="fill"></i><i class="fill"></i><i class="fill"></i><i class="fill"></i><i></i></div></td><td>(closed)</td><td class="doing">CI running · 3 of 4 checks green</td><td class="pr">#2128</td></tr>
+          <tr class="row"><td><div class="ititle">Questions show each answer's preview</div><div class="isub">#1986</div></td>
+            <td><span class="chip c-done">Done</span><div class="stagebar c-done"><i class="fill"></i><i class="fill"></i><i class="fill"></i><i class="fill"></i><i class="fill"></i></div></td><td>(closed)</td><td class="doing">Merged 14:02</td><td class="pr">#2122</td></tr>
+          <tr class="row"><td><div class="ititle">Wording leftovers in tooltips</div><div class="isub">#1961</div></td>
+            <td><span class="chip c-done">Done</span><div class="stagebar c-done"><i class="fill"></i><i class="fill"></i><i class="fill"></i><i class="fill"></i><i class="fill"></i></div></td><td>(closed)</td><td class="doing">Merged 13:40</td><td class="pr">#2119</td></tr>
+        </tbody>
+      </table>
+
+      <!-- L2 columns -->
+      <div class="cols hidden" id="L2">
+        <div class="col"><h3><span class="c-queued">QUEUED</span><span>0</span></h3></div>
+        <div class="col"><h3><span class="c-working">WORKING</span><span>3</span></h3>
+          <div class="kcard"><div class="ititle">Change a running worker's model</div><div class="isub">#2113</div><div class="doing">Running unit tests</div><div class="who"><span class="sdot working"></span>Change a worker's model</div></div>
+          <div class="kcard"><div class="ititle">Mark rows run by a PM</div><div class="isub">#1898</div><div class="doing">Editing SessionRow.tsx</div><div class="who"><span class="sdot working"></span>PM mark on rows</div></div>
+          <div class="kcard"><div class="ititle">Post-it e2e coverage</div><div class="isub">#2140</div><div class="doing">Planning</div><div class="who"><span class="sdot working"></span>Post-it e2e</div></div>
+        </div>
+        <div class="col"><h3><span class="c-qa">QA</span><span>1</span></h3>
+          <div class="kcard"><div class="ititle">Folded project working counts</div><div class="isub">#1982 · PR #2131</div><div class="doing">Round 1 of 3: 2 findings</div><div class="who"><span class="sdot working"></span>Review: folded indicator</div></div>
+        </div>
+        <div class="col"><h3><span class="c-pr">PR</span><span>1</span></h3>
+          <div class="kcard"><div class="ititle">Diff gutter AI lines</div><div class="isub">#1546 · PR #2128</div><div class="doing">CI 3 of 4 green</div></div>
+        </div>
+        <div class="col"><h3><span class="c-done">DONE</span><span>2</span></h3>
+          <div class="kcard"><div class="ititle">Answer previews</div><div class="isub">#1986 · PR #2122</div><div class="doing">Merged 14:02</div></div>
+          <div class="kcard"><div class="ititle">Wording leftovers</div><div class="isub">#1961 · PR #2119</div><div class="doing">Merged 13:40</div></div>
+        </div>
+        <div class="col"><h3><span class="c-blocked">NEEDS YOU</span><span>1</span></h3>
+          <div class="kcard blocked"><div class="ititle">MCP sign-in needs you</div><div class="isub">#2020</div><div class="doing">Sign in to the GitHub MCP server</div><div class="who"><span class="sdot waiting"></span>MCP sign-in</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  let folded = false;
+  function setFold(f) {
+    folded = f;
+    document.getElementById('workers').classList.toggle('hidden', f);
+    document.getElementById('pmchev').classList.toggle('open', !f);
+    document.getElementById('b-open').classList.toggle('on', !f);
+    document.getElementById('b-fold').classList.toggle('on', f);
+  }
+  function setLayout(l) {
+    document.getElementById('L1').classList.toggle('hidden', l !== 'list');
+    document.getElementById('L2').classList.toggle('hidden', l !== 'cols');
+    document.getElementById('b-list').classList.toggle('on', l === 'list');
+    document.getElementById('b-cols').classList.toggle('on', l === 'cols');
+  }
+</script>
+</body>
+</html>
