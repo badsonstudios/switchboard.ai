@@ -41,6 +41,8 @@ import type {
   PmSettingsSave,
   PmText,
   PmTextKey,
+  PmTextOpenIn,
+  PmTextOpened,
   PmTextSave,
 } from '../shared/pm';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
@@ -1575,8 +1577,12 @@ const api = {
     },
     /** the playbook and the worker brief, read from their files now */
     getTexts: (): Promise<PmText[]> => ipcRenderer.invoke('pm:getTexts'),
-    setText: (key: PmTextKey, text: string): Promise<PmTextSave | null> => ipcRenderer.invoke('pm:setText', key, text),
-    resetText: (key: PmTextKey): Promise<PmTextSave | null> => ipcRenderer.invoke('pm:resetText', key),
+    /** `seen`: the text the user had been shown. A file that says something else by now is not written. */
+    setText: (key: PmTextKey, text: string, seen?: string): Promise<PmTextSave | null> =>
+      ipcRenderer.invoke('pm:setText', key, text, seen),
+    resetText: (key: PmTextKey, seen?: string): Promise<PmTextSave | null> => ipcRenderer.invoke('pm:resetText', key, seen),
+    /** the file itself, in the user's editor or in its folder */
+    openText: (key: PmTextKey, where: PmTextOpenIn): Promise<PmTextOpened> => ipcRenderer.invoke('pm:openText', key, where),
   },
   settings: {
     // `getAutoTrust` / `setAutoTrust` went with the folder-trust chip (#952).

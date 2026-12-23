@@ -450,6 +450,14 @@ export function buildCommands(deps: CommandDeps): Command[] {
       run: () => deps.openSettings('sessions'),
     },
     {
+      // Settings ▸ PM sessions (issue 2143), found by typing "pm" or "worker"
+      id: 'session.pmSettings',
+      titleKey: 'commands.pmSettings',
+      categoryKey: CATEGORY_SESSION,
+      scope: 'app',
+      run: () => deps.openSettings('pm'),
+    },
+    {
       // The MCP Manager (§5.17, #632). Under SESSION and not Attention: it
       // answers "what can THIS session do", which is the Capability
       // Inspector's question (§5.19) rather than "how does a session reach me".

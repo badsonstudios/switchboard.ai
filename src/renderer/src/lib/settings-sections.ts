@@ -30,6 +30,9 @@
  * `ais` (E40 item 09, #1292) is THIRD, where `mockups/multi-ai.html` screen 4
  * draws it: which AI new sessions start on is a set-it-once choice like the
  * ones on General, and the owner named the tab "AIs".
+ *
+ * `pm` (issue 2143) follows `sessions`: how PM sessions run a job is a page of
+ * its own because it has two whole text files in it.
  */
 export const SETTINGS_SECTIONS = [
   'appearance',
@@ -37,6 +40,7 @@ export const SETTINGS_SECTIONS = [
   'ais',
   'attention',
   'sessions',
+  'pm',
   'diagnostics',
   'advanced',
 ] as const;

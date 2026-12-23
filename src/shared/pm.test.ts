@@ -183,6 +183,17 @@ describe('reading and changing the settings', () => {
     // it had taken a shipped name, so it is told apart rather than lost
     expect(stageTemplates[3]).toEqual({ id: 'mine', name: 'Simple (own)', stages: ['Ingest', 'Shipped'] });
   });
+
+  it('a reset of the templates never drops one of the user own', () => {
+    const own = (id: string, name: string) => ({ id, name, stages: ['A', 'B'] });
+    const two = { ...pmDefaults(), stageTemplates: [own('x', 'Code (own)'), own('y', 'Code')] };
+    expect(resetPmSettings(two, ['stageTemplates']).stageTemplates.map((t) => t.name)).toEqual([
+      'Code', 'General', 'Simple', 'Code (own)', 'Code (own 2)',
+    ]);
+    // no room for the three: nothing moves
+    const full = { ...pmDefaults(), stageTemplates: Array.from({ length: 30 }, (_, n) => own(`o${n}`, `Mine ${n}`)) };
+    expect(resetPmSettings(full, ['stageTemplates'])).toEqual(full);
+  });
 });
 
 describe('stage templates', () => {

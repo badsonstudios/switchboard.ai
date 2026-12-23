@@ -2759,7 +2759,8 @@
     "conversationTextBigger": "Conversation text: bigger",
     "conversationTextSmaller": "Conversation text: smaller",
     "conversationTextReset": "Conversation text: normal size",
-    "newSessionMode": "New sessions start in… — the mode (ask, plan or auto-edit) a new session begins at"
+    "newSessionMode": "New sessions start in… — the mode (ask, plan or auto-edit) a new session begins at",
+    "pmSettings": "PM session settings… — how PM sessions and their worker sessions run a job"
   },
   "palette": {
     "label": "Command palette",
@@ -3443,6 +3444,163 @@
     "idleReadFailed": "Couldn't read this setting, so it can't be changed here. The log has the reason.",
     "idleBlurb": "When a session has sat untouched for this long and has no note, its AI reads the end of the conversation and writes one line saying where it was left off, marked as automatic. It never writes over a note that is already there, and it does not write again until the session has been used and gone idle again. This is a short separate request on a small model, counted in the usage total; the conversation itself is not touched. Works whether or not waiting notes are on."
   },
+  "pmSettings": {
+    "title": "PM sessions",
+    "unreadable": "Couldn't read these settings, so they can't be changed here. The log has the reason.",
+    "reset": "Reset",
+    "resetOne": "{reset}: {name}",
+    "notSaved": {
+      "refused": "That can't be used, so the old value was kept.",
+      "failed": "That could not be saved, so the old value was kept. The log has the reason."
+    },
+    "range": "{min} to {max}",
+    "limited": "It has to be from {min} to {max}, so it is now {now}.",
+    "group": {
+      "run": "Running a job",
+      "finish": "Checking and finishing an item",
+      "board": "Stages and the board",
+      "texts": "Instructions"
+    },
+    "atOnce": {
+      "title": "Worker sessions at once",
+      "blurb": "How many worker sessions one PM session may have running at the same time. Each job starts with this number, and a job that is already running keeps its own."
+    },
+    "model": "Model",
+    "modelOf": "Model: {name}",
+    "modelDefault": "Whatever Claude is set to",
+    "effort": "Effort",
+    "effortOf": "Effort: {name}",
+    "effortDefault": "The model's own",
+    "unlisted": "“{model}” is not on the list Claude gives here, so Claude may not accept it. Pick one from the list to be sure.",
+    "noEfforts": "This model has no effort levels.",
+    "models": {
+      "pm": "PM session model and effort",
+      "pmBlurb": "What a new PM session starts on. An ordinary session you turn into a PM session keeps the model it has.",
+      "worker": "Worker session model and effort",
+      "workerBlurb": "What a worker session runs on, unless the PM session picks the light option for its item.",
+      "light": "Light option for easy items",
+      "lightBlurb": "A cheaper choice the PM session may use for a routine item.",
+      "asking": "Asking Claude which models it has…",
+      "none": "The list of models comes from a running Claude session, and none answered. What is set is still shown. Start a Claude session, then look again.",
+      "again": "Look again"
+    },
+    "workerMode": {
+      "title": "Worker session permission mode",
+      "blurb": "A worker session never gets a looser mode than its PM session has, whatever you pick here.",
+      "same": "Same as the PM session"
+    },
+    "slowDown": {
+      "title": "Slow down near the weekly limit",
+      "blurb": "The PM session is told to start nothing new once this much of your weekly usage limit is gone, and to say so. This is an instruction it follows, not something Switchboard enforces.",
+      "check": "Start nothing new near the weekly limit",
+      "from": "From",
+      "percent": "% of the weekly limit ({min} to {max})",
+      "percentLabel": "Percent of the weekly limit"
+    },
+    "merge": {
+      "title": "When an item's work is good",
+      "blurb": "In a repository with no CI there is nothing to turn green, so “Merge it” opens the pull request and waits for you instead.",
+      "merge-on-green": "Merge it once CI is green",
+      "open-pr": "Open the pull request and wait for me",
+      "leave-branch": "Leave the branch, with no pull request"
+    },
+    "qa": {
+      "title": "Who checks an item",
+      "reviewer": "A separate reviewer",
+      "reviewerNote": "A fresh worker session that did not write the work. It counts towards the worker sessions at once.",
+      "self": "The worker session checks its own work",
+      "selfNote": "Quicker and cheaper, and less likely to notice its own mistakes.",
+      "rounds": "At most",
+      "roundsLabel": "Most rounds of fixing and checking",
+      "roundsAfter": "rounds of fixing and checking ({min} to {max})"
+    },
+    "ending": {
+      "done": "When an item is Done",
+      "failed": "When an item Fails",
+      "close-remove": "Close its worker session and remove the worktree",
+      "close-keep": "Close its worker session and keep the worktree",
+      "keep": "Keep both"
+    },
+    "layout": {
+      "title": "Board layout",
+      "blurb": "How a PM session's board is first drawn.",
+      "list": "List",
+      "listNote": "One row for each item.",
+      "columns": "Columns",
+      "columnsNote": "One column for each stage."
+    },
+    "templates": {
+      "title": "Stage templates",
+      "blurb": "The stages an item goes through. You pick a template for each job, and a job keeps the stages it started with. The last stage is where a Done item stands.",
+      "reset": "Restore the built-in ones",
+      "add": "Add a template",
+      "fresh": "New template",
+      "freshNumbered": "New template {n}",
+      "openIcon": "▾",
+      "closedIcon": "▸",
+      "then": " → ",
+      "name": "Name",
+      "stagesOf": "Stages of {name}",
+      "stageLabel": "Stage {n}",
+      "stagePlaceholder": "Name this stage",
+      "addStage": "Add a stage",
+      "moveUp": "Move “{name}” up",
+      "moveDown": "Move “{name}” down",
+      "delete": "Delete “{name}”",
+      "lastOne": "This is the only template, and a job needs one.",
+      "removeStage": "Remove “{name}”",
+      "confirmDelete": "Delete the stage template “{name}”? Jobs already using it keep their stages.",
+      "confirmReset": "Put the built-in stage templates back as they came? Your changes to these are thrown away: {names}. Templates you added stay.",
+      "undo": "Undo this change",
+      "unsaved": " · not saved yet",
+      "problem": {
+        "no-name": "Not saved yet: the template needs a name.",
+        "name-taken": "Not saved yet: another template already has this name.",
+        "name-too-long": "Not saved yet: a template's name can be {nameMax} characters at most.",
+        "too-few-stages": "Not saved yet: a template needs at least {min} stages.",
+        "too-many-stages": "Not saved yet: a template can have {max} stages at most.",
+        "empty-stage": "Not saved yet: every stage needs a name.",
+        "stage-too-long": "Not saved yet: a stage's name can be {stageMax} characters at most.",
+        "repeated-stage": "Not saved yet: two stages have the same name."
+      }
+    },
+    "text": {
+      "unread": "The two files could not be read. The log has the reason.",
+      "playbook": "Playbook",
+      "playbookBlurb": "What every PM session is told: how to split a job into items, what to run side by side, how to check and finish an item. A job that is already running keeps the text it was given.",
+      "workerBrief": "Worker brief",
+      "workerBriefBlurb": "What every worker session is told: how to work on its item, what never to do, and how to report back.",
+      "state": {
+        "builtIn": "Built-in text",
+        "changed": "Changed from the built-in text",
+        "unsaved": "Not saved yet"
+      },
+      "save": "Save",
+      "saveOf": "Save: {name}",
+      "reset": "Reset to the built-in text",
+      "confirmReset": "Put the built-in text back in “{name}”? Your own text is thrown away.",
+      "open": "Open in editor",
+      "openOf": "Open in editor: {name}",
+      "folder": "Show in folder",
+      "folderOf": "Show in folder: {name}",
+      "keepMine": "Keep my text",
+      "useFile": "Use the file's text",
+      "clash": "This file was changed outside Switchboard while you had unsaved changes here. Keep my text replaces the file. Use the file's text throws your changes away.",
+      "over": "{count, plural, one {# character} other {# characters}} too long. The limit is {max, number}.",
+      "problem": {
+        "unreadable": "This file could not be read, so it can't be changed here. The built-in text is shown, and PM sessions use that for now.",
+        "too-long": "This file is longer than {max, number} characters. Only its start is shown and used, so it can't be changed here. Shorten it in your editor."
+      },
+      "said": {
+        "saved": "Saved.",
+        "reset": "The built-in text is back.",
+        "failed": "That could not be saved. The log has the reason.",
+        "changed": "The file had changed outside Switchboard, so nothing was written. This is what it says now.",
+        "no-editor": "No editor found. Pick one in Settings ▸ General ▸ Editor.",
+        "no-file": "That file could not be opened."
+      }
+    }
+  },
   "newSessionMode": {
     "title": "New sessions start in",
     "blurb": "The mode a brand-new session begins at. After that, the shield chip under its prompt box is where you change it. Sessions you restart or resume keep their own mode, dispatched sessions start at their role's mode, and Duplicate and Fork start at ask.",
@@ -3709,13 +3867,14 @@
     "title": "Settings",
     "open": "Settings…",
     "close": "Done",
-    "intro": "Everything you set once and forget. Most of this takes effect the moment you change it, with nothing to save — the exception is the credential boxes under Phone push, which have their own Save because the value goes straight to your operating system's credential store.",
+    "intro": "Everything you set once and forget. Most of this takes effect the moment you change it, with nothing to save — the exceptions have a Save of their own: the credential boxes under Phone push, because the value goes straight to your operating system's credential store, and longer texts such as the two under PM sessions.",
     "section": {
       "appearance": "Appearance",
       "general": "General",
       "ais": "AIs",
       "attention": "Notifications",
       "sessions": "Sessions",
+      "pm": "PM sessions",
       "advanced": "Advanced",
       "diagnostics": "Diagnostics"
     },

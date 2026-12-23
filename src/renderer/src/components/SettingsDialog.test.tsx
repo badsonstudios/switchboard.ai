@@ -327,6 +327,7 @@ describe('the sections', () => {
         'AIs',
         'Notifications',
         'Sessions',
+        'PM sessions',
         'Diagnostics',
         'Advanced',
       ]);

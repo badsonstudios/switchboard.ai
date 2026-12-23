@@ -27,16 +27,18 @@ function harness(dir = tempDir('sb-pm-')) {
     create: vi.fn(() => Promise.resolve({ ok: true, startId: 's', folder: '/r', title: 't' })),
     setAtOnce: vi.fn(() => ({ ok: true })),
   };
+  const openFile = vi.fn((_file: string, where: string) => where === 'folder');
   registerPmIpc({
     broker: { handle: (c: string, fn: (...a: unknown[]) => unknown) => handlers.set(c, fn) } as unknown as IpcBroker,
     pm: pm as unknown as PmSessions,
     texts: new PmTexts(path.join(dir, 'pm-sessions'), log),
     store,
     pushSettings: (s) => pushed.push(s),
+    openFile,
     log,
   });
   const call = <T>(channel: string, ...args: unknown[]): T => handlers.get(channel)!({}, ...args) as T;
-  return { dir, store, handlers, pushed, pm, call };
+  return { dir, store, handlers, pushed, pm, call, openFile };
 }
 
 /** One value per setting that is not its default. */
@@ -97,8 +99,23 @@ it('the two texts: read, saved, refused and put back', () => {
   expect(h.call<PmTextSave>('pm:setText', 'playbook', '# Mine')).toMatchObject({ saved: true, text: { text: '# Mine', builtIn: false } });
   expect(h.call<PmTextSave>('pm:setText', 'playbook', 4)).toMatchObject({ saved: false, text: { text: '# Mine' } });
   expect(h.call<PmTextSave>('pm:resetText', 'playbook')).toMatchObject({ saved: true, text: { text: playbook.text, builtIn: true } });
+  // told what the window had been showing, a file that has moved on is not written
+  expect(h.call<PmTextSave>('pm:setText', 'playbook', '# Late', '# Mine')).toMatchObject({ saved: false, changed: true });
+  expect(h.call<PmTextSave>('pm:setText', 'playbook', '# Next', playbook.text)).toMatchObject({ saved: true, text: { text: '# Next' } });
+  expect(h.call<PmTextSave>('pm:resetText', 'playbook', '# Mine')).toMatchObject({ saved: false, changed: true, text: { text: '# Next' } });
   expect(h.call('pm:setText', '../evil', 'x')).toBeNull();
   expect(h.call('pm:resetText', undefined)).toBeNull();
+});
+
+it('a text is opened outside the app by its key, never by a path', () => {
+  const h = harness();
+  const file = path.join(h.dir, 'pm-sessions', 'worker-brief.md');
+  expect(h.call('pm:openText', 'workerBrief', 'folder')).toBe('opened');
+  expect(h.openFile).toHaveBeenLastCalledWith(file, 'folder');
+  expect(h.call('pm:openText', 'workerBrief', 'anything else')).toBe('no-editor');
+  expect(h.openFile).toHaveBeenLastCalledWith(file, 'editor');
+  expect(h.call('pm:openText', 'C:/Windows/notepad.exe', 'editor')).toBe('no-file');
+  expect(h.openFile).toHaveBeenCalledTimes(2);
 });
 
 it('the asks go to the PM module as they came, and every channel has a capability', async () => {

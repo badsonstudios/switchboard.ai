@@ -111,6 +111,7 @@ describe('seed command set (E9-01)', () => {
     ['view.taskLabelSize', 'appearance'],
     // #1804: "new sessions start in" is the first thing on the Sessions tab
     ['session.newSessionMode', 'sessions'],
+    ['session.pmSettings', 'pm'],
   ])('%s still works, and lands on the %s section', (id, section) => {
     const d = deps();
     const cmds = buildCommands(d);

@@ -9,12 +9,11 @@ import {
   SETTINGS_ROUND_TRIP_MS,
   modeRank,
   nativeFolder,
-  startOffersOf,
   type BuildClaimChange,
-  type StartOffer,
   type StartSettingsControls,
   type StartedSessionsDeps,
 } from './started-sessions';
+import { startOffersOf, type StartOffer } from '../../shared/models';
 import type { AutonomyMode, SessionStatus, SessionSummary } from '../../shared/sessions';
 import type {
   CloseCardRequest,
