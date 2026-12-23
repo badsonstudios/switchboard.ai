@@ -2093,6 +2093,13 @@ mark[data-feed-match-current] {
   color: var(--text);
   border-color: var(--text);
 }
+/* the button on a worktree's box: the last line of its header, under the name */
+[data-worktree-notes-line] {
+  display: flex;
+  padding-block: 0 4px;
+  padding-inline: 20px 5px;
+  cursor: default;
+}
 /* what a folded box hides, on a line of its own under the branch */
 [data-worktree-folded-line] {
   display: flex;
