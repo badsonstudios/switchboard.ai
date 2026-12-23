@@ -72,8 +72,8 @@ test.describe('the PM board (issue 2144)', () => {
     expect(r.ok, r.reason).toBe(true);
   };
 
-  /** A PM session with a job of four items, two of them handed to worker sessions. */
-  const running = async (): Promise<{ w: Page; env: Record<string, string>; pm: { cardId: string; liveId: string } }> => {
+  /** A PM session with a job of four items, two of them handed to worker sessions; `stages` = a template of its own. */
+  const running = async (stages?: string[]): Promise<{ w: Page; env: Record<string, string>; pm: { cardId: string; liveId: string } }> => {
     const base = tempProjectFolder();
     const repo = path.join(base, 'board-repo');
     fs.mkdirSync(repo);
@@ -111,8 +111,15 @@ test.describe('the PM board (issue 2144)', () => {
     // an ordinary session has no Board
     await expect(w.locator('[data-vtab="pm-board"]')).toHaveCount(0);
     const began = await w.evaluate(
-      ([cardId, text]) => window.switchboard.pm.startJob(cardId, { text, templateId: 'code' }),
-      [pm.cardId, 'Close the board tickets'] as const
+      async ([cardId, text, own]) => {
+        const api = window.switchboard.pm;
+        if (own) {
+          const { stageTemplates } = await api.getSettings();
+          await api.setSettings({ stageTemplates: [...stageTemplates, { id: 'own', name: 'Own', stages: own }] });
+        }
+        return api.startJob(cardId, { text, templateId: own ? 'own' : 'code' });
+      },
+      [pm.cardId, 'Close the board tickets', stages] as const
     );
     expect(began).toMatchObject({ ok: true });
     await tool('addItems', pm.liveId, {
@@ -209,6 +216,56 @@ test.describe('the PM board (issue 2144)', () => {
     await expect(w2.locator('[data-pm-board]')).toHaveAttribute('data-layout', 'columns');
   });
 
+  test('an item that goes back is in round 2 in both layouts, and its chip has every stage with its time (issue 2146)', async () => {
+    test.setTimeout(120_000);
+    const { w } = await running(['Ingest', 'Plan', 'Implement', 'QA', 'Code review', 'PR', 'Done']);
+    const worker = (await cardOf('W-one')).liveId;
+    const chip = row(w, '#1').locator('[data-pm-chip]');
+    const trail = w.locator('[data-pm-trail]');
+    await openBoard(w);
+    // nothing reported yet: it stands where the job's stages begin
+    await expect(chip).toHaveText('Ingest');
+    for (const stage of ['Plan', 'Implement', 'QA', 'Implement']) await tool('setItemStage', worker, { stage });
+    await expect(chip).toHaveText('Implement · round 2');
+
+    // ── the trail, for the mouse ─────────────────────────────────────────────
+    await chip.hover();
+    await expect(trail.locator('li > span')).toHaveText(['Ingest', 'Plan', 'Implement', 'QA', 'Implement · round 2']);
+    await expect(trail.locator('time')).toHaveCount(5);
+    await expect(trail.locator('time').last()).toHaveText(/\d/);
+    // whole, in front of the board, and inside the window
+    const seen = await trail.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { onTop: el.contains(top), inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
+    });
+    expect(seen).toEqual({ onTop: true, inside: true });
+    await w.mouse.move(2, 2);
+    await expect(trail).toHaveCount(0);
+
+    // ── and for the keyboard: from the item's title, one Tab ─────────────────
+    await w.locator('[data-pm-open="#2"]').focus();
+    await w.keyboard.press('Tab');
+    await expect(trail.locator('li > span')).toHaveText(['Ingest']);
+    await w.keyboard.press('Escape');
+    await expect(trail).toHaveCount(0);
+
+    // ── the columns: back where it was, with the same words ──────────────────
+    await w.locator('[data-board-layout="columns"]').click();
+    const card = (stage: string): Locator => w.locator(`[data-pm-column="${stage}"] [data-pm-row="#1"]`);
+    await expect(card('Implement').locator('[data-pm-chip]')).toHaveText('Implement · round 2');
+    await tool('setItemStage', worker, { stage: 'QA' });
+    await expect(card('QA').locator('[data-pm-chip]')).toHaveText('QA · round 2');
+    await expect(card('Implement')).toHaveCount(0);
+
+    // ── another session comes forward under a still pointer: the trail goes with its board
+    await card('QA').locator('[data-pm-chip]').hover();
+    await expect(trail).toBeVisible();
+    await w.keyboard.press('Control+2');
+    await expect(w.getByPlaceholder(/^Message W-one/)).toBeVisible();
+    await expect(trail).toHaveCount(0);
+  });
+
   test('the board works in a window of its own', async () => {
     skipPopoutOnLinux();
     test.setTimeout(120_000);
@@ -221,6 +278,10 @@ test.describe('the PM board (issue 2144)', () => {
     await expect(asks).toBeVisible({ timeout: 15_000 });
     // its own stylesheet came along: the row that needs the user has its edge
     await expect.poll(() => asks.evaluate((e) => getComputedStyle(e).boxShadow)).toContain('inset');
+    // the stages of an item are shown in this window, not in the main one
+    await popout.locator('[data-pm-row="#1"] [data-pm-chip]').hover();
+    await expect(popout.locator('[data-pm-trail] li > span')).toHaveText(['Queued', 'Working']);
+    await expect(w.locator('[data-pm-trail]')).toHaveCount(0);
     // a click in here brings the worker session forward in the main window
     await popout.locator('[data-pm-open="#1"]').click();
     await expect(w.getByPlaceholder(/^Message W-one/)).toBeVisible({ timeout: 15_000 });

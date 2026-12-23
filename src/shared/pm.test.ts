@@ -16,18 +16,82 @@ import {
   pmRecordsOf,
   pmSettingsOf,
   resetPmSettings,
+  roundOf,
   stageNamed,
   stageOnStart,
+  stageSnippet,
   stageTemplatesOf,
+  stageTrail,
+  stagesToReport,
   templateProblem,
   unusableOverrides,
   webAddressOf,
+  wentBack,
   workerOf,
   type Job,
   type PmSettings,
 } from './pm';
 
 const AT = '2026-12-22T10:00:00.000Z';
+
+describe('rounds', () => {
+  const been = (...stages: string[]) => ({ stage: stages.at(-1)!, history: stages.map((stage) => ({ stage, at: AT })) });
+  const rounds = (...stages: string[]): string => stageTrail(been(...stages)).map((s) => `${s.stage} ${s.round}`).join(', ');
+
+  it('a round is the Nth time at that stage, and a stage reached for the first time is at its first', () => {
+    expect(rounds('Ingest', 'Plan', 'Implement', 'QA', 'Implement', 'QA', 'Code review')).toBe(
+      'Ingest 1, Plan 1, Implement 1, QA 1, Implement 2, QA 2, Code review 1'
+    );
+    expect(roundOf(been('Ingest', 'Plan', 'Implement', 'QA', 'Implement'))).toBe(2);
+  });
+
+  it('a jump back over several stages raises only those it comes to again', () => {
+    expect(rounds('Plan', 'Implement', 'QA', 'PR', 'Plan', 'QA', 'PR')).toBe('Plan 1, Implement 1, QA 1, PR 1, Plan 2, QA 2, PR 2');
+  });
+
+  it('going back to a stage that was skipped is the first time there', () => {
+    expect(roundOf(been('Working', 'PR', 'QA'))).toBe(1);
+    expect(wentBack(been('Working', 'PR', 'QA'))).toBe(false);
+  });
+
+  it('it went back, wherever it is now', () => {
+    expect(wentBack(been('Working', 'QA', 'Working', 'QA', 'PR'))).toBe(true);
+    expect(wentBack(been('Working', 'QA', 'PR'))).toBe(false);
+  });
+
+  it('a record with no history, or one that does not name its stage, is at its first round', () => {
+    expect(roundOf({ stage: 'QA', history: [] })).toBe(1);
+    expect(roundOf({ stage: 'QA', history: [{ stage: 'Working', at: AT }] })).toBe(1);
+    expect(stageTrail({ history: [] })).toEqual([]);
+  });
+});
+
+describe('the line for a skill', () => {
+  const code = BUILT_IN_STAGE_TEMPLATES[0].stages;
+
+  it('names the stages somebody working on the item has to report', () => {
+    expect(stagesToReport(code)).toEqual(['Working', 'QA', 'PR']);
+    expect(stagesToReport(['Ingest', 'Plan', 'Done'])).toEqual(['Ingest', 'Plan']);
+    // nothing between the two: never the last one all the same
+    expect(stagesToReport(['Queued', 'Done'])).toEqual(['Queued']);
+  });
+
+  it('is one line, for every stage or for one, with the name a session sees', () => {
+    for (const line of [stageSnippet(code), stageSnippet(code, 'QA')]) {
+      expect(line).toContain('`mcp__switchboard__set_item_stage`');
+      expect(line).toContain('If there is no such tool, skip this.');
+      expect(line).not.toContain('\n');
+    }
+    expect(stageSnippet(code)).toContain('"Working", "QA", "PR"');
+    expect(stageSnippet(code, 'QA')).toContain('set to "QA"');
+  });
+
+  it('the manual quotes it as it is', () => {
+    const page = readFileSync(path.join(__dirname, '../../docs/manual/31-pm-sessions.md'), 'utf8');
+    expect(page).toContain(stageSnippet(code));
+    expect(page).toContain(stageSnippet(code, 'QA'));
+  });
+});
 
 function job(over: Partial<Job> = {}): Job {
   return {

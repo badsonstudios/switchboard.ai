@@ -174,6 +174,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   every worker session runs it. The command then decides about the pull request and
   the merge. If it makes its own worktree, Switchboard can leave that to it. If it
   does not exist, nothing is sent and the item says so. (issue 2145)
+- **See when an item goes back, and where it has been.** When a check fails and
+  an item returns to an earlier stage, the board says so: "Implement · round 2".
+  Point at the stage, or reach it with `Tab`, to see every stage the item has
+  been through and when. If your worker sessions run skills of your own,
+  **Settings ▸ PM sessions** has a line to paste into them, so that they move
+  their items on the board too. (issue 2146)
 
 ### Internal
 

@@ -1221,7 +1221,7 @@ test.describe('manual screenshots (#1082)', () => {
     }
     await call('start', { folder: path.join(parent, 'order-emails'), prompt: 'Review it', name: 'review-emails', item: '#204', purpose: 'review' });
     const pr = (n: number): string => `https://github.com/acme/storefront/pull/${n}`;
-    await call('updateItem', { item: '#204', stage: 'QA' });
+    for (const stage of ['QA', 'Working', 'QA']) await call('updateItem', { item: '#204', stage });
     await call('updateItem', { item: '#198', stage: 'PR', pr: pr(231) });
     await call('updateItem', { item: '#201', stage: 'PR', pr: pr(229), needs_you: 'Try the size chart on your phone, then merge it' });
     await call('updateItem', { item: '#190', pr: pr(226) });
@@ -1254,6 +1254,11 @@ test.describe('manual screenshots (#1082)', () => {
     await still();
     await shot(w, 'pm-board-list', [], await clipOf(board, 0));
     await shot(w, 'pm-row-open', [], await clipOf(block, 6));
+    const reviewed = w.locator('[data-pm-row="#204"]');
+    await reviewed.locator('[data-pm-chip]').hover();
+    const trail = w.locator('[data-pm-trail]');
+    await expect(trail).toBeVisible();
+    await shot(w, 'pm-item-stages', [], await around(w, [reviewed.locator('[data-pm-chip]'), trail, reviewed.locator('[data-pm-now]')], 12));
     await w.locator('[data-board-layout="columns"]').click();
     await still();
     await shot(w, 'pm-board-columns', [], await clipOf(board, 0));

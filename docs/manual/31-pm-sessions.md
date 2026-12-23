@@ -89,7 +89,7 @@ At the top is the job in your own words. Under it:
 Each item then has one row:
 
 - its **title** and number. Click the number to open its ticket.
-- its **stage**, and how far along the stages that is.
+- its **stage**, and how far along the stages that is. See [Item stages](#item-stages).
 - the **worker session** that has it. **You're in this one** means you were the
   last to write to that session, so the PM session leaves it alone until it
   reports.
@@ -123,6 +123,57 @@ colour. Press the small arrow to fold the worker sessions away; the line and the
 bar stay.
 
 ![The same PM session, folded](img/pm-row-folded.png)
+
+## Item stages
+
+Every worker session is told the stages of its job and asked to say when its
+item moves to another one, also when it goes back. That is what moves the item
+on the board. A session that only checks an item says when the checking begins,
+and the PM session moves the item on when nothing was found.
+
+- **Round 2** beside a stage, as in **Implement · round 2**, means that the item
+  is at that stage for the second time.
+- **Point at the stage** to see every stage the item has been through, with the
+  time it got there. With the keyboard, press `Tab` until you are on it;
+  `Escape` closes the list again. The arrow keys scroll a long one.
+- In **Columns** the card moves back to the earlier column. The column already
+  says the stage, so a card carries it only once its item has gone back, or when
+  it says something else, such as **Needs you**. For the stages of any other
+  item, use **List**.
+
+![A stage with its round, and the stages the item has been through](img/pm-item-stages.png)
+
+An item starts at the first stage. If that is called **Queued**, the item moves
+to the second one, usually **Working**, by itself when its worker session
+starts. After that Switchboard guesses nothing: **an item whose session never
+reports a stage stays where it is until it is Done.**
+
+If a worker session's mode has it ask before it uses a tool, it asks before it
+reports a stage too, and the item says **Needs you** until you answer.
+
+### In your own skills
+
+If your worker sessions run a skill of yours, the skill can say when a stage
+begins. The line to paste into it is in **Settings ▸ PM sessions**, under the
+stage templates. Pick the **Template**, and whether the line goes in one place
+or at the step where one stage begins, then press **Copy**.
+
+One line for every stage of the **Code** template:
+
+```text
+If the tool `mcp__switchboard__set_item_stage` is available, call it each time the work moves to another stage, also when it goes back to an earlier one, with `stage` set to one of: "Working", "QA", "PR". If there is no such tool, skip this.
+```
+
+The line for the step where checking begins:
+
+```text
+If the tool `mcp__switchboard__set_item_stage` is available, call it now with `stage` set to "QA". If there is no such tool, skip this.
+```
+
+The name has to be a stage of the job's own template. If it is not, the session
+is told which names are. **Queued** and **Done** are left out, because
+Switchboard and the PM session set those. Outside Switchboard the tool does not
+exist, and the line does nothing.
 
 ## Settings
 
