@@ -2,6 +2,7 @@
 // dialog and the job form both say it, and must say the same.
 import {
   COMMAND_MAX,
+  ITEM_SLOT,
   RULES_FILE_MAX,
   RULES_TEXT_MAX,
   type PmRulesFile,
@@ -30,6 +31,7 @@ export function rulesProblemWords(t: Translate, p: RulesProblem): string {
   const what = t(`pmRules.problem.${p.what}`, {
     field: p.field ? t(`pmRules.field.${p.field}`) : '',
     said: p.said ?? '',
+    slot: ITEM_SLOT,
     commandMax: COMMAND_MAX,
     textMax: RULES_TEXT_MAX,
   });

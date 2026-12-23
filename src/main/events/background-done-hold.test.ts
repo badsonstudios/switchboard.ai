@@ -320,6 +320,40 @@ describe('BackgroundDoneHold (#1764)', () => {
     expect(w.announced.map((e) => e.sessionId)).toEqual(['a', 'b']);
   });
 
+  // What the CLI sends after a turn has ended, in the order it is sent. None of
+  // it is the session talking (issue 2145 broke both announcements this way).
+  describe.each(['prompt-over', 'prompt-suggestion', 'remote-control'])('a `%s` after the turn has ended', (type) => {
+    it('leaves the quiet window: a job whose end starts no turn is announced once', () => {
+      const w = world();
+      w.status('working');
+      w.background(1);
+      w.turnEnd();
+      w.hold.engineEvent('s', { type });
+      w.background(0);
+      w.hold.engineEvent('s', { type });
+      expect(w.announced).toEqual([]);
+      quietWindow();
+      expect(w.announced.map((e) => e.kind)).toEqual(['done']);
+      quietWindow();
+      expect(w.announced).toHaveLength(1);
+    });
+
+    it('and the wake turn is still seen as one: it stops the window, and is announced once', () => {
+      const w = world();
+      w.status('working');
+      w.background(1);
+      w.turnEnd();
+      w.hold.engineEvent('s', { type });
+      w.background(0);
+      expect(vi.getTimerCount()).toBe(1);
+      w.traffic();
+      expect(vi.getTimerCount()).toBe(0);
+      w.wakeTurn();
+      quietWindow();
+      expect(w.announced).toHaveLength(1);
+    });
+  });
+
   it('fails open: a probe that throws in offer announces as usual', () => {
     const hold = new BackgroundDoneHold({
       inBackground: () => {

@@ -624,6 +624,10 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:create': 'sessions.spawn',
   // the window's answer to a close main asked it for (#1844); it only reports what the window did
   'sessions:closeStartedDone': 'sessions.write',
+  // the window can start cards now: the ones main wants opened again after a
+  // relaunch (issue 2148), and what became of each. The start itself is `sessions:create`
+  'sessions:wakeReady': 'sessions.read',
+  'sessions:wakeCardDone': 'sessions.write',
   // Pure app-side state (#1282): the name `sessions:create` WOULD give a new
   // session, read from the saved records. Reserves nothing, starts nothing.
   'sessions:suggestTitle': 'sessions.read',
@@ -990,6 +994,8 @@ export const CHANNEL_CAPABILITIES = {
   'pm:settingsChanged': 'settings.read',
   // main asks the window to add a card for a session another session started (#1800)
   'sessions:startCard': 'sessions.read',
+  // ...and to open a card's session again without showing it (issue 2148)
+  'sessions:wakeCard': 'sessions.read',
   // main asks the window to close a card for the session that started it (#1844)
   'sessions:closeStarted': 'sessions.read',
   // a session's suggested next prompt appeared or went (#1635)

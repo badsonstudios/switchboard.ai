@@ -174,6 +174,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   every worker session runs it. The command then decides about the pull request and
   the merge. If it makes its own worktree, Switchboard can leave that to it. If it
   does not exist, nothing is sent and the item says so. (issue 2145)
+- **A finish command and a wrap-up command.** Name a command in the project's rules,
+  such as `/finish-ticket {item}`, and it runs in the worker session once its item is
+  Done. Only when the session says it worked is anything closed; if not, the item
+  needs you and nothing is lost. A wrap-up command runs once at the end of the job,
+  before the PM session writes its report. (issue 2145)
 - **See when an item goes back, and where it has been.** When a check fails and
   an item returns to an earlier stage, the board says so: "Implement · round 2".
   Point at the stage, or reach it with `Tab`, to see every stage the item has
@@ -193,6 +198,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   weekly limit, says so, and goes on when the limit resets. (issue 2147)
 - **Past jobs.** A finished job keeps its board. Give the PM session a new job
   and the old one moves to a list under it. (issue 2147)
+- **A job carries on after a restart.** Close Switchboard in the middle of a job,
+  and when you open it again the sessions that were working go on by themselves,
+  with the same items and stages on the board. The PM session is told what
+  Switchboard found, and starts a new session in the same worktree for one that
+  was lost, so its work is kept. A paused job stays paused, and a job nobody was
+  working on starts nothing. (issue 2148)
 
 ### Fixed
 

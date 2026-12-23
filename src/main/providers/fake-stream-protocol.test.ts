@@ -171,6 +171,14 @@ describe('a plain turn (P2-E18-04)', () => {
   });
 });
 
+it('a result names the messages its turn took (issue 2145), as the real CLI does', () => {
+  const uuids = (): unknown[] => out.filter((m) => m.type === 'result').map((m) => m.user_message_uuids);
+  proto.handle({ ...userMsg('one'), uuid: 'u-1' });
+  proto.handle({ ...userMsg('/two'), uuid: 'u-2' });
+  proto.handle(userMsg('no id'));
+  expect(uuids()).toEqual([['u-1'], ['u-2'], undefined]);
+});
+
 describe('commands_changed (P2-E18-09)', () => {
   // Object-shaped, unlike init's bare names. Read out of the shipped VS Code
   // extension — `latestCommands = e.commands`, then `.name` / `.description`

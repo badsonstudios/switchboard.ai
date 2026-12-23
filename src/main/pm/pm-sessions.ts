@@ -63,7 +63,16 @@ import {
   type WorkerPurpose,
 } from '../../shared/pm-tools';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
-import { NO_RULES, commandName, commandProblem, fillCommand, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
+import {
+  COMMAND_FIELDS,
+  NO_RULES,
+  commandName,
+  commandProblem,
+  fillCommand,
+  type CommandField,
+  type ProjectRules,
+  type RulesLock,
+} from '../../shared/pm-rules';
 import { pathKey } from '../../shared/projects';
 import { isAutonomyMode, type AutonomyMode } from '../../shared/sessions';
 import { hasUnsafeControl, normalizeNewlines } from '../../shared/sibling-message';
@@ -78,6 +87,7 @@ import { ItemCloser, closeLater, type ItemClose, type ItemRef } from './item-clo
 import { JobEnds, leftAsItIs, type JobBook } from './job-ends';
 import type { PmHooks } from './job-hooks';
 import { JobPauses } from './job-pause';
+import { JobResume, type ResumeSessions } from './job-resume';
 import {
   addItems,
   endItem,
@@ -147,11 +157,24 @@ export type HeardFrom = 'user' | { report: WorkerOutcome } | { session: string }
 /** What `StartedSessions` asks of this module. */
 export type PmGate = Pick<
   PmSessions,
-  'isPm' | 'admit' | 'workerPromptFor' | 'workerBegan' | 'heard' | 'userIsIn' | 'isAsking' | 'onHold' | 'finishing' | 'diedByItself'
+  | 'isPm'
+  | 'admit'
+  | 'workerPromptFor'
+  | 'startUnderWay'
+  | 'workerBegan'
+  | 'heard'
+  | 'userIsIn'
+  | 'isAsking'
+  | 'onHold'
+  | 'finishing'
+  | 'diedByItself'
+  | 'catchUp'
+  | 'isPickingUp'
+  | 'owes'
 >;
 
 /** What the bus host calls. */
-export type BusPm = Pick<PmSessions, 'addItems' | 'updateItem' | 'endItem' | 'readJob' | 'setItemStage'>;
+export type BusPm = Pick<PmSessions, 'addItems' | 'updateItem' | 'endItem' | 'readJob' | 'setItemStage' | 'commandResult'>;
 
 export interface PmSessionsDeps {
   store: {
@@ -178,6 +201,8 @@ export interface PmSessionsDeps {
   limits(): Iterable<PlanLimitReport>;
   /** a project's own commands around an ending (issue 2145); absent = none */
   hooks?: PmHooks;
+  /** what picking a job up after a relaunch needs (issue 2148); absent = it is left as it is */
+  resume?: ResumeSessions;
   text(key: PmTextKey): string;
   hasCi(folder: string): Promise<boolean>;
   projectOf(folder: string): Promise<{ id: string; name: string; copyInRepo: boolean } | null>;
@@ -217,6 +242,12 @@ export interface EndedItem {
   after?: AfterEnding;
 }
 
+const COMMAND_WORDS: Record<CommandField, string> = {
+  startCommand: 'start command',
+  finishCommand: 'finish command',
+  wrapUpCommand: 'wrap-up command',
+};
+
 const jobsOf = (r: PmRecord): Job[] => [...r.past, ...(r.job ? [r.job] : [])];
 
 export class PmSessions {
@@ -227,6 +258,7 @@ export class PmSessions {
   private readonly ends: JobEnds;
   private readonly closer: ItemCloser;
   private readonly pauses: JobPauses;
+  private readonly resume: JobResume | undefined;
   private stopped = false;
   private quietUntil = 0;
   /** worker sessions the user wrote to while a turn was running: a report in that turn is no answer to it */
@@ -286,9 +318,28 @@ export class PmSessions {
       isRunning: (cardId) => this.deps.runningFor(cardId) !== null,
       stateOf: (cardId) => this.deps.stateOf(cardId),
       tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
+      isAsleep: (cardId) => this.resume?.isAsleep(cardId) === true,
+      pickUp: (cardId, head) => this.resume?.pickUp(cardId, head),
+      isPickingUp: (cardId) => this.isPickingUp(cardId),
       now: () => this.now(),
       log,
     });
+    this.resume = deps.resume
+      ? new JobResume({
+          book: this.book,
+          note: (cardId, jobId, f) => this.note(cardId, jobId, f),
+          sessions: deps.resume,
+          isPm: (cardId) => this.isPm(cardId),
+          card: (cardId) => this.deps.store.card(cardId),
+          jobOfSession: (cardId) => this.jobOfSession(cardId),
+          runningFor: (cardId) => this.deps.runningFor(cardId),
+          isFolder: (folder) => this.deps.isFolder(folder),
+          tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
+          briefing: (job) => ({ settings: this.deps.store.settings(), playbook: this.playbook(job) }),
+          now: () => this.now(),
+          log,
+        })
+      : undefined;
   }
 
   // ── the role ──────────────────────────────────────────────────────────────
@@ -433,12 +484,20 @@ export class PmSessions {
     // to wait and silently merges is the one mistake that cannot be taken back
     const bad = unusableOverrides(r.overrides);
     if (bad.length > 0) return no('bad-request', `This job has choices switchboard cannot read: ${bad.join(', ')}.`);
-    if (r.startCommand !== undefined && typeof r.startCommand !== 'string') {
-      return no('bad-command', 'The start command could not be read.');
-    }
-    const own = r.startCommand?.trim();
-    if (own !== undefined && commandProblem(own) !== null) {
-      return no('bad-command', 'The start command must be one line that begins with "/", and not one of Claude\'s own settings commands.');
+    const own: Partial<Record<CommandField, string>> = {};
+    for (const field of COMMAND_FIELDS) {
+      const said = r[field];
+      if (said === undefined) continue;
+      if (typeof said !== 'string') return no('bad-command', `The ${COMMAND_WORDS[field]} could not be read.`);
+      const problem = commandProblem(said.trim(), field);
+      if (problem === 'no-item-here') return no('bad-command', 'The wrap-up command runs once for the whole job, so it cannot have {item} in it.');
+      if (problem !== null) {
+        return no(
+          'bad-command',
+          `The ${COMMAND_WORDS[field]} must be one line that begins with "/", and not one of Claude's own settings commands.`
+        );
+      }
+      own[field] = said.trim();
     }
     const settings = this.deps.store.settings();
     const template = settings.stageTemplates.find((t) => t.id === r.templateId);
@@ -450,12 +509,15 @@ export class PmSessions {
     ]);
     // read once, here: editing the file later changes the next job, not this one
     const { rules, lock } = this.rulesOf(project?.id);
-    // nobody saw a form without a start command, and going on without one would
-    // merge by the policy in Settings
-    if (own === undefined && lock) {
-      return no('rules-locked', `The project's PM rules cannot be used as they are now (${lock}), so its start command is not known.`);
+    // nobody saw a form without them. Going on without the start command would
+    // merge by the policy in Settings; without the finish command it would close
+    // sessions that the project has something to do in first
+    if (lock && COMMAND_FIELDS.some((f) => own[f] === undefined)) {
+      return no('rules-locked', `The project's PM rules cannot be used as they are now (${lock}), so its commands are not known.`);
     }
-    const command = own ?? rules.startCommand;
+    const command = own.startCommand ?? rules.startCommand;
+    const finish = own.finishCommand ?? rules.finishCommand;
+    const wrapUp = own.wrapUpCommand ?? rules.wrapUpCommand;
     const ownBranch = typeof r.ownBranch === 'boolean' ? r.ownBranch : rules.ownBranch;
     return {
       ok: true,
@@ -467,6 +529,8 @@ export class PmSessions {
         atOnce: atOnceOf(r.atOnce) ?? settings.atOnce,
         overrides: jobOverridesOf(r.overrides),
         ...(command === '' ? {} : { start: { command, ...(ownBranch ? { ownBranch: true as const } : {}) } }),
+        ...(finish === '' ? {} : { finish }),
+        ...(wrapUp === '' ? {} : { wrapUp }),
         ...(ci ? {} : { noCi: true as const }),
         ...(project?.copyInRepo ? { copyInRepo: true as const } : {}),
         startedAt: this.stamp(),
@@ -495,6 +559,9 @@ export class PmSessions {
     const held = this.recordOf(cardId);
     this.save({ cardId, job, past: [...held.past, ...(held.job ? [leftAsItIs(held.job)] : [])].slice(-PAST_JOBS_MAX) });
     this.deps.log.info('pm: a job began', { cardId, jobId: job.id, template: job.template.name, atOnce: job.atOnce });
+    this.resume?.forget(cardId);
+    // it has just been given the job, and that turn began before there was a record to say so in
+    this.resume?.turnBegan(cardId);
     this.pauses.week(cardId);
   }
 
@@ -542,6 +609,7 @@ export class PmSessions {
   /** A card is closing for good; its record goes with it (the store's rule). */
   cardClosing(cardId: string): void {
     if (this.deps.store.pmCards().includes(cardId)) this.deps.push({ cardId });
+    this.resume?.forget(cardId);
     this.quietly('a worker session closing', () => {
       // still in the store at this moment; what is left of its item is looked at after
       const ref = this.refOf(cardId);
@@ -553,10 +621,13 @@ export class PmSessions {
 
   /** A session's status moved: a PM session that is ready again, or a worker session that went quiet. */
   statusChanged(liveId: string, to: SessionStatus): void {
+    if (to !== 'crashed') this.quietly('a project command', () => this.deps.hooks?.moved?.(liveId));
     this.quietly('a status change', () => {
       const cardId = this.deps.cardIdFor(liveId);
       if (!cardId) return;
       if (to === 'crashed') return this.ended(liveId);
+      if (to === 'working') this.resume?.turnBegan(cardId);
+      else if (to === 'idle' || to === 'done') this.resume?.turnOver(cardId, liveId);
       if (this.deps.store.record(cardId)?.job) {
         this.ends.moved(cardId, to);
         // a job that waited for the week goes on when its PM session is back
@@ -582,14 +653,20 @@ export class PmSessions {
    * its window), restarted it or changed its AI. That says nothing about it.
    */
   ended(liveId: string, tornDown = false): void {
+    this.quietly('a project command', () => this.deps.hooks?.moved?.(liveId, true));
     this.quietly('an exit', () => {
       const cardId = this.deps.cardIdFor(liveId);
       if (!cardId || this.stopped) return;
       this.midTurn.delete(cardId);
       this.held.delete(cardId);
       this.ends.gone(cardId);
-      if (!this.deps.store.card(cardId)?.startedBy) return;
-      if (!tornDown && this.now() >= this.quietUntil && !isWorkerOutcome(this.deps.stateOf(cardId))) this.mark(cardId, 'died');
+      this.resume?.ended(cardId, tornDown);
+      const starter = this.deps.store.card(cardId)?.startedBy?.cardId;
+      if (!starter) return;
+      if (!tornDown && this.now() >= this.quietUntil && !isWorkerOutcome(this.deps.stateOf(cardId)) && !this.resume?.early(cardId)) {
+        this.mark(cardId, 'died');
+        this.resume?.news(starter);
+      }
       this.tryClose(cardId);
     });
   }
@@ -614,8 +691,40 @@ export class PmSessions {
   backgroundChanged(liveId: string): void {
     this.quietly('background work', () => {
       const cardId = this.deps.cardIdFor(liveId);
-      if (cardId) this.tryClose(cardId);
+      if (!cardId) return;
+      this.resume?.turnOver(cardId, liveId);
+      this.tryClose(cardId);
     });
+  }
+
+  // ── after a relaunch (issue 2148) ─────────────────────────────────────────
+
+  /** A card's session has begun, whoever asked for it. */
+  cardOpened(cardId: string): void {
+    this.quietly('a session opening', () => this.resume?.cardOpened(cardId));
+  }
+
+  /** The PM session is ready and may be owed news. True when its job's own message takes care of that. */
+  catchUp(cardId: string): boolean {
+    return this.resume?.catchUp(cardId) === true;
+  }
+
+  /** Its job is being picked up: what happens to its worker sessions goes into that message. */
+  isPickingUp(cardId: string): boolean {
+    return this.resume?.isUnderWay(cardId) === true;
+  }
+
+  /** A report could not be given to this PM session, because it is not running. */
+  owes(cardId: string): void {
+    this.resume?.news(cardId);
+  }
+
+  /** A worker session is on its way for this item: `at` says where, undefined that it is not any more. */
+  startUnderWay(cardId: string, start: PmStart, at?: { name: string; folder?: string; branch?: string }): void {
+    if (!start.item) return;
+    // one whose start command makes its own worktree has no folder of its own yet
+    const where = at && (start.inMain ? { name: at.name } : at);
+    this.resume?.starting(cardId, start.item.jobId, start.item.id, where && { ...where, purpose: start.item.purpose });
   }
 
   /** A session that is still open although its item has ended: may it be closed now? */
@@ -634,6 +743,7 @@ export class PmSessions {
   recover(): void {
     this.quietly('taking up what was under way', () => {
       this.ends.recover();
+      this.resume?.recover();
       this.pauses.week();
     });
   }
@@ -646,6 +756,9 @@ export class PmSessions {
   /** The app is quitting: every session is about to end, and none of that is news. */
   stop(): void {
     this.stopped = true;
+    // before anything else: a session that ends because of the quit is no news to a command in it
+    this.deps.hooks?.stop?.();
+    this.resume?.stop();
     this.ends.stop();
     this.pauses.stop();
   }
@@ -844,6 +957,8 @@ export class PmSessions {
     );
     if (linked.ok) {
       this.save({ ...r, job: linked.job });
+      // its first turn began before the item knew of it
+      if (this.deps.stateOf(workerCard) === 'working') this.resume?.turnBegan(workerCard);
       // the item ended while this one was starting: it goes the way the others go
       if (linked.item.after?.step === 'over' || linked.item.after?.step === 'close') {
         this.closeAgain({ pmCard: cardId, jobId: linked.job.id, itemId: linked.item.id });
@@ -983,6 +1098,8 @@ export class PmSessions {
       const v = addItems(job, args[ITEMS_ARG], this.stamp());
       if (!v.ok) return v;
       this.save({ ...r, job: v.job });
+      // a finished job that this opens again has no turn written down, and the caller is in one
+      if (job.state === 'finished') this.resume?.turnBegan(r.cardId);
       return { ok: true, value: { items: v.items.map((i) => ({ id: i.id, title: i.title })), total: v.job.items.length } };
     });
   }
@@ -1051,6 +1168,15 @@ export class PmSessions {
     });
   }
 
+  /** `command_result`: a session that was asked how a project's command went (issue 2145). */
+  commandResult(callerId: string, args: Record<string, unknown>): QueryResult<{ done: boolean }> {
+    return this.guarded(
+      'command_result',
+      callerId,
+      () => this.deps.hooks?.commandResult?.(callerId, args) ?? refuse('this job runs no commands of its project')
+    );
+  }
+
   /** Run a PM tool for the caller's own job, or say in a sentence why it cannot. */
   private asPm<T>(callerId: string, tool: string, run: (r: PmRecord, job: Job) => QueryResult<T>): QueryResult<T> {
     return this.guarded(tool, callerId, () => {
@@ -1087,6 +1213,13 @@ export class PmSessions {
     if (r.job?.id === jobId) this.save({ ...r, job: next });
     else this.save({ ...r, past: r.past.map((j) => (j.id === jobId ? next : j)) }, next);
     return next;
+  }
+
+  /** Change the current job without telling the window or writing the readable copy: neither shows this. */
+  private note(cardId: string, jobId: string, f: (job: Job) => Job | undefined): void {
+    const r = this.deps.store.record(cardId);
+    const next = r?.job?.id === jobId ? f(r.job) : undefined;
+    if (r && next) this.deps.store.setRecord({ ...r, job: next });
   }
 
   private save(record: PmRecord, changed: Job | undefined = record.job): void {

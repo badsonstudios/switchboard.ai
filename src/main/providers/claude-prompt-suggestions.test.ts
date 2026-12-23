@@ -116,6 +116,10 @@ describe("Claude's promptSuggestions control", () => {
     controls.prompt?.('hello', []);
     expect(controls.isOwnPrompt?.((sent[0] as { uuid: string }).uuid)).toBe(true);
     expect(controls.isOwnPrompt?.('another-id')).toBe(false);
+    // one the host gave (issue 2145) is the message's own, and is ours too
+    controls.prompt?.('/finish 12', [], 'given');
+    expect(sent[1]).toMatchObject({ uuid: 'given' });
+    expect(controls.isOwnPrompt?.('given')).toBe(true);
   });
 
   it('enable writes initialize with the option, and says it did', () => {

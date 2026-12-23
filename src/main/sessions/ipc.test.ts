@@ -1470,6 +1470,66 @@ describe('session history (P2-E20-01, §5.33)', () => {
     });
   });
 
+  // Issue 2148: sessions that are opened again with nobody looking
+  describe('sessions:create for a card main wants back', () => {
+    const opened: unknown[][] = [];
+    const startedSessions = {
+      peek: () => undefined,
+      claim: () => undefined,
+      began: () => undefined,
+      statusChanged: () => undefined,
+      ended: () => undefined,
+      opened: (...a: unknown[]) => void opened.push(a),
+    };
+
+    it('only in its own conversation: refused, and nothing is spawned, when there is none', () => {
+      opened.length = 0;
+      const h = harness(caps(), folder, { startedSessions });
+      expect(h.call('sessions:create', { cardId: 'card-1', folder, title: 't', onlyResume: true })).toBeNull();
+      expect(h.created).toHaveLength(0);
+      expect(opened).toEqual([]);
+      // the same card, opened by a person, starts afresh as it always has
+      const rec = h.call('sessions:create', { cardId: 'card-1', folder, title: 't' }) as { id: string };
+      expect(opened).toEqual([['card-1', rec.id, false]]);
+    });
+
+    it('its conversation is there: opened in it, and that is said', () => {
+      opened.length = 0;
+      seedConversation('mine-1', folder);
+      const h = harness(caps(), folder, { startedSessions });
+      const rec = h.call('sessions:create', {
+        cardId: 'card-1',
+        folder,
+        title: 't',
+        resumeConversationId: 'mine-1',
+        onlyResume: true,
+      }) as { id: string };
+      expect(h.created[0].resumeSessionId).toBe('mine-1');
+      expect(opened).toEqual([['card-1', rec.id, true]]);
+      // a second ask finds it running: no second process
+      h.call('sessions:create', { cardId: 'card-1', folder, title: 't', onlyResume: true });
+      expect(h.created).toHaveLength(1);
+      expect(opened).toHaveLength(1);
+    });
+
+    it('a worker session with a start command (issue 2145): its instructions go in again, and the command does not', async () => {
+      seedConversation('mine-1', folder);
+      const h = harness(caps(), folder, {
+        startedSessions,
+        prior: {
+          id: 'card-1',
+          identity: { folder, title: 't', providerId: 'claude-code', nativeSessionId: 'mine-1' },
+          standing: 'Report back.',
+        } as unknown as PersistedSession,
+      });
+      h.call('sessions:create', { cardId: 'card-1', folder, title: 't', resumeConversationId: 'mine-1', onlyResume: true });
+      expect(h.created[0]).toMatchObject({ appendSystemPrompt: 'Report back.', resumeSessionId: 'mine-1' });
+      expect(h.upserted[0]?.standing).toBe('Report back.');
+      await Promise.resolve();
+      expect(h.submitted).toEqual([]);
+    });
+  });
+
   describe('sessions:create with a picked conversation', () => {
     it('resumes the conversation the user chose', () => {
       seedConversation('picked-1', folder);

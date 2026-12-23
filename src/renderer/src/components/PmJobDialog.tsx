@@ -29,9 +29,10 @@ import {
   draftAtOnce,
   draftCommand,
   draftTemplate,
+  endingProblem,
   jobProblem,
   withOverride,
-  withStartCommand,
+  withCommand,
   type JobDraft,
 } from '../lib/pm-job-draft';
 import { modelLabel, unlistedModelLabel } from '../lib/model-choices';
@@ -94,7 +95,9 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
   const o = draft.overrides;
   // open when there is something in it to see: a choice made earlier must not
   // be sent from behind a fold
-  const [more, setMore] = React.useState(Object.keys(o).length > 0);
+  const [more, setMore] = React.useState(
+    Object.keys(o).length > 0 || draft.finishCommand !== undefined || draft.wrapUpCommand !== undefined
+  );
   const moreId = React.useId();
   const statusId = React.useId();
 
@@ -115,7 +118,9 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
     props.error ??
     (problem === 'no-text' || problem === null
       ? undefined
-      : t(`pmJob.problem.${problem}`, { min: AT_ONCE_MIN, max: AT_ONCE_MAX, limit: JOB_TEXT_MAX, commandMax: COMMAND_MAX }));
+      : problem === 'ending-command'
+        ? rulesProblemWords(t, endingProblem(draft, rules)!)
+        : t(`pmJob.problem.${problem}`, { min: AT_ONCE_MIN, max: AT_ONCE_MAX, limit: JOB_TEXT_MAX, commandMax: COMMAND_MAX }));
 
   /** A choice this job can make for itself, or leave to Settings. */
   const choice = <V extends string>(p: {
@@ -147,6 +152,33 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
       </select>
     </label>
   );
+
+  /** The finish or the wrap-up command, for this job only. */
+  const ending = (field: 'finishCommand' | 'wrapUpCommand'): React.JSX.Element => {
+    const now = draftCommand(draft, rules, field);
+    const from = draft[field] === undefined ? 'project' : 'job';
+    return (
+      <label style={column}>
+        <span style={dialogLabel}>{t(`pmRules.field.${field}`)}</span>
+        <input
+          type="text"
+          data-pm-job-ending={field}
+          data-from={from}
+          spellCheck={false}
+          disabled={props.busy}
+          value={draft[field] ?? rules?.[field] ?? ''}
+          placeholder={t('pmJob.ending.none')}
+          onChange={(e) => onDraft(withCommand(draft, field, e.target.value, rules))}
+          style={{ ...dialogField, fontFamily: 'var(--font-mono)' }}
+        />
+        <span style={hint}>
+          {[now === '' ? (from === 'job' ? t('pmJob.ending.off') : '') : t(`pmJob.ending.${from}`), t(`pmJob.ending.${field}`)]
+            .filter(Boolean)
+            .join(' ')}
+        </span>
+      </label>
+    );
+  };
 
   const merge = (v: MergePolicy): string => t(`pmJob.merge.${v}`);
   const qa = (v: QaMode): string => t(`pmJob.qa.${v}`);
@@ -352,7 +384,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
           disabled={props.busy}
           value={draft.startCommand ?? rules?.startCommand ?? ''}
           placeholder={t('pmJob.start-command.none')}
-          onChange={(e) => onDraft(withStartCommand(draft, e.target.value, rules))}
+          onChange={(e) => onDraft(withCommand(draft, 'startCommand', e.target.value, rules))}
           style={{ ...dialogField, fontFamily: 'var(--font-mono)' }}
         />
         <span data-pm-job-command-from={draft.startCommand === undefined ? 'project' : 'job'} style={hint}>
@@ -471,6 +503,8 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
                 onPick: (v) => set('workerMode', v),
               })}
               <span style={{ ...hint, alignSelf: 'end' }}>{t('pmJob.moreHint')}</span>
+              {ending('finishCommand')}
+              {ending('wrapUpCommand')}
             </div>
           )}
         </div>

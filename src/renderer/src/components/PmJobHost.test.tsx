@@ -435,6 +435,25 @@ describe('the start command (issue 2145)', () => {
     expect(pm.create).toHaveBeenLastCalledWith(expect.objectContaining({ startCommand: '/other {item}' }));
   });
 
+  it('the finish and wrap-up commands are folded away with the other choices, and can be this job’s own', async () => {
+    pm.rulesFor.mockResolvedValue(rulesFile('- Finish command: /finish {item}\n- Wrap-up command: /wrap-up\n'));
+    const ending = (f: string): HTMLInputElement => q<HTMLInputElement>(`[data-pm-job-ending="${f}"]`);
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'go');
+    expect(document.querySelector('[data-pm-job-ending]')).toBeNull();
+    await click('[data-pm-job-more]');
+    expect(ending('finishCommand').value).toBe('/finish {item}');
+    expect(ending('finishCommand').closest('label')!.textContent).toContain('before anything is closed');
+    await set('[data-pm-job-ending="wrapUpCommand"]', '/wrap-up {item}');
+    expect(form()!.textContent).toContain('it can’t have {item} in it');
+    expect(q<HTMLButtonElement>('[data-pm-job-start]').disabled).toBe(true);
+    await set('[data-pm-job-ending="wrapUpCommand"]', '');
+    expect(ending('wrapUpCommand').closest('label')!.textContent).toContain('Off for this job.');
+    await click('[data-pm-job-start]');
+    expect(pm.create.mock.calls[0][0]).toMatchObject({ finishCommand: '/finish {item}', wrapUpCommand: '' });
+  });
+
   it('one that is not a command stops the start and says so', async () => {
     await mount();
     await open();

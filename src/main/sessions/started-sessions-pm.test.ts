@@ -365,7 +365,24 @@ it('a PM feature that breaks leaves an ordinary start behind', async () => {
   const bad = (): never => {
     throw new Error('x');
   };
-  const w = world({ pm: { isPm: bad, admit: bad, workerPromptFor: bad, workerBegan: bad, heard: bad, userIsIn: bad, isAsking: bad, onHold: bad, finishing: bad, diedByItself: bad } });
+  const w = world({
+    pm: {
+      isPm: bad,
+      admit: bad,
+      workerPromptFor: bad,
+      startUnderWay: bad,
+      workerBegan: bad,
+      heard: bad,
+      userIsIn: bad,
+      isAsking: bad,
+      onHold: bad,
+      finishing: bad,
+      diedByItself: bad,
+      catchUp: bad,
+      isPickingUp: bad,
+      owes: bad,
+    },
+  });
   const r = await w.starts.start('s-pm', { folder: '/wt', prompt: 'Do it' });
   expect(r.ok).toBe(true);
   expect(held(w)?.prompt).toContain('report_to_orchestrator');
@@ -516,6 +533,22 @@ describe('closing the session of an item that has ended (issue 2147)', () => {
     w.starts.report('s-w1', 'done', 'did it');
     return { w, asked, status, close: (remove?: string) => w.starts.closeForItem('pm', 'c-w1', remove) };
   }
+
+  it('asks the window whether something is unsent there, and closes nothing for it', async () => {
+    const asked: CloseCardRequest[] = [];
+    const w = await withJob({ pushClose: (req) => (asked.push(req), true) });
+    const answer = async (r: Partial<CloseCardResult>): Promise<boolean | null> => {
+      const said = w.starts.unsentIn('c-w1');
+      w.starts.closeDone({ requestId: asked.at(-1)!.requestId, closed: false, ...r });
+      return said;
+    };
+    expect(await answer({ notClosed: 'draft' })).toBe(true);
+    expect(await answer({})).toBe(false);
+    expect(await answer({ notClosed: 'gone' })).toBeNull();
+    expect(asked[0]).toMatchObject({ cardId: 'c-w1', removeWorktree: false, look: true });
+    const shut = await withJob({ pushClose: () => false });
+    expect(await shut.starts.unsentIn('c-w1')).toBeNull();
+  });
 
   it('closes it, and says how its worktree went', async () => {
     const plain = await closing();

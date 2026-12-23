@@ -80,6 +80,17 @@ describe('needs you', () => {
     expect(needsYouOf(item('1', 'QA', { sessions, ending: { kind: 'done', at: AT } }), waiting)).toBeUndefined();
   });
 
+  it('a finish command that asks something needs the user: only its own session counts, and a stuck one says why itself', () => {
+    const sessions = [work('w'), work('r', 'review')];
+    const ended = (step: 'finish' | 'stuck', over = {}) =>
+      item('1', 'Done', { sessions, ending: { kind: 'done', at: AT }, after: { step, rule: 'close-keep', left: [] }, ...over });
+    const asks = (card: string): WaitingOf => (c) => (c === card ? 'approval' : undefined);
+    expect(needsYouOf(ended('finish'), nobody)).toBeUndefined();
+    expect(needsYouOf(ended('finish'), asks('w'))).toEqual({ why: 'approval', cardId: 'w' });
+    expect(needsYouOf(ended('finish'), asks('r'))).toBeUndefined();
+    expect(needsYouOf(ended('stuck', { needsYou: { reason: 'sign in', at: AT } }), asks('w'))).toEqual({ why: 'said', reason: 'sign in' });
+  });
+
   it('sorts first, ended items sort last, and the rest keep their order', () => {
     const items = [
       item('1', 'Done', { ending: { kind: 'done', at: AT } }),

@@ -6712,6 +6712,36 @@ beside `stageTrail` in `src/shared/pm.ts`.
   session may have a tool by name only until it first uses it, and the full name
   is the only one it sees.
 
+**After a relaunch (issue 2148).** The app finds out and puts back; the PM
+session decides. With no AI in the loop the app only opens sessions that were
+there, in their own conversations, and tells the ones whose turn was cut off to
+go on. It never starts a new session, never moves a stage and never touches a
+worktree, so nothing it does alone can lose work.
+
+- **What was under way is written down as it happens**: a turn that began
+  (`ItemSession.working`, `Job.turn`) and a start on its way
+  (`JobItem.starting`). A crash therefore leaves what a quit leaves.
+- **Turns.** A cut-off turn is gone on with, because it was asked for. The PM
+  session gets one message, and only when its own turn was cut off or there is
+  something it has not been told. A quiet session is opened and sent nothing
+  (issue 1864). A job with nothing under way, a paused one and a finished one
+  open nothing.
+- **Go on rather than replace.** The session's own conversation holds more than
+  any new session can be told. A new one is for a session that died, or that
+  cannot be opened.
+- **Sessions on their way hold their place and their item**, from before there
+  is a window, so the number at once holds while they come back.
+- **Once per launch.** Nothing is tried in a loop. A turn the plan's usage limit
+  refused is sent once more, after the reset the CLI named; with no reset named,
+  not at all.
+- **The project's commands are not run again** (issue 2145). An item whose finish
+  command was cut off needs the user; the PM session is not started for that, and
+  hears it when it is told something anyway. A wrap-up command or a final report
+  that was cut off leaves the report owed (`reportNote` says what was cut off),
+  and it is asked for when the user opens the PM session, not at launch.
+- The rules are one pure function with a table of cases:
+  `src/main/pm/resume-plan.ts`.
+
 **The Board tab is the one tab that is not on every card.** §5.8's rule is that
 a tab which is not READY is greyed, never hidden. This is another case: a board
 means nothing on a session that is not a PM session, so it is not there
@@ -6755,6 +6785,49 @@ redraws that cell only when its words change.
   the file.
 - **The job keeps the command it started with.** A pull in the middle of a job must
   not change what its remaining items run.
+
+#### The finish and wrap-up commands (issue 2145, part B)
+
+`src/main/pm/project-commands.ts` runs them, at the two moments of §5.39's hooks.
+
+- **Which turn was the command's.** It is sent under an id of our own and is the
+  whole message. The CLI lists the ids a turn took in its `result`
+  (`user_message_uuids`, on an error too), and says when a message was cancelled
+  before it had a turn (`command_lifecycle`). "The next result" would be wrong: a
+  session can have a turn of its own in between. The engine event is
+  `prompt-over`.
+- **`success` is not success.** It says the turn ended by itself, also when the AI
+  wrote "I could not merge this". The next step deletes a worktree, so the session
+  is asked, in a second message, and answers with the tool `command_result`: done,
+  or needs the user and why. No answer is "not sure", and not sure is Needs you.
+  The last word counts: "done" is void when a second answer cannot be read, or when
+  that turn is stopped. The tool is refused at any other time, and is no report. What this rests on is
+  the AI's word. Reading its last message ourselves would be a guess on top of
+  that; a check the project writes (an exit code, a file) would be proof, and
+  nobody has asked for that yet.
+- **Where a finish command runs:** the newest session that was started to work on
+  the item, with a start command or without. It has the folder and knows what was
+  done. Not a reviewer's: that one was told to change nothing. A new session would
+  know neither.
+- **The tool asks for permission like any other.** It is not one of the bus tools that
+  a session may use unasked. A refusal is "not sure", so it is safe, only a nuisance.
+- **The name is checked first,** because the CLI hands an unknown command to the AI as
+  an ordinary message. When the check cannot be made, nothing is sent.
+- **It never goes into a session the user is using.** Main knows who wrote last;
+  only the window knows what is typed and not sent, so it is asked (`look` on the
+  close request). No answer counts as "yes". Both are checked again before the
+  question.
+- **A question while it runs** shows as Needs you and holds up the clock, as long as
+  a request is really held: a status of "needs input" can also mean that auto mode
+  refused a step, and nothing would end that wait. The
+  item goes on by itself once it is answered. Every other way out is the hook's
+  "not ok", which stays until the PM session clears it, and nothing is run twice.
+- **A wrap-up command is not asked about.** The PM session ran it and writes the
+  report next. It is told to say so if not everything was done. What the report has to
+  mention is kept with the job (`reportNote`) until it is asked for. A command still
+  waiting to be sent when the job is opened again is dropped.
+- The limit is 30 minutes for each step: getting quiet, the command, the answer
+  (`COMMAND_LIMIT_MS`).
 
 ### 5.39 PM sessions: endings, closing, and a job that is held up
 
@@ -6835,8 +6908,8 @@ be shown to be safe stays, and is listed.
   reset), or when the setting is raised or turned off. A reading that is missing
   neither pauses nor resumes.
 
-**Two hooks, for a project's own commands** (`src/main/pm/job-hooks.ts`; issue
-2145 plugs them in). `finishItem` runs after an item is Done and before anything
+**Two hooks, for a project's own commands** (`src/main/pm/job-hooks.ts`; what runs
+in them is in §5.38). `finishItem` runs after an item is Done and before anything
 is closed; if it fails, needs an answer, or the app closes while it runs, the
 item needs the user and nothing is closed until that is cleared. When the next
 job begins, an item that is still stuck is left as it is. `wrapUpJob`

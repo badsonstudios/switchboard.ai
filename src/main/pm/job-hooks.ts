@@ -1,6 +1,6 @@
 // The two moments a project's own commands run in a job (issue 2147): when an
-// item is Done, and when the whole job has finished. Issue 2145 plugs the
-// commands in; until then nothing is, and both moments pass at once.
+// item is Done, and when the whole job has finished. `project-commands.ts`
+// runs the commands (issue 2145); a project without them passes both at once.
 //
 // WHAT IS PROMISED TO WHOEVER PLUGS IN
 //
@@ -18,11 +18,20 @@
 //  * An app that is quit while one runs does not run it again. The item needs
 //    the user; the report is asked for once the PM session is back.
 import type { ItemSession, Job, JobItem } from '../../shared/pm';
+import type { QueryResult } from '../sessions/queries';
 
-export type HookResult = { ok: true } | { ok: false; needsYou: string };
+/** `note`: words for the PM session, put into the message that asks for its report (`wrapUpJob` only). */
+export type HookResult = { ok: true; note?: string } | { ok: false; needsYou: string };
 
 export interface PmHooks {
   /** `worker`: the session that did the work; its card is still open */
   finishItem?(ctx: { pmCard: string; job: Job; item: JobItem; worker?: ItemSession }): Promise<HookResult> | undefined;
-  wrapUpJob?(ctx: { pmCard: string; job: Job }): Promise<HookResult> | undefined;
+  /** `wanted`: false once the job was opened again or another one began. A command that has not been sent then is not sent. */
+  wrapUpJob?(ctx: { pmCard: string; job: Job; wanted: () => boolean }): Promise<HookResult> | undefined;
+  /** the tool `command_result`, by the session that calls it */
+  commandResult?(callerId: string, args: Record<string, unknown>): QueryResult<{ done: boolean }>;
+  /** a session's status moved, or (`gone`) its process ended */
+  moved?(liveId: string, gone?: boolean): void;
+  /** the app is quitting */
+  stop?(): void;
 }

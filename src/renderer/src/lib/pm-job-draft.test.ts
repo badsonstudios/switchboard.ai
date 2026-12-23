@@ -16,7 +16,8 @@ import {
   settleJobDrafts,
   takeUndelivered,
   withOverride,
-  withStartCommand,
+  withCommand,
+  endingProblem,
   type JobDraft,
 } from './pm-job-draft';
 
@@ -72,12 +73,12 @@ describe('the start command (issue 2145)', () => {
   });
 
   it('typed back to the project’s own, it is the project’s own again', () => {
-    expect(withStartCommand(withStartCommand(draft(), '/other', rules), '/start-ticket {item}', rules)).toEqual(draft());
+    expect(withCommand(withCommand(draft(), 'startCommand', '/other', rules), 'startCommand', '/start-ticket {item}', rules)).toEqual(draft());
   });
 
   it('one typed for the job is sent, and so is "none"', () => {
-    expect(jobRequestOf(withStartCommand(draft(), ' /other 1 ', rules), S, rules).startCommand).toBe('/other 1');
-    expect(jobRequestOf(withStartCommand(draft(), '', rules), S, rules).startCommand).toBe('');
+    expect(jobRequestOf(withCommand(draft(), 'startCommand', ' /other 1 ', rules), S, rules).startCommand).toBe('/other 1');
+    expect(jobRequestOf(withCommand(draft(), 'startCommand', '', rules), S, rules).startCommand).toBe('');
   });
 
   it('picks the project’s template, or Simple, and never over one the user picked', () => {
@@ -87,14 +88,34 @@ describe('the start command (issue 2145)', () => {
     expect(named(draft(), { ...rules, template: 'gone' })).toBe('Simple');
     expect(named(draft({ templateId: 'code' }))).toBe('Code');
     // no start command for this job: the first template, as ever
-    expect(named(withStartCommand(draft(), '', rules))).toBe('Code');
+    expect(named(withCommand(draft(), 'startCommand', '', rules))).toBe('Code');
   });
 
   it('one that cannot be sent stops the start, and says which way', () => {
-    const problem = (typed: string) => jobProblem(withStartCommand(draft(), typed, rules), S, true, rules);
+    const problem = (typed: string) => jobProblem(withCommand(draft(), 'startCommand', typed, rules), S, true, rules);
     expect(problem('start-ticket')).toBe('command-not-a-command');
     expect(problem('/permissions')).toBe('command-settings-command');
     expect(problem('')).toBeNull();
+  });
+});
+
+describe('the finish and wrap-up commands (issue 2145)', () => {
+  const rules = { ...NO_RULES, finishCommand: '/finish {item}', wrapUpCommand: '/wrap-up' };
+
+  it('are sent as they were shown, or as typed for this job, or as none', () => {
+    expect(jobRequestOf(draft(), S, rules)).toMatchObject({ startCommand: '', finishCommand: '/finish {item}', wrapUpCommand: '/wrap-up' });
+    const own = withCommand(withCommand(draft(), 'finishCommand', '', rules), 'wrapUpCommand', '/mine', rules);
+    expect(jobRequestOf(own, S, rules)).toMatchObject({ finishCommand: '', wrapUpCommand: '/mine' });
+    expect(withCommand(own, 'finishCommand', '/finish {item}', rules)).not.toHaveProperty('finishCommand');
+    expect(jobRequestOf(draft(), S)).not.toHaveProperty('finishCommand');
+  });
+
+  it('one that cannot be used stops the start, and says which', () => {
+    const bad = withCommand(draft(), 'wrapUpCommand', '/wrap-up {item}', rules);
+    expect(jobProblem(bad, S, true, rules)).toBe('ending-command');
+    expect(endingProblem(bad, rules)).toEqual({ field: 'wrapUpCommand', what: 'no-item-here' });
+    expect(endingProblem(withCommand(draft(), 'finishCommand', 'finish', rules), rules)).toEqual({ field: 'finishCommand', what: 'not-a-command' });
+    expect(jobProblem(draft(), S, true, rules)).toBeNull();
   });
 });
 

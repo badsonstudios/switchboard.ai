@@ -67,13 +67,16 @@ export function stageWord(stage: string): string {
  * to do), else a session on the item that is waiting on a question or an
  * approval: the PM session may not have heard of that yet, and the session's
  * own row is already lit for it. An item that has ended needs nobody, unless
- * its finish command did not go through (issue 2147), which the record says.
+ * its finish command did not go through (issue 2147), which the record says, or
+ * is running and has asked something: the reviewer's sessions do not count then.
  */
 export function needsYouOf(item: JobItem, waiting: WaitingOf): NeedsYou | undefined {
-  if (item.ending && item.after?.step !== 'stuck') return undefined;
+  const step = item.ending ? item.after?.step : undefined;
+  if (item.ending && step !== 'stuck' && step !== 'finish') return undefined;
   if (item.needsYou) return { why: 'said', reason: item.needsYou.reason };
-  if (item.ending) return undefined;
-  for (const s of [...item.sessions].reverse()) {
+  if (step === 'stuck') return undefined;
+  // a finish command never runs in a reviewer's session
+  for (const s of item.sessions.filter((x) => step !== 'finish' || x.purpose === 'work').reverse()) {
     const why = waiting(s.cardId);
     if (why) return { why, cardId: s.cardId };
   }

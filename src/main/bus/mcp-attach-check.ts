@@ -236,6 +236,7 @@ async function main(): Promise<void> {
       endItem: () => ({ ok: false as const, reason: 'not used by this check' }),
       readJob: () => ({ ok: false as const, reason: 'not used by this check' }),
       setItemStage: () => ({ ok: false as const, reason: 'not used by this check' }),
+      commandResult: () => ({ ok: false as const, reason: 'not used by this check' }),
     },
     // never called: this script sends no prompt, so no tool can run
     notes: {

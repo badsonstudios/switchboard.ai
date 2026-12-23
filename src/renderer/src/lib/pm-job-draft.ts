@@ -21,7 +21,7 @@ import {
   type PmSettings,
   type StageTemplate,
 } from '../../../shared/pm';
-import { START_TEMPLATE, commandProblem, type CommandProblem, type ProjectRules } from '../../../shared/pm-rules';
+import { COMMAND_FIELDS, START_TEMPLATE, commandProblem, type CommandField, type CommandProblem, type ProjectRules } from '../../../shared/pm-rules';
 import { uiAll, uiDelete, uiGet, uiSetSoon } from './ui-state';
 
 export interface JobDraft {
@@ -34,8 +34,10 @@ export interface JobDraft {
   atOnce?: string;
   /** only what the user chose for this job; everything else follows Settings */
   overrides: JobOverrides;
-  /** the start command for this job only, '' = none; absent = the project's rules */
+  /** the project's commands for this job only, '' = none; absent = the project's rules */
   startCommand?: string;
+  finishCommand?: string;
+  wrapUpCommand?: string;
   /** given to a NEW card, and not seen to begin yet: owed to the + PM form if that card goes */
   sent?: true;
 }
@@ -49,11 +51,24 @@ export function unsent(d: JobDraft): JobDraft {
   return back;
 }
 
-export type JobProblem = 'no-folder' | 'no-text' | 'too-long' | 'at-once' | `command-${CommandProblem}`;
+/** `ending-command`: the finish or the wrap-up command; `endingProblem` says which and why. */
+export type JobProblem = 'no-folder' | 'no-text' | 'too-long' | 'at-once' | `command-${CommandProblem}` | 'ending-command';
 
-/** The start command this job would run: the draft's own, or the project's. '' = none. */
-export function draftCommand(d: JobDraft, rules?: ProjectRules): string {
-  return (d.startCommand ?? rules?.startCommand ?? '').trim();
+/** The command this job would run: the draft's own, or the project's. '' = none. */
+export function draftCommand(d: JobDraft, rules?: ProjectRules, field: CommandField = 'startCommand'): string {
+  return (d[field] ?? rules?.[field] ?? '').trim();
+}
+
+/** The two that run at the end of an item and of the job. */
+export const ENDING_COMMANDS = ['finishCommand', 'wrapUpCommand'] as const;
+
+/** What is wrong with one of those two. */
+export function endingProblem(d: JobDraft, rules?: ProjectRules): { field: CommandField; what: CommandProblem } | null {
+  for (const field of ENDING_COMMANDS) {
+    const what = commandProblem(draftCommand(d, rules, field), field);
+    if (what) return { field, what };
+  }
+  return null;
 }
 
 /** The template a draft names; else the one that goes with its start command, or the first one. */
@@ -66,10 +81,10 @@ export function draftTemplate(d: JobDraft, settings: PmSettings, rules?: Project
   return named(rules?.template) ?? named(START_TEMPLATE) ?? list[0];
 }
 
-/** What was typed as this job's start command; the project's own again when it says the same. */
-export function withStartCommand(d: JobDraft, typed: string, rules?: ProjectRules): JobDraft {
-  const next: JobDraft = { ...d, startCommand: typed };
-  if (typed === (rules?.startCommand ?? '')) delete next.startCommand;
+/** What was typed as this job's command; the project's own again when it says the same. */
+export function withCommand(d: JobDraft, field: CommandField, typed: string, rules?: ProjectRules): JobDraft {
+  const next: JobDraft = { ...d, [field]: typed };
+  if (typed === (rules?.[field] ?? '')) delete next[field];
   return next;
 }
 
@@ -93,12 +108,12 @@ export function jobProblem(
   if (!/^\d+$/.test(n) || Number(n) < AT_ONCE_MIN || Number(n) > AT_ONCE_MAX) return 'at-once';
   const command = commandProblem(draftCommand(d, rules));
   if (command) return `command-${command}`;
-  return null;
+  return endingProblem(d, rules) ? 'ending-command' : null;
 }
 
 /**
- * What main is asked, for a draft with no `jobProblem`. With `rules`, the start
- * command is always in it: what the form showed is what runs.
+ * What main is asked, for a draft with no `jobProblem`. With `rules`, the
+ * commands are always in it: what the form showed is what runs.
  */
 export function jobRequestOf(d: JobDraft, settings: PmSettings, rules?: ProjectRules): JobRequest {
   const atOnce = atOnceOf(Number(draftAtOnce(d, settings)));
@@ -107,7 +122,9 @@ export function jobRequestOf(d: JobDraft, settings: PmSettings, rules?: ProjectR
     templateId: draftTemplate(d, settings, rules)?.id ?? '',
     ...(atOnce === undefined ? {} : { atOnce }),
     ...(Object.keys(d.overrides).length > 0 ? { overrides: d.overrides } : {}),
-    ...(d.startCommand === undefined && !rules ? {} : { startCommand: draftCommand(d, rules) }),
+    ...Object.fromEntries(
+      COMMAND_FIELDS.filter((f) => d[f] !== undefined || rules).map((f) => [f, draftCommand(d, rules, f)])
+    ),
     ...(rules ? { ownBranch: rules.ownBranch } : {}),
   };
 }
@@ -139,7 +156,7 @@ function draftOf(raw: unknown): JobDraft | undefined {
     ...(typeof r.templateId === 'string' ? { templateId: r.templateId } : {}),
     ...(typeof r.atOnce === 'string' ? { atOnce: r.atOnce.slice(0, 10) } : {}),
     overrides: jobOverridesOf(r.overrides),
-    ...(typeof r.startCommand === 'string' ? { startCommand: r.startCommand.slice(0, 1000) } : {}),
+    ...Object.fromEntries(COMMAND_FIELDS.flatMap((f) => (typeof r[f] === 'string' ? [[f, r[f].slice(0, 1000)]] : []))),
     ...(r.sent === true ? { sent: true as const } : {}),
   };
 }

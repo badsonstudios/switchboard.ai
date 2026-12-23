@@ -1,0 +1,602 @@
+// A PM session picks its job back up after a relaunch (issue 2148).
+//
+// WHO DOES WHAT. Switchboard finds out what became of every session that was at
+// work, opens those again, tells the ones that were cut off to go on, and hands
+// the PM session ONE message with all of it. The PM session decides: it moves
+// the items, replaces what is lost, and starts what is waiting.
+//
+// WHAT THIS DOES WITH NO AI IN THE LOOP is only what puts things back as they
+// were. It never starts a NEW session, never moves an item to another stage and
+// never touches a worktree.
+//
+// WHAT IT MAY SPEND: a turn that was cut off is gone on with, and the PM session
+// is told what it has not been told. Nothing else costs a turn (issue 1864).
+//
+//  * What was under way is written down as it happens (`ItemSession.working`,
+//    `Job.turn`, `JobItem.starting`), so a crash, a quit and an update leave the
+//    same record behind.
+//  * A session is brought back ONCE per run of the app, and nothing here tries
+//    again by itself. The one exception has a date: a turn that the plan's usage
+//    limit refused is sent once more, after that limit has reset.
+//  * A process that ends right after it was opened again has not had a go at its
+//    item (`early`).
+import { errorText } from '../../shared/error-text';
+import type { ItemStart, Job, JobItem, PmSettings } from '../../shared/pm';
+import type { StartedBy } from '../../shared/started-sessions';
+import type { Logger } from '../log/logger';
+import type { Woken } from '../sessions/card-waker';
+import type { FolderLook } from './folder-look';
+import type { JobBook } from './job-ends';
+import { sessionIn, setFlag, setFolderGone, setStarting, setTurn, setWorking } from './job-record';
+import { planResume, type Found, type ResumePlan, type SessionFacts } from './resume-plan';
+import { GO_ON_AFTER_LIMIT, GO_ON_AFTER_RESTART, pausedReportsText, pickUpText, type ItemNow, type SessionNow } from './resume-words';
+
+/** A session that ends this soon after it was opened again never came back. */
+export const EARLY_MS = 60_000;
+/** After a reset, for the clocks to agree. */
+export const RESET_MARGIN_MS = 60_000;
+/** The longest single wait: a laptop that slept must not wait out what it slept through. */
+const LIMIT_CHECK_MS = 10 * 60_000;
+/** The job is being picked up for another session just then. */
+const BUSY_MS = 1000;
+/** Folders looked at together. */
+const LOOKS_AT_ONCE = 4;
+
+/** Reports a PM session was never given, framed as it reads them. */
+export interface OwedReports {
+  texts: string[];
+  /** there were more than fit in one message */
+  more: number;
+  /** they have gone in */
+  said(): void;
+}
+
+/** What picking a job up needs of the sessions. */
+export interface ResumeSessions {
+  wake(cardId: string, onlyResume: boolean): Promise<Woken>;
+  link(cardId: string): StartedBy | undefined;
+  /** worker sessions that were closed without a report, and the PM session was never told */
+  closedUntold(pmCard: string): { cardId: string; name: string }[];
+  /** ...and ones whose card is still there, with no process */
+  stoppedUntold(pmCard: string): { cardId: string; name: string }[];
+  /** it went quiet while its PM session was away, which that one has not been told */
+  idleOwed(workerCard: string): boolean;
+  /** this PM session's conversation was empty, and it has been given its job again */
+  briefed(pmCard: string): void;
+  reports(pmCard: string): OwedReports;
+  /** the PM session has now been told this about a worker session */
+  said(workerCard: string, pmCard: string, what: 'ended' | 'idle'): void;
+  look(folder: string): Promise<FolderLook>;
+  /** its turn has ended, and nothing it started is still running */
+  quiet(liveId: string): boolean;
+  /** the plan's usage limit is what ended its turn: when that resets */
+  limitedUntil(liveId: string): number | null;
+}
+
+export interface JobResumeDeps {
+  book: JobBook;
+  /** save without telling anybody: nobody reads these marks but this module */
+  note(pmCard: string, jobId: string, f: (job: Job) => Job | undefined): void;
+  sessions: ResumeSessions;
+  isPm(cardId: string): boolean;
+  card(cardId: string): { folder: string; startedBy?: { cardId: string } } | undefined;
+  jobOfSession(workerCard: string): { pmCard: string; job: Job } | undefined;
+  runningFor(cardId: string): string | null;
+  isFolder(folder: string): boolean;
+  tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
+  briefing(job: Job): { settings: PmSettings; playbook: string };
+  now(): number;
+  log: Logger;
+}
+
+const AFTER_RELAUNCH = 'the app was closed while this job was running, and is open again. Pick the job up where it stands.';
+const SINCE_THEN = 'this is what changed for the worker sessions of your job while you were not running.';
+
+interface Ask {
+  /** the PM session is told, whatever is found: this is how the message begins */
+  head?: string;
+  /** its own session is open */
+  open?: boolean;
+}
+
+export class JobResume {
+  /** PM sessions with an open job that is left alone for now, and how its message is to begin once it is not */
+  private readonly asleep = new Map<string, string | undefined>();
+  private readonly under = new Set<string>();
+  /** ...whose message has been put together: what happens from there is news of its own */
+  private readonly composed = new Set<string>();
+  /** PM sessions that had an open job when the app opened, and whose worker sessions have not been opened again yet */
+  private readonly toRestore = new Set<string>();
+  /** ...and the ones that have */
+  private readonly taken = new Set<string>();
+  /** cards this opened, and when */
+  private readonly opened = new Map<string, number>();
+  /** cards whose turn began in this run of the app */
+  private readonly seen = new Set<string>();
+  /** cards that have had their second go after a limit, or wait for it */
+  private readonly again = new Set<string>();
+  /** ...the ones that wait for it, each for a reset of its own, and the PM session of each */
+  private readonly forReset = new Map<string, string>();
+  /** cards whose turn the limit refused, and when it can be sent again */
+  private readonly refused = new Map<string, number>();
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly since: number;
+  private stopped = false;
+
+  constructor(private readonly deps: JobResumeDeps) {
+    this.since = deps.now();
+  }
+
+  // ── what is written down as it happens ────────────────────────────────────
+
+  turnBegan(cardId: string): void {
+    this.seen.add(cardId);
+    this.refused.delete(cardId);
+    this.mark(cardId, true);
+  }
+
+  /** Its turn is over, or what it had running in the background is. */
+  turnOver(cardId: string, liveId: string): void {
+    if (!this.seen.has(cardId) || !this.deps.sessions.quiet(liveId)) return;
+    const until = this.deps.sessions.limitedUntil(liveId);
+    if (until === null) return this.mark(cardId, false);
+    // refused, not finished: the mark stays, and this turn is still to come
+    this.seen.delete(cardId);
+    this.refused.set(cardId, until + RESET_MARGIN_MS);
+    this.onceMore(cardId);
+  }
+
+  /** Its process is gone. `byUser`: the user closed or restarted it, and what it was doing is over. */
+  ended(cardId: string, byUser: boolean): void {
+    this.seen.delete(cardId);
+    this.refused.delete(cardId);
+    if (byUser) this.mark(cardId, false);
+  }
+
+  starting(pmCard: string, jobId: string, itemId: string, start: Omit<ItemStart, 'at'> | undefined): void {
+    if (this.stopped) return;
+    this.deps.note(pmCard, jobId, (j) => setStarting(j, itemId, start && { ...start, at: this.stamp() }));
+  }
+
+  private mark(cardId: string, on: boolean): void {
+    // the app is closing: every turn that ends now is cut off
+    if (this.stopped) return;
+    const own = this.deps.book.record(cardId).job;
+    if (own) return this.deps.note(cardId, own.id, (j) => setTurn(j, on));
+    const at = this.deps.jobOfSession(cardId);
+    if (at) this.deps.note(at.pmCard, at.job.id, (j) => setWorking(j, cardId, on));
+  }
+
+  private isPmCard(cardId: string): boolean {
+    return this.deps.book.record(cardId).job !== undefined;
+  }
+
+  // ── when a job is picked up ───────────────────────────────────────────────
+
+  /** The app has opened. Before there is a window: what is opened again counts from this moment. */
+  recover(): void {
+    for (const pmCard of this.deps.book.cards()) {
+      const job = this.deps.book.record(pmCard).job;
+      if (!job || job.state === 'finished') continue;
+      this.toRestore.add(pmCard);
+      this.take(pmCard);
+    }
+  }
+
+  /** A card's session has begun: a PM session whose job was left alone, opened by the user. */
+  cardOpened(cardId: string): void {
+    if (this.asleep.has(cardId)) this.soon(() => this.asleep.has(cardId) && this.take(cardId, { open: true }));
+  }
+
+  /** There is news for a PM session that is not running. */
+  news(pmCard: string): void {
+    if (this.asleep.has(pmCard)) this.soon(() => this.asleep.has(pmCard) && this.take(pmCard));
+  }
+
+  /** Its job was left alone when the app opened, so going on with it takes more than a message. */
+  isAsleep(pmCard: string): boolean {
+    return this.asleep.has(pmCard);
+  }
+
+  /** Go on with a job that was left alone. `head` says why. */
+  pickUp(pmCard: string, head: string): void {
+    this.take(pmCard, { head: this.toRestore.has(pmCard) ? `${head} The app was closed since you last worked on it.` : head });
+  }
+
+  /** The PM session is ready and something may be owed to it. True when that is dealt with here. */
+  catchUp(pmCard: string): boolean {
+    const job = this.deps.book.record(pmCard).job;
+    if (!job || job.state === 'finished' || !this.deps.isPm(pmCard)) return false;
+    // opened again by the user, with the app open all along: it is given what it missed. After a
+    // relaunch a paused job costs nothing, and the reports wait for Resume
+    if (job.state === 'paused' && !this.toRestore.has(pmCard)) {
+      const owed = this.deps.sessions.reports(pmCard);
+      if (owed.texts.length > 0) this.deps.tell(pmCard, pausedReportsText(owed.texts), () => owed.said());
+    }
+    this.take(pmCard);
+    return true;
+  }
+
+  /** What happens to its worker sessions now goes into the one message, and needs none of its own. */
+  isUnderWay(pmCard: string): boolean {
+    // one whose own turn was refused hears of it all when it is sent on
+    return (this.forReset.has(pmCard) && this.refused.has(pmCard)) || (this.under.has(pmCard) && !this.composed.has(pmCard));
+  }
+
+  /** It ended before it was really back: that is no failure of the session's. */
+  early(cardId: string): boolean {
+    const at = this.opened.get(cardId);
+    return at !== undefined && this.deps.now() - at < EARLY_MS;
+  }
+
+  /** The card is closing, or a new job began on it. */
+  forget(cardId: string): void {
+    this.asleep.delete(cardId);
+    this.toRestore.delete(cardId);
+    for (const [waits, pmCard] of this.forReset) if (waits === cardId || pmCard === cardId) this.forReset.delete(waits);
+    this.opened.delete(cardId);
+    this.seen.delete(cardId);
+    this.refused.delete(cardId);
+  }
+
+  stop(): void {
+    this.stopped = true;
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+  }
+
+  // ── picking it up ─────────────────────────────────────────────────────────
+
+  private take(pmCard: string, ask: Ask = {}): void {
+    if (this.stopped || this.under.has(pmCard)) return;
+    // at once, so that whoever resumes the job in the same breath finds it left alone, not under way
+    if (this.deps.book.record(pmCard).job?.state === 'paused') {
+      return void this.asleep.set(pmCard, ask.head ?? this.asleep.get(pmCard));
+    }
+    this.under.add(pmCard);
+    void this.run(pmCard, ask)
+      .catch((err: unknown) => this.deps.log.error('pm: picking a job up threw', { cardId: pmCard, error: errorText(err) }))
+      .finally(() => {
+        this.under.delete(pmCard);
+        this.composed.delete(pmCard);
+      });
+  }
+
+  /** Everything up to the first `await` happens at once: the sessions on their way are counted before anybody can ask. */
+  private async run(pmCard: string, ask: Ask): Promise<void> {
+    const job = this.deps.book.record(pmCard).job;
+    if (!job || job.state === 'finished' || !this.deps.isPm(pmCard)) return void this.asleep.delete(pmCard);
+    const head = ask.head ?? this.asleep.get(pmCard);
+
+    const restore = this.toRestore.has(pmCard);
+    // a turn that is written down and did not begin in this run was cut off; so was one the
+    // limit refused, and that one can go on once the limit has reset
+    const cutOff = (cardId: string): boolean => {
+      const after = this.refused.get(cardId);
+      return after !== undefined ? this.deps.now() >= after : restore && !this.seen.has(cardId);
+    };
+    const plan = planResume({
+      job,
+      pmCut: job.turn === true && cutOff(pmCard),
+      facts: (cardId) => this.facts(pmCard, job, cardId, !cutOff(cardId)),
+      kept: new Set(this.deps.sessions.closedUntold(pmCard).map((k) => k.cardId)),
+      owed: this.deps.sessions.reports(pmCard).texts.length > 0,
+      restore,
+      startCut: (s) => Date.parse(s.at) < this.since,
+      open: ask.open === true || this.deps.runningFor(pmCard) !== null,
+    });
+    const own = this.deps.card(pmCard)?.folder;
+    if (own !== undefined && !this.deps.isFolder(own)) {
+      if (!plan.start) return void this.asleep.set(pmCard, head);
+      for (const i of plan.items) this.deps.book.change(pmCard, job.id, (j) => setFolderGone(j, i.itemId, [], own, this.stamp()));
+      this.deps.log.warn('pm: the folder of a PM session is gone; its job was left alone', { cardId: pmCard });
+      return void this.asleep.set(pmCard, head ?? AFTER_RELAUNCH);
+    }
+    const back = this.folders(pmCard, job, plan, own);
+    // no reason to open a PM session, and still news for one that is open
+    const strays = this.deps.runningFor(pmCard) !== null && this.strays(pmCard, job, plan).length > 0;
+    if (!plan.start && head === undefined && !back) return void this.asleep.set(pmCard, undefined);
+    this.asleep.delete(pmCard);
+    this.toRestore.delete(pmCard);
+    this.taken.add(pmCard);
+
+    // ── the sessions ──
+    const found = new Map<string, Found>();
+    /** not sent on, because the job was held up when they came back */
+    const held: string[] = [];
+    const onward = (cardId: string): void => {
+      const now = this.deps.book.record(pmCard).job;
+      // the user has written to it since this began: it is theirs
+      if (now && sessionIn(now, cardId)?.youAt !== undefined) found.set(cardId, 'users');
+      else if (!this.goOn(pmCard, job.id, cardId)) found.set(cardId, 'not-back');
+    };
+    const pm = this.open(pmCard, false);
+    const cut = plan.items.flatMap((i) => i.sessions).filter((s) => s.wake || s.found === 'go-on');
+    this.deps.log.info('pm: picking a job up', { cardId: pmCard, jobId: job.id, restore, sessions: cut.length, tell: plan.tell });
+    await Promise.all(
+      cut.map(async ({ session: { cardId }, found: was }) => {
+        const r = await this.open(cardId, true);
+        if (was === 'users') return;
+        if (!r.ok) found.set(cardId, 'not-back');
+        else if (!r.resumed) found.set(cardId, 'fresh');
+        else if (was !== 'go-on') return;
+        else if (!this.runs(pmCard, job.id)) held.push(cardId);
+        else onward(cardId);
+      })
+    );
+    const opened = await pm;
+    if (this.stopped) return;
+    const begin = head ?? (restore ? AFTER_RELAUNCH : SINCE_THEN);
+    // held up meanwhile, or nobody is there to hear it: the next time does all of it, for whoever was not sent on
+    const paused = this.deps.book.record(pmCard).job?.state === 'paused';
+    if (restore && (paused || !opened.ok)) this.toRestore.add(pmCard);
+    if (paused) return void this.asleep.set(pmCard, begin);
+    // held up and resumed while the others were still coming back
+    held.forEach(onward);
+    const gone = plan.items
+      .flatMap((i) => i.sessions)
+      .some(({ session: { cardId }, found: f }) => this.stillSo(cardId, f) !== f && !this.deps.sessions.link(cardId)?.reported);
+    const tell =
+      head !== undefined ||
+      plan.tell ||
+      back ||
+      strays ||
+      gone ||
+      found.size > 0 ||
+      (opened.ok && !opened.resumed) ||
+      this.deps.sessions.reports(pmCard).texts.length > 0;
+    if (!opened.ok) {
+      this.deps.log.warn('pm: a PM session could not be opened again; its job waits for the user', { cardId: pmCard });
+      return void this.asleep.set(pmCard, tell ? begin : undefined);
+    }
+    if (tell) await this.tellPm(pmCard, job.id, plan, found, begin, !opened.resumed);
+  }
+
+  private open(cardId: string, onlyResume: boolean): Promise<Woken> {
+    if (this.deps.runningFor(cardId) === null) this.opened.set(cardId, this.deps.now());
+    return this.deps.sessions.wake(cardId, onlyResume).then((r) => {
+      // from here: how long it waited for its turn says nothing about it
+      if (r.ok && this.opened.has(cardId)) this.opened.set(cardId, this.deps.now());
+      return r;
+    });
+  }
+
+  /** False when it is not there to be told. */
+  private goOn(pmCard: string, jobId: string, cardId: string): boolean {
+    const refused = this.refused.get(cardId);
+    return this.deps.tell(
+      cardId,
+      refused === undefined ? GO_ON_AFTER_RESTART : GO_ON_AFTER_LIMIT,
+      () => {
+        this.sentOn(cardId, refused);
+        this.deps.book.change(pmCard, jobId, (j) => setFlag(j, cardId, 'wrapUp', false));
+      },
+      undefined,
+      () => this.runs(pmCard, jobId)
+    );
+  }
+
+  /** The turn that was refused has been sent again. One that is refused by now is another, and stays. */
+  private sentOn(cardId: string, refused: number | undefined): void {
+    if (refused !== undefined && this.refused.get(cardId) === refused) this.refused.delete(cardId);
+  }
+
+  /** Mark the items whose folder is gone. True when one is back that was gone: nobody has gone on with it. */
+  private folders(pmCard: string, job: Job, plan: ResumePlan, own: string | undefined): boolean {
+    let back = false;
+    for (const i of plan.items) {
+      const all = [...i.sessions.flatMap((s) => (s.session.folder ? [s.session.folder] : [])), ...(own ? [own] : [])];
+      const lost = i.sessions.find((s) => s.found === 'gone');
+      const gone = lost && (lost.session.folder ?? this.deps.card(lost.session.cardId)?.folder);
+      const changed = this.deps.book.change(pmCard, job.id, (j) => setFolderGone(j, i.itemId, all, gone, this.stamp()));
+      if (changed && gone === undefined) back = true;
+    }
+    return back;
+  }
+
+  private facts(pmCard: string, job: Job, cardId: string, seen: boolean): SessionFacts {
+    const card = this.deps.card(cardId);
+    const link = this.deps.sessions.link(cardId);
+    const folder = sessionIn(job, cardId)?.folder ?? card?.folder;
+    return {
+      open: card?.startedBy?.cardId === pmCard,
+      running: this.deps.runningFor(cardId) !== null,
+      seen,
+      folderThere: folder === undefined || this.deps.isFolder(folder),
+      ...(link?.reported ? { reported: link.reported } : {}),
+      ...(link?.untold !== undefined ? { owed: true } : {}),
+      ...(link?.toldEnded ? { toldEnded: true } : {}),
+      ...(link?.toldIdle ? { toldIdle: true } : {}),
+      ...(this.deps.sessions.idleOwed(cardId) ? { idleOwed: true } : {}),
+      ...(seen && this.refused.has(cardId) && this.forReset.has(cardId) ? { limited: true } : {}),
+    };
+  }
+
+  /** Sessions it started that no open item has: one from before the job, or one that is no longer an item's last. */
+  private strays(pmCard: string, job: Job, plan: ResumePlan): { cardId: string; name: string }[] {
+    const covered = new Set([
+      ...plan.items.flatMap((i) => i.sessions.map((s) => s.session.cardId)),
+      ...job.items.filter((i) => i.ending).flatMap((i) => i.sessions.map((s) => s.cardId)),
+    ]);
+    const { sessions } = this.deps;
+    return [...sessions.closedUntold(pmCard), ...sessions.stoppedUntold(pmCard)].filter((c) => !covered.has(c.cardId));
+  }
+
+  // ── the one message ───────────────────────────────────────────────────────
+
+  private async tellPm(
+    pmCard: string,
+    jobId: string,
+    plan: ResumePlan,
+    changed: ReadonlyMap<string, Found>,
+    head: string,
+    fresh: boolean
+  ): Promise<void> {
+    const looks = await this.looks(plan);
+    const job = this.deps.book.record(pmCard).job;
+    if (this.stopped || !job || job.id !== jobId || job.state === 'finished') return;
+    if (job.state !== 'running') return void this.asleep.set(pmCard, head);
+
+    this.composed.add(pmCard);
+    const items: ItemNow[] = [];
+    const sayers: (() => void)[] = [];
+    for (const p of plan.items) {
+      const item = job.items.find((i) => i.id === p.itemId);
+      if (!item || item.ending) continue;
+      const sessions = p.sessions.map((s): SessionNow => {
+        const { cardId, folder, name, purpose } = s.session;
+        const reported = this.deps.sessions.link(cardId)?.reported ?? s.reported;
+        const found = reported ? 'reported' : this.stillSo(cardId, changed.get(cardId) ?? s.found);
+        sayers.push(() => this.said(pmCard, jobId, cardId, found));
+        return {
+          name,
+          review: purpose === 'review',
+          found,
+          ...(reported ? { reported } : {}),
+          ...(folder ? { folder, ...(looks.has(folder) ? { look: looks.get(folder) } : {}) } : {}),
+        };
+      });
+      items.push({ id: item.id, title: item.title, stage: item.stage, sessions, ...this.cutStart(p.starting, item) });
+      if (p.starting) {
+        const { at } = p.starting;
+        sayers.push(() =>
+          this.deps.note(pmCard, jobId, (j) =>
+            j.items.find((i) => i.id === item.id)?.starting?.at === at ? setStarting(j, item.id, undefined) : undefined
+          )
+        );
+      }
+    }
+    const reports = this.deps.sessions.reports(pmCard);
+    const strays = this.strays(pmCard, job, plan);
+    for (const { cardId } of strays) sayers.push(() => this.deps.sessions.said(cardId, pmCard, 'ended'));
+    if (fresh) sayers.push(() => this.deps.sessions.briefed(pmCard));
+    const text = pickUpText({
+      head,
+      job,
+      items,
+      stuck: job.items.flatMap((i) =>
+        i.ending && i.after?.step === 'stuck' && i.needsYou ? [{ id: i.id, title: i.title, reason: i.needsYou.reason }] : []
+      ),
+      strays: strays.map((s) => s.name || 'a session with no name'),
+      reports: reports.texts,
+      moreReports: reports.more,
+      ...(fresh ? { briefing: this.deps.briefing(job) } : {}),
+    });
+    const refused = this.refused.get(pmCard);
+    await new Promise<void>((resolve) => {
+      // not said: it is still owed, and said when the PM session is next opened
+      const lost = (): void => {
+        this.asleep.set(pmCard, head);
+        resolve();
+      };
+      const told = this.deps.tell(
+        pmCard,
+        text,
+        () => {
+          try {
+            this.sentOn(pmCard, refused);
+            for (const say of sayers) say();
+            reports.said();
+          } finally {
+            resolve();
+          }
+        },
+        lost,
+        () => {
+          const wanted = this.runs(pmCard, jobId);
+          if (!wanted) lost();
+          return wanted;
+        }
+      );
+      if (!told) lost();
+    });
+  }
+
+  private stillSo(cardId: string, found: Found): Found {
+    const should = (['go-on', 'running', 'limited', 'idle', 'fresh'] as Found[]).includes(found);
+    return should && this.deps.runningFor(cardId) === null ? 'not-back' : found;
+  }
+
+  private said(pmCard: string, jobId: string, cardId: string, found: Found): void {
+    if (['died', 'ended', 'closed', 'gone', 'not-back'].includes(found)) this.deps.sessions.said(cardId, pmCard, 'ended');
+    // one that waits for the limit is quiet too, and needs no notice of its own to say so
+    else if (found === 'idle' || found === 'limited') this.deps.sessions.said(cardId, pmCard, 'idle');
+    // it has nothing to go on with, and the PM session gives it its task again
+    else if (found === 'fresh') this.deps.note(pmCard, jobId, (j) => setWorking(j, cardId, false));
+  }
+
+  private cutStart(starting: ItemStart | undefined, item: JobItem): Pick<ItemNow, 'starting'> {
+    if (!starting || item.starting?.at !== starting.at) return {};
+    const { name, folder, branch } = starting;
+    return {
+      starting: {
+        name,
+        ...(folder ? { folder } : {}),
+        ...(branch ? { branch } : {}),
+        folderThere: folder !== undefined && this.deps.isFolder(folder),
+      },
+    };
+  }
+
+  private async looks(plan: ResumePlan): Promise<Map<string, FolderLook>> {
+    const folders = [
+      ...new Set(plan.items.flatMap((i) => i.sessions).flatMap((s) => (s.session.folder && s.found !== 'gone' ? [s.session.folder] : []))),
+    ];
+    const out = new Map<string, FolderLook>();
+    const next = async (): Promise<void> => {
+      for (let f = folders.shift(); f !== undefined && !this.stopped; f = folders.shift()) {
+        out.set(f, await this.deps.sessions.look(f).catch(() => ({})));
+      }
+    };
+    await Promise.all(Array.from({ length: LOOKS_AT_ONCE }, next));
+    return out;
+  }
+
+  // ── a limit that refused it ───────────────────────────────────────────────
+
+  /** Every session waits for the reset it was given: two may name different ones. */
+  private onceMore(cardId: string): void {
+    const pmCard = this.isPmCard(cardId) ? cardId : this.deps.jobOfSession(cardId)?.pmCard;
+    // only what picking the job up set going: a limit in the middle of a job is not this module's
+    if (!pmCard || !this.taken.has(pmCard) || !this.opened.has(cardId) || this.again.has(cardId)) return;
+    // the report and the project's commands are `JobEnds`'s, and it does not send them again
+    if (this.deps.book.record(pmCard).job?.state === 'finished') return;
+    this.again.add(cardId);
+    this.forReset.set(cardId, pmCard);
+    this.deps.log.info('pm: the usage limit refused a session its turn; sent once more after the reset', { cardId });
+    const wait = (): void => {
+      // closed, or on another job by now
+      if (!this.forReset.has(cardId)) return;
+      const after = this.refused.get(cardId);
+      // it is at work again, or was: somebody else sent it on
+      if (after === undefined && cardId !== pmCard) return void this.forReset.delete(cardId);
+      // ...and a PM session that went on by itself has still to hear what was kept for it (`isUnderWay`)
+      const left = (after ?? 0) - this.deps.now();
+      if (left > 0) return this.soon(wait, Math.min(left, LIMIT_CHECK_MS));
+      if (this.under.has(pmCard)) return this.soon(wait, BUSY_MS);
+      this.forReset.delete(cardId);
+      this.take(pmCard);
+    };
+    wait();
+  }
+
+  // ── small things ──────────────────────────────────────────────────────────
+
+  private runs(pmCard: string, jobId: string): boolean {
+    const job = this.deps.book.record(pmCard).job;
+    return job?.id === jobId && job.state === 'running';
+  }
+
+  private soon(run: () => unknown, ms = 0): void {
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      if (!this.stopped) run();
+    }, ms);
+    t.unref?.();
+    this.timers.add(t);
+  }
+
+  private stamp(): string {
+    return new Date(this.deps.now()).toISOString();
+  }
+}

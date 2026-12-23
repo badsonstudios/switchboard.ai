@@ -86,8 +86,10 @@ export const sessionOnItem = (row: BoardRow): { cardId: string; name: string } |
 
 export function nowOf(row: BoardRow, w: WorkerNow | undefined): NowLine {
   const { ending, after } = row.item;
+  // done, and its session is still open: this is why (issue 2145)
+  if (ending && after?.step === 'finish' && !row.needsYou) return { key: 'finishing' };
   // an ended item whose finish command did not go through is not over yet
-  if (ending && after?.step !== 'stuck') {
+  if (ending && after?.step !== 'stuck' && after?.step !== 'finish') {
     return ending.reason ? { key: `${ending.kind}Why`, what: ending.reason, at: ending.at } : { key: ending.kind, at: ending.at };
   }
   if (row.needsYou) return row.needsYou.why === 'said' ? { key: 'needsYou', what: row.needsYou.reason } : { key: row.needsYou.why };

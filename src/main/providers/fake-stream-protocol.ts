@@ -16,6 +16,7 @@ import { errorText } from '../../shared/error-text';
 import { ASK_USER_QUESTION_TOOL } from '../../shared/ask-user-question';
 import { EXIT_PLAN_MODE_TOOL } from '../../shared/plan-mode';
 import { asDisplayString } from '../../shared/display-string';
+import { COMMAND_RESULT_TOOL_FULL } from '../../shared/pm-tools';
 import { FAKE_SESSION_ID } from './fake-stream-ids';
 
 export type OutMessage = Record<string, unknown>;
@@ -524,6 +525,8 @@ export class FakeStreamProtocol {
 
   /** how many API messages this session has produced — see `newMessageId` */
   private messages = 0;
+  /** the ids of the messages since the last `result`, which names them (issue 2145) */
+  private taken: string[] = [];
 
   /**
    * A fresh `message.id`, shared by every content block of ONE API message.
@@ -555,6 +558,7 @@ export class FakeStreamProtocol {
   }
 
   private onUser(msg: Record<string, unknown>): void {
+    if (typeof msg.uuid === 'string') this.taken.push(msg.uuid);
     const text = extractText(msg.message);
     const images = extractImages(msg.message);
     const documents = extractDocuments(msg.message);
@@ -951,6 +955,15 @@ export class FakeStreamProtocol {
       }
       this.emitAssistantText(said);
       this.emitResult();
+      return;
+    }
+
+    // Switchboard asks how a finish command went (issue 2145). The fake has no
+    // tools, so a test plays the answer; the turn runs until it has put
+    // `<folder>.answered` down beside the session's folder.
+    if (text.includes(COMMAND_RESULT_TOOL_FULL)) {
+      this.emitAssistantText('FAKE-ASKED');
+      this.whenAnswered(`${cwd}.answered`);
       return;
     }
 
@@ -2296,6 +2309,7 @@ export class FakeStreamProtocol {
         'compact',
         'cost',
         'fake-only',
+        ...(this.host.commands?.() ?? []),
         ...(this.mcpSkills ? ['fake_docs:lookup', 'fake-plugin:tidy'] : []),
       ],
       ...(this.apiKeySource !== undefined && { apiKeySource: this.apiKeySource }),
@@ -2574,9 +2588,16 @@ export class FakeStreamProtocol {
     if (transcribe) this.transcribe('assistant', message);
   }
 
+  private whenAnswered(file: string): void {
+    if (!this.host.later || this.host.exists?.(file)) this.emitResult();
+    else this.host.later(25, () => this.whenAnswered(file));
+  }
+
   private emitResult(isError = false): void {
+    const taken = this.taken.splice(0);
     this.emit({
       type: 'result',
+      ...(taken.length > 0 ? { user_message_uuids: taken } : {}),
       subtype: isError ? 'error_during_execution' : 'success',
       is_error: isError,
       session_id: this.sessionId,

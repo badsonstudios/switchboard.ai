@@ -267,6 +267,7 @@ type HostReply =
   | { ok: true; callerId: string; ended: unknown }
   | { ok: true; callerId: string; job: unknown }
   | { ok: true; callerId: string; stage: unknown }
+  | { ok: true; callerId: string; result: unknown }
   /**
    * `uncertain` (#765 review): this refusal is "I gave up waiting", not "the
    * answer is no". For a read the two cost the same; for a WRITE they differ —
@@ -1106,6 +1107,11 @@ export class BusHost {
           const result = this.opts.pm.setItemStage(caller, args);
           if (!result.ok) return { ok: false, reason: result.reason };
           return { ok: true, callerId: caller, stage: result.value };
+        }
+        case 'command_result': {
+          const result = this.opts.pm.commandResult(caller, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, result: result.value };
         }
         case 'send_to_session': {
           // `caller`, from the TOKEN — never anything the child said about

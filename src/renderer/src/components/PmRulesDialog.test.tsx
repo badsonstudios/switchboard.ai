@@ -93,10 +93,13 @@ describe('"Edit PM rules…"', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('does not say that the finish and wrap-up commands run', async () => {
+  it('says when the finish and wrap-up commands run, and what stops anything from being closed', async () => {
     await mount();
     const said = document.body.textContent ?? '';
-    expect(said.split('Switchboard does not run it yet').length - 1).toBe(2);
+    expect(said).not.toContain('does not run it yet');
+    expect(said).toContain('Once an item is Done, its worker session runs this, and only then is anything closed');
+    expect(said).toContain('the item needs you and nothing is closed');
+    expect(said).toContain('the PM session runs this once, before it writes its report');
     // the slot is shown as it is typed
     expect(said).toContain('{item} is the item’s id');
   });

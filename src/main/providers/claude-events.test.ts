@@ -552,6 +552,45 @@ describe('rate_limit_event — the plan limit (issue 1607)', () => {
   });
 });
 
+describe('whose turn it was (issue 2145)', () => {
+  const over = (frame: Record<string, unknown>) =>
+    (translateClaudeFrame(frame) ?? []).filter((e) => e.type === 'prompt-over');
+
+  it('a result names every message its turn took, and whether the turn failed', () => {
+    expect(over({ type: 'result', subtype: 'success', is_error: false, user_message_uuids: ['u-1', 'u-2'] })).toEqual([
+      { type: 'prompt-over', ids: ['u-1', 'u-2'], failed: false },
+    ]);
+    expect(over({ type: 'result', subtype: 'error_during_execution', is_error: true, user_message_uuids: ['u-1'] })).toEqual([
+      { type: 'prompt-over', ids: ['u-1'], failed: true },
+    ]);
+  });
+
+  it('reads the older form with one id', () => {
+    expect(over({ type: 'result', subtype: 'success', user_message_uuid: 'u-1' })).toEqual([
+      { type: 'prompt-over', ids: ['u-1'], failed: false },
+    ]);
+  });
+
+  it('a result that names nobody says nothing, and comes after the end of the turn when it does', () => {
+    expect(over({ type: 'result', subtype: 'success' })).toEqual([]);
+    expect(over({ type: 'result', user_message_uuids: [1, '', null] })).toEqual([]);
+    const all = translateClaudeFrame({ type: 'result', user_message_uuids: ['u-1'] }) ?? [];
+    expect(all.map((e) => e.type)).toEqual(['turn-end', 'prompt-over']);
+  });
+
+  it('a message that will never have a turn is over, and failed', () => {
+    for (const state of ['cancelled', 'discarded', 'refused']) {
+      expect(over({ type: 'command_lifecycle', command_uuid: 'u-1', state })).toEqual([
+        { type: 'prompt-over', ids: ['u-1'], failed: true },
+      ]);
+    }
+    for (const state of ['queued', 'started', 'completed', 'a new one']) {
+      expect(translateClaudeFrame({ type: 'command_lifecycle', command_uuid: 'u-1', state })).toEqual([]);
+    }
+    expect(translateClaudeFrame({ type: 'command_lifecycle', state: 'cancelled' })).toEqual([]);
+  });
+});
+
 describe('unknown frames — logged once, skipped, never fatal', () => {
   it('known telemetry is understood and silent', () => {
     for (const type of ['transcript_mirror', 'active_goal', 'keep_alive']) {
@@ -560,6 +599,7 @@ describe('unknown frames — logged once, skipped, never fatal', () => {
   });
 
   it('command_lifecycle is understood and silent, not reported as unknown (#1328)', () => {
+    // (the three states that say a message will never have a turn are below)
     // the shape the PATH CLI's schema declares; the owner's log showed it as
     // "stream frame type not understood" on the first prompt of a session
     const frame = { type: 'command_lifecycle', command_uuid: 'u-1', state: 'completed' };

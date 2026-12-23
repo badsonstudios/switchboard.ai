@@ -11,6 +11,7 @@ import {
   stageOnStart,
   webAddressOf,
   type ItemSession,
+  type ItemStart,
   type Job,
   type JobItem,
   type JobPause,
@@ -67,6 +68,7 @@ function settle(job: Job, now: string): Job {
     delete job.finishedAt;
     // it will finish again, and that is a report of its own
     delete job.report;
+    delete job.reportNote;
   }
   return job;
 }
@@ -85,6 +87,8 @@ function finish(job: Job, now: string): void {
   job.state = 'finished';
   job.finishedAt = now;
   delete job.paused;
+  // the turn it ends in is not one to go on with
+  delete job.turn;
 }
 
 // ── Pause, Resume and Stop ──────────────────────────────────────────────────
@@ -234,6 +238,63 @@ export function setFlag(job: Job, cardId: string, flag: 'tried' | 'wrapUp' | 'as
   return next;
 }
 
+// ── what was under way, for the day the app is closed in the middle of it (issue 2148) ──
+
+/** A turn of the PM session, or its end. Undefined back when that changes nothing. */
+export function setTurn(job: Job, on: boolean): Job | undefined {
+  if (job.state === 'finished' || (job.turn === true) === on) return undefined;
+  const next: Job = { ...job, turn: true };
+  if (!on) delete next.turn;
+  return next;
+}
+
+/** A turn of a worker session, or its end. An ended item has nothing left to go on with. */
+export function setWorking(job: Job, cardId: string, on: boolean): Job | undefined {
+  const had = sessionIn(job, cardId);
+  if (!had || (had.working === true) === on || (on && itemOfSession(job, cardId)?.ending)) return undefined;
+  const next = copy(job);
+  const s = sessionIn(next, cardId)!;
+  if (on) s.working = true;
+  else delete s.working;
+  return next;
+}
+
+/** A start of a worker session is under way for this item, or no longer is. */
+export function setStarting(job: Job, itemId: string, starting: ItemStart | undefined): Job | undefined {
+  const had = itemIn(job, itemId);
+  if (!had || (starting ? had.ending !== undefined : had.starting === undefined)) return undefined;
+  const next = copy(job);
+  const item = itemIn(next, itemId)!;
+  if (starting) item.starting = starting;
+  else delete item.starting;
+  return next;
+}
+
+/** What the user reads on an item whose worktree is gone. */
+export function folderGoneReason(folder: string): string {
+  return lineOf(
+    `The folder it needs is gone: ${folder}. Nothing was started for it. Put the folder back, or tell the PM session what to do with this item`,
+    ITEM_REASON_MAX
+  );
+}
+
+/**
+ * The folder an item's session works in is not there. `gone` undefined: it is
+ * there, and an item that said otherwise no longer does. What somebody else
+ * wrote in "needs you" is left alone.
+ */
+export function setFolderGone(job: Job, itemId: string, folders: readonly string[], gone: string | undefined, now: string): Job | undefined {
+  const had = itemIn(job, itemId);
+  if (!had || had.ending) return undefined;
+  const ours = had.needsYou !== undefined && folders.some((f) => had.needsYou?.reason === folderGoneReason(f));
+  if (gone === undefined ? !ours : had.needsYou !== undefined) return undefined;
+  const next = copy(job);
+  const item = itemIn(next, itemId)!;
+  if (gone === undefined) delete item.needsYou;
+  else item.needsYou = { reason: folderGoneReason(gone), at: now };
+  return next;
+}
+
 /** `add_items`: all of them or none, so a refused call can simply be sent again. */
 export function addItems(
   job: Job,
@@ -265,9 +326,10 @@ export function addItems(
       while (itemIn(next, String(k))) k++;
       id = String(k);
     }
-    if (next.start?.command.includes(ITEM_SLOT) && !itemIdFits(id)) {
+    const into = [next.start?.command, next.finish].find((c) => c?.includes(ITEM_SLOT));
+    if (into && !itemIdFits(id)) {
       return no(
-        `the id "${id}" cannot be used: it goes into the start command (${next.start.command}) as one word. Use letters, ` +
+        `the id "${id}" cannot be used: it goes into the project's command (${into}) as one word. Use letters, ` +
           'digits and . _ - / # only, such as the ticket number, and put the rest in the title'
       );
     }
@@ -366,6 +428,7 @@ export function endItem(job: Job, itemId: unknown, ending: unknown, reason: unkn
   const item = itemIn(next, itemId)!;
   if (ending === 'done') arrive(item, next.template.stages[next.template.stages.length - 1], now);
   delete item.needsYou;
+  delete item.starting;
   item.ending = { kind: ending, ...(why ? { reason: why } : {}), at: now };
   return { ok: true, job: settle(next, now), item };
 }
@@ -380,6 +443,7 @@ export function linkSession(job: Job, itemId: string, session: ItemSession, noCo
   const next = copy(job);
   const item = itemIn(next, itemId)!;
   item.sessions = [...item.sessions.filter((s) => s.cardId !== session.cardId), session].slice(-ITEM_SESSIONS_MAX);
+  delete item.starting;
   if (session.purpose !== 'work' || item.ending) return { ok: true, job: next, item };
   if (noCommand !== undefined) item.needsYou = { reason: noCommandReason(noCommand), at: session.at };
   else {

@@ -62,6 +62,19 @@ describe('closeStartedCard', () => {
     expect(w.answers).toEqual([{ requestId: 'r', closed: true }]);
   });
 
+  it('only looks into the message box when that is all it was asked, and closes nothing', async () => {
+    const look = { requestId: 'r', cardId: 'w1', removeWorktree: false, look: true } as const;
+    for (const typed of [true, false]) {
+      const w = run({ draft: () => typed, pinned: () => true });
+      await closeStartedCard(w.deps, look);
+      expect(w.retired).toEqual([]);
+      expect(w.answers).toEqual([{ requestId: 'r', closed: false, ...(typed ? { notClosed: 'draft' } : {}) }]);
+    }
+    const gone = run();
+    await closeStartedCard(gone.deps, { ...look, cardId: 'nobody' });
+    expect(gone.answers).toEqual([{ requestId: 'r', closed: false, notClosed: 'gone' }]);
+  });
+
   it('never closes a pinned card, and says a card that is gone is gone', async () => {
     const pinned = run({ pinned: () => true });
     await closeStartedCard(pinned.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });

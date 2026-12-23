@@ -489,6 +489,22 @@ export interface ItemSession {
   failed?: 'reported' | 'died';
   /** it has reported, whatever it said: it had its go at the item */
   tried?: true;
+  /**
+   * A turn of it began and was not seen to end (issue 2148). Written as it
+   * happens, so a crash leaves it as a quit does: still there when the app
+   * opens, it says that this turn was cut off.
+   */
+  working?: true;
+}
+
+/** A start of a worker session that is under way, until its card is tied to the item (issue 2148). */
+export interface ItemStart {
+  at: string;
+  name: string;
+  purpose: WorkerPurpose;
+  folder?: string;
+  /** a worktree is being built for this branch */
+  branch?: string;
 }
 
 /**
@@ -564,6 +580,7 @@ export interface JobItem {
   /** the pull request's http(s) address */
   pr?: string;
   needsYou?: { reason: string; at: string };
+  starting?: ItemStart;
   ending?: ItemEnding;
   after?: ItemAfter;
 }
@@ -611,6 +628,10 @@ export interface Job {
   overrides: JobOverrides;
   /** absent = worker sessions follow the worker brief */
   start?: JobStart;
+  /** the project's finish command as it was when the job started; '' = there is one and it cannot be read any more */
+  finish?: string;
+  /** the same for its wrap-up command */
+  wrapUp?: string;
   /** no CI was found in the repository when the job started */
   noCi?: true;
   /** the readable copy is written into the repository (the project's choice when the job started) */
@@ -622,6 +643,10 @@ export interface Job {
   weekOk?: string;
   /** only on a finished job, until its report is history */
   report?: ReportStep;
+  /** what the message that asks for the report has to say about the wrap-up command, until it has gone */
+  reportNote?: string;
+  /** a turn of the PM session began and was not seen to end: `ItemSession.working`, for the PM session itself */
+  turn?: true;
   startedAt: string;
   finishedAt?: string;
   items: JobItem[];
@@ -803,6 +828,20 @@ function pauseOf(raw: unknown, startedAt: string): JobPause {
   };
 }
 
+function startOf(raw: unknown): ItemStart | undefined {
+  const s = recordOf(raw);
+  if (!s || !isTime(s.at)) return undefined;
+  const folder = folderOf(s.folder);
+  const branch = typeof s.branch === 'string' ? lineOf(s.branch, 300) : '';
+  return {
+    at: s.at,
+    name: typeof s.name === 'string' ? lineOf(s.name, ITEM_TITLE_MAX) : '',
+    purpose: isWorkerPurpose(s.purpose) ? s.purpose : 'work',
+    ...(folder ? { folder } : {}),
+    ...(branch ? { branch } : {}),
+  };
+}
+
 function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   const r = recordOf(raw);
   if (!r || typeof r.id !== 'string' || typeof r.title !== 'string') return undefined;
@@ -831,6 +870,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
       ...(e.asking === true ? { asking: true as const } : {}),
       ...(e.failed === 'reported' || e.failed === 'died' ? { failed: e.failed } : {}),
       ...(e.tried === true ? { tried: true as const } : {}),
+      ...(e.working === true ? { working: true as const } : {}),
     });
   }
   const link = webAddressOf(r.link);
@@ -841,6 +881,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   const endReason = typeof end?.reason === 'string' ? lineOf(end.reason, ITEM_REASON_MAX) : '';
   const ended = end && isItemEnding(end.kind) && isTime(end.at);
   const after = ended ? afterOf(r.after) : undefined;
+  const starting = ended ? undefined : startOf(r.starting);
   return {
     id,
     title,
@@ -850,6 +891,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
     sessions: sessions.slice(-ITEM_SESSIONS_MAX),
     ...(pr ? { pr } : {}),
     ...(needs && needsReason && isTime(needs.at) ? { needsYou: { reason: needsReason, at: needs.at } } : {}),
+    ...(starting ? { starting } : {}),
     ...(end && isItemEnding(end.kind) && isTime(end.at)
       ? { ending: { kind: end.kind, ...(endReason ? { reason: endReason } : {}), at: end.at } }
       : {}),
@@ -890,12 +932,17 @@ export function jobOf(raw: unknown): Job | undefined {
     atOnce: atOnceOf(r.atOnce) ?? PM_SETTINGS_DEFAULTS.atOnce,
     overrides: jobOverridesOf(r.overrides),
     ...(start ? { start: { command, ...(start.ownBranch === true ? { ownBranch: true as const } : {}) } } : {}),
+    // the same: one that cannot be read is not "none", which would close what it was to finish first
+    ...(r.finish === undefined ? {} : { finish: typeof r.finish === 'string' ? lineOf(r.finish, 1000) : '' }),
+    ...(r.wrapUp === undefined ? {} : { wrapUp: typeof r.wrapUp === 'string' ? lineOf(r.wrapUp, 1000) : '' }),
     ...(r.noCi === true ? { noCi: true as const } : {}),
     ...(r.copyInRepo === true ? { copyInRepo: true as const } : {}),
     state,
     ...(state === 'paused' ? { paused: pauseOf(r.paused, r.startedAt) } : {}),
     ...(isTime(r.weekOk) ? { weekOk: r.weekOk } : {}),
     ...(report ? { report } : {}),
+    ...(report && typeof r.reportNote === 'string' && r.reportNote ? { reportNote: lineOf(r.reportNote, 1000) } : {}),
+    ...(state !== 'finished' && r.turn === true ? { turn: true as const } : {}),
     startedAt: r.startedAt,
     ...(state === 'finished' ? { finishedAt: isTime(r.finishedAt) ? r.finishedAt : r.startedAt } : {}),
     items,
@@ -964,6 +1011,9 @@ export interface JobRequest {
   startCommand?: string;
   /** the same, for whether that command makes its own branch and worktree */
   ownBranch?: boolean;
+  /** the same, for the two commands at the end of an item and of the job; '' = none */
+  finishCommand?: string;
+  wrapUpCommand?: string;
 }
 
 /** `pm:create`: a job for a PM session that does not exist yet. */

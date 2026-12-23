@@ -79,15 +79,14 @@ import type {
  *   zod schema. It only arrives for messages sent WITH a uuid, and the VS Code
  *   extension reads it for one thing: a terminal state counts towards "idle".
  *   Our status machine already gets that from `result` and the hooks, so it is
- *   understood and adds nothing here. If a feature ever needs per-message
- *   delivery (cancelled vs completed), this is the frame that carries it.
+ *   understood, and only the three states that say a message will never have a
+ *   turn say anything here (issue 2145, `prompt-over`).
  */
 const UNDERSTOOD_SILENT = new Set([
   'control_response',
   'transcript_mirror',
   'active_goal',
   'keep_alive',
-  'command_lifecycle',
 ]);
 
 /**
@@ -584,7 +583,16 @@ export function translateClaudeFrame(
       return [
         ...fastModeEvent('result', m, skipped),
         { type: 'turn-end', failed: turnOutcome(m) === true, label: labelOf(type, m) },
+        ...promptsOver(m),
       ];
+
+    case 'command_lifecycle':
+      // A message that never gets its turn has no `result` to be named in.
+      // `completed` is not used: for a message that was folded into a running
+      // turn it comes BEFORE that turn's result.
+      return PROMPT_DROPPED.has(asDisplayString(m.state)) && typeof m.command_uuid === 'string'
+        ? [{ type: 'prompt-over', ids: [m.command_uuid], failed: true }]
+        : [];
 
     case 'control_request': {
       // `can_use_tool` is the CLI handing us a decision. Other control
@@ -622,6 +630,19 @@ export function translateClaudeFrame(
     default:
       return UNDERSTOOD_SILENT.has(type) ? [] : null;
   }
+}
+
+const PROMPT_DROPPED: ReadonlySet<string> = new Set(['cancelled', 'discarded', 'refused']);
+
+/**
+ * Whose turn a `result` ends (issue 2145). Read off the CLI's own source
+ * (2.1.332): `user_message_uuids` lists the client uuids the turn consumed, on
+ * an error result too; the single `user_message_uuid` is the older form.
+ */
+function promptsOver(m: Record<string, unknown>): EngineEvent[] {
+  const listed: unknown[] = Array.isArray(m.user_message_uuids) ? m.user_message_uuids : [m.user_message_uuid];
+  const ids = listed.filter((x): x is string => typeof x === 'string' && x !== '');
+  return ids.length > 0 ? [{ type: 'prompt-over', ids, failed: turnOutcome(m) === true }] : [];
 }
 
 /**

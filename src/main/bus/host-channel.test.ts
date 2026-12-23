@@ -1789,7 +1789,7 @@ describe('the PM tools (issue 2143)', () => {
       notes: stubNotes(), starts: stubStarts(), pm, stateDir, log, queries: queries(), delivery: delivery(), blackboard });
     const id = newId();
     const ep = await host.registerSession(id);
-    const fields = { add_items: 'added', update_item: 'item', end_item: 'ended', read_job: 'job', set_item_stage: 'stage' };
+    const fields = { add_items: 'added', update_item: 'item', end_item: 'ended', read_job: 'job', set_item_stage: 'stage', command_result: 'result' };
     for (const [op, field] of Object.entries(fields)) {
       const args = { item: '12', session: 'someone-else', n: op };
       const reply = await askHost({ ...ep, request: { op, args } });
@@ -1802,11 +1802,11 @@ describe('the PM tools (issue 2143)', () => {
   it('a refusal comes back as its own sentence', async () => {
     host.stop();
     const no = () => ({ ok: false as const, reason: 'this session is not a PM session' });
-    const pm = { addItems: no, updateItem: no, endItem: no, readJob: no, setItemStage: no };
+    const pm = { addItems: no, updateItem: no, endItem: no, readJob: no, setItemStage: no, commandResult: no };
     host = new BusHost({
       notes: stubNotes(), starts: stubStarts(), pm, stateDir, log, queries: queries(), delivery: delivery(), blackboard });
     const ep = await host.registerSession(newId());
-    for (const op of ['add_items', 'update_item', 'end_item', 'read_job', 'set_item_stage']) {
+    for (const op of ['add_items', 'update_item', 'end_item', 'read_job', 'set_item_stage', 'command_result']) {
       expect(await askHost({ ...ep, request: { op } }), op).toEqual({ ok: false, reason: 'this session is not a PM session' });
     }
   });

@@ -258,7 +258,8 @@ export type { PromptAttachment };
  */
 export function userMessage(
   text: string,
-  attachments: readonly PromptAttachment[] = []
+  attachments: readonly PromptAttachment[] = [],
+  uuid: string = globalThis.crypto.randomUUID()
 ): StreamUserMessage {
   const content: StreamContentBlock[] = attachments.map((a) => {
     if (a.kind === 'image')
@@ -284,7 +285,7 @@ export function userMessage(
   if (text.length > 0 || content.length === 0) content.push({ type: 'text', text });
   return {
     type: 'user',
-    uuid: globalThis.crypto.randomUUID(),
+    uuid,
     message: { role: 'user', content },
     parent_tool_use_id: null,
     session_id: '',

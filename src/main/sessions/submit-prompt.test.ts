@@ -662,6 +662,22 @@ describe('SessionManager.holdPrompts (issue 1875)', () => {
     expect(texts()).toEqual(['first', 'second', 'third']);
   });
 
+  it('an id of the caller’s own goes with the prompt, held or not (issue 2145)', async () => {
+    const mgr = streamManager();
+    const rec = mgr.create(identity);
+    const g = gate();
+    const ids = (): unknown[] =>
+      (stream.sent as Array<{ type?: string; uuid?: string }>).filter((m) => m.type === 'user').map((m) => m.uuid);
+    mgr.holdPrompts(rec.id, g.until, 10_000);
+    mgr.submitPrompt(rec.id, 'held', [], 'id-1');
+    g.open();
+    await tick();
+    mgr.submitPrompt(rec.id, 'straight in', [], 'id-2');
+    mgr.submitPrompt(rec.id, 'no id given');
+    expect(ids().slice(0, 2)).toEqual(['id-1', 'id-2']);
+    expect(ids()[2]).toMatch(/^[\w-]{36}$/);
+  });
+
   it('a setting that FAILED lifts the hold just the same (fail-open)', async () => {
     const mgr = streamManager();
     const rec = mgr.create(identity);
