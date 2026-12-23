@@ -140,6 +140,27 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.165 — unreleased
 
+### Added
+
+- **Resume a paused job from the Sessions list.** Right-click a PM session whose
+  job is paused and choose **Resume the job**. It works when that session is
+  closed too, as after a restart: it opens, and the job goes on. If it can't be
+  opened, the job stays paused and you are told why.
+
+### Changed
+
+- **In Ask mode, a job asks you less.** A worker session no longer asks before it
+  says which stage its item is at, and a PM session no longer asks before it adds,
+  changes or reads the items on its board. Starting a worker session, sending it a
+  message, closing it and ending an item still ask.
+- **A finish command that got stuck now waits for you.** The PM session can take
+  the "needs you" mark off that item, and close its worker session, only after
+  you have written to it.
+- A session at work on an item can change its stage, until it reports. Only the
+  PM session can move an item to the last stage.
+- The session menu now says **Close finished worker sessions**, and **Edit PM
+  rules** says more clearly when to leave its box for a start command unticked.
+
 ### Fixed
 
 - **The picture of a web page no longer gives anything away.** When a reply names a

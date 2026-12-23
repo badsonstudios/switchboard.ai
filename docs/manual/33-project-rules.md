@@ -130,8 +130,7 @@ If the tool `mcp__switchboard__set_item_stage` is available, call it now with `s
   names it can use.
 - Outside Switchboard the tool does not exist, and the line does nothing. So it is safe in a
   skill you share.
-- In a mode that asks before it uses a tool, such as **ask**, a worker session also asks before it
-  reports a stage. If you don't answer, the item stays at the stage it had.
+- Switchboard lets a worker session report a stage without asking you, in **ask** mode too.
 
 ## A finish command and a wrap-up command
 
@@ -156,8 +155,7 @@ Commit it like the first one. Then open **Edit PM rules…**, type `/finish-tick
    and nothing is closed yet.
 3. Switchboard sends `/finish-ticket 12` to that same worker session.
 4. When that is over, Switchboard asks the session, in a second message, whether everything was
-   done. It is to answer with a tool called `command_result`. If you are asked to allow that,
-   allow it.
+   done. It answers with a tool called `command_result`, and that does not ask you.
 5. If the answer is yes, the session is closed and its worktree removed, or whatever your
    settings say.
 
@@ -179,8 +177,8 @@ for none.
 - you were the last to type a message to that session, or typed something there that you did not
   send. Switchboard does not run a command between your words
 
-Put it right, then tell the PM session. It takes the mark away, and the worker session is then
-closed as usual. If you typed a message in that session, it is yours to close. **The command is not
+Put it right, then tell the PM session, in its message box. It takes the mark away, and the worker
+session is then closed as usual. Until you have written to it, Switchboard does not let it do that. If you typed a message in that session, it is yours to close. **The command is not
 run a second time**, so run it yourself if it still has to.
 
 ### Good to know about the finish command

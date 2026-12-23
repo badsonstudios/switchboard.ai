@@ -86,6 +86,11 @@ on without it. How often you are asked depends on the *mode*:
   the worker sessions it starts after that get the new one.
 - **full-auto** hardly asks at all, and you can only choose it there, under the message box.
   Read [what it really is](04-approvals-and-autonomy.md#what-full-auto-really-is) first.
+- **Keeping the board up to date does not ask you**, in **ask** mode either. A worker session
+  says which stage its item is at and makes its report, and the PM session adds items, changes
+  them and reads the job back.
+- **What a PM session does with other sessions still asks** in **ask** mode: starting a worker
+  session, sending it a message and closing it. So does ending an item.
 
 ### What to do while it runs
 
@@ -178,9 +183,9 @@ With the keyboard, press `Tab` until you are on it, and `Escape` to close it.
 
 ![The stages an item has been through](img/pm-item-stages.png)
 
-An item moves when its session says so. Every worker session is asked to do that. If
-one forgets, its item stays where it is until it is Done, so trust **Now** over the
-stage when the two don't fit.
+An item moves when a session at work on it says so, until that session reports. Every
+worker session is asked to do that. If one forgets, its item stays where it is until it is
+Done, so trust **Now** over the stage when the two don't fit.
 
 ### In the Sessions list
 
@@ -207,11 +212,16 @@ it. The other items carry on.
 | **Anything else**, such as a sign-in or a decision | Do what it says, then tell the PM session |
 
 The mark goes away by itself once you have answered a question or an approval. In the
-other two cases the PM session takes it away, after you told it.
+other two cases the PM session takes it away, after you told it. When an item is done and
+only its [finish command](33-project-rules.md#if-the-finish-command-does-not-get-through)
+is stuck, it can't take the mark away before you have written to it.
 
 ## Pause, Resume and Stop
 
-The buttons are at the top of the board.
+The buttons are at the top of the board. While a job is paused or stopped, **Resume the job**
+is also in the PM session's own menu: right-click it in the Sessions list. That works when the
+session is closed too, and opens it. If it can't be opened, for example because its folder is
+gone, the job stays paused and Switchboard says why.
 
 - **Pause**: nothing new is started. Worker sessions that are running carry on.
 - **Stop**: the same, and the running worker sessions are also asked to save their
@@ -291,6 +301,12 @@ The PM session stays open and waits for you:
 Past jobs are under the items on the board, the newest first, each with how its items
 ended. Click one to see its board as it was left. The last 20 are kept.
 
+Switchboard also writes each job to a file that you can read or send to somebody: its items,
+their stages and how each one ended. The files are in the folder `jobs`, inside
+[the folder with the two texts](32-pm-session-settings.md#editing-them-in-your-own-editor). On
+Windows that is `%APPDATA%\switchboard\pm-sessions\jobs`. It is a copy: changing the file
+changes nothing in the job.
+
 ![Past jobs under the board](img/pm-past-jobs.png)
 
 ## After a restart
@@ -313,9 +329,9 @@ If there is news, the PM session gets one message with all of it, and then carri
 
 Some jobs wait:
 
-- **A paused job** stays paused. Click the PM session in the Sessions list, and press
-  **Resume** on its board. A job that paused for the weekly limit goes on by itself after
-  the reset.
+- **A paused job** stays paused. Right-click the PM session in the Sessions list and choose
+  **Resume the job**. You don't have to open the session first. A job that paused for the
+  weekly limit goes on by itself after the reset.
 - **A job with no worker session open** waits until you click its PM session. So does a final
   report that was cut off.
 
@@ -335,7 +351,7 @@ It has to be a **Claude** session, and it has to be running. A session that anot
 session started can't become one.
 
 To make it an ordinary session again, right-click it and choose **Turn off the PM
-role**. That is dimmed while a job is running.
+role**. That is dimmed until every item of its job has ended.
 
 ## If something goes wrong
 
@@ -345,7 +361,8 @@ role**. That is dimmed while a job is running.
 - **An item stays at the same stage.** Read **Now**, or click the item and look. Its
   worker session may not have said that it moved on.
 - **The Board tab is missing.** Either this is not a PM session, or it is not running.
-  Open it from the Sessions list and press **Resume** there.
+  Click it in the Sessions list to open it. If its job is paused, right-click it and choose
+  **Resume the job**.
 - **The PM session did not do as it was told.** What it should do is in two texts that you
   can read and change. See
   [The playbook and the worker brief](32-pm-session-settings.md#the-playbook-and-the-worker-brief).

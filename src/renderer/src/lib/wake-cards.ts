@@ -16,6 +16,19 @@ import { restoredStarts, type StartQueue } from './start-queue';
 
 type Queue = Pick<StartQueue, 'hold' | 'request' | 'isWaiting' | 'subscribe'>;
 
+type Woken = (cardId: string, liveId: string) => void;
+const wokenListeners = new Set<Woken>();
+
+/**
+ * A card's session was opened again from here. A card that is on screen with
+ * its old session ended has to take the new one over (issue 2172): left alone
+ * it goes on saying "Session ended", and its Restart ends the new session.
+ */
+export function onCardWoken(cb: Woken): () => void {
+  wokenListeners.add(cb);
+  return () => void wokenListeners.delete(cb);
+}
+
 /** Behind the card's own start when that is waiting: one place in the line per card. */
 function inTurn(queue: Queue, cardId: string, run: () => Promise<unknown>): void {
   if (!queue.isWaiting(cardId)) {
@@ -50,6 +63,7 @@ export function wakeCard(r: WakeCardRequest, queue: Queue = restoredStarts): voi
         sessionStore.setPresentation(cardId, { suspended: false });
         sessionStore.clearCardNotStarted(cardId);
         sessionStore.mapLiveToCard(record.id, cardId);
+        for (const cb of [...wokenListeners]) cb(cardId, record.id);
       }
     } catch (err) {
       console.warn(`[sessions] ${cardId} could not be opened again: ${errorText(err)}`);

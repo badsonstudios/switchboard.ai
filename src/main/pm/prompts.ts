@@ -103,7 +103,8 @@ function endLines(job: Job): string[] {
           `Finish command: ${job.finish || 'it cannot be read any more'}. Switchboard runs it by itself in an item's worker ` +
             'session once you have ended the item as done, before it closes anything. Do not run it, and do not ask a worker ' +
             'session to. If it does not get through, the item needs the user and nothing is closed: tell the user what it ' +
-            'says, and clear needs_you once they say it is put right. Switchboard then closes the sessions and does not run it again. ' +
+            'says, and clear needs_you once they have told you here that it is put right; before that it is refused. Switchboard then ' +
+            'closes the sessions and does not run it again. ' +
             'An item that no worker session worked on has none run.',
         ]),
     ...(job.wrapUp === undefined

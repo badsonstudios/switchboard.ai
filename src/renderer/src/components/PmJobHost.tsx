@@ -183,6 +183,17 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
           })
           .catch(() => refused(t('pmJob.offNoAnswer')));
       },
+      resume: (cardId, view) => {
+        const refused = (words: string): void => nativeAlert(words, view);
+        void Promise.resolve(window.switchboard.pm.control(cardId, 'resume'))
+          .then((raw) => {
+            const a = answered(raw);
+            if (a?.ok) announce(t('pmJob.resumed'));
+            else if (!a) refused(t('pmJob.resumeNoAnswer'));
+            else refused(a.reason === 'not-running' ? t('pmBoard.control.notRunning') : pmRefusalWords(t, a));
+          })
+          .catch(() => refused(t('pmJob.resumeNoAnswer')));
+      },
     });
     return () => setPmActions(null);
   }, [open, t]);
@@ -270,7 +281,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     if (!cardId) return t('pmJob.refused.noCard');
     handDraftTo(cardId, draft);
     // the push may have beaten the line above
-    if (pmRoleOf(cardId) === 'running') dropJobDraft(cardId);
+    if (['running', 'paused'].includes(pmRoleOf(cardId))) dropJobDraft(cardId);
     return null;
   };
   const start = async (): Promise<void> => {

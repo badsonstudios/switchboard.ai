@@ -99,7 +99,7 @@ function liveCard(s: { status?: string; liveId?: string }): boolean {
 }
 
 /**
- * The cards `starterCard` started that "Close finished workers" would close
+ * The cards `starterCard` started that "Close finished worker sessions" would close
  * (#1844): the ones that have reported or ended, in the order given. A worker
  * still running, or with a question or an approval waiting, is not among
  * them (`closeBlockOf`, the rule `close_session` reads too).
@@ -211,7 +211,7 @@ export function openStarterOf(cardId: string): boolean {
   return true;
 }
 
-// ── "Close finished workers" on a starter's row (#1844) ─────────────────────
+// ── "Close finished worker sessions" on a starter's row (#1844) ─────────────────────
 
 let closeFinished: ((starterCard: string, inWindow?: Window) => void) | null = null;
 

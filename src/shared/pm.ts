@@ -547,7 +547,8 @@ export type ItemLeft = { cardId: string; name: string } & (
  *
  *  * `finish`: the finish command is running. NOTHING is closed before it is over.
  *  * `stuck`: it did not go through. The item needs the user, and nothing is
- *    closed until the PM session clears that.
+ *    closed until the PM session clears that, which it cannot before the user
+ *    has written to it (`userWrote`).
  *  * `close`: being closed, or waiting until it can be.
  *  * `over`: no more will be closed.
  */
@@ -557,6 +558,8 @@ export interface ItemAfter {
   /** the setting as it stood when the item ended */
   rule: AfterEnding;
   left: ItemLeft[];
+  /** `stuck`: the user has written to the PM session since (issue 2172) */
+  userWrote?: true;
 }
 
 export interface ItemEnding {
@@ -811,7 +814,8 @@ function afterOf(raw: unknown): ItemAfter | undefined {
   const rule = oneOf(AFTER_ENDING, r?.rule);
   // unreadable is nothing to close: never a guess that ends in a removal
   if (!r || !step || !rule) return undefined;
-  return { step, rule, left: (Array.isArray(r.left) ? (r.left as unknown[]) : []).flatMap((l) => leftOf(l) ?? []) };
+  const left = (Array.isArray(r.left) ? (r.left as unknown[]) : []).flatMap((l) => leftOf(l) ?? []);
+  return { step, rule, left, ...(r.userWrote === true ? { userWrote: true } : {}) };
 }
 
 function pauseOf(raw: unknown, startedAt: string): JobPause {
@@ -985,6 +989,10 @@ export type PmRefusal =
   | 'rules-locked'
   | 'not-a-folder'
   | 'not-sent'
+  /** Resume: the PM session was closed and could not be opened, so the job is still paused */
+  | 'folder-gone'
+  | 'not-opened'
+  | 'paused-again'
   | 'job-finished';
 
 /** `pm:control`: the three buttons on a board. */

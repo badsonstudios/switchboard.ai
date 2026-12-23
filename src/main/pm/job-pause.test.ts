@@ -179,7 +179,7 @@ describe('Stop', () => {
     w.pm.control('pm', 'stop');
     relaunch();
     w.told.length = 0;
-    w.pm.control('pm', 'resume');
+    void w.pm.control('pm', 'resume');
     expect(w.told).toHaveLength(1);
     expect(w.told[0].text).toContain('"w1" had been asked to save the work, stop and report');
     w.pm.heard('w1', { report: 'failed' });
@@ -197,7 +197,7 @@ describe('Stop', () => {
     const { w } = await world(['a']);
     worker(w, 'w1', 'a', 'working');
     w.pm.control('pm', 'stop');
-    w.pm.control('pm', 'resume');
+    void w.pm.control('pm', 'resume');
     w.pm.heard('w1', { session: 's-pm' });
     w.pm.heard('w1', { report: 'failed' });
     expect(job(w).items[0].sessions[0]).toMatchObject({ failed: 'reported', tried: true });
@@ -211,7 +211,7 @@ describe('Stop', () => {
     const [first] = w.later.get('w1')!;
     expect(first.wanted?.()).toBe(true);
     w.told.length = 0;
-    w.pm.control('pm', 'resume');
+    void w.pm.control('pm', 'resume');
     expect(first.wanted?.()).toBe(false);
     // it never heard of the stop, so there is nothing to send it on from
     expect(w.told[0].text).not.toContain('had been asked');

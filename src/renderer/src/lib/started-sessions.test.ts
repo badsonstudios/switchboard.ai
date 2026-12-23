@@ -1,4 +1,4 @@
-// Which of a starter's sessions "Close finished workers" takes (#1844), and
+// Which of a starter's sessions "Close finished worker sessions" takes (#1844), and
 // that the starter's count stops counting a card once it is closed.
 import { describe, expect, it } from 'vitest';
 import { finishedWorkersOf, startedCountsFor } from './started-sessions';
