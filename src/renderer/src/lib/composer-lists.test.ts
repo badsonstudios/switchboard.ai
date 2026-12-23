@@ -301,6 +301,13 @@ class Box {
     const edit = composerKeyEdit(this.text, this.caret, this.caret, k, this.marks);
     return edit ? this.set(edit.text, edit.start, 'app', edit.marks) : this.paste('\n');
   }
+  /** the text becomes `text` in one change the box did not get from a key */
+  replace(text: string, by: 'insert' | 'undo', caret = -1): this {
+    this.marks = marksAfter(this.marks, this.text, text, by, caret);
+    this.text = text;
+    this.caret = text.length;
+    return this;
+  }
   /** select from `from` to `to` and delete it */
   cut(from: number, to: number): this {
     const { text: before, marks } = this;
@@ -833,6 +840,64 @@ describe('renumbering after a delete', () => {
 
   it('it closes up when an item is erased one Backspace at a time', () => {
     expect(box().paste('1. a\n2. b\n3. c').after('b').backspace(5).text).toBe('1. a\n2. c');
+  });
+
+  it('a list begun under a number alone on its line is a list in order (review 3)', () => {
+    const b = box().type('1.').press(SHIFT_ENTER).type('b').press(SHIFT_ENTER).type('c').press(SHIFT_ENTER).type('d');
+    const { text, caret, marks } = b;
+    expect(text).toBe('1.\n2. b\n3. c\n4. d');
+    expect(b.drop('3. c\n').text).toBe('1.\n2. b\n3. d');
+    Object.assign(b, { text, caret, marks });
+    expect(b.drop('2. b\n').text).toBe('1.\n2. c\n3. d');
+    // and when the first line is filled in later
+    Object.assign(b, { text, caret, marks });
+    expect(b.after('1.').type(' a').drop('2. b\n').text).toBe('1. a\n2. c\n3. d');
+    // and when the first of the app's is erased one Backspace at a time
+    Object.assign(b, { text, caret, marks });
+    expect(b.after('2. b').backspace(5).text).toBe('1.\n2. c\n3. d');
+    // numbers the user had below the bare one are still his
+    const his = box().paste('6.\n8. u').after('6.').press(SHIFT_ENTER).type('x').drop('7. x\n');
+    expect(his.text).toBe('6.\n8. u');
+  });
+
+  it.each(['undo', 'delete'] as const)('a pasted number out of order that went again (%s) leaves no trace (review 3)', (how) => {
+    const b = box().type('1. a').press(ENTER).type('b').press(ENTER).type('c').press(ENTER).type('see ');
+    b.paste('p\n9. q');
+    if (how === 'undo') b.replace(b.text.slice(0, -'p\n9. q'.length), 'undo');
+    else b.drop('p\n9. q');
+    expect(b.text).toBe('1. a\n2. b\n3. c\n4. see ');
+    expect(b.drop('2. b\n').text).toBe('1. a\n2. c\n3. see ');
+  });
+
+  it('numbers Enter has put in order are a list in order (review 3)', () => {
+    const b = box().paste('1. a\n2. b\n3. c');
+    b.replace('5. a\n2. b\n3. c', 'insert', 1).after('c').press(ENTER).type('x');
+    expect(b.text).toBe('5. a\n6. b\n7. c\n8. x');
+    expect(b.drop('6. b\n').text).toBe('5. a\n6. c\n7. x');
+    for (const at of ['a', 'b', 'c']) {
+      const same = box().paste('1. a\n1. b\n1. c').after(at).press(ENTER).type('x');
+      const line = /\d\. x\n?/.exec(same.text)![0];
+      expect(same.drop(line).text.trimEnd(), at).toBe('1. a\n2. b\n3. c');
+    }
+  });
+
+  it('a name or a note the app puts in keeps the numbers the user chose (review 3)', () => {
+    const b = box().paste('1. a\n2. b\n4. d').after('b').press(SHIFT_ENTER).type('@T');
+    b.replace(b.text.replace('@T', '@Trading App '), 'insert');
+    b.after('App ').backspace('\n3. @Trading App '.length);
+    expect(b.text).toBe('1. a\n2. b\n4. d');
+    const note = box().paste('1. a\n2. b\n4. d').after('b').press(SHIFT_ENTER).type('x');
+    note.replace(`${note.text}\n\n1. see\n2. this`, 'insert').drop('3. x\n');
+    expect(note.text).toBe('1. a\n2. b\n4. d\n\n1. see\n2. this');
+  });
+
+  it('a number still waiting to go back is not forgotten when a line is pasted at the top', () => {
+    const b = box().paste('1. q1\n2. q2\n3. q3').after('q1').press(SHIFT_ENTER).type('x').press(SHIFT_ENTER).type('y');
+    b.after('\n2. ').backspace(3);
+    b.caret = 0;
+    b.paste('1. top\n\n');
+    b.after('\n3. ').backspace(3);
+    expect(b.text).toBe('1. top\n\n1. q1\nx\ny\n2. q2\n3. q3');
   });
 
   it('a number the user typed after skipping one never changes, whichever item goes', () => {
