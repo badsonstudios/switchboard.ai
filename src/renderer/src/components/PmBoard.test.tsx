@@ -3,12 +3,13 @@
 // record, the pick is remembered per PM session, a click opens the worker
 // session or says why it cannot, and every state a record can be in has
 // something sensible on screen.
+import i18next from 'i18next';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18nForTests } from '../i18n/test-i18n';
 import type { Job, JobItem, PmRecord } from '../../../shared/pm';
-import { pmDefaults } from '../../../shared/pm';
+import { pmDefaults, WORKTREE_STAYED } from '../../../shared/pm';
 import type { RailSession } from '../model/types';
 import { boardLayoutKey, resetPmRecordsForTest, setPmRecord, setPmSettings } from '../lib/pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link';
@@ -575,6 +576,8 @@ describe('under the items (issue 2147)', () => {
     );
     expect(all('[data-pm-left-item]').map((l) => `${l.dataset.pmLeftItem} ${l.dataset.why}`)).toEqual(['A pinned', 'C dirty', 'D finish']);
     expect($('[data-pm-left-item="C"]').textContent).toBe('C: the worktree c was kept, because it had uncommitted changes.');
+    // every reason a worktree can be kept for has its words (issue 2166 added two)
+    for (const why of WORKTREE_STAYED) expect(i18next.exists(`pmBoard.left.kept.${why}`), why).toBe(true);
     await click($('[data-pm-left-item="A"] button'));
     expect(opened).toEqual(['w2']);
     await show(job());

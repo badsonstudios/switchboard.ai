@@ -56,7 +56,7 @@ describe('parseWorktreeList', () => {
     const list = parseWorktreeList(out);
     expect(list.map((w) => w.path)).toEqual(['/repo', '/wt/detached', '/wt/locked', '/wt/gone']);
     expect(list[1]).toMatchObject({ branch: null, detached: true, head: 'bbbb' });
-    expect(list[2]).toMatchObject({ branch: 'x', locked: true });
+    expect(list[2]).toMatchObject({ branch: 'x', locked: true, lockReason: 'moved to a USB stick' });
     expect(list[3]).toMatchObject({ branch: 'y', prunable: true });
   });
 
@@ -64,6 +64,15 @@ describe('parseWorktreeList', () => {
     const list = parseWorktreeList('worktree /srv/repo.git\nbare\n\nworktree /wt/a\nHEAD e\nbranch refs/heads/a\n');
     expect(list[0]).toMatchObject({ path: '/srv/repo.git', primary: true, bare: true, branch: null });
     expect(list[1]).toMatchObject({ path: '/wt/a', primary: false, branch: 'a' });
+  });
+
+  it('reads a lock with no reason, and one that git quoted (issue 2166)', () => {
+    const [plain, quoted] = parseWorktreeList(
+      ['worktree /a', 'locked', '', 'worktree /b', 'locked "Zo\\303\\253ns \\"USB\\""', ''].join('\n')
+    );
+    expect(plain.locked).toBe(true);
+    expect(plain).not.toHaveProperty('lockReason');
+    expect(quoted).toMatchObject({ locked: true, lockReason: 'Zoëns "USB"' });
   });
 
   it('keeps paths with spaces whole', () => {

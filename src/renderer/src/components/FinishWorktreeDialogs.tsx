@@ -46,6 +46,7 @@ export function refusalWords(
   code: FinishRefusal,
   detail?: string
 ): string {
+  if (code === 'locked' && detail) return t('worktrees.finish.refusal.locked-reason', { detail });
   return t(`worktrees.finish.refusal.${code}`, { detail: detail ?? '' });
 }
 

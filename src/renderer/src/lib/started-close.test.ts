@@ -166,6 +166,22 @@ describe('closeStartedCard', () => {
     expect(unread.answers[1].worktree).toEqual({ removed: false, why: 'failed' });
   });
 
+  it('says that a worktree is locked, or that a link in it is not back, by name (issue 2166)', async () => {
+    const locked = run({ load: () => Promise.resolve({ check: clean, dry: { kind: 'refused', code: 'locked', detail: 'on a stick' } }) });
+    await closeStartedCard(locked.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(locked.removed).toEqual([]);
+    expect(locked.answers[1].worktree).toEqual({ removed: false, why: 'locked', detail: 'on a stick' });
+    const out = run({ remove: () => Promise.resolve({ kind: 'refused', code: 'links-out', detail: 'Not back in place: a.' }) });
+    await closeStartedCard(out.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(out.answers[1].worktree).toEqual({ removed: false, why: 'links-out', detail: 'Not back in place: a.' });
+    const left = run({ remove: () => Promise.resolve({ kind: 'refused', code: 'folder-left', detail: '/wt is empty.' }) });
+    await closeStartedCard(left.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(left.answers[1].worktree).toEqual({ removed: false, why: 'folder-left', detail: '/wt is empty.' });
+    const other = run({ remove: () => Promise.resolve({ kind: 'refused', code: 'git-failed', detail: 'no' }) });
+    await closeStartedCard(other.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });
+    expect(other.answers[1].worktree).toEqual({ removed: false, why: 'refused', detail: 'git-failed: no' });
+  });
+
   it('keeps a worktree another session still works in, and the main checkout', async () => {
     const shared = run({ list: [card('orch', '/repo'), card('w1', '/wt/orch-1'), card('w2', '/wt/orch-1')] });
     await closeStartedCard(shared.deps, { requestId: 'r', cardId: 'w1', removeWorktree: true });

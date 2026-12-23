@@ -6908,7 +6908,8 @@ be shown to be safe stays, and is listed.
   a change as a failed one, and a third setting would not earn its place.
 - An item's reviewer session goes with its worker session. The worktree goes
   with the last session in it, and only when nothing on the item had to stay.
-- A worktree stays when it is dirty, when it is on no branch and has commits
+- A worktree stays when it is dirty, when it is locked in git (refused before a
+  link in it is touched, issue 2166), when it is on no branch and has commits
   that are nowhere else, when a file of it is open in the app and not saved, when
   another item still needs it, and when it is the PM session's own folder.
 - **Only a worktree switchboard built for this job is removed.** The session that

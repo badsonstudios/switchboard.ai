@@ -314,6 +314,12 @@ export type WorktreeKept =
   | 'unsaved'
   /** git could not say what is in it */
   | 'unreadable'
+  /** locked in git; `detail` is the reason somebody gave, if any (issue 2166) */
+  | 'locked'
+  /** the removal was refused, and a link in it could not be put back; `detail` says which and where */
+  | 'links-out'
+  /** git has dropped it, but its folder could not be deleted; `detail` says what is left and where */
+  | 'folder-left'
   /** main's removal refused; `detail` is its code */
   | 'refused'
   /** a process still held the folder */
@@ -358,7 +364,7 @@ export function closeCardResultOf(raw: unknown): CloseCardResult | undefined {
     if (w.pending === true && typeof w.folder === 'string') out.worktree = { pending: true, folder: w.folder.slice(0, 1000) };
     else if (w.removed === true && typeof w.folder === 'string') out.worktree = { removed: true, folder: w.folder.slice(0, 1000) };
     else if (w.removed === false && typeof w.why === 'string') {
-      const why = (['not-offered', 'dirty', 'unsaved', 'unreadable', 'refused', 'still-open', 'no-branch', 'failed'] as const).find((k) => k === w.why);
+      const why = (['not-offered', 'dirty', 'unsaved', 'unreadable', 'locked', 'links-out', 'folder-left', 'refused', 'still-open', 'no-branch', 'failed'] as const).find((k) => k === w.why);
       out.worktree = {
         removed: false,
         why: why ?? 'failed',

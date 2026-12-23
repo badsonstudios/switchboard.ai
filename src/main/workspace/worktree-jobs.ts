@@ -31,6 +31,7 @@ import {
   pathKey,
   type NewWorktreeRequest,
   type ProjectRecord,
+  type WorktreeInfo,
   type WorktreeJob,
   type WorktreeWarning,
 } from '../../shared/projects';
@@ -43,7 +44,7 @@ import { isBranchName } from '../git/git-remote';
 import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
 import { killTree } from '../transport/kill-tree';
 import type { Logger } from '../log/logger';
-import { linkDir, removeWorktreeFolder } from './worktree-links';
+import { linkDir, linksOutForLog, notRemovedWords, removeEmptyFolder, removeWorktreeFolder } from './worktree-links';
 import { RepoGitQueue } from './repo-git-queue';
 
 /** The folder under the home directory that worktrees go in by default. */
@@ -82,6 +83,7 @@ export interface WorktreeJobGit {
     opts: { target: string; branch: unknown; newBranch: boolean; base?: unknown }
   ): Promise<GitWriteResult>;
   worktreeRemoveForce(repo: string, target: string): Promise<GitWriteResult>;
+  worktreeList(folder: string): Promise<WorktreeInfo[] | null>;
   deleteBranch(repo: string, branch: unknown): Promise<GitWriteResult>;
   revParse(folder: string, rev: unknown): Promise<string | null>;
   isIgnored(folder: string, rel: string): Promise<boolean | null>;
@@ -128,7 +130,6 @@ interface JobState {
   madeAt: string | null;
   /** the `made` key recorded for it (git's spelling of the folder) */
   madeKey: string | null;
-  links: string[];
   sharedDirs: string[];
   /** the remote branch fetched before `git worktree add` (#1709), when the base is one */
   fetch: { remote: string; branch: string } | null;
@@ -325,7 +326,6 @@ export class WorktreeJobs {
       newBranch: req.newBranch,
       madeAt: null,
       madeKey: null,
-      links: [],
       sharedDirs: (project.sharedDirs ?? []).filter(isInsideRelative).map(cleanRelative),
       fetch,
     };
@@ -392,17 +392,37 @@ export class WorktreeJobs {
     // set in the same tick as the check: a "Start session anyway" or a second
     // discard while this one is deleting finds nothing to act on (#1506 review)
     this.phase(s, 'discarding');
-    const why = await removeWorktreeFolder(s.job.path, [...new Set([...s.links, ...s.sharedDirs])], async (dir) => {
+    // locked is somebody's deliberate keep, said before a link is touched (issue 2166)
+    const mine = (w: WorktreeInfo): boolean => pathKey(w.path) === (s.madeKey ?? pathKey(s.job.path));
+    const list = (): Promise<WorktreeInfo[] | null> => git.worktreeList(s.repo).catch(() => null);
+    const locked = (await list())?.find((w) => w.locked && mine(w));
+    if (locked) {
+      const reason = locked.lockReason ? ` (${clipCodeUnits(locked.lockReason, 200)})` : '';
+      s.job.phase = 'setup-failed';
+      s.job.detail = `this worktree is locked in git${reason}; unlock it first (git worktree unlock)`;
+      this.push(s);
+      log.warn('worktree discard stopped: it is locked in git', { jobId: id });
+      return false;
+    }
+    const gone = await removeWorktreeFolder(s.job.path, async (dir) => {
       // the same queue as the adds: a remove takes an admin folder away while
       // another add may be reading it
       const r = await this.oneAtATime(s.repo, () => git.worktreeRemoveForce(s.repo, dir));
-      if (!r.ok) throw new Error(r.reason ?? 'git could not remove the worktree');
-    }).catch((e: unknown) => errorText(e));
-    if (why) {
-      s.job.phase = 'setup-failed';
+      // everything in it is gone and only the folder itself was still held (as the finisher does)
+      if (!r.ok && !(await removeEmptyFolder(dir))) throw new Error(r.reason ?? 'git could not remove the worktree');
+    }, async () => (await list())?.some(mine) ?? true);
+    if (gone.leftover) log.warn('the folder a worktree\'s links were set aside in is still there', { folder: gone.leftover });
+    if (!gone.removed) {
+      const why = notRemovedWords(gone);
+      // git has dropped it: there is no worktree to start a session in or to
+      // discard again, only words that say what is where, to be dismissed
+      const left = gone.why === 'folder-left';
+      if (left && s.madeKey) this.forget(s.job.projectId, s.madeKey);
+      if (left) s.job.folderLeft = true;
+      s.job.phase = left ? 'failed' : 'setup-failed';
       s.job.detail = why;
       this.push(s);
-      log.warn('worktree discard stopped', { jobId: id, reason: why });
+      log.warn('worktree discard stopped', { jobId: id, reason: gone.reason, why: gone.why, ...linksOutForLog(gone) });
       return false;
     }
     if (s.newBranch && s.madeAt) {
@@ -518,7 +538,6 @@ export class WorktreeJobs {
       if (ignored !== true) return this.warn(s, { code: 'share-not-ignored', entry: rel });
       if (await exists(to)) return this.warn(s, { code: 'share-exists', entry: rel });
       await linkDir(from, to);
-      s.links.push(rel);
     } catch (e) {
       this.warn(s, { code: 'share-failed', entry: rel, detail: errorText(e) });
     }
