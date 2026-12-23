@@ -205,7 +205,12 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
                 plus: look(el.querySelector('[data-worktree-new-session]')!),
                 menu: look(el.querySelector('[data-worktree-menu]')!),
               });
-              const shown = { notes: look(notes), own: own() };
+              const middle = (sel: string) => {
+                const r = el.querySelector(sel)!.getBoundingClientRect();
+                return (r.top + r.bottom) / 2;
+              };
+              const oneLine = Math.abs(middle('[data-worktree-pr]') - middle('[data-worktree-menu]')) < 6;
+              const shown = { notes: look(notes), own: own(), oneLine };
               notes.style.display = 'none';
               const without = own();
               notes.style.display = '';
@@ -218,6 +223,8 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
               [seen.own.plus.inReach, seen.own.menu.inReach, seen.notes.inReach],
               `${as}: ⊕, ⋯ and notes inside the box and on top`
             ).toEqual([true, true, true]);
+            // at the list's usual width the pull request does not take a line of its own
+            if (width === 286) expect(seen.oneLine, `${as}: one line`).toBe(true);
           }
           await toggle.click();
         }
