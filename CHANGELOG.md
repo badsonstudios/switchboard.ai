@@ -150,6 +150,24 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Pointing at a link no longer looks its address up.** Your computer used to ask for
   the address of a link in a reply as soon as the pointer was over it. Now nothing
   happens until you click. (issue 2126)
+- **A worktree Git won't remove keeps the folder links you made.** Before removing
+  a worktree, Switchboard takes the linked folders out of it, so that nothing they
+  point at can be deleted. If Git then refused, only the project's shared folders
+  were linked back, and a link you had made yourself was gone. Now every link goes
+  back exactly as it was. (issue 2166)
+- **Removing a worktree can no longer empty a folder behind an unusual kind of
+  link.** Windows can link a folder by its drive's internal name (a "volume"
+  path) instead of its letter. Switchboard and Git both took such a link for an
+  ordinary folder, and what it pointed at was deleted with the worktree. It is now
+  treated like every other link, and if Switchboard can't look into a folder to
+  see if there is a link in it, it deletes nothing. (issue 2166)
+- **When Git removes a worktree but can't delete its folder, you are told what is
+  left.** Usually a program still has the folder open. The message says what is
+  still in it. (issue 2166)
+- **A locked worktree is refused right away, and you are told it is locked.** With
+  the reason, if one was given, and before any session is closed or any link is
+  touched. That includes a locked worktree on a drive that isn't plugged in:
+  Switchboard used to drop it from its records and say it was removed. (issue 2166)
 
 ## 0.8.164 — 2026-12-23
 

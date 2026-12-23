@@ -488,6 +488,12 @@ function keptWords(w: { why: string; detail?: string }): string {
       return 'a process was still holding the folder';
     case 'no-branch':
       return 'it is on no branch and has commits that are nowhere else, which would be lost with it';
+    case 'locked':
+      return `it is locked in git, which somebody did on purpose${w.detail ? ` (their reason: ${reasonText(w.detail)})` : ''}`;
+    case 'links-out':
+      return `it could not be removed, and a linked folder in it could not be put back${w.detail ? ` (${reasonText(w.detail)})` : ''}`;
+    case 'folder-left':
+      return `git has dropped it, but its folder could not be deleted${w.detail ? ` (${reasonText(w.detail)})` : ''}`;
     case 'refused':
       return `switchboard's removal refused${w.detail ? ` (${reasonText(w.detail)})` : ''}`;
     default:

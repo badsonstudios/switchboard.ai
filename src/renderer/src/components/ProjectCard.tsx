@@ -1460,7 +1460,7 @@ function JobRow(props: {
       : job.phase === 'fetching'
         ? t('worktrees.job.fetching', { base: job.detail ?? '' })
         : job.phase === 'failed'
-          ? t('worktrees.job.failed', { detail: job.detail ?? '' })
+          ? t(job.folderLeft ? 'worktrees.job.folderLeft' : 'worktrees.job.failed', { detail: job.detail ?? '' })
           : job.phase === 'setup-failed'
             ? t('worktrees.job.setupFailed', { detail: job.detail ?? '' })
             : t(`worktrees.job.${job.phase}`);

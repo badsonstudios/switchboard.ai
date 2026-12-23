@@ -7,7 +7,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
-import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog } from './FinishWorktreeDialogs';
+import i18next from 'i18next';
+import { PullRequestDialog, refusalWords, RemoveWorktreeDialog, UpdateStoppedDialog } from './FinishWorktreeDialogs';
 import type { PullRequestContext, RemoveCheck } from '../../../shared/projects';
 
 declare global {
@@ -46,6 +47,15 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   root = null;
+});
+
+it('says a locked worktree is locked, with the reason only when there is one (issue 2166)', () => {
+  const t = (k: string, o?: Record<string, unknown>): string => i18next.t(k, o);
+  expect(refusalWords(t, 'locked', 'on a stick')).toBe(
+    'This worktree is locked in git, so nothing was removed. The reason given: on a stick. If it can go, unlock it first (git worktree unlock).'
+  );
+  expect(refusalWords(t, 'locked')).not.toContain('reason');
+  expect(refusalWords(t, 'links-out', 'Not back in place: a.')).toContain("couldn't be put back. Not back in place: a.");
 });
 
 const check = (over: Partial<RemoveCheck> = {}): RemoveCheck => ({

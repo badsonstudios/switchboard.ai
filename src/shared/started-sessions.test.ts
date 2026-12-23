@@ -153,7 +153,7 @@ describe('closeCardResultOf (#1844)', () => {
       removed: false,
       why: 'failed',
     });
-    for (const why of ['unsaved', 'no-branch']) {
+    for (const why of ['unsaved', 'no-branch', 'locked', 'links-out', 'folder-left']) {
       expect(closeCardResultOf({ requestId: 'r', closed: true, worktree: { removed: false, why } })?.worktree).toEqual({ removed: false, why });
     }
     expect(closeCardResultOf(null)).toBeUndefined();

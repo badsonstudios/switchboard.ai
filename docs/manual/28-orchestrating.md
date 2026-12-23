@@ -244,7 +244,8 @@ the worker sessions.)
 started, and ask for the worktree to be removed with it. Tell it to in your own
 words: *"When everything has merged, close your worker sessions and remove
 their worktrees."* The same limits apply, and it is never forced: a worktree
-with uncommitted changes stays, and the orchestrator is told why.
+with uncommitted changes stays, and so does one that is locked in Git. The
+orchestrator is told why.
 
 Either way, these are left alone:
 
@@ -380,8 +381,8 @@ off.
   waiting for you, or you pinned it. Answer or unpin the worker session, or
   close it yourself.
 - **A worker session was closed but its worktree is still there.** It had
-  uncommitted changes, another session was working in it, or a program was
-  still holding the folder. Remove it from the project card once that is sorted
+  uncommitted changes, another session was working in it, it is locked in Git, or
+  a program was still holding the folder. Remove it from the project card once that is sorted
   out.
 - **The orchestrator uses its built-in helpers instead of starting sessions.**
   Tell it to use Switchboard's `start_session` tool. The built-in helpers are

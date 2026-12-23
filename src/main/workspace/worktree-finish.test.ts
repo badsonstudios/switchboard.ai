@@ -5,8 +5,8 @@
 // The done-when: each action works on a temp repo with a bare remote; removal
 // refuses dirty work, keeps unmerged branches, and never deletes through a
 // link into a shared folder (a junction on Windows).
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
-import { execFileSync } from 'child_process';
+import { describe, it, expect, afterEach, beforeAll, beforeEach } from 'vitest';
+import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { GitService } from '../git/git-service';
@@ -25,9 +25,11 @@ import {
 import type { Logger } from '../log/logger';
 import { tempDir } from '../../test-temp-dirs';
 import { copyGitFixture } from '../../test-git-fixture';
+import { setReparseTags, TAG, volumePath } from '../../test-reparse';
 
 const gitSvc = new GitService();
-const log: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, child: () => log };
+const warned: unknown[] = [];
+const log: Logger = { debug: () => {}, info: () => {}, warn: (_m, d) => void warned.push(d), error: () => {}, child: () => log };
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -544,15 +546,269 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
       expect(fs.existsSync(path.join(wt, 'new.txt'))).toBe(true);
     });
 
-    it('when git refuses after the unlink, the shared folder is linked back', async () => {
-      const wt = addWorktree('feat/rm-locked');
+    // ── a refused removal leaves every link as it was (issue 2166) ──
+
+    /** What a link IS: where it points, and the entry itself (the same one, not one like it). */
+    const linkFacts = (p: string): { to: string; id: bigint } => ({
+      to: fs.readlinkSync(p),
+      id: fs.lstatSync(p, { bigint: true }).ino,
+    });
+
+    /** Links the user made by hand, which git ignores and the settings do not name. */
+    async function handLinks(wt: string): Promise<string[]> {
+      fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'my-data\nnode_modules\ndeep/\nmy-rel\nmy-file\n');
+      const data = path.join(base, 'my real data');
+      fs.mkdirSync(data, { recursive: true });
+      fs.writeFileSync(path.join(data, 'precious.txt'), 'keep me\n');
       await linkDir(path.join(repo, 'node_modules'), path.join(wt, 'node_modules'));
-      git(repo, 'worktree', 'lock', wt); // git will not remove a locked worktree
-      const r = await finisher().remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
-      expect(r).toMatchObject({ kind: 'refused', code: 'git-failed' });
-      expect(await isLink(path.join(wt, 'node_modules'))).toBe(true);
-      expect(fs.existsSync(path.join(repo, 'node_modules', 'pkg', 'index.js'))).toBe(true);
+      await linkDir(data, path.join(wt, 'my-data'));
+      await linkDir(data, path.join(wt, 'deep', 'er', 'my-data'));
+      const links = ['node_modules', 'my-data', 'deep/er/my-data'];
+      // not junctions: a link with a RELATIVE target, and one to a file. Windows
+      // lets only some users make these, so there they are made when it can be
+      try {
+        fs.symlinkSync(path.join('..', '..', 'my real data'), path.join(wt, 'my-rel'), 'dir');
+        links.push('my-rel');
+        fs.symlinkSync(path.join(data, 'precious.txt'), path.join(wt, 'my-file'), 'file');
+        links.push('my-file');
+      } catch (e) {
+        if (process.platform !== 'win32' || (e as NodeJS.ErrnoException).code !== 'EPERM') throw e;
+      }
+      return links;
+    }
+    const factsOf = (wt: string, links: string[]) => links.map((l) => [l, linkFacts(path.join(wt, l))]);
+    const targetsAreWhole = (): void => {
+      expect(fs.readFileSync(path.join(repo, 'node_modules', 'pkg', 'index.js'), 'utf8')).toBe('module.exports = 1;\n');
+      expect(fs.readFileSync(path.join(base, 'my real data', 'precious.txt'), 'utf8')).toBe('keep me\n');
+    };
+    /** Nothing of ours is left beside the worktree. */
+    const besideIt = (wt: string): string[] => fs.readdirSync(path.dirname(wt)).filter((n) => n !== path.basename(wt));
+
+    /** A finisher whose git does `first` right before its real `worktree remove`. */
+    function finisherWhere(first: (dir: string) => void): WorktreeFinisher {
+      const late = Object.assign(Object.create(gitSvc) as GitService, {
+        worktreeRemove: async (...args: Parameters<GitService['worktreeRemove']>) => {
+          first(args[1]);
+          return gitSvc.worktreeRemove(...args);
+        },
+      });
+      return new WorktreeFinisher({
+        git: late,
+        gh,
+        log,
+        store: { listProjects: () => records.map((p) => ({ ...p })), upsertProject: () => true },
+      });
+    }
+
+    it('refuses a locked worktree before anything is unlinked, and says so with git’s reason', async () => {
+      const wt = addWorktree('feat/rm-locked');
+      const links = await handLinks(wt);
+      const before = factsOf(wt, links);
+      git(repo, 'worktree', 'lock', '--reason', 'on Zoë\'s "USB" stick', wt);
+      let asked = 0;
+      const f = finisherWhere(() => asked++);
+      for (const more of [{ dryRun: true }, { force: true, dryRun: true }, {}, { force: true }]) {
+        const r = await f.remove({ projectId: 'p1', path: wt, force: false, keepBranch: true, ...more });
+        expect(r).toEqual({ kind: 'refused', code: 'locked', detail: 'on Zoë\'s "USB" stick' });
+      }
+      expect(asked).toBe(0);
+      expect(factsOf(wt, links)).toEqual(before);
+      targetsAreWhole();
+      // no reason given: none is made up
       git(repo, 'worktree', 'unlock', wt);
+      git(repo, 'worktree', 'lock', wt);
+      const plain = await f.remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
+      expect(plain).toEqual({ kind: 'refused', code: 'locked' });
+      git(repo, 'worktree', 'unlock', wt);
+    });
+
+    // what a lock is FOR: a drive that is not plugged in
+    it('a locked worktree whose folder is away keeps its records and its branch', async () => {
+      const wt = addWorktree('feat/rm-away');
+      git(repo, 'worktree', 'lock', wt);
+      fs.renameSync(wt, `${wt}-unplugged`);
+      records[0] = { ...records[0], made: [pathKey(wt)] };
+      const r = await finisher().remove({ projectId: 'p1', path: wt, force: true, keepBranch: false });
+      expect(r).toEqual({ kind: 'refused', code: 'locked' });
+      expect(records[0].made).toEqual([pathKey(wt)]);
+      expect(git(repo, 'branch', '--list', 'feat/rm-away')).toContain('feat/rm-away');
+      git(repo, 'worktree', 'unlock', wt);
+    });
+
+    it('when git refuses after the unlink, EVERY link is back as it was, not only the shared ones', async () => {
+      const wt = addWorktree('feat/rm-refused');
+      const links = await handLinks(wt);
+      const before = factsOf(wt, links);
+      // a file turns up between the check and git: git itself refuses
+      const f = finisherWhere((dir) => fs.writeFileSync(path.join(dir, 'late.txt'), 'x\n'));
+      const r = await f.remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
+      expect(r).toMatchObject({ kind: 'refused', code: 'git-failed' });
+      expect((r as { detail?: string }).detail).toMatch(/modified or untracked/);
+      expect(factsOf(wt, links)).toEqual(before);
+      targetsAreWhole();
+      expect(besideIt(wt)).toEqual([]);
+    });
+
+    it('a lock put on between the check and git leaves every link as it was too', async () => {
+      const wt = addWorktree('feat/rm-late-lock');
+      const links = await handLinks(wt);
+      const before = factsOf(wt, links);
+      const f = finisherWhere((dir) => git(repo, 'worktree', 'lock', dir));
+      const r = await f.remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
+      expect(r).toMatchObject({ kind: 'refused', code: 'git-failed' });
+      expect(factsOf(wt, links)).toEqual(before);
+      targetsAreWhole();
+      git(repo, 'worktree', 'unlock', wt);
+    });
+
+    it('a link that cannot go back is said, with where it is, and nothing is overwritten', async () => {
+      const wt = addWorktree('feat/rm-taken');
+      await handLinks(wt);
+      const f = finisherWhere((dir) => {
+        fs.mkdirSync(path.join(dir, 'my-data'));
+        fs.writeFileSync(path.join(dir, 'my-data', 'new.txt'), 'made meanwhile\n');
+        fs.writeFileSync(path.join(dir, 'late.txt'), 'x\n');
+      });
+      const r = await f.remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
+      const beside = besideIt(wt);
+      expect(beside).toHaveLength(1);
+      expect(r).toMatchObject({ kind: 'refused', code: 'links-out' });
+      const detail = (r as { detail?: string }).detail ?? '';
+      expect(detail).toContain('my-data');
+      expect(detail).toContain(beside[0]);
+      expect(detail).not.toContain('node_modules');
+      expect(fs.readFileSync(path.join(wt, 'my-data', 'new.txt'), 'utf8')).toBe('made meanwhile\n');
+      expect(await isLink(path.join(wt, 'node_modules'))).toBe(true);
+      expect(await isLink(path.join(wt, 'deep', 'er', 'my-data'))).toBe(true);
+      targetsAreWhole();
+    });
+
+    // ⚠️ Windows: `lstat` calls a junction to a VOLUME path a plain folder, and git
+    // walks into it. Only ever made here to a folder this test made itself.
+    describe.skipIf(process.platform !== 'win32')('a volume-path junction', () => {
+      let wt: string;
+      let link: string;
+      beforeEach(async () => {
+        wt = addWorktree('feat/rm-volume');
+        await handLinks(wt);
+        link = path.join(wt, 'deep', 'by-volume');
+        fs.symlinkSync(volumePath(path.join(base, 'my real data')), link, 'junction');
+        expect(fs.readFileSync(path.join(link, 'precious.txt'), 'utf8')).toBe('keep me\n');
+      });
+      afterEach(() => {
+        // the clean-up after a red run must not walk into it either
+        if (fs.existsSync(link)) fs.rmdirSync(link);
+      });
+
+      it.each([false, true])('what it points at survives the removal (forced: %s)', async (force) => {
+        const r = await finisher().remove({ projectId: 'p1', path: wt, force, keepBranch: true });
+        targetsAreWhole();
+        expect(r).toMatchObject({ kind: 'removed' });
+        expect(fs.existsSync(wt)).toBe(false);
+        expect(besideIt(wt)).toEqual([]);
+      });
+
+      it('nor do links lstat cannot open stop it, or one whose target is missing', async () => {
+        const bin = path.join(wt, 'deep', 'node_modules', '.bin');
+        fs.mkdirSync(bin, { recursive: true });
+        fs.writeFileSync(path.join(bin, 'tsc'), '');
+        setReparseTags([[path.join(bin, 'tsc'), TAG.wslLink]]);
+        const gone = path.join(base, 'gone');
+        fs.mkdirSync(gone);
+        fs.symlinkSync(volumePath(gone), path.join(wt, 'deep', 'dangling'), 'junction');
+        fs.rmdirSync(gone);
+        const r = await finisher().remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
+        targetsAreWhole();
+        expect(r).toMatchObject({ kind: 'removed' });
+        expect(fs.existsSync(wt)).toBe(false);
+        expect(besideIt(wt)).toEqual([]);
+      });
+
+      it('is put back like any other when git refuses, and counts as a link', async () => {
+        const id = fs.lstatSync(link, { bigint: true }).ino;
+        const f = finisherWhere((dir) => fs.writeFileSync(path.join(dir, 'late.txt'), 'x\n'));
+        const r = await f.remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
+        targetsAreWhole();
+        expect(r).toMatchObject({ kind: 'refused', code: 'git-failed' });
+        expect(fs.lstatSync(link, { bigint: true }).ino).toBe(id);
+        expect(await isLink(link)).toBe(true);
+      });
+    });
+
+    /** Git takes everything and its own record away, and fails on the folder. */
+    const remnant = (after: (dir: string) => void): WorktreeFinisher => {
+      const half = Object.assign(Object.create(gitSvc) as GitService, {
+        worktreeRemove: async (...args: Parameters<GitService['worktreeRemove']>) => {
+          const r = await gitSvc.worktreeRemove(...args);
+          if (!r.ok) return r;
+          fs.mkdirSync(args[1], { recursive: true });
+          after(args[1]);
+          return { ok: false, applied: 0, reason: 'Permission denied' };
+        },
+      });
+      return new WorktreeFinisher({
+        git: half,
+        gh,
+        log,
+        store: {
+          listProjects: () => records.map((p) => ({ ...p })),
+          upsertProject: (p) => {
+            records = records.map((x) => (x.id === p.id ? { ...p } : x));
+            return true;
+          },
+        },
+      });
+    };
+
+    it('builds nothing in what is left of a folder git no longer has, and says what is where', async () => {
+      const wt = addWorktree('feat/rm-remnant');
+      const links = await handLinks(wt);
+      warned.length = 0;
+      records[0] = { ...records[0], made: [pathKey(wt)] };
+      const f = remnant((dir) => fs.writeFileSync(path.join(dir, 'held.log'), 'x\n'));
+      const r = await f.remove({ projectId: 'p1', path: wt, force: false, keepBranch: false });
+      expect(r).toMatchObject({ kind: 'refused', code: 'folder-left' });
+      expect(fs.readdirSync(wt)).toEqual(['held.log']);
+      const beside = besideIt(wt);
+      expect(beside).toHaveLength(1);
+      const detail = (r as { detail?: string }).detail ?? '';
+      for (const said of [wt, 'held.log', beside[0], '(now 1)', 'Permission denied', 'branch feat/rm-remnant was NOT deleted']) expect(detail).toContain(said);
+      // the links are whole where they are, and so is what they point at
+      expect(await isLink(path.join(path.dirname(wt), beside[0], '1'))).toBe(true);
+      targetsAreWhole();
+      // the words name three links; the log has them all
+      expect((warned.at(-1) as { linksNotPutBack: string[] }).linksNotPutBack.map((l) => l.replace(/^\d+: /, '')).sort()).toEqual(links.sort());
+      // git has dropped it, so the app has too; the branch was not deleted
+      expect(records[0].made).toBeUndefined();
+      expect(git(repo, 'branch', '--list', 'feat/rm-remnant')).toContain('feat/rm-remnant');
+    });
+
+    it.skipIf(process.platform !== 'win32')('the same with a real process standing in the folder', async () => {
+      const wt = addWorktree('feat/rm-held');
+      await handLinks(wt);
+      const child = spawn(process.execPath, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { cwd: wt, stdio: ['ignore', 'pipe', 'ignore'] });
+      const ended = new Promise((done) => child.once('exit', done));
+      try {
+        await new Promise((up) => child.stdout.once('data', up));
+        const r = await finisher().remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
+        expect(r).toMatchObject({ kind: 'refused', code: 'folder-left', detail: expect.stringContaining('empty') as string });
+        expect(fs.readdirSync(wt)).toEqual([]);
+        expect(besideIt(wt)).toHaveLength(1);
+        targetsAreWhole();
+      } finally {
+        child.kill();
+        await ended;
+      }
+    });
+
+    it('a removal that goes through leaves nothing beside the worktree, and every target whole', async () => {
+      const wt = addWorktree('feat/rm-hand-links');
+      await handLinks(wt);
+      const r = await finisher().remove({ projectId: 'p1', path: wt, force: false, keepBranch: true });
+      expect(r).toMatchObject({ kind: 'removed' });
+      expect(fs.existsSync(wt)).toBe(false);
+      expect(besideIt(wt)).toEqual([]);
+      targetsAreWhole();
     });
 
     it('deletes the branch only when the user unticks Keep', async () => {
