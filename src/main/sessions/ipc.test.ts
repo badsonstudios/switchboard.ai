@@ -5609,6 +5609,29 @@ describe('a refused sessions call answers null and says why — it never throws 
       expect(began).toHaveLength(1);
     });
 
+    // Issue 2143: a PM session and its worker sessions run on Claude, whatever
+    // the user's default AI is. A name that is not set up never costs the start.
+    it('a held start that names its AI runs on it, and on the default when that AI is not set up (issue 2143)', () => {
+      const on = (ai: string | undefined, registered: boolean): string | undefined => {
+        const h = harness(undefined, dir, {
+          registered: ['generic', ...(registered ? ['named-ai'] : [])],
+          startedSessions: {
+            peek: () => ({ startId: 'start-1', prompt: 'x', ...(ai ? { ai } : {}) }),
+            claim: () => undefined,
+            began: () => undefined,
+            statusChanged: () => undefined,
+            ended: () => undefined,
+          },
+        });
+        h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'w', startId: 'start-1' });
+        return h.upserted[0]?.identity.providerId;
+      };
+      const usual = on(undefined, true);
+      expect(usual).toBeTruthy();
+      expect(on('named-ai', true)).toBe('named-ai');
+      expect(on('named-ai', false)).toBe(usual);
+    });
+
     // Issue 1860: the effort a started session was put on goes to the window
     // with its card, for the card to keep like a hand-picked level.
     it('a started session put on an effort tells the window its card and the level that took (issue 1860)', async () => {

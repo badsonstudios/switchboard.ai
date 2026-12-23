@@ -140,6 +140,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.164 — unreleased
 
+### Internal
+
+- Groundwork for PM sessions, a session that runs a whole job by handing its
+  items to other sessions. There is nothing to click yet. Two text files that
+  will steer it, `playbook.md` and `worker-brief.md`, now appear in
+  Switchboard's data folder and can be edited. (issue 2143)
+
 ## 0.8.163 — 2026-12-22
 
 ### Added

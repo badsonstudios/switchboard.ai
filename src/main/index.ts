@@ -87,7 +87,13 @@ import { registerGroupIpc } from './workspace/group-ipc';
 import { registerProjectIpc } from './workspace/project-ipc';
 import { defaultWorktreeRoot, longSpelling, reopenFolderIn, WorktreeJobs } from './workspace/worktree-jobs';
 import { StartedSessions, startOffersOf } from './sessions/started-sessions';
-import { closeCardResultOf, type StartedByChange } from '../shared/started-sessions';
+import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
+import { PmSessions } from './pm/pm-sessions';
+import { PmTexts } from './pm/pm-texts';
+import { JobCopies } from './pm/job-copy';
+import { hasCiConfig } from './pm/ci-config';
+import { withPmStarts } from './pm/card-starts';
+import { registerPmIpc } from './pm/pm-ipc';
 import type { WorktreeJob } from '../shared/projects';
 import { WorktreeFinisher } from './workspace/worktree-finish';
 import { RepoGitQueue } from './workspace/repo-git-queue';
@@ -3563,6 +3569,7 @@ app
       acceptsSiblings: (cardId) => workspace.cardAcceptsSiblings(cardId),
       // a session takes its starter's messages without a keypress (#1800)
       startedBy: (callerId, cardId) => startedSessions.owns(callerId, cardId),
+      moreWork: (callerId, cardId) => startedSessions.moreWork(callerId, cardId),
       submit: (liveId, text) => manager.submitPrompt(liveId, text),
       push: (message) => pushSiblingMessage(broker, currentWindow, message),
       log: busLog,
@@ -3756,7 +3763,88 @@ app
       if (!common) return null;
       return workspace.listProjects().find((p) => pathKey(p.commonDir) === pathKey(common)) ?? null;
     };
+    // ── PM SESSIONS (issue 2143) ─────────────────────────────────────────
+    // The role, the job record, its tools and its settings. `StartedSessions`
+    // asks it what a PM session may start; it asks the store, the session
+    // manager and git for everything it knows.
+    const pmLog = createLogger(sink, 'pm');
+    const pmDir = path.join(app.getPath('userData'), 'pm-sessions');
+    const pmTexts = new PmTexts(pmDir, pmLog);
+    const jobCopies = new JobCopies(path.join(pmDir, 'jobs'), pmLog);
+    const liveNow = (cardId: string) => {
+      const liveId = liveIdForCard(cardId);
+      const record = liveId ? manager.get(liveId) : undefined;
+      return liveId && record && record.exitCode === null ? { liveId, status: record.status } : null;
+    };
+    // The e2e seam (like #1544's, below): the fake provider has no bus, so a
+    // spec plays the tool calls through the production handlers, and a session
+    // counts as having the tools. Non-packaged builds only.
+    const e2ePm = !app.isPackaged && !!process.env.SWITCHBOARD_E2E_PM;
+    const pmSessions = new PmSessions({
+      store: {
+        card: (cardId) => {
+          const s = workspace.listSessions().find((x) => x.id === cardId);
+          return s
+            ? {
+                providerId: s.identity.providerId,
+                name: s.identity.title,
+                folder: s.identity.folder,
+                ...(s.startedBy ? { startedBy: s.startedBy } : {}),
+              }
+            : undefined;
+        },
+        pmCards: () => workspace.pmCards(),
+        setPm: (cardId, on) => workspace.setCardPm(cardId, on),
+        record: (cardId) => workspace.pmRecord(cardId),
+        setRecord: (record) => workspace.setPmRecord(record),
+        settings: () => workspace.getPmSettings(),
+      },
+      cardIdFor: (liveId) => cardIdForLive(liveId),
+      runningFor: (cardId) => liveNow(cardId)?.liveId ?? null,
+      hasTools: (liveId) => e2ePm || hasNoteBus(liveId),
+      submit: (liveId, text) => {
+        // the user's own click, as "Let Claude write it" is: a dispatched
+        // session stops being treated as unattended (P2-E13-03)
+        streamPermissions.clearDispatched(liveId);
+        return manager.submitPrompt(liveId, text);
+      },
+      text: (key) => pmTexts.read(key).text,
+      hasCi: async (folder) => hasCiConfig((await gitService.root(folder, 5_000)) ?? folder),
+      projectOf: async (folder) => {
+        const p = await projectOfFolder(folder);
+        return p ? { id: p.id, name: p.name, copyInRepo: p.pmCopyInRepo === true } : null;
+      },
+      isFolder: (folder) => {
+        try {
+          return fs.statSync(folder).isDirectory();
+        } catch {
+          return false;
+        }
+      },
+      stateOf: (cardId) => {
+        const link = workspace.cardStartedBy(cardId);
+        const live = liveNow(cardId);
+        return link ? startedStateOf(link, live?.status, live !== null) : 'closed';
+      },
+      copy: (job, pmName) => jobCopies.write(job, pmName),
+      push: (change) => broker.send(currentWindow, 'pm:changed', change),
+      spell: longSpelling,
+      log: pmLog,
+    });
+    if (e2ePm) (globalThis as { __switchboardPm?: PmSessions }).__switchboardPm = pmSessions;
+    registerPmIpc({
+      broker,
+      pm: pmSessions,
+      texts: pmTexts,
+      store: workspace,
+      pushSettings: (settings) => broker.send(currentWindow, 'pm:settingsChanged', settings),
+      log: pmLog,
+    });
+    // the two files exist before the first job, so they can be found and edited;
+    // after this stretch, so writing them cannot hold the window up
+    if (!workspace.isReadOnly()) setImmediate(() => pmTexts.ensure());
     const startedSessions = new StartedSessions({
+      pm: pmSessions,
       resolve: (ref) => sessionQueries.resolve(ref),
       cardIdFor: (liveId) => cardIdForLive(liveId),
       liveIdFor: (cardId) => liveIdForCard(cardId),
@@ -3855,6 +3943,7 @@ app
     }
     const busHost = new BusHost({
       starts: startedSessions,
+      pm: pmSessions,
       stateDir,
       queries: sessionQueries,
       delivery: siblingDelivery,
@@ -4486,7 +4575,7 @@ app
       continueAtReset,
       streamBackground,
       streamWorkers,
-      startedSessions,
+      startedSessions: withPmStarts(startedSessions, pmSessions),
       streamSuggestions,
       promptSuggestions: {
         on: () => workspace.getPromptSuggestions(),

@@ -1,0 +1,46 @@
+// The PM session tools' argument names, words and caps (issue 2143).
+//
+// CONSTANT-ONLY, NO IMPORTS: the bus child imports this (the cap an agent is
+// told must be the cap main enforces), and that process runs under plain Node.
+
+/** `start_session`: the item the new worker session works on (PM sessions only). */
+export const START_ITEM_ARG = 'item';
+/** `start_session`: to do the item's work, or to review it. */
+export const START_PURPOSE_ARG = 'purpose';
+
+/** What a worker session was started to do with its item. */
+export const WORKER_PURPOSES = ['work', 'review'] as const;
+export type WorkerPurpose = (typeof WORKER_PURPOSES)[number];
+
+export function isWorkerPurpose(v: unknown): v is WorkerPurpose {
+  return typeof v === 'string' && (WORKER_PURPOSES as readonly string[]).includes(v);
+}
+
+export const ITEMS_ARG = 'items';
+export const ITEM_ARG = 'item';
+export const ITEM_ID_ARG = 'id';
+export const ITEM_TITLE_ARG = 'title';
+export const ITEM_LINK_ARG = 'link';
+export const ITEM_STAGE_ARG = 'stage';
+export const ITEM_PR_ARG = 'pr';
+export const ITEM_NEEDS_YOU_ARG = 'needs_you';
+export const ITEM_ENDING_ARG = 'ending';
+export const ITEM_REASON_ARG = 'reason';
+/** `read_job`: also hand back the playbook and the settings that apply. */
+export const JOB_PLAYBOOK_ARG = 'playbook';
+
+/** The three ways an item ends (GLOSSARY: Done, Failed, Cancelled). */
+export const ITEM_ENDINGS = ['done', 'failed', 'cancelled'] as const;
+export type ItemEndingKind = (typeof ITEM_ENDINGS)[number];
+
+export function isItemEnding(v: unknown): v is ItemEndingKind {
+  return typeof v === 'string' && (ITEM_ENDINGS as readonly string[]).includes(v);
+}
+
+/** The most items one job holds. */
+export const JOB_ITEMS_MAX = 200;
+export const ITEM_ID_MAX = 40;
+export const ITEM_TITLE_MAX = 200;
+export const ITEM_LINK_MAX = 500;
+/** The longest reason an ending or a "needs you" keeps. */
+export const ITEM_REASON_MAX = 500;

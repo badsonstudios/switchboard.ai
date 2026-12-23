@@ -107,6 +107,14 @@ import {
   type KeptNews,
   type StartedBy,
 } from '../../shared/started-sessions';
+import {
+  PM_SETTINGS_DEFAULTS,
+  pmDefaults,
+  pmRecordsOf,
+  pmSettingsOf,
+  type PmRecord,
+  type PmSettings,
+} from '../../shared/pm';
 
 import { sanitizeWorkPlace } from '../sessions/work-folder';
 import {
@@ -327,6 +335,8 @@ export interface PersistedSession {
    * running, and dropped entry by entry once really given. Absent = none.
    */
   keptNews?: KeptNews[];
+  /** the PM role (issue 2143); absent = an ordinary session. Its jobs are in `pmRecords`. */
+  pm?: true;
   /**
    * The conversations this card has with the AIs it is NOT on (E40 item 11,
    * #1294), keyed by provider id — parked by a switch, put back by switching
@@ -538,6 +548,13 @@ export interface WorkspaceState {
    * 1922 removed the count it replaced (`maxStartedSessions`, read on load).
    */
   startedSessionsOn: boolean;
+  /** Settings > PM sessions (issue 2143); the two texts are files of their own (`pm-texts.ts`). */
+  pmSettings: PmSettings;
+  /**
+   * Each PM session's jobs (issue 2143), by card. Beside the cards and not on
+   * them: `listSessions` copies every card on every call, and a job can be long.
+   */
+  pmRecords: PmRecord[];
   /**
    * Which editor "Open folder in editor" uses (#1608): detected (`auto`), a
    * known one, or a program of the user's own. Kept HERE, in main, because it
@@ -865,6 +882,8 @@ const EMPTY: WorkspaceState = {
   // issue 1651: none
   claudeExtraArgs: [],
   startedSessionsOn: true,
+  pmSettings: PM_SETTINGS_DEFAULTS,
+  pmRecords: [],
   // #1608: whatever editor is installed
   editor: { ...DEFAULT_EDITOR_PREF },
   // #877: the owner asked for the space filled by default, with smaller sizes
@@ -913,6 +932,8 @@ function emptyState(): WorkspaceState {
     projectGroups: [],
     projectDefaults: {},
     pinnedConversations: [],
+    pmSettings: pmDefaults(),
+    pmRecords: [],
     notifications: { ...EMPTY.notifications },
     updates: { ...EMPTY.updates },
     health: { ...EMPTY.health },
@@ -1254,7 +1275,9 @@ export class WorkspaceStore {
       // ...and what it keeps for the sessions it started (issue 1865): ragged
       // entries dropped, the list capped, an empty one removed. Silent.
       const withKept = withStarter.keptNews === undefined ? withStarter : withKeptNews(withStarter);
-      const withPlace = sanitizeWorkPlace(withKept);
+      // the PM role (issue 2143): only a literal `true` is it
+      const withRole = withKept.pm === undefined || withKept.pm === true ? withKept : withoutRole(withKept);
+      const withPlace = sanitizeWorkPlace(withRole);
       if (!withPlace.groupId || groupIds.has(withPlace.groupId)) return withPlace;
       orphaned.push(withPlace.id);
       return { ...withPlace, groupId: undefined };
@@ -1401,6 +1424,10 @@ export class WorkspaceStore {
       startedSessionsOn: startedSessionsOnOf(
         raw.startedSessionsOn ?? (migrated as { maxStartedSessions?: unknown }).maxStartedSessions
       ),
+      // issue 2143: each setting that cannot be read is its default; a record
+      // whose card is gone, or that is not one, is dropped
+      pmSettings: pmSettingsOf(raw.pmSettings),
+      pmRecords: pmRecordsOf(raw.pmRecords, (cardId) => sessions.some((s) => s.id === cardId)),
       editor: editorPrefOf(raw.editor),
       // Tolerant by design: an unreadable size is one nobody chose, so it
       // lands on the default rather than on the smallest. See the helper.
@@ -1786,6 +1813,8 @@ export class WorkspaceStore {
     // is a row in the file that can never fire again — and, once a rules
     // EDITOR exists (E14 follow-ups), a row the user cannot explain.
     this.state.rules = this.state.rules.filter((r) => r.session !== id);
+    // ...and its jobs (issue 2143); the readable copies of them stay on disk
+    this.state.pmRecords = this.state.pmRecords.filter((r) => r.cardId !== id);
     this.saveSoon();
   }
 
@@ -2434,6 +2463,44 @@ export class WorkspaceStore {
 
   setStartedSessionsOn(on: boolean): void {
     this.state.startedSessionsOn = on === true;
+    this.saveSoon();
+  }
+
+  // ── PM sessions (issue 2143) ──────────────────────────────────────────────
+
+  getPmSettings(): PmSettings {
+    return pmSettingsOf({}, this.state.pmSettings);
+  }
+
+  setPmSettings(next: PmSettings): PmSettings {
+    this.state.pmSettings = pmSettingsOf(next, this.state.pmSettings);
+    this.saveSoon();
+    return this.getPmSettings();
+  }
+
+  /** Every card with the PM role. */
+  pmCards(): string[] {
+    return this.state.sessions.filter((s) => s.pm === true).map((s) => s.id);
+  }
+
+  setCardPm(cardId: string, on: boolean): void {
+    const s = this.state.sessions.find((x) => x.id === cardId);
+    if (!s || (s.pm === true) === on) return;
+    if (on) s.pm = true;
+    else delete s.pm;
+    this.saveSoon();
+  }
+
+  pmRecord(cardId: string): PmRecord | undefined {
+    const r = this.state.pmRecords.find((x) => x.cardId === cardId);
+    return r ? (JSON.parse(JSON.stringify(r)) as PmRecord) : undefined;
+  }
+
+  /** Nothing is kept for a card that is not there. */
+  setPmRecord(record: PmRecord): void {
+    if (!this.state.sessions.some((s) => s.id === record.cardId)) return;
+    const copy = JSON.parse(JSON.stringify(record)) as PmRecord;
+    this.state.pmRecords = [...this.state.pmRecords.filter((r) => r.cardId !== record.cardId), copy];
     this.saveSoon();
   }
 
@@ -3170,6 +3237,7 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     worktreeRoot: rawRoot,
     purposes: rawPurposes,
     worktreeOrder: rawOrder,
+    pmCopyInRepo: rawCopyInRepo,
     ...rest
   } = p;
   const made = stringList(rawMade, (s) => s.length > 0 && s.length <= 1024);
@@ -3192,6 +3260,8 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     ...(setupCommand ? { setupCommand } : {}),
     ...(purposes ? { purposes } : {}),
     ...(worktreeOrder ? { worktreeOrder } : {}),
+    // issue 2143: it writes a file into the repository, so only a literal `true` turns it on
+    ...(rawCopyInRepo === true ? { pmCopyInRepo: true as const } : {}),
   };
 }
 
@@ -3599,6 +3669,13 @@ function withKeptNews<T extends { keptNews?: KeptNews[] }>(card: T): T {
   if (kept.length > 0) return { ...card, keptNews: kept };
   const rest = { ...card };
   delete rest.keptNews;
+  return rest;
+}
+
+/** A card whose saved PM role is not a plain `true` is an ordinary session (issue 2143). */
+function withoutRole<T extends { pm?: true }>(card: T): T {
+  const rest = { ...card };
+  delete rest.pm;
   return rest;
 }
 

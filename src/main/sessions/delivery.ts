@@ -156,6 +156,12 @@ export interface DeliveryDeps {
    */
   startedBy?(callerId: string, cardId: string): boolean;
   /**
+   * Is this a PM session giving more work to a worker session of its own that
+   * has already reported (issue 2143)? Then `note` goes in after the message
+   * and `sent` is called once it has. Null (or absent): an ordinary message.
+   */
+  moreWork?(callerId: string, cardId: string): { note: string; sent(): void } | null;
+  /**
    * Send a prompt on the session's own typed-message transport.
    *
    * `SessionManager.submitPrompt`: FALSE for a Terminal-mode session, and this
@@ -263,7 +269,12 @@ export class SiblingDelivery {
       try {
         // A FRESH ref, never returned to the sender — see `formatSiblingPrompt`.
         const unseen = markerRef(crypto.randomUUID());
-        took = this.deps.submit(target.id, formatSiblingPrompt(from, message, 'automatic', unseen));
+        const more = this.deps.moreWork?.(callerId, cardId);
+        // inside the message's markers, so the conversation still folds it to
+        // who sent it and what they said (`siblingMessageParts`)
+        const text = more ? `${message}\n\n${more.note}` : message;
+        took = this.deps.submit(target.id, formatSiblingPrompt(from, text, 'automatic', unseen));
+        if (took) more?.sent();
       } catch (err) {
         this.deps.log.error('send_to_session: automatic submit threw', {
           sessionId: target.id,

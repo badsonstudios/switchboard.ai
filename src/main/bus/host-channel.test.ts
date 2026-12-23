@@ -16,7 +16,7 @@ import {
 } from './host-channel';
 import { busPipePath, busTokenPath } from './bus-paths';
 import { CHANNEL_VERSION } from './channel';
-import { stubBlackboard, stubDelivery, stubNotes, stubQueries, stubStarts } from './fixtures/queries';
+import { stubBlackboard, stubDelivery, stubNotes, stubPm, stubQueries, stubStarts } from './fixtures/queries';
 import { Blackboard } from '../sessions/blackboard';
 import { BLACKBOARD_VALUE_CHAR_CAP } from '../../shared/blackboard';
 import { askHost } from './pipe-client';
@@ -94,7 +94,7 @@ beforeEach(() => {
   // make the attribution assertions pass or fail for the wrong reason.
   blackboard = stubBlackboard(SESSIONS);
   host = new BusHost({
-      notes: stubNotes(), starts: stubStarts(), stateDir, log, queries: queries(), delivery: delivery(), blackboard });
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(), stateDir, log, queries: queries(), delivery: delivery(), blackboard });
 });
 
 afterEach(() => {
@@ -400,7 +400,7 @@ describe('the round trip', () => {
         ackTimeoutMs: 5_000,
       });
       const slow = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
         stateDir,
         log,
         queries: queries(),
@@ -777,7 +777,7 @@ describe('the round trip', () => {
       // Driven with a real clock on a deliberately tiny deadline: fake timers do
       // not drive libuv, which is the same trap the reply-linger test records.
       const slow = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
         stateDir,
         log,
         idleTimeoutMs: 40,
@@ -812,7 +812,7 @@ describe('the round trip', () => {
       // "remove the idle deadline". `sock.setTimeout(0)` fires only once a
       // complete request has been read; a silent client never gets there.
       const short = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
         stateDir,
         log,
         idleTimeoutMs: 60,
@@ -852,7 +852,7 @@ describe('the round trip', () => {
       // host closed the connection without answering", which is true and
       // useless. This names the operation, from the only layer that knows.
       const stuck = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
         stateDir,
         log,
         answerDeadlineMs: 80,
@@ -879,7 +879,7 @@ describe('the round trip', () => {
       // holding stays in the set. Measured through `connectionCount`, which is
       // the observable the reclaim work added for exactly this reason.
       const stuck = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
         stateDir,
         log,
         answerDeadlineMs: 60,
@@ -917,7 +917,7 @@ describe('the round trip', () => {
       let release!: () => void;
       const held = new Promise<void>((r) => (release = r));
       const slow = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
         stateDir,
         log,
         delivery: delivery(),
@@ -1097,7 +1097,7 @@ describe('authentication (the done-when: the pipe refuses an unauthenticated cli
     // teardown, and it passed against a mutant with the reclaim removed
     // entirely.
     const short = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
       stateDir,
       log,
       replyLingerMs: 60,
@@ -1314,7 +1314,7 @@ describe('the in-flight bound (#772)', () => {
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
     const stuck = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
       stateDir,
       log,
       answerDeadlineMs: 60,
@@ -1357,7 +1357,7 @@ describe('the in-flight bound (#772)', () => {
     // on, and bury that signal — while the counts stayed right, since the
     // slot is only given back once. So assert on the log, not the count.
     const quick = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
       stateDir,
       log,
       answerBackstopMs: 120,
@@ -1444,7 +1444,7 @@ describe('the in-flight bound (#772)', () => {
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
     const stuck = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
       stateDir,
       log,
       answerDeadlineMs: 60,
@@ -1596,7 +1596,7 @@ describe('the idle deadline', () => {
     // session's socket set until the session ends, and the endpoint is
     // reachable by any process running as this user.
     const short = new BusHost({
-      notes: stubNotes(), starts: stubStarts(),
+      notes: stubNotes(), starts: stubStarts(), pm: stubPm(),
       stateDir,
       log,
       idleTimeoutMs: 60,
@@ -1778,5 +1778,36 @@ describe('teardown', () => {
     const ep = await host.registerSession(id);
     host.unregisterSession(id);
     expect(fs.existsSync(ep.pipePath)).toBe(false);
+  });
+});
+
+describe('the PM tools (issue 2143)', () => {
+  it('each reaches its own handler with the TOKEN’s session and the arguments untouched', async () => {
+    host.stop();
+    const pm = stubPm();
+    host = new BusHost({
+      notes: stubNotes(), starts: stubStarts(), pm, stateDir, log, queries: queries(), delivery: delivery(), blackboard });
+    const id = newId();
+    const ep = await host.registerSession(id);
+    const fields = { add_items: 'added', update_item: 'item', end_item: 'ended', read_job: 'job', set_item_stage: 'stage' };
+    for (const [op, field] of Object.entries(fields)) {
+      const args = { item: '12', session: 'someone-else', n: op };
+      const reply = await askHost({ ...ep, request: { op, args } });
+      expect(reply, op).toMatchObject({ ok: true, callerId: id });
+      expect(reply, op).toHaveProperty(field);
+      expect(pm.calls.at(-1), op).toEqual({ op, callerId: id, args });
+    }
+  });
+
+  it('a refusal comes back as its own sentence', async () => {
+    host.stop();
+    const no = () => ({ ok: false as const, reason: 'this session is not a PM session' });
+    const pm = { addItems: no, updateItem: no, endItem: no, readJob: no, setItemStage: no };
+    host = new BusHost({
+      notes: stubNotes(), starts: stubStarts(), pm, stateDir, log, queries: queries(), delivery: delivery(), blackboard });
+    const ep = await host.registerSession(newId());
+    for (const op of ['add_items', 'update_item', 'end_item', 'read_job', 'set_item_stage']) {
+      expect(await askHost({ ...ep, request: { op } }), op).toEqual({ ok: false, reason: 'this session is not a PM session' });
+    }
   });
 });

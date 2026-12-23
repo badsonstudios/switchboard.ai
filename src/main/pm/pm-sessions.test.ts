@@ -1,0 +1,467 @@
+// The PM role, the job, its tools and its cap (issue 2143), with the store, the
+// session manager, git and the window as plain objects.
+import { describe, expect, it } from 'vitest';
+import { PENDING_PM_TTL_MS, PmSessions, type PmSessionsDeps } from './pm-sessions';
+import { pmDefaults, type Job, type PmChange, type PmRecord } from '../../shared/pm';
+import type { Logger } from '../log/logger';
+
+const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
+
+interface Card {
+  providerId: string;
+  name: string;
+  folder: string;
+  startedBy?: { cardId: string };
+}
+
+function world(over: Partial<PmSessionsDeps> = {}) {
+  const w = {
+    cards: new Map<string, Card>([['pm', { providerId: 'claude-code', name: 'Runner', folder: '/repo' }]]),
+    roles: new Set<string>(),
+    records: new Map<string, PmRecord>(),
+    settings: pmDefaults(),
+    /** live id -> card id */
+    live: new Map<string, string>([['s-pm', 'pm']]),
+    tools: true,
+    takes: true,
+    ci: true,
+    submitted: [] as { liveId: string; text: string }[],
+    pushed: [] as PmChange[],
+    copies: [] as Job[],
+    now: Date.parse('2026-12-22T10:00:00.000Z'),
+    pm: undefined as unknown as PmSessions,
+  };
+  w.pm = new PmSessions({
+    store: {
+      card: (id) => w.cards.get(id),
+      pmCards: () => [...w.roles],
+      setPm: (id, on) => void (on ? w.roles.add(id) : w.roles.delete(id)),
+      record: (id) => structuredClone(w.records.get(id)),
+      setRecord: (r) => void w.records.set(r.cardId, structuredClone(r)),
+      settings: () => w.settings,
+    },
+    cardIdFor: (id) => w.live.get(id) ?? null,
+    runningFor: (cardId) => [...w.live].find(([, c]) => c === cardId)?.[0] ?? null,
+    hasTools: () => w.tools,
+    submit: (liveId, text) => {
+      if (w.takes) w.submitted.push({ liveId, text });
+      return w.takes;
+    },
+    text: (key) => (key === 'playbook' ? 'THE PLAYBOOK' : 'THE BRIEF'),
+    hasCi: () => Promise.resolve(w.ci),
+    projectOf: () => Promise.resolve({ id: 'p', name: 'Repo', copyInRepo: false }),
+    isFolder: (f) => f === '/repo',
+    stateOf: () => 'working',
+    copy: (job) => void w.copies.push(job),
+    push: (c) => void w.pushed.push(structuredClone(c)),
+    log,
+    now: () => w.now,
+    ...over,
+  });
+  return w;
+}
+type World = ReturnType<typeof world>;
+
+const JOB = { text: 'Do tickets 12 and 13', templateId: 'code' };
+
+async function running(over: Partial<PmSessionsDeps> = {}, request: object = JOB): Promise<World> {
+  const w = world(over);
+  const r = await w.pm.startJob('pm', request);
+  if (!r.ok) throw new Error(r.message);
+  const added = w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }, { id: '13', title: 'Second' }] });
+  if (!added.ok) throw new Error(added.reason);
+  return w;
+}
+
+/** A worker session of the PM's, tied to an item. */
+function worker(w: World, id: string, item: string, purpose: 'work' | 'review' = 'work'): void {
+  const card = `c-${id}`;
+  w.cards.set(card, { providerId: 'claude-code', name: id, folder: '/wt', startedBy: { cardId: 'pm' } });
+  w.live.set(`s-${id}`, card);
+  const a = w.pm.admit('pm', { item, purpose }, 0, () => false);
+  if (!a.ok) throw new Error(a.reason);
+  w.pm.workerBegan('pm', a.value, card, id);
+}
+
+const reason = (r: { ok: boolean }): string => (r as { reason?: string }).reason ?? '';
+const item = (w: World, id: string) => w.records.get('pm')?.job?.items.find((i) => i.id === id);
+
+describe('the role', () => {
+  it('goes on and off, and the window hears both', () => {
+    const w = world();
+    expect(w.pm.setRole('pm', true)).toEqual({ ok: true });
+    expect(w.pm.isPm('pm')).toBe(true);
+    expect(w.pushed).toEqual([{ cardId: 'pm', record: { cardId: 'pm', past: [] } }]);
+    expect(w.pm.all()).toEqual([{ cardId: 'pm', past: [] }]);
+    // saying it again is not news
+    w.pm.setRole('pm', true);
+    expect(w.pushed).toHaveLength(1);
+    expect(w.pm.setRole('pm', false)).toEqual({ ok: true });
+    expect(w.pushed[1]).toEqual({ cardId: 'pm' });
+    expect(w.pm.isPm('pm')).toBe(false);
+  });
+
+  it('only for a Claude session the user started, that exists', () => {
+    const w = world();
+    w.cards.set('other', { providerId: 'ollama', name: 'O', folder: '/repo' });
+    w.cards.set('w', { providerId: 'claude-code', name: 'W', folder: '/repo', startedBy: { cardId: 'pm' } });
+    expect(w.pm.setRole('other', true)).toMatchObject({ ok: false, reason: 'not-claude' });
+    expect(w.pm.setRole('w', true)).toMatchObject({ ok: false, reason: 'started-session' });
+    expect(w.pm.setRole('gone', true)).toMatchObject({ ok: false, reason: 'unknown-session' });
+    expect(w.pm.setRole('pm', 'yes')).toMatchObject({ ok: false, reason: 'bad-request' });
+    expect(w.roles.size).toBe(0);
+  });
+
+  it('is not one while the card runs on another AI, and is again when it comes back', () => {
+    const w = world();
+    w.pm.setRole('pm', true);
+    w.cards.get('pm')!.providerId = 'ollama';
+    expect(w.pm.isPm('pm')).toBe(false);
+    w.cards.get('pm')!.providerId = 'claude-code';
+    expect(w.pm.isPm('pm')).toBe(true);
+  });
+
+  it('cannot be turned off while a job runs, and can once it has finished', async () => {
+    const w = await running();
+    expect(w.pm.setRole('pm', false)).toMatchObject({ ok: false, reason: 'job-running' });
+    w.pm.endItem('s-pm', { item: '12', ending: 'done' });
+    expect(w.pm.setRole('pm', false)).toMatchObject({ ok: false, reason: 'job-running' });
+    w.pm.endItem('s-pm', { item: '13', ending: 'cancelled', reason: 'no' });
+    expect(w.pm.setRole('pm', false)).toEqual({ ok: true });
+  });
+
+  it('a card that closes for good takes its place in the window with it', () => {
+    const w = world();
+    w.pm.cardClosing('pm');
+    expect(w.pushed).toEqual([]);
+    w.pm.setRole('pm', true);
+    w.pm.cardClosing('pm');
+    expect(w.pushed.at(-1)).toEqual({ cardId: 'pm' });
+  });
+});
+
+describe('handing a job to a session', () => {
+  it('makes it a PM session, sends the briefing, and records the job', async () => {
+    const w = world();
+    const got = await w.pm.startJob('pm', { ...JOB, atOnce: 2, overrides: { mergePolicy: 'leave-branch' } });
+    expect(got.ok).toBe(true);
+    expect(w.pm.isPm('pm')).toBe(true);
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0].liveId).toBe('s-pm');
+    // the user's words first, then the playbook, then the settings that apply
+    expect(w.submitted[0].text.startsWith('Do tickets 12 and 13\n\n')).toBe(true);
+    expect(w.submitted[0].text).toContain('THE PLAYBOOK');
+    expect(w.submitted[0].text).toContain('Worker sessions at once: 2');
+    expect(w.submitted[0].text).toContain('leave the finished work on its branch');
+    const job = w.records.get('pm')?.job;
+    expect(job).toMatchObject({
+      text: 'Do tickets 12 and 13',
+      folder: '/repo',
+      project: { id: 'p', name: 'Repo' },
+      atOnce: 2,
+      state: 'running',
+      overrides: { mergePolicy: 'leave-branch' },
+      items: [],
+    });
+    expect(job?.noCi).toBeUndefined();
+    expect(w.pushed.at(-1)?.record?.job?.id).toBe(job?.id);
+    expect(w.copies.at(-1)?.id).toBe(job?.id);
+  });
+
+  it('the template is a copy: a later edit in Settings does not reach the job', async () => {
+    const w = await running();
+    w.settings.stageTemplates[0].stages[1] = 'Changed';
+    expect(w.records.get('pm')?.job?.template.stages[1]).toBe('Working');
+  });
+
+  it('a repository with no CI, or one that cannot be read, waits for the user instead of merging', async () => {
+    const w = world();
+    w.ci = false;
+    await w.pm.startJob('pm', JOB);
+    expect(w.records.get('pm')?.job?.noCi).toBe(true);
+    expect(w.submitted[0].text).toContain('wait for the user to merge it');
+    const broken = world({ hasCi: () => Promise.reject(new Error('x')), projectOf: () => Promise.reject(new Error('x')) });
+    expect((await broken.pm.startJob('pm', JOB)).ok).toBe(true);
+    expect(broken.records.get('pm')?.job?.noCi).toBe(true);
+  });
+
+  it('one at a time: a second is refused, a double click starts one', async () => {
+    const w = world();
+    const both = await Promise.all([w.pm.startJob('pm', JOB), w.pm.startJob('pm', JOB)]);
+    expect(both.map((r) => r.ok)).toEqual([true, false]);
+    expect(await w.pm.startJob('pm', JOB)).toMatchObject({ ok: false, reason: 'job-running' });
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it('refuses, and starts nothing, when the session or the request will not do', async () => {
+    const cases: [(w: World) => void, unknown, string][] = [
+      [() => {}, { ...JOB, text: '  ' }, 'no-text'],
+      [() => {}, { ...JOB, text: 'x'.repeat(20_001) }, 'bad-request'],
+      [() => {}, { ...JOB, text: `a${String.fromCharCode(27)}[2J` }, 'bad-request'],
+      [() => {}, { ...JOB, templateId: 'nope' }, 'unknown-template'],
+      [() => {}, { ...JOB, overrides: { mergePolicy: 'x' } }, 'bad-request'],
+      [() => {}, null, 'no-text'],
+      [(w) => w.live.clear(), JOB, 'not-running'],
+      [(w) => (w.tools = false), JOB, 'no-tools'],
+      [(w) => (w.takes = false), JOB, 'not-sent'],
+      [(w) => (w.cards.get('pm')!.providerId = 'x'), JOB, 'not-claude'],
+    ];
+    for (const [arrange, request, want] of cases) {
+      const w = world();
+      arrange(w);
+      expect(await w.pm.startJob('pm', request), want).toMatchObject({ ok: false, reason: want });
+      expect(w.records.size, want).toBe(0);
+      expect(w.roles.size, want).toBe(0);
+    }
+  });
+
+  it('a session that ended while git was asked is noticed', async () => {
+    const w: World = world({
+      hasCi: () => {
+        w.live.clear();
+        return Promise.resolve(true);
+      },
+    });
+    expect(await w.pm.startJob('pm', JOB)).toMatchObject({ ok: false, reason: 'not-running' });
+    expect(w.submitted).toEqual([]);
+  });
+
+  it('a finished job is kept as a past one when the next begins', async () => {
+    const w = await running();
+    const first = w.records.get('pm')?.job?.id;
+    w.pm.endItem('s-pm', { item: '12', ending: 'done' });
+    w.pm.endItem('s-pm', { item: '13', ending: 'done' });
+    expect((await w.pm.startJob('pm', { ...JOB, text: 'More' })).ok).toBe(true);
+    expect(w.records.get('pm')?.job?.text).toBe('More');
+    expect(w.records.get('pm')?.past.map((j) => j.id)).toEqual([first]);
+  });
+});
+
+describe('a job for a session that does not exist yet', () => {
+  it('main holds the start; the card that takes it gets the role and the job', async () => {
+    const w = world();
+    const made = await w.pm.create({ ...JOB, folder: '/repo', mode: 'full-auto' });
+    expect(made).toMatchObject({ ok: true, folder: '/repo', title: 'Do tickets 12 and 13' });
+    const startId = (made as { startId: string }).startId;
+    const held = w.pm.peek(startId, '/repo', 'new');
+    expect(held).toMatchObject({ ai: 'claude-code', mode: 'full-auto', settings: { model: 'opus', effort: 'high' } });
+    expect(held?.prompt).toContain('THE PLAYBOOK');
+    // nothing exists until the card's session has begun
+    expect(w.records.size).toBe(0);
+    w.cards.set('new', { providerId: 'claude-code', name: 'New', folder: '/repo' });
+    expect(w.pm.claim(startId)).toBe(true);
+    expect(w.pm.peek(startId, '/repo', 'other')).toBeUndefined();
+    expect(w.pm.began(startId, 'new', true, [])).toBe(true);
+    expect(w.pm.isPm('new')).toBe(true);
+    expect(w.records.get('new')?.job?.text).toBe('Do tickets 12 and 13');
+    // spent
+    expect(w.pm.began(startId, 'new', true, [])).toBe(false);
+  });
+
+  it('a session that would not take its job is a PM session with none, so it can be handed over again', async () => {
+    const w = world();
+    const made = await w.pm.create({ ...JOB, folder: '/repo', title: ' My  run ' });
+    expect(made).toMatchObject({ title: 'My run' });
+    w.cards.set('new', { providerId: 'claude-code', name: 'New', folder: '/repo' });
+    w.pm.began((made as { startId: string }).startId, 'new', false, []);
+    expect(w.pm.isPm('new')).toBe(true);
+    expect(w.records.get('new')).toBeUndefined();
+    // the words the user typed come back to the window
+    expect(w.pushed.at(-1)).toEqual({ cardId: 'new', record: { cardId: 'new', past: [] }, notSent: 'Do tickets 12 and 13' });
+  });
+
+  it('is for its own folder and for a while only, and other ids are not its business', async () => {
+    const w = world();
+    const made = await w.pm.create({ ...JOB, folder: '/repo' });
+    const { startId } = made as { startId: string };
+    expect(w.pm.peek(startId, '/elsewhere', 'new')).toBeUndefined();
+    expect(w.pm.peek('nope', '/repo', 'new')).toBeUndefined();
+    expect(w.pm.claim('nope')).toBe(false);
+    w.now += PENDING_PM_TTL_MS + 1;
+    expect(w.pm.peek(startId, '/repo', 'new')).toBeUndefined();
+  });
+
+  it('refuses a folder that is not there, a mode it does not know and an empty job', async () => {
+    const w = world();
+    expect(await w.pm.create({ ...JOB, folder: '/gone' })).toMatchObject({ reason: 'not-a-folder' });
+    expect(await w.pm.create({ ...JOB, folder: 'repo' })).toMatchObject({ reason: 'not-a-folder' });
+    expect(await w.pm.create({ ...JOB, folder: '/repo', mode: 'root' })).toMatchObject({ reason: 'bad-request' });
+    expect(await w.pm.create({ folder: '/repo', templateId: 'code' })).toMatchObject({ reason: 'no-text' });
+    expect(await w.pm.create(undefined)).toMatchObject({ reason: 'not-a-folder' });
+  });
+});
+
+describe('what a PM session may start', () => {
+  const none = (): boolean => false;
+
+  it('the cap: at it the start is refused with a sentence, and the number can be changed', async () => {
+    const w = await running({}, { ...JOB, atOnce: 2 });
+    expect(w.pm.admit('pm', { item: '12' }, 1, none)).toMatchObject({ ok: true, value: { atOnce: 2, item: { id: '12', purpose: 'work' } } });
+    expect(reason(w.pm.admit('pm', { item: '12' }, 2, none))).toBe(
+      'you have 2 worker sessions running, and this PM session may have 2 at once. Wait until one has reported, then ' +
+        'start this one. The user can change the number'
+    );
+    expect(w.pm.setAtOnce('pm', 3)).toEqual({ ok: true });
+    expect(w.pm.admit('pm', { item: '12' }, 2, none).ok).toBe(true);
+  });
+
+  it('each PM session has its own number', async () => {
+    const w = await running({}, { ...JOB, atOnce: 1 });
+    w.cards.set('pm2', { providerId: 'claude-code', name: 'Two', folder: '/repo' });
+    w.pm.setRole('pm2', true);
+    expect(w.pm.admit('pm', { item: '12' }, 1, none).ok).toBe(false);
+    // no job of its own: the setting, and no item is asked for
+    expect(w.pm.admit('pm2', {}, 4, none)).toMatchObject({ ok: true, value: { atOnce: 5 } });
+    expect(w.pm.admit('pm2', {}, 5, none).ok).toBe(false);
+    expect(reason(w.pm.admit('pm2', { item: '12' }, 0, none))).toContain('no job running');
+  });
+
+  it('a running job needs the item: one that is there, open, and not being worked on', async () => {
+    const w = await running();
+    expect(reason(w.pm.admit('pm', {}, 0, none))).toContain('say which item');
+    expect(reason(w.pm.admit('pm', { item: '99' }, 0, none))).toContain('Its items are: 12, 13');
+    expect(reason(w.pm.admit('pm', { item: '12', purpose: 'nap' }, 0, none))).toContain('work, review');
+    worker(w, 'w1', '12');
+    expect(reason(w.pm.admit('pm', { item: '12' }, 1, (c) => c === 'c-w1'))).toContain('"w1" is still on item "12"');
+    // a reviewer may join it, and a new worker may follow one that has reported or stopped
+    expect(w.pm.admit('pm', { item: '12', purpose: 'review' }, 1, (c) => c === 'c-w1').ok).toBe(true);
+    expect(w.pm.admit('pm', { item: '12' }, 1, none).ok).toBe(true);
+    w.pm.endItem('s-pm', { item: '12', ending: 'failed', reason: 'x' });
+    expect(reason(w.pm.admit('pm', { item: '12' }, 0, none))).toContain('already ended (failed)');
+  });
+
+  it('hands over the defaults and the mode the job runs with', async () => {
+    const w = await running({}, { ...JOB, overrides: { worker: { model: 'haiku', effort: '' }, workerMode: 'plan' } });
+    expect(w.pm.admit('pm', { item: '12' }, 0, none)).toMatchObject({
+      value: { worker: { model: 'haiku', effort: '' }, light: { model: 'sonnet', effort: 'medium' }, mode: 'plan' },
+    });
+  });
+
+  it('changing the number: only a real one, only on a PM session with a job', async () => {
+    const w = world();
+    expect(w.pm.setAtOnce('pm', 3)).toMatchObject({ reason: 'not-a-pm' });
+    w.pm.setRole('pm', true);
+    expect(w.pm.setAtOnce('pm', 3)).toMatchObject({ reason: 'no-job' });
+    expect(w.pm.setAtOnce('pm', 'x')).toMatchObject({ reason: 'bad-request' });
+  });
+
+  it('a worker session gets its task, the brief, its item, the stages and how to report', async () => {
+    const w = await running();
+    const a = w.pm.admit('pm', { item: '12' }, 0, none);
+    if (!a.ok) throw new Error(a.reason);
+    const text = w.pm.workerPromptFor('pm', a.value, 'Runner', 'Fix the thing');
+    expect(text.startsWith('Fix the thing\n\n')).toBe(true);
+    expect(text).toContain('THE BRIEF');
+    expect(text).toContain('Item: 12, "First"');
+    expect(text).toContain('Queued > Working > QA > PR > Done');
+    expect(text).toContain('set_item_stage');
+    expect(text).toContain('report_to_orchestrator');
+  });
+});
+
+describe('the tools', () => {
+  it('a worker session moves its own item, and the board hears it', async () => {
+    const w = await running();
+    worker(w, 'w1', '12');
+    expect(item(w, '12')?.stage).toBe('Working');
+    const pushes = w.pushed.length;
+    expect(w.pm.setItemStage('s-w1', { stage: 'qa' })).toEqual({ ok: true, value: { id: '12', stage: 'QA', moved: true } });
+    expect(item(w, '12')?.stage).toBe('QA');
+    expect(item(w, '13')?.stage).toBe('Queued');
+    expect(w.pushed).toHaveLength(pushes + 1);
+    // back again is fine, and saying the same thing twice is not a change
+    expect(w.pm.setItemStage('s-w1', { stage: 'Working' })).toMatchObject({ value: { moved: true } });
+    expect(w.pm.setItemStage('s-w1', { stage: 'Working' })).toMatchObject({ value: { moved: false } });
+    expect(w.pushed).toHaveLength(pushes + 2);
+  });
+
+  it('goes on moving while its PM session is on another AI', async () => {
+    const w = await running();
+    worker(w, 'w1', '12');
+    w.cards.get('pm')!.providerId = 'other';
+    expect(w.pm.setItemStage('s-w1', { stage: 'QA' })).toMatchObject({ value: { stage: 'QA', moved: true } });
+  });
+
+  it('a start that was slow does not land on the next job’s item of the same id', async () => {
+    const w = await running();
+    const a = w.pm.admit('pm', { item: '12' }, 0, () => false);
+    w.pm.endItem('s-pm', { item: '12', ending: 'cancelled', reason: 'x' });
+    w.pm.endItem('s-pm', { item: '13', ending: 'cancelled', reason: 'x' });
+    await w.pm.startJob('pm', JOB);
+    w.pm.addItems('s-pm', { items: [{ id: '12', title: 'Another' }] });
+    if (a.ok) w.pm.workerBegan('pm', a.value, 'c-late', 'late');
+    expect(item(w, '12')).toMatchObject({ title: 'Another', stage: 'Queued', sessions: [] });
+  });
+
+  it('a stage name the job does not have is refused, with the list', async () => {
+    const w = await running();
+    worker(w, 'w1', '12');
+    expect(reason(w.pm.setItemStage('s-w1', { stage: 'Testing' }))).toContain('Its stages are: Queued, Working, QA, PR, Done');
+  });
+
+  it('the wrong role is refused in a plain sentence', async () => {
+    const w = await running();
+    worker(w, 'w1', '12');
+    w.cards.set('plain', { providerId: 'claude-code', name: 'P', folder: '/repo' });
+    w.live.set('s-plain', 'plain');
+    for (const tool of ['addItems', 'updateItem', 'endItem', 'readJob'] as const) {
+      expect(reason(w.pm[tool]('s-plain', {}))).toContain('not a PM session');
+      expect(reason(w.pm[tool]('s-w1', {}))).toContain('not a PM session');
+      expect(reason(w.pm[tool]('nobody', {}))).toContain('not a PM session');
+    }
+    expect(reason(w.pm.setItemStage('s-pm', { stage: 'QA' }))).toContain('update_item');
+    expect(reason(w.pm.setItemStage('s-plain', { stage: 'QA' }))).toContain('not started by a PM session');
+    // started by an ordinary session, or by a PM session for no item
+    w.cards.set('c-x', { providerId: 'claude-code', name: 'X', folder: '/wt', startedBy: { cardId: 'pm' } });
+    w.live.set('s-x', 'c-x');
+    expect(reason(w.pm.setItemStage('s-x', { stage: 'QA' }))).toContain('not working on an item');
+  });
+
+  it('a PM session with no job is told so', () => {
+    const w = world();
+    w.pm.setRole('pm', true);
+    expect(reason(w.pm.addItems('s-pm', { items: [{ title: 'x' }] }))).toContain('no job yet');
+  });
+
+  it('ending the last item finishes the job', async () => {
+    const w = await running();
+    expect(w.pm.endItem('s-pm', { item: '12', ending: 'done' })).toMatchObject({ value: { open: 1, finished: false } });
+    expect(w.pm.endItem('s-pm', { item: '13', ending: 'failed', reason: 'three rounds' })).toMatchObject({
+      value: { open: 0, finished: true, item: { ending: { kind: 'failed', reason: 'three rounds' } } },
+    });
+    expect(w.records.get('pm')?.job?.state).toBe('finished');
+  });
+
+  it('read_job says what stands, and gives the playbook only when asked', async () => {
+    const w = await running();
+    worker(w, 'w1', '12');
+    worker(w, 'r1', '12', 'review');
+    w.pm.updateItem('s-pm', { item: '12', pr: 'https://x.test/1', needs_you: 'pick a colour' });
+    const got = w.pm.readJob('s-pm', {});
+    const text = got.ok ? got.value.text : '';
+    expect(text).toContain('Do tickets 12 and 13');
+    expect(text).toContain('- [12] First: at Working; worker session "w1" (working); reviewer "r1" (working); PR https://x.test/1; NEEDS THE USER: pick a colour');
+    expect(text).toContain('- [13] Second: at Queued; no worker session yet');
+    expect(text).toContain('2 items, 2 still open');
+    expect(text).toContain('Worker sessions at once: 5');
+    expect(text).not.toContain('THE PLAYBOOK');
+    const long = w.pm.readJob('s-pm', { playbook: true });
+    expect(long.ok && long.value.text).toContain('THE PLAYBOOK');
+  });
+
+  it('something breaking underneath is an answer, never a throw', async () => {
+    const w = await running({
+      copy: () => {
+        throw new Error('disk');
+      },
+    });
+    // the copy failing costs nothing
+    expect(w.pm.updateItem('s-pm', { item: '12', stage: 'QA' }).ok).toBe(true);
+    const broken = world({
+      cardIdFor: () => {
+        throw new Error('x');
+      },
+    });
+    expect(reason(broken.pm.readJob('s-pm', {}))).toContain('could not read or change');
+  });
+});

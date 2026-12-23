@@ -1,0 +1,713 @@
+// PM sessions (epic 2142): the job record, the settings, and the rules both
+// sides of the app read them by. Words from GLOSSARY.md; the decision that the
+// record is switchboard's own is docs/adr/0001.
+//
+// PURE: no Electron, no Node, no window. Main owns the record and the settings;
+// the window draws what it is sent and never writes one itself.
+//
+// EVERY READER HERE IS TOLERANT ONE WAY AND STRICT THE OTHER. What comes off
+// disk is cleaned, and what cannot be read is dropped (never a throw: a bad
+// entry must not cost the user their workspace). What comes from a person or a
+// tool goes through the same shapes, and the caller says what was refused.
+import { clipCodeUnits } from './clip-text';
+import { stripUnsafeControls } from './sibling-message';
+import { isAutonomyMode, type AutonomyMode } from './sessions';
+import {
+  ITEM_ID_MAX,
+  ITEM_LINK_MAX,
+  ITEM_REASON_MAX,
+  ITEM_TITLE_MAX,
+  JOB_ITEMS_MAX,
+  isItemEnding,
+  isWorkerPurpose,
+  type ItemEndingKind,
+  type WorkerPurpose,
+} from './pm-tools';
+
+// ── stage templates ─────────────────────────────────────────────────────────
+
+/** A named, ordered list of stages. The last one is where a Done item stands. */
+export interface StageTemplate {
+  id: string;
+  name: string;
+  stages: string[];
+}
+
+export const TEMPLATE_NAME_MAX = 60;
+export const STAGE_NAME_MAX = 40;
+export const STAGES_MIN = 2;
+export const STAGES_MAX = 12;
+export const TEMPLATES_MAX = 30;
+
+export const BUILT_IN_STAGE_TEMPLATES: readonly StageTemplate[] = [
+  { id: 'code', name: 'Code', stages: ['Queued', 'Working', 'QA', 'PR', 'Done'] },
+  { id: 'general', name: 'General', stages: ['Queued', 'Working', 'Review', 'Done'] },
+  { id: 'simple', name: 'Simple', stages: ['Queued', 'Working', 'Done'] },
+];
+
+/**
+ * The first stage that means "nobody is on it yet". An item leaves it by
+ * itself when its worker session starts. By NAME, because a template may start
+ * with real work (Ingest, Plan, ...) and that must not be skipped over.
+ */
+const WAITING_STAGE = 'queued';
+
+/** The stage an item stands at once its worker session has started. */
+export function stageOnStart(stages: readonly string[], now: string): string {
+  if (now !== stages[0] || now.toLowerCase() !== WAITING_STAGE) return now;
+  // never into the last stage: that one is an ending
+  return stages.length > 2 ? stages[1] : now;
+}
+
+/** The template's own spelling of a stage name, or undefined when it has none. */
+export function stageNamed(stages: readonly string[], name: unknown): string | undefined {
+  if (typeof name !== 'string') return undefined;
+  const want = lineOf(name, STAGE_NAME_MAX * 4).toLowerCase();
+  return want === '' ? undefined : stages.find((s) => s.toLowerCase() === want);
+}
+
+export type TemplateProblem =
+  | 'no-name'
+  | 'name-taken'
+  | 'name-too-long'
+  | 'too-few-stages'
+  | 'too-many-stages'
+  | 'empty-stage'
+  | 'stage-too-long'
+  | 'repeated-stage';
+
+/** What is wrong with a template a person is editing, or null. */
+export function templateProblem(t: StageTemplate, others: readonly StageTemplate[] = []): TemplateProblem | null {
+  const name = lineOf(t.name, TEMPLATE_NAME_MAX * 4);
+  if (name === '') return 'no-name';
+  if (name.length > TEMPLATE_NAME_MAX) return 'name-too-long';
+  if (others.some((o) => o.id !== t.id && o.name.toLowerCase() === name.toLowerCase())) return 'name-taken';
+  if (t.stages.length < STAGES_MIN) return 'too-few-stages';
+  if (t.stages.length > STAGES_MAX) return 'too-many-stages';
+  const seen = new Set<string>();
+  for (const raw of t.stages) {
+    const s = lineOf(raw, STAGE_NAME_MAX * 4);
+    if (s === '') return 'empty-stage';
+    if (s.length > STAGE_NAME_MAX) return 'stage-too-long';
+    if (seen.has(s.toLowerCase())) return 'repeated-stage';
+    seen.add(s.toLowerCase());
+  }
+  return null;
+}
+
+/** One template out of anything, or undefined when it is not a usable one. */
+export function stageTemplateOf(raw: unknown): StageTemplate | undefined {
+  const r = recordOf(raw);
+  if (!r || typeof r.id !== 'string' || typeof r.name !== 'string' || !Array.isArray(r.stages)) return undefined;
+  const id = lineOf(r.id, 100);
+  if (id === '' || !r.stages.every((s): s is string => typeof s === 'string')) return undefined;
+  const t: StageTemplate = { id, name: lineOf(r.name, 400), stages: r.stages.map((s) => lineOf(s, 400)) };
+  return templateProblem(t) === null ? t : undefined;
+}
+
+/** A list of templates: ragged entries and repeated ids or names dropped. */
+export function stageTemplatesOf(raw: unknown): StageTemplate[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StageTemplate[] = [];
+  for (const entry of raw as unknown[]) {
+    const t = stageTemplateOf(entry);
+    if (!t || out.some((o) => o.id === t.id) || templateProblem(t, out) !== null) continue;
+    out.push(t);
+    if (out.length >= TEMPLATES_MAX) break;
+  }
+  return out;
+}
+
+/** The built-in templates back as shipped; the user's own ones are kept. */
+export function resetStageTemplates(held: readonly StageTemplate[]): StageTemplate[] {
+  const own = held.filter((t) => !BUILT_IN_STAGE_TEMPLATES.some((b) => b.id === t.id));
+  // a built-in's shipped name wins over a template of the user's that took it
+  return stageTemplatesOf([...BUILT_IN_STAGE_TEMPLATES, ...own.map((t) => freeName(t))]);
+}
+
+function freeName(t: StageTemplate): StageTemplate {
+  const taken = BUILT_IN_STAGE_TEMPLATES.some((b) => b.name.toLowerCase() === t.name.toLowerCase());
+  return taken ? { ...t, name: `${clipCodeUnits(t.name, TEMPLATE_NAME_MAX - 6)} (own)` } : t;
+}
+
+// ── settings ────────────────────────────────────────────────────────────────
+
+/** A model and an effort by the names the pickers use. '' = the install's default. */
+export interface ModelChoice {
+  model: string;
+  effort: string;
+}
+
+/** What happens to an item's branch once its work is good. */
+export const MERGE_POLICIES = ['merge-on-green', 'open-pr', 'leave-branch'] as const;
+export type MergePolicy = (typeof MERGE_POLICIES)[number];
+
+/** Who checks an item: a fresh worker session, or the one that did it. */
+export const QA_MODES = ['reviewer', 'self'] as const;
+export type QaMode = (typeof QA_MODES)[number];
+export interface QaSettings {
+  mode: QaMode;
+  /** fix-and-review rounds before the item is given up on */
+  maxRounds: number;
+}
+
+/** What becomes of a worker session and its worktree once its item has ended (applied by issue 2147). */
+export const AFTER_ENDING = ['close-remove', 'close-keep', 'keep'] as const;
+export type AfterEnding = (typeof AFTER_ENDING)[number];
+
+export const BOARD_LAYOUTS = ['list', 'columns'] as const;
+export type BoardLayout = (typeof BOARD_LAYOUTS)[number];
+
+/** `same`: whatever mode the PM session is in. A worker never gets a looser one than the PM. */
+export type WorkerMode = 'same' | AutonomyMode;
+
+export interface SlowDown {
+  on: boolean;
+  /** start nothing new from this much of the weekly limit on */
+  percent: number;
+}
+
+/** Settings > PM sessions, without the two texts (they are files: `PmText`). */
+export interface PmSettings {
+  stageTemplates: StageTemplate[];
+  /** worker sessions one PM session may have running at once */
+  atOnce: number;
+  /** what a new PM session runs on */
+  pm: ModelChoice;
+  /** what a worker session runs on unless the PM picks otherwise */
+  worker: ModelChoice;
+  /** the cheaper choice the PM may pick for routine items */
+  light: ModelChoice;
+  mergePolicy: MergePolicy;
+  qa: QaSettings;
+  workerMode: WorkerMode;
+  slowDown: SlowDown;
+  boardLayout: BoardLayout;
+  whenDone: AfterEnding;
+  whenFailed: AfterEnding;
+}
+export type PmSettingsKey = keyof PmSettings;
+
+export const AT_ONCE_MIN = 1;
+export const AT_ONCE_MAX = 20;
+export const QA_ROUNDS_MAX = 10;
+export const SLOW_DOWN_MIN = 50;
+export const SLOW_DOWN_MAX = 99;
+const MODEL_NAME_MAX = 80;
+
+export const PM_SETTINGS_DEFAULTS: PmSettings = {
+  stageTemplates: BUILT_IN_STAGE_TEMPLATES.map((t) => ({ ...t, stages: [...t.stages] })),
+  atOnce: 5,
+  pm: { model: 'opus', effort: 'high' },
+  worker: { model: 'opus', effort: 'high' },
+  light: { model: 'sonnet', effort: 'medium' },
+  mergePolicy: 'merge-on-green',
+  qa: { mode: 'reviewer', maxRounds: 3 },
+  workerMode: 'same',
+  slowDown: { on: true, percent: 90 },
+  boardLayout: 'list',
+  whenDone: 'close-remove',
+  whenFailed: 'keep',
+};
+
+export const PM_SETTINGS_KEYS = Object.keys(PM_SETTINGS_DEFAULTS) as PmSettingsKey[];
+
+export function pmDefaults(): PmSettings {
+  return JSON.parse(JSON.stringify(PM_SETTINGS_DEFAULTS)) as PmSettings;
+}
+
+/** One reader per setting: the value, or undefined when it is not a usable one. */
+const READ: { [K in PmSettingsKey]: (v: unknown, base: PmSettings[K]) => PmSettings[K] | undefined } = {
+  stageTemplates: (v) => {
+    const list = stageTemplatesOf(v);
+    return list.length > 0 ? list : undefined;
+  },
+  atOnce: (v) => atOnceOf(v),
+  pm: modelChoiceOf,
+  worker: modelChoiceOf,
+  light: modelChoiceOf,
+  mergePolicy: (v) => oneOf(MERGE_POLICIES, v),
+  qa: qaOf,
+  workerMode: (v) => (v === 'same' || isAutonomyMode(v) ? v : undefined),
+  slowDown: (v, base) => {
+    const r = recordOf(v);
+    if (!r) return undefined;
+    return {
+      on: typeof r.on === 'boolean' ? r.on : base.on,
+      percent: clampInt(r.percent, SLOW_DOWN_MIN, SLOW_DOWN_MAX) ?? base.percent,
+    };
+  },
+  boardLayout: (v) => oneOf(BOARD_LAYOUTS, v),
+  whenDone: (v) => oneOf(AFTER_ENDING, v),
+  whenFailed: (v) => oneOf(AFTER_ENDING, v),
+};
+
+/** Settings out of anything: each one that cannot be read keeps what `base` holds. */
+export function pmSettingsOf(raw: unknown, base: PmSettings = PM_SETTINGS_DEFAULTS): PmSettings {
+  const r = recordOf(raw) ?? {};
+  const out = JSON.parse(JSON.stringify(base)) as PmSettings;
+  for (const key of PM_SETTINGS_KEYS) if (r[key] !== undefined) readInto(out, key, r[key]);
+  return out;
+}
+
+function readInto<K extends PmSettingsKey>(out: PmSettings, key: K, raw: unknown): boolean {
+  const v = READ[key](raw, out[key]);
+  if (v === undefined) return false;
+  out[key] = v;
+  return true;
+}
+
+/** The parts of the settings that are made of parts, and what each part must be. */
+const PARTS: Partial<Record<PmSettingsKey, Record<string, (v: unknown) => boolean>>> = {
+  pm: { model: isText, effort: isText },
+  worker: { model: isText, effort: isText },
+  light: { model: isText, effort: isText },
+  qa: { mode: (v) => oneOf(QA_MODES, v) !== undefined, maxRounds: Number.isFinite },
+  slowDown: { on: (v) => typeof v === 'boolean', percent: Number.isFinite },
+};
+
+/** Is every part of this value one that can be used? What is left out keeps what it had. */
+function wholeValue(key: PmSettingsKey, v: unknown): boolean {
+  if (key === 'stageTemplates') return Array.isArray(v) && stageTemplatesOf(v).length === v.length;
+  const parts = PARTS[key];
+  if (!parts) return true;
+  const r = recordOf(v);
+  return !!r && Object.entries(parts).every(([part, usable]) => r[part] === undefined || usable(r[part]));
+}
+
+/**
+ * A person's change, one setting at a time. A setting that is not usable is
+ * REFUSED and named, and keeps what it had; a list of templates is taken whole
+ * or not at all, so a template being edited is never quietly dropped.
+ */
+export function changePmSettings(
+  held: PmSettings,
+  patch: unknown
+): { settings: PmSettings; refused: PmSettingsKey[] } {
+  const settings = pmSettingsOf({}, held);
+  const refused: PmSettingsKey[] = [];
+  const r = recordOf(patch) ?? {};
+  for (const key of PM_SETTINGS_KEYS) {
+    const v = r[key];
+    if (v === undefined) continue;
+    if (!wholeValue(key, v) || !readInto(settings, key, v)) refused.push(key);
+  }
+  return { settings, refused };
+}
+
+/** The named settings back to their defaults; all of them when none is named. */
+export function resetPmSettings(held: PmSettings, keys?: readonly PmSettingsKey[]): PmSettings {
+  const out = pmSettingsOf({}, held);
+  const fresh = pmDefaults();
+  const reset = <K extends PmSettingsKey>(key: K): void => {
+    out[key] = fresh[key];
+  };
+  for (const key of keys ?? PM_SETTINGS_KEYS) {
+    if (key === 'stageTemplates') out.stageTemplates = resetStageTemplates(held.stageTemplates);
+    else reset(key);
+  }
+  return out;
+}
+
+export function atOnceOf(v: unknown): number | undefined {
+  return clampInt(v, AT_ONCE_MIN, AT_ONCE_MAX);
+}
+
+// ── the playbook and the worker brief ───────────────────────────────────────
+
+/** The two texts, each a Markdown file on disk that can be edited outside the app. */
+export const PM_TEXTS = ['playbook', 'workerBrief'] as const;
+export type PmTextKey = (typeof PM_TEXTS)[number];
+export function isPmTextKey(v: unknown): v is PmTextKey {
+  return typeof v === 'string' && (PM_TEXTS as readonly string[]).includes(v);
+}
+/** The longest text a session is handed. */
+export const PM_TEXT_MAX = 60_000;
+
+export interface PmText {
+  key: PmTextKey;
+  /** the file, for "open in editor" */
+  path: string;
+  text: string;
+  /** it says exactly what this version of the app ships */
+  builtIn: boolean;
+}
+
+/** `pm:setText` / `pm:resetText`: what the file says now, and whether the change got there. */
+export interface PmTextSave {
+  saved: boolean;
+  text: PmText;
+}
+
+/** `pm:setSettings`: what is held now, and which of the changes were not usable. */
+export interface PmSettingsSave {
+  settings: PmSettings;
+  refused: PmSettingsKey[];
+}
+
+// ── the job record ──────────────────────────────────────────────────────────
+
+/**
+ * What a job decides for itself instead of taking from Settings. Absent = the
+ * setting, read each time it is needed, so changing a setting reaches a
+ * running job that did not choose.
+ */
+export type JobOverrides = Partial<
+  Pick<PmSettings, 'mergePolicy' | 'qa' | 'workerMode' | 'whenDone' | 'whenFailed' | 'worker' | 'light'>
+>;
+const OVERRIDE_KEYS = ['mergePolicy', 'qa', 'workerMode', 'whenDone', 'whenFailed', 'worker', 'light'] as const;
+
+export function jobOverridesOf(raw: unknown): JobOverrides {
+  const r = recordOf(raw);
+  const out: JobOverrides = {};
+  if (!r) return out;
+  const read = <K extends (typeof OVERRIDE_KEYS)[number]>(key: K): void => {
+    if (r[key] === undefined) return;
+    const v = READ[key](r[key], PM_SETTINGS_DEFAULTS[key]);
+    if (v !== undefined) (out as PmSettings)[key] = v;
+  };
+  for (const key of OVERRIDE_KEYS) read(key);
+  return out;
+}
+
+/** The choices a person made for a job that cannot be used, by name; `[]` = all of them can. */
+export function unusableOverrides(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  const r = recordOf(raw);
+  if (!r) return ['overrides'];
+  const taken = jobOverridesOf(r);
+  return OVERRIDE_KEYS.filter((k) => r[k] !== undefined && (taken[k] === undefined || !wholeValue(k, r[k])));
+}
+
+/** One arrival at a stage. The newest is where the item stands now. */
+export interface StageStep {
+  stage: string;
+  /** ISO time */
+  at: string;
+}
+
+/** A worker session that was started for an item. */
+export interface ItemSession {
+  /** its card: a card id outlives its process, and the card may be gone */
+  cardId: string;
+  name: string;
+  at: string;
+  purpose: WorkerPurpose;
+}
+
+export interface ItemEnding {
+  kind: ItemEndingKind;
+  /** always there for Failed and Cancelled */
+  reason?: string;
+  at: string;
+}
+
+export interface JobItem {
+  /** the PM's own handle for it: a ticket number, or a short name */
+  id: string;
+  title: string;
+  /** an http(s) address */
+  link?: string;
+  stage: string;
+  /** every arrival, oldest first; going back to an earlier stage adds one */
+  history: StageStep[];
+  /** oldest first; `workerOf` is the one that has it now */
+  sessions: ItemSession[];
+  /** the pull request's http(s) address */
+  pr?: string;
+  needsYou?: { reason: string; at: string };
+  ending?: ItemEnding;
+}
+
+/** `paused` is read and kept; nothing sets it until issue 2147. */
+export const JOB_STATES = ['running', 'paused', 'finished'] as const;
+export type JobState = (typeof JOB_STATES)[number];
+
+export interface Job {
+  id: string;
+  /** what the user asked for, in their words */
+  text: string;
+  /** the folder the PM session works in */
+  folder: string;
+  project?: { id: string; name: string };
+  /** a COPY taken when the job started: editing the template later moves nothing */
+  template: StageTemplate;
+  atOnce: number;
+  overrides: JobOverrides;
+  /** no CI was found in the repository when the job started */
+  noCi?: true;
+  /** the readable copy is written into the repository (the project's choice when the job started) */
+  copyInRepo?: true;
+  state: JobState;
+  startedAt: string;
+  finishedAt?: string;
+  items: JobItem[];
+}
+
+/** A PM session's jobs. `past` is oldest first; its list is issue 2147's to draw. */
+export interface PmRecord {
+  /** the PM session's card */
+  cardId: string;
+  job?: Job;
+  past: Job[];
+}
+
+/** `pm:changed`: a card's PM role or its record moved. No `record` = not a PM session (any more). */
+export interface PmChange {
+  cardId: string;
+  record?: PmRecord;
+  /** a new PM session opened and would not take this job: the user's words, to hand over again */
+  notSent?: string;
+}
+
+export const JOB_TEXT_MAX = 20_000;
+export const PAST_JOBS_MAX = 20;
+export const ITEM_HISTORY_MAX = 100;
+export const ITEM_SESSIONS_MAX = 20;
+
+/** Is a job under way on this record? A paused one is. */
+export function jobRunning(r: PmRecord | undefined): boolean {
+  return !!r?.job && r.job.state !== 'finished';
+}
+
+/** The worker session that has the item now: the last one started to work on it. */
+export function workerOf(item: JobItem): ItemSession | undefined {
+  return item.sessions.filter((s) => s.purpose === 'work').at(-1);
+}
+
+/** The settings as they stand for one job. */
+export interface JobPolicy {
+  mergePolicy: MergePolicy;
+  /** the policy asked for a merge on green CI, and the repository has no CI: it waits for the user instead */
+  mergeFellBack: boolean;
+  qa: QaSettings;
+  workerMode: WorkerMode;
+  whenDone: AfterEnding;
+  whenFailed: AfterEnding;
+  worker: ModelChoice;
+  light: ModelChoice;
+  slowDown: SlowDown;
+}
+
+export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides' | 'noCi'>): JobPolicy {
+  const o = job?.overrides ?? {};
+  const asked = o.mergePolicy ?? settings.mergePolicy;
+  const mergeFellBack = asked === 'merge-on-green' && job?.noCi === true;
+  return {
+    mergePolicy: mergeFellBack ? 'open-pr' : asked,
+    mergeFellBack,
+    qa: { ...(o.qa ?? settings.qa) },
+    workerMode: o.workerMode ?? settings.workerMode,
+    whenDone: o.whenDone ?? settings.whenDone,
+    whenFailed: o.whenFailed ?? settings.whenFailed,
+    worker: { ...(o.worker ?? settings.worker) },
+    light: { ...(o.light ?? settings.light) },
+    slowDown: { ...settings.slowDown },
+  };
+}
+
+// ── reading a record back ───────────────────────────────────────────────────
+
+/** An http(s) address, or undefined: a link in the record is something the user clicks. */
+export function webAddressOf(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const s = v.trim();
+  if (s === '' || s.length > ITEM_LINK_MAX || /\s/.test(s) || stripUnsafeControls(s) !== s) return undefined;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? s : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
+  const r = recordOf(raw);
+  if (!r || typeof r.id !== 'string' || typeof r.title !== 'string') return undefined;
+  const id = lineOf(r.id, ITEM_ID_MAX);
+  const title = lineOf(r.title, ITEM_TITLE_MAX);
+  if (id === '' || title === '') return undefined;
+  const history: StageStep[] = [];
+  for (const h of Array.isArray(r.history) ? (r.history as unknown[]) : []) {
+    const step = recordOf(h);
+    const stage = stageNamed(stages, step?.stage);
+    if (stage && isTime(step?.at)) history.push({ stage, at: step.at });
+  }
+  const stage = stageNamed(stages, r.stage) ?? history.at(-1)?.stage ?? stages[0];
+  const sessions: ItemSession[] = [];
+  for (const s of Array.isArray(r.sessions) ? (r.sessions as unknown[]) : []) {
+    const e = recordOf(s);
+    if (!e || typeof e.cardId !== 'string' || e.cardId === '' || e.cardId.length > 200 || !isTime(e.at)) continue;
+    sessions.push({
+      cardId: e.cardId,
+      name: typeof e.name === 'string' ? lineOf(e.name, ITEM_TITLE_MAX) : '',
+      at: e.at,
+      purpose: isWorkerPurpose(e.purpose) ? e.purpose : 'work',
+    });
+  }
+  const link = webAddressOf(r.link);
+  const pr = webAddressOf(r.pr);
+  const needs = recordOf(r.needsYou);
+  const needsReason = typeof needs?.reason === 'string' ? lineOf(needs.reason, ITEM_REASON_MAX) : '';
+  const end = recordOf(r.ending);
+  const endReason = typeof end?.reason === 'string' ? lineOf(end.reason, ITEM_REASON_MAX) : '';
+  return {
+    id,
+    title,
+    ...(link ? { link } : {}),
+    stage,
+    history: history.slice(-ITEM_HISTORY_MAX),
+    sessions: sessions.slice(-ITEM_SESSIONS_MAX),
+    ...(pr ? { pr } : {}),
+    ...(needs && needsReason && isTime(needs.at) ? { needsYou: { reason: needsReason, at: needs.at } } : {}),
+    ...(end && isItemEnding(end.kind) && isTime(end.at)
+      ? { ending: { kind: end.kind, ...(endReason ? { reason: endReason } : {}), at: end.at } }
+      : {}),
+  };
+}
+
+/** A job off disk, or undefined when it is not one. Ragged items are dropped, the job kept. */
+export function jobOf(raw: unknown): Job | undefined {
+  const r = recordOf(raw);
+  if (!r || typeof r.id !== 'string' || !/^[\w-]{1,100}$/.test(r.id)) return undefined;
+  if (typeof r.text !== 'string' || typeof r.folder !== 'string' || r.folder === '' || !isTime(r.startedAt)) return undefined;
+  const template = stageTemplateOf(r.template);
+  if (!template) return undefined;
+  const items: JobItem[] = [];
+  for (const i of Array.isArray(r.items) ? (r.items as unknown[]) : []) {
+    const item = itemOf(i, template.stages);
+    if (item && !items.some((x) => x.id.toLowerCase() === item.id.toLowerCase())) items.push(item);
+    if (items.length >= JOB_ITEMS_MAX) break;
+  }
+  const p = recordOf(r.project);
+  // a finished job none of whose items can be read is still finished: open and
+  // empty, it could never be ended
+  const ended = items.length > 0 ? items.every((i) => i.ending) : r.state === 'finished';
+  // the state follows from the items; only `paused` is a fact of its own
+  const state: JobState = ended ? 'finished' : r.state === 'paused' ? 'paused' : 'running';
+  return {
+    id: r.id,
+    text: clipCodeUnits(r.text, JOB_TEXT_MAX),
+    folder: r.folder,
+    ...(p && typeof p.id === 'string' && typeof p.name === 'string' ? { project: { id: p.id, name: lineOf(p.name, 200) } } : {}),
+    template,
+    atOnce: atOnceOf(r.atOnce) ?? PM_SETTINGS_DEFAULTS.atOnce,
+    overrides: jobOverridesOf(r.overrides),
+    ...(r.noCi === true ? { noCi: true as const } : {}),
+    ...(r.copyInRepo === true ? { copyInRepo: true as const } : {}),
+    state,
+    startedAt: r.startedAt,
+    ...(state === 'finished' ? { finishedAt: isTime(r.finishedAt) ? r.finishedAt : r.startedAt } : {}),
+    items,
+  };
+}
+
+/** The saved records of the cards that still exist, one per card; ragged ones dropped. */
+export function pmRecordsOf(raw: unknown, cardExists: (cardId: string) => boolean): PmRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PmRecord[] = [];
+  for (const entry of raw as unknown[]) {
+    const r = recordOf(entry);
+    if (!r || typeof r.cardId !== 'string' || !cardExists(r.cardId)) continue;
+    const cardId = r.cardId;
+    if (out.some((o) => o.cardId === cardId)) continue;
+    const job = jobOf(r.job);
+    const past = (Array.isArray(r.past) ? (r.past as unknown[]) : []).flatMap((j) => jobOf(j) ?? []).slice(-PAST_JOBS_MAX);
+    if (job || past.length > 0) out.push({ cardId, ...(job ? { job } : {}), past });
+  }
+  return out;
+}
+
+// ── asking for things (the window's side) ───────────────────────────────────
+
+/** Why main would not do it: a code the window has words for, and a plain sentence. */
+export type PmRefusal =
+  | 'bad-request'
+  | 'unknown-session'
+  | 'not-claude'
+  | 'started-session'
+  | 'not-a-pm'
+  | 'no-job'
+  | 'job-running'
+  | 'not-running'
+  | 'no-tools'
+  | 'no-text'
+  | 'unknown-template'
+  | 'not-a-folder'
+  | 'not-sent';
+
+export type PmAnswer<T = object> = ({ ok: true } & T) | { ok: false; reason: PmRefusal; message: string };
+
+/** What the job form sends. */
+export interface JobRequest {
+  text: string;
+  templateId: string;
+  /** absent = the setting */
+  atOnce?: number;
+  overrides?: JobOverrides;
+}
+
+/** `pm:create`: a job for a PM session that does not exist yet. */
+export interface NewPmRequest extends JobRequest {
+  folder: string;
+  /** the new session's name; absent = the job's first line */
+  title?: string;
+  /** the permission mode it starts in; absent = ask */
+  mode?: AutonomyMode;
+}
+
+/**
+ * The start main is holding for the new PM session. The window adds a card in
+ * `folder` called `title` with `startId`, and `sessions:create` does the rest:
+ * the role, the job, the model and effort, and the first prompt.
+ */
+export interface NewPmStart {
+  startId: string;
+  folder: string;
+  title: string;
+}
+
+// ── small readers ───────────────────────────────────────────────────────────
+
+/** Text as one clean line, clipped. '' for nothing usable. */
+export function lineOf(v: string, max: number): string {
+  // whitespace first: a lone CR is on the control list, and two words it
+  // separates must not run together
+  return clipCodeUnits(stripUnsafeControls(v.replace(/\s+/g, ' ')).trim(), max);
+}
+
+function recordOf(v: unknown): Record<string, unknown> | undefined {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+}
+
+function isText(v: unknown): boolean {
+  return typeof v === 'string';
+}
+
+function isTime(v: unknown): v is string {
+  return typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v));
+}
+
+function oneOf<T extends string>(list: readonly T[], v: unknown): T | undefined {
+  return list.find((x) => x === v);
+}
+
+function clampInt(v: unknown, min: number, max: number): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : undefined;
+}
+
+function modelChoiceOf(v: unknown, base: ModelChoice): ModelChoice | undefined {
+  const r = recordOf(v);
+  if (!r) return undefined;
+  const name = (x: unknown, held: string): string => (typeof x === 'string' ? lineOf(x, MODEL_NAME_MAX) : held);
+  return { model: name(r.model, base.model), effort: name(r.effort, base.effort) };
+}
+
+function qaOf(v: unknown, base: QaSettings): QaSettings | undefined {
+  const r = recordOf(v);
+  if (!r) return undefined;
+  return {
+    mode: oneOf(QA_MODES, r.mode) ?? base.mode,
+    maxRounds: clampInt(r.maxRounds, 1, QA_ROUNDS_MAX) ?? base.maxRounds,
+  };
+}

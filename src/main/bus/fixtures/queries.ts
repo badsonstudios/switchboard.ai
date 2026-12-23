@@ -11,6 +11,7 @@
 // that refused by default would make every test that forgot to override it pass
 // for the wrong reason. A test that cares about a refusal states it.
 import type { BusStarts } from '../../sessions/started-sessions';
+import type { BusPm } from '../../pm/pm-sessions';
 import { Blackboard } from '../../sessions/blackboard';
 import type { BusNotes, BusQueries } from '../host-channel';
 import type { SessionSummary } from '../../sessions/queries';
@@ -156,6 +157,38 @@ export function stubNotes(): BusNotes & { notes: Map<string, string> } {
       if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'say what you are waiting on' };
       notes.set(`waiting:${caller}`, text.trim());
       return { ok: true, value: { text: text.trim() } };
+    },
+  };
+}
+
+/**
+ * The PM tools' host side (issue 2143), recording what it was asked. The rules
+ * have their own tests (`pm/pm-sessions.test.ts`).
+ */
+export function stubPm(): BusPm & { calls: { op: string; callerId: string; args: unknown }[] } {
+  const calls: { op: string; callerId: string; args: unknown }[] = [];
+  const item = { id: '12', title: 'A thing', stage: 'Working', history: [], sessions: [] };
+  return {
+    calls,
+    addItems: (callerId, args) => {
+      calls.push({ op: 'add_items', callerId, args });
+      return { ok: true, value: { items: [{ id: '12', title: 'A thing' }], total: 1 } };
+    },
+    updateItem: (callerId, args) => {
+      calls.push({ op: 'update_item', callerId, args });
+      return { ok: true, value: item };
+    },
+    endItem: (callerId, args) => {
+      calls.push({ op: 'end_item', callerId, args });
+      return { ok: true, value: { item: { ...item, ending: { kind: 'done', at: '2026-01-01T00:00:00.000Z' } }, open: 0, finished: true } };
+    },
+    readJob: (callerId, args) => {
+      calls.push({ op: 'read_job', callerId, args });
+      return { ok: true, value: { text: 'The job, running' } };
+    },
+    setItemStage: (callerId, args) => {
+      calls.push({ op: 'set_item_stage', callerId, args });
+      return { ok: true, value: { id: '12', stage: 'QA', moved: true } };
     },
   };
 }
