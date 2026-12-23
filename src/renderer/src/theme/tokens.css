@@ -2143,6 +2143,14 @@ mark[data-feed-match-current] {
   border-block-end: 1px solid var(--wt-edge);
   border-end-start-radius: 3px;
 }
+/* deeper (issue 2183): the step is 8px, so the line stands nearer the box */
+[data-project-worktree][data-worktree-under-depth]:not([data-worktree-under-depth='1'])::before,
+[data-project-worktree][data-worktree-under-depth]:not([data-worktree-under-depth='1'], [data-worktree-under-end])::after {
+  inset-inline-start: -8px;
+}
+[data-project-worktree][data-worktree-under-depth]:not([data-worktree-under-depth='1'])::before {
+  inline-size: 5px;
+}
 /* not the last: the line carries on down this box and the gap below it */
 [data-project-worktree][data-worktree-under]:not([data-worktree-under-end])::after {
   inset-block: 0 -6px;

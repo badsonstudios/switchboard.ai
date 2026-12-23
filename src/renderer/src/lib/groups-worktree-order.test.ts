@@ -146,7 +146,7 @@ describe('railOrder: workers’ sections under their starter’s (issue 1868)', 
     expect(r.projects[0].worktrees.some((w) => w.placed)).toBe(false);
   });
 
-  it('a worker’s own workers are flattened under the top starter: one level', () => {
+  it('a worker’s own workers are under that worker, to any depth (issue 2183)', () => {
     const starters = new Map([
       ['w1', 'boss'],
       ['w2', 'w1'],
@@ -154,7 +154,7 @@ describe('railOrder: workers’ sections under their starter’s (issue 1868)', 
     ]);
     const r = order(sessions, big(), starters);
     expect(drawn(r)).toEqual([REPO, TICKETS, BOSS, W1, W2, W3]);
-    expect(under(r)).toEqual([undefined, undefined, undefined, BOSS, BOSS, BOSS]);
+    expect(under(r)).toEqual([undefined, undefined, undefined, BOSS, W1, W2]);
   });
 
   it('a starter in another project: the worker’s section stays where issue 1869 put it', () => {

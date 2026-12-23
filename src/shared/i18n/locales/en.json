@@ -752,6 +752,11 @@
     }
   },
   "rail": {
+    "tree": {
+      "fold": "Sessions under {name}",
+      "under": "Under {name}",
+      "needYou": "{n, plural, one {# session under it needs you} other {# sessions under it need you}}"
+    },
     "eyebrow": "Sessions · {count}",
     "empty": "No sessions yet",
     "addGroup": "+ group",

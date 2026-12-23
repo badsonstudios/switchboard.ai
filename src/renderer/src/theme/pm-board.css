@@ -124,10 +124,37 @@
 [data-working-look='fill'] .rail-row[data-session-status='working'] [data-rail-state]:is([data-tone='done'], [data-tone='failed']) {
   --tone-ink: var(--text);
 }
-[data-pm-workers] {
-  margin-inline-start: 14px;
+/* the sessions under a session (issue 2183): in a little, with a line down the
+   side. The step is small, and after three levels it is gone: a list 200 px
+   wide has to keep room for a name. */
+[data-rail-children] {
+  margin-inline-start: 7px;
+  border-inline-start: 1px solid var(--control-edge);
+}
+[data-rail-children][data-tree-level]:not([data-tree-level='1'], [data-tree-level='2'], [data-tree-level='3']) {
+  margin-inline-start: 0;
+}
+[data-rail-children][data-tree-dispatched] {
+  margin-inline-start: 0;
+  border-inline-start-width: 0;
+}
+[data-rail-children][data-pm-workers] {
   margin-block-end: 4px;
   border-inline-start: 2px solid color-mix(in srgb, var(--pm-accent) 55%, transparent);
+}
+/* Line 1 of a row in a tree: the name keeps at least this much, and the
+   state's word, always last, goes to a line of its own when that leaves it no
+   room beside the name */
+[data-row-line='tree'] {
+  flex-wrap: wrap;
+  row-gap: 1px;
+}
+[data-row-line='tree'] > [data-rail-title] {
+  flex-basis: 84px;
+}
+[data-row-line='tree'] > [data-rail-state] {
+  margin-inline-start: auto;
+  max-inline-size: 100%;
 }
 /* a pinned PM session stays in view while the list scrolls under it, and so do
    the sessions under it: enough of them to be useful, never the whole list */

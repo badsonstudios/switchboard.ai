@@ -15,6 +15,9 @@ import { pathKey } from '../../../shared/projects';
 /** the worker sessions under a PM session's row (issue 2144); its summary and bar stay when they are folded */
 export const pmFoldKey = (cardId: string): string => `pm:${cardId}`;
 
+/** the sessions drawn under any other session's row (issue 2183); they start out open */
+export const treeFoldKey = (cardId: string): string => `tree:${cardId}`;
+
 /** a project card's key in the set */
 export const projectFoldKey = (projectId: string): string => `project:${projectId}`;
 

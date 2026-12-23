@@ -16,6 +16,8 @@ import { chipWord, summaryWords } from '../lib/pm-view';
 import '../theme/pm-board.css';
 
 export interface PmFoldProps {
+  /** a PM session's worker sessions, or what any other session has under it (issue 2183) */
+  of: 'pm' | 'session';
   folded: boolean;
   /** the id of the list it folds */
   controls: string;
@@ -28,10 +30,11 @@ export function PmFold(props: PmFoldProps & { name: string }): React.JSX.Element
     <button
       type="button"
       className="rail-x pm-fold"
-      data-pm-fold
+      data-row-fold
+      data-pm-fold={props.of === 'pm' ? '' : undefined}
       aria-expanded={!props.folded}
       aria-controls={props.controls}
-      aria-label={t('pmBoard.row.fold', { name: props.name })}
+      aria-label={t(props.of === 'pm' ? 'pmBoard.row.fold' : 'rail.tree.fold', { name: props.name })}
       onClick={(e) => {
         e.stopPropagation();
         props.onToggle();
