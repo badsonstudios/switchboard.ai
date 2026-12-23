@@ -318,8 +318,8 @@ function inOrder(lines: string[], from: number, to: number): boolean {
 /**
  * Say of every item which list it is in, once `lists` was followed to `text`.
  * An item with none was just written, so its list is judged by the text: in
- * order, or chosen. A chosen list stays one while an item of the app's is in it,
- * because that item may be what puts it in order (`1. 2. 4.` with a 3 added).
+ * order, or chosen. A chosen list stays one while an item of the app's is in it
+ * or moved it: that may be what puts it in order (`1. 2. 4.` with a 3 added).
  * Without `judge` (a delete) it stays one in any case: `1. 2. 4.` without its 4
  * is in order, and so is half of a list.
  */
@@ -330,7 +330,8 @@ function withLists(
   judge = true
 ): ListMarks {
   const lists = [...followed];
-  const withAdds = new Set(adds.map((a) => lists[lineIndexAt(text.starts, a.at.from)]));
+  const touched = adds.flatMap((a) => [a.at, ...a.moved]);
+  const withAdds = new Set(touched.map((s) => lists[lineIndexAt(text.starts, s.from)]));
   for (let from = 0, to = 0; from < text.lines.length; from = to + 1) {
     to = from;
     if (!inBlock(text.lines[from])) continue;
@@ -677,6 +678,7 @@ function followChange(
     if (by !== 'delete') return null;
     // he took digits off one, or made two of a list into one
     if (writtenSpan(old, oldLast)?.to === was.to) return marks.lists[oldLast];
+    if (s.to <= at && writtenSpan(old, first)?.from === s.from) return marks.lists[first];
     if (oldLast > first && marks.lists[first] === marks.lists[oldLast]) return marks.lists[first];
     // or the words after a marker look like one
     return { chosen: true };

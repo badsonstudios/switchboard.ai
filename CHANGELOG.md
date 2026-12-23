@@ -153,8 +153,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   it off: Settings ▸ Sessions ▸ Lists and bold in the prompt box. (Issue 2141)
 - **Deleting text in the prompt box no longer changes numbers you chose.** In a
   list that skips or repeats numbers (`1. `, then `4. `), mending a word used to
-  put every number back in order. Now only a list that was in order closes up
-  when you delete an item. (Issue 2141)
+  put every number back in order. Now those numbers stay as you wrote them. A
+  list that is in order still closes up when you delete an item, as before,
+  whoever added it. (Issue 2141)
 
 ### Fixed
 

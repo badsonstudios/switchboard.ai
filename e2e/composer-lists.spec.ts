@@ -210,6 +210,34 @@ test.describe('Shift+Enter continues a list (issue 2141)', () => {
     await box.press('Backspace');
     await expect(box).toHaveValue(lines('1. a', '2. b', '4. d'));
 
+    // a list that was in order closes up when an item the app added is deleted,
+    // whichever key added it
+    for (const key of ['Enter', 'Shift+Enter']) {
+      await box.fill(lines('1. a', '2. b', '3. c'));
+      await toEndOfFirst();
+      await box.press(key);
+      await box.pressSequentially('x');
+      await box.press(key);
+      await box.pressSequentially('y');
+      await expect(box).toHaveValue(lines('1. a', '2. x', '3. y', '4. b', '5. c'));
+      // select the line `2. x` with its line break
+      await toEndOfFirst();
+      await box.press('ArrowDown');
+      await box.press('Home');
+      await box.press('Shift+ArrowDown');
+      await box.press('Delete');
+      await expect(box).toHaveValue(lines('1. a', '2. y', '3. b', '4. c'));
+    }
+
+    // numbers with no dot go back too, with words typed after the new one
+    await box.fill(lines('1', '2'));
+    await toEndOfFirst();
+    await box.press('Shift+Enter');
+    await expect(box).toHaveValue(lines('1', '2', '3'));
+    await box.pressSequentially(' foo');
+    for (let k = 0; k < 6; k++) await box.press('Backspace');
+    await expect(box).toHaveValue(lines('1', '2'));
+
     // a ticket number is not a list
     await empty();
     await box.pressSequentially('2141');

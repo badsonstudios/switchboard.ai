@@ -969,15 +969,16 @@ name, then the keys below.
     back out. Outside a list, Tab does what it always did, and so does Tab on
     a list's first item (there is nothing above it to go under) and Shift+Tab
     on an item that is already at the left edge.
-  - Numbers stay in order: add an item in the middle, delete one, or move one
-    in or out, and the numbers below it follow. A list inside another list
-    counts from 1. If you change the first number yourself (say to `5.`), the
-    rest count on from there.
-  - Deleting text only closes up a list that was in order. If its numbers skip or
-    repeat (`1. `, then `4. `), deleting an item or a word of your own changes no
-    number, and deleting the line between two lists changes none either. If you
-    delete an item the app added, numbers below it that you typed or pasted only
-    go back to what they were before it came.
+  - **A list that is in order stays in order** (`1. `, `2. `, `3. `): add an item
+    in the middle, delete one, or move one in or out, and the numbers below it
+    follow. It makes no difference who added the item, or with which key. A list
+    inside another list counts from 1. If you change the first number yourself
+    (say to `5.`), the rest count on from there.
+  - **In a list with numbers you chose, a delete changes none of them.** That is a
+    list that skips or repeats a number (`1. `, then `4. `), or has numbers with
+    no `.` or `)`. Add items there with **Shift+Enter** and delete them again, and
+    your numbers are what they were. Deleting the line between two lists changes
+    no number either.
   - **Ctrl+Enter** sends from anywhere, inside a list too.
 - **Ctrl+B** puts `**` around the selected words (bold) and **Ctrl+I** puts `*`
   around them (italic); on a Mac, **Cmd+B** and **Cmd+I**. Press it again on
