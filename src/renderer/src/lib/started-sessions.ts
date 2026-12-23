@@ -21,13 +21,30 @@ const listeners = new Set<() => void>();
 const emit = (): void => {
   // the session store keeps a copy of who started whom, because the list's
   // order is derived from it (issue 1869); this module is its only writer
-  sessionStore.setStarters(new Map([...byCard].map(([card, by]) => [card, by.cardId])));
+  sessionStore.setStarters(startersOf(byCard));
   for (const l of listeners) l();
 };
 const subscribe = (l: () => void): (() => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
+
+/**
+ * Who started whom, for the list's order: every link, and above a starter that
+ * is closed, who had started that one (`StartedBy.via`), so its sessions can
+ * move up to it (issue 2183). A card's own link is always the one that counts.
+ */
+export function startersOf(links: ReadonlyMap<string, StartedBy>): Map<string, string> {
+  const out = new Map([...links].map(([card, by]) => [card, by.cardId]));
+  for (const by of links.values()) {
+    let below = by.cardId;
+    for (const above of by.via ?? []) {
+      if (!out.has(below)) out.set(below, above);
+      below = above;
+    }
+  }
+  return out;
+}
 
 /** A card's link was made, changed or dropped. */
 export function setStartedBy(change: StartedByChange): void {

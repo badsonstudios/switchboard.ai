@@ -46,6 +46,14 @@ export interface StartedBy {
   name: string;
   /** ISO time it was started */
   at: string;
+  /**
+   * Who was above the starter when it started this one (issue 2183): the card
+   * that had started IT, then that one's starter, and so on up. For drawing
+   * only: when the starter is closed, the Sessions list draws this session
+   * under the nearest of these that is still open. Absent: a person started
+   * the starter.
+   */
+  via?: string[];
   /** set once, by the session's own report */
   reported?: WorkerOutcome;
   /**
@@ -69,6 +77,14 @@ export interface StartedBy {
    * because the user typed into it.
    */
   noTask?: true;
+}
+
+/** The most cards a link's `via` names: a longer chain is cut at the far end. */
+export const STARTED_VIA_MAX = 20;
+
+/** What a session `starter` starts keeps as its `via`, from the starter's own link. */
+export function viaOf(starter: StartedBy | undefined): string[] {
+  return starter ? [starter.cardId, ...(starter.via ?? [])].slice(0, STARTED_VIA_MAX) : [];
 }
 
 /**
@@ -159,10 +175,14 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
   const r = raw as Record<string, unknown>;
   if (typeof r.cardId !== 'string' || r.cardId === '' || r.cardId.length > 200) return undefined;
   if (typeof r.name !== 'string' || typeof r.at !== 'string') return undefined;
+  const via = (Array.isArray(r.via) ? (r.via as unknown[]) : [])
+    .filter((x): x is string => typeof x === 'string' && x !== '' && x.length <= 200)
+    .slice(0, STARTED_VIA_MAX);
   return {
     cardId: r.cardId,
     name: r.name.slice(0, START_NAME_MAX * 2),
     at: r.at.slice(0, 40),
+    ...(via.length > 0 ? { via } : {}),
     ...(isWorkerOutcome(r.reported) ? { reported: r.reported } : {}),
     ...(typeof r.untold === 'string' ? { untold: r.untold.slice(0, REPORT_SUMMARY_CAP) } : {}),
     ...(r.toldEnded === true ? { toldEnded: true as const } : {}),

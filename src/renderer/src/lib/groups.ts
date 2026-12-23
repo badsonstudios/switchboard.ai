@@ -1,5 +1,6 @@
 import { LineageMap, NO_LINEAGE } from './dispatch-lineage';
 import { NO_PINS, PinSet } from './pinning';
+import { drawnParents, NO_PARENTS, rootOf, type Parents } from './session-tree';
 import { pathKey, worktreeFor, type WorktreeInfo } from '../../../shared/projects';
 import { headsOf, orderSections } from '../../../shared/worktree-order';
 import {
@@ -9,6 +10,7 @@ import {
   LOOSE_BUCKET,
   ManualOrder,
   nestPinAware,
+  NO_CARRIED,
   NO_ORDER,
   NO_PMS,
   sortFirst,
@@ -69,48 +71,36 @@ export interface ProjectWorktreeRows<T> {
    * placed section that really is drawn there.
    */
   under?: string;
+  /** how many sections it is under (issue 2183): 1 = its starter's is under nothing. Set with `under`. */
+  underDepth?: number;
 }
 
 /**
- * The session at the top of the "who started whom" chain above `id`, inside
- * one project: walk up while the starter is open and sits in the project
- * (issue 1868). A worker's own workers end at the same top, so nesting is one
- * level deep. Undefined for a session nobody open in the project started.
+ * The section a worktree section is drawn under (issues 1868 and 2183): the
+ * nearest one that EVERY session in it leads up to, by who it is drawn under.
+ * Undefined when one of them leads to none, or they have none in common.
+ *
+ * A walk stops at the first session that is in no section of this project
+ * (`sectionOf`): a section is only ever under one of its own project's.
  */
-export function topStarterOf(
-  id: string,
-  starters: ReadonlyMap<string, string>,
-  open: ReadonlySet<string>,
-  inProject: (id: string) => boolean
-): string | undefined {
-  let at = id;
-  const seen = new Set([id]);
-  for (;;) {
-    const by = starters.get(at);
-    if (by === undefined || seen.has(by) || !open.has(by) || !inProject(by)) break;
-    seen.add(by);
-    at = by;
-  }
-  return at === id ? undefined : at;
-}
-
-/**
- * The one top starter of every session in a section (issue 1868), or
- * undefined when there is none, or more than one.
- */
-export function sharedTopStarter(
+export function sectionAbove(
+  own: string,
   members: ReadonlyArray<{ id: string }>,
-  starters: ReadonlyMap<string, string>,
-  open: ReadonlySet<string>,
-  inProject: (id: string) => boolean
+  parents: Parents,
+  sectionOf: ReadonlyMap<string, string>
 ): string | undefined {
-  let top: string | undefined;
+  let common: string[] | undefined;
   for (const m of members) {
-    const t = topStarterOf(m.id, starters, open, inProject);
-    if (t === undefined || (top !== undefined && t !== top)) return undefined;
-    top = t;
+    const above: string[] = [];
+    for (let up = parents.get(m.id); up !== undefined; up = parents.get(up)) {
+      const at = sectionOf.get(up);
+      if (at === undefined) break;
+      if (at !== own && !above.includes(at)) above.push(at);
+    }
+    common = common === undefined ? above : common.filter((x) => above.includes(x));
+    if (common.length === 0) return undefined;
   }
-  return top;
+  return common?.[0];
 }
 
 /**
@@ -184,11 +174,11 @@ export function autoGroupName(key: string): string {
 // against exactly this list, so the rail renders FROM it — one function, no
 // chance of the keyboard and the eye disagreeing.
 /**
- * A worker session drawn under the PM session that started it (issue 2144)
- * instead of in a place of its own.
+ * A session drawn in a PM session's tree (issues 2144 and 2183) instead of in a
+ * place of its own: one the PM session started, or one further down.
  */
 export interface UnderPm {
-  /** the PM session's card */
+  /** the PM session's card: the top of the tree, not always the row just above */
   pm: string;
   /**
    * The worktree section that is left out because every session in it is under
@@ -224,7 +214,8 @@ export interface RailOrderResult<T> {
   bucketOf: ReadonlyMap<string, string>;
   /**
    * card id -> how deep this pass NESTED it under the session that dispatched
-   * it (#951, §5.15). Absent means top level.
+   * it (#951, §5.15), or that it is drawn under in the tree (issue 2183): 1 for
+   * a PM session's worker session, 2 for that one's reviewer. Absent means top level.
    *
    * ⚠️ IT IS THE PLACEMENT, NOT THE LINEAGE. A row appears here only if
    * `nestWithin` really put it under its parent's subtree in this bucket and on
@@ -235,11 +226,20 @@ export interface RailOrderResult<T> {
    */
   depthOf: ReadonlyMap<string, number>;
   /**
-   * worker card id -> the PM session it is drawn under (issue 2144). These rows
+   * card id -> the PM session whose tree it is in (issue 2144). These rows
    * are in `flat` and in their PM session's list of members, directly after it,
    * and in NO bucket: the app places them, so there is nothing to reorder.
    */
   underPm: ReadonlyMap<string, UnderPm>;
+  /**
+   * card id -> the row it is nested under (issue 2183). The placement, like
+   * `depthOf`: exactly the rows that have a depth are in it.
+   */
+  parentOf: Parents;
+  /** card id -> the rows directly under it, in the order they are drawn */
+  childrenOf: ReadonlyMap<string, readonly T[]>;
+  /** what nests inside a bucket, as `planReorder` and `stepReorder` need it: a move is planned by the rule that draws */
+  nesting: { links: LineageMap; carried: ReadonlySet<string> };
 }
 
 export function railOrder<T extends AutoGroupable>(
@@ -269,18 +269,28 @@ export function railOrder<T extends AutoGroupable>(
   projects: readonly ProjectForOrder[] = [],
   /**
    * Who started whom (#1800), card id -> the starter's card id: the SIXTH
-   * input, read only to tell a worktree section the app places from one the
-   * user moves (issue 1869). Empty: every section is the user's.
+   * input. The list is a tree of it (issue 2183, `lib/session-tree`), and a
+   * worktree section that holds only started sessions is placed by the app
+   * (issue 1869). Empty: every session is the user's own.
+   *
+   * WHERE A STARTED SESSION IS DRAWN. In a PM session's tree: under its row,
+   * wherever it works. Else, when it works in a project, in its worktree's
+   * section, and that section is under its starter's. Else in the group the
+   * user put it in. Else with its starter, wherever that is. In one place with
+   * the session it is under, it is a row nested under that one.
    */
   starters: ReadonlyMap<string, string> = NO_STARTERS,
   /**
    * The cards that are PM sessions (issue 2144), the SEVENTH input. One stands
-   * first in its bucket, and the sessions it started are drawn under it,
-   * wherever they work: the job is one thing in the list, not eight.
+   * first in its bucket, and its tree is drawn under it, wherever the sessions
+   * in it work: the job is one thing in the list, not eight.
    */
-  pms: ReadonlySet<string> = NO_PMS
+  pms: ReadonlySet<string> = NO_PMS,
+  /** review session -> the worker session it reviews (issue 2183), the EIGHTH input */
+  reviews: ReadonlyMap<string, string> = NO_PARENTS
 ): RailOrderResult<T> {
   const openIds = starters.size > 0 ? new Set(sessions.map((s) => s.id)) : NO_IDS;
+  const parents = drawnParents(openIds, starters, reviews, pms);
   // §5.8's "a pinned session sorts first" is applied PER BUCKET, and applied
   // LAST — after membership and after bucket order are both settled.
   //
@@ -307,23 +317,30 @@ export function railOrder<T extends AutoGroupable>(
     const k = pathKey(p.commonDir);
     if (!projectOf.has(k)) projectOf.set(k, p);
   }
+  // the list a session with a place of its own was put in
+  const homeOf = new Map<string, T[]>();
   // project id -> worktree path ('' = could not place) -> members, arrival order
   const inProject = new Map<string, Map<string, T[]>>();
   const grouped = new Map<string, T[]>();
   for (const g of groups) grouped.set(g.id, []);
   const ungrouped: T[] = [];
   const underPm = new Map<string, UnderPm>();
-  const workersOf = new Map<string, T[]>();
+  // the rows directly under each session of a PM session's tree, and under it
+  const pmKids = new Map<string, T[]>();
+  // sessions with no place of their own, which go with the one they are under
+  const following: T[] = [];
   // project id -> worktree path -> the worker sessions taken out of it
   const takenFrom = new Map<string, Map<string, string[]>>();
   for (const s of sessions) {
     const p = s.repoKey ? projectOf.get(s.repoKey) : undefined;
-    const by = pms.size > 0 ? starters.get(s.id) : undefined;
-    // a PM session of its own is never under another one
-    const pm = by !== undefined && by !== s.id && pms.has(by) && openIds.has(by) && !pms.has(s.id) ? by : undefined;
-    if (pm !== undefined) {
+    const above = parents.get(s.id);
+    const top = above !== undefined && pms.size > 0 ? rootOf(s.id, parents) : undefined;
+    const pm = top !== undefined && pms.has(top) ? top : undefined;
+    if (pm !== undefined && above !== undefined) {
       underPm.set(s.id, { pm });
-      workersOf.set(pm, [...(workersOf.get(pm) ?? []), s]);
+      const kids = pmKids.get(above);
+      if (kids) kids.push(s);
+      else pmKids.set(above, [s]);
     }
     if (p) {
       // GIT'S answer first: `autoKey` is the folder's toplevel as git printed
@@ -347,12 +364,42 @@ export function railOrder<T extends AutoGroupable>(
       list.push(s);
       byWt.set(wt, list);
       inProject.set(p.id, byWt);
+      homeOf.set(s.id, list);
     } else if (pm !== undefined) continue;
-    else if (s.groupId && grouped.has(s.groupId)) grouped.get(s.groupId)!.push(s);
+    else if (s.groupId && grouped.has(s.groupId)) {
+      const list = grouped.get(s.groupId)!;
+      list.push(s);
+      homeOf.set(s.id, list);
+    } else if (above !== undefined) following.push(s);
     else ungrouped.push(s);
   }
+  // A session with no place of its own goes with the one it is under (issue
+  // 2183), at the end of that one's place until the nesting puts it under it.
+  // With one that is loose too, the folder rule still speaks first: the two of
+  // them in one folder are an automatic group, as any two are.
+  const looseUnder = new Map<string, T[]>();
+  const byAnyId = new Map(following.length > 0 ? sessions.map((s) => [s.id, s] as const) : []);
+  for (const s of following) {
+    let up = parents.get(s.id);
+    while (up !== undefined && !homeOf.has(up) && parents.has(up)) up = parents.get(up);
+    const home = up === undefined ? undefined : homeOf.get(up);
+    if (home) {
+      home.push(s);
+      continue;
+    }
+    const topRow = up === undefined ? undefined : byAnyId.get(up);
+    if (up === undefined || !topRow || (s.autoKey ?? s.folder) === (topRow.autoKey ?? topRow.folder)) ungrouped.push(s);
+    else looseUnder.set(up, [...(looseUnder.get(up) ?? []), s]);
+  }
+  if (following.length > 0) {
+    // ...and then in the order they were opened, as every list here starts out
+    const nth = new Map(sessions.map((s, i) => [s.id, i]));
+    for (const list of new Set([...homeOf.values(), ungrouped])) list.sort((a, b) => nth.get(a.id)! - nth.get(b.id)!);
+  }
   const auto = computeAutoGroups(ungrouped);
+  for (const g of auto) g.memberIds.push(...g.memberIds.flatMap((id) => (looseUnder.get(id) ?? []).map((s) => s.id)));
   const autoMemberIds = new Set(auto.flatMap((g) => g.memberIds));
+  if (looseUnder.size > 0) for (const list of looseUnder.values()) ungrouped.push(...list);
   const byId = new Map(ungrouped.map((s) => [s.id, s]));
   // #559's manual order goes on BETWEEN membership and the pin sort, per
   // bucket, and the pin sort still runs last — see lib/rail-order's header for
@@ -360,6 +407,18 @@ export function railOrder<T extends AutoGroupable>(
   const buckets = new Map<string, string[]>();
   const bucketOf = new Map<string, string>();
   const depthOf = new Map<string, number>();
+  const parentOf = new Map<string, string>();
+  const nesting: RailOrderResult<T>['nesting'] =
+    parents.size === 0
+      ? { links: lineage, carried: NO_CARRIED }
+      : { links: lineage.size === 0 ? parents : new Map([...lineage, ...parents]), carried: new Set(parents.keys()) };
+  /** a PM session's tree under this row, each row followed by its own */
+  const treeUnder = (id: string, depth: number): T[] =>
+    sortFirst(pmKids.get(id) ?? [], pins, NO_PMS).flatMap((s) => {
+      depthOf.set(s.id, depth);
+      parentOf.set(s.id, id);
+      return [s, ...treeUnder(s.id, depth + 1)];
+    });
   const settle = (key: string, members: T[]): T[] => {
     const sorted = sortFirst(applyManualOrder(members, manual.get(key)), pins, pms);
     let out = sorted;
@@ -379,26 +438,30 @@ export function railOrder<T extends AutoGroupable>(
     // derive anyway (`flat`, `buckets` and `bucketOf` are fresh each time), so a
     // `same()` check here would buy one array's identity inside an object that is
     // new regardless. The store's memoisation is `derivedRail` itself.
-    if (lineage.size > 0 && sorted.length > 1) {
+    if (nesting.links.size > 0 && sorted.length > 1) {
       const nested = nestPinAware(
         sorted.map((s) => s.id),
         pins,
-        lineage
+        nesting.links,
+        nesting.carried
       );
       const byIdHere = new Map(sorted.map((s) => [s.id, s]));
       // `nestPinAware` returns every id it was handed, exactly once — its own
       // contract, cycles included — so this cannot drop a row, and the `!` is over
       // that guarantee rather than over a hope.
       out = nested.ids.map((id) => byIdHere.get(id)!);
-      for (const [id, d] of nested.depth) depthOf.set(id, d);
+      for (const [id, d] of nested.depth) {
+        depthOf.set(id, d);
+        parentOf.set(id, nesting.links.get(id)!);
+      }
     }
     buckets.set(
       key,
       out.map((s) => s.id)
     );
     for (const s of out) bucketOf.set(s.id, key);
-    if (workersOf.size === 0) return out;
-    return out.flatMap((s) => [s, ...sortFirst(workersOf.get(s.id) ?? [], pins, NO_PMS)]);
+    if (pmKids.size === 0) return out;
+    return out.flatMap((s) => (pmKids.has(s.id) ? [s, ...treeUnder(s.id, 1)] : [s]));
   };
   const orderedProjects = projects
     .filter((p) => projectOf.get(pathKey(p.commonDir)) === p)
@@ -418,7 +481,7 @@ export function railOrder<T extends AutoGroupable>(
         }
         if (hidden.has(pathKey(info.path)) && members.length === 0) continue;
         const bucket = projectBucket(p.id, info.path);
-        const placed = isPlacedSection(members, starters, openIds);
+        const placed = isPlacedSection(members, parents, openIds);
         inGitOrder.push({
           path: info.path,
           info,
@@ -427,17 +490,21 @@ export function railOrder<T extends AutoGroupable>(
           ...(placed ? { placed } : {}),
         });
       }
-      // issue 1868: a placed section whose sessions share one top starter in
-      // this project is drawn under that starter's section
+      // issue 1868: a placed section whose sessions all lead up to one other
+      // section of this project is drawn under that one, to any depth (2183)
       const sectionOfId = new Map<string, string>();
       for (const s of inGitOrder) for (const m of s.members) sectionOfId.set(m.id, s.path);
-      const headOf = (s: ProjectWorktreeRows<T>): string | undefined => {
-        if (!s.placed) return undefined;
-        const top = sharedTopStarter(s.members, starters, openIds, (id) => sectionOfId.has(id));
-        return top === undefined ? undefined : sectionOfId.get(top);
-      };
+      const headOf = (s: ProjectWorktreeRows<T>): string | undefined =>
+        s.placed ? sectionAbove(s.path, s.members, parents, sectionOfId) : undefined;
       const isPlaced = (s: ProjectWorktreeRows<T>): boolean => !!s.placed;
       for (const [s] of headsOf(inGitOrder, isPlaced, headOf)) s.under = headOf(s);
+      const underOf = new Map(inGitOrder.map((s) => [s.path, s.under]));
+      for (const s of inGitOrder) {
+        let up = s.under;
+        if (up === undefined) continue;
+        s.underDepth = 0;
+        for (; up !== undefined; up = underOf.get(up)) s.underDepth++;
+      }
       // issue 1869: the user's order over git's; none saved and no workers
       // under a starter = git's, untouched. The "could not tell" section below
       // is never in it and stays last.
@@ -464,21 +531,33 @@ export function railOrder<T extends AutoGroupable>(
     LOOSE_BUCKET,
     ungrouped.filter((s) => !autoMemberIds.has(s.id))
   );
+  const flat = [
+    ...orderedProjects.flatMap((p) => p.worktrees.flatMap((w) => w.members)),
+    ...orderedGroups.flatMap((g) => g.members),
+    ...orderedAuto.flatMap((g) => g.members),
+    ...loose,
+  ];
+  const childrenOf = new Map<string, T[]>();
+  for (const s of parentOf.size > 0 ? flat : []) {
+    const up = parentOf.get(s.id);
+    if (up === undefined) continue;
+    const kids = childrenOf.get(up);
+    if (kids) kids.push(s);
+    else childrenOf.set(up, [s]);
+  }
   return {
     projects: orderedProjects,
     groups: orderedGroups,
     autoGroups: orderedAuto,
     loose,
-    flat: [
-      ...orderedProjects.flatMap((p) => p.worktrees.flatMap((w) => w.members)),
-      ...orderedGroups.flatMap((g) => g.members),
-      ...orderedAuto.flatMap((g) => g.members),
-      ...loose,
-    ],
+    flat,
     buckets,
     bucketOf,
     depthOf,
     underPm,
+    parentOf,
+    childrenOf,
+    nesting,
   };
 }
 

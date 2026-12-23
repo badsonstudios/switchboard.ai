@@ -27,6 +27,7 @@ import {
   type TaskLabelSize,
 } from '../../../shared/task-label-size';
 import { NO_STARTERS, railOrder, RailOrderResult } from '../lib/groups';
+import { NO_PARENTS } from '../lib/session-tree';
 import {
   LineageMap,
   NO_LINEAGE,
@@ -198,6 +199,11 @@ export interface SessionState {
    */
   readonly pmCards: ReadonlySet<string>;
   /**
+   * Review session -> the worker session it reviews (issue 2183), from the PM
+   * sessions' job records. A MIRROR like `pmCards`, with the same one writer.
+   */
+  readonly reviews: ReadonlyMap<string, string>;
+  /**
    * What happens to a dispatched session that owes nothing (#951, §5.15's
    * "ephemeral by default").
    *
@@ -296,6 +302,7 @@ const EMPTY: SessionState = {
   lineage: NO_LINEAGE,
   starters: NO_STARTERS,
   pmCards: NO_PMS,
+  reviews: NO_PARENTS,
   dispatchRetire: DEFAULT_DISPATCH_RETIRE,
   pendingPermissions: [],
   taskLabelSize: DEFAULT_TASK_LABEL_SIZE,
@@ -658,7 +665,8 @@ export class SessionStore {
       'manualOrder' in patch ||
       'lineage' in patch ||
       'starters' in patch ||
-      'pmCards' in patch
+      'pmCards' in patch ||
+      'reviews' in patch
     ) {
       this.derivedRail = railOrder(
         this.state.sessions,
@@ -668,7 +676,8 @@ export class SessionStore {
         this.state.lineage,
         this.state.projects,
         this.state.starters,
-        this.state.pmCards
+        this.state.pmCards,
+        this.state.reviews
       );
     }
     // The queue is derived from the SILENCED-FILTERED feed (P2-E9-10), so it
@@ -1493,7 +1502,8 @@ export class SessionStore {
     const bucket = this.derivedRail.bucketOf.get(cardId);
     if (!bucket) return false;
     const ids = this.derivedRail.buckets.get(bucket) ?? [];
-    const next = stepReorder(ids, cardId, delta, this.state.pinned, this.state.lineage, this.state.pmCards);
+    const { links, carried } = this.derivedRail.nesting;
+    const next = stepReorder(ids, cardId, delta, this.state.pinned, links, this.state.pmCards, carried);
     if (!next) return false;
     this.setBucketOrder(bucket, next);
     return true;
@@ -1585,6 +1595,18 @@ export class SessionStore {
     const now = this.state.pmCards;
     if (now.size === pmCards.size && [...pmCards].every((id) => now.has(id))) return;
     this.set({ pmCards });
+  }
+
+  /** Which session reviews which worker session (issue 2183's mirror of `lib/pm-records`). */
+  getReviews(): ReadonlyMap<string, string> {
+    return this.state.reviews;
+  }
+
+  /** The one writer is `lib/pm-records`; an unchanged map changes nothing. */
+  setReviews(reviews: ReadonlyMap<string, string>): void {
+    const now = this.state.reviews;
+    if (now.size === reviews.size && [...reviews].every(([k, v]) => now.get(k) === v)) return;
+    this.set({ reviews });
   }
 
   /** Seed from the ui blob at boot. Does not persist — it just read it. */
