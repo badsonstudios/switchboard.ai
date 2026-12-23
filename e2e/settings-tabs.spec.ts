@@ -28,7 +28,7 @@ test.describe('Settings is in tabs (#1199)', () => {
   let a: LaunchedApp;
   test.afterEach(async () => a?.cleanup());
 
-  test('six tabs, one showing; a tab hides the others’ settings; nothing is lost', async () => {
+  test('a tab for each subject, one showing; a tab hides the others’ settings; nothing is lost', async () => {
     a = await launchApp();
     const w = a.window;
     const d = await openSettings(w);
@@ -39,6 +39,7 @@ test.describe('Settings is in tabs (#1199)', () => {
       'AIs',
       'Notifications',
       'Sessions',
+      'PM sessions',
       'Diagnostics',
       'Advanced',
     ]);
@@ -55,6 +56,7 @@ test.describe('Settings is in tabs (#1199)', () => {
       ['ais', ['ais']],
       ['attention', []],
       ['sessions', []],
+      ['pm', ['pm-atOnce', 'pm-playbook']],
       ['diagnostics', []],
       ['advanced', ['experimental-fork']],
       ['appearance', ['theme', 'context-meter']],

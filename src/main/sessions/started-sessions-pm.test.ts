@@ -2,7 +2,8 @@
 // cap, the item, and what Settings fills in. The real `PmSessions` decides, so
 // what is held here is the two modules together.
 import { describe, expect, it } from 'vitest';
-import { StartedSessions, type StartOffer, type StartedSessionsDeps } from './started-sessions';
+import type { StartOffer } from '../../shared/models';
+import { StartedSessions, type StartedSessionsDeps } from './started-sessions';
 import type { AutonomyMode, SessionSummary } from '../../shared/sessions';
 import type { StartCardRequest, StartedBy } from '../../shared/started-sessions';
 import { pmDefaults, type PmRecord } from '../../shared/pm';

@@ -149,6 +149,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   session you already have, right-click it and choose **Make this a PM
   session…**. What you typed is kept until the job has really begun. Claude
   sessions only. (issue 2143)
+- **Settings ▸ PM sessions**: how a PM session will run a job. Set how many
+  worker sessions run at once, which models they use, who checks the work, what
+  happens to it when it is good, and the stages an item goes through. You can
+  read and rewrite the two texts that steer it, too. Every setting has its own
+  reset, and a text you changed in another program is never written over without
+  asking. (issue 2143)
 
 ### Internal
 

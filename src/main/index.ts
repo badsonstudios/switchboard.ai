@@ -86,7 +86,8 @@ import { registerSessionIpc, SessionIpcHandle } from './sessions/ipc';
 import { registerGroupIpc } from './workspace/group-ipc';
 import { registerProjectIpc } from './workspace/project-ipc';
 import { defaultWorktreeRoot, longSpelling, reopenFolderIn, WorktreeJobs } from './workspace/worktree-jobs';
-import { StartedSessions, startOffersOf } from './sessions/started-sessions';
+import { startOffersOf } from '../shared/models';
+import { StartedSessions } from './sessions/started-sessions';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
 import { PmSessions } from './pm/pm-sessions';
 import { PmTexts } from './pm/pm-texts';
@@ -3838,6 +3839,16 @@ app
       texts: pmTexts,
       store: workspace,
       pushSettings: (settings) => broker.send(currentWindow, 'pm:settingsChanged', settings),
+      openFile: (file, where) => {
+        if (where === 'folder') {
+          shell.showItemInFolder(file);
+          return true;
+        }
+        const program = resolveEditor(workspace.getEditor(), realEditorEnv());
+        if (!program) return false;
+        launchEditor(program, file, (err) => pmLog.warn('editor failed to start', { program, error: errorText(err) }));
+        return true;
+      },
       log: pmLog,
     });
     // the two files exist before the first job, so they can be found and edited;

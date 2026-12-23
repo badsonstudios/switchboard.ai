@@ -148,6 +148,12 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // per-session box shows only when new sessions start on Claude, and the ended
   // card's lines need an exit that carries those options, which only a Claude
   // session's can.
+  // Settings > PM sessions (issue 2143): a PM session and its worker sessions
+  // run on Claude Code whatever the default AI is, so the models are Claude's.
+  'pmSettings.modelDefault': 'PM sessions and their worker sessions only ever run on Claude',
+  'pmSettings.unlisted': 'PM sessions and their worker sessions only ever run on Claude',
+  'pmSettings.models.asking': 'only a running Claude session is asked for the list',
+  'pmSettings.models.none': 'only a running Claude session is asked for the list',
   'claudeExtraArgs.title': "the setting is Claude Code's command line only",
   'claudeExtraArgs.blurb': "the setting is Claude Code's command line only",
   'claudeExtraArgs.label': "the setting is Claude Code's command line only",
