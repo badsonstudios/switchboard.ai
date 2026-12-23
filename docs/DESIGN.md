@@ -6712,6 +6712,31 @@ beside `stageTrail` in `src/shared/pm.ts`.
   session may have a tool by name only until it first uses it, and the full name
   is the only one it sees.
 
+**After a relaunch (issue 2148).** The app finds out and puts back; the PM
+session decides. With no AI in the loop the app only opens sessions that were
+there, in their own conversations, and tells the ones whose turn was cut off to
+go on. It never starts a new session, never moves a stage and never touches a
+worktree, so nothing it does alone can lose work.
+
+- **What was under way is written down as it happens**: a turn that began
+  (`ItemSession.working`, `Job.turn`) and a start on its way
+  (`JobItem.starting`). A crash therefore leaves what a quit leaves.
+- **Turns.** A cut-off turn is gone on with, because it was asked for. The PM
+  session gets one message, and only when its own turn was cut off or there is
+  something it has not been told. A quiet session is opened and sent nothing
+  (issue 1864). A job with nothing under way, a paused one and a finished one
+  open nothing.
+- **Go on rather than replace.** The session's own conversation holds more than
+  any new session can be told. A new one is for a session that died, or that
+  cannot be opened.
+- **Sessions on their way hold their place and their item**, from before there
+  is a window, so the number at once holds while they come back.
+- **Once per launch.** Nothing is tried in a loop. A turn the plan's usage limit
+  refused is sent once more, after the reset the CLI named; with no reset named,
+  not at all.
+- The rules are one pure function with a table of cases:
+  `src/main/pm/resume-plan.ts`.
+
 **The Board tab is the one tab that is not on every card.** §5.8's rule is that
 a tab which is not READY is greyed, never hidden. This is another case: a board
 means nothing on a session that is not a PM session, so it is not there

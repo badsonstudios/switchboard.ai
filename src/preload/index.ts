@@ -27,7 +27,7 @@ import type { SessionNote, SessionNoteChange } from '../shared/session-note';
 import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
 import type { SessionWorker, SessionWorkersChange } from '../shared/session-workers';
 import type { WorktreeClaim, WorktreeClaimsChange } from '../shared/worktree-maker';
-import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange } from '../shared/started-sessions';
+import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange, WakeCardRequest } from '../shared/started-sessions';
 import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type {
   JobRequest,
@@ -864,6 +864,16 @@ const api = {
       ipcRenderer.on('sessions:startCard', h);
       return () => ipcRenderer.removeListener('sessions:startCard', h);
     },
+    /** Main asks for a card's session to be opened again, unseen (issue 2148). */
+    onWakeCard: (cb: (r: WakeCardRequest) => void): (() => void) => {
+      const h = (_e: unknown, r: WakeCardRequest) => cb(r);
+      ipcRenderer.on('sessions:wakeCard', h);
+      return () => ipcRenderer.removeListener('sessions:wakeCard', h);
+    },
+    /** This window can start cards now; answers the ones that are waiting for it. */
+    wakeReady: (): Promise<WakeCardRequest[]> => ipcRenderer.invoke('sessions:wakeReady'),
+    /** The card main asked for has started, or could not. */
+    wakeCardDone: (cardId: string): Promise<void> => ipcRenderer.invoke('sessions:wakeCardDone', cardId),
     /** Main asks for a card to be closed: its starter called `close_session` (#1844). */
     onCloseStarted: (cb: (r: CloseCardRequest) => void): (() => void) => {
       const h = (_e: unknown, r: CloseCardRequest) => cb(r);

@@ -143,7 +143,9 @@ of it, and never clear it away.
 
 Do the same sweep after you have been interrupted or restarted: read the job
 record with \`read_job\`, and compare each open item with what is really there
-before you start anything.
+before you start anything. When the app was closed in the middle of the job,
+switchboard has opened the sessions that were at work again, and tells you what
+it found. Go by that message: replace only the sessions it says to replace.
 
 ## 8. When the job is paused or stopped
 

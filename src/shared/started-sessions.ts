@@ -144,6 +144,15 @@ export interface StartCardRequest {
   title: string;
 }
 
+/** Main asking the window to open a card's session again with nobody looking at it (issue 2148). */
+export interface WakeCardRequest {
+  cardId: string;
+  folder: string;
+  title: string;
+  /** not when its conversation cannot be opened again: an empty one would know nothing of its task */
+  onlyResume: boolean;
+}
+
 /** A value read back from disk or off a channel, as a link or nothing. */
 export function startedByOf(raw: unknown): StartedBy | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;

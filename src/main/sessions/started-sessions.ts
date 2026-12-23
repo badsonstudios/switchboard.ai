@@ -422,6 +422,8 @@ export interface StartedSessionsDeps {
   closeWaitMs?: number;
   /** has this session work running in the background? (issue 2147) Absent: not known, and not asked */
   inBackground?(liveId: string): boolean;
+  /** is this card's session being opened again after a relaunch? (issue 2148) It has its place already */
+  isWaking?(cardId: string): boolean;
 }
 
 /** A link with one of its optional marks taken off. */
@@ -500,6 +502,24 @@ export function nativeFolder(p: string, platform: NodeJS.Platform = process.plat
   if (platform !== 'win32') return p;
   const m = /^\/([a-zA-Z])(\/.*)?$/.exec(p);
   return m ? `${m[1].toUpperCase()}:${(m[2] ?? '/').replace(/\//g, '\\')}` : p;
+}
+
+const named = (c: { title?: string }): string => (c.title ? `"${cleanSenderName(c.title)}"` : 'a session with no name');
+
+/**
+ * A report its starter gets after the fact. The live report's own framing:
+ * begin and end markers nobody can forge, and "@" made harmless. A summary is
+ * the worker's words, and must not read as switchboard's or pull a file into
+ * the prompt.
+ */
+function lateReport(id: string, title: string | undefined, reported: WorkerOutcome | undefined, untold: string, closed: boolean): string {
+  return formatSiblingPrompt(
+    { id, name: title ? cleanSenderName(title) : 'a session with no name' },
+    `Report from ${named({ title })}, a session you started` +
+      `${closed ? ' (its session has since been closed)' : ''}. Outcome: ${reported ? reported.toUpperCase() : 'UNKNOWN'}.\n\n${untold}`,
+    'report',
+    markerRef(crypto.randomUUID())
+  );
 }
 
 export class StartedSessions {
@@ -722,11 +742,11 @@ export class StartedSessions {
     try {
       placed = await this.place(held, caller, args, hasFolder, named);
     } catch (err) {
-      this.pending.delete(startId);
+      this.drop(held);
       throw err;
     }
     if (!placed.ok) {
-      this.pending.delete(startId);
+      this.drop(held);
       return placed;
     }
     return pm
@@ -741,6 +761,22 @@ export class StartedSessions {
     } catch (err) {
       this.deps.log.warn('started-sessions: reading a PM role threw', { error: errorText(err) });
       return false;
+    }
+  }
+
+  /** Nothing comes of this start. */
+  private drop(p: PendingStart): void {
+    // already gone: a later start may be under way for the same item
+    if (this.pending.delete(p.startId)) this.underWay(p);
+  }
+
+  /** The item says that a session is on its way, so that a quit in the middle of it is not lost (issue 2148). */
+  private underWay(p: PendingStart, at?: { folder?: string; branch?: string }): void {
+    if (!p.pm) return;
+    try {
+      this.deps.pm?.startUnderWay(p.byCard, p.pm, at && { name: p.title, ...at });
+    } catch (err) {
+      this.deps.log.warn('started-sessions: noting a start on its item threw', { error: errorText(err) });
     }
   }
 
@@ -839,6 +875,7 @@ export class StartedSessions {
       held.folder = hit.path;
       const wait = onHold();
       if (wait) return { ok: false, reason: wait };
+      this.underWay(held, { folder: hit.path });
       const began = await this.askWindow(held);
       const count = this.runningFor(byCard);
       if (began === 'no-window') {
@@ -885,6 +922,7 @@ export class StartedSessions {
     const title = named || branch;
     const wait = onHold();
     if (wait) return { ok: false, reason: wait };
+    this.underWay(held, { branch });
     const job = await this.deps
       .startJob({
         projectId: project.id,
@@ -912,6 +950,7 @@ export class StartedSessions {
     held.title = job.title;
     held.jobId = job.id;
     held.folder = job.path;
+    this.underWay(held, { branch, folder: job.path });
     this.deps.log.info('start_session: building a worktree', { from: callerId, jobId: job.id });
     // the starter is the worktree's maker from now (issue 1884), until the
     // build says otherwise (issue 1901, `jobChanged`)
@@ -1244,7 +1283,7 @@ export class StartedSessions {
 
   /** A start nobody claimed in time: dropped, and whoever asked is told, since they were promised news. */
   private expire(p: PendingStart): void {
-    this.pending.delete(p.startId);
+    this.drop(p);
     this.deps.log.warn('a start was never claimed by a card; dropped', { startId: p.startId, by: p.byCard });
     this.tell(
       p.byCard,
@@ -1380,7 +1419,7 @@ export class StartedSessions {
         [...this.pending.values()].find((p) => p.jobId === job.id);
       if (!held) return;
       if (job.phase === 'failed') {
-        this.pending.delete(held.startId);
+        this.drop(held);
         this.tell(
           held.byCard,
           `[switchboard: the worktree for "${held.title}" could not be made, so that session was NOT started. ` +
@@ -1398,7 +1437,7 @@ export class StartedSessions {
       } else if (job.phase === 'done') {
         // claimed with no card of ours taking it (discarded, or dismissed)
         setTimeout(() => {
-          if (this.pending.get(held.startId) === held && !held.claimed) this.pending.delete(held.startId);
+          if (this.pending.get(held.startId) === held && !held.claimed) this.drop(held);
         }, 60_000).unref?.();
       }
     } catch (err) {
@@ -1476,6 +1515,7 @@ export class StartedSessions {
           this.deps.log.warn('could not keep a report for a starter that is away', { error: errorText(err) });
         }
       }
+      if (!told) this.deps.pm?.owes(link.cardId);
       this.deps.log.info('worker report', { sessionId: callerId, outcome, to: link.cardId, told });
       return { ok: true, value: { outcome, starterName: link.name, told } };
     } catch (err) {
@@ -1938,6 +1978,8 @@ export class StartedSessions {
       this.clearResume(cardId);
       const link = this.deps.store.cardStartedBy(cardId);
       if (!link || link.reported || link.toldEnded || this.toldEnded.has(cardId)) return;
+      // it goes into the one message that PM session is about to get (issue 2148)
+      if (this.deps.pm?.isPickingUp(link.cardId)) return;
       this.toldEnded.add(cardId);
       const me = this.deps.resolve(liveId);
       const name = me.ok && me.value.id === liveId ? label(me.value) : 'a session';
@@ -2045,6 +2087,8 @@ export class StartedSessions {
         const s = this.deps.resolve(liveId);
         if (!now || now.reported || now.toldIdle || !s.ok || s.value.id !== liveId || s.value.exited) return;
         if (s.value.status !== 'done' && s.value.status !== 'idle') return;
+        // asked again later: that message may say it already (issue 2148)
+        if (this.deps.pm?.isPickingUp(link.cardId)) return this.armIdle(cardId, liveId, link);
         this.toldIdle.add(cardId);
         const given = this.tell(
           link.cardId,
@@ -2240,7 +2284,8 @@ export class StartedSessions {
     // Something is still waiting to go in (the starter is on a question): a
     // report in there is also still on its card, and would be said twice.
     if ((this.outbox.get(starterCard)?.length ?? 0) > 0) return this.scheduleResume(starterCard, liveId);
-    const named = (c: { title?: string }): string => (c.title ? `"${cleanSenderName(c.title)}"` : 'a session with no name');
+    // a PM session with an open job hears it in the terms of that job (issue 2148)
+    if (this.deps.pm?.catchUp(starterCard)) return;
     const reports: { cardId: string; text: string }[] = [];
     let moreReports = 0;
     const stoppedCards: string[] = [];
@@ -2259,20 +2304,7 @@ export class StartedSessions {
         moreReports++;
         return false;
       }
-      const outcome = reported ? reported.toUpperCase() : 'UNKNOWN';
-      // The live report's own framing: begin and end markers nobody can
-      // forge, and "@" made harmless. A summary is the worker's words, and
-      // must not read as switchboard's or pull a file into the prompt.
-      reports.push({
-        cardId,
-        text: formatSiblingPrompt(
-          { id, name: title ? cleanSenderName(title) : 'a session with no name' },
-          `Report from ${named({ title })}, a session you started` +
-            `${closed ? ' (its session has since been closed)' : ''}. Outcome: ${outcome}.\n\n${untold}`,
-          'report',
-          markerRef(crypto.randomUUID())
-        ),
-      });
+      reports.push({ cardId, text: lateReport(id, title, reported, untold, closed) });
       return true;
     };
     for (const c of this.owed(starterCard)) {
@@ -2376,6 +2408,66 @@ export class StartedSessions {
       told,
     });
     if (told && moreReports > 0) this.scheduleResume(starterCard, liveId);
+  }
+
+  // ── picking a PM session's job up (issue 2148) ────────────────────────────
+
+  /** Worker sessions closed without a report that this starter has not been told of. */
+  closedUntold(starterCard: string): { cardId: string; name: string }[] {
+    return this.deps.store
+      .keptNews(starterCard)
+      .filter((k) => k.untold === undefined)
+      .map((k) => ({ cardId: k.cardId, name: cleanSenderName(k.name) }));
+  }
+
+  /** ...and ones whose card is still there, with no process. */
+  stoppedUntold(starterCard: string): { cardId: string; name: string }[] {
+    return this.owed(starterCard)
+      .filter((c) => c.startedBy.untold === undefined && !this.running(c.cardId))
+      .map((c) => ({ cardId: c.cardId, name: cleanSenderName(c.title ?? '') }));
+  }
+
+  /** It sat idle while this starter was away, and the word of that has not been given. */
+  isIdleOwed(workerCard: string): boolean {
+    return this.idleOwed.has(workerCard);
+  }
+
+  /** The reports this starter was never given, to go into a message of the caller's. */
+  owedReports(starterCard: string): { texts: string[]; more: number; said(): void } {
+    // one that waits in the queue is on its way already
+    const all =
+      (this.outbox.get(starterCard)?.length ?? 0) > 0
+        ? []
+        : [
+            ...this.owed(starterCard).flatMap((c) =>
+              c.startedBy.untold === undefined
+                ? []
+                : [{ cardId: c.cardId, text: lateReport(this.deps.liveIdFor(c.cardId) ?? c.cardId, c.title, c.startedBy.reported, c.startedBy.untold, false) }]
+            ),
+            ...this.deps.store
+              .keptNews(starterCard)
+              .flatMap((k) =>
+                k.untold === undefined ? [] : [{ cardId: k.cardId, text: lateReport(k.cardId, k.name || undefined, k.reported, k.untold, true) }]
+              ),
+          ];
+    const now = all.slice(0, MAX_CATCHUP_REPORTS);
+    return {
+      texts: now.map((r) => r.text),
+      more: all.length - now.length,
+      said: () => {
+        for (const r of now) this.given(r.cardId, starterCard, 'report');
+        const liveId = this.deps.liveIdFor(starterCard);
+        if (all.length > now.length && liveId) this.scheduleResume(starterCard, liveId);
+      },
+    };
+  }
+
+  /** The caller's message said that this worker session has ended, or sits idle, without a report. */
+  saidOf(workerCard: string, starterCard: string, what: 'ended' | 'idle'): void {
+    if (what === 'ended') return this.given(workerCard, starterCard, 'ended');
+    this.idleOwed.delete(workerCard);
+    this.toldIdle.add(workerCard);
+    this.relink(workerCard, (l) => ({ ...l, toldIdle: true }));
   }
 
   private clearResume(cardId: string): void {
@@ -2509,6 +2601,7 @@ export class StartedSessions {
 
   /** Has this card a process that is running? */
   private running(cardId: string): boolean {
+    if (this.deps.isWaking?.(cardId)) return true;
     const liveId = this.deps.liveIdFor(cardId);
     const s = liveId ? this.deps.resolve(liveId) : undefined;
     return !!liveId && !!s?.ok && s.value.id === liveId && !s.value.exited && s.value.status !== 'crashed';

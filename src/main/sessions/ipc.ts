@@ -2642,6 +2642,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
          */
         startId?: unknown;
         /**
+         * Only in the conversation this card had (issue 2148): refused when that
+         * cannot be opened again. For a start nobody is looking at.
+         */
+        onlyResume?: unknown;
+        /**
          * This new card's OWN command-line options for Claude (issue 1651),
          * one per line, from the new-session dialog. Untrusted and checked
          * below; only read for a card that has none of its own yet.
@@ -3208,6 +3213,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           cardId: opts.cardId,
           folder: opts.folder,
           conversation: picked ?? '',
+        });
+      }
+      if (opts.onlyResume === true && !plan.resumeSessionId) {
+        return refuse('sessions:create', 'the conversation of this card could not be opened again', {
+          cardId: opts.cardId,
+          folder: opts.folder,
         });
       }
       // THE FORK COULD NOT BE SET UP, so nothing starts (§5.5 Level 3).
@@ -4148,6 +4159,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         } else {
           hand([]);
         }
+      }
+      try {
+        deps.startedSessions?.opened?.(opts.cardId, record.id, !!plan.resumeSessionId);
+      } catch (err) {
+        log.warn('saying that a session has begun threw', { cardId: opts.cardId, error: errorText(err) });
       }
       // seed the card's display from the persisted record so nothing reads
       // empty while resuming

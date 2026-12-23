@@ -160,9 +160,16 @@ describe('two kinds of held start, asked as one', () => {
       cardClosing: say('pm.closing'),
       statusChanged: say('pm.status'),
       ended: say('pm.ended'),
+      cardOpened: say('pm.opened'),
     };
-    return { calls, both: withPmStarts(started as never, pm) };
+    return { calls, both: withPmStarts(started as never, pm, { started: say('waker.started') }) };
   }
+
+  it('a session that has begun is said to whoever waits for it, and to the PM side', () => {
+    const { calls, both } = pair();
+    both.opened?.('c', 's', true);
+    expect(calls).toEqual(['waker.started c s true', 'pm.opened c']);
+  });
 
   it('each start goes to the one that made it', () => {
     const { calls, both } = pair();
