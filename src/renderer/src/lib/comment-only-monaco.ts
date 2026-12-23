@@ -5,7 +5,10 @@
 // ⚠️ **THE HUNKS COME FROM MONACO'S OWN LINE DIFF**, the `DefaultLinesDiffComputer`
 // the diff editor runs in its worker, with the same Ignore whitespace setting —
 // so the hunks classified here are the hunks the reader sees. Run on the main
-// thread, under a time budget: a diff that runs out of time folds nothing.
+// thread, under a time budget: a diff that runs out of time folds nothing. Asked
+// for through `line-diff.ts`, which puts back a changed line Monaco leaves out:
+// without it the two sides could stop pairing up, and a file whose changes are all
+// to comments folded nothing and had no tag (issue 2123).
 //
 // ⚠️ **AND THE TOKENIZER IS AWAITED BEFORE IT IS USED.** `monaco-languages`
 // registers every grammar lazily, and `editor.tokenize` on a language whose
@@ -14,8 +17,8 @@
 // of each language. `editor.colorize` is the public call that waits for the
 // grammar, so it is called once on an empty string first.
 import * as monaco from 'monaco-editor/esm/vs/editor/edcore.main';
-import { linesDiffComputers } from 'monaco-editor/esm/vs/editor/common/diff/linesDiffComputers.js';
 import { PLAINTEXT } from './diff-language';
+import { lineHunks as sharedLineHunks } from './line-diff';
 import {
   isCommentOnlyHunk,
   lineKind,
@@ -50,18 +53,8 @@ export interface CommentOnlyAnswer {
 
 /** Monaco's own line diff, or `null` when it ran out of time. */
 function lineHunks(o: string[], m: string[], ignoreWhitespace: boolean): LineHunk[] | null {
-  const diff = linesDiffComputers.getDefault().computeDiff(o, m, {
-    ignoreTrimWhitespace: ignoreWhitespace,
-    maxComputationTimeMs: DIFF_BUDGET_MS,
-    computeMoves: false,
-  });
-  if (diff.hitTimeout) return null;
-  return diff.changes.map((c) => ({
-    originalStart: c.original.startLineNumber,
-    originalEnd: c.original.endLineNumberExclusive,
-    modifiedStart: c.modified.startLineNumber,
-    modifiedEnd: c.modified.endLineNumberExclusive,
-  }));
+  const diff = sharedLineHunks(o, m, { ignoreWhitespace, budgetMs: DIFF_BUDGET_MS });
+  return diff.hitTimeout ? null : diff.hunks;
 }
 
 /**

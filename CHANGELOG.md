@@ -189,6 +189,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   the reason, if one was given, and before any session is closed or any link is
   touched. That includes a locked worktree on a drive that isn't plugged in:
   Switchboard used to drop it from its records and say it was removed. (issue 2166)
+- **A blank line changed at the end of a file is counted right.** When a line of
+  spaces was added or removed there, the Review map could show too many changed
+  lines, and Hide comment-only changes could leave a file alone although only its
+  comments had changed. Changes to code were never missed. (issue 2123)
 
 ## 0.8.164 — 2026-12-23
 
