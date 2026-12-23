@@ -4,9 +4,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   composerKeyEdit,
-  giveBackAfterErase,
   marksAfter,
-  NO_MARKS,
+  marksOf,
   renumberAfterDelete,
   smallestChange,
   toggleEmphasis,
@@ -52,7 +51,7 @@ function press(marked: string, k: ComposerKey, added: number[] = []): string | n
     const marker = /^(\d+[.)]?|[-*+])/.exec(text.slice(from))![0];
     return { at: { from, to: from + marker.length }, marker, moved: [] };
   });
-  return show(composerKeyEdit(text, start, end, k, { adds, erased: false }));
+  return show(composerKeyEdit(text, start, end, k, { ...marksOf(text), adds }));
 }
 
 const ENTER = key('Enter');
@@ -278,7 +277,7 @@ describe('Shift+Enter (issue 2141)', () => {
 class Box {
   text = '';
   caret = 0;
-  marks: ListMarks = NO_MARKS;
+  marks: ListMarks = marksOf('');
   /** the texts before each step of the app's, for Ctrl+Z */
   undo: string[] = [];
 
@@ -304,11 +303,9 @@ class Box {
   }
   /** select from `from` to `to` and delete it */
   cut(from: number, to: number): this {
-    const before = this.text;
+    const { text: before, marks } = this;
     this.set(before.slice(0, from) + before.slice(to), from, 'delete');
-    const fix =
-      giveBackAfterErase(this.text, this.caret, this.marks) ??
-      renumberAfterDelete(before, this.text, this.caret, this.marks);
+    const fix = renumberAfterDelete(before, this.text, this.caret, marks);
     return fix ? this.set(fix.text, fix.start, 'app', fix.marks) : this;
   }
   backspace(times = 1, chars = 1): this {
@@ -484,10 +481,16 @@ describe('erasing the number the app just added (issue 2141)', () => {
   });
 
   it('taking away indentation only is not erasing the number', () => {
-    const b = box().paste('1. a\n   1. x\n   2. y').after('x').press(SHIFT_ENTER);
-    const less = b.text.replace('\n   2. \n', '\n  2. \n');
-    const marks = marksAfter(b.marks, b.text, less, 'delete', b.caret - 4);
-    expect(giveBackAfterErase(less, b.caret - 4, marks)).toBeNull();
+    const less = (b: Box): string | undefined => {
+      const text = b.text.replace('\n   2. \n', '\n  2. \n');
+      return renumberAfterDelete(b.text, text, b.caret - 4, b.marks)?.text;
+    };
+    const chosen = box().paste('1. a\n   1. x\n   2. y\n   4. z').after('x').press(SHIFT_ENTER);
+    expect(chosen.text).toBe('1. a\n   1. x\n   2. \n   3. y\n   4. z');
+    expect(less(chosen)).toBeUndefined();
+    // a list in order is put in order for its new depth, as before the issue
+    const tidy = box().paste('1. a\n   1. x\n   2. y').after('x').press(SHIFT_ENTER);
+    expect(less(tidy)).toBe('1. a\n   1. x\n  1. \n   1. y');
   });
 });
 
@@ -560,6 +563,98 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
       expect(b.text, why).toBe(text);
     }
     expect(tried).toBeGreaterThan(1500);
+  });
+
+  /** delete the whole line `word` is on, or erase it key by key from its end */
+  const takeAway = (b: Box, word: string, byKey: boolean): void => {
+    const end = b.text.indexOf(word) + word.length;
+    const from = b.text.lastIndexOf('\n', end - 1) + 1;
+    b.caret = end;
+    if (byKey && from > 0) b.backspace(end - from + 1);
+    else if (end < b.text.length) b.cut(from, end + 1);
+    else b.cut(Math.max(from - 1, 0), end);
+  };
+  const shuffled = (words: string[]): string[] => {
+    const left = [...words];
+    return words.map(() => left.splice(rnd(left.length), 1)[0]);
+  };
+
+  it('a list in order stays in order, whatever was added and in whatever order it is deleted', () => {
+    // told apart from the code under test: the items by depth, numbered by counting
+    type Line = { nested: boolean; word: string };
+    const written = (lines: Line[]): string => {
+      let top = 0;
+      let sub = 0;
+      return lines
+        .map(({ nested, word }) => {
+          sub = nested ? sub + 1 : 0;
+          return nested ? `   ${sub}. ${word}` : `${++top}. ${word}`;
+        })
+        .join('\n');
+    };
+    let deleted = 0;
+    for (let n = 0; n < 3000; n++) {
+      let words = 0;
+      const lines: Line[] = [];
+      for (let k = 1 + rnd(6); k > 0; k--) lines.push({ nested: lines.length > 0 && !rnd(3), word: `w${words++}.` });
+      const b = box().paste(written(lines));
+      const why = [b.text];
+      for (let step = 0; step < 10; step++) {
+        const at = rnd(lines.length);
+        const { nested, word } = lines[at];
+        if (rnd(2)) {
+          const added = { nested, word: `w${words++}.` };
+          b.after(word).press(rnd(2) ? ENTER : SHIFT_ENTER).type(added.word);
+          lines.splice(at + 1, 0, added);
+        } else if (lines.length > 1 && (nested || !lines[at + 1]?.nested)) {
+          takeAway(b, word, rnd(2) === 0);
+          lines.splice(at, 1);
+          deleted++;
+        }
+        why.push(b.text);
+        expect(b.text, JSON.stringify(why)).toBe(written(lines));
+      }
+    }
+    expect(deleted).toBeGreaterThan(5000);
+  });
+
+  it('no number the user chose is changed by a delete, whatever is typed after a new one', () => {
+    let tried = 0;
+    for (let n = 0; n < 6000; n++) {
+      // skipped, repeated, padded and bare numbers, each line known by its word
+      const bare = rnd(3) === 0;
+      let v = rnd(4);
+      const lines: string[] = [];
+      for (let k = rnd(6) + 1; k > 0; k--) {
+        v += [1, 1, 1, 0, 2, 5][rnd(6)];
+        const marker = bare ? `${v}` : pick([`${v}. `, `${v}. `, `${v}) `, `0${v}. `, '- ']);
+        lines.push(bare ? marker : pick(['', '', '', '   ']) + marker + `u${k}.`);
+      }
+      const text = lines.join('\n');
+      if (!bare && marksOf(text).lists.every((l) => !l?.chosen)) continue; // in order: the rule above
+      const b = box().paste(text);
+      const added: string[] = [];
+      for (let k = 1 + rnd(3); k > 0; k--) {
+        b.caret = (b.text + '\n').indexOf('\n', rnd(b.text.length + 1));
+        if (!composerKeyEdit(b.text, b.caret, b.caret, SHIFT_ENTER, b.marks)) continue;
+        const word = `P${added.length}.`;
+        b.press(SHIFT_ENTER).type(pick([' ', '', ' and ']) + word);
+        added.push(word);
+      }
+      if (added.length === 0) continue;
+      tried++;
+      const { text: after, caret, marks } = b;
+      for (const word of shuffled(added)) takeAway(b, word, rnd(2) === 0);
+      expect(b.text, JSON.stringify([text, after])).toBe(text);
+      if (bare) continue;
+      // with some of his own lines deleted among them, the rest keep their numbers
+      Object.assign(b, { text: after, caret, marks });
+      const own = lines.map((l) => /u.*/.exec(l)![0]).filter(() => rnd(3) === 0);
+      for (const word of shuffled([...added, ...own])) takeAway(b, word, false);
+      const left = lines.filter((l) => !own.some((word) => l.endsWith(word))).join('\n');
+      expect(b.text, JSON.stringify([text, after, own])).toBe(left);
+    }
+    expect(tried).toBeGreaterThan(3000);
   });
 });
 
@@ -694,8 +789,9 @@ describe('renumbering after a delete', () => {
     expect(renumberAfterDelete('1. a\nwords\n2. b\n3. c', '1. a\n2. b\n3. c', 4)).toBeNull();
   });
 
-  it('a number in the middle of a list that is being changed is left to the user', () => {
-    expect(renumberAfterDelete('11. a\n12. b', '11. a\n1. b', 7)).toBeNull();
+  it('taking a digit off a number in the middle: in order it is put back, chosen it stays', () => {
+    expect(show(renumberAfterDelete('11. a\n12. b', '11. a\n1. b', 7))).toBe('11. a\n1|2. b');
+    expect(renumberAfterDelete('11. a\n14. b', '11. a\n1. b', 7)).toBeNull();
   });
 
   it('of the items below one the APP added, only its own follow when it is deleted', () => {
@@ -703,6 +799,57 @@ describe('renumbering after a delete', () => {
     expect(own.text).toBe('1. a\n2. c');
     const gap = box().paste('1. a\n3. c').after('a').press(SHIFT_ENTER).type('b').drop('\n2. b');
     expect(gap.text).toBe('1. a\n3. c');
+  });
+
+  it.each([
+    ['Enter', ENTER],
+    ['Shift+Enter', SHIFT_ENTER],
+  ])('a list that was in order closes up when an item %s added is deleted', (_name, k) => {
+    const b = box().paste('1. a\n2. b\n3. c').after('a').press(k).type('x').press(k).type('y');
+    expect(b.text).toBe('1. a\n2. x\n3. y\n4. b\n5. c');
+    expect(b.drop('2. x\n').text).toBe('1. a\n2. y\n3. b\n4. c');
+    // and the one that is left still knows what it moved
+    expect(b.after('2. ').backspace(3).text).toBe('1. a\ny\n2. b\n3. c');
+  });
+
+  it.each([
+    ['Enter', ENTER],
+    ['Shift+Enter', SHIFT_ENTER],
+  ])('it closes up when an item of the user goes first, then the one %s added', (_name, k) => {
+    const b = box().paste('1. a\n2. b\n3. c').after('a').press(k).type('x');
+    expect(b.drop('3. b\n').text).toBe('1. a\n2. x\n3. c');
+    expect(b.drop('2. x\n').text).toBe('1. a\n2. c');
+  });
+
+  it.each([
+    ['Enter', ENTER],
+    ['Shift+Enter', SHIFT_ENTER],
+  ])('it closes up over items pasted below the one %s added', (_name, k) => {
+    const b = box().type('1. a').press(k).type('x').paste('\n3. y\n4. z').drop('2. x\n');
+    expect(b.text).toBe('1. a\n2. y\n3. z');
+  });
+
+  it('it closes up when an item is erased one Backspace at a time', () => {
+    expect(box().paste('1. a\n2. b\n3. c').after('b').backspace(5).text).toBe('1. a\n2. c');
+  });
+
+  it('a number the user typed after skipping one never changes, whichever item goes', () => {
+    const b = box().paste('1. a\n2. b\n4. d').after('b').press(SHIFT_ENTER).type('x');
+    expect(b.text).toBe('1. a\n2. b\n3. x\n4. d');
+    expect(b.drop('2. b\n').text).toBe('1. a\n3. x\n4. d');
+    expect(b.drop('3. x\n').text).toBe('1. a\n4. d');
+  });
+
+  it('numbers with no dot go back too, with words typed after the new one', () => {
+    const b = box().paste('1\n2').after('1').press(SHIFT_ENTER);
+    expect(b.text).toBe('1\n2\n3');
+    expect(b.type(' foo').backspace(6).text).toBe('1\n2');
+    // or after the one that moved up
+    const c = box().paste('1\n2').after('1').press(SHIFT_ENTER).after('3').type(' foo').after('1\n2');
+    expect(c.backspace(2).text).toBe('1\n2 foo');
+    // a digit put against it makes it the user's: nothing goes back
+    const d = box().paste('1\n2').after('1').press(SHIFT_ENTER).type('5').backspace(3);
+    expect(d.text).toBe('1\n3');
   });
 
   it('nothing to do outside a list, or with numbers already in order', () => {

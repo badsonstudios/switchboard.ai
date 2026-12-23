@@ -77,9 +77,8 @@ import {
 import { getPasteFoldLines, usePasteFoldLines } from '../lib/paste-fold-pref';
 import {
   composerKeyEdit,
-  giveBackAfterErase,
   marksAfter,
-  NO_MARKS,
+  marksOf,
   renumberAfterDelete,
   smallestChange,
   type BoxChange,
@@ -3567,18 +3566,21 @@ const Composer = React.memo(function Composer({
   };
 
   /**
-   * Which numbers and bullets in the box the app added (issue 2141): on an
-   * empty one of those Shift+Enter ends the list, on one the user typed it
-   * counts on. Good only for the text it was worked out for, so a draft that
-   * came from anywhere else (restored, put back from the history) has none.
+   * Which numbers and bullets in the box the app added, and which list each
+   * number belongs to (issue 2141): on an empty one of its own Shift+Enter ends
+   * the list, on one the user typed it counts on. Good only for the text it was
+   * worked out for: a draft that came from anywhere else (restored, put back
+   * from the history) is judged by its text.
    */
-  const marks = React.useRef<{ text: string; marks: ListMarks }>({ text: '', marks: NO_MARKS });
-  const marksIn = (text: string): ListMarks => (marks.current.text === text ? marks.current.marks : NO_MARKS);
+  const marks = React.useRef<{ text: string; marks: ListMarks } | null>(null);
+  const marksIn = (text: string): ListMarks =>
+    marks.current?.text === text ? marks.current.marks : marksOf(text);
   /** what was known around list edits and deletes, for Ctrl+Z to come back to */
   const marksSeen = React.useRef(new Map<string, ListMarks>());
   /** what the list edit being made says of the markers after it */
   const marksToBe = React.useRef<ListMarks | undefined>(undefined);
   const noteMarks = (from: string, to: string, by: BoxChange, caretAt: number): void => {
+    if (!composerLists) return;
     const was = marksIn(from);
     const known = by === 'undo' ? marksSeen.current.get(to) : by === 'app' ? marksToBe.current : undefined;
     const next = known ?? marksAfter(was, from, to, by, caretAt);
@@ -4353,15 +4355,14 @@ const Composer = React.memo(function Composer({
   // text before a person's delete; once the box shows the result, the list
   // around the caret is renumbered as a second edit, so the first Ctrl+Z gives
   // back exactly what the delete left and the second restores the delete.
-  const renumberFrom = React.useRef<string | null>(null);
+  const renumberFrom = React.useRef<{ text: string; marks: ListMarks } | null>(null);
   React.useLayoutEffect(() => {
     const before = renumberFrom.current;
     renumberFrom.current = null;
     const el = box.current;
     if (before === null || !el) return;
     const at = el.selectionStart ?? el.value.length;
-    const known = marksIn(el.value);
-    const fix = giveBackAfterErase(el.value, at, known) ?? renumberAfterDelete(before, el.value, at, known);
+    const fix = renumberAfterDelete(before.text, el.value, at, before.marks);
     if (fix) applyComposerEdit(el.value, fix);
   }, [draft]);
 
@@ -5685,6 +5686,10 @@ const Composer = React.memo(function Composer({
           // a person's delete in a numbered list renumbers it (issue 1669);
           // not the first half of a drag-move, whose drop is still to come
           const inputType = (e.nativeEvent as InputEvent).inputType ?? '';
+          renumberFrom.current =
+            composerLists && !ownEdit.current && inputType.startsWith('delete') && inputType !== 'deleteByDrag'
+              ? { text: draft, marks: marksIn(draft) }
+              : null;
           noteMarks(
             draft,
             snapped ? snapped.value : el.value,
@@ -5697,10 +5702,6 @@ const Composer = React.memo(function Composer({
                   : 'insert',
             snapped ? snapped.caret : (el.selectionStart ?? 0)
           );
-          renumberFrom.current =
-            composerLists && !ownEdit.current && inputType.startsWith('delete') && inputType !== 'deleteByDrag'
-              ? draft
-              : null;
           // the words changing is using the box however they changed — a
           // paste from a context menu, an IME, a test's `fill` (#1777)
           markInUse(true);
