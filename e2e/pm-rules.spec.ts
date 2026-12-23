@@ -201,7 +201,10 @@ test.describe('project rules (issue 2145)', () => {
         .filter((c) => c.title.startsWith('T-'))
         .map((c) => c.folder)
     );
-    expect(folders).toEqual([repo, repo]);
+    // the real paths: a Windows temp folder can have a short name too (RUNNER~1),
+    // and the app keeps the long one
+    const real = fs.realpathSync.native(repo);
+    expect(folders.map((f) => fs.realpathSync.native(f))).toEqual([real, real]);
     expect(git(repo, 'worktree', 'list').trim().split('\n')).toHaveLength(1);
     // switchboard's own branch for it is refused, with the reason
     const branched = await start(pm.liveId, { prompt: 'Go', name: 'T-9', item: '7', branch: 'feat/9' });
