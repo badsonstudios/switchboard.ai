@@ -272,7 +272,7 @@ export type CloseBlock =
 
 /**
  * May the card of a started session be closed on its starter's behalf (the
- * row's "Close finished workers", and `close_session`)? Only once it has
+ * row's "Close finished worker sessions", and `close_session`)? Only once it has
  * REPORTED or ENDED, and never while a question or an approval waits on the
  * user, report or no report: closing would throw the user's question away.
  * Nor in the middle of a turn: a worker that reported and was then given

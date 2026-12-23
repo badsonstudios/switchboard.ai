@@ -215,6 +215,74 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     await expect(w.getByText('The app was closed since you last worked on it').first()).toBeVisible({ timeout: 40_000 });
   });
 
+  test('Resume in the PM session’s menu, with that session closed: it opens, the job goes on, and it is told once (issue 2172)', async () => {
+    test.setTimeout(180_000);
+    const { repo, at } = repository(['1', '2']);
+    const before = await jobOfThree(repo, at);
+    const home = a!.home;
+    const pmRow = (w: Page) => w.locator('nav [data-pm="true"] [data-rail-title]');
+    const resume = (w: Page) => w.locator('[data-rail-menu-item="pm-resume"]');
+    await hang('W-1');
+    // running: nothing to resume
+    await pmRow(a!.window).click({ button: 'right' });
+    await expect(a!.window.locator('[data-rail-menu-item="pm-off"]')).toBeVisible();
+    await expect(resume(a!.window)).toHaveCount(0);
+    await a!.window.keyboard.press('Escape');
+    // another session is the one on screen, so a relaunch does not open the PM session
+    await a!.window.locator('.rail-row').filter({ hasText: 'W-2' }).locator('[data-rail-title]').click();
+    expect(await a!.window.evaluate((id) => window.switchboard.pm.control(id, 'pause'), before.cardId)).toEqual({ ok: true });
+    await saved('"state":"paused"', 'the paused job');
+    await saved('"working":true', 'the turn of W-1');
+    await a!.close();
+
+    const w = await relaunch(home);
+    await cardOf('W-2');
+    await expect(pmRow(w)).toBeVisible({ timeout: 25_000 });
+    expect((await cards()).filter((c) => c.liveId).map((c) => c.title)).toEqual(['W-2']);
+
+    // every message the job's side sends from here on, and to whom
+    await a!.app.evaluate(() => {
+      const g = globalThis as unknown as {
+        __told: { to: string; text: string }[];
+        __switchboardPm: { deps: { tell(to: string, text: string, ...rest: unknown[]): boolean } };
+      };
+      g.__told = [];
+      const { deps } = g.__switchboardPm;
+      const tell = deps.tell.bind(deps);
+      deps.tell = (to, text, ...rest) => {
+        g.__told.push({ to, text });
+        return tell(to, text, ...rest);
+      };
+    });
+    const told = () => a!.app.evaluate(() => (globalThis as unknown as { __told: { to: string; text: string }[] }).__told);
+
+    await pmRow(w).click({ button: 'right' });
+    await expect(resume(w)).toHaveText('Resume the job');
+    await resume(w).click();
+    // the PM session and the one that was cut off open by themselves
+    await cardOf('job-repo');
+    await cardOf('W-1');
+    const state = () => w.evaluate(async () => (await window.switchboard.pm.all())[0].job?.state);
+    await expect.poll(state).toBe('running');
+    await pmRow(w).click({ button: 'right' });
+    await expect(w.locator('[data-rail-menu-item="pm-off"]')).toBeVisible();
+    await expect(resume(w)).toHaveCount(0);
+    await w.keyboard.press('Escape');
+
+    // one message to each: the PM session hears everything, the other to go on
+    const pm = await cardOf('job-repo');
+    const one = await cardOf('W-1');
+    await expect.poll(async () => (await told()).length, { timeout: 40_000 }).toBe(2);
+    await openChat(w);
+    await expect(w.getByText('The app was closed since you last worked on it').first()).toBeVisible({ timeout: 25_000 });
+    // the job goes on: the next item can be started, which a paused job refuses
+    await must('start', pm.liveId, { folder: at('2'), prompt: 'Do 3', name: 'W-3', item: '3' });
+    await cardOf('W-3');
+    const all = await told();
+    expect(all.map((m) => m.to).sort()).toEqual([pm.cardId, one.cardId].sort());
+    expect(all.find((m) => m.to === pm.cardId)?.text).toContain('the user has resumed this job');
+  });
+
   test('closed again right after it opened: nothing is started twice, and the job is still picked up', async () => {
     test.setTimeout(180_000);
     const { repo, at } = repository(['1', '2']);

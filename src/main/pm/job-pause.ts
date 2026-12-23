@@ -25,10 +25,13 @@ export interface JobPausesDeps {
   tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
   /**
    * The app was closed since this job was paused, and nothing of it has been
-   * opened again (issue 2148). `pickUp` does that, its PM session included, and
-   * tells it everything in one message; `head` says why the job goes on.
+   * opened again (issue 2148).
    */
   isAsleep?(cardId: string): boolean;
+  /**
+   * Open what the job needs, its PM session included, and tell that one
+   * everything in one message; `head` says why the job goes on.
+   */
   pickUp?(cardId: string, head: string): void;
   /** its job is being picked up just now, and the message with everything is still to come */
   isPickingUp?(cardId: string): boolean;
@@ -130,7 +133,9 @@ export class JobPauses {
     const asleep = this.deps.isAsleep?.(cardId) === true;
     // on its way, and it is told where everything stands once it is there
     const coming = !asleep && !this.deps.isRunning(cardId) && this.deps.isPickingUp?.(cardId) === true;
-    if (!asleep && !coming && !this.deps.isRunning(cardId)) {
+    // closed while the app stayed open: Resume is in its menu, and opens it (issue 2172)
+    const closed = !asleep && !coming && !this.deps.isRunning(cardId);
+    if (closed && !this.deps.pickUp) {
       return no('not-running', 'This PM session is not running, so it could not carry on. Start the session again first.');
     }
     this.go(cardId, job, this.over()?.resetsAt ?? aheadOf(job.paused?.resetsAt, this.deps.now()));
@@ -148,6 +153,10 @@ export class JobPauses {
         ? ''
         : `${stopping.map((s) => `"${s.name}"`).join(', ')} had been asked to save the work, stop and report, and still will: ` +
           'when that report is in, send the session a message to go on with its item. ';
+    if (closed) {
+      this.deps.pickUp?.(cardId, `the user has resumed this job. ${still}`.trimEnd());
+      return { ok: true };
+    }
     this.deps.tell(cardId, `[switchboard: the user has resumed this job. ${still}${GO_ON}`);
     return { ok: true };
   }

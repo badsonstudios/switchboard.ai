@@ -130,8 +130,7 @@ If the tool `mcp__switchboard__set_item_stage` is available, call it now with `s
   names it can use.
 - Outside Switchboard the tool does not exist, and the line does nothing. So it is safe in a
   skill you share.
-- In a mode that asks before it uses a tool, such as **ask**, a worker session also asks before it
-  reports a stage. If you don't answer, the item stays at the stage it had.
+- Switchboard lets a worker session report a stage without asking you, in **ask** mode too.
 
 ## A finish command and a wrap-up command
 

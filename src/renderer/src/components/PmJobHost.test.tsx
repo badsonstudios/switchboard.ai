@@ -44,6 +44,7 @@ const pm = {
   create: vi.fn(),
   startJob: vi.fn(),
   setRole: vi.fn(),
+  control: vi.fn(),
   getSettings: vi.fn(),
   rulesFor: vi.fn<(folder: string) => Promise<PmRulesFile | null>>(),
   onChanged: (cb: (c: PmChange) => void) => {
@@ -372,6 +373,33 @@ describe('turning the role off', () => {
     pm.setRole.mockRejectedValue(new Error('gone'));
     await off();
     expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('may still be on'));
+  });
+});
+
+describe('Resume in the menu (issue 2172)', () => {
+  const paused = { id: 'j', text: 'x', state: 'paused' } as unknown as PmRecord['job'];
+  const resume = async (): Promise<void> => {
+    await act(async () => pmMenuItems(SESSIONS[0], (k) => k).find((i) => i.id === 'pm-resume')!.run());
+    await settle();
+  };
+
+  it('asks main what the board’s button asks, once, and says why when main will not', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    pm.all.mockResolvedValue([{ cardId: 'a', past: [], job: paused }]);
+    pm.control.mockResolvedValue({ ok: true });
+    await mount();
+    await resume();
+    expect(pm.control.mock.calls).toEqual([['a', 'resume']]);
+    expect(alert).not.toHaveBeenCalled();
+    pm.control.mockResolvedValue({ ok: false, reason: 'job-finished', message: 'x' });
+    await resume();
+    expect(alert).toHaveBeenLastCalledWith('This job has finished.');
+    pm.control.mockResolvedValue({ ok: false, reason: 'not-running', message: 'x' });
+    await resume();
+    expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('is not running'));
+    pm.control.mockRejectedValue(new Error('gone'));
+    await resume();
+    expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('may still be paused'));
   });
 });
 

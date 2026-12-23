@@ -479,6 +479,59 @@ describe('a paused job', () => {
     expect(w.to('pm')).toHaveLength(1);
   });
 
+  // Resume is in the PM session's menu too, where it can be closed (issue 2172)
+  it('Resume with the PM session closed and the app open all along: opened, told once, whatever is pressed twice', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.pm.control('pm', 'pause');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.sent = [];
+    w.started = [];
+    expect(w.pm.control('pm', 'resume')).toEqual({ ok: true });
+    expect(w.pm.control('pm', 'resume')).toEqual({ ok: true });
+    await w.window();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.pm.control('pm', 'resume')).toEqual({ ok: true });
+    expect(w.job.state).toBe('running');
+    // the worker session was running all the time, and is neither started nor written to
+    expect(w.started).toEqual(['pm']);
+    expect(w.sent.map((s) => s.to)).toEqual(['pm']);
+    expect(w.to('pm')[0]).toContain('the user has resumed this job.');
+    expect(w.to('pm')[0]).toContain('"one" is working');
+    expect(w.to('pm')[0]).not.toContain('The app was closed');
+  });
+
+  it('...after a Stop: it hears which ones are still stopping, and with what they reported meanwhile', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await w.worker('two', 'b');
+    w.pm.control('pm', 'stop');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.report('two', 'blocked', 'Half of it is saved.');
+    w.sent = [];
+    expect(w.pm.control('pm', 'resume')).toEqual({ ok: true });
+    await w.window();
+    expect(w.sent.map((s) => s.to)).toEqual(['pm']);
+    expect(w.to('pm')[0]).toContain('"one" had been asked to save the work, stop and report');
+    expect(w.to('pm')[0]).not.toContain('"two" had been asked');
+    expect(w.to('pm')[0]).toContain('Half of it is saved.');
+  });
+
+  it('Resume twice after a relaunch is one message', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.pm.control('pm', 'pause');
+    await w.relaunch();
+    w.pm.control('pm', 'resume');
+    w.pm.control('pm', 'resume');
+    await w.window();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.started.sort()).toEqual(['one', 'pm']);
+    expect(w.sent.map((s) => s.to).sort()).toEqual(['one', 'pm']);
+  });
+
   it('paused for the week: goes on by itself once that week is over', async () => {
     const w = await running();
     await w.worker('one', 'a');

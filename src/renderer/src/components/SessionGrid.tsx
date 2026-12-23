@@ -7922,7 +7922,7 @@ export interface GridController {
    *  contract, E9-09). One confirm for the lot, not one per card. */
   closeAllCards: () => void;
   /**
-   * "Close finished workers" (#1844): close every session `starterCardId`
+   * "Close finished worker sessions" (#1844): close every session `starterCardId`
    * started that has reported or ended, sparing the pinned ones. One question
    * for the lot: the bulk closes' own, so worktrees it would leave empty are
    * listed with their unticked boxes.

@@ -11,6 +11,7 @@ import os from 'os';
 import path from 'path';
 import { ProviderAdapter, SpawnOptions, SpawnRecipe } from '../extensibility/contributions';
 import { BUS_SERVER_NAME } from '../bus/bus-paths';
+import { NO_ASK_JOB_TOOLS } from '../../shared/pm-tools';
 
 /**
  * The bus tools the CLI may run without asking. The two note tools (#1544)
@@ -18,9 +19,12 @@ import { BUS_SERVER_NAME } from '../bus/bus-paths';
  * started session's one report: it changes nothing on disk, switchboard itself
  * refuses it for a session nobody started, and a prompt for it is a report
  * that never arrives when the user is away (a started session begins in ask,
- * and an unanswered request is declined after five minutes).
+ * and an unanswered request is declined after five minutes). The job tools
+ * (issue 2172) only keep the job record, and main refuses them for a session
+ * they are not meant for. Every Claude session gets the whole list: a session
+ * can become a PM session while it runs, and this is read when it starts.
  */
-const NO_ASK_TOOLS = ['set_session_note', 'set_waiting_note', 'report_to_orchestrator'] as const;
+const NO_ASK_TOOLS = ['set_session_note', 'set_waiting_note', 'report_to_orchestrator', ...NO_ASK_JOB_TOOLS] as const;
 import type { BusLaunch } from '../bus/launch';
 import { SlashCommand } from '../../shared/slash-commands';
 // The transcript LOCATION is Claude's, so the check for "is this conversation
@@ -533,7 +537,8 @@ export const claudeAdapter: ProviderAdapter = {
         // the caller's own on-screen note, so a permission prompt for them would
         // be friction with nothing to protect, and for the automatic waiting
         // note it would turn every waiting turn into an approval request. So is
-        // a started session's one report (#1844; see `NO_ASK_TOOLS`). The
+        // a started session's one report (#1844), and so are the job tools that
+        // only keep the job record (issue 2172; see `NO_ASK_TOOLS`). The
         // CLI decides with this, as the Agent SDK's own argument builder passes
         // it (`--allowedTools a,b`); every other bus tool still asks.
         args.push('--allowedTools', NO_ASK_TOOLS.map((t) => `mcp__${BUS_SERVER_NAME}__${t}`).join(','));

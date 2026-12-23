@@ -18,6 +18,7 @@ import {
 } from './claude';
 import { CONTAINED_ARGS } from './claude-oneshot';
 import type { McpAttachmentHost, SpawnOptions } from '../extensibility/contributions';
+import { TOOLS } from '../bus/bus-tools';
 
 /**
  * Where each exempt file lives, relative to this one. Explicit rather than
@@ -149,7 +150,7 @@ describe('claudeAdapter.capabilities.mcp (P2-E11-03)', () => {
 });
 
 describe('claudeAdapter.buildSpawn — --mcp-config (P2-E11-03)', () => {
-  it('pre-allows exactly the two note tools and the report when the bus is attached, and nothing without one (#1544, #1844)', () => {
+  it('pre-allows exactly the note tools, the report and the job tools when the bus is attached, and nothing without one (#1544, #1844, issue 2172)', () => {
     withCliOnPath();
     const withBus = claudeAdapter.buildSpawn({
       cwd: tmp,
@@ -158,11 +159,28 @@ describe('claudeAdapter.buildSpawn — --mcp-config (P2-E11-03)', () => {
       mcpConfig: { mcpServers: {} },
     });
     const i = withBus.args.indexOf('--allowedTools');
-    expect(withBus.args[i + 1]).toBe(
-      'mcp__switchboard__set_session_note,mcp__switchboard__set_waiting_note,mcp__switchboard__report_to_orchestrator'
-    );
-    // every other bus tool still goes through the CLI's own permission prompt
-    expect(withBus.args[i + 1]).not.toMatch(/send_to_session|blackboard|start_session|close_session/);
+    const allowed = withBus.args[i + 1].split(',').map((name) => name.replace(/^mcp__switchboard__/, ''));
+    expect(allowed).toEqual([
+      'set_session_note',
+      'set_waiting_note',
+      'report_to_orchestrator',
+      'set_item_stage',
+      'add_items',
+      'update_item',
+      'read_job',
+      'command_result',
+    ]);
+    expect(withBus.args[i + 1].match(/mcp__switchboard__/g)).toHaveLength(allowed.length);
+    // a name that is no tool of ours would allow nothing, and nobody would see it
+    const names = TOOLS.map((tool) => tool.name);
+    expect(allowed.filter((name) => !names.includes(name))).toEqual([]);
+    // the owner's line (issue 2172): what starts, ends, writes to or closes a session keeps asking...
+    for (const name of ['start_session', 'end_item', 'send_to_session', 'close_session']) {
+      expect(names).toContain(name);
+      expect(allowed).not.toContain(name);
+    }
+    // ...and so does every other bus tool
+    expect(withBus.args[i + 1]).not.toMatch(/blackboard|get_session|list_sessions/);
     // the flag is variadic: what follows its one value must be another option,
     // or a later positional argument would be read as a tool name
     expect(withBus.args[i + 2]).toMatch(/^--/);

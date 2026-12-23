@@ -319,7 +319,7 @@ export class PmSessions {
       stateOf: (cardId) => this.deps.stateOf(cardId),
       tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
       isAsleep: (cardId) => this.resume?.isAsleep(cardId) === true,
-      pickUp: (cardId, head) => this.resume?.pickUp(cardId, head),
+      ...(deps.resume ? { pickUp: (cardId: string, head: string) => this.resume?.pickUp(cardId, head) } : {}),
       isPickingUp: (cardId) => this.isPickingUp(cardId),
       now: () => this.now(),
       log,
@@ -797,7 +797,7 @@ export class PmSessions {
     return { ok: true };
   }
 
-  /** The board's Pause, Resume and Stop. */
+  /** The board's Pause, Resume and Stop, and Resume in the PM session's menu. */
   control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> {
     if (typeof cardId !== 'string' || !isJobControl(what)) return no('bad-request', 'That request could not be read.');
     if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM session.');

@@ -2663,6 +2663,8 @@ Consequences worth designing for, not discovering:
   - **Permissions:** the Claude recipe passes `--allowedTools` for the two
     note tools only (as the Agent SDK's argument builder does), so neither
     raises a permission prompt. Every other bus tool still asks.
+    **Amended:** a started session's report (issue 1844) and the job tools of
+    PM sessions (issue 2172, §5.38) are on that list too.
 
   **The automatic idle note (#1618, decided by Dan 2026-11-17):** a card in
   the sessions list, running or not, that has been idle past a threshold
@@ -6720,6 +6722,24 @@ beside `stageTrail` in `src/shared/pm.ts`.
   session may have a tool by name only until it first uses it, and the full name
   is the only one it sees.
 
+**What asks the user, and what does not (issue 2172, decided by the owner,
+2026-12-23).** In Ask mode these job tools run without a question:
+`set_item_stage`, `add_items`, `update_item`, `read_job` and `command_result`. Each
+only keeps the job record, and a question for every stage made Ask mode unusable
+for a job. `start_session`, `end_item`, `send_to_session` and `close_session` keep
+asking, as does every other tool.
+
+- **Main is the only guard now**, so it goes by the caller's own token: a session
+  that is not a PM session, or has no job, is refused; a PM session reaches its own
+  job only; a worker session names no item, and moves the one it was started for;
+  `command_result` counts only from the session that was asked, while it is asked.
+- **Every Claude session starts with the whole list**, because the CLI reads it at
+  its start and a session can become a PM session later.
+- **One of the five can set something going.** `update_item` that clears "needs you"
+  on a Done item whose finish command was stuck lets the closing go on, and the
+  worktree with it. `end_item` has asked by then, and what is not safe to remove
+  stays, whoever calls (§5.39).
+
 **After a relaunch (issue 2148).** The app finds out and puts back; the PM
 session decides. With no AI in the loop the app only opens sessions that were
 there, in their own conversations, and tells the ones whose turn was cut off to
@@ -6817,8 +6837,8 @@ redraws that cell only when its words change.
   the item, with a start command or without. It has the folder and knows what was
   done. Not a reviewer's: that one was told to change nothing. A new session would
   know neither.
-- **The tool asks for permission like any other.** It is not one of the bus tools that
-  a session may use unasked. A refusal is "not sure", so it is safe, only a nuisance.
+- **The tool does not ask for permission** (issue 2172, above): an answer that nobody
+  allowed would read as "not sure", and the item would need the user for nothing.
 - **The name is checked first,** because the CLI hands an unknown command to the AI as
   an ordinary message. When the check cannot be made, nothing is sent.
 - **It never goes into a session the user is using.** Main knows who wrote last;
@@ -6911,7 +6931,9 @@ be shown to be safe stays, and is listed.
   the job goes on, is not asked any more. Resume tells the PM session which ones
   are still stopping, so that it sends them on.
 - Pause tells no AI anything: a refused start says it. Resume prompts the PM
-  session, so it needs one that is running.
+  session, and opens it when it is closed. The board is only there while that session
+  runs, so Resume is in its menu as well, by the same call (issue 2172). The job is
+  running from the first press on, so a second one sends nothing.
 - The week pause ends at the reset, on Resume (which passes it until that
   reset), or when the setting is raised or turned off. A reading that is missing
   neither pauses nor resumes.
