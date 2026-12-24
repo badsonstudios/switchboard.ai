@@ -151,6 +151,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   and the PM session opens, adds nothing and starts nothing, and waits for your
   first message. Or just type: your own job replaces the text. If you leave the text
   and add your job under it, the PM session starts on that job.
+- **Search in Settings.** Type in the box at the top of the Settings window,
+  such as `quiet` or `text size`, and the settings that match are listed from
+  every tab, each with the tab it is on. Everyday words work too: `dark mode`
+  finds Theme and `beep` finds the needs-you sound. Press Enter or click one to
+  go straight to it. **Ctrl+F** goes to the box; Escape clears it, and a second
+  Escape closes Settings. (Issue 2191)
 
 ### Changed
 

@@ -9,7 +9,7 @@ export function AppBadgeSection(): React.JSX.Element {
   const { t } = useTranslation();
   const on = useAppBadge();
   return (
-    <SettingItem item="app-badge" label={t('appBadge.title')} unlabelled>
+    <SettingItem item="app-badge" label={t('appBadge.title')} about={`${t('appBadge.check')}. ${t('appBadge.note')}`} unlabelled>
       <SettingCheckbox field="appBadge" checked={on} onChange={setAppBadge}>
         {t('appBadge.check')}
       </SettingCheckbox>

@@ -37,7 +37,7 @@ import {
   type TestDisplayState,
   type TestScreen,
 } from '../../../../shared/test-display';
-import { SettingCheckbox, SettingItem } from './controls';
+import { SettingCheckbox, SettingItem, SettingPart } from './controls';
 
 interface TestDisplayBridge {
   get: () => Promise<TestDisplayState>;
@@ -221,7 +221,13 @@ export function TestDisplaySection(): React.JSX.Element | null {
         )}
       </div>
       {state ? (
-        <div data-test-no-activate style={{ display: 'grid', gap: 2, marginBlockStart: 4 }}>
+        <SettingPart
+          part="test-no-activate"
+          label={t('testDisplay.noActivate')}
+          about={t('testDisplay.noActivateNote', { env: E2E_NO_ACTIVATE_ENV })}
+          data-test-no-activate
+          style={{ display: 'grid', gap: 2, marginBlockStart: 4 }}
+        >
           <SettingCheckbox
             field="test-no-activate"
             // an unreadable file says nothing about the box: shown unticked, and
@@ -235,7 +241,7 @@ export function TestDisplaySection(): React.JSX.Element | null {
           <span style={{ fontSize: 11, color: 'var(--muted)', paddingInlineStart: 19 }}>
             {t('testDisplay.noActivateNote', { env: E2E_NO_ACTIVATE_ENV })}
           </span>
-        </div>
+        </SettingPart>
       ) : null}
       {state?.readProblem ? (
         <span role="alert" data-test-display-problem style={{ fontSize: 11, color: 'var(--status-crashed-ink)' }}>

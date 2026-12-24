@@ -48,7 +48,7 @@ export function KeepAwakeSection(): React.JSX.Element {
       .catch(() => setOn(!next));
   };
   return (
-    <SettingItem item="keep-awake" label={t('keepAwake.title')} unlabelled>
+    <SettingItem item="keep-awake" label={t('keepAwake.title')} about={t('keepAwake.note')} unlabelled>
       <SettingCheckbox field="keepAwake" checked={on === true} disabled={on === null} onChange={flip}>
         {t('keepAwake.check')}
       </SettingCheckbox>
