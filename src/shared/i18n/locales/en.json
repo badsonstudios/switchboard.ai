@@ -4350,7 +4350,8 @@
     "waitingLabel": "Waiting behind this one",
     "small": "There is too little room here to show this request. Make the window taller, or open the session.",
     "arrived": "{who}. {count, plural, one {# request from a worker session} other {# requests from worker sessions}} waiting in the PM session.",
-    "late": "{who}: that was already answered, or it ran out. Nothing was sent from here.",
+    "more": "More below: scroll to the end",
+    "late": "{who}: already answered, or it ran out. Nothing was sent.",
     "unsure": "{who}: your answer could not be sent. Try again, or open the session."
   },
   "pmBoard": {

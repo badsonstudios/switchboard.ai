@@ -44,7 +44,7 @@ import { ApprovalBar } from './ApprovalBar';
 import { QuestionPanel } from './QuestionPanel';
 import '../theme/worker-asks.css';
 
-/** how long "already answered" stays when nothing else is asked */
+/** how long a line of words about an answer stays */
 const NOTE_MS = 6_000;
 
 const subscribeStore = (l: () => void): (() => void) => sessionStore.subscribe(l);
@@ -85,6 +85,21 @@ function readable(body: HTMLElement): boolean {
     (diff !== null || !text || text.clientHeight >= Math.min(text.scrollHeight, READABLE_PX));
   return enough && !over(bar) && !over(body);
 }
+
+/**
+ * Where the request's text goes on below what can be seen: how far that edge is
+ * from the bottom of `body`, or null when the end is on screen. A scroll bar is
+ * not enough of a sign: blank lines can stand before the part that matters.
+ */
+function goesOn(body: HTMLElement): number | null {
+  const at = [...body.querySelectorAll(SCROLLS)].find(
+    (el) => el.matches('[data-more-below]') || el.scrollHeight - el.scrollTop - el.clientHeight > 4
+  );
+  return at ? Math.round(body.getBoundingClientRect().bottom - at.getBoundingClientRect().bottom) : null;
+}
+/** what of an approval can scroll. The diff editor scrolls by itself, and says so in `data-more-below` */
+const SCROLLS =
+  '[data-approval-plan], [data-preview], [data-preview] *, [data-approval-diff-slot], [data-approval-diff-host][data-more-below]';
 
 export interface WorkerAsksProps {
   /** the PM session's card */
@@ -144,11 +159,13 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
   const body = React.useRef<HTMLDivElement | null>(null);
   const [small, setSmall] = React.useState(false);
   const [still, setStill] = React.useState(true);
+  const [more, setMore] = React.useState<number | null>(null);
   const places = React.useRef(new MovedUnder()).current;
   const look = (own?: boolean): void => {
     if (root.current) places.look(root.current.querySelectorAll(CONTROLS), own);
     if (!body.current) return;
     setSmall(!readable(body.current));
+    setMore(goesOn(body.current));
     setStill([...body.current.querySelectorAll(CONTROLS)].every((el) => places.steady(el)));
   };
   /** the document it is in, which is another one once the session is popped out */
@@ -164,14 +181,16 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
     return () => clearInterval(timer);
   }, [visible, id]);
 
-  // ── what is said when a request ended somewhere else ──────────────────────
+  // ── what is said when a press did nothing ─────────────────────────────────
+  // Only then: a request that was answered in its own session just goes. It
+  // takes no room from the next request, and never stays.
   const [note, setNote] = React.useState('');
   const nothingAsked = asks.length === 0;
   React.useEffect(() => {
-    if (note === '' || !nothingAsked) return;
+    if (note === '') return;
     const timer = setTimeout(() => setNote(''), NOTE_MS);
     return () => clearTimeout(timer);
-  }, [note, nothingAsked]);
+  }, [note]);
   const say = (words: string): void => {
     setNote(words);
     announce(words);
@@ -213,10 +232,10 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
     return () => doc?.removeEventListener('keydown', onKey, true);
   }, [doc]);
 
-  /** requests answered from here, and those main no longer had when they were */
   const answeredHere = React.useRef(new Set<string>());
-  const wasGone = React.useRef(new Set<string>());
   const last = React.useRef<{ id: string; title: string } | null>(null);
+  /** the request before this one, if it ended somewhere else: a press that comes too soon was meant for it */
+  const ended = React.useRef<string | null>(null);
   // every commit: what had the focus may have gone in it
   React.useLayoutEffect(() => {
     const el = root.current;
@@ -229,12 +248,9 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
 
     const was = last.current;
     last.current = shown ? { id: shown.request.requestId, title: titleOf(t, shown) } : null;
-    if (!was || was.id === id) return;
-    // the user picked another one: it is still open
-    if (asks.some((a) => a.request.requestId === was.id)) return setNote('');
-    const inside = pointerIn.current || focusIn.current;
-    if (wasGone.current.has(was.id) || (inside && !answeredHere.current.has(was.id))) say(late(was.title));
-    else setNote('');
+    if (was?.id === id) return;
+    const over = was && !answeredHere.current.has(was.id) && !asks.some((a) => a.request.requestId === was.id);
+    ended.current = over ? was.title : null;
   });
 
   // ── a screen reader hears of each request once ────────────────────────────
@@ -261,13 +277,12 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
     if (allows && body.current && !readable(body.current)) return setSmall(true);
     const { requestId } = shown.request;
     answeredHere.current.add(requestId);
+    setNote('');
     setSent(requestId);
     const got = await send(requestId);
     if (got === 'sent') return then?.(shown);
-    if (got === 'gone') {
-      wasGone.current.add(requestId);
-      say(late(titleOf(t, shown)));
-    } else {
+    if (got === 'gone') say(late(titleOf(t, shown)));
+    else {
       setSent(null);
       say(t('workerAsks.unsure', { who: titleOf(t, shown) }));
     }
@@ -307,6 +322,7 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
     }
     e.preventDefault();
     e.stopPropagation();
+    if (!armed && ended.current !== null && control.matches(CONTROLS)) say(late(ended.current));
   };
   const onClick = (e: React.MouseEvent): void => {
     const at = e.target as Element;
@@ -353,7 +369,7 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
       // on the board the row around it opens the session
       onClick={(e) => e.stopPropagation()}
     >
-      {note !== '' && (
+      {note !== '' && nothingAsked && (
         <p className="wa-note" data-worker-asks-note>
           {note}
         </p>
@@ -374,9 +390,16 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
           {/* there with nobody waiting too, and one line however many are: a request
               that arrives must not move the one that is being answered */}
           <div className="wa-line">
-            <span className="wa-name" title={title ?? shown.session.name}>
-              {title ?? shown.session.name}
-            </span>
+            {/* the words stand in the name's place: a line of their own would take the request's room */}
+            {note === '' ? (
+              <span className="wa-name" title={title ?? shown.session.name}>
+                {title ?? shown.session.name}
+              </span>
+            ) : (
+              <span className="wa-name wa-said" title={note} data-worker-asks-note>
+                {note}
+              </span>
+            )}
             {waiting.length > 0 && (
               <div
                 className="wa-waiting"
@@ -433,6 +456,12 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
                 colorScheme={props.colorScheme}
                 away
               />
+            )}
+            {more !== null && !small && (
+              // seen, not heard: a screen reader reads the text to its end
+              <span className="wa-more" style={{ insetBlockEnd: more + 4 }} data-worker-asks-more aria-hidden>
+                {t('workerAsks.more')}
+              </span>
             )}
             {small && (
               <p className="wa-small" data-worker-asks-small>

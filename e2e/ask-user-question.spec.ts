@@ -223,6 +223,28 @@ test.describe("the CLI's own questions (#563)", () => {
     expect(await heldIds(w)).toEqual([]);
   });
 
+  // Many people double click everything. By the second click the next question
+  // is under the pointer, and it answered that one too.
+  test('a double click answers one question, and leaves the next one alone (issue 2197)', async () => {
+    test.setTimeout(90_000);
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder, env: DIRECT });
+    const w = a.window;
+    await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
+    const box = w.getByPlaceholder(/^Message .+…$/);
+    await box.click();
+    await box.fill('!ask');
+    await box.press('Enter');
+    await expect(panel(w)).toBeVisible({ timeout: 30_000 });
+    await option(w, 0, 'Red').dblclick();
+    await expect(qtab(w, 1)).toHaveAttribute('aria-selected', 'true');
+    await w.waitForTimeout(300);
+    await expect(panel(w).locator('[aria-checked="true"]')).toHaveCount(0);
+    await expect(w.getByTestId('question-submit')).toBeDisabled();
+    await qtab(w, 0).click();
+    await expect(option(w, 0, 'Red')).toHaveAttribute('aria-checked', 'true');
+  });
+
   // The owner's "Other" is not decoration — it is how a question that offers the
   // wrong four options stays answerable. Measured as first-class: the CLI
   // accepts an off-menu answer and even changes its own wording for one.
@@ -239,10 +261,10 @@ test.describe("the CLI's own questions (#563)", () => {
     await box.press('Enter');
 
     await expect(panel(w)).toBeVisible({ timeout: 30_000 });
-    // ONE question, so no tab furniture at all (#566) — the common call looks
-    // exactly as it did before tabs existed
+    // ONE question, so no tab furniture at all (#566); why Send answer waits is
+    // said here too (issue 2197)
     await expect(w.locator('[data-testid="question-tabs"]')).toHaveCount(0);
-    await expect(w.getByTestId('question-remaining')).toHaveCount(0);
+    await expect(w.getByTestId('question-remaining')).toHaveText('Answer the question first');
     await option(w, 0, '__other__').click();
     // ticking Other puts the caret in the field it opens
     const field = w.locator('[data-question-other-input="0"]');

@@ -287,13 +287,18 @@ worker session, not for the others and not for the PM session. For how to answer
   frame. `Enter` does nothing there. `Tab` then takes you through its buttons. (In a numbered
   or dashed list `Shift+Tab` moves the line instead, so leave the list first.)
 - **You answered somewhere else**, such as in the worker session: it goes from here at
-  once. If you press a button at that very moment, nothing is sent, and the box says so.
+  once, without a word. If you press a button at that very moment, your press does nothing,
+  and the box says for a few seconds that the request was already answered. The next
+  request, if there is one, is not touched by it.
 - **The buttons do nothing for a blink** when a request has just come up, or when something
   pushed the box up or down. That is so that a click meant for something else can't allow
   this. What you type always goes in.
 - **Not shown in full here:** names the parts of the request that are cut, or that have no
   place in the box, such as `replace_all` (it changes every match in the file). Press **Open
   the session** and read all of it before you answer.
+- **More below: scroll to the end** is on the text for as long as the end of it can't be
+  seen. Scroll the text itself, with the wheel or the arrow keys. Long lines are wrapped
+  here, so nothing runs off to the side.
 - **There is too little room here to show this request:** the window or the pane is too low
   to read it in, so there is no **Allow**. Make it taller, or press **Open the session**.
 - **While the PM session is not running**, such as after you suspended it, the violet box is

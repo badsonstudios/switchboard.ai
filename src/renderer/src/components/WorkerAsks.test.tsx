@@ -17,6 +17,7 @@ import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link
 import { resetSaidForTest } from '../lib/worker-asks';
 import type { RailSession } from '../model/types';
 import { sessionStore } from '../store/session-store';
+import { ApprovalBar } from './ApprovalBar';
 import { FeedView } from './FeedView';
 import { PmBoard } from './PmBoard';
 import { WorkerAsks } from './WorkerAsks';
@@ -517,6 +518,29 @@ describe('nothing is answered by mistake', () => {
       expect(decidePermission).toHaveBeenCalledTimes(1);
     });
 
+    it('says that the text goes on below, until its end is on screen, and in no room of the text', async () => {
+      let scrolled = 0;
+      vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(() => scrolled);
+      const sign = (): HTMLElement | null => host.querySelector('[data-worker-asks-more]');
+      await show();
+      await ask(approval('w1'));
+      await settle();
+      expect(sign()?.textContent).toBe('More below: scroll to the end');
+      expect(sign()?.parentElement).toBe($('.wa-body'));
+      expect($('[data-approval-bar]').contains(sign())).toBe(false);
+      scrolled = 150;
+      await settle();
+      expect(sign()).not.toBeNull();
+      scrolled = 310; // 400 of text in 90
+      await settle();
+      expect(sign()).toBeNull();
+      // where there is too little room to show it at all, the words about that are enough
+      scrolled = 0;
+      room = 12;
+      await settle();
+      expect(sign()).toBeNull();
+    });
+
     it('nor is a question; but one that is being answered stays', async () => {
       vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(300);
       await show();
@@ -595,25 +619,77 @@ describe('nothing is answered by mistake', () => {
 });
 
 describe('a request that ends somewhere else', () => {
-  it('goes at once; the user who was in it reads why, for a while', async () => {
+  it('goes at once and without a word, also for a user who was in it: he pressed nothing', async () => {
+    await show();
+    const a = approval('w1');
+    await ask(a, approval('w2'));
+    await settle();
+    // "Open the session", and it is allowed there
+    await pointer($('.wa-head'), 'pointerover');
+    await click($('[data-worker-asks-open]'));
+    await over(a);
+    expect(who()).toBe('2 Title 2: needs your approval');
+    await settle();
+    expect(note()).toBe('');
+    expect(strip().textContent).toContain('Card w2');
+  });
+
+  it('a press just after it went was meant for it: not taken, and says so, in no room of its own, for a while', async () => {
+    await show();
+    const a = approval('w1');
+    await ask(a, approval('w2'));
+    await settle();
+    await over(a);
+    // the text is no button
+    await click($('[data-preview="command"]'));
+    expect(note()).toBe('');
+    await click(button('Allow'));
+    expect(decidePermission).not.toHaveBeenCalled();
+    expect(note()).toBe('1 Title 1: already answered, or it ran out. Nothing was sent.');
+    expect(heard.at(-1)).toBe(note());
+    // in the line that is always there, in the place of the session's name
+    expect($('[data-worker-asks-note]').parentElement!.className).toBe('wa-line');
+    expect(strip().children).toHaveLength(3);
+    expect(strip().textContent).not.toContain('Card w2');
+    await settle();
+    await click(button('Allow'));
+    expect(decidePermission).toHaveBeenCalledTimes(1);
+  });
+
+  it('a press too soon on one that comes long after it says nothing about it', async () => {
     await show();
     const a = approval('w1');
     await ask(a);
     await settle();
-    await pointer($('.wa-head'), 'pointerover');
     await over(a);
-    expect(host.querySelector('[data-worker-asks-request]')).toBeNull();
-    expect(note()).toContain('1 Title 1: that was already answered');
-    expect(heard.at(-1)).toBe(note());
-    await wait(6_001);
+    await wait(10_000);
+    await ask(approval('w2'));
+    await click(button('Allow'));
+    expect(decidePermission).not.toHaveBeenCalled();
     expect(note()).toBe('');
   });
 
-  it('says nothing to a user who was somewhere else', async () => {
+  it('those words go by themselves while another request is shown, too', async () => {
     await show();
-    const a = approval('w1');
-    await ask(a);
-    await over(a);
+    await ask(approval('w1'), approval('w2'));
+    await settle();
+    decidePermission.mockResolvedValueOnce(false);
+    await click(button('Allow'));
+    expect(who()).toBe('2 Title 2: needs your approval');
+    expect(note()).toContain('1 Title 1: already answered');
+    await wait(6_001);
+    expect(note()).toBe('');
+    expect(strip().textContent).toContain('Card w2');
+  });
+
+  it('a press just after the user himself went to another one is not taken, and that one was not answered', async () => {
+    await show();
+    const b = approval('w2');
+    await ask(approval('w1'), b);
+    await settle();
+    await jump(b);
+    await click(button('Allow'));
+    expect(decidePermission).not.toHaveBeenCalled();
     expect(note()).toBe('');
   });
 
@@ -648,8 +724,6 @@ describe('a request that ends somewhere else', () => {
     await click(button('Allow'));
     expect(who()).toBe('1 Title 1: needs your approval');
     expect(note()).toContain('could not be sent');
-    // the note is a line of its own, so the strip may have moved
-    await settle();
     await click(button('Allow'));
     expect(decidePermission).toHaveBeenCalledTimes(2);
   });
@@ -772,6 +846,20 @@ describe('the PM session’s own bar', () => {
     await settle();
     await click(allow());
     expect(decided).toEqual(['allow']);
+  });
+
+  it('says what is not shown of its request in the heading, where it takes no room from the command', async () => {
+    const input = { command: 'x'.repeat(1501), run_in_background: true };
+    await act(async () => root.render(<ApprovalBar approval={{ requestId: 'own-3', tool: 'Bash', input }} queued={0} onDecide={() => {}} />));
+    const bar = $('[data-approval-bar]');
+    const said = $('[data-approval-left-out]');
+    expect(said.textContent).toBe('Not shown in full here: command, run_in_background.');
+    expect(bar.firstElementChild!.contains(said)).toBe(true);
+    // the heading, the command, the buttons
+    expect(bar.children).toHaveLength(3);
+    // one line, cut where it must be, and whole on hover
+    expect(said.parentElement!.style.whiteSpace).toBe('nowrap');
+    expect(said.parentElement!.title).toBe(said.textContent);
   });
 
   it('answers at once, as it always did, when no worker session asks', async () => {

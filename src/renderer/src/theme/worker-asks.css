@@ -94,6 +94,12 @@
   min-inline-size: 40px;
   color: var(--muted);
 }
+/* words in the name's place: the names behind it can be scrolled, these cannot */
+.wa-said {
+  flex-shrink: 0;
+  max-inline-size: 70%;
+  color: var(--text);
+}
 /* whose session it is, and who waits behind it. One line of one height, always */
 .wa-line {
   display: flex;
@@ -167,6 +173,28 @@
 }
 .wa-body:has([data-deny-feedback]) > .wa-small {
   display: none;
+}
+/* The text goes on below. Over the text, so that it takes none of its room */
+.wa-more {
+  position: absolute;
+  inset-inline-end: 26px;
+  z-index: 1;
+  padding: 1px 8px;
+  border: 1px solid var(--pm-accent);
+  border-radius: var(--radius-chip);
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 600;
+  pointer-events: none;
+}
+/* nothing runs off sideways here: there is no room to look for it */
+.wa [data-preview],
+.wa [data-preview] pre,
+.wa [data-approval-plan] {
+  overflow-wrap: anywhere;
+}
+.wa [data-approval-plan] pre {
+  white-space: pre-wrap;
 }
 .wa-note {
   flex-shrink: 0;

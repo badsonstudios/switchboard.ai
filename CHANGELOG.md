@@ -189,6 +189,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   or a session in it), or the project of the session you worked in, whichever was later.
   If nothing says which of several projects you mean, it asks you to pick one.
   What you typed is still kept.
+- **A double click on an answer no longer answers the next question too.** With several
+  questions, the second click ticked whatever the next one had in that place. (Issue 2197)
+- **What you type right after ticking Other all goes in.** The first letters could get
+  lost if you were quick. (Issue 2197)
 - **A job that a new PM session never began comes back with its own project**, and does
   not turn up in the **+ PM** of another one.
 - **A removal that stopped half way can be finished.** When removing a worktree was

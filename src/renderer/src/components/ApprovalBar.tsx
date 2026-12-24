@@ -109,6 +109,8 @@ export function ApprovalBar({
     fontFamily: 'var(--font-ui)',
     fontSize: 12,
   });
+  const unread =
+    leftOut.length > 0 ? t(away ? 'approval.leftOutAway' : 'approval.leftOut', { fields: leftOut.join(', ') }) : null;
   return (
     <div
       /* NAMED so a test can say "in the BAR" (#972). The permission's file path is
@@ -187,6 +189,7 @@ export function ApprovalBar({
           <span style={{ fontSize: 10, color: 'var(--muted)' }}>{t('approval.more', { n: queued })}</span>
         )}
         <span
+          title={away ? undefined : (unread ?? undefined)}
           style={{
             fontFamily: 'var(--font-mono)',
             fontSize: 10,
@@ -198,6 +201,14 @@ export function ApprovalBar({
               : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
           }}
         >
+          {/* On the session's own card this stands IN this line (issue 2195). A
+              line of its own took 20 px from the command, which a card in a
+              short window does not have: 30 px of it became 10. */}
+          {!away && unread !== null && (
+            <span data-approval-left-out style={{ color: 'var(--text)', fontWeight: 600, marginInlineEnd: 8 }}>
+              {unread}
+            </span>
+          )}
           {/* shared with the grouped prompt (P2-E9-11): the two are placements
               of ONE question (§5.16), and a user who reads the summary on one
               and a different one on the other has been shown two things and
@@ -229,10 +240,11 @@ export function ApprovalBar({
         </div>
       )}
       {/* What it would do beyond what is drawn below (issue 2195): "every match",
-          "in the background", the rest of a long command. */}
-      {leftOut.length > 0 && (
+          "in the background", the rest of a long command. A line of its own only
+          in the strip, which offers nothing that has too little room to be read. */}
+      {away && unread !== null && (
         <div data-approval-left-out style={{ color: 'var(--text)', fontWeight: 600, flexShrink: 0, overflowWrap: 'anywhere' }}>
-          {t(away ? 'approval.leftOutAway' : 'approval.leftOut', { fields: leftOut.join(', ') })}
+          {unread}
         </div>
       )}
       {/* What the call would DO, shared with the grouped band (#953). These
@@ -243,7 +255,7 @@ export function ApprovalBar({
           the reason the summary line above is shared: §5.16 is ONE question,
           and two placements that answer "what am I agreeing to" differently
           have shown the user two things and called them the same. */}
-      <ApprovalPreview input={approval.input} tool={approval.tool} colorScheme={colorScheme} />
+      <ApprovalPreview input={approval.input} tool={approval.tool} colorScheme={colorScheme} wrap={away} />
       {/* ABOVE the button row and BELOW the body, which is the only place it can
           go. The bar is a flex column whose body is the shrinkable part; the field
           shrinks too (see `DenyFeedbackField`), so opening it takes room from the

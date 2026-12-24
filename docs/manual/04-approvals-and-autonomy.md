@@ -66,8 +66,8 @@ A shell command and the other one-sided requests keep the simple boxes, and are
 still trimmed with a **…** if they're very long — there's no diff to show for a
 command, and an editor would tell you less than the plain text does.
 
-**Not shown in full here:** names the parts you can't see in the bar: the end of a long
-command, or a setting that changes what Allow means, such as `run_in_background` or
+**Not shown in full here:** at the top of the bar names the parts you can't see in it (hover
+over it if it is cut off): the end of a long command, or a setting that changes what Allow means, such as `run_in_background` or
 `replace_all` (every match in the file is changed). The whole request is in the
 conversation above.
 
@@ -371,6 +371,9 @@ none left after it. It deliberately does *not* move when:
 - that was the last unanswered question — it stays where it is, and sending is
   up to you. It never presses **Send answer** for you.
 
+A double click is fine: it answers the question you clicked, and the one that comes up
+takes no click for half a second.
+
 To move on yourself — for example after ticking boxes — use **Next question**,
 the first of the three buttons (**Next question**, **Send answer**, **Don't
 answer**). It goes to the next unanswered question the same way. While you can
@@ -386,7 +389,8 @@ Claude reads that like any other answer. To answer none of them, press **Don't
 answer**.
 
 A single question — which is what you'll usually get — has no tabs and no
-**Next question** button. It looks exactly as it always did.
+**Next question** button. Until you have answered it, **Send answer** is greyed out and the
+line beside it says *"Answer the question first"*.
 
 **Don't answer** sends your refusal back. That's a real answer and a safe one:
 Claude is told you declined, and it will usually just ask again in ordinary

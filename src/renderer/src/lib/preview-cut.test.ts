@@ -36,6 +36,10 @@ describe('previewLeavesOut', () => {
     ['a description that is what the tool writes', 'mcp__x', { content: 'c', description: 'd' }, true, ['description']],
     ['a long field of one', 'mcp__x', { a: 'x'.repeat(400) }, true, ['a']],
     ['a plan, however long', EXIT_PLAN_MODE_TOOL, { plan: long.repeat(20) }, false, []],
+    ['a plan as the CLI sends it', EXIT_PLAN_MODE_TOOL, { plan: 'p', planFilePath: '/p.md', allowedPrompts: [] }, true, []],
+    ['a plan that allows more', EXIT_PLAN_MODE_TOOL, { plan: 'p', allowedPrompts: [{ tool: 'Bash', prompt: 'x' }] }, true, ['allowedPrompts']],
+    ['a plan with something unknown', EXIT_PLAN_MODE_TOOL, { plan: 'p', planFilePath: '/p.md', other: 1 }, true, ['other']],
+    ['the path of a plan on another tool', 'mcp__x', { content: 'c', planFilePath: '/p.md' }, true, ['planFilePath']],
   ])('%s', (_name, tool, input, withDiff, left) => {
     expect(previewLeavesOut(tool, input, withDiff)).toEqual(left);
   });

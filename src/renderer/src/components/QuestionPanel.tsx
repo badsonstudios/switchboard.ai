@@ -259,6 +259,13 @@ export const PREVIEW_BESIDE_MIN_PX = 520;
  */
 export const PREVIEW_FENCE = /^ {0,3}`{3,}[^`]*$/m;
 
+/**
+ * After a pick-one answer moved the panel on, how long the next question takes
+ * no pick (issue 2197): the second click of a double click, or a key pressed
+ * twice, lands on a question nobody has read. Windows' own double click time.
+ */
+const DOUBLE_CLICK_MS = 500;
+
 /** The Other row's key, as its `data-question-option` already spells it. */
 const OTHER_KEY = '__other__';
 
@@ -444,7 +451,9 @@ export function QuestionPanel({
   // The unanswered questions, named in WORDS rather than implied by a glyph on
   // a tab that may be one of five: "why is Send answer dead?"
   const missing = questions.map((q, i) => tabLabel(q, i)).filter((_, i) => !answeredAt(i));
-  const remainingText = t('question.stillToAnswer', { headers: missing.join(', ') });
+  const remainingText = tabbed
+    ? t('question.stillToAnswer', { headers: missing.join(', ') })
+    : t('question.submitHint', { count: 1 });
   const finish = (decision: 'allow' | 'deny', updatedInput?: unknown): void => {
     // The draft dies with the request, whichever way it was answered: the id is
     // never reused, so an entry left behind is a leak that also cannot be read.
@@ -491,6 +500,14 @@ export function QuestionPanel({
     target?.focus();
   });
 
+  // The Other field a pick just opened. One-shot, like the one above.
+  const typeInto = React.useRef<number | null>(null);
+  React.useLayoutEffect(() => {
+    if (typeInto.current === null) return;
+    otherRefs.current[typeInto.current]?.focus();
+    typeInto.current = null;
+  });
+
   /**
    * THE move (#733), for both triggers: the auto-advance after a pick-one
    * answer, and the Next question button. Reading the closure's selections is
@@ -507,10 +524,20 @@ export function QuestionPanel({
   // auto-advance stays put on, never a second rule.
   const canAdvance = tabbed && nextUnanswered(selections, activeIndex) !== -1;
 
-  const pick = (i: number, label: string): void => {
+  const movedOnAt = React.useRef(-Infinity);
+  const tooSoon = (): boolean => performance.now() - movedOnAt.current < DOUBLE_CLICK_MS;
+  /** the user goes to a question himself: he knows where he is */
+  const open = (i: number): void => {
+    movedOnAt.current = -Infinity;
+    setActive(i);
+  };
+
+  const pick = (i: number, label: string, again = false): void => {
     const sel = selections[i];
     const q = questions[i];
-    if (!sel || !q) return;
+    if (!sel || !q || tooSoon()) return;
+    // the second click of a double click, on the answer the first one ticked
+    if (again && !q.multiSelect) return;
     const next = toggleOption(q, sel, label);
     update(i, next);
     // A pick-one answer is a COMPLETE answer, so the panel moves on. Not for a
@@ -518,21 +545,24 @@ export function QuestionPanel({
     // not for a re-click that DESELECTED the radio: that leaves the question
     // unanswered, and walking away from it would hide the very thing just
     // undone. One question has nowhere to go, so `advance` is a no-op there.
-    if (!q.multiSelect && questionAnswered(next)) advance(i);
+    if (!q.multiSelect && questionAnswered(next) && nextUnanswered(selections, i) !== -1) {
+      movedOnAt.current = performance.now();
+      advance(i);
+    }
   };
 
-  const pickOther = (i: number): void => {
+  const pickOther = (i: number, again = false): void => {
     const sel = selections[i];
     const q = questions[i];
-    if (!sel || !q) return;
+    if (!sel || !q || tooSoon() || again) return;
     const next = toggleOther(q, sel);
     update(i, next);
     // Ticking Other is a statement of intent to type; the field it opens should
-    // already have the caret. After the state lands, or the input is not there
-    // yet to focus. And it NEVER advances (#733), not even on a pick-one: the
+    // already have the caret, in the commit that draws it: a timer here lost the
+    // first letters of someone who types straight on. And it NEVER advances (#733), not even on a pick-one: the
     // question is not answered until something is typed, and yanking the tab
     // away would take the field with it.
-    if (next.other) window.setTimeout(() => otherRefs.current[i]?.focus(), 0);
+    if (next.other) typeInto.current = i;
   };
 
   return (
@@ -626,7 +656,7 @@ export function QuestionPanel({
           labels={questions.map((q, i) => tabLabel(q, i))}
           answered={questions.map((_, i) => answeredAt(i))}
           active={activeIndex}
-          onSelect={setActive}
+          onSelect={open}
           pinned={!tight}
         />
       )}
@@ -674,8 +704,7 @@ export function QuestionPanel({
         );
       })}
       </div>
-      {/* Wraps only when tabbed: three buttons and a sentence can outgrow a
-          narrow card, and a single-question panel keeps #563's row exactly.
+      {/* Wraps: three buttons and a sentence can outgrow a narrow card.
 
           PINNED TO THE PANEL'S BOTTOM EDGE (#1751): however short the pane,
           the answer is in it, and the options scroll behind the row rather
@@ -690,7 +719,7 @@ export function QuestionPanel({
           display: 'flex',
           gap: 6,
           alignItems: 'center',
-          flexWrap: tabbed ? 'wrap' : undefined,
+          flexWrap: 'wrap',
           position: 'sticky',
           insetBlockEnd: 0,
           zIndex: 1,
@@ -739,7 +768,8 @@ export function QuestionPanel({
           data-testid="question-submit"
           onClick={submit}
           disabled={!complete}
-          // a dead button says why, beside the sentence that names the questions
+          // a dead button says why: in the sentence at the end of this row
+          aria-describedby={complete ? undefined : `${tabsId}remaining`}
           title={complete ? undefined : t('question.submitHint', { count: questions.length })}
           style={{
             background: complete ? 'var(--btn-primary-bg)' : 'var(--panel)',
@@ -780,14 +810,15 @@ export function QuestionPanel({
             one is still missing?" was answered by looking down the panel. With
             tabs it is answered by a glyph on a tab that might be off the end of
             the strip — so the panel says it in words instead, right next to the
-            button it is about. Only when there IS more than one question: a
-            single-question panel keeps exactly the #563 layout, and its Submit
-            title already says the same thing.
+            button it is about. With one question too (issue 2197): a tooltip on
+            a dead button is not a reason anyone is given, and the button points
+            at this sentence for a screen reader.
 
             NOT a live region: it changes on every tick, and re-reading it each
             time would talk over the option the user just chose. */}
-        {tabbed && !complete && (
+        {!complete && (
           <span
+            id={`${tabsId}remaining`}
             data-testid="question-remaining"
             // TIGHT (#1751): one line, so the pinned row it sits in cannot
             // grow to two and bury the option you are on. Shortened with an
@@ -1013,8 +1044,9 @@ function QuestionBlock({
   /** the preview goes under the options, not beside them (#1986): narrow or short */
   previewBelow: boolean;
   selection: AskSelection;
-  onPick: (index: number, label: string) => void;
-  onPickOther: (index: number) => void;
+  /** `again`: the second click of a double click, or a key that is held down */
+  onPick: (index: number, label: string, again: boolean) => void;
+  onPickOther: (index: number, again: boolean) => void;
   onOtherText: (text: string) => void;
   onSubmit: () => void;
   otherRef: (el: HTMLInputElement | null) => void;
@@ -1160,11 +1192,11 @@ function QuestionBlock({
               data-question-option={o.label}
               onMouseEnter={point(o.label)}
               onFocus={point(o.label)}
-              onClick={() => onPick(index, o.label)}
+              onClick={(e) => onPick(index, o.label, e.detail > 1)}
               onKeyDown={(e) => {
                 if (e.key !== 'Enter' && e.key !== ' ') return;
                 e.preventDefault();
-                onPick(index, o.label);
+                onPick(index, o.label, e.repeat);
               }}
               style={rowStyle(checked)}
             >
@@ -1191,11 +1223,11 @@ function QuestionBlock({
           data-question-option={OTHER_KEY}
           onMouseEnter={point(OTHER_KEY)}
           onFocus={point(OTHER_KEY)}
-          onClick={() => onPickOther(index)}
+          onClick={(e) => onPickOther(index, e.detail > 1)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' && e.key !== ' ') return;
             e.preventDefault();
-            onPickOther(index);
+            onPickOther(index, e.repeat);
           }}
           style={rowStyle(selection.other)}
         >

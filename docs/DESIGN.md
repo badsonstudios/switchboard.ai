@@ -6870,8 +6870,15 @@ it is still open.
 - **Allow is never beside something that cannot be read.** The strip has no conversation
   above it to read the whole call in. So where the preview leaves something out, the bar
   names it (`lib/preview-cut.ts`: every field that is not known to be shown, or to change
-  nothing); the session's own card has that line too. And where the pane is too low for a
-  few lines of the request, the strip offers the session and no buttons.
+  nothing). The session's own card names it as well, but in its heading: that card always
+  offers its buttons, so nothing may take room from the command there. Where the pane is
+  too low for a few lines of the request, the strip offers the session and no buttons.
+  Long lines wrap in the strip, and it says that the text goes on until its end is seen,
+  because a command can have blank lines before the part that matters.
+- **It speaks only to someone who pressed something.** A request that ends elsewhere just
+  goes. A press that came too late, for that request or in the moment after it went, is
+  answered with words for a few seconds, in the line that is always there: they never take
+  room, or the buttons, from the next request.
 - **In the columns there is one strip above them**, because a column can be 150 px wide.
 
 **After a relaunch (issue 2148).** The app finds out and puts back; the PM

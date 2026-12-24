@@ -18,7 +18,7 @@
 //   • #566: a multi-question call is a TAB STRIP, and the hazard that comes
 //     with one — an unanswered question now being off screen — is answered by
 //     the tabs themselves rather than inherited from the extension.
-import { describe, it, expect, beforeAll, beforeEach, afterEach, onTestFinished } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
@@ -126,15 +126,21 @@ function tab(host: HTMLElement, i: number): HTMLElement {
 const blockOf = (host: HTMLElement, i: number): HTMLElement | null =>
   host.querySelector<HTMLElement>(`[data-question-index="${i}"]`);
 
-async function click(el: HTMLElement): Promise<void> {
+/** what `performance.now()` says; a person is slower than a double click */
+let clock = 0;
+const A_MOMENT = 600;
+
+async function click(el: HTMLElement, detail = 1): Promise<void> {
+  if (detail === 1) clock += A_MOMENT;
   await act(async () => {
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
   });
 }
 
-async function press(el: HTMLElement, key: string): Promise<void> {
+async function press(el: HTMLElement, key: string, later = A_MOMENT, repeat = false): Promise<void> {
+  clock += later;
   await act(async () => {
-    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, repeat }));
   });
 }
 
@@ -166,6 +172,7 @@ beforeAll(async () => {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   document.body.innerHTML = '';
+  vi.spyOn(performance, 'now').mockImplementation(() => clock);
   // the draft map is module state and outlives a test — clear it, or one test's
   // half-answer seeds the next one's panel
   forgetQuestionDraft(DRAFT_ID);
@@ -173,6 +180,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   if (root) {
     const r = root;
     root = null;
@@ -366,13 +374,74 @@ describe('Send answer waits for EVERY question (issue 2197)', () => {
     expect(submitButton(host).disabled).toBe(true);
   });
 
-  it('one question: as it always was', async () => {
+  it('one question: says why it waits, beside the button and not only in a tooltip', async () => {
     const host = await mountPanel(ONE_INPUT);
     expect(submitButton(host).disabled).toBe(true);
     expect(submitButton(host).title).toBe('Answer the question first');
-    expect(remaining(host)).toBeUndefined();
+    expect(remaining(host)).toBe('Answer the question first');
     await click(optionRow(host, 0, 'Red'));
     expect(submitButton(host).disabled).toBe(false);
+    expect(remaining(host)).toBeUndefined();
+  });
+
+  it.each([ONE_INPUT, REAL_INPUT])('the button points a screen reader at the reason while it waits', async (input) => {
+    const host = await mountPanel(input);
+    const reason = document.getElementById(submitButton(host).getAttribute('aria-describedby') ?? '');
+    expect(reason?.dataset.testid).toBe('question-remaining');
+    await click(optionRow(host, 0, 'Red'));
+    if (input === REAL_INPUT) await click(optionRow(host, 1, 'Go'));
+    expect(submitButton(host).hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  const ticked = (host: HTMLElement): string[] =>
+    rows(host)
+      .filter((r) => r.getAttribute('aria-checked') === 'true')
+      .map((r) => r.dataset.questionOption ?? '');
+
+  it('a double click answers one question, not the next one too', async () => {
+    const host = await mountPanel(THREE_RADIO);
+    await click(optionRow(host, 0, 'Red'));
+    // the second click lands on whatever the next question has in that place
+    clock += 120;
+    await click(optionRow(host, 1, 'S'), 2);
+    expect(ticked(host)).toEqual([]);
+    expect(remaining(host)).toBe('Still to answer: Size, Shape');
+    // …and a slow one, when the panel's own moment is over
+    clock += 900;
+    await click(optionRow(host, 1, 'S'), 2);
+    await click(optionRow(host, 1, '__other__'), 2);
+    expect(ticked(host)).toEqual([]);
+    await openTab(host, 0);
+    expect(ticked(host)).toEqual(['Red']);
+  });
+
+  it('a double click on the last question, or the only one, does not take its answer back', async () => {
+    const host = await mountPanel(ONE_INPUT);
+    await click(optionRow(host, 0, 'Red'));
+    await click(optionRow(host, 0, 'Red'), 2);
+    expect(ticked(host)).toEqual(['Red']);
+    expect(submitButton(host).disabled).toBe(false);
+  });
+
+  it('a key pressed twice, or held down, answers one question as well', async () => {
+    const host = await mountPanel(THREE_RADIO);
+    await press(optionRow(host, 0, 'Red'), 'Enter');
+    await press(optionRow(host, 1, 'S'), 'Enter', 90);
+    expect(ticked(host)).toEqual([]);
+    await press(optionRow(host, 1, 'S'), 'Enter', 700, true);
+    await press(optionRow(host, 1, '__other__'), ' ', 700, true);
+    expect(ticked(host)).toEqual([]);
+    await press(optionRow(host, 1, 'S'), 'Enter');
+    await openTab(host, 1);
+    expect(ticked(host)).toEqual(['S']);
+  });
+
+  it('a question the user opens himself takes his pick at once', async () => {
+    const host = await mountPanel(THREE_RADIO);
+    await click(optionRow(host, 0, 'Red'));
+    await act(async () => tab(host, 2).click());
+    await act(async () => optionRow(host, 2, 'Circle').click());
+    expect(remaining(host)).toBe('Still to answer: Size');
   });
 
   it('a ticked Other with nothing typed does not count as an answer', async () => {
@@ -559,8 +628,6 @@ describe('a multi-question call is a tab strip (#566)', () => {
     // …including the header chip inside the block, which the tab would have
     // taken over
     expect(host.textContent).toContain('Colour');
-    // and nothing telling the user what is missing — the Submit title says it
-    expect(remaining(host)).toBeNull();
   });
 
   it('one tab per question, labelled by the CLI header, wired to its panel', async () => {
@@ -877,10 +944,9 @@ describe('a pick-one answer moves on to the next unanswered question (#733)', ()
 
   it('ticking Other does NOT advance — the field it opens keeps the caret', async () => {
     const host = await mountPanel(REAL_INPUT);
-    await click(optionRow(host, 0, '__other__'));
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0)); // pickOther focuses after the commit
-    });
+    // in the click itself, with no timer in between: the next key is already
+    // the first letter of the answer
+    act(() => optionRow(host, 0, '__other__').click());
 
     expect(selected(host)).toBe(0);
     const field = host.querySelector<HTMLInputElement>('[data-question-other-input="0"]')!;

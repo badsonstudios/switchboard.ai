@@ -35,7 +35,9 @@ const unshown = (input: Input, shown: readonly string[]): string[] =>
 /** The names of the fields that are cut, or not there at all. Each once. */
 export function previewLeavesOut(tool: string, input: Input, withDiff: boolean): string[] {
   if (tool === EXIT_PLAN_MODE_TOOL && typeof input.plan === 'string' && input.plan.trim()) {
-    return unshown(input, ['plan']);
+    // Where the CLI saved it changes nothing. What it would allow does, unless it is nothing.
+    const none = Array.isArray(input.allowedPrompts) && input.allowedPrompts.length === 0;
+    return unshown(input, ['plan', 'planFilePath', ...(none ? ['allowedPrompts'] : [])]);
   }
   // the bar's heading has this one, but a command only as far as it fits
   const heading = headingKey(input);
