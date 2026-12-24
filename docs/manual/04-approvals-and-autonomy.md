@@ -66,6 +66,11 @@ A shell command and the other one-sided requests keep the simple boxes, and are
 still trimmed with a **…** if they're very long — there's no diff to show for a
 command, and an editor would tell you less than the plain text does.
 
+**Not shown in full here:** names the parts you can't see in the bar: the end of a long
+command, or a setting that changes what Allow means, such as `run_in_background` or
+`replace_all` (every match in the file is changed). The whole request is in the
+conversation above.
+
 Five buttons:
 
 - **Allow** — this one time.

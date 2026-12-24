@@ -271,24 +271,33 @@ session too, in a violet box:
 - in the PM session's conversation, just above the message box
 - on the board, in the row of the item. With **Columns** picked, it is above the columns.
 
-The top of the box says who asks, such as **2166 asks**, or **2166 review needs your
-approval** when it is the session that checks the work. Below it are the same choices and
+The top of the box says who asks and what: **2126 page snapshots: 3 questions**, or **2166
+review The export: needs your approval** when it is the session that checks the work. Below it are the same choices and
 buttons as in that session, and they do the same. **Allow all (this session)** is for that
 worker session, not for the others and not for the PM session. For how to answer, see
 [Approvals & autonomy](04-approvals-and-autonomy.md).
 
-- **Several at once:** one is open, the oldest first, and **1 of 3** says how many there
-  are. The arrows beside it take you to the others.
+- **Several at once** wait in line. The oldest is open, with all of its questions. When you
+  have answered it, the next one comes. **2 more waiting: 2141, 2172 review** says who is
+  behind it. Press a name to answer that one first; the others keep their order. One that
+  comes in goes to the end, and nothing you have ticked or typed changes.
 - **You are typing:** nothing you typed changes and your cursor stays where it is. `Enter` in
   the message box never answers a worker session.
-- **With the keyboard:** press `Shift+Tab` in the message box until you are in the violet
-  box. (In a numbered or dashed list `Shift+Tab` moves the line instead, so leave the list first.)
+- **With the keyboard:** press `Shift+Tab` in the message box until the violet box has a
+  frame. `Enter` does nothing there. `Tab` then takes you through its buttons. (In a numbered
+  or dashed list `Shift+Tab` moves the line instead, so leave the list first.)
 - **You answered somewhere else**, such as in the worker session: it goes from here at
   once. If you press a button at that very moment, nothing is sent, and the box says so.
-- **The buttons do nothing for a blink** when a request has just come up. That is so that a
-  click meant for the one before it can't allow this one.
-- **Part of this request is not shown here:** press **Open the session** and read all of it
-  before you answer.
+- **The buttons do nothing for a blink** when a request has just come up, or when something
+  pushed the box up or down. That is so that a click meant for something else can't allow
+  this. What you type always goes in.
+- **Not shown in full here:** names the parts of the request that are cut, or that have no
+  place in the box, such as `replace_all` (it changes every match in the file). Press **Open
+  the session** and read all of it before you answer.
+- **There is too little room here to show this request:** the window or the pane is too low
+  to read it in, so there is no **Allow**. Make it taller, or press **Open the session**.
+- **While the PM session is not running**, such as after you suspended it, the violet box is
+  gone. Answer in the worker sessions, or start the PM session again.
 
 When the PM session itself asks you something, that is below the violet box and as wide as
 the card, as in any session.

@@ -117,8 +117,9 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
   /** the strip above the PM session's message box */
   const strip = (w: Page | Locator): Locator => w.locator('[data-worker-asks="session"]:visible');
   const who = (s: Locator): Locator => s.locator('[data-worker-asks-who]');
-  const count = (s: Locator): Locator => s.locator('[data-worker-asks-count]');
-  /** it takes an answer: the moment a request has to be on screen first is over */
+  /** who waits behind the one that is shown */
+  const behind = (s: Locator): Locator => s.locator('[data-worker-asks-waiting]');
+  /** it takes an answer: the moment a request has to be there, and in one place, is over */
   const armed = (s: Locator): Promise<void> =>
     expect(s.locator('[data-worker-asks-request]')).toHaveAttribute('data-armed', 'true');
   /** what a session's AI said last */
@@ -150,11 +151,11 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     const before = await place();
     expect(before).toMatchObject({ text: 'Tell the first one to hurry', at: 4 });
     await prompt('W-one', '!ask1');
-    await expect(who(strip(w))).toHaveText('2164 asks', { timeout: 15_000 });
+    await expect(who(strip(w))).toHaveText('2164 The save button: 1 question', { timeout: 15_000 });
     await prompt('W-two', '!perm from-two.sh');
-    await expect(count(strip(w))).toHaveText('1 of 2', { timeout: 15_000 });
+    await expect(behind(strip(w))).toHaveText('1 more waiting:2166', { timeout: 15_000 });
     // the first one is still the one that is open
-    await expect(who(strip(w))).toHaveText('2164 asks');
+    await expect(who(strip(w))).toHaveText('2164 The save button: 1 question');
     await expect(box(w)).toBeFocused();
     expect(await place()).toEqual(before);
     await w.keyboard.type(' and');
@@ -167,8 +168,8 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     await expect.poll(() => saidIn(w, 'W-one'), { timeout: 15_000 }).toContain('ANSWERS: Which colour do you prefer?=Green');
 
     // ── the approval comes up, and is allowed ────────────────────────────────
-    await expect(who(strip(w))).toHaveText('2166 needs your approval');
-    await expect(count(strip(w))).toHaveCount(0);
+    await expect(who(strip(w))).toHaveText('2166 The export: needs your approval');
+    await expect(behind(strip(w))).toHaveCount(0);
     await expect(strip(w)).toContainText('from-two.sh');
     expect(fs.existsSync(path.join(trees.two, 'from-two.sh'))).toBe(false);
     await armed(strip(w));
@@ -196,9 +197,9 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     const { w, trees } = await running();
     const prompt = streamPrompter(a!);
     await prompt('W-one', '!perm from-one.sh');
-    await expect(who(strip(w))).toHaveText('2164 needs your approval', { timeout: 15_000 });
+    await expect(who(strip(w))).toHaveText('2164 The save button: needs your approval', { timeout: 15_000 });
     await prompt('R-two', '!perm from-check.sh');
-    await expect(count(strip(w))).toHaveText('1 of 2', { timeout: 15_000 });
+    await expect(behind(strip(w))).toHaveText('1 more waiting:2166 review', { timeout: 15_000 });
 
     // ── "Open the session" goes there, and there it is answered ──────────────
     await strip(w).locator('[data-worker-asks-open]').click();
@@ -206,17 +207,24 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     await w.locator('[data-approval-bar="Write"]:visible').getByRole('button', { name: 'Allow', exact: true }).click();
     await expect.poll(() => fs.existsSync(path.join(trees.one, 'from-one.sh')), { timeout: 15_000 }).toBe(true);
     await toPm(w);
-    await expect(who(strip(w))).toHaveText('2166 review needs your approval');
-    await expect(count(strip(w))).toHaveCount(0);
+    await expect(who(strip(w))).toHaveText('2166 review The export: needs your approval');
+    await expect(behind(strip(w))).toHaveCount(0);
     await armed(strip(w));
 
-    // ── from the message box: Enter answers nothing; Shift+Tab leads in ──────
+    // ── from the message box: Enter answers nothing. Shift+Tab goes to the
+    //    strip itself, not to its last button, and Enter there does nothing ────
     await box(w).click();
     await w.keyboard.press('Enter');
+    for (let i = 0; i < 6 && !(await strip(w).evaluate((el) => el.contains(document.activeElement))); i += 1) {
+      await w.keyboard.press('Shift+Tab');
+    }
+    await expect(strip(w)).toBeFocused();
+    await w.keyboard.press('Enter');
+    await w.keyboard.press('Space');
     expect(await held(w)).toBe(1);
     const deny = strip(w).getByRole('button', { name: 'Deny', exact: true });
     for (let i = 0; i < 12 && !(await deny.evaluate((el) => el === document.activeElement)); i += 1) {
-      await w.keyboard.press('Shift+Tab');
+      await w.keyboard.press('Tab');
     }
     await expect(deny).toBeFocused();
     await w.keyboard.press('Enter');
@@ -226,7 +234,7 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
 
     // ── answered elsewhere while the strip shows it: gone at once ────────────
     await prompt('W-two', '!ask1');
-    await expect(who(strip(w))).toHaveText('2166 asks', { timeout: 15_000 });
+    await expect(who(strip(w))).toHaveText('2166 The export: 1 question', { timeout: 15_000 });
     await w.evaluate(async () => {
       const [one] = await window.switchboard.sessions.pendingPermissions();
       await window.switchboard.sessions.decidePermission(one.requestId, 'deny');
@@ -244,8 +252,8 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     await prompt('W-one', '!perm from-one.sh');
     await prompt('W-two', '!ask1');
     const row = (id: string): Locator => board.locator(`[data-pm-row="${id}"]`);
-    await expect(who(row('2164'))).toHaveText('2164 needs your approval', { timeout: 15_000 });
-    await expect(who(row('2166'))).toHaveText('2166 asks', { timeout: 15_000 });
+    await expect(who(row('2164'))).toHaveText('2164 The save button: needs your approval', { timeout: 15_000 });
+    await expect(who(row('2166'))).toHaveText('2166 The export: 1 question', { timeout: 15_000 });
 
     // ── in the row of its item; a click in it does not open the session ──────
     await armed(row('2164'));
@@ -257,7 +265,7 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     // ── the columns are too narrow to read one in, so it is above them ───────
     await board.locator('[data-board-layout="columns"]').click();
     const above = board.locator('[data-worker-asks="columns"]');
-    await expect(who(above)).toHaveText('2166 asks');
+    await expect(who(above)).toHaveText('2166 The export: 1 question');
     await armed(above);
     await above.locator('[data-question-option="Blue"]').click();
     await above.getByTestId('question-submit').click();
@@ -276,7 +284,7 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     const popout = a!.app.windows().find((p) => p.url().includes('popout.html'))!;
     await expect(box(popout)).toBeVisible({ timeout: 15_000 });
     await streamPrompter(a!)('W-two', '!perm from-two.sh');
-    await expect(who(strip(popout))).toHaveText('2166 needs your approval', { timeout: 15_000 });
+    await expect(who(strip(popout))).toHaveText('2166 The export: needs your approval', { timeout: 15_000 });
     // its own stylesheet came along
     await expect
       .poll(() => strip(popout).locator('.wa-head').evaluate((e) => getComputedStyle(e).borderInlineStartWidth))
@@ -285,5 +293,161 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     await strip(popout).getByRole('button', { name: 'Allow', exact: true }).click();
     await expect.poll(() => fs.existsSync(path.join(trees.two, 'from-two.sh')), { timeout: 15_000 }).toBe(true);
     await expect(strip(popout).locator('[data-worker-asks-request]')).toHaveCount(0);
+  });
+
+  test('a queue: one set at a time, a name jumps ahead, and one that arrives goes to the back', async () => {
+    test.setTimeout(150_000);
+    const { w } = await running();
+    const prompt = streamPrompter(a!);
+    await prompt('W-one', '!ask');
+    await expect(who(strip(w))).toHaveText('2164 The save button: 2 questions', { timeout: 15_000 });
+    await armed(strip(w));
+    // one of two answered: nothing can be sent (issue 2197), by Enter either
+    await strip(w).locator('[data-question-option="__other__"]').first().click();
+    await w.keyboard.type('teal');
+    await w.keyboard.press('Enter');
+    await expect(strip(w).getByTestId('question-submit')).toBeDisabled();
+    await expect(strip(w).getByTestId('question-remaining')).toHaveText('Still to answer: Languages');
+    const send = strip(w).getByTestId('question-submit');
+    const before = await send.boundingBox();
+    await prompt('W-two', '!perm from-two.sh');
+    await expect(behind(strip(w))).toHaveText('1 more waiting:2166', { timeout: 15_000 });
+    await prompt('R-two', '!ask1');
+    await expect(behind(strip(w))).toHaveText('2 more waiting:21662166 review', { timeout: 15_000 });
+    // nothing of it moved; what he has typed, and where, stays
+    expect(await send.boundingBox()).toEqual(before);
+    const field = strip(w).locator('[data-question-other-input="0"]');
+    await expect(field).toHaveValue('teal');
+    await expect(field).toBeFocused();
+    expect(await held(w)).toBe(3);
+
+    // ── ahead to the last one; the others keep their order ───────────────────
+    await strip(w).getByRole('button', { name: '2166 review The export: 1 question' }).click();
+    await expect(who(strip(w))).toHaveText('2166 review The export: 1 question');
+    await expect(strip(w).getByTestId('question-panel')).toHaveCount(1);
+    await expect(behind(strip(w))).toHaveText('2 more waiting:21642166');
+    await armed(strip(w));
+    await strip(w).locator('[data-question-option="Green"]').click();
+    await strip(w).getByTestId('question-submit').click();
+    await expect.poll(() => saidIn(w, 'R-two'), { timeout: 15_000 }).toContain('=Green');
+
+    // ── back at the first one, with what was typed in it,
+    await expect(who(strip(w))).toHaveText('2164 The save button: 2 questions');
+    //    and at the question that is still open ───────────────────────────────
+    await expect(strip(w).locator('[data-question-tab="1"]')).toHaveAttribute('aria-selected', 'true');
+    await armed(strip(w));
+    await strip(w).locator('[data-question-option="Go"]').click();
+    await strip(w).getByTestId('question-submit').click();
+    await expect.poll(() => saidIn(w, 'W-one'), { timeout: 15_000 }).toContain('Which colour do you prefer?=teal');
+    await expect(who(strip(w))).toHaveText('2166 The export: needs your approval');
+    await expect(behind(strip(w))).toHaveCount(0);
+  });
+
+  // ── the review's findings, each seen failing on the first build ────────────
+  const size = (w: Page, width: number, height: number): Promise<void> =>
+    a!.app.evaluate(({ BrowserWindow }, [x, y]) => BrowserWindow.getAllWindows()[0].setContentSize(x, y), [width, height] as const)
+      .then(() => w.waitForTimeout(600));
+
+  test('"Approve all in this file" from the strip is kept: the same file is not asked about again', async () => {
+    test.setTimeout(150_000);
+    const { w, trees } = await running();
+    const prompt = streamPrompter(a!);
+    await prompt('W-one', '!perm same.sh');
+    await expect(strip(w).locator('[data-worker-asks-request]')).toHaveCount(1, { timeout: 15_000 });
+    await armed(strip(w));
+    await strip(w).locator('[data-approval-allow-file]').click();
+    await expect.poll(() => fs.existsSync(path.join(trees.one, 'same.sh')), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => held(w)).toBe(0);
+    // the same file: allowed without a word. Another one: still asked about
+    fs.rmSync(path.join(trees.one, 'same.sh'));
+    await prompt('W-one', '!perm same.sh');
+    await expect.poll(() => fs.existsSync(path.join(trees.one, 'same.sh')), { timeout: 15_000 }).toBe(true);
+    await prompt('W-one', '!perm other.sh');
+    await expect.poll(() => held(w), { timeout: 15_000 }).toBe(1);
+    expect(fs.existsSync(path.join(trees.one, 'other.sh'))).toBe(false);
+  });
+
+  test('in a short pane there is never an Allow beside a command that cannot be read', async () => {
+    test.setTimeout(150_000);
+    const { w } = await running();
+    const command = Array.from({ length: 24 }, (_, i) => `node step-${i}.js --input data/part-${i}.json --out build/part-${i}.csv`).join(' && ');
+    expect(command.length).toBeGreaterThan(1500);
+    await streamPrompter(a!)('W-one', `!permbash ${command}`);
+    await expect(strip(w).locator('[data-worker-asks-request]')).toHaveCount(1, { timeout: 15_000 });
+    /** the command's lines that can be seen, in px, and whether Allow can be pressed */
+    const seen = (): Promise<{ command: number; allow: boolean }> =>
+      strip(w).evaluate((el) => {
+        const pre = el.querySelector('[data-preview="command"]')!;
+        const box = pre.getBoundingClientRect();
+        const pad = getComputedStyle(pre);
+        const allow = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Allow')!;
+        const at = allow.getBoundingClientRect();
+        let top = box.top;
+        let end = box.bottom;
+        for (let up = pre.parentElement; up && up !== el.parentElement; up = up.parentElement) {
+          const r = up.getBoundingClientRect();
+          top = Math.max(top, r.top);
+          end = Math.min(end, r.bottom);
+        }
+        const over = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+        end = Math.min(end, at.top);
+        return {
+          command: Math.max(0, end - top - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom)),
+          allow: getComputedStyle(allow).visibility === 'visible' && allow.contains(over),
+        };
+      });
+    for (const [x, y] of [[1008, 700], [800, 538], [800, 440], [640, 380]] as const) {
+      await size(w, x, y);
+      const now = await seen();
+      if (now.allow) expect(now.command, `${x}x${y}: Allow can be pressed`).toBeGreaterThanOrEqual(40);
+      else await expect(strip(w).locator('[data-worker-asks-open]'), `${x}x${y}`).toBeVisible();
+    }
+    // with room again it is all back
+    await size(w, 1008, 760);
+    expect((await seen()).allow).toBe(true);
+  });
+
+  test("typing an answer of your own in the strip loses nothing when the PM session's own approval arrives", async () => {
+    test.setTimeout(150_000);
+    const { w } = await running();
+    const prompt = streamPrompter(a!);
+    await prompt('W-one', '!ask1');
+    await expect(strip(w).locator('[data-worker-asks-request]')).toHaveCount(1, { timeout: 15_000 });
+    await armed(strip(w));
+    await strip(w).locator('[data-question-option="__other__"]').click();
+    const field = strip(w).locator('[data-question-other-input]');
+    await expect(field).toBeFocused();
+    const words = 'a b c d e f g h i j k l m n o p q r s t';
+    await Promise.all([w.keyboard.type(words, { delay: 40 }), prompt('asks-repo', '!perm mine.sh')]);
+    await expect(w.locator('[data-approval-bar="Write"]:visible')).toHaveCount(1, { timeout: 15_000 });
+    await expect(field).toHaveValue(words);
+    await expect(field).toBeFocused();
+  });
+
+  test('a click in the frame in which the message box pushed the strip up is not taken', async () => {
+    test.setTimeout(150_000);
+    const { w, trees } = await running();
+    await streamPrompter(a!)('W-one', '!perm from-one.sh');
+    await expect(strip(w).locator('[data-worker-asks-request]')).toHaveCount(1, { timeout: 15_000 });
+    await armed(strip(w));
+    await w.waitForTimeout(600);
+    // as when a message from another session is put in the box
+    const jumped = await box(w).evaluate(async (el) => {
+      const allow = [...document.querySelectorAll('[data-worker-asks="session"] button')].find((b) => b.textContent === 'Allow') as HTMLElement;
+      const was = allow.getBoundingClientRect().top;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, 'one\ntwo\nthree\nfour\nfive\nsix');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((ok) => setTimeout(ok, 0));
+      const by = was - allow.getBoundingClientRect().top;
+      allow.click();
+      return by;
+    });
+    expect(jumped).toBeGreaterThan(30);
+    await w.waitForTimeout(700);
+    expect(await held(w)).toBe(1);
+    expect(fs.existsSync(path.join(trees.one, 'from-one.sh'))).toBe(false);
+    // a moment later the same button works
+    await strip(w).getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect.poll(() => fs.existsSync(path.join(trees.one, 'from-one.sh')), { timeout: 15_000 }).toBe(true);
   });
 });

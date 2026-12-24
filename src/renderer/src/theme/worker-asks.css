@@ -21,15 +21,20 @@
   outline: 2px solid var(--pm-accent);
   outline-offset: -2px;
 }
-/* above the message box: never more than half of the card */
+/* above the message box: half of the card, and what a request needs to be read
+   when half is less than that */
 .wa[data-worker-asks='session'] {
-  max-block-size: min(50%, 440px);
+  max-block-size: min(440px, max(50%, 280px));
   overflow: hidden;
 }
 .wa[data-worker-asks='session']:has(> *) {
   min-block-size: 34px;
   padding: 6px 8px;
   background: var(--panel2);
+}
+/* who asks, who waits, and one line of words */
+.wa[data-worker-asks='session']:has(> .wa-body) {
+  min-block-size: 106px;
 }
 .wa[data-worker-asks='row']:has(> *) {
   margin-block-start: 8px;
@@ -65,29 +70,60 @@
   letter-spacing: 0.3px;
 }
 .wa-who {
-  flex: 0 1 auto;
-  min-inline-size: 60px;
+  display: flex;
+  flex: 1 1 auto;
+  min-inline-size: 0;
   font-size: 12px;
 }
-.wa-who,
+.wa-who > span {
+  flex-shrink: 0;
+  white-space: pre;
+}
+/* the item's number and what it wants stay; its title gives */
+.wa-who > .wa-title {
+  flex-shrink: 1;
+}
+.wa-title,
 .wa-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .wa-name {
-  flex: 1 1 0;
-  min-inline-size: 0;
+  flex: 0 1 auto;
+  min-inline-size: 40px;
   color: var(--muted);
 }
-.wa-pages {
+/* whose session it is, and who waits behind it. One line of one height, always */
+.wa-line {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 12px;
   flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+  block-size: 26px;
+  min-inline-size: 0;
+  padding-inline: 8px;
+  border-inline: 1px solid var(--pm-accent);
+  border-inline-start-width: 4px;
+  background: var(--panel);
+  color: var(--text);
 }
-.wa-pages button,
+/* more names than fit: scrolled sideways, by the wheel or with Tab */
+.wa-waiting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.wa-waiting > span {
+  flex-shrink: 0;
+}
+.wa-waiting button,
 .wa-open {
   flex-shrink: 0;
   padding: 1px 8px;
@@ -100,6 +136,7 @@
   cursor: pointer;
 }
 .wa-body {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-block-size: 0;
@@ -108,16 +145,34 @@
   border-end-start-radius: 6px;
   border-end-end-radius: 6px;
 }
-.wa-cut,
+/* Too little room to read the request in. It keeps its place, out of sight and
+   out of reach, so that it can be measured; the line over it says why. While the
+   user writes why he says no, only the buttons that allow it go. */
+.wa-body[data-small] {
+  overflow: hidden;
+  min-block-size: 38px;
+}
+.wa-body[data-small] > :not(.wa-small, :has([data-deny-feedback])),
+.wa-body[data-small] [data-approval-allow] {
+  visibility: hidden;
+}
+.wa-small {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 5px 8px;
+  background: var(--panel);
+  color: var(--text);
+}
+.wa-body:has([data-deny-feedback]) > .wa-small {
+  display: none;
+}
 .wa-note {
   flex-shrink: 0;
   margin: 0;
   padding: 5px 8px;
   color: var(--text);
-}
-.wa-cut {
-  background: var(--panel);
-  font-weight: 600;
 }
 .wa-note {
   border-block-start: 1px solid var(--pm-accent);

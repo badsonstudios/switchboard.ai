@@ -19,22 +19,24 @@
 //    the next request, and not to the message box, where a second Enter would
 //    send a half-written message;
 //  * a request takes no answer until it has been on screen for a moment
-//    (`useArmed`), nor for a moment after the strip has MOVED: when the bar
-//    below it or a row above it goes away, a button slides under a pointer that
-//    was on another one;
-//  * all answers go through `answer`, and it is the check. The clicks and keys
-//    held back in front of it are so that nothing is half chosen either.
+//    (`useArmed`), and a control takes no press for a moment after it MOVED,
+//    whatever moved it (`MovedUnder`): it slid under a pointer that was on
+//    something else;
+//  * what is typed in a text field always goes in. Only the Enter that would
+//    send waits for the request to be answerable;
+//  * a request that does not fit in the room there is, is not offered: the way
+//    to its session is.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { ASK_USER_QUESTION_TOOL, parseAskUserQuestion } from '../../../shared/ask-user-question';
 import type { DecideHeld } from '../../../shared/ipc/permissions';
 import { isIpcRefusal } from '../../../shared/ipc/refusal';
-import { answerHeld } from '../lib/answer-held';
+import { allowHeldFile, answerHeld, type HeldAnswer } from '../lib/answer-held';
 import { announce } from '../lib/live-region';
+import { LOOK_MS, MovedUnder } from '../lib/moved-under';
 import { usePmRecord } from '../lib/pm-records';
-import { previewIsCut } from '../lib/preview-cut';
-import { REARM_CEILING_MS, REARM_MS, useArmed } from '../lib/rearm';
+import { REARM_CEILING_MS, useArmed } from '../lib/rearm';
 import { openSessionLink } from '../lib/session-link';
 import { askKind, firstTimeSaid, useWorkerAsks, type WorkerAsk } from '../lib/worker-asks';
 import { sessionStore } from '../store/session-store';
@@ -47,9 +49,42 @@ const NOTE_MS = 6_000;
 
 const subscribeStore = (l: () => void): (() => void) => sessionStore.subscribe(l);
 
-/** "2166 review asks", "2166 needs your approval" */
+/** what the user presses in it, and what he types in */
+const CONTROLS = 'button, a, [role="radio"], [role="checkbox"], [role="tab"]';
+const isField = (el: Element): boolean => el.matches('input, textarea');
+
+/** "2166", "2166 review": the item, and which of its sessions */
+const nameOf = (t: TFunction, a: WorkerAsk): string => t(`workerAsks.name.${a.session.purpose}`, { item: a.item.id });
+/** "2166 review The export" */
+const titleOf = (t: TFunction, a: WorkerAsk): string => t('workerAsks.title', { name: nameOf(t, a), title: a.item.title });
+/** "3 questions", "needs your approval" */
+const wantOf = (t: TFunction, a: WorkerAsk): string =>
+  askKind(a.request) === 'approval'
+    ? t('workerAsks.approval')
+    : t('workerAsks.questions', { count: parseAskUserQuestion(a.request.input)?.length ?? 1 });
+/** "2166 review The export: needs your approval" */
 export const askedBy = (t: TFunction, a: WorkerAsk): string =>
-  t(`workerAsks.${askKind(a.request)}.${a.session.purpose}`, { item: a.item.id });
+  t('workerAsks.who', { title: titleOf(t, a), want: wantOf(t, a) });
+
+/** the least of a request's text that can be called readable: a few lines */
+const READABLE_PX = 75;
+const READABLE_DIFF_PX = 96;
+
+/** Can the request in here be read, with its buttons beside it? */
+function readable(body: HTMLElement): boolean {
+  if (body.clientHeight === 0) return true; // not drawn
+  const over = (el: HTMLElement): boolean => el.scrollHeight > el.clientHeight + 1;
+  const bar = body.querySelector<HTMLElement>('[data-approval-bar]');
+  // A question scrolls by itself down to a floor of its own (#1751). Below that
+  // it goes too, but never from under someone who is answering it.
+  if (!bar) return !over(body) || body.contains(body.ownerDocument.activeElement);
+  const diff = bar.querySelector('[data-approval-diff-slot]');
+  const text = bar.querySelector('[data-approval-plan], [data-preview]');
+  const enough =
+    (!diff || diff.clientHeight >= READABLE_DIFF_PX) &&
+    (diff !== null || !text || text.clientHeight >= Math.min(text.scrollHeight, READABLE_PX));
+  return enough && !over(bar) && !over(body);
+}
 
 export interface WorkerAsksProps {
   /** the PM session's card */
@@ -61,8 +96,6 @@ export interface WorkerAsksProps {
   visible: boolean;
   /** absent means no diff, but the plain panes: see `ApprovalPreview` */
   colorScheme?: 'light' | 'dark';
-  /** something beside it that comes and goes and moves it: re-measured when this changes */
-  beside?: string;
   /** the user is answering in another strip: do not open one now, which would move that one */
   wait?: boolean;
   /** the pointer or the keyboard is in it, and it shows a request */
@@ -80,7 +113,8 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
   const all = useWorkerAsks(props.pmCardId, props.itemId);
 
   // ── which one is shown ────────────────────────────────────────────────────
-  // It stays until it ends or the user pages on; then the oldest is next.
+  // A queue: one request at a time, oldest first. It stays until it ends or the
+  // user picks another one; then the oldest of the rest is next.
   const [shownId, setShownId] = React.useState<string | null>(null);
   const asks = props.wait && shownId === null ? NONE : all;
   const shown = asks.find((a) => a.request.requestId === shownId) ?? asks[0];
@@ -103,9 +137,32 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
     const timer = setTimeout(() => setSent(null), REARM_CEILING_MS);
     return () => clearTimeout(timer);
   }, [sent]);
-  const movedAt = React.useRef(-Infinity);
-  const ready = (): boolean =>
-    armed && sent !== id && performance.now() - movedAt.current >= REARM_MS;
+  const ready = (): boolean => armed && sent !== id;
+
+  // ── can it be read, and is the control where it was ───────────────────────
+  const root = React.useRef<HTMLDivElement | null>(null);
+  const body = React.useRef<HTMLDivElement | null>(null);
+  const [small, setSmall] = React.useState(false);
+  const [still, setStill] = React.useState(true);
+  const places = React.useRef(new MovedUnder()).current;
+  const look = (own?: boolean): void => {
+    if (root.current) places.look(root.current.querySelectorAll(CONTROLS), own);
+    if (!body.current) return;
+    setSmall(!readable(body.current));
+    setStill([...body.current.querySelectorAll(CONTROLS)].every((el) => places.steady(el)));
+  };
+  /** the document it is in, which is another one once the session is popped out */
+  const [doc, setDoc] = React.useState<Document | null>(null);
+  React.useEffect(() => {
+    if (!visible || id === null) return;
+    const now = (): void => {
+      look();
+      setDoc(root.current?.ownerDocument ?? null);
+    };
+    now();
+    const timer = setInterval(now, LOOK_MS);
+    return () => clearInterval(timer);
+  }, [visible, id]);
 
   // ── what is said when a request ended somewhere else ──────────────────────
   const [note, setNote] = React.useState('');
@@ -119,10 +176,9 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
     setNote(words);
     announce(words);
   };
-  const late = (name: string): string => t('workerAsks.late', { who: name });
+  const late = (title: string): string => t('workerAsks.late', { who: title });
 
   // ── the pointer and the focus ─────────────────────────────────────────────
-  const root = React.useRef<HTMLDivElement | null>(null);
   const pointerIn = React.useRef(false);
   const focusIn = React.useRef(false);
   const reported = React.useRef(false);
@@ -143,31 +199,41 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
     };
   }, []);
 
+  // Shift+Tab from the message box would land on the last button, which is the
+  // one that turns the request down. It lands on the frame, and Tab goes in.
+  const backwards = React.useRef(false);
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Tab' || !e.shiftKey) return;
+      // the focus moves before the next task
+      backwards.current = true;
+      setTimeout(() => (backwards.current = false), 0);
+    };
+    doc?.addEventListener('keydown', onKey, true);
+    return () => doc?.removeEventListener('keydown', onKey, true);
+  }, [doc]);
+
   /** requests answered from here, and those main no longer had when they were */
   const answeredHere = React.useRef(new Set<string>());
   const wasGone = React.useRef(new Set<string>());
-  const last = React.useRef<{ id: string; who: string } | null>(null);
-  const bottom = React.useRef<number | null>(null);
-  // every commit: what had the focus may have gone in it, and it may have moved
+  const last = React.useRef<{ id: string; title: string } | null>(null);
+  // every commit: what had the focus may have gone in it
   React.useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
     const doc = el.ownerDocument;
-    if (focusIn.current && (doc.activeElement === null || doc.activeElement === doc.body)) {
-      el.focus({ preventScroll: true });
-    }
-    // the buttons are at its lower edge
-    const at = id === null ? null : el.getBoundingClientRect().bottom;
-    if (at !== null && bottom.current !== null && Math.abs(at - bottom.current) > 1) movedAt.current = performance.now();
-    bottom.current = at;
+    const on = doc.activeElement;
+    const hidden = small && body.current?.contains(on) && !body.current.querySelector('[data-deny-feedback]');
+    if (focusIn.current && (on === null || on === doc.body || hidden)) el.focus({ preventScroll: true });
+    if (body.current) setSmall(!readable(body.current));
 
     const was = last.current;
-    last.current = id === null ? null : { id, who };
+    last.current = shown ? { id: shown.request.requestId, title: titleOf(t, shown) } : null;
     if (!was || was.id === id) return;
-    // the user paged on: it is still open
+    // the user picked another one: it is still open
     if (asks.some((a) => a.request.requestId === was.id)) return setNote('');
     const inside = pointerIn.current || focusIn.current;
-    if (wasGone.current.has(was.id) || (inside && !answeredHere.current.has(was.id))) say(late(was.who));
+    if (wasGone.current.has(was.id) || (inside && !answeredHere.current.has(was.id))) say(late(was.title));
     else setNote('');
   });
 
@@ -181,45 +247,46 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
   }, [asks, visible, t]);
 
   // ── the answers ───────────────────────────────────────────────────────────
-  // The grants come AFTER main took the answer, where the session's own card
-  // makes them before. Here a request can have been denied somewhere else a
-  // moment ago, and a late "Allow all" must then do nothing: not that request,
-  // and not every later one either.
+  // The grants come AFTER main took the answer, or with it, where the session's
+  // own card makes them before. Here a request can have been denied somewhere
+  // else a moment ago, and a late "Allow all" must then do nothing: not that
+  // request, and not every later one either.
   const answer = async (
-    decision: 'allow' | 'deny',
-    reason?: string,
-    updatedInput?: unknown,
+    allows: boolean,
+    send: (requestId: string) => Promise<HeldAnswer>,
     then?: (ask: WorkerAsk) => Promise<void>
   ): Promise<void> => {
     if (!shown || !ready()) return;
+    // the room can have gone since the last look
+    if (allows && body.current && !readable(body.current)) return setSmall(true);
     const { requestId } = shown.request;
     answeredHere.current.add(requestId);
     setSent(requestId);
-    const got = await answerHeld(window.switchboard?.sessions, requestId, decision, reason, updatedInput);
+    const got = await send(requestId);
     if (got === 'sent') return then?.(shown);
     if (got === 'gone') {
       wasGone.current.add(requestId);
-      say(late(who));
+      say(late(titleOf(t, shown)));
     } else {
       setSent(null);
-      say(t('workerAsks.unsure', { who }));
+      say(t('workerAsks.unsure', { who: titleOf(t, shown) }));
     }
   };
   const decide: DecideHeld = (decision, allowAll = false, updatedInput, reason) => {
     const waiting = new Set(sessionStore.getState().pendingPermissions.map((r) => r.requestId));
-    void answer(decision, reason, updatedInput, allowAll ? (ask) => allowAllFrom(ask, waiting) : undefined);
+    void answer(
+      decision === 'allow',
+      (requestId) => answerHeld(window.switchboard?.sessions, requestId, decision, reason, updatedInput),
+      allowAll ? (ask) => allowAllFrom(ask, waiting) : undefined
+    );
   };
-  const allowFile = (path: string): void =>
-    void answer('allow', undefined, undefined, async ({ request }) => {
-      await window.switchboard?.sessions?.allowFileForSession?.(request.sessionId, path)?.catch(() => null);
-    });
+  // The grant and the answer are one step in main: a grant needs the request to
+  // be held, and the answer ends that. The file is the request's own.
+  const allowFile = (): void => void answer(true, (requestId) => allowHeldFile(window.switchboard?.sessions, requestId));
 
-  const page = (by: number): void => {
-    const n = asks.length;
-    const to = asks[(asks.findIndex((a) => a.request.requestId === id) + by + n) % n];
-    if (!to) return;
+  const jumpTo = (to: WorkerAsk): void => {
     setShownId(to.request.requestId);
-    announce(t('workerAsks.paged', { who: askedBy(t, to), n: asks.indexOf(to) + 1, total: n }));
+    announce(askedBy(t, to));
   };
   const open = (): void => {
     if (shown && !openSessionLink(shown.session.cardId, 'pm-asks')) say(t('pmBoard.openClosed', { item: shown.item.id }));
@@ -230,11 +297,28 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
     () => (shown?.request.tool === ASK_USER_QUESTION_TOOL ? parseAskUserQuestion(shown.request.input) : null),
     [id]
   );
-  const hold = (e: React.SyntheticEvent): void => {
-    if (ready()) return;
+  /** Does this press count? One that does not is stopped here, so that nothing is half chosen either. */
+  const press = (e: React.SyntheticEvent, control: Element, typed: boolean): void => {
+    look();
+    if (ready() && (typed || places.steady(control))) {
+      // what this press itself moves is where the user expects it
+      setTimeout(() => look(true), 0);
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
   };
+  const onClick = (e: React.MouseEvent): void => {
+    const at = e.target as Element;
+    if (!isField(at)) press(e, at.closest(CONTROLS) ?? at, false);
+  };
+  const onKey = (e: React.KeyboardEvent): void => {
+    const at = e.target as Element;
+    const typed = isField(at);
+    if (typed ? e.key === 'Enter' && !e.shiftKey : e.key === 'Enter' || e.key === ' ') press(e, at, typed);
+  };
+  const waiting = asks.filter((a) => a !== shown);
+  const spaced = ` ${shown?.item.title}`;
 
   return (
     <div
@@ -255,7 +339,8 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
         pointerIn.current = false;
         report();
       }}
-      onFocus={() => {
+      onFocus={(e) => {
+        if (backwards.current && !focusIn.current) e.currentTarget.focus({ preventScroll: true });
         focusIn.current = true;
         report();
       }}
@@ -277,37 +362,58 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
         <>
           <div className="wa-head" data-kind={askKind(shown.request)}>
             <span className="wa-tag">{t('workerAsks.tag')}</span>
-            <strong className="wa-who" data-worker-asks-who title={shown.item.title}>
-              {who}
+            <strong className="wa-who" data-worker-asks-who title={who}>
+              <span>{nameOf(t, shown)}</span>
+              <span className="wa-title">{spaced}</span>
+              <span>{t('workerAsks.want', { want: wantOf(t, shown) })}</span>
             </strong>
-            {asks.length > 1 && (
-              <span className="wa-pages">
-                <button type="button" data-worker-asks-previous aria-label={t('workerAsks.previous')} onClick={() => page(-1)}>
-                  {t('workerAsks.previousMark')}
-                </button>
-                <span data-worker-asks-count>{t('workerAsks.of', { n: asks.indexOf(shown) + 1, total: asks.length })}</span>
-                <button type="button" data-worker-asks-next aria-label={t('workerAsks.next')} onClick={() => page(1)}>
-                  {t('workerAsks.nextMark')}
-                </button>
-              </span>
-            )}
-            <span className="wa-name" title={title ?? shown.session.name}>
-              {title ?? shown.session.name}
-            </span>
             <button type="button" className="wa-open" data-worker-asks-open={shown.session.cardId} onClick={open}>
               {t('workerAsks.open')}
             </button>
           </div>
+          {/* there with nobody waiting too, and one line however many are: a request
+              that arrives must not move the one that is being answered */}
+          <div className="wa-line">
+            <span className="wa-name" title={title ?? shown.session.name}>
+              {title ?? shown.session.name}
+            </span>
+            {waiting.length > 0 && (
+              <div
+                className="wa-waiting"
+                data-worker-asks-waiting
+                role="group"
+                aria-label={t('workerAsks.waitingLabel')}
+                onWheel={(e) => void (e.currentTarget.scrollLeft += e.deltaY)}
+              >
+                <span>{t('workerAsks.waiting', { count: waiting.length })}</span>
+                {waiting.map((a) => (
+                  <button
+                    key={a.request.requestId}
+                    type="button"
+                    data-worker-asks-jump={a.request.requestId}
+                    aria-label={askedBy(t, a)}
+                    title={askedBy(t, a)}
+                    onClick={() => jumpTo(a)}
+                  >
+                    {nameOf(t, a)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <div
             // a new request is new controls, never the last one's with other words in them
             key={id}
+            ref={body}
             className="wa-body"
+            // too little room to read it in: the text and its buttons are kept, out
+            // of sight and out of reach, so that they can be measured
+            data-small={small || undefined}
             data-worker-asks-request={id}
-            data-armed={armed}
-            onClickCapture={hold}
-            onKeyDownCapture={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') hold(e);
-            }}
+            // would a press count now?
+            data-armed={armed && still}
+            onClickCapture={onClick}
+            onKeyDownCapture={onKey}
           >
             {questions ? (
               <QuestionPanel
@@ -319,21 +425,19 @@ function Strip(props: WorkerAsksProps): React.JSX.Element {
                 quiet
               />
             ) : (
-              <>
-                {previewIsCut(shown.request.tool, shown.request.input, props.colorScheme !== undefined) && (
-                  <p className="wa-cut" data-worker-asks-cut>
-                    {t('workerAsks.cut')}
-                  </p>
-                )}
-                <ApprovalBar
-                  approval={shown.request}
-                  queued={0}
-                  onDecide={decide}
-                  onAllowFile={allowFile}
-                  colorScheme={props.colorScheme}
-                  away
-                />
-              </>
+              <ApprovalBar
+                approval={shown.request}
+                queued={0}
+                onDecide={decide}
+                onAllowFile={allowFile}
+                colorScheme={props.colorScheme}
+                away
+              />
+            )}
+            {small && (
+              <p className="wa-small" data-worker-asks-small>
+                {t('workerAsks.small')}
+              </p>
             )}
           </div>
         </>

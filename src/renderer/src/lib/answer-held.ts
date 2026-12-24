@@ -11,7 +11,7 @@ import { sessionStore } from '../store/session-store';
  */
 export type HeldAnswer = 'sent' | 'gone' | 'unsure';
 
-/** The one call this needs of the bridge. Partial: a missing method is `unsure`. */
+/** The calls this needs of the bridge. Partial: a missing method is `unsure`. */
 export interface AnswerBridge {
   decidePermission?: (
     requestId: string,
@@ -19,9 +19,10 @@ export interface AnswerBridge {
     reason?: string,
     updatedInput?: unknown
   ) => Promise<boolean>;
+  allowHeldFile?: (requestId: string) => Promise<boolean>;
 }
 
-export async function answerHeld(
+export const answerHeld = (
   api: AnswerBridge | undefined,
   requestId: string,
   decision: 'allow' | 'deny',
@@ -29,14 +30,21 @@ export async function answerHeld(
   reason?: string,
   /** the answered `AskUserQuestion` input (#563) */
   updatedInput?: unknown
-): Promise<HeldAnswer> {
+): Promise<HeldAnswer> => heard(requestId, () => api?.decidePermission?.(requestId, decision, reason, updatedInput));
+
+/** Allow it, and every later change its session makes to the same file (issue 2195). */
+export const allowHeldFile = (api: AnswerBridge | undefined, requestId: string): Promise<HeldAnswer> =>
+  heard(requestId, () => api?.allowHeldFile?.(requestId));
+
+/** What main's answer to an answer means. */
+async function heard(requestId: string, send: () => Promise<boolean> | undefined): Promise<HeldAnswer> {
   let owned: unknown;
   try {
-    owned = await api?.decidePermission?.(requestId, decision, reason, updatedInput);
+    owned = await send();
   } catch {
-    // `sessions:decidePermission` resolves false rather than throwing, so this
-    // is the channel itself failing, and we know nothing about whether the
-    // request is still held. Leaving it in the ledger keeps it on screen;
+    // both channels resolve false rather than throwing, so this is the channel
+    // itself failing, and we know nothing about whether the request is still
+    // held. Leaving it in the ledger keeps it on screen;
     // dropping it would take a live question off every surface on a guess.
     return 'unsure';
   }

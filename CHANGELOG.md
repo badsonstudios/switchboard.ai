@@ -161,8 +161,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   job asks you a question or needs an approval, it is now shown above the PM
   session's message box too, and on its Board, in a violet box that says which item
   asks. The choices and buttons are the same as in that session. Answer in either
-  place and it is gone from both. When several ask at once, the oldest is open and
-  the arrows take you to the others. What you are typing stays as it is. The PM
+  place and it is gone from both. Several at once wait in line, one session's questions
+  at a time; the box names who waits, and a press on a name brings that one forward.
+  What you are typing stays as it is. The PM
   session's AI does not see what was asked or what you answered. (Issue 2195)
 
 ### Changed
@@ -176,6 +177,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   what is left. Before, one answer was enough and the rest went back as skipped,
   which was easy to do by accident. Enter follows the same rule. To send nothing,
   use **Don't answer**. (Issue 2197)
+- **An approval says when part of it is not shown.** **Not shown in full here:** names
+  what you can't see in the bar, such as a command that runs in the background, an edit
+  that changes every match, or the end of a long command. (Issue 2195)
 
 ### Fixed
 

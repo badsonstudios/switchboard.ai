@@ -11,6 +11,7 @@ import type { DecideHeld } from '../../../shared/ipc/permissions';
 import { EXIT_PLAN_MODE_TOOL } from '../../../shared/plan-mode';
 import { targetPath } from '../../../shared/tool-paths';
 import { argumentSummary, headingKey } from '../lib/permission-batches';
+import { previewLeavesOut } from '../lib/preview-cut';
 import { ApprovalPreview } from './ApprovalPreview';
 import { DenyFeedbackField } from './DenyFeedback';
 
@@ -70,7 +71,7 @@ export function ApprovalBar({
    * Drawn somewhere else than on the card that asks (issue 2195), so without its
    * conversation above it: what the call would touch is then written out in
    * full instead of cut to one line. Not a command, which the preview below
-   * has in full (`previewIsCut` counts on both).
+   * has in full (`previewLeavesOut` counts on both).
    */
   away?: boolean;
 }): React.JSX.Element {
@@ -79,6 +80,10 @@ export function ApprovalBar({
   // SHARED rule (`shared/tool-paths`), so the button cannot offer a path main
   // would not match a later call against.
   const filePath = targetPath(approval.input);
+  const leftOut = React.useMemo(
+    () => previewLeavesOut(approval.tool, approval.input, colorScheme !== undefined),
+    [approval.tool, approval.input, colorScheme]
+  );
   /** Claude Code asking for its PLAN to be approved, not for a tool (#1071) */
   const isPlan = approval.tool === EXIT_PLAN_MODE_TOOL;
   // WHICH REQUEST the objection field is open for, not merely whether it is
@@ -223,6 +228,13 @@ export function ApprovalBar({
           {approval.reason}
         </div>
       )}
+      {/* What it would do beyond what is drawn below (issue 2195): "every match",
+          "in the background", the rest of a long command. */}
+      {leftOut.length > 0 && (
+        <div data-approval-left-out style={{ color: 'var(--text)', fontWeight: 600, flexShrink: 0, overflowWrap: 'anywhere' }}>
+          {t(away ? 'approval.leftOutAway' : 'approval.leftOut', { fields: leftOut.join(', ') })}
+        </div>
+      )}
       {/* What the call would DO, shared with the grouped band (#953). These
           were two inline branches, `old_string`/`new_string` and `command`, so
           the tools the default autonomy gates most often — Write, MultiEdit,
@@ -284,7 +296,7 @@ export function ApprovalBar({
           background: APPROVAL_TINT,
         }}
       >
-        <button onClick={() => onDecide('allow')} style={btn(true)}>
+        <button data-approval-allow="" onClick={() => onDecide('allow')} style={btn(true)}>
           {t('approval.allow')}
         </button>
         {/* §5.16's MIDDLE RUNG (#974), in §5.16's own order: between "this one"
@@ -294,6 +306,7 @@ export function ApprovalBar({
             router would not recognise. */}
         {onAllowFile && filePath !== null && approval.tool !== ASK_USER_QUESTION_TOOL && (
           <button
+            data-approval-allow=""
             data-approval-allow-file=""
             title={t('approval.allowFileHint', { path: filePath })}
             onClick={() => onAllowFile(filePath)}
@@ -317,7 +330,7 @@ export function ApprovalBar({
             After Allow the session is an ask session, and the button is on
             its very next bar for anyone who wants it. */}
         {approval.tool !== ASK_USER_QUESTION_TOOL && !isPlan && (
-          <button onClick={() => onDecide('allow', true)} style={btn(false)}>
+          <button data-approval-allow="" onClick={() => onDecide('allow', true)} style={btn(false)}>
             {t('approval.allowAll')}
           </button>
         )}

@@ -2140,6 +2140,32 @@ describe('approve all in this file (P2-E22-03, #974)', () => {
     expect(sent).toEqual([]);
   });
 
+  it('by the id of a held request: its own file, and only while it is held (issue 2195)', () => {
+    perms.offer('s1', canUseTool('req-1', ABS));
+    const id = requests[0].requestId;
+    expect(perms.allowFileOf(id)).toBe('s1');
+    perms.decide(id, 'allow');
+    perms.offer('s1', canUseTool('req-2', ABS));
+    expect(requests).toHaveLength(1);
+    // another file, answered somewhere else before the click came
+    perms.offer('s1', canUseTool('req-3', OTHER));
+    const late = requests[1].requestId;
+    perms.decide(late, 'deny');
+    expect(perms.allowFileOf(late)).toBeNull();
+    perms.offer('s1', canUseTool('req-4', OTHER));
+    expect(requests).toHaveLength(3);
+  });
+
+  it('by id: a request with no file grants nothing (issue 2195)', () => {
+    perms.offer('s1', {
+      type: 'control_request',
+      request_id: 'req-1',
+      request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' } },
+    });
+    expect(perms.allowFileOf(requests[0].requestId)).toBeNull();
+    expect(perms.standingGrants('s1').files).toEqual([]);
+  });
+
   it('a tool with no path is never covered, whatever is granted', () => {
     grant(perms, 's1', ABS);
     perms.offer('s1', {

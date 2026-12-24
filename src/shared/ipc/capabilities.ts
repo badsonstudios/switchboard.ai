@@ -617,6 +617,7 @@ export const CHANNEL_CAPABILITIES = {
   // it and is a write for the same reason `setModel` is — it changes what the
   // running session will do next. `standingGrants` only reports.
   'sessions:allowFileForSession': 'sessions.write',
+  'sessions:allowHeldFile': 'sessions.write',
   'sessions:revokeStandingGrant': 'sessions.write',
   'sessions:standingGrants': 'sessions.read',
   'sessions:cards': 'sessions.read',

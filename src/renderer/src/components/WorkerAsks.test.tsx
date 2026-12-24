@@ -11,6 +11,7 @@ import type { Job, JobItem } from '../../../shared/pm';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { resetAnnouncementsForTest, subscribeAnnouncements } from '../lib/live-region';
 import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
+import { LOOK_MS } from '../lib/moved-under';
 import { REARM_CEILING_MS, REARM_MS } from '../lib/rearm';
 import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link';
 import { resetSaidForTest } from '../lib/worker-asks';
@@ -33,7 +34,7 @@ const heard: string[] = [];
 const opened: string[] = [];
 const decidePermission = vi.fn<(...args: unknown[]) => Promise<unknown>>();
 const allowAllSession = vi.fn<(id: string) => Promise<unknown>>();
-const allowFileForSession = vi.fn(async (_id: string, path: string) => path);
+const allowHeldFile = vi.fn<(id: string) => Promise<unknown>>();
 
 const at = (cardId: string, purpose: 'work' | 'review' = 'work') => ({ cardId, name: `${cardId} at start`, at: AT, purpose });
 const item = (id: string, sessions: JobItem['sessions'], over: Partial<JobItem> = {}): JobItem => ({
@@ -82,12 +83,16 @@ const wait = (ms: number): Promise<void> => act(async () => void (await vi.advan
 const settle = (): Promise<void> => wait(REARM_MS + 1);
 const put = (j: Job | undefined): Promise<void> =>
   act(async () => setPmRecord({ cardId: PM, record: { cardId: PM, ...(j ? { job: j } : {}), past: [] } }));
-const show = (beside?: string): Promise<void> =>
-  act(async () => root.render(<><textarea /><WorkerAsks pmCardId={PM} place="session" visible beside={beside} /></>));
+const show = (): Promise<void> =>
+  act(async () => root.render(<><WorkerAsks pmCardId={PM} place="session" visible /><textarea /></>));
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string): T => host.querySelector<T>(sel)!;
 const strip = (): HTMLElement => $('[data-worker-asks]');
 const who = (): string | undefined => host.querySelector('[data-worker-asks-who]')?.textContent ?? undefined;
+/** the names behind the one that is shown, and what stands before them */
+const waiting = (): string => host.querySelector('[data-worker-asks-waiting] span')?.textContent ?? '';
+const names = (): string[] => [...host.querySelectorAll('[data-worker-asks-jump]')].map((b) => b.textContent ?? '');
+const jump = (r: PermissionRequestDto): Promise<void> => click($(`[data-worker-asks-jump="${r.requestId}"]`));
 const note = (): string => host.querySelector('[data-worker-asks-note]')?.textContent ?? '';
 const button = (words: string, within: HTMLElement = host): HTMLButtonElement =>
   [...within.querySelectorAll('button')].find((b) => b.textContent === words)!;
@@ -104,14 +109,14 @@ beforeAll(async () => {
   await initI18nForTests();
 });
 beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
   heard.length = 0;
   opened.length = 0;
   decidePermission.mockReset().mockResolvedValue(true);
   allowAllSession.mockReset().mockResolvedValue(undefined);
-  allowFileForSession.mockClear();
+  allowHeldFile.mockReset().mockResolvedValue(true);
   (window as unknown as { switchboard: unknown }).switchboard = {
-    sessions: { decidePermission, allowAllSession, allowFileForSession },
+    sessions: { decidePermission, allowAllSession, allowHeldFile },
   };
   sessionStore.setSessions(SESSIONS);
   setSessionOpener((cardId, via) => opened.push(`${cardId} ${via}`));
@@ -145,10 +150,10 @@ describe('what it shows', () => {
     await show();
     const r = approval('r2');
     await ask(question('w1'), r);
-    expect(who()).toBe('1 asks');
+    expect(who()).toBe('1 Title 1: 1 question');
     expect(strip().textContent).toContain('Card w1');
-    await click($('[data-worker-asks-next]'));
-    expect(who()).toBe('2 review needs your approval');
+    await jump(r);
+    expect(who()).toBe('2 review Title 2: needs your approval');
     expect(strip().textContent).toContain('Card r2');
     expect(strip().textContent).toContain('run-r2');
   });
@@ -158,9 +163,9 @@ describe('what it shows', () => {
     await ask(approval(PM), approval('other'));
     expect(strip().children.length).toBe(0);
     await ask(approval('w1'));
-    expect(who()).toBe('1 needs your approval');
+    expect(who()).toBe('1 Title 1: needs your approval');
     await put(job({ state: 'paused' }));
-    expect(who()).toBe('1 needs your approval');
+    expect(who()).toBe('1 Title 1: needs your approval');
     await put(job({ state: 'finished' }));
     expect(strip().children.length).toBe(0);
   });
@@ -172,15 +177,23 @@ describe('what it shows', () => {
     expect(strip().children.length).toBe(0);
   });
 
-  it('a request that is cut, or has a field with no place in the preview, says so; one that is whole does not', async () => {
+  it('says how many questions there are', async () => {
+    await show();
+    const three = [1, 2, 3].map((q) => ({ ...QUESTION.questions[0], question: `Question ${q}?` }));
+    await ask(approval('w1', { questions: three }, ASK_USER_QUESTION_TOOL));
+    expect(who()).toBe('1 Title 1: 3 questions');
+  });
+
+  it('names what is not shown of a request, and sends the user to the session for it', async () => {
     await show();
     const whole = approval('w1', { command: 'x'.repeat(1500), description: 'long' });
     await ask(whole);
-    expect(host.querySelector('[data-worker-asks-cut]')).toBeNull();
+    expect(host.querySelector('[data-approval-left-out]')).toBeNull();
     await over(whole);
-    await ask(approval('w1', { command: 'x'.repeat(1501) }));
-    expect($('[data-worker-asks-cut]').textContent).toContain('not shown here');
-    expect($('[data-worker-asks-open]')).toBeTruthy();
+    await ask(approval('w1', { command: 'x'.repeat(1501), run_in_background: true }));
+    expect($('[data-approval-left-out]').textContent).toBe(
+      'Not shown in full here: command, run_in_background. Open the session to read all of it before you answer.'
+    );
   });
 
   it('writes a long path out in full, and a long command once: the preview below has it', async () => {
@@ -275,45 +288,73 @@ describe('answering is the same as in the worker session', () => {
     sessionStore.setAllowAllFromMain('live-w1', false);
   });
 
-  it('"Approve all in this file" is a grant for that file in that session', async () => {
+  it('"Approve all in this file" is one step in main, by the request’s own id', async () => {
     await show();
-    await ask(approval('w2', { file_path: '/r/a.ts', old_string: 'a', new_string: 'b' }, 'Edit'));
+    const r = approval('w2', { file_path: '/r/a.ts', old_string: 'a', new_string: 'b' }, 'Edit');
+    await ask(r);
     await settle();
     await click($('[data-approval-allow-file]'));
-    expect(allowFileForSession.mock.calls).toEqual([['live-w2', '/r/a.ts']]);
-    expect(decidePermission).toHaveBeenCalledTimes(1);
+    expect(allowHeldFile.mock.calls).toEqual([[r.requestId]]);
+    expect(decidePermission).not.toHaveBeenCalled();
   });
 });
 
-describe('several at once', () => {
-  it('oldest first; one that arrives changes the count and nothing else', async () => {
+describe('several at once: a queue', () => {
+  it('one set at a time, oldest first; the next one comes only when it is answered', async () => {
+    await show();
+    const [a, b, c] = [question('w1'), question('w2'), approval('r2')];
+    await ask(a, b, c);
+    expect(who()).toBe('1 Title 1: 1 question');
+    expect(host.querySelectorAll('[data-testid="question-panel"]')).toHaveLength(1);
+    expect([waiting(), names()]).toEqual(['2 more waiting:', ['2', '2 review']]);
+    await settle();
+    await click($('[data-question-option="Red"]'));
+    await click($('[data-testid="question-submit"]'));
+    await over(a);
+    expect(who()).toBe('2 Title 2: 1 question');
+    expect([waiting(), names()]).toEqual(['1 more waiting:', ['2 review']]);
+    await over(b);
+    expect(who()).toBe('2 review Title 2: needs your approval');
+    expect(names()).toEqual([]);
+  });
+
+  it('one that arrives, or ends behind it, changes the names and nothing else', async () => {
     await show();
     const [a, b, c] = [question('w1'), approval('w2'), approval('w3')];
     await ask(a, b);
-    expect($('[data-worker-asks-count]').textContent).toBe('1 of 2');
     await settle();
     await click($('[data-question-option="Red"]'));
     const body = $('[data-worker-asks-request]');
+    const same = (): void => {
+      expect($('[data-worker-asks-request]')).toBe(body);
+      expect($('[data-question-option="Red"]').getAttribute('aria-checked')).toBe('true');
+      expect(document.activeElement).toBe($('[data-question-option="Red"]'));
+    };
     await ask(c);
-    expect($('[data-worker-asks-request]')).toBe(body);
-    expect($('[data-question-option="Red"]').getAttribute('aria-checked')).toBe('true');
-    expect(document.activeElement).toBe($('[data-question-option="Red"]'));
-    expect($('[data-worker-asks-count]').textContent).toBe('1 of 3');
+    same();
+    expect(names()).toEqual(['2', '3']);
+    await over(b);
+    same();
+    expect(names()).toEqual(['3']);
+    expect(note()).toBe('');
   });
 
-  it('next and previous walk round; the answer goes to the one that is shown', async () => {
+  it('a name jumps to that one, and the rest keep their order', async () => {
     await show();
     const [a, b, c] = [approval('w1'), approval('w2'), approval('w3')];
     await ask(a, b, c);
-    await click($('[data-worker-asks-previous]'));
-    expect(who()).toBe('3 needs your approval');
-    await click($('[data-worker-asks-previous]'));
-    expect(who()).toBe('2 needs your approval');
+    await jump(c);
+    expect(who()).toBe('3 Title 3: needs your approval');
+    expect(heard.at(-1)).toBe('3 Title 3: needs your approval');
+    expect(names()).toEqual(['1', '2']);
+    // the name that was pressed is gone, and the focus is on the frame
+    expect(document.activeElement).toBe(strip());
     await settle();
     await click(button('Allow'));
-    expect(decidePermission.mock.calls[0][0]).toBe(b.requestId);
-    await over(b);
-    expect(who()).toBe('1 needs your approval');
+    expect(decidePermission.mock.calls[0][0]).toBe(c.requestId);
+    await over(c);
+    expect(who()).toBe('1 Title 1: needs your approval');
+    expect(names()).toEqual(['2']);
   });
 });
 
@@ -370,27 +411,167 @@ describe('nothing is answered by mistake', () => {
     expect(document.activeElement).toBe(strip());
   });
 
-  it('a strip that has just moved takes no answer: another button was there', async () => {
-    let low = 500;
-    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ bottom: low, top: 0 }) as DOMRect);
-    await show('own-bar');
+  describe('a button that has just moved', () => {
+    let top = 500;
+    let scrolled = 0;
+    beforeEach(() => {
+      [top, scrolled] = [500, 0];
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ left: 0, top: top - scrolled }) as DOMRect);
+      vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(function (this: Element) {
+        return this === host ? scrolled : 0;
+      });
+    });
+    afterEach(() => void vi.restoreAllMocks());
+
+    it('takes no press, whatever moved it: the strip itself was not drawn again', async () => {
+      await show();
+      await ask(approval('w1'));
+      await settle();
+      top = 434;
+      await click(button('Allow'));
+      expect(decidePermission).not.toHaveBeenCalled();
+      expect($('.wa-body').dataset.armed).toBe('false');
+      await wait(REARM_MS + LOOK_MS);
+      expect($('.wa-body').dataset.armed).toBe('true');
+      await click(button('Allow'));
+      expect(decidePermission).toHaveBeenCalledTimes(1);
+    });
+
+    it('nor when it moved between two looks and then stood still for a little', async () => {
+      await show();
+      await ask(approval('w1'));
+      await settle();
+      top = 434;
+      await wait(REARM_MS - 50);
+      await click(button('Allow'));
+      expect(decidePermission).not.toHaveBeenCalled();
+    });
+
+    it('takes one when it is where the user scrolled it', async () => {
+      await show();
+      await ask(approval('w1'));
+      await settle();
+      scrolled = 120;
+      await click(button('Allow'));
+      expect(decidePermission).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes one when the user’s own press moved it', async () => {
+      await show();
+      await ask(question('w1'));
+      await settle();
+      await click($('[data-question-option="Red"]'));
+      top = 480;
+      await wait(1);
+      await click($('[data-testid="question-submit"]'));
+      expect(decidePermission).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not hold back what is typed, only the press of a button', async () => {
+      await show();
+      await ask(question('w1'));
+      await settle();
+      await click($('[data-question-option="__other__"]'));
+      const field = $('[data-question-other-input]');
+      const key = (k: string, on: HTMLElement): Promise<boolean> =>
+        act(async () => on.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
+      await wait(1);
+      top = 434;
+      expect(await key(' ', field)).toBe(true);
+      expect(await key('a', field)).toBe(true);
+      expect(await key(' ', $('[data-question-option="Red"]'))).toBe(false);
+      expect($('[data-question-option="Red"]').getAttribute('aria-checked')).toBe('false');
+    });
+  });
+
+  describe('a request that does not fit', () => {
+    let room = 90;
+    beforeEach(() => {
+      room = 90;
+      const isText = (el: Element): boolean => el.matches('[data-preview]');
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+        return isText(this) ? room : 200;
+      });
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
+        return isText(this) ? 400 : 200;
+      });
+    });
+    afterEach(() => void vi.restoreAllMocks());
+
+    it('is not offered: there is a line about it, and no answer that allows goes out', async () => {
+      await show();
+      await ask(approval('w1'));
+      await settle();
+      expect(host.querySelector('[data-worker-asks-small]')).toBeNull();
+      room = 12;
+      // in the moment before the strip has seen it
+      await click(button('Allow'));
+      expect(decidePermission).not.toHaveBeenCalled();
+      expect($('[data-worker-asks-small]').textContent).toContain('open the session');
+      expect($('.wa-body').dataset.small).toBe('true');
+      expect($('[data-worker-asks-open]')).toBeTruthy();
+      room = 90;
+      await settle();
+      expect(host.querySelector('[data-worker-asks-small]')).toBeNull();
+      await click(button('Allow'));
+      expect(decidePermission).toHaveBeenCalledTimes(1);
+    });
+
+    it('nor is a question; but one that is being answered stays', async () => {
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(300);
+      await show();
+      await ask(question('w1'));
+      await settle();
+      expect($('[data-worker-asks-small]')).toBeTruthy();
+      await act(async () => $('[data-question-option="Red"]').focus());
+      await settle();
+      expect(host.querySelector('[data-worker-asks-small]')).toBeNull();
+    });
+
+    it('can still be turned down with the reason that was being written', async () => {
+      await show();
+      await ask(approval('w1'));
+      await settle();
+      await click($('[data-approval-deny-feedback]'));
+      room = 12;
+      await settle();
+      expect(document.activeElement).toBe($('[data-deny-feedback-input]'));
+      await click($('[data-deny-feedback-send]'));
+      expect(decidePermission.mock.calls[0][1]).toBe('deny');
+    });
+  });
+
+  it('Shift+Tab from the message box lands on the frame, not on the button that says no', async () => {
+    await show();
     await ask(approval('w1'));
     await settle();
-    low = 600;
-    await show(undefined);
-    await click(button('Allow'));
-    expect(decidePermission).not.toHaveBeenCalled();
-    await settle();
-    await click(button('Allow'));
-    expect(decidePermission).toHaveBeenCalledTimes(1);
-    rect.mockRestore();
+    const box = $('textarea');
+    // as the browser does it: the key, and then the focus on the last control
+    const back = (to: HTMLElement): Promise<void> =>
+      act(async () => {
+        (document.activeElement ?? box).dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }));
+        to.focus();
+      });
+    box.focus();
+    await back($('[data-approval-deny-feedback]'));
+    expect(document.activeElement).toBe(strip());
+    // inside it, Shift+Tab goes from one control to the one before
+    await act(async () => $('[data-approval-deny-feedback]').focus());
+    await wait(1);
+    await back(button('Deny'));
+    expect(document.activeElement).toBe(button('Deny'));
+    // and with the pointer nothing changes
+    await act(async () => box.focus());
+    await wait(1);
+    await act(async () => button('Allow').focus());
+    expect(document.activeElement).toBe(button('Allow'));
   });
 
   it('Enter in the free text of a request that has just come sends nothing', async () => {
     await show();
     const [a, b] = [question('w1'), question('w2')];
     await ask(a, b);
-    await click($('[data-worker-asks-next]'));
+    await jump(b);
     await act(async () =>
       void $('[data-question-option="Red"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     );
@@ -422,7 +603,7 @@ describe('a request that ends somewhere else', () => {
     await pointer($('.wa-head'), 'pointerover');
     await over(a);
     expect(host.querySelector('[data-worker-asks-request]')).toBeNull();
-    expect(note()).toContain('1 needs your approval: that was already answered');
+    expect(note()).toContain('1 Title 1: that was already answered');
     expect(heard.at(-1)).toBe(note());
     await wait(6_001);
     expect(note()).toBe('');
@@ -448,13 +629,15 @@ describe('a request that ends somewhere else', () => {
     expect(note()).toContain('already answered');
   });
 
-  it('a late "Approve all in this file" grants nothing', async () => {
+  it('a late "Approve all in this file" says so too', async () => {
     await show();
     await ask(approval('w1', { file_path: '/r/a.ts', content: 'x' }, 'Write'));
     await settle();
-    decidePermission.mockResolvedValueOnce(false);
+    allowHeldFile.mockResolvedValueOnce(false);
     await click($('[data-approval-allow-file]'));
-    expect(allowFileForSession).not.toHaveBeenCalled();
+    // what main grants is main's: `stream-permissions.test.ts`
+    expect(note()).toContain('already answered');
+    expect(host.querySelector('[data-worker-asks-request]')).toBeNull();
   });
 
   it('an answer that could not be sent keeps the request, and says so', async () => {
@@ -463,7 +646,7 @@ describe('a request that ends somewhere else', () => {
     await settle();
     decidePermission.mockRejectedValueOnce(new Error('no channel'));
     await click(button('Allow'));
-    expect(who()).toBe('1 needs your approval');
+    expect(who()).toBe('1 Title 1: needs your approval');
     expect(note()).toContain('could not be sent');
     // the note is a line of its own, so the strip may have moved
     await settle();
@@ -477,15 +660,15 @@ describe('a screen reader', () => {
     await show();
     await ask(question('w1'));
     expect(heard).toHaveLength(1);
-    expect(heard[0]).toContain('1 asks');
+    expect(heard[0]).toContain('1 Title 1: 1 question');
     expect(host.querySelector('[data-testid="question-panel"] [role="status"]')).toBeNull();
     await act(async () => root.render(null));
     await show();
     expect(heard).toHaveLength(1);
     await ask(approval('w2'));
     expect(heard).toHaveLength(2);
-    expect(heard[1]).toContain('2 needs your approval');
-    expect(heard[1]).not.toContain('1 asks');
+    expect(heard[1]).toContain('2 Title 2: needs your approval');
+    expect(heard[1]).not.toContain('1 Title 1: 1 question');
   });
 });
 
@@ -530,7 +713,7 @@ describe('on the board', () => {
     await ask(approval('w1'), question('r2'));
     expect(host.querySelectorAll('[data-worker-asks]')).toHaveLength(1);
     expect(strip().dataset.workerAsks).toBe('columns');
-    expect($('[data-worker-asks-count]').textContent).toBe('1 of 2');
+    expect(names()).toEqual(['2 review']);
     await click($('[data-board-layout="list"]'));
   });
 });
@@ -541,7 +724,7 @@ describe('a session that went from one item to another', () => {
     await put(job({ items: [item('2', [at('w1')]), item('1', [at('w1')], ended)] }));
     await show();
     await ask(question('w1'));
-    expect(who()).toBe('2 asks');
+    expect(who()).toBe('2 Title 2: 1 question');
   });
 });
 

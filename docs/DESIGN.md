@@ -6847,18 +6847,31 @@ it is still open.
 - **Whose requests** comes from the job record, as everything else on the board does.
   A session that is not in the running job is not shown. While the PM session is not
   running there is no strip.
+- **A queue: one request at a time, oldest first** (Dan, 2026-12-24). Requests of two
+  sessions are never mixed in one panel. The strip names the asker and what it wants, and
+  those who wait behind it, each a button that brings it forward; the rest keep their
+  order. One that arrives goes to the end and moves nothing, which is why the line with
+  the names is there with nobody waiting too.
 - **It must not be answered by mistake**, since requests come and go under the user's
   hands. It never takes the focus. A request takes no answer until it has been on
-  screen for 400 ms, or while its buttons have just moved. After an answer from the
-  keyboard the focus is on the strip's frame, where Enter does nothing. While the user
-  is in one on the board, the rows keep their order. The PM session's own bar holds
-  back for the same moment when it comes up beneath a strip.
-- **A standing approval is given after main took the answer**, not before it as on the
-  session's own card: a late "Allow all", for a request that was denied elsewhere,
-  must grant nothing.
-- **Allow is never beside something that was cut without a sign.** The strip has no
-  conversation above it to read the whole call in, so where the preview leaves
-  something out it says so and offers the session (`lib/preview-cut.ts`).
+  screen for 400 ms. A control takes no press for 400 ms after it moved, whatever moved
+  it: where it is at the press is compared with where it was a moment before
+  (`lib/moved-under.ts`), because most moves come from outside the strip. What is typed
+  in a text field is never held back. After an answer from the keyboard the focus is on
+  the strip's frame, where Enter does nothing; `Shift+Tab` from the message box lands
+  there too, not on the button that says no. While the user is in one on the board, the
+  rows keep their order. The PM session's own bar holds back for the same moment when it
+  comes up beneath a strip.
+- **A standing approval is given after main took the answer, or with it**, not before it as
+  on the session's own card: a late "Allow all", for a request that was denied elsewhere,
+  must grant nothing. "Approve all in this file" is one step in main
+  (`sessions:allowHeldFile`), because main grants a file only while a request for it is
+  held, and the answer ends that.
+- **Allow is never beside something that cannot be read.** The strip has no conversation
+  above it to read the whole call in. So where the preview leaves something out, the bar
+  names it (`lib/preview-cut.ts`: every field that is not known to be shown, or to change
+  nothing); the session's own card has that line too. And where the pane is too low for a
+  few lines of the request, the strip offers the session and no buttons.
 - **In the columns there is one strip above them**, because a column can be 150 px wide.
 
 **After a relaunch (issue 2148).** The app finds out and puts back; the PM

@@ -2138,14 +2138,13 @@ export function FeedView(props: {
       )}
       {/* What the worker sessions of a PM session ask (issue 2195). ABOVE this
           session's own question or bar, which keeps its place at the message
-          box; `beside`, because the strip moves when that one comes or goes. */}
+          box. */}
       {props.cardId && (
         <WorkerAsks
           pmCardId={props.cardId}
           place="session"
           visible={props.visible}
           colorScheme={props.colorScheme}
-          beside={approvalId}
         />
       )}
       {/* A QUESTION takes the dock instead of the approval bar (#563). Same

@@ -1,13 +1,13 @@
-// Does the preview of a held request show ALL of it? (issue 2195)
+// What does the preview of a held request NOT show? (issue 2195)
 //
-// On its own card a request has the conversation above it, where the whole call
-// can be read. The strip in a PM session has not, so when the preview cuts
-// something, or has no place for a field, the strip says so beside Allow and
-// offers the session.
+// The approval bar names it above its buttons. On its own card a request has
+// the conversation over it, where the whole call can be read; the strip in a PM
+// session has not even that.
 //
 // It answers for `ApprovalPreview` and `ToolInputPreview`, branch by branch and
-// in their order. A field this file has never heard of counts as not shown,
-// which errs on the side of saying so.
+// in their order. THE RULE IS THAT A FIELD IS NAMED, unless this file knows that
+// it is shown or that it changes nothing about what is done. So a field nobody
+// here has heard of is named, and so is one inside an entry of `edits`.
 import { EXIT_PLAN_MODE_TOOL } from '../../../shared/plan-mode';
 import { approvalDiff } from './approval-diff';
 import { FIELD_CLIP, fieldText, headingKey } from './permission-batches';
@@ -17,43 +17,74 @@ export const PREVIEW_MAX_CHARS = 1500;
 /** How many changes of a `MultiEdit` it shows, when there is no diff. */
 export const PREVIEW_MAX_EDITS = 4;
 
-/** Shown by no preview and not worth a warning: they change nothing about what is done. */
-const HARMLESS = ['description', 'timeout', 'run_in_background'];
+/** Beside a command, these change nothing about what it does. */
+const ABOUT_A_COMMAND = ['description', 'timeout'];
+/** What a field says when it is not set. Any other value of it is named. */
+const NOT_SET: Readonly<Record<string, unknown>> = {
+  replace_all: false,
+  run_in_background: false,
+  dangerouslyDisableSandbox: false,
+  edit_mode: 'replace',
+};
 
-export function previewIsCut(tool: string, input: Record<string, unknown>, withDiff: boolean): boolean {
-  if (tool === EXIT_PLAN_MODE_TOOL && typeof input.plan === 'string' && input.plan.trim()) return false;
-  // the bar's heading writes this one out, but a command only as far as it fits
-  const named = headingKey(input);
-  const heading = named === 'command' ? undefined : named;
-  /** a field that says something, and that neither the body nor the heading has */
-  const left = (shown: readonly string[]): boolean =>
-    Object.entries(input).some(
-      ([k, v]) =>
-        !shown.includes(k) && k !== heading && !HARMLESS.includes(k) && v !== undefined && v !== null && v !== false && v !== ''
-    );
-  const long = (...texts: unknown[]): boolean => texts.some((x) => typeof x === 'string' && x.length > PREVIEW_MAX_CHARS);
+type Input = Record<string, unknown>;
+
+const unshown = (input: Input, shown: readonly string[]): string[] =>
+  Object.keys(input).filter((k) => !shown.includes(k) && !(k in NOT_SET && input[k] === NOT_SET[k]));
+
+/** The names of the fields that are cut, or not there at all. Each once. */
+export function previewLeavesOut(tool: string, input: Input, withDiff: boolean): string[] {
+  if (tool === EXIT_PLAN_MODE_TOOL && typeof input.plan === 'string' && input.plan.trim()) {
+    return unshown(input, ['plan']);
+  }
+  // the bar's heading has this one, but a command only as far as it fits
+  const heading = headingKey(input);
+  const named = heading === null || heading === 'command' ? [] : [heading];
+  const cut = (...fields: string[]): string[] =>
+    fields.filter((k) => {
+      const text = input[k];
+      return typeof text === 'string' && text.length > PREVIEW_MAX_CHARS;
+    });
+  const all = (...lists: string[][]): string[] => [...new Set(lists.flat())];
 
   const diff = withDiff ? approvalDiff(input) : null;
-  if (diff) return diff.withheld !== null || left(['edits', 'old_string', 'new_string', 'content']);
-  if (typeof input.command === 'string') return long(input.command) || left(['command']);
-  if (Array.isArray(input.edits) && input.edits.some(isEdit)) {
-    const { edits } = input;
-    return (
-      edits.length > PREVIEW_MAX_EDITS ||
-      edits.some((e) => !isEdit(e) || long(e.old_string, e.new_string)) ||
-      left(['edits'])
+  if (diff) {
+    const sides =
+      diff.kind === 'multi-edit' ? ['edits'] : diff.kind === 'edit' ? ['old_string', 'new_string'] : ['content'];
+    return all(
+      diff.withheld || diff.unreadable > 0 ? sides : [],
+      diff.kind === 'multi-edit' ? insideEdits(input.edits) : [],
+      unshown(input, [...named, ...sides])
     );
   }
-  if (typeof input.old_string === 'string' && typeof input.new_string === 'string') {
-    return long(input.old_string, input.new_string) || left(['old_string', 'new_string']);
+  if (typeof input.command === 'string') {
+    return all(cut('command'), unshown(input, [...named, 'command', ...ABOUT_A_COMMAND]));
   }
-  if (typeof input.content === 'string') return long(input.content) || left(['content']);
-  if (typeof input.new_source === 'string') return long(input.new_source) || left(['new_source', 'cell_id']);
-  // the dump names every field, each cut on its own
-  return Object.entries(input).some(([k, v]) => k !== heading && fieldText(v).length > FIELD_CLIP);
+  if (Array.isArray(input.edits) && input.edits.some(isEdit)) {
+    const { edits } = input;
+    const whole =
+      edits.length <= PREVIEW_MAX_EDITS &&
+      edits.every((e) => isEdit(e) && Math.max(e.old_string.length, e.new_string.length) <= PREVIEW_MAX_CHARS);
+    return all(whole ? [] : ['edits'], insideEdits(edits), unshown(input, [...named, 'edits']));
+  }
+  const shown =
+    typeof input.old_string === 'string' && typeof input.new_string === 'string'
+      ? ['old_string', 'new_string']
+      : typeof input.content === 'string'
+        ? ['content']
+        : typeof input.new_source === 'string'
+          ? ['new_source', 'cell_id']
+          : null;
+  if (shown) return all(cut(...shown), unshown(input, [...named, ...shown]));
+  // the dump has every field, each cut on its own
+  return Object.keys(input).filter((k) => !named.includes(k) && fieldText(input[k]).length > FIELD_CLIP);
 }
 
-function isEdit(e: unknown): e is { old_string: string; new_string: string } {
-  const x = e as { old_string?: unknown; new_string?: unknown } | null;
+/** What an entry of `edits` says beside its two texts: `replace_all` changes every match. */
+const insideEdits = (edits: unknown): string[] =>
+  Array.isArray(edits) ? edits.filter(isEdit).flatMap((e) => unshown(e, ['old_string', 'new_string'])) : [];
+
+function isEdit(e: unknown): e is Input & { old_string: string; new_string: string } {
+  const x = e as Input | null;
   return !!x && typeof x === 'object' && typeof x.old_string === 'string' && typeof x.new_string === 'string';
 }

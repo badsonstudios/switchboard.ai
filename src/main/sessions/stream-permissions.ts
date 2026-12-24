@@ -1640,6 +1640,20 @@ export class StreamPermissions {
     return key;
   }
 
+  /**
+   * The same grant for the file of ONE HELD REQUEST, named by its id (issue
+   * 2195): for a surface that must grant nothing when it comes too late. A
+   * request that is held no more grants nothing. The caller answers it in the
+   * same turn, after this.
+   *
+   * @returns the live session it was granted for, or null when nothing was.
+   */
+  allowFileOf(requestId: string): string | null {
+    const p = this.pending.get(requestId);
+    if (!p) return null;
+    return this.allowFile(p.sessionId, targetPath(p.request.input)) === null ? null : p.sessionId;
+  }
+
   /** Take back one per-file grant. False = this session never held it. */
   revokeFile(sessionId: string, filePath: unknown): boolean {
     const key = this.grantKey(sessionId, filePath);

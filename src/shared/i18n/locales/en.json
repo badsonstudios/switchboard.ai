@@ -1179,6 +1179,8 @@
   "approval": {
     "title": "Allow {tool}?",
     "planTitle": "Approve this plan?",
+    "leftOut": "Not shown in full here: {fields}.",
+    "leftOutAway": "Not shown in full here: {fields}. Open the session to read all of it before you answer.",
     "allow": "Allow",
     "allowFile": "Approve all in this file",
     "allowFileHint": "Allow this, and every later change this session makes to {path} — until it restarts. Revocable from the card’s ⋯ menu.",
@@ -4334,25 +4336,22 @@
   "workerAsks": {
     "tag": "Worker session",
     "label": "From a worker session: {who}",
-    "question": {
-      "work": "{item} asks",
-      "review": "{item} review asks"
+    "name": {
+      "work": "{item}",
+      "review": "{item} review"
     },
-    "approval": {
-      "work": "{item} needs your approval",
-      "review": "{item} review needs your approval"
-    },
+    "title": "{name} {title}",
+    "who": "{title}: {want}",
+    "want": ": {want}",
+    "questions": "{count, plural, one {# question} other {# questions}}",
+    "approval": "needs your approval",
     "open": "Open the session",
-    "previous": "Previous request",
-    "previousMark": "‹",
-    "next": "Next request",
-    "nextMark": "›",
-    "of": "{n} of {total}",
-    "paged": "{who}. {n} of {total}",
+    "waiting": "{count} more waiting:",
+    "waitingLabel": "Waiting behind this one",
+    "small": "There is too little room here to show this request. Make the window taller, or open the session.",
     "arrived": "{who}. {count, plural, one {# request from a worker session} other {# requests from worker sessions}} waiting in the PM session.",
     "late": "{who}: that was already answered, or it ran out. Nothing was sent from here.",
-    "unsure": "{who}: your answer could not be sent. Try again, or open the session.",
-    "cut": "Part of this request is not shown here. Open the session to read all of it before you answer."
+    "unsure": "{who}: your answer could not be sent. Try again, or open the session."
   },
   "pmBoard": {
     "tab": "Board",
