@@ -37,6 +37,7 @@ import {
   subscribeAis,
 } from '../../lib/ais-store';
 import { aiName, presenceOf, splitAis, type AiRowView } from '../../lib/ais-view';
+import { useSettingsEntry } from '../../lib/settings-index';
 import { SettingItem, SettingsButton } from './controls';
 import { AiRowIcon } from './AiRowIcon';
 import { AddAiDialog } from './AddAiDialog';
@@ -371,6 +372,7 @@ export function AisSection(props: { open: boolean }): React.JSX.Element {
   };
 
   const root = React.useRef<HTMLDivElement | null>(null);
+  useSettingsEntry(root, { name: 'ais', title: t('ais.searchTitle'), about: t('ais.intro') });
   const remove = async (row: AiRowView): Promise<boolean> => {
     if (!bridge) return false;
     try {

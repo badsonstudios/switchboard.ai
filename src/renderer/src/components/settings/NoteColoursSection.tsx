@@ -11,7 +11,7 @@ import {
   useNoteColours,
   type NoteKind,
 } from '../../lib/note-colours';
-import { SettingItem } from './controls';
+import { SettingItem, SettingPart } from './controls';
 
 export function NoteColoursSection(): React.JSX.Element {
   const { t } = useTranslation();
@@ -21,8 +21,10 @@ export function NoteColoursSection(): React.JSX.Element {
     const value = picked[kind] ?? DEFAULT_NOTE_COLOURS[kind];
     const ink = picked[kind] ? inksFor(value).ink : 'var(--note-ink)';
     return (
-      <div
+      <SettingPart
         key={kind}
+        part={`note-colour-${kind}`}
+        label={t(`noteColours.${kind}`)}
         data-note-colour-row={kind}
         style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
       >
@@ -66,7 +68,7 @@ export function NoteColoursSection(): React.JSX.Element {
         >
           {t('noteColours.reset')}
         </button>
-      </div>
+      </SettingPart>
     );
   };
   return (

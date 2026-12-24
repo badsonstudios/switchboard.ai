@@ -997,6 +997,15 @@ test.describe('manual screenshots (#1082)', () => {
       { target: settings.getByRole('tablist'), label: 'One tab per subject', side: 'right' },
       { target: settings.getByRole('button', { name: 'Done', exact: true }), label: 'Nothing to save — changes apply at once', side: 'left' },
     ]);
+    const find = settings.getByRole('combobox', { name: 'Search settings' });
+    await find.fill('worktree');
+    await expect(settings.locator('[data-settings-result]').first()).toBeVisible();
+    await tidy(w, parent);
+    await shot(w, 'settings-search', [
+      { target: find, label: 'Say it in your own words', side: 'right' },
+      { target: settings.locator('.settings-found-place').first(), label: 'The tab it is on', side: 'right' },
+    ]);
+    await find.fill('');
     await closeSettings(w);
 
     // ── the performance summary ──────────────────────────────────────────────

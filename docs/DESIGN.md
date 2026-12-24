@@ -5857,7 +5857,44 @@ exists now and `Ctrl+,` is one keystroke. The premise changed, not the reasoning
   belongs next to the session it acts on.
 - **Actions.** *Check for updates…* stays in About: it acts on the build you are
   looking at, which is About's own question. The *preference* moved.
-- **A search box.** At ~15 preferences it is furniture. Revisit at ~30.
+- ~~**A search box.** At ~15 preferences it is furniture. Revisit at ~30.~~ It
+  has one since 2026-12-24 (#2191), at more than 70 on eight tabs. See below.
+
+#### The search box (#2191)
+
+- **Nobody keeps a list of what can be found.** `SettingItem`, and
+  `SettingPart` for a second setting inside one, put themselves in the index
+  when they are drawn (`lib/settings-index.ts`), with the title and description
+  on screen. So a setting that cannot be shown on this computer cannot be found,
+  and the search follows the language. By hand there is a line of everyday words
+  for each, `settingsSearch.words` in `en.json`, and, for some, the searches
+  they come first for, `settingsSearch.first`.
+- **A setting that is left out fails a test.** `settings-search-guard.test.tsx`
+  draws the whole window and works out from the controls on it what should be in
+  the index: no control outside an entry, no two that each hold a value in one
+  entry, words for every entry, and every section file drawn.
+- **Every typed word has to be in the title, the description or the everyday
+  words**, or in the name of its tab when the tab is what was typed. One or many
+  is the same word, and so are "color" and "colour". No fuzzy matching, unlike
+  the palette: the palette's list is one you learn, and here a wrong guess is a
+  setting you did not mean.
+- **The order.** First the setting whose whole title was typed, or that comes
+  first for it by hand. Then whole words and the starts of words, titles before
+  everyday words before descriptions, except that an everyday word typed whole
+  beats a title that only starts with it ("pr" is merging, not prompts). Then
+  the insides of words, which one or two letters are not looked for in. Text
+  that sets nothing ("What quiet hours stop") is last.
+- **The Enter that picks a result is swallowed until it is let go**
+  (`lib/held-key.ts`). The keyboard lands on the setting's first control, and
+  the repeats of a held Enter pressed it: "dark mode" changed the theme.
+- **The results lie over the tab's content, which stays laid out underneath**, so
+  its scroll place and what was typed in it need no putting back. The tabs stay
+  in reach, and choosing one ends the search.
+- **Opening Settings still puts the keyboard on the window**, not in the box;
+  `Ctrl+F` or one Tab goes there. Escape clears first and closes second.
+- **The command palette does not have these.** The index is there only while
+  Settings is drawn, so listing every setting in the palette needs another
+  source.
 
 #### Standing consequences
 

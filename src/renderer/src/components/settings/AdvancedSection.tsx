@@ -22,7 +22,7 @@
 // are looking at, and that is About's own question.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { SettingCheckbox, SettingItem } from './controls';
+import { SettingCheckbox, SettingItem, SettingPart } from './controls';
 
 export interface AdvancedSectionProps {
   experimentalFork: boolean;
@@ -81,7 +81,7 @@ export function AdvancedSection(props: AdvancedSectionProps): React.JSX.Element 
       )}
 
       {props.show !== 'fork' && props.onToggleAutoCheckUpdates && (
-        <SettingItem item="updates" label={t('settings.updates')}>
+        <SettingItem item="updates" label={t('settings.updates')} about={t('about.autoCheck')}>
           <SettingCheckbox
             field="auto-check-updates"
             checked={props.autoCheckUpdates !== false}
@@ -90,7 +90,12 @@ export function AdvancedSection(props: AdvancedSectionProps): React.JSX.Element 
             {t('about.autoCheck')}
           </SettingCheckbox>
           {props.onToggleBetaUpdates && (
-            <>
+            <SettingPart
+              part="beta-updates"
+              label={t('update.betaSetting')}
+              about={t('update.betaSettingHint')}
+              style={{ display: 'grid', gap: 6 }}
+            >
               <SettingCheckbox
                 field="beta-updates"
                 checked={props.betaUpdates === true}
@@ -112,13 +117,17 @@ export function AdvancedSection(props: AdvancedSectionProps): React.JSX.Element 
                   ? ` ${t('update.betaOffWhileOnBeta', { version: props.runningBeta })}`
                   : ''}
               </span>
-            </>
+            </SettingPart>
           )}
         </SettingItem>
       )}
 
       {props.show !== 'fork' && props.onToggleStatusPolling && (
-        <SettingItem item="status-polling" label={t('settings.providerStatus')}>
+        <SettingItem
+          item="status-polling"
+          label={t('settings.providerStatus')}
+          about={`${t('health.setting')}. ${t('health.settingHint')}`}
+        >
           <SettingCheckbox
             field="status-polling"
             checked={props.statusPolling !== false}

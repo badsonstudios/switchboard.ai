@@ -56,6 +56,32 @@ is remembered until you quit switchboard. Nothing you were in the middle of on
 another tab is lost when you switch: a half-typed push key is still there when
 you come back.
 
+### Find a setting
+
+![The Settings window with "worktree" in its search box, and the settings that match listed under the tabs](img/settings-search.png)
+
+If you know what you want and not which tab it is on, type it in the box at the
+top. **`Ctrl+F`** goes there from anywhere in Settings. The settings that match
+are listed from every tab, each with the tab it is on and a line about what it
+does.
+
+- **Everyday words work.** *dark mode* finds **Theme**, *beep* finds the
+  needs-you sound, *do not disturb* finds **Quiet hours**.
+- With **more than one word**, every word has to match, in any order. Capitals,
+  accents and an *s* at the end make no difference. It does not guess at
+  spelling: if nothing matches, it says so.
+- **The name of a tab** finds everything on it.
+- **`↓`** and **`↑`** move through the list and **`Enter`** opens the one that
+  is marked, which is the first until you move. Or click one. Its tab opens,
+  scrolled to the setting, with an outline round it for a moment and the
+  keyboard on its first control.
+- **`Escape`** clears the box, and Settings is as you left it: same tab, same
+  place, and anything you had typed and not saved. Press **`Escape`** again to
+  close Settings. Clicking a tab leaves the search too.
+
+A setting you do not see on its tab is not listed either. The Pushover boxes,
+for example, are only there when Pushover is the service you picked.
+
 Muscle memory still works: **`Ctrl+Shift+P` → *quiet hours*** (or *phone push*,
 or *task label size*, or *new sessions start in*, or *PM session settings*)
 opens Settings on the right tab.

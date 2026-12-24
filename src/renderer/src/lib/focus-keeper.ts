@@ -50,10 +50,14 @@ export function focusIsLost(doc: Document): boolean {
   return !a || a === doc.body || a === doc.documentElement;
 }
 
-/** The first control in `scope` the keyboard can actually land on. */
-export function firstUsable(scope: Element): HTMLElement | null {
+/**
+ * The first control in `scope` the keyboard can actually land on. `skip` is a
+ * selector for the ones not to choose.
+ */
+export function firstUsable(scope: Element, skip?: string): HTMLElement | null {
   for (const el of Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE))) {
     if (el.matches(':disabled')) continue;
+    if (skip && el.closest(skip)) continue;
     // out of the tab order on purpose (a roving list, a focus target for a
     // section's own rescue): not somewhere Tab would have taken you
     if (el.getAttribute('tabindex') === '-1') continue;

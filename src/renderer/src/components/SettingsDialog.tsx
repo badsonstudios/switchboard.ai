@@ -46,7 +46,10 @@ import {
   stepSettingsSection,
   type SettingsSection,
 } from '../lib/settings-sections';
+import { SettingsIndex, SettingsIndexContext, type PlacedSetting } from '../lib/settings-index';
+import { landOnSetting } from '../lib/settings-landing';
 import { SettingsButton } from './settings/controls';
+import { SettingsSearch, type SettingsSearchHandle } from './settings/SettingsSearch';
 import { ThemeSection } from './settings/ThemeSection';
 import { NotePlacementSection } from './settings/NotePlacementSection';
 import { GroupColoursSection } from './settings/GroupColoursSection';
@@ -260,6 +263,10 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
   const aimAt = React.useRef<string | null>(null);
   /** the item request last taken up, so each one is gone to exactly once */
   const aimedFor = React.useRef<SettingsItemRequest | null>(null);
+  /** a setting picked in the search box (issue 2191): gone to like `item`, and landed on */
+  const [picked, setPicked] = React.useState<{ name: string } | null>(null);
+  const wentTo = React.useRef(picked);
+  const landing = React.useRef(false);
   React.useLayoutEffect(() => {
     const opening = props.open && !wasOpen.current;
     wasOpen.current = props.open;
@@ -268,6 +275,11 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
       aimAt.current = asked?.name ?? null;
       aimedFor.current = asked;
     }
+    if (picked !== wentTo.current) {
+      wentTo.current = picked;
+      aimAt.current = picked?.name ?? null;
+      landing.current = true;
+    }
     if (!props.open) aimAt.current = null;
     const el = body.current;
     if (!el) return;
@@ -275,8 +287,8 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
     // wrong, and jsdom (the unit tests) has no `CSS.escape`
     const aim = aimAt.current;
     const target = aim
-      ? (Array.from(el.querySelectorAll<HTMLElement>('[data-settings-item]')).find(
-          (n) => n.getAttribute('data-settings-item') === aim
+      ? (Array.from(el.querySelectorAll<HTMLElement>('[data-settings-item], [data-settings-part]')).find(
+          (n) => (n.getAttribute('data-settings-item') ?? n.getAttribute('data-settings-part')) === aim
         ) ?? null)
       : null;
     const shown = target && !target.closest('[hidden]') ? target : null;
@@ -293,6 +305,8 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
     // when the value did not change, so a switch to a tab that was already at
     // its top would otherwise leave the old tab's position behind
     lastScrollTop = el.scrollTop;
+    if (shown && landing.current) landOnSetting(shown);
+    landing.current = false;
     if (el.scrollTop >= want - 1 || typeof ResizeObserver === 'undefined') return;
     // CUT SHORT BY CONTENT THAT HAS NOT ARRIVED YET. Several sections fetch on
     // every opening (quiet hours, the AIs, the voices), and the browser clamps
@@ -314,10 +328,18 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
     });
     for (const child of Array.from(el.children)) grow.observe(child);
     return () => grow.disconnect();
-  }, [tab, props.open, props.item]);
+  }, [tab, props.open, props.item, picked]);
+  const [index] = React.useState(() => new SettingsIndex());
+  const search = React.useRef<SettingsSearchHandle | null>(null);
+  // a tab chosen while the results are up is a way out of them
   const choose = (next: SettingsSection): void => {
+    search.current?.clear();
     lastTab = next;
     setTab(next);
+  };
+  const go = (setting: PlacedSetting): void => {
+    choose(setting.section);
+    setPicked({ name: setting.name });
   };
   const tabs = React.useRef<Partial<Record<SettingsSection, HTMLButtonElement | null>>>({});
 
@@ -330,7 +352,12 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
   // taken away after its press (Save, Reset, Forget, a test that is running)
   // used to drop focus to the page, where Escape no longer closed this window.
   // One safeguard for every section; see `lib/focus-keeper`.
-  useFocusKeeper(dialog, props.open && top, close);
+  // Escape empties the search box first, wherever in the window the keyboard is
+  const escape = (): void => {
+    if (search.current?.clear()) search.current.focus();
+    else close();
+  };
+  useFocusKeeper(dialog, props.open && top, escape);
 
   if (!props.open) return null;
 
@@ -384,8 +411,14 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === 'Escape') {
+            // it only takes back a word that is being composed
+            if (e.nativeEvent.isComposing) return;
             e.preventDefault();
-            close();
+            // held down is one press: it clears the search and does not go on to close
+            if (!e.repeat) escape();
+          } else if (e.key.toLowerCase() === 'f' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+            e.preventDefault();
+            search.current?.focus();
           }
         }}
         style={{
@@ -409,20 +442,17 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
           outline: 'none',
         }}
       >
-        <div
-          style={{
-            flexShrink: 0,
-            borderBlockEnd: '1px solid var(--border)',
-            background: 'var(--panel2)',
-          }}
-        >
-          <div style={{ padding: '11px 16px 6px', fontSize: 13, fontWeight: 600 }}>
-            {t('settings.title')}
-          </div>
-          {/* THE TABS (#1199). A real tab list: one tab stop, the arrow keys
+        <SettingsIndexContext.Provider value={index}>
+        <SettingsSearch
+          ref={search}
+          index={index}
+          title={t('settings.title')}
+          onGo={go}
+          tabs={
+          /* THE TABS (#1199). A real tab list: one tab stop, the arrow keys
               move along it (and wrap), Home and End go to the ends, and the
               panel follows the tab that has focus, which is the pattern for
-              tabs whose panels are already there. */}
+              tabs whose panels are already there. */
           <div
             role="tablist"
             // its own name: the dialog around it is already "Settings"
@@ -465,7 +495,8 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
               );
             })}
           </div>
-        </div>
+          }
+        >
         <div
           ref={body}
           data-settings-body
@@ -669,6 +700,8 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
         )}
 
         </div>
+        </SettingsSearch>
+        </SettingsIndexContext.Provider>
         <div
           style={{
             flexShrink: 0,
