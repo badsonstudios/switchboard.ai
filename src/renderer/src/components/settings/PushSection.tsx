@@ -22,7 +22,7 @@ import {
   PushSendResult,
   PushService,
 } from '../../../../shared/push';
-import { SettingItem, SettingsButton, itemListStyle } from './controls';
+import { SettingItem, SettingPart, SettingsButton, itemListStyle } from './controls';
 
 export interface PushSectionProps {
   /** whether the settings modal is open — the section only mounts while it is */
@@ -142,7 +142,7 @@ export function PushSection(props: PushSectionProps): React.JSX.Element | null {
   const service: PushService = prefs?.service ?? 'ntfy';
 
   const secretRow = (key: PushSecretKey, label: string, hint?: string): React.JSX.Element => (
-    <div style={{ display: 'grid', gap: 4 }}>
+    <SettingPart part={`push-${key.replace('.', '-')}`} label={label} about={hint} style={{ display: 'grid', gap: 4 }}>
       <label
         htmlFor={`${fieldId}f-${key}`}
         style={{ fontSize: 11.5, color: 'var(--muted)', display: 'flex', gap: 8 }}
@@ -213,7 +213,7 @@ export function PushSection(props: PushSectionProps): React.JSX.Element | null {
         </span>
       )}
       {hint && <span style={{ fontSize: 11, color: 'var(--muted)' }}>{hint}</span>}
-    </div>
+    </SettingPart>
   );
 
   const testRow = (channel: 'push' | 'webhook'): React.JSX.Element => {
@@ -288,7 +288,12 @@ export function PushSection(props: PushSectionProps): React.JSX.Element | null {
                   {secretRow('ntfy.topic', t('push.ntfyTopic'), t('push.ntfyTopicHint'))}
                   {/* Not a secret and not stored like one: a server address is
                       the one field here that belongs in the workspace file. */}
-                  <div style={{ display: 'grid', gap: 4 }}>
+                  <SettingPart
+                    part="push-ntfy-server"
+                    label={t('push.ntfyServer')}
+                    about={t('push.ntfyServerHint')}
+                    style={{ display: 'grid', gap: 4 }}
+                  >
                     <label
                       htmlFor={`${fieldId}f-ntfy-server`}
                       style={{ fontSize: 11.5, color: 'var(--muted)' }}
@@ -327,7 +332,7 @@ export function PushSection(props: PushSectionProps): React.JSX.Element | null {
                     <span style={{ fontSize: 11, color: 'var(--muted)' }}>
                       {t('push.ntfyServerHint')}
                     </span>
-                  </div>
+                  </SettingPart>
                 </>
               )
             : (
@@ -336,23 +341,29 @@ export function PushSection(props: PushSectionProps): React.JSX.Element | null {
                   {secretRow('pushover.user', t('push.pushoverUser'))}
                 </>
               )}
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
-            <input
-              type="checkbox"
-              data-push-field="enable-push"
-              checked={prefs?.push === true}
-              disabled={!available}
-              onChange={(e) => props.onSetPrefs({ push: e.target.checked })}
-            />
-            {t('push.enablePush')}
-          </label>
-          <span style={{ fontSize: 11, color: 'var(--muted)' }}>{t('push.enablePushHint')}</span>
+          <SettingPart part="push-enable" label={t('push.enablePush')} about={t('push.enablePushHint')} style={{ display: 'grid', gap: 9 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
+              <input
+                type="checkbox"
+                data-push-field="enable-push"
+                checked={prefs?.push === true}
+                disabled={!available}
+                onChange={(e) => props.onSetPrefs({ push: e.target.checked })}
+              />
+              {t('push.enablePush')}
+            </label>
+            <span style={{ fontSize: 11, color: 'var(--muted)' }}>{t('push.enablePushHint')}</span>
+          </SettingPart>
           {testRow('push')}
         </div>
       </SettingItem>
 
       {/* ── webhook ──────────────────────────────────────────────────── */}
-      <SettingItem item="webhook" label={t('push.sectionWebhook')}>
+      <SettingItem
+        item="webhook"
+        label={t('push.sectionWebhook')}
+        about={`${t('push.enableWebhook')}. ${t('push.enableWebhookHint')}`}
+      >
         <div style={{ display: 'grid', gap: 9 }}>
           {secretRow('webhook.url', t('push.webhookUrl'), t('push.webhookUrlHint'))}
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>

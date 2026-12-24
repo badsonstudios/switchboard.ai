@@ -1463,6 +1463,107 @@ mark[data-feed-match-current] {
   outline-offset: -2px;
   border-radius: 4px;
 }
+/* THE SEARCH BOX IN SETTINGS (issue 2191), beside the window's name, and what
+ * it found, over the tab. The box is `.search-box`, as in the Search panel. */
+.settings-search {
+  position: relative;
+  flex: 0 1 280px;
+  min-inline-size: 0;
+  margin-inline-start: auto;
+}
+.settings-search > .search-box {
+  padding-inline-end: 24px;
+}
+.settings-search-clear {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  inline-size: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.settings-search-clear:hover {
+  color: var(--text);
+}
+.settings-search-clear:focus-visible {
+  outline: 2px solid var(--status-working-ink);
+  outline-offset: -2px;
+}
+.settings-found {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--panel);
+}
+.settings-found-none {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.settings-found-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.settings-found-row[aria-selected='true'] {
+  background: var(--chip);
+}
+.settings-found-title {
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.settings-found-place {
+  max-inline-size: 260px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: end;
+}
+/* one line of it: the whole of it is with the setting */
+.settings-found-about {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The one it took you to, outlined for a moment as a session is when you jump
+ * to it (`lib/landing-flash.ts`; the fade is in dockview-tokens.css). */
+:is([data-settings-item], [data-settings-part])[data-landed] {
+  position: relative;
+}
+:is([data-settings-item], [data-settings-part])[data-landed]::after {
+  content: '';
+  position: absolute;
+  inset: -5px -7px;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 2px var(--status-working-ink);
+}
+:is([data-settings-item], [data-settings-part])[data-landed='motion']::after {
+  animation: sb-landed-fade 700ms ease-out forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is([data-settings-item], [data-settings-part])[data-landed]::after {
+    animation: none;
+  }
+}
 /* "N finished" in the list's footer (#1219). It reads as the number it is and
  * acts as the button it also is: the underline on hover and the focus ring are
  * what say so. In the waiting gold since #1351 — the colour the finished rows

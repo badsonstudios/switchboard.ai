@@ -16,7 +16,7 @@ import {
   type RepeatedFailureSettings,
 } from '../../../../shared/repeated-failure';
 import { answered } from '../../../../shared/ipc/refusal';
-import { SettingCheckbox, SettingItem } from './controls';
+import { SettingCheckbox, SettingItem, SettingPart } from './controls';
 
 interface RepeatedFailureApi {
   getRepeatedFailure?: () => Promise<RepeatedFailureSettings>;
@@ -71,7 +71,11 @@ export function RepeatedFailureSection(): React.JSX.Element {
   };
 
   return (
-    <SettingItem item="repeated-failure" label={t('events.looping.settings.title')}>
+    <SettingItem
+      item="repeated-failure"
+      label={t('events.looping.settings.title')}
+      about={`${t('events.looping.settings.check')}. ${t('events.looping.settings.note')}`}
+    >
       <SettingCheckbox
         field="repeatedFailure"
         checked={held?.on === true}
@@ -80,20 +84,22 @@ export function RepeatedFailureSection(): React.JSX.Element {
       >
         {t('events.looping.settings.check')}
       </SettingCheckbox>
-      <select
-        data-settings-field="repeatedFailureTimes"
-        aria-label={t('events.looping.settings.timesLabel')}
-        value={String(held?.times ?? REPEATED_FAILURE_DEFAULTS.times)}
-        disabled={held === null || !held.on}
-        onChange={(e) => save({ times: Number(e.currentTarget.value) })}
-        style={{ justifySelf: 'start', fontSize: 11.5 }}
-      >
-        {REPEATED_FAILURE_CHOICES.map((n) => (
-          <option key={n} value={String(n)}>
-            {t('events.looping.settings.times', { count: n, minutes: REPEATED_FAILURE_WINDOW_MINUTES })}
-          </option>
-        ))}
-      </select>
+      <SettingPart part="repeated-failure-times" label={t('events.looping.settings.timesLabel')} style={{ justifySelf: 'start' }}>
+        <select
+          data-settings-field="repeatedFailureTimes"
+          aria-label={t('events.looping.settings.timesLabel')}
+          value={String(held?.times ?? REPEATED_FAILURE_DEFAULTS.times)}
+          disabled={held === null || !held.on}
+          onChange={(e) => save({ times: Number(e.currentTarget.value) })}
+          style={{ fontSize: 11.5 }}
+        >
+          {REPEATED_FAILURE_CHOICES.map((n) => (
+            <option key={n} value={String(n)}>
+              {t('events.looping.settings.times', { count: n, minutes: REPEATED_FAILURE_WINDOW_MINUTES })}
+            </option>
+          ))}
+        </select>
+      </SettingPart>
       <span style={{ fontSize: 11, color: 'var(--muted)', maxInlineSize: '46em' }}>
         {t('events.looping.settings.note')}
       </span>

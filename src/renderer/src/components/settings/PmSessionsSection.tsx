@@ -29,7 +29,7 @@ import { SettingCheckbox, SettingsButton, itemListStyle } from './controls';
 import { PmChoice } from './pm/PmChoice';
 import { PmItem, pmNoteStyle, pmProblemStyle } from './pm/PmItem';
 import { PmModelChoice } from './pm/PmModelChoice';
-import { PmNumber } from './pm/PmNumber';
+import { PmNumber, PmNumberPart } from './pm/PmNumber';
 import { PmTextEditor } from './pm/PmTextEditor';
 import { StageTemplatesField } from './pm/StageTemplatesField';
 
@@ -101,7 +101,7 @@ export function PmSessionsSection(props: { shown: boolean }): React.JSX.Element 
     ...AUTONOMY_MODES.map((m) => ({ value: m, name: t(`autonomy.menu.name.${m}`), note: autonomyDescription(t, m) })),
   ];
   const ending = (key: 'whenDone' | 'whenFailed', title: string): React.JSX.Element => (
-    <PmItem k={key} state={state} label={title}>
+    <PmItem k={key} state={state} label={title} about={AFTER_ENDING.map((v) => t(`pmSettings.ending.${v}`)).join(' · ')}>
       <PmChoice
         field={key}
         label={title}
@@ -176,7 +176,8 @@ export function PmSessionsSection(props: { shown: boolean }): React.JSX.Element 
           >
             {t('pmSettings.slowDown.check')}
           </SettingCheckbox>
-          <PmNumber
+          <PmNumberPart
+            part="pm-slowDown-percent"
             field="slowDown.percent"
             label={t('pmSettings.slowDown.percentLabel')}
             before={t('pmSettings.slowDown.from')}
@@ -191,7 +192,12 @@ export function PmSessionsSection(props: { shown: boolean }): React.JSX.Element 
       </Group>
 
       <Group title={t('pmSettings.group.finish')}>
-        <PmItem k="qa" state={state} label={t('pmSettings.qa.title')}>
+        <PmItem
+          k="qa"
+          state={state}
+          label={t('pmSettings.qa.title')}
+          about={QA_MODES.map((v) => t(`pmSettings.qa.${v}`)).join(' · ')}
+        >
           <PmChoice
             field="qa.mode"
             label={t('pmSettings.qa.title')}
@@ -199,7 +205,8 @@ export function PmSessionsSection(props: { shown: boolean }): React.JSX.Element 
             value={qa?.mode}
             onPick={(mode) => save('qa', { mode })}
           />
-          <PmNumber
+          <PmNumberPart
+            part="pm-qa-rounds"
             field="qa.maxRounds"
             label={t('pmSettings.qa.roundsLabel')}
             before={t('pmSettings.qa.rounds')}

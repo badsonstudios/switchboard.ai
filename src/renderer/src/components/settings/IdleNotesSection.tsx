@@ -21,7 +21,7 @@ import {
   type IdleNoteSettings,
 } from '../../../../shared/session-note';
 import { answered } from '../../../../shared/ipc/refusal';
-import { SettingCheckbox, SettingItem } from './controls';
+import { SettingCheckbox, SettingItem, SettingPart } from './controls';
 
 interface IdleNotesApi {
   getIdleNotes?: () => Promise<IdleNoteSettings>;
@@ -108,22 +108,24 @@ export function IdleNotesSection(): React.JSX.Element {
         >
           {t('notePlacement.idleBefore')}
         </SettingCheckbox>
-        <input
-          type="number"
-          data-settings-field="idleNoteMinutes"
-          aria-label={t('notePlacement.idleMinutesLabel')}
-          min={IDLE_NOTE_MIN_MINUTES}
-          max={IDLE_NOTE_MAX_MINUTES}
-          step={5}
-          value={draft}
-          disabled={held === null || !held.on}
-          onChange={(e) => setDraft(e.currentTarget.value)}
-          onBlur={commitMinutes}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') commitMinutes();
-          }}
-          style={{ inlineSize: '5em', fontSize: 11.5 }}
-        />
+        <SettingPart part="idle-notes-minutes" label={t('notePlacement.idleMinutesLabel')}>
+          <input
+            type="number"
+            data-settings-field="idleNoteMinutes"
+            aria-label={t('notePlacement.idleMinutesLabel')}
+            min={IDLE_NOTE_MIN_MINUTES}
+            max={IDLE_NOTE_MAX_MINUTES}
+            step={5}
+            value={draft}
+            disabled={held === null || !held.on}
+            onChange={(e) => setDraft(e.currentTarget.value)}
+            onBlur={commitMinutes}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitMinutes();
+            }}
+            style={{ inlineSize: '5em', fontSize: 11.5 }}
+          />
+        </SettingPart>
         <span>{t('notePlacement.idleAfter')}</span>
       </div>
       {readFailed ? (

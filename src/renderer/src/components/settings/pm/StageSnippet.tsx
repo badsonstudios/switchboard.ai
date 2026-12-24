@@ -7,7 +7,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { stageSnippet, stagesToReport, type StageTemplate } from '../../../../../shared/pm';
-import { SettingsButton } from '../controls';
+import { SettingPart, SettingsButton } from '../controls';
 import { pmNoteStyle, pmProblemStyle } from './PmItem';
 
 const pick: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, minInlineSize: 0 };
@@ -39,7 +39,15 @@ export function StageSnippet(props: { templates: readonly StageTemplate[] }): Re
     }
   };
   return (
-    <div role="group" aria-labelledby={titleId} data-pm-snippet style={{ display: 'grid', gap: 6 }}>
+    <SettingPart
+      part="pm-snippet"
+      label={t('pmSettings.snippet.title')}
+      about={t('pmSettings.snippet.blurb')}
+      role="group"
+      aria-labelledby={titleId}
+      data-pm-snippet
+      style={{ display: 'grid', gap: 6 }}
+    >
       <span id={titleId} data-select="none" style={{ fontSize: 11.5, fontWeight: 600 }}>
         {t('pmSettings.snippet.title')}
       </span>
@@ -100,6 +108,6 @@ export function StageSnippet(props: { templates: readonly StageTemplate[] }): Re
           {said ? t(said.ok ? 'pmSettings.snippet.copied' : 'pmSettings.snippet.copyFailed') : ''}
         </span>
       </div>
-    </div>
+    </SettingPart>
   );
 }

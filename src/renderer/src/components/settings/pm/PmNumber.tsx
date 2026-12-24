@@ -4,7 +4,18 @@
 // than was typed, this says which and why.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { SettingPart } from '../controls';
 import { pmProblemStyle } from './PmItem';
+
+/** A number that is a setting of its own beside another in one `PmItem`. */
+export function PmNumberPart(props: React.ComponentProps<typeof PmNumber> & { part: string }): React.JSX.Element {
+  const { part, ...number } = props;
+  return (
+    <SettingPart part={part} label={props.label} style={{ display: 'grid', gap: 6 }}>
+      <PmNumber {...number} />
+    </SettingPart>
+  );
+}
 
 export function PmNumber(props: {
   /** the `data-settings-field` hook */

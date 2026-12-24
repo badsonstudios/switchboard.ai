@@ -10,13 +10,14 @@ import { SettingCheckbox, SettingItem } from './controls';
 export function GroupColoursSection(): React.JSX.Element {
   const { t } = useTranslation();
   const on = useGroupColours();
+  const note = on ? t('groupColours.onNote') : t('groupColours.offNote');
   return (
-    <SettingItem item="group-colours" label={t('groupColours.title')} unlabelled>
+    <SettingItem item="group-colours" label={t('groupColours.title')} about={`${t('groupColours.label')}. ${note}`} unlabelled>
       <SettingCheckbox field="groupColours" checked={on} onChange={setGroupColours}>
         {t('groupColours.label')}
       </SettingCheckbox>
       <span data-group-colours-hint style={{ fontSize: 11, color: 'var(--muted)', maxInlineSize: '46em' }}>
-        {on ? t('groupColours.onNote') : t('groupColours.offNote')}
+        {note}
       </span>
     </SettingItem>
   );
