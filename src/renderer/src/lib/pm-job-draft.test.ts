@@ -20,9 +20,17 @@ import {
   endingProblem,
   type JobDraft,
 } from './pm-job-draft';
+import { uiAll, uiSetSoon } from './ui-state';
 
 const S = pmDefaults();
 const draft = (over: Partial<JobDraft> = {}): JobDraft => ({ ...emptyDraft(), text: 'do 1 and 2', folder: '/r', ...over });
+
+/** as it is kept: where it works is asked afresh (issue 2193) */
+const kept = (over: Partial<JobDraft> = {}): JobDraft => {
+  const d = draft(over);
+  delete d.folder;
+  return d;
+};
 
 beforeEach(() => {
   vi.useRealTimers();
@@ -164,7 +172,7 @@ describe('the words', () => {
     expect(loadJobDraft('c')).toBeDefined();
     // main never said a word about it
     vi.setSystemTime(Date.now() + 61_000);
-    expect(takeUndelivered(live)).toEqual(draft());
+    expect(takeUndelivered(live)).toEqual(kept());
   });
 
   it.each([
@@ -175,7 +183,7 @@ describe('the words', () => {
     jobHandedBack('c', 'do 1 and 2');
     // its own form is open with them: one place at a time
     expect(takeUndelivered(cards, ['c'])).toBeUndefined();
-    expect(takeUndelivered(cards)).toEqual(draft({ atOnce: '2' }));
+    expect(takeUndelivered(cards)).toEqual(kept({ atOnce: '2' }));
     expect(loadJobDraft('c')).toBeUndefined();
   });
 
@@ -193,10 +201,19 @@ describe('the words', () => {
 
   it('come back to + PM when the card never started', () => {
     handDraftTo('c', draft());
-    expect(takeUndelivered([{ id: 'c', status: 'not-started' }])).toEqual(draft());
+    expect(takeUndelivered([{ id: 'c', status: 'not-started' }])).toEqual(kept());
     // once: they are the + PM form's own now
     expect(loadJobDraft('c')).toBeUndefined();
-    expect(loadJobDraft()).toEqual(draft());
+    expect(loadJobDraft()).toEqual(kept());
+  });
+
+  it('are kept without the folder, and one an older version saved with them is not read', () => {
+    const d = withOverride(draft({ atOnce: '2', templateId: 'simple' }), 'mergePolicy', 'open-pr');
+    saveJobDraft(d);
+    expect(JSON.stringify(uiAll())).not.toContain('/r');
+    expect(loadJobDraft()).toEqual({ ...kept({ atOnce: '2', templateId: 'simple' }), overrides: { mergePolicy: 'open-pr' } });
+    uiSetSoon('pmJobDraft.new', { text: 'old', folder: '/app', overrides: {} });
+    expect(loadJobDraft()).toEqual({ text: 'old', overrides: {} });
   });
 
   it('come back when the card never appeared, or was closed', () => {

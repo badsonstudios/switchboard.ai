@@ -145,7 +145,13 @@ export function pickUpText(p: PickUp): string {
       : ` ${p.reports.length === 1 ? 'A report you were never given is' : `${p.reports.length} reports you were never given are`} at the end.` +
         (p.moreReports > 0 ? ` ${p.moreReports} more will follow.` : '');
   const items =
-    p.items.length === 0 ? 'No item had anybody working on it.' : `The items that were under way:\n${p.items.map(itemWords).join('\n')}`;
+    p.items.length === 0
+      ? 'No item had anybody working on it.' +
+        // a turn cut off before the user had said what to do (issue 2193)
+        (p.job.items.length === 0
+          ? ' The job has no items yet. If it says to wait for what the user will tell you, and they have not told you, go on waiting.'
+          : '')
+      : `The items that were under way:\n${p.items.map(itemWords).join('\n')}`;
   const strays =
     p.strays.length === 0
       ? ''

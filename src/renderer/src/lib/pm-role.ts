@@ -43,8 +43,11 @@ export function pmRoleOf(cardId: string): PmRole {
 
 /** What the menu's items do. `view`: the popped-out window the menu was in. */
 export interface PmActions {
-  /** open the job form for this session; for a new PM session when there is none */
-  openForm: (cardId?: string, view?: Window) => void;
+  /**
+   * open the job form for this session; for a new PM session when there is
+   * none, in that project and no other when one is named
+   */
+  openForm: (cardId?: string, view?: Window, projectId?: string) => void;
   turnOff: (cardId: string, view?: Window) => void;
   /** the board's Resume (`pm:control`); main opens the session when it is closed */
   resume: (cardId: string, view?: Window) => void;
@@ -55,9 +58,9 @@ export function setPmActions(next: PmActions | null): void {
   actions = next;
 }
 
-/** The + PM button. */
-export function openNewPmForm(): void {
-  actions?.openForm();
+/** The + PM button at the top; with a project, the one on that project. */
+export function openNewPmForm(projectId?: string): void {
+  actions?.openForm(undefined, undefined, projectId);
 }
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;

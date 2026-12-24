@@ -46,22 +46,51 @@ stop it, and its questions come to you.
 
 Then:
 
-1. Press **+ PM** at the top of the Sessions list.
-2. **Project**: where the work is. It starts on the project of the session in
-   front of you. **Other folder…** picks another git repository.
-3. **The job**: say what you want done, in your own words. All of these work:
+1. Press **+ PM** on the project, in the Sessions list. The form opens for that
+   project. (There is a **+ PM** at the top of the list too: see
+   [Which project it works in](#which-project-it-works-in).)
+2. **The job**: say what you want done, in your own words. What you type replaces the
+   text that is there. All of these work:
    - "The next 10 tickets"
    - "Tickets 12, 13 and 14. Leave the payment code alone."
    - "Write a manual page for every feature that has none"
-4. The first time, read the [two things to know first](#two-things-to-know-first), just
+3. The first time, read the [two things to know first](#two-things-to-know-first), just
    below.
-5. Leave the rest as it is, and press **Start the job** (or `Ctrl+Enter`).
+4. Leave the rest as it is, and press **Start the job** (or `Ctrl+Enter`).
 
 ![The form that starts a job](img/pm-job-form.png)
 
 A new session opens with your job in front of it. It splits the job into items
 and starts worker sessions straight away. **Nothing asks you to approve the plan
 first**, so say in the job what it should leave alone.
+
+### Open one first, and say what to do later
+
+The job box comes with a text already in it: *"I will tell you what to work on here,
+and you will manage it. Wait for my first instruction."* You can press **Start the
+job** with just that. The PM session then opens and waits: it adds no items and starts
+no worker sessions, and its board says **No items yet**. Your first message to it is
+the job, and it starts on that at once.
+
+It is named after its project, such as **Ashenfall PM**. You can
+[rename it](02-sessions.md) like any session.
+
+### Which project it works in
+
+**+ PM on a project** always means that project. The form shows its name, and there is
+nothing to pick. In a narrow list the button is on the second line of the project's
+header. It is also in the project's **⋯** menu, as **New PM session…**.
+
+**+ PM at the top** opens the same form with a **Project** box. It starts on:
+
+1. the project you last clicked in the Sessions list: the project itself, one of its
+   worktrees, or a session in it;
+2. else the project of the session in front of you;
+3. else your only project, if you have just one.
+
+If you have several projects and none of this says which one you mean, the box says
+**Pick a project or a folder**, and you can't start before you have. **Other folder…**
+picks a git repository that is not open as a project.
 
 ### Two things to know first
 
@@ -378,7 +407,8 @@ role**. That is dimmed until every item of its job has ended.
 - **After a restart the job does not go on.** Click its PM session. If your plan's limit was used
   up when you opened Switchboard, each session is tried once more when that limit resets. After
   that, click it yourself.
-- **You closed the form by accident.** What you typed is there when you open it again.
+- **You closed the form by accident.** What you typed is there when you open it again,
+  with the choices you made. The project is not kept: check it before you start.
 - **The form has a job in it that you gave before.** A new session was given that job and
   never began it. Press **Start the job** to hand it over again.
 

@@ -332,6 +332,9 @@ export function App(): React.JSX.Element {
   // to be the state authority, and a field it never receives would hand any
   // future reader an empty list forever
   const cards = useSyncExternalStore(subscribeStore, () => sessionStore.getState().cards);
+  // the project last clicked in the Sessions list, for the top + PM (issue
+  // 2193). Here and not in the list, which goes away when another view is shown
+  const clickedProject = React.useRef<string | null>(null);
   // which card the grid is showing — reflected as the rail's selected row
   const activeCard = useSyncExternalStore(
     subscribeStore,
@@ -3619,6 +3622,7 @@ export function App(): React.JSX.Element {
     open: () => setOpeningProject(true),
     newSessionIn: openInFolder,
     newWorktree: (id: string) => setNewWorktreeFor(id),
+    ...(bridge.pm ? { newPm: (id: string) => openNewPmForm(id) } : {}),
     ...(bridge.projects?.cleanupList ? { cleanupWorktrees: (id: string) => setCleanupFor(id) } : {}),
     settings: openProjectSettings,
     pmRules: (id: string) => setPmRulesFor(id),
@@ -4295,7 +4299,10 @@ export function App(): React.JSX.Element {
             urgency={urgency}
             onCreateGroup={createGroup}
             onNewSession={() => void grid.current?.newSessionHere()}
-            onNewPm={bridge.pm ? openNewPmForm : undefined}
+            onNewPm={bridge.pm ? () => openNewPmForm() : undefined}
+            onProjectClicked={(id) => {
+              clickedProject.current = id;
+            }}
             onRenameGroup={renameGroup}
             onRecolorGroup={recolorGroup}
             pinned={pinned}
@@ -4458,6 +4465,7 @@ export function App(): React.JSX.Element {
           sessions={sessions}
           projects={projects}
           activeCard={activeCard}
+          clickedProject={() => clickedProject.current}
           openCard={async (folder, title, startId) =>
             (await grid.current?.addPmSessionCard(folder, title, startId)) ?? null
           }

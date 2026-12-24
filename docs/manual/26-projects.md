@@ -32,7 +32,9 @@ The worktree boxes inside it have a thinner outline.
 
 - **The header:** the project's name and colour, how many worktrees and sessions
   it has, and how many of them need you. Click the dot to change the colour;
-  double-click the name to rename it.
+  double-click the name to rename it. The header has three buttons: **+ PM** starts a
+  [PM session](31-pm-sessions.md) in this project, **＋** makes a new worktree, and **⋯**
+  opens the project's menu. In a narrow list **+ PM** is on the header's second line.
 - **One box per worktree**, named after its branch, with its folder name after
   it when the two differ (hover the name for the full folder). A worktree with
   no branch (git calls it "detached") is named by its folder first, such as

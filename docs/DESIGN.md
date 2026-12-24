@@ -6753,6 +6753,24 @@ asking, as does every other tool.
   message the app sends by itself, from another session or at a reset, does not
   count. That the user's words are about this item is not checked.
 
+**Which project a new PM session is for (issue 2193, 2026-12-24).** The form used to
+start on the active session's project, else on the first project, and a saved draft
+brought its old one along. So a click on a project did nothing, and the wrong project
+was filled in already, which reads as right.
+
+- **+ PM on a project's header is that project**, and the form does not ask. This is
+  the unambiguous way, so it is one press and not only a menu item.
+- **The top + PM** goes by the project last clicked in the Sessions list, else the active
+  session's, else the only one. With several and nothing that points at one, it picks
+  none. A click on a group, or on a session in no project, takes the last click back.
+  The rule is `lib/pm-project.ts`.
+- **A draft keeps the words and the choices, never the project.**
+- **A job may be "wait for me".** That is the text the form comes with, so that a PM
+  session can be opened before there is a job to give it. It is an ordinary job with no
+  items. The playbook, the first message, `read_job` and the message after a relaunch
+  all say that such a job is not split and not searched for work. The first message
+  says it too because a playbook the user has edited does not get new words.
+
 **After a relaunch (issue 2148).** The app finds out and puts back; the PM
 session decides. With no AI in the loop the app only opens sessions that were
 there, in their own conversations, and tells the ones whose turn was cut off to

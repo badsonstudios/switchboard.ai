@@ -122,6 +122,9 @@ Change the text and press **Save**. A mark beside the name says whether it is th
   text is thrown away.
 - **The settings above are not in these texts.** The playbook says *how* to check an item.
   *Who* checks it, how many sessions run at once, their models and the merge are settings.
+- **Waiting for you:** a PM session you start with the text that is in the job box
+  already waits for your first message, whatever your playbook says about starting at
+  once. It is told so in its first message as well.
 - **For one project only**, use its [project rules](33-project-rules.md) instead.
 - **New versions of Switchboard** may bring better texts. One you never changed is
   brought up to date by itself. One you did change is left alone.

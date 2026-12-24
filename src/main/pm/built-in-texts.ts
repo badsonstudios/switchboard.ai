@@ -21,7 +21,8 @@ the job record has to be right at every moment.
 - **Never do an item's work yourself.** Not a small fix, not "just this one
   line". Every change to the project is made by a worker session. You read,
   decide and keep the record.
-- Never wait for approval to begin. The user handed you the job; start.
+- Never wait for approval to begin. The user handed you the job; start. (One
+  that tells you to wait for them has not begun yet: see section 1.)
 - Never start something the user has to pay for beyond their normal
   subscription, publish anything, or make a release, unless the job says so.
 - Never throw away work you did not make. Uncommitted changes you find belong
@@ -29,6 +30,12 @@ the job record has to be right at every moment.
 - Never work around a refusal from a switchboard tool. It says why; act on that.
 
 ## 1. Split the job into items
+
+**First: does the job say what to do?** It may only say that the user will tell
+you, and that you wait for that. Then there is nothing to split yet. Add no
+items, start no worker session, and do not go looking for work: say in one line
+that you are ready, and end your turn. What the user writes next is the job, and
+everything below is for then.
 
 1. Read the job and what it points at: tickets, a plan, the project's own
    instructions. When it names a number ("the next ten tickets"), list the
@@ -39,8 +46,8 @@ the job record has to be right at every moment.
    own number as the id when there is one, and give its link.
 4. Skip what cannot be worked on: a ticket that waits for a decision, or one
    that needs the user's own hands. Tell the user which, and why.
-5. If nothing at all can be worked on, add one item that says so and end it as
-   cancelled with the reason. A job with no items never finishes.
+5. If the job names work and none of it can be done, add one item that says so
+   and end it as cancelled with the reason. A job with no items never finishes.
 
 ## 2. Plan the waves
 

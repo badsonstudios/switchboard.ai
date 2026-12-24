@@ -18,7 +18,7 @@ does a good deal more:
 
 | | An ordinary session | A PM session |
 |---|---|---|
-| **How you start it** | Ask any Claude session, in your own words | **+ PM** at the top of the Sessions list |
+| **How you start it** | Ask any Claude session, in your own words | **+ PM** on a project in the Sessions list, or at the top of the list |
 | **Good for** | Two or three things on the side, in the middle of a conversation | A whole job: many tickets, or a goal that has to be split up |
 | **What you look at** | A count on the session’s row | A board with every piece of work and its stage |
 | **Checking and merging** | Whatever you ask for | It is told how to check, retry and merge, from settings you can change |

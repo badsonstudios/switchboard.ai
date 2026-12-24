@@ -9,6 +9,9 @@
 // only when `pm:changed` shows the job. A new session that opened and would
 // not take its job brings the form back; one that never started has its job
 // offered by the next + PM.
+//
+// WHERE it works is not one of those words (issue 2193): each + PM asks
+// `lib/pm-project.ts` afresh, or is told by the project it was pressed on.
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -35,6 +38,7 @@ import {
   takeUndelivered,
   type JobDraft,
 } from '../lib/pm-job-draft';
+import { newPmFolder, projectOfSession } from '../lib/pm-project';
 import { applyPmChange, initPmRoles, pmRefusalWords, pmRoleOf, setPmActions } from '../lib/pm-role';
 import { PmJobDialog, type PmJobFolder, type PmJobTarget } from './PmJobDialog';
 
@@ -42,6 +46,8 @@ export interface PmJobHostProps {
   sessions: readonly RailSession[];
   projects: readonly RailProject[];
   activeCard: string | null | undefined;
+  /** the project last clicked in the Sessions list, read when + PM is pressed */
+  clickedProject?: () => string | null;
   /** add the card that takes the start main is holding; its id, or null when there is nowhere to put one */
   openCard: (folder: string, title: string, startId: string) => Promise<string | null>;
 }
@@ -54,6 +60,8 @@ interface Ask {
   doc: Document | null;
   /** where the keyboard was, for when the form has done its work */
   from: HTMLElement | null;
+  /** a new PM session for this project and no other: its own + PM was pressed */
+  only?: { id: string; name: string };
   draft: JobDraft;
   note?: Note;
 }
@@ -61,11 +69,10 @@ interface Ask {
 const isRunning = (s: RailSession | undefined): boolean =>
   !!s?.liveId && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
 
-/** The folder a new PM session starts at: the project of the session in front of you, or that session's own. */
-function folderInFront(p: Pick<PmJobHostProps, 'sessions' | 'projects' | 'activeCard'>): string | undefined {
+/** The folder of the session in front of you, when it is in no project: on offer, and not picked by itself. */
+function looseFolder(p: Pick<PmJobHostProps, 'sessions' | 'projects' | 'activeCard'>): string | undefined {
   const here = p.sessions.find((s) => s.id === p.activeCard);
-  const mine = here?.repoKey ? p.projects.find((x) => pathKey(x.commonDir) === here.repoKey) : undefined;
-  return mine?.primaryPath ?? here?.folder ?? p.projects[0]?.primaryPath;
+  return projectOfSession(p.projects, here) ? undefined : here?.folder;
 }
 
 /** The projects, and the folder in use when it is not one of theirs. */
@@ -98,16 +105,24 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
   const ask = asks[0] as Ask | undefined;
   const openForms = React.useRef(asks);
   openForms.current = asks;
+  const waitText = t('pmJob.defaultText');
+  const untouched = React.useCallback((d: JobDraft): boolean => d.text.trim() === waitText.trim(), [waitText]);
+  // the text the form came with is not the user's: it is no draft
+  const keep = (d: JobDraft, cardId?: string): void => {
+    if (!cardId && untouched(d)) dropJobDraft();
+    else saveJobDraft(d, cardId);
+  };
 
   const close = React.useCallback((one: Ask): void => {
     setAsks((all) => all.filter((a) => a.seq !== one.seq));
   }, []);
 
   const open = React.useCallback(
-    (cardId?: string, view?: Window, note?: Note): void => {
+    (cardId?: string, view?: Window, note?: Note, projectId?: string): void => {
       // a start under way owns the form until main has answered it
       if (busyNow.current && !note) return;
       const p = now.current;
+      const only = cardId ? undefined : p.projects.find((x) => x.id === projectId);
       let draft = loadJobDraft(cardId);
       let why = note;
       if (!cardId && !draft) {
@@ -115,16 +130,23 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
           p.sessions,
           openForms.current.map((a) => a.cardId)
         );
-        if (draft) why = 'undelivered';
+        // the words of a job that never began are the user's, unless it had only
+        // the ones the form came with
+        if (draft && untouched(draft)) dropJobDraft();
+        else if (draft) why = 'undelivered';
       }
       draft ??= emptyDraft();
-      if (!cardId && !draft.folder) draft = { ...draft, folder: folderInFront(p) };
+      if (!cardId) {
+        const folder = only?.primaryPath ?? newPmFolder({ ...p, clicked: p.clickedProject?.() });
+        draft = { ...draft, folder, text: draft.text.trim() === '' ? waitText : draft.text };
+      }
       const doc = view && !view.closed ? view.document : null;
       const one: Ask = {
         seq: ++seq.current,
         ...(cardId ? { cardId } : {}),
         doc,
         from: (doc ?? document).activeElement as HTMLElement | null,
+        ...(only ? { only: { id: only.id, name: only.name } } : {}),
         draft,
         ...(why ? { note: why } : {}),
       };
@@ -138,7 +160,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
       // it, and its words are kept
       if (doc) view?.addEventListener('pagehide', () => close(one), { once: true });
     },
-    [close]
+    [close, untouched, waitText]
   );
 
   // ── the role, and the news about a job ────────────────────────────────────
@@ -170,7 +192,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     // a bridge without PM sessions offers none of this
     if (!window.switchboard?.pm) return;
     setPmActions({
-      openForm: (cardId, view) => open(cardId, view),
+      openForm: (cardId, view, projectId) => open(cardId, view, undefined, projectId),
       turnOff: (cardId, view) => {
         const refused = (words: string): void => nativeAlert(words, view);
         void Promise.resolve(window.switchboard.pm.setRole(cardId, false))
@@ -257,9 +279,11 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
   const rulesFile = rules && rules.folder === folder ? (rules.file ?? undefined) : undefined;
   const setDraft = (draft: JobDraft): void => {
     setError(undefined);
-    saveJobDraft(draft, ask.cardId);
+    keep(draft, ask.cardId);
     setAsks((all) => all.map((a) => (a.seq === ask.seq ? { ...a, draft } : a)));
   };
+
+  const placeName = (folder = ''): string => jobFolders(props.projects, folder).find((f) => pathKey(f.path) === pathKey(folder))?.name ?? '';
 
   /** Null when it started, else why not. */
   const startIt = async (draft: JobDraft): Promise<string | null> => {
@@ -274,7 +298,13 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
       return null;
     }
     const a = answered(
-      await window.switchboard.pm.create({ ...request, folder: draft.folder ?? '', mode: getNewSessionMode() })
+      await window.switchboard.pm.create({
+        ...request,
+        folder: draft.folder ?? '',
+        mode: getNewSessionMode(),
+        // a session is named after its job, and this text names none
+        ...(untouched(draft) ? { title: t('pmJob.defaultName', { project: placeName(draft.folder) }) } : {}),
+      })
     );
     if (!a?.ok) return pmRefusalWords(t, a ?? null);
     const cardId = await props.openCard(a.folder, a.title, a.startId);
@@ -289,7 +319,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     busyNow.current = true;
     setBusy(true);
     setError(undefined);
-    saveJobDraft(ask.draft, ask.cardId);
+    keep(ask.draft, ask.cardId);
     const refused = await startIt(ask.draft).catch(() => t('pmJob.refused.noAnswer'));
     busyNow.current = false;
     setBusy(false);
@@ -316,13 +346,14 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
         make: pmRoleOf(ask.cardId) === 'none',
         running: isRunning(session),
       }
-    : { kind: 'new' };
+    : { kind: 'new', ...(ask.only ? { only: props.projects.find((p) => p.id === ask.only?.id)?.name ?? ask.only.name } : {}) };
 
   const form = (
     <PmJobDialog
       key={ask.seq}
       target={target}
-      folders={jobFolders(props.projects, folderInFront(props), picked, ask.draft.folder)}
+      folders={jobFolders(props.projects, looseFolder(props), picked, ask.draft.folder)}
+      waitText={waitText}
       onPickFolder={() => void pick()}
       settings={settings}
       models={models}

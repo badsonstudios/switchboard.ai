@@ -6,7 +6,10 @@ import { addItems, newJob } from './job-record';
 import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL } from '../../shared/pm-tools';
 import { BUS_SERVER_NAME } from '../bus/bus-paths';
 import { TOOLS } from '../bus/bus-tools';
-import { commandInstructions, pmBriefing, settingsBlock, withProjectText, workerInstructions, workerPrompt } from './prompts';
+import en from '../../shared/i18n/locales/en.json';
+import { BUILT_IN_PLAYBOOK } from './built-in-texts';
+import { pickUpText } from './resume-words';
+import { commandInstructions, describeJob, pmBriefing, settingsBlock, withProjectText, workerInstructions, workerPrompt } from './prompts';
 
 const settings = (over: Partial<PmSettings> = {}): PmSettings => ({ ...pmDefaults(), ...over });
 
@@ -24,6 +27,44 @@ function job(over: object = {}) {
   if (!v.ok) throw new Error(v.reason);
   return v.job;
 }
+
+// The text + PM starts with (issue 2193). A PM session given it must not look
+// for work of its own, so none of the texts it reads may tell it to.
+describe('a job that says to wait for the user', () => {
+  const waiting = newJob({
+    text: en.pmJob.defaultText,
+    folder: '/repo',
+    template: { id: 'simple', name: 'Simple', stages: ['Queued', 'Done'] },
+    atOnce: 3,
+    overrides: {},
+    startedAt: '2026-12-24T10:00:00.000Z',
+  });
+
+  it('the first message says so itself, also to a PM session whose playbook the user has changed', () => {
+    const out = pmBriefing(waiting, settings(), 'my own playbook');
+    expect(out.startsWith('I will tell you what to work on here')).toBe(true);
+    expect(out).toContain('wait for what the user will tell you, there is no work in it yet: add no items, start no worker session');
+    expect(out).toContain('What the user writes next is the job');
+    // an ordinary job still starts at once
+    expect(out).toContain('Start now; nobody will approve a plan first.');
+  });
+
+  it('the playbook says it before it says how to split a job, and asks for no item in its place', () => {
+    const split = BUILT_IN_PLAYBOOK.slice(BUILT_IN_PLAYBOOK.indexOf('## 1.'), BUILT_IN_PLAYBOOK.indexOf('## 2.'));
+    expect(split.indexOf('Add no\nitems, start no worker session')).toBeGreaterThan(0);
+    expect(split.indexOf('Add no\nitems')).toBeLessThan(split.indexOf('1. Read the job'));
+    expect(split).toContain('If the job names work and none of it can be done, add one item');
+    expect(BUILT_IN_PLAYBOOK).toContain('has not begun yet: see section 1');
+  });
+
+  it('so does the record it reads back, and the message after a restart', () => {
+    expect(describeJob(waiting, () => 'closed')).toContain('unless the job says to wait for the user');
+    const words = pickUpText({ head: 'x', job: waiting, items: [], reports: [], moreReports: 0, stuck: [], strays: [] });
+    expect(words).toContain('go on waiting');
+    // a job that has items is told nothing of the kind
+    expect(pickUpText({ head: 'x', job: job(), items: [], reports: [], moreReports: 0, stuck: [], strays: [] })).not.toContain('go on waiting');
+  });
+});
 
 describe('the settings, as a PM session reads them', () => {
   it('says each one that applies', () => {

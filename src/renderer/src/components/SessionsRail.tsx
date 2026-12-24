@@ -107,6 +107,7 @@ import { MenuPlacement, placeMenu } from '../lib/menu-placement';
 import { applyGroupMove, dropGroup, GroupMove, stepGroup } from '../lib/group-order';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { ProjectCard } from './ProjectCard';
+import { projectClicked } from '../lib/pm-project';
 import type { ProjectPullRequests, ProjectStats } from '../../../shared/projects';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { SessionRow, type WorktreeMenuOpener } from './SessionRow';
@@ -229,6 +230,9 @@ function moveLanded(p: PendingMove, now: readonly string[]): boolean {
    declarations moved to `./sr-only` when P2-E14-01 became the third copy, which
    is what #367 said would happen. */
 
+/** From this width of the list on, a project's + PM fits beside its name (issue 2193). */
+const PM_BESIDE_NAME = 270;
+
 export function SessionsRail(props: {
   sessions: readonly RailSession[];
   groups: readonly RailGroup[];
@@ -296,6 +300,8 @@ export function SessionsRail(props: {
   onNewSession?: () => void;
   /** "+ PM" (issue 2143): the job form for a new PM session. Absent draws no button. */
   onNewPm?: () => void;
+  /** a project was clicked, or something in no project (`null`): where + PM starts (issue 2193) */
+  onProjectClicked?: (projectId: string | null) => void;
   onRenameGroup: (id: string, name: string) => void;
   onRecolorGroup: (id: string, color: string) => void;
   onDeleteGroup: (id: string) => void;
@@ -348,6 +354,8 @@ export function SessionsRail(props: {
     removeGroup?: (id: string) => void;
     // step 2 (#1506)
     newWorktree?: (id: string) => void;
+    /** + PM on a project (issue 2193) */
+    newPm?: (id: string) => void;
     /** Clean up finished worktrees… on a project (#1666) */
     cleanupWorktrees?: (id: string) => void;
     settings?: (id: string) => void;
@@ -2736,6 +2744,12 @@ export function SessionsRail(props: {
         className="rail-scroll"
         ref={scrollRef}
         onFocus={keepClearOfPins}
+        // a key press on a button is a click too. CAPTURE: most of what is in
+        // here stops its own clicks
+        onClickCapture={(e) => {
+          const clicked = projectClicked(e.target as Element, props.projects ?? [], props.sessions);
+          if (clicked !== undefined) props.onProjectClicked?.(clicked);
+        }}
         style={{ flex: 1, overflowY: 'auto', padding: 10 }}
       >
         {drawnProjects.length > 0 && (
@@ -2868,6 +2882,8 @@ export function SessionsRail(props: {
                 groupItems={projectGroupItems(op.id)}
                 {...(canMoveProjects ? { reorder: projectReorder(op.id) } : {})}
                 {...(actions.newWorktree ? { onNewWorktree: () => actions.newWorktree?.(op.id) } : {})}
+                {...(actions.newPm ? { onNewPm: () => actions.newPm?.(op.id) } : {})}
+                narrow={column.width < PM_BESIDE_NAME}
                 {...(actions.cleanupWorktrees ? { onCleanupWorktrees: () => actions.cleanupWorktrees?.(op.id) } : {})}
                 {...(actions.settings ? { onSettings: () => actions.settings?.(op.id) } : {})}
                 {...(actions.pmRules ? { onPmRules: () => actions.pmRules?.(op.id) } : {})}

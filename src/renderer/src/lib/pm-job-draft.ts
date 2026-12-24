@@ -7,6 +7,9 @@
 // drafts (`composer-draft.ts` says why there), and it goes only when
 // `pm:changed` shows the job on the card.
 //
+// The FOLDER is not kept (issue 2193): a draft left over from one project sent
+// the next PM session there, whatever project the user had gone to since.
+//
 //   `pmJobDraft.new`       the + PM form
 //   `pmJobDraft.<cardId>`  a session's own form, or the job a new card was given
 import {
@@ -26,7 +29,7 @@ import { uiAll, uiDelete, uiGet, uiSetSoon } from './ui-state';
 
 export interface JobDraft {
   text: string;
-  /** new PM sessions only: where it works */
+  /** new PM sessions only: where it works. Never saved */
   folder?: string;
   /** absent = the first template in Settings */
   templateId?: string;
@@ -152,7 +155,6 @@ function draftOf(raw: unknown): JobDraft | undefined {
   if (typeof r.text !== 'string' || r.text.trim() === '') return undefined;
   return {
     text: r.text,
-    ...(typeof r.folder === 'string' && r.folder ? { folder: r.folder } : {}),
     ...(typeof r.templateId === 'string' ? { templateId: r.templateId } : {}),
     ...(typeof r.atOnce === 'string' ? { atOnce: r.atOnce.slice(0, 10) } : {}),
     overrides: jobOverridesOf(r.overrides),
@@ -168,7 +170,13 @@ export function loadJobDraft(cardId?: string): JobDraft | undefined {
 
 export function saveJobDraft(d: JobDraft, cardId?: string): void {
   const keep = d.text.trim() !== '' && d.text.length <= KEEP_MAX;
-  uiSetSoon(keyOf(cardId), keep ? d : undefined);
+  uiSetSoon(keyOf(cardId), keep ? withoutFolder(d) : undefined);
+}
+
+function withoutFolder(d: JobDraft): JobDraft {
+  const kept = { ...d };
+  delete kept.folder;
+  return kept;
 }
 
 export function dropJobDraft(cardId?: string): void {
@@ -178,7 +186,7 @@ export function dropJobDraft(cardId?: string): void {
 /** The + PM form's job was given to the card that has just opened. */
 export function handDraftTo(cardId: string, d: JobDraft): void {
   sentAt.set(cardId, Date.now());
-  uiSetSoon(keyOf(cardId), { ...d, sent: true });
+  uiSetSoon(keyOf(cardId), { ...withoutFolder(d), sent: true });
   dropJobDraft();
 }
 
