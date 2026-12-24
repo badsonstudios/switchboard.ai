@@ -2611,8 +2611,7 @@ export function SessionsRail(props: {
             {t('rail.eyebrow', { count: props.sessions.length })}
           </span>
           {/* the list's own ⋯ (issue 1725): fold or open many cards at once.
-              Not among the "+" buttons: those are the strip's set, in the
-              strip's order. */}
+              Not among the "+" buttons: those each make something. */}
           <button
             ref={listMenuButton}
             className="rail-add-group"
@@ -2641,36 +2640,19 @@ export function SessionsRail(props: {
             {t('rail.listMenuIcon')}
           </button>
         </div>
-        {/* "+ group", then "+ session": the same two, in the same order, as
-            on the strip across the top — one habit for both placements. */}
+        {/* Project, PM, session, group: Dan's order (issue 2193), and the
+            order in the page, so Tab and a screen reader follow it. The strip
+            across the top has its own two in their own order. */}
         {/* Never squeezed: a button whose label has folded onto two lines is
-            a broken-looking header. At the list's narrowest the three are
-            wider than the line, so the last one wraps onto a line of its own
-            rather than running off the side of the list (issue 1761). */}
+            a broken-looking header. In a narrow list they are wider than the
+            line, so the last ones wrap onto a line of their own rather than
+            running off the side of the list (issue 1761). */}
         <div
           data-rail-add-buttons
           // "safe": a button wider than its whole line (a long translation)
           // overflows off the end, where it can still be reached, never the start
           style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'safe flex-end', gap: 6 }}
         >
-          <button
-            className="rail-add-group"
-            onClick={() => props.onCreateGroup(t('rail.newGroup'))}
-            title={t('rail.addGroupHint')}
-            style={{
-              fontFamily: 'var(--font-ui)',
-              fontSize: 10.5,
-              color: 'var(--muted)',
-              background: 'transparent',
-              border: '1px solid var(--control-edge)',
-              borderRadius: 5,
-              padding: '2px 8px',
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {t('rail.addGroup')}
-          </button>
           {props.projectActions && (
             <button
               className="rail-add-group"
@@ -2690,27 +2672,6 @@ export function SessionsRail(props: {
               }}
             >
               {t('projects.open')}
-            </button>
-          )}
-          {props.onNewSession && (
-            <button
-              className="rail-add-group"
-              data-rail-add-session
-              onClick={props.onNewSession}
-              title={t('rail.addSessionHint')}
-              style={{
-                fontFamily: 'var(--font-ui)',
-                fontSize: 10.5,
-                color: 'var(--muted)',
-                background: 'transparent',
-                border: '1px solid var(--control-edge)',
-                borderRadius: 5,
-                padding: '2px 8px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {t('rail.addSession')}
             </button>
           )}
           {props.onNewPm && (
@@ -2737,6 +2698,45 @@ export function SessionsRail(props: {
               {t('pmJob.add')}
             </button>
           )}
+          {props.onNewSession && (
+            <button
+              className="rail-add-group"
+              data-rail-add-session
+              onClick={props.onNewSession}
+              title={t('rail.addSessionHint')}
+              style={{
+                fontFamily: 'var(--font-ui)',
+                fontSize: 10.5,
+                color: 'var(--muted)',
+                background: 'transparent',
+                border: '1px solid var(--control-edge)',
+                borderRadius: 5,
+                padding: '2px 8px',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {t('rail.addSession')}
+            </button>
+          )}
+          <button
+            className="rail-add-group"
+            onClick={() => props.onCreateGroup(t('rail.newGroup'))}
+            title={t('rail.addGroupHint')}
+            style={{
+              fontFamily: 'var(--font-ui)',
+              fontSize: 10.5,
+              color: 'var(--muted)',
+              background: 'transparent',
+              border: '1px solid var(--control-edge)',
+              borderRadius: 5,
+              padding: '2px 8px',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {t('rail.addGroup')}
+          </button>
         </div>
       </div>
 

@@ -154,6 +154,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Changed
 
+- **The buttons at the top of the Sessions list are in a new order:** **+ project**,
+  **+ PM**, **+ session**, **+ group**.
 - While a job has no items, the board and the Sessions list say **No items yet**.
 
 ### Fixed

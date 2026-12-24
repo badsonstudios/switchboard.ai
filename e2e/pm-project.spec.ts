@@ -27,7 +27,9 @@ const folderBox = (w: Page): Locator => form(w).locator('[data-pm-job-folder]');
 const start = (w: Page): Locator => form(w).locator('[data-pm-job-start]');
 const card = (w: Page, name: string): Locator =>
   w.locator('nav [data-project-card]', { has: w.locator('[data-project-name]', { hasText: name }) });
-const same = (a: string, b: string): boolean => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+// the temp folder can have a second, short name (RUNNER~1 on CI), and the app may say either
+const real = (p: string): string => (p ? fs.realpathSync.native(p).toLowerCase() : '');
+const same = (a: string, b: string): boolean => real(a) === real(b);
 
 const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore' });
@@ -283,10 +285,23 @@ test.describe('which project + PM is for (issue 2193)', () => {
         for (const wider of [1, 1.1]) {
           await nav.evaluate((el, k) => {
             // CI's fonts are wider: the same letters, each a little further apart
-            for (const x of el.querySelectorAll<HTMLElement>('[data-project-header] *')) {
+            for (const x of el.querySelectorAll<HTMLElement>('[data-project-header] *, [data-rail-add-buttons] *')) {
               x.style.letterSpacing = k === 1 ? '' : `${(parseFloat(getComputedStyle(x).fontSize) * 0.55 * (k - 1)).toFixed(2)}px`;
             }
           }, wider);
+          // the row at the top (Dan's order): read left to right, line by line, and none is cut or folded
+          const row = await nav.locator('[data-rail-add-buttons]').evaluate((el) => {
+            const line = el.getBoundingClientRect();
+            return Array.from(el.children, (b) => {
+              const r = b.getBoundingClientRect();
+              return { says: b.textContent, x: r.left, y: r.top, height: r.height, inside: r.left >= line.left - 0.5 && r.right <= line.right + 0.5 };
+            });
+          });
+          const onScreen = [...row].sort((p, q) => (Math.abs(p.y - q.y) > 4 ? p.y - q.y : p.x - q.x));
+          const where = `the top row at ${px} px, text x${wider}, ${theme}`;
+          expect(onScreen.map((b) => b.says), where).toEqual(['+ project', '+ PM', '+ session', '+ group']);
+          expect(row.map((b) => b.inside), where).toEqual([true, true, true, true]);
+          expect(Math.max(...row.map((b) => b.height)) - Math.min(...row.map((b) => b.height)), where).toBeLessThan(1);
           for (const name of [FIRST, SECOND]) {
             const m = await measure(name);
             const at = `${name} at ${px} px, text x${wider}, ${theme}`;
