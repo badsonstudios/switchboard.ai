@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { roundOf, stageTrail, type Job } from '../../shared/pm';
-import { addItems, endItem, itemIn, itemOfSession, lastWord, linkSession, moveStage, newJob, noSuchItem, updateItem } from './job-record';
+import { addItems, endItem, folderGoneReason, itemIn, itemOfSession, jobInNewFolder, setFolderGone, lastWord, linkSession, moveStage, newJob, noSuchItem, updateItem } from './job-record';
 
 const T0 = '2026-12-22T10:00:00.000Z';
 const T1 = '2026-12-22T11:00:00.000Z';
@@ -210,5 +210,45 @@ describe('the worker session of an item', () => {
     j = job(linkSession(j, '1', s('w2')));
     j = job(linkSession(j, '1', s('w')));
     expect(j.items[0].sessions.map((x) => x.cardId)).toEqual(['w2', 'w']);
+  });
+});
+
+describe('a folder that was moved (issue 2190)', () => {
+  const where = (p: string): string | undefined => (p.startsWith('/repo') ? p.replace('/repo', '/new') : undefined);
+  const built = (): Job => {
+    let j = withItems('one', 'two');
+    for (const [item, cardId, folder] of [
+      ['1', 'a', '/repo'],
+      ['2', 'b', '/trees/b'],
+    ]) {
+      j = job(linkSession(j, item, { cardId, name: cardId, at: T0, purpose: 'work', folder }));
+    }
+    return j;
+  };
+
+  it('the PM session moved: every folder in its job that has a new place follows', () => {
+    const before = built();
+    const after = jobInNewFolder(before, true, new Map([['pm', '/repo']]), where, T1)!;
+    expect(after.folder).toBe('/new');
+    expect(after.items.map((i) => i.sessions[0].folder)).toEqual(['/new', '/trees/b']);
+    expect(before.folder).toBe('/repo');
+  });
+
+  it('only a worker session moved: the job stays, and that session is where it went', () => {
+    const after = jobInNewFolder(built(), false, new Map([['a', '/repo']]), where, T1)!;
+    expect(after.folder).toBe('/repo');
+    expect(after.items[0].sessions[0].folder).toBe('/new');
+    expect(jobInNewFolder(built(), false, new Map([['b', '/elsewhere']]), where, T1)).toBeUndefined();
+  });
+
+  it('an item that waited for that folder no longer does; one that waits for something else still does', () => {
+    const waits = setFolderGone(built(), '1', [], '/repo', T0)!;
+    expect(itemIn(waits, '1')?.needsYou?.reason).toBe(folderGoneReason('/repo'));
+    const after = jobInNewFolder(waits, false, new Map([['a', '/repo']]), where, T1)!;
+    expect(itemIn(after, '1')?.needsYou).toBeUndefined();
+    const asks = built();
+    itemIn(asks, '1')!.needsYou = { reason: 'which colour?', at: T0 };
+    const kept = jobInNewFolder(asks, false, new Map([['a', '/repo']]), where, T1)!;
+    expect(itemIn(kept, '1')?.needsYou?.reason).toBe('which colour?');
   });
 });

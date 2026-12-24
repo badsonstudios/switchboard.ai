@@ -90,6 +90,7 @@ import { JobPauses } from './job-pause';
 import { JobResume, type ResumeSessions } from './job-resume';
 import {
   addItems,
+  jobInNewFolder,
   endItem,
   failedTooSoon,
   itemIn,
@@ -1259,6 +1260,21 @@ export class PmSessions {
   }
 
   // ── keeping it ────────────────────────────────────────────────────────────
+
+  /**
+   * Cards were moved to a new folder (issue 2190): what their jobs say of the
+   * old one follows. `moved`: each card and the folder it was in. `cards`: every
+   * card there is, because one whose PM role was turned off keeps its record.
+   */
+  foldersMoved(cards: readonly string[], moved: ReadonlyMap<string, string>, where: (folder: string) => string | undefined): void {
+    for (const cardId of cards) {
+      const r = this.deps.store.record(cardId);
+      if (!r) continue;
+      for (const job of jobsOf(r)) {
+        this.change(cardId, job.id, (j) => jobInNewFolder(j, moved.has(cardId), moved, where, this.stamp()));
+      }
+    }
+  }
 
   private recordOf(cardId: string): PmRecord {
     return this.deps.store.record(cardId) ?? { cardId, past: [] };

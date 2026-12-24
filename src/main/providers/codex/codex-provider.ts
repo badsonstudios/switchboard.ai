@@ -100,6 +100,9 @@ const createEngine = () => createAcpProvider({
   limits: createLimitsReader(),
   // MEASURED (#1285 Q7): Codex reads `AGENTS.md`, and never `CLAUDE.md`
   instructionFiles: ['AGENTS.md'],
+  // READ in the adapter, not measured (issue 2190): `session/load` becomes
+  // `thread/resume` with the thread's id and the NEW folder as its `cwd`
+  resumesFromAnyFolder: true,
 });
 const engine = createEngine();
 

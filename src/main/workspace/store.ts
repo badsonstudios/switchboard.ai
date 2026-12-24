@@ -132,6 +132,7 @@ import {
   MAX_PINS_PER_FOLDER,
   type PinnedConversation,
 } from '../../shared/session-history';
+import type { RepoMark } from '../../shared/moved-folder';
 import { isConversationId } from '../transcripts/paths';
 import { samePath } from '../project-key';
 
@@ -214,6 +215,12 @@ export interface PersistedSession {
    * it is not one the card runs in (#1643). See `sessions/work-folder.ts`.
    */
   filedUnder?: string;
+  /**
+   * Which repository the card's folder was at its last start (issue 2190), so
+   * that a new folder picked for it can be told from another project. Read
+   * through `repoMarkOf`; absent = not known, and then nothing is asked.
+   */
+  repoMark?: RepoMark;
   suspendedAt: string;
   /** last-known token totals + model, so usage survives a resume/restart */
   // `thinking` is optional: every workspace.json written before #789 lacks it
@@ -2727,6 +2734,26 @@ export class WorkspaceStore {
     this.state.pinnedConversations = [...this.state.pinnedConversations, entry].slice(-MAX_PINNED_FOLDERS);
     this.saveSoon();
     return true;
+  }
+
+  /**
+   * The folder these pins were made in is somewhere else now (issue 2190).
+   * `where` answers a folder's new place, or `undefined` for one that stays.
+   */
+  movePinnedFolders(where: (folder: string) => string | undefined): void {
+    const out: PinnedFolder[] = [];
+    let changed = false;
+    for (const f of this.state.pinnedConversations) {
+      const to = where(f.folder);
+      const folder = to !== undefined && to.length <= MAX_PIN_FOLDER_CHARS ? to : f.folder;
+      if (folder !== f.folder) changed = true;
+      const there = out.find((o) => samePath(o.folder, folder));
+      if (!there) out.push({ folder, pins: f.pins });
+      else there.pins = [...there.pins, ...f.pins].sort((a, b) => a.pinnedAt - b.pinnedAt).slice(-MAX_PINS_PER_FOLDER);
+    }
+    if (!changed) return;
+    this.state.pinnedConversations = out;
+    this.saveSoon();
   }
 
   /**

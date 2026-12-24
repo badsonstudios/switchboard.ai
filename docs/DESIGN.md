@@ -4743,6 +4743,24 @@ Designed answer:
   version? logged in?) with guided fixes; then point-at-a-folder → first
   session in under a minute. Preflight re-runs per spawn ("you're logged out"
   surfaces BEFORE a session mysteriously fails).
+- **A card whose folder moved** (issue 2190, owner approved 2026-12-24). A folder
+  that is not there is a named answer of `sessions:create` (`folder-missing`,
+  with `driveMissing` when its whole drive or share is gone), never something the
+  window works out from words. Only that answer adds **Choose its new folder…** to
+  the not-started card, between Try again and Close. The new place is never
+  guessed: the picker opens in the nearest parent that still exists. Two calls:
+  *look* changes nothing and says what has to be asked, *move* checks it all again
+  and does it. Asked on the card, at most once each: another repository (another
+  origin, or another first commit, when the old one is known: a card records both
+  at each start); the other cards in the old folder or below it; an AI that may not
+  carry on a conversation elsewhere. Moved: the cards, the project's record, pinned
+  conversations and the folders in PM job records. **Nothing is copied or moved on
+  disk:** the transcript stays where it is filed (`filedUnder`), because the CLI
+  gives up on an id filed in two places. The one write outside the app is
+  `git worktree repair`, said on the card before the session starts; if it fails, the
+  card gives the command. A project stays when the new folder is another
+  repository, or already belongs to another project. Contracts:
+  `spike/findings/2190-moved-folder.md`.
 - **Session archive**: ended sessions keep identity, transcript, diff summary,
   and lineage; browsable + searchable (global search's corpus); one click
   resurrects via `--resume`. Sidebar shows the living; archive remembers all.
@@ -5731,7 +5749,8 @@ its price was a second session nobody asked for. So:
   NAMES the conversation, so a stray click can neither pick a different row nor
   leave the user confirming a question about the wrong one.
 - **A pick from another folder still opens a new card.** A card is bound to its
-  folder.
+  folder. The one way it changes folder is the user saying that the folder itself
+  moved (issue 2190, §5.25).
 - **The `+ session` picker is unchanged** — there is no card yet to open it in.
   *(Removed altogether 2026-10-15, #1282 — see below.)*
 - It is its own channel (`sessions:switchConversation`), not a flag on

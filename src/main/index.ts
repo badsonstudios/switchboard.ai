@@ -106,6 +106,7 @@ import { registerPmIpc } from './pm/pm-ipc';
 import type { WorktreeJob } from '../shared/projects';
 import { WorktreeFinisher } from './workspace/worktree-finish';
 import { RepoGitQueue } from './workspace/repo-git-queue';
+import { MovedFolders, registerMovedFolderIpc } from './sessions/moved-folder';
 import { fakeGhOf, prsForBranch, runGh } from './workspace/gh-cli';
 import { registerMcpIpc } from './mcp/ipc';
 import { samePath } from './project-key';
@@ -4725,6 +4726,30 @@ app
     manager.onSessionExit((e) => handoffs.noteGone(e.sessionId));
     // The labeler's own log subsystem: see `labelerFor` below.
     const aiLabelLog = createLogger(sink, 'ai-label');
+    // a card whose folder was renamed or moved, taken to its new one (issue 2190)
+    const movedFolders = new MovedFolders({
+      cards: {
+        list: () => workspace.listSessions(),
+        upsert: (s) => workspace.upsertSession(s),
+        saveNow: () => workspace.save(),
+      },
+      running: (cardId) => liveNow(cardId) !== null,
+      capabilitiesOf: (providerId) => registry.resolve('provider-adapter', providerId)?.capabilities,
+      providerName: (providerId) => registry.resolve('provider-adapter', providerId)?.manifest.displayName,
+      git: gitService,
+      queue: worktreeGitQueue,
+      projects: { list: () => workspace.listProjects(), upsert: (p) => workspace.upsertProject(p) },
+      movePins: (where) => workspace.movePinnedFolders(where),
+      movePmJobs: (moved, where) =>
+        pmSessions.foldersMoved(
+          workspace.listSessions().map((s) => s.id),
+          moved,
+          where
+        ),
+      changed: () => broker.send(currentWindow, 'sessions:cardsChanged', undefined),
+      log: createLogger(sink, 'moved-folder'),
+    });
+    registerMovedFolderIpc(broker, movedFolders);
     const sessionIpc: SessionIpcHandle = registerSessionIpc({
       manager,
       // the context meter's instruction-file list opens in the viewer (#1739)
@@ -4741,6 +4766,7 @@ app
       streamWorkers,
       startedSessions: withPmStarts(startedSessions, pmSessions, cardWaker),
       onUserPrompt: (cardId, from, during) => pmSessions.heard(cardId, from, during),
+      noteRepo: (cardId, folder) => movedFolders.noteStarted(cardId, folder),
       streamSuggestions,
       promptSuggestions: {
         on: () => workspace.getPromptSuggestions(),

@@ -165,6 +165,12 @@ import type { QuietState } from '../shared/quiet-hours';
 import type { ContinueChange, PendingContinue, PlanLimitReport } from '../shared/plan-limit';
 import type { ClearSuppressedResult, SuppressedEvent } from '../shared/suppressed';
 import type { AudioChannelName, AudioPlayCue, AudioSpeakCue, CardSound } from '../shared/sounds';
+import type {
+  MovedFolderAsk,
+  MovedFolderLookResult,
+  MovedFolderMove,
+  MovedFolderMoveResult,
+} from '../shared/moved-folder';
 import { AUDIO_FAILED_CHANNEL, AUDIO_PLAY_CHANNEL, AUDIO_SPEAK_CHANNEL } from '../shared/sounds';
 
 // The notification prefs (`notifications:*`, below) were a hand-written
@@ -456,8 +462,18 @@ const api = {
      * falls back to the main window when the id names nothing it knows, so a
      * window that closed mid-click still gets a usable picker.
      */
-    pickFolder: (popoutGroupId?: string): Promise<string | null> =>
-      ipcRenderer.invoke('sessions:pickFolder', popoutGroupId),
+    pickFolder: (popoutGroupId?: string, near?: string): Promise<string | null> =>
+      // `near`: a folder that is gone (issue 2190); the picker opens in the
+      // nearest folder above it that is there
+      ipcRenderer.invoke('sessions:pickFolder', popoutGroupId, near),
+    /**
+     * A card whose folder was renamed or moved (issue 2190). `look` changes
+     * nothing and says what to ask first; `move` checks it all again and does it.
+     */
+    movedFolderLook: (ask: MovedFolderAsk): Promise<MovedFolderLookResult> =>
+      ipcRenderer.invoke('sessions:movedFolderLook', ask),
+    movedFolderMove: (req: MovedFolderMove): Promise<MovedFolderMoveResult> =>
+      ipcRenderer.invoke('sessions:movedFolderMove', req),
     isDirectory: (p: string): Promise<boolean> => ipcRenderer.invoke('sessions:isDirectory', p),
     /**
      * The name a new session asking for `wanted` would be given — `wanted`, or

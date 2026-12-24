@@ -105,17 +105,22 @@ deleted, or it lives on a drive or network share that isn't connected right now.
 Cards remember the folder they were opened on, so a card can outlive its folder,
 and a session can't start in a folder that doesn't exist.
 
-The card shows **Session didn't start**, a line about the folder, and two
-buttons: **Try again** and **Close**. That panel is deliberately different from
-the **Session ended** one — this session never ran, so there was no crash, no
-exit code, and nothing was lost. Check the folder:
+The card shows **Session didn't start**, a line that names the folder, and
+three buttons: **Try again**, **Choose its new folder…** and **Close**. (The
+middle one is only there when the folder really is missing.) That panel is
+deliberately different from the **Session ended** one — this session never ran,
+so there was no crash, no exit code, and nothing was lost. Check the folder:
 
-- **Drive or share not connected?** Connect it and click **Try again**. The
-  card, its name and its conversation history are all still there.
-- **Folder renamed or moved?** switchboard can't follow it. Close the card and
-  open a new session on the folder's new location; the conversation history
-  belongs to Claude Code and is keyed to the folder, so a moved folder starts
-  fresh.
+- **Drive or share not connected?** The card says so when the whole drive is
+  missing. Connect it and click **Try again**. The card, its name and its
+  conversation history are all still there.
+- **Folder renamed or moved?** Click **Choose its new folder…** and pick the
+  folder where it is now. The same card starts there and goes on with its
+  conversation. Its name, colour, group and note stay as they were. See
+  [Moving a session to its new folder](#moving-a-session-to-its-new-folder).
+- **Folder deleted?** Click **Close**. The conversation stays in
+  [History](02-sessions.md#opening-a-conversation-you-had-before), and you can
+  open it again from there in another folder.
 - **Not sure which folder the card was on?** [The log](#where-the-logs-are) has
   it: a start that was refused writes one line naming the card and the exact
   folder it tried.
@@ -429,6 +434,45 @@ the screen is nudged back within reach, and one left where no screen shows it
 is brought back to the main monitor. If it still goes missing, send a report
 with your log: every minimize, restore, hide, show and move of the main window
 is recorded there, with its position and monitor.
+
+### Moving a session to its new folder
+
+You renamed `C:\work\shop` to `C:\work\web-shop`, and the session that worked
+there says **Session didn't start**.
+
+1. Click **Choose its new folder…**. The folder picker opens in the nearest
+   folder that still exists. switchboard never guesses the new place: you pick
+   it.
+2. Answer the questions, if there are any. **Cancel** at any of them leaves
+   everything as it was.
+   - **"3 other sessions used this folder. Move them too?"** You see this when
+     other cards were in the old folder, or in a folder inside it. **Move them
+     too** takes them all along, so you don't have to repeat this on every card.
+     A session in a subfolder goes to the same subfolder in the new place. If
+     that subfolder isn't there, the session stays where it was and the question
+     names it. **Only this one** moves just the card you are on.
+   - **"This looks like another project"** You see this when the folder you
+     picked is a different Git repository than the one the session worked in.
+     If you meant it, click **Use it anyway**. switchboard remembers which
+     repository a session works in from the first time it starts in version
+     0.8.166 or later, so an older card isn't asked.
+   - **"The conversation may not come along"** You see this only for an AI that
+     may not be able to carry on a conversation in another folder. Claude and
+     Codex can.
+3. The session starts in the new folder, with its conversation. If Claude
+   doesn't know that folder yet, it asks whether you trust it, as for any new
+   folder.
+
+**If the folder was a project,** the project in the Sessions list moves with it:
+its name, colour, settings, worktrees and their order. A
+[PM session's job](31-pm-sessions.md) that names the old folder follows too. If the
+new folder already belongs to another project, or is another repository, the
+project stays as it was and the card says so.
+
+**If the repository has worktrees,** Git keeps the full path of each one, so
+moving the repository breaks those links. switchboard has Git repair them
+(`git worktree repair`) and tells you on the card. If Git can't, the card gives
+you the command to run and where to run it. Then click **Start the session**.
 
 ## Where the logs are
 

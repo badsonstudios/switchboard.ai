@@ -182,6 +182,7 @@ import {
   sanitizeWorkPlace,
   workFolderOf,
 } from './work-folder';
+import { folderState, isDirectorySync, nearestFolder } from './folder-moves';
 import { WorktreeClaims } from './worktree-claims';
 import {
   CLAUDE_PROVIDER_ID,
@@ -190,15 +191,6 @@ import {
   type ClaudeExtraArgsSave,
 } from '../../shared/claude-extra-args';
 import type { WorktreeClaim, WorktreeClaimsChange } from '../../shared/worktree-maker';
-
-/** One stat, false for anything that is not a folder we can see (#1616). */
-function isDirectorySync(p: string): boolean {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 export interface SessionIpcDeps {
   manager: SessionManager;
@@ -534,6 +526,8 @@ export interface SessionIpcDeps {
    * `during`: a turn was already running when it was sent.
    */
   onUserPrompt?: (cardId: string, from: 'user' | { session: string }, during: boolean) => void;
+  /** A card's session began in this folder (issue 2190). Not waited for. */
+  noteRepo?: (cardId: string, folder: string) => void;
 }
 
 /**
@@ -2543,7 +2537,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     }
   });
 
-  broker.handle('sessions:pickFolder', async (_e, popoutGroupId?: unknown) => {
+  broker.handle('sessions:pickFolder', async (_e, popoutGroupId?: unknown, near?: unknown) => {
     // Parent the dialog to the window that ASKED (#531). A renderer-supplied
     // id is untrusted input (§5.29), but it is only ever a LOOKUP KEY into a
     // list main built itself from `did-create-window` — it can name a window
@@ -2556,7 +2550,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // closed between the click and this handler must still get a picker.
     const win = popout ?? deps.getWindow();
     if (!win || win.isDestroyed()) return null;
-    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+    // a folder that is gone (issue 2190): open where it was. Only a place to
+    // start looking, never a guess at the answer
+    const defaultPath = near === undefined ? undefined : await nearestFolder(near);
+    if (win.isDestroyed()) return null;
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], ...(defaultPath ? { defaultPath } : {}) });
     return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0];
   });
 
@@ -2683,17 +2681,27 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       if (opts.cardId === '') {
         return refuse('sessions:create', 'cardId must be non-empty', { folder: opts.folder });
       }
-      let isDir = false;
-      try {
-        isDir = fs.statSync(opts.folder).isDirectory();
-      } catch {
-        isDir = false;
-      }
-      if (!isDir) {
-        return refuse('sessions:create', 'folder is not a directory', {
-          cardId: opts.cardId,
-          folder: opts.folder,
-        });
+      if (!isDirectorySync(opts.folder)) {
+        // The card was moved to its new folder and the window's saved layout
+        // still names the old one (issue 2190): the record is right. Only for
+        // a folder that is gone, so nothing else can send a card elsewhere.
+        const recorded = deps.persist.list().find((s) => s.id === opts.cardId)?.identity.folder;
+        const state = folderState(opts.folder);
+        if (state !== 'there' && recorded && isDirectorySync(recorded)) opts = { ...opts, folder: recorded };
+        else {
+          const no = refuse('sessions:create', 'folder is not a directory', {
+            cardId: opts.cardId,
+            folder: opts.folder,
+          });
+          if (state === 'there') return no;
+          return {
+            notStarted: {
+              reason: 'folder-missing',
+              folder: opts.folder,
+              ...(state === 'drive-gone' ? { driveMissing: true as const } : {}),
+            },
+          };
+        }
       }
 
       // ── the conversation the user PICKED out of history (P2-E20-01, §5.33) ──
@@ -3860,6 +3868,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
             }
           : {}),
       }));
+      deps.noteRepo?.(opts.cardId, opts.folder);
       // THE CARD HAD A CONVERSATION AND THIS START IS NOT IN IT (#886).
       //
       // The third path that invalidates a conversation, and the one nothing was

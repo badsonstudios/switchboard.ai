@@ -74,6 +74,11 @@ export interface AcpProviderOptions {
    * agent declares nothing, and the switch briefing says so.
    */
   instructionFiles?: readonly string[];
+  /**
+   * `ResumeCapability.fromAnyFolder` (issue 2190). ACP itself says nothing
+   * about it, so it is for each agent to declare; a custom one never does.
+   */
+  resumesFromAnyFolder?: true;
 }
 
 /** The default `detect` for an ACP agent: see `AcpProviderOptions.detect`. */
@@ -216,7 +221,10 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
       // can ask it before spawn. So "yes" for any id the card holds; a
       // conversation that is not there fails `session/load`, and the engine
       // opens a new one instead (`AcpSession.onError`, 'load').
-      resume: { canResume: ({ nativeSessionId }) => nativeSessionId !== '' },
+      resume: {
+        canResume: ({ nativeSessionId }) => nativeSessionId !== '',
+        ...(opts.resumesFromAnyFolder ? { fromAnyFolder: true as const } : {}),
+      },
       // The Session Bus, in ACP's shape: a stdio server in `session/new`'s
       // `mcpServers`, `env` as a list. The host's wiring, the agent's schema —
       // the same split Claude's `--mcp-config` file has.

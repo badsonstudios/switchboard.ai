@@ -89,6 +89,7 @@ import {
 } from './git-numstat';
 import { parseStatusV2 } from './git-status-parse';
 import { foldSeparators } from './git-paths';
+import { plainOrigin, repoMarkOf, type RepoMark } from '../../shared/moved-folder';
 import { LS_TRACKED_ARGS, LS_UNTRACKED_ARGS, type LsFilesRun } from './git-ls-files';
 import {
   type CommitFile,
@@ -1629,6 +1630,35 @@ export class GitService {
   /** Drop git's records of worktrees whose folders are gone. Deletes no folder. */
   async worktreePrune(repo: string, budgetMs = WRITE_BUDGET_MS): Promise<GitWriteResult> {
     return this.network(repo, ['worktree', 'prune'], budgetMs, { network: false });
+  }
+
+  /**
+   * Mend the links between a main folder and its worktrees after either was
+   * moved (issue 2190, measured: `spike/findings/2190-moved-folder.md`). Run in
+   * a moved main folder, with the new places of worktrees that moved along; or
+   * in a moved worktree. It writes `.git` link files and nothing else.
+   */
+  async worktreeRepair(folder: string, moved: readonly string[] = [], budgetMs = WRITE_BUDGET_MS): Promise<GitWriteResult> {
+    const at = moved.length > 0 ? ['--', ...moved] : [];
+    return this.network(folder, ['worktree', 'repair', ...at], budgetMs, { network: false });
+  }
+
+  /**
+   * Which repository this folder is (issue 2190). Each half is left out when
+   * git could not say it; a shallow clone's first commits are not the
+   * repository's, so they are left out too.
+   */
+  async repoMark(folder: string, budgetMs = 5_000): Promise<RepoMark | undefined> {
+    const deadline = Date.now() + budgetMs;
+    const ask = async (args: string[]): Promise<string | undefined> => {
+      const r = await this.run(folder, args, Math.max(1, deadline - Date.now()));
+      return r.ok ? r.out.trim() : undefined;
+    };
+    const url = await ask(['config', '--get', 'remote.origin.url']);
+    const origin = url ? plainOrigin(url) : undefined;
+    const shallow = await ask(['rev-parse', '--is-shallow-repository']);
+    const roots = shallow === 'false' ? await ask(['rev-list', '--max-parents=0', 'HEAD']) : undefined;
+    return repoMarkOf({ origin, first: roots?.split(/\r?\n/) });
   }
 
   /** `branch -d`: git deletes it only when it agrees the branch is merged. */

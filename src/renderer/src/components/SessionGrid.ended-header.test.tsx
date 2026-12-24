@@ -807,3 +807,218 @@ describe('a pick from a card\'s own history (#1090)', () => {
     }
   });
 });
+
+// Issue 2190: the card's folder was renamed or moved. Main says so by name, and
+// only then does the card offer to choose the new one. What the move does is
+// main's (`moved-folder.test.ts`); this is what the card asks, and when.
+describe('a card whose folder is gone (issue 2190)', () => {
+  const OLD = 'C:\\Projects\\acme';
+  const NEW = 'D:\\work\\acme';
+  let look: Record<string, unknown>;
+  let done: Record<string, unknown>;
+  let answer: unknown;
+  let calls: { picked: unknown[][]; looked: unknown[]; moved: unknown[]; told: [string, unknown][] };
+
+  const LOOK = { ok: true, from: OLD, to: NEW, others: [], stay: [], conversation: 'goes-on', aiName: 'Claude Code' };
+  const other = (cardId: string, conversation = 'goes-on') => ({ cardId, title: `name-${cardId}`, conversation });
+
+  beforeEach(() => {
+    look = LOOK;
+    done = { ok: true, moved: [{ cardId: 'c1', folder: NEW }], notes: [] };
+    answer = { notStarted: { reason: 'folder-missing', folder: OLD } };
+    calls = { picked: [], looked: [], moved: [], told: [] };
+    Object.assign((window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions, {
+      create: () => {
+        created += 1;
+        return Promise.resolve(answer);
+      },
+      pickFolder: (...a: unknown[]) => {
+        calls.picked.push(a);
+        return Promise.resolve(NEW);
+      },
+      movedFolderLook: (a: unknown) => {
+        calls.looked.push(a);
+        return Promise.resolve(look);
+      },
+      movedFolderMove: (a: unknown) => {
+        calls.moved.push(a);
+        return Promise.resolve(done);
+      },
+    });
+  });
+
+  /** The card, with panels that keep the parameters they are given, as dockview's do. */
+  let at: string;
+  async function mount(): Promise<void> {
+    at = OLD;
+    await draw();
+  }
+  async function draw(): Promise<void> {
+    const base = panelProps('c1');
+    const panel = (id: string) => ({
+      api: {
+        updateParameters: (p: { folder?: string }) => {
+          calls.told.push([id, p]);
+          if (id === 'session-c1' && p.folder) at = p.folder;
+        },
+      },
+    });
+    const props = {
+      ...base,
+      containerApi: { getPanel: (id: string) => panel(id), removePanel: off },
+      params: { ...base.params, folder: at },
+    } as unknown as IDockviewPanelProps<CardParams>;
+    await act(async () => {
+      root!.render(React.createElement(components.sessionCard, props));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+  const overlay = (): HTMLElement => host.querySelector('[data-testid="card-overlay"]')!;
+  const asked = (): string | null => overlay().querySelector('[data-moved-folder]')?.getAttribute('data-moved-folder') ?? null;
+  const press = async (label: string): Promise<void> => {
+    const b = [...overlay().querySelectorAll('button')].find((x) => x.textContent === label);
+    if (!b) throw new Error(`no button ${label} in: ${overlay().textContent}`);
+    await act(async () => {
+      b.click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await draw();
+  };
+  const CHOOSE = en.movedFolder.choose;
+
+  it('names the folder, with Try again first, then the new button, then Close', async () => {
+    await mount();
+    expect(overlay().textContent).toContain(OLD);
+    expect([...overlay().querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      en.grid.tryAgain,
+      CHOOSE,
+      en.grid.close,
+    ]);
+    expect(endedCopy({ kind: 'never-started', folderMissing: { folder: OLD } }).detail).toBe('grid.notStartedFolderMissing');
+  });
+
+  it('says that a missing drive may not be connected', async () => {
+    answer = { notStarted: { reason: 'folder-missing', folder: OLD, driveMissing: true } };
+    await mount();
+    expect(overlay().textContent).toContain('It may not be connected');
+    expect(overlay().querySelector('button')?.textContent).toBe(en.grid.tryAgain);
+  });
+
+  it('is not offered for any other failed start', async () => {
+    answer = null;
+    await mount();
+    expect(overlay().querySelector('[data-testid="card-choose-folder"]')).toBeNull();
+    expect(endedCopy({ kind: 'never-started', pickRefused: true }).chooseFolder).toBeUndefined();
+    expect(endedCopy({ kind: 'exited', code: 1, crashed: true }).chooseFolder).toBeUndefined();
+  });
+
+  it('with nothing to ask, picks near the old folder, moves, and starts there', async () => {
+    await mount();
+    expect(created).toBe(1);
+    await press(CHOOSE);
+    expect(calls.picked).toEqual([[undefined, OLD]]);
+    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: [] }]);
+    expect(calls.told).toEqual([['session-c1', { folder: NEW }]]);
+    expect(created).toBe(2);
+  });
+
+  it('asks once about the other sessions, and moves them only when told to', async () => {
+    look = { ...LOOK, others: [other('c2'), other('c3', 'may-start-new'), other('c4')], stay: ['name-c5'] };
+    done = { ...done, moved: ['c1', 'c2', 'c3', 'c4'].map((cardId) => ({ cardId, folder: NEW })) };
+    await mount();
+    await press(CHOOSE);
+    expect(asked()).toBe('others');
+    const words = overlay().textContent;
+    expect(words).toContain('3 other sessions used this folder. Move them too?');
+    expect(words).toContain('name-c2, name-c3, name-c4');
+    expect(words).toContain('a new one may start, in: name-c3.');
+    expect(words).toContain('name-c5');
+    expect(calls.moved).toEqual([]);
+    await press('Move them too');
+    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: ['c2', 'c3', 'c4'] }]);
+    expect(calls.told.map(([id]) => id)).toEqual(['session-c1', 'session-c2', 'session-c3', 'session-c4']);
+  });
+
+  it('"Only this one" moves no other card', async () => {
+    look = { ...LOOK, others: [other('c2')] };
+    await mount();
+    await press(CHOOSE);
+    expect(overlay().textContent).toContain('1 other session used this folder. Move it too?');
+    await press(en.movedFolder.othersOnlyThis);
+    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: [] }]);
+  });
+
+  it('asks everything before it moves anything, and Cancel at any question changes nothing', async () => {
+    look = {
+      ...LOOK,
+      otherProject: { by: 'origin', was: 'x.test/a', now: 'x.test/b' },
+      others: [other('c2')],
+      conversation: 'may-start-new',
+      aiName: 'Gemini',
+    };
+    await mount();
+    await press(CHOOSE);
+    expect(asked()).toBe('other-project');
+    expect(overlay().textContent).toContain('x.test/b');
+    await press(en.movedFolder.otherConfirm);
+    expect(asked()).toBe('others');
+    await press('Move it too');
+    expect(asked()).toBe('conversation');
+    expect(overlay().textContent).toContain('Gemini');
+    await press(en.movedFolder.cancel);
+    expect(calls.moved).toEqual([]);
+    expect(created).toBe(1);
+    expect(overlay().querySelector('[data-testid="card-choose-folder"]')).not.toBeNull();
+    // and all the way through, it goes with what was answered
+    await press(CHOOSE);
+    await press(en.movedFolder.otherConfirm);
+    await press('Move it too');
+    await press(en.movedFolder.conversationConfirm);
+    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: ['c2'] }]);
+  });
+
+  it('an AI that cannot reopen a conversation says that a new one starts', async () => {
+    look = { ...LOOK, conversation: 'starts-new', aiName: 'Gemini' };
+    await mount();
+    await press(CHOOSE);
+    expect(overlay().textContent).toContain("Gemini can't open an earlier conversation again");
+  });
+
+  it('holds the start until the user has read what they have to do', async () => {
+    done = {
+      ...done,
+      notes: [
+        { kind: 'links-broken', command: 'git worktree repair "D:/work/acme/x"', folder: NEW },
+        { kind: 'project-taken', name: 'Acme', other: 'Beta' },
+      ],
+    };
+    await mount();
+    await press(CHOOSE);
+    expect(asked()).toBe('done');
+    expect(overlay().textContent).toContain('git worktree repair "D:/work/acme/x"');
+    expect(overlay().textContent).toContain('Beta');
+    expect(created).toBe(1);
+    await press(en.movedFolder.start);
+    expect(created).toBe(2);
+  });
+
+  it('a refusal says why and leaves the card as it was; a cancelled picker says nothing', async () => {
+    look = { ok: false, reason: 'cannot-open' };
+    await mount();
+    await press(CHOOSE);
+    expect(overlay().querySelector('[role="status"]')?.textContent).toBe(en.movedFolder.refused['cannot-open']);
+    expect(calls.moved).toEqual([]);
+    (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions.pickFolder = () =>
+      Promise.resolve(null);
+    await press(CHOOSE);
+    expect(overlay().querySelector('[role="status"]')).toBeNull();
+    expect(calls.looked).toHaveLength(1);
+  });
+
+  it('every reason, note and question has its words', async () => {
+    const { MOVED_FOLDER_REFUSALS } = await import('../../../shared/moved-folder');
+    expect(Object.keys(en.movedFolder.refused).sort()).toEqual([...MOVED_FOLDER_REFUSALS].sort());
+  });
+});

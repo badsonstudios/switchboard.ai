@@ -5995,7 +5995,10 @@ describe('a refused sessions call answers null and says why — it never throws 
       const h = harness(undefined, dir);
       const gone = path.join(dir, 'this-folder-was-deleted');
 
-      expect(h.call('sessions:create', { cardId: 'card-1', folder: gone, title: 'x' })).toBeNull();
+      // named since issue 2190: the card offers to choose its new folder
+      expect(h.call('sessions:create', { cardId: 'card-1', folder: gone, title: 'x' })).toEqual({
+        notStarted: { reason: 'folder-missing', folder: gone },
+      });
 
       expect(h.created).toEqual([]);
       expect(h.upserted).toEqual([]);
@@ -6004,6 +6007,30 @@ describe('a refused sessions call answers null and says why — it never throws 
       expect(h.warn).toHaveBeenCalledWith('sessions:create refused: folder is not a directory', {
         cardId: 'card-1',
         folder: gone,
+      });
+    });
+
+    it('says when the whole drive is missing, which may only be disconnected (issue 2190)', () => {
+      const h = harness(undefined, dir);
+      // no volume can be called this: a share's root on Windows, a mount elsewhere
+      const gone = process.platform === 'win32' ? '\\\\?\\nowhere-2190\\app' : '/mnt/nowhere-2190/app';
+      const answer = h.call('sessions:create', { cardId: 'card-1', folder: gone, title: 'x' });
+      expect(answer).toEqual({ notStarted: { reason: 'folder-missing', folder: gone, driveMissing: true } });
+      expect(isSessionNotStarted(answer)).toBe(true);
+    });
+
+    it('starts where the card was moved to when the saved layout still names the old folder (issue 2190)', () => {
+      const h = harness(undefined, dir, { prior: priorCard({ folder: dir }) });
+      const gone = path.join(dir, 'its-old-place');
+      expect(h.call('sessions:create', { cardId: 'card-1', folder: gone, title: 'x' })).toMatchObject({
+        identity: { folder: dir },
+      });
+      // ...and only then: a folder that is there is where it starts
+      const other = path.join(dir, 'other');
+      fs.mkdirSync(other);
+      const h2 = harness(undefined, dir, { prior: priorCard({ folder: dir }) });
+      expect(h2.call('sessions:create', { cardId: 'card-1', folder: other, title: 'x' })).toMatchObject({
+        identity: { folder: other },
       });
     });
 
@@ -7705,7 +7732,7 @@ describe('sessions:create carrying a dispatch (P2-E13-03, §5.15)', () => {
       expired: () => (expiredNow ? gone() : undefined),
     });
     // first start: the folder is gone (a drive unplugged) — refused, briefing NOT spent
-    expect(await create(h, { folder: `${dir}-not-there` })).toBeNull();
+    expect(await create(h, { folder: `${dir}-not-there` })).toMatchObject({ notStarted: { reason: 'folder-missing' } });
     expect(h.spent).toEqual([]);
     // ...fifteen minutes later the drive is back and the user presses Try again
     expiredNow = true;

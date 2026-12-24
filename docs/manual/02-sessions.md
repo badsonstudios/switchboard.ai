@@ -889,9 +889,12 @@ A session that never got going gets its **own** panel, not this one: it reads
 **Session didn't start**, and the button says **Try again** rather than
 **Restart** — nothing ran, so there is nothing to restart and no exit code to
 report. The usual cause is that the folder the card was opened on has been
-renamed, deleted, or is on a drive that isn't plugged in. See
-[a card that says "Session didn't start"](11-troubleshooting.md#sessions) for
-what to check.
+renamed, deleted, or is on a drive that isn't plugged in. If you renamed or
+moved it, click **Choose its new folder…** and the same card goes on there with
+its conversation: see
+[Moving a session to its new folder](11-troubleshooting.md#moving-a-session-to-its-new-folder).
+For the other cases, see
+[a card that says "Session didn't start"](11-troubleshooting.md#sessions).
 
 **With a screen reader, these panels are read out when they appear** — you
 don't have to be on the card to find out. Each one gives the session's name

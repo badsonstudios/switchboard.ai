@@ -156,6 +156,8 @@ describe('the IPC capability map (the done-when: no channel is untagged)', () =>
       'src/main/fs/search/ipc.ts',
       // PM sessions (issue 2143); `pm:changed` and `pm:settingsChanged` are pushed from `index.ts`
       'src/main/pm/pm-ipc.ts',
+      // a card whose folder was renamed or moved (issue 2190): look, then move
+      'src/main/sessions/moved-folder.ts',
       // the going-in-circles setting (#1668)
       'src/main/events/repeated-failure-wiring.ts',
     ]
