@@ -5,63 +5,98 @@
 // longer than any limit one would set. So there is no limit on the time, only on
 // the time in which NOTHING has gone.
 //
-// Git goes through each folder in the order the system lists it and deletes what
-// it meets. What goes next is therefore always at the front, and looking at the
-// first few hundred entries is enough: a full count of the tree would be as slow
-// as the deletion, and in its way. It looks and never opens: a link is one entry,
-// and nothing behind it is looked at.
+// WHAT COUNTS IS WHAT WAS THERE, ONCE. Each entry is remembered when its folder is
+// first listed, and counts when it is gone: one time, with everything under it.
+// So this always comes to an end. A folder that is gone altogether does not go on
+// counting (git can hang after that too), and neither does a program that keeps
+// making files in it and deleting them again: a file that turns up later is never
+// remembered.
+//
+// It only lists folders. A link is one entry, and nothing behind it is looked at.
 import fs from 'fs';
 import path from 'path';
 
-/** How many entries, from the front, are watched. */
-const FRONT = 200;
+/** How many folders are listed for the first time in one look; the next look goes on from there. */
+const NEW_FOLDERS = 5_000;
 
-/** The first entries under `dir`, folders gone into, in the system's own order. `dir` itself is the last. */
-async function front(dir: string): Promise<string[]> {
-  const found: string[] = [];
-  const walk = async (at: string): Promise<void> => {
-    // read, and closed again, before going into anything: a folder that is held
-    // open is one git cannot delete
-    const here: fs.Dirent[] = [];
+/** A folder: its entries, and for a folder in it the same again. Null until it has been listed. */
+interface Listed {
+  entries: Map<string, Listed | null> | null;
+}
+
+export interface DeletionWatch {
+  /**
+   * Has anything gone since the last answer? A look that takes longer than
+   * `withinMs` answers with what it has found by then, and goes on: the rest is
+   * in the next answer.
+   */
+  moved(withinMs: number): Promise<boolean>;
+  /** no more looks */
+  stop(): void;
+}
+
+export function watchDeletion(dir: string, newFolders = NEW_FOLDERS): DeletionWatch {
+  const top: Listed = { entries: null };
+  let topGone = false;
+  let stopped = false;
+  let gone = false;
+  let look: Promise<void> | null = null;
+
+  /** False when the folder is not there any more. */
+  const visit = async (at: string, folder: Listed, budget: { left: number }): Promise<boolean> => {
+    if (stopped || (!folder.entries && budget.left <= 0)) return true;
+    let now: fs.Dirent[];
     try {
-      for await (const e of await fs.promises.opendir(at)) {
-        here.push(e);
-        if (here.length >= FRONT) break;
+      now = await fs.promises.readdir(at, { withFileTypes: true });
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code !== 'ENOENT';
+    }
+    if (!folder.entries) {
+      budget.left--;
+      folder.entries = new Map(now.map((e) => [e.name, e.isDirectory() ? { entries: null } : null]));
+    } else {
+      const there = new Set(now.map((e) => e.name));
+      for (const name of folder.entries.keys()) {
+        if (there.has(name)) continue;
+        folder.entries.delete(name);
+        gone = true;
       }
-    } catch {
-      return; // gone while we looked
     }
-    for (const e of here) {
-      if (found.length >= FRONT) return;
-      const p = path.join(at, e.name);
-      if (e.isDirectory()) await walk(p);
-      found.push(p);
+    // in the system's own order, which is the order git deletes in
+    for (const [name, sub] of folder.entries) {
+      if (sub && !(await visit(path.join(at, name), sub, budget))) {
+        folder.entries.delete(name);
+        gone = true;
+      }
     }
+    return true;
   };
-  await walk(dir);
-  return [...found, dir];
-}
 
-async function isGone(p: string): Promise<boolean> {
-  try {
-    await fs.promises.lstat(p);
-    return false;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'ENOENT';
-  }
-}
-
-/** Each call answers: has anything gone since the last one? The first only looks. */
-export function watchDeletion(dir: string): () => Promise<boolean> {
-  let watched: string[] | null = null;
-  return async () => {
-    if (watched) {
-      let gone = false;
-      for (const p of watched) if ((gone = await isGone(p))) break;
-      if (!gone) return false;
-    }
-    const first = watched === null;
-    watched = await front(dir);
-    return !first;
+  return {
+    async moved(withinMs) {
+      if (!look && !topGone && !stopped) {
+        look = visit(dir, top, { left: newFolders })
+          .then((there) => {
+            if (there) return;
+            topGone = true;
+            if (top.entries) gone = true;
+          })
+          .finally(() => (look = null));
+      }
+      if (look) {
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          look,
+          new Promise<void>((r) => (timer = setTimeout(r, withinMs))),
+        ]);
+        clearTimeout(timer);
+      }
+      const yes = gone;
+      gone = false;
+      return yes;
+    },
+    stop() {
+      stopped = true;
+    },
   };
 }

@@ -312,22 +312,59 @@ describe('removeWorktreeFolder', () => {
 });
 
 describe('deleteRest (issue 2184)', () => {
+  const any = (): Promise<boolean> => Promise.resolve(true);
+
+  // the same names in the target, as in a copy of the folder
+  it.each(process.platform === 'win32' ? ['plain', 'volume'] : ['plain'])(
+    'deletes no more once the folder it is in became a link (%s)',
+    async (kind) => {
+      const { worktree } = setup();
+      const deep = path.join(worktree, 'a', 'b');
+      const target = tempDir('sb-links-same-');
+      for (const at of [deep, path.join(target, 'b')]) {
+        fs.mkdirSync(at, { recursive: true });
+        for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(at, `${100 + i}.txt`), 'x');
+      }
+      // the folder ABOVE the one that is being emptied
+      const a = path.join(worktree, 'a');
+      const unlink = fs.promises.unlink.bind(fs.promises);
+      let n = 0;
+      const spy = vi.spyOn(fs.promises, 'unlink').mockImplementation(async (p) => {
+        await unlink(p);
+        if (String(p).startsWith(deep) && ++n === 3) {
+          fs.renameSync(a, `${worktree}-moved`);
+          fs.symlinkSync(kind === 'volume' ? volumePath(target) : target, a, 'junction');
+        }
+      });
+      try {
+        await expect(deleteRest(worktree, any)).rejects.toThrow('a/b leads somewhere else by now');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(fs.readdirSync(path.join(target, 'b'))).toHaveLength(40);
+      expect(fs.readdirSync(path.join(`${worktree}-moved`, 'b'))).toHaveLength(37);
+      if (kind === 'volume') fs.rmdirSync(a);
+      else dropLinks(worktree, ['a']);
+      fs.rmSync(`${worktree}-moved`, { recursive: true });
+    }
+  );
+
   it('deletes a folder and all in it, and nothing else', async () => {
     const { worktree } = setup();
     fs.mkdirSync(path.join(worktree, 'a', 'b', 'c'), { recursive: true });
     for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(worktree, 'a', 'b', `${i}.txt`), 'x');
     fs.writeFileSync(path.join(worktree, 'a', 'read-only.txt'), 'x');
     fs.chmodSync(path.join(worktree, 'a', 'read-only.txt'), 0o444);
-    await deleteRest(worktree);
+    await deleteRest(worktree, any);
     expect(fs.existsSync(worktree)).toBe(false);
   });
 
   it('stops at a link, and at a worktree folder that is one, with the target whole', async () => {
     const { real, worktree } = setup();
     await linkDir(real, path.join(worktree, 'a', 'mods'));
-    await expect(deleteRest(worktree)).rejects.toThrow('a/mods is a link now');
+    await expect(deleteRest(worktree, any)).rejects.toThrow('a/mods is a link now');
     expect(await isLink(path.join(worktree, 'a', 'mods'))).toBe(true);
-    await expect(deleteRest(path.join(worktree, 'a', 'mods'))).rejects.toThrow('not a folder of its own');
+    await expect(deleteRest(path.join(worktree, 'a', 'mods'), any)).rejects.toThrow('not a folder of its own');
     expect(fs.existsSync(path.join(real, 'left-pad', 'index.js'))).toBe(true);
     dropLinks(worktree, ['a/mods']);
   });
@@ -348,7 +385,7 @@ describe('deleteRest (issue 2184)', () => {
         return unlink(p);
       });
       try {
-        await expect(deleteRest(worktree)).rejects.toThrow('b is not a folder any more');
+        await expect(deleteRest(worktree, any)).rejects.toThrow('b is not a folder any more');
       } finally {
         spy.mockRestore();
       }
@@ -368,7 +405,7 @@ describe('deleteRest (issue 2184)', () => {
       await new Promise((r) => setTimeout(r, 50));
       running--;
     });
-    await expect(deleteRest(worktree)).rejects.toThrow('10.txt could not be deleted: no');
+    await expect(deleteRest(worktree, any)).rejects.toThrow('10.txt could not be deleted: no');
     expect(running).toBe(0);
     spy.mockRestore();
   });

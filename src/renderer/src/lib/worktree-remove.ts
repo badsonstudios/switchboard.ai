@@ -51,7 +51,7 @@ export async function removeWorktreeSteps(
   deps: RemoveStepsDeps,
   projectId: string,
   folder: string,
-  opts: { force: boolean; keepBranch: boolean; finish?: boolean; expectHead?: string },
+  opts: { force: boolean; keepBranch: boolean; finish?: string; expectHead?: string },
   alreadyClosed: readonly string[] = []
 ): Promise<RemoveStepsOutcome> {
   const ask = (dryRun: boolean): Promise<RemoveOutcome | null> =>

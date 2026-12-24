@@ -146,14 +146,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   cut short, part of its folder stayed behind, and Switchboard could neither remove
   it nor show it. Now the worktree stays on the project card and says so. Choose
   **Remove worktree…** again: you see what is still in the folder, and what of it
-  could be yours, before you delete the rest. (issue 2184)
+  could be yours, before you delete the rest. If something in it is new or has changed
+  by then, nothing is deleted and you are asked again. (issue 2184)
 - **Removing a big worktree is no longer stopped after three minutes.** It goes on as
-  long as files are still being deleted, and is stopped only when nothing has moved
-  for three minutes. The message then says what happened and what to do; it used to
+  long as what was in the folder is still being deleted, and is stopped only when
+  nothing of that has gone for about three minutes. The message then says what happened and what to do; it used to
   talk about a remote. (issue 2184)
 - **A worktree with links committed in its repository can be removed.** Git said that
   it had changes when it had none, because Switchboard takes every link out first.
-  Real changes are still refused, a changed link included. (issue 2181)
+  Real changes are still refused, a changed link included. This needs Git 2.36 or
+  newer. (issue 2181)
+- **Removing a worktree that is on no branch says what is lost.** If it has commits
+  that no branch, tag or remote has, the dialog now says how many. (issue 2184)
 - **You are told when a folder had to stay.** If the links of a removed worktree could
   not be cleared away, the message names their folder. And when discarding a new
   worktree leaves its folder, the card says that the new branch is still there.

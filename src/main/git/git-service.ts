@@ -410,8 +410,30 @@ export const WRITE_BUDGET_MS = 30_000;
  */
 export const WORKTREE_BUDGET_MS = 180_000;
 
-/** How often in that time a removal is looked at. */
+/** How often in that time a removal is looked at, and how long each look gets at least. */
 const STILL_LOOKS = 6;
+const LOOK_MIN_MS = 2_000;
+
+/**
+ * Makes git take the skip-worktree mark off every path that is on disk (issue
+ * 2181), as it does in a sparse checkout. For one command, through its environment.
+ * Git does this from 2.36 on; an older one ignores it. The second one would switch
+ * it off again.
+ */
+const PRESENT_FILES_COUNT: readonly [string, string][] = [
+  ['core.sparseCheckout', 'true'],
+  ['sparse.expectFilesOutsideOfPatterns', 'false'],
+];
+
+/** Is something there? A link counts as itself. Only a plain no is a no. */
+async function onDisk(p: string): Promise<boolean> {
+  try {
+    await fs.promises.lstat(p);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
 
 /**
  * The answer when a `--numstat` read did not succeed.
@@ -540,12 +562,13 @@ interface GitOpts {
   /** stop after this many bytes of output instead of `MAX_GIT_OUTPUT` */
   maxOutput?: number;
   /**
-   * Has the work got on since this was last asked (issue 2184)? Given, the
-   * timeout is not how long git gets but how long it may stand STILL, and a git
-   * that is stopped has ended, with all it started, before the answer comes back
-   * (`GitRun.running` when that is not certain).
+   * Has the work got on since this was last asked (issue 2184)? It gets
+   * `withinMs` to answer. Given, the timeout is not how long git gets but how
+   * long it may stand STILL, and a git that is stopped has ended, with all it
+   * started, before the answer comes back (`GitRun.running` when that is not
+   * certain).
    */
-  moving?: () => Promise<boolean>;
+  moving?: (withinMs: number) => Promise<boolean>;
 }
 
 function git(
@@ -651,20 +674,16 @@ function git(
     };
     if (timeoutMs > 0 && opts.moving) {
       const moving = opts.moving;
-      const rest = (ms: number): Promise<void> =>
-        new Promise((r) => {
-          timer = setTimeout(r, ms);
-        });
+      const every = Math.max(1, timeoutMs / STILL_LOOKS);
       void (async () => {
         for (let last = Date.now(); ; ) {
-          await rest(Math.max(1, timeoutMs / STILL_LOOKS));
+          await new Promise<void>((r) => {
+            timer = setTimeout(r, every);
+          });
           if (over) return;
-          // a look that hangs (a drive that has gone) is one that saw nothing move
-          const seen = await Promise.race([
-            moving().catch(() => false),
-            rest(Math.max(1, last + timeoutMs - Date.now())).then(() => false),
-          ]);
-          if (timer) clearTimeout(timer);
+          // Each look gets its full time, the last one before the limit too: a
+          // removal is stopped only by a look that came back with nothing
+          const seen = await moving(Math.max(LOOK_MIN_MS, every)).catch(() => false);
           if (over) return;
           if (seen) last = Date.now();
           if (Date.now() - last < timeoutMs) continue;
@@ -858,8 +877,8 @@ export class GitService {
    * the mechanism, upgrade it" — and lumping them was fine only while the one
    * consumer was a thrown string nobody had to act on.
    */
-  private async guardEnv(folder: string, left?: () => number): Promise<GuardEnv> {
-    const entries = await this.scopedConfig(folder, left);
+  private async guardEnv(folder: string, left?: () => number, at: readonly string[] = []): Promise<GuardEnv> {
+    const entries = await this.scopedConfig(folder, left, at);
     if (!entries) return { env: null, reason: GUARD_CONFIG_UNREADABLE };
     const overrides = filterGuardOverrides(entries);
     // Nothing repo-authored: the common case, and it skips the check below.
@@ -949,11 +968,18 @@ export class GitService {
    * drops a dirty submodule out of the answer entirely (measured, one changed
    * entry became zero), which is a confident wrong answer about somebody's
    * working tree rather than a slower one.
+   *
+   * `at`: git's own options that say where the repository is, for a folder that
+   * has no `.git` to say it (issue 2184).
    */
-  private async scopedConfig(folder: string, left?: () => number): Promise<ScopedConfigEntry[] | null> {
-    const own = await this.ownConfig(folder, left);
+  private async scopedConfig(
+    folder: string,
+    left?: () => number,
+    at: readonly string[] = []
+  ): Promise<ScopedConfigEntry[] | null> {
+    const own = await this.ownConfig(folder, left, at);
     if (!own) return null;
-    const submodules = await this.submoduleConfig(folder, left);
+    const submodules = await this.submoduleConfig(folder, left, 0, undefined, at);
     if (!submodules) return null;
     return [...own, ...submodules];
   }
@@ -969,18 +995,22 @@ export class GitService {
    * rather than restored; a globally-installed one is still never listed, and
    * so still never touched.
    */
-  private async ownConfig(folder: string, left?: () => number): Promise<ScopedConfigEntry[] | null> {
-    const scoped = await this.run(folder, CONFIG_LIST_SCOPED, left?.());
+  private async ownConfig(
+    folder: string,
+    left?: () => number,
+    at: readonly string[] = []
+  ): Promise<ScopedConfigEntry[] | null> {
+    const scoped = await this.run(folder, [...at, ...CONFIG_LIST_SCOPED], left?.());
     if (scoped.ok) return parseScopedConfig(scoped.out);
 
-    const local = await this.run(folder, configListForScope('local'), left?.());
+    const local = await this.run(folder, [...at, ...configListForScope('local')], left?.());
     if (!local.ok) return null;
     // `--worktree` returns the local config verbatim when the extension is off
     // rather than failing, so this usually duplicates the entries above. Both
     // scopes are untrusted and `filterGuardOverrides` de-duplicates by key, so
     // the duplication is harmless; it is listed separately for the repository
     // that HAS `extensions.worktreeConfig` on, where the two really differ.
-    const worktree = await this.run(folder, configListForScope('worktree'), left?.());
+    const worktree = await this.run(folder, [...at, ...configListForScope('worktree')], left?.());
     return [
       ...parseUnscopedConfig(local.out, 'local'),
       ...(worktree.ok ? parseUnscopedConfig(worktree.out, 'worktree') : []),
@@ -1018,9 +1048,10 @@ export class GitService {
     folder: string,
     left?: () => number,
     depth = 0,
-    budget = { left: MAX_SUBMODULES }
+    budget = { left: MAX_SUBMODULES },
+    at: readonly string[] = []
   ): Promise<ScopedConfigEntry[] | null> {
-    const staged = await this.run(folder, ['ls-files', '--stage', '-z'], left?.());
+    const staged = await this.run(folder, [...at, 'ls-files', '--stage', '-z'], left?.());
     if (!staged.ok) return null;
     const paths = gitlinkPaths(staged.out);
     if (paths.length === 0) return [];
@@ -1396,6 +1427,11 @@ export class GitService {
    * COPY of the worktree's index in which those paths are marked as not being on
    * disk: anything else that is changed or new is refused as ever, and the real
    * index is not touched. Without a copy git refuses, which is the safe way round.
+   *
+   * ⚠️ **THE MARK ALONE HIDES WORK (measured, git 2.51).** A file written at one of
+   * those paths after the links were taken out is one git does not look at, and
+   * deletes. In a sparse checkout git takes the mark off every path that IS on
+   * disk, so this one command runs as in one (`PRESENT_FILES_COUNT`).
    */
   async worktreeRemove(
     repo: string,
@@ -1406,13 +1442,15 @@ export class GitService {
   ): Promise<GitWriteResult> {
     if (!isAbsoluteLocal(target)) return refused('switchboard will not remove that folder');
     const index = !force && takenOut.length > 0 ? await this.indexWithout(target, takenOut) : null;
+    const watch = watchDeletion(target);
     try {
       return await this.network(repo, ['worktree', 'remove', ...(force ? ['--force'] : []), target], stillMs, {
         network: false,
-        moving: watchDeletion(target),
-        ...(index ? { env: { GIT_INDEX_FILE: index.file } } : {}),
+        moving: (withinMs) => watch.moved(withinMs),
+        ...(index ? { index: index.file } : {}),
       });
     } finally {
+      watch.stop();
       await index?.drop();
     }
   }
@@ -1422,6 +1460,7 @@ export class GitService {
     folder: string,
     paths: readonly string[]
   ): Promise<{ file: string; drop: () => Promise<void> } | null> {
+    if (!(await this.countsPresentFiles(folder))) return null;
     const at = await this.run(folder, ['rev-parse', '--path-format=absolute', '--git-path', 'index'], WRITE_BUDGET_MS);
     const real = at.out.trim();
     if (!at.ok || !path.isAbsolute(real)) return null;
@@ -1459,6 +1498,18 @@ export class GitService {
     return null;
   }
 
+  /** Does this git honour `PRESENT_FILES_COUNT`? Only a definite answer is remembered. */
+  private presentFilesCount: boolean | null = null;
+  private async countsPresentFiles(folder: string): Promise<boolean> {
+    if (this.presentFilesCount === null) {
+      const r = await this.run(folder, ['version'], WRITE_BUDGET_MS);
+      const v = /git version (\d+)\.(\d+)/.exec(r.out);
+      if (!r.ok || !v) return false;
+      this.presentFilesCount = Number(v[1]) > 2 || (Number(v[1]) === 2 && Number(v[2]) >= 36);
+    }
+    return this.presentFilesCount;
+  }
+
   /**
    * Tracked files that are not on disk, with the mode and the blob they are
    * committed as (issue 2181); null when git could not say.
@@ -1484,24 +1535,45 @@ export class GitService {
   /**
    * What is in a folder that git does not have, or has differently, for a
    * worktree whose `.git` is gone (issue 2184): git's record of it (`admin`)
-   * still has the index. `repo` is asked for the filters to keep out. Null when
-   * git could not say.
+   * still has the index. Files by name first, whole new folders after them. Null
+   * when git could not say.
+   *
+   * What the user's settings leave out is asked for: new files, and submodules.
+   * New files in a new folder are one entry, that folder: with `.gitignore` gone,
+   * a `node_modules` would be a hundred thousand.
    */
-  async changedInRest(repo: string, admin: string, folder: string, budgetMs = WRITE_BUDGET_MS): Promise<string[] | null> {
-    const guard = await this.guardEnv(repo, () => budgetMs);
+  async changedInRest(admin: string, folder: string, budgetMs = WRITE_BUDGET_MS): Promise<string[] | null> {
+    const at = [`--git-dir=${admin}`, `--work-tree=${folder}`];
+    const guard = await this.guardEnv(folder, () => budgetMs, at);
     if (!guard.env) return null;
-    const r = await this.run(
-      folder,
-      [`--git-dir=${admin}`, `--work-tree=${folder}`, 'status', '--porcelain', '-z', '--no-renames', '--ignore-submodules=all'],
-      budgetMs,
-      guard.env
-    );
-    if (!r.ok) return null;
-    return r.out
-      .split('\0')
-      // a file that is gone is what a removal makes; the rest is somebody's
-      .filter((l) => l !== '' && l[1] !== 'D' && !l.startsWith('D '))
-      .map((l) => l.slice(3));
+    const [r, staged] = await Promise.all([
+      this.run(
+        folder,
+        [...at, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=none'],
+        budgetMs,
+        guard.env
+      ),
+      this.run(folder, [...at, 'ls-files', '--stage', '-z'], budgetMs, guard.env),
+    ]);
+    if (!r.ok || !staged.ok) return null;
+    const own = new Set<string>();
+    for (const l of r.out.split('\0').filter((x) => x !== '')) {
+      const name = l.slice(3);
+      // A file that is gone is what a removal makes; the rest is somebody's. Of a
+      // conflict git says who deleted the file, not whether it is there
+      const conflict = /^(?:.U|U.|AA|DD)/.test(l);
+      if (!conflict && l[1] === 'D') continue;
+      if ((conflict || l[0] === 'D') && !(await onDisk(path.join(folder, name)))) continue;
+      own.add(name);
+    }
+    // a submodule whose own `.git` went with the rest: git takes it for one that was never filled
+    for (const p of gitlinkPaths(staged.out)) {
+      const dir = path.join(folder, p);
+      const inIt = await fs.promises.readdir(dir).catch(() => []);
+      if (inIt.length > 0 && !(await onDisk(path.join(dir, '.git')))) own.add(`${p}/`);
+    }
+    const all = [...own];
+    return [...all.filter((n) => !n.endsWith('/')), ...all.filter((n) => n.endsWith('/'))];
   }
 
   /** Drop git's records of worktrees whose folders are gone. Deletes no folder. */
@@ -2529,21 +2601,23 @@ export class GitService {
     folder: string,
     args: string[],
     budgetMs: number,
-    opts: { network?: boolean; background?: boolean; moving?: GitOpts['moving']; env?: NodeJS.ProcessEnv } = {}
+    /** `index`: another index than the folder's own, with `PRESENT_FILES_COUNT` */
+    opts: { network?: boolean; background?: boolean; moving?: GitOpts['moving']; index?: string } = {}
   ): Promise<GitWriteResult> {
     const deadline = Date.now() + budgetMs;
     const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
     if (!guard.env) return refused(guard.reason ?? 'switchboard could not make git safe to run here');
-    const env =
+    const base =
       opts.network === false
         ? guard.env
         : opts.background
           ? backgroundFetchEnv(guard.env)
           : networkEnv(guard.env);
+    const env = opts.index ? { ...overrideEnv(base, PRESENT_FILES_COUNT), GIT_INDEX_FILE: opts.index } : base;
     const seconds = Math.round(budgetMs / 1000);
     const r = opts.moving
-      ? await this.run(folder, args, budgetMs, { ...env, ...opts.env }, { moving: opts.moving })
-      : await this.run(folder, args, Math.max(1, deadline - Date.now()), { ...env, ...opts.env });
+      ? await this.run(folder, args, budgetMs, env, { moving: opts.moving })
+      : await this.run(folder, args, Math.max(1, deadline - Date.now()), env);
     if (r.ok) return { ok: true, applied: 1 };
     if (r.failure === 'timeout') {
       if (opts.moving) {

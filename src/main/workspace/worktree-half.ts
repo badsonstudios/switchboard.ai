@@ -15,7 +15,7 @@
 // prunes its record. So nothing is deleted before the user has seen what is in it.
 import fs from 'fs';
 import path from 'path';
-import { isLink } from './worktree-links';
+import { isLink, kindOf, type TakenOut } from './worktree-links';
 
 /** Is there nothing at all at `<folder>/.git`? An answer other than a plain no is a yes. */
 export async function hasNoDotGit(folder: string): Promise<boolean> {
@@ -62,6 +62,66 @@ export async function halfRemoved(commonDir: string, folder: string): Promise<st
   if (!(await isOwnFolder(folder)) || !(await hasNoDotGit(folder))) return null;
   return recordOf(commonDir, folder);
 }
+
+/**
+ * Everything in a folder as it was when the user was shown what is left, at any
+ * depth: each file with its size and time, each link with where it points. What
+ * is deleted afterwards is compared with this, so nothing goes that turned up or
+ * was changed in between.
+ */
+export type Seen = ReadonlyMap<string, string>;
+
+/** How many files are asked about at once. */
+const AT_ONCE = 32;
+
+const linkStamp = async (p: string): Promise<string> => `link ${await fs.promises.readlink(p).catch(() => '?')}`;
+async function fileStamp(p: string): Promise<string | null> {
+  try {
+    const s = await fs.promises.lstat(p);
+    return `${s.size} ${s.mtimeMs}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Throws when a folder could not be looked into: what is in it was not seen. */
+export async function lookThrough(folder: string): Promise<Seen> {
+  const seen = new Map<string, string>();
+  const walk = async (rel: string): Promise<void> => {
+    const at = path.join(folder, rel);
+    const entries = await fs.promises.readdir(at, { withFileTypes: true });
+    const folders: string[] = [];
+    for (let i = 0; i < entries.length; i += AT_ONCE) {
+      await Promise.all(
+        entries.slice(i, i + AT_ONCE).map(async (e) => {
+          const name = rel ? `${rel}/${e.name}` : e.name;
+          const p = path.join(at, e.name);
+          const kind = await kindOf(at, e);
+          if (kind === 'folder') return folders.push(name);
+          const stamp = kind === 'link' ? await linkStamp(p) : await fileStamp(p);
+          if (stamp !== null) seen.set(name, stamp);
+          return undefined;
+        })
+      );
+    }
+    for (const f of folders) await walk(f);
+  };
+  await walk('');
+  return seen;
+}
+
+/** What is in the folder now that is not as it was `seen`. `out`: the links that were taken out of it a moment ago. */
+export async function newSince(folder: string, seen: Seen, out: readonly TakenOut[] = []): Promise<string[]> {
+  const now = new Map(await lookThrough(folder));
+  for (const l of out) now.set(l.rel, await linkStamp(l.at));
+  return [...now].filter(([name, stamp]) => seen.get(name) !== stamp).map(([name]) => name);
+}
+
+/** For `deleteRest`: is this file still the one that was `seen`? */
+export const isAsSeen =
+  (folder: string, seen: Seen) =>
+  async (rel: string): Promise<boolean> =>
+    seen.get(rel) === (await fileStamp(path.join(folder, rel)));
 
 /** What is still in the folder, by name. */
 export async function restOf(folder: string): Promise<string[]> {

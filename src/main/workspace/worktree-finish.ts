@@ -31,6 +31,7 @@
 // It never touches the conversations Claude Code filed for the folder: the
 // CLI resumes a conversation by id from any folder, even once its own folder
 // is gone (measured, CLI 2.1.322; see the findings note), so History keeps it.
+import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -66,13 +67,14 @@ import { errorText } from '../../shared/error-text';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { createPr, labelPr, prsForBranch, prsForRepo, type GhFailure, type GhRunner } from './gh-cli';
 import { forgetWorktree } from './worktree-jobs';
-import { halfRemoved, hasNoDotGit, restOf } from './worktree-half';
+import { halfRemoved, hasNoDotGit, isAsSeen, lookThrough, newSince, restOf, type Seen } from './worktree-half';
 import {
   deleteRest,
   findLinks,
   isLink,
   linksOutForLog,
   missingWithLinks,
+  namesInWords,
   notRemovedWords,
   removeEmptyFolder,
   removeWorktreeFolder,
@@ -134,7 +136,7 @@ export interface FinishGit {
     takenOut?: readonly string[]
   ): Promise<GitWriteResult>;
   missingFiles(folder: string): Promise<Array<{ path: string; mode: string; oid: string }> | null>;
-  changedInRest(repo: string, admin: string, folder: string): Promise<string[] | null>;
+  changedInRest(admin: string, folder: string): Promise<string[] | null>;
   worktreePrune(repo: string): Promise<GitWriteResult>;
   deleteBranch(repo: string, branch: unknown): Promise<GitWriteResult>;
   deleteMergedBranch(repo: string, branch: unknown): Promise<GitWriteResult>;
@@ -547,14 +549,31 @@ export class WorktreeFinisher {
       links,
       base: base ? baseBranchName(base) : null,
       ...(loose !== undefined ? { loose } : {}),
-      ...(half ? { rest: await this.restIn(repo, half, wt.path) } : {}),
+      ...(half ? { rest: await this.restIn(half, wt.path) } : {}),
     };
   }
 
-  private async restIn(repo: string, admin: string, folder: string): Promise<WorktreeRest> {
+  /**
+   * What the box showed of each half-removed worktree, the last time it was asked
+   * (issue 2184): finishing deletes that and nothing else.
+   */
+  private readonly shown = new Map<string, { id: string; seen: Seen }>();
+
+  private async restIn(admin: string, folder: string): Promise<WorktreeRest> {
+    // looked through FIRST: a file that turns up from here on may be in the box and
+    // is asked about again; the other way round it would go without being shown
+    const seen = await lookThrough(folder);
     const names = await restOf(folder);
-    const own = names.length > 0 ? await this.deps.git.changedInRest(repo, admin, folder).catch(() => null) : [];
-    return { names: names.slice(0, FILES_MAX), count: names.length, own: own && own.slice(0, FILES_MAX) };
+    const own = names.length > 0 ? await this.deps.git.changedInRest(admin, folder).catch(() => null) : [];
+    const id = randomUUID();
+    this.shown.set(pathKey(folder), { id, seen });
+    return {
+      names: names.slice(0, FILES_MAX),
+      count: names.length,
+      own: own && own.slice(0, FILES_MAX),
+      ownCount: own?.length ?? 0,
+      seen: id,
+    };
   }
 
   /**
@@ -656,10 +675,17 @@ export class WorktreeFinisher {
     if (typeof req.expectHead === 'string' && wt.head !== req.expectHead) return refused('changed');
     const exists = await isDirectory(wt.path);
     const half = exists ? await halfRemoved(project.commonDir, wt.path) : null;
+    let seen: Seen = new Map();
     if (half) {
       // the removal that began this had passed the checks, or the user had
       // insisted; what is left is still shown once before it is deleted
-      if (req.finish !== true) return refused('half-removed', undefined, await restOf(wt.path));
+      const shown = this.shown.get(pathKey(wt.path));
+      if (!shown || shown.id !== req.finish) return refused('half-removed', undefined, await restOf(wt.path));
+      seen = shown.seen;
+      if (req.dryRun === true) {
+        const more = await newSince(wt.path, seen);
+        if (more.length > 0) return refused('rest-changed', namesInWords(more));
+      }
     } else if (exists) {
       if (await hasNoDotGit(wt.path)) return refused('no-record');
       // a DIFFERENT checkout at that path now (re-made by hand, another repo):
@@ -685,9 +711,13 @@ export class WorktreeFinisher {
     // unlink first, then git, then a plain check that nothing is left
     if (exists) {
       let stopped = false;
+      let more: string[] = [];
       const gone = await removeWorktreeFolder(wt.path, async (dir, out) => {
         if (half) {
-          await deleteRest(dir);
+          // as late as it can be: the links are out, and nothing is deleted yet
+          more = await newSince(dir, seen, out);
+          if (more.length > 0) throw new Error('there is more in it than was shown');
+          await deleteRest(dir, isAsSeen(dir, seen));
           // the folder is gone, and git drops its record of that: this one only,
           // where a prune also drops worktrees whose drive is not plugged in
           await this.gitQueue.run(repo, () => git.worktreeRemove(repo, dir, false));
@@ -699,7 +729,8 @@ export class WorktreeFinisher {
         // in the repository's turn (issue 1770): a build may be adding beside it
         const r = await this.gitQueue.run(repo, () => git.worktreeRemove(repo, dir, force, undefined, ours));
         stopped = r.stopped !== undefined;
-        if (r.stopped === 'running') throw new StillDeleting(`${r.reason}, and it may not have stopped yet`);
+        // (with the folder gone there is nothing left for it to delete)
+        if (r.stopped === 'running' && (await isDirectory(dir))) throw new StillDeleting(`${r.reason}, and it may not have stopped yet`);
         // everything in it is gone and only the folder itself was still held
         if (!r.ok && !(await removeEmptyFolder(dir))) throw new Error(r.reason ?? 'git could not remove the worktree');
       }, () => this.stillListed(repo, wt.path));
@@ -718,6 +749,7 @@ export class WorktreeFinisher {
           return refused('folder-left', kept + notRemovedWords(gone));
         }
         if (gone.out) return refused('links-out', notRemovedWords(gone));
+        if (more.length > 0) return refused('rest-changed', namesInWords(more));
         if (gone.why === 'delete-failed' && (await halfRemoved(project.commonDir, wt.path))) {
           return refused('stopped-half', notRemovedWords(gone));
         }
@@ -736,6 +768,7 @@ export class WorktreeFinisher {
       await this.gitQueue.run(repo, () => git.worktreePrune(repo));
       after = await git.worktreeList(repo);
     }
+    this.shown.delete(pathKey(wt.path));
     const stillListed = !!after?.some((w) => pathKey(w.path) === pathKey(wt.path));
     this.forgetAll(project.id, wt.path, req.path);
     let branchDeleted = false;

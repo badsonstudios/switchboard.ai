@@ -586,24 +586,34 @@ update the worktree from main, resolve it there, then try again.
   why. Links made in WSL are taken out the same way.
 - **Links that are committed in the repository** don't get in the way. A worktree
   with nothing changed in it is removed like any other. If you changed one of
-  those links, it counts as a changed file and is listed like the others.
+  those links, it counts as a changed file and is listed like the others. This
+  needs Git 2.36 or newer; with an older one, Git still says the worktree has
+  changes.
 - **Sometimes only the folder is left,** because a program still has it open. Git
   no longer has the worktree then, so it is off the card. The message says what
   is still in the folder, and where the links that were in it are. If you asked
   for the branch to be deleted too, it was not. Once nothing uses the folder,
   delete it yourself.
 - **A big worktree gets the time it needs.** There is no time limit as long as
-  files are still going. Only when nothing has gone for three minutes does
-  Switchboard stop Git, and the message says what state the worktree is in.
+  what was in the folder is still going. Files another program makes and deletes
+  there don't count. When nothing has gone for about three minutes, Switchboard
+  stops Git, and the message says what state the worktree is in.
 - **A removal can stop half way:** Git was stopped, the computer went down, or a
   file could not be deleted. Part of the folder is still there then, and the
   worktree stays on the card with a line that says so. Choose **Remove
   worktree…** again. It lists what is still in the folder and names what Git
-  doesn't have, or has differently, because that could be yours. **Delete the
-  rest** then deletes it, links aside as always, and the worktree is gone.
+  doesn't have, or has differently, because that could be yours: changed and new
+  files, new folders as a whole, and submodules with work in them. If there are
+  many, it names the first ones and says how many more there are. Files that your
+  `.gitignore` leaves out are not named there. **Delete the rest** then deletes
+  what you were shown, links aside as always, and the worktree is gone. If a file
+  or a link is new or has changed since, nothing is deleted and you are asked
+  again.
   Switchboard does this only when Git still has the record of that worktree at
   that place. Any other folder without a checkout in it is left alone, and the
   message says so.
+- **A worktree on no branch** may have commits that nothing else has. The dialog
+  says how many: they are lost with it.
 - **A worktree that is locked in Git** (`git worktree lock`) is never removed,
   not even with **Remove anyway**. The message says that it is locked, with the
   reason if one was given. No session is closed and nothing in it is touched. To

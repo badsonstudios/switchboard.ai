@@ -41,7 +41,7 @@ import { errorText } from '../../shared/error-text';
  * that is the answer whenever it cannot be told: it can only be moved or deleted
  * as one entry. A `file` has nothing under it, whatever its tag.
  */
-async function kindOf(parent: string, e: fs.Dirent): Promise<'link' | 'folder' | 'file'> {
+export async function kindOf(parent: string, e: fs.Dirent): Promise<'link' | 'folder' | 'file'> {
   if (!e.isSymbolicLink()) return e.isDirectory() ? 'folder' : 'file';
   if (process.platform !== 'win32') return 'link';
   return kindNow(parent, e.name);
@@ -191,18 +191,25 @@ export async function removeEmptyFolder(dir: string, waitMs = EMPTY_WAIT_MS): Pr
   return false;
 }
 
-/** How many files of one folder are deleted at once. */
-const AT_ONCE = 16;
-
 /**
  * Delete a folder and everything in it: what is left of a worktree that git was
  * stopped half way through, and will not touch again (issue 2184). Only ever run
  * from `removeWorktreeFolder`, so the links are out. It deletes one entry at a
- * time, and asks the disk again right before it goes into a folder: something
- * that leads elsewhere stops it, whatever the listing said a moment ago.
- * It throws at the first thing it can't delete, once nothing of it is running.
+ * time, as git does, and asks the disk right before EACH one: a folder that leads
+ * elsewhere by now stops it, whatever the listing said a moment ago. So does a
+ * file that `wasShown` does not know as it is now: nobody has agreed to that one.
+ * It throws at the first thing it can't delete.
  */
-export async function deleteRest(dir: string): Promise<void> {
+export async function deleteRest(dir: string, wasShown: (rel: string) => Promise<boolean>): Promise<void> {
+  // resolved now, while it is known to be a folder of its own; every folder in it
+  // has to stay at that place. The drive too, as in `kindNow`
+  if ((await kindNow(path.dirname(dir), path.basename(dir))) !== 'folder') throw new Error('it is not a folder of its own any more');
+  const home = await fs.promises.realpath(dir);
+  const { dev } = await fs.promises.stat(dir);
+  const inPlace = async (at: string, rel: string): Promise<boolean> => {
+    const [real, now] = await Promise.all([fs.promises.realpath(at), fs.promises.stat(at)]).catch(() => [null, null]);
+    return real === path.join(home, rel) && now?.dev === dev;
+  };
   const empty = async (at: string, rel: string): Promise<void> => {
     const entries = await patiently(() => fs.promises.readdir(at, { withFileTypes: true }));
     const nameOf = (e: fs.Dirent): string => (rel ? `${rel}/${e.name}` : e.name);
@@ -213,11 +220,19 @@ export async function deleteRest(dir: string): Promise<void> {
       if (kind === 'link') throw new Error(`${nameOf(e)} is a link now, so nothing more was deleted`);
       (kind === 'folder' ? folders : files).push(e);
     }
-    for (let i = 0; i < files.length; i += AT_ONCE) {
-      const some = files.slice(i, i + AT_ONCE);
-      const done = await Promise.allSettled(some.map((e) => patiently(() => gone(fs.promises.unlink(path.join(at, e.name))))));
-      const no = done.findIndex((r) => r.status === 'rejected');
-      if (no >= 0) throw new Error(`${nameOf(some[no])} could not be deleted: ${messageOf((done[no] as PromiseRejectedResult).reason)}`);
+    for (const e of files) {
+      const p = path.join(at, e.name);
+      if (!(await wasShown(nameOf(e))) && (await isThere(p))) {
+        throw new Error(`${nameOf(e)} is new or has changed since you were shown what is left, so nothing more was deleted`);
+      }
+      try {
+        await patiently(async () => {
+          if (!(await inPlace(at, rel))) throw new Error(`${rel || 'the folder'} leads somewhere else by now`);
+          await gone(fs.promises.unlink(p));
+        });
+      } catch (err) {
+        throw new Error(`${nameOf(e)} could not be deleted: ${messageOf(err)}`);
+      }
     }
     for (const e of folders) {
       const p = path.join(at, e.name);
@@ -229,7 +244,6 @@ export async function deleteRest(dir: string): Promise<void> {
       if (!(await removeEmptyFolder(p))) throw new Error(`${nameOf(e)} could not be deleted: something still uses it`);
     }
   };
-  if ((await kindNow(path.dirname(dir), path.basename(dir))) !== 'folder') throw new Error('it is not a folder of its own any more');
   await empty(dir, '');
   if (!(await removeEmptyFolder(dir))) throw new Error('the folder is empty, but something still uses it');
 }

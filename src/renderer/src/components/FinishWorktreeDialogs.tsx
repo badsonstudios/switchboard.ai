@@ -57,8 +57,8 @@ export interface RemoveWorktreeDialogProps {
   load: () => Promise<RemoveCheck | null>;
   /** names of the open sessions in this worktree (they are closed first) */
   sessions: readonly string[];
-  /** `finish`: what is left of a half-removed worktree was shown, and may go */
-  onConfirm: (opts: { force: boolean; keepBranch: boolean; finish?: boolean }) => void;
+  /** `finish`: what is left of a half-removed worktree was shown, and may go (`WorktreeRest.seen`) */
+  onConfirm: (opts: { force: boolean; keepBranch: boolean; finish?: string }) => void;
   onCancel: () => void;
 }
 
@@ -88,11 +88,16 @@ export function RemoveWorktreeDialog(props: RemoveWorktreeDialogProps): React.JS
   const ready = check !== undefined && check !== null;
   const rest = check?.rest;
   const confirm = (): void => {
-    if (ready) props.onConfirm({ force: isDirty || dirty === null, keepBranch: keep, ...(rest ? { finish: true } : {}) });
+    if (ready) props.onConfirm({ force: isDirty || dirty === null, keepBranch: keep, ...(rest ? { finish: rest.seen } : {}) });
   };
   const shown = (dirty ?? []).slice(0, 6);
-  const firstOf = (names: readonly string[], count: number): string =>
-    names.slice(0, 6).join(', ') + (count > 6 ? ', …' : '');
+  const firstOf = (names: readonly string[], count: number): string => {
+    const first = names.slice(0, 6);
+    const list = first.join(', ');
+    return count > first.length ? t('worktrees.finish.remove.andMore', { names: list, count: count - first.length }) : list;
+  };
+  // on no branch: commits nothing else has go with it, and there is no box to keep them (issue 2184)
+  const loose = check && !check.branch && check.loose !== undefined ? check.loose : 0;
 
   return (
     <ProjectDialogFrame
@@ -140,13 +145,13 @@ export function RemoveWorktreeDialog(props: RemoveWorktreeDialogProps): React.JS
               ) : (
                 rest.own.length > 0 && (
                   <span data-remove-worktree-rest-own>
-                    {t('worktrees.finish.remove.restOwn', { files: firstOf(rest.own, rest.own.length) })}
+                    {t('worktrees.finish.remove.restOwn', { files: firstOf(rest.own, rest.ownCount) })}
                   </span>
                 )
               )}
             </div>
           )}
-          {(isDirty || dirty === null || (check.unmerged ?? 0) > 0) && (
+          {(isDirty || dirty === null || (check.unmerged ?? 0) > 0 || loose !== 0) && (
             <div data-remove-worktree-warn style={warnBox}>
               {isDirty && (
                 <span data-remove-worktree-dirty>
@@ -157,6 +162,13 @@ export function RemoveWorktreeDialog(props: RemoveWorktreeDialogProps): React.JS
                 </span>
               )}
               {dirty === null && <span>{t('worktrees.finish.remove.dirtyUnknown')}</span>}
+              {loose !== 0 && (
+                <span data-remove-worktree-loose>
+                  {loose === null
+                    ? t('worktrees.finish.remove.looseUnknown')
+                    : t('worktrees.finish.remove.loose', { count: loose })}
+                </span>
+              )}
               {(check.unmerged ?? 0) > 0 && check.mergedPr !== true && (
                 <span data-remove-worktree-unmerged>
                   {t('worktrees.finish.remove.unmerged', { count: check.unmerged, base: check.base ?? 'main' })}

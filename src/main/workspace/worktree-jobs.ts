@@ -45,7 +45,7 @@ import { isBranchName } from '../git/git-remote';
 import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
 import { killTree } from '../transport/kill-tree';
 import type { Logger } from '../log/logger';
-import { halfRemoved, restOf } from './worktree-half';
+import { halfRemoved, isAsSeen, lookThrough, newSince, restOf, type Seen } from './worktree-half';
 import {
   deleteRest,
   linkDir,
@@ -144,6 +144,8 @@ interface JobState {
   sharedDirs: string[];
   /** the remote branch fetched before `git worktree add` (#1709), when the base is one */
   fetch: { remote: string; branch: string } | null;
+  /** with `job.halfRemoved`: what was in the folder when that was said; a discard deletes this and no more */
+  seen?: Seen;
 }
 
 
@@ -453,13 +455,17 @@ export class WorktreeJobs {
     const commonDir = this.deps.store.listProjects().find((p) => p.id === s.job.projectId)?.commonDir;
     const isHalf = async (): Promise<boolean> => !!commonDir && (await halfRemoved(commonDir, s.job.path)) !== null;
     const half = await isHalf();
-    if (half && !s.job.halfRemoved) {
+    const seen = s.job.halfRemoved ? s.seen : undefined;
+    if (half && !seen) {
       await this.sayHalf(s);
       return false;
     }
-    const gone = await removeWorktreeFolder(s.job.path, async (dir) => {
-      if (half) {
-        await deleteRest(dir);
+    let more: string[] = [];
+    const gone = await removeWorktreeFolder(s.job.path, async (dir, out) => {
+      if (half && seen) {
+        more = await newSince(dir, seen, out);
+        if (more.length > 0) throw new Error(`New or changed since: ${namesInWords(more)}. Nothing was deleted.`);
+        await deleteRest(dir, isAsSeen(dir, seen));
         // the folder is gone: git drops its record of it
         await this.oneAtATime(s.repo, () => git.worktreeRemoveForce(s.repo, dir));
         return;
@@ -467,7 +473,7 @@ export class WorktreeJobs {
       // the same queue as the adds: a remove takes an admin folder away while
       // another add may be reading it
       const r = await this.oneAtATime(s.repo, () => git.worktreeRemoveForce(s.repo, dir));
-      if (r.stopped === 'running') throw new StillDeleting(`${r.reason}, and it may not have stopped yet`);
+      if (r.stopped === 'running' && (await restOf(dir)).length > 0) throw new StillDeleting(`${r.reason}, and it may not have stopped yet`);
       // everything in it is gone and only the folder itself was still held (as the finisher does)
       if (!r.ok && !(await removeEmptyFolder(dir))) throw new Error(r.reason ?? 'git could not remove the worktree');
     }, async () => (await list())?.some(mine) ?? true);
@@ -505,6 +511,8 @@ export class WorktreeJobs {
 
   /** A discard that stopped half way: what is left, so that discarding again is asked with that in view. */
   private async sayHalf(s: JobState, why?: string): Promise<void> {
+    // looked through before the names are read, as in the Remove worktree box
+    s.seen = await lookThrough(s.job.path).catch(() => undefined);
     const names = await restOf(s.job.path);
     s.job.halfRemoved = true;
     s.job.detail = [names.length > 0 ? `Still in it: ${namesInWords(names)}.` : 'It is empty.', ...(why ? [why] : [])].join(' ');

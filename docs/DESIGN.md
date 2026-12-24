@@ -1357,12 +1357,17 @@ parent's — not into the parent's transcript (corrected 2026-09-15, #807; see
   delete. **Links committed in the repository** (issue 2181) come out too, and git would
   call them deleted, so it is given a COPY of the worktree's index in which those paths,
   each compared with its blob first, are marked skip-worktree: git still makes its own
-  last check, and `--force` is not used. **No fixed time limit** (issue 2184): git is
-  stopped only when nothing in the folder has gone for 180 s, with its whole process
-  tree, and no link goes back until all of it has ended. **Half-removed** (issue 2184) is
+  last check, and `--force` is not used. That one command runs with
+  `core.sparseCheckout` on, so that git takes the mark off any of those paths that is on
+  disk again (git 2.36 or newer; an older one gets no copy, and refuses). **No fixed time limit** (issue 2184): git is
+  stopped only when nothing that was in the folder has gone for 180 s (each entry counts
+  once, so neither a folder that is gone nor a program busy in it goes on counting), with
+  its whole process tree, and no link goes back until all of it has ended. **Half-removed** (issue 2184) is
   a folder without `.git` that git's own record (the admin folder's `gitdir`) still
-  points at: it stays on the card, and Remove shows what is left, asks once, takes links
-  out, deletes the rest and has git drop that one record. A folder git has no record of
+  points at: it stays on the card, and Remove shows what is left, takes links
+  out, deletes what was shown and has git drop that one record; anything new or changed
+  since (every file's size and time, every link's target) stops it before the first
+  deletion, and is asked about again. A folder git has no record of
   is not touched. Conversations always stay in History (the CLI resumes by id from any folder:
   `spike/findings/1638-transcripts-after-removal.md`), so the mockup's "keep in
   History" box became a sentence. **Reopening one from History in another folder**

@@ -59,9 +59,9 @@ describe('removeWorktreeSteps', () => {
 
   it('passes on what main says about one that went, and that the user saw what is left (issue 2184)', async () => {
     const d = deps({ real: { kind: 'removed', branchDeleted: true, detail: 'The links are still in /wt/feat.links-1.' } });
-    const r = await removeWorktreeSteps(d, 'p1', '/wt/feat', { force: false, keepBranch: false, finish: true });
+    const r = await removeWorktreeSteps(d, 'p1', '/wt/feat', { force: false, keepBranch: false, finish: 'look-1' });
     expect(r).toEqual({ kind: 'removed', branchKept: null, detail: 'The links are still in /wt/feat.links-1.' });
-    expect(d.calls.map((c) => c.finish)).toEqual([true, true]);
+    expect(d.calls.map((c) => c.finish)).toEqual(['look-1', 'look-1']);
   });
 
   it('does not close a second time the cards the caller has just closed, but waits for them', async () => {

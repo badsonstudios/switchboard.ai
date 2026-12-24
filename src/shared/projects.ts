@@ -165,6 +165,8 @@ export type FinishRefusal =
   | 'stopped-half'
   /** it is half-removed already, and the user has not been shown what is left (`RemoveRequest.finish`) */
   | 'half-removed'
+  /** there is more in it, or something else, than the user was shown; `detail` names it, nothing was deleted */
+  | 'rest-changed'
   /** a folder that is no checkout and that git has no record of */
   | 'no-record'
   /** locked in git (`git worktree lock`); `detail` is the reason somebody gave, if any */
@@ -303,8 +305,15 @@ export interface WorktreeRest {
   names: string[];
   /** how many there are in all */
   count: number;
-  /** files and folders git does not have, or has differently; null when it could not say */
+  /**
+   * files and folders git does not have, or has differently, files first; the first
+   * ones when there are many. Null when it could not say
+   */
   own: string[] | null;
+  /** how many of those there are in all */
+  ownCount: number;
+  /** names this very look: `RemoveRequest.finish` hands it back */
+  seen: string;
 }
 
 /**
@@ -371,9 +380,10 @@ export interface RemoveRequest {
   dryRun?: boolean;
   /**
    * The user was shown what is left of a half-removed worktree (`RemoveCheck.rest`)
-   * and wants it gone (issue 2184). Without it that is refused as `half-removed`.
+   * and wants it gone (issue 2184): the `seen` of what they were shown. Without it
+   * that is refused as `half-removed`; with more there by now, as `rest-changed`.
    */
-  finish?: boolean;
+  finish?: string;
   /**
    * The commit the caller saw the worktree on (#1666). Given, a worktree that
    * has moved since (a new commit, another branch) is refused as `changed`:
