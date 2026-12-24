@@ -3411,7 +3411,7 @@ export function App(): React.JSX.Element {
   const removeSteps = (
     projectId: string,
     folder: string,
-    opts: { force: boolean; keepBranch: boolean; expectHead?: string },
+    opts: { force: boolean; keepBranch: boolean; finish?: boolean; expectHead?: string },
     closed: readonly string[],
     onWorking?: () => void
   ) =>
@@ -3432,7 +3432,7 @@ export function App(): React.JSX.Element {
   const removeWorktreeNow = async (
     projectId: string,
     folder: string,
-    opts: { force: boolean; keepBranch: boolean },
+    opts: { force: boolean; keepBranch: boolean; finish?: boolean },
     closed: readonly string[] = []
   ): Promise<void> => {
     setFinishing(null);
@@ -3440,13 +3440,14 @@ export function App(): React.JSX.Element {
     const r = await removeSteps(projectId, folder, opts, closed, () =>
       announce(tr('worktrees.finish.remove.working'))
     );
-    if (r.kind === 'removed')
-      announce(
-        r.branchKept
-          ? tr('worktrees.finish.remove.removedKept', { branch: r.branchKept })
-          : tr('worktrees.finish.remove.removed', { branch })
-      );
-    else if (r.kind === 'refused') nativeAlert(refusalWords(tr, r.code, r.detail));
+    if (r.kind === 'removed') {
+      const said = r.branchKept
+        ? tr('worktrees.finish.remove.removedKept', { branch: r.branchKept })
+        : tr('worktrees.finish.remove.removed', { branch });
+      announce(said);
+      // a folder that had to stay is the user's to delete: say which (issue 2184)
+      if (r.detail) nativeAlert(`${said} ${r.detail}`);
+    } else if (r.kind === 'refused') nativeAlert(refusalWords(tr, r.code, r.detail));
     // a process still holds the folder: on Windows git would half-delete it
     else if (r.kind === 'still-open') nativeAlert(tr('worktrees.finish.remove.stillOpen'));
     else announce(tr('worktrees.finish.remove.failed'));

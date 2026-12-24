@@ -10,10 +10,11 @@
 // repository answers plainly.
 import { ChildProcess, execFile } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 // Shared with the one-shot CLI runner (#758) rather than copied into it — see
 // that module's header for the second measured launcher case.
-import { killTree } from '../transport/kill-tree';
+import { endTree, killTree } from '../transport/kill-tree';
 import { trackChild } from '../diagnostics/live-children';
 import { CHECK_ATTR_ARGS, checkAttrInput, parseCheckAttr } from './git-attributes';
 import {
@@ -45,6 +46,7 @@ import {
   isCommittableMessage,
 } from './git-commit';
 import { type Hunk, applyArgs, hunkDiffArgs, isZeroContext, parseDiff } from './git-hunks';
+import { watchDeletion } from './still-deleting';
 import { parseWorktreeList } from './worktree-list';
 import {
   isAbsoluteLocal,
@@ -402,8 +404,14 @@ const STATS_BUDGET_MS = 10_000;
  */
 export const WRITE_BUDGET_MS = 30_000;
 
-/** `git worktree add` checks out every file; a big repo takes a while (#1506). */
+/**
+ * `git worktree add` checks out every file; a big repo takes a while (#1506). A
+ * removal gets this long without anything going, however long it takes (issue 2184).
+ */
 export const WORKTREE_BUDGET_MS = 180_000;
+
+/** How often in that time a removal is looked at. */
+const STILL_LOOKS = 6;
 
 /**
  * The answer when a `--numstat` read did not succeed.
@@ -497,6 +505,8 @@ interface GitRun {
   failure: GitFailure | null;
   /** stdout as bytes, only when the call asked for `GitOpts.bytes` (issue 2022) */
   bytes?: Buffer;
+  /** with `GitOpts.moving`: it was stopped, and it is not certain that all of it has ended */
+  running?: boolean;
 }
 
 /**
@@ -529,6 +539,13 @@ interface GitOpts {
   bytes?: boolean;
   /** stop after this many bytes of output instead of `MAX_GIT_OUTPUT` */
   maxOutput?: number;
+  /**
+   * Has the work got on since this was last asked (issue 2184)? Given, the
+   * timeout is not how long git gets but how long it may stand STILL, and a git
+   * that is stopped has ended, with all it started, before the answer comes back
+   * (`GitRun.running` when that is not certain).
+   */
+  moving?: () => Promise<boolean>;
 }
 
 function git(
@@ -544,6 +561,8 @@ function git(
     let abandoned = false;
     let timer: NodeJS.Timeout | null = null;
     let grace: NodeJS.Timeout | null = null;
+    let over = false;
+    let ending: Promise<boolean> | null = null;
     let child: ChildProcess;
     try {
       child = execFile(
@@ -572,6 +591,9 @@ function git(
           env: { ...(env ?? process.env), GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LANGUAGE: '' },
         },
         (err, stdout, stderr) => {
+          over = true;
+          // `endTree` answers for this one, once all of it is gone
+          if (ending) return;
           if (timer) clearTimeout(timer);
           if (grace) clearTimeout(grace);
           // Abandoned means we closed the pipes ourselves, so whatever came
@@ -627,7 +649,38 @@ function git(
       child.stdout?.destroy();
       child.stderr?.destroy();
     };
-    if (timeoutMs > 0) {
+    if (timeoutMs > 0 && opts.moving) {
+      const moving = opts.moving;
+      const rest = (ms: number): Promise<void> =>
+        new Promise((r) => {
+          timer = setTimeout(r, ms);
+        });
+      void (async () => {
+        for (let last = Date.now(); ; ) {
+          await rest(Math.max(1, timeoutMs / STILL_LOOKS));
+          if (over) return;
+          // a look that hangs (a drive that has gone) is one that saw nothing move
+          const seen = await Promise.race([
+            moving().catch(() => false),
+            rest(Math.max(1, last + timeoutMs - Date.now())).then(() => false),
+          ]);
+          if (timer) clearTimeout(timer);
+          if (over) return;
+          if (seen) last = Date.now();
+          if (Date.now() - last < timeoutMs) continue;
+          // it has exited and its output is still draining: as below
+          if (child.exitCode !== null || child.signalCode !== null) {
+            grace = setTimeout(abandon, 250);
+            return;
+          }
+          ending = endTree(child);
+          const ended = await ending.catch(() => false);
+          abandon();
+          resolve({ ok: false, out: '', err: '', failure: 'timeout', ...(ended ? {} : { running: true }) });
+          return;
+        }
+      })();
+    } else if (timeoutMs > 0) {
       timer = setTimeout(() => {
         if (child.exitCode !== null || child.signalCode !== null) {
           // Git has EXITED and its output is still draining. Not a runaway —
@@ -1067,7 +1120,7 @@ export class GitService {
    */
   async worktreeRemoveForce(repo: string, target: string, budgetMs = WORKTREE_BUDGET_MS): Promise<GitWriteResult> {
     if (!isAbsoluteLocal(target)) return refused('switchboard will not remove that folder');
-    return this.network(repo, ['worktree', 'remove', '--force', target], budgetMs, { network: false });
+    return this.worktreeRemove(repo, target, true, budgetMs);
   }
 
   /** Delete a branch this app made a moment ago (a discarded build). */
@@ -1334,17 +1387,121 @@ export class GitService {
    * `git worktree remove` (with `--force` only when the user insisted on
    * removing uncommitted work). ⚠️ **UNLINK SHARED FOLDERS FIRST** (#916): the
    * caller goes through `worktree-links.removeWorktreeFolder`, never straight here.
+   *
+   * It is stopped only when nothing has gone for `stillMs` (issue 2184), and by
+   * the time that comes back (`stopped`) nothing of it is deleting any more.
+   *
+   * `takenOut`: tracked paths that are missing because the caller took links out
+   * (issue 2181). Git still makes its own check, right before it deletes, with a
+   * COPY of the worktree's index in which those paths are marked as not being on
+   * disk: anything else that is changed or new is refused as ever, and the real
+   * index is not touched. Without a copy git refuses, which is the safe way round.
    */
   async worktreeRemove(
     repo: string,
     target: string,
     force: boolean,
-    budgetMs = WORKTREE_BUDGET_MS
+    stillMs = WORKTREE_BUDGET_MS,
+    takenOut: readonly string[] = []
   ): Promise<GitWriteResult> {
     if (!isAbsoluteLocal(target)) return refused('switchboard will not remove that folder');
-    return this.network(repo, ['worktree', 'remove', ...(force ? ['--force'] : []), target], budgetMs, {
-      network: false,
-    });
+    const index = !force && takenOut.length > 0 ? await this.indexWithout(target, takenOut) : null;
+    try {
+      return await this.network(repo, ['worktree', 'remove', ...(force ? ['--force'] : []), target], stillMs, {
+        network: false,
+        moving: watchDeletion(target),
+        ...(index ? { env: { GIT_INDEX_FILE: index.file } } : {}),
+      });
+    } finally {
+      await index?.drop();
+    }
+  }
+
+  /** A copy of a worktree's index with `paths` marked skip-worktree; null when it could not be made. */
+  private async indexWithout(
+    folder: string,
+    paths: readonly string[]
+  ): Promise<{ file: string; drop: () => Promise<void> } | null> {
+    const at = await this.run(folder, ['rev-parse', '--path-format=absolute', '--git-path', 'index'], WRITE_BUDGET_MS);
+    const real = at.out.trim();
+    if (!at.ok || !path.isAbsolute(real)) return null;
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sb-index-')).catch(() => null);
+    if (!dir) return null;
+    const file = path.join(dir, 'index');
+    const drop = async (): Promise<void> => {
+      for (const f of [file, `${file}.lock`]) await fs.promises.unlink(f).catch(() => undefined);
+      await fs.promises.rmdir(dir).catch(() => undefined);
+    };
+    try {
+      const { mtimeMs } = await fs.promises.stat(real);
+      await fs.promises.copyFile(real, file);
+      // Git trusts a file's time and size only when the file is OLDER than the
+      // index, or an edit made in the same instant would go unseen. A copy may be
+      // newer than what it is a copy of (Windows keeps the time, Linux does not),
+      // so it is given the time back, and a bit.
+      const then = Math.floor(mtimeMs / 1000) - 2;
+      await fs.promises.utimes(file, then, then);
+      const guard = await this.guardEnv(folder, () => WRITE_BUDGET_MS);
+      const marked =
+        guard.env &&
+        (await this.run(
+          folder,
+          ['update-index', '--skip-worktree', '-z', '--stdin'],
+          WRITE_BUDGET_MS,
+          { ...guard.env, GIT_INDEX_FILE: file },
+          { input: paths.map((p) => `${p}\0`).join('') }
+        ));
+      if (marked && marked.ok) return { file, drop };
+    } catch {
+      /* refused below, by git */
+    }
+    await drop();
+    return null;
+  }
+
+  /**
+   * Tracked files that are not on disk, with the mode and the blob they are
+   * committed as (issue 2181); null when git could not say.
+   */
+  async missingFiles(
+    folder: string,
+    budgetMs = WRITE_BUDGET_MS
+  ): Promise<Array<{ path: string; mode: string; oid: string }> | null> {
+    const guard = await this.guardEnv(folder, () => budgetMs);
+    if (!guard.env) return null;
+    const r = await this.run(folder, ['diff-files', '-z', '--no-renames', '--ignore-submodules=all'], budgetMs, guard.env);
+    if (!r.ok) return null;
+    const parts = r.out.split('\0');
+    const missing: Array<{ path: string; mode: string; oid: string }> = [];
+    // `:<mode> <mode now> <blob> <blob now> <status>`, then the path
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const [mode, , oid, , status] = parts[i].replace(/^:/, '').split(' ');
+      if (status === 'D') missing.push({ path: parts[i + 1], mode, oid });
+    }
+    return missing;
+  }
+
+  /**
+   * What is in a folder that git does not have, or has differently, for a
+   * worktree whose `.git` is gone (issue 2184): git's record of it (`admin`)
+   * still has the index. `repo` is asked for the filters to keep out. Null when
+   * git could not say.
+   */
+  async changedInRest(repo: string, admin: string, folder: string, budgetMs = WRITE_BUDGET_MS): Promise<string[] | null> {
+    const guard = await this.guardEnv(repo, () => budgetMs);
+    if (!guard.env) return null;
+    const r = await this.run(
+      folder,
+      [`--git-dir=${admin}`, `--work-tree=${folder}`, 'status', '--porcelain', '-z', '--no-renames', '--ignore-submodules=all'],
+      budgetMs,
+      guard.env
+    );
+    if (!r.ok) return null;
+    return r.out
+      .split('\0')
+      // a file that is gone is what a removal makes; the rest is somebody's
+      .filter((l) => l !== '' && l[1] !== 'D' && !l.startsWith('D '))
+      .map((l) => l.slice(3));
   }
 
   /** Drop git's records of worktrees whose folders are gone. Deletes no folder. */
@@ -2372,7 +2529,7 @@ export class GitService {
     folder: string,
     args: string[],
     budgetMs: number,
-    opts: { network?: boolean; background?: boolean } = {}
+    opts: { network?: boolean; background?: boolean; moving?: GitOpts['moving']; env?: NodeJS.ProcessEnv } = {}
   ): Promise<GitWriteResult> {
     const deadline = Date.now() + budgetMs;
     const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
@@ -2383,13 +2540,21 @@ export class GitService {
         : opts.background
           ? backgroundFetchEnv(guard.env)
           : networkEnv(guard.env);
-    const r = await this.run(folder, args, Math.max(1, deadline - Date.now()), env);
+    const seconds = Math.round(budgetMs / 1000);
+    const r = opts.moving
+      ? await this.run(folder, args, budgetMs, { ...env, ...opts.env }, { moving: opts.moving })
+      : await this.run(folder, args, Math.max(1, deadline - Date.now()), { ...env, ...opts.env });
     if (r.ok) return { ok: true, applied: 1 };
     if (r.failure === 'timeout') {
-      return refused(
-        `git did not finish within ${Math.round(budgetMs / 1000)}s — the remote may ` +
-          'be unreachable or very slow'
-      );
+      if (opts.moving) {
+        return {
+          ...refused(`git had deleted nothing more for ${seconds} seconds`),
+          stopped: r.running ? 'running' : 'ended',
+        };
+      }
+      // only a verb that reaches out has a remote to blame
+      if (opts.network === false) return refused(`git did not finish within ${seconds}s`);
+      return refused(`git did not finish within ${seconds}s — the remote may be unreachable or very slow`);
     }
     if (r.failure === 'no-exec') return refused('switchboard could not run git here');
     // git's own last word. `fetch`/`pull` put their progress on stderr, so the

@@ -22,6 +22,12 @@
 // worktree is LOCKED in git, which is somebody's deliberate keep (issue 2166);
 // and takes EVERY LINK OUT BEFORE DELETING ANYTHING (#916) through
 // `worktree-links.ts`, which puts them all back when git refuses.
+// A removal can stop half way (issue 2184): git deletes the folder's `.git` early,
+// and is stopped when nothing goes any more, or the computer is switched off.
+// `worktree-half.ts` says what counts as that. Such a worktree stays on the card,
+// and removing it again deletes the rest, once the user has seen what is left.
+// Links committed in the repository (issue 2181) come out like any other; git is
+// told which files are missing for that reason and still makes its own check.
 // It never touches the conversations Claude Code filed for the folder: the
 // CLI resumes a conversation by id from any folder, even once its own folder
 // is gone (measured, CLI 2.1.322; see the findings note), so History keeps it.
@@ -50,6 +56,7 @@ import {
   type RemoveRequest,
   type UpdateOutcome,
   type WorktreeInfo,
+  type WorktreeRest,
   type WorktreeStats,
 } from '../../shared/projects';
 import type { GitWriteResult } from '../git/git-write';
@@ -59,7 +66,18 @@ import { errorText } from '../../shared/error-text';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { createPr, labelPr, prsForBranch, prsForRepo, type GhFailure, type GhRunner } from './gh-cli';
 import { forgetWorktree } from './worktree-jobs';
-import { findLinks, isLink, linksOutForLog, notRemovedWords, removeEmptyFolder, removeWorktreeFolder } from './worktree-links';
+import { halfRemoved, hasNoDotGit, restOf } from './worktree-half';
+import {
+  deleteRest,
+  findLinks,
+  isLink,
+  linksOutForLog,
+  missingWithLinks,
+  notRemovedWords,
+  removeEmptyFolder,
+  removeWorktreeFolder,
+  StillDeleting,
+} from './worktree-links';
 import { RepoGitQueue } from './repo-git-queue';
 
 /** A read that feeds the card gets this long; the card shows nothing past it. */
@@ -108,7 +126,15 @@ export interface FinishGit {
     opts?: { background?: boolean }
   ): Promise<GitWriteResult>;
   push(folder: string, opts?: { setUpstream?: boolean }): Promise<GitWriteResult>;
-  worktreeRemove(repo: string, target: string, force: boolean): Promise<GitWriteResult>;
+  worktreeRemove(
+    repo: string,
+    target: string,
+    force: boolean,
+    stillMs?: number,
+    takenOut?: readonly string[]
+  ): Promise<GitWriteResult>;
+  missingFiles(folder: string): Promise<Array<{ path: string; mode: string; oid: string }> | null>;
+  changedInRest(repo: string, admin: string, folder: string): Promise<string[] | null>;
   worktreePrune(repo: string): Promise<GitWriteResult>;
   deleteBranch(repo: string, branch: unknown): Promise<GitWriteResult>;
   deleteMergedBranch(repo: string, branch: unknown): Promise<GitWriteResult>;
@@ -504,8 +530,10 @@ export class WorktreeFinisher {
     const { project, repo, wt } = at;
     const exists = await isDirectory(wt.path);
     const base = await this.baseOf(project, repo);
+    const half = exists ? await halfRemoved(project.commonDir, wt.path) : null;
     const [dirty, merged, links, loose] = await Promise.all([
-      exists ? this.dirtyFiles(wt.path, project) : Promise.resolve([] as string[]),
+      // git can't be asked in a folder with no `.git`: it would answer for whatever is around it
+      exists && !half ? this.dirtyFiles(wt.path, project) : Promise.resolve([] as string[]),
       this.mergedState(repo, wt, base),
       exists ? this.linksIn(project, wt.path) : Promise.resolve([] as string[]),
       wt.branch ? undefined : this.deps.git.countLoose(repo, wt.head),
@@ -519,7 +547,14 @@ export class WorktreeFinisher {
       links,
       base: base ? baseBranchName(base) : null,
       ...(loose !== undefined ? { loose } : {}),
+      ...(half ? { rest: await this.restIn(repo, half, wt.path) } : {}),
     };
+  }
+
+  private async restIn(repo: string, admin: string, folder: string): Promise<WorktreeRest> {
+    const names = await restOf(folder);
+    const own = names.length > 0 ? await this.deps.git.changedInRest(repo, admin, folder).catch(() => null) : [];
+    return { names: names.slice(0, FILES_MAX), count: names.length, own: own && own.slice(0, FILES_MAX) };
   }
 
   /**
@@ -600,89 +635,139 @@ export class WorktreeFinisher {
 
   async remove(req: RemoveRequest): Promise<RemoveOutcome> {
     if (!req || typeof req !== 'object') return refused('bad-request');
-    return this.exclusive(req.projectId, req.path, async (at): Promise<RemoveOutcome> => {
-      const { git, log } = this.deps;
-      const { project, repo, wt } = at;
-      if (wt.primary) return refused('is-primary');
-      // Before anything else, forced or not, and also when its folder is away: a
-      // lock is for a drive that is not plugged in. Git refuses too, but only
-      // once the links are out and the sessions closed (issue 2166)
-      if (wt.locked) return refused('locked', wt.lockReason);
-      // decided about one commit, removed only on that commit (#1666)
-      if (typeof req.expectHead === 'string' && wt.head !== req.expectHead) return refused('changed');
-      const exists = await isDirectory(wt.path);
-      if (exists) {
-        // a DIFFERENT checkout at that path now (re-made by hand, another repo):
-        // git's own answer for the folder must still be this worktree of this repo
-        const [top, common] = await Promise.all([git.root(wt.path), git.commonDir(wt.path)]);
-        if (
-          !top ||
-          !common ||
-          pathKey(path.normalize(top)) !== pathKey(wt.path) ||
-          !(await samePlace(common, project.commonDir))
-        ) {
-          return refused('other-checkout');
+    const r = await this.exclusive(req.projectId, req.path, (at) => this.removeAt(at, req), true);
+    // the folder of a worktree git has forgotten (a prune in a terminal): not a
+    // worktree any more, and not touched, but it is there
+    if (r.kind === 'refused' && r.code === 'no-worktree' && this.find(req.projectId) && isAbsoluteLocal(req.path)) {
+      if ((await isDirectory(req.path)) && (await hasNoDotGit(req.path))) return refused('no-record');
+    }
+    return r;
+  }
+
+  private async removeAt(at: Located, req: RemoveRequest): Promise<RemoveOutcome> {
+    const { git, log } = this.deps;
+    const { project, repo, wt } = at;
+    if (wt.primary) return refused('is-primary');
+    // Before anything else, forced or not, and also when its folder is away: a
+    // lock is for a drive that is not plugged in. Git refuses too, but only
+    // once the links are out and the sessions closed (issue 2166)
+    if (wt.locked) return refused('locked', wt.lockReason);
+    // decided about one commit, removed only on that commit (#1666)
+    if (typeof req.expectHead === 'string' && wt.head !== req.expectHead) return refused('changed');
+    const exists = await isDirectory(wt.path);
+    const half = exists ? await halfRemoved(project.commonDir, wt.path) : null;
+    if (half) {
+      // the removal that began this had passed the checks, or the user had
+      // insisted; what is left is still shown once before it is deleted
+      if (req.finish !== true) return refused('half-removed', undefined, await restOf(wt.path));
+    } else if (exists) {
+      if (await hasNoDotGit(wt.path)) return refused('no-record');
+      // a DIFFERENT checkout at that path now (re-made by hand, another repo):
+      // git's own answer for the folder must still be this worktree of this repo
+      const [top, common] = await Promise.all([git.root(wt.path), git.commonDir(wt.path)]);
+      if (
+        !top ||
+        !common ||
+        pathKey(path.normalize(top)) !== pathKey(wt.path) ||
+        !(await samePlace(common, project.commonDir))
+      ) {
+        return refused('other-checkout');
+      }
+      const dirty = await this.dirtyFiles(wt.path, project);
+      if (dirty === null && !req.force) return refused('git-failed', 'git could not read what is changed in that folder');
+      if (dirty && dirty.length > 0 && !req.force) return refused('dirty', undefined, dirty);
+    }
+    // the window asks this first, before it closes any session (#1638 review)
+    if (req.dryRun === true) return { kind: 'ready' as const };
+    const base = await this.baseOf(project, repo);
+    const { unmerged } = await this.mergedState(repo, wt, base, false);
+    let left: string | undefined;
+    // unlink first, then git, then a plain check that nothing is left
+    if (exists) {
+      let stopped = false;
+      const gone = await removeWorktreeFolder(wt.path, async (dir, out) => {
+        if (half) {
+          await deleteRest(dir);
+          // the folder is gone, and git drops its record of that: this one only,
+          // where a prune also drops worktrees whose drive is not plugged in
+          await this.gitQueue.run(repo, () => git.worktreeRemove(repo, dir, false));
+          return;
         }
-        const dirty = await this.dirtyFiles(wt.path, project);
-        if (dirty === null && !req.force) return refused('git-failed', 'git could not read what is changed in that folder');
-        if (dirty && dirty.length > 0 && !req.force) return refused('dirty', undefined, dirty);
-      }
-      // the window asks this first, before it closes any session (#1638 review)
-      if (req.dryRun === true) return { kind: 'ready' as const };
-      const base = await this.baseOf(project, repo);
-      const { unmerged } = await this.mergedState(repo, wt, base, false);
-      // unlink first, then git, then a plain check that nothing is left
-      if (exists) {
-        const gone = await removeWorktreeFolder(wt.path, async (dir) => {
-          // in the repository's turn (issue 1770): a build may be adding beside it
-          const r = await this.gitQueue.run(repo, () => git.worktreeRemove(repo, dir, req.force === true));
-          // everything in it is gone and only the folder itself was still held
-          if (!r.ok && !(await removeEmptyFolder(dir))) throw new Error(r.reason ?? 'git could not remove the worktree');
-        }, () => this.stillListed(repo, wt.path));
-        if (!gone.removed) {
-          log.warn('worktree removal stopped', {
-            projectId: project.id,
-            reason: gone.reason,
-            why: gone.why,
-            ...linksOutForLog(gone),
-            ...(gone.leftover ? { leftover: gone.leftover } : {}),
-          });
-          if (gone.why === 'folder-left') {
-            // git has dropped it, so the app does too; its branch is left alone
-            this.forgetAll(project.id, wt.path, req.path);
-            const kept = wt.branch && req.keepBranch === false ? `The branch ${wt.branch} was NOT deleted. ` : '';
-            return refused('folder-left', kept + notRemovedWords(gone));
-          }
-          if (gone.out) return refused('links-out', notRemovedWords(gone));
-          return refused(gone.why === 'link-left' ? 'link-left' : 'git-failed', notRemovedWords(gone));
+        const force = req.force === true;
+        const missing = force || out.length === 0 ? null : await git.missingFiles(dir);
+        const ours = missing ? await missingWithLinks(missing, out) : [];
+        // in the repository's turn (issue 1770): a build may be adding beside it
+        const r = await this.gitQueue.run(repo, () => git.worktreeRemove(repo, dir, force, undefined, ours));
+        stopped = r.stopped !== undefined;
+        if (r.stopped === 'running') throw new StillDeleting(`${r.reason}, and it may not have stopped yet`);
+        // everything in it is gone and only the folder itself was still held
+        if (!r.ok && !(await removeEmptyFolder(dir))) throw new Error(r.reason ?? 'git could not remove the worktree');
+      }, () => this.stillListed(repo, wt.path));
+      if (!gone.removed) {
+        log.warn('worktree removal stopped', {
+          projectId: project.id,
+          reason: gone.reason,
+          why: gone.why,
+          ...linksOutForLog(gone),
+          ...(gone.leftover ? { leftover: gone.leftover } : {}),
+        });
+        if (gone.why === 'folder-left') {
+          // git has dropped it, so the app does too; its branch is left alone
+          this.forgetAll(project.id, wt.path, req.path);
+          const kept = wt.branch && req.keepBranch === false ? `The branch ${wt.branch} was NOT deleted. ` : '';
+          return refused('folder-left', kept + notRemovedWords(gone));
         }
-        if (gone.leftover) log.warn('the folder a removed worktree\'s links were set aside in is still there', { folder: gone.leftover });
+        if (gone.out) return refused('links-out', notRemovedWords(gone));
+        if (gone.why === 'delete-failed' && (await halfRemoved(project.commonDir, wt.path))) {
+          return refused('stopped-half', notRemovedWords(gone));
+        }
+        if (stopped) return refused('stopped', notRemovedWords(gone));
+        return refused(gone.why === 'link-left' ? 'link-left' : 'git-failed', notRemovedWords(gone));
       }
-      // re-check git's records: an entry for a folder that is gone is pruned
-      let after = await git.worktreeList(repo);
-      if (after?.some((w) => pathKey(w.path) === pathKey(wt.path))) {
-        // a prune takes admin folders away too: same queue
-        await this.gitQueue.run(repo, () => git.worktreePrune(repo));
-        after = await git.worktreeList(repo);
+      if (gone.leftover) {
+        log.warn('the folder a removed worktree\'s links were set aside in is still there', { folder: gone.leftover });
+        left = `The links taken out of it are still in ${gone.leftover}. You can delete that folder.`;
       }
-      const stillListed = !!after?.some((w) => pathKey(w.path) === pathKey(wt.path));
-      this.forgetAll(project.id, wt.path, req.path);
-      let branchDeleted = false;
-      let detail: string | undefined;
-      if (wt.branch && req.keepBranch === false) {
-        const d = unmerged === 0 ? await git.deleteMergedBranch(repo, wt.branch) : await git.deleteBranch(repo, wt.branch);
-        branchDeleted = d.ok;
-        if (!d.ok) detail = d.reason;
-      }
-      if (stillListed) detail = detail ?? 'git still lists the worktree';
-      log.info('worktree removed', { projectId: project.id, branchDeleted, forced: req.force === true });
-      return {
-        kind: 'removed',
-        branchDeleted,
-        ...(wt.branch && !branchDeleted ? { branchKept: wt.branch } : {}),
-        ...(detail ? { detail: clipCodeUnits(detail, 400) } : {}),
-      };
-    });
+    }
+    // re-check git's records: an entry for a folder that is gone is pruned
+    let after = await git.worktreeList(repo);
+    if (after?.some((w) => pathKey(w.path) === pathKey(wt.path))) {
+      // a prune takes admin folders away too: same queue
+      await this.gitQueue.run(repo, () => git.worktreePrune(repo));
+      after = await git.worktreeList(repo);
+    }
+    const stillListed = !!after?.some((w) => pathKey(w.path) === pathKey(wt.path));
+    this.forgetAll(project.id, wt.path, req.path);
+    let branchDeleted = false;
+    let detail: string | undefined;
+    if (wt.branch && req.keepBranch === false) {
+      const d = unmerged === 0 ? await git.deleteMergedBranch(repo, wt.branch) : await git.deleteBranch(repo, wt.branch);
+      branchDeleted = d.ok;
+      if (!d.ok) detail = d.reason;
+    }
+    if (stillListed) detail = detail ?? 'git still lists the worktree';
+    // it comes first: a long text is cut at its end
+    if (left) detail = detail ? `${left} (${detail})` : left;
+    log.info('worktree removed', { projectId: project.id, branchDeleted, forced: req.force === true });
+    return {
+      kind: 'removed',
+      branchDeleted,
+      ...(wt.branch && !branchDeleted ? { branchKept: wt.branch } : {}),
+      ...(detail ? { detail: clipCodeUnits(detail, 400) } : {}),
+    };
+  }
+
+  /** Mark the ones git calls prunable whose folder is there, half-removed: they stay on the card (issue 2184). */
+  async markHalfRemoved(projectId: string, list: WorktreeInfo[]): Promise<WorktreeInfo[]> {
+    const project = this.find(projectId);
+    if (!project) return list;
+    return Promise.all(
+      list.map(async (w) =>
+        w.prunable && !w.primary && isAbsoluteLocal(w.path) && (await halfRemoved(project.commonDir, w.path))
+          ? { ...w, halfRemoved: true }
+          : w
+      )
+    );
   }
 
   /**
@@ -690,7 +775,8 @@ export class WorktreeFinisher {
    *
    * - git marks it **prunable** (its folder is gone): its section leaves the
    *   card, but its records are KEPT, because a folder on an unplugged drive is
-   *   prunable too and comes back (#1638 review).
+   *   prunable too and comes back (#1638 review). One that `markHalfRemoved`
+   *   has marked stays: its folder is there, and the card is where it is finished.
    * - git **no longer lists it at all** (`git worktree remove` or `prune` in a
    *   terminal): its app records go as well.
    *
@@ -716,7 +802,7 @@ export class WorktreeFinisher {
         this.deps.log.info('worktree gone outside the app: its records dropped', { projectId, count: gone.length });
       }
     }
-    return list.filter((w) => !w.prunable || w.primary);
+    return list.filter((w) => !w.prunable || w.primary || w.halfRemoved);
   }
 
   // ── shared ─────────────────────────────────────────────────────────────────
@@ -741,11 +827,16 @@ export class WorktreeFinisher {
     return !list || list.some((w) => pathKey(w.path) === pathKey(folder));
   }
 
-  /** One action per worktree at a time; refusals and throws come back as values. */
+  /**
+   * One action per worktree at a time; refusals and throws come back as values.
+   * What is left of a half-removed one (issue 2184) can only be removed
+   * (`halfToo`): git, asked in it, answers for whatever repository is around it.
+   */
   private async exclusive<T extends { kind: string }>(
     projectId: unknown,
     folder: unknown,
-    fn: (at: Located) => Promise<T>
+    fn: (at: Located) => Promise<T>,
+    halfToo = false
   ): Promise<T | ReturnType<typeof refused>> {
     const at = await this.locate(projectId, folder);
     if ('code' in at) {
@@ -756,6 +847,7 @@ export class WorktreeFinisher {
     if (this.busy.has(key)) return refused('busy');
     this.busy.add(key);
     try {
+      if (!halfToo && (await halfRemoved(at.project.commonDir, at.wt.path))) return refused('half-removed');
       return await fn(at);
     } catch (e) {
       this.deps.log.warn('worktree action failed', { error: errorText(e) });
@@ -817,7 +909,7 @@ export class WorktreeFinisher {
     if (!askGh) return { unmerged, mergedPr: null };
     const remotes = (await this.deps.git.remoteNames(repo)) ?? [];
     if (remotes.length === 0) return { unmerged, mergedPr: false };
-    const cwd = (await isDirectory(wt.path)) ? wt.path : repo;
+    const cwd = (await isDirectory(wt.path)) && !(await hasNoDotGit(wt.path)) ? wt.path : repo;
     const found = await prsForBranch(this.deps.gh, cwd, wt.branch);
     if ('failure' in found) return { unmerged, mergedPr: null };
     // Only a merged PR whose head IS the branch's tip (#1638 review): a branch

@@ -1209,11 +1209,17 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                 )}
               </div>
               <div id={rowsId} hidden={isFolded} data-worktree-rows>
+                {s.info?.halfRemoved && (
+                  // what it is, and the one thing that works on it (issue 2184)
+                  <div data-worktree-half style={{ paddingBlock: '2px 3px', paddingInline: '9px 7px', fontSize: 11 }}>
+                    {t('projects.halfRemoved')}
+                  </div>
+                )}
                 {s.members.length > 0 ? (
                   // the box names its surface (tokens.css), so a pinned block
                   // paints what is really behind the rows in every group style
                   props.renderRows(s.members, s.bucket, 'var(--rail-surface, var(--rail-card))', menuOfLeftOut, rowNotes)
-                ) : sectionWorkers.length > 0 ? null : (
+                ) : sectionWorkers.length > 0 || s.info?.halfRemoved ? null : (
                   <EmptyLine
                     known={
                       s.info
@@ -1636,7 +1642,7 @@ function JobRow(props: {
         : job.phase === 'failed'
           ? t(job.folderLeft ? 'worktrees.job.folderLeft' : 'worktrees.job.failed', { detail: job.detail ?? '' })
           : job.phase === 'setup-failed'
-            ? t('worktrees.job.setupFailed', { detail: job.detail ?? '' })
+            ? t(job.halfRemoved ? 'worktrees.job.halfRemoved' : 'worktrees.job.setupFailed', { detail: job.detail ?? '' })
             : t(`worktrees.job.${job.phase}`);
   const warnings = job.warnings.map((w) => ({
     text: t(`worktrees.warning.${w.code}`, { entry: w.entry }),
@@ -1706,13 +1712,13 @@ function JobRow(props: {
       )}
       {(failed || noted) && (
         <div style={{ display: 'flex', gap: 5, marginBlockStart: 4, flexWrap: 'wrap' }}>
-          {job.phase === 'setup-failed' && (
+          {job.phase === 'setup-failed' && !job.halfRemoved && (
             <button type="button" data-worktree-job-start onClick={props.onStart} style={link}>
               {t('worktrees.job.startAnyway')}
             </button>
           )}
           <button type="button" data-worktree-job-dismiss onClick={props.onDismiss} style={link}>
-            {job.phase === 'setup-failed' ? t('worktrees.job.keep') : t('worktrees.job.dismiss')}
+            {job.phase === 'setup-failed' && !job.halfRemoved ? t('worktrees.job.keep') : t('worktrees.job.dismiss')}
           </button>
           {job.phase === 'setup-failed' && (
             <button type="button" data-worktree-job-discard onClick={props.onDiscard} style={link}>

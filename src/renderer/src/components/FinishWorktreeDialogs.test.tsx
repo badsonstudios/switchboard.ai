@@ -55,6 +55,13 @@ it('says a locked worktree is locked, with the reason only when there is one (is
     'This worktree is locked in git, so nothing was removed. The reason given: on a stick. If it can go, unlock it first (git worktree unlock).'
   );
   expect(refusalWords(t, 'locked')).not.toContain('reason');
+  // a removal that stopped never blames a remote (issue 2184)
+  for (const code of ['stopped', 'stopped-half'] as const) {
+    const said = refusalWords(t, code, 'git had deleted nothing more for 180 seconds');
+    expect(said).toContain('Remove worktree… again');
+    expect(said).toContain('for 180 seconds');
+    expect(said).not.toContain('remote');
+  }
   expect(refusalWords(t, 'links-out', 'Not back in place: a.')).toContain("couldn't be put back. Not back in place: a.");
 });
 
@@ -109,6 +116,44 @@ describe('RemoveWorktreeDialog', () => {
     expect(go?.textContent).toBe('Remove');
     await click(go);
     expect(sent).toEqual([{ force: false, keepBranch: false }]);
+  });
+});
+
+describe('RemoveWorktreeDialog on a half-removed worktree (issue 2184)', () => {
+  const show = async (rest: RemoveCheck['rest']): Promise<unknown[]> => {
+    const sent: unknown[] = [];
+    await render(
+      <RemoveWorktreeDialog
+        branch="fix/1634"
+        load={() => Promise.resolve(check({ rest }))}
+        sessions={[]}
+        onConfirm={(o) => sent.push(o)}
+        onCancel={() => {}}
+      />
+    );
+    return sent;
+  };
+
+  it('shows what is left and what of it may be the user’s, and asks once', async () => {
+    const sent = await show({ names: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], count: 12, own: ['notes.txt'] });
+    const words = q('[data-remove-worktree-rest]')?.textContent ?? '';
+    expect(words).toContain('still in its folder and will be deleted: a, b, c, d, e, f, ….');
+    expect(q('[data-remove-worktree-rest-own]')?.textContent).toContain('notes.txt');
+    const go = q('[data-remove-worktree-confirm]');
+    expect(go?.textContent).toBe('Delete the rest');
+    await click(go);
+    expect(sent).toEqual([{ force: false, keepBranch: false, finish: true }]);
+  });
+
+  it('says so when git could not tell, or nothing is left', async () => {
+    await show({ names: ['a'], count: 1, own: null });
+    expect(q('[data-remove-worktree-rest]')?.textContent).toContain("Couldn't tell which of it Git has too");
+    await act(async () => root!.unmount());
+    root = null;
+    document.body.innerHTML = '';
+    await show({ names: [], count: 0, own: [] });
+    expect(q('[data-remove-worktree-rest]')?.textContent).toContain('Its folder is empty.');
+    expect(q('[data-remove-worktree-rest-own]')).toBeNull();
   });
 });
 

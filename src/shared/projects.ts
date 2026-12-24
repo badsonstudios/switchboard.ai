@@ -34,6 +34,11 @@ export interface WorktreeInfo {
   lockReason?: string;
   /** git thinks the folder is gone; `git worktree prune` would drop it */
   prunable?: boolean;
+  /**
+   * ...but it is there: what is left of a removal that stopped half way (issue
+   * 2184). It has no `.git`, so nothing but finishing the removal works on it.
+   */
+  halfRemoved?: boolean;
 }
 
 /** The persisted project record. Persisted shape and wire shape are the same. */
@@ -154,6 +159,14 @@ export type FinishRefusal =
   | 'links-out'
   /** git has dropped the worktree, but its folder could not be deleted; `detail` says what is left and where */
   | 'folder-left'
+  /** stopped because nothing was going any more; it still is a worktree, perhaps with files missing (issue 2184) */
+  | 'stopped'
+  /** the removal ended half way: part of the folder is there, without its `.git` */
+  | 'stopped-half'
+  /** it is half-removed already, and the user has not been shown what is left (`RemoveRequest.finish`) */
+  | 'half-removed'
+  /** a folder that is no checkout and that git has no record of */
+  | 'no-record'
   /** locked in git (`git worktree lock`); `detail` is the reason somebody gave, if any */
   | 'locked'
   | 'is-primary'
@@ -280,6 +293,18 @@ export interface RemoveCheck {
    * tag or remote has, so they would go with it. Null when git could not say.
    */
   loose?: number | null;
+  /** set when an earlier removal stopped half way (issue 2184): what finishing it deletes */
+  rest?: WorktreeRest;
+}
+
+/** What is still in the folder of a half-removed worktree. */
+export interface WorktreeRest {
+  /** what is in the folder itself, by name; the first ones when there are many */
+  names: string[];
+  /** how many there are in all */
+  count: number;
+  /** files and folders git does not have, or has differently; null when it could not say */
+  own: string[] | null;
 }
 
 /**
@@ -344,6 +369,11 @@ export interface RemoveRequest {
   keepBranch: boolean;
   /** run every check and stop: the window asks this before closing any session */
   dryRun?: boolean;
+  /**
+   * The user was shown what is left of a half-removed worktree (`RemoveCheck.rest`)
+   * and wants it gone (issue 2184). Without it that is refused as `half-removed`.
+   */
+  finish?: boolean;
   /**
    * The commit the caller saw the worktree on (#1666). Given, a worktree that
    * has moved since (a new commit, another branch) is refused as `changed`:
@@ -488,6 +518,8 @@ export interface WorktreeJob {
   detail?: string;
   /** `failed`, because a discard got rid of all but the folder (issue 2166): `detail` says what is where */
   folderLeft?: true;
+  /** `setup-failed`, and a discard stopped half way (issue 2184): only discarding it again makes sense */
+  halfRemoved?: true;
   /** fetch / copy / share steps that were skipped (fail-open); the window words them */
   warnings: WorktreeWarning[];
   /** another session asked for this worktree (#1800): passed on to the card that starts in it */

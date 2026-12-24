@@ -57,7 +57,8 @@ export interface RemoveWorktreeDialogProps {
   load: () => Promise<RemoveCheck | null>;
   /** names of the open sessions in this worktree (they are closed first) */
   sessions: readonly string[];
-  onConfirm: (opts: { force: boolean; keepBranch: boolean }) => void;
+  /** `finish`: what is left of a half-removed worktree was shown, and may go */
+  onConfirm: (opts: { force: boolean; keepBranch: boolean; finish?: boolean }) => void;
   onCancel: () => void;
 }
 
@@ -85,10 +86,13 @@ export function RemoveWorktreeDialog(props: RemoveWorktreeDialogProps): React.JS
   const dirty = check?.dirty ?? null;
   const isDirty = !!dirty && dirty.length > 0;
   const ready = check !== undefined && check !== null;
+  const rest = check?.rest;
   const confirm = (): void => {
-    if (ready) props.onConfirm({ force: isDirty || dirty === null, keepBranch: keep });
+    if (ready) props.onConfirm({ force: isDirty || dirty === null, keepBranch: keep, ...(rest ? { finish: true } : {}) });
   };
   const shown = (dirty ?? []).slice(0, 6);
+  const firstOf = (names: readonly string[], count: number): string =>
+    names.slice(0, 6).join(', ') + (count > 6 ? ', …' : '');
 
   return (
     <ProjectDialogFrame
@@ -113,7 +117,11 @@ export function RemoveWorktreeDialog(props: RemoveWorktreeDialogProps): React.JS
             onClick={confirm}
             style={{ ...primaryButton(ready), color: ready ? 'var(--status-crashed-ink, var(--text))' : 'var(--muted)' }}
           >
-            {isDirty || dirty === null ? t('worktrees.finish.remove.removeAnyway') : t('worktrees.finish.remove.remove')}
+            {rest
+              ? t('worktrees.finish.remove.removeRest')
+              : isDirty || dirty === null
+                ? t('worktrees.finish.remove.removeAnyway')
+                : t('worktrees.finish.remove.remove')}
           </button>
         </>
       }
@@ -122,6 +130,22 @@ export function RemoveWorktreeDialog(props: RemoveWorktreeDialogProps): React.JS
       {check === null && <div role="alert">{t('worktrees.finish.remove.failed')}</div>}
       {check && (
         <div style={{ display: 'grid', gap: 9 }}>
+          {rest && (
+            <div data-remove-worktree-rest style={warnBox}>
+              <span>
+                {t('worktrees.finish.remove.rest', { count: rest.count, names: firstOf(rest.names, rest.count) })}
+              </span>
+              {rest.own === null ? (
+                <span>{t('worktrees.finish.remove.restUnknown')}</span>
+              ) : (
+                rest.own.length > 0 && (
+                  <span data-remove-worktree-rest-own>
+                    {t('worktrees.finish.remove.restOwn', { files: firstOf(rest.own, rest.own.length) })}
+                  </span>
+                )
+              )}
+            </div>
+          )}
           {(isDirty || dirty === null || (check.unmerged ?? 0) > 0) && (
             <div data-remove-worktree-warn style={warnBox}>
               {isDirty && (

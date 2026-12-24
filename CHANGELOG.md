@@ -140,6 +140,25 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.166 — unreleased
 
+### Fixed
+
+- **A removal that stopped half way can be finished.** When removing a worktree was
+  cut short, part of its folder stayed behind, and Switchboard could neither remove
+  it nor show it. Now the worktree stays on the project card and says so. Choose
+  **Remove worktree…** again: you see what is still in the folder, and what of it
+  could be yours, before you delete the rest. (issue 2184)
+- **Removing a big worktree is no longer stopped after three minutes.** It goes on as
+  long as files are still being deleted, and is stopped only when nothing has moved
+  for three minutes. The message then says what happened and what to do; it used to
+  talk about a remote. (issue 2184)
+- **A worktree with links committed in its repository can be removed.** Git said that
+  it had changes when it had none, because Switchboard takes every link out first.
+  Real changes are still refused, a changed link included. (issue 2181)
+- **You are told when a folder had to stay.** If the links of a removed worktree could
+  not be cleared away, the message names their folder. And when discarding a new
+  worktree leaves its folder, the card says that the new branch is still there.
+  (issue 2184)
+
 ## 0.8.165 — 2026-12-23
 
 ### Added

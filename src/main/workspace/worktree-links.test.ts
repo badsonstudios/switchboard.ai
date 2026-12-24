@@ -5,7 +5,17 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { findLinks, isLink, linkDir, notRemovedWords, removeEmptyFolder, removeWorktreeFolder } from './worktree-links';
+import {
+  deleteRest,
+  findLinks,
+  isLink,
+  linkDir,
+  missingWithLinks,
+  notRemovedWords,
+  removeEmptyFolder,
+  removeWorktreeFolder,
+  StillDeleting,
+} from './worktree-links';
 import { tempDir } from '../../test-temp-dirs';
 import { setReparseTags, TAG, volumePath, wslLinks } from '../../test-reparse';
 
@@ -299,6 +309,121 @@ describe('removeWorktreeFolder', () => {
       'Not back in place: a (now 1), b (now 2), c (now 3) and 2 more. They are in /wts/x.links-1. (git said no)'
     );
   });
+});
+
+describe('deleteRest (issue 2184)', () => {
+  it('deletes a folder and all in it, and nothing else', async () => {
+    const { worktree } = setup();
+    fs.mkdirSync(path.join(worktree, 'a', 'b', 'c'), { recursive: true });
+    for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(worktree, 'a', 'b', `${i}.txt`), 'x');
+    fs.writeFileSync(path.join(worktree, 'a', 'read-only.txt'), 'x');
+    fs.chmodSync(path.join(worktree, 'a', 'read-only.txt'), 0o444);
+    await deleteRest(worktree);
+    expect(fs.existsSync(worktree)).toBe(false);
+  });
+
+  it('stops at a link, and at a worktree folder that is one, with the target whole', async () => {
+    const { real, worktree } = setup();
+    await linkDir(real, path.join(worktree, 'a', 'mods'));
+    await expect(deleteRest(worktree)).rejects.toThrow('a/mods is a link now');
+    expect(await isLink(path.join(worktree, 'a', 'mods'))).toBe(true);
+    await expect(deleteRest(path.join(worktree, 'a', 'mods'))).rejects.toThrow('not a folder of its own');
+    expect(fs.existsSync(path.join(real, 'left-pad', 'index.js'))).toBe(true);
+    dropLinks(worktree, ['a/mods']);
+  });
+
+  // the listing is as old as everything deleted since: the disk is asked again
+  it.each(process.platform === 'win32' ? ['plain', 'volume'] : ['plain'])(
+    'does not go into a folder that became a link after it was listed (%s)',
+    async (kind) => {
+      const { real, worktree } = setup();
+      const b = path.join(worktree, 'b');
+      fs.mkdirSync(b);
+      const unlink = fs.promises.unlink.bind(fs.promises);
+      const spy = vi.spyOn(fs.promises, 'unlink').mockImplementation(async (p) => {
+        if (String(p).endsWith('README.md')) {
+          fs.rmdirSync(b);
+          fs.symlinkSync(kind === 'volume' ? volumePath(real) : real, b, 'junction');
+        }
+        return unlink(p);
+      });
+      try {
+        await expect(deleteRest(worktree)).rejects.toThrow('b is not a folder any more');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(fs.existsSync(path.join(real, 'left-pad', 'index.js'))).toBe(true);
+      if (process.platform === 'win32') fs.rmdirSync(b);
+      else fs.unlinkSync(b);
+    }
+  );
+
+  it('has nothing running any more when it gives up', async () => {
+    const { worktree } = setup();
+    for (let i = 10; i < 26; i++) fs.writeFileSync(path.join(worktree, `${i}.txt`), 'x');
+    let running = 0;
+    const spy = vi.spyOn(fs.promises, 'unlink').mockImplementation(async (p) => {
+      if (String(p).endsWith('10.txt')) throw Object.assign(new Error('no'), { code: 'ENOTSUP' });
+      running++;
+      await new Promise((r) => setTimeout(r, 50));
+      running--;
+    });
+    await expect(deleteRest(worktree)).rejects.toThrow('10.txt could not be deleted: no');
+    expect(running).toBe(0);
+    spy.mockRestore();
+  });
+});
+
+describe('missingWithLinks (issue 2181)', () => {
+  // `printf real | git hash-object --stdin`
+  const REAL = 'ac558a3e1bf44424bf2af97380ee201860ba8a58';
+
+  it('names a committed link only when the one taken out points where the commit says', async (ctx) => {
+    const { worktree } = setup();
+    try {
+      fs.symlinkSync('real', path.join(worktree, '1'), 'dir');
+      fs.symlinkSync('else', path.join(worktree, '2'), 'dir');
+    } catch {
+      return ctx.skip('this user may not make symlinks');
+    }
+    const taken = ['1', '2'].map((n) => ({ rel: `deep/l${n}`, at: path.join(worktree, n) }));
+    const missing = [
+      { path: 'deep/l1', mode: '120000', oid: REAL },
+      { path: 'deep/l2', mode: '120000', oid: REAL },
+      // the user's own deletion, and a file they put a link in the place of
+      { path: 'gone.txt', mode: '100644', oid: REAL },
+      { path: 'deep/l1', mode: '100644', oid: REAL },
+    ];
+    expect(await missingWithLinks(missing, taken)).toEqual(['deep/l1']);
+    dropLinks(worktree, ['1', '2']);
+  });
+
+  it('names what is behind a junction on Windows alone, by whole folder names', async () => {
+    const taken = [{ rel: 'data', at: '/nowhere' }];
+    const missing = ['data/a/b.txt', 'database/c.txt', 'x/data/d.txt'].map((p) => ({ path: p, mode: '100644', oid: REAL }));
+    expect(await missingWithLinks(missing, taken)).toEqual(process.platform === 'win32' ? ['data/a/b.txt'] : []);
+  });
+});
+
+it('tells the deleter which links are out, and puts none back while it may still be deleting (issue 2184)', async () => {
+  const { real, worktree } = setup();
+  await linkDir(real, path.join(worktree, 'node_modules'));
+  let told: readonly { rel: string; at: string }[] = [];
+  const r = await removeWorktreeFolder(worktree, (_dir, out) => {
+    told = out;
+    return Promise.reject(new StillDeleting('no idea'));
+  });
+  expect(told.map((l) => l.rel)).toEqual(['node_modules']);
+  expect(await isLink(told[0].at)).toBe(true);
+  expect(r).toEqual({
+    removed: false,
+    why: 'delete-failed',
+    reason: 'no idea',
+    out: { links: [{ rel: 'node_modules', as: '1' }], folder: path.dirname(told[0].at) },
+  });
+  expect(fs.existsSync(path.join(worktree, 'node_modules'))).toBe(false);
+  fs.unlinkSync(told[0].at);
+  fs.rmdirSync(path.dirname(told[0].at));
 });
 
 // ── what Windows marks as a link and `lstat` does not know (issue 2166) ──
