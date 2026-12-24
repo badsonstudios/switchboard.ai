@@ -535,7 +535,7 @@ test.describe('manual screenshots (#1082)', () => {
     await expect(w.getByText('Want me to store it?')).toBeVisible({ timeout: 30_000 });
     await tidy(w, parent);
     await shot(w, 'session-view', [
-      { target: tabs, label: 'Conversation, changed files, all files, commits', side: 'right' },
+      { target: tabs, label: 'Conversation, changed files, commits, review map', side: 'right' },
       { target: w.getByText('Update Todos'), label: 'What Claude did, step by step', side: 'right' },
       { target: w.getByText('normal', { exact: true }), label: 'How much detail to show', side: 'left' },
       { target: composer, label: 'Your next message', side: 'top', alignEnd: true },
@@ -794,6 +794,32 @@ test.describe('manual screenshots (#1082)', () => {
     // for the build stamp in the title bar; there are no paths on this screen
     await tidy(w, os.tmpdir());
     await shot(w, 'empty-workspace', [{ target: start, label: 'Pick a folder to begin', side: 'bottom' }]);
+  });
+
+  // A project's card, with a box for each worktree (page 26).
+  test('a project card', async () => {
+    test.setTimeout(120_000);
+    const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
+    const shop = storefront(parent);
+    git(shop, ['checkout', '-q', '-f', 'main']);
+    for (const name of ['search', 'checkout']) git(shop, ['worktree', 'add', '-q', '-b', `feature/${name}`, path.join(parent, name)]);
+    a = await launchApp({ seedFolder: shop, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream' } });
+    const w = await staged(a, 'acme-storefront');
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, shop);
+    await w.locator('[data-rail-open-project]').click();
+    const opening = w.getByTestId('open-project-dialog');
+    await opening.locator('[data-open-project-browse]').click();
+    await expect(opening.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
+    await opening.locator('[data-open-project-ok]').click();
+    await expect(opening).toBeHidden();
+    const project = w.locator('nav [data-project-card]');
+    await expect(project.locator('[data-project-worktree]')).toHaveCount(3, { timeout: 15_000 });
+    await w.mouse.move(2, 2);
+    await w.waitForTimeout(500);
+    await tidy(w, parent, { ' 0.0.0': '', '=0.0.0': '' });
+    await shot(w, 'project-worktree-boxes', [], await around(w, [project], 8));
   });
 
   // ── the rest of the manual ─────────────────────────────────────────────────
@@ -1415,7 +1441,7 @@ test.describe('manual screenshots (#1082)', () => {
     };
 
     // the form that starts a job, and the settings it follows
-    await w.locator('[data-rail-add-pm]').click();
+    await w.locator('nav [data-project-new-pm]').first().click();
     const form = w.getByTestId('pm-job-dialog');
     await form.locator('textarea').first().fill('Tickets 12, 13 and 14. Leave the payment code alone.');
     await still();

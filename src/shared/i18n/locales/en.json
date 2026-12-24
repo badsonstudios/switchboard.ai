@@ -504,13 +504,16 @@
   "pmJob": {
     "add": "+ PM",
     "addHint": "Give a job to a new PM session. It splits the job into items and runs them side by side in worker sessions.",
+    "addHere": "Start a PM session in {project}",
+    "defaultText": "I will tell you what to work on here, and you will manage it. Wait for my first instruction.",
+    "defaultName": "{project} PM",
     "title": {
       "new": "New PM session",
       "make": "Make “{session}” a PM session",
       "again": "Start a job in “{session}”"
     },
     "blurb": {
-      "new": "The PM session splits the job into items and starts worker sessions for them at once. There is nothing to approve first.",
+      "new": "The PM session splits the job into items and starts worker sessions for them, without asking you to approve anything first. If the job only says to wait, it waits for your first message.",
       "make": "It keeps its conversation, splits the job into items and starts worker sessions for them at once. There is nothing to approve first.",
       "again": "It splits the job into items and starts worker sessions for them at once. Its last job moves to its past jobs."
     },
@@ -602,6 +605,7 @@
     "resumed": "The job goes on.",
     "resumeNoAnswer": "Switchboard did not answer, so the job may still be paused. Try again.",
     "menu": {
+      "newHere": "New PM session…",
       "make": "Make this a PM session…",
       "makeHint": "Give this session a job to split into items and run in worker sessions.",
       "startJob": "Start a job…",
@@ -4232,7 +4236,7 @@
       "fold": "Worker sessions of {name}",
       "join": " · ",
       "noJob": "No job yet",
-      "noItems": "Splitting the job into items",
+      "noItems": "No items yet",
       "finished": "Finished",
       "paused": "Paused",
       "hiddenNeeds": "{n, plural, one {# session needs you} other {# sessions need you}}"
@@ -4331,7 +4335,7 @@
       "empty": "Stopped before it had any items."
     },
     "noJob": "This PM session has no job yet. Once it has one, the items of the job show here.",
-    "noItems": "The PM session is splitting the job into items. They show here as soon as it has.",
+    "noItems": "No items yet. They show here as soon as the PM session has work to split up.",
     "openHint": "{title}\n\nOpen its worker session",
     "openNone": "No worker session has started on {item} yet, so there is nothing to open.",
     "openClosed": "The worker session of {item} has been closed, so there is nothing to open.",

@@ -98,11 +98,17 @@ list is the complete inventory. That includes a card whose session
 [didn't start](11-troubleshooting.md#sessions): it shows as *not started*, and
 **Rename** and **Move to group** are the only two things it can't do.
 
-At the top of the list are **+ group**, which makes a new group, and
-**+ session**, which opens a new session: you pick a folder and its card
-appears in the workspace. `Ctrl+N` does the same whenever you are not typing
-in a prompt box. While the list is hidden there is no **+ session** button on
-screen: bring the list back, or use `Ctrl+N` or **▸ commands ▸ New session…**.
+At the top of the list are four buttons, in this order:
+
+- **+ project** opens a [project](26-projects.md);
+- **+ PM** starts a [PM session](31-pm-sessions.md);
+- **+ session** opens a new session: you pick a folder and its card appears in the
+  workspace. `Ctrl+N` does the same whenever you are not typing in a prompt box;
+- **+ group** makes a new group.
+
+In a narrow list the last ones go on a second line. While the list is hidden there
+is no **+ session** button on screen: bring the list back, or use `Ctrl+N` or
+**▸ commands ▸ New session…**.
 
 **Resize it** by dragging the right edge of the list. The width is remembered.
 To hide it entirely, press `Ctrl+B`, click the lit **Sessions** icon at the far

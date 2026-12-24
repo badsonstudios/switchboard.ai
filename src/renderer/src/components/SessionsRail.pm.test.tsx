@@ -183,7 +183,7 @@ describe('a PM session’s row', () => {
     expect(words()).toBe('No job yet');
     expect($('[data-pm-bar]')).toBeNull();
     await job([]);
-    expect(words()).toBe('Splitting the job into items');
+    expect(words()).toBe('No items yet');
     await job([TWO[2]], 'finished');
     expect(words()).toBe('Finished · 1 done of 1');
     expect(bar()).toEqual(['1 done']);

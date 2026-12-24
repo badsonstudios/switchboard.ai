@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// "+ session" lives in the Sessions list, beside "+ group" (#1163).
+// "+ session" lives in the Sessions list, with the other "+" buttons (#1163).
 //
 // It used to sit in a bar of its own above the workspace. The owner asked for
 // the bar to go and the button to move here, where the one on the strip across
@@ -22,6 +22,8 @@ const noop = (): void => {};
 
 /** the + PM presses (issue 2143); `null` = the list was not told how */
 let pmPresses: number | null = null;
+/** whether the list was told how to open a project */
+let withProjects = false;
 
 async function mountRail(onNewSession?: () => void, groupsMade: string[] = []): Promise<HTMLElement> {
   const host = document.createElement('div');
@@ -41,6 +43,19 @@ async function mountRail(onNewSession?: () => void, groupsMade: string[] = []): 
         onCreateGroup={(name) => groupsMade.push(name)}
         {...(onNewSession ? { onNewSession } : {})}
         {...(pmPresses === null ? {} : { onNewPm: () => void (pmPresses = (pmPresses ?? 0) + 1) })}
+        {...(withProjects
+          ? {
+              projectActions: {
+                open: noop,
+                newSessionIn: noop,
+                rename: noop,
+                recolor: noop,
+                setHidden: noop,
+                remove: noop,
+                move: noop,
+              },
+            }
+          : {})}
         onRenameGroup={noop}
         onRecolorGroup={noop}
         onDeleteGroup={noop}
@@ -62,6 +77,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   pmPresses = null;
+  withProjects = false;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   document.body.innerHTML = '';
   uiDelete(['railCollapsed', 'railWidth']);
@@ -75,17 +91,35 @@ afterEach(async () => {
   }
 });
 
+// Dan's order (issue 2193). It is the order in the page, so that Tab and a
+// screen reader go through them as the eye does.
+describe('the "+" buttons at the top of the list', () => {
+  const [project, pm, session, group] = ['projects.open', 'pmJob.add', 'rail.addSession', 'rail.addGroup'];
+
+  it.each<[string, { projects: boolean; pm: boolean; session: boolean }, string[]]>([
+    ['all four: project, PM, session, group', { projects: true, pm: true, session: true }, [project, pm, session, group]],
+    ['without PM sessions', { projects: true, pm: false, session: true }, [project, session, group]],
+    ['without projects', { projects: false, pm: true, session: true }, [pm, session, group]],
+    ['without "+ session"', { projects: true, pm: true, session: false }, [project, pm, group]],
+    ['"+ group" alone', { projects: false, pm: false, session: false }, [group]],
+  ])('%s', async (_what, has, order) => {
+    withProjects = has.projects;
+    pmPresses = has.pm ? 0 : null;
+    const host = await mountRail(has.session ? noop : undefined);
+    const buttons = Array.from(host.querySelector('[data-rail-add-buttons]')!.children) as HTMLElement[];
+    expect(buttons.map((b) => b.textContent)).toEqual(order.map((k) => i18next.t(k)));
+    // nothing puts them in another order on screen, or for the keyboard
+    expect(buttons.map((b) => [b.tagName, b.style.order, b.getAttribute('tabindex')])).toEqual(order.map(() => ['BUTTON', '', null]));
+  });
+});
+
 describe('"+ session" in the Sessions list (issue 1163)', () => {
-  it('sits straight after "+ group", and opens a session', async () => {
+  it('sits straight before "+ group", and opens a session', async () => {
     let opened = 0;
     const host = await mountRail(() => opened++);
     const add = host.querySelector<HTMLElement>('[data-rail-add-session]')!;
     expect(add.textContent).toBe(i18next.t('rail.addSession'));
-    // the same two, in the same order, as on the strip across the top
-    expect(Array.from(add.parentElement!.children).map((c) => c.textContent)).toEqual([
-      i18next.t('rail.addGroup'),
-      i18next.t('rail.addSession'),
-    ]);
+    expect(add.nextElementSibling?.textContent).toBe(i18next.t('rail.addGroup'));
     await act(async () => add.click());
     expect(opened).toBe(1);
   });
@@ -119,16 +153,10 @@ describe('"+ session" in the Sessions list (issue 1163)', () => {
 });
 
 describe('"+ PM" in the Sessions list (issue 2143)', () => {
-  it('is the last of the "+" buttons, and opens the job form', async () => {
+  it('opens the job form', async () => {
     pmPresses = 0;
     const host = await mountRail(noop);
-    const buttons = Array.from(host.querySelector('[data-rail-add-buttons]')!.children);
-    expect(buttons.map((c) => c.textContent)).toEqual([
-      i18next.t('rail.addGroup'),
-      i18next.t('rail.addSession'),
-      i18next.t('pmJob.add'),
-    ]);
-    await act(async () => (buttons[2] as HTMLElement).click());
+    await act(async () => host.querySelector<HTMLElement>('[data-rail-add-pm]')!.click());
     expect(pmPresses).toBe(1);
   });
 

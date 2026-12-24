@@ -42,7 +42,8 @@ import { ProjectDialogFrame, dialogButton, dialogField, dialogLabel, primaryButt
 
 /** What the form is for. */
 export type PmJobTarget =
-  | { kind: 'new' }
+  /** `only`: the name of the one project it is for, which is then not a choice */
+  | { kind: 'new'; only?: string }
   /** `make`: the session is not a PM session yet */
   | { kind: 'session'; title: string; make: boolean; running: boolean };
 
@@ -63,6 +64,8 @@ export interface PmJobDialogProps {
   rules?: PmRulesFile;
   draft: JobDraft;
   onDraft: (next: JobDraft) => void;
+  /** the text a new job starts with, for a user who has nothing to say yet */
+  waitText: string;
   /** why the form came up with words already in it */
   note?: string;
   /** why the last try did not start */
@@ -92,6 +95,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
   const { t } = useTranslation();
   const { target, settings, draft, onDraft } = props;
   const isNew = target.kind === 'new';
+  const only = target.kind === 'new' ? target.only : undefined;
   const o = draft.overrides;
   // open when there is something in it to see: a choice made earlier must not
   // be sent from behind a fold
@@ -100,6 +104,11 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
   );
   const moreId = React.useId();
   const statusId = React.useId();
+  const jobBox = React.useRef<HTMLTextAreaElement | null>(null);
+  React.useLayoutEffect(() => {
+    // the text it came with: typing replaces it, and leaving it alone is fine too
+    if (isNew && draft.text === props.waitText) jobBox.current?.select();
+  }, []);
 
   const rules = props.rules?.rules;
   const command = draftCommand(draft, rules);
@@ -295,7 +304,18 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
           {t('pmJob.refused.notRunning')}
         </div>
       )}
-      {isNew && (
+      {only !== undefined && (
+        <div style={column}>
+          <span style={dialogLabel}>{t('pmJob.project')}</span>
+          <span data-pm-job-only style={{ fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }}>
+            {only}
+          </span>
+          <span data-pm-job-path style={{ ...hint, overflowWrap: 'anywhere' }}>
+            {draft.folder}
+          </span>
+        </div>
+      )}
+      {isNew && only === undefined && (
         <div style={column}>
           <label htmlFor={`${moreId}-folder`} style={dialogLabel}>
             {t('pmJob.project')}
@@ -329,6 +349,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
       <label style={column}>
         <span style={dialogLabel}>{t('pmJob.job')}</span>
         <textarea
+          ref={jobBox}
           data-autofocus
           data-pm-job-text
           rows={6}

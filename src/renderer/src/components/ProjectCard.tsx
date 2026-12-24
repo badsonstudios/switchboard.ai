@@ -151,6 +151,10 @@ export interface ProjectCardProps {
   /** this project's worktree builds */
   jobs?: readonly WorktreeJob[];
   onNewWorktree?: () => void;
+  /** + PM: the job form for a new PM session in THIS project (issue 2193) */
+  onNewPm?: () => void;
+  /** the list is too narrow for + PM beside the name: it goes on the header's second line */
+  narrow?: boolean;
   /** Clean up finished worktrees… (#1666); absent, the menu has no such entry */
   onCleanupWorktrees?: () => void;
   onSettings?: () => void;
@@ -529,6 +533,17 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     ...(props.onNewWorktree
       ? [{ id: 'new-worktree', label: t('worktrees.menu.new'), can: true, run: props.onNewWorktree }]
       : []),
+    ...(props.onNewPm
+      ? [
+          {
+            id: 'new-pm',
+            label: t('pmJob.menu.newHere'),
+            title: t('pmJob.addHere', { project: project.name }),
+            can: true,
+            run: props.onNewPm,
+          },
+        ]
+      : []),
     ...(props.onSettings
       ? [{ id: 'settings', label: t('worktrees.menu.settings'), can: true, run: props.onSettings }]
       : []),
@@ -548,7 +563,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       : []),
     {
       id: 'rename',
-      divider: !!(props.onNewWorktree || props.onSettings || props.onPmRules || props.onCleanupWorktrees),
+      divider: !!(props.onNewWorktree || props.onNewPm || props.onSettings || props.onPmRules || props.onCleanupWorktrees),
       label: t('projects.rename'),
       can: true,
       run: () => {
@@ -697,6 +712,45 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     };
   };
 
+  const newPm = props.onNewPm && (
+    <button
+      type="button"
+      className="rail-add-group"
+      data-project-new-pm
+      aria-haspopup="dialog"
+      title={t('pmJob.addHere', { project: project.name })}
+      aria-label={t('pmJob.addHere', { project: project.name })}
+      // the header folds on a click and is a drag handle: this is neither
+      onClick={(e) => {
+        e.stopPropagation();
+        props.onNewPm?.();
+      }}
+      draggable
+      onDragStart={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      style={{
+        fontFamily: 'var(--font-ui)',
+        fontSize: 10,
+        lineHeight: '14px',
+        color: 'var(--text)',
+        background: 'transparent',
+        // the top + PM's edge
+        border: '1px solid color-mix(in srgb, var(--accent-violet) 55%, var(--control-edge))',
+        borderRadius: 5,
+        padding: '1px 4px',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+        flexShrink: 0,
+        // beside the name it takes a little of the gaps: every pixel is the name's
+        ...(props.narrow ? { marginInlineStart: 'auto' } : { marginInline: -3 }),
+      }}
+    >
+      {t('pmJob.add')}
+    </button>
+  );
+
   const commitRename = (): void => {
     setEditing(false);
     const name = draft.trim();
@@ -752,7 +806,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         onContextMenu={(e) => openMenuAt(e, t('projects.menuLabel', { name: project.name }), projectItems())}
         style={{
           display: 'grid',
-          gridTemplateColumns: 'auto auto minmax(0, 1fr) auto auto',
+          gridTemplateColumns: `auto auto minmax(0, 1fr) ${newPm && !props.narrow ? 'auto ' : ''}auto auto`,
           alignItems: 'center',
           columnGap: 7,
           rowGap: 2,
@@ -830,6 +884,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             {project.name}
           </span>
         )}
+        {!props.narrow && newPm}
         {props.onNewWorktree ? (
           <button
             className="rail-x"
@@ -860,7 +915,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         </button>
         <span
           style={{
-            gridColumn: '3 / 6',
+            gridColumn: '3 / -1',
             fontSize: 10.5,
             color: 'var(--muted)',
             display: 'flex',
@@ -868,7 +923,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             // on a narrow list rather than running out of the card. Folded
             // only: an open card's line is what it always was, but for one with
             // notes to say (issue 2175)
-            flexWrap: props.collapsed || projectNotes ? 'wrap' : undefined,
+            flexWrap: props.collapsed || projectNotes || (props.narrow && newPm) ? 'wrap' : undefined,
             columnGap: 8,
             rowGap: 2,
             minWidth: 0,
@@ -910,6 +965,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               <WorkerCountsLine workers={workers.rows.map((r) => r.worker)} withoutWorking={props.collapsed} />
             </span>
           )}
+          {props.narrow && newPm}
         </span>
       </div>
 

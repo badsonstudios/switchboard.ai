@@ -37,12 +37,13 @@ test.describe('the job form (issue 2143)', () => {
     const w = first.window;
     await expect(row(w, path.basename(folder))).toBeVisible({ timeout: 25_000 });
 
-    // ── the short form: focus is in the job, and there is nothing to start yet ──
+    // ── the short form: focus is in the job, which can be started as it comes (issue 2193) ──
     await w.locator('[data-rail-add-pm]').click();
     const f = form(w);
     await expect(f.locator('[data-pm-job-text]')).toBeFocused({ timeout: 15_000 });
     await expect(f.locator('[data-pm-job-folder]')).toHaveValue(folder);
-    await expect(f.locator('[data-pm-job-start]')).toBeDisabled();
+    await expect(f.locator('[data-pm-job-text]')).toHaveValue(/Wait for my first instruction\.$/);
+    await expect(f.locator('[data-pm-job-start]')).toBeEnabled();
     await expect(f.locator('[data-pm-job-choices]')).toHaveCount(0);
     // a long folder path once made the form scroll sideways
     const sideways = (): Promise<boolean> =>
@@ -104,9 +105,9 @@ test.describe('the job form (issue 2143)', () => {
     await expect(railItem(w, 'pm-off')).toHaveAttribute('title', /The job is not finished/);
     await expect(railItem(w, 'pm-make')).toHaveCount(0);
     await w.keyboard.press('Escape');
-    // the job is there, so the form is empty again
+    // the job is there, so the form is a new one again
     await w.locator('[data-rail-add-pm]').click();
-    await expect(f.locator('[data-pm-job-text]')).toHaveValue('');
+    await expect(f.locator('[data-pm-job-text]')).toHaveValue(/Wait for my first instruction\.$/);
     await w.keyboard.press('Escape');
 
     await expectSaved(first.home, (ws) => JSON.stringify(ws).includes(JOB), 'the job');
