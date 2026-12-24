@@ -6762,7 +6762,9 @@ was filled in already, which reads as right.
   the unambiguous way, so it is one press and not only a menu item.
 - **The top + PM** goes by what the user went to last: a click in the Sessions list, or a
   switch to another session by any other way (its tab, a key, a notification, the board),
-  which takes an earlier click back. A session in no project means its own folder. Only
+  or going on in the one in front. The later one counts. Focus the app puts back into a
+  session by itself is not the user being there (`lib/session-use.ts`), or a click on a
+  project's header would undo itself. A session in no project means its own folder. Only
   when nothing is meant does a single project count; of several none is picked. A click on
   a group leaves it to the session in front, and a press on a button in the list (✕, ⋯,
   + PM) points at nothing. The rule is `lib/pm-project.ts`.

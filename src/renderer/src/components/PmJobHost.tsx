@@ -71,6 +71,14 @@ interface Ask {
   note?: Note;
 }
 
+/** The form is for a new job after all: what was owed is given up, or has begun. */
+function ownAgain(a: Ask, draft: JobDraft): Ask {
+  const own: Ask = { ...a, draft: unsent(draft) };
+  delete own.owed;
+  delete own.note;
+  return own;
+}
+
 const isRunning = (s: RailSession | undefined): boolean =>
   !!s?.liveId && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
 
@@ -176,7 +184,10 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     const off = pm.onChanged?.((c) => {
       if (typeof c?.cardId !== 'string') return;
       applyPmChange(c);
-      if (jobRunning(c.record)) dropJobDraft(c.cardId);
+      if (jobRunning(c.record)) {
+        dropJobDraft(c.cardId);
+        setAsks((all) => all.map((a) => (a.owed === c.cardId ? ownAgain(a, a.draft) : a)));
+      }
       if (typeof c.notSent === 'string') {
         jobHandedBack(c.cardId, c.notSent);
         open(c.cardId, undefined, 'notSent');
@@ -289,20 +300,9 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     setError(undefined);
     // emptied, the job that never began is given up: what comes now is a new one
     const givenUp = ask.owed !== undefined && next.text.trim() === '';
-    const draft = givenUp ? unsent(next) : next;
     if (givenUp) dropJobDraft(ask.owed);
-    else keep(draft, slot);
-    setAsks((all) =>
-      all.map((a) => {
-        if (a.seq !== ask.seq) return a;
-        const now: Ask = { ...a, draft };
-        if (givenUp) {
-          delete now.owed;
-          delete now.note;
-        }
-        return now;
-      })
-    );
+    else keep(next, slot);
+    setAsks((all) => all.map((a) => (a.seq !== ask.seq ? a : givenUp ? ownAgain(a, next) : { ...a, draft: next })));
   };
 
   /** the one project it is for, by the name it has now, or had when the form opened */

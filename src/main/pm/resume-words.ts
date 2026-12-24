@@ -120,7 +120,6 @@ function itemWords(i: ItemNow): string {
 }
 
 const WHAT_TO_DO =
-  'What to do now, without asking the user:\n' +
   '1. Bring the record in line with these facts. Move an item to another stage only when a report or something above shows that ' +
   'it is there; when nothing does, leave the stage as it is.\n' +
   '2. Replace a worker session only where it says so above. Start the new one in the SAME folder (pass it as "folder", and no ' +
@@ -135,9 +134,12 @@ const WHAT_TO_DO =
 export function pickUpText(p: PickUp): string {
   const parts: string[] = [];
   if (p.briefing) parts.push(pmBriefing(p.job, p.briefing.settings, p.briefing.playbook));
+  const noItems = p.job.items.length === 0;
   const lost = p.briefing
-    ? ' The conversation this job was run in could not be opened again, so the job is above once more. Do not start over: its ' +
-      'items are in the job record already.'
+    ? ' The conversation this job was run in could not be opened again, so the job is above once more. ' +
+      (noItems
+        ? 'Anything the user told you in it is gone. Say so, and if the job above names no work, ask them for it again.'
+        : 'Do not start over: its items are in the job record already.')
     : '';
   const reports =
     p.reports.length === 0
@@ -148,9 +150,7 @@ export function pickUpText(p: PickUp): string {
     p.items.length === 0
       ? 'No item had anybody working on it.' +
         // a turn cut off before the user had said what to do (issue 2193)
-        (p.job.items.length === 0
-          ? ` The job has no items yet. ${STILL_WAITING}`
-          : '')
+        (noItems ? ` The job has no items yet.${p.briefing ? '' : ` ${STILL_WAITING}`}` : '')
       : `The items that were under way:\n${p.items.map(itemWords).join('\n')}`;
   const strays =
     p.strays.length === 0
@@ -163,7 +163,9 @@ export function pickUpText(p: PickUp): string {
         p.stuck.map((i) => `- [${i.id}] ${i.title}: ${i.reason}`).join('\n') +
         '\nTell the user. Do not run that command, and start nothing for them. Once the user says one is put right, clear needs_you on ' +
         'it with update_item.';
-  parts.push(`[switchboard: ${p.head}${lost}${reports}\n\n${items}${stuck}${strays}\n\n${WHAT_TO_DO}]`, ...p.reports);
+  parts.push(`[switchboard: ${p.head}${lost}${reports}\n\n${items}${stuck}${strays}\n\n` +
+    // the one thing that was lost with the conversation is the user's to say again
+    `What to do now, ${p.briefing && noItems ? 'asking the user nothing else' : 'without asking the user'}:\n${WHAT_TO_DO}]`, ...p.reports);
   return parts.join('\n\n');
 }
 

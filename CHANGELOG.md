@@ -161,8 +161,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **The + PM button at the top opens in the project you went to last.** It ignored a
   click on a project, and a job you had typed earlier took its old project along. Now it
   takes the project you clicked in the Sessions list (the project, one of its worktrees,
-  or a session in it), or the project of the session in front of you if you went there
-  later. If nothing says which of several projects you mean, it asks you to pick one.
+  or a session in it), or the project of the session you worked in, whichever was later.
+  If nothing says which of several projects you mean, it asks you to pick one.
   What you typed is still kept.
 - **A job that a new PM session never began comes back with its own project**, and does
   not turn up in the **+ PM** of another one.

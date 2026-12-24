@@ -21,6 +21,7 @@ import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { PmJobHost } from './components/PmJobHost';
 import { useLastClicked } from './lib/pm-project';
+import { watchSessionUse } from './lib/session-use';
 import { openNewPmForm } from './lib/pm-role';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
@@ -341,6 +342,9 @@ export function App(): React.JSX.Element {
   // what was last clicked in the Sessions list, for the top + PM (issue 2193).
   // Here and not in the list, which goes away when another view is shown
   const lastClicked = useLastClicked(activeCard);
+  useEffect(() => {
+    return watchSessionUse(lastClicked);
+  }, [lastClicked]);
   // sessions + groups live in the store: the rail renders from them, the
   // keyboard numbers from them, and one derivation means they cannot disagree
   const sessions = useSyncExternalStore(subscribeStore, () => sessionStore.getState().sessions);

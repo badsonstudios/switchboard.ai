@@ -481,6 +481,18 @@ describe('a job a new session never began (issue 2193)', () => {
     expect(loadJobDraft()).toEqual({ ...emptyDraft(), text: 'something else' });
   });
 
+  it('that begins after all while the form offers it, is not owed any more', async () => {
+    forWeb();
+    await mount('a');
+    await open();
+    await act(async () => push(running('gone')));
+    expect(document.querySelector('[data-pm-job-note]')).toBeNull();
+    await set('[data-pm-job-text]', 'another one');
+    await click('[data-pm-job-cancel]');
+    expect(loadJobDraft('gone')).toBeUndefined();
+    expect(loadJobDraft()).toEqual({ ...emptyDraft(), text: 'another one' });
+  });
+
   it('for a folder in a worktree of the project, it is that project’s', async () => {
     saveJobDraft({ ...emptyDraft(), text: 'in a worktree', folder: '/web/wt', sent: true }, 'gone');
     const web = { ...PROJECTS[1], worktrees: [{ path: '/web/wt', primary: false, branch: 'x', head: 'a', detached: false }] };

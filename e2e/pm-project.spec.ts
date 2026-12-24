@@ -12,7 +12,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { launchApp, LaunchedApp, setTheme } from './fixtures/app';
+import { launchApp, LaunchedApp, setTheme, skipPopoutOnLinux } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -159,6 +159,65 @@ test.describe('which project + PM is for (issue 2193)', () => {
     await top.click();
     await expect(folderBox(w)).toBeVisible({ timeout: 15_000 });
     expect(same(await chosen(w), two.repos[1])).toBe(true);
+  });
+
+  test('the top + PM: working in the session in front is later than a click on another project', async () => {
+    test.setTimeout(150_000);
+    const two = await twoProjects();
+    a = two.a;
+    const w = a.window;
+    const header = card(w, SECOND).locator('[data-project-name]');
+    const starts = async (repo: number, why: string): Promise<void> => {
+      await w.locator('[data-rail-add-pm]').click();
+      await expect(folderBox(w)).toBeVisible({ timeout: 15_000 });
+      expect(same(await chosen(w), two.repos[repo]), why).toBe(true);
+      await w.keyboard.press('Escape');
+      await expect(form(w)).toHaveCount(0);
+      // the form hands the keyboard back a frame later: before that, what is typed next would press the button
+      await expect(w.locator('[data-rail-add-pm]')).toBeFocused();
+    };
+    const tab = w.locator('.dv-tab', { hasText: FIRST }).first();
+    const box = w.locator('.dv-content-container textarea').first();
+    await tab.click();
+    await box.click();
+
+    // the keyboard is in the session as the header is clicked, and the app may put it back there
+    await header.click();
+    await starts(1, 'the project clicked');
+    // the form came and went, and nobody has been in the session since
+    await starts(1, 'the project clicked, asked again');
+
+    // its tab, which is in front already
+    await tab.click();
+    await starts(0, 'a click on the tab in front');
+    await header.click();
+    await starts(1, 'the project clicked again');
+    await box.click();
+    await starts(0, 'a click in the session');
+    await header.click();
+    await box.focus();
+    await starts(1, 'focus that nobody asked for');
+    await box.focus();
+    await w.keyboard.type('on we go');
+    await expect(box).toHaveValue('on we go');
+    await starts(0, 'typing in the session');
+  });
+
+  test('the top + PM: a session in a window of its own counts as well', async () => {
+    skipPopoutOnLinux();
+    test.setTimeout(150_000);
+    const two = await twoProjects();
+    a = two.a;
+    const w = a.window;
+    await w.getByTitle('Pop out into its own window').click();
+    await expect.poll(() => a!.app.windows().length, { timeout: 15_000 }).toBe(2);
+    const popout = a.app.windows().find((p) => p !== w)!;
+    await expect(popout.locator('.dv-tabs-container .dv-tab')).toHaveCount(1, { timeout: 15_000 });
+    await card(w, SECOND).locator('[data-project-name]').click();
+    await popout.locator('.dv-content-container textarea').first().click();
+    await w.locator('[data-rail-add-pm]').click();
+    await expect(folderBox(w)).toBeVisible({ timeout: 15_000 });
+    expect(same(await chosen(w), two.repos[0])).toBe(true);
   });
 
   test('nothing selected and two projects: none is picked, and Start waits for one', async () => {

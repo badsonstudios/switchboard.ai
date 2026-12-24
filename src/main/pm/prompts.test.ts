@@ -89,10 +89,20 @@ describe('a job that says to wait for the user', () => {
     expect(out).toContain('out of date');
     expect(out).not.toContain('add no items');
     expect(out).not.toContain('end your turn. What the user writes next');
+    expect(out).toContain('its items are in the job record already');
     // with none yet, it still waits
     const none = pickUp(waiting, true);
     expect(none).toContain('add no items, start no worker session');
     expect(none).not.toContain('out of date');
+  });
+
+  it('without items, a relaunch that lost the conversation says what is gone, and speaks of no items in the record', () => {
+    const out = pickUp(waiting, true);
+    expect(out).not.toContain('items are in the job record');
+    expect(out).toContain('Anything the user told you in it is gone. Say so, and if the job above names no work, ask them for it again.');
+    // asking is what it is for, so nothing below may forbid it
+    expect(out).not.toContain('without asking the user');
+    expect(pickUp(waiting)).toContain('without asking the user');
   });
 
   it('a job with items is told nothing about waiting', () => {

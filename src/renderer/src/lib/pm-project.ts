@@ -9,7 +9,10 @@ import type { RailProject, RailSession } from '../model/types';
 
 export type SessionPlace = Pick<RailSession, 'id' | 'folder' | 'repoKey'>;
 
-/** What was clicked in the Sessions list; `null` is nothing, or something that is in no one project. */
+/**
+ * What was clicked in the Sessions list, or the session worked in since when it
+ * is not the one in front; `null` is neither, or something in no one project.
+ */
 export type Clicked = { project: string } | { session: string } | null;
 
 function projectOfSession(
@@ -56,7 +59,8 @@ export function placeClicked(target: Element): Clicked | undefined {
  * The last click in the list, for as long as it is the last thing the user went
  * to. Going to another session by any other way (its tab, a key, a
  * notification, the board) is later than the click, and takes it back. A click
- * on a row moves the session in front too, and then both say the same.
+ * on a row moves the session in front too, and then both say the same. Going on
+ * in the session that is in front already is `lib/session-use.ts`'s.
  */
 export function useLastClicked(activeCard: string | null | undefined): {
   note: (what: Clicked) => void;
@@ -86,8 +90,8 @@ export interface WhereNow {
 }
 
 /**
- * The folder the top + PM starts at: what was clicked, else the session in
- * front. A session in no project is its own folder. Only when nothing is meant
+ * The folder the top + PM starts at: what was clicked or worked in last, else
+ * the session in front. A session in no project is its own folder. Only when nothing is meant
  * at all does a single project count, and of several none is taken, on
  * purpose: a wrong one that is already filled in reads as right.
  */

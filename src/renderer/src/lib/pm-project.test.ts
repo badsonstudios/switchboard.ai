@@ -59,7 +59,7 @@ describe('what a click in the list says', () => {
     ['a project’s header', '<div data-project-card="app"><div data-project-header data-here></div></div>', { project: 'app' }],
     ['a worktree box in it', '<div data-project-card="web"><div data-project-worktree="/web"><b data-here></b></div></div>', { project: 'web' }],
     ['a session row in it', `<div data-project-card="web">${row('in-web')}</div>`, { session: 'in-web' }],
-        ['a session in no project', row('loose'), { session: 'loose' }],
+    ['a session in no project', row('loose'), { session: 'loose' }],
     ['a button on a row, such as its ✕', '<div class="rail-row"><button data-rail-open="loose"></button><button data-here></button></div>', undefined],
     ['a button on a project’s header, such as its + PM', '<div data-project-card="app"><div data-project-header><button data-here></button></div></div>', undefined],
     ['the name being typed there', '<div data-project-card="app"><div data-project-header><input data-here></div></div>', undefined],

@@ -85,12 +85,12 @@ nothing to pick. In a narrow list the button is on the second line of the projec
 header. It is also in the project's **⋯** menu, as **New PM session…**.
 
 **+ PM at the top** opens the same form with a **Project** box. It starts on the
-project you went to last:
+project you last clicked, or that of the session you last worked in, whichever was later:
 
-- the one you clicked in the Sessions list: the project itself, one of its worktrees, or
-  a session in it;
-- or the project of the session in front of you, if you went to that session after the
-  click, for example by its tab.
+- **clicked** in the Sessions list: the project itself, one of its worktrees, or a session
+  in it;
+- **worked in**: you went to the session, or clicked or typed in it or on its tab. A
+  session in a window of its own counts too.
 
 If that session is in no project, the box starts on the session's own folder. With no
 session in front of you and nothing clicked, it starts on your project if you have just
