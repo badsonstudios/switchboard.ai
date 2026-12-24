@@ -362,6 +362,8 @@ export function App(): React.JSX.Element {
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   // step 3 (#1638): numbers per worktree, and the finish dialog that is open
   const [projectStats, setProjectStats] = useState<ReadonlyMap<string, ProjectStats>>(() => new Map());
+  // worktrees being removed right now, by `pathKey` (issue 2184)
+  const [removingWorktrees, setRemovingWorktrees] = useState<ReadonlySet<string>>(() => new Set());
   // each worktree branch's pull request (issue 1667), and when to ask again
   const [projectPrs, setProjectPrs] = useState<ReadonlyMap<string, ProjectPullRequests>>(() => new Map());
   const [prReads, setPrReads] = useState(0);
@@ -3422,8 +3424,12 @@ export function App(): React.JSX.Element {
     opts: { force: boolean; keepBranch: boolean; finish?: string; expectHead?: string },
     closed: readonly string[],
     onWorking?: () => void
-  ) =>
-    removeWorktreeSteps(
+  ) => {
+    // on the card until it has been read again: it can take a minute, and the
+    // card would say that the removal had stopped half way (issue 2184)
+    const key = pathKey(folder);
+    setRemovingWorktrees((now) => new Set(now).add(key));
+    return removeWorktreeSteps(
       {
         removeWorktree: async (req) => answered(await bridge.projects?.removeWorktree?.(req)) ?? null,
         sessionsHere: () => hereSessions(projectId, folder),
@@ -3436,7 +3442,12 @@ export function App(): React.JSX.Element {
       folder,
       opts,
       closed
-    );
+    ).finally(() => {
+      void refreshProjects().finally(() =>
+        setRemovingWorktrees((now) => new Set([...now].filter((k) => k !== key)))
+      );
+    });
+  };
   const removeWorktreeNow = async (
     projectId: string,
     folder: string,
@@ -4331,6 +4342,7 @@ export function App(): React.JSX.Element {
             projectGroups={projectGroups}
             projectActions={bridge.projects ? projectActions : undefined}
             projectStats={projectStats}
+            removingWorktrees={removingWorktrees}
             projectPrs={projectPrs}
           />
         )}

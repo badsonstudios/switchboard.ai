@@ -149,6 +149,9 @@ export function RemoveWorktreeDialog(props: RemoveWorktreeDialogProps): React.JS
                   </span>
                 )
               )}
+              {rest.own !== null && rest.count > 0 && (
+                <span data-remove-worktree-rest-note>{t('worktrees.finish.remove.restNote')}</span>
+              )}
             </div>
           )}
           {(isDirty || dirty === null || (check.unmerged ?? 0) > 0 || loose !== 0) && (

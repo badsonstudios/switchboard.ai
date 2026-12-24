@@ -7,12 +7,12 @@ import path from 'path';
 import { GitService } from './git-service';
 import { tempDir } from '../../test-temp-dirs';
 
-const looks = vi.hoisted((): { n: number; sees: (n: number) => Promise<boolean> } => ({
+const looks = vi.hoisted((): { n: number; sees: (n: number, withinMs: number) => Promise<boolean> } => ({
   n: 0,
   sees: () => Promise.resolve(false),
 }));
 vi.mock('./still-deleting', () => ({
-  watchDeletion: () => ({ moved: () => looks.sees(++looks.n), stop: () => undefined }),
+  watchDeletion: () => ({ moved: (withinMs: number) => looks.sees(++looks.n, withinMs), stop: () => undefined }),
 }));
 
 /** A git whose `worktree remove` takes `ms` and then succeeds. */
@@ -36,10 +36,11 @@ describe('the time a removal may stand still', { timeout: 60_000 }, () => {
   it('is not over while the last look is still looking: what that one sees counts', async () => {
     looks.n = 0;
     // every half second a look; the sixth is the last one before the three seconds are up
-    looks.sees = async (n) => {
+    looks.sees = async (n, withinMs) => {
       if (n !== 6) return false;
-      await new Promise((r) => setTimeout(r, 400));
-      return true;
+      // it needs 400 ms, and like the real one it ends with nothing when it is given less
+      await new Promise((r) => setTimeout(r, Math.min(400, withinMs)));
+      return withinMs >= 400;
     };
     expect(await remove(5_000)).toMatchObject({ ok: true });
     expect(looks.n).toBeGreaterThanOrEqual(6);

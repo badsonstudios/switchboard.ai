@@ -91,11 +91,22 @@ test.describe('a removal that stopped half way (issue 2184)', () => {
     await expect(dlg.locator('[data-remove-worktree-rest-own]')).toContainText('late.txt', { timeout: 30_000 });
     expect(fs.readdirSync(half).sort()).toEqual(['README.md', 'late.txt', 'mydata', 'notes.txt']);
 
-    // ── agreed to: it goes, and the window says what git had to add ──
+    // ── agreed to: the card says that it is being removed, then it goes, and the window says what git had to add ──
+    await w.evaluate(() => {
+      const seen: string[] = [];
+      Object.assign(window, { __removing: seen });
+      new MutationObserver(() => {
+        const line = document.querySelector('[data-worktree-removing]');
+        if (line) seen.push(line.textContent + (document.querySelector('[data-worktree-half]') ? ' (and half way)' : ''));
+      }).observe(document.body, { subtree: true, childList: true });
+    });
     await dlg.locator('[data-remove-worktree-keep]').uncheck();
     await dlg.locator('[data-remove-worktree-confirm]').click();
-    await expect(line).toHaveCount(0, { timeout: 45_000 });
-    await expect.poll(() => alerts.length, { timeout: 15_000 }).toBe(2);
+    await expect.poll(() => alerts.length, { timeout: 45_000 }).toBe(2);
+    await expect(line).toHaveCount(0, { timeout: 15_000 });
+    await expect(w.locator('[data-worktree-removing]')).toHaveCount(0, { timeout: 15_000 });
+    const removing = await w.evaluate(() => (window as unknown as { __removing: string[] }).__removing);
+    expect([...new Set(removing)]).toEqual(['Removing this worktree…']);
     expect(alerts[1]).toContain('Removed the worktree. The branch feat/half was kept.');
     expect(alerts[1]).toContain('same-branch');
     expect(fs.existsSync(half)).toBe(false);

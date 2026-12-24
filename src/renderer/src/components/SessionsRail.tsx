@@ -376,6 +376,8 @@ export function SessionsRail(props: {
   };
   /** per project: ahead/behind and line counts per worktree, and whether it has a remote (#1638) */
   projectStats?: ReadonlyMap<string, ProjectStats>;
+  /** worktrees being removed right now, by `pathKey` (issue 2184) */
+  removingWorktrees?: ReadonlySet<string>;
   /** per project: each worktree branch's pull request (issue 1667); a project absent here shows no labels */
   projectPrs?: ReadonlyMap<string, ProjectPullRequests>;
   /**
@@ -2894,6 +2896,7 @@ export function SessionsRail(props: {
                 {...(actions.dismissJob ? { onDismissJob: actions.dismissJob } : {})}
                 {...(actions.discardJob ? { onDiscardJob: actions.discardJob } : {})}
                 stats={props.projectStats?.get(op.id) ?? null}
+                {...(props.removingWorktrees ? { removing: props.removingWorktrees } : {})}
                 pullRequests={props.projectPrs?.get(op.id) ?? null}
                 {...(actions.openPullRequest ? { onOpenPullRequest: actions.openPullRequest } : {})}
                 {...(actions.updateWorktree

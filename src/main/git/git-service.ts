@@ -1441,6 +1441,10 @@ export class GitService {
     takenOut: readonly string[] = []
   ): Promise<GitWriteResult> {
     if (!isAbsoluteLocal(target)) return refused('switchboard will not remove that folder');
+    if (!force && takenOut.length > 0 && (await this.countsPresentFiles(target)) === false) {
+      // git itself would speak of changes, and there are none
+      return refused('this Git is too old to remove a worktree that has links committed in it. Version 2.36 or newer is needed.');
+    }
     const index = !force && takenOut.length > 0 ? await this.indexWithout(target, takenOut) : null;
     const watch = watchDeletion(target);
     try {
@@ -1460,7 +1464,7 @@ export class GitService {
     folder: string,
     paths: readonly string[]
   ): Promise<{ file: string; drop: () => Promise<void> } | null> {
-    if (!(await this.countsPresentFiles(folder))) return null;
+    if ((await this.countsPresentFiles(folder)) !== true) return null;
     const at = await this.run(folder, ['rev-parse', '--path-format=absolute', '--git-path', 'index'], WRITE_BUDGET_MS);
     const real = at.out.trim();
     if (!at.ok || !path.isAbsolute(real)) return null;
@@ -1498,13 +1502,13 @@ export class GitService {
     return null;
   }
 
-  /** Does this git honour `PRESENT_FILES_COUNT`? Only a definite answer is remembered. */
+  /** Does this git honour `PRESENT_FILES_COUNT`? Null when it could not be told; only a definite answer is remembered. */
   private presentFilesCount: boolean | null = null;
-  private async countsPresentFiles(folder: string): Promise<boolean> {
+  private async countsPresentFiles(folder: string): Promise<boolean | null> {
     if (this.presentFilesCount === null) {
       const r = await this.run(folder, ['version'], WRITE_BUDGET_MS);
       const v = /git version (\d+)\.(\d+)/.exec(r.out);
-      if (!r.ok || !v) return false;
+      if (!r.ok || !v) return null;
       this.presentFilesCount = Number(v[1]) > 2 || (Number(v[1]) === 2 && Number(v[2]) >= 36);
     }
     return this.presentFilesCount;
@@ -1533,6 +1537,51 @@ export class GitService {
   }
 
   /**
+   * Files that are changed and that git does not speak of, because somebody told it
+   * not to look (`update-index --assume-unchanged` or `--skip-worktree`; issue 2184).
+   * A removal would take them without a word. One that is not on disk is no change:
+   * in a sparse checkout most are not. Null when git could not say. `at`: as in
+   * `guardEnv`.
+   */
+  async changedHidden(folder: string, budgetMs = WRITE_BUDGET_MS, at: readonly string[] = []): Promise<string[] | null> {
+    const guard = await this.guardEnv(folder, () => budgetMs, at);
+    if (!guard.env) return null;
+    const env = guard.env;
+    // `<tag> <mode> <blob> <stage>`, a tab, the path. A small letter: assume-unchanged. S: skip-worktree
+    const listed = await this.run(folder, [...at, 'ls-files', '-v', '-s', '-z'], budgetMs, env);
+    if (!listed.ok) return null;
+    const blobs = async (args: string[], input: string): Promise<string[] | null> => {
+      const r = await this.run(folder, [...at, 'hash-object', ...args], budgetMs, env, { input });
+      return r.ok ? r.out.trim().split('\n') : null;
+    };
+    const changed: string[] = [];
+    const files: Array<{ name: string; oid: string }> = [];
+    for (const l of listed.out.split('\0')) {
+      const m = /^[a-zS] (\d+) ([0-9a-f]+) \d\t([\s\S]+)$/.exec(l);
+      if (!m || m[1] === '160000') continue;
+      const [, mode, oid, name] = m;
+      const p = path.join(folder, name);
+      const now = await fs.promises.lstat(p).catch(() => null);
+      if (!now) continue;
+      if (now.isFile() && !/^"|[\r\n]/.test(name)) files.push({ name, oid });
+      else if (mode === '120000' && now.isSymbolicLink()) {
+        const target = await fs.promises.readlink(p).catch(() => '');
+        const id = await blobs(['--stdin'], process.platform === 'win32' ? target.replace(/\\/g, '/') : target);
+        if (id?.[0] !== oid) changed.push(name);
+      } else changed.push(name);
+    }
+    // as git would add it, and as it lies there: one committed with CRLF is only the same in the second
+    let differ = files;
+    for (const args of [['--stdin-paths'], ['--no-filters', '--stdin-paths']]) {
+      if (differ.length === 0) break;
+      const ids = await blobs(args, differ.map((f) => `${f.name}\n`).join(''));
+      if (!ids) return null;
+      differ = differ.filter((f, i) => ids[i] !== f.oid);
+    }
+    return [...changed, ...differ.map((f) => f.name)];
+  }
+
+  /**
    * What is in a folder that git does not have, or has differently, for a
    * worktree whose `.git` is gone (issue 2184): git's record of it (`admin`)
    * still has the index. Files by name first, whole new folders after them. Null
@@ -1546,7 +1595,7 @@ export class GitService {
     const at = [`--git-dir=${admin}`, `--work-tree=${folder}`];
     const guard = await this.guardEnv(folder, () => budgetMs, at);
     if (!guard.env) return null;
-    const [r, staged] = await Promise.all([
+    const [r, staged, hidden] = await Promise.all([
       this.run(
         folder,
         [...at, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=none'],
@@ -1554,9 +1603,10 @@ export class GitService {
         guard.env
       ),
       this.run(folder, [...at, 'ls-files', '--stage', '-z'], budgetMs, guard.env),
+      this.changedHidden(folder, budgetMs, at),
     ]);
-    if (!r.ok || !staged.ok) return null;
-    const own = new Set<string>();
+    if (!r.ok || !staged.ok || !hidden) return null;
+    const own = new Set<string>(hidden);
     for (const l of r.out.split('\0').filter((x) => x !== '')) {
       const name = l.slice(3);
       // A file that is gone is what a removal makes; the rest is somebody's. Of a

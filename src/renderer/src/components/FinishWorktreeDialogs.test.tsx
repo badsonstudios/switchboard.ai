@@ -120,8 +120,8 @@ describe('RemoveWorktreeDialog', () => {
 });
 
 it.each([
-  [1, '1 commit in it is on no other branch, tag or remote, and will be lost'],
-  [3, '3 commits in it are on no other branch, tag or remote, and will be lost'],
+  [1, '1 commit in it is on no branch, tag or remote, and may be lost'],
+  [3, '3 commits in it are on no branch, tag or remote, and may be lost'],
   [null, "Git couldn't say if its commits are kept anywhere else"],
   [0, null],
 ])('RemoveWorktreeDialog says what goes with a worktree on no branch: %s', async (loose, words) => {
@@ -165,6 +165,9 @@ describe('RemoveWorktreeDialog on a half-removed worktree (issue 2184)', () => {
     const words = q('[data-remove-worktree-rest]')?.textContent ?? '';
     expect(words).toContain('still in its folder and will be deleted: a, b, c, d, e, f and 6 more.');
     expect(q('[data-remove-worktree-rest-own]')?.textContent).toContain('1, 2, 3, 4, 5, notes.txt and 54 more.');
+    expect(q('[data-remove-worktree-rest-note]')?.textContent).toBe(
+      'A name ending in / is a whole folder. Files Git ignores are not pointed out.'
+    );
     const go = q('[data-remove-worktree-confirm]');
     expect(go?.textContent).toBe('Delete the rest');
     await click(go);
@@ -174,6 +177,7 @@ describe('RemoveWorktreeDialog on a half-removed worktree (issue 2184)', () => {
   it('says so when git could not tell, or nothing is left', async () => {
     await show({ names: ['a'], count: 1, own: null, ownCount: 0, seen: 'x' });
     expect(q('[data-remove-worktree-rest]')?.textContent).toContain("Couldn't tell which of it Git has too");
+    expect(q('[data-remove-worktree-rest-note]')).toBeNull();
     await act(async () => root!.unmount());
     root = null;
     document.body.innerHTML = '';

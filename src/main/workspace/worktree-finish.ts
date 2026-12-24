@@ -137,6 +137,7 @@ export interface FinishGit {
   ): Promise<GitWriteResult>;
   missingFiles(folder: string): Promise<Array<{ path: string; mode: string; oid: string }> | null>;
   changedInRest(admin: string, folder: string): Promise<string[] | null>;
+  changedHidden(folder: string): Promise<string[] | null>;
   worktreePrune(repo: string): Promise<GitWriteResult>;
   deleteBranch(repo: string, branch: unknown): Promise<GitWriteResult>;
   deleteMergedBranch(repo: string, branch: unknown): Promise<GitWriteResult>;
@@ -535,7 +536,7 @@ export class WorktreeFinisher {
     const half = exists ? await halfRemoved(project.commonDir, wt.path) : null;
     const [dirty, merged, links, loose] = await Promise.all([
       // git can't be asked in a folder with no `.git`: it would answer for whatever is around it
-      exists && !half ? this.dirtyFiles(wt.path, project) : Promise.resolve([] as string[]),
+      exists && !half ? this.lostFiles(wt.path, project) : Promise.resolve([] as string[]),
       this.mergedState(repo, wt, base),
       exists ? this.linksIn(project, wt.path) : Promise.resolve([] as string[]),
       wt.branch ? undefined : this.deps.git.countLoose(repo, wt.head),
@@ -627,7 +628,7 @@ export class WorktreeFinisher {
     const exists = await isDirectory(wt.path);
     const [dirty, merged, links, touched] = await Promise.all([
       // a folder that is gone has nothing uncommitted in it
-      exists ? this.dirtyFiles(wt.path, project) : Promise.resolve([] as string[]),
+      exists ? this.lostFiles(wt.path, project) : Promise.resolve([] as string[]),
       this.mergedState(repo, wt, base),
       exists ? this.linksIn(project, wt.path) : Promise.resolve([] as string[]),
       lastWorkedIn(wt.path),
@@ -699,7 +700,7 @@ export class WorktreeFinisher {
       ) {
         return refused('other-checkout');
       }
-      const dirty = await this.dirtyFiles(wt.path, project);
+      const dirty = await this.lostFiles(wt.path, project);
       if (dirty === null && !req.force) return refused('git-failed', 'git could not read what is changed in that folder');
       if (dirty && dirty.length > 0 && !req.force) return refused('dirty', undefined, dirty);
     }
@@ -905,6 +906,15 @@ export class WorktreeFinisher {
     const base = b ? (b.projectBase ?? b.defaultBase) : (setting ?? null);
     this.bases.set(project.id, { base, at: Date.now(), setting });
     return base;
+  }
+
+  /** What a removal would lose: files changed and not committed, the ones git was told not to look at too (issue 2184). */
+  private async lostFiles(folder: string, project: ProjectRecord): Promise<string[] | null> {
+    const [open, hidden] = await Promise.all([
+      this.dirtyFiles(folder, project),
+      this.deps.git.changedHidden(folder).catch(() => null),
+    ]);
+    return open && hidden && [...new Set([...open, ...hidden])];
   }
 
   /**

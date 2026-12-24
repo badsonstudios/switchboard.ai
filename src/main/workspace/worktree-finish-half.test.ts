@@ -295,8 +295,47 @@ else process.exit(require('child_process').spawnSync('git', a, { stdio: 'inherit
     const wt = addWorktree('old-git');
     const ids = LINKS.map((l) => idOf(path.join(wt, l)));
     const f = finisher({ worktreeRemove: (...args) => svc.worktreeRemove(...args) });
-    expect(await remove(f, wt)).toMatchObject({ kind: 'refused', code: 'git-failed' });
+    // the real reason: git itself would speak of changes, and there are none
+    const r = await remove(f, wt);
+    expect(r).toMatchObject({ kind: 'refused', code: 'git-failed', detail: expect.stringMatching(/too old.*2\.36 or newer/) });
     expect(LINKS.map((l) => idOf(path.join(wt, l)))).toEqual(ids);
+  });
+
+  describe.each(['--assume-unchanged', '--skip-worktree'])('a file git was told not to look at (%s)', (hide) => {
+    it.each(['true', 'false'])('is named when it is changed, and keeps nothing when it is not (core.symlinks %s)', async (links) => {
+      if (!symlinks || links === 'false') git(repo, 'config', '--replace-all', 'core.symlinks', 'false');
+      // one committed with CRLF, which git would add differently now, is not a change
+      fs.writeFileSync(path.join(repo, 'crlf.txt'), 'a\r\nb\r\n');
+      git(repo, 'add', 'crlf.txt');
+      git(repo, 'commit', '-qm', 'crlf');
+      git(repo, 'config', '--replace-all', 'core.autocrlf', 'true');
+      const wt = addWorktree('hidden');
+      const was = fs.readFileSync(path.join(wt, 'a.txt'));
+      git(wt, 'update-index', hide, 'a.txt', 'crlf.txt', 'real/in.txt', 'to-folder');
+      fs.unlinkSync(path.join(wt, 'real', 'in.txt'));
+      fs.writeFileSync(path.join(wt, 'a.txt'), 'hours of work\n');
+      expect(git(wt, 'status', '--porcelain')).toBe('');
+      const f = finisher();
+      expect((await f.removeCheck('p1', wt))?.dirty).toEqual(['a.txt']);
+      expect(await remove(f, wt)).toMatchObject({ kind: 'refused', code: 'dirty', files: ['a.txt'] });
+      expect(fs.readFileSync(path.join(wt, 'a.txt'), 'utf8')).toBe('hours of work\n');
+      fs.writeFileSync(path.join(wt, 'a.txt'), was);
+      expect(await remove(f, wt)).toMatchObject({ kind: 'removed' });
+      expect(fs.existsSync(wt)).toBe(false);
+    });
+  });
+
+  it('names a committed link that was changed and hidden, and one with a file in its place', async (ctx) => {
+    if (!symlinks) return ctx.skip('this user may not make symlinks');
+    const wt = addWorktree('hidden-link');
+    git(wt, 'update-index', '--assume-unchanged', 'to-folder', 'to-file', 'deep/up');
+    fs.unlinkSync(path.join(wt, 'to-folder'));
+    fs.symlinkSync('deep', path.join(wt, 'to-folder'), 'dir');
+    fs.unlinkSync(path.join(wt, 'to-file'));
+    fs.writeFileSync(path.join(wt, 'to-file'), 'mine\n');
+    const r = await remove(finisher(), wt);
+    expect(r).toMatchObject({ kind: 'refused', code: 'dirty' });
+    expect(r.kind === 'refused' && [...(r.files ?? [])].sort()).toEqual(['to-file', 'to-folder']);
   });
 
   // Git for Windows takes a junction for a plain folder: what is behind it is committed as files
@@ -403,15 +442,18 @@ describe('a worktree whose removal stopped half way (issue 2184)', { timeout: 12
 
   it('names new files whatever the settings say, files before folders, and how many', async () => {
     const wt = addWorktree('own-new');
+    git(wt, 'update-index', '--assume-unchanged', 'a.txt', 'real/in.txt');
+    fs.writeFileSync(path.join(wt, 'a.txt'), 'hours of work\n');
     halve(wt);
     git(repo, 'config', 'status.showUntrackedFiles', 'no');
     fs.mkdirSync(path.join(wt, 'node_modules', 'x'), { recursive: true });
     fs.writeFileSync(path.join(wt, 'node_modules', 'x', 'i.js'), '');
     for (let i = 0; i < 60; i++) fs.writeFileSync(path.join(wt, `z${100 + i}.txt`), '');
     const rest = (await finisher().removeCheck('p1', wt))?.rest;
-    expect(rest?.own?.[0]).toBe('z100.txt');
+    // a.txt: changed, and git was told not to look at it
+    expect(rest?.own?.slice(0, 2)).toEqual(['a.txt', 'z100.txt']);
     expect(rest?.own).not.toContain('node_modules/');
-    expect(rest?.ownCount).toBe(61);
+    expect(rest?.ownCount).toBe(62);
   });
 
   it('names a submodule with work in it, also when its own .git is gone', async () => {

@@ -173,6 +173,8 @@ export interface ProjectCardProps {
   onOpenPr?: (folder: string) => void;
   onMergeLocal?: (folder: string) => void;
   onRemoveWorktree?: (folder: string) => void;
+  /** worktrees that are being removed right now, by `pathKey`: nothing else can be done with those (issue 2184) */
+  removing?: ReadonlySet<string>;
   /** each worktree branch's pull request (issue 1667); absent or null: no labels */
   pullRequests?: ProjectPullRequests | null;
   /** open a PR page in the browser (the house external-link path) */
@@ -263,6 +265,9 @@ const tagStyle = (dashed: boolean): React.CSSProperties => ({
   color: 'var(--muted)',
   flexShrink: 0,
 });
+
+/** A line in a worktree's box that says how it is doing. */
+const worktreeLine: React.CSSProperties = { paddingBlock: '2px 3px', paddingInline: '9px 7px', fontSize: 11 };
 
 export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -612,6 +617,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     },
   ];
 
+  const isGoing = (folder: string): boolean => props.removing?.has(pathKey(folder)) === true;
   const statsFor = (folder: string) => props.stats?.worktrees.find((w) => pathKey(w.path) === pathKey(folder));
   // before the numbers arrive: the project's own base (#1709), else main
   const baseName = props.stats?.base
@@ -624,7 +630,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const finishItems = (s: ProjectWorktreeRows<RailSession>): RailGroupMenuItem[] => {
     const info = s.info;
     if (!info || !props.onUpdateWorktree) return [];
-    const onBranch = !!info.branch && !info.prunable;
+    const going = isGoing(s.path);
+    const onBranch = !!info.branch && !info.prunable && !going;
     const behind = statsFor(s.path)?.behind;
     const noRemote = props.stats?.hasRemote === false;
     return [
@@ -665,7 +672,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               divider: true,
               danger: true,
               label: t('worktrees.finish.menu.remove'),
-              can: true,
+              can: !going,
               run: () => props.onRemoveWorktree?.(s.path),
             },
           ]
@@ -678,7 +685,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       id: 'new-session',
       label: t('projects.newSessionHere'),
       // git says a prunable worktree's folder is gone: nothing to start in
-      can: !s.info?.prunable,
+      can: !s.info?.prunable && !isGoing(s.path),
       run: () => props.onNewSessionIn(s.path),
     },
     {
@@ -1112,7 +1119,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                     data-worktree-new-session
                     title={t('projects.newSessionHere')}
                     aria-label={t('projects.newSessionHere')}
-                    disabled={!!s.info.prunable}
+                    disabled={!!s.info.prunable || isGoing(s.path)}
                     onClick={(e) => {
                       // the header folds on a click; this button only starts a session
                       e.stopPropagation();
@@ -1265,17 +1272,21 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                 )}
               </div>
               <div id={rowsId} hidden={isFolded} data-worktree-rows>
-                {s.info?.halfRemoved && (
+                {isGoing(s.path) ? (
+                  <div data-worktree-removing style={worktreeLine}>
+                    {t('projects.removing')}
+                  </div>
+                ) : s.info?.halfRemoved ? (
                   // what it is, and the one thing that works on it (issue 2184)
-                  <div data-worktree-half style={{ paddingBlock: '2px 3px', paddingInline: '9px 7px', fontSize: 11 }}>
+                  <div data-worktree-half style={worktreeLine}>
                     {t('projects.halfRemoved')}
                   </div>
-                )}
+                ) : null}
                 {s.members.length > 0 ? (
                   // the box names its surface (tokens.css), so a pinned block
                   // paints what is really behind the rows in every group style
                   props.renderRows(s.members, s.bucket, 'var(--rail-surface, var(--rail-card))', menuOfLeftOut, rowNotes)
-                ) : sectionWorkers.length > 0 || s.info?.halfRemoved ? null : (
+                ) : sectionWorkers.length > 0 || s.info?.halfRemoved || isGoing(s.path) ? null : (
                   <EmptyLine
                     known={
                       s.info
