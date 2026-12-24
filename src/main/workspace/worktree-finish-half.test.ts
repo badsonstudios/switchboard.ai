@@ -67,6 +67,9 @@ beforeEach(() => {
   repo = path.join(base, 'myrepo');
   git(base, 'clone', '-q', '--no-local', path.join(template, 'myrepo'), repo, '-c', `core.symlinks=${String(symlinks)}`, '-c', 'core.autocrlf=false');
   git(repo, 'remote', 'remove', 'origin');
+  // a clone does not have them from the template, and CI has none of its own
+  git(repo, 'config', 'user.name', 't');
+  git(repo, 'config', 'user.email', 't@t');
   data = path.join(base, 'my real data');
   fs.mkdirSync(data);
   fs.writeFileSync(path.join(data, 'precious.txt'), 'keep me\n');
