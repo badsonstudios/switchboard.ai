@@ -297,7 +297,7 @@ else process.exit(require('child_process').spawnSync('git', a, { stdio: 'inherit
     const f = finisher({ worktreeRemove: (...args) => svc.worktreeRemove(...args) });
     // the real reason: git itself would speak of changes, and there are none
     const r = await remove(f, wt);
-    expect(r).toMatchObject({ kind: 'refused', code: 'git-failed', detail: expect.stringMatching(/too old.*2\.36 or newer/) });
+    expect(r).toMatchObject({ kind: 'refused', code: 'git-failed', detail: expect.stringMatching(/too old.*2\.36 or newer/) as string });
     expect(LINKS.map((l) => idOf(path.join(wt, l)))).toEqual(ids);
   });
 
