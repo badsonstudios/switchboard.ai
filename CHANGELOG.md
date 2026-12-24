@@ -170,6 +170,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **The buttons at the top of the Sessions list are in a new order:** **+ project**,
   **+ PM**, **+ session**, **+ group**.
 - While a job has no items, the board and the Sessions list say **No items yet**.
+- **Send answer waits until every question has an answer.** When Claude asks
+  several questions at once, **Send answer** stays greyed out until each tab has
+  a choice ticked, or **Other** with something typed. The line beside it names
+  what is left. Before, one answer was enough and the rest went back as skipped,
+  which was easy to do by accident. Enter follows the same rule. To send nothing,
+  use **Don't answer**. (Issue 2197)
 
 ### Fixed
 

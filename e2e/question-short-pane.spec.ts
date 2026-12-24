@@ -247,9 +247,9 @@ test.describe('a question in a short docked pane (#1751)', () => {
       expect(seen).toEqual(['TypeScript', 'Rust', 'Go', 'Python', '__other__']);
       // the panel really did scroll to bring the last ones out
       expect(await panel(w).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-      // and Tab carries on to the buttons (Next question is dead here: the only
-      // unanswered question is the one on screen, so Tab passes over it)
-      await expect(w.getByTestId('question-submit')).toBeFocused();
+      // and Tab carries on to the buttons. Two are dead here and passed over:
+      // Next question (no other question is open) and Send answer (this one is)
+      await expect(w.getByTestId('question-dismiss')).toBeFocused();
       // nothing in the walk woke the folded box: it is outside the panel
       await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'true');
 

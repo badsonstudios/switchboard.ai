@@ -180,7 +180,8 @@ function isQuestion(tool: string): boolean {
  * questions. What it refuses is the EMPTY map, which is the one shape still
  * unmeasured, and an empty-string VALUE, which is the shape the UI has a
  * measured alternative to (omit the key). The renderer holds the same line one
- * step earlier (`anyAnswered` + `buildAnswers`); this is that rule enforced on
+ * step earlier, and since issue 2197 a stricter one (`allAnswered`: every
+ * question needs an answer); this is the floor under it, enforced on
  * the side that is allowed to enforce it.
  */
 function answersLookRight(answers: unknown): boolean {
@@ -1279,7 +1280,7 @@ export class StreamPermissions {
    * 5. **Carries the MEASURED answer shape** — see `answersLookRight`. The first
    *    four vet the envelope; without the fifth, main would forward
    *    `answers: {q: ['a','b']}` or `answers: {}` verbatim to the CLI's stdin,
-   *    which are exactly the shapes the UI refuses to produce (`anyAnswered` +
+   *    which are exactly the shapes the UI refuses to produce (`allAnswered` +
    *    `buildAnswers`).
    *    The trusted side enforces the rule rather than trusting the untrusted
    *    side to have followed it.

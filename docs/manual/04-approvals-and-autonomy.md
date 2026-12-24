@@ -341,16 +341,15 @@ across the top of the panel** — one question on screen at a time, with a tab f
 each. The tab's name is Claude's own short label for that question ("Colour",
 "Approach"), so you can see everything it asked without answering anything yet.
 
-**Send answer** lights up as soon as **one** question has an answer — you do not
-have to answer all of them. The panel makes sure you can always tell what state
-you are in:
+**Send answer** stays greyed out until **every** question has an answer: a choice
+ticked, or **Other** with something typed. The panel makes sure you can always
+tell what is left:
 
 - **Each tab shows its own state.** A tick (✓) means that question is answered;
   an empty ring (○) means it isn't. It's the shape that tells you, not just the
   colour.
 - **The panel says it in words too.** A line beside the button names the
-  questions that are still empty — *"Still to answer: Languages"* while the
-  button is greyed out, and *"Sending now skips: Languages"* once it isn't. No
+  questions that are still empty, such as *"Still to answer: Languages"*. No
   hunting through tabs to find the one you missed.
 - **It opens where the work is.** The panel starts on the first unanswered
   question — including when you come back to it after looking at something else.
@@ -375,30 +374,11 @@ answer** or the plain **Don't answer**. It's greyed out when every other
 question already has an answer. Either way, the keyboard
 focus lands on the first answer of the question you've moved to.
 
-### Answering only some of the questions
+### If you don't want to answer one of them
 
-You can send an answer with questions still blank. It is a normal thing to do —
-"I have an opinion about the first one and none about the second" — and Claude
-handles it properly: the questions you left alone are reported to it as
-**skipped**, not as answered with silence. In practice Claude notices the gap
-and usually offers to ask that one again.
-
-Because that's easy to do by accident with a question hidden behind a tab, the
-panel makes the skipping obvious *before* you send:
-
-- the tab of any unanswered question gains the word ***skipped*** after its
-  name, and reads *"Languages — not answered, will be sent as skipped"* to a
-  screen reader. It's a warning about what sending now would do, not an error —
-  answer the question and the word goes away;
-- the question itself, when you're looking at it, says **"Not answered — will be
-  sent as skipped"** where its tick would go;
-- the line beside the button changes to **"Sending now skips: Languages"**, and
-  hovering **Send answer** says the same thing.
-
-Nothing asks you to confirm and nothing nags — skipping a question is a real
-answer. The panel's only job is to make sure you can see what you are choosing
-not to say. (You do have to answer at least one; sending a completely blank
-answer is what **Don't answer** is for.)
+Tick **Other** and say so in your own words, such as "no opinion, you choose".
+Claude reads that like any other answer. To answer none of them, press **Don't
+answer**.
 
 A single question — which is what you'll usually get — has no tabs and no
 **Next question** button. It looks exactly as it always did.
@@ -421,8 +401,8 @@ Tab into the list, **Up** and **Down** move between the answers of one question,
 **Space** or **Enter** picks the one you're on (and on a pick-one question with
 more to answer, moves you on to the next, just like a click). Tab moves on to
 the buttons. If you're typing in an "Other" box, **Enter** is the same as
-**Send answer**: it sends what you've answered so far, and any question still
-blank goes back as skipped.
+**Send answer**: it sends your answers once every question has one, and does
+nothing before that.
 
 When there's more than one question, Tab also reaches the **tab strip**, and
 there **Left** and **Right** move between the questions (**Home** and **End**

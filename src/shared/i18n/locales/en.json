@@ -1227,8 +1227,7 @@
   "question": {
     "title": "This session is asking you a question",
     "submit": "Send answer",
-    "submitHint": "Answer at least one question first",
-    "submitPartialHint": "Sends the answers you've given; the rest go back marked as skipped",
+    "submitHint": "{count, plural, one {Answer the question first} other {Answer every question first}}",
     "dismiss": "Don't answer",
     "other": "Other",
     "otherPlaceholder": "Type your own answer…",
@@ -1237,13 +1236,9 @@
     "tabFallback": "Question {n}",
     "tabAnswered": "{label} — answered",
     "tabUnanswered": "{label} — not answered yet",
-    "tabSkipped": "{label} — not answered, will be sent as skipped",
-    "tabSkippedWord": "skipped",
     "next": "Next question",
     "nextHint": "Every other question is already answered",
     "stillToAnswer": "Still to answer: {headers}",
-    "willSkip": "Sending now skips: {headers}",
-    "willSkipThis": "Not answered — will be sent as skipped",
     "previewLabel": "Preview: {label}",
     "previewNone": "No preview for this option"
   },

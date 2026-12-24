@@ -98,11 +98,10 @@ test.describe("the CLI's own questions (#563)", () => {
     });
     await expect(w.locator('nav .rail-row[data-wait-state="question"] [data-rail-state]')).toHaveText('question');
 
-    // Submit stays shut until SOMETHING is answered (#567 — one is the floor,
-    // and zero is the allow-all skip this panel exists to prevent)
+    // Send answer stays shut until EVERY question is answered (issue 2197)
     await expect(w.getByTestId('question-submit')).toBeDisabled();
     await option(w, 0, 'Red').click();
-    await expect(w.getByTestId('question-submit')).toBeEnabled();
+    await expect(w.getByTestId('question-submit')).toBeDisabled();
     // A PICK-ONE ANSWER WALKS THE PANEL ON (#733) — to the next unanswered
     // question, with real focus on its first option. jsdom can place focus;
     // only a real window proves the old block unmounting did not drop it.
@@ -114,20 +113,11 @@ test.describe("the CLI's own questions (#563)", () => {
     // than only as a glyph (#566)
     await expect(qtab(w, 0)).toHaveAttribute('data-question-tab-answered', 'true');
     await expect(qtab(w, 0)).toHaveAttribute('aria-label', 'Colour — answered');
-    // …and the one that is NOT answered now says what would happen if you sent
-    // it like this (#567), rather than merely sitting un-ticked off screen
-    await expect(qtab(w, 1)).toHaveAttribute('data-question-tab-skipping', 'true');
-    await expect(qtab(w, 1)).toHaveAttribute(
-      'aria-label',
-      'Languages — not answered, will be sent as skipped'
-    );
-    // and to the eye, in a WORD (#733) — the strikethrough it replaced read as
-    // a rendering glitch to the person it was built for
-    await expect(qtab(w, 1).locator('[data-question-tab-skip-word]')).toHaveText('skipped');
+    await expect(qtab(w, 1)).toHaveAttribute('aria-label', 'Languages — not answered yet');
     // still naming the one that IS missing, and no longer the one that is not —
     // asserted in that order, so a line that vanished entirely cannot pass the
     // negative half by simply not being there
-    await expect(w.getByTestId('question-remaining')).toContainText('Sending now skips');
+    await expect(w.getByTestId('question-remaining')).toContainText('Still to answer');
     await expect(w.getByTestId('question-remaining')).toContainText('Languages');
     await expect(w.getByTestId('question-remaining')).not.toContainText('Colour');
 
@@ -187,13 +177,9 @@ test.describe("the CLI's own questions (#563)", () => {
     expect(await heldIds(w)).toEqual([]);
   });
 
-  // #567 — a PARTIAL answer, end to end. The probe measured what the CLI does
-  // with a short `answers` map (findings §3a: the omitted question reads as
-  // skipped, same success result, no error); this proves the short map is what
-  // actually leaves the app, through the validator whose whole job is to reject
-  // payloads — `answersLookRight` allows a short map and refuses an empty one,
-  // and a regression either way lands here rather than on a live session.
-  test('answering ONE of two questions sends a short answers map, and the panel closes', async () => {
+  // Issue 2197: with a question still open nothing is sent, by any route. Main's
+  // own list of held requests is the witness, not the panel.
+  test('with one of two questions answered, neither the button nor Enter sends', async () => {
     test.setTimeout(90_000);
     const folder = tempProjectFolder();
     a = await launchApp({ seedFolder: folder, env: DIRECT });
@@ -211,38 +197,30 @@ test.describe("the CLI's own questions (#563)", () => {
     await w.getByTestId('question-next').click();
     await expect(qtab(w, 1)).toHaveAttribute('aria-selected', 'true');
     await expect(option(w, 1, 'TypeScript')).toBeFocused();
-    await expect(w.getByTestId('question-submit')).toBeDisabled();
     await qtab(w, 0).click();
 
-    await option(w, 0, 'Red').click();
-    await expect(w.getByTestId('question-submit')).toBeEnabled();
+    await option(w, 0, '__other__').click();
+    const other = w.locator('[data-question-other-input="0"]');
+    await expect(other).toBeFocused();
+    await w.keyboard.type('teal');
+    await expect(w.getByTestId('question-remaining')).toHaveText('Still to answer: Languages');
+    await expect(w.getByTestId('question-submit')).toBeDisabled();
+    await w.keyboard.press('Enter');
+    await w.getByTestId('question-submit').click({ force: true });
+    await expect(panel(w)).toBeVisible();
+    expect(await heldIds(w)).toHaveLength(1);
 
-    // BEFORE sending, the user can see what they are choosing not to say — on
-    // the tab, and in words on the question itself once they look at it
-    await expect(qtab(w, 1)).toHaveAttribute('data-question-tab-skipping', 'true');
     await qtab(w, 1).click();
-    await expect(w.getByTestId('question-skip-note')).toHaveText(
-      'Not answered — will be sent as skipped'
-    );
-    await expect(w.getByTestId('question-remaining')).toContainText('Sending now skips: Languages');
-
-    await w.getByTestId('question-submit').click();
-
-    // THE CLAIM: the fake is reporting the `answers` map that came down its own
-    // stdin, and it has ONE entry. The skipped question is absent — not present
-    // as an empty string, which is the distinction the whole probe was about.
-    await expect(w.getByText('ANSWERS: Which colour do you prefer?=Red')).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(w.getByText(/Which of these languages do you use\?=/)).toHaveCount(0);
-
-    // and it is a completed exchange, not a stalled one: nothing held, nothing
-    // still asking, the panel gone
+    await option(w, 1, 'Go').click();
+    await expect(w.getByTestId('question-submit')).toBeEnabled();
+    await qtab(w, 0).click();
+    await other.click();
+    await w.keyboard.press('Enter');
+    await expect(
+      w.getByText('ANSWERS: Which colour do you prefer?=teal | Which of these languages do you use?=Go')
+    ).toBeVisible({ timeout: 30_000 });
     await expect(panel(w)).toHaveCount(0);
     expect(await heldIds(w)).toEqual([]);
-    await expect(w.locator('nav .rail-row:is([data-wait-state="question"], [data-wait-state="approval"])')).toHaveCount(0, {
-      timeout: 15_000,
-    });
   });
 
   // The owner's "Other" is not decoration — it is how a question that offers the
