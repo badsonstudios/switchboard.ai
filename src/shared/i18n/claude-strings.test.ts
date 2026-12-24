@@ -68,6 +68,10 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'feedView.cliNotice.autoModeBlocked.title': "a cli-notice line is only ever made from Claude Code's own frame",
   'feedView.cliNotice.autoModeBlocked.where': "a cli-notice line is only ever made from Claude Code's own frame",
   'feedView.cliNotice.autoModeBlocked.hint': "a cli-notice line is only ever made from Claude Code's own frame",
+  // Issue 2191: words somebody may TYPE in Settings' search box to find these
+  // two settings. Never shown, and Codex and Gemini are beside it.
+  'settingsSearch.words.ais': 'a word to search by, never shown; the other AIs are in it too',
+  'settingsSearch.words.ais-default': 'a word to search by, never shown; the other AIs are in it too',
   // Skills: Claude's `commandFiles` capability and its `.claude/skills` layout.
   'feedView.completion.misplacedSkills': "Claude Code's skills folder layout",
   // Issue 1662: shown only for an AI whose `commandFiles` declares

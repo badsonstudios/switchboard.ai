@@ -14,6 +14,8 @@ export function PmItem(props: {
   state: PmSettingsState;
   label: string;
   blurb?: string;
+  /** what it does, for the search box, when there is no `blurb` */
+  about?: string;
   /** what Reset does, when it is not simply "back to the default" */
   resetLabel?: string;
   /** asked before Reset, for one that throws away more than a choice; false = don't */
@@ -26,10 +28,10 @@ export function PmItem(props: {
   const { k, state, label } = props;
   const why = state.notSaved[k];
   return (
-    <SettingItem item={`pm-${k}`} label={label} unlabelled>
+    <SettingItem item={`pm-${k}`} label={label} about={props.about ?? props.blurb} unlabelled>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
         <span data-select="none" style={{ fontSize: 12, fontWeight: 600 }}>{label}</span>
-        <span data-pm-reset={k} style={{ flexShrink: 0 }}>
+        <span data-pm-reset={k} data-settings-minor style={{ flexShrink: 0 }}>
           <SettingsButton
             label={t('pmSettings.resetOne', { reset: props.resetLabel ?? t('pmSettings.reset'), name: label })}
             disabled={state.settings === null || isPmDefault(state.settings, k)}

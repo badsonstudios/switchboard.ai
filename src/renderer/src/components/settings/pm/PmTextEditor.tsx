@@ -100,7 +100,7 @@ export function PmTextEditor(props: {
 
   const state = file === null ? null : unsaved ? 'unsaved' : file.builtIn ? 'builtIn' : 'changed';
   return (
-    <SettingItem item={`pm-${k}`} label={label} unlabelled>
+    <SettingItem item={`pm-${k}`} label={label} about={props.blurb} unlabelled>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span data-select="none" style={{ fontSize: 12, fontWeight: 600 }}>{label}</span>
         {state && (

@@ -116,6 +116,7 @@ back to the first.
 | `Ctrl+Shift+L` | Switch the whole workspace to the next layout: Grid → Focus → Queue |
 | `Ctrl+Shift+P` | Open the command palette |
 | `Ctrl+,` | Open Settings — theme, language, quiet hours, phone push |
+| `Ctrl+F` in Settings | Go to its [search box](10-settings.md#find-a-setting) |
 | `Ctrl+Space` | Go to the next session that needs you |
 | `Ctrl+E` | Show or hide the Events drawer |
 | `Ctrl+Shift+E` | Show or hide the [Explorer](21-files.md), the files of the session you're in |

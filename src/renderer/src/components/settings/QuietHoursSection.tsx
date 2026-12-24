@@ -17,7 +17,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { QuietState, isQuietTime, isUsableQuietWindow } from '../../../../shared/quiet-hours';
-import { SettingItem, itemListStyle } from './controls';
+import { SettingItem, SettingPart, itemListStyle } from './controls';
 
 export interface QuietHoursSectionProps {
   /**
@@ -187,10 +187,15 @@ export function QuietHoursSection(props: QuietHoursSectionProps): React.JSX.Elem
             />
             {t('quiet.enable')}
           </label>
-          <div style={{ display: 'flex', gap: 12 }}>
+          <SettingPart
+            part="quiet-hours-times"
+            label={t('quiet.times')}
+            about={t('quiet.overnightHint')}
+            style={{ display: 'flex', gap: 12 }}
+          >
             {timeField('start', start, setStart)}
             {timeField('end', end, setEnd)}
-          </div>
+          </SettingPart>
           {problem && (
             <span
               data-quiet-problem={problem}
@@ -204,7 +209,7 @@ export function QuietHoursSection(props: QuietHoursSectionProps): React.JSX.Elem
       </SettingItem>
 
       {/* ── what it does, and what it deliberately does not ─────────────── */}
-      <SettingItem item="quiet-hours-effect" label={t('quiet.whatHappens')}>
+      <SettingItem item="quiet-hours-effect" label={t('quiet.whatHappens')} about={t('quiet.personFacing')} textOnly>
         <div style={{ display: 'grid', gap: 6 }}>
           <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('quiet.personFacing')}</span>
           <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('quiet.machineFacing')}</span>
