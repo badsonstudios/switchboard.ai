@@ -28,6 +28,7 @@ import type { HistoryRepairNotice } from '../../../shared/history-repair';
 import type { Digest } from '../lib/digest';
 import type { LostDispatch } from '../lib/layout';
 import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
+import { REARM_CEILING_MS, REARM_MS } from '../lib/rearm';
 import { DenyFeedbackField } from './DenyFeedback';
 import type { AskQuestion } from '../../../shared/ask-user-question';
 import { offersInject, type DispatchResultDto } from '../../../shared/dispatch-result';
@@ -1672,11 +1673,6 @@ function QuestionList(props: {
     </div>
   );
 }
-
-/** how long after a NEW request shows before its buttons take a click */
-const REARM_MS = 400;
-/** the longest a click can leave the buttons disarmed if no answer lands */
-const REARM_CEILING_MS = 5_000;
 
 // The grouped card's secondary fill (`BatchApprovalBar`'s `btn`), so an
 // approval button looks the same on every surface that offers one.

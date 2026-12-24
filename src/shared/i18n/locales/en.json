@@ -4336,6 +4336,29 @@
     "dismiss": "Dismiss",
     "slashDescription": "Turn Remote Control on or off, so you can work on this session from your phone. Add a name to list it under that name."
   },
+  "workerAsks": {
+    "tag": "Worker session",
+    "label": "From a worker session: {who}",
+    "question": {
+      "work": "{item} asks",
+      "review": "{item} review asks"
+    },
+    "approval": {
+      "work": "{item} needs your approval",
+      "review": "{item} review needs your approval"
+    },
+    "open": "Open the session",
+    "previous": "Previous request",
+    "previousMark": "‹",
+    "next": "Next request",
+    "nextMark": "›",
+    "of": "{n} of {total}",
+    "paged": "{who}. {n} of {total}",
+    "arrived": "{who}. {count, plural, one {# request from a worker session} other {# requests from worker sessions}} waiting in the PM session.",
+    "late": "{who}: that was already answered, or it ran out. Nothing was sent from here.",
+    "unsure": "{who}: your answer could not be sent. Try again, or open the session.",
+    "cut": "Part of this request is not shown here. Open the session to read all of it before you answer."
+  },
   "pmBoard": {
     "tab": "Board",
     "label": "Board of {name}",

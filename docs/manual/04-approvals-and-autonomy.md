@@ -489,6 +489,14 @@ own — anything still waiting in its bar goes with it. There is nothing left to
 answer, so switchboard drops the question rather than showing it to whatever
 runs on the card next.
 
+## When a worker session asks
+
+The sessions a [PM session](31-pm-sessions.md) started for its job ask you like any other
+session. You can answer them in the PM session as well: the same question or review bar
+stands above its message box, and on its board, in a violet box that says which item asks.
+It is one request in two places. Answer it in either, and it is gone from both. See
+[Answering from the PM session](31-pm-sessions.md#answering-from-the-pm-session).
+
 ## Autonomy modes
 
 Each session runs at one of four levels. **Click the shield chip under the

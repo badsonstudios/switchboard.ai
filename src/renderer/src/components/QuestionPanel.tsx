@@ -388,6 +388,7 @@ export function QuestionPanel({
   input,
   queued,
   onDecide,
+  quiet,
 }: {
   /** the held request this panel answers — also the draft's key */
   requestId: string;
@@ -398,6 +399,8 @@ export function QuestionPanel({
   /** other requests this card is still holding, for the same note the bar shows */
   queued: number;
   onDecide: QuestionDecide;
+  /** the surface around it tells a screen reader that it arrived (issue 2195) */
+  quiet?: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
   // Keyed by INDEX (see `AskSelection`), seeded from the DRAFT so a remount does
@@ -643,8 +646,8 @@ export function QuestionPanel({
           on the heading and not the controls, or every tick would re-read the
           whole panel (the EventsPanel notices' idiom, #314). */}
       <div
-        role="status"
-        aria-live="polite"
+        role={quiet ? undefined : 'status'}
+        aria-live={quiet ? undefined : 'polite'}
         style={{ display: 'flex', gap: 8, alignItems: 'baseline', marginBlockEnd: 6 }}
       >
         {/* -ink, not the bare hue: the title sits on this panel's own 8% tint of

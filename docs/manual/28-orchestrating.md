@@ -262,7 +262,9 @@ line like **2 ended, no report** goes away.
 ## Approvals and questions
 
 A worker session's approvals and questions come to you, in the worker session
-itself, exactly as for a session you started yourself. The orchestrator can't
+itself, exactly as for a session you started yourself. (When a
+[PM session](31-pm-sessions.md) started it for its job, you can also answer
+[in the PM session](31-pm-sessions.md#answering-from-the-pm-session).) The orchestrator can't
 answer them for its worker sessions. The orchestrator's row shows **waiting on
 you** so you can tell which run is held up.
 

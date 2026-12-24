@@ -1,0 +1,134 @@
+/* What the worker sessions of a PM session ask, in the PM session (issue 2195).
+ *
+ * The question panel and the approval bar inside bring their own look. This is
+ * the frame, and its job is to say that they are NOT the PM session's own: a
+ * box set in from the edges, in the PM violet, with who asks on top. The PM
+ * session's own bar is full width and has neither. */
+.wa {
+  /* `flex-shrink`: in a short pane it gives before the session's own bar does */
+  flex: 0 1000 auto;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  font-size: 11px;
+  cursor: default;
+  container-type: inline-size;
+}
+.wa:focus {
+  outline: none;
+}
+.wa:focus-visible .wa-head {
+  outline: 2px solid var(--pm-accent);
+  outline-offset: -2px;
+}
+/* above the message box: never more than half of the card */
+.wa[data-worker-asks='session'] {
+  max-block-size: min(50%, 440px);
+  overflow: hidden;
+}
+.wa[data-worker-asks='session']:has(> *) {
+  min-block-size: 34px;
+  padding: 6px 8px;
+  background: var(--panel2);
+}
+.wa[data-worker-asks='row']:has(> *) {
+  margin-block-start: 8px;
+}
+.wa[data-worker-asks='columns']:has(> *) {
+  margin-block-start: 10px;
+}
+.wa-head,
+.wa-body,
+.wa-note {
+  border-inline: 1px solid var(--pm-accent);
+  border-inline-start-width: 4px;
+}
+.wa-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-inline-size: 0;
+  padding: 4px 8px;
+  border-block-start: 1px solid var(--pm-accent);
+  border-start-start-radius: 6px;
+  border-start-end-radius: 6px;
+  background: color-mix(in srgb, var(--pm-accent) 14%, var(--panel));
+  color: var(--text);
+}
+.wa-tag {
+  flex-shrink: 0;
+  color: var(--tone-review-ink);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.wa-who {
+  flex: 0 1 auto;
+  min-inline-size: 60px;
+  font-size: 12px;
+}
+.wa-who,
+.wa-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-name {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  color: var(--muted);
+}
+.wa-pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.wa-pages button,
+.wa-open {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-chip);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+}
+.wa-body {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow: auto;
+  border-block-end: 1px solid var(--pm-accent);
+  border-end-start-radius: 6px;
+  border-end-end-radius: 6px;
+}
+.wa-cut,
+.wa-note {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 5px 8px;
+  color: var(--text);
+}
+.wa-cut {
+  background: var(--panel);
+  font-weight: 600;
+}
+.wa-note {
+  border-block-start: 1px solid var(--pm-accent);
+  background: var(--panel);
+}
+.wa-note:last-child {
+  border-block-end: 1px solid var(--pm-accent);
+}
+/* a narrow card: the item and the way to the session matter more than the word */
+@container (max-width: 520px) {
+  .wa-tag {
+    display: none;
+  }
+}

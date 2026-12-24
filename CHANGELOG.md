@@ -157,6 +157,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   finds Theme and `beep` finds the needs-you sound. Press Enter or click one to
   go straight to it. **Ctrl+F** goes to the box; Escape clears it, and a second
   Escape closes Settings. (Issue 2191)
+- **Answer your worker sessions from the PM session.** When a worker session of a
+  job asks you a question or needs an approval, it is now shown above the PM
+  session's message box too, and on its Board, in a violet box that says which item
+  asks. The choices and buttons are the same as in that session. Answer in either
+  place and it is gone from both. When several ask at once, the oldest is open and
+  the arrows take you to the others. What you are typing stays as it is. The PM
+  session's AI does not see what was asked or what you answered. (Issue 2195)
 
 ### Changed
 
