@@ -103,7 +103,7 @@ import { openMonacoFind, openMonacoGoToLine, type FindableEditor } from '../lib/
 import { answered } from '../../../shared/ipc/refusal';
 import { isRunnableFile } from '../../../shared/runnable-file';
 import { formatBytes } from '../lib/format-bytes';
-import { runCopy } from '../lib/feed-code';
+import { codeFromPre, runCopy } from '../lib/feed-code';
 import { subscribeDocumentLine, takeDocumentFocus, takeDocumentLine } from '../lib/document-reveal';
 import { sessionStore } from '../store/session-store';
 
@@ -1171,7 +1171,7 @@ export function DocumentViewer(props: DocumentViewerProps): React.JSX.Element {
       if (!target) return;
       const copy = target.closest<HTMLElement>('[data-doc-copy]');
       if (copy) {
-        const code = copy.closest('.doc-code')?.querySelector('pre')?.textContent ?? '';
+        const code = codeFromPre(copy.closest('.doc-code')?.querySelector('pre'));
         // THE BUTTON'S OWN WINDOW (#508), which is `runCopy`'s whole reason to
         // exist. This used the module's `navigator` — the MAIN window's — and a
         // viewer popped out into its own window is DOM in another document

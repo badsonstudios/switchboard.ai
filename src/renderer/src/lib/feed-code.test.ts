@@ -9,6 +9,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   codeForCopyButton,
+  codeFromPre,
   COPIED_MS,
   FEED_CODE_ATTR,
   fenceLanguage,
@@ -44,7 +45,7 @@ describe('a fence in assistant prose gets a header and a copy button', () => {
   it('copies the CODE, not the rendered HTML — and every line of it', () => {
     const host = feed('```bash\nnpm run build\nnpm test\n```\n');
     const copy = host.querySelector(`[${FEED_COPY_ATTR}]`)!;
-    expect(codeForCopyButton(copy)).toBe('npm run build\nnpm test\n');
+    expect(codeForCopyButton(copy)).toBe('npm run build\nnpm test');
   });
 
   it('an unfenced block is still copyable, and simply has no language', () => {
@@ -52,21 +53,50 @@ describe('a fence in assistant prose gets a header and a copy button', () => {
     // `language-*` class on the `<code>`.
     const host = feed('    indented code\n');
     expect(host.querySelector('.feed-code-lang')?.textContent).toBe('');
-    expect(codeForCopyButton(host.querySelector(`[${FEED_COPY_ATTR}]`)!)).toBe('indented code\n');
+    expect(codeForCopyButton(host.querySelector(`[${FEED_COPY_ATTR}]`)!)).toBe('indented code');
   });
 
   it('one button per fence, each bound to its own', () => {
     const host = feed('```\nfirst\n```\n\ntext\n\n```\nsecond\n```\n');
     const copies = host.querySelectorAll<HTMLElement>(`[${FEED_COPY_ATTR}]`);
     expect(copies).toHaveLength(2);
-    expect(codeForCopyButton(copies[0])).toBe('first\n');
-    expect(codeForCopyButton(copies[1])).toBe('second\n');
+    expect(codeForCopyButton(copies[0])).toBe('first');
+    expect(codeForCopyButton(copies[1])).toBe('second');
   });
 
   it('leaves inline code alone — a `word` is not a block', () => {
     const host = feed('use `npm test` for that\n');
     expect(host.querySelector(`[${FEED_COPY_ATTR}]`)).toBeNull();
     expect(host.querySelector('code')?.textContent).toBe('npm test');
+  });
+
+  describe('exactly the code, with no line break of the renderer’s on the end (#2192)', () => {
+    const copied = (markdown: string): string | null =>
+      codeForCopyButton(feed(markdown).querySelector(`[${FEED_COPY_ATTR}]`)!);
+
+    it.each([
+      ['a single line', '```\nnpm test\n```\n', 'npm test'],
+      ['Windows line endings', '```\r\na\r\nb\r\n```\r\n', 'a\nb'],
+      ['leading spaces and inner blank lines', '```\n  a\n\nb\n```\n', '  a\n\nb'],
+      ['one blank last line, left on purpose', '```\na\n\n```\n', 'a\n'],
+      ['two blank last lines', '```\na\n\n\n```\n', 'a\n\n'],
+      ['an empty block', '```\n```\n', ''],
+      ['a fence that was never closed', '```\na\n', 'a'],
+      ['an indented block', '    a\n    \n\ntext\n', 'a'],
+      ['a block in a list', '- item\n\n  ```\n  a\n\n  ```\n', 'a\n'],
+      ['a block in a quote', '> ```\n> a\n>\n> ```\n', 'a\n'],
+      // raw HTML gets no line break from the renderer: nothing to take
+      ['a raw <pre> on one line', '<pre>a</pre>\n', 'a'],
+    ])('%s', (_name, markdown, code) => {
+      expect(copied(markdown)).toBe(code);
+    });
+
+    it('takes one `\\r\\n` whole, and only one', () => {
+      // the parsers normalise line endings, so this one is built by hand
+      const pre = document.createElement('pre');
+      pre.textContent = 'a\r\n\r\n';
+      expect(codeFromPre(pre)).toBe('a\r\n');
+    });
   });
 
   it('resolves nothing for a button outside a wrapper of ours', () => {
@@ -217,6 +247,6 @@ describe('decoration order is not an accident', () => {
     // exactly one wrapper and one button — ours, around the real fence
     expect(host.querySelectorAll(`[${FEED_CODE_ATTR}]`)).toHaveLength(1);
     expect(host.querySelectorAll(`[${FEED_COPY_ATTR}]`)).toHaveLength(1);
-    expect(codeForCopyButton(host.querySelector(`[${FEED_COPY_ATTR}]`)!)).toBe('code\n');
+    expect(codeForCopyButton(host.querySelector(`[${FEED_COPY_ATTR}]`)!)).toBe('code');
   });
 });

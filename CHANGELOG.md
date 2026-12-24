@@ -174,6 +174,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   What you typed is still kept.
 - **A job that a new PM session never began comes back with its own project**, and does
   not turn up in the **+ PM** of another one.
+- **Copy on a code block copies exactly the code.** The **Copy** button, in a
+  reply and in the document viewer, no longer adds a line break after the last
+  line, so a command pasted into a terminal waits for you to press Enter.
+  Leading spaces and blank lines inside the block are kept. A block that ends
+  with a blank line on purpose now shows it and copies it. (Issue 2192)
 
 ## 0.8.165 — 2026-12-23
 

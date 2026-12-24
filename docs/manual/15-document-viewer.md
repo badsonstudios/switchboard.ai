@@ -231,7 +231,8 @@ What you get in the rendered view:
   clickable, and never were; see the note further down about why they are
   characters rather than real checkboxes.
 - **Code blocks** with the language named and a **Copy** button, for when the
-  agent has just handed you a command.
+  agent has just handed you a command. It copies exactly the code, with no line
+  break after the last line, so a pasted command does not run by itself.
 - **An outline** down the left of long documents. Click a heading to jump. You
   can turn it off — see below.
 - **Front matter** (the `---` block some files start with) folded into a small

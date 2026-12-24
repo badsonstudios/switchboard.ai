@@ -90,6 +90,21 @@ class TaskListGlyphRenderer extends Renderer {
   override checkbox({ checked }: Tokens.Checkbox): string {
     return `${checked ? TASK_GLYPH.checked : TASK_GLYPH.unchecked} `;
   }
+
+  /**
+   * A code block keeps the blank line its author left at the end (#2192).
+   *
+   * `marked`'s lexer hands over the code without its final line break, but its
+   * `code()` then removes one more before adding one back, so a fence ending in
+   * a blank line rendered (and copied) as if it had none. CommonMark keeps it.
+   * One extra line break here is the one `marked` takes away. Not for an
+   * indented block: it cannot end in a blank line, and a line break its text
+   * arrives with is only the source's.
+   */
+  override code(token: Tokens.Code): string {
+    if (token.codeBlockStyle === 'indented') return super.code(token);
+    return super.code({ ...token, text: `${token.text}\n` });
+  }
 }
 
 /**
@@ -106,8 +121,9 @@ class TaskListGlyphRenderer extends Renderer {
  *    naming it makes it a decision rather than an inheritance.
  *  - `breaks: false` — a single newline is not a `<br>`. GFM's own rule, and
  *    the one that keeps a hard-wrapped paragraph from rendering as a ladder.
- *  - `renderer` — `marked`'s own, with ONE method replaced: the task-list
- *    checkbox (#612, see `TaskListGlyphRenderer`). It is an instance rather
+ *  - `renderer` — `marked`'s own, with TWO methods replaced: the task-list
+ *    checkbox (#612) and the code block (#2192), both in
+ *    `TaskListGlyphRenderer`. It is an instance rather
  *    than `marked.use({ renderer })` deliberately: `use` mutates the library's
  *    GLOBAL defaults, which would make this module's configuration reach code
  *    that never imported it — the opposite of the thesis this file is built on.
