@@ -14,7 +14,7 @@ import {
   resetJobDraftsForTest,
   saveJobDraft,
   settleJobDrafts,
-  takeUndelivered,
+  undelivered,
   withOverride,
   withCommand,
   endingProblem,
@@ -31,6 +31,9 @@ const kept = (over: Partial<JobDraft> = {}): JobDraft => {
   delete d.folder;
   return d;
 };
+
+/** a job given to a new card and never begun: it was for one project, and stays so */
+const owed = (over: Partial<JobDraft> = {}): JobDraft => ({ ...draft(over), sent: true });
 
 beforeEach(() => {
   vi.useRealTimers();
@@ -159,8 +162,8 @@ describe('the words', () => {
     expect(loadJobDraft()).toBeUndefined();
     expect(loadJobDraft('new-card')).toMatchObject({ text: 'do 1 and 2', sent: true });
     // not listed yet, then listed and starting
-    expect(takeUndelivered([])).toBeUndefined();
-    expect(takeUndelivered([{ id: 'new-card', status: 'starting' }])).toBeUndefined();
+    expect(undelivered([])).toBeUndefined();
+    expect(undelivered([{ id: 'new-card', status: 'starting' }])).toBeUndefined();
   });
 
   it('are NOT offered again while main is still setting the model: the job would run twice', () => {
@@ -168,11 +171,11 @@ describe('the words', () => {
     const live = [{ id: 'c', status: 'idle', liveId: 'l' }];
     handDraftTo('c', draft());
     vi.setSystemTime(Date.now() + 60_000);
-    expect(takeUndelivered(live)).toBeUndefined();
+    expect(undelivered(live)).toBeUndefined();
     expect(loadJobDraft('c')).toBeDefined();
     // main never said a word about it
     vi.setSystemTime(Date.now() + 61_000);
-    expect(takeUndelivered(live)).toEqual(kept());
+    expect(undelivered(live)).toEqual({ cardId: 'c', draft: owed() });
   });
 
   it.each([
@@ -182,9 +185,8 @@ describe('the words', () => {
     handDraftTo('c', draft({ atOnce: '2' }));
     jobHandedBack('c', 'do 1 and 2');
     // its own form is open with them: one place at a time
-    expect(takeUndelivered(cards, ['c'])).toBeUndefined();
-    expect(takeUndelivered(cards)).toEqual(kept({ atOnce: '2' }));
-    expect(loadJobDraft('c')).toBeUndefined();
+    expect(undelivered(cards, ['c'])).toBeUndefined();
+    expect(undelivered(cards)).toEqual({ cardId: 'c', draft: owed({ atOnce: '2' }) });
   });
 
   it('go when main has the job on record, though the news of it was missed', () => {
@@ -201,10 +203,11 @@ describe('the words', () => {
 
   it('come back to + PM when the card never started', () => {
     handDraftTo('c', draft());
-    expect(takeUndelivered([{ id: 'c', status: 'not-started' }])).toEqual(kept());
-    // once: they are the + PM form's own now
-    expect(loadJobDraft('c')).toBeUndefined();
-    expect(loadJobDraft()).toEqual(kept());
+    const cards = [{ id: 'c', status: 'not-started' }];
+    // with the project they were for, and still owed until they are started again
+    expect(undelivered(cards)).toEqual({ cardId: 'c', draft: owed() });
+    expect(undelivered(cards)?.draft.folder).toBe('/r');
+    expect(loadJobDraft()).toBeUndefined();
   });
 
   it('are kept without the folder, and one an older version saved with them is not read', () => {
@@ -220,20 +223,28 @@ describe('the words', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     handDraftTo('c', draft());
     vi.setSystemTime(Date.now() + 121_000);
-    expect(takeUndelivered([{ id: 'other' }])?.text).toBe('do 1 and 2');
+    expect(undelivered([{ id: 'other' }])?.draft.text).toBe('do 1 and 2');
   });
 
   it('come back after the app quit first: no card given a job in this run is still starting', () => {
     saveJobDraft({ ...draft(), sent: true }, 'c');
-    expect(takeUndelivered([{ id: 'c', status: 'suspended' }])?.text).toBe('do 1 and 2');
+    expect(undelivered([{ id: 'c', status: 'suspended' }])?.draft.text).toBe('do 1 and 2');
+  });
+
+  it('that are not for the project asked about are passed over, and stay', () => {
+    saveJobDraft({ ...draft({ folder: '/web' }), sent: true }, 'w');
+    saveJobDraft({ ...draft({ folder: '/app', text: 'the app one' }), sent: true }, 'a');
+    expect(undelivered([], [], (d) => d.folder === '/app')?.cardId).toBe('a');
+    expect(undelivered([], [], (d) => d.folder === '/x')).toBeUndefined();
+    expect(loadJobDraft('w')?.folder).toBe('/web');
   });
 
   it('typed into a session\'s own form are never offered to a new one, and go with the session', () => {
     saveJobDraft(draft(), 'open');
     saveJobDraft(draft(), 'closed');
-    expect(takeUndelivered([])).toBeUndefined();
+    expect(undelivered([])).toBeUndefined();
     expect(loadJobDraft('closed')).toBeDefined();
-    expect(takeUndelivered([{ id: 'open' }])).toBeUndefined();
+    expect(undelivered([{ id: 'open' }])).toBeUndefined();
     expect(loadJobDraft('open')).toBeDefined();
     expect(loadJobDraft('closed')).toBeUndefined();
   });

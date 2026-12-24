@@ -1441,7 +1441,7 @@ test.describe('manual screenshots (#1082)', () => {
     };
 
     // the form that starts a job, and the settings it follows
-    await w.locator('[data-rail-add-pm]').click();
+    await w.locator('nav [data-project-new-pm]').first().click();
     const form = w.getByTestId('pm-job-dialog');
     await form.locator('textarea').first().fill('Tickets 12, 13 and 14. Leave the payment code alone.');
     await still();

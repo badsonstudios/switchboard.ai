@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pmDefaults, type PmSettings } from '../../shared/pm';
+import { pmDefaults, type Job, type PmSettings } from '../../shared/pm';
 import { NO_RULES } from '../../shared/pm-rules';
 import { commandPreamble, workerPreamble } from '../../shared/started-sessions';
 import { addItems, newJob } from './job-record';
@@ -40,29 +40,64 @@ describe('a job that says to wait for the user', () => {
     startedAt: '2026-12-24T10:00:00.000Z',
   });
 
+  const words = (s: string): string => s.replace(/\s+/g, ' ');
+  const pickUp = (j: Job, briefing = false): string =>
+    pickUpText({
+      head: 'x',
+      job: j,
+      items: [],
+      reports: [],
+      moreReports: 0,
+      stuck: [],
+      strays: [],
+      ...(briefing ? { briefing: { settings: settings(), playbook: 'my own playbook' } } : {}),
+    });
+
   it('the first message says so itself, also to a PM session whose playbook the user has changed', () => {
     const out = pmBriefing(waiting, settings(), 'my own playbook');
     expect(out.startsWith('I will tell you what to work on here')).toBe(true);
-    expect(out).toContain('wait for what the user will tell you, there is no work in it yet: add no items, start no worker session');
+    expect(out).toContain('add no items, start no worker session');
     expect(out).toContain('What the user writes next is the job');
     // an ordinary job still starts at once
     expect(out).toContain('Start now; nobody will approve a plan first.');
   });
 
-  it('the playbook says it before it says how to split a job, and asks for no item in its place', () => {
-    const split = BUILT_IN_PLAYBOOK.slice(BUILT_IN_PLAYBOOK.indexOf('## 1.'), BUILT_IN_PLAYBOOK.indexOf('## 2.'));
-    expect(split.indexOf('Add no\nitems, start no worker session')).toBeGreaterThan(0);
-    expect(split.indexOf('Add no\nitems')).toBeLessThan(split.indexOf('1. Read the job'));
-    expect(split).toContain('If the job names work and none of it can be done, add one item');
-    expect(BUILT_IN_PLAYBOOK).toContain('has not begun yet: see section 1');
+  // the sentence kept with tickets under it is what most people will do
+  it.each<[string, () => string]>([
+    ['the first message', () => pmBriefing(waiting, settings(), 'my own playbook')],
+    ['read_job', () => describeJob(waiting, () => 'closed')],
+    ['the message after a relaunch', () => pickUp(waiting)],
+    ['the playbook: what it never does', () => BUILT_IN_PLAYBOOK.slice(0, BUILT_IN_PLAYBOOK.indexOf('## 1.'))],
+    ['the playbook: splitting the job', () => BUILT_IN_PLAYBOOK.slice(BUILT_IN_PLAYBOOK.indexOf('## 1.'), BUILT_IN_PLAYBOOK.indexOf('## 2.'))],
+  ])('%s says that a job that names any work is started, also with the waiting sentence in it', (_what, text) => {
+    expect(words(text()).toLowerCase()).toContain('if the job names any work, start on it, also when it still says to wait for the first instruction');
+    expect(words(text())).toContain('names no work');
   });
 
-  it('so does the record it reads back, and the message after a restart', () => {
-    expect(describeJob(waiting, () => 'closed')).toContain('unless the job says to wait for the user');
-    const words = pickUpText({ head: 'x', job: waiting, items: [], reports: [], moreReports: 0, stuck: [], strays: [] });
-    expect(words).toContain('go on waiting');
-    // a job that has items is told nothing of the kind
-    expect(pickUpText({ head: 'x', job: job(), items: [], reports: [], moreReports: 0, stuck: [], strays: [] })).not.toContain('go on waiting');
+  it('the playbook says it before it says how to split a job, and asks for no item in its place', () => {
+    const split = words(BUILT_IN_PLAYBOOK.slice(BUILT_IN_PLAYBOOK.indexOf('## 1.'), BUILT_IN_PLAYBOOK.indexOf('## 2.')));
+    expect(split.indexOf('add no items, start no worker session')).toBeGreaterThan(0);
+    expect(split.indexOf('add no items')).toBeLessThan(split.indexOf('1. Read the job'));
+    expect(split).toContain('If the job names work and none of it can be done, add one item');
+  });
+
+  it('with items it is under way: the job given again after a relaunch says that the waiting is over', () => {
+    const v = addItems(waiting, [{ id: '12', title: 'Fix it' }], waiting.startedAt);
+    if (!v.ok) throw new Error(v.reason);
+    const out = pickUp(v.job, true);
+    expect(out).toContain('Wait for my first instruction.');
+    expect(out).toContain('out of date');
+    expect(out).not.toContain('add no items');
+    expect(out).not.toContain('end your turn. What the user writes next');
+    // with none yet, it still waits
+    const none = pickUp(waiting, true);
+    expect(none).toContain('add no items, start no worker session');
+    expect(none).not.toContain('out of date');
+  });
+
+  it('a job with items is told nothing about waiting', () => {
+    expect(pickUp(job())).not.toContain('names no work');
+    expect(describeJob(job(), () => 'closed')).not.toContain('names no work');
   });
 });
 

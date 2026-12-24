@@ -20,6 +20,7 @@ import { PmRulesDialog } from './components/PmRulesDialog';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { PmJobHost } from './components/PmJobHost';
+import { useLastClicked } from './lib/pm-project';
 import { openNewPmForm } from './lib/pm-role';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
@@ -332,14 +333,14 @@ export function App(): React.JSX.Element {
   // to be the state authority, and a field it never receives would hand any
   // future reader an empty list forever
   const cards = useSyncExternalStore(subscribeStore, () => sessionStore.getState().cards);
-  // the project last clicked in the Sessions list, for the top + PM (issue
-  // 2193). Here and not in the list, which goes away when another view is shown
-  const clickedProject = React.useRef<string | null>(null);
   // which card the grid is showing — reflected as the rail's selected row
   const activeCard = useSyncExternalStore(
     subscribeStore,
     () => sessionStore.getState().activeCard
   );
+  // what was last clicked in the Sessions list, for the top + PM (issue 2193).
+  // Here and not in the list, which goes away when another view is shown
+  const lastClicked = useLastClicked(activeCard);
   // sessions + groups live in the store: the rail renders from them, the
   // keyboard numbers from them, and one derivation means they cannot disagree
   const sessions = useSyncExternalStore(subscribeStore, () => sessionStore.getState().sessions);
@@ -4300,9 +4301,7 @@ export function App(): React.JSX.Element {
             onCreateGroup={createGroup}
             onNewSession={() => void grid.current?.newSessionHere()}
             onNewPm={bridge.pm ? () => openNewPmForm() : undefined}
-            onProjectClicked={(id) => {
-              clickedProject.current = id;
-            }}
+            onPlaceClicked={lastClicked.note}
             onRenameGroup={renameGroup}
             onRecolorGroup={recolorGroup}
             pinned={pinned}
@@ -4465,7 +4464,7 @@ export function App(): React.JSX.Element {
           sessions={sessions}
           projects={projects}
           activeCard={activeCard}
-          clickedProject={() => clickedProject.current}
+          lastClicked={lastClicked.read}
           openCard={async (folder, title, startId) =>
             (await grid.current?.addPmSessionCard(folder, title, startId)) ?? null
           }

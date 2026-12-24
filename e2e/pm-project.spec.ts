@@ -149,6 +149,16 @@ test.describe('which project + PM is for (issue 2193)', () => {
     const pm = await theOnlyPm(w);
     expect(same(pm.folder, two.repos[1])).toBe(true);
     expect(pm.text).toBe('Left from the first');
+
+    // ── gone to another session by its tab: the click before that is over ──
+    const tab = (title: string): Locator => w.locator('.dv-tab', { hasText: title }).first();
+    await tab(FIRST).click();
+    await card(w, FIRST).locator('[data-project-name]').click();
+    await tab('Left from the first').click();
+    await expect(w.locator('nav .rail-row[data-selected="true"]')).toContainText('Left from the first');
+    await top.click();
+    await expect(folderBox(w)).toBeVisible({ timeout: 15_000 });
+    expect(same(await chosen(w), two.repos[1])).toBe(true);
   });
 
   test('nothing selected and two projects: none is picked, and Start waits for one', async () => {

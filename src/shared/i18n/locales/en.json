@@ -499,7 +499,7 @@
       "again": "Start a job in “{session}”"
     },
     "blurb": {
-      "new": "The PM session splits the job into items and starts worker sessions for them at once. There is nothing to approve first.",
+      "new": "The PM session splits the job into items and starts worker sessions for them, without asking you to approve anything first. If the job only says to wait, it waits for your first message.",
       "make": "It keeps its conversation, splits the job into items and starts worker sessions for them at once. There is nothing to approve first.",
       "again": "It splits the job into items and starts worker sessions for them at once. Its last job moves to its past jobs."
     },

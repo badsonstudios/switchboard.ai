@@ -6760,16 +6760,22 @@ was filled in already, which reads as right.
 
 - **+ PM on a project's header is that project**, and the form does not ask. This is
   the unambiguous way, so it is one press and not only a menu item.
-- **The top + PM** goes by the project last clicked in the Sessions list, else the active
-  session's, else the only one. With several and nothing that points at one, it picks
-  none. A click on a group, or on a session in no project, takes the last click back.
-  The rule is `lib/pm-project.ts`.
-- **A draft keeps the words and the choices, never the project.**
+- **The top + PM** goes by what the user went to last: a click in the Sessions list, or a
+  switch to another session by any other way (its tab, a key, a notification, the board),
+  which takes an earlier click back. A session in no project means its own folder. Only
+  when nothing is meant does a single project count; of several none is picked. A click on
+  a group leaves it to the session in front, and a press on a button in the list (✕, ⋯,
+  + PM) points at nothing. The rule is `lib/pm-project.ts`.
+- **A draft keeps the words and the choices, never the project.** A job that was started
+  and never began is not a draft: it keeps its project and stays under the card it was
+  given to. The top + PM offers it, and so does its own project's, but no other's.
 - **A job may be "wait for me".** That is the text the form comes with, so that a PM
   session can be opened before there is a job to give it. It is an ordinary job with no
   items. The playbook, the first message, `read_job` and the message after a relaunch
-  all say that such a job is not split and not searched for work. The first message
-  says it too because a playbook the user has edited does not get new words.
+  all say it the same way: a job that names any work is started, also when the waiting
+  sentence is still in it, and only one that names none waits. The first message says it
+  too because a playbook the user has edited does not get new words. Once there are items
+  the sentence is out of date, and a first message given again says so.
 
 **After a relaunch (issue 2148).** The app finds out and puts back; the PM
 session decides. With no AI in the loop the app only opens sessions that were

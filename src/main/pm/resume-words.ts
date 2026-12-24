@@ -3,7 +3,7 @@
 // everything switchboard could find out.
 import type { Job, PmSettings } from '../../shared/pm';
 import type { FolderLook } from './folder-look';
-import { pmBriefing } from './prompts';
+import { STILL_WAITING, pmBriefing } from './prompts';
 import type { SessionPlan } from './resume-plan';
 
 /** To a worker session whose turn was cut off. */
@@ -149,7 +149,7 @@ export function pickUpText(p: PickUp): string {
       ? 'No item had anybody working on it.' +
         // a turn cut off before the user had said what to do (issue 2193)
         (p.job.items.length === 0
-          ? ' The job has no items yet. If it says to wait for what the user will tell you, and they have not told you, go on waiting.'
+          ? ` The job has no items yet. ${STILL_WAITING}`
           : '')
       : `The items that were under way:\n${p.items.map(itemWords).join('\n')}`;
   const strays =

@@ -203,6 +203,22 @@ function userIn(s: ItemSession, state: string): string[] {
   ];
 }
 
+/**
+ * A job can be "wait for me": the text + PM starts with (issue 2193), alone or
+ * with work added under it. Every text that says how to begin says which is
+ * which in these words, the playbook too. It is said here as well because a
+ * playbook the user has edited is theirs and does not get the new ones.
+ */
+const NAMES_WORK = 'If the job names any work, start on it, also when it still says to wait for the first instruction.';
+const WAIT_FIRST =
+  `${NAMES_WORK} If it names no work and says that the user will tell you, there is nothing to do yet: add no items, start no ` +
+  'worker session, say in one line that you are ready and end your turn. What the user writes next is the job, and you start on that at once.';
+/** The same, for a job that has begun and has no items. */
+export const STILL_WAITING =
+  `${NAMES_WORK} If it names no work, what the user has told you since is the job; if they have told you nothing yet, go on waiting.`;
+/** A job with items, given again: whatever it says about waiting, that was before them. */
+const WAIT_OVER = 'It is under way. If it says to wait for a first instruction, that is out of date: the items were made since.';
+
 /** The record in words. `stateOf` is what a session is doing, in a word. */
 export function describeJob(job: Job, stateOf: (cardId: string) => string): string {
   const line = (i: JobItem): string => {
@@ -236,19 +252,10 @@ export function describeJob(job: Job, stateOf: (cardId: string) => string): stri
     (job.items.length === 0
       ? job.state === 'finished'
         ? 'The user stopped it before it had any items.'
-        : 'It has no items yet. Add them with add_items, unless the job says to wait for the user and they have not said what to do.'
+        : `It has no items yet. ${STILL_WAITING}`
       : `${job.items.length} items, ${open} still open:\n${job.items.map(line).join('\n')}`)
   );
 }
-
-/**
- * A job can be "wait for me" (the text + PM starts with, issue 2193). It is said
- * here as well as in the playbook, because a playbook the user has edited is
- * theirs and does not get the new words.
- */
-const WAIT_FIRST =
-  'If the job only says to wait for what the user will tell you, there is no work in it yet: add no items, start no ' +
-  'worker session, say in one line that you are ready and end your turn. What the user writes next is the job, and you start on that at once.';
 
 /** The first prompt of a job, for the PM session. `playbook` has the project's own text in it already. */
 export function pmBriefing(job: Job, settings: PmSettings, playbook: string): string {
@@ -256,7 +263,7 @@ export function pmBriefing(job: Job, settings: PmSettings, playbook: string): st
     `${job.text}\n\n` +
     '[switchboard: the text above is a job, and this session is now a PM session: it runs the job by handing its ' +
     'items to worker sessions and keeping the job record. Follow the playbook below. Start now; nobody will ' +
-    `approve a plan first. ${WAIT_FIRST} The switchboard tools for it are ` +
+    `approve a plan first. ${job.items.length === 0 ? WAIT_FIRST : WAIT_OVER} The switchboard tools for it are ` +
     'add_items, update_item, end_item, read_job and start_session.]\n\n' +
     `${playbook.trim()}\n\n## The settings for this job\n\n${settingsBlock(settings, job)}`
   );

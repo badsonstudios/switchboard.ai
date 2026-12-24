@@ -107,7 +107,7 @@ import { MenuPlacement, placeMenu } from '../lib/menu-placement';
 import { applyGroupMove, dropGroup, GroupMove, stepGroup } from '../lib/group-order';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { ProjectCard } from './ProjectCard';
-import { projectClicked } from '../lib/pm-project';
+import { placeClicked, type Clicked } from '../lib/pm-project';
 import type { ProjectPullRequests, ProjectStats } from '../../../shared/projects';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { SessionRow, type WorktreeMenuOpener } from './SessionRow';
@@ -300,8 +300,8 @@ export function SessionsRail(props: {
   onNewSession?: () => void;
   /** "+ PM" (issue 2143): the job form for a new PM session. Absent draws no button. */
   onNewPm?: () => void;
-  /** a project was clicked, or something in no project (`null`): where + PM starts (issue 2193) */
-  onProjectClicked?: (projectId: string | null) => void;
+  /** a project, a worktree box, a session or a group was clicked: where + PM starts (issue 2193) */
+  onPlaceClicked?: (what: Clicked) => void;
   onRenameGroup: (id: string, name: string) => void;
   onRecolorGroup: (id: string, color: string) => void;
   onDeleteGroup: (id: string) => void;
@@ -2747,8 +2747,8 @@ export function SessionsRail(props: {
         // a key press on a button is a click too. CAPTURE: most of what is in
         // here stops its own clicks
         onClickCapture={(e) => {
-          const clicked = projectClicked(e.target as Element, props.projects ?? [], props.sessions);
-          if (clicked !== undefined) props.onProjectClicked?.(clicked);
+          const clicked = placeClicked(e.target as Element);
+          if (clicked !== undefined) props.onPlaceClicked?.(clicked);
         }}
         style={{ flex: 1, overflowY: 'auto', padding: 10 }}
       >

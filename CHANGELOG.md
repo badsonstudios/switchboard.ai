@@ -149,7 +149,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A new PM session can start by waiting for you.** The job box now comes with a
   text that says you will tell it what to work on. Press **Start the job** as it is,
   and the PM session opens, adds nothing and starts nothing, and waits for your
-  first message. Or just type: your own job replaces the text.
+  first message. Or just type: your own job replaces the text. If you leave the text
+  and add your job under it, the PM session starts on that job.
 
 ### Changed
 
@@ -157,12 +158,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Fixed
 
-- **The + PM button at the top opens in the project you clicked.** It went by the
-  session in front of you, and a job you had typed earlier took its old project
-  along. Now it takes the project you last clicked in the Sessions list (the project,
-  one of its worktrees, or a session in it), and else the project of the session in
-  front of you. If neither says which of several projects you mean, it asks you to
-  pick one. What you typed is still kept.
+- **The + PM button at the top opens in the project you went to last.** It ignored a
+  click on a project, and a job you had typed earlier took its old project along. Now it
+  takes the project you clicked in the Sessions list (the project, one of its worktrees,
+  or a session in it), or the project of the session in front of you if you went there
+  later. If nothing says which of several projects you mean, it asks you to pick one.
+  What you typed is still kept.
+- **A job that a new PM session never began comes back with its own project**, and does
+  not turn up in the **+ PM** of another one.
 
 ## 0.8.165 — 2026-12-23
 

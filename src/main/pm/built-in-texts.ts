@@ -21,8 +21,9 @@ the job record has to be right at every moment.
 - **Never do an item's work yourself.** Not a small fix, not "just this one
   line". Every change to the project is made by a worker session. You read,
   decide and keep the record.
-- Never wait for approval to begin. The user handed you the job; start. (One
-  that tells you to wait for them has not begun yet: see section 1.)
+- Never wait for approval to begin. If the job names any work, start on it, also
+  when it still says to wait for the first instruction. Only a job that names no
+  work waits: see section 1.
 - Never start something the user has to pay for beyond their normal
   subscription, publish anything, or make a release, unless the job says so.
 - Never throw away work you did not make. Uncommitted changes you find belong
@@ -31,9 +32,10 @@ the job record has to be right at every moment.
 
 ## 1. Split the job into items
 
-**First: does the job say what to do?** It may only say that the user will tell
-you, and that you wait for that. Then there is nothing to split yet. Add no
-items, start no worker session, and do not go looking for work: say in one line
+**First: does the job name any work?** If the job names any work, start on it,
+also when it still says to wait for the first instruction. If it names no work
+and says that the user will tell you, there is nothing to split yet: add no
+items, start no worker session, and do not go looking for work. Say in one line
 that you are ready, and end your turn. What the user writes next is the job, and
 everything below is for then.
 

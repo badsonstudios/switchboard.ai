@@ -7,8 +7,10 @@
 // drafts (`composer-draft.ts` says why there), and it goes only when
 // `pm:changed` shows the job on the card.
 //
-// The FOLDER is not kept (issue 2193): a draft left over from one project sent
-// the next PM session there, whatever project the user had gone to since.
+// The FOLDER of the + PM form's draft is not kept (issue 2193): a draft left over
+// from one project sent the next PM session there, whatever project the user had
+// gone to since. A job that was GIVEN to a card is another matter: it was started
+// for one project, so it keeps that, and is owed to no other.
 //
 //   `pmJobDraft.new`       the + PM form
 //   `pmJobDraft.<cardId>`  a session's own form, or the job a new card was given
@@ -29,7 +31,7 @@ import { uiAll, uiDelete, uiGet, uiSetSoon } from './ui-state';
 
 export interface JobDraft {
   text: string;
-  /** new PM sessions only: where it works. Never saved */
+  /** new PM sessions only: where it works. Saved with `sent` only */
   folder?: string;
   /** absent = the first template in Settings */
   templateId?: string;
@@ -47,7 +49,7 @@ export interface JobDraft {
 
 export const emptyDraft = (): JobDraft => ({ text: '', overrides: {} });
 
-/** The same draft, back in the user's hands. */
+/** The same draft, given to nobody. */
 export function unsent(d: JobDraft): JobDraft {
   const back = { ...d };
   delete back.sent;
@@ -159,7 +161,9 @@ function draftOf(raw: unknown): JobDraft | undefined {
     ...(typeof r.atOnce === 'string' ? { atOnce: r.atOnce.slice(0, 10) } : {}),
     overrides: jobOverridesOf(r.overrides),
     ...Object.fromEntries(COMMAND_FIELDS.flatMap((f) => (typeof r[f] === 'string' ? [[f, r[f].slice(0, 1000)]] : []))),
-    ...(r.sent === true ? { sent: true as const } : {}),
+    ...(r.sent === true
+      ? { sent: true as const, ...(typeof r.folder === 'string' && r.folder ? { folder: r.folder } : {}) }
+      : {}),
   };
 }
 
@@ -170,7 +174,7 @@ export function loadJobDraft(cardId?: string): JobDraft | undefined {
 
 export function saveJobDraft(d: JobDraft, cardId?: string): void {
   const keep = d.text.trim() !== '' && d.text.length <= KEEP_MAX;
-  uiSetSoon(keyOf(cardId), keep ? withoutFolder(d) : undefined);
+  uiSetSoon(keyOf(cardId), keep ? (d.sent ? d : withoutFolder(d)) : undefined);
 }
 
 function withoutFolder(d: JobDraft): JobDraft {
@@ -186,7 +190,7 @@ export function dropJobDraft(cardId?: string): void {
 /** The + PM form's job was given to the card that has just opened. */
 export function handDraftTo(cardId: string, d: JobDraft): void {
   sentAt.set(cardId, Date.now());
-  uiSetSoon(keyOf(cardId), { ...withoutFolder(d), sent: true });
+  uiSetSoon(keyOf(cardId), { ...d, sent: true });
   dropJobDraft();
 }
 
@@ -213,15 +217,19 @@ export function settleJobDrafts(records: readonly PmRecord[]): void {
 }
 
 /**
- * A job that was given to a new card and never began, taken back for the + PM
- * form: the card did not start, was closed, would not take it, or the app quit
- * first. A card that is still starting keeps its own, and so does one whose
- * form is open (`inForm`).
+ * A job that was given to a new card and never began, for the + PM form: the
+ * card did not start, was closed, would not take it, or the app quit first. A
+ * card that is still starting keeps its own, and so does one whose form is open
+ * (`inForm`), and one whose job is not `wanted` here.
+ *
+ * It stays under that card until it is started again or emptied: as the + PM
+ * form's own draft it would turn up in any project.
  */
-export function takeUndelivered(
+export function undelivered(
   cards: readonly { id: string; status?: string; liveId?: string }[],
-  inForm: readonly (string | undefined)[] = []
-): JobDraft | undefined {
+  inForm: readonly (string | undefined)[] = [],
+  wanted: (d: JobDraft, cardId: string) => boolean = () => true
+): { cardId: string; draft: JobDraft } | undefined {
   for (const key of Object.keys(uiAll())) {
     if (!key.startsWith(PREFIX) || key === keyOf()) continue;
     const cardId = key.slice(PREFIX.length);
@@ -237,11 +245,7 @@ export function takeUndelivered(
     const inTime = at !== undefined && Date.now() - at < OPENING_MS;
     const opening =
       at !== undefined && (card ? card.status !== 'not-started' && (!card.liveId || inTime) : inTime);
-    if (opening || inForm.includes(cardId)) continue;
-    const back = unsent(draft);
-    uiDelete([key]);
-    saveJobDraft(back);
-    return back;
+    if (!opening && !inForm.includes(cardId) && wanted(draft, cardId)) return { cardId, draft };
   }
   return undefined;
 }

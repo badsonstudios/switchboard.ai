@@ -72,7 +72,10 @@ job** with just that. The PM session then opens and waits: it adds no items and 
 no worker sessions, and its board says **No items yet**. Your first message to it is
 the job, and it starts on that at once.
 
-It is named after its project, such as **Ashenfall PM**. You can
+You can also leave the text and add your job under it, such as "Tickets 12, 13 and 14".
+Then there is work in the job, and the PM session starts on it straight away.
+
+Either way it is named after its project, such as **Ashenfall PM**. You can
 [rename it](02-sessions.md) like any session.
 
 ### Which project it works in
@@ -81,14 +84,17 @@ It is named after its project, such as **Ashenfall PM**. You can
 nothing to pick. In a narrow list the button is on the second line of the project's
 header. It is also in the project's **⋯** menu, as **New PM session…**.
 
-**+ PM at the top** opens the same form with a **Project** box. It starts on:
+**+ PM at the top** opens the same form with a **Project** box. It starts on the
+project you went to last:
 
-1. the project you last clicked in the Sessions list: the project itself, one of its
-   worktrees, or a session in it;
-2. else the project of the session in front of you;
-3. else your only project, if you have just one.
+- the one you clicked in the Sessions list: the project itself, one of its worktrees, or
+  a session in it;
+- or the project of the session in front of you, if you went to that session after the
+  click, for example by its tab.
 
-If you have several projects and none of this says which one you mean, the box says
+If that session is in no project, the box starts on the session's own folder. With no
+session in front of you and nothing clicked, it starts on your project if you have just
+one. If you have several, the box says
 **Pick a project or a folder**, and you can't start before you have. **Other folder…**
 picks a git repository that is not open as a project.
 
@@ -408,9 +414,12 @@ role**. That is dimmed until every item of its job has ended.
   up when you opened Switchboard, each session is tried once more when that limit resets. After
   that, click it yourself.
 - **You closed the form by accident.** What you typed is there when you open it again,
-  with the choices you made. The project is not kept: check it before you start.
+  with the choices you made. The project is not kept: check it before you start. If you
+  had not changed the text in the job box, nothing is kept.
 - **The form has a job in it that you gave before.** A new session was given that job and
-  never began it. Press **Start the job** to hand it over again.
+  never began it. The form is set to the project that job was for. Press **Start the job**
+  to hand it over again, or empty the job box to drop it. The **+ PM** of another project
+  does not show it.
 
 ## Good to know
 

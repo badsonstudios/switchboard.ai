@@ -9,6 +9,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
+import type { Clicked } from '../lib/pm-project';
 import { NO_ORDER } from '../lib/rail-order';
 import { uiDelete, uiSet } from '../lib/ui-state';
 import type { RailProject, RailSession } from '../model/types';
@@ -36,7 +37,7 @@ const SESSIONS: RailSession[] = [
 
 let host: HTMLDivElement;
 let root: Root;
-const clicked = vi.fn<(id: string | null) => void>();
+const clicked = vi.fn<(what: Clicked) => void>();
 const newPm = vi.fn<(id: string) => void>();
 const noop = (): void => {};
 
@@ -62,7 +63,7 @@ async function mount(withPm = true): Promise<void> {
         onOpenInGroup={noop}
         onMoveToGroup={noop}
         onTogglePin={noop}
-        onProjectClicked={clicked}
+        onPlaceClicked={clicked}
         projects={PROJECTS}
         projectActions={{
           open: noop,
@@ -156,18 +157,29 @@ describe('+ PM on a project', () => {
 });
 
 describe('the project clicked in the list', () => {
-  it.each<[string, () => Element, string | null]>([
-    ['a project’s header', () => card('ash').querySelector('[data-project-header]')!, 'ash'],
+  it.each<[string, () => Element, Clicked]>([
+    ['a project’s header', () => card('ash').querySelector('[data-project-header]')!, { project: 'ash' }],
     // what Enter on it does: its own handler stops the click
-    ['the header’s own button', () => card('ash').querySelector('[data-project-toggle]')!, 'ash'],
-    ['a worktree box', () => card('sb').querySelector('[data-worktree-head]')!, 'sb'],
-    ['a session row in it', () => host.querySelector('[data-rail-open="two"]')!, 'ash'],
-    ['a session in a group of the user’s', () => host.querySelector('[data-rail-open="own"]')!, null],
+    ['the header’s own button', () => card('ash').querySelector('[data-project-toggle]')!, { project: 'ash' }],
+    ['a worktree box', () => card('sb').querySelector('[data-worktree-head]')!, { project: 'sb' }],
+    ['its own button', () => card('sb').querySelector('[data-worktree-toggle]')!, { project: 'sb' }],
+    ['a session row in it', () => host.querySelector('[data-rail-open="two"]')!, { session: 'two' }],
+    ['a session in a group of the user’s', () => host.querySelector('[data-rail-open="own"]')!, { session: 'own' }],
     ['that group', () => host.querySelector('[data-rail-group-toggle="g"]')!, null],
   ])('%s', async (_what, el, said) => {
     await mount();
     await press(el());
     expect(clicked.mock.calls).toEqual([[said]]);
+  });
+
+  it.each<[string, () => Element]>([
+    ['a row’s ✕', () => host.querySelector('[data-rail-open="two"]')!.closest('.rail-row')!.querySelector('[aria-label="Close session"]')!],
+    ['a project’s + PM', () => button('ash')],
+    ['a project’s ⋯', () => card('ash').querySelector('[data-project-menu]')!],
+  ])('is not what a press on %s says', async (_what, el) => {
+    await mount();
+    await press(el());
+    expect(clicked).not.toHaveBeenCalled();
   });
 
   it('says nothing for the heading over all the projects', async () => {
