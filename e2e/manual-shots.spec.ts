@@ -535,7 +535,7 @@ test.describe('manual screenshots (#1082)', () => {
     await expect(w.getByText('Want me to store it?')).toBeVisible({ timeout: 30_000 });
     await tidy(w, parent);
     await shot(w, 'session-view', [
-      { target: tabs, label: 'Conversation, changed files, all files, commits', side: 'right' },
+      { target: tabs, label: 'Conversation, changed files, commits, review map', side: 'right' },
       { target: w.getByText('Update Todos'), label: 'What Claude did, step by step', side: 'right' },
       { target: w.getByText('normal', { exact: true }), label: 'How much detail to show', side: 'left' },
       { target: composer, label: 'Your next message', side: 'top', alignEnd: true },
