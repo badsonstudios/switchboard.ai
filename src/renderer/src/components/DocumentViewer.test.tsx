@@ -734,8 +734,16 @@ describe('the Copy button on a code block (#508)', () => {
     expect(button).not.toBeNull();
     await click(button);
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(String(writeText.mock.calls[0][0]).trim()).toBe('npm run build');
+    expect(writeText.mock.calls[0][0]).toBe('npm run build');
     expect(button?.textContent).toBe('Copied');
+  });
+
+  it('keeps the blank line the author left at the end (#2192)', async () => {
+    const writeText = clipboardOn(window);
+    answer = () => ok(['```', '  a', '', '```', ''].join(String.fromCharCode(10)));
+    await mount('/home/dan/sb/BUILD.md');
+    await click(q('[data-doc-copy]'));
+    expect(writeText).toHaveBeenCalledWith(['  a', ''].join(String.fromCharCode(10)));
   });
 
   it('in a POPPED-OUT viewer it uses THAT window’s clipboard, not the main one’s', async () => {

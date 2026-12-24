@@ -68,7 +68,7 @@ describe('fenced code in assistant prose', () => {
     expect(copy).toBeDefined();
     expect(copy.textContent).toBe(en.feedView.copy);
     act(() => copy.click());
-    expect(writeText).toHaveBeenCalledWith('npm run build\nnpm test\n');
+    expect(writeText).toHaveBeenCalledWith('npm run build\nnpm test');
     // and it says so, so a click that reached the clipboard is visible
     expect(copy.textContent).toBe(en.feedView.copied);
   });
@@ -96,7 +96,7 @@ describe('fenced code in assistant prose', () => {
     const [copy] = copies(draw(block({ text: PROSE, streaming: false })));
     expect(copy).toBeDefined();
     act(() => copy.click());
-    expect(writeText).toHaveBeenCalledWith('npm run build\nnpm test\n');
+    expect(writeText).toHaveBeenCalledWith('npm run build\nnpm test');
   });
 });
 
@@ -187,7 +187,7 @@ describe('the keyboard reaches it (§5.32)', () => {
       copy.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       copy.click(); // what the platform does with that keydown
     });
-    expect(writeText).toHaveBeenCalledWith('npm run build\nnpm test\n');
+    expect(writeText).toHaveBeenCalledWith('npm run build\nnpm test');
   });
 });
 
