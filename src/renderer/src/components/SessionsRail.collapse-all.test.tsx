@@ -247,8 +247,8 @@ describe('the Sessions list ⋯ menu (issue 1725)', () => {
     const plus = $('[data-rail-add-buttons]')!;
     // (this mount passes no `onNewSession`, so "+ session" is not drawn here)
     expect(Array.from(plus.children).map((c) => c.textContent)).toEqual([
-      i18next.t('rail.addGroup'),
       i18next.t('projects.open'),
+      i18next.t('rail.addGroup'),
     ]);
     // the two lines are the header's, name first: the ⋯ comes first in a Tab walk
     expect(Array.from($('[data-rail-header]')!.children)).toEqual([nameLine, plus]);

@@ -6753,6 +6753,32 @@ asking, as does every other tool.
   message the app sends by itself, from another session or at a reset, does not
   count. That the user's words are about this item is not checked.
 
+**Which project a new PM session is for (issue 2193, 2026-12-24).** The form used to
+start on the active session's project, else on the first project, and a saved draft
+brought its old one along. So a click on a project did nothing, and the wrong project
+was filled in already, which reads as right.
+
+- **+ PM on a project's header is that project**, and the form does not ask. This is
+  the unambiguous way, so it is one press and not only a menu item.
+- **The top + PM** goes by what the user went to last: a click in the Sessions list, or a
+  switch to another session by any other way (its tab, a key, a notification, the board),
+  or going on in the one in front. The later one counts. Focus the app puts back into a
+  session by itself is not the user being there (`lib/session-use.ts`), or a click on a
+  project's header would undo itself. A session in no project means its own folder. Only
+  when nothing is meant does a single project count; of several none is picked. A click on
+  a group leaves it to the session in front, and a press on a button in the list (✕, ⋯,
+  + PM) points at nothing. The rule is `lib/pm-project.ts`.
+- **A draft keeps the words and the choices, never the project.** A job that was started
+  and never began is not a draft: it keeps its project and stays under the card it was
+  given to. The top + PM offers it, and so does its own project's, but no other's.
+- **A job may be "wait for me".** That is the text the form comes with, so that a PM
+  session can be opened before there is a job to give it. It is an ordinary job with no
+  items. The playbook, the first message, `read_job` and the message after a relaunch
+  all say it the same way: a job that names any work is started, also when the waiting
+  sentence is still in it, and only one that names none waits. The first message says it
+  too because a playbook the user has edited does not get new words. Once there are items
+  the sentence is out of date, and a first message given again says so.
+
 **After a relaunch (issue 2148).** The app finds out and puts back; the PM
 session decides. With no AI in the loop the app only opens sessions that were
 there, in their own conversations, and tells the ones whose turn was cut off to

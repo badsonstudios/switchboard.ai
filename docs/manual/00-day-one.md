@@ -65,7 +65,7 @@ a version, and restart switchboard.
 
 ## 2. Open a project and start a session
 
-![The + session button, beside + group at the top of the Sessions list](img/new-session-button.png)
+![The + session button, among the buttons at the top of the Sessions list](img/new-session-button.png)
 
 *Where a new session starts.*
 

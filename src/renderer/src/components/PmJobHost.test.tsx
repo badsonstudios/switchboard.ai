@@ -14,6 +14,7 @@ import { pmDefaults, type PmChange, type PmRecord } from '../../../shared/pm';
 import type { RailProject, RailSession } from '../model/types';
 import { resetNewSessionModeForTests } from '../lib/new-session-mode';
 import { emptyDraft, loadJobDraft, resetJobDraftsForTest, saveJobDraft } from '../lib/pm-job-draft';
+import type { Clicked } from '../lib/pm-project';
 import { openNewPmForm, pmMenuItems, pmRoleOf, resetPmRolesForTest } from '../lib/pm-role';
 import { PmJobHost, jobFolders } from './PmJobHost';
 
@@ -35,6 +36,9 @@ const SESSIONS: RailSession[] = [
   { id: 'a', title: 'Alpha', folder: '/web/wt', repoKey: '/web/.git', status: 'idle', liveId: 'live-a', providerId: CLAUDE_PROVIDER_ID },
   { id: 'z', title: 'Zed', folder: '/loose', status: 'suspended', providerId: CLAUDE_PROVIDER_ID },
 ];
+
+/** what the form comes with, for a user who has nothing to say yet (issue 2193) */
+const WAIT = 'I will tell you what to work on here, and you will manage it. Wait for my first instruction.';
 
 let root: Root | null = null;
 let push: (c: PmChange) => void;
@@ -58,13 +62,35 @@ const listModels = vi.fn();
 const q = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
 const settle = (): Promise<void> => act(async () => new Promise((r) => setTimeout(r, 0)));
 
-async function mount(activeCard: string | null = 'a'): Promise<void> {
+async function mount(
+  activeCard: string | null = 'a',
+  over: { projects?: RailProject[]; clicked?: () => Clicked } = {}
+): Promise<void> {
   const host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
-    root!.render(<PmJobHost sessions={SESSIONS} projects={PROJECTS} activeCard={activeCard} openCard={openCard} />);
+    root!.render(
+      <PmJobHost
+        sessions={SESSIONS}
+        projects={over.projects ?? PROJECTS}
+        activeCard={activeCard}
+        {...(over.clicked ? { lastClicked: over.clicked } : {})}
+        openCard={openCard}
+      />
+    );
   });
+}
+/** the same host, drawn again: as after anything in the window changed */
+async function mountAgain(clicked: () => Clicked, projects = PROJECTS): Promise<void> {
+  await act(async () => {
+    root!.render(<PmJobHost sessions={SESSIONS} projects={projects} activeCard="a" lastClicked={clicked} openCard={openCard} />);
+  });
+}
+/** the + PM on a project */
+async function openOn(projectId: string): Promise<void> {
+  await act(async () => openNewPmForm(projectId));
+  await settle();
 }
 async function open(cardId?: string): Promise<void> {
   await act(async () => {
@@ -138,7 +164,6 @@ describe('+ PM', () => {
     expect(q<HTMLInputElement>('[data-pm-job-at-once]').value).toBe('7');
     expect(document.querySelector('[data-pm-job-choices]')).toBeNull();
     expect(document.activeElement).toBe(q('[data-pm-job-text]'));
-    expect(q<HTMLButtonElement>('[data-pm-job-start]').disabled).toBe(true);
   });
 
   it('sends every field, opens the card with the start, and keeps the words until the job is there', async () => {
@@ -227,7 +252,7 @@ describe('+ PM', () => {
     await click('[data-pm-job-start]');
     // its card is live already, and main has not said the job began
     await open();
-    expect(text()).toBe('');
+    expect(text()).toBe(WAIT);
     expect(loadJobDraft('a')?.text).toBe('my job');
   });
 
@@ -237,7 +262,7 @@ describe('+ PM', () => {
     await mount();
     await settle();
     await open();
-    expect(text()).toBe('');
+    expect(text()).toBe(WAIT);
   });
 
   it('a model chosen for the job shows both halves it fixes, and "Settings:" hands both back', async () => {
@@ -315,6 +340,240 @@ describe('+ PM', () => {
 
   it('names the projects once each, and a loose session\'s own folder', () => {
     expect(jobFolders(PROJECTS, '/app', '/loose', undefined, '/loose').map((f) => f.name)).toEqual(['APP', 'WEB', 'loose']);
+  });
+});
+
+describe('where a new PM session works (issue 2193)', () => {
+  const folder = (): string => q<HTMLSelectElement>('[data-pm-job-folder]').value;
+  const start = (): HTMLButtonElement => q<HTMLButtonElement>('[data-pm-job-start]');
+
+  it('the project clicked in the list, whatever session is in front, and the session is made there', async () => {
+    await mount('a', { clicked: () => ({ project: 'app' }) });
+    await open();
+    expect(folder()).toBe('/app');
+    await click('[data-pm-job-start]');
+    expect(pm.create).toHaveBeenCalledWith(expect.objectContaining({ folder: '/app' }));
+  });
+
+  it('a draft from another project keeps its words and choices, not its project', async () => {
+    let clicked = 'app';
+    await mount('a', { clicked: () => ({ project: clicked }) });
+    await open();
+    await set('[data-pm-job-text]', 'half a thought');
+    await set('[data-pm-job-at-once]', '2');
+    await click('[data-pm-job-cancel]');
+    clicked = 'web';
+    await open();
+    expect([folder(), text()]).toEqual(['/web', 'half a thought']);
+    expect(q<HTMLInputElement>('[data-pm-job-at-once]').value).toBe('2');
+  });
+
+  it('nothing points at one of several: none is picked, it says so, and Start waits for one', async () => {
+    await mount(null);
+    await open();
+    expect(folder()).toBe('');
+    expect(q<HTMLSelectElement>('[data-pm-job-folder]').selectedOptions[0].textContent).toBe('Pick a project or a folder');
+    expect(start().disabled).toBe(true);
+    expect(q('[data-pm-job-status]').textContent).toBe('Pick a project or a folder to work in.');
+    await set('[data-pm-job-folder]', '/app');
+    expect(start().disabled).toBe(false);
+  });
+
+  it('a session in no project is its own folder, with several projects open and with one', async () => {
+    await mount('z');
+    await open();
+    expect(folder()).toBe('/loose');
+    expect([...q<HTMLSelectElement>('[data-pm-job-folder]').options].map((o) => o.value)).toEqual(['/app', '/web', '/loose']);
+    await click('[data-pm-job-cancel]');
+    await mountAgain(() => ({ session: 'z' }), [PROJECTS[0]]);
+    await open();
+    expect(folder()).toBe('/loose');
+  });
+
+  it('a project picked by hand is not changed by a click behind the open form', async () => {
+    let clicked = 'web';
+    await mount('a', { clicked: () => ({ project: clicked }) });
+    await open();
+    await set('[data-pm-job-folder]', '/app');
+    clicked = 'web';
+    await mountAgain(() => ({ project: clicked }));
+    await set('[data-pm-job-text]', 'go');
+    expect(folder()).toBe('/app');
+  });
+
+  it('+ PM on a project is for that project, said and not asked, with a draft shown in it', async () => {
+    saveJobDraft({ ...emptyDraft(), text: 'my draft' });
+    await mount('a', { clicked: () => ({ project: 'web' }) });
+    await openOn('app');
+    expect(q('[data-pm-job-only]').textContent).toBe('APP');
+    expect(q('[data-pm-job-path]').textContent).toBe('/app');
+    expect(document.querySelector('[data-pm-job-folder]')).toBeNull();
+    expect(document.querySelector('[data-pm-job-browse]')).toBeNull();
+    expect(text()).toBe('my draft');
+    await click('[data-pm-job-start]');
+    expect(pm.create).toHaveBeenCalledWith(expect.objectContaining({ folder: '/app', text: 'my draft' }));
+  });
+
+  it('+ PM on a project that is closed meanwhile still names the session after it', async () => {
+    await mount();
+    await openOn('app');
+    await mountAgain(() => null, [PROJECTS[1]]);
+    expect(q('[data-pm-job-only]').textContent).toBe('APP');
+    await click('[data-pm-job-start]');
+    expect(pm.create).toHaveBeenCalledWith(expect.objectContaining({ folder: '/app', title: 'APP PM' }));
+  });
+});
+
+describe('a job a new session never began (issue 2193)', () => {
+  const folder = (): string => q<HTMLSelectElement>('[data-pm-job-folder]').value;
+  const forWeb = (): void => saveJobDraft({ ...emptyDraft(), text: 'the web job', folder: '/web', sent: true }, 'gone');
+
+  it('comes back in the top form with its own project, whatever was clicked since', async () => {
+    forWeb();
+    await mount('a', { clicked: () => ({ project: 'app' }) });
+    await open();
+    expect([text(), folder()]).toEqual(['the web job', '/web']);
+    expect(q('[data-pm-job-note]').textContent).toContain('never began');
+    await click('[data-pm-job-start]');
+    expect(pm.create).toHaveBeenCalledWith(expect.objectContaining({ text: 'the web job', folder: '/web' }));
+    // started: it is owed by the new card now, and by nobody else
+    expect(loadJobDraft('gone')).toBeUndefined();
+    expect(loadJobDraft('new-card')).toMatchObject({ text: 'the web job', folder: '/web' });
+  });
+
+  it('is not taken up by another project’s + PM, and is offered where it belongs after that', async () => {
+    forWeb();
+    await mount('a');
+    await openOn('app');
+    expect(text()).toBe(WAIT);
+    expect(document.querySelector('[data-pm-job-note]')).toBeNull();
+    await click('[data-pm-job-start]');
+    expect(pm.create.mock.calls[0][0]).toMatchObject({ text: WAIT, folder: '/app' });
+    expect(loadJobDraft('gone')?.text).toBe('the web job');
+    await openOn('web');
+    expect(text()).toBe('the web job');
+    await click('[data-pm-job-start]');
+    expect(pm.create.mock.calls[1][0]).toMatchObject({ text: 'the web job', folder: '/web' });
+  });
+
+  it('looked at and closed again, it is still that project’s job and no draft for any other', async () => {
+    forWeb();
+    await mount('a');
+    await open();
+    await set('[data-pm-job-text]', 'the web job, and more');
+    await click('[data-pm-job-cancel]');
+    await openOn('app');
+    expect(text()).toBe(WAIT);
+    await click('[data-pm-job-cancel]');
+    await open();
+    expect([text(), folder()]).toEqual(['the web job, and more', '/web']);
+  });
+
+  it('emptied, it is given up: what is typed next is an ordinary draft', async () => {
+    forWeb();
+    await mount('a');
+    await open();
+    await set('[data-pm-job-text]', '');
+    expect(document.querySelector('[data-pm-job-note]')).toBeNull();
+    await set('[data-pm-job-text]', 'something else');
+    await click('[data-pm-job-cancel]');
+    expect(loadJobDraft('gone')).toBeUndefined();
+    expect(loadJobDraft()).toEqual({ ...emptyDraft(), text: 'something else' });
+  });
+
+  it('that begins after all while the form offers it, is not owed any more', async () => {
+    forWeb();
+    await mount('a');
+    await open();
+    await act(async () => push(running('gone')));
+    expect(document.querySelector('[data-pm-job-note]')).toBeNull();
+    await set('[data-pm-job-text]', 'another one');
+    await click('[data-pm-job-cancel]');
+    expect(loadJobDraft('gone')).toBeUndefined();
+    expect(loadJobDraft()).toEqual({ ...emptyDraft(), text: 'another one' });
+  });
+
+  it('for a folder in a worktree of the project, it is that project’s', async () => {
+    saveJobDraft({ ...emptyDraft(), text: 'in a worktree', folder: '/web/wt', sent: true }, 'gone');
+    const web = { ...PROJECTS[1], worktrees: [{ path: '/web/wt', primary: false, branch: 'x', head: 'a', detached: false }] };
+    await mount('a', { projects: [PROJECTS[0], web] });
+    await openOn('web');
+    expect(text()).toBe('in a worktree');
+    expect(q('[data-pm-job-path]').textContent).toBe('/web/wt');
+  });
+});
+
+describe('the text a new job starts with (issue 2193)', () => {
+  it('can be started as it is, is selected so that typing replaces it, and names the session after the project', async () => {
+    await mount();
+    await open();
+    const box = q<HTMLTextAreaElement>('[data-pm-job-text]');
+    expect(text()).toBe(WAIT);
+    expect([box.selectionStart, box.selectionEnd]).toEqual([0, WAIT.length]);
+    expect(q<HTMLButtonElement>('[data-pm-job-start]').disabled).toBe(false);
+    await click('[data-pm-job-start]');
+    expect(pm.create).toHaveBeenCalledWith(expect.objectContaining({ folder: '/web', text: WAIT, title: 'WEB PM' }));
+  });
+
+  it('left alone it is no draft, also with a choice made beside it', async () => {
+    await mount();
+    await open();
+    await set('[data-pm-job-at-once]', '2');
+    await click('[data-pm-job-cancel]');
+    expect(loadJobDraft()).toBeUndefined();
+  });
+
+  it('changed, it is the user’s: kept, and a job of their own names the session as ever', async () => {
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', `${WAIT} Be brief.`);
+    await click('[data-pm-job-cancel]');
+    await open();
+    expect(text()).toBe(`${WAIT} Be brief.`);
+    await set('[data-pm-job-text]', 'Tickets 12 to 14');
+    await click('[data-pm-job-start]');
+    expect(pm.create.mock.calls[0][0]).not.toHaveProperty('title');
+  });
+
+  it('with tickets added under it, the session is still named after the project', async () => {
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', `${WAIT}\nTickets 12, 13 and 14`);
+    await click('[data-pm-job-start]');
+    expect(pm.create).toHaveBeenCalledWith(expect.objectContaining({ title: 'WEB PM', text: `${WAIT}\nTickets 12, 13 and 14` }));
+  });
+
+  it('the words over the box are true for it too', async () => {
+    await mount();
+    await open();
+    expect(form()!.textContent).toContain('If the job only says to wait, it waits for your first message.');
+  });
+
+  it('cleared, the box stays empty and Start waits; the next form has the text again', async () => {
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', '');
+    await set('[data-pm-job-at-once]', '3');
+    expect(text()).toBe('');
+    expect(q<HTMLButtonElement>('[data-pm-job-start]').disabled).toBe(true);
+    await click('[data-pm-job-cancel]');
+    await open();
+    expect(text()).toBe(WAIT);
+  });
+
+  it('a session that never began with it does not come back as something the user wrote', async () => {
+    saveJobDraft({ ...emptyDraft(), text: WAIT, sent: true }, 'gone');
+    await mount();
+    await open();
+    expect(text()).toBe(WAIT);
+    expect(document.querySelector('[data-pm-job-note]')).toBeNull();
+    expect(loadJobDraft()).toBeUndefined();
+  });
+
+  it('is not put into the form of a session that is already there', async () => {
+    await mount();
+    await open('a');
+    expect(text()).toBe('');
   });
 });
 

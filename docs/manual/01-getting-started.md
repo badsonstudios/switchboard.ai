@@ -51,7 +51,7 @@ npm start
 
 ## Your first session
 
-![The + session button, beside + group at the top of the Sessions list](img/new-session-button.png)
+![The + session button, among the buttons at the top of the Sessions list](img/new-session-button.png)
 
 *Where a new session starts.*
 
