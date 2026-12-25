@@ -1345,12 +1345,12 @@ test.describe('Feed view (E12-06)', () => {
     // identically-named agents apart.
     const captions = w.locator('.agent-divider');
     await expect(captions).toHaveCount(3);
-    await expect(captions.nth(0)).toHaveText('Subagent \u00b7 digger \u00b7 aaaaaa');
-    await expect(captions.nth(1)).toHaveText('Subagent \u00b7 digger \u00b7 bbbbbb');
+    await expect(captions.nth(0)).toHaveText('Helper \u00b7 digger \u00b7 aaaaaa');
+    await expect(captions.nth(1)).toHaveText('Helper \u00b7 digger \u00b7 bbbbbb');
     // The THIRD run carries no `attributionAgent` of its own and is named
     // anyway: a name belongs to the agent, not to the line that happened to
     // mention it.
-    await expect(captions.nth(2)).toHaveText('Subagent \u00b7 digger \u00b7 aaaaaa');
+    await expect(captions.nth(2)).toHaveText('Helper \u00b7 digger \u00b7 aaaaaa');
 
     // ...and the session's own voice is never captioned.
     await expect(captions.nth(0)).not.toHaveText(/dispatching/);

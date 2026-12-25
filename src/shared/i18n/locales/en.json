@@ -2750,10 +2750,10 @@
       "failed": "{count, plural, one {# failed} other {# failed}}"
     },
     "subagent": {
-      "marker": "Subagent · {name}",
-      "markerDiscriminated": "Subagent · {name} · {id}",
-      "unnamed": "Subagent",
-      "unnamedDiscriminated": "Subagent · {id}"
+      "marker": "Helper · {name}",
+      "markerDiscriminated": "Helper · {name} · {id}",
+      "unnamed": "Helper",
+      "unnamedDiscriminated": "Helper · {id}"
     },
     "workingStrip": "{ai} is working",
     "workingStripUnnamed": "Working",

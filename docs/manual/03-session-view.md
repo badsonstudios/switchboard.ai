@@ -1439,13 +1439,13 @@ hides, and jumping to a match unfolds it. See
 
 ## When a session sends out helpers
 
-Claude can hand a piece of work to a **sub-agent** — a helper that goes off,
-does one job, and reports back. A session often runs several at once.
+Claude can hand a piece of work to a **helper** (Claude calls it a subagent),
+which goes off, does one job, and reports back. A session often runs several at once.
 
 Their work appears in the conversation indented behind a dashed line, and each
 stretch of it opens with a small grey caption saying which helper is talking:
 
-> Subagent · code-reviewer
+> Helper · code-reviewer
 
 That caption is the thing to look for when two helpers are working at the same
 time. Their replies arrive mixed together, in whatever order they finish, so
@@ -1456,13 +1456,13 @@ back.
 If two helpers are doing the **same kind of job**, they'll have the same name.
 Then the caption adds a short code so you can still tell them apart:
 
-> Subagent · deep-research-specialist · aaaaaa
+> Helper · deep-research-specialist · aaaaaa
 
 The code is just an identifier; it means nothing on its own, and it only shows
 up when there's an actual clash.
 
 A conversation recorded by an older version of Claude Code may show the indented
-work with a plain **Subagent** caption and no name. There is nothing wrong; that
+work with a plain **Helper** caption and no name. There is nothing wrong; that
 recording simply doesn't say who was speaking.
 
 **This was missing for a while, and it is back.** For about a month — between
