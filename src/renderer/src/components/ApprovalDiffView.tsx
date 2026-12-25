@@ -139,8 +139,13 @@ export default function ApprovalDiffView(props: ApprovalDiffViewProps): React.JS
       const below = right.getScrollHeight() - right.getScrollTop() - right.getLayoutInfo().height;
       host.toggleAttribute('data-more-below', below > 4);
     };
-    right.onDidScrollChange(mark);
+    // Each of these can be the one that says how tall it is. The text arrives
+    // after the editor, and setting it is no scroll: a long file had no mark
+    // until someone touched it.
+    right.onDidChangeModel(mark);
+    right.onDidContentSizeChange(mark);
     right.onDidLayoutChange(mark);
+    right.onDidScrollChange(mark);
     return () => {
       const model = editor.getModel();
       editor.dispose();

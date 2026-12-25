@@ -262,7 +262,9 @@ test.describe('a question in a short docked pane (#1751)', () => {
       await w.keyboard.type(DRAFT);
       await expect(lowerBox(w)).toHaveValue(DRAFT);
 
-      // answering works where it stands
+      // answering works where it stands. (A question the panel moved on to takes
+      // no pick for half a second, and a quick machine is here before that.)
+      await w.waitForTimeout(600);
       await option(w, 1, 'Rust').focus();
       await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'true');
       await expect(lowerBox(w)).toHaveValue(DRAFT);

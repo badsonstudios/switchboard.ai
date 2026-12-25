@@ -63,7 +63,7 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
       .then(() => w.waitForTimeout(600));
 
   /** A PM session: item 2164 with a worker session, item 2166 with a worker session and a reviewer. */
-  const running = async (): Promise<{ w: Page; trees: Record<'one' | 'two' | 'check', string> }> => {
+  const running = async (env: Record<string, string> = {}): Promise<{ w: Page; trees: Record<'one' | 'two' | 'check', string> }> => {
     const base = tempProjectFolder();
     const repo = path.join(base, 'asks-repo');
     fs.mkdirSync(repo);
@@ -79,12 +79,16 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     const trees = { one: tree('one'), two: tree('two'), check: tree('check') };
     a = await launchApp({
       seedFolder: repo,
-      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' },
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1', ...env },
     });
     const w = a.window;
-    // One size on every machine, and the smallest that all of this has to work
-    // in: a runner's screen is about 1024 wide, and a developer's is not.
-    await size(w, 1008, 640);
+    // As wide as every runner's screen allows. In height it is asked for more
+    // than the Windows runner has (768), and gets what there is. Linux's wider
+    // letters break the row of buttons in two, and below about 820 the request
+    // then has too little room to be answered here, which is a rule of its own
+    // ('in a short pane'). At 900 it has 50 px to spare with letters 20% wider;
+    // with Windows' own letters there are 20 at any height.
+    await size(w, 1008, 900);
     await expect(w.getByText('asks-repo').first()).toBeVisible({ timeout: 25_000 });
     const pm = await cardOf('asks-repo');
     const began = await w.evaluate(
@@ -179,6 +183,9 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     await expect(who(strip(w))).toHaveText('2166 The export: needs your approval');
     await expect(behind(strip(w))).toHaveCount(0);
     await expect(strip(w)).toContainText('from-two.sh');
+    // one line, and it is all there
+    await expect(strip(w).locator('[data-approval-diff-host] .modified .view-line').first()).toBeVisible();
+    await expect(strip(w).locator('[data-worker-asks-more]')).toHaveCount(0);
     expect(fs.existsSync(path.join(trees.two, 'from-two.sh'))).toBe(false);
     await armed(strip(w));
     await strip(w).getByRole('button', { name: 'Allow', exact: true }).click();
@@ -410,7 +417,7 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
       else await expect(strip(w).locator('[data-worker-asks-open]'), `${x}x${y}`).toBeVisible();
     }
     // with room again it is all back
-    await size(w, 1008, 640);
+    await size(w, 1008, 900);
     expect((await seen()).allow).toBe(true);
   });
 
@@ -433,6 +440,47 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     await expect(sign).toHaveCount(1);
     await w.mouse.wheel(0, 2_000);
     await expect(sign).toHaveCount(0);
+  });
+
+  test('a file change that is too long to show whole says so from the start, before anybody touches it', async () => {
+    test.setTimeout(150_000);
+    const lines = (word: string): string => Array.from({ length: 60 }, (_, i) => `${word} line ${i + 1}`).join('\n');
+    const file_path = path.join(tempProjectFolder(), 'long.txt');
+    const cases = {
+      'a long file': { tool: 'Write', input: { file_path, content: lines('new') } },
+      'one long line, and an end': { tool: 'Write', input: { file_path, content: `${'x'.repeat(1400)}\nend` } },
+      'a long edit': { tool: 'Edit', input: { file_path, old_string: 'old', new_string: lines('new') } },
+      'many edits': {
+        tool: 'MultiEdit',
+        input: { file_path, edits: Array.from({ length: 12 }, (_, i) => ({ old_string: `old ${i}`, new_string: `new ${i}` })) },
+      },
+    };
+    const script = path.join(tempProjectFolder(), 'script.json');
+    fs.writeFileSync(
+      script,
+      JSON.stringify(Object.fromEntries(Object.entries(cases).map(([name, permission]) => [name, { permission }])))
+    );
+    const { w } = await running({ SWITCHBOARD_FAKE_SCRIPT: script });
+    const sign = strip(w).locator('[data-worker-asks-more]');
+    const diff = strip(w).locator('[data-approval-diff-host]');
+    for (const name of Object.keys(cases)) {
+      await test.step(name, async () => {
+        await streamPrompter(a!)('W-one', name);
+        await expect(diff.locator('.modified .view-line').first()).toBeVisible({ timeout: 15_000 });
+        // nothing is scrolled, and no size changes
+        await expect(sign).toHaveText('More below: scroll to the end');
+        // the editor goes a few lines at a time, however far the wheel is turned
+        await diff.hover();
+        for (let i = 0; i < 60 && (await sign.count()) > 0; i += 1) {
+          await w.mouse.wheel(0, 500);
+          await w.waitForTimeout(50);
+        }
+        await expect(sign).toHaveCount(0);
+        await armed(strip(w));
+        await strip(w).getByRole('button', { name: 'Deny', exact: true }).click();
+        await expect(strip(w).locator('[data-worker-asks-request]')).toHaveCount(0);
+      });
+    }
   });
 
   test("typing an answer of your own in the strip loses nothing when the PM session's own approval arrives", async () => {
