@@ -1097,6 +1097,29 @@ describe('would the user see this card, brought back now?', () => {
     sessionStore.forgetPresentation('y');
   });
 
+  // review round 2: sessions that shared a pane come back TOGETHER, so the
+  // second one is a tab behind the first and not in a new pane of its own
+  it('put away, its old pane gone: behind the session it shared that with, when that one came back first', async () => {
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'g' });
+    front(grid.addPanel('session-y', 'g')); // what the user is looking at
+    stubBridge([{ cardId: 'x' }, { cardId: 'pm' }]);
+    const shared = { slot: { groupId: 'shared-and-gone', index: 0, location: 'grid' } as never };
+    for (const id of ['x', 'pm']) {
+      place(id, 'collapsed');
+      sessionStore.setPresentation(id, shared);
+    }
+    expect(both(grid.api)).toEqual([true, true]); // it would be the first: a new pane
+    await revealCardPanel(grid.api, 'x', false);
+    const pane = grid.groupOf('session-x');
+    expect(pane).toMatch(/^new-/);
+    front(grid.api.getPanel('session-x') as unknown as FakePanel);
+    expect(both(grid.api)).toEqual([false, true]);
+    await revealCardPanel(grid.api, 'pm', false);
+    expect(grid.groupOf('session-pm')).toBe(pane); // as foretold
+    sessionStore.forgetPresentation('x');
+  });
+
   it('is what a reveal then does: a pane with something in front keeps it, an old pane that is gone is made again', async () => {
     const grid = fakeGrid();
     grid.addGroups({ id: 'g' });
