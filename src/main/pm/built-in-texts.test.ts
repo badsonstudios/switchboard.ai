@@ -7,6 +7,14 @@ import { BUILT_IN_PLAYBOOK, BUILT_IN_WORKER_BRIEF } from './built-in-texts';
 
 const TEXTS = { playbook: BUILT_IN_PLAYBOOK, brief: BUILT_IN_WORKER_BRIEF };
 
+it('the playbook starts nothing in place of a worker session the user closed or restarted (issue 2223)', () => {
+  const sweep = BUILT_IN_PLAYBOOK.slice(BUILT_IN_PLAYBOOK.indexOf('## 7.'), BUILT_IN_PLAYBOOK.indexOf('## 8.'));
+  expect(sweep).toMatch(/The user closed it\.\*\* That settles it\. Start nothing in its place/);
+  expect(sweep).toMatch(/The user restarted it, or switched its AI\.\*\* It may still carry on and report/);
+  // before the part that replaces one
+  expect(sweep.indexOf('The user closed it')).toBeLessThan(sweep.indexOf('start a fresh worker session'));
+});
+
 describe.each(Object.entries(TEXTS))('the shipped %s', (_name, text) => {
   it('names no project, person, package manager, code host or operating system', () => {
     const only = [

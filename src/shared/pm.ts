@@ -496,6 +496,8 @@ export interface ItemSession {
   failed?: 'reported' | 'died';
   /** it has reported, whatever it said: it had its go at the item */
   tried?: true;
+  /** the user closed it before it had reported (issue 2223): no other one takes its place unasked */
+  closed?: true;
   /**
    * A turn of it began and was not seen to end (issue 2148). Written as it
    * happens, so a crash leaves it as a quit does: still there when the app
@@ -574,6 +576,9 @@ export interface ItemAfter {
   /** `stuck`: the user has written to the PM session since (issue 2172) */
   userWrote?: true;
 }
+
+/** The reason beside an item that ended because the user closed its worker session (issue 2223). */
+export const YOU_CLOSED_IT = 'you closed its session';
 
 export interface ItemEnding {
   kind: ItemEndingKind;
@@ -725,6 +730,15 @@ export function jobRunning(r: PmRecord | undefined): boolean {
 /** The worker session that has the item now: the last one started to work on it. */
 export function workerOf(item: JobItem): ItemSession | undefined {
   return item.sessions.filter((s) => s.purpose === 'work').at(-1);
+}
+
+/**
+ * The open item that ends as Cancelled when the user closes this worker session,
+ * which has not reported (issue 2223): it is the last one to work on it, and no
+ * other is on its way.
+ */
+export function itemThatEndsWith(job: Job | undefined, cardId: string): JobItem | undefined {
+  return job?.items.find((i) => !i.ending && !i.starting && workerOf(i)?.cardId === cardId);
 }
 
 /**
@@ -915,6 +929,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
       ...(e.asking === true ? { asking: true as const } : {}),
       ...(e.failed === 'reported' || e.failed === 'died' ? { failed: e.failed } : {}),
       ...(e.tried === true ? { tried: true as const } : {}),
+      ...(e.closed === true ? { closed: true as const } : {}),
       ...(e.working === true ? { working: true as const } : {}),
     });
   }

@@ -27,12 +27,15 @@ import { errorText } from '../../shared/error-text';
 import {
   JOB_TEXT_MAX,
   PAST_JOBS_MAX,
+  YOU_CLOSED_IT,
   atOnceOf,
   effectivePolicy,
   isJobControl,
   jobOverridesOf,
   jobRunning,
+  itemThatEndsWith,
   lineOf,
+  ruleFor,
   type AfterEnding,
   type EditTold,
   type ItemSession,
@@ -81,7 +84,7 @@ import type { SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
 import type { QueryResult } from '../sessions/queries';
 import { nativeFolder, type NoticeText } from '../sessions/started-sessions';
-import { ItemCloser, closeLater, type ItemClose, type ItemRef } from './item-close';
+import { ItemCloser, afterFor, closeLater, type ItemClose, type ItemRef } from './item-close';
 import { badChoices, editedSettings, sameSettings, saidCommands, withSettings } from './job-edit';
 import { JobEditNews } from './job-edit-news';
 import { JobEnds, leftAsItIs, type JobBook } from './job-ends';
@@ -304,6 +307,7 @@ export class PmSessions {
       ...(deps.hooks ? { hooks: deps.hooks } : {}),
       policy: (job) => effectivePolicy(this.deps.store.settings(), job),
       tell: (cardId, text, onSent, onLost) => this.deps.tell(cardId, text, onSent, onLost),
+      closed: (cardId) => this.deps.resume?.closedForReport(cardId),
       stamp: () => this.stamp(),
       log,
       ...(deps.recoverMs !== undefined ? { recoverMs: deps.recoverMs } : {}),
@@ -607,8 +611,69 @@ export class PmSessions {
     return true;
   }
 
-  /** A card is closing for good; its record goes with it (the store's rule). */
-  cardClosing(cardId: string): void {
+  /**
+   * The open item that ends if the user closes this worker session now (issue
+   * 2223): the one it is the last to work on, when it has not reported. Not a
+   * reviewer's, whose item has its work done; and not when another session is on
+   * its way to take over.
+   */
+  itemClosedWith(cardId: string): string | undefined {
+    try {
+      const at = this.jobOfSession(cardId);
+      const item = itemThatEndsWith(at?.job, cardId);
+      if (!at || !item) return undefined;
+      // a job that made room for the next one is left as it was
+      if (this.recordOf(at.pmCard).job?.id !== at.job.id || isWorkerOutcome(this.deps.stateOf(cardId))) return undefined;
+      return item.id;
+    } catch (err) {
+      this.deps.log.warn('pm: asking which item a closing session has threw', { cardId, error: errorText(err) });
+      return undefined;
+    }
+  }
+
+  /**
+   * Has the item gone on without this worker session: it has ended, or another
+   * session has taken this one's place, or is about to? Then closing it settles
+   * nothing, and "do not start this work again" would be said of work that goes on.
+   */
+  itemMovedOn(cardId: string): boolean {
+    try {
+      const item = itemOfSession(this.jobOfSession(cardId)?.job, cardId);
+      const purpose = item?.sessions.find((s) => s.cardId === cardId)?.purpose;
+      if (!item || !purpose) return false;
+      if (item.ending || item.starting?.purpose === purpose) return true;
+      return item.sessions.filter((s) => s.purpose === purpose).at(-1)?.cardId !== cardId;
+    } catch (err) {
+      this.deps.log.warn('pm: asking whether an item has moved on threw', { cardId, error: errorText(err) });
+      return false;
+    }
+  }
+
+  /** The user is closing a worker session that has not reported: its item, if it has one, ends as Cancelled. */
+  private closedByUser(cardId: string): void {
+    const at = this.jobOfSession(cardId);
+    if (!at || isWorkerOutcome(this.deps.stateOf(cardId))) return;
+    const itemId = this.itemClosedWith(cardId);
+    this.change(at.pmCard, at.job.id, (j) => setFlag(j, cardId, 'closed', true));
+    if (itemId === undefined) return;
+    const job = this.recordOf(at.pmCard).job;
+    const v = job && endItem(job, itemId, 'cancelled', YOU_CLOSED_IT, this.stamp());
+    if (!v?.ok) return;
+    // the setting decides about the sessions that are left. The worktree stays
+    // whatever it says: the user closed a session, and asked for nothing to be deleted
+    const rule = ruleFor(effectivePolicy(this.deps.store.settings(), v.job), 'cancelled');
+    const after = afterFor(rule === 'close-remove' ? 'close-keep' : rule, false);
+    this.change(at.pmCard, at.job.id, () => ({
+      ...v.job,
+      items: v.job.items.map((i) => (i.id === itemId && after ? { ...i, after } : i)),
+    }));
+    this.deps.log.info('pm: the user closed a worker session, so its item is cancelled', { cardId, jobId: at.job.id, itemId });
+    this.ends.endedByClose({ pmCard: at.pmCard, jobId: at.job.id, itemId });
+  }
+
+  /** A card is closing for good; its record goes with it (the store's rule). `byUser`: no session asked for it. */
+  cardClosing(cardId: string, byUser = false): void {
+    if (byUser) this.quietly('an item whose session was closed', () => this.closedByUser(cardId));
     if (this.deps.store.pmCards().includes(cardId)) this.deps.push({ cardId });
     this.resume?.forget(cardId);
     this.edits.forget(cardId);

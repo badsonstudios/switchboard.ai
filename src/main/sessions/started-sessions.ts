@@ -66,6 +66,7 @@ import {
   type CloseCardRequest,
   type CloseCardResult,
   type KeptNews,
+  type TearDownWhy,
   type StartCardRequest,
   type StartSettings,
   type StartedBy,
@@ -514,6 +515,36 @@ export function nativeFolder(p: string, platform: NodeJS.Platform = process.plat
 
 const named = (c: { title?: string }): string => (c.title ? `"${cleanSenderName(c.title)}"` : 'a session with no name');
 
+/** Names for a catch-up, a few of them in full. */
+const listed = (names: readonly string[]): string =>
+  names.slice(0, MAX_NAMED).join(', ') + (names.length > MAX_NAMED ? ` and ${names.length - MAX_NAMED} more` : '');
+
+/** What a starter reads about a session that ended before it had reported, by how it ended (issue 2223). */
+function endedWords(why: TearDownWhy | undefined): string {
+  if (why === 'restarted' || why === 'switched-ai') {
+    return (
+      `was STOPPED by the user, who ${why === 'restarted' ? 'restarted it' : 'switched it to another AI'}. It has not reported. It may ` +
+      'still carry on with its task and report, so do not start this work again.'
+    );
+  }
+  return (
+    `has ENDED without reporting. Its process is gone (${
+      why === undefined ? 'it exited or crashed by itself' : 'it exited, crashed, or the user closed or restarted it'
+    }), so no report is coming unless the user starts it again.`
+  );
+}
+
+/** ...and about one the user closed. `item`: the item of its job that ended with it. */
+function closedWords(item: string | undefined): string {
+  return (
+    'is CLOSED, and had not reported. The user closed this worker session. Do not start this work again unless the user asks.' +
+    (item === undefined
+      ? ''
+      : ` Its item "${item}" has ended as cancelled, so do not end it yourself. Leave its branch and its worktree as they are, and ` +
+        'go on with the other items. If the user asks for this work again, add a new item for it.')
+  );
+}
+
 /**
  * A report its starter gets after the fact. The live report's own framing:
  * begin and end markers nobody can forge, and "@" made harmless. A summary is
@@ -554,6 +585,12 @@ export class StartedSessions {
   private readonly outbox = new Map<string, Notice[]>();
   /** worker cards whose starter has been told it ended without reporting */
   private readonly toldEnded = new Set<string>();
+  /** how the last run of a started session ended, where that is known (issue 2223); this run of the app only */
+  private readonly endedAs = new Map<string, 'itself' | TearDownWhy>();
+  /** a card that is closing, as its starter knows it: by then its live session is gone */
+  private readonly closingAs = new Map<string, string>();
+  /** cards a starter asked to have closed where the window did not answer in time: it may still do it */
+  private readonly closeUnsure = new Map<string, { byCard: string; at: number }>();
   /** worker cards whose starter has been told it sat idle, or has it queued to be said */
   private readonly toldIdle = new Set<string>();
   /**
@@ -1772,6 +1809,8 @@ export class StartedSessions {
       if (!pushed) settle('no-window');
     });
 
+    if (answer === null) this.closeUnsure.set(target.cardId, { byCard, at: this.now() });
+    else this.closeUnsure.delete(target.cardId);
     if (answer === 'no-window' || answer === null || !answer.closed) {
       if (!wasTold) this.toldEnded.delete(target.cardId);
       return answer;
@@ -2006,6 +2045,7 @@ export class StartedSessions {
         // and so is going quiet again after this work (issue 1864)
         if (to === 'working') {
           this.toldEnded.delete(cardId);
+          this.endedAs.delete(cardId);
           this.toldIdle.delete(cardId);
           if (link.toldEnded) this.relink(cardId, (l) => without(l, 'toldEnded'));
           if (link.toldIdle) this.relink(cardId, (l) => without(l, 'toldIdle'));
@@ -2016,8 +2056,13 @@ export class StartedSessions {
     }
   }
 
-  /** A session's process is gone (exit, crash, close, restart). */
-  ended(liveId: string): void {
+  /**
+   * A session's process is gone. `why`: the app ended it. Absent: it ended by
+   * itself. Its starter is told which (issue 2223), because what follows from
+   * it is not the same: a session the user stopped is not to be started again,
+   * a restarted one may still report, and only a crash is the starter's to mend.
+   */
+  ended(liveId: string, why?: TearDownWhy): void {
     try {
       this.seenReady.delete(liveId);
       const cardId = this.deps.cardIdFor(liveId);
@@ -2030,24 +2075,56 @@ export class StartedSessions {
       this.clearHeld(cardId);
       this.clearResume(cardId);
       const link = this.deps.store.cardStartedBy(cardId);
-      if (!link || link.reported || link.toldEnded || this.toldEnded.has(cardId)) return;
+      const me = this.deps.resolve(liveId);
+      const name = me.ok && me.value.id === liveId ? label(me.value) : undefined;
+      // `cardClosing` comes next, and says it: only that one knows who asked for the close
+      if (why === 'closed') {
+        if (link && name) this.closingAs.set(cardId, name);
+        return;
+      }
+      if (!link || link.reported) return;
+      const again = why === 'restarted' || why === 'switched-ai';
+      // clearing away a session that had ended before says nothing new
+      if (why !== 'torn-down' || !this.endedAs.has(cardId)) this.endedAs.set(cardId, why ?? 'itself');
+      if (link.toldEnded || this.toldEnded.has(cardId)) return;
       // it goes into the one message that PM session is about to get (issue 2148)
       if (this.deps.pm?.isPickingUp(link.cardId)) return;
-      this.toldEnded.add(cardId);
-      const me = this.deps.resolve(liveId);
-      const name = me.ok && me.value.id === liveId ? label(me.value) : 'a session';
+      // one that comes back has not been told of as ended: if it then does end, that is news
+      if (!again) this.toldEnded.add(cardId);
       this.tell(
         link.cardId,
-        `[switchboard: ${name}, which you started, has ENDED without reporting. Its process is gone (it exited, ` +
-          'crashed, or the user closed or restarted it), so no report is coming unless the user starts it ' +
-          'again. Its earlier output can still be read with get_session_output.]',
+        `[switchboard: ${name ?? 'a session'}, which you started, ${endedWords(why)} ` +
+          'Its earlier output can still be read with get_session_output.]',
         // kept on the card once it has really been said, so a starter that is
         // resumed later is not told again; one that never got it still is.
         // (Closed while this waited, the news is on the starter's card.)
-        () => this.given(cardId, link.cardId, 'ended')
+        again ? undefined : () => this.given(cardId, link.cardId, 'ended')
       );
     } catch (err) {
       this.deps.log.warn('started-sessions: an exit threw', { sessionId: liveId, error: errorText(err) });
+    }
+  }
+
+  /**
+   * A card's session has begun again. If it ended in this run of the app, what its
+   * starter was told of the last one is over (issue 2223): this one's end is news,
+   * and so is its sitting idle. After a relaunch nothing is known to have ended,
+   * and a session that only comes back is no news (issue 1864).
+   */
+  opened(cardId: string, liveId: string): void {
+    try {
+      if (!this.endedAs.delete(cardId)) return;
+      this.toldEnded.delete(cardId);
+      this.toldIdle.delete(cardId);
+      const link = this.deps.store.cardStartedBy(cardId);
+      if (!link || link.reported) return;
+      if (link.toldEnded || link.toldIdle) this.relink(cardId, (l) => without(without(l, 'toldEnded'), 'toldIdle'));
+      // its first status may have come before this
+      const s = this.deps.resolve(liveId);
+      const now = this.deps.store.cardStartedBy(cardId);
+      if (now && s.ok && s.value.id === liveId && (s.value.status === 'idle' || s.value.status === 'done')) this.armIdle(cardId, liveId, now);
+    } catch (err) {
+      this.deps.log.warn('started-sessions: a session that began again threw', { cardId, error: errorText(err) });
     }
   }
 
@@ -2058,31 +2135,52 @@ export class StartedSessions {
    * card is removed, while its link can still be read.
    *
    * News its starter has not been GIVEN would go with the card: a report kept
-   * because the starter was away (`untold`), or that it stopped without
-   * reporting and the starter never heard (`toldEnded` unset). That news moves
-   * to the starter's own card, where the catch-up reads it. Not "it stopped"
-   * when the starter asked for this close itself: it knows. The idle mark is
-   * not news (issue 1864) and goes with the card.
+   * because the starter was away (`untold`), or that the user closed it before
+   * it had reported. The second is told here, because that settles the work
+   * (issue 2223). What could not be given moves to the starter's own card,
+   * where the catch-up reads it. Nothing about a close the starter asked for
+   * itself: it knows. The idle mark is not news (issue 1864) and goes with the
+   * card.
+   *
+   * A session that ended by itself, and whose starter has been told so, is only
+   * being tidied away: no turn is spent on that. Nor on one that is `left` from
+   * an item that has ended or that another session has taken over. `item`: the item of a PM session's job that
+   * ends as Cancelled with this close; that is always said.
    *
    * A starter's card takes its own kept list with it: nobody is left to tell.
    */
-  cardClosing(cardId: string): void {
+  cardClosing(cardId: string, item?: string, left = false): void {
     try {
       this.clearIdle(cardId);
       this.clearHeld(cardId);
+      const name = this.closingAs.get(cardId);
+      const died = this.endedAs.get(cardId) === 'itself';
+      this.closingAs.delete(cardId);
+      this.endedAs.delete(cardId);
       if (this.deps.store.keptNews(cardId).length > 0) this.deps.store.setKeptNews(cardId, []);
       const link = this.deps.store.cardStartedBy(cardId);
       if (!link) return;
-      const askedFor = [...this.closing.values()].some((c) => c.cardId === cardId && c.byCard === link.cardId);
       const report = link.untold !== undefined;
-      const stopped = !link.reported && !link.toldEnded && !askedFor;
+      // told as one of several causes, or as a restart: that the user closed it is still to be said
+      const tidied = left || (died && link.toldEnded === true);
+      const stopped = !link.reported && !this.askedToClose(cardId) && (!tidied || item !== undefined);
+      this.closeUnsure.delete(cardId);
       if (!report && !stopped) return;
       const title = this.deps.store.startedCards().find((c) => c.cardId === cardId)?.title ?? '';
+      // while its job is being picked up, that one message carries it (issue 2148)
+      if (stopped && !this.deps.pm?.isPickingUp(link.cardId)) {
+        let said = false;
+        this.tell(link.cardId, `[switchboard: ${name ?? named({ title })}, which you started, ${closedWords(item)}]`, () => {
+          said = true;
+          this.given(cardId, link.cardId, 'ended');
+        });
+        if (said) return;
+      }
       const entry: KeptNews = {
         cardId,
         name: title,
         ...(link.reported ? { reported: link.reported } : {}),
-        ...(report ? { untold: link.untold } : {}),
+        ...(report ? { untold: link.untold } : { byUser: true as const }),
       };
       const list = this.deps.store.keptNews(link.cardId).filter((e) => e.cardId !== cardId);
       list.push(entry);
@@ -2095,6 +2193,25 @@ export class StartedSessions {
       });
     } catch (err) {
       this.deps.log.warn('started-sessions: keeping a closed card\'s news threw', { cardId, error: errorText(err) });
+    }
+  }
+
+  /**
+   * Did this session's own starter ask for the close that is under way? Then it
+   * is not the user's doing (issue 2223). Also when the window did not say in
+   * time that it had closed it: a late one is still that one.
+   */
+  askedToClose(cardId: string): boolean {
+    try {
+      const starter = this.deps.store.cardStartedBy(cardId)?.cardId;
+      if (!starter) return false;
+      const late = this.closeUnsure.get(cardId);
+      if (late?.byCard === starter && this.now() - late.at <= CLOSE_LATE_TTL_MS) return true;
+      return [...this.closing.values()].some((c) => c.cardId === cardId && c.byCard === starter);
+    } catch (err) {
+      this.deps.log.warn('started-sessions: asking who closes a card threw', { cardId, error: errorText(err) });
+      // not known, so nothing is cancelled for it
+      return true;
     }
   }
 
@@ -2342,7 +2459,11 @@ export class StartedSessions {
     const reports: { cardId: string; text: string }[] = [];
     let moreReports = 0;
     const stoppedCards: string[] = [];
+    /** ...by how they ended, as far as that is known (issue 2223) */
     const stoppedNames: string[] = [];
+    const diedNames: string[] = [];
+    const restartedNames: string[] = [];
+    const closedNames: string[] = [];
     /** kept on the starter's card (issue 1865): their own cards are closed */
     const keptSaid: string[] = [];
     const addReport = (
@@ -2369,8 +2490,12 @@ export class StartedSessions {
       const s = workerLive ? this.deps.resolve(workerLive) : undefined;
       const running = !!workerLive && !!s?.ok && s.value.id === workerLive && !s.value.exited && s.value.status !== 'crashed';
       if (running) continue;
+      if (this.wasRestarted(c.cardId)) {
+        restartedNames.push(named(c));
+        continue;
+      }
       stoppedCards.push(c.cardId);
-      stoppedNames.push(named(c));
+      (this.endedAs.get(c.cardId) === 'itself' ? diedNames : stoppedNames).push(named(c));
     }
     // ...and the news of workers whose cards were closed before it went in
     for (const k of this.deps.store.keptNews(starterCard)) {
@@ -2379,7 +2504,8 @@ export class StartedSessions {
         continue;
       }
       keptSaid.push(k.cardId);
-      stoppedNames.push(`${named({ title: k.name || undefined })} (closed)`);
+      if (k.byUser) closedNames.push(named({ title: k.name || undefined }));
+      else stoppedNames.push(`${named({ title: k.name || undefined })} (closed)`);
     }
     // ...and workers that sat idle while it was away, whose notice was never
     // given (issue 1872). Only those still running and quiet: one that has
@@ -2399,7 +2525,7 @@ export class StartedSessions {
       idleCards.push(id);
       idleNames.push(label(s.value));
     }
-    const stoppedCount = stoppedNames.length;
+    const stoppedCount = stoppedNames.length + diedNames.length + restartedNames.length + closedNames.length;
     const idleCount = idleNames.length;
     if (reports.length === 0 && stoppedCount === 0 && idleCount === 0) return;
     const parts: string[] = [];
@@ -2410,11 +2536,28 @@ export class StartedSessions {
           (moreReports > 0 ? ` ${moreReports} more will follow in a second message.` : '')
       );
     }
-    if (stoppedCount > 0) {
-      const shown = stoppedNames.slice(0, MAX_NAMED).join(', ');
-      const more = stoppedNames.length > MAX_NAMED ? ` and ${stoppedNames.length - MAX_NAMED} more` : '';
+    if (closedNames.length > 0) {
       parts.push(
-        `Not running, and never reported: ${shown}${more}. ${stoppedCount === 1 ? 'It was' : 'They were'} ` +
+        `The user closed ${closedNames.length === 1 ? 'this worker session' : 'these worker sessions'} before a report was made: ` +
+          `${listed(closedNames)}. Do not start that work again unless the user asks.`
+      );
+    }
+    if (restartedNames.length > 0) {
+      const one = restartedNames.length === 1;
+      parts.push(
+        `The user restarted ${one ? 'this one' : 'these'}, or switched ${one ? 'its' : 'their'} AI, and ${one ? 'it is' : 'they are'} ` +
+          `not running yet: ${listed(restartedNames)}. ${one ? 'It' : 'They'} may still carry on and report, so do not start that work again.`
+      );
+    }
+    if (diedNames.length > 0) {
+      parts.push(
+        `Exited or crashed by itself, and never reported: ${listed(diedNames)}. No report is coming unless the user starts it ` +
+          'again. list_sessions shows what is open now.'
+      );
+    }
+    if (stoppedNames.length > 0) {
+      parts.push(
+        `Not running, and never reported: ${listed(stoppedNames)}. ${stoppedNames.length === 1 ? 'It was' : 'They were'} ` +
           'stopped (the app was quit, or the user closed or restarted it, or it crashed), so no report is coming ' +
           'unless the user starts it again. list_sessions shows what is open now.'
       );
@@ -2466,11 +2609,21 @@ export class StartedSessions {
   // ── picking a PM session's job up (issue 2148) ────────────────────────────
 
   /** Worker sessions closed without a report that this starter has not been told of. */
-  closedUntold(starterCard: string): { cardId: string; name: string }[] {
+  closedUntold(starterCard: string): { cardId: string; name: string; byUser?: true }[] {
     return this.deps.store
       .keptNews(starterCard)
       .filter((k) => k.untold === undefined)
-      .map((k) => ({ cardId: k.cardId, name: cleanSenderName(k.name) }));
+      .map((k) => ({ cardId: k.cardId, name: cleanSenderName(k.name), ...(k.byUser ? { byUser: true as const } : {}) }));
+  }
+
+  /**
+   * The ones the user closed, for the message that asks for a job's final report:
+   * closing the last one is what can finish a job (issue 2223). None while a notice
+   * waits to go in, because that one says it.
+   */
+  closedForReport(starterCard: string): { names: string[]; said(): void } {
+    const closed = (this.outbox.get(starterCard)?.length ?? 0) > 0 ? [] : this.closedUntold(starterCard).filter((k) => k.byUser);
+    return { names: closed.map((k) => k.name), said: () => this.dropKept(starterCard, closed.map((k) => k.cardId)) };
   }
 
   /** ...and ones whose card is still there, with no process. */
@@ -2478,6 +2631,12 @@ export class StartedSessions {
     return this.owed(starterCard)
       .filter((c) => c.startedBy.untold === undefined && !this.running(c.cardId))
       .map((c) => ({ cardId: c.cardId, name: cleanSenderName(c.title ?? '') }));
+  }
+
+  /** The user restarted it or switched its AI, and it has not been at work since (issue 2223). */
+  wasRestarted(workerCard: string): boolean {
+    const how = this.endedAs.get(workerCard);
+    return how === 'restarted' || how === 'switched-ai';
   }
 
   /** It sat idle while this starter was away, and the word of that has not been given. */
@@ -2517,7 +2676,11 @@ export class StartedSessions {
 
   /** The caller's message said that this worker session has ended, or sits idle, without a report. */
   saidOf(workerCard: string, starterCard: string, what: 'ended' | 'idle'): void {
-    if (what === 'ended') return this.given(workerCard, starterCard, 'ended');
+    if (what === 'ended') {
+      // one that was restarted comes back, and what becomes of it then is news
+      if (!this.wasRestarted(workerCard)) this.given(workerCard, starterCard, 'ended');
+      return;
+    }
     this.idleOwed.delete(workerCard);
     this.toldIdle.add(workerCard);
     this.relink(workerCard, (l) => ({ ...l, toldIdle: true }));

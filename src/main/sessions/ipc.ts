@@ -67,7 +67,7 @@ import {
   type StartSettingsControls,
 } from './started-sessions';
 import { siblingSenderId } from '../../shared/sibling-message';
-import type { StartedByChange } from '../../shared/started-sessions';
+import type { StartedByChange, TearDownWhy } from '../../shared/started-sessions';
 import type { StartedCards } from '../pm/card-starts';
 import { hasCommand } from '../pm/start-command';
 import type { StreamSuggestions } from './stream-suggestions';
@@ -1047,7 +1047,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
    * session that had in fact been torn down). Fail-open belongs in the function
    * every one of them shares, not in one caller out of three.
    */
-  const tearDownLive = (liveId: string): void => {
+  const tearDownLive = (liveId: string, why: TearDownWhy = 'torn-down'): void => {
     // A DISPATCHED SESSION GOING AWAY IS NEWS FOR ITS AUTHOR (P2-E13-05), and it
     // has to be said BEFORE the `feed.forget` below — not because that call
     // touches the author's row (it does not; a dispatch-result is filed under
@@ -1062,7 +1062,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // ...and a STARTED session going away without its report is news for the
     // session that started it (#1800). Here, while the card binding it reads
     // is still in place.
-    tearDownStep(liveId, 'startedSessions.ended', () => deps.startedSessions?.ended(liveId, true));
+    tearDownStep(liveId, 'startedSessions.ended', () => deps.startedSessions?.ended(liveId, why));
     // its event leaves the Events panel with it
     tearDownStep(liveId, 'feed.forget', () => deps.feed.forget(liveId));
     // ...and anything keyed to it that can no longer happen. AFTER the harvest
@@ -4937,8 +4937,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // stays a loop because that is the version that keeps working if the
   // invariant is ever broken, and deleting the entry the iterator is standing
   // on is well-defined.
-  const dropLiveForCard = (cardId: string): void => {
-    for (const [liveId, cid] of cardOfLive) if (cid === cardId) tearDownLive(liveId);
+  const dropLiveForCard = (cardId: string, why?: TearDownWhy): void => {
+    for (const [liveId, cid] of cardOfLive) if (cid === cardId) tearDownLive(liveId, why);
   };
 
   /** The way back the card's overlay offers (#1294), off its latest switch. */
@@ -4954,7 +4954,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
 
   // close a card: kill its live session AND forget it (won't come back)
   broker.handle('sessions:closeCard', (_e, cardId: string) => {
-    dropLiveForCard(cardId);
+    dropLiveForCard(cardId, 'closed');
     // AFTER the teardown (a starter told live that its worker ended is not
     // owed it again) and BEFORE the record goes: a report or an "it stopped"
     // its starter never got moves to the starter's card (issue 1865)
@@ -4989,8 +4989,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     aiLabelState.delete(cardId);
   });
 
-  // drop only the live session (restart): keep the record so it can respawn
-  broker.handle('sessions:dropLive', (_e, cardId: string) => dropLiveForCard(cardId));
+  // drop only the live session (restart): keep the record so it can respawn.
+  // `restarted`: the user pressed that; a closed pop-out window comes here too,
+  // and says nothing (issue 2223)
+  broker.handle('sessions:dropLive', (_e, cardId: string, restarted?: unknown) =>
+    dropLiveForCard(cardId, restarted === true ? 'restarted' : undefined)
+  );
 
   // ── A PAST CONVERSATION, OPENED IN THE CARD THE USER PICKED IT FROM (#1090) ──
   //
@@ -5233,7 +5237,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     }
     // Point of no return. The live session goes first, so nothing is still
     // writing the old AI's conversation id onto the card while it moves.
-    dropLiveForCard(cardId);
+    dropLiveForCard(cardId, 'switched-ai');
     try {
       const fresh = deps.persist.list().find((s) => s.id === cardId) ?? card;
       const at = new Date().toISOString();

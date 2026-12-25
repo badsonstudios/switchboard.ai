@@ -148,6 +148,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   is renamed to **Worker session permission mode**.
 - **The message Claude gets when you press Deny** says the decision was the user's (it said "the
   human operator"). In Switchboard, "operator" is being kept for an agent.
+- **Closing a worker session yourself now settles it.** The session that started it is
+  told that you closed it, and not to start that work again unless you ask. In a PM
+  session's job, its item ends as **Cancelled: you closed its session**, no other
+  session takes its place, and the branch and the worktree stay unless you tick the box
+  to remove it. Restarting a session or switching its AI is not closing: the item goes on
+  and the session can still report. **Close finished worker sessions** cancels nothing: it
+  leaves out a session that stopped without a report while its item is open.
+- **A session that started others is told how one of them ended**: you closed it, you
+  restarted it or switched its AI, or it stopped by itself. Before, it got one message
+  that named every possible cause. The catch-up it gets after being away says the same.
 
 ### Internal
 

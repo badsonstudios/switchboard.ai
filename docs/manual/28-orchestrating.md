@@ -201,7 +201,8 @@ without you pressing anything, and the orchestrator carries on from there.
 
 Switchboard also tells the orchestrator, by itself, in three cases:
 
-- a worker session **ended without reporting**;
+- a worker session **ended without reporting**. The orchestrator is told how, see
+  [If you close or restart a worker session](#if-you-close-or-restart-a-worker-session);
 - a worker session **finished a turn and then sat idle** for a minute and a
   half without reporting. This is said once each time the worker session goes
   quiet after doing some work. Closing and reopening the app does not say it
@@ -218,6 +219,22 @@ session's own report, or one of the notices above, reaches the orchestrator.
 A worker session never needs your approval to make its report. Everything else
 a worker session does asks you in the usual way, but the report always goes
 through, so a run you left alone is not held up at its last step.
+
+### If you close or restart a worker session
+
+You can step in at any time, and the orchestrator is told what you did:
+
+| What happened before it reported | What the orchestrator is told |
+|---|---|
+| **You closed it** | That you closed it, and not to start that work again unless you ask. |
+| **You restarted it, or switched its AI** | That it was you, and that the session may still carry on and report. |
+| **It stopped or crashed by itself** | That it did. The orchestrator decides what to do next. |
+| **Switchboard can't tell**, for example because you closed the pop-out window it was in | That it is no longer running, with the possible causes. |
+
+So closing a worker session is enough to stop its work: you don't have to tell the
+orchestrator as well. If you change your mind, ask the orchestrator to do it after
+all. In a [PM session](31-pm-sessions.md#when-an-item-ends), closing one also ends
+its item.
 
 ## Cleaning up when the work is done
 
@@ -253,6 +270,9 @@ Either way, these are left alone:
 - a worker session with an **approval or a question waiting for you**, even if
   it has already reported;
 - a worker session you have **pinned**;
+- in a [PM session](31-pm-sessions.md#if-you-close-a-worker-session-yourself), one
+  that **stopped without a report while its item is still open**. Closing that one
+  cancels the item, so it is left for you to close by itself;
 - any session the orchestrator did not start. An orchestrator can't close your
   own sessions, another orchestrator's worker sessions, or itself.
 
@@ -345,14 +365,15 @@ off.
   Switchboard, or restart or reopen that session), Switchboard sends it one
   message if anything changed while it was not running: the report of any
   worker session that reported while it was away, the names of worker sessions
-  that are not running and never reported, and the names of worker sessions
+  that are not running and never reported, with how each one ended if Switchboard
+  knows (see [If you close or restart a worker
+  session](#if-you-close-or-restart-a-worker-session)), and the names of worker sessions
   that sat idle without reporting while it was away (and are still idle). That
   message is one turn for the orchestrator. Each piece of news is sent once, so
   reopening Switchboard again does not repeat it, and an orchestrator with
   nothing new is sent nothing. Closing a worker session before then does not
-  lose its news: its report, or the fact that it stopped without one, is kept
-  with the orchestrator and is in the same message (the worker session is
-  marked as closed). Up to 20 closed worker sessions' news is kept for each
+  lose its news: its report, or the fact that you closed it without one, is kept
+  with the orchestrator and is in the same message. Up to 20 closed worker sessions' news is kept for each
   orchestrator; past that, the oldest goes. Closing the orchestrator itself
   drops what was waiting for it.
 - **If the project's setup command fails** in a new worktree, the worker

@@ -154,6 +154,8 @@ describe('two kinds of held start, asked as one', () => {
       statusChanged: say('started.status'),
       ended: say('started.ended'),
       cardClosing: say('started.closing'),
+      askedToClose: (id: string) => id === 'asked',
+      opened: say('started.opened'),
       onBuildClaim: say('started.build'),
     };
     const pm = {
@@ -161,6 +163,8 @@ describe('two kinds of held start, asked as one', () => {
       claim: (id: string) => id === 'mine',
       began: (id: string) => id === 'mine',
       cardClosing: say('pm.closing'),
+      itemClosedWith: (id: string) => `item of ${id}`,
+      itemMovedOn: (id: string) => id === 'over',
       statusChanged: say('pm.status'),
       ended: say('pm.ended'),
       cardOpened: say('pm.opened'),
@@ -171,7 +175,7 @@ describe('two kinds of held start, asked as one', () => {
   it('a session that has begun is said to whoever waits for it, and to the PM side', () => {
     const { calls, both } = pair();
     both.opened?.('c', 's', true);
-    expect(calls).toEqual(['waker.started c s true', 'pm.opened c']);
+    expect(calls).toEqual(['waker.started c s true', 'started.opened c s', 'pm.opened c']);
   });
 
   it('each start goes to the one that made it', () => {
@@ -190,12 +194,26 @@ describe('two kinds of held start, asked as one', () => {
   it('a session’s life is passed on, and a closing card is told to both', () => {
     const { calls, both } = pair();
     both.statusChanged('s', 'done');
-    both.ended('s', true);
+    both.ended('s', 'restarted');
     both.cardClosing('c');
     both.onBuildClaim(String);
     expect(calls.map((c) => c.split(' ')[0])).toEqual([
       'started.status', 'pm.status', 'started.ended', 'pm.ended', 'started.closing', 'pm.closing', 'started.build',
     ]);
+  });
+
+  it('the starter hears why a session ended; the PM side whether the app ended it (issue 2223)', () => {
+    const { calls, both } = pair();
+    both.ended('s');
+    both.ended('s', 'closed');
+    expect(calls).toEqual(['started.ended s undefined', 'pm.ended s false', 'started.ended s closed', 'pm.ended s true']);
+  });
+
+  it('a close the user made ends an item; one its starter asked for ends none (issue 2223)', () => {
+    const { calls, both } = pair();
+    both.cardClosing('c');
+    both.cardClosing('asked');
+    expect(calls).toEqual(['started.closing c item of c false', 'pm.closing c true', 'started.closing asked undefined false', 'pm.closing asked false']);
   });
 });
 
