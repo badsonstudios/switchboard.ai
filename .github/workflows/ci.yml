@@ -94,11 +94,18 @@ jobs:
     # HOURS with no output, one riding a PR's merge lane to the 6h job ceiling.
     # An unbounded job turns any runner-side stall into a silent merge blocker,
     # so every job in this file carries a bound. DO NOT remove these as
-    # "cleanup" - the number IS the mitigation. Sized ~3-4x the slowest green
-    # run observed across 26 runs on 2026-08-19 (windows 6.9 min, ubuntu 3.3;
-    # macos, since dropped, 3.5); generous, because a bound that fires on a merely slow run is
-    # a new flake.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 15 }}
+    # "cleanup" - the number IS the mitigation.
+    #
+    # The bound is there to stop a HUNG job, not to time a slow one. It is
+    # about twice the slowest green run, rounded up to a round number.
+    # Measured 2026-12-25 over the last 80 green runs (#2231):
+    #   windows: median 16.5 min, slowest 20.0  -> 40
+    #   ubuntu:  median 10.0 min, slowest 13.4  -> 30
+    # The old Windows bound, 20, was cancelling merely slow runners. To re-size:
+    # `gh run list --workflow ci.yml --status success`, then
+    # `gh run view <id> --json jobs`, leaving out docs-only runs (their heavy
+    # steps are skipped, so they are short).
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 40 || 30 }}
     steps:
       - uses: actions/checkout@v7
       # The NUL scan is the first half of `npm run lint`, which the tooling
@@ -231,11 +238,10 @@ jobs:
     # job hung for hours more than once, all on Linux (four sightings on
     # 2026-08-19 alone, PRs #572, #583, #589, #591, #599, one ~2h and one to
     # the 6h ceiling), so the bound IS the mitigation; DO NOT remove it.
-    # Sized ~2.5x the slowest shard job seen: across the PR for #1675's two
-    # runs the Windows shard jobs took 13.5-19.9 min (the unsharded job had
-    # taken 34.8-35.8 on three main runs that day). Re-measure when the suite grows: the unsharded test
-    # time went 26.8 -> 33.6 min in three months.
-    timeout-minutes: 50
+    # Sized like the build job above: about twice the slowest green shard,
+    # rounded up. Measured 2026-12-25 over the last 80 green runs (#2231):
+    # median 30-32 min, slowest 38.6. Re-measure when the suite grows.
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -274,12 +280,12 @@ jobs:
         shard: [1, 2]
     runs-on: ubuntu-latest
     # Bounded on purpose - #597; see the Windows shard job above. This is the
-    # OS that actually hung. Sized ~2.3x the slowest shard job seen: across
-    # the PR for #1675's two runs the Linux shard jobs took 9.5-14.9 min (the
-    # unsharded job had taken 19.0-20.5 on three main runs that day). Kept apart from the Windows bound on purpose: one
-    # bound wide enough for Windows would give the leg that actually hangs
-    # nothing worth having.
-    timeout-minutes: 35
+    # OS that actually hung. Sized about twice the slowest green shard,
+    # rounded up. Measured 2026-12-25 over the last 80 green runs (#2231):
+    # median 19-22 min, slowest 27.4. Kept apart from the Windows bound on
+    # purpose: one bound wide enough for Windows would give the leg that
+    # actually hangs nothing worth having.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
