@@ -12,8 +12,9 @@ import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { sessionPanels } from '../extensibility/panels';
 import { PanelContext } from '../extensibility/contributions';
-import { loadUiState } from '../lib/ui-state';
+import { loadUiState, uiAll } from '../lib/ui-state';
 import { clearDraft } from '../lib/composer-draft';
+import { loadMarks, marksKey } from '../lib/composer-marks';
 import { changeDraft } from '../lib/draft-port';
 import { resetAttachmentDrafts } from '../lib/composer-attachment-draft';
 import { setComposerLists } from '../lib/composer-lists-pref';
@@ -389,6 +390,53 @@ describe('what the box remembers of a list, when something else changes the draf
     expect(boxOf(host).value).toBe(`${ADDED}${NL}${NL}About plan.md`);
     await dropThird(host);
     expect(boxOf(host).value).toBe(`${HIS}${NL}${NL}About plan.md`);
+  });
+
+  it('nothing is remembered once the draft is empty: not after a send, nor after deleting it all (issue 2187)', async () => {
+    const host = await mount();
+    const nothingKept = async (): Promise<void> => {
+      expect(boxOf(host).value).toBe('');
+      expect(marksKey('card-1') in uiAll()).toBe(false);
+      // nor is it back with the plain words typed next
+      await typeKeys(host, 'plain words');
+      expect(marksKey('card-1') in uiAll()).toBe(false);
+      expect(loadMarks('card-1', 'plain words')).toBeNull();
+    };
+    await change(host, HIS, HIS.length, 'insertFromPaste');
+    expect(marksKey('card-1') in uiAll()).toBe(true);
+    await press(host, { key: 'Enter', ctrlKey: true });
+    expect(submitted).toEqual([HIS]);
+    await nothingKept();
+    await change(host, '', 0, 'deleteContentBackward');
+    await withAdded(host);
+    await change(host, '', 0, 'deleteContentBackward');
+    await nothingKept();
+  });
+
+  it('nor of a draft with nothing but blank space in it (issue 2187)', async () => {
+    const host = await mount();
+    await withAdded(host);
+    await change(host, NL, 0, 'deleteContentBackward');
+    expect(boxOf(host).value).toBe(NL);
+    expect(marksKey('card-1') in uiAll()).toBe(false);
+    expect(loadMarks('card-1', NL)).toBeNull();
+  });
+
+  it.each([
+    ['short', 'd'],
+    ['very long', 'd'.repeat(21_000)],
+  ])('Ctrl+Z after a delete in a %s draft brings back what was known: the 4 stays a 4 (issue 2187)', async (_n, d) => {
+    const host = await mount();
+    await change(host, `1. a${NL}2. b${NL}4. ${d}`, 9, 'insertFromPaste');
+    await press(host, { key: 'Enter', shiftKey: true });
+    await typeHere(host, 'x');
+    const added = `1. a${NL}2. b${NL}3. x${NL}4. ${d}`;
+    expect(boxOf(host).value).toBe(added);
+    await dropThird(host);
+    expect(boxOf(host).value).toBe(`1. a${NL}2. b${NL}4. ${d}`);
+    await change(host, added, 14, 'historyUndo');
+    await dropThird(host);
+    expect(boxOf(host).value).toBe(`1. a${NL}2. b${NL}4. ${d}`);
   });
 
   it('a list that was in order still closes up after them', async () => {

@@ -44,10 +44,13 @@ export interface AddedItem {
   at: Span;
   /** as the app wrote it: `2.`, `2)`, `2` or `-` */
   marker: string;
-  /** the numbers it moved, each up by one, that nobody has changed since */
+  /**
+   * The numbers that are up by one for it, that nobody has changed since: those it
+   * moved, and in a list in order those the app counted on from them later.
+   */
   moved: readonly Span[];
-  /** its line went too, with the list it was in if that one was in order */
-  gone?: { list: List | null };
+  /** its line went too: `now`, with the last change, from `list` if that one was in order */
+  gone?: { list: List | null; now?: true };
 }
 
 /**
@@ -507,9 +510,10 @@ function isOurs(adds: readonly AddedItem[], text: Lines, k: number): boolean {
 const oneLess = (line: string): string => line.replace(/\d+/, (digits) => String(Number(digits) - 1));
 
 /**
- * Erased numbers give back what they moved: each of those goes down by one,
- * which is what it was. The newest first, and one waits while a newer number that
- * is still there moved the same lines, unless its own line is gone as well.
+ * Erased numbers give back what they moved: each of those goes down by one. The
+ * newest first, and one waits while a number that counted on from it is still
+ * there: a newer one below it that moved the same lines, and does not go down
+ * with them.
  * `null` when there is nothing to give back.
  */
 function giveBack(text: string, { adds, lists }: ListMarks): { text: string; marks: ListMarks } | null {
@@ -517,10 +521,12 @@ function giveBack(text: string, { adds, lists }: ListMarks): { text: string; mar
   const left = [...adds];
   const changed = new Set<number>();
   for (let j = left.length - 1; j >= 0; j--) {
-    const { moved } = left[j];
+    const { at, moved } = left[j];
     if (!isErased(left[j])) continue;
-    const newer = left.slice(j + 1).flatMap((b) => b.moved);
-    if (!left[j].gone && newer.some((m) => moved.some((n) => n.from === m.from))) continue;
+    const waitsFor = (b: AddedItem): boolean =>
+      b.at.from > at.from && !moved.some((m) => m.from === b.at.from);
+    const newer = left.slice(j + 1).filter(waitsFor).flatMap((b) => b.moved);
+    if (newer.some((m) => moved.some((n) => n.from === m.from))) continue;
     for (const m of moved) {
       const k = lineIndexAt(starts, m.from);
       lines[k] = oneLess(lines[k]);
@@ -580,7 +586,24 @@ function withAdded(
     const marker = after.slice(at.from, at.to);
     known.push({ at, marker, moved: moved.map((k) => writtenSpan(now, k)!) });
   }
-  return withLists(now, known, followed, (k) => k === line);
+  const marks = withLists(now, known, followed, (k) => k === line);
+  // It counted on from the number above. What that one is up for, it is up for too.
+  const from = at && marks.lists[line]?.chosen === false ? countedFrom(now, line) : null;
+  if (!from) return marks;
+  const up = (a: AddedItem): boolean => a.moved.some((m) => sameSpan(m, from));
+  return { ...marks, adds: marks.adds.map((a) => (up(a) ? { ...a, moved: [...a.moved, at!] } : a)) };
+}
+
+/** Where the number is that the one on line `line`, in a list in order, counted on from. */
+function countedFrom(text: Lines, line: number): Span | null {
+  const depth = leadLen(text.lines[line]);
+  for (let k = line - 1; k >= 0 && inBlock(text.lines[k]); k--) {
+    const above = parseItem(text.lines[k])?.indent.length;
+    if (above === depth) return writtenSpan(text, k);
+    // it was a number alone on its line, under this one
+    if (above !== undefined && above < depth) return null;
+  }
+  return null;
 }
 
 /** Shift+Enter on a list line (see the top of this file), or `null`. */
@@ -761,7 +784,7 @@ export function marksAfter(
   if (words && startOf(old[first]) === startOf(now.lines[first])) return { adds, lists };
   if (by === 'delete') {
     const left = withLists(now, adds, lists, (k) => k >= first && k <= last, retyped);
-    return withoutClosedLists(after, left);
+    return withoutClosedLists(after, caret, left);
   }
   return withLists(now, adds, lists, (k) => k >= first && k <= last, true, rewritten);
 }
@@ -842,18 +865,21 @@ function followChange(
       const to = isErased(a) ? { from: follow(a.at).from, to: follow(a.at).from } : follow(a.at);
       const k = lineIndexAt(old.starts, a.at.from);
       const list = by === 'delete' && marks.lists[k]?.chosen === false ? marks.lists[k] : null;
+      const waits = by === 'delete' && isErased(a);
       const lineWent = old.lines.length > now.lines.length && k >= first && k <= oldLast;
-      const gone = lineWent && to.from === to.to ? { list } : undefined;
+      const gone = lineWent && to.from === to.to ? { list, now: true as const } : undefined;
       const moved = a.moved.flatMap((m) => {
         const next = follow(m);
         const same = sameSpan(writtenAt(next.from), next);
         if (!same || after.slice(next.from, next.to) !== before.slice(m.from, m.to)) return [];
         const n = lineIndexAt(now.starts, next.from);
         const wasItem = parseItem(old.lines[lineIndexAt(old.starts, m.from)]) !== null;
-        // `closeUp` sees to a list in order: what is no item of it now stays as it is
-        return list !== null && lists[n] === list && wasItem && !parseItem(now.lines[n]) ? [] : next;
+        // `closeUp` sees to a list in order: what is no item of it now stays as it is,
+        // also for one that was erased before, or it would change under his Backspace
+        const closes = lists[n] === list ? list !== null : waits && lists[n]?.chosen === false;
+        return closes && wasItem && !parseItem(now.lines[n]) ? [] : next;
       });
-      if (isErased(a)) return { item: { ...a, at: to, moved, gone: a.gone ?? gone }, known: !isSpent(a) && !wrote(a) };
+      if (isErased(a)) return { item: { ...a, at: to, moved, gone: a.gone ? { list: null } : gone }, known: !isSpent(a) && !wrote(a) };
       if (by === 'delete') return { item: { ...a, at: to, moved, gone }, known: true };
       const marker = writtenAt(to.from);
       const whole = marker !== null && after.slice(marker.from, marker.to) === a.marker;
@@ -1062,22 +1088,45 @@ export function renumberAfterDelete(
       ? null
       : closeUp(before, text, caret, was.lists, { adds, lists });
   const from = closed?.text ?? text;
-  const back = giveBack(from, withoutClosedLists(from, closed?.marks ?? { adds, lists }));
+  const back = giveBack(from, withoutClosedLists(from, closed?.start ?? caret, closed?.marks ?? { adds, lists }));
   if (!back) return closed;
   const at = mapPos(from.split('\n'), back.text.split('\n'), closed?.start ?? caret);
   return { text: back.text, start: at, end: at, marks: back.marks };
 }
 
 /**
- * A list that may be put in order was, by `closeUp`: an item whose line is gone
- * from it has nothing there to give back.
+ * What the list around the caret is, if there is one. `place` is a number alone on
+ * its line there that the first item of the app's takes the place of.
  */
-function withoutClosedLists(text: string, marks: ListMarks): ListMarks {
+function blockToClose(
+  text: Lines,
+  caret: number,
+  adds: readonly AddedItem[]
+): { from: number; to: number; place: Item | null } | null {
+  const { lines, starts } = text;
+  const i = lineIndexAt(starts, caret);
+  // An item of the app's under a number alone, erased key by key: the next of
+  // the app's takes its place.
+  const above = adds.find((a) => isErased(a) && a.gone && lineIndexAt(starts, a.at.from) === i);
+  const place = above && !parseItem(lines[i]) && parseMarker(lines[i]) ? parseMarker(above.marker) : null;
+  const next = place?.num && isOurs(adds, text, i + 1) ? parseItem(lines[i + 1]) : null;
+  // it is the next one still, or was that and had its number moved back already
+  const takesOver = next !== null && [place!.num, String(Number(place!.num) + 1)].includes(next.num);
+  const block = blockAround(lines, takesOver ? i + 1 : i);
+  // indented, the number alone is in the block of what is above it: not the first there
+  return block && { ...block, place: takesOver && block.from === i + 1 ? place : null };
+}
+
+/**
+ * A list that may be put in order was, by `closeUp`: an item whose line is gone
+ * from it has nothing there to give back. Behind a plain line nothing was.
+ */
+function withoutClosedLists(text: string, caret: number, marks: ListMarks): ListMarks {
   const parts = linesOf(text);
-  const closes = (k: number, list: List): boolean => {
-    const block = blockAround(parts.lines, k);
-    return marks.lists[k] === list && block !== null && oneList(parts, marks, block.from, block.to) !== null;
-  };
+  const block = blockToClose(parts, caret, marks.adds);
+  const closed = block && oneList(parts, marks, block.from, block.to) ? block : null;
+  const closes = (k: number, list: List): boolean =>
+    closed !== null && k >= closed.from && k <= closed.to && marks.lists[k] === list;
   const adds = marks.adds.map((a) => {
     const list = a.gone?.list;
     return list ? { ...a, moved: a.moved.filter((m) => !closes(lineIndexAt(parts.starts, m.from), list)) } : a;
@@ -1089,7 +1138,7 @@ const numberOf = (line: string): number => Number(parseItem(line)?.num ?? 0);
 
 /**
  * A number that closed up by `down(line)` over items of the app's has that much
- * less to give back: first for those that are gone, then for the newest. What
+ * less to give back: first for those that went just now, then for the newest. What
  * closed up over the user's own takes nothing off it.
  */
 function withoutClosed(
@@ -1098,12 +1147,12 @@ function withoutClosed(
   down: (k: number) => number
 ): AddedItem[] {
   const used = new Map<number, number>();
-  const gone = adds.filter((a) => a.gone).length;
+  const gone = (at: Span): number => adds.filter((a) => a.gone?.now && a.moved.some((m) => sameSpan(m, at))).length;
   const left = (a: AddedItem): AddedItem => {
     const moved = a.moved.filter((m) => {
       const k = lineIndexAt(starts, m.from);
       const n = used.get(k) ?? 0;
-      if (down(k) >= 0 && n >= Math.min(down(k), gone)) return true;
+      if (down(k) >= 0 && n >= Math.min(down(k), gone(m))) return true;
       used.set(k, n + 1);
       return false;
     });
@@ -1111,7 +1160,7 @@ function withoutClosed(
   };
   const out = [...adds];
   for (const free of [true, false]) {
-    for (let j = out.length - 1; j >= 0; j--) if ((out[j].gone !== undefined) === free) out[j] = left(out[j]);
+    for (let j = out.length - 1; j >= 0; j--) if (!!out[j].gone?.now === free) out[j] = left(out[j]);
   }
   return out;
 }
@@ -1127,14 +1176,7 @@ function closeUp(
   const { lines, starts } = linesOf(text);
   const i = lineIndexAt(starts, caret);
   if (insideFence(lines, i)) return null;
-  // An item of the app's under a number alone, erased key by key: the next of
-  // the app's takes its place.
-  const above = adds.find((a) => isErased(a) && a.gone && lineIndexAt(starts, a.at.from) === i);
-  const place = above && !parseItem(lines[i]) && parseMarker(lines[i]) ? parseMarker(above.marker) : null;
-  const next = place?.num && isOurs(adds, { lines, starts }, i + 1) ? parseItem(lines[i + 1]) : null;
-  // it is the next one still, or was that and had its number moved back already
-  const takesOver = next !== null && [place!.num, String(Number(place!.num) + 1)].includes(next.num);
-  const block = blockAround(lines, takesOver ? i + 1 : i);
+  const block = blockToClose({ lines, starts }, caret, adds);
   if (!block) return null;
   const list = oneList({ lines, starts }, { adds, lists }, block.from, block.to);
   if (!list) return null;
@@ -1158,7 +1200,7 @@ function closeUp(
       }
     }
   }
-  if (takesOver) topStart = Number(place!.num);
+  if (block.place) topStart = Number(block.place.num);
   const were = [...lines];
   // The app's items under a number alone close up by themselves. The list the
   // user has below them starts where it did, less what they had moved it.
@@ -1166,7 +1208,7 @@ function closeUp(
   const own = items.find((k) => lists[k] === list)!;
   if (own > items[0]) {
     renumberBlock(lines, block.from, own - 1, topStart);
-    for (const m of adds.flatMap((a) => (a.gone ? a.moved : []))) {
+    for (const m of adds.flatMap((a) => (a.gone?.now ? a.moved : []))) {
       const k = lineIndexAt(starts, m.from);
       if (k >= own && k <= block.to && parseItem(lines[k])?.num) lines[k] = oneLess(lines[k]);
     }

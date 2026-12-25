@@ -5,6 +5,7 @@ import {
   forgetMarks,
   loadMarks,
   marksKey,
+  MAX_DRAFT_CHARS,
   MAX_SAVED_CHARS,
   packMarks,
   pruneMarks,
@@ -28,10 +29,10 @@ function dropThird(text: string, marks: ListMarks): string {
   return renumberAfterDelete(text, left, 9, marks)?.text ?? left;
 }
 
-/** as after a restart: only what the workspace file holds */
-const restarted = (cardId: string): ReturnType<typeof loadMarks> => {
+/** as after a restart: only what the workspace file holds, and the draft that came back */
+const restarted = (cardId: string, draft = ''): ReturnType<typeof loadMarks> => {
   forgetMarks(cardId);
-  return loadMarks(cardId);
+  return loadMarks(cardId, draft);
 };
 
 beforeEach(async () => {
@@ -47,19 +48,19 @@ describe('what is known of a draft’s lists', () => {
     // the text alone cannot say that the 4 is his
     expect(dropThird(known.text, marksOf(known.text))).toBe('1. a\n2. b\n3. d');
     saveMarks('card-m', known);
-    for (const back of [loadMarks('card-m')!, restarted('card-m')!]) {
+    for (const back of [loadMarks('card-m', '')!, restarted('card-m')!]) {
       expect(back.text).toBe(known.text);
       expect(dropThird(back.text, back.marks)).toBe('1. a\n2. b\n4. d');
     }
-    expect(loadMarks('alive')).toBeNull();
-    expect(loadMarks(undefined)).toBeNull();
+    expect(loadMarks('alive', '')).toBeNull();
+    expect(loadMarks(undefined, '')).toBeNull();
   });
 
   it('keeps which numbers are one list, what the app added and what it moved', () => {
     const text = '1. a\n2. b\n\n1. x\n3. y';
     const edit = composerKeyEdit(text, 4, 4, SHIFT_ENTER, marksOf(text))!;
     const saved: unknown = JSON.parse(JSON.stringify(packMarks({ text: edit.text, marks: edit.marks! })));
-    const back = unpackMarks(saved)!;
+    const back = unpackMarks(saved, '')!;
     const { lists, adds } = back.marks;
     expect(adds).toEqual(edit.marks!.adds);
     expect(lists.map((l) => l?.chosen ?? null)).toEqual([false, false, false, null, true, true]);
@@ -67,7 +68,7 @@ describe('what is known of a draft’s lists', () => {
     expect(lists[4]).toBe(lists[5]);
     // and an item that is gone, but not yet given back
     const gone = { ...edit.marks!, adds: [{ at: { from: 4, to: 4 }, marker: '2.', moved: [], gone: { list: null } }] };
-    expect(unpackMarks(packMarks({ text: edit.text, marks: gone }))!.marks.adds).toEqual(gone.adds);
+    expect(unpackMarks(packMarks({ text: edit.text, marks: gone }), '')!.marks.adds).toEqual(gone.adds);
   });
 
   it('is not saved when the text says it all, and goes when the list does', () => {
@@ -78,26 +79,69 @@ describe('what is known of a draft’s lists', () => {
     expect(marksKey('card-m') in uiAll()).toBe(true);
     saveMarks('card-m', { text: '', marks: marksOf('') });
     expect(marksKey('card-m') in uiAll()).toBe(false);
-    expect(loadMarks('card-m')).toBeNull();
+    expect(loadMarks('card-m', '')).toBeNull();
   });
 
-  it('of a very long draft is kept until the app closes, and not saved', () => {
-    const known = withAdded(`1. a\n2. b\n4. ${'d'.repeat(MAX_SAVED_CHARS)}`);
-    saveMarks('card-m', known);
-    expect(loadMarks('card-m')).toBe(known);
-    expect(restarted('card-m')).toBeNull();
+  describe('of a very long draft (issue 2187)', () => {
+    const LONG = 'd'.repeat(MAX_SAVED_CHARS);
+    const long = (): { text: string; marks: ListMarks } => withAdded(`1. a\n2. b\n4. ${LONG}`);
+
+    it('comes back after a restart too, and is saved without the text', () => {
+      const known = long();
+      saveMarks('card-m', known);
+      expect(JSON.stringify(uiAll()[marksKey('card-m')]).length).toBeLessThan(200);
+      expect(loadMarks('card-m', known.text)).toBe(known);
+      const back = restarted('card-m', known.text)!;
+      expect(back.text).toBe(known.text);
+      expect(dropThird(back.text, back.marks)).toBe(`1. a\n2. b\n4. ${LONG}`);
+    });
+
+    it('is followed to a draft that had a note put behind it', () => {
+      const known = long();
+      saveMarks('card-m', known);
+      const now = `${known.text}\n\nAbout plan.md`;
+      const back = restarted('card-m', now)!;
+      expect(back.text).toBe(known.text);
+      expect(dropThird(now, marksAfter(back.marks, back.text, now, 'insert', -1))).toBe(
+        `1. a\n2. b\n4. ${LONG}\n\nAbout plan.md`
+      );
+    });
+
+    it('is dropped when the draft that comes back is another one', () => {
+      const { text, marks } = long();
+      saveMarks('card-m', { text, marks });
+      for (const other of ['', '1. a', text.slice(0, -1), `x${text.slice(1)}`, `${text.slice(0, -1)}x`, `x${text}`]) {
+        expect(restarted('card-m', other)).toBeNull();
+      }
+    });
+
+    it('is not saved when the draft is too long to be saved itself', () => {
+      const known = withAdded(`1. a\n2. b\n4. ${'d'.repeat(MAX_DRAFT_CHARS)}`);
+      saveMarks('card-m', known);
+      expect(marksKey('card-m') in uiAll()).toBe(false);
+      expect(loadMarks('card-m', known.text)).toBe(known);
+    });
+
+    it('is as good as none when the workspace file holds something else', () => {
+      const { text, marks } = long();
+      const saved = JSON.parse(JSON.stringify(packMarks({ text, marks }))) as Record<string, unknown>;
+      expect(unpackMarks(saved, text)).not.toBeNull();
+      for (const wrong of [{ length: '9' }, { length: -1 }, { hash: 7 }, { hash: undefined }, { lists: [0] }]) {
+        expect(unpackMarks({ ...saved, ...wrong }, text)).toBeNull();
+      }
+    });
   });
 
   it('goes with the draft: when it is sent, and when its card is gone', () => {
     saveMarks('card-m', withAdded());
     clearDraft('card-m');
-    expect(loadMarks('card-m')).toBeNull();
+    expect(loadMarks('card-m', '')).toBeNull();
     saveMarks('gone', withAdded());
     saveMarks('alive', withAdded());
     expect(staleDraftKeys(uiAll(), new Set(['alive']))).toEqual([marksKey('gone')]);
     pruneDrafts(new Set(['alive']));
-    expect(loadMarks('gone')).toBeNull();
-    expect(loadMarks('alive')).not.toBeNull();
+    expect(loadMarks('gone', '')).toBeNull();
+    expect(loadMarks('alive', '')).not.toBeNull();
     pruneMarks(new Set(['alive']));
     expect(restarted('alive')).not.toBeNull();
   });
@@ -120,6 +164,6 @@ describe('what is known of a draft’s lists', () => {
     ['a moved number that is none', { text: '1. a', lists: [1], adds: [{ at: [0, 2], marker: '1.', moved: ['x'] }] }],
     ['an item that is null', { text: '1. a', lists: [1], adds: [null] }],
   ])('a workspace file that holds %s is as good as none', (_name, saved) => {
-    expect(unpackMarks(saved)).toBeNull();
+    expect(unpackMarks(saved, '')).toBeNull();
   });
 });

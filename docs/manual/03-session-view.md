@@ -962,8 +962,10 @@ name, then the keys below.
     number.)
   - For a second line inside one answer, press **Shift+Enter** and take the new
     number away with **Backspace**. Numbers below that moved up to make room go
-    back to what they were, except any you have changed since. If another number
-    was added among them after this one, they go back once that one is gone too.
+    back to what they were, except any you have changed since. In a list that was
+    in order, the items you added further down later go down with them. If a number
+    you added right behind this one is still there, they all wait until that one is
+    gone too.
   - A number followed by words is not a list without its `.` or `)`: after
     `3 files are broken`, Shift+Enter is a plain new line. So it is anywhere
     outside a list, and inside a fenced block of code.
@@ -981,7 +983,9 @@ name, then the keys below.
     list that skips or repeats a number (`1. `, then `4. `), or has numbers with
     no `.` or `)`. Add items there with **Shift+Enter** and delete them again, and
     your numbers are what they were. That stays so when you pick a name from the
-    `@` list, look at another tab or restart in between. Fill the gap yourself,
+    `@` list, look at another tab or restart in between, for as long as the prompt
+    itself is kept ([A long paste folds into a chip](#a-long-paste-folds-into-a-chip)
+    says up to what size). Fill the gap yourself,
     and it is a list in order again. Deleting the line between two lists changes
     no number either.
   - **Ctrl+Enter** sends from anywhere, inside a list too.

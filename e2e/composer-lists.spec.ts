@@ -210,6 +210,55 @@ test.describe('Shift+Enter continues a list (issue 2141)', () => {
     await box.press('Backspace');
     await expect(box).toHaveValue(lines('1. a', '2. b', '4. d'));
 
+    // the number of an added item erased by hand: what the app added further down
+    // goes back with the rest (issue 2187), and one Ctrl+Z undoes only that
+    for (const key of ['Shift+Enter', 'Enter']) {
+      await box.fill(lines('1. a', '2. b', '3. c'));
+      await toEndOfFirst();
+      await box.press(key);
+      await box.pressSequentially('n');
+      await box.press('Control+End');
+      await box.press(key);
+      await box.pressSequentially('m');
+      await expect(box).toHaveValue(lines('1. a', '2. n', '3. b', '4. c', '5. m'));
+      await toEndOfFirst();
+      await box.press('ArrowDown');
+      await box.press('Home');
+      for (let k = 0; k < 3; k++) await box.press('ArrowRight');
+      for (let k = 0; k < 3; k++) await box.press('Backspace');
+      await expect(box).toHaveValue(lines('1. a', 'n', '2. b', '3. c', '4. m'));
+      await box.press('Control+z');
+      await expect(box).toHaveValue(lines('1. a', 'n', '3. b', '4. c', '5. m'));
+      for (let k = 0; k < 3; k++) await box.press('Control+z');
+      await expect(box).toHaveValue(lines('1. a', '2. n', '3. b', '4. c', '5. m'));
+      for (let k = 0; k < 4; k++) await box.press('Control+y');
+      await expect(box).toHaveValue(lines('1. a', 'n', '2. b', '3. c', '4. m'));
+    }
+
+    // a number the user chose is still his after a delete and Ctrl+Z, in a very long
+    // prompt too (issue 2187)
+    const long = 'd'.repeat(21_000);
+    await box.fill(lines('1. a', '2. b', `4. ${long}`));
+    await toEndOfFirst();
+    await box.press('ArrowDown');
+    await box.press('End');
+    await box.press('Shift+Enter');
+    await box.pressSequentially('x');
+    await expect(box).toHaveValue(lines('1. a', '2. b', '3. x', `4. ${long}`));
+    const deleteThird = async (): Promise<void> => {
+      await toEndOfFirst();
+      await box.press('ArrowDown');
+      await box.press('ArrowDown');
+      await box.press('Home');
+      await box.press('Shift+ArrowDown');
+      await box.press('Delete');
+      await expect(box).toHaveValue(lines('1. a', '2. b', `4. ${long}`));
+    };
+    await deleteThird();
+    await box.press('Control+z');
+    await expect(box).toHaveValue(lines('1. a', '2. b', '3. x', `4. ${long}`));
+    await deleteThird();
+
     // a list that was in order closes up when an item the app added is deleted,
     // whichever key added it
     for (const key of ['Enter', 'Shift+Enter']) {
@@ -227,6 +276,11 @@ test.describe('Shift+Enter continues a list (issue 2141)', () => {
       await box.press('Shift+ArrowDown');
       await box.press('Delete');
       await expect(box).toHaveValue(lines('1. a', '2. y', '3. b', '4. c'));
+      // one Ctrl+Z for the numbers, one for the line (issue 2187)
+      await box.press('Control+z');
+      await expect(box).toHaveValue(lines('1. a', '3. y', '4. b', '5. c'));
+      await box.press('Control+z');
+      await expect(box).toHaveValue(lines('1. a', '2. x', '3. y', '4. b', '5. c'));
     }
 
     // and one begun under a number alone on its line, filled in or not
