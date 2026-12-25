@@ -19,6 +19,7 @@ import {
   useGroupStyle,
 } from '../../lib/group-style';
 import { uiDelete, uiGet, uiSet } from '../../lib/ui-state';
+import { LIST_LOOK_KEY, resetListLookForTests, setListLook } from '../../lib/list-look';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -57,8 +58,9 @@ beforeAll(async () => {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   document.body.innerHTML = '';
-  uiDelete([GROUP_STYLE_KEY]);
+  uiDelete([GROUP_STYLE_KEY, LIST_LOOK_KEY]);
   resetGroupStyleForTests();
+  resetListLookForTests();
 });
 
 afterEach(async () => {
@@ -121,5 +123,20 @@ describe('Settings ▸ Appearance ▸ Group style (#1556)', () => {
     initGroupStyle();
     await mount();
     expect(railStyle()).toBe('classic');
+  });
+
+  it('says that it does nothing for the list, while the list has a look that draws groups its own way (issue 2198)', async () => {
+    await mount();
+    expect(host.textContent).toContain('The list changes the moment you pick');
+    expect(host.textContent).not.toContain('does nothing');
+    for (const [look, name] of [['tree', 'Tree lines'], ['column', 'Status column']] as const) {
+      await act(async () => setListLook(look));
+      expect(host.textContent, look).toContain(`This does nothing in the Sessions list now. Its look is ${name}`);
+      expect(host.textContent, look).not.toContain('The list changes the moment you pick');
+      // it can still be picked: it counts again in Boxed
+      expect(radios().every((r) => !r.disabled)).toBe(true);
+    }
+    await act(async () => setListLook('boxed'));
+    expect(host.textContent).not.toContain('does nothing');
   });
 });

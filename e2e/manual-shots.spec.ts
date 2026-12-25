@@ -1324,6 +1324,139 @@ test.describe('manual screenshots (#1082)', () => {
     await shot(w, 'pm-row-folded', [], await clipOf(block, 6));
   });
 
+  // The three looks of the Sessions list, each on the same sessions (issue 2198).
+  // With `SWITCHBOARD_MANUAL_SHOTS_DIR` somewhere else they are also taken in a
+  // light theme and with the list at its narrowest.
+  test('the looks of the Sessions list', async () => {
+    test.setTimeout(240_000);
+    const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
+    const shop = storefront(parent);
+    git(shop, ['checkout', '-q', '-f', 'main']);
+    const does: Record<string, Record<string, unknown>> = {
+      'Add gift cards to the cart': working('The cart totals live in one hook.', [['Read', { file_path: 'README.md' }, '9 lines'], ['Bash', { command: 'npm test -- cart', description: 'Run the cart tests' }]]),
+      'Review the gift cards': working('Reading the change first.', [['Read', { file_path: 'src/cart.ts' }]]),
+      'Write the release notes': { say: 'The notes are in RELEASE.md.' },
+    };
+    const scriptFile = path.join(parent, 'script.json');
+    fs.writeFileSync(scriptFile, JSON.stringify(does), 'utf8');
+    a = await launchApp({
+      seedFolder: shop,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_FAKE_SCRIPT: scriptFile, SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' },
+    });
+    const w = await staged(a, 'acme-storefront');
+    type Card = { cardId: string; title: string; liveId?: string };
+    const live = async (title: string): Promise<{ cardId: string; liveId: string }> => {
+      let c: Card | undefined;
+      await expect
+        .poll(async () => (c = ((await w.evaluate(() => window.switchboard.sessions.cards())) as Card[]).find((x) => x.title === title))?.liveId, { timeout: 25_000 })
+        .toBeTruthy();
+      return { cardId: c!.cardId, liveId: c!.liveId! };
+    };
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, shop);
+    await w.locator('[data-rail-open-project]').click();
+    const opening = w.getByTestId('open-project-dialog');
+    await opening.locator('[data-open-project-browse]').click();
+    await expect(opening.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
+    await opening.locator('[data-open-project-ok]').click();
+    await expect(opening).toBeHidden();
+
+    const pm = await live('acme-storefront');
+    await w.evaluate(
+      (cardId) => window.switchboard.pm.startJob(cardId, { text: 'Close the tickets for the autumn release', templateId: 'code', atOnce: 8 }),
+      pm.cardId
+    );
+    const call = async (name: string, args: Record<string, unknown>, caller = pm.liveId): Promise<void> => {
+      const r = await a.app.evaluate(
+        (_e, [t, from, input]) => {
+          const g = globalThis as unknown as Record<string, unknown>;
+          type Fn = (c: string, i: unknown) => Promise<{ ok: boolean; reason?: string }>;
+          return t === 'start' ? (g.__switchboardStartSession as Fn)(from, input) : (g.__switchboardPm as Record<string, Fn>)[t](from, input);
+        },
+        [name, caller, args] as const
+      );
+      expect(r.ok, r.reason).toBe(true);
+    };
+    const items: Array<[number, string]> = [[212, 'gift-cards'], [215, 'stock'], [219, 'search-speed'], [198, 'filters']];
+    await call('addItems', { items: items.map(([n, title]) => ({ id: `#${n}`, title })) });
+    for (const [n, name] of items) {
+      const dir = path.join(parent, name);
+      git(shop, ['worktree', 'add', '-q', '-b', `feature/${n}-${name}`, dir]);
+      await call('start', { folder: dir, prompt: `Ticket ${n}`, name, item: `#${n}` });
+      await live(name);
+    }
+    await call('updateItem', { item: '#212', stage: 'QA' });
+    await call('start', { folder: path.join(parent, 'gift-cards'), prompt: 'Review it', name: 'review-gift-cards', item: '#212', purpose: 'review' });
+    await call('updateItem', { item: '#198', stage: 'PR' });
+    // and two in a worktree of its own, one started by the other
+    const notes = path.join(parent, 'release-notes');
+    git(shop, ['worktree', 'add', '-q', '-b', 'release-notes', notes]);
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, notes);
+    await w.getByRole('button', { name: '+ session' }).click();
+    const own = await live('release-notes');
+    await call('start', { folder: notes, prompt: 'Check the links', name: 'Check the links' }, own.liveId);
+
+    const send = async (title: string, text: string): Promise<void> => {
+      const { liveId } = await live(title);
+      await w.evaluate(([id, t]) => window.switchboard.sessions.submitPrompt(id, t, undefined, true), [liveId, text] as const);
+    };
+    await send('gift-cards', 'Add gift cards to the cart');
+    await send('review-gift-cards', 'Review the gift cards');
+    await send('release-notes', 'Write the release notes');
+    await send('Check the links', 'Add gift cards to the cart');
+    await send('stock', '!permstream npm run stock');
+    await send('search-speed', '!askstream');
+
+    const list = w.locator('nav');
+    await list.locator('.rail-row [data-rail-title]').getByText('gift-cards', { exact: true }).click();
+    await expect(list.locator('[data-session-status="needs-permission"]')).toHaveCount(1, { timeout: 20_000 });
+    await expect(list.locator('[data-session-status="needs-input"]')).toHaveCount(1, { timeout: 20_000 });
+    const pick = async (look: string): Promise<void> => {
+      const settings = await openSettingsTab(w, 'appearance');
+      await settings.locator(`[data-list-look-option="${look}"]`).check();
+      await closeSettings(w);
+      await expect(list).toHaveAttribute('data-list-look', look);
+    };
+    const take = async (name: string): Promise<void> => {
+      await w.mouse.move(700, 400);
+      await w.waitForTimeout(500);
+      await tidy(w, parent);
+      const last = list.locator('[data-project-card]').last();
+      const c = await around(w, [last], 6);
+      await shot(w, name, [], c);
+    };
+    const elsewhere = process.env.SWITCHBOARD_MANUAL_SHOTS_DIR !== undefined;
+    for (const look of ['boxed', 'tree', 'column']) {
+      await pick(look);
+      await take(`list-look-${look}`);
+    }
+    if (!elsewhere) return;
+    // as tall as the whole list is in its narrowest, boxed form
+    await placeWindow(a, onTestDisplay(a, { x: 20, y: 0, ...WINDOW, height: 1200 }));
+    const widen = async (to: number): Promise<void> => {
+      const nav = (await list.boundingBox())!;
+      const h = (await w.getByTitle('Drag to resize the rail').boundingBox())!;
+      await w.mouse.move(h.x + h.width / 2, h.y + 300);
+      await w.mouse.down();
+      await w.mouse.move(nav.x + to, h.y + 300, { steps: 6 });
+      await w.mouse.up();
+      await expect.poll(async () => Math.round((await list.boundingBox())!.width)).toBe(to);
+    };
+    for (const theme of ['nordic', 'daylight']) {
+      await setTheme(w, theme);
+      for (const px of [286, 200]) {
+        await widen(px);
+        for (const look of ['boxed', 'tree', 'column']) {
+          await pick(look);
+          await take(`list-look-${look}-${theme}-${px}`);
+        }
+      }
+    }
+  });
+
   // A project's PM rules, and the form that takes its start command from them (issue 2145).
   test('the PM rules', async () => {
     test.setTimeout(120_000);

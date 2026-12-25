@@ -16,11 +16,14 @@ export function startedChipClicked(target: EventTarget | null): boolean {
   return typeof el?.closest === 'function' && el.closest('[data-started-by]') != null;
 }
 
-/** "started by Orchestrator", plus its one report once it has made it. Nothing for an ordinary session. */
-export function StartedChip(props: { cardId: string }): React.JSX.Element | null {
+/**
+ * "started by Orchestrator", plus its one report once it has made it. Nothing for an ordinary session.
+ * `onlyReport`: a tree that is drawn says who started it already, so only the report is left (issue 2198).
+ */
+export function StartedChip(props: { cardId: string; onlyReport?: boolean }): React.JSX.Element | null {
   const { t } = useTranslation();
   const by = useStartedBy(props.cardId);
-  if (!by) return null;
+  if (!by || (props.onlyReport && !by.reported)) return null;
   return (
     <span
       className="started-chip"
@@ -28,7 +31,7 @@ export function StartedChip(props: { cardId: string }): React.JSX.Element | null
       data-started-reported={by.reported ?? ''}
       title={t('started.chipHint', { session: by.name })}
     >
-      <span>{t('started.by', { session: by.name })}</span>
+      {!props.onlyReport && <span>{t('started.by', { session: by.name })}</span>}
       {by.reported ? (
         <span className="started-count" data-started-state={by.reported}>
           {t(`started.reported.${by.reported}`)}
@@ -45,12 +48,12 @@ const ORDER = ['working', 'waiting', 'idle', 'ended', 'done', 'failed', 'blocked
 /**
  * "3 sessions: 2 working · 1 done" on the row of the session that started
  * them, and "waiting on them" while it has nothing else to do. Nothing for a
- * session that started none.
+ * session that started none. `onlyReported`: nothing until one has reported.
  */
-export function StartedRollup(props: { cardId: string; idle: boolean }): React.JSX.Element | null {
+export function StartedRollup(props: { cardId: string; idle: boolean; onlyReported?: boolean }): React.JSX.Element | null {
   const { t } = useTranslation();
   const c = useStartedCounts(props.cardId);
-  if (c.total === 0) return null;
+  if (c.total === 0 || (props.onlyReported && c.done + c.failed + c.blocked === 0)) return null;
   return (
     <span className="worker-rollup" data-rail-started={props.cardId}>
       <span>{t('started.rollup', { n: c.total })}</span>

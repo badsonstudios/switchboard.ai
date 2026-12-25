@@ -14,6 +14,11 @@ Down the left edge: every session you have, sorted into groups. It's built to
 answer two questions without you having to read it properly — *what group is
 this session in*, and *which sessions are waiting on me*.
 
+> **This section describes the list in its Boxed look**, the one it has until you
+> pick another. In **Tree lines** and **Status column** the words are the same and
+> a click does the same, but there are no bars, tints, edges or boxes: how to read
+> those two is in [Three looks for the list](02-sessions.md#three-looks-for-the-list).
+
 Each session is one row: a colored bar down its left edge (that stripe is the
 session's identity — the same color follows it onto its card), its name, and
 underneath, whatever it's currently doing. On the right of the row are a **✕**

@@ -17,7 +17,9 @@
 // for nothing.
 //
 // IT NEVER TAKES A CLICK. The popup is `pointer-events: none`, and it goes away
-// the moment you press a button, a key, scroll, or start a drag: a hint must
+// the moment you press a button, a key, turn the wheel, or start a drag, and
+// when what the session's element is in scrolls (not when the text of another
+// session does: that one may be writing all day): a hint must
 // not sit between you and the thing you were about to do.
 //
 // IT DOES NOT OUTSTAY WHAT IT IS ABOUT (found in review). While it is up, the
@@ -46,6 +48,8 @@ export const LAST_PROMPT_DELAY_MS = 450;
 export const LAST_PROMPT_WATCH_MS = 200;
 /** the attribute a surface carries to take part */
 export const LAST_PROMPT_ATTR = 'data-last-prompt-for';
+/** what else that surface has to say on hover, one thing a line (issue 2198): said here, and in no tooltip beside it */
+export const LAST_PROMPT_HINT_ATTR = 'data-last-prompt-hint';
 
 const POPUP_WIDTH = 340;
 const GAP = 6;
@@ -53,6 +57,9 @@ const EDGE = 8;
 
 interface Shown {
   cardId: string;
+  hint: string | null;
+  /** false: main could not say, and the hint is all there is */
+  known: boolean;
   /** where the hovered element is, to hang the popup off it */
   box: { left: number; top: number; bottom: number };
   text: string | null;
@@ -62,6 +69,7 @@ interface Shown {
 }
 
 type Answer = Pick<Shown, 'text' | 'cut' | 'attachmentOnly' | 'from'>;
+const NO_ANSWER: Answer = { text: null, cut: false, attachmentOnly: false, from: null };
 
 function readAnswer(raw: unknown): Answer | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -146,16 +154,16 @@ export function LastPromptHover(props: {
       const transcripts = window.switchboard?.transcripts as
         | Partial<typeof window.switchboard.transcripts>
         | undefined;
-      if (typeof transcripts?.lastPrompt !== 'function') return;
       void Promise.resolve()
-        .then(() => transcripts.lastPrompt!(liveId))
+        .then(() => transcripts?.lastPrompt?.(liveId))
         .catch(() => undefined)
         .then((raw) => {
           if (mine !== turn || !el.isConnected) return;
           const answer = readAnswer(answered(raw));
-          if (!answer) return;
+          const hint = el.getAttribute(LAST_PROMPT_HINT_ATTR);
+          if (!answer && !hint) return;
           const box = boxOf(el);
-          setShown({ cardId, box, ...answer });
+          setShown({ cardId, box, hint, known: !!answer, ...(answer ?? NO_ANSWER) });
           // from here on it is on screen: keep it honest
           watch = setInterval(() => {
             const now = el.isConnected ? boxOf(el) : null;
@@ -183,6 +191,11 @@ export function LastPromptHover(props: {
       if (e.relatedTarget === null) drop();
     };
 
+    /** only what the element is in: anything else that scrolls leaves it where it is */
+    const onScroll = (e: Event): void => {
+      if (over && (e.target as Node | null)?.contains(over)) drop();
+    };
+
     const capture = { capture: true, passive: true } as const;
     // THIS window's document, which for a popout is not `document`. Read once:
     // a window that closes takes its document with it, and the cleanup must
@@ -198,7 +211,7 @@ export function LastPromptHover(props: {
     doc.addEventListener('pointerdown', drop, capture);
     doc.addEventListener('keydown', drop, true);
     doc.addEventListener('wheel', drop, capture);
-    doc.addEventListener('scroll', drop, capture);
+    doc.addEventListener('scroll', onScroll, capture);
     doc.addEventListener('dragstart', drop, capture);
     win.addEventListener('blur', drop);
     win.addEventListener('resize', drop);
@@ -210,7 +223,7 @@ export function LastPromptHover(props: {
         doc.removeEventListener('pointerdown', drop, capture);
         doc.removeEventListener('keydown', drop, true);
         doc.removeEventListener('wheel', drop, capture);
-        doc.removeEventListener('scroll', drop, capture);
+        doc.removeEventListener('scroll', onScroll, capture);
         doc.removeEventListener('dragstart', drop, capture);
         win.removeEventListener('blur', drop);
         win.removeEventListener('resize', drop);
@@ -276,6 +289,15 @@ export function LastPromptHover(props: {
         lineHeight: 1.4,
       }}
     >
+      {shown.hint && (
+        <div
+          data-last-prompt-says
+          style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere', fontWeight: 600, marginBlockEnd: shown.known ? 5 : 0 }}
+        >
+          {shown.hint}
+        </div>
+      )}
+      {shown.known && <>
       <div
         data-last-prompt-heading
         style={{
@@ -307,6 +329,7 @@ export function LastPromptHover(props: {
       >
         {shown.text && shown.cut ? t('lastPrompt.cut', { text: body }) : body}
       </div>
+      </>}
     </div>,
     host.body
   );

@@ -8,6 +8,8 @@ import { loadUiState } from './lib/ui-state';
 import { publishContextMenuLabels } from './lib/context-menu-labels';
 import { rootIdentifierPrefix } from './lib/root-identity';
 import './theme/tokens.css';
+// after tokens.css: some of its rules undo one there with the same weight
+import './theme/list-look.css';
 
 // register the built-in contributions (and log what registered) BEFORE the
 // first render — every consumer resolves from this registry
