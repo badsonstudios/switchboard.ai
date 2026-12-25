@@ -9,7 +9,7 @@
 // a 200px card column, a ~20px strip above the conversation, the
 // conversation's 12px of padding, and a ~73px prompt box.
 import { describe, it, expect } from 'vitest';
-import { answerRoom, DOCKED_ANSWER_ATTR, foldsForAnswer, measureAnswerRoom } from './composer-fold';
+import { answerRoom, DOCKED_ANSWER_ATTR, foldsForAnswer, measureAnswerRoom, YIELDS_ROOM_ATTR } from './composer-fold';
 
 const TIGHT = 180; // QuestionPanel's TIGHT_PX, passed in as the app does
 
@@ -74,6 +74,13 @@ describe('measureAnswerRoom', () => {
 
   it('another docked strip is chrome', () => {
     expect(measureAnswerRoom(column({ height: 200, extra: 22 }), 73, edges)).toBe(73);
+  });
+
+  it('a strip that gives way to the message box is not chrome: a request of a worker session folds nothing (issue 2195)', () => {
+    const col = column({ height: 200, extra: 22 });
+    const strip = [...col.parentElement!.children].find((el) => (el as HTMLElement).offsetHeight === 22)!;
+    strip.setAttribute(YIELDS_ROOM_ATTR, '');
+    expect(measureAnswerRoom(col, 73, edges)).toBe(95);
   });
 
   it('no answer docked: nothing to fold for', () => {

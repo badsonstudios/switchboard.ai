@@ -1115,6 +1115,13 @@ const api = {
     allowFileForSession: (liveId: string, filePath: string): Promise<string | null> =>
       ipcRenderer.invoke('sessions:allowFileForSession', liveId, filePath),
     /**
+     * Both at once for one held request (issue 2195): allow it, and every later
+     * change its session makes to the same file. `false`: main holds it no more,
+     * and then nothing was granted either.
+     */
+    allowHeldFile: (requestId: string): Promise<boolean> =>
+      ipcRenderer.invoke('sessions:allowHeldFile', requestId),
+    /**
      * Take a standing grant back — `'all'` for "Always allow for this session",
      * `'file'` plus a path for one per-file grant.
      *

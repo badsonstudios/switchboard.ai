@@ -656,6 +656,15 @@
   background: color-mix(in srgb, var(--status-needs-input) 8%, transparent);
   box-shadow: inset 3px 0 0 var(--status-needs-input);
 }
+/* what its sessions ask, under everything else in the row. Out of the grid while
+   there is nothing, so that it costs no gap; not `display: none`, because the
+   focus may be in it */
+.pmb-cell-asks {
+  grid-column: 1 / -1;
+}
+.pmb-cell-asks:not(:has(.wa > *)) {
+  position: absolute;
+}
 /* a narrow card stacks an item's facts under its title */
 @container (max-width: 640px) {
   .pmb-row {

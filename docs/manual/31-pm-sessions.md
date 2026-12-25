@@ -32,7 +32,8 @@ begin:
 | **To report** | What a worker session does when it has finished, or can't: it tells the PM session |
 
 A worker session is an ordinary session. You can open it, read it, type in it and
-stop it, and its questions come to you.
+stop it. Its questions come to you, and you can answer them
+[in the PM session](#answering-from-the-pm-session).
 
 ## Start your first job
 
@@ -200,6 +201,9 @@ Items that need you come first, in amber. Items that have ended come last.
 **Click an item to open its worker session.** If none has started yet, or it has
 been closed, the board says so.
 
+When a worker session asks you something, you can answer it on the board too. See
+[Answering from the PM session](#answering-from-the-pm-session).
+
 ### List or columns
 
 **List** and **Columns**, at the top right, show the same items. Columns has one
@@ -249,8 +253,8 @@ it. The other items carry on.
 
 | Why | What to do |
 |---|---|
-| Its session is **asking you a question** | Click the item and answer. It waits as long as it takes |
-| Its session is **waiting for your approval** | Click the item, then allow or decline, within five minutes |
+| Its session is **asking you a question** | [Answer in the PM session](#answering-from-the-pm-session), or click the item and answer there. It waits as long as it takes |
+| Its session is **waiting for your approval** | Allow or decline, in the same two places, within five minutes |
 | There is a **pull request to look at** | Click the pull request's number and read it. If it is good, merge it yourself, then tell the PM session. If not, tell the PM session what should change |
 | **Anything else**, such as a sign-in or a decision | Do what it says, then tell the PM session |
 
@@ -258,6 +262,54 @@ The mark goes away by itself once you have answered a question or an approval. I
 other two cases the PM session takes it away, after you told it. When an item is done and
 only its [finish command](33-project-rules.md#if-the-finish-command-does-not-get-through)
 is stuck, it can't take the mark away before you have written to it.
+
+### Answering from the PM session
+
+You don't have to look for the session that asks. What it asks is shown in the PM
+session too, in a violet box:
+
+- in the PM session's conversation, just above the message box
+- on the board, in the row of the item. With **Columns** picked, it is above the columns.
+
+The top of the box says who asks and what: **2126 page snapshots: 3 questions**, or **2166
+review The export: needs your approval** when it is the session that checks the work. Below it are the same choices and
+buttons as in that session, and they do the same. **Allow all (this session)** is for that
+worker session, not for the others and not for the PM session. For how to answer, see
+[Approvals & autonomy](04-approvals-and-autonomy.md).
+
+- **Several at once** wait in line. The oldest is open, with all of its questions. When you
+  have answered it, the next one comes. **2 more waiting: 2141, 2172 review** says who is
+  behind it. Press a name to answer that one first; the others keep their order. One that
+  comes in goes to the end, and nothing you have ticked or typed changes.
+- **You are typing:** nothing you typed changes and your cursor stays where it is. `Enter` in
+  the message box never answers a worker session.
+- **With the keyboard:** press `Shift+Tab` in the message box until the violet box has a
+  frame. `Enter` does nothing there. `Tab` then takes you through its buttons. (In a numbered
+  or dashed list `Shift+Tab` moves the line instead, so leave the list first.)
+- **You answered somewhere else**, such as in the worker session: it goes from here at
+  once, without a word. If you press a button at that very moment, your press does nothing,
+  and the box says for a few seconds that the request was already answered. The next
+  request, if there is one, is not touched by it.
+- **The buttons do nothing for a blink** when a request has just come up, or when something
+  pushed the box up or down. That is so that a click meant for something else can't allow
+  this. What you type always goes in.
+- **Not shown in full here:** names the parts of the request that are cut, or that have no
+  place in the box, such as `replace_all` (it changes every match in the file). Press **Open
+  the session** and read all of it before you answer.
+- **More below: scroll to the end** is on the text for as long as the end of it can't be
+  seen. Scroll the text itself, with the wheel or the arrow keys. Long lines are wrapped
+  here, so nothing runs off to the side.
+- **There is too little room here to show this request:** the window or the pane is too low
+  to read it in, so there is no **Allow**. Make it taller, or press **Open the session**.
+- **While the PM session is not running**, such as after you suspended it, the violet box is
+  gone. Answer in the worker sessions, or start the PM session again.
+
+When the PM session itself asks you something, that is below the violet box and as wide as
+the card, as in any session.
+
+**The PM session's AI does not see what was asked or what you answered**, and it can't
+answer for you. If a session has waited for you for two minutes, it is told that, and whether
+it is for an answer or for which tool, as before.
 
 ## Pause, Resume and Stop
 
