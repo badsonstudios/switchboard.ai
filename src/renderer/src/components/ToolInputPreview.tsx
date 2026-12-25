@@ -63,19 +63,19 @@ import React from 'react';
 import { clipCodeUnits } from '../../../shared/clip-text';
 import { useTranslation } from 'react-i18next';
 import { inputFallback } from '../lib/permission-batches';
-
-/** Per-field clip. Same number both bars have always used. */
-const MAX_CHARS = 1500;
+import { PREVIEW_MAX_CHARS as MAX_CHARS, PREVIEW_MAX_EDITS as MAX_EDITS } from '../lib/preview-cut';
 
 /**
- * How many of a `MultiEdit`'s changes get a pane pair.
+ * `MAX_CHARS`: per-field clip, the number both bars have always used.
+ * `MAX_EDITS`: how many of a `MultiEdit`'s changes get a pane pair.
  *
  * A cap rather than a scroll: this is a band the user answers from, not a
  * review surface, and twelve pane pairs in a 96px box is a scroll bar with a
  * decision behind it. The count of what was hidden is always shown, so the cap
  * never quietly hides the size of what is being approved.
+ *
+ * Both live in `lib/preview-cut`, which has to know when they cut something.
  */
-const MAX_EDITS = 4;
 
 /** One `{old_string, new_string}` off a `MultiEdit`, once it has been checked. */
 type EditPair = { old: string; next: string };

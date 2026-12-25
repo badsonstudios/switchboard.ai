@@ -1179,6 +1179,8 @@
   "approval": {
     "title": "Allow {tool}?",
     "planTitle": "Approve this plan?",
+    "leftOut": "Not shown in full here: {fields}.",
+    "leftOutAway": "Not shown in full here: {fields}. Open the session to read all of it before you answer.",
     "allow": "Allow",
     "allowFile": "Approve all in this file",
     "allowFileHint": "Allow this, and every later change this session makes to {path} — until it restarts. Revocable from the card’s ⋯ menu.",
@@ -1227,8 +1229,7 @@
   "question": {
     "title": "This session is asking you a question",
     "submit": "Send answer",
-    "submitHint": "Answer at least one question first",
-    "submitPartialHint": "Sends the answers you've given; the rest go back marked as skipped",
+    "submitHint": "{count, plural, one {Answer the question first} other {Answer every question first}}",
     "dismiss": "Don't answer",
     "other": "Other",
     "otherPlaceholder": "Type your own answer…",
@@ -1237,13 +1238,9 @@
     "tabFallback": "Question {n}",
     "tabAnswered": "{label} — answered",
     "tabUnanswered": "{label} — not answered yet",
-    "tabSkipped": "{label} — not answered, will be sent as skipped",
-    "tabSkippedWord": "skipped",
     "next": "Next question",
     "nextHint": "Every other question is already answered",
     "stillToAnswer": "Still to answer: {headers}",
-    "willSkip": "Sending now skips: {headers}",
-    "willSkipThis": "Not answered — will be sent as skipped",
     "previewLabel": "Preview: {label}",
     "previewNone": "No preview for this option"
   },
@@ -4335,6 +4332,27 @@
     "noReason": "no reason was given",
     "dismiss": "Dismiss",
     "slashDescription": "Turn Remote Control on or off, so you can work on this session from your phone. Add a name to list it under that name."
+  },
+  "workerAsks": {
+    "tag": "Worker session",
+    "label": "From a worker session: {who}",
+    "name": {
+      "work": "{item}",
+      "review": "{item} review"
+    },
+    "title": "{name} {title}",
+    "who": "{title}: {want}",
+    "want": ": {want}",
+    "questions": "{count, plural, one {# question} other {# questions}}",
+    "approval": "needs your approval",
+    "open": "Open the session",
+    "waiting": "{count} more waiting:",
+    "waitingLabel": "Waiting behind this one",
+    "small": "There is too little room here to show this request. Make the window taller, or open the session.",
+    "arrived": "{who}. {count, plural, one {# request from a worker session} other {# requests from worker sessions}} waiting in the PM session.",
+    "more": "More below: scroll to the end",
+    "late": "{who}: already answered, or it ran out. Nothing was sent.",
+    "unsure": "{who}: your answer could not be sent. Try again, or open the session."
   },
   "pmBoard": {
     "tab": "Board",

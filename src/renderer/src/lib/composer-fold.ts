@@ -40,6 +40,14 @@
  */
 export const DOCKED_ANSWER_ATTR = 'data-docked-answer';
 
+/**
+ * The marker on what gives up its height to everything else in the column: the
+ * strip of worker sessions' requests (issue 2195). It arrives while the user is
+ * writing to the PM session, so the prompt box counts it as nothing: neither
+ * its fold nor its height may depend on it.
+ */
+export const YIELDS_ROOM_ATTR = 'data-yields-room';
+
 /** The column's heights, each one a term the fold cannot move. */
 export interface AnswerRoomParts {
   /** the card column's visible height */
@@ -91,7 +99,7 @@ export function measureAnswerRoom(
   let answer = false;
   for (let i = 0; i < column.children.length; i += 1) {
     const el = column.children[i] as HTMLElement;
-    if (el === own) continue;
+    if (el === own || el.hasAttribute(YIELDS_ROOM_ATTR)) continue;
     if (el.hasAttribute('data-feed-region')) {
       feedFloor = edges(el);
     } else if (el.hasAttribute(DOCKED_ANSWER_ATTR)) {

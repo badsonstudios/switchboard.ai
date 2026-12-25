@@ -346,7 +346,8 @@ Once it is answered, it stays in the conversation as a box you can read back:
   you chose. If you ticked several, all of them are marked.
 - **Typed instead:** and your own words, if you typed an answer rather than
   picking one.
-- **Skipped**, for a question you left unanswered.
+- **Skipped**, for a question that was sent without an answer. Switchboard no longer
+  sends one like that, but an older conversation or another app can have it.
 - **Note:** and the note, if you left one beside an answer in another app
   that has that.
 - At the top, **answered**, **answered in their own words** (you replied with

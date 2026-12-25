@@ -100,6 +100,7 @@ import type { PerfSummary } from '../../shared/perf';
 import { UpdateDialog } from './components/UpdateDialog';
 import type { UpdateInstallStatus, UpdateStatus } from '../../shared/update';
 import { BatchApprovalBar } from './components/BatchApprovalBar';
+import { answerHeld } from './lib/answer-held';
 import { memberViews } from './lib/permission-batches';
 import type { PermissionRequestDto } from '../../shared/ipc/permissions';
 import { ledgerAdmits } from './lib/held-permissions';
@@ -717,45 +718,8 @@ export function App(): React.JSX.Element {
        */
       reason?: string
     ) => {
-      void bridge.sessions
-          ?.decidePermission?.(requestId, decision, reason)
-          // FALSE means main never had it — released, timed out, or resolved by
-          // something else, and no `permissionResolved` is coming for it. Self-
-          // heal, or the ledger would count a phantom session on the card for
-          // the rest of the run.
-          //
-          // `=== false`, not `!owned`, and NOT `took()` (#440): a REFUSAL is
-          // the third answer, and it belongs with the rejection below rather
-          // than with `false`. A refusal says we were not allowed to ask — it
-          // says nothing about whether main still holds the request — so it
-          // must not trigger a self-heal that takes a live question off screen
-          // on a guess. Truthiness got that right by accident, which is exactly
-          // the kind of accident this is written down to stop someone "fixing".
-          .then((owned) => {
-            if (owned === false) sessionStore.removePendingPermission(requestId);
-          })
-          // A REJECTION is not the same answer. `sessions:decidePermission`
-          // resolves false rather than throwing, so this is the channel itself
-          // failing — main gone, handler unregistered mid-teardown — and in
-          // that state we know nothing about whether the request is still held.
-          // Leaving it in the ledger keeps it on screen; dropping it would take
-          // a live question off every surface on a guess.
-          .catch(() => {});
-      // Note what is NOT here: an optimistic drop from the ledger.
-      //
-      // The per-card bar pops its queue on click, and has to — it is the only
-      // thing holding the request. These surfaces are not: main is, and main's
-      // `permissionResolved` reaches the shell and every card in one push, so
-      // letting it do the clearing keeps the grouped card, the Events row and
-      // the cards' own bars in step. Dropping optimistically here would take
-      // the group down a whole IPC round trip before the cards heard, and for
-      // that round trip a mounted card would draw its own review bar over a
-      // question that was answered before the user let go of the mouse.
-      //
-      // The cost is that these buttons stay live until the answers land. That
-      // is safe: `sessions:decidePermission` is keyed by request id, and a
-      // second verdict for a request main has already released is refused,
-      // which is exactly the branch above.
+      // what each answer means, and why nothing is dropped here: `lib/answer-held`
+      void answerHeld(bridge.sessions, requestId, decision, reason);
     },
     [bridge]
   );

@@ -309,6 +309,15 @@ function summaryKey(input: Record<string, unknown>): (typeof SUMMARY_KEYS)[numbe
 }
 
 /**
+ * The field the heading PRINTS, or null. A malformed `file_path` summarises to
+ * the empty string, and then the dump is the only place the user will ever see
+ * it.
+ */
+export function headingKey(input: Record<string, unknown>): string | null {
+  return argumentSummary(input) === '' ? null : summaryKey(input);
+}
+
+/**
  * Every field of an input, one `key=value` per line — what the preview shows
  * for a tool it has no branch for (#953).
  *
@@ -328,13 +337,10 @@ function summaryKey(input: Record<string, unknown>): (typeof SUMMARY_KEYS)[numbe
  * wearing the fix's clothes.
  */
 export function inputFallback(input: Record<string, unknown>): string {
-  // only when the heading actually PRINTED something: a malformed `file_path`
-  // summarises to the empty string, and then the dump is the only place the
-  // user will ever see it
-  const heading = argumentSummary(input) === '' ? null : summaryKey(input);
+  const heading = headingKey(input);
   return Object.entries(input)
     .filter(([k]) => k !== heading)
-    .map(([k, v]) => `${k}=${clipText(stringify(v))}`)
+    .map(([k, v]) => `${k}=${clipText(fieldText(v))}`)
     .join('\n');
 }
 
@@ -347,7 +353,7 @@ export function inputFallback(input: Record<string, unknown>): string {
  * approval bar down and leaves a blocked session with no buttons. Our breakage
  * never blocks a session.
  */
-function stringify(value: unknown): string {
+export function fieldText(value: unknown): string {
   try {
     return JSON.stringify(value) ?? 'undefined';
   } catch {
@@ -355,8 +361,11 @@ function stringify(value: unknown): string {
   }
 }
 
+/** how much of one field `inputFallback` prints (`lib/preview-cut` asks) */
+export const FIELD_CLIP = 300;
+
 function clipText(text: string): string {
-  return text.length > 300 ? clipCodeUnits(text, 300) + '…' : text;
+  return text.length > FIELD_CLIP ? clipCodeUnits(text, FIELD_CLIP) + '…' : text;
 }
 
 /**
@@ -377,9 +386,9 @@ export function argumentDetail(input: Record<string, unknown>): string {
   if (summary) return summary;
   const entries = Object.entries(input);
   if (entries.length === 0) return '';
-  // `stringify` and not raw `JSON.stringify` for the reason given on it: this
+  // `fieldText` and not raw `JSON.stringify` for the reason given on it: this
   // one is rendered into the heading of both bars, so a throw here is a bar
   // that does not paint above a session that cannot move
-  const line = entries.map(([k, v]) => `${k}=${stringify(v)}`).join('  ');
+  const line = entries.map(([k, v]) => `${k}=${fieldText(v)}`).join('  ');
   return clipText(line);
 }

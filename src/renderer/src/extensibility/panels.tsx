@@ -253,7 +253,7 @@ export const sessionPanels: PanelContribution[] = [
     order: 15,
     applies: (ctx) => ctx.pmItems !== undefined,
     badge: (ctx) => (ctx.pmItems ? ctx.pmItems : null),
-    render: (ctx) => (ctx.cardId ? <PmBoard cardId={ctx.cardId} title={ctx.title} /> : null),
+    render: (ctx) => (ctx.cardId ? <PmBoard cardId={ctx.cardId} title={ctx.title} visible={ctx.visible} colorScheme={ctx.colorScheme} /> : null),
   },
   // THE TERMINAL TAB IS GONE (#873, owner call 2026-09-19): *"we don't need the
   // Terminal tab anymore, and we don't need the option to switch to Terminal in

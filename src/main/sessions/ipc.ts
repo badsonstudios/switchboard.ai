@@ -2364,6 +2364,16 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // nothing (an unresolvable path) is worse than one that reported failure.
     return key;
   });
+  // "Approve all in this file" from a surface that is not the session's card
+  // (issue 2195): the grant and the answer in one step, by the request's id.
+  // The grant needs the request to be held, and answering it ends that; and a
+  // click that comes too late must do neither. Answers as `decidePermission`.
+  broker.handle('sessions:allowHeldFile', (_e, requestId: string) => {
+    if (typeof requestId !== 'string') return false;
+    const liveId = streamPermissions?.allowFileOf(requestId) ?? null;
+    if (liveId !== null) pushGrants(liveId);
+    return decidePermission(requestId, 'allow');
+  });
   broker.handle(
     'sessions:revokeStandingGrant',
     (_e, liveId: string, kind: string, filePath?: unknown) => {

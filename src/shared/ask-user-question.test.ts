@@ -10,7 +10,6 @@ import { describe, it, expect } from 'vitest';
 import {
   allAnswered,
   answeredInput,
-  anyAnswered,
   AskQuestion,
   buildAnswers,
   emptySelections,
@@ -225,7 +224,7 @@ describe('what counts as answered', () => {
     expect(questionAnswered({ labels: [], other: true, otherText: 'x' })).toBe(true);
   });
 
-  it('allAnswered requires EVERY question — it describes a COMPLETE answer', () => {
+  it('allAnswered requires EVERY question: the rule for sending (issue 2197)', () => {
     expect(
       allAnswered([
         { labels: ['Red'], other: false, otherText: '' },
@@ -242,37 +241,11 @@ describe('what counts as answered', () => {
 
   it('is false for no questions at all', () => {
     expect(allAnswered([])).toBe(false);
-    expect(anyAnswered([])).toBe(false);
   });
 });
 
-// ── #567: a partial answer is a real answer, and one is the floor ────────────
-describe('what counts as SENDABLE (#567)', () => {
-  // The probe measured it (findings §3a): a partial `answers` map comes back
-  // with the same success tool_result as a complete one, and the CLI reads the
-  // omitted question as SKIPPED. So the gate is one, not all.
-  const answeredSel = { labels: ['Red'], other: false, otherText: '' };
-  const blankSel = { labels: [] as string[], other: false, otherText: '' };
-
-  it('one answer out of two is sendable, and is NOT complete', () => {
-    expect(anyAnswered([answeredSel, blankSel])).toBe(true);
-    expect(allAnswered([answeredSel, blankSel])).toBe(false);
-  });
-
-  it('is false while nothing at all is answered — zero entries is unmeasured', () => {
-    // `empty` in the probe sent no `answers` key and got "The user did not
-    // answer the questions."; an `answers` key holding zero entries was never
-    // sent at all. One answer is the smallest map with evidence behind it.
-    expect(anyAnswered([blankSel, blankSel])).toBe(false);
-  });
-
-  it('a ticked Other with nothing typed still does not make it sendable', () => {
-    expect(anyAnswered([{ labels: [], other: true, otherText: '   ' }, blankSel])).toBe(false);
-    expect(anyAnswered([{ labels: [], other: true, otherText: 'teal' }, blankSel])).toBe(true);
-  });
-});
-
-describe('the partial payload shape (#567)', () => {
+describe('the shape of a map with a question left out (#567)', () => {
+  // The panel does not send one any more (issue 2197); the rule for it stays.
   // THE DISTINCTION THAT IS THE WHOLE PROBE. The unanswered question's key is
   // ABSENT, not present-and-empty. The CLI happens to filter `""` out of the
   // map before writing its tool_result — `partial` and `blank` produced

@@ -79,6 +79,8 @@ export interface ApprovalDiffViewProps {
   colorScheme: 'light' | 'dark';
   /** the grouped band above the workspace — sizing only, never content */
   dense?: boolean;
+  /** break long lines: for a place too small to look for what runs off sideways */
+  wrap?: boolean;
 }
 
 export default function ApprovalDiffView(props: ApprovalDiffViewProps): React.JSX.Element {
@@ -121,7 +123,8 @@ export default function ApprovalDiffView(props: ApprovalDiffViewProps): React.JS
       scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
       // A permission body is prose-width at worst; horizontal scrolling beats
       // reflowing a diff, because a wrapped line changes which lines line up.
-      wordWrap: 'off',
+      // Except where the caller says that nothing may be missed.
+      wordWrap: props.wrap ? 'on' : 'off',
       theme: DIFF_THEME[props.colorScheme],
       // The reader cannot act on this editor, so nothing in it should look like
       // it invites a click.
@@ -129,6 +132,20 @@ export default function ApprovalDiffView(props: ApprovalDiffViewProps): React.JS
       scrollBeyondLastLine: false,
     });
     editorRef.current = editor;
+    // Does it go on below what can be seen? On the element, for whoever draws a
+    // sign for it: the editor's scrolling is not the page's (issue 2195).
+    const right = editor.getModifiedEditor();
+    const mark = (): void => {
+      const below = right.getScrollHeight() - right.getScrollTop() - right.getLayoutInfo().height;
+      host.toggleAttribute('data-more-below', below > 4);
+    };
+    // Each of these can be the one that says how tall it is. The text arrives
+    // after the editor, and setting it is no scroll: a long file had no mark
+    // until someone touched it.
+    right.onDidChangeModel(mark);
+    right.onDidContentSizeChange(mark);
+    right.onDidLayoutChange(mark);
+    right.onDidScrollChange(mark);
     return () => {
       const model = editor.getModel();
       editor.dispose();
