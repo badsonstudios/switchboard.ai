@@ -187,7 +187,7 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   PM session's job. You are asked first when the folder looks like another project,
   and when nothing shows that it is the right one you can choose again before the
   session starts. If the folder's drive is missing or doesn't answer, the card says
-  so. (Issue 2190)
+  so, and a disk that was only asleep is waited for. (Issue 2190)
 
 ### Changed
 

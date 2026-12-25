@@ -44,6 +44,8 @@ export function noteWords(n: MovedNote): Words[] {
           ? of('linksBroken', { command: n.command, folder: n.folder })
           : of('linksBrokenElsewhere', { command: n.command }),
       ];
+    case 'other-remote':
+      return [of('otherRemote', { was: n.was, now: n.now })];
     case 'copy':
       return [of('copy', { folder: n.folder, original: n.original })];
     case 'git-unread':
@@ -60,6 +62,13 @@ export function noteWords(n: MovedNote): Words[] {
     case 'sessions-stay':
       return [of('othersStay', namesOf(n.titles))];
   }
+}
+
+const SAYS_WHY = new Set<MovedNote['kind']>(['other-remote', 'git-unread', 'copy', 'links-broken']);
+
+/** The card waits because nothing proves the folder, and no note says that. */
+export function needsReason(sure: boolean, notes: readonly MovedNote[]): boolean {
+  return !sure && !notes.some((n) => SAYS_WHY.has(n.kind));
 }
 
 // ── telling the Sessions list ──────────────────────────────────────────────

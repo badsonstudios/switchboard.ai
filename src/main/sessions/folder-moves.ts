@@ -4,6 +4,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import type { DriveAnswer } from '../../shared/moved-folder';
 import { isInside, pathKey } from '../../shared/projects';
 import { isPlausibleFolder } from './work-folder';
 
@@ -57,13 +58,17 @@ const answerOf = (err: unknown): Answer => {
 };
 
 /**
- * One question at a time per volume. A question to a dead share cannot be
- * taken back and holds one of the few threads all file reads go through, so
- * the next one waits for the answer to the first, or for what is left of its
- * time.
+ * One question at a time per volume, about its root or a folder on it. A
+ * question to a dead share or a sleeping disk cannot be taken back and holds
+ * one of the few threads all file reads go through, so the next one waits for
+ * the answer to it, or for what is left of its time.
  */
-type Asked = Map<string, { answer: Promise<Answer>; since: number }>;
-const asked = new WeakMap<Stat, Asked>();
+interface Question {
+  path: string;
+  answer: Promise<Answer>;
+  since: number;
+}
+const asked = new WeakMap<Stat, Map<string, Question>>();
 
 async function within(answer: Promise<Answer>, ms: number): Promise<Answer> {
   let timer: NodeJS.Timeout | undefined;
@@ -77,41 +82,70 @@ async function within(answer: Promise<Answer>, ms: number): Promise<Answer> {
   }
 }
 
-function ask(p: string, stat: Stat, ms: number): Promise<Answer> {
-  const answer = stat(p).then((): Answer => 'yes', answerOf);
-  return within(answer, ms);
-}
-
-function askVolume(volume: string, stat: Stat, ms: number): Promise<Answer> {
-  const open = asked.get(stat) ?? (new Map() as Asked);
-  asked.set(stat, open);
+async function ask(volume: string | undefined, p: string, stat: Stat, ms: number): Promise<Answer> {
+  const put = (): Promise<Answer> => stat(p).then((): Answer => 'yes', answerOf);
+  if (volume === undefined) return within(put(), ms);
+  const all = asked.get(stat) ?? new Map<string, Question>();
+  asked.set(stat, all);
   const key = pathKey(volume);
-  let one = open.get(key);
-  if (!one) {
-    const answer = stat(volume).then((): Answer => 'yes', answerOf);
-    one = { answer, since: Date.now() };
-    open.set(key, one);
-    void answer.then(() => open.delete(key));
+  for (;;) {
+    let one = all.get(key);
+    if (!one) {
+      one = { path: p, answer: put(), since: Date.now() };
+      all.set(key, one);
+      const mine = one;
+      void one.answer.then(() => {
+        if (all.get(key) === mine) all.delete(key);
+      });
+    }
+    const answer = await within(one.answer, ms - (Date.now() - one.since));
+    if (answer === 'no-answer' || one.path === p) return answer;
   }
-  return within(one.answer, ms - (Date.now() - one.since));
 }
 
-/** Never throws, and never takes much longer than `ms`. */
+/** Never throws, and gives a drive `ms` for each question. Folders on a slow one are asked about in turn. */
 export async function folderState(folder: string, stat: Stat = diskStat, ms = ANSWER_MS): Promise<FolderState> {
   if (!isPlausibleFolder(folder)) return 'there';
   const volume = volumeOf(folder);
   let up: Answer = 'yes';
   if (volume !== undefined) {
-    up = await askVolume(volume, stat, ms);
+    up = await ask(volume, volume, stat, ms);
     if (up === 'no-answer') return 'no-answer';
     if (pathKey(volume) === pathKey(folder)) return up === 'no' || up === 'error' ? 'drive-gone' : 'there';
   }
-  const at = await ask(folder, stat, ms);
+  const at = await ask(volume, folder, stat, ms);
   if (at === 'no-answer') return 'no-answer';
   if (at === 'yes') return 'there';
   // a share that cannot be reached has codes of its own
   if (up === 'no' || up === 'error') return 'drive-gone';
   return at === 'no' ? 'gone' : 'there';
+}
+
+const looking = new WeakMap<Stat, Map<string, Promise<DriveAnswer>>>();
+
+/**
+ * Looks on at a drive that did not answer: a disk that was asleep needs some
+ * ten seconds, a share the network. Until it answers, or for `ms`. All folders
+ * on it wait for the same look.
+ */
+export function whenDriveAnswers(folder: string, stat: Stat = diskStat, ms = 60_000, pause = 5_000): Promise<DriveAnswer> {
+  const all = looking.get(stat) ?? new Map<string, Promise<DriveAnswer>>();
+  looking.set(stat, all);
+  const key = pathKey(volumeOf(folder) ?? folder);
+  let look = all.get(key);
+  if (!look) {
+    look = (async (): Promise<DriveAnswer> => {
+      const end = Date.now() + ms;
+      for (;;) {
+        const state = await folderState(folder, stat, ms);
+        if (state === 'there' || state === 'gone') return 'answers';
+        if (Date.now() + pause >= end) return state;
+        await new Promise((resolve) => setTimeout(resolve, pause));
+      }
+    })().finally(() => all.delete(key));
+    all.set(key, look);
+  }
+  return look;
 }
 
 /** One stat, false for anything that is not a folder we can see (#1616). */

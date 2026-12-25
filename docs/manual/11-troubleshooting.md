@@ -113,7 +113,9 @@ so there was no crash, no exit code, and nothing was lost. Check the folder:
 
 - **Drive or share not connected?** The card says so when the whole drive is
   missing, and when a drive or network share doesn't answer within a few
-  seconds. Connect it and click **Try again**. The card, its name and its
+  seconds. A disk that was only asleep needs no click: switchboard goes on
+  looking for a minute, and starts every session on that drive when it answers.
+  Otherwise connect it and click **Try again**. The card, its name and its
   conversation history are all still there.
 - **Folder renamed or moved?** Click **Choose its new folder…** and pick the
   folder where it is now. The same card starts there and goes on with its
@@ -457,7 +459,10 @@ there says **Session didn't start**.
      isn't a repository at all (easy to do by picking the folder above it). The
      question names both folders. If you meant it, click **Use it anyway**. A
      repository whose remote was renamed is still the same one, and isn't asked
-     about.
+     about. The exception is a shallow clone (made with `git clone --depth`): it
+     doesn't have its first commits, so after a renamed remote nothing shows
+     that it is the same one. The project stays behind then. To keep it, change
+     the remote back, choose the folder, and rename the remote afterwards.
    - **"Is this the same project?"** You see this when the folder was a project
      and nothing shows whether the new one is the same repository, for example
      because it has no commits yet. **Yes, move the project too** takes the
@@ -471,16 +476,23 @@ there says **Session didn't start**.
    folder.
 
 **Sometimes the card waits first.** It says **"Moved to"** and the folder, with
-two buttons. This happens when there is something you should read, and when
-nothing shows that this is the folder you had before (a folder that isn't a
-repository, for example). Check the folder, then click **Start the session**.
+two buttons, and says why. This happens when there is something you should read,
+and when nothing shows for certain that this is the folder you had before. Two
+examples: a folder that isn't a repository, and a repository with the same
+history but **another remote**. The second is your own repository if you renamed
+its remote, but a fork, or another project made from the same starter kit, looks
+just like that. The card names both remotes. Check the folder, then click
+**Start the session**.
 
 **Picked the wrong folder?**
 
 - **The card still says "Moved to":** click **Choose another folder…** and pick
   the right one. Everything that went to the wrong folder goes to the right one:
-  the other sessions, the project and its worktrees. A session that has started
-  in the wrong folder in the meantime stays there.
+  the other sessions, the project and its worktrees. You can also pick the old
+  folder, if it is back: then all of it is as it was before. A session that has
+  started in the wrong folder in the meantime stays there.
+- **Another card says "This session already moved to …":** it went along with
+  the first one. Click **Try again** to start it there.
 - **The session has already started there,** or you closed switchboard in
   between: close the card. Open History on any card, switch it to **All
   projects** and pick the conversation. It is marked **folder removed**, so

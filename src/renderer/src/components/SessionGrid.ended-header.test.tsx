@@ -1091,8 +1091,88 @@ describe('a card whose folder is gone (issue 2190)', () => {
     elsewhere.remove();
   });
 
+  it('says why it waits when no note does, and names both remotes when they differ', async () => {
+    done = { ...done, sure: false };
+    await mount();
+    await press(CHOOSE);
+    expect(overlay().textContent).toContain(en.movedFolder.unsure);
+    done = { ...done, notes: [{ kind: 'other-remote', was: 'x.test/me/shopA', now: 'x.test/me/shopB' }] };
+    await press(en.movedFolder.chooseAgain);
+    expect(asked()).toBe('done');
+    for (const words of ['x.test/me/shopA', 'x.test/me/shopB']) expect(overlay().textContent).toContain(words);
+    expect(overlay().textContent).not.toContain(en.movedFolder.unsure);
+    expect(created).toBe(1);
+  });
+
+  it('one that went along with another card says where it is', async () => {
+    look = { ok: false, reason: 'moved-along', folder: NEW };
+    await mount();
+    await press(CHOOSE);
+    const said = overlay().querySelector('[role="status"]')?.textContent;
+    expect(said).toContain(NEW);
+    expect(said).toContain('Try again');
+  });
+
+  describe('on a drive that did not answer', () => {
+    const SILENT = { notStarted: { reason: 'folder-missing', folder: OLD, noAnswer: true } };
+    let say: ((a: unknown) => void)[];
+    beforeEach(() => {
+      say = [];
+      answer = SILENT;
+      (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions.driveAnswers = () =>
+        new Promise((resolve) => say.push(resolve));
+    });
+    const answers = async (a: unknown): Promise<void> => {
+      await act(async () => {
+        say.at(-1)!(a);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await draw();
+    };
+
+    it('starts by itself when it answers, and says that it is looking', async () => {
+      await mount();
+      expect(overlay().textContent).toContain(en.grid.notStartedLooking);
+      expect(created).toBe(1);
+      await answers('answers');
+      expect(created).toBe(2);
+    });
+
+    it('does not go on for ever, until the user presses Try again', async () => {
+      await mount();
+      for (const n of [2, 3, 4]) {
+        await answers('answers');
+        expect(created).toBe(n);
+      }
+      expect(say).toHaveLength(3);
+      expect(overlay().textContent).not.toContain(en.grid.notStartedLooking);
+      await press(en.grid.tryAgain);
+      expect(say).toHaveLength(4);
+    });
+
+    it('says that the drive is not there when that is what came of it', async () => {
+      await mount();
+      await answers('drive-gone');
+      expect(overlay().textContent).toContain('It may not be connected');
+      expect(created).toBe(1);
+      expect(say).toHaveLength(1);
+    });
+
+    it('does not start under a user who is choosing a folder', async () => {
+      look = { ...LOOK, others: [other('c2')] };
+      await mount();
+      await press(CHOOSE);
+      expect(asked()).toBe('others');
+      await answers('answers');
+      expect(created).toBe(1);
+      expect(asked()).toBe('others');
+    });
+  });
+
   it('says that a share does not answer', async () => {
     answer = { notStarted: { reason: 'folder-missing', folder: OLD, noAnswer: true } };
+    (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions.driveAnswers = () =>
+      Promise.resolve('no-answer');
     await mount();
     expect(overlay().textContent).toContain('does not answer');
     expect(overlay().querySelector('[data-testid="card-choose-folder"]')).not.toBeNull();

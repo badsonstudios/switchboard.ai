@@ -15,8 +15,8 @@ import { locateFiledConversation } from '../transcripts/locate';
 import { conversationExists, slugForCwd } from '../transcripts/paths';
 import { RepoGitQueue } from '../workspace/repo-git-queue';
 import { WorkspaceStore, type PersistedSession } from '../workspace/store';
-import { folderState, mapInto, nearestFolder, oldRootOf, volumeOf } from './folder-moves';
-import { MovedFolders, type MovedFolderDeps } from './moved-folder';
+import { folderState, mapInto, nearestFolder, oldRootOf, volumeOf, whenDriveAnswers } from './folder-moves';
+import { MovedFolders, projectInNewFolder, type MovedFolderDeps } from './moved-folder';
 
 const CONV = '21902190-aaaa-4bbb-8ccc-dddddddddddd';
 const git = (cwd: string, ...args: string[]): string =>
@@ -71,7 +71,7 @@ function folders(over: Partial<MovedFolderDeps> = {}): MovedFolders {
     queue: new RepoGitQueue(),
     projects: { list: () => store.listProjects(), upsert: (p) => store.upsertProject(p) },
     movePins: (where) => store.movePinnedFolders(where),
-    movePmJobs: (moved, where) => pm(moved, where) ?? ((): void => {}),
+    movePmJobs: (moved, where) => pm(moved, where) ?? (() => () => {}),
     changed,
     log,
     ...over,
@@ -181,6 +181,41 @@ describe('where things are', () => {
     // the drive answers and the folder does not
     const slow = (p: string): Promise<unknown> => (p === 'Q:\\' ? Promise.resolve({}) : new Promise(() => {}));
     expect(await folderState('Q:\\work', slow, 30)).toBe('no-answer');
+  });
+
+  it('has one question open per drive, also when its root is known and its folders are not', async () => {
+    // a sleeping disk: Windows still has its root in memory
+    let open = 0;
+    const sleeping = (p: string): Promise<unknown> => {
+      if (p === 'S:\\') return Promise.resolve({});
+      open += 1;
+      return new Promise(() => {});
+    };
+    const states = await Promise.all(['a', 'b', 'c', 'd', 'e'].map((n) => folderState(`S:\\${n}`, sleeping, 40)));
+    expect(states).toEqual(Array(5).fill('no-answer'));
+    expect(open).toBe(1);
+  });
+
+  it('goes on looking at a drive that did not answer, once for all its folders, and not for ever', async () => {
+    let calls = 0;
+    let wake = (): void => {};
+    const waking = (): Promise<unknown> => {
+      calls += 1;
+      return calls === 1 ? new Promise((resolve) => (wake = () => resolve({}))) : Promise.resolve({});
+    };
+    expect(await folderState('W:\\a', waking, 20)).toBe('no-answer');
+    const both = [whenDriveAnswers('W:\\a', waking, 5_000, 10), whenDriveAnswers('W:\\b', waking, 5_000, 10)];
+    expect(both[0]).toBe(both[1]);
+    wake();
+    expect(await Promise.all(both)).toEqual(['answers', 'answers']);
+    // an error is no answer to rely on: it is asked again
+    let n = 0;
+    const late = (): Promise<unknown> =>
+      ++n < 4 ? Promise.reject(Object.assign(new Error('x'), { code: 'UNKNOWN' })) : Promise.resolve({});
+    expect(await whenDriveAnswers('\\\\nas\\late\\a', late, 5_000, 5)).toBe('answers');
+    expect(await whenDriveAnswers('X:\\a', () => new Promise(() => {}), 40, 10)).toBe('no-answer');
+    const gone = (): Promise<unknown> => Promise.reject(Object.assign(new Error('x'), { code: 'ENOENT' }));
+    expect(await whenDriveAnswers('Y:\\a', gone, 40, 10)).toBe('drive-gone');
   });
 
   it('opens the picker in the nearest folder that is still there', async () => {
@@ -568,7 +603,7 @@ describe('the same repository', { timeout: 60_000 }, () => {
     await vi.waitFor(() => expect(JSON.stringify(saved(id).repoMark)).not.toBe(before), { timeout: 10_000 });
   };
 
-  it('is still that when its remote was renamed too: nothing is asked and the project follows', async () => {
+  it('is still that when its remote was renamed too: the project follows, and the card says it and waits', async () => {
     const f = folders();
     const old = repo(at('old'), 'https://x.test/acme/app');
     project('P', old);
@@ -578,8 +613,53 @@ describe('the same repository', { timeout: 60_000 }, () => {
     git(at('new'), 'remote', 'set-url', 'origin', 'https://x.test/acme/web-app');
     const l = await look('c', at('new'));
     expect([l.otherProject, l.projects]).toEqual([undefined, []]);
-    expect(await move('c', at('new'))).toMatchObject({ notes: [], sure: true });
+    expect(await move('c', at('new'))).toMatchObject({
+      notes: [{ kind: 'other-remote', was: 'x.test/acme/app', now: 'x.test/acme/web-app' }],
+      sure: false,
+    });
     expect(projectOf('P').primaryPath).toBe(at('new'));
+  });
+
+  it('needs no such word when git\'s own links show that it is the one', async () => {
+    const f = folders();
+    const old = repo(at('old'), 'https://x.test/acme/app');
+    git(old, 'worktree', 'add', '-q', '-b', 'in', path.join(old, 'in'));
+    project('P', old);
+    card('c', old);
+    await started(f, 'c', old);
+    fs.renameSync(old, at('new'));
+    git(at('new'), 'remote', 'set-url', 'origin', 'https://x.test/acme/web-app');
+    expect(await move('c', at('new'))).toMatchObject({ notes: [{ kind: 'links-mended' }], sure: true });
+  });
+
+  it('two projects from one starter kit share a first commit and are not taken for one', async () => {
+    const f = folders();
+    const kit = repo(at('kit'));
+    for (const n of ['shopA', 'shopB']) {
+      git(base, 'clone', '-q', kit, at(n));
+      git(at(n), 'remote', 'set-url', 'origin', `https://x.test/me/${n}`);
+    }
+    project('A', at('shopA'), { color: '#445566' });
+    card('c', at('shopA'));
+    await started(f, 'c', at('shopA'));
+    fs.renameSync(at('shopA'), at('shopA-new'));
+    const ask = { cardId: 'c', folder: at('shopA'), others: [] };
+    expect(await f.move({ ...ask, to: at('shopB') })).toMatchObject({
+      notes: [{ kind: 'other-remote', was: 'x.test/me/shopA', now: 'x.test/me/shopB' }],
+      sure: false,
+    });
+    expect(await f.move({ ...ask, to: at('shopA-new'), again: true })).toMatchObject({ notes: [], sure: true });
+    expect(projectOf('A')).toMatchObject({ primaryPath: at('shopA-new'), color: '#445566' });
+  });
+
+  it('a card says it too when there is no project', async () => {
+    const old = repo(at('old'), 'https://x.test/a');
+    card('c', old);
+    await started(folders(), 'c', old);
+    git(base, 'clone', '-q', old, at('fork'));
+    git(at('fork'), 'remote', 'set-url', 'origin', 'https://x.test/fork');
+    fs.renameSync(old, at('new'));
+    expect(await move('c', at('fork'))).toMatchObject({ notes: [{ kind: 'other-remote', was: 'x.test/a', now: 'x.test/fork' }], sure: false });
   });
 
   it('is still that on a branch with a history of its own', async () => {
@@ -702,7 +782,7 @@ describe('a pick that is a mistake', { timeout: 60_000 }, () => {
     card('c', old, { nativeSessionId: CONV });
     card('d', old);
     store.setConversationPinned(old, CONV, true, 1);
-    const pmBack = vi.fn();
+    const pmBack = vi.fn(() => () => {});
     pm.mockReturnValue(pmBack);
     fs.cpSync(old, at('copy'), { recursive: true });
     fs.renameSync(old, at('right'));
@@ -731,11 +811,142 @@ describe('a pick that is a mistake', { timeout: 60_000 }, () => {
     expect(await f.move({ ...ask, to: old, again: true })).toEqual({
       ok: true,
       moved: ['c', 'd'].map((cardId) => ({ cardId, folder: old })),
-      notes: [],
+      notes: [{ kind: 'links-mended' }],
       sure: true,
     });
     expect(saved('c')).not.toHaveProperty('filedUnder');
     expect(projectOf('P').primaryPath).toBe(old);
+    expect(works(outside)).toBe('out');
+  });
+
+  /** Every worktree works, belongs to `main`, and git has it where it is. */
+  const linked = (main: string, ...trees: string[]): void => {
+    for (const t of trees) {
+      expect(pathKey(git(t, 'rev-parse', '--path-format=absolute', '--git-common-dir'))).toBe(pathKey(path.join(main, '.git')));
+    }
+    const listed = git(main, 'worktree', 'list', '--porcelain');
+    expect(listed).not.toContain('prunable');
+    expect(listed.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => pathKey(l.slice(9).trim())).sort()).toEqual(
+      [main, ...trees].map(pathKey).sort()
+    );
+  };
+  const withTrees = (): { old: string; out: string } => {
+    const old = repo(at('old'));
+    const out = at('trees', 'out');
+    git(old, 'worktree', 'add', '-q', '-b', 'out', out);
+    git(old, 'worktree', 'add', '-q', '-b', 'in', path.join(old, 'in'));
+    project('P', old, { made: [pathKey(out), pathKey(path.join(old, 'in'))], purposes: { [pathKey(path.join(old, 'in'))]: 'a fix' } });
+    card('c', old);
+    return { old, out };
+  };
+
+  it('back to the original after a backup copy: its worktrees belong to the original again', async () => {
+    const { old, out } = withTrees();
+    fs.cpSync(old, at('backup'), { recursive: true });
+    fs.renameSync(old, at('unplugged'));
+    const f = folders();
+    const ask = { cardId: 'c', folder: old, others: [], projects: ['P'] };
+    await f.move({ ...ask, to: at('backup') });
+    linked(at('backup'), out, at('backup', 'in'));
+    fs.renameSync(at('unplugged'), old);
+    // it was there all along, so nothing is asked
+    expect(await f.look({ ...ask, to: old, again: true })).toMatchObject({ others: [], stay: [], projects: [], conversation: 'goes-on' });
+    expect(await f.move({ ...ask, to: old, again: true })).toMatchObject({ notes: [{ kind: 'links-mended' }], sure: true });
+    linked(old, out, path.join(old, 'in'));
+    expect(projectOf('P')).toMatchObject({ primaryPath: old, made: [pathKey(out), pathKey(path.join(old, 'in'))] });
+    await agree('P');
+    // and the other way once more: it has not started
+    expect(await f.move({ ...ask, to: at('backup'), again: true })).toMatchObject({ ok: true });
+    expect(saved('c').identity.folder).toBe(at('backup'));
+  });
+
+  it('back to the old name after the folder was renamed back: inside and outside worktrees work', async () => {
+    const { old, out } = withTrees();
+    fs.renameSync(old, at('new'));
+    const f = folders();
+    const ask = { cardId: 'c', folder: old, others: [], projects: ['P'] };
+    await f.move({ ...ask, to: at('new') });
+    linked(at('new'), out, at('new', 'in'));
+    fs.renameSync(at('new'), old);
+    expect(await f.move({ ...ask, to: old, again: true })).toMatchObject({ notes: [{ kind: 'links-mended' }], sure: true });
+    linked(old, out, path.join(old, 'in'));
+    await agree('P');
+  });
+
+  it('a worktree\'s card, renamed there and back', async () => {
+    const { old, out } = withTrees();
+    card('w', out);
+    fs.renameSync(out, at('trees', 'moved'));
+    const f = folders();
+    const ask = { cardId: 'w', folder: out, others: [] };
+    await f.move({ ...ask, to: at('trees', 'moved') });
+    linked(old, at('trees', 'moved'), path.join(old, 'in'));
+    fs.renameSync(at('trees', 'moved'), out);
+    expect(await f.move({ ...ask, to: out, again: true })).toMatchObject({ notes: [{ kind: 'links-mended' }], sure: true });
+    linked(old, out, path.join(old, 'in'));
+    await agree('P');
+  });
+
+  it('a folder renamed a second time while the card waited keeps its worktrees and what is known of them', async () => {
+    const { old, out } = withTrees();
+    fs.renameSync(old, at('new'));
+    const f = folders();
+    const ask = { cardId: 'c', folder: old, others: [], projects: ['P'] };
+    await f.move({ ...ask, to: at('new') });
+    fs.renameSync(at('new'), at('newer'));
+    expect(await f.move({ ...ask, to: at('newer'), again: true })).toMatchObject({ notes: [{ kind: 'links-mended' }], sure: true });
+    linked(at('newer'), out, at('newer', 'in'));
+    expect(projectOf('P').purposes).toEqual({ [pathKey(at('newer', 'in'))]: 'a fix' });
+    await agree('P');
+  });
+
+  it('a second pick that fails while it is written leaves everything at the first', async () => {
+    const old = at('old');
+    for (const n of ['one', 'two']) repo(at(n));
+    project('P', old);
+    card('c', old);
+    store.setConversationPinned(old, CONV, true, 1);
+    let job = old;
+    let fail = false;
+    pm.mockImplementation((_moved, where) => {
+      if (fail) throw new Error('no');
+      const was = job;
+      const now = (job = where(job) ?? job);
+      return () => {
+        job = was;
+        return () => void (job = now);
+      };
+    });
+    const f = folders();
+    const ask = { cardId: 'c', folder: old, others: [], projects: ['P'] };
+    const all = (): string[] => [
+      saved('c').identity.folder,
+      projectOf('P').primaryPath,
+      job,
+      [old, at('one'), at('two')].find((x) => store.pinnedConversations(x).length > 0)!,
+    ];
+    await f.move({ ...ask, to: at('one') });
+    expect(all()).toEqual(Array(4).fill(at('one')));
+    fail = true;
+    expect(await f.move({ ...ask, to: at('two'), again: true })).toEqual({ ok: false, reason: 'failed' });
+    expect(all()).toEqual(Array(4).fill(at('one')));
+    fail = false;
+    expect(await f.move({ ...ask, to: at('two'), again: true })).toMatchObject({ ok: true });
+    expect(all()).toEqual(Array(4).fill(at('two')));
+  });
+
+  it('a card that was moved along with another one is told so, and not that its old folder is back', async () => {
+    card('c', at('old'));
+    card('d', at('old'));
+    dir('one');
+    const f = folders();
+    await f.move({ cardId: 'c', folder: at('old'), to: at('one'), others: ['d'] });
+    // its panel still has the old folder
+    for (const to of [at('one'), dir('two')]) {
+      expect(await f.look({ cardId: 'd', folder: at('old'), to })).toEqual({ ok: false, reason: 'moved-along', folder: at('one') });
+    }
+    dir('old');
+    expect(await f.look({ cardId: 'd', folder: at('old'), to: at('two') })).toEqual({ ok: false, reason: 'not-missing' });
   });
 
   it('has no way back once the card has started; another card that started there stays there', async () => {
@@ -750,7 +961,35 @@ describe('a pick that is a mistake', { timeout: 60_000 }, () => {
     expect(await f.move({ ...ask, to: at('two'), again: true })).toMatchObject({ moved: [{ cardId: 'c', folder: at('two') }] });
     expect(saved('d').identity.folder).toBe(at('one'));
     f.noteStarted('c', at('two'));
-    expect(await f.move({ ...ask, to: at('one'), again: true })).toEqual({ ok: false, reason: 'not-missing' });
+    // refused all the same, and it says where the card is by now
+    expect(await f.move({ ...ask, to: at('one'), again: true })).toEqual({ ok: false, reason: 'moved-along', folder: at('two') });
+  });
+});
+
+describe('what a project knows of its worktrees', () => {
+  it('never has one name twice: what is known of the place already stays', () => {
+    const [a, b, c] = ['/w/a', '/w/b', '/w/c'].map(pathKey);
+    const p: ProjectRecord = {
+      id: 'P',
+      name: 'P',
+      color: '#112233',
+      commonDir: '/m/.git',
+      primaryPath: '/m',
+      hiddenWorktrees: [a, b],
+      made: [a, b, c],
+      worktreeOrder: [b, a],
+      purposes: { [a]: 'gone', [b]: 'here', [c]: 'other' },
+    };
+    const onto = projectInNewFolder(p, [{ old: '/w/a', now: '/w/b' }]);
+    expect(onto).toMatchObject({ hiddenWorktrees: [b], made: [b, c], worktreeOrder: [b], purposes: { [b]: 'here', [c]: 'other' } });
+    expect(onto.purposes).not.toHaveProperty([a]);
+    // a free place takes what is known along
+    const free = pathKey('/w/d');
+    expect(projectInNewFolder(p, [{ old: '/w/a', now: '/w/d' }])).toMatchObject({
+      hiddenWorktrees: [free, b],
+      made: [free, b, c],
+      purposes: { [free]: 'gone', [b]: 'here' },
+    });
   });
 });
 

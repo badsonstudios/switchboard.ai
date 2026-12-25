@@ -2994,6 +2994,36 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     lastFolder.current = folder;
     if (ended?.kind === 'never-started' && ended.folderMissing) restartSelf();
   }, [folder]);
+  // Its drive did not answer: a disk that was asleep needs some ten seconds
+  // (issue 2190). Main looks on, once for every card on it, and each starts
+  // itself. Not for ever, and never while the user is choosing a folder here.
+  const silent = ended?.kind === 'never-started' && ended.folderMissing?.noAnswer ? ended.folderMissing.folder : undefined;
+  const looks = React.useRef(0);
+  const [looking, setLooking] = React.useState(false);
+  const choosing = React.useRef(false);
+  choosing.current = movedFolder.busy || movedFolder.view !== null;
+  const restartNow = React.useRef(restartSelf);
+  restartNow.current = restartSelf;
+  React.useEffect(() => {
+    if (silent === undefined || looks.current >= 3) return;
+    looks.current += 1;
+    let on = true;
+    setLooking(true);
+    window.switchboard.sessions.driveAnswers(silent).then(
+      (state) => {
+        if (!on) return;
+        setLooking(false);
+        if (choosing.current) return;
+        if (state === 'answers') restartNow.current();
+        else if (state === 'drive-gone') setEnded({ kind: 'never-started', folderMissing: { folder: silent, drive: true } });
+      },
+      () => on && setLooking(false)
+    );
+    return () => {
+      on = false;
+      setLooking(false);
+    };
+  }, [ended]);
   // One overlay, two truths (#355). `endedCopy` picks the words; the buttons are
   // the same two either way — `restartSelf` re-arms the lazy spawn, which is
   // "start it again" for a session that died and "try that again" for one that
@@ -3045,10 +3075,18 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         }}
       >
         {t(overlayCopy.detail, overlayCopy.detailVars)}
+        {looking && <div style={{ marginBlockStart: 6 }}>{t('grid.notStartedLooking')}</div>}
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
         {overlayCopy.action && (
-          <button onClick={restartSelf} disabled={movedFolder.busy} style={overlayBtn(true)}>
+          <button
+            onClick={() => {
+              looks.current = 0;
+              restartSelf();
+            }}
+            disabled={movedFolder.busy}
+            style={overlayBtn(true)}
+          >
             {t(overlayCopy.action)}
           </button>
         )}

@@ -2741,7 +2741,7 @@ export class WorkspaceStore {
    * `where` answers a folder's new place, or `undefined` for one that stays.
    * What comes back takes just these pins to where they were.
    */
-  movePinnedFolders(where: (folder: string) => string | undefined): () => void {
+  movePinnedFolders(where: (folder: string) => string | undefined): () => () => void {
     const out: PinnedFolder[] = [];
     const moved: PinnedFolder[] = [];
     for (const f of this.state.pinnedConversations) {
@@ -2752,10 +2752,11 @@ export class WorkspaceStore {
       if (!there) out.push({ folder, pins: f.pins });
       else there.pins = [...there.pins, ...f.pins].sort((a, b) => a.pinnedAt - b.pinnedAt).slice(-MAX_PINS_PER_FOLDER);
     }
-    if (moved.length === 0) return () => {};
+    if (moved.length === 0) return () => () => {};
     this.state.pinnedConversations = out;
     this.saveSoon();
     return () => {
+      const before = this.state.pinnedConversations;
       // one taken off or pinned elsewhere in the meantime is the user's
       const still = new Set(this.state.pinnedConversations.flatMap((f) => f.pins.map((p) => p.nativeId)));
       const back = moved.map((f) => ({ ...f, pins: f.pins.filter((p) => still.has(p.nativeId)) }));
@@ -2765,6 +2766,10 @@ export class WorkspaceStore {
         ...back,
       ].filter((f) => f.pins.length > 0);
       this.saveSoon();
+      return () => {
+        this.state.pinnedConversations = before;
+        this.saveSoon();
+      };
     };
   }
 

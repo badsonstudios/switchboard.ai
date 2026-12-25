@@ -166,6 +166,7 @@ import type { ContinueChange, PendingContinue, PlanLimitReport } from '../shared
 import type { ClearSuppressedResult, SuppressedEvent } from '../shared/suppressed';
 import type { AudioChannelName, AudioPlayCue, AudioSpeakCue, CardSound } from '../shared/sounds';
 import type {
+  DriveAnswer,
   MovedFolderAsk,
   MovedFolderLookResult,
   MovedFolderMove,
@@ -474,6 +475,8 @@ const api = {
       ipcRenderer.invoke('sessions:movedFolderLook', ask),
     movedFolderMove: (req: MovedFolderMove): Promise<MovedFolderMoveResult> =>
       ipcRenderer.invoke('sessions:movedFolderMove', req),
+    /** The drive a card's folder is on did not answer: main looks on for a minute, once for all cards on it. */
+    driveAnswers: (folder: string): Promise<DriveAnswer> => ipcRenderer.invoke('sessions:driveAnswers', folder),
     isDirectory: (p: string): Promise<boolean> => ipcRenderer.invoke('sessions:isDirectory', p),
     /**
      * The name a new session asking for `wanted` would be given — `wanted`, or

@@ -20,12 +20,14 @@ import path from 'path';
 import { errorText } from '../../shared/error-text';
 import {
   otherProjectOf,
+  otherRemote,
   repoMarkOf,
   sameRepo,
   type MovedConversation,
   type MovedFolderLookResult,
   type MovedFolderMoveResult,
   type MovedFolderRefusal,
+  type MovedFolderRefused,
   type MovedNote,
   type OtherProject,
   type RepoMark,
@@ -39,13 +41,16 @@ import type { Logger } from '../log/logger';
 import type { RepoGitQueue } from '../workspace/repo-git-queue';
 import type { PersistedSession } from '../workspace/store';
 import { longSpelling } from '../workspace/worktree-jobs';
-import { folderState, isDirectory, isDirectorySync, mapInto, oldRootOf, placesAfter } from './folder-moves';
+import { folderState, isDirectory, isDirectorySync, mapInto, oldRootOf, placesAfter, whenDriveAnswers } from './folder-moves';
 import { resumeCandidates } from './lineage';
 import { findConversation, quotePosix, quotePowerShell, resumeShellFor } from './resume-command';
 import { isPlausibleFolder, sanitizeWorkPlace } from './work-folder';
 
 const GIT_BUDGET_MS = 5_000;
 const MAX_OTHERS = 1_000;
+
+/** Takes a change back. What it answers makes that change again, at once or not at all. */
+type Undo = () => () => void;
 
 export interface MovedFolderDeps {
   cards: { list(): PersistedSession[]; upsert(card: PersistedSession): void; saveNow?(): void };
@@ -62,12 +67,12 @@ export interface MovedFolderDeps {
   queue: RepoGitQueue;
   projects: { list(): ProjectRecord[]; upsert(p: ProjectRecord): boolean };
   /** answers the way back */
-  movePins(where: (folder: string) => string | undefined): () => void;
+  movePins(where: (folder: string) => string | undefined): Undo;
   /**
    * `moved`: the cards, and the folder each was in. The folders in job records
    * that belong to them follow. Answers the way back.
    */
-  movePmJobs(moved: ReadonlyMap<string, string>, where: (folder: string) => string | undefined): () => void;
+  movePmJobs(moved: ReadonlyMap<string, string>, where: (folder: string) => string | undefined): Undo;
   /** the cards and projects in the window are out of date */
   changed(): void;
   log: Logger;
@@ -101,10 +106,12 @@ type ProjectPlace = Pick<
 /** What a move changed, until the card it was made for has started. */
 interface Kept {
   from: string;
+  /** where it went: git's links name that place now */
+  to: string;
   cards: Map<string, CardPlace>;
   projects: Map<string, ProjectPlace>;
   /** pins and PM jobs */
-  back: (() => void)[];
+  back: Undo[];
   /** cards that have started in their new folder since: they stay there */
   started: Set<string>;
   /** repositories whose links were mended for it: a link to one of them may be taken away again */
@@ -120,6 +127,7 @@ interface Links {
 }
 
 type Unread = Extract<RepoAt, { kind: 'unread' }>;
+type OtherRemote = { was: string; now: string };
 
 interface ProjectPlan {
   project: ProjectRecord;
@@ -129,6 +137,8 @@ interface ProjectPlan {
   verdict: 'same' | 'unsure' | 'other' | 'nowhere' | 'taken' | 'unread';
   takenBy?: string;
   unread?: Unread;
+  /** `same` by its history alone: the remote is another one */
+  doubt?: OtherRemote;
 }
 
 interface Survey {
@@ -139,10 +149,22 @@ interface Survey {
   lost?: string;
   /** git could not read the picked folder */
   unread?: Unread & { folder: string };
+  /** the same repository by its history, with another remote: nothing certain */
+  doubts: OtherRemote[];
   sure: boolean;
 }
 
-const refuse = (reason: MovedFolderRefusal): { ok: false; reason: MovedFolderRefusal } => ({ ok: false, reason });
+const refuse = (reason: MovedFolderRefusal, folder?: string): MovedFolderRefused => ({
+  ok: false,
+  reason,
+  ...(folder !== undefined ? { folder } : {}),
+});
+const unreadNote = ({ folder, reason, command }: Unread & { folder: string }): MovedNote => ({
+  kind: 'git-unread',
+  folder,
+  ...(reason ? { reason } : {}),
+  ...(command ? { command } : {}),
+});
 /** For places that are there: what is gone, or on a drive that is, has no other spelling to ask the disk for. */
 const there = async (p: string): Promise<boolean> => (await folderState(p)) === 'there';
 const samePlace = async (a: string, b: string): Promise<boolean> => {
@@ -357,8 +379,13 @@ export class MovedFolders {
     return this.guarded('sessions:movedFolderLook', async () => {
       const at = await this.find(raw);
       if ('reason' in at) return at;
-      const { otherProject, plans } = await this.survey(at);
       const ai = at.card?.identity.providerId ?? '';
+      const aiName = this.deps.providerName(ai) ?? ai;
+      // back to where all of it was: there is nothing to ask
+      if (at.kept && (await samePlace(at.to, at.from))) {
+        return { ok: true, from: at.from, to: at.to, others: [], stay: [], projects: [], conversation: 'goes-on', aiName };
+      }
+      const { otherProject, plans } = await this.survey(at);
       return {
         ok: true,
         from: at.from,
@@ -374,7 +401,7 @@ export class MovedFolders {
           verdict === 'unsure' && now !== undefined ? [{ id: p.id, name: p.name, from: p.primaryPath, to: now }] : []
         ),
         conversation: this.conversation(at.card).state,
-        aiName: this.deps.providerName(ai) ?? ai,
+        aiName,
       };
     });
   }
@@ -386,12 +413,14 @@ export class MovedFolders {
       if (!Array.isArray(agreed) || agreed.length > MAX_OTHERS) return refuse('bad-request');
       const at = await this.find(raw);
       if ('reason' in at) return at;
-      // back to where it was: nothing to work out
-      if (at.kept && (await samePlace(at.to, at.from))) return this.goBack(at, at.kept);
-
       const found = await this.survey(at);
       const notes: MovedNote[] = [];
       const trees = await this.mend(found, notes);
+      const mended = [
+        ...(at.kept?.mended ?? []),
+        ...trees.filter((l) => l.mend.length > 0).map((l) => l.commonDir),
+      ];
+      if (at.kept && (await samePlace(at.to, at.from))) return this.goBack(at, at.kept, found, notes, mended);
       const others = at.others.filter((o) => wanted.includes(o.card.id));
       const go = [...(at.card ? [{ card: at.card, to: at.to }] : []), ...others];
       const keepsWork = new Set<string>();
@@ -422,10 +451,7 @@ export class MovedFolders {
         const to = mapInto(p, at.from, at.to) ?? (t ? mapInto(p, t.old, t.now) : undefined);
         return to !== undefined && isDirectorySync(to) ? to : undefined;
       };
-      this.write(at, cards, projects, [() => this.deps.movePins(where), () => this.deps.movePmJobs(was, where)], [
-        ...(at.kept?.mended ?? []),
-        ...trees.filter((l) => l.mend.length > 0).map((l) => l.commonDir),
-      ]);
+      this.write(at, cards, projects, [() => this.deps.movePins(where), () => this.deps.movePmJobs(was, where)], mended);
       const moved = [
         ...(at.card ? [] : [{ cardId: at.cardId, folder: at.to }]),
         ...cards.map((c) => ({ cardId: c.id, folder: c.identity.folder })),
@@ -453,12 +479,13 @@ export class MovedFolders {
     at: Found,
     cards: PersistedSession[],
     projects: ProjectRecord[],
-    rest: readonly (() => () => void)[],
+    rest: readonly (() => Undo)[],
     mended: string[]
   ): void {
     const { deps } = this;
     const kept: Kept = {
       from: at.from,
+      to: at.to,
       cards: new Map(cards.map((c) => [c.id, placeOf(at.cards.find((x) => x.id === c.id)!)])),
       projects: new Map(projects.map((p) => [p.id, projectPlaceOf(at.projects.find((x) => x.id === p.id)!)])),
       back: [],
@@ -467,8 +494,10 @@ export class MovedFolders {
     };
     const cardsNow = deps.cards.list();
     const projectsNow = deps.projects.list();
+    // what puts back what is no record of a card or a project
+    const undo: (() => void)[] = [];
     try {
-      if (at.kept) this.restore(at.kept);
+      if (at.kept) this.restore(at.kept, undo);
       for (const c of deps.cards.list()) {
         const next = cards.find((x) => x.id === c.id);
         if (next) deps.cards.upsert(cardAt(c, placeOf(next)));
@@ -477,12 +506,16 @@ export class MovedFolders {
         const next = projects.find((x) => x.id === p.id);
         if (next) deps.projects.upsert({ ...p, ...projectPlaceOf(next) });
       }
-      for (const part of rest) kept.back.push(part());
+      for (const part of rest) {
+        const back = part();
+        kept.back.push(back);
+        undo.push(back);
+      }
     } catch (err) {
       const touched = (id: string): boolean => kept.cards.has(id) || (at.kept?.cards.has(id) ?? false);
       for (const c of cardsNow) if (touched(c.id)) deps.cards.upsert(c);
       for (const p of projectsNow) if (kept.projects.has(p.id) || at.kept?.projects.has(p.id)) deps.projects.upsert(p);
-      for (const undo of kept.back) undo();
+      for (const back of undo.reverse()) back();
       throw err;
     }
     this.kept.set(at.cardId, kept);
@@ -490,8 +523,11 @@ export class MovedFolders {
     deps.changed();
   }
 
-  /** Everything an earlier pick moved is where it was, except a card that has started there since. */
-  private restore(kept: Kept): void {
+  /**
+   * Everything an earlier pick moved is where it was, except a card that has
+   * started there since. `again` gets what makes that pick's changes once more.
+   */
+  private restore(kept: Kept, again: (() => void)[]): void {
     const { cards, projects } = this.deps;
     for (const c of cards.list()) {
       const place = kept.cards.get(c.id);
@@ -501,23 +537,32 @@ export class MovedFolders {
       const place = kept.projects.get(p.id);
       if (place) projects.upsert({ ...p, ...place });
     }
-    for (const undo of kept.back) undo();
+    for (const undo of kept.back) again.push(undo());
   }
 
-  private goBack(at: Found, kept: Kept): MovedFolderMoveResult {
+  /**
+   * The user picked the folder all of it came from. The records go back as they
+   * were. Git's links were mended for the pick before, so they are followed as
+   * for any other place.
+   */
+  private goBack(at: Found, kept: Kept, found: Survey, notes: MovedNote[], mended: string[]): MovedFolderMoveResult {
     if (this.deps.running(at.cardId)) return refuse('running');
-    this.restore(kept);
-    this.kept.delete(at.cardId);
-    this.deps.cards.saveNow?.();
-    this.deps.changed();
+    if (found.unread) notes.push(unreadNote(found.unread));
+    this.write(at, [], [], [], mended);
     const ids = [...kept.cards.keys()].filter((id) => !kept.started.has(id));
+    this.deps.log.info('cards moved back to their old folder', {
+      cardId: at.cardId,
+      from: kept.to,
+      to: at.from,
+      notes: notes.map((n) => n.kind).join(',') || undefined,
+    });
     return {
       ok: true,
       moved: [...new Set([at.cardId, ...ids])].map((cardId) => ({
         cardId,
         folder: kept.cards.get(cardId)?.folder ?? at.from,
       })),
-      notes: [],
+      notes,
       sure: true,
     };
   }
@@ -525,7 +570,7 @@ export class MovedFolders {
   // ── what is asked about ────────────────────────────────────────────────────
 
   /** Everything both calls check: untrusted input (§5.29), and the disk as it is now. */
-  private async find(raw: unknown): Promise<Found | { ok: false; reason: MovedFolderRefusal }> {
+  private async find(raw: unknown): Promise<Found | MovedFolderRefused> {
     const { cardId, folder, to, again } = (raw ?? {}) as Record<string, unknown>;
     if (typeof cardId !== 'string' || cardId === '' || cardId.length > 200) return refuse('bad-request');
     if (!isPlausibleFolder(to) || !isPlausibleFolder(folder)) return refuse('bad-request');
@@ -539,7 +584,11 @@ export class MovedFolders {
     const card = cards.find((c) => c.id === cardId);
     const from = kept?.from ?? card?.identity.folder ?? folder;
     if (this.deps.running(cardId)) return refuse('running');
-    if (!kept && (await there(from))) return refuse('not-missing');
+    if (!kept && (await there(from))) {
+      // its record went along with another card, and its panel was not told yet
+      const along = pathKey(folder) !== pathKey(from) && !(await there(folder));
+      return along ? refuse('moved-along', from) : refuse('not-missing');
+    }
     if (!(await isDirectory(to))) return refuse('no-folder');
     try {
       await (await fs.promises.opendir(to)).close();
@@ -571,18 +620,23 @@ export class MovedFolders {
     let repo: RepoAt = local
       ? await git.repoAt(to, GIT_BUDGET_MS)
       : { kind: 'unread', reason: '' };
+    // git's links were mended for the pick before this one, so they name that place
+    const ways: Moved[] = [{ old: from, now: to }, ...(at.kept ? [{ old: at.kept.to, now: to }] : [])];
 
     // ── a worktree: which repository's? ──
     let commonDir = repo.kind === 'repo' ? repo.commonDir : undefined;
     let lost: string | undefined;
     let proven = false;
     if (top !== undefined && link && !(await there(link.admin))) {
-      const oldTop = oldRootOf(from, to, top);
-      const places = [...projects.map((p) => p.commonDir), ...placesAfter(commonOf(link.admin), from, to)];
+      const tops = [top, ...ways.map((w) => oldRootOf(w.old, to, top))];
+      const places = [
+        ...projects.map((p) => p.commonDir),
+        ...ways.flatMap((w) => placesAfter(commonOf(link.admin), w.old, w.now)),
+      ];
       commonDir = undefined;
       for (const c of places) {
         const had = isAbsoluteLocal(c) && (await isDirectory(c)) ? await registered(c, link.id) : undefined;
-        if (had !== undefined && [oldTop, top].some((p) => p !== undefined && pathKey(p) === pathKey(had))) {
+        if (had !== undefined && tops.some((p) => p !== undefined && pathKey(p) === pathKey(had))) {
           commonDir = c;
           break;
         }
@@ -640,10 +694,22 @@ export class MovedFolders {
       for (const c of dirs) {
         if (c === undefined || links.some((l) => pathKey(l.commonDir) === pathKey(c))) continue;
         const picked = top !== undefined && link && c === commonDir ? { id: link.id, top } : undefined;
-        links.push(await this.linksOf(c, from, to, picked, at.kept?.mended ?? []));
+        links.push(await this.linksOf(c, ways, picked, at.kept));
       }
     }
     const hasMoved = links.some((l) => l.trees.some((t) => isInside(from, t.old)));
+    // git's own links show it: a worktree that was in the old folder, or around it, is one of this repository
+    const shown = (c: string): boolean =>
+      links.some(
+        (l) => pathKey(l.commonDir) === pathKey(c) && l.trees.some((t) => isInside(from, t.old) || isInside(t.old, from))
+      );
+    const doubts = plans.flatMap((p) => (p.doubt && !shown(p.commonDir!) ? [p.doubt] : []));
+    const mine = commonDir;
+    if (mine !== undefined && !otherProject && !stillOwn && !proven && doubts.length === 0 && sameRepo(was, nowMark)) {
+      const settled = plans.some((p) => p.verdict === 'same' && !p.doubt && pathKey(p.commonDir!) === pathKey(mine));
+      const other = settled || shown(mine) ? undefined : otherRemote(was, nowMark);
+      if (other) doubts.push(other);
+    }
     // another worktree of the same repository is the same project, and yet not its folder
     const elsewhere = link !== undefined && !hasMoved;
     return {
@@ -652,9 +718,11 @@ export class MovedFolders {
       links,
       ...(lost !== undefined ? { lost } : {}),
       ...(repo.kind === 'unread' && lost === undefined && local ? { unread: { ...repo, folder: to } } : {}),
+      doubts,
       sure:
         !otherProject &&
         !elsewhere &&
+        doubts.length === 0 &&
         (hasMoved ||
           sameRepo(was, nowMark) ||
           plans.some((p) => p.verdict === 'same' && p.now !== undefined && isInside(to, p.now))),
@@ -692,10 +760,13 @@ export class MovedFolders {
       const m = isInside(c.identity.folder, project.primaryPath) ? repoMarkOf(c.repoMark) : undefined;
       // one in a part of it may have been in a repository of its own in there
       const whole = pathKey(c.identity.folder) === pathKey(project.primaryPath) || (mine && c.id === ctx.at.cardId);
-      return m ? [{ same: sameRepo(m, mark), other: whole && otherProjectOf(m, mark) !== undefined }] : [];
+      return m ? [{ same: sameRepo(m, mark), remote: otherRemote(m, mark), other: whole && otherProjectOf(m, mark) !== undefined }] : [];
     });
-    const same =
-      (ctx.proven && mine) || said.some((x) => x.same) || (await worktreesOf(commonDir)).some((w) => keys.has(pathKey(w.at)));
+    const certain =
+      (ctx.proven && mine) ||
+      said.some((x) => x.same && !x.remote) ||
+      (await worktreesOf(commonDir)).some((w) => keys.has(pathKey(w.at)));
+    const likely = said.find((x) => x.same);
     let worktreeRoot: string | undefined;
     if (project.worktreeRoot && !(await there(project.worktreeRoot))) {
       for (const p of placesAfter(project.worktreeRoot, project.primaryPath, now)) {
@@ -707,21 +778,22 @@ export class MovedFolders {
       now,
       commonDir,
       ...(worktreeRoot !== undefined ? { worktreeRoot } : {}),
-      verdict: same ? 'same' : said.some((x) => x.other) ? 'other' : 'unsure',
+      verdict: certain || likely ? 'same' : said.some((x) => x.other) ? 'other' : 'unsure',
+      ...(!certain && likely?.remote ? { doubt: likely.remote } : {}),
     };
   }
 
   /**
    * Which worktrees of a repository are at a new place, and which links are
    * dead. `picked`: the worktree the user pointed at. A link that leads to a
-   * repository that is THERE is left alone: then this is a copy.
+   * repository that is THERE is left alone: then this is a copy. `kept`: the
+   * pick before this one, whose links may be taken away again.
    */
   private async linksOf(
     commonDir: string,
-    from: string,
-    to: string,
+    ways: readonly Moved[],
     picked: { id: string; top: string } | undefined,
-    undone: readonly string[]
+    kept: Kept | undefined
   ): Promise<Links> {
     const out: Links = { commonDir, trees: [], mend: [], copies: [] };
     const all = await worktreesOf(commonDir);
@@ -731,7 +803,7 @@ export class MovedFolders {
       const ours = async (link: Link): Promise<'yes' | 'dead' | 'elsewhere'> => {
         if (!(await there(link.admin))) return 'dead';
         if (await samePlace(link.admin, admin)) return 'yes';
-        return undone.some((c) => pathKey(c) === pathKey(commonOf(link.admin))) ? 'dead' : 'elsewhere';
+        return kept?.mended.some((c) => pathKey(c) === pathKey(commonOf(link.admin))) ? 'dead' : 'elsewhere';
       };
       if (await there(at)) {
         const link = await linkIn(at);
@@ -744,14 +816,17 @@ export class MovedFolders {
         }
         continue;
       }
-      for (const place of [...(picked?.id === id ? [picked.top] : []), ...placesAfter(at, from, to)]) {
+      const places = ways.flatMap((w) => placesAfter(at, w.old, w.now));
+      for (const place of [...(picked?.id === id ? [picked.top] : []), ...places]) {
         const link = listed.has(pathKey(place)) ? undefined : await linkIn(place);
         if (link?.id !== id) continue;
         if ((await ours(link)) === 'elsewhere') {
           out.copies.push({ folder: mainOf(commonDir), original: mainOf(commonOf(link.admin)) });
         } else {
           out.mend.push(place);
-          out.trees.push({ id, old: at, now: place });
+          // the records know it by the name it had before the first pick
+          const names = [at, ...(kept ? placesAfter(at, kept.to, kept.from) : [])];
+          out.trees.push(...names.map((old) => ({ id, old, now: place })));
         }
         break;
       }
@@ -790,6 +865,7 @@ export class MovedFolders {
         say({ kind: 'links-broken', command: ['git worktree repair', ...l.mend.map(quoted)].join(' '), folder: main });
       }
     }
+    for (const d of found.doubts) say({ kind: 'other-remote', ...d });
     if (found.lost !== undefined) say({ kind: 'links-broken', command: `git worktree repair ${quoted(found.lost)}` });
     return out;
   }
@@ -821,10 +897,7 @@ export class MovedFolders {
         out.push(projectInNewFolder(p, trees, { old: p.primaryPath, now: now!, commonDir: commonDir!, worktreeRoot }));
       } else notes.push({ kind: 'project-stays', name: p.name });
     }
-    if (found.unread && !named) {
-      const { folder, reason, command } = found.unread;
-      notes.push({ kind: 'git-unread', folder, reason, ...(command ? { command } : {}) });
-    }
+    if (found.unread && !named) notes.push(unreadNote(found.unread));
     // a worktree that moved, of a project that did not
     for (const l of links) {
       if (l.trees.length === 0) continue;
@@ -856,8 +929,8 @@ export class MovedFolders {
 
   private async guarded<T extends { ok: true }>(
     channel: string,
-    run: () => Promise<T | { ok: false; reason: MovedFolderRefusal }>
-  ): Promise<T | { ok: false; reason: MovedFolderRefusal }> {
+    run: () => Promise<T | MovedFolderRefused>
+  ): Promise<T | MovedFolderRefused> {
     try {
       const r = await run();
       if (!r.ok) this.deps.log.warn(`${channel} refused: ${(r as { reason: string }).reason}`);
@@ -872,4 +945,7 @@ export class MovedFolders {
 export function registerMovedFolderIpc(broker: IpcBroker, folders: MovedFolders): void {
   broker.handle('sessions:movedFolderLook', (_e, req: unknown) => folders.look(req));
   broker.handle('sessions:movedFolderMove', (_e, req: unknown) => folders.move(req));
+  broker.handle('sessions:driveAnswers', (_e, folder: unknown) =>
+    isPlausibleFolder(folder) ? whenDriveAnswers(folder) : ('no-answer' as const)
+  );
 }

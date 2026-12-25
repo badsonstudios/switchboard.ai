@@ -1265,34 +1265,45 @@ export class PmSessions {
    * Cards were moved to a new folder (issue 2190): what their jobs say of the
    * old one follows. `moved`: each card and the folder it was in. `cards`: every
    * card there is, because one whose PM role was turned off keeps its record.
-   * What comes back puts the folders that were changed here as they were.
+   * What comes back puts the folders that were changed here as they were, and
+   * what that answers changes them again.
    */
   foldersMoved(
     cards: readonly string[],
     moved: ReadonlyMap<string, string>,
     where: (folder: string) => string | undefined
-  ): () => void {
-    const back: (() => void)[] = [];
+  ): () => () => void {
+    const back: (() => () => void)[] = [];
     for (const cardId of cards) {
       const r = this.deps.store.record(cardId);
       if (!r) continue;
       for (const job of jobsOf(r)) {
-        const was = new Map<string, string>();
+        const [was, now] = [new Map<string, string>(), new Map<string, string>()];
         const note = (folder: string): string | undefined => {
           const to = where(folder);
-          if (to !== undefined) was.set(to, folder);
+          if (to !== undefined) {
+            was.set(to, folder);
+            now.set(folder, to);
+          }
           return to;
         };
         const whole = moved.has(cardId);
-        this.change(cardId, job.id, (j) => jobInNewFolder(j, whole, moved, note, this.stamp()));
+        const put = (at: (folder: string) => string | undefined): void => {
+          this.change(cardId, job.id, (j) => jobInNewFolder(j, whole, moved, at, this.stamp()));
+        };
+        put(note);
         if (was.size > 0) {
           back.push(() => {
-            this.change(cardId, job.id, (j) => jobInNewFolder(j, whole, moved, (f) => was.get(f), this.stamp()));
+            put((f) => was.get(f));
+            return () => put((f) => now.get(f));
           });
         }
       }
     }
-    return () => back.forEach((undo) => undo());
+    return () => {
+      const again = back.map((undo) => undo());
+      return () => again.forEach((redo) => redo());
+    };
   }
 
   private recordOf(cardId: string): PmRecord {

@@ -828,6 +828,11 @@ describe('a folder that was moved (issue 2190)', () => {
   it('and takes back just what it changed, when the user chooses another folder', async () => {
     const w = await running();
     const back = w.pm.foldersMoved(['pm'], new Map([['pm', '/repo']]), (f) => (f === '/repo' ? '/new' : undefined));
+    const again = back();
+    expect(w.records.get('pm')?.job?.folder).toBe('/repo');
+    // that pick could not be written, so this one stands
+    again();
+    expect(w.records.get('pm')?.job?.folder).toBe('/new');
     back();
     expect(w.records.get('pm')?.job?.folder).toBe('/repo');
   });

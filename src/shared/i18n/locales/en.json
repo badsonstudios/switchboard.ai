@@ -1038,6 +1038,7 @@
     "notStartedHint": "Nothing has run in this card. The folder may have been renamed, deleted, or be on a drive that isn't connected. The log has the reason.",
     "notStartedFolderMissing": "Its folder isn't there any more: {folder}. If you renamed or moved it, choose its new folder and this session goes on there.",
     "notStartedNoAnswer": "The drive or network share its folder is on does not answer: {folder}. Check the connection and press Try again, or choose a new folder if this one has moved.",
+    "notStartedLooking": "It may only be waking up. switchboard goes on looking for a minute, and starts the session when it answers.",
     "notStartedDriveMissing": "The drive or network share its folder is on isn't there: {folder}. It may not be connected. Connect it and press Try again, or choose a new folder if this one has moved.",
     "notStartedAiMissing": "This was dispatched to {ai}, which is no longer set up on this computer. Add it again under Settings → AIs, with the same name, and press Try again soon (the briefing is kept for a few minutes), or close this card and dispatch it to another AI.",
     "openAiSettings": "Settings → AIs",
@@ -1098,6 +1099,8 @@
     "gitUnreadRun": "Run this in a terminal, then choose the folder again: {command}",
     "gitUnreadThen": "When that is put right, choose the folder again.",
     "gitNetwork": "switchboard doesn't use Git on a network share: {folder}.",
+    "otherRemote": "This repository has the same history, but another remote: {now}. Before, it was {was}. If you didn't rename the remote, this is another project that began the same way, such as a fork: choose another folder.",
+    "unsure": "Nothing shows for certain that this is the folder you had before. Check it, then start the session.",
     "chooseAgain": "Choose another folder…",
     "start": "Start the session",
     "refused": {
@@ -1106,6 +1109,7 @@
       "running": "This session is running already.",
       "no-folder": "That folder isn't there.",
       "cannot-open": "That folder can't be opened. You may not have permission to read it.",
+      "moved-along": "This session already moved to {folder}. Press Try again to start it there. If that's the wrong folder, choose another one on the session it moved with.",
       "failed": "Moving it didn't work. Nothing has run here. The log has the reason."
     }
   },

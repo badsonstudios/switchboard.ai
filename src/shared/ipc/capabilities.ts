@@ -707,6 +707,8 @@ export const CHANNEL_CAPABILITIES = {
   // cards and the picked folder's repository; moving decides where sessions start
   'sessions:movedFolderLook': 'sessions.spawn',
   'sessions:movedFolderMove': 'sessions.spawn',
+  // a drive that did not answer: does it by now? Only that, and nothing of the folder
+  'sessions:driveAnswers': 'fs.probe',
   'sessions:isDirectory': 'fs.probe',
   // What the app repaired about a card's conversation history this run (#539) —
   // adopted or ceded. `sessions.read`: it says which card is in which

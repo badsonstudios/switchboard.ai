@@ -4,12 +4,27 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { answered } from '../../../shared/ipc/refusal';
-import type { MovedFolderLook, MovedNote } from '../../../shared/moved-folder';
-import { foldersMoved, namesOf, noteWords, questionsOf, unsureOf, type MoveQuestion } from '../lib/moved-folder';
+import type { MovedFolderLook, MovedFolderRefused, MovedNote } from '../../../shared/moved-folder';
+import {
+  foldersMoved,
+  namesOf,
+  needsReason,
+  noteWords,
+  questionsOf,
+  unsureOf,
+  type MoveQuestion,
+} from '../lib/moved-folder';
 
 type Places = readonly { cardId: string; folder: string }[];
 /** What the card shows when nothing is asked: its own words, or where it went and has not started yet. */
-type Rest = { k: 'idle'; notice?: string } | { k: 'done'; to: string; notes: MovedNote[]; moved: Places; notice?: string };
+type Rest = { notice?: Notice } & (
+  | { k: 'idle' }
+  | { k: 'done'; to: string; notes: MovedNote[]; moved: Places; sure: boolean }
+);
+interface Notice {
+  key: string;
+  folder?: string;
+}
 interface Answers {
   others: string[];
   projects: string[];
@@ -53,9 +68,9 @@ export function useMovedFolder(opts: {
   const { cardId, folder } = opts;
 
   /** Nothing is asked any more, and the card is as it was before the pick. */
-  const asBefore = (reason?: string): Rest => {
+  const asBefore = (why?: Omit<MovedFolderRefused, 'ok'>): Rest => {
     back.current = true;
-    return { ...rest.current, notice: reason && `movedFolder.refused.${reason}` };
+    return { ...rest.current, notice: why && { key: `movedFolder.refused.${why.reason}`, folder: why.folder } };
   };
 
   const guarded = (run: () => Promise<Step>): void => {
@@ -65,7 +80,7 @@ export function useMovedFolder(opts: {
     void run()
       .catch((err: unknown): Step => {
         console.error('[sessions] could not move a card to its new folder', err);
-        return asBefore('failed');
+        return asBefore({ reason: 'failed' });
       })
       .then((next) => {
         under.current = false;
@@ -84,13 +99,13 @@ export function useMovedFolder(opts: {
     if (!cardId || !folder) return asBefore();
     const again = rest.current.k === 'done' ? { again: true as const } : {};
     const done = answered(await window.switchboard.sessions.movedFolderMove({ cardId, folder, to, ...said, ...again }));
-    if (!done?.ok) return asBefore(done?.reason ?? 'failed');
+    if (!done?.ok) return asBefore(done ?? { reason: 'failed' });
     foldersMoved();
     if (done.sure && done.notes.length === 0) {
       release(done.moved);
       return { k: 'idle' };
     }
-    rest.current = { k: 'done', to, notes: done.notes, moved: done.moved };
+    rest.current = { k: 'done', to, notes: done.notes, moved: done.moved, sure: done.sure };
     return rest.current;
   };
 
@@ -102,7 +117,7 @@ export function useMovedFolder(opts: {
       if (typeof to !== 'string' || !to) return asBefore();
       const again = rest.current.k === 'done' ? { again: true as const } : {};
       const look = answered(await sessions.movedFolderLook({ cardId, folder, to, ...again }));
-      if (!look?.ok) return asBefore(look?.reason ?? 'failed');
+      if (!look?.ok) return asBefore(look ?? { reason: 'failed' });
       const left = questionsOf(look);
       const said = { others: [], projects: [] };
       return left.length > 0 ? { k: 'ask', look, left, said } : move(to, said);
@@ -178,10 +193,14 @@ export function useMovedFolder(opts: {
     </div>
   );
 
+  const said = (n: Notice): string => t(n.key, { folder: n.folder });
   const cancel: Button = [t('movedFolder.cancel'), () => setStep(asBefore())];
   let view: React.JSX.Element | null = null;
   if (step.k === 'done') {
-    const lines = step.notes.flatMap(noteWords).map(({ key, vars }) => t(key, vars));
+    const lines = [
+      ...(needsReason(step.sure, step.notes) ? [t('movedFolder.unsure')] : []),
+      ...step.notes.flatMap(noteWords).map(({ key, vars }) => t(key, vars)),
+    ];
     const start = (): void => {
       setStep({ k: 'idle' });
       release(step.moved);
@@ -194,7 +213,7 @@ export function useMovedFolder(opts: {
         [t('movedFolder.chooseAgain'), choose, true],
       ],
       'done',
-      step.notice && t(step.notice)
+      step.notice && said(step.notice)
     );
   } else if (step.k === 'ask') {
     const { look } = step;
@@ -259,7 +278,7 @@ export function useMovedFolder(opts: {
   return {
     choose,
     busy: step.k === 'busy',
-    ...(step.k === 'idle' && step.notice ? { notice: t(step.notice) } : {}),
+    ...(step.k === 'idle' && step.notice ? { notice: said(step.notice) } : {}),
     view,
     chooseRef,
   };

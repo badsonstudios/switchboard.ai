@@ -30,6 +30,8 @@ export const MOVED_FOLDER_REFUSALS = [
   /** what was picked is not a folder that is there */
   'no-folder',
   'cannot-open',
+  /** it went along with another card: its own record has it in `folder`, which is there */
+  'moved-along',
   'failed',
 ] as const;
 export type MovedFolderRefusal = (typeof MOVED_FOLDER_REFUSALS)[number];
@@ -82,6 +84,11 @@ export type MovedNote =
   | { kind: 'links-broken'; command: string; folder?: string }
   /** git's link names `original`, which is there: `folder` is a copy, and nothing was mended */
   | { kind: 'copy'; folder: string; original: string }
+  /**
+   * it has the history of the repository the card was in, and another remote: renamed, or a fork, or
+   * another project from the same starter kit
+   */
+  | { kind: 'other-remote'; was: string; now: string }
   /** git could not read the new folder. `name`: a project that stayed for it; `command`: git's own advice */
   | { kind: 'git-unread'; folder: string; reason?: string; command?: string; name?: string }
   /** the new folder already belongs to another project in the list, so `name` stayed as it was */
@@ -99,7 +106,10 @@ export interface MovedFolderDone {
   sure: boolean;
 }
 
-export type MovedFolderRefused = { ok: false; reason: MovedFolderRefusal };
+export type MovedFolderRefused = { ok: false; reason: MovedFolderRefusal; folder?: string };
+
+/** What came of looking on at a drive that did not answer. */
+export type DriveAnswer = 'answers' | 'drive-gone' | 'no-answer';
 export type MovedFolderLookResult = MovedFolderLook | MovedFolderRefused;
 export type MovedFolderMoveResult = MovedFolderDone | MovedFolderRefused;
 
@@ -155,12 +165,21 @@ export function repoMarkOf(v: unknown): RepoMark | undefined {
 /**
  * The same repository: the same origin, or a first commit in common. Either is
  * enough, because a remote can be renamed and a branch can have a history of
- * its own.
+ * its own. With `otherRemote` it is likely and not certain.
  */
 export function sameRepo(was: RepoMark | undefined, now: RepoMark | undefined): boolean {
   if (!was || !now) return false;
   if (was.origin && now.origin && was.origin.toLowerCase() === now.origin.toLowerCase()) return true;
   return was.first?.some((c) => now.first?.includes(c)) ?? false;
+}
+
+/**
+ * Both have a remote, and not the same one. A first commit in common is then no
+ * proof: a fork has it, and so has every project begun from one starter kit.
+ */
+export function otherRemote(was: RepoMark | undefined, now: RepoMark | undefined): { was: string; now: string } | undefined {
+  if (!was?.origin || !now?.origin || was.origin.toLowerCase() === now.origin.toLowerCase()) return undefined;
+  return { was: was.origin, now: now.origin };
 }
 
 /** Plainly another repository? Only what is known of BOTH counts. */

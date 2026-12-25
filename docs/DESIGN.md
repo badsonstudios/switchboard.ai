@@ -4755,7 +4755,10 @@ Designed answer:
   or below it; an AI not known to carry on a conversation elsewhere (every AI but
   Claude, until measured). **The same repository** means the same origin OR a first
   commit in common, over all branches: a remote can be renamed and a branch can have
-  a history of its own. A card records both at each start. Moved: the cards, the
+  a history of its own. When both remotes are known and differ, a common first commit
+  is no proof (a fork, two projects from one starter kit): the project goes along,
+  nothing starts, and the card names both remotes, unless git's own worktree links
+  settle it. A card records both at each start. Moved: the cards, the
   project's record, pinned conversations and the folders in PM job records, whole or
   not at all. **Nothing is copied or moved on disk:** the transcript stays where it is
   filed (`filedUnder`), because the CLI gives up on an id filed in two places. The
@@ -4766,8 +4769,11 @@ Designed answer:
   repository, already belongs to another project, or cannot be read by git (said,
   with git's reason). **A wrong pick can be made good until the card starts:** it
   waits whenever there is something to read or nothing proves the folder is the same,
-  and *Choose another folder…* takes back every record the first pick moved. That
-  memory is main's own and ends with the app or the start. Contracts:
+  and *Choose another folder…* takes back every record the first pick moved, and has
+  git's links follow, also when the pick is the original folder. That memory is main's
+  own and ends with the app or the start. A drive that does not answer is looked at for
+  a minute more, one open question per drive and one look for all its cards, and the
+  cards start themselves. Contracts:
   `spike/findings/2190-moved-folder.md`.
 - **Session archive**: ended sessions keep identity, transcript, diff summary,
   and lineage; browsable + searchable (global search's corpus); one click
