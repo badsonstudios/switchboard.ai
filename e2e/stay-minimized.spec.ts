@@ -227,6 +227,10 @@ test.describe('a minimized worker of a PM session (issue 2200)', () => {
         pm.cardId
       )
     ).toMatchObject({ ok: true });
+    // The job's first turn ends at once, and half a second later the setting
+    // takes the user to that session: it is on screen. That must be over before
+    // anything here goes by which session is in front ("Collapse session").
+    await poll(() => (revealLines(a!.home).some((l) => l.includes(pm.cardId) && l.includes('gone to')) ? true : null));
     const added = await a.app.evaluate(
       (_e, caller) =>
         (
