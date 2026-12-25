@@ -144,6 +144,7 @@ import { initAppBadge, useAttentionBadge } from './lib/app-badge';
 import { refreshEditor, useEditorState } from './lib/editor';
 import { needCount } from './lib/rail-view';
 import { initGroupStyle } from './lib/group-style';
+import { initListLook } from './lib/list-look';
 import { initProjectGroupStyle } from './lib/project-group-style';
 import {
   arrange,
@@ -860,6 +861,7 @@ export function App(): React.JSX.Element {
       });
       setWorkingLook(workingLookOf(uiGet<unknown>(WORKING_LOOK_KEY, undefined)));
       initNotePlacement(); // where every card draws its sticky note (#1544)
+      initListLook(); // boxes, tree lines or a status column (#2198)
       initGroupStyle(); // how groups look in the sessions list (#1556)
       initProjectGroupStyle(); // and how project groups do (#1801)
       initGroupColours(); // and whether they wear their colours (#1599)

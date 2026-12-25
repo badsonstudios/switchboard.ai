@@ -24,6 +24,11 @@ under the project in the list; they keep running.
 
 ## What the project card shows
 
+This is the **Boxed** look of the list. In the two
+[looks with no boxes](02-sessions.md#three-looks-for-the-list) the project's own card
+is the same, and inside it a worktree is a line with its branch, with its sessions
+under it. The worktree's ⊕ and ⋯ come up when you point at that line.
+
 Each project is a box of its own in the Sessions list. Its left edge is a thick
 bar in the project's colour, and the rest of its outline is a thick line a
 little brighter than the other outlines in the list (darker, on the light
