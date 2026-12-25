@@ -210,6 +210,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **The prompt box remembers which numbers in a list are yours in a very long prompt
   too.** Over 20,000 characters, a restart or Ctrl+Z made it forget, and a delete
   could then change a number you chose. (Issue 2187)
+- **The line you see while dragging a session shows where it will land.** A session
+  stays under the one that started it, so it did not always go where the line was.
+  Now the line is at the place itself, in all three looks of the Sessions list, and
+  there is none where letting go does nothing. (Issue 2188)
+- **A worktree in the Sessions list keeps its branch name readable** beside its
+  numbers and its pull request. What does not fit goes to a second line. (Issue 2188)
+- **The counts on an open project stay inside its card** when its sessions run
+  subagents. (Issue 2188)
 - **Search in Settings finds three more things people type:** `vscode` puts Editor
   first, and `turn off notifications` and `disable sounds` find the notification
   settings.

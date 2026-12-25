@@ -70,6 +70,7 @@
 import { LineageMap, NestedIds, nestWithin, NO_LINEAGE } from './dispatch-lineage';
 import { NO_PINS, PinSet, sortPinnedFirst } from './pinning';
 import { withoutCircles } from './session-tree';
+import { insertIndex } from './strip-drag';
 
 /** bucket key -> the card ids in that bucket, in the order the user left them */
 export type ManualOrder = ReadonlyMap<string, readonly string[]>;
@@ -355,6 +356,66 @@ export function planReorder(
   // its caller persists: handing back the pass's own array would let a bucket order
   // be mutated behind the function that computed it.
   return same(settled, displayIds) ? null : [...settled];
+}
+
+/** A place in the list: on this side of this row. */
+export interface DropSpot {
+  rowId: string;
+  edge: 'before' | 'after';
+}
+
+/**
+ * What a dragged row does when it is let go on this side of `spot.rowId`: the
+ * bucket's new order, and where to draw the line that says so. `null` when
+ * nothing would change.
+ *
+ * ONE ANSWER FOR BOTH (issue 2188). A row lands among its own siblings, which
+ * is not always where the pointer is: one dragged out of its starter's tree
+ * settles at the end of it, and one let go between a starter and its first
+ * session settles past the last of them. So the line is read off the order that
+ * will be written, and never off the pointer.
+ *
+ * `line` names a row at the dragged one's own level, so the line is drawn as
+ * far in as the row will be. `after` a row that has others under it is after
+ * all of those.
+ */
+export function planDrop(
+  displayIds: readonly string[],
+  cardId: string,
+  spot: DropSpot,
+  pins: PinSet = NO_PINS,
+  lineage: LineageMap = NO_LINEAGE,
+  pms: ReadonlySet<string> = NO_PMS,
+  carried: ReadonlySet<string> = NO_CARRIED
+): { ids: string[]; line: DropSpot } | null {
+  // a row let go on ITSELF has no position to be relative to: with it taken out
+  // of the list there is no index to find, and "not found" reads as "the end"
+  if (cardId === spot.rowId || !displayIds.includes(spot.rowId)) return null;
+  const to = insertIndex(displayIds, cardId, spot.rowId, spot.edge);
+  const ids = planReorder(displayIds, cardId, to, pins, lineage, pms, carried);
+  if (!ids) return null;
+  const { depth } = nestPinAware(ids, pins, lineage, carried);
+  const level = (i: number): number => depth.get(ids[i]) ?? 0;
+  const at = ids.indexOf(cardId);
+  /** the nearest row at its level that way, unless its starter's tree ends first */
+  const sibling = (step: -1 | 1): string | undefined => {
+    let i = at + step;
+    while (i >= 0 && i < ids.length && level(i) > level(at)) i += step;
+    return i >= 0 && i < ids.length && level(i) === level(at) ? ids[i] : undefined;
+  };
+  const above = sibling(-1);
+  const below = sibling(1);
+  const lines: DropSpot[] = [];
+  if (above !== undefined) lines.push({ rowId: above, edge: 'after' });
+  if (below !== undefined) lines.push({ rowId: below, edge: 'before' });
+  // the row under the pointer when it is one of the two; else the one that is on
+  // the same side of the pinned block, which stays put while the list scrolls
+  const line =
+    lines.find((l) => l.rowId === spot.rowId && l.edge === spot.edge) ??
+    lines.find((l) => pins.has(l.rowId) === pins.has(cardId)) ??
+    lines[0];
+  // an order that changed has a sibling in it; without one there is nothing to show
+  return line ? { ids, line } : null;
 }
 
 /**

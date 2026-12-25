@@ -970,8 +970,11 @@ order you *think* about them in. Drag a session up or down and it stays where
 you put it.
 
 - **With the mouse:** pick up a session's row and drag it over another row in
-  the same group. A line shows where it will land — above that row if you're in
-  the top half of it, below if you're in the bottom half. Let go.
+  the same group: over its top half to go above it, over its bottom half to go
+  below. A line shows where the row will land. Let go. The line is not always
+  beside the pointer: a session stays under the one that started it, and no row
+  goes above a pinned one, so the line is at the nearest place it can go. No line
+  means that nothing would move.
 - **Without the mouse:** press **`Ctrl+Alt+↑`** / **`Ctrl+Alt+↓`** while you're
   in the session. The same two commands are in the command palette as *Move
   session up/down in its group*. (They used to be on the right-click menu as
@@ -1021,7 +1024,8 @@ stands under the worker session whose work it reviews.
   one level, to where the closed one stood: under the session above it, or, with
   none above it, on their own.
 - You can drag a row above or below the others under the same session. Dragging a
-  row takes what is under it along.
+  row takes what is under it along. Drag it further than that, and it goes to the
+  first or the last place under its session; the line shows which.
 - **Pin** a session and what is under it comes to the top with it. Pin one that
   is under another, and it leaves its place and stands at the top by itself.
   Under a PM session it stays, and goes first there.

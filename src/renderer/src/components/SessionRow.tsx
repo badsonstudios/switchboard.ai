@@ -204,6 +204,30 @@ export function useDragFade(
   };
 }
 
+/**
+ * The insertion line. `--status-working-ink` is the app's one per-theme-tuned
+ * accent (tokens.css) — the same one the focus ring uses, because this is the
+ * same kind of statement: here is where the thing you are doing will land. On a
+ * row, or on a row with all that is under it (issue 2188).
+ */
+export function DropLine(props: { edge: 'before' | 'after' }): React.JSX.Element {
+  const { plain } = useListLook();
+  return (
+    <span
+      aria-hidden
+      data-drop-line={props.edge}
+      style={plain ? undefined : {
+        position: 'absolute',
+        insetInline: 0,
+        [props.edge === 'before' ? 'insetBlockStart' : 'insetBlockEnd']: -2,
+        blockSize: 2,
+        borderRadius: 1,
+        background: 'var(--status-working-ink)',
+      }}
+    />
+  );
+}
+
 /** A worktree's own menu, opened from the row of the one session in it (issue 2144). */
 export interface WorktreeMenuOpener {
   label: string;
@@ -685,24 +709,7 @@ export function SessionRow(props: {
         outlineOffset: props.folded ? -1 : undefined,
       }}
     >
-      {props.dropEdge && (
-        // The insertion line. `--status-working-ink` is the app's one
-        // per-theme-tuned accent (tokens.css) — the same one the focus ring
-        // uses, because this is the same kind of statement: here is where the
-        // thing you are doing will land.
-        <span
-          aria-hidden
-          data-drop-line={props.dropEdge}
-          style={plain ? undefined : {
-            position: 'absolute',
-            insetInline: 0,
-            [props.dropEdge === 'before' ? 'insetBlockStart' : 'insetBlockEnd']: -2,
-            blockSize: 2,
-            borderRadius: 1,
-            background: 'var(--status-working-ink)',
-          }}
-        />
-      )}
+      {props.dropEdge && <DropLine edge={props.dropEdge} />}
       {!plain && <span
         aria-hidden
         data-accent-bar

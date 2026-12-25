@@ -942,12 +942,9 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             fontSize: 10.5,
             color: 'var(--muted)',
             display: 'flex',
-            // a folded card's summary (issue 1982) goes onto a line of its own
-            // on a narrow list rather than running out of the card. Folded
-            // only: an open card's line is what it always was, but for one with
-            // notes to say (issue 2175)
-            // ...and in the looks with no boxes, where it never runs past the card
-            flexWrap: plain || props.collapsed || projectNotes || (props.narrow && newPm) ? 'wrap' : undefined,
+            // what does not fit goes onto a line of its own rather than running
+            // out of the card (issues 1982, 2188)
+            flexWrap: 'wrap',
             columnGap: 8,
             rowGap: 2,
             minWidth: 0,
@@ -979,7 +976,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               workers and how the others ended, and no colon when that is
               nothing. */}
           {workers.rows.length > 0 && (
-            <span data-project-workers style={{ display: 'flex', gap: 6, minWidth: 0, ...(plain ? { flexWrap: 'wrap' as const, rowGap: 0 } : {}) }}>
+            <span data-project-workers style={{ display: 'flex', flexWrap: 'wrap', columnGap: 6, minWidth: 0 }}>
               <span>
                 {t(
                   props.collapsed && workersWorking === workers.rows.length ? 'workers.rollupBare' : 'workers.rollup',
@@ -1106,9 +1103,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           const needMark = need && <NeedMark kind={need} />;
           // the sections that hang off this one go on below its own rows
           const carries = later(s.path);
-          const rest = (
+          const end = (
             <>
-              {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
               {s.info?.branch && props.pullRequests && (
                 <WorktreePrLabel
                   branch={s.info.branch}
@@ -1164,6 +1160,14 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                   </button>
                 </span>
               )}
+            </>
+          );
+          const rest = (
+            <>
+              {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
+              {/* one piece in the boxes: what does not fit beside the name goes to
+                  the next line together, so the buttons never stand there alone */}
+              {plain || !s.info ? end : <span data-worktree-end>{end}</span>}
             </>
           );
           return (

@@ -913,6 +913,32 @@
   inset-inline-end: 8px;
 }
 
+/* ── the list at its usual width ─────────────────────────────────────────── */
+/* a branch keeps 70 px, or all of itself when it is shorter: what is said about
+   it goes to a second line when there is no room for both (issue 2188) */
+@container rail-list (width > 240px) {
+  [data-plain-list] [data-worktree-line] {
+    flex-wrap: wrap;
+  }
+  [data-plain-list] [data-worktree-head] [data-worktree-branch] {
+    min-inline-size: calc-size(max-content, min(size, 70px)) !important;
+  }
+  /* as long as it is and no longer: the rule after it has the rest of the line */
+  [data-list-look='column'][data-plain-list] [data-worktree-head] [data-worktree-branch] {
+    flex: 1000 1 0 !important;
+    max-inline-size: max-content;
+  }
+  /* The word after a pull request stands beside it, and goes to the next line
+     only with it: alone at the end of line 1 the link would be under the
+     buttons. So the link takes the word's room along, and the word gives it back */
+  [data-plain-list] [data-worktree-line] > [data-worktree-pr]:has(~ :is([data-worktree-primary], [data-worktree-found])) {
+    margin-inline-end: 64px;
+  }
+  [data-plain-list] [data-worktree-line] > [data-worktree-pr] ~ :is([data-worktree-primary], [data-worktree-found]) {
+    margin-inline-start: -64px;
+  }
+}
+
 /* ── the list made narrow ────────────────────────────────────────────────── */
 @container rail-list (max-width: 240px) {
   [data-plain-list] :is([data-row-line], [data-worktree-line]) {

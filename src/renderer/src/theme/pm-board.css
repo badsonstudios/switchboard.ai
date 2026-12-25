@@ -222,10 +222,32 @@
     flex-basis: 50px !important;
   }
 }
-/* A worktree box's ⊕ and ⋯ never end up past its edge. At the list's usual
-   width its header is one line, and after the branch it is the numbers that
-   give way (the lines first), with a "…"; the tooltip has them whole. Narrower
-   than that it wraps, above. */
+/* The branch of a worktree box keeps 84 px too, or all of itself when it is
+   shorter, at every width (issue 2188): what does not fit beside that goes to a
+   second line. A header where it all fits is one line, as it was. */
+:not([data-plain-list]) > .rail-scroll [data-worktree-head] > :has(> [data-worktree-branch]) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+:not([data-plain-list]) > .rail-scroll [data-worktree-head] [data-worktree-branch] {
+  min-inline-size: calc-size(max-content, min(size, 84px)) !important;
+}
+/* its pull request, its tag and its ⊕ and ⋯ go there together */
+[data-worktree-end] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+@container rail-list (max-width: 240px) {
+  [data-worktree-end] {
+    display: contents;
+  }
+}
+/* A worktree box's ⊕ and ⋯ never end up past its edge. On a line of their own
+   that is still too short it is the numbers that give way (the lines first),
+   with a "…"; the tooltip has them whole. */
 [data-worktree-head] [data-worktree-numbers] {
   flex-shrink: 1 !important;
   min-inline-size: 0;
