@@ -703,7 +703,7 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
     expect(jobs.claim(failed.id)).toBeNull();
     expect(await jobs.discard(failed.id)).toBe(false);
     const detail = jobs.list()[0].detail ?? '';
-    for (const said of [failed.path, 'held.log', 'node_modules (now 1)', '.links-', 'Permission denied']) expect(detail).toContain(said);
+    for (const said of ['The new branch feat/left is still there.', failed.path, 'held.log', 'node_modules (now 1)', '.links-', 'Permission denied']) expect(detail).toContain(said);
     expect(records[0].made ?? []).toEqual([]);
     expect(fs.existsSync(path.join(repo, 'node_modules', 'pkg', 'index.js'))).toBe(true);
   });

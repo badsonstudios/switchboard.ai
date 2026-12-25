@@ -18,7 +18,8 @@ import type { FinishRefusal, RemoveOutcome, RemoveRequest } from '../../../share
 import type { RailSession } from '../model/types';
 
 export type RemoveStepsOutcome =
-  | { kind: 'removed'; branchKept: string | null }
+  /** `detail`: something about it the user should know, as a folder that had to stay (issue 2184) */
+  | { kind: 'removed'; branchKept: string | null; detail?: string }
   | { kind: 'refused'; code: FinishRefusal; detail?: string }
   | { kind: 'failed' }
   /** a session in the worktree did not end in time: nothing was removed */
@@ -50,7 +51,7 @@ export async function removeWorktreeSteps(
   deps: RemoveStepsDeps,
   projectId: string,
   folder: string,
-  opts: { force: boolean; keepBranch: boolean; expectHead?: string },
+  opts: { force: boolean; keepBranch: boolean; finish?: string; expectHead?: string },
   alreadyClosed: readonly string[] = []
 ): Promise<RemoveStepsOutcome> {
   const ask = (dryRun: boolean): Promise<RemoveOutcome | null> =>
@@ -81,7 +82,8 @@ export async function removeWorktreeSteps(
   if (other()) return { kind: 'session-opened' };
   deps.onWorking?.();
   const r = await ask(false);
-  if (r?.kind === 'removed') return { kind: 'removed', branchKept: r.branchKept ?? null };
+  if (r?.kind === 'removed')
+    return { kind: 'removed', branchKept: r.branchKept ?? null, ...(r.detail ? { detail: r.detail } : {}) };
   if (r?.kind === 'refused') return refused(r);
   return { kind: 'failed' };
 }
@@ -120,8 +122,9 @@ type Translate = (key: string, opts?: Record<string, unknown>) => string;
 /**
  * What the bulk close says when its removals are done (#1746): ONE sentence
  * for what went (`said`, announced), and ONE message for anything that did
- * not (`problems`, shown), each worktree named, in plain English. Either is
- * null when there is nothing to say.
+ * not (`problems`, shown), each worktree named, in plain English. One that went
+ * and left something to know about is in both. Either is null when there is
+ * nothing to say.
  */
 export function bulkRemoveWords(
   results: readonly BulkRemoveResult[],
@@ -158,7 +161,11 @@ export function bulkRemoveWords(
             : t('worktrees.bulkClose.whyFailed');
       return t('worktrees.bulkClose.notRemovedLine', { name: r.name, why });
     });
-  const problems =
-    lines.length === 0 ? null : [t(notRemovedKey, { count: lines.length }), ...lines].join('\n');
-  return { said, problems };
+  const notes = removed.flatMap((r) =>
+    r.outcome.kind === 'removed' && r.outcome.detail
+      ? [t('worktrees.bulkClose.removedBut', { name: r.name, detail: r.outcome.detail })]
+      : []
+  );
+  const problems = [...(lines.length > 0 ? [t(notRemovedKey, { count: lines.length }), ...lines] : []), ...notes].join('\n');
+  return { said, problems: problems === '' ? null : problems };
 }

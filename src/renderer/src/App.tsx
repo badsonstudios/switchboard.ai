@@ -362,6 +362,8 @@ export function App(): React.JSX.Element {
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   // step 3 (#1638): numbers per worktree, and the finish dialog that is open
   const [projectStats, setProjectStats] = useState<ReadonlyMap<string, ProjectStats>>(() => new Map());
+  // worktrees being removed right now, by `pathKey` (issue 2184)
+  const [removingWorktrees, setRemovingWorktrees] = useState<ReadonlySet<string>>(() => new Set());
   // each worktree branch's pull request (issue 1667), and when to ask again
   const [projectPrs, setProjectPrs] = useState<ReadonlyMap<string, ProjectPullRequests>>(() => new Map());
   const [prReads, setPrReads] = useState(0);
@@ -3419,11 +3421,15 @@ export function App(): React.JSX.Element {
   const removeSteps = (
     projectId: string,
     folder: string,
-    opts: { force: boolean; keepBranch: boolean; expectHead?: string },
+    opts: { force: boolean; keepBranch: boolean; finish?: string; expectHead?: string },
     closed: readonly string[],
     onWorking?: () => void
-  ) =>
-    removeWorktreeSteps(
+  ) => {
+    // on the card until it has been read again: it can take a minute, and the
+    // card would say that the removal had stopped half way (issue 2184)
+    const key = pathKey(folder);
+    setRemovingWorktrees((now) => new Set(now).add(key));
+    return removeWorktreeSteps(
       {
         removeWorktree: async (req) => answered(await bridge.projects?.removeWorktree?.(req)) ?? null,
         sessionsHere: () => hereSessions(projectId, folder),
@@ -3436,11 +3442,16 @@ export function App(): React.JSX.Element {
       folder,
       opts,
       closed
-    );
+    ).finally(() => {
+      void refreshProjects().finally(() =>
+        setRemovingWorktrees((now) => new Set([...now].filter((k) => k !== key)))
+      );
+    });
+  };
   const removeWorktreeNow = async (
     projectId: string,
     folder: string,
-    opts: { force: boolean; keepBranch: boolean },
+    opts: { force: boolean; keepBranch: boolean; finish?: string },
     closed: readonly string[] = []
   ): Promise<void> => {
     setFinishing(null);
@@ -3448,13 +3459,18 @@ export function App(): React.JSX.Element {
     const r = await removeSteps(projectId, folder, opts, closed, () =>
       announce(tr('worktrees.finish.remove.working'))
     );
-    if (r.kind === 'removed')
-      announce(
-        r.branchKept
-          ? tr('worktrees.finish.remove.removedKept', { branch: r.branchKept })
-          : tr('worktrees.finish.remove.removed', { branch })
-      );
-    else if (r.kind === 'refused') nativeAlert(refusalWords(tr, r.code, r.detail));
+    if (r.kind === 'removed') {
+      const said = r.branchKept
+        ? tr('worktrees.finish.remove.removedKept', { branch: r.branchKept })
+        : tr('worktrees.finish.remove.removed', { branch });
+      announce(said);
+      // a folder that had to stay is the user's to delete: say which (issue 2184)
+      if (r.detail) nativeAlert(`${said} ${r.detail}`);
+    } else if (r.kind === 'refused') {
+      nativeAlert(refusalWords(tr, r.code, r.detail));
+      // there is more than they agreed to: the box again, with that in it (issue 2184)
+      if (r.code === 'rest-changed') setFinishing({ kind: 'remove', projectId, folder });
+    }
     // a process still holds the folder: on Windows git would half-delete it
     else if (r.kind === 'still-open') nativeAlert(tr('worktrees.finish.remove.stillOpen'));
     else announce(tr('worktrees.finish.remove.failed'));
@@ -4326,6 +4342,7 @@ export function App(): React.JSX.Element {
             projectGroups={projectGroups}
             projectActions={bridge.projects ? projectActions : undefined}
             projectStats={projectStats}
+            removingWorktrees={removingWorktrees}
             projectPrs={projectPrs}
           />
         )}

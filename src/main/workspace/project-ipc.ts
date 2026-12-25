@@ -391,7 +391,8 @@ export function registerProjectIpc(
       ? project.primaryPath
       : project.commonDir;
     const before = store.listProjects().find((p) => p.id === id);
-    const listed = await git.worktreeList(from, GIT_BUDGET_MS);
+    const read = await git.worktreeList(from, GIT_BUDGET_MS);
+    const listed = read && extras?.finisher ? await extras.finisher.markHalfRemoved(id, read) : read;
     if (!listed) log.debug('could not read a project’s worktrees', { projectId: id });
     // one removed outside the app drops out, with its app records (#1638)
     const worktrees = listed && extras?.finisher ? extras.finisher.noticeGone(id, listed, before) : listed;
