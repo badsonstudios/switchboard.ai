@@ -162,7 +162,7 @@ what you should try for yourself.
 | **Who checks an item** | **A separate reviewer**, or **The worker session itself**. Once you pick either, a box appears for how many rounds of fixes it may take |
 | **When an item is Done**, **When an item Fails or is Cancelled** | What becomes of its worker session and its worktree. See [When an item ends](#when-an-item-ends) |
 | **Worker sessions run on**, **Lighter items run on** | The model, and how hard it thinks (its *effort*). The PM session picks one of the two for each item |
-| **Worker permission mode** | How much a worker session asks you before it acts. It never gets a looser mode than the PM session has |
+| **Worker session permission mode** | How much a worker session asks you before it acts. It never gets a looser mode than the PM session has |
 | **Finish command**, **Wrap-up command** | Commands to run when an item, or the whole job, is over. See [Project rules](33-project-rules.md#a-finish-command-and-a-wrap-up-command) |
 
 A box that begins with **Settings:**, such as **Settings: Merge on green CI**, follows

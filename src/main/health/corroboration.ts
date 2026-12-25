@@ -15,7 +15,7 @@
  * Three, and the reasoning is about what each number would mean:
  *   • **1** is a session's own problem — a bad tool call, a wrong path, a
  *     prompt the model refused. Raising on one would raise constantly.
- *   • **2** is still cheaply explained by the operator: the same task run
+ *   • **2** is still cheaply explained by the user: the same task run
  *     twice, the same broken repo open in two folders, one bad copy-paste.
  *   • **3** independent sessions failing within minutes of each other is the
  *     smallest count where "the thing they share" is a better explanation than

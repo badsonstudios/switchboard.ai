@@ -90,7 +90,7 @@ test.describe('project workers (#1776)', () => {
     await expect(one).toHaveAttribute('data-worker-state', 'working');
     await expect(one.locator('[data-worker-name]')).toHaveText('Worker 1');
     await expect(one.locator('[data-worker-activity]')).toHaveText('Running the tests for Worker 1');
-    await expect(one).toContainText('worker of orch-repo');
+    await expect(one).toContainText('helper of orch-repo');
     await expect(two.locator('[data-worker-name]')).toHaveText('Worker 2');
     await expect(loose.locator('[data-worker-name]')).toHaveText('Worker 3');
     // a worktree with a worker in it no longer says nothing is there
@@ -98,7 +98,7 @@ test.describe('project workers (#1776)', () => {
 
     // the session that started them counts them, on its own row and on the card
     const rollup = row(primary, 'orch-repo').locator('[data-rail-workers]');
-    await expect(rollup).toContainText('3 workers:');
+    await expect(rollup).toContainText('3 helpers:');
     await expect(rollup.locator('[data-worker-count="working"]')).toHaveText('3 working');
     await expect(card.locator('[data-project-header] [data-worker-count="working"]')).toHaveText('3 working');
 
@@ -113,7 +113,7 @@ test.describe('project workers (#1776)', () => {
       '3 working'
     );
     await expect(header.locator('[data-worker-count="working"]')).toHaveCount(0);
-    await expect(header.locator('[data-project-workers]')).toHaveText('3 workers');
+    await expect(header.locator('[data-project-workers]')).toHaveText('3 helpers');
     await card.locator('[data-project-toggle]').click();
     await expect(one).toBeVisible();
 

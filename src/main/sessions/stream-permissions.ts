@@ -78,7 +78,7 @@ const MAX_UPDATED_INPUT_BYTES = 128 * 1024;
  */
 const DENIAL_FRAMING =
   'The user reviewed this request in switchboard and DENIED it. This is a ' +
-  'deliberate decision by the human operator — not a sandbox restriction, a ' +
+  'deliberate decision by the user — not a sandbox restriction, a ' +
   'misconfiguration, or a transient error. Do NOT retry this call, and do NOT ' +
   'attempt the same goal through another tool or a different route. Stop what ' +
   'you were doing and ask the user how they would like to proceed.';

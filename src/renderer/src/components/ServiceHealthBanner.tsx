@@ -6,7 +6,7 @@ import { ServiceHealthStatus } from '../../../shared/service-health';
  * "Several sessions just hit errors — this might not be you" (P2-E14-07, §5.14).
  *
  * The LOCAL half of the provider question, and the reason it is a banner rather
- * than a line in a tooltip: it appears at the exact moment the operator is
+ * than a line in a tooltip: it appears at the exact moment the user is
  * about to start debugging their own prompt, and its whole value is being read
  * without being looked for. It says *possible*, never *the provider is down* —
  * three sessions failing together is evidence, not a diagnosis.

@@ -800,7 +800,7 @@ mint square gets a blue ring, and hovering it reads "Note from the AI: …".
   makes it yours. To keep what Claude wrote, click it and save it (you can
   leave the words as they are); it becomes yours and stays.
 - **Sessions that report their status.** Sessions that run other sessions (an
-  orchestrator and its workers, for example) often use the note to say what
+  orchestrator and its worker sessions, for example) often use the note to say what
   they are on, such as "Working on issue 1234". That note goes with each new
   prompt and Claude writes it again as it works. This is on purpose: what you
   see is always about the current piece of work, not the last one.
