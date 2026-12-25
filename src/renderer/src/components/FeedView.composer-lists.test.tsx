@@ -413,6 +413,32 @@ describe('what the box remembers of a list, when something else changes the draf
     await nothingKept();
   });
 
+  it('nor of a draft with nothing but blank space in it (issue 2187)', async () => {
+    const host = await mount();
+    await withAdded(host);
+    await change(host, NL, 0, 'deleteContentBackward');
+    expect(boxOf(host).value).toBe(NL);
+    expect(marksKey('card-1') in uiAll()).toBe(false);
+    expect(loadMarks('card-1', NL)).toBeNull();
+  });
+
+  it.each([
+    ['short', 'd'],
+    ['very long', 'd'.repeat(21_000)],
+  ])('Ctrl+Z after a delete in a %s draft brings back what was known: the 4 stays a 4 (issue 2187)', async (_n, d) => {
+    const host = await mount();
+    await change(host, `1. a${NL}2. b${NL}4. ${d}`, 9, 'insertFromPaste');
+    await press(host, { key: 'Enter', shiftKey: true });
+    await typeHere(host, 'x');
+    const added = `1. a${NL}2. b${NL}3. x${NL}4. ${d}`;
+    expect(boxOf(host).value).toBe(added);
+    await dropThird(host);
+    expect(boxOf(host).value).toBe(`1. a${NL}2. b${NL}4. ${d}`);
+    await change(host, added, 14, 'historyUndo');
+    await dropThird(host);
+    expect(boxOf(host).value).toBe(`1. a${NL}2. b${NL}4. ${d}`);
+  });
+
   it('a list that was in order still closes up after them', async () => {
     let host = await mount();
     await typeKeys(host, '1.');

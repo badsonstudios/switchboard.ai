@@ -44,6 +44,19 @@ interface SavedMarks {
   adds: { at: [number, number]; marker: string; moved: [number, number][]; gone?: number }[];
 }
 
+/** The hashes asked for last, the newest first: one key in the box asks for the same two texts more than once. */
+let hashed: { text: string; hash: string }[] = [];
+function hashOf(text: string): string {
+  const found = hashed.find((h) => h.text === text) ?? { text, hash: hashText(text) };
+  hashed = [found, ...hashed.filter((h) => h !== found)].slice(0, 2);
+  return found.hash;
+}
+
+/** What stands for `text` in a map that must not keep many long ones: itself while it is short. */
+export function textKey(text: string): string {
+  return text.length > MAX_SAVED_CHARS ? `${text.length}:${hashOf(text)}` : text;
+}
+
 export function packMarks({ text, marks }: KnownMarks): SavedMarks {
   const ids = new Map<List, number>();
   const idOf = (list: List | null): number => {
@@ -53,7 +66,7 @@ export function packMarks({ text, marks }: KnownMarks): SavedMarks {
   };
   const span = ({ from, to }: Span): [number, number] => [from, to];
   return {
-    ...(text.length > MAX_SAVED_CHARS ? { length: text.length, hash: hashText(text) } : { text }),
+    ...(text.length > MAX_SAVED_CHARS ? { length: text.length, hash: hashOf(text) } : { text }),
     lists: marks.lists.map(idOf),
     adds: marks.adds.map((a) => ({
       at: span(a.at),
@@ -72,7 +85,7 @@ function textOf({ text, length, hash }: SavedMarks, draft: string): string | nul
   if (typeof text === 'string') return text;
   if (typeof length !== 'number' || length <= 0 || length > draft.length) return null;
   const same = draft.slice(0, length);
-  return hashText(same) === hash ? same : null;
+  return hashOf(same) === hash ? same : null;
 }
 
 /**

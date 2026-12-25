@@ -186,7 +186,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Taking a number away in a prompt list no longer leaves a gap further down.** Add
   an item in the middle of a list that is in order, add another at the end, then
   erase the number of the first with Backspace: the one at the end now goes down too.
-  (Issue 2187)
+  Deleting an added item above a line without a number no longer leaves a gap below
+  that line either. (Issue 2187)
 - **Ctrl+Z works again after a delete that renumbered a list in the prompt box.** It
   did nothing at all. Now one press takes the numbers back and the next brings back
   what you deleted. (Issue 2187)
@@ -194,8 +195,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   words behind it along.** It happened only when a number above it had been erased
   just before. (Issue 2187)
 - **The prompt box remembers which numbers in a list are yours in a very long prompt
-  too.** Over 20,000 characters, a restart made it forget, and a delete could then
-  change a number you chose. (Issue 2187)
+  too.** Over 20,000 characters, a restart or Ctrl+Z made it forget, and a delete
+  could then change a number you chose. (Issue 2187)
 - **The + PM button at the top opens in the project you went to last.** It ignored a
   click on a project, and a job you had typed earlier took its old project along. Now it
   takes the project you clicked in the Sessions list (the project, one of its worktrees,

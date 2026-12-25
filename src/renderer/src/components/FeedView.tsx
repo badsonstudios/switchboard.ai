@@ -84,7 +84,7 @@ import {
   type ComposerEdit,
   type ListMarks,
 } from '../lib/composer-lists';
-import { loadMarks, saveMarks, type KnownMarks } from '../lib/composer-marks';
+import { loadMarks, saveMarks, textKey, type KnownMarks } from '../lib/composer-marks';
 import { useComposerLists } from '../lib/composer-lists-pref';
 import {
   loadStashedAttachments,
@@ -2474,9 +2474,8 @@ function withReason(reason: string | null, el: React.JSX.Element): React.JSX.Ele
   );
 }
 
-/** how many texts of the box `marksSeen` keeps, and how long one may be */
+/** how many texts of the box `marksSeen` knows */
 const MARKS_SEEN = 60;
-const MARKS_SEEN_LENGTH = 20_000;
 
 /**
  * Prompt composer (P2-E10-02, Â§5.10): an INPUT ROUTE to the real CLI â€” the
@@ -3287,14 +3286,14 @@ const Composer = React.memo(function Composer({
     marks.current = { text, marks: text.trim() === '' ? marksOf(text) : next };
     saveMarks(cardId, marks.current);
   };
-  /** what was known around list edits and deletes, for Ctrl+Z to come back to */
+  /** what was known around list edits and deletes, by `textKey`, for Ctrl+Z to come back to */
   const marksSeen = React.useRef(new Map<string, ListMarks>());
   /** the list edit being made, and what it says of the markers after it */
   const listEdit = React.useRef<{ marks?: ListMarks } | null>(null);
   const noteMarks = (from: string, to: string, by: BoxChange, caretAt: number): void => {
     if (!composerLists) return;
     const was = marksIn(from);
-    const known = by === 'undo' ? marksSeen.current.get(to) : by === 'app' ? listEdit.current?.marks : undefined;
+    const known = by === 'undo' ? marksSeen.current.get(textKey(to)) : by === 'app' ? listEdit.current?.marks : undefined;
     const next = known ?? marksAfter(was, from, to, by, caretAt);
     setMarks(to, next);
     // typing is followed back key by key; anything larger is remembered
@@ -3305,8 +3304,9 @@ const Composer = React.memo(function Composer({
       [from, was],
       [to, next],
     ] as const) {
-      seen.delete(text);
-      if (text.length <= MARKS_SEEN_LENGTH) seen.set(text, then);
+      const key = textKey(text);
+      seen.delete(key);
+      seen.set(key, then);
     }
     while (seen.size > MARKS_SEEN) seen.delete(seen.keys().next().value!);
   };
