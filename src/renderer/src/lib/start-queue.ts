@@ -63,6 +63,8 @@ export interface StartQueue {
   request(cardId: string, run: Run, opts?: { now?: boolean }): () => void;
   /** The user opened this card: start it at once if it is waiting. */
   promote(cardId: string): void;
+  /** Did the restored layout bring this card back, and has it not started yet nor got in line? */
+  isHeld(cardId: string): boolean;
   /** Is this card waiting for a slot right now? */
   isWaiting(cardId: string): boolean;
   /** How many cards are waiting (for the probe and the log). */
@@ -170,6 +172,10 @@ export function createStartQueue(opts: StartQueueOptions = {}): StartQueue {
       const [w] = waiting.splice(i, 1);
       runInSlot(w);
       notify();
+    },
+
+    isHeld(cardId) {
+      return held.has(cardId);
     },
 
     isWaiting(cardId) {

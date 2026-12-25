@@ -260,6 +260,38 @@ test.describe('a workspace for each project (issue 2252)', () => {
     expect(fs.readFileSync(beforePath(old.home), 'utf8')).toBe(old.file);
   });
 
+  test('after a restart the sessions of the other projects run too, without going there', async () => {
+    test.setTimeout(180_000);
+    const old = await savedBeforeTheUpdate();
+    /** the sessions that have a process, by name */
+    const running = async (w: Page): Promise<string[]> =>
+      (await w.evaluate(() => window.switchboard.sessions.cards())).filter((c) => c.liveId).map((c) => c.title).sort();
+    const everybody = ['four', 'loose', 'one', 'three', 'two'];
+
+    // the first start after the update, which splits the workspace, and an ordinary one
+    for (const start of ['the update', 'a restart']) {
+      a = await launchApp({ home: old.home });
+      const w = a.window;
+      await expect.poll(() => tabsOn(w), { timeout: 25_000 }).toEqual(['three*', 'four*']);
+      await expect.poll(() => running(w), { timeout: 40_000, message: start }).toEqual(everybody);
+      // nobody went anywhere: beta is still the project on screen
+      expect(await tabsOn(w)).toEqual(['three*', 'four*']);
+      await expect(project(w, 'beta').locator('[data-showing-mark]')).toHaveCount(1);
+      if (start === 'the update') {
+        await expectSaved(a.home, (ws) => Object.keys(workspacesOf(ws)?.kept ?? {}).length === 2, 'the other two arrangements');
+        await a.close();
+        continue;
+      }
+      // the card, when it is looked at, is on the session that was started
+      const live = (await w.evaluate(() => window.switchboard.sessions.cards())).find((c) => c.title === 'one')?.liveId;
+      await row(w, 'one').click();
+      await expect.poll(() => tabsOn(w)).toEqual(['one*', 'two*']);
+      await expect(w.getByPlaceholder(/^Message .+…$/).first()).toBeVisible({ timeout: 25_000 });
+      expect((await w.evaluate(() => window.switchboard.sessions.cards())).find((c) => c.title === 'one')?.liveId).toBe(live);
+      expect(await running(w)).toEqual(everybody);
+    }
+  });
+
   test('a session that needs the user in another project changes nothing on screen, and keeps its output', async () => {
     test.setTimeout(150_000);
     const old = await savedBeforeTheUpdate();
@@ -308,7 +340,9 @@ test.describe('a workspace for each project (issue 2252)', () => {
 
     // and so does its line in Events
     await openEventsDrawer(w);
-    await w.locator('[data-event-kind="needs-permission"]').filter({ hasText: 'three' }).first().click();
+    // (its own button: under it are the answers, which do not go anywhere)
+    const line = w.locator('[data-event-kind="needs-permission"]').filter({ hasText: 'three' }).first();
+    await line.locator('[data-event-open]').click();
     await expect.poll(async () => (await tabsOn(w)).map((t) => t.replace('*', '')).sort()).toEqual(['four', 'three']);
     await expect(focused(w)).toHaveText(/three/);
   });

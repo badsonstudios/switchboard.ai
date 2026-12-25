@@ -2,11 +2,12 @@
 // A workspace for each project (issue 2252): the swap itself, against the real
 // dock. What needs a real window (a pop-out, a restart) is
 // `e2e/workspace-per-project.spec.ts`.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDockview, type DockviewApi } from 'dockview-react';
 import type { RailProject, RailSession } from '../model/types';
 import { HOME } from '../lib/workspaces';
 import { loadWorkspaces, panelsIn, panesOf, pruneTree, readDock, type PaneNode } from '../lib/workspace-arrangement';
+import { restoredStarts } from '../lib/start-queue';
 import { sessionStore } from '../store/session-store';
 import { closeBuffer, openBuffer, type LoadedFile } from '../lib/edit-buffer';
 import {
@@ -28,7 +29,9 @@ import {
   settleNew,
   settleProjects,
   showWorkspace,
+  startOffScreenSessions,
   startWorkspaces,
+  stopWorkspaces,
 } from './grid-workspaces';
 
 globalThis.ResizeObserver ??= class {
@@ -55,6 +58,7 @@ const S = [
 let api: DockviewApi;
 let swaps: string[];
 let removedWhileNotSwapping: string[];
+let started: string[];
 
 function grid(): DockviewApi {
   const el = document.createElement('div');
@@ -104,7 +108,12 @@ beforeEach(() => {
   api.onDidRemovePanel((p) => {
     if (!isSwapping()) removedWhileNotSwapping.push(p.id);
   });
-  startWorkspaces({ swapped: (_api, trigger) => swaps.push(trigger), changed: () => undefined });
+  started = [];
+  startWorkspaces({
+    swapped: (_api, trigger) => swaps.push(trigger),
+    changed: () => undefined,
+    start: (cardId) => Promise.resolve(started.push(cardId)),
+  });
 });
 
 /** Everything in one workspace, as it was before the update: [ a1+a2 | [ b1 / a3 ] | b2 | h1 ]. */
@@ -476,7 +485,7 @@ describe('a restart', () => {
     // a new run: a new dock, nothing known yet
     api = grid();
     sessionStore.setShowing(HOME);
-    startWorkspaces({ swapped: () => undefined, changed: () => undefined });
+    startWorkspaces({ swapped: () => undefined, changed: () => undefined, start: () => Promise.resolve() });
     openWorkspaces(loadWorkspaces(file.workspaces, () => true));
     api.fromJSON(file.layout);
     settleProjects(api);
@@ -486,5 +495,89 @@ describe('a restart', () => {
     showWorkspace(api, 'p');
     expect(shape()).toEqual({ row: ['a1+a2', 'a3'] });
     expect(width('a1')).toBe(700);
+  });
+});
+
+// Hidden is not closed: after a restart a session runs whichever project is on screen.
+describe('after a restart, the sessions of the projects that are not on screen', () => {
+  const pane = (id: string, views: string[], front: string) => ({ kind: 'pane', id, views, front, size: 100 });
+  const card = (id: string) => ({ component: 'sessionCard', title: id, params: { cardId: id, folder: `/f/${id}` } });
+  /** p is on screen with a1. q has b1 in front of b2; Home has h1. */
+  const reopen = (): void => {
+    const file = {
+      showing: 'p',
+      kept: {
+        q: { tree: pane('1', ['session-b1', 'session-b2'], 'session-b1'), panels: { 'session-b1': card('b1'), 'session-b2': card('b2') } },
+        [HOME]: { tree: pane('1', ['session-h1'], 'session-h1'), panels: { 'session-h1': card('h1') } },
+      },
+    };
+    openWorkspaces(loadWorkspaces(file, () => true));
+    add('a1');
+    settleProjects(api);
+    startOffScreenSessions();
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    stopWorkspaces();
+    // what these held is this file's, not the next test's
+    for (const s of S) restoredStarts.promote(s.id);
+    vi.useRealTimers();
+  });
+
+  it('start by themselves, and nothing on screen changes', async () => {
+    reopen();
+    expect(started).toEqual([]); // those on screen ask first
+    await vi.advanceTimersByTimeAsync(10_000);
+    // b2 is behind a tab: it starts when it is looked at, as it did in the one workspace
+    expect([...started].sort()).toEqual(['b1', 'h1']);
+    expect(sessionStore.getState().showing).toBe('p');
+    expect(onScreen()).toEqual(['a1']);
+  });
+
+  it('are left to their own cards when the user goes there first, and are started once', async () => {
+    reopen();
+    showWorkspace(api, 'q');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(started).toEqual(['h1']);
+    expect(restoredStarts.isHeld('b1')).toBe(true); // its card asks, in its turn
+    showWorkspace(api, 'p');
+    showWorkspace(api, HOME);
+    showWorkspace(api, 'p');
+    await vi.advanceTimersByTimeAsync(10_000);
+    // here no card asked for b1 while it was up, so it is still to be started
+    expect([...started].sort()).toEqual(['b1', 'h1']);
+  });
+
+  it('that are still in line when the user goes there leave it to their cards', async () => {
+    reopen();
+    // three cards on screen have every slot
+    const slots = ['a1', 'a2', 'a3'];
+    restoredStarts.hold(slots);
+    for (const id of slots) void restoredStarts.request(id, () => new Promise(() => undefined));
+    await vi.advanceTimersByTimeAsync(400);
+    expect([restoredStarts.isWaiting('b1'), restoredStarts.isWaiting('h1')]).toEqual([true, true]);
+    showWorkspace(api, 'q');
+    expect([restoredStarts.isWaiting('b1'), restoredStarts.isHeld('b1')]).toEqual([false, true]);
+    expect(restoredStarts.isWaiting('h1')).toBe(true);
+    // folded away while it waits: its turn comes and nothing starts
+    sessionStore.setPresentation('h1', { ladder: 'hidden' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(started).toEqual([]);
+  });
+
+  it('do not start when they were folded away, or closed before their turn', async () => {
+    reopen();
+    sessionStore.setPresentation('b1', { ladder: 'hidden' });
+    sessionStore.setPresentation('b2', { ladder: 'hidden' });
+    forgetInWorkspaces('h1');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(started).toEqual([]);
+  });
+
+  it('are not started by a grid that is gone', async () => {
+    reopen();
+    stopWorkspaces();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(started).toEqual([]);
   });
 });

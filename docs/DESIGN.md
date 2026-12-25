@@ -7728,6 +7728,12 @@ are later steps. What this left open was settled so:
   session goes to its own workspace and the screen does not change.
 - A session that comes to belong to another project by itself does not leave the
   screen there and then, only at the next switch.
+- **After a restart every project's sessions start**, not only those on screen:
+  the ones in view in their own workspace, a few at a time, behind the ones on
+  screen (`lib/off-screen-starts.ts`). Only the card stays out of view. One
+  behind another tab, or folded away, starts when it is opened, as before;
+  every one that is on its way in (it asked for the user, or came over from
+  another workspace) starts too.
 - With no projects there is one workspace, and no marker.
 
 #### J. The migration

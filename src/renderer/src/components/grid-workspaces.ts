@@ -20,9 +20,12 @@ import { bufferOf } from '../lib/edit-buffer';
 import { pathAfter } from '../lib/file-changes';
 import { hasPanel } from '../lib/ladder';
 import { withArrangement } from '../lib/layout-mode';
+import { createOffScreenStarts } from '../lib/off-screen-starts';
+import { restoredStarts } from '../lib/start-queue';
 import {
   cardOfPanel,
   emptyArrangement,
+  inViewIn,
   isBare,
   ownerOfPanel,
   panesOf,
@@ -68,9 +71,19 @@ export interface WorkspaceHooks {
   swapped: (api: DockviewApi, trigger: 'switch' | 'react') => void;
   /** only what is kept changed */
   changed: () => void;
+  /** start the session of a card that is not on screen, from what its card would be made of */
+  start: (cardId: string, title: string | undefined, params: Record<string, unknown>) => Promise<unknown>;
 }
-const NO_HOOKS: WorkspaceHooks = { swapped: () => {}, changed: () => {} };
+const NO_HOOKS: WorkspaceHooks = { swapped: () => {}, changed: () => {}, start: () => Promise.resolve() };
 let hooks = NO_HOOKS;
+
+/** The sessions of the projects that are not on screen, after a relaunch. */
+const offScreen = createOffScreenStarts();
+let startsBegun = false;
+let startsTimer: ReturnType<typeof setTimeout> | undefined;
+let offQueue: (() => void) | undefined;
+/** The cards the restore put on screen ask for their start from their first effect: they go first. */
+export const OFF_SCREEN_AFTER_MS = 300;
 
 /** A grid came up. Its records start empty; `openWorkspaces` fills them. */
 export function startWorkspaces(next: WorkspaceHooks): void {
@@ -83,12 +96,71 @@ export function startWorkspaces(next: WorkspaceHooks): void {
   lastDocked = null;
   clearTimeout(retry);
   retries = 0;
+  stopStarts();
 }
 
 /** The grid is gone, and nothing may still be waiting for it. */
 export function stopWorkspaces(): void {
   clearTimeout(retry);
+  stopStarts();
   hooks = NO_HOOKS;
+}
+
+function stopStarts(): void {
+  clearTimeout(startsTimer);
+  startsBegun = false;
+  offQueue?.();
+  offQueue = undefined;
+  offScreen.stop();
+}
+
+/**
+ * The layout is back: the sessions of the projects that are not on screen start
+ * as well, a few at a time and after the ones that are.
+ */
+export function startOffScreenSessions(): void {
+  clearTimeout(startsTimer);
+  startsTimer = setTimeout(() => {
+    startsBegun = true;
+    // a card that left the screen while it waited for its turn gave its place
+    // up, which only the queue says; not inside the queue's own round of telling
+    offQueue ??= restoredStarts.subscribe(() => queueMicrotask(updateStarts));
+    updateStarts();
+  }, OFF_SCREEN_AFTER_MS);
+}
+
+/** Tell the starts what is off screen now. */
+export function updateStarts(): void {
+  if (!startsBegun || sessionStore.isTearingDown()) return;
+  const inView = new Map<string, () => Promise<unknown>>();
+  const all = new Set<string>();
+  for (const a of kept.values()) {
+    for (const id of panelsIn(a)) {
+      const cardId = cardOfPanel(id);
+      if (cardId) all.add(cardId);
+    }
+    for (const id of inViewIn(a, stillOpen)) {
+      const cardId = cardOfPanel(id);
+      const wanted = (): boolean => !sessionStore.getPresentation(cardId).suspended && stillOpen(id);
+      if (!cardId || !wanted()) continue;
+      const made = panelOf(id, a.panels[id]);
+      // asked again when its turn comes: it may have been folded away meanwhile
+      if (made) inView.set(cardId, () => (wanted() ? hooks.start(cardId, made.title, made.params) : Promise.resolve()));
+    }
+  }
+  offScreen.update(inView, all);
+}
+
+/** Other cards are on screen. */
+function didSwap(api: DockviewApi, trigger: 'switch' | 'react'): void {
+  hooks.swapped(api, trigger);
+  updateStarts();
+}
+
+/** Only what is kept changed. */
+function didChange(): void {
+  hooks.changed();
+  updateStarts();
 }
 
 /**
@@ -315,23 +387,36 @@ function onItsText(id: string, stored: StoredPanel | undefined): StoredPanel | u
   return { ...stored, params: { ...stored.params, path } };
 }
 
-function addStored(api: DockviewApi, id: string, was: StoredPanel | undefined, into: Pane): IDockviewPanel | null {
-  if (api.getPanel(id)) return null; // popped out: it is in its own window already
-  const stored = onItsText(id, was);
+/** What a panel is made of. Null when nothing says enough to make it. */
+function panelOf(
+  id: string,
+  stored: StoredPanel | undefined
+): { component: string; title: string | undefined; params: Record<string, unknown> } | null {
   const cardId = cardOfPanel(id);
   const row = cardId === undefined ? undefined : sessionStore.getState().sessions.find((s) => s.id === cardId);
   // a session is built from its row in the list when the record has nothing:
   // it asked for the user while its project was not on screen
   if (!stored && !(row && row.folder)) return null;
   const title = row?.title || stored?.title;
+  return {
+    component: stored?.component ?? 'sessionCard',
+    title,
+    params: row
+      ? { cardId, folder: row.folder, ...stored?.params, title, groupId: row.groupId }
+      : (stored?.params ?? {}),
+  };
+}
+
+function addStored(api: DockviewApi, id: string, was: StoredPanel | undefined, into: Pane): IDockviewPanel | null {
+  if (api.getPanel(id)) return null; // popped out: it is in its own window already
+  const made = panelOf(id, onItsText(id, was));
+  if (!made) return null;
   try {
     return api.addPanel({
       id,
-      component: stored?.component ?? 'sessionCard',
-      ...(title ? { title } : {}),
-      params: row
-        ? { cardId, folder: row.folder, ...stored?.params, title, groupId: row.groupId }
-        : (stored?.params ?? {}),
+      component: made.component,
+      ...(made.title ? { title: made.title } : {}),
+      params: made.params,
       position: { referenceGroup: into },
       inactive: true,
     });
@@ -459,6 +544,8 @@ export function showWorkspace(api: DockviewApi | null, to: WorkspaceId, goingTo?
     if (isKnown(from)) kept.set(from, left);
     const next = gather(to);
     kept.delete(to);
+    // before its cards are up: each of them asks for its own start
+    updateStarts();
     sessionStore.setShowing(to);
     const layout = sessionStore.getLayout();
     // the mode is one for the whole app: changed meanwhile, it still has to act
@@ -477,7 +564,7 @@ export function showWorkspace(api: DockviewApi | null, to: WorkspaceId, goingTo?
   split = true;
   lastDocked = null;
   noteInFront(api.activePanel);
-  hooks.swapped(api, trigger);
+  didSwap(api, trigger);
   return true;
 }
 
@@ -562,7 +649,7 @@ export function joinElsewhere(api: DockviewApi | null, cardId: string): boolean 
   // stack: coming back from that means going home to its own pane
   if (hasPanel(rung) && rung !== 'tabbed' && panelsIn(a).includes(panelId)) return true;
   kept.set(ws, withJoining(a, panelId));
-  hooks.changed();
+  didChange();
   return true;
 }
 
@@ -593,7 +680,7 @@ export function sendToOwnWorkspace(api: DockviewApi, cardId: string, home: SlotR
     clearPanels(api, [panelId]);
   });
   // who is in front was not said while it went
-  hooks.swapped(api, 'react');
+  didSwap(api, 'react');
   return true;
 }
 
@@ -613,7 +700,7 @@ export function addElsewhere(ws: WorkspaceId, cardId: string, folder: string, ti
       params: { cardId, folder, title },
     })
   );
-  hooks.changed();
+  didChange();
   return true;
 }
 
@@ -626,7 +713,7 @@ export function moveElsewhere(api: DockviewApi, cardId: string, rung: Ladder): b
   if (!sessionStore.isElsewhere(cardId) || isDocked(api, cardId)) return false;
   if (hasPanel(rung)) joinElsewhere(api, cardId);
   sessionStore.setPresentation(cardId, { ladder: rung });
-  hooks.changed();
+  didChange();
   return true;
 }
 
@@ -663,7 +750,7 @@ export function forgetInWorkspaces(cardId: string): void {
     kept.set(ws, next);
     changed = true;
   }
-  if (changed) hooks.changed();
+  if (changed) didChange();
 }
 
 /**
@@ -677,7 +764,7 @@ export function bringPanel(api: DockviewApi, panelId: string, into: () => Pane):
     if (!stored || !panelsIn(a).includes(panelId)) continue;
     kept.set(ws, withoutPanels(a, (id) => id === panelId));
     const panel = addStored(api, panelId, stored, into());
-    hooks.changed();
+    didChange();
     return panel;
   }
   return null;
@@ -734,8 +821,8 @@ export function settleProjects(api: DockviewApi | null): void {
   }
   const strangers = sortOut(api, strangerTo(api, showing));
   clearPanels(api, strangers);
-  if (strangers.length > 0) hooks.swapped(api, 'react');
-  else hooks.changed();
+  if (strangers.length > 0) didSwap(api, 'react');
+  else didChange();
 }
 
 /**
@@ -814,5 +901,8 @@ export function openWorkspaces(saved: SavedWorkspaces | null): void {
   if (!saved) return;
   split = true;
   for (const [ws, a] of Object.entries(saved.kept)) kept.set(ws, a);
+  offScreen.restored(
+    [...kept.values()].flatMap(panelsIn).map(cardOfPanel).filter((id): id is string => id !== undefined)
+  );
   sessionStore.setShowing(saved.showing);
 }

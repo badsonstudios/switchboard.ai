@@ -250,8 +250,10 @@ import {
   sendToOwnWorkspace,
   settleNew,
   settleProjects,
+  startOffScreenSessions,
   startWorkspaces,
   stopWorkspaces,
+  updateStarts,
 } from './grid-workspaces';
 import { loadWorkspaces } from '../lib/workspace-arrangement';
 import { workspaceOfFolder, type WorkspaceId } from '../lib/workspaces';
@@ -1481,6 +1483,57 @@ const endedBy = (e: SessionExitWire): CardEnded => ({
   ...(e.refusedExtraArgDropped ? { refusedExtraArgDropped: true } : {}),
 });
 
+type StartRequest = Parameters<typeof window.switchboard.sessions.create>[0];
+
+/**
+ * What a card's start asks main for, from what the card was made with. One
+ * answer for a card that starts itself and for one that is started while its
+ * project is not on screen (issue 2252).
+ */
+function startOf(params: CardParams, title: string): StartRequest {
+  return {
+    cardId: params.cardId,
+    folder: params.folder,
+    title,
+    // A NEW card starts at the mode Settings ▸ Sessions chose when it was made
+    // (#1804), stamped into its params; every other card at ask. Main keeps a
+    // card's own autonomy across resumes and a dispatched session's template
+    // autonomy (`prior ?? template ?? this`), so this is only ever the
+    // brand-new card's answer. The `autonomy` key the removed title-bar chip
+    // wrote to the ui blob (#1434) is deliberately not read.
+    autonomy: newSessionModeOf(params.startMode),
+    groupId: params.groupId,
+    // The conversation this card was opened ON, when it came from the
+    // history picker (P2-E20-01). Absent for every ordinary card, which is
+    // the byte-identical pre-E20 start.
+    resumeConversationId: params.resumeConversationId,
+    // where that conversation is filed, when its own folder is gone (#1643)
+    ...(params.filedUnder ? { filedUnder: params.filedUnder } : {}),
+    // ⚠️ A PRE-EXISTING BUG, FIXED HERE (found while building #948).
+    //
+    // `forkFrom` has been written into this card's params since #801 — the ⋯
+    // menu's Fork entry sets it — and this call never forwarded it. So every
+    // "fork this conversation" since that item landed has started an ORDINARY
+    // session in the same folder: the card appeared, it worked, and it carried
+    // none of the history the gesture exists for. Main's whole fork path
+    // (`planSessionStart`'s `requestedFork`, `plan.forkUnavailable`, the
+    // source-transcript replay) was unreachable from the UI.
+    //
+    // It is fixed here rather than filed because #948 needs the identical
+    // forwarding one field along for its `full` context policy, and shipping
+    // the new one beside a broken copy of the same line would be one rule with
+    // two answers.
+    forkFrom: params.forkFrom,
+    // §5.15's dispatch (P2-E13-03). Opaque, single-use, and fail-open when it
+    // no longer resolves — see `CardParams.dispatchId`.
+    dispatchId: params.dispatchId,
+    // #1400: what it was dispatched as, for main's refusal after a relaunch
+    ...(params.dispatchedAs ? { dispatchedAs: params.dispatchedAs } : {}),
+    ...(params.startId ? { startId: params.startId } : {}),
+    ...(params.claudeExtraArgs ? { claudeExtraArgs: params.claudeExtraArgs } : {}),
+  };
+}
+
 function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Element {
   const { t } = useTranslation();
   const [visible, setVisible] = React.useState<boolean>(props.api.isVisible);
@@ -2194,13 +2247,6 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     const wanted = visible || !!props.params?.startId;
     if (!wanted || live || ended || suspended || spawning.current || !cardId || !folder) return;
     spawning.current = true;
-    // A NEW card starts at the mode Settings ▸ Sessions chose when it was made
-    // (#1804), stamped into its params; every other card at ask. Main keeps a
-    // card's own autonomy across resumes and a dispatched session's template
-    // autonomy (`prior ?? template ?? this`), so this is only ever the
-    // brand-new card's answer. The `autonomy` key the removed title-bar chip
-    // wrote to the ui blob (#1434) is deliberately not read.
-    const autonomy = newSessionModeOf(props.params?.startMode);
     // A start that did not happen, from either of the two ways to learn that
     // (#347). `sessions:create` used to REJECT for everything — bad input, a
     // folder that is gone, a spawn that failed — and this effect's `.catch` was
@@ -2305,41 +2351,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     // card its turn (issue 2040). Nothing in it changed: the queue decides
     // WHEN this `sessions:create` goes out, never what it asks for.
     const begin = (): Promise<void> => window.switchboard.sessions
-      .create({
-        cardId,
-        folder,
-        title: props.api.title ?? folder,
-        autonomy,
-        groupId: props.params?.groupId,
-        // The conversation this card was opened ON, when it came from the
-        // history picker (P2-E20-01). Absent for every ordinary card, which is
-        // the byte-identical pre-E20 start.
-        resumeConversationId: props.params?.resumeConversationId,
-        // where that conversation is filed, when its own folder is gone (#1643)
-        ...(props.params?.filedUnder ? { filedUnder: props.params.filedUnder } : {}),
-        // ⚠️ A PRE-EXISTING BUG, FIXED HERE (found while building #948).
-        //
-        // `forkFrom` has been written into this card's params since #801 — the ⋯
-        // menu's Fork entry sets it — and this call never forwarded it. So every
-        // "fork this conversation" since that item landed has started an ORDINARY
-        // session in the same folder: the card appeared, it worked, and it carried
-        // none of the history the gesture exists for. Main's whole fork path
-        // (`planSessionStart`'s `requestedFork`, `plan.forkUnavailable`, the
-        // source-transcript replay) was unreachable from the UI.
-        //
-        // It is fixed here rather than filed because #948 needs the identical
-        // forwarding one field along for its `full` context policy, and shipping
-        // the new one beside a broken copy of the same line would be one rule with
-        // two answers.
-        forkFrom: props.params?.forkFrom,
-        // §5.15's dispatch (P2-E13-03). Opaque, single-use, and fail-open when it
-        // no longer resolves — see `CardParams.dispatchId`.
-        dispatchId: props.params?.dispatchId,
-        // #1400: what it was dispatched as, for main's refusal after a relaunch
-        ...(props.params?.dispatchedAs ? { dispatchedAs: props.params.dispatchedAs } : {}),
-        ...(props.params?.startId ? { startId: props.params.startId } : {}),
-        ...(props.params?.claudeExtraArgs ? { claudeExtraArgs: props.params.claudeExtraArgs } : {}),
-      })
+      .create(startOf({ ...props.params, cardId, folder }, props.api.title ?? folder))
       .then((answer) => {
         // main has answered: the start is spent (or was never held). Dropped
         // from the saved layout so a relaunch starts this card when it is
@@ -5565,7 +5577,7 @@ export async function startCardUnopened(
   sessionStore.setPresentation(cardId, { ladder: 'hidden', slot: null, unopened: true });
   // a started session's mode is decided in main (its starter's); the card's
   // own answer is the one every card that does not follow the setting gives
-  await startWithoutCard(cardId, folder, title, newSessionModeOf(undefined), startId);
+  await startWithoutCard({ cardId, folder, title, autonomy: newSessionModeOf(undefined), startId });
   return cardId;
 }
 
@@ -5583,7 +5595,7 @@ export async function startCardElsewhere(
   if (!api) return null;
   const cardId = crypto.randomUUID();
   sessionStore.setPresentation(cardId, { ladder: 'hidden', slot: null });
-  await startWithoutCard(cardId, folder, title, newSessionModeOf(getNewSessionMode()));
+  await startWithoutCard({ cardId, folder, title, autonomy: newSessionModeOf(getNewSessionMode()) });
   // closed by its row while it started: there is no card to put anywhere
   if (!sessionStore.getState().presentation.has(cardId)) return null;
   // the card only now: shown before its session is there, it would start one too
@@ -5592,21 +5604,10 @@ export async function startCardElsewhere(
 }
 
 /** A session's start, made here because no card is up to make it. */
-async function startWithoutCard(
-  cardId: string,
-  folder: string,
-  title: string,
-  autonomy: ReturnType<typeof newSessionModeOf>,
-  startId?: string
-): Promise<void> {
+async function startWithoutCard(request: StartRequest): Promise<void> {
+  const { cardId, folder, title, groupId } = request;
   try {
-    const answer = await window.switchboard.sessions.create({
-      cardId,
-      folder,
-      title,
-      autonomy,
-      ...(startId ? { startId } : {}),
-    });
+    const answer = await window.switchboard.sessions.create(request);
     const record = answered(answer);
     if (record && !isSessionNotStarted(record)) {
       sessionStore.clearCardNotStarted(cardId);
@@ -5620,7 +5621,29 @@ async function startWithoutCard(
   // Not started. Main has told the starter (its start was never claimed, or
   // failed); the row is what tells the user, as it does for any card that never
   // started (#687), and a click on it builds the card to try again.
-  sessionStore.markCardNotStarted({ id: cardId, title, folder });
+  sessionStore.markCardNotStarted({ id: cardId, title, folder, ...(groupId ? { groupId } : {}) });
+}
+
+/**
+ * Start a session that came back with the app, in a project that is not on
+ * screen (issue 2252): what its card would have done, had it been in view.
+ */
+export async function startOffScreen(
+  cardId: string,
+  title: string | undefined,
+  made: Record<string, unknown>
+): Promise<void> {
+  const params = { ...made, cardId } as CardParams;
+  // one that main opened again for its job and that has ended since says so
+  // when it is looked at: starting it is Restart's to do, here as on screen
+  if (!params.folder || endedCards.has(cardId)) return;
+  // its briefing is gone: no start, and a row that says it never did (#1378)
+  if (params.dispatchExpired) {
+    const { folder, groupId } = params;
+    sessionStore.markCardNotStarted({ id: cardId, title: title ?? folder, folder, ...(groupId ? { groupId } : {}) });
+    return;
+  }
+  await startWithoutCard(startOf(params, title ?? params.folder));
 }
 
 /**
@@ -8739,6 +8762,7 @@ export function SessionGrid(props: {
         if (!gridReady) return; // `onReady` sorts them itself once it is done
         settleProjects(apiRef.current);
         settleNew(apiRef.current);
+        updateStarts();
       });
     });
   }, []);
@@ -9473,6 +9497,7 @@ export function SessionGrid(props: {
           if (gridReady) applyLayout(api, trigger);
         },
         changed: saveLayout,
+        start: startOffScreen,
       });
       // THE WORKSPACE-EDGE DROP (#731): wide along the sides, where it gives a
       // dragged session a full-height column; kept narrow along the top and
@@ -9898,6 +9923,7 @@ export function SessionGrid(props: {
         settleProjects(api);
         applyLayout(api, 'react');
         startWaking();
+        startOffScreenSessions();
       }
     },
     [] // onReady fires exactly once; props.seedPanels is read at that moment

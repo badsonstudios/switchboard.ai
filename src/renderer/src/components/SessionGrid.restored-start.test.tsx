@@ -16,7 +16,7 @@ import { sessionStore } from '../store/session-store';
 import { registerBuiltinContributions } from '../bootstrap';
 import { rendererRegistry } from '../extensibility/registry-instance';
 import type { IDockviewPanelProps } from 'dockview-react';
-import { SessionGrid, type CardParams } from './SessionGrid';
+import { SessionGrid, startOffScreen, type CardParams } from './SessionGrid';
 import { restoredStarts, START_BATCH } from '../lib/start-queue';
 import { wakeCard } from '../lib/wake-cards';
 
@@ -214,6 +214,9 @@ describe('main opens a card’s session again', () => {
     root = createRoot(host);
     await mountCard(id, true);
     expect(overlay()).toBeDefined();
+    expect(created).toEqual([]);
+    // ...nor is its turn to start coming round while its project is off screen
+    await startOffScreen(id, 'acme', { folder: 'C:/acme' });
     expect(created).toEqual([]);
     // Restart is still what starts it, and that is the end of it
     await act(async () => overlay()!.click());

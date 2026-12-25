@@ -146,8 +146,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   are open, where they sit and how big they are, the tabs, and the card you were last
   in. Click a session of another project and the main window shows that project as you
   left it. Sessions that are in no project share the Home workspace. It is all there
-  after a restart. Sessions you can't see keep running, and pop-out windows stay
-  where they are. A small mark in the Sessions list shows which project is on screen.
+  after a restart. Sessions you can't see keep running, and start again after a
+  restart too. Pop-out windows stay where they are. A small mark in the Sessions list shows which project is on screen.
   The first time you start this version, your workspace is split by project: each
   project gets the arrangement you had, without the other projects' cards. The file
   from before is kept as `workspace.before-projects.json`.

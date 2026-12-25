@@ -937,9 +937,15 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         >
           {t('projects.moreIcon')}
         </button>
+        {/* under the colour dot, where nothing else is: in the line of counts it
+            would cost that line a second one in a narrow list (issue 2252) */}
+        <span style={{ gridColumn: 2, gridRow: 2, display: 'grid', justifyItems: 'center' }}>
+          <ShowingMark projects={[project.id]} />
+        </span>
         <span
           style={{
             gridColumn: '3 / -1',
+            gridRow: 2,
             fontSize: 10.5,
             color: 'var(--muted)',
             display: 'flex',
@@ -951,7 +957,6 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             minWidth: 0,
           }}
         >
-          <ShowingMark projects={[project.id]} />
           <span>{t('projects.counts', { worktrees: worktreeCount, sessions: members.length })}</span>
           {needHere > 0 && (
             <span data-project-need style={{ color: 'var(--status-needs-input-ink)' }}>

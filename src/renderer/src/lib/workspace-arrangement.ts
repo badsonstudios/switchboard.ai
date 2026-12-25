@@ -154,6 +154,22 @@ export function panelsIn(a: Arrangement): string[] {
   return [...new Set([...panesOf(a.tree).flatMap((p) => p.views), ...a.joining])];
 }
 
+/**
+ * The panels whose session is to run though the record is not on screen: the tab
+ * in front of each pane, and every one that is to come in, also where that will
+ * be behind another tab. It asked for the user, or came over from another
+ * workspace, and it may not sit stopped for that. `isOpen`: a card that
+ * was folded away meanwhile is not put up (`grid-workspaces`' `put`).
+ */
+export function inViewIn(a: Arrangement, isOpen: (panelId: string) => boolean): string[] {
+  const fronts = panesOf(a.tree).map((p) => {
+    const front = p.front ?? p.views[p.views.length - 1];
+    const open = p.views.filter(isOpen);
+    return open.includes(front) ? front : open[open.length - 1];
+  });
+  return [...new Set([...fronts.filter((id) => id !== undefined), ...a.joining.filter(isOpen)])];
+}
+
 // ── the dock's JSON ─────────────────────────────────────────────────────────
 
 /** What the dock holds in the main window: popped-out windows are not in it. */

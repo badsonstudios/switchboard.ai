@@ -62,13 +62,6 @@ const selectStyle: React.CSSProperties = {
   fontSize: 11,
 };
 
-const hintStyle: React.CSSProperties = {
-  color: 'var(--muted)',
-  fontSize: 10,
-  padding: '0 8px 3px',
-  maxInlineSize: 260,
-};
-
 export function CardPolicyRows(props: { cardId: string }): React.JSX.Element {
   const { t } = useTranslation();
   const { cardId } = props;
@@ -76,7 +69,6 @@ export function CardPolicyRows(props: { cardId: string }): React.JSX.Element {
     sessionStore.getFocusPolicies()
   );
   const needsId = React.useId();
-  const hintId = React.useId();
 
   return (
     <div data-testid="card-policy-rows">
@@ -86,7 +78,8 @@ export function CardPolicyRows(props: { cardId: string }): React.JSX.Element {
         </label>
         <select
           id={needsId}
-          aria-describedby={hintId}
+          // a hint and not a line of its own: this menu may not grow (see above)
+          title={t('ladder.focusScope')}
           data-testid="card-focus-policy"
           value={focusOverride(focusPolicies, cardId) ?? DEFAULT}
           onChange={(e) => {
@@ -114,9 +107,6 @@ export function CardPolicyRows(props: { cardId: string }): React.JSX.Element {
             </option>
           ))}
         </select>
-      </div>
-      <div id={hintId} style={hintStyle}>
-        {t('ladder.focusScope')}
       </div>
     </div>
   );

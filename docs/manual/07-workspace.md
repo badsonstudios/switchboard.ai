@@ -548,6 +548,10 @@ Its card doesn't come forward and the screen doesn't change, **not even with
 [Always jump to it](#when-a-session-interrupts-you)**. If its card was folded
 away, it is back in its spot the next time you go to that project.
 
+After a restart they start again too, a few at a time, without you going there.
+As in the project on screen, a session behind another tab, or folded away, starts
+when you open it.
+
 A project you have not arranged yet starts with **No sessions open** until you
 go to one of its sessions.
 
