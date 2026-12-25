@@ -1,0 +1,109 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway. Wayfinder ticket: "Where does Dan answer a worker's approval or question?" (#2211).
+     Built on layout A (inbox + project tree), the winner of #2210. Variants: ?variant=A|B|C|D, bottom bar or arrow keys.
+     Fake data; answering only changes this page. The 5-minute countdown is simulated (it runs fast). -->
+<html lang="en"><head><meta charset="utf-8"><title>PROTOTYPE: answering approvals</title>
+<style>
+:root{--bg:#242933;--panel:#2b313d;--panel2:#333a48;--border:#3b4252;--text:#e5e9f0;--muted:#a5aec0;--indigo:#7c8cf8;--teal:#39c5bb;--violet:#a78bfa;--green:#3fb950;--blue:#58a6ff;--coral:#f0776b;--amber:#e3b341;--red:#f85149}
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
+.app{display:flex;height:100vh}.side{width:340px;background:var(--panel);border-right:1px solid var(--border);overflow:auto;padding:8px;flex-shrink:0}.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.h{font-size:11px;letter-spacing:.08em;color:var(--muted);margin:10px 4px 4px;text-transform:uppercase}
+.row{padding:5px 8px;border-radius:5px;cursor:pointer;display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden}.row:hover{background:var(--panel2)}.row.sel{background:#3a4357}
+.muted{color:var(--muted)}.sm{font-size:11px}.grow{flex:1;overflow:hidden;text-overflow:ellipsis}.dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.tag{font-size:10px;padding:0 5px;border-radius:3px;font-weight:600;color:#20252e}.need{color:var(--amber)}.work{color:var(--blue)}.ok{color:var(--green)}
+.inbox{background:#3b3524;border:1px solid #6b5a2a;border-radius:6px;padding:4px;margin-bottom:6px}.inbox .row:hover{background:#4a4230}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);background:var(--panel);padding:0 8px}.tab{padding:8px 14px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}.tab.on{color:var(--text);border-color:var(--indigo)}
+.pane{flex:1;overflow:auto;padding:14px}.msg{max-width:760px;margin:0 0 12px;padding:10px 12px;border-radius:8px;background:var(--panel)}.msg.me{background:#2f3a52;margin-left:auto}
+.input{border-top:1px solid var(--border);padding:10px;background:var(--panel)}.input .box{border:1px solid var(--border);border-radius:6px;padding:9px;color:var(--muted)}
+.req{border:1px solid var(--amber);border-radius:8px;background:#2f2b22;padding:10px;margin:6px 0}
+.code{font:12px Consolas,monospace;background:#1c2028;border-radius:5px;padding:7px 9px;margin:6px 0;white-space:pre;overflow:auto}
+.add{color:#7ee787}.del{color:#ff7b72}
+.btn{display:inline-block;padding:4px 12px;border-radius:5px;background:var(--panel2);border:1px solid var(--border);cursor:pointer;font-size:12px;margin-right:4px}
+.btn.y{background:#23422c;border-color:#2f6b3c}.btn.n{background:#4a2626;border-color:#7a3434}.btn:hover{filter:brightness(1.2)}
+.timer{font-size:11px;color:var(--amber)}.timer.low{color:var(--red)}
+.note{background:#2d3a35;border:1px solid #3e5a4c;border-radius:6px;padding:8px 10px;margin-bottom:10px;font-size:12px}
+.opt{border:1px solid var(--border);border-radius:5px;padding:6px 9px;margin:4px 0;cursor:pointer}.opt:hover{border-color:var(--indigo)}
+.done{opacity:.55}.queue{max-width:820px;margin:0 auto}
+table{border-collapse:collapse;width:100%}td,th{padding:7px 8px;border-bottom:1px solid var(--border);text-align:left}th{color:var(--muted);font-weight:500;font-size:11px}
+#sw{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#fff;color:#111;border-radius:22px;padding:6px 8px;display:flex;gap:8px;align-items:center;box-shadow:0 4px 18px #000a;z-index:9;font-weight:600}
+#sw button{border:0;background:#111;color:#fff;border-radius:50%;width:28px;height:28px;cursor:pointer}
+#log{position:fixed;right:10px;bottom:60px;width:300px;font-size:11px;background:#111a;border-radius:6px;padding:6px 8px;color:#cfd6e4;max-height:140px;overflow:auto}
+</style></head><body><div id="root"></div><div id="log"></div>
+<div id="sw"><button id="prev">&#9664;</button><span id="lbl"></span><button id="next">&#9654;</button></div>
+<script>
+const P=[{id:'sb',name:'Switchboard.ai',c:'var(--indigo)'},{id:'pm',name:'PropaneMon',c:'var(--coral)'},{id:'bh',name:'BrainHarbor',c:'var(--green)'}];
+const W=[{p:'sb',n:2195,t:'Usage strip shows wrong week',st:'Working'},{p:'sb',n:2184,t:'Worktree removal keeps links',st:'Working'},{p:'sb',n:2190,t:'Moved folder reopens session',st:'QA'},
+ {p:'pm',n:41,t:'Tank level API',st:'Working'},{p:'pm',n:38,t:'Low-tank alert',st:'Working'}];
+const fresh=()=>[
+ {id:1,p:'sb',n:2195,kind:'approval',tool:'Bash',what:'npm ci',ctx:'Installing dependencies before running the usage tests.',left:262},
+ {id:2,p:'sb',n:2184,kind:'approval',tool:'Edit',what:'src/main/worktree-remove.ts',diff:['-  await rm(dir, { recursive: true })','+  await unlinkShared(dir)','+  await rm(dir, { recursive: true })'],ctx:'Unlinking shared folders before deleting.',left:95},
+ {id:3,p:'pm',n:41,kind:'question',q:'Which tank-level API version should I build against?',opts:['v2 (current, documented)','v3 beta (has the alert webhook)','Ask me later'],ctx:'v3 would save work on #38 but is beta.'},
+ {id:4,p:'sb',n:2141,kind:'pr',what:'PR #2179 Shift+Enter continues a list',ctx:'CI green, reviewed once. Waiting for you to merge.'}];
+let R=fresh(),S={sel:{k:'pm',p:'sb'},open:null,cur:0,qi:0},logs=[];
+const proj=id=>P.find(p=>p.id===id),pend=()=>R.filter(r=>!r.ans);
+const log=m=>{logs.unshift(m);document.getElementById('log').innerHTML='<b>What happened</b><br>'+logs.slice(0,6).join('<br>')};
+const mmss=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+const timer=r=>r.kind==='approval'?`<span class="timer ${r.left<120?'low':''}">declined in ${mmss(r.left)}</span>`:'';
+const label=r=>r.kind==='approval'?`Allow ${r.tool}: ${r.what}?`:r.kind==='question'?r.q:'PR to look at: '+r.what;
+window.ans=(id,a)=>{const r=R.find(x=>x.id===id);r.ans=a;const p=proj(r.p);log(`${p.name} #${r.n}: <b>${a}</b>, answered in the worker's own prompt (the real CLI gets it)`);S.open=null;render()};
+window.go2=(k,p,n)=>{S.sel={k,p,n};render()};window.tog=id=>{S.open=S.open===id?null:id;render()};
+setInterval(()=>{R.forEach(r=>{if(r.kind==='approval'&&!r.ans){r.left=Math.max(0,r.left-5);if(!r.left){r.ans='Declined (nobody answered)';log(`${proj(r.p).name} #${r.n}: declined after 5 minutes`)}}});render()},1000);
+// --- the full request card, as the worker's own approval bar draws it today ---
+function card(r,compact){
+ const p=proj(r.p),head=`<div class="sm muted">${p.name} · #${r.n} worker session ${timer(r)}</div>`;
+ if(r.ans) return `<div class="req done">${head}<b>${label(r)}</b><div class="sm ok">${r.ans}</div></div>`;
+ if(r.kind==='approval') return `<div class="req">${head}<b>Allow ${r.tool}?</b> <span class="muted">${r.what}</span>
+  ${r.diff?`<div class="code">${r.diff.map(l=>`<span class="${l[0]==='+'?'add':'del'}">${l}</span>`).join('<br>')}</div>`:`<div class="code">${r.what}</div>`}
+  ${compact?'':`<div class="sm muted" style="margin-bottom:6px">Why: ${r.ctx}</div>`}<span class="btn y" onclick="ans(${r.id},'Allowed')">Allow</span><span class="btn n" onclick="ans(${r.id},'Denied')">Deny</span>${compact?'':`<span class="btn" onclick="ans(${r.id},'Allowed, and for the rest of this session')">Always allow in this session</span>`}<span class="btn" onclick="go2('work','${r.p}',${r.n})">Open session</span></div>`;
+ if(r.kind==='question') return `<div class="req">${head}<b>${r.q}</b>${r.opts.map(o=>`<div class="opt" onclick="ans(${r.id},'${o}')">${o}</div>`).join('')}<span class="btn" onclick="go2('work','${r.p}',${r.n})">Open session to reply in words</span></div>`;
+ return `<div class="req" style="border-color:var(--violet)">${head}<b>${r.what}</b><div class="sm muted">${r.ctx}</div><br><span class="btn" onclick="log('Opened the PR in the browser')">Open PR</span><span class="btn y" onclick="ans(${r.id},'Merged')">Merge</span><span class="btn" onclick="go2('work','${r.p}',${r.n})">Open session</span></div>`;
+}
+// --- layout A sidebar, with a per-variant inbox renderer ---
+function side(inboxRow,extraTop){
+ const pd=pend();
+ return `<div class="side">${extraTop||''}<div class="h need">&#9873; Needs you (${pd.length})</div><div class="inbox">${pd.length?pd.map(inboxRow).join(''):'<div class="row sm muted">calm. Nothing is waiting on you.</div>'}</div>
+ <div class="row ${S.sel.k==='cto'?'sel':''}" onclick="go2('cto')"><span class="tag" style="background:var(--teal)">CTO</span><span class="grow">All projects</span></div>
+ <div class="h">Projects</div>${P.map(p=>{const ws=W.filter(w=>w.p===p.id),nn=pd.filter(r=>r.p===p.id).length;return `<div style="border-left:3px solid ${p.c};margin:4px 0;padding-left:2px">
+  <div class="row ${S.sel.k==='pm'&&S.sel.p===p.id?'sel':''}" onclick="go2('pm','${p.id}')"><b class="grow">&#9660; ${p.name}</b><span class="sm">${nn?`<span class="need">${nn} needs you</span> · `:''}${ws.length?`<span class="work">${ws.length} working</span>`:'<span class="muted">idle</span>'}</span></div>
+  ${ws.map(w=>{const r=pd.find(x=>x.p===w.p&&x.n===w.n);return `<div class="row sm ${S.sel.k==='work'&&S.sel.n===w.n?'sel':''}" style="padding-left:24px" onclick="go2('work','${w.p}',${w.n})"><span class="dot" style="background:${r?'var(--amber)':'var(--blue)'}"></span><span class="grow">#${w.n} ${w.t}</span>${r?'<span class="need">&#9873;</span>':`<span class="muted">${w.st}</span>`}</div>`}).join('')}</div>`}).join('')}</div>`;
+}
+const inboxLine=r=>`<div class="row sm" onclick="go2('work','${r.p}',${r.n})"><span class="dot" style="background:${proj(r.p).c}"></span><span class="muted">#${r.n}</span><span class="grow">${label(r)}</span>${timer(r)}</div>`;
+// --- main panes ---
+function worker(r0){
+ const s=S.sel,w=W.find(x=>x.n===s.n)||{n:s.n,t:'PR item',st:'PR'},p=proj(s.p),r=R.find(x=>x.p===s.p&&x.n===s.n);
+ return `<div class="tabs"><div class="tab" onclick="go2('pm','${p.id}')">&#8592; ${p.name} PM</div><div class="tab on">#${w.n} ${w.t}</div></div><div class="pane">
+  <div class="msg">Working on #${w.n}. ${r&&r.ctx?r.ctx:'Running the tests.'}</div>${r&&r0!==false?card(r):''}</div>
+  <div class="input">${r&&!r.ans&&r0===false?card(r,true):''}<div class="box">Message this worker session…</div></div>`;
+}
+function pm(withCards){
+ const p=proj(S.sel.p),mine=R.filter(r=>r.p===p.id);
+ return `<div class="tabs"><div class="tab on">${p.name} PM</div><div class="tab">Board</div></div><div class="pane">
+  <div class="msg me">Do the next 5 tickets.</div><div class="msg">3 running, 1 in QA, 1 PR waiting.</div>
+  ${mine.map(r=>withCards?`<div class="msg"><b>PM:</b> #${r.n} is waiting on you. ${r.ctx} This is the worker's own request: your answer goes straight to it, not through me.${card(r)}</div>`
+   :`<div class="msg"><b>PM:</b> #${r.n} is waiting on you (${label(r)}). <span class="btn" onclick="go2('work','${r.p}',${r.n})">Go to #${r.n}</span>${r.ans?` <span class="ok sm">${r.ans}</span>`:''}</div>`).join('')}
+ </div><div class="input"><div class="box">Tell ${p.name}'s PM what you want…</div></div>`;
+}
+function cto(){const pd=pend();return `<div class="tabs"><div class="tab on">CTO</div></div><div class="pane"><div class="msg"><b>CTO:</b> ${pd.length} things need you across ${new Set(pd.map(r=>r.p)).size} projects. I can't answer them for you, but here they are: ${pd.map(r=>`<span class="btn" onclick="go2('work','${r.p}',${r.n})">${proj(r.p).name} #${r.n}</span>`).join('')}</div></div><div class="input"><div class="box">Tell the CTO what you want…</div></div>`}
+const mainFor=(pmCards,workerBottom)=>S.sel.k==='cto'?cto():S.sel.k==='work'?worker(workerBottom):pm(pmCards);
+const note=t=>`<div class="note" style="margin:10px 14px 0">${t}</div>`;
+// --- variants ---
+const VA=()=>`<div class="app">${side(r=>S.open===r.id?`<div style="margin:2px">${card(r,true)}</div>`:`<div class="row sm" onclick="tog(${r.id})"><span class="dot" style="background:${proj(r.p).c}"></span><span class="muted">#${r.n}</span><span class="grow">${label(r)}</span>${timer(r)}</div>`)}
+ <div class="main">${note('<b>A. Answer right in the inbox.</b> Click a yellow line: it opens in place with the command or diff and Allow / Deny (or the question\'s choices). "Open session" is there when you want the whole story. The PM only points at it.')}${mainFor(false,false)}</div></div>`;
+const VB=()=>`<div class="app">${side(inboxLine)}<div class="main">${note('<b>B. Click through to the worker.</b> The inbox and the PM only point. Clicking a line opens the worker session, and the request is in its usual bar above the prompt box, exactly as today. Nothing is answered anywhere else.')}${mainFor(false,false)}</div></div>`;
+function VC(){const pd=pend(),r=pd[Math.min(S.qi,pd.length-1)];
+ const q=`<div class="tabs"><div class="tab on">&#9873; Needs you · ${pd.length} left</div></div><div class="pane"><div class="queue">
+  ${r?`<div class="muted sm">${S.qi+1} of ${pd.length} · oldest first · <span class="btn" onclick="S.qi=(S.qi+1)%pd.length;render()">Skip &#8594;</span></div>${card(r)}<div class="msg sm"><b>Context from ${proj(r.p).name}'s board:</b> #${r.n} is at stage ${(W.find(w=>w.n===r.n)||{st:'PR'}).st}. ${r.ctx}</div>`:'<div class="msg">All answered. Back to calm.</div>'}
+  <h4 class="muted">Then</h4><table>${pd.filter(x=>x!==r).map(x=>`<tr><td>${proj(x.p).name} #${x.n}</td><td>${label(x)}</td><td>${timer(x)}</td></tr>`).join('')}</table></div></div>`;
+ const row=x=>`<div class="row sm" onclick="S.sel={k:'queue'};S.qi=${pd.indexOf(x)};render()"><span class="dot" style="background:${proj(x.p).c}"></span><span class="muted">#${x.n}</span><span class="grow">${label(x)}</span>${timer(x)}</div>`;
+ const body=S.sel.k==='work'?worker():S.sel.k==='cto'?cto():S.sel.k==='pm'?pm(false):q;
+ return `<div class="app">${side(row)}<div class="main">${note('<b>C. A "Needs you" queue.</b> Clicking an inbox line opens one screen that walks you through everything waiting, one at a time, oldest first, each with its full diff and the board\'s context. Like clearing an email inbox.')}${body}</div></div>`;}
+const VD=()=>`<div class="app">${side(r=>`<div class="row sm" onclick="go2('pm','${r.p}')"><span class="dot" style="background:${proj(r.p).c}"></span><span class="muted">#${r.n}</span><span class="grow">${label(r)}</span>${timer(r)}</div>`)}
+ <div class="main">${note('<b>D. In the PM\'s conversation.</b> The PM brings each request up in its chat, with what it knows about why, and embeds the worker\'s <i>real</i> request card. Your click answers the worker directly; the PM never approves anything itself.')}${mainFor(true,false)}</div></div>`;
+const V={A:['Answer in the inbox',VA],B:['Click through to the worker',VB],C:['A Needs-you queue',VC],D:['In the PM conversation',VD]},K=Object.keys(V);
+let cur=new URLSearchParams(location.search).get('variant');if(!V[cur])cur='A';
+function go(d){cur=K[(K.indexOf(cur)+d+K.length)%K.length];history.replaceState(null,'','?variant='+cur);R=fresh();S={sel:cur==='C'?{k:'queue'}:{k:'pm',p:'sb'},open:null,qi:0};logs=[];log('Reset for variant '+cur);render()}
+function render(){document.getElementById('root').innerHTML=V[cur][1]();document.getElementById('lbl').textContent=cur+' ('+V[cur][0]+')  '+(K.indexOf(cur)+1)+'/'+K.length}
+document.getElementById('prev').onclick=()=>go(-1);document.getElementById('next').onclick=()=>go(1);
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea,[contenteditable]'))return;if(e.key==='ArrowLeft')go(-1);if(e.key==='ArrowRight')go(1)});
+go(0);
+</script></body></html>
