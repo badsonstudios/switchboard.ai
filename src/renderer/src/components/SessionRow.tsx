@@ -401,6 +401,8 @@ export function SessionRow(props: {
       id={props.underPm !== undefined ? `${summaryId}-state` : undefined}
       data-tone={itemWord?.tone}
       data-quiet={quietWord ? 'true' : undefined}
+      // the user's own name for it, as long as they like: cut with an ellipsis
+      data-stage={plain && itemWord?.stage ? 'true' : undefined}
       // the click target that dismisses "waiting" (#1413). Read by
       // the button's own click below; a keyboard user has the tab's
       // word, the card header's pill and "Mark as seen" in the menu
@@ -569,6 +571,8 @@ export function SessionRow(props: {
   const hintLines = [
     ...(pulse.active ? [approvalHint(t, pulse)] : []),
     ...(props.folded && !pulse.active ? [t('strip.pillFoldedHint')] : []),
+    // all of a stage's name, which the row may have cut
+    ...(plain && itemWord?.stage ? [t('rail.stage', { stage: itemWord.word })] : []),
     // the session's own state, where the row has no word for it
     ...(plain && (quietWord || itemWord) ? [word] : []),
   ];
@@ -792,7 +796,9 @@ export function SessionRow(props: {
               // (#1413): it is not a second way to open the session
               if (dismissable && isDismissClick(e.target)) {
                 dismissWaiting(s.id);
-                if (wordIsButton) setHeld(true);
+                // a finger has left already when its click arrives, and nothing
+                // would let the row go again
+                if (wordIsButton && (e.nativeEvent as PointerEvent).pointerType === 'mouse') setHeld(true);
                 return;
               }
               // a click on "started by ..." goes to the session that started

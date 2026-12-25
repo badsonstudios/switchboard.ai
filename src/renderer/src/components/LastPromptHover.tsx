@@ -17,7 +17,9 @@
 // for nothing.
 //
 // IT NEVER TAKES A CLICK. The popup is `pointer-events: none`, and it goes away
-// the moment you press a button, a key, scroll, or start a drag: a hint must
+// the moment you press a button, a key, turn the wheel, or start a drag, and
+// when what the session's element is in scrolls (not when the text of another
+// session does: that one may be writing all day): a hint must
 // not sit between you and the thing you were about to do.
 //
 // IT DOES NOT OUTSTAY WHAT IT IS ABOUT (found in review). While it is up, the
@@ -189,6 +191,11 @@ export function LastPromptHover(props: {
       if (e.relatedTarget === null) drop();
     };
 
+    /** only what the element is in: anything else that scrolls leaves it where it is */
+    const onScroll = (e: Event): void => {
+      if (over && (e.target as Node | null)?.contains(over)) drop();
+    };
+
     const capture = { capture: true, passive: true } as const;
     // THIS window's document, which for a popout is not `document`. Read once:
     // a window that closes takes its document with it, and the cleanup must
@@ -204,7 +211,7 @@ export function LastPromptHover(props: {
     doc.addEventListener('pointerdown', drop, capture);
     doc.addEventListener('keydown', drop, true);
     doc.addEventListener('wheel', drop, capture);
-    doc.addEventListener('scroll', drop, capture);
+    doc.addEventListener('scroll', onScroll, capture);
     doc.addEventListener('dragstart', drop, capture);
     win.addEventListener('blur', drop);
     win.addEventListener('resize', drop);
@@ -216,7 +223,7 @@ export function LastPromptHover(props: {
         doc.removeEventListener('pointerdown', drop, capture);
         doc.removeEventListener('keydown', drop, true);
         doc.removeEventListener('wheel', drop, capture);
-        doc.removeEventListener('scroll', drop, capture);
+        doc.removeEventListener('scroll', onScroll, capture);
         doc.removeEventListener('dragstart', drop, capture);
         win.removeEventListener('blur', drop);
         win.removeEventListener('resize', drop);

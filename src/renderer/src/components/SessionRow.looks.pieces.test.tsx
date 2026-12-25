@@ -137,16 +137,27 @@ describe('the stage of the item a worker session is on', () => {
     expect(text(await worker('column', 'idle'), '[data-rail-state="c1"]')).toBe('failed');
   });
 
+  it('can be cut, as any name of the user’s own: only a stage, and not in Boxed', async () => {
+    job([item('Waiting for review')]);
+    for (const look of LIST_LOOKS) {
+      const cut = q(await worker(look, 'idle'), '[data-rail-state="c1"]')!.hasAttribute('data-stage');
+      expect(cut, look).toBe(look !== 'boxed');
+    }
+    expect((await worker('column', 'idle')).dataset.lastPromptHint).toContain('stage: waiting for review');
+    // its own state is never cut
+    expect(q(await worker('column', 'needs-input'), '[data-rail-state="c1"]')!.hasAttribute('data-stage')).toBe(false);
+  });
+
   it('is the bare word in the other looks, as it was', async () => {
     job([item('QA')]);
     for (const look of ['boxed', 'tree'] as const) expect(text(await worker(look, 'idle'), '[data-rail-state="c1"]')).toBe('QA');
   });
 
-  it('leaves the session’s own state to the hint, in both looks with no boxes', async () => {
+  it('leaves the session’s own state to the hint, with all of the stage’s name, in both looks with no boxes', async () => {
     job([item('Working')]);
     for (const look of PLAIN) {
-      expect((await worker(look, 'done')).dataset.lastPromptHint, look).toBe('waiting for you');
-      expect((await worker(look, 'working')).dataset.lastPromptHint, look).toBe('working');
+      expect((await worker(look, 'done')).dataset.lastPromptHint, look).toBe('stage: working\nwaiting for you');
+      expect((await worker(look, 'working')).dataset.lastPromptHint, look).toBe('stage: working\nworking');
     }
     expect((await worker('boxed', 'done')).dataset.lastPromptHint).toBeUndefined();
   });
@@ -263,10 +274,24 @@ describe.each(PLAIN)('what is always in sight in the %s look', (look) => {
 });
 
 describe('clicking "waiting for you" away', () => {
+  const dismissBy = (r: HTMLElement, pointerType: string): Promise<void> =>
+    act(async () => {
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+      q(r, '[data-dismiss-waiting]')!.dispatchEvent(Object.assign(click, { pointerType }));
+    });
+
+  it.each(PLAIN)('%s: a finger or a pen has left before its click arrives, so the row is not held for it', async (look) => {
+    for (const by of ['touch', 'pen']) {
+      const r = await row(look, { session: session('done') });
+      await dismissBy(r, by);
+      expect(r.dataset.actionsHeld, by).toBeUndefined();
+    }
+  });
+
   it.each(PLAIN)('%s: the buttons end where the word begins, and stay away until the pointer has left', async (look) => {
     const r = await row(look, { session: session('done') });
     expect(q(r, '[data-word-edge]')!.nextElementSibling!.matches('[data-row-tail]')).toBe(true);
-    await act(async () => q(r, '[data-dismiss-waiting]')!.click());
+    await dismissBy(r, 'mouse');
     expect(r.dataset.actionsHeld).toBe('true');
     await act(async () => void r.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body })));
     expect(r.dataset.actionsHeld).toBeUndefined();

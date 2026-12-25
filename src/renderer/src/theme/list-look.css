@@ -151,9 +151,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 0 0 auto;
+  /* a line of its own when the name leaves it too little, and no longer than that */
+  flex: 0 1 auto;
   min-inline-size: 0;
   max-inline-size: 100%;
+}
+[data-plain-list] [data-row-tail] > :not([data-rail-state]) {
+  flex-shrink: 0;
 }
 [data-plain-list] [data-row-tail]:empty {
   display: none;
@@ -171,12 +175,21 @@
 [data-plain-list] .rail-row:is([data-selected='true'], [data-needs-you='true'], [data-finished='true']) [data-rail-title] {
   font-weight: 700;
 }
+/* the word goes on to a second line before it runs over the edge, whatever the
+   font; the name of a stage, which can be any length, ends in an ellipsis */
 [data-plain-list] [data-rail-state] {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-inline-size: 0;
   color: var(--word);
   font-family: var(--font-ui);
   font-size: 10px;
   font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-plain-list] [data-rail-state][data-stage] {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 /* not written, but there for a screen reader and for whoever looks it up */
@@ -255,6 +268,13 @@
 }
 [data-plain-list] .rail-row[data-pm] {
   padding-block-end: 7px;
+}
+/* each on one line, if there is one long enough for it */
+[data-plain-list] .pm-counts > :is(.pm-tag, [data-tone]),
+[data-plain-list] .pm-counts [data-rail-state]:not([data-quiet]) {
+  display: inline-block;
+  max-inline-size: 100%;
+  white-space: normal;
 }
 [data-plain-list] .pm-counts > .pm-tag {
   margin-inline-end: 6px;
@@ -972,6 +992,8 @@
   [data-plain-list] .rail-row[data-under-pm][data-under-pm] [data-row-tail] > [data-rail-state] {
     order: 3;
     flex: 1 1 50px !important;
+  }
+  [data-plain-list] .rail-row[data-under-pm][data-under-pm] [data-row-tail] > [data-rail-state]:not([data-stage]) {
     white-space: normal !important;
   }
   /* a pull request is on line 2 there, below the buttons */

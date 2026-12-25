@@ -106,8 +106,13 @@ const over = (w: Page): Promise<string[]> =>
     return out;
   });
 
-/** 10% wider, which is more than Linux's fonts add; buttons do not inherit it */
-const WIDER = 'nav, nav * { letter-spacing: 0.055em !important }';
+/**
+ * The text this much wider. A letter is about 0.55em wide in these fonts, and
+ * buttons do not inherit it. Linux's own fonts are some 5% wider than Windows',
+ * and this comes on top of that there.
+ */
+const WIDTHS = [0, 5, 10, 16, 20];
+const wider = (percent: number): string => `nav, nav * { letter-spacing: ${(percent * 0.0055).toFixed(4)}em !important }`;
 
 interface Answer {
   ok: boolean;
@@ -144,7 +149,25 @@ const seen = (l: Locator): Promise<boolean> =>
       return e.parentElement ? [e.parentElement, ...ancestors(e.parentElement)] : [];
     }
   });
-const whole = (l: Locator): Promise<boolean> => l.evaluate((el) => el.scrollWidth <= el.clientWidth);
+/** a name is whole, or is cut with an ellipsis and has all the room its line has left, and enough to know it by */
+const nameRoom = (r: Locator): Promise<string[]> =>
+  r.evaluate((rowEl) => {
+    const el = rowEl.querySelector<HTMLElement>('[data-rail-title]')!;
+    if (el.scrollWidth <= el.clientWidth) return [];
+    const out: string[] = [];
+    const style = getComputedStyle(el);
+    if (style.textOverflow !== 'ellipsis' || style.overflowX !== 'hidden') out.push('cut with no ellipsis');
+    const me = el.getBoundingClientRect();
+    if (me.width < 48) out.push(`only ${me.width.toFixed(1)} px of it`);
+    const line = rowEl.querySelector('[data-row-line]')!;
+    let end = line.getBoundingClientRect().right;
+    for (const part of line.querySelectorAll('[data-rail-state], [data-row-tail] > *, [data-pm-tag], .pm-item-id')) {
+      const b = part.getBoundingClientRect();
+      if (b.width > 1 && b.left >= me.right - 1 && b.top < me.bottom - 4 && b.bottom > me.top + 4) end = Math.min(end, b.left);
+    }
+    if (end - me.right > 7) out.push(`${(end - me.right).toFixed(1)} px beside it is empty`);
+    return out;
+  });
 /** where its words begin, whatever padding is in front of them */
 const textStart = (l: Locator): Promise<number> =>
   l.evaluate((el) => {
@@ -380,11 +403,13 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await expect(r.locator('[data-row-actions]')).toHaveCSS('opacity', '0');
       expect(await seen(phone)).toBe(true);
 
-      for (const wide of [false, true]) {
-        const style = wide ? await w.addStyleTag({ content: WIDER }) : null;
+      for (const wide of WIDTHS) {
+        const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
         for (const px of [286, 240, 200]) {
           await widen(w, px);
-          expect(await underButtons(w, r, '[data-row-actions]'), `${px} px${wide ? ', wider text' : ''}`).toEqual([]);
+          const at = `${px} px${wide ? `, text ${wide}% wider` : ''}`;
+          expect(await underButtons(w, r, '[data-row-actions]'), at).toEqual([]);
+          expect(await over(w), at).toEqual([]);
         }
         await style?.evaluate((el) => (el as Element).remove());
       }
@@ -412,9 +437,22 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await send('!hang');
       await expect(r).toHaveAttribute('data-session-status', 'working', { timeout: 15_000 });
       await w.mouse.move(700, 400);
+      // ...while the text of the session in front scrolls all the time
+      await w.evaluate(() => {
+        const feed = document.body.appendChild(document.createElement('div'));
+        feed.id = 'scrolling';
+        feed.style.cssText = 'position: fixed; inset: auto 0 0 auto; width: 40px; height: 40px; overflow: auto';
+        feed.appendChild(document.createElement('div')).style.height = '90000px';
+        feed.addEventListener('scroll', () => (feed.dataset.scrolls = String(Number(feed.dataset.scrolls ?? 0) + 1)));
+        setInterval(() => (feed.scrollTop += 5), 40);
+      });
       await r.locator('[data-rail-title]').hover();
       const hint = w.getByTestId('last-prompt-hover');
       await expect(hint).toContainText('!hang', { timeout: 5_000 });
+      const scrolls = (): Promise<number> => w.locator('#scrolling').evaluate((el) => Number(el.dataset.scrolls));
+      const before = await scrolls();
+      await expect.poll(scrolls).toBeGreaterThan(before + 5);
+      await expect(hint).toBeVisible();
       if (look === 'column') await expect(hint.locator('[data-last-prompt-says]')).toHaveText('working');
       expect(await r.getAttribute('title')).toBeNull();
       await expect(r.locator('.rail-row-open')).toHaveAttribute('aria-label', /working/);
@@ -427,7 +465,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       const w = a.window;
       const title = path.basename(folder);
       await expect(row(w, title)).toBeVisible({ timeout: 25_000 });
-      await addSession(a);
+      const other = await addSession(a);
       await choose(w, look);
       const asked: string[] = [];
       w.on('dialog', (d) => {
@@ -439,12 +477,27 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       const close = (await r.getByTitle('Close session').boundingBox())!;
       const point = { x: close.x + close.width / 2, y: close.y + close.height / 2 };
       const cdp = await w.context().newCDPSession(w);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      const tap = async (on: { x: number; y: number }): Promise<void> => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [on] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      await tap(point);
       // it opened the session, as a tap anywhere else on the row does
       await expect(r).toHaveAttribute('data-selected', 'true');
       expect(asked).toEqual([]);
       await expect(r).toBeVisible();
+
+      // a tap on "waiting for you" takes the word away, and the row is as any other after it
+      await row(w, other).locator('[data-rail-title]').click();
+      await (await hookPoster(a))(title, { hook_event_name: 'Stop' });
+      const word = r.locator('[data-dismiss-waiting="row"]');
+      await expect(word).toHaveText('waiting for you', { timeout: 15_000 });
+      const at = (await word.boundingBox())!;
+      await tap({ x: at.x + at.width / 2, y: at.y + at.height / 2 });
+      await expect(r).not.toHaveAttribute('data-wait-state', /./);
+      expect(await r.getAttribute('data-actions-held')).toBeNull();
+      await expect(row(w, other)).toHaveAttribute('data-selected', 'true');
+      expect(asked).toEqual([]);
     });
 
     test(`${look}: what a started session reported is on its row and on its starter's`, async () => {
@@ -532,15 +585,15 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
         await expect(w.locator('[data-last-prompt-says]')).toHaveText(/working/, { timeout: 5_000 });
       }
 
-      for (const wide of [false, true]) {
-        const style = wide ? await w.addStyleTag({ content: WIDER }) : null;
+      for (const wide of WIDTHS) {
+        const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
         for (const px of [286, 240, 200]) {
-          const at = `${px} px${wide ? ', wider text' : ''}`;
+          const at = `${px} px${wide ? `, text ${wide}% wider` : ''}`;
           await widen(w, px);
           expect(await over(w), at).toEqual([]);
           expect(await underButtons(w, one, '[data-row-actions]'), at).toEqual([]);
           for (const r of [one, busy]) {
-            expect(await whole(r.locator('[data-rail-title]')), `${at}: the whole name`).toBe(true);
+            expect(await nameRoom(r), `${at}: the name`).toEqual([]);
             // the number shares its line: with the name, or under it with the word
             const id = (await r.locator('[data-pm-item]').boundingBox())!;
             const beside = [];
@@ -558,6 +611,70 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
         }
         await style?.evaluate((el) => (el as Element).remove());
       }
+    });
+
+    test(`${look}: a stage with a long name of the user's own ends in an ellipsis, and the box on hover has all of it`, async () => {
+      test.setTimeout(150_000);
+      const { repo, tree } = makeRepo();
+      a = await launchApp({
+        seedFolder: repo,
+        env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' },
+      });
+      const w = a.window;
+      await expect(row(w, 'looks')).toBeVisible({ timeout: 25_000 });
+      await openProject(a, repo);
+      await choose(w, look);
+      const boss = await liveOf(a, 'looks');
+      const stage = 'Waiting for review by two';
+      const started = await w.evaluate(
+        async ([id, long]) => {
+          const { stageTemplates } = await window.switchboard.pm.getSettings();
+          await window.switchboard.pm.setSettings({ stageTemplates: [...stageTemplates, { id: 'long', name: 'Long', stages: ['Queued', long, 'Done'] }] });
+          return window.switchboard.pm.startJob(id, { text: 'One ticket', templateId: 'long', atOnce: 1 });
+        },
+        [boss.cardId, stage] as const
+      );
+      expect(started.ok).toBe(true);
+      const added = await a.app.evaluate(
+        (_e, id) => (globalThis as unknown as Seams).__switchboardPm.addItems(id, { items: [{ id: '#2198', title: 'One' }] }),
+        boss.liveId
+      );
+      expect(added.ok, added.reason).toBe(true);
+      await start(a, boss.liveId, { folder: tree, prompt: 'go', name: 'Ticket one', item: '#2198' });
+      const one = row(w, 'Ticket one');
+      const says = `${look === 'column' ? 'stage: ' : ''}${stage.toLowerCase()}`;
+      const word = one.locator('[data-rail-state]');
+      await expect(word).toHaveText(new RegExp(`^${says}$`, 'i'), { timeout: 30_000 });
+
+      const cut: string[] = [];
+      for (const wide of WIDTHS) {
+        const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
+        for (const px of [286, 240, 200]) {
+          const at = `${px} px${wide ? `, text ${wide}% wider` : ''}`;
+          await widen(w, px);
+          await w.mouse.move(700, 400);
+          expect(await over(w), at).toEqual([]);
+          const seenIt = await word.evaluate((el) => {
+            const line = el.closest('[data-row-line]')!.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return {
+              inside: el.getBoundingClientRect().right <= line.right + 0.5,
+              lines: Math.round(el.getBoundingClientRect().height / parseFloat(style.lineHeight)),
+              ends: el.scrollWidth <= el.clientWidth || style.textOverflow === 'ellipsis',
+              cut: el.scrollWidth > el.clientWidth,
+              px: el.clientWidth,
+            };
+          });
+          expect(seenIt, at).toMatchObject({ inside: true, lines: 1, ends: true });
+          expect(seenIt.px, at).toBeGreaterThan(48);
+          if (seenIt.cut) cut.push(at);
+        }
+        await style?.evaluate((el) => (el as Element).remove());
+      }
+      // somewhere it was too long, or this has shown nothing
+      expect(cut.length).toBeGreaterThan(0);
+      await one.locator('[data-rail-title]').hover();
+      await expect(w.locator('[data-last-prompt-says]')).toContainText(new RegExp(`stage: ${stage}`, 'i'), { timeout: 5_000 });
     });
 
     test(`${look}: the notes of a worktree are clear of the heading's buttons, open and folded, down to 200 px`, async () => {
@@ -591,13 +708,13 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
       await expect(box.locator('button[data-worktree-pr]')).toBeVisible({ timeout: 15_000 });
       const head = box.locator('[data-worktree-head]');
-      for (const wide of [false, true]) {
-        const style = wide ? await w.addStyleTag({ content: WIDER }) : null;
+      for (const wide of WIDTHS) {
+        const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
         for (const px of [286, 240, 200]) {
           await widen(w, px);
           for (const turn of [0, 1]) {
             const open = await box.locator('[data-worktree-toggle]').getAttribute('aria-expanded');
-            const at = `${px} px${wide ? ', wider text' : ''}, open: ${open}, ${turn}`;
+            const at = `${px} px${wide ? `, text ${wide}% wider` : ''}, open: ${open}, ${turn}`;
             expect(await underButtons(w, head, '[data-worktree-buttons]'), at).toEqual([]);
             expect(await over(w), at).toEqual([]);
             expect(await seen(box.locator('[data-worktree-notes]')), at).toBe(true);
@@ -645,10 +762,10 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
             el.removeAttribute('data-worktree-found');
           });
         }
-        for (const wide of [false, true]) {
-          const style = wide ? await w.addStyleTag({ content: WIDER }) : null;
+        for (const wide of WIDTHS) {
+          const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
           for (const px of [286, 240, 200]) {
-            const at = `${px} px${wide ? ', wider text' : ''}${found ? ', found' : ''}`;
+            const at = `${px} px${wide ? `, text ${wide}% wider` : ''}${found ? ', found' : ''}`;
             await widen(w, px);
             expect(await underButtons(w, box.locator('[data-worktree-head]'), '[data-worktree-buttons]'), at).toEqual([]);
             expect(await over(w), at).toEqual([]);

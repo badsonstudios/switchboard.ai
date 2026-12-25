@@ -678,7 +678,8 @@ How to read the two looks with no boxes:
 - **A worker session of a PM.** Its word is the stage its item is at, which is not
   what the session is doing: an item can be at the stage "Working" while its session
   waits for you. So Status column writes **stage: working**. In both looks, rest the
-  pointer on the row to see what the session itself is doing.
+  pointer on the row to see what the session itself is doing, and the whole name of
+  a stage that is too long for the row.
 - **What a session reported.** A session that was started by another one says
   **reported done**, **reported failed** or **reported blocked** on its row, and the
   one that started it counts them.

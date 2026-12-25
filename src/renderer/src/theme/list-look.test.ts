@@ -50,6 +50,11 @@ describe('list-look.css', () => {
     expect(bare.match(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/gi)).toBeNull();
   });
 
+  it('lets a state word go on to a second line, and cuts only the name of a stage', () => {
+    expect(bare).toMatch(/\[data-plain-list\] \[data-rail-state\] \{[^}]*min-inline-size: 0;[^}]*white-space: normal;/);
+    expect(bare).toMatch(/\[data-rail-state\]\[data-stage\] \{\s*overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;/);
+  });
+
   it('draws what a drag says: the row in flight is pale, the group it would land in has a line', () => {
     expect(bare).toMatch(/:is\(\.rail-row, \[data-project-worktree\]\)\[data-dragging='true'\] > \* \{\s*opacity: 0\.4;/);
     expect(bare).toMatch(/\[data-group-card\]\[data-drop-target='true'\] > \.rail-head \{\s*box-shadow: inset 0 -2px 0 /);
