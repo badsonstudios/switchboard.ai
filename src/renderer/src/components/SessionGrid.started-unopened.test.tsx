@@ -8,7 +8,8 @@
 // is added, and a fake `sessions.create`.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { DockviewApi } from 'dockview-react';
-import { startCardUnopened } from './SessionGrid';
+import { startCardElsewhere, startCardUnopened } from './SessionGrid';
+import { savedWorkspaces, openWorkspaces, startWorkspaces } from './grid-workspaces';
 import { sessionStore } from '../store/session-store';
 import { resetNewSessionModeForTests } from '../lib/new-session-mode';
 
@@ -43,6 +44,31 @@ beforeEach(() => {
 
 afterEach(() => {
   resetNewSessionModeForTests();
+});
+
+describe('a session asked for in a project the user has left since (issue 2252)', () => {
+  beforeEach(() => {
+    startWorkspaces({ swapped: () => undefined, changed: () => undefined });
+    openWorkspaces({ showing: 'here', kept: {} });
+  });
+
+  it('starts once, at the mode new sessions start in, and its card waits in that project', async () => {
+    const cardId = await startCardElsewhere(api, 'there', 'C:/acme-wt', 'T-12');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0]).toEqual({ cardId, folder: 'C:/acme-wt', title: 'T-12', autonomy: 'plan' });
+    expect(savedWorkspaces()).toMatchObject({ showing: 'here', kept: { there: { joining: [`session-${cardId}`] } } });
+    expect(sessionStore.getPresentation(cardId!).ladder).toBe('expanded');
+    expect(sessionStore.isUnopened(cardId!)).toBe(false);
+  });
+
+  it('one whose row was closed while it started leaves no card behind', async () => {
+    create.mockImplementationOnce((opts: { cardId: string }) => {
+      sessionStore.forgetPresentation(opts.cardId);
+      return Promise.resolve({ id: 'live-2', identity: {}, status: 'starting' });
+    });
+    expect(await startCardElsewhere(api, 'there', 'C:/acme-wt', 'T-12')).toBeNull();
+    expect(savedWorkspaces()?.kept).toEqual({});
+  });
 });
 
 describe('a started session gets a row and no view (issue 1892)', () => {

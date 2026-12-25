@@ -7713,6 +7713,23 @@ Ticket: "Does each project remember its own open windows and layout?" (2244).
   under Plain sessions. For the Home workspace, the Operator row and the loose
   plain sessions have it.
 
+**As built (step 7, issue 2252).** Pinning and the PM's card as the starting view
+are later steps. What this left open was settled so:
+
+- There is one dock, and what is in it is swapped; pop-out windows are not
+  touched. `components/grid-workspaces.ts` has the swap,
+  `lib/workspace-arrangement.ts` what a workspace remembers.
+- The workspace file got one more field, `workspaces`, and no new version number:
+  an older build ignores it and opens on the arrangement that was on screen. The
+  copy from before the split is `workspace.before-projects.json`, written once.
+- **Next and previous session** stay in the project on screen, as the number keys do.
+- Clicking a popped-out session's row brings its window forward and shows its
+  project in the main window too. Docked back while another project shows, the
+  session goes to its own workspace and the screen does not change.
+- A session that comes to belong to another project by itself does not leave the
+  screen there and then, only at the next switch.
+- With no projects there is one workspace, and no marker.
+
 #### J. The migration
 
 Ticket: "What does each existing thing become in the migration?" (2221), with

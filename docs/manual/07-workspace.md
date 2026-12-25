@@ -213,7 +213,8 @@ group is one box:
 - a **coloured dot** (an automatic group has a **folder** instead, and the
   word **auto** after its name),
 - a small number or range such as **1–4**: the `Ctrl+1` to `Ctrl+9` shortcuts
-  that reach the sessions inside it. The counting is the same as with the list
+  that reach the sessions inside it. Only the sessions of the
+  [project on screen](#a-workspace-for-each-project) have one. The counting is the same as with the list
   on the left, so a shortcut goes to the same session either way,
 - the group's name,
 - how many sessions it holds,
@@ -501,6 +502,68 @@ an absence rather than a thing. You *can* drop onto it, which ungroups.
 (If you haven't made any groups at all, there's no heading anywhere — the
 sessions are simply the list.)
 
+## A workspace for each project
+
+Each [project](26-projects.md) has a **workspace** of its own: the cards you
+have open for it, and how you arranged them. Going to another project swaps
+what is in the main window. Come back, and the first one is as you left it.
+
+Everything that is in no project shares one more, the **Home workspace**. With
+no projects open, that is the only one, and nothing on this page changes for you.
+
+**Which workspace a session is in** follows from its folder: a session in a
+project's folder, or in one of its worktrees, is in that project's workspace. A
+session you [sent work to](20-dispatch.md) goes with the one that sent it. A file
+or a Changes panel goes with the session you opened it from.
+
+**Each workspace remembers:**
+
+- which cards are open, where each one sits and how big it is,
+- which cards are stacked as tabs, and which tab is in front,
+- which sessions you folded away,
+- which card you were last in.
+
+All of it is there after a restart, and Switchboard opens on the project you
+were last looking at.
+
+### Going to another project
+
+**Go to one of its sessions.** Click its row in the Sessions list, its line in
+Events, choose it in the command palette, or press
+`Ctrl+Space` when it is the next one waiting. The project's workspace comes up
+with that session in front. Starting a new session in a project shows that
+project's workspace too.
+
+**Nothing else switches.** The screen never changes project by itself.
+
+A small **window mark** in the Sessions list shows which project is on screen. It is on
+the project's own line. With the Home workspace on screen it is on each session
+that is in no project. Without any projects there is no mark.
+
+### Sessions in a project that is not on screen
+
+They keep running, and everything they write is there when you come back. When
+one of them needs you, its row, Events and the notifications say so, as always.
+Its card doesn't come forward and the screen doesn't change, **not even with
+[Always jump to it](#when-a-session-interrupts-you)**. If its card was folded
+away, it is back in its spot the next time you go to that project.
+
+A project you have not arranged yet starts with **No sessions open** until you
+go to one of its sessions.
+
+### When you open a project, or take one out of the list
+
+Opening a project gives it the cards that were already on screen for it, where
+they were. If you were in one of those sessions, you stay in it, and the other
+projects' cards step out of view. Take a project out of the list and its cards
+go to the Home workspace.
+
+> **Coming from an older version?** The first time you start this version, your
+> one workspace is split by project. Each project gets the arrangement you had,
+> with the other projects' cards taken out. No session is closed. The
+> file from before is kept beside your workspace file, as
+> `workspace.before-projects.json`.
+
 ## Pop-out windows
 
 Click **⤢** in a card header to tear that session into its own window — useful
@@ -520,6 +583,12 @@ for a second monitor. The session keeps running throughout; nothing restarts.
   came from — the space it left is held open while it is away — so a session you
   pop out and put back does not shuffle your layout around. If you had put that
   session in a **group**, it is still in that group when it comes back.
+- **Going to another project leaves pop-out windows alone.** They stay open,
+  where they are, whichever [project](#a-workspace-for-each-project) the main
+  window shows. Clicking a popped-out session in the Sessions list brings its
+  window forward and shows its project in the main window. Dock one back while
+  another project is on screen and it goes to its own project's workspace, where
+  you find it the next time you go there.
 - **Closing the pop-out window** instead *suspends* the session: the card
   returns to the main window with a **Resume** button, and the conversation is
   kept. It still comes back to its own spot — closing the window changes whether
@@ -692,6 +761,10 @@ waiting. (If you'd rather it
 *did* jump you straight there — or rather it didn't reappear at all — that's a
 setting: see [When a session interrupts you](#when-a-session-interrupts-you).)
 
+All of this is about the project on screen. A session in another project comes back
+in [its own workspace](#sessions-in-a-project-that-is-not-on-screen), and nothing on
+your screen changes.
+
 Where a session sits on the ladder is remembered across restarts: sessions come
 back collapsed, tabbed or hidden exactly as you left them. One thing
 deliberately doesn't carry over — sessions that were *already* waiting on you
@@ -709,6 +782,10 @@ workspace should look like, and then puts every session where it belongs.
 | **Grid** | every session gets its own card *(default)* |
 | **Focus** | one big card — the session you're in — and everything else folded away, shown with a dashed edge in the Sessions list |
 | **Queue** | only the sessions that need you get a card; the rest are folded away the same way |
+
+The mode is one choice for the whole app, and it acts on the
+[project on screen](#a-workspace-for-each-project). In Queue you see this
+project's waiting sessions; the ones in other projects are in Events.
 
 Nothing is closed and nothing stops: a layout mode only moves sessions up and
 down the same four-rung ladder described above, so everything is still in the
@@ -778,7 +855,7 @@ changed, rather than overwriting newer decisions with older ones.
 
 Picking a layout mode while a session is maximized ends the maximize: you've
 just asked for a whole arrangement, so that's the one you get. And a maximize
-isn't a trap — clicking another session while one is maximized brings that one
+isn't a trap — clicking another session of the same project while one is maximized brings that one
 back as usual; the rest stay folded until you undo it. A maximize only
 rearranges the workspace at the moment you take it and the moment you undo it,
 and never folds anything later on its own — so in the **Grid** layout, a session
@@ -839,6 +916,11 @@ There are four settings, from loudest to quietest:
 | **Jump if it's on screen** | you're taken to it *only* when you can already see its card. Otherwise your cursor stays where it is *(default)* |
 | **Never jump, just mark it** | nothing on screen moves at all. It is highlighted in the Sessions list and it joins the Events list, and that's the whole of it |
 | **Never jump, skip the queue** | as above, and it doesn't join the queue either: `Ctrl+Space` never stops there and it's never marked *next* |
+
+**All four are about the project on screen.** Switchboard never changes
+[project](#a-workspace-for-each-project) by itself. A session in a project that is not
+on screen is highlighted in the Sessions list and joins Events, and that is all, **Always
+jump to it** included.
 
 **Jump if it's on screen** is the default, and it's the one that reads as
 "sensible": if two sessions are side by side and the one you aren't typing in
@@ -1163,7 +1245,7 @@ same reason as above.
 
 ## Good to know
 
-- Everything in this page persists across restarts: layout, groups, collapse
+- Everything in this page persists across restarts: each project's workspace, groups, collapse
   state, the width of the sessions list, pop-out positions, where each session
   sits on the ladder, the layout mode, each card's view tab, and focus.
 - The only thing that moves in the sessions list is the working ring. Nothing

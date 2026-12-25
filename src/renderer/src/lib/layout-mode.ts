@@ -473,6 +473,22 @@ export function withMaximized(
   });
 }
 
+/**
+ * The same mode over another workspace's maximize (issue 2252): the mode is one
+ * for the whole app, and a maximize belongs to the cards it folded away.
+ */
+export function withArrangement(
+  state: LayoutState,
+  maximized: string | null,
+  restore: Readonly<Record<string, Ladder>>
+): LayoutState {
+  return Object.freeze({
+    mode: state.mode,
+    maximized,
+    restore: Object.freeze(maximized ? { ...restore } : {}),
+  });
+}
+
 /** Let go of the maximize. The caller applies `state.restore` — read it BEFORE
  *  calling this, because this is what forgets it. */
 export function withoutMaximized(state: LayoutState): LayoutState {

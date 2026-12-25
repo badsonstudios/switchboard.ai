@@ -222,6 +222,10 @@ its card is on screen** (the default), **never jump, just mark it in the list**,
 flash — that's the **🔔** switch above.) The full story is in
 [Organizing your workspace](07-workspace.md#when-a-session-interrupts-you).
 
+All four are about the
+[project on screen](07-workspace.md#a-workspace-for-each-project): Switchboard never
+switches project by itself, so a session in another project is only marked.
+
 **Always jump to it** also brings the session's *window* to the front — the main
 window, or the session's own window if it's popped out — even when you're in
 another program. The other three never do. Two things to know:

@@ -153,8 +153,15 @@ test.describe('which project + PM is for (issue 2193)', () => {
     expect(pm.text).toBe('Left from the first');
 
     // ── gone to another session by its tab: the click before that is over ──
+    // (a second session in this project: only its own cards have a tab on
+    // screen, since each project has its own workspace, issue 2252)
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, two.repos[1]);
+    await w.getByRole('button', { name: '+ session' }).click();
+    await w.getByTestId('busy-folder-dialog').locator('[data-busy-folder-share]').click();
     const tab = (title: string): Locator => w.locator('.dv-tab', { hasText: title }).first();
-    await tab(FIRST).click();
+    await expect(tab(SECOND)).toBeVisible({ timeout: 25_000 });
     await card(w, FIRST).locator('[data-project-name]').click();
     await tab('Left from the first').click();
     await expect(w.locator('nav .rail-row[data-selected="true"]')).toContainText('Left from the first');

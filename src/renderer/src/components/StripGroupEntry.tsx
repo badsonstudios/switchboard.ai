@@ -9,6 +9,7 @@
 // its end. There is deliberately no menu icon: the menu is a right-click, as it
 // is everywhere else in the app.
 import React from 'react';
+import { ShowingMark } from './ShowingMark';
 import { useTranslation } from 'react-i18next';
 import { RailSession } from '../model/types';
 import {
@@ -64,6 +65,8 @@ export function StripGroupEntry(props: {
   name: string;
   color: string;
   members: readonly RailSession[];
+  /** the projects it stands for, when it is one or a group of them (issue 2252) */
+  projects?: readonly string[];
   /** the cards with an outstanding demand — the count's whole input (#621) */
   needing: ReadonlySet<string>;
   /** finished work nobody has looked at (#1219); absent = none */
@@ -327,6 +330,7 @@ export function StripGroupEntry(props: {
           >
             {props.name}
           </span>
+          <ShowingMark {...(props.projects ? { projects: props.projects } : { cards: props.members.map((m) => m.id) })} />
           <span
             aria-hidden
             data-strip-group-count

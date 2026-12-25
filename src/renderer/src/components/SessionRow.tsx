@@ -20,6 +20,7 @@
 // a new button is written here once and is in all three.
 import { useNoteVars } from '../lib/note-colours';
 import React from 'react';
+import { ShowingMark } from './ShowingMark';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { RailSession } from '../model/types';
@@ -459,6 +460,7 @@ export function SessionRow(props: {
   const pmTagBelow = plain && narrow;
   const marks = (
     <>
+      <ShowingMark cards={[s.id]} />
       {/* The waiting note's marker (#1544 part 4): the "needs you" yellow,
           because the AI stopped needing something from you. */}
       {rowWaiting && (

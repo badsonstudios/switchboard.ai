@@ -35,6 +35,7 @@
 // by the same function the drop itself calls (`dropGroup`, `planReorder`),
 // which are the rail's.
 import React from 'react';
+import { ShowingMark } from './ShowingMark';
 import { useTranslation } from 'react-i18next';
 import { arrange, projectGroupFoldKey, type ProjectGroupRecord } from '../../../shared/project-groups';
 import { RailGroup, RailProject, RailSession } from '../model/types';
@@ -267,6 +268,8 @@ function EdgeCell(props: {
   );
 }
 
+const subscribeStore = (cb: () => void): (() => void) => sessionStore.subscribe(cb);
+
 /** one entry on the strip, whichever kind of group it is */
 interface Entry {
   key: string;
@@ -274,6 +277,8 @@ interface Entry {
   name: string;
   color: string;
   members: RailSession[];
+  /** the project it is, or the ones in it: for the mark that says one is on screen (issue 2252) */
+  projects?: readonly string[];
   /** a made group's id — what a new session is opened into */
   groupId?: string;
   /** an automatic group's folder key (#1603) */
@@ -385,9 +390,15 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   const [open, setOpen] = React.useState<{ key: string; top: number; start: number } | null>(null);
 
   const waiting = useHeldCounts(order.flat.map((s) => s.id));
+  // the showing project's sessions only, as the keys count them (issue 2252)
+  const showing = React.useSyncExternalStore(subscribeStore, () => sessionStore.getState().showing);
+  const workspaces = React.useSyncExternalStore(subscribeStore, () => sessionStore.getWorkspaces());
   const ordinalOf = React.useMemo(
-    () => new Map(order.flat.map((s, i) => [s.id, i + 1])),
-    [order.flat]
+    () =>
+      new Map(
+        order.flat.filter((s) => (workspaces.get(s.id) ?? showing) === showing).map((s, i) => [s.id, i + 1])
+      ),
+    [order.flat, showing, workspaces]
   );
 
   // Groups first — yours in the order you put them, then the automatic ones —
@@ -405,6 +416,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
     name: namedProjects.get(id)?.name ?? '',
     color: namedProjects.get(id)?.color ?? 'var(--auto-ink)',
     members: order.projects.find((p) => p.id === id)?.worktrees.flatMap((w) => w.members) ?? [],
+    projects: [id],
   });
   // Project groups (#1801): a group takes ONE pill, where its first project
   // stood. With no groups this is one pill per project, exactly as before.
@@ -426,6 +438,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
         name: g?.name ?? '',
         color: g?.color ?? 'var(--auto-ink)',
         members: sections.flatMap((x) => x.members),
+        projects: sections.map((x) => x.id),
         sections,
       };
     }),
@@ -1556,6 +1569,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
                 finished={props.finished}
                 waiting={waiting}
                 ordinalOf={ordinalOf}
+                {...(e.projects ? { projects: e.projects } : {})}
                 open={open?.key === e.key}
                 flash={e.members.some((m) => flashing(m.id))}
               folded={props.folded}
@@ -1797,6 +1811,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
                   <span style={{ flex: 1, minInlineSize: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {sec.name}
                   </span>
+                  <ShowingMark projects={[sec.id]} />
                   <span style={{ fontWeight: 400 }}>{t('rail.footerSessions', { count: sec.members.length })}</span>
                 </div>
                 {rows(sec.members)}

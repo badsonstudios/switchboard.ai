@@ -284,6 +284,9 @@ const api = {
   workspace: {
     getLayout: (): Promise<unknown> => ipcRenderer.invoke('workspace:getLayout'),
     setLayout: (layout: unknown): void => ipcRenderer.send('workspace:setLayout', layout),
+    /** A workspace for each project (issue 2252): the arrangements not on screen. */
+    getWorkspaces: (): Promise<unknown> => ipcRenderer.invoke('workspace:getWorkspaces'),
+    setWorkspaces: (workspaces: unknown): void => ipcRenderer.send('workspace:setWorkspaces', workspaces),
     getUi: (): Promise<unknown> => ipcRenderer.invoke('workspace:getUi'),
     setUi: (ui: unknown): void => ipcRenderer.send('workspace:setUi', ui),
     /**

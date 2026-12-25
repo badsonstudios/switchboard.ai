@@ -37,6 +37,12 @@ export type CommandScope =
 export interface CommandContext {
   /** sessions in RAIL ORDER — what "jump to session N" counts against */
   sessions: Array<{ id: string; title: string }>;
+  /**
+   * The ones in the workspace on screen, in the same order (issue 2252): what
+   * Ctrl+1..9 and next/previous session count, so that no such key ever
+   * switches project. Absent = all of them.
+   */
+  showing?: Array<{ id: string; title: string }>;
   /** card id of the currently focused session card, if any */
   activeCardId: string | null;
   /**

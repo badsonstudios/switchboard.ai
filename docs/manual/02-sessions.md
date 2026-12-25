@@ -988,7 +988,8 @@ you put it.
   *"trading-app is now 2 of 5 in Backend"*.
 
 The order is saved with your workspace, so it's still there next time you open
-switchboard. It's also what `Ctrl+1`…`Ctrl+9` counts against, so arranging the
+switchboard. It's also what `Ctrl+1`…`Ctrl+9` counts against, for the sessions of the
+[project on screen](07-workspace.md#a-workspace-for-each-project), so arranging the
 list is a way of choosing which session is `Ctrl+1`.
 
 A few things worth knowing:

@@ -64,6 +64,8 @@ export interface RevealPorts {
   policyFor: (cardId: string, askerId?: string) => FocusPolicy;
   /** started by another session, and never opened by the user (issue 1892) */
   unopened: (cardId: string) => boolean;
+  /** is its project one that is not on screen (issue 2252)? */
+  elsewhere: (cardId: string) => boolean;
   /** is it put away: collapsed, stacked or hidden? */
   minimized: (cardId: string) => boolean;
   /** place and focus what the plan says; called only when there is something.
@@ -107,7 +109,11 @@ export class RevealWatch {
       onScreen: ports.onScreen,
       act: this.seeded,
       respond: (cardId, visible, askerId) =>
-        attentionResponse(ports.policyFor(cardId, askerId), { visible, unopened: ports.unopened(cardId) }),
+        attentionResponse(ports.policyFor(cardId, askerId), {
+          visible,
+          unopened: ports.unopened(cardId),
+          elsewhere: ports.elsewhere(cardId),
+        }),
       inBackground: ports.inBackground,
       startedByAnother: ports.startedByAnother,
       pmOf: ports.pmOf,

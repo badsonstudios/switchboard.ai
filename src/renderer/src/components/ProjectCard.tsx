@@ -65,6 +65,7 @@
 // There a folded section keeps its branch on line 1 and says whose it is on
 // line 2, so a branch is always in the same place.
 import React from 'react';
+import { ShowingMark } from './ShowingMark';
 import { Trans, useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
 import type { ProjectWorktreeRows, UnderPm } from '../lib/groups';
@@ -950,6 +951,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             minWidth: 0,
           }}
         >
+          <ShowingMark projects={[project.id]} />
           <span>{t('projects.counts', { worktrees: worktreeCount, sessions: members.length })}</span>
           {needHere > 0 && (
             <span data-project-need style={{ color: 'var(--status-needs-input-ink)' }}>
