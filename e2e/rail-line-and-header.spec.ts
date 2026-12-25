@@ -360,8 +360,8 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
       branch: string;
       level: string;
       height: number;
-      /** the branch is all there to read */
-      whole: boolean;
+      /** how much of the branch there is no room for, in px: from the least bit on it ends in "…" */
+      short: number;
       /** what is wrong with its second line */
       second: string[];
     }
@@ -384,7 +384,7 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
             branch: text.textContent!,
             level: head.closest<HTMLElement>('[data-project-worktree]')!.dataset.worktreeUnderDepth ?? '0',
             height: name.parentElement!.getBoundingClientRect().height,
-            whole: n.width > range.getBoundingClientRect().width - 0.5,
+            short: range.getBoundingClientRect().width - n.width,
             second,
           };
         })
@@ -402,13 +402,17 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
     // a shorter list may lose its scrollbar, and its width is what is measured
     await w.addStyleTag({ content: 'nav .rail-scroll { overflow-y: scroll !important }' });
     const width = (): Promise<number> => w.locator('nav .rail-scroll').evaluate((el) => el.clientWidth);
+    // the browser's own steps are of 1/64 px
+    const whole = (h: Head): boolean => h.short < 0.02;
     const wrong: string[] = [];
     let wrapped = 0;
     for (const which of LOOKS) {
       await choose(w, which);
       for (const wide of WIDER) {
         const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
-        for (const px of [286, 270, 330, 245]) {
+        // Where a name just fits depends on the fonts, so with the plain text this
+        // goes past that place in small steps, whatever the fonts are
+        for (const px of wide ? [286, 270, 330, 245] : [286, 262, 270, 278, 294, 302, 310, 318, 330, 245]) {
           await widen(w, px);
           await w.mouse.move(700, 400);
           // a list of 240 px or less has a layout of its own, with two lines of old
@@ -416,7 +420,7 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
             const cs = getComputedStyle(el);
             return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) <= 240;
           });
-          if (px !== 270) expect(narrow, `${px} px`).toBe(px === 245);
+          if (px > 280 || px === 245) expect(narrow, `${px} px`).toBe(px === 245);
           const now = await look();
           const wideNow = await width();
           const flat = await w.addStyleTag({ content: oneLine });
@@ -427,13 +431,13 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
             const where = `${which}, ${px} px, text ${wide}% wider: ${h.branch}, level ${h.level}`;
             const more = h.height > was[i].height + 1;
             if (more && !narrow) wrapped++;
-            if (more && !narrow && was[i].whole) wrong.push(`${where}: ${h.height} px high, and its name was whole at ${was[i].height}`);
+            if (more && !narrow && whole(was[i])) wrong.push(`${where}: ${h.height} px high, and its name was whole at ${was[i].height} (${was[i].short.toFixed(3)} px short)`);
             for (const s of h.second) wrong.push(`${where}: a second line, and ${s}`);
           });
           // the three that were seen: they have room, so this says something of them
-          if (px === 286 && !wide) {
+          if (px === 330 && wide < 20) {
             const seen = which === 'boxed' ? ['fix/17-log'] : which === 'tree' ? ['heads-wt-2'] : ['heads-wt-1'];
-            for (const b of seen) expect(was.find((h) => h.branch === b)!.whole, `${which}: ${b}`).toBe(true);
+            for (const b of seen) expect(whole(was.find((h) => h.branch === b)!), `${which}, text ${wide}% wider: ${b}`).toBe(true);
             expect(now.find((h) => h.branch === 'heads-wt-2')!.level).toBe('1');
           }
         }
