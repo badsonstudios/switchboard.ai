@@ -312,6 +312,9 @@ working. **Settings ▸ Appearance ▸ How a working session looks** has six way
 to mark it. Each choice is shown moving, on a sample, so you can see it before
 you pick. Pick one and it applies at once; there is no Save button.
 
+In the Sessions list it is for the **Boxed** [look](#sessions-list-look): in the
+other two, a busy session is a turning icon.
+
 | | Look | What you see |
 |---|---|---|
 | 1 | **Breathing glow** | An outline in the session's colour that slowly glows and fades |
@@ -523,6 +526,28 @@ It is **Off** to start with.
   **cache cold**.
 - The change reaches every card at once.
 
+## Sessions list look
+
+**Settings ▸ Appearance ▸ Sessions list look.** Three ways to draw the Sessions
+list. It changes the moment you pick, and the choice is kept when you restart.
+
+- **Boxed** (the default): every worktree, group and busy session has a box or a
+  tint of its own.
+- **Tree lines**: no boxes. Thin lines join each session to what it is under, as in
+  a file list, and a mark at the right edge shows which one needs you.
+- **Status column**: no boxes. All the AI icons stand in one straight column, and a
+  flag at the left edge shows which session needs you. A turning icon means
+  working, so the word is left out.
+
+What each one looks like, and how to read it, is in
+[Sessions › Three looks for the list](02-sessions.md#three-looks-for-the-list).
+
+In **Tree lines** and **Status column** two other settings do not apply to the
+list: **Group style** and **How a working session looks**. Every group is drawn the
+same way there, and a busy session is a turning icon. **Project group style** still
+applies. With the [sessions across the top](07-workspace.md) this setting changes
+nothing: that list keeps its own look.
+
 ## Group style
 
 **Settings ▸ Appearance ▸ Group style.** Nine looks for the groups in the
@@ -531,7 +556,8 @@ spine**, **Solid header**, **Tree with guide line**, **Wells and raised
 sessions**, **Two outline colours**, **Heading bar, indented sessions**, and
 **Classic**, the look from before. The list changes the moment you pick. Only
 the Sessions list follows it; the strip across the top and the session windows
-keep their own look. What each one looks like is in
+keep their own look. It is for the **Boxed** [Sessions list look](#sessions-list-look):
+the other two draw every group the same way. What each one looks like is in
 [Sessions › Which ones need you, and which have finished](02-sessions.md#which-ones-need-you-and-which-have-finished).
 
 ## Project group style

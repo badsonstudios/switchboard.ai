@@ -75,11 +75,14 @@ import {
   ManualOrder,
   planReorder,
 } from '../lib/rail-order';
-import { LineageMap, NO_LINEAGE } from '../lib/dispatch-lineage';
+import { LineageMap, MAX_RAIL_DEPTH, NO_LINEAGE } from '../lib/dispatch-lineage';
+import { mostUrgent, NeedMark, needKind, type NeedKind } from './NeedMark';
 import {
+  attentionPaint,
   finishedCount,
   needCount,
   rollupLead,
+  shownStatus,
   waitRollup,
   ROLLUP_TOKEN,
   WAIT_WASH,
@@ -119,6 +122,7 @@ import { useColumnWidth } from '../lib/use-column-width';
 import { ColumnResizeEdge } from './ColumnResizeEdge';
 import { srOnly } from './sr-only';
 import { useGroupStyle } from '../lib/group-style';
+import { ListLookContext, useStoredListLook } from '../lib/list-look';
 import { useProjectGroupStyle } from '../lib/project-group-style';
 import { ProjectGroupClose, ProjectGroupHeader, ProjectGroupNamePrompt } from './ProjectGroupHeader';
 import {
@@ -467,9 +471,15 @@ export function SessionsRail(props: {
   // How group cards look (#1556). Classic is the inline styles below, applied
   // only while it is on; every other style is CSS keyed on the <nav>'s
   // `data-group-style` (tokens.css, "group styles in the sessions list").
+  //
+  // ...and only in the boxed look of the list (issue 2198): the two looks with
+  // no boxes draw every group the same way, so the style is not on the <nav>
+  // there and none of its rules apply.
+  const listLook = useStoredListLook();
+  const plain = listLook !== 'boxed';
   const groupStyle = useGroupStyle();
   const groupColours = useGroupColours();
-  const classic = groupStyle === 'classic';
+  const classic = !plain && groupStyle === 'classic';
   const [collapsed, setCollapsed] = React.useState<Set<string>>(
     () => new Set(uiGet<string[]>('railCollapsed', []))
   );
@@ -516,6 +526,13 @@ export function SessionsRail(props: {
   const approvalOf = useApprovalLookup(
     collapsed.size > 0 && waitingOnApproval(props.sessions, props.needing).length > 0
   );
+  /** the mark for sessions out of sight (issue 2198): the one a row of the most urgent of them would wear */
+  const needOf = (members: readonly RailSession[]): NeedKind | undefined =>
+    mostUrgent(
+      members.map((m) =>
+        needKind(attentionPaint(shownStatus(m.status, sessionStore.hasHeldQuestion(m.id)), props.needing.has(m.id)))
+      )
+    );
   // the group card a drag is currently hovering — highlighted so "this is
   // where it lands" is answerable before you let go
   const [dropTarget, setDropTarget] = React.useState<string | null>(null);
@@ -579,6 +596,8 @@ export function SessionsRail(props: {
   const navRef = React.useRef<HTMLElement | null>(null);
   // the left column's width, shared with whatever else can fill it (E43)
   const column = useColumnWidth(navRef);
+  const narrow = column.width < PM_BESIDE_NAME;
+  const lookHere = React.useMemo(() => ({ look: listLook, narrow }), [listLook, narrow]);
   // The scroll container itself (#295) — the one box `keepClearOfPins` may move.
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   // A drag held near its top or bottom edge scrolls it (issue 1727): one
@@ -1315,6 +1334,7 @@ export function SessionsRail(props: {
       under?: string;
       worktreeMenu?: WorktreeMenuOpener;
       notes?: NotesBadgeProps;
+      workersListed?: boolean;
     } = {}
   ): React.JSX.Element => (
     <SessionRow
@@ -1327,12 +1347,14 @@ export function SessionsRail(props: {
             hides: {
               needing: pm.hides.filter((w) => props.needing.has(w.id)).map((w) => w.id),
               approval: approvalOf(waitingOnApproval(pm.hides, props.needing)),
+              need: needOf(pm.hides),
             },
           }
         : {})}
       {...(pm.under !== undefined ? { underPm: pm.under } : {})}
       {...(pm.worktreeMenu ? { worktreeMenu: pm.worktreeMenu } : {})}
       {...(pm.notes ? { notes: pm.notes } : {})}
+      {...(pm.workersListed ? { workersListed: true } : {})}
       needsYou={props.needing.has(s.id)}
       finished={props.finished?.has(s.id)}
       selected={s.id === props.selectedId}
@@ -1515,12 +1537,20 @@ export function SessionsRail(props: {
         ...(inPm ? { under: inPm.pm } : {}),
         ...(worktreeMenu ? { worktreeMenu } : {}),
         ...(notes ? { notes } : {}),
+        // only a project's card draws worker rows, and not for a session under a PM session
+        ...(worktreeMenuOf && !inPm ? { workersListed: true } : {}),
       };
       if (kids.length === 0) return sessionRow(m, bucket, about);
       const folded = rowFolded(m.id);
       const listId = `rail-under-${bodyKey(m.id)}`;
       return (
-        <div key={m.id} data-tree-block={m.id} data-pm-block={isPm ? m.id : undefined}>
+        <div
+          key={m.id}
+          data-tree-block={m.id}
+          data-pm-block={isPm ? m.id : undefined}
+          // how far in its line is, in the looks with no boxes (list-look.css)
+          style={plain ? { ['--lvl' as string]: Math.min(order.depthOf.get(m.id) ?? 0, MAX_RAIL_DEPTH) } : undefined}
+        >
           {sessionRow(m, bucket, {
             ...about,
             fold: { of: isPm ? 'pm' : 'session', folded, controls: listId, onToggle: () => toggleCollapsed(foldKeyOf(m.id)) },
@@ -1556,8 +1586,9 @@ export function SessionsRail(props: {
           position: 'sticky',
           insetBlockStart: 0,
           // a positioned box already paints over the un-positioned header; the
-          // z-index says so on purpose rather than by luck
-          zIndex: 1,
+          // z-index says so on purpose rather than by luck. Over the tree's
+          // lines too, which are over the rows, in the looks that have them
+          zIndex: plain ? 3 : 1,
           background: surface,
         }}
       >
@@ -1665,6 +1696,7 @@ export function SessionsRail(props: {
     // the other two already use theme tokens
     const ink = opts.kind === 'group' ? 'rail-group-ink' : undefined;
     const isDropTarget = dropTarget === opts.key;
+    const need = plain && isCollapsed ? needOf(opts.members) : undefined;
     // the disclosure's target (#197). `aria-controls` has to point at an
     // element that EXISTS, so the body below is always rendered and merely
     // `hidden` when collapsed — a dangling reference is worse than none.
@@ -1675,6 +1707,7 @@ export function SessionsRail(props: {
         data-group-card={opts.key}
         data-group-kind={opts.kind}
         data-flash={flashHere ? 'true' : undefined}
+        data-drop-target={isDropTarget ? 'true' : undefined}
         // THE WHOLE CARD is the drop target, not just the header (Dan: "I have
         // to drag it to the little folder icon when really I should just be
         // able to drag it right into the group window anywhere"). The header
@@ -1778,7 +1811,7 @@ export function SessionsRail(props: {
           ['--g' as string]: color,
           // the post-jump beat, on a group whose row for that session may not
           // be drawn: the focus accent, as on a row
-          ...(flashHere ? { outline: '2px solid var(--status-working-ink)', outlineOffset: -2 } : {}),
+          ...(flashHere && !plain ? { outline: '2px solid var(--status-working-ink)', outlineOffset: -2 } : {}),
           ...(classic
             ? {
                 // an auto-group gets its own surface, not just its own icon — a
@@ -1803,7 +1836,9 @@ export function SessionsRail(props: {
           // the other styles draw their own edges, and a lift under a card
           // that is not a box (the folder's tab beside empty space) would
           // outline nothing; the drop ring stays, in every style
-          boxShadow: classic
+          boxShadow: plain
+            ? undefined
+            : classic
             ? isDropTarget
               ? `0 0 0 2px ${color}, var(--group-lift)`
               : 'var(--group-lift)'
@@ -1882,7 +1917,7 @@ export function SessionsRail(props: {
             setGroupMenu({ group: g, x: e.clientX, y: e.clientY });
           }}
           style={
-            {
+            plain ? ({ '--g': color } as React.CSSProperties) : {
               // TWO LINES (#1455), not one flex row. In one row the name was the
               // only item that could shrink — the count, the roll-up, the
               // waiting chip, the folded-away pill and the three buttons are all
@@ -1925,7 +1960,8 @@ export function SessionsRail(props: {
             } as React.CSSProperties
           }
         >
-          {washHead && leadToken && (
+          {need && <NeedMark kind={need} />}
+          {!plain && washHead && leadToken && (
             // THE EDGE, in the most urgent state's colour, as a waiting row has
             // (#1351). Absolutely placed so the header does not move a pixel.
             <span
@@ -2140,7 +2176,7 @@ export function SessionsRail(props: {
                       ? `${opts.name}\n${opts.title}`
                       : opts.name
               }
-              style={{
+              style={plain ? undefined : {
                 gridColumn: 3,
                 gridRow: 1,
                 // its own width, not the column's: a click on the empty end of
@@ -2168,10 +2204,13 @@ export function SessionsRail(props: {
           )}
           {/* Line 2 (#1455): what the group holds and how it is doing, under
               the name. It may wrap at a very narrow list rather than push the
-              header wider than the rail; it never takes the name's room. */}
+              header wider than the rail; it never takes the name's room.
+              With no boxes it is at the end of line 1, after a thin rule, and
+              goes under the name as soon as the two do not fit. */}
+          {plain && <i aria-hidden data-look-rule />}
           <span
             data-rail-group-line="chips"
-            style={{
+            style={plain ? undefined : {
               gridColumn: '3 / 5',
               gridRow: 2,
               display: 'flex',
@@ -2185,7 +2224,7 @@ export function SessionsRail(props: {
               <span
                 className={ink}
                 data-rail-group-count
-                style={{
+                style={plain ? undefined : {
                   fontFamily: 'var(--font-mono)',
                   fontWeight: 600,
                   fontSize: 9,
@@ -2204,7 +2243,7 @@ export function SessionsRail(props: {
               <span
                 title={t('rail.autoGroupHint')}
                 data-rail-group-auto
-                style={{
+                style={plain ? undefined : {
                   fontFamily: 'var(--font-mono)',
                   fontSize: 8.5,
                   letterSpacing: 0.5,
@@ -2231,7 +2270,7 @@ export function SessionsRail(props: {
               // its own opaque wash, in the state's ink: a group style that
               // recolours the header's words must leave this one alone (#1556)
               data-washed={washHead && leadToken ? 'true' : undefined}
-              style={{
+              style={plain ? { color: leadToken ? `var(--status-${leadToken}-ink)` : undefined, fontWeight: lead ? 700 : undefined } : {
                 fontFamily: 'var(--font-ui)',
                 fontWeight: lead && lead !== 'working' ? 700 : 600,
                 fontSize: 9,
@@ -2294,7 +2333,7 @@ export function SessionsRail(props: {
               <span
                 data-rail-group-folded={opts.key}
                 title={t('rail.groupFoldedHint', { count: foldedHere })}
-                style={{
+                style={plain ? undefined : {
                   fontFamily: 'var(--font-ui)',
                   fontSize: 9,
                   lineHeight: 1,
@@ -2315,7 +2354,8 @@ export function SessionsRail(props: {
             // an automatic group's ⊕ (#1603): the same place and look as a
             // made group's, with no ✕ beside it (there is nothing to delete)
             <span
-              style={{
+              data-rail-group-buttons
+              style={plain ? undefined : {
                 gridColumn: 4,
                 gridRow: 1,
                 display: 'flex',
@@ -2346,7 +2386,8 @@ export function SessionsRail(props: {
             // line 1's right end (#1455): last in the DOM, so last in tab
             // order as before, but placed beside the name
             <span
-              style={{
+              data-rail-group-buttons
+              style={plain ? undefined : {
                 gridColumn: 4,
                 gridRow: 1,
                 display: 'flex',
@@ -2532,9 +2573,13 @@ export function SessionsRail(props: {
   const notStartedRow = menu?.session.status === 'not-started';
 
   return (
+    <ListLookContext.Provider value={lookHere}>
     <nav
       ref={navRef}
-      data-group-style={groupStyle}
+      data-list-look={listLook}
+      // the two looks with no boxes, for the rules they share (list-look.css)
+      data-plain-list={plain ? 'true' : undefined}
+      data-group-style={plain ? undefined : groupStyle}
       data-group-colours={groupColours ? 'on' : 'off'}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes(DND_TYPE) && !getDraggedCard()) return;
@@ -2867,6 +2912,7 @@ export function SessionsRail(props: {
                 {...(props.finished ? { finished: props.finished } : {})}
                 onFoldSections={(fold) => foldMany(sectionKeysOf(op), fold)}
                 approvalOf={approvalOf}
+                needOf={needOf}
                 onOpenWorker={openWorker}
                 sessionOf={sessionOf}
                 onGoToSession={props.onFocus}
@@ -2885,7 +2931,7 @@ export function SessionsRail(props: {
                 {...(canMoveProjects ? { reorder: projectReorder(op.id) } : {})}
                 {...(actions.newWorktree ? { onNewWorktree: () => actions.newWorktree?.(op.id) } : {})}
                 {...(actions.newPm ? { onNewPm: () => actions.newPm?.(op.id) } : {})}
-                narrow={column.width < PM_BESIDE_NAME}
+                narrow={narrow}
                 {...(actions.cleanupWorktrees ? { onCleanupWorktrees: () => actions.cleanupWorktrees?.(op.id) } : {})}
                 {...(actions.settings ? { onSettings: () => actions.settings?.(op.id) } : {})}
                 {...(actions.pmRules ? { onPmRules: () => actions.pmRules?.(op.id) } : {})}
@@ -3041,7 +3087,8 @@ export function SessionsRail(props: {
                 <div
                   key="ungrouped"
                   data-rail-body
-                  style={{
+                  data-rail-loose
+                  style={plain ? undefined : {
                     background: 'var(--rail-card)',
                     border: '1px solid var(--group-frame)',
                     borderRadius: 8,
@@ -3053,7 +3100,7 @@ export function SessionsRail(props: {
                       is unconditional: this box IS the scroll content, so a
                       sticky pin inside it is on screen at every scroll
                       position, not only while some card is */}
-                  {bucketRows(order.loose, LOOSE_BUCKET, 'var(--rail-card)')}
+                  {bucketRows(order.loose, LOOSE_BUCKET, plain ? 'var(--rail-canvas)' : 'var(--rail-card)')}
                 </div>
               ))}
         {props.groups.length === 0 && props.sessions.length === 0 && order.projects.length === 0 && (
@@ -3426,5 +3473,6 @@ export function SessionsRail(props: {
         </div>
       )}
     </nav>
+    </ListLookContext.Provider>
   );
 }

@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { countWorkers, type SessionWorker, type WorkerState } from '../../../shared/session-workers';
 import { backgroundElapsed } from '../lib/background-view';
 import { useMinuteNow, useWorkers, type WorkerRow as WorkerRowModel } from '../lib/session-workers';
+import { useListLook } from '../lib/list-look';
 
 /** The order the count reads in: what is moving first, then how the rest ended. */
 const COUNT_ORDER: readonly WorkerState[] = ['working', 'done', 'failed', 'stopped', 'unknown'];
@@ -24,8 +25,12 @@ export function WorkerRow(props: {
   onOpen?: (cardId: string, workerId: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const { look, plain } = useListLook();
   const { worker, sessionTitle, cardId } = props.row;
   const state = t(`workers.state.${worker.state}`);
+  // Status column does not write "working" (issue 2198): the mark turns, and
+  // the tooltip and the row's name say it
+  const quiet = look === 'column' && worker.state === 'working';
   // a finished worker says how long it took; a running one, how long so far
   const until = worker.endedAt ?? props.now;
   const elapsed = backgroundElapsed(t, worker.startedAt, Math.max(until, worker.startedAt));
@@ -49,14 +54,15 @@ export function WorkerRow(props: {
       }}
     >
       <span className="worker-glyph" aria-hidden>
-        {t(`workers.glyph.${worker.state}`)}
+        {/* no boxes: a session's ring without an AI in it, while it works */}
+        {plain && worker.state === 'working' ? <i className="worker-ring" /> : t(`workers.glyph.${worker.state}`)}
       </span>
       <span className="worker-name" data-worker-name>
         {worker.description}
       </span>
       <span className="worker-state" data-worker-status>
-        {state}
-        <span className="worker-elapsed">{t('workers.elapsed', { elapsed })}</span>
+        {quiet ? null : state}
+        <span className="worker-elapsed">{quiet ? elapsed : t('workers.elapsed', { elapsed })}</span>
       </span>
       <span className="worker-activity">
         <span className="worker-what" data-worker-activity>

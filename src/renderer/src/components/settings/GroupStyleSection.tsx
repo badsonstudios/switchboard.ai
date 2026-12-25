@@ -12,11 +12,14 @@ import {
   useGroupStyle,
   type GroupStyle,
 } from '../../lib/group-style';
+import { useStoredListLook } from '../../lib/list-look';
 import { SettingItem } from './controls';
 
 export function GroupStyleSection(): React.JSX.Element {
   const { t } = useTranslation();
   const style = useGroupStyle();
+  // the other two looks of the list draw every group the same way (issue 2198)
+  const look = useStoredListLook();
   // the id prefix, for the reason TaskLabelSizeSection gives (#654)
   const fieldId = React.useId();
   const option = (s: GroupStyle): React.JSX.Element => {
@@ -52,7 +55,7 @@ export function GroupStyleSection(): React.JSX.Element {
     );
   };
   return (
-    <SettingItem item="group-style" label={t('groupStyle.title')} blurb={t('groupStyle.blurb')}>
+    <SettingItem item="group-style" label={t('groupStyle.title')} blurb={look === 'boxed' ? t('groupStyle.blurb') : t('groupStyle.blurbOff', { look: t(`listLook.${look}`) })}>
       <div
         data-settings-block="group-style"
         role="radiogroup"

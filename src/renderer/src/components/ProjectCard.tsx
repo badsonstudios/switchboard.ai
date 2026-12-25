@@ -58,6 +58,12 @@
 // that are folded away hand theirs to the PM session's row, and that to its
 // box's header. A build has a card of its own only while it runs, when it
 // failed, or when its worktree is not drawn.
+//
+// Issue 2198: the boxes inside the card are one LOOK of the list
+// (`lib/list-look`). The other two draw the same sections with no box: a line
+// for the branch, its sessions under it, and theme/list-look.css for the rest.
+// There a folded section keeps its branch on line 1 and says whose it is on
+// line 2, so a branch is always in the same place.
 import React from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
@@ -109,6 +115,8 @@ import {
 import { useWorkerClock, WorkerCountsLine, WorkerRow } from './WorkerRow';
 import { FoldedRollup } from './FoldedRollup';
 import { attentionPaint, presentStatus } from '../lib/rail-view';
+import { useListLook } from '../lib/list-look';
+import { NeedMark, type NeedKind } from './NeedMark';
 import { useShownStatus } from '../lib/use-shown-status';
 import {
   approvalAttrs,
@@ -215,6 +223,8 @@ export interface ProjectCardProps {
    * card's own when it is collapsed, a section's when that is folded.
    */
   approvalOf?: (waitingCardIds: readonly string[]) => ApprovalWatch;
+  /** why the most urgent of these needs the user: the mark a folded worktree wears in the looks with no boxes */
+  needOf?: (members: readonly RailSession[]) => NeedKind | undefined;
   /**
    * Save a new order for the worktree sections (issue 1869): every movable
    * section's folder, in order. Absent: the sections do not move.
@@ -268,9 +278,12 @@ const tagStyle = (dashed: boolean): React.CSSProperties => ({
 
 /** A line in a worktree's box that says how it is doing. */
 const worktreeLine: React.CSSProperties = { paddingBlock: '2px 3px', paddingInline: '9px 7px', fontSize: 11 };
+/** ...in the looks with no boxes, where list-look.css sets it under the branch. */
+const plainWorktreeLine: React.CSSProperties = { fontSize: 10.5 };
 
 export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const { t } = useTranslation();
+  const { look, plain } = useListLook();
   const { project, reorder } = props;
   // a project's colour is the user's choice, like a group's: it follows
   // Settings > Appearance > Group colours (#1637 review)
@@ -420,6 +433,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     !!props.onMoveWorktrees && props.sections.filter((s) => !fixedSection(s)).length > 1;
   const dragSection = React.useRef<string | null>(null);
   const [sectionDropAt, setSectionDropAt] = React.useState<SectionDropSpot | null>(null);
+  // the section in flight, faded in the looks with no boxes (as a row is, `useDragFade`)
+  const [draggingSection, setDraggingSection] = React.useState<string | null>(null);
   // a keyboard move: where focus goes back to once the new order is drawn
   const pendingSectionFocus = React.useRef<{ path: string; from: string; expect: string } | null>(null);
   const sectionOrderNow = props.sections.map((s) => pathKey(s.path)).join('|');
@@ -461,6 +476,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     const clear = (): void => {
       dragSection.current = null;
       setSectionDropAt(null);
+      setDraggingSection(null);
     };
     win.addEventListener('dragend', clear);
     win.addEventListener('drop', clear);
@@ -930,7 +946,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             // on a narrow list rather than running out of the card. Folded
             // only: an open card's line is what it always was, but for one with
             // notes to say (issue 2175)
-            flexWrap: props.collapsed || projectNotes || (props.narrow && newPm) ? 'wrap' : undefined,
+            // ...and in the looks with no boxes, where it never runs past the card
+            flexWrap: plain || props.collapsed || projectNotes || (props.narrow && newPm) ? 'wrap' : undefined,
             columnGap: 8,
             rowGap: 2,
             minWidth: 0,
@@ -962,7 +979,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               workers and how the others ended, and no colon when that is
               nothing. */}
           {workers.rows.length > 0 && (
-            <span data-project-workers style={{ display: 'flex', gap: 6, minWidth: 0 }}>
+            <span data-project-workers style={{ display: 'flex', gap: 6, minWidth: 0, ...(plain ? { flexWrap: 'wrap' as const, rowGap: 0 } : {}) }}>
               <span>
                 {t(
                   props.collapsed && workersWorking === workers.rows.length ? 'workers.rollupBare' : 'workers.rollup',
@@ -1074,7 +1091,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
-                color: s.info && !twoLine ? undefined : 'var(--muted)',
+                color: s.info && (!twoLine || plain) ? undefined : 'var(--muted)',
               }}
             >
               {name}
@@ -1084,6 +1101,11 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             </span>
           );
           const notes = badgeOf(boxPlace(s.path), t('worktrees.notes.label', { name }));
+          // the mark of a folded section: whoever inside it needs the user most
+          const need = plain && isFolded ? props.needOf?.(s.members) : undefined;
+          const needMark = need && <NeedMark kind={need} />;
+          // the sections that hang off this one go on below its own rows
+          const carries = later(s.path);
           const rest = (
             <>
               {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
@@ -1100,20 +1122,20 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                 />
               )}
               {s.info?.primary && (
-                <span data-worktree-primary title={t('projects.primaryHint')} style={tagStyle(false)}>
+                <span data-worktree-primary title={t('projects.primaryHint')} style={plain ? undefined : tagStyle(false)}>
                   {t('projects.primary')}
                 </span>
               )}
               {s.info && !s.info.primary && !made.has(pathKey(s.path)) && (
                 // made outside Switchboard: the ones the app made are
                 // recorded on the project (#1506) and go without the tag
-                <span data-worktree-found title={t('projects.foundHint')} style={tagStyle(true)}>
+                <span data-worktree-found title={t('projects.foundHint')} style={plain ? undefined : tagStyle(true)}>
                   {t('projects.found')}
                 </span>
               )}
               {s.info && (
                 // one piece: in a narrow list they go to the next line together
-                <span data-worktree-buttons style={{ display: 'flex', gap: 6, flexShrink: 0, marginInlineStart: 'auto' }}>
+                <span data-worktree-buttons style={plain ? undefined : { display: 'flex', gap: 6, flexShrink: 0, marginInlineStart: 'auto' }}>
                   <button
                     className="rail-x"
                     data-worktree-new-session
@@ -1154,6 +1176,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               data-worktree-under={under ? s.under : undefined}
               data-worktree-under-end={underEnd ? 'true' : undefined}
               data-worktree-under-depth={under ? s.underDepth : undefined}
+              data-worktree-carries={carries ? 'true' : undefined}
+              data-dragging={plain && draggingSection === s.path ? 'true' : undefined}
               {...(canMoveSections ? sectionDropZone(s) : {})}
               // for the drop line, which sits in the gap between boxes
               style={{
@@ -1166,7 +1190,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                   key={at}
                   aria-hidden
                   data-worktree-guide
-                  style={{
+                  style={plain ? { ['--at' as string]: at } : {
                     position: 'absolute',
                     insetBlock: '-6px',
                     // from this box's padding edge (past its 3px start border) to that line's place
@@ -1180,7 +1204,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                 <span
                   aria-hidden
                   data-worktree-drop-line={dropEdge}
-                  style={{
+                  style={plain ? undefined : {
                     position: 'absolute',
                     // after a starter's last worker (issue 1868): out to the
                     // starter's edge, or it reads as "join the workers"
@@ -1206,6 +1230,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                         e.dataTransfer.setData(WORKTREE_DND_TYPE, s.path);
                         e.dataTransfer.effectAllowed = 'move';
                         dragSection.current = s.path;
+                        // a beat late: the picture under the pointer is taken now
+                        if (plain) setTimeout(() => dragSection.current === s.path && setDraggingSection(s.path), 0);
                       },
                       onDragEnd: () => {
                         dragSection.current = null;
@@ -1222,11 +1248,19 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                 title={approval.active ? `${headHint}\n${approvalHint(t, approval)}` : headHint}
                 style={{ cursor: toggle ? 'pointer' : undefined, position: twoLine ? 'relative' : undefined }}
               >
+                {look === 'column' && needMark}
                 {/* the caret stays the same element folded and open, so a
                     keyboard user's focus survives the fold */}
-                <div data-worktree-line data-worktree-title-line={twoLine ? 'true' : undefined}>
+                <div data-worktree-line data-worktree-title-line={twoLine && !plain ? 'true' : undefined}>
                   {caret}
-                  {twoLine ? (
+                  {look === 'tree' && <BranchGlyph />}
+                  {plain ? (
+                    <>
+                      {branch}
+                      {look === 'column' && <i aria-hidden data-look-rule />}
+                      {rest}
+                    </>
+                  ) : twoLine ? (
                     // LINE 1, folded: whose box it is, the whole width (issue 1893)
                     <FoldedTitle members={s.members} needing={props.needing} finished={props.finished} />
                   ) : (
@@ -1236,7 +1270,13 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                     </>
                   )}
                 </div>
-                {twoLine && (
+                {plain && twoLine && (
+                  // no boxes: the branch keeps line 1, and whose it is comes under it
+                  <div data-worktree-folded-line>
+                    <FoldedTitle members={s.members} needing={props.needing} finished={props.finished} />
+                  </div>
+                )}
+                {!plain && twoLine && (
                   // LINE 2: everything else, quieter
                   <div data-worktree-folded-line data-worktree-detail-line>
                     {branch}
@@ -1270,15 +1310,16 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                     <NotesBadge {...notes} />
                   </div>
                 )}
+                {look === 'tree' && needMark}
               </div>
               <div id={rowsId} hidden={isFolded} data-worktree-rows>
                 {isGoing(s.path) ? (
-                  <div data-worktree-removing style={worktreeLine}>
+                  <div data-worktree-removing data-worktree-says style={plain ? plainWorktreeLine : worktreeLine}>
                     {t('projects.removing')}
                   </div>
                 ) : s.info?.halfRemoved ? (
                   // what it is, and the one thing that works on it (issue 2184)
-                  <div data-worktree-half style={worktreeLine}>
+                  <div data-worktree-half data-worktree-says style={plain ? plainWorktreeLine : worktreeLine}>
                     {t('projects.halfRemoved')}
                   </div>
                 ) : null}
@@ -1364,6 +1405,18 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   );
 }
 
+/** In front of a branch in Tree lines, where the sessions have their AI's icon. */
+function BranchGlyph(): React.JSX.Element {
+  return (
+    <svg aria-hidden data-branch-glyph className="branch-glyph" width="12" height="13" viewBox="0 0 12 13">
+      <circle cx="3" cy="2.6" r="1.6" />
+      <circle cx="3" cy="10.4" r="1.6" />
+      <circle cx="9.2" cy="4.2" r="1.6" />
+      <path d="M3 4.2v4.6M9.2 5.8c0 2.2-6.2 1-6.2 3" />
+    </svg>
+  );
+}
+
 /** "4 min ago", "3 days ago", "on 2026-11-30" (issue 1884). */
 function useAgoWords(): (when: Ago) => string {
   const { t } = useTranslation();
@@ -1387,6 +1440,7 @@ function EmptyLine(props: {
 }): React.JSX.Element {
   const { t } = useTranslation();
   const ago = useAgoWords();
+  const { plain } = useListLook();
   const { known } = props;
   // its own clock, so "4 min ago" moves on without redrawing the whole card
   const now = useMinuteNow(!!known && (!!known.maker || typeof known.lastTouched === 'number'));
@@ -1394,7 +1448,8 @@ function EmptyLine(props: {
   return (
     <div
       data-worktree-empty={line.kind}
-      style={{
+      data-worktree-says
+      style={plain ? { fontSize: 10.5, color: 'var(--muted)', fontStyle: 'italic' } : {
         paddingBlock: '2px 3px',
         paddingInline: '9px 7px',
         fontSize: 11,
@@ -1472,6 +1527,7 @@ function FoldedTitle(props: {
   finished: ReadonlySet<string> | undefined;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const { plain } = useListLook();
   const { members, needing, finished } = props;
   const one = members.length === 1 ? members[0] : undefined;
   // a hook, so called for a box of several too; it reads nothing then
@@ -1489,7 +1545,7 @@ function FoldedTitle(props: {
       data-needs-you={lit ? 'true' : undefined}
       style={{ display: 'flex', alignItems: 'baseline', gap: 6, flex: 1, minWidth: 0 }}
     >
-      {lit && paint && (
+      {lit && paint && !plain && (
         // the row's 4px status bar, at the box's start edge
         <span
           aria-hidden
@@ -1696,6 +1752,7 @@ function JobRow(props: {
   onDiscard: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const { plain } = useListLook();
   const { job } = props;
   const failed = job.phase === 'failed' || job.phase === 'setup-failed';
   // finished, with steps skipped: kept until dismissed so the warnings are read (#1709)
@@ -1730,7 +1787,7 @@ function JobRow(props: {
       data-worktree-job={job.phase}
       title={job.path}
       // the same box as a worktree's (issue 1730): tokens.css, "worktree boxes"
-      style={{ padding: '4px 6px 5px', fontSize: 11 }}
+      style={plain ? { fontSize: 11 } : { padding: '4px 6px 5px', fontSize: 11 }}
     >
       <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', minWidth: 0 }}>
         <span

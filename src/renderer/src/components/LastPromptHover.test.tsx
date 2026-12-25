@@ -13,6 +13,7 @@ import { sessionStore } from '../store/session-store';
 import {
   LAST_PROMPT_ATTR,
   LAST_PROMPT_DELAY_MS,
+  LAST_PROMPT_HINT_ATTR,
   LAST_PROMPT_WATCH_MS,
   LastPromptHover,
 } from './LastPromptHover';
@@ -103,6 +104,35 @@ describe('hovering a session (issue 631)', () => {
     expect(popup()!.getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('says what else the row has to say, above the prompt and in the same popup (issue 2198)', async () => {
+    const el = surface('c1');
+    fire('pointerover', el);
+    await rest();
+    expect(popup()!.querySelector('[data-last-prompt-says]')).toBeNull();
+    fire('pointerover', document.body);
+    el.setAttribute(LAST_PROMPT_HINT_ATTR, 'working');
+    fire('pointerover', el);
+    await rest();
+    const says = popup()!.querySelector('[data-last-prompt-says]')!;
+    expect(says.textContent).toBe('working');
+    const text = popup()!.querySelector('[data-last-prompt-text]')!;
+    expect(text.textContent).toBe('now add the tests');
+    expect(says.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('says it alone when the prompt is not known, and makes no claim about the prompt', async () => {
+    answer = undefined;
+    const el = surface('c1');
+    fire('pointerover', el);
+    await rest();
+    expect(popup()).toBeNull();
+    fire('pointerover', document.body);
+    el.setAttribute(LAST_PROMPT_HINT_ATTR, 'working');
+    fire('pointerover', el);
+    await rest();
+    expect(popup()!.textContent).toBe('working');
+  });
+
   it('is LAZY: a pointer that only passes over asks for nothing', async () => {
     const a = surface('c1');
     const b = surface('c2');
@@ -182,6 +212,30 @@ describe('hovering a session (issue 631)', () => {
     await rest();
     expect(popup()).not.toBeNull();
     fire(type, el);
+    expect(popup()).toBeNull();
+  });
+
+  it('goes away when what the session is in scrolls, and not when something else does (issue 2198)', async () => {
+    const list = document.body.appendChild(document.createElement('div'));
+    const other = document.body.appendChild(document.createElement('div'));
+    const el = surface('c1');
+    list.appendChild(el);
+    fire('pointerover', el);
+    // another session writes all the while: also before the popup is there
+    await rest(LAST_PROMPT_DELAY_MS / 2);
+    fire('scroll', other, { bubbles: false });
+    await rest(LAST_PROMPT_DELAY_MS / 2 + 10);
+    expect(popup()).not.toBeNull();
+    fire('scroll', other, { bubbles: false });
+    expect(popup()).not.toBeNull();
+    fire('scroll', list, { bubbles: false });
+    expect(popup()).toBeNull();
+    // the page itself
+    fire('pointerover', document.body);
+    fire('pointerover', el);
+    await rest();
+    expect(popup()).not.toBeNull();
+    fire('scroll', document);
     expect(popup()).toBeNull();
   });
 
