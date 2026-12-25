@@ -3,7 +3,7 @@
 // Everywhere else in this app, a key pressed inside an xterm surface belongs to
 // the CLI, full stop — `dispatch` in renderer/lib/commands.ts bails on a
 // terminal target before it ever looks at a command's scope, and that rule does
-// not bend. The cost of it was that from inside a terminal — where an operator
+// not bend. The cost of it was that from inside a terminal — where the user
 // spends most of the day — NO accelerator fired, the command palette's
 // included, so every command was mouse-only from there. §5.8 says hiding chrome
 // must never remove capability; being unable to reach the palette or the
@@ -34,8 +34,8 @@
 //      arrow, Tab, Enter, Escape, Backspace, and never one of the control keys
 //      a terminal line editor owns (Ctrl+A/B/C/D/E/F/K/L/N/P/R/U/W/Y/Z).
 //   3. IT RESTORES CAPABILITY, IT DOES NOT ADD CONVENIENCE. The command must
-//      otherwise be unreachable by keyboard from a terminal AND be something an
-//      operator needs from there many times a day. "It would be handy" is a no.
+//      otherwise be unreachable by keyboard from a terminal AND be something the
+//      user needs from there many times a day. "It would be handy" is a no.
 //   4. THE PALETTE CANNOT ALREADY DO IT. The palette is on this list precisely
 //      so that everything else does not have to be: one chord reaches every
 //      registered command. A new entry has to justify why going through the

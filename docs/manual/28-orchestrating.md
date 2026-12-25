@@ -39,7 +39,7 @@ running if the orchestrator is interrupted or closed.
 
 This is different from the helpers Claude runs inside one session (its
 subagents). Those are described in [Watching an orchestrator's
-workers](26-projects.md#watching-an-orchestrators-workers): you can watch them,
+helpers](26-projects.md#watching-an-orchestrators-helpers): you can watch them,
 but they are not sessions.
 
 ## Starting a run
@@ -392,7 +392,7 @@ off.
   out.
 - **The orchestrator uses its built-in helpers instead of starting sessions.**
   Tell it to use Switchboard's `start_session` tool. The built-in helpers are
-  still shown, as worker rows in the project card, but they are not sessions.
+  still shown, as helper rows in the project card, but they are not sessions.
 
 ---
 

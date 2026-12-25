@@ -97,7 +97,7 @@ export function isLit(lit: UrgencyMarks, cardId: string, now: number): boolean {
  * overlap §5.8 has always had. But a mark that has never painted carries no
  * information a newer one does not, and a queue of them is a fireworks show:
  * `Ctrl+Space` routes through the main renderer while focus raises a POPOUT, so
- * an operator working across popouts can leave the main window occluded and
+ * a user working across popouts can leave the main window occluded and
  * unpainted for several jumps — and every queued ring would then fire at once
  * on return, all of them stale, none of them the answer to "where did I just
  * land?". Dropping the older ones costs nothing seen: nobody has seen them.

@@ -450,11 +450,11 @@
       "unknown": "?"
     },
     "hint": {
-      "working": "A worker {session} started. It is working now. Click to see its messages.",
-      "done": "A worker {session} started. It finished. Click to see its messages.",
-      "failed": "A worker {session} started. It could not finish. Click to see its messages.",
-      "stopped": "A worker {session} started. It was stopped before it finished. Click to see its messages.",
-      "unknown": "A worker {session} started. Switchboard lost track of it and cannot tell if it is still running. Click to see its messages."
+      "working": "A helper {session} started. It is working now. Click to see its messages.",
+      "done": "A helper {session} started. It finished. Click to see its messages.",
+      "failed": "A helper {session} started. It could not finish. Click to see its messages.",
+      "stopped": "A helper {session} started. It was stopped before it finished. Click to see its messages.",
+      "unknown": "A helper {session} started. Switchboard lost track of it and cannot tell if it is still running. Click to see its messages."
     },
     "count": {
       "working": "{n} working",
@@ -464,10 +464,10 @@
       "unknown": "{n} unknown"
     },
     "elapsed": " · {elapsed}",
-    "of": "worker of {session}",
-    "rollup": "{n, plural, one {# worker:} other {# workers:}}",
-    "rollupBare": "{n, plural, one {# worker} other {# workers}}",
-    "rowLabel": "Worker: {description}. {state}, {elapsed}. Started by {session}. Opens its messages."
+    "of": "helper of {session}",
+    "rollup": "{n, plural, one {# helper:} other {# helpers:}}",
+    "rollupBare": "{n, plural, one {# helper} other {# helpers}}",
+    "rowLabel": "Helper: {description}. {state}, {elapsed}. Started by {session}. Opens its messages."
   },
   "started": {
     "by": "started by {session}",
@@ -552,7 +552,7 @@
       "keep": "Keep both"
     },
     "mode": {
-      "label": "Worker permission mode",
+      "label": "Worker session permission mode",
       "same": "Same as the PM session"
     },
     "model": {

@@ -123,7 +123,7 @@ describe('ProjectCard worker rows (#1776)', () => {
     expect(a.querySelector('[data-worker-status]')?.textContent).toContain('working');
     expect(a.querySelector('[data-worker-status]')?.textContent).toContain('12 min');
     expect(a.querySelector('[data-worker-activity]')?.textContent).toBe('running npm test');
-    expect(a.textContent).toContain('worker of Orchestrator');
+    expect(a.textContent).toContain('helper of Orchestrator');
     // the same folder spelled another way is still that worktree
     const b = section(container, BETA.path).querySelector('[data-worker-row="b"]') as HTMLElement;
     expect(b.getAttribute('data-worker-state')).toBe('done');
@@ -148,7 +148,7 @@ describe('ProjectCard worker rows (#1776)', () => {
     const header = container.querySelector('[data-project-header]') ?? container;
     // open, the header has no sessions summary: the workers line is the only "working"
     expect(header.querySelector('[data-folded-rollup]')).toBeNull();
-    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('2 workers:1 working1 failed');
+    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('2 helpers:1 working1 failed');
   });
 
   // issue 2043: folded, the sessions' "1 working" stood beside the workers' "3
@@ -169,7 +169,7 @@ describe('ProjectCard worker rows (#1776)', () => {
     // the orchestrator (working) and its two running workers
     expect(workingFigures(header)).toEqual(['3 working']);
     // the workers line keeps how many there are and how the others ended
-    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('3 workers:1 failed');
+    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('3 helpers:1 failed');
   });
 
   it('folded, with every worker running, the workers line is a bare count with no colon', () => {
@@ -177,7 +177,7 @@ describe('ProjectCard worker rows (#1776)', () => {
     const { container } = card({ collapsed: true });
     const header = container.querySelector('[data-project-header]') as HTMLElement;
     expect(workingFigures(header)).toEqual(['3 working']);
-    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('2 workers');
+    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('2 helpers');
   });
 
   it('folded, an idle orchestrator with running workers reads working, not calm', () => {
@@ -201,7 +201,7 @@ describe('ProjectCard worker rows (#1776)', () => {
     const { container } = card({ collapsed: true });
     const header = container.querySelector('[data-project-header]') as HTMLElement;
     expect(workingFigures(header)).toEqual(['1 working']);
-    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('1 worker:1 done');
+    expect(header.querySelector('[data-project-workers]')?.textContent).toBe('1 helper:1 done');
   });
 
   it('a click opens the session that started the worker, at that worker', () => {
@@ -229,7 +229,7 @@ describe('WorkerRollup (#1776)', () => {
     act(() => setWorkers('card-o', [worker('a'), worker('b'), worker('c', { state: 'stopped' })]));
     rerender(<WorkerRollup cardId="card-o" />);
     const line = container.querySelector('[data-rail-workers="card-o"]') as HTMLElement;
-    expect(line.textContent).toBe('3 workers:2 working1 stopped');
+    expect(line.textContent).toBe('3 helpers:2 working1 stopped');
   });
 });
 

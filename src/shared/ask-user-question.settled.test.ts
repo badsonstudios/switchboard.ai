@@ -46,7 +46,7 @@ const OTHER =
 const PARTIAL =
   'Your questions have been answered: "Which colour do you prefer?"="Red". You can now continue with these answers in mind.';
 const DENIED =
-  'The user reviewed this request in switchboard and DENIED it. This is a deliberate decision by the human operator.';
+  'The user reviewed this request in switchboard and DENIED it. This is a deliberate decision by the user.';
 
 describe('readAskResult — what became of a question call', () => {
   it('no result yet: pending, and nothing is invented', () => {

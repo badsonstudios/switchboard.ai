@@ -386,7 +386,7 @@ describe('the beat starts at the paint, not the keypress (issue 320)', () => {
 //
 // Anchoring the beat to the paint (issue 320) made a jump QUEUE a mark that
 // only a paint drains. `Ctrl+Space` routes through the main renderer while
-// focus raises a POPOUT, so an operator working across popouts leaves the main
+// focus raises a POPOUT, so a user working across popouts leaves the main
 // window occluded and unpainted for jump after jump — and every queued ring
 // used to fire at once on return, all of them stale. `markLit` now keeps only
 // the newest unpainted mark.
@@ -440,7 +440,7 @@ describe('the mark waiting on a paint is capped at one, the latest (issue 426)',
     await act(async () => void jump('c3'));
     expect(lampsLit(host), 'only the last landing answers "where am I?"').toEqual(['c3']);
 
-    // ...and now the operator comes back and the window paints
+    // ...and now the user comes back and the window paints
     await act(async () => void vi.advanceTimersByTime(64));
     expect(lampsLit(host), 'one ring, not three at once').toEqual(['c3']);
 

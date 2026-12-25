@@ -140,6 +140,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.167 — unreleased
 
+### Changed
+
+- **Claude's own helpers are called helpers.** The count on a session's row and on a project's
+  header reads "3 helpers: 2 working · 1 done", and a helper's row says **helper of** the session
+  that started it. "Worker" now always means a worker session. One setting of a PM session's job
+  is renamed to **Worker session permission mode**.
+- **The message Claude gets when you press Deny** says the decision was the user's (it said "the
+  human operator"). In Switchboard, "operator" is being kept for an agent.
+
 ## 0.8.166 — 2026-12-25
 
 ### Added
