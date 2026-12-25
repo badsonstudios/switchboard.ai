@@ -240,7 +240,7 @@
    seen takes the width they come to, and gives none of its own. */
 [data-worktree-branch] {
   display: grid;
-  grid-template-columns: minmax(auto, 1fr);
+  grid-template-columns: minmax(min-content, 1fr);
   overflow: hidden;
 }
 [data-worktree-branch] > [data-worktree-name],

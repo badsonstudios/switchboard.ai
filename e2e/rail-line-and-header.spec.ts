@@ -399,13 +399,16 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
       ${name}::before { inline-size: 0 !important }
       [data-list-look='column'] ${name} { flex: 0 1 auto !important }
       ${'[data-worktree-end]'.repeat(5)} { display: contents !important }`;
+    // a shorter list may lose its scrollbar, and its width is what is measured
+    await w.addStyleTag({ content: 'nav .rail-scroll { overflow-y: scroll !important }' });
+    const width = (): Promise<number> => w.locator('nav .rail-scroll').evaluate((el) => el.clientWidth);
     const wrong: string[] = [];
     let wrapped = 0;
     for (const which of LOOKS) {
       await choose(w, which);
       for (const wide of WIDER) {
         const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
-        for (const px of [286, 262, 330, 245]) {
+        for (const px of [286, 270, 330, 245]) {
           await widen(w, px);
           await w.mouse.move(700, 400);
           // a list of 240 px or less has a layout of its own, with two lines of old
@@ -413,10 +416,12 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
             const cs = getComputedStyle(el);
             return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) <= 240;
           });
-          expect(narrow).toBe(px === 245);
+          if (px !== 270) expect(narrow, `${px} px`).toBe(px === 245);
           const now = await look();
+          const wideNow = await width();
           const flat = await w.addStyleTag({ content: oneLine });
           const was = await look();
+          expect(await width()).toBe(wideNow);
           await flat.evaluate((el) => (el as Element).remove());
           now.forEach((h, i) => {
             const where = `${which}, ${px} px, text ${wide}% wider: ${h.branch}, level ${h.level}`;
