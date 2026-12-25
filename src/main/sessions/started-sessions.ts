@@ -792,7 +792,7 @@ export class StartedSessions {
       startId,
       byCard,
       byName,
-      title: named || (hasBranch ? (args.branch as string).trim() : 'worker'),
+      title: named || (hasBranch ? (args.branch as string).trim() : 'worker session'),
       ...words,
       folder: '',
       at: this.now(),
@@ -932,7 +932,7 @@ export class StartedSessions {
       // to begin in the main folder, and the PM session was told so.
       const sharing = inMain ? [] : this.sharing(hit.path, callerId, trees, held);
       const shared = sharing.length > 0 ? { sharing } : {};
-      const title = named || (inMain && held.pm?.item?.id) || path.basename(hit.path) || 'worker';
+      const title = named || (inMain && held.pm?.item?.id) || path.basename(hit.path) || 'worker session';
       held.title = title;
       held.folder = hit.path;
       const wait = onHold();

@@ -187,18 +187,18 @@ describe('subagent run captions (#788)', () => {
     expect(precedes(host)).toEqual(['2', '3', '4']);
     // ...each named, and each carrying the id fragment that tells the two
     // identically-named agents apart. Without the fragment all three read
-    // `Subagent · deep-research-specialist` and the separation is invisible.
+    // `Helper · deep-research-specialist` and the separation is invisible.
     expect(captions(host)).toEqual([
-      'Subagent · deep-research-specialist · aaaaaa',
-      'Subagent · deep-research-specialist · bbbbbb',
-      'Subagent · deep-research-specialist · aaaaaa',
+      'Helper · deep-research-specialist · aaaaaa',
+      'Helper · deep-research-specialist · bbbbbb',
+      'Helper · deep-research-specialist · aaaaaa',
     ]);
   });
 
   it('names a run whose own first block is anonymous', async () => {
     // Block 2 carries no `agentName` — the name is on block 4, a different run
     // of the same agent. Captioning from the head block would render the first
-    // run as a bare `Subagent` under the same agent's named caption.
+    // run as a bare `Helper` under the same agent's named caption.
     const host = await mountFeed();
     expect(captions(host)[0]).toContain('deep-research-specialist');
   });
@@ -225,7 +225,7 @@ describe('subagent run captions (#788)', () => {
       { seq: 2, kind: 'assistant', text: 'B', sidechain: true, agentId: 'bbbbbb22', agentName: 'Plan' },
     ];
     const host = await mountFeed();
-    expect(captions(host)).toEqual(['Subagent · Explore', 'Subagent · Plan']);
+    expect(captions(host)).toEqual(['Helper · Explore', 'Helper · Plan']);
   });
 
   it('falls back to a bare caption for a transcript with no names', async () => {
@@ -234,7 +234,7 @@ describe('subagent run captions (#788)', () => {
       { seq: 1, kind: 'assistant', text: 'old', sidechain: true, agentId: 'old1' },
     ];
     const host = await mountFeed();
-    expect(captions(host)).toEqual(['Subagent']);
+    expect(captions(host)).toEqual(['Helper']);
   });
 
   it('still captions a sidechain with NO id at all', async () => {
@@ -250,7 +250,7 @@ describe('subagent run captions (#788)', () => {
     ];
     const host = await mountFeed();
     // one caption for the whole unattributed run, above its first block
-    expect(captions(host)).toEqual(['Subagent']);
+    expect(captions(host)).toEqual(['Helper']);
     expect(precedes(host)).toEqual(['2']);
     // ...and the turn divider is still correctly absent from the agent's prompt
     expect(host.querySelectorAll('.turn-divider')).toHaveLength(0);
@@ -262,7 +262,7 @@ describe('subagent run captions (#788)', () => {
       { seq: 2, kind: 'assistant', text: 'y', sidechain: true, agentId: 'bbbbbb22' },
     ];
     const host = await mountFeed();
-    expect(captions(host)).toEqual(['Subagent · aaaaaa', 'Subagent · bbbbbb']);
+    expect(captions(host)).toEqual(['Helper · aaaaaa', 'Helper · bbbbbb']);
   });
 
   it('captions nothing at all when no block is attributed', async () => {

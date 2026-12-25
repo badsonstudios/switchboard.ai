@@ -146,6 +146,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   header reads "3 helpers: 2 working · 1 done", and a helper's row says **helper of** the session
   that started it. "Worker" now always means a worker session. One setting of a PM session's job
   is renamed to **Worker session permission mode**.
+- **The caption over a helper's part of a conversation says Helper** (it said "Subagent"). A
+  worker session that has nothing else to be named after is titled **worker session**, not
+  "worker".
 - **The message Claude gets when you press Deny** says the decision was the user's (it said "the
   human operator"). In Switchboard, "operator" is being kept for an agent.
 - **Closing a worker session yourself now settles it.** The session that started it is
