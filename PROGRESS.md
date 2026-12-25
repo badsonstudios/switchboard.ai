@@ -3,6 +3,20 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # 📐 SPEC WRITTEN (2026-12-25): the simpler session model (Operator, PM, work) is `docs/DESIGN.md` §5.40. NOTHING IS BUILT and no tickets are filed. Development waits for Dan
+>
+> **Dan (2026-12-25):** *"Go ahead and write the spec and do everything you need to do here. Before we start development, though, I need to update Switchboard."* So: **do not start building this until Dan has updated Switchboard (0.8.166) and says go.** Its tickets are not filed yet; that is `/pm`'s step and comes before any building.
+>
+> **What this PR carried (documents only).** `docs/DESIGN.md` §5.40, the whole spec in parts A to M: who starts what, the Operator, the PM and the board per project, the Sessions list, answering a worker session, Dispatch and Hand to the PM…, the phone, products, a workspace for each project and pinning, the migration, the words, the manual pages, and a suggested split into work · a pointer to it in §8 under Phase 3 · `GLOSSARY.md` rewritten to the new words, with a table of the words being retired, because the app, the manual and the code still use the old ones until this is built · DESIGN.md's five older uses of "operator" for the person now say "the user" · the section count in `.claude/CLAUDE.md` and the startup reference (it said 34; there are 40).
+>
+> **Where the decisions are.** The map "Wayfinder: a simpler session model (Operator, PM, work)" (issue 2208) is finished: thirteen questions, each answered in its own ticket with what was rejected and why. §5.40 names the ticket for each part. The last two were settled today: products (one file the Operator keeps, `products.md`; the app shows nothing about them) and a workspace for each project (going to a session shows its project's workspace; **Pin session** keeps a card on screen through every switch, in its own area by default, with a setting).
+>
+> **Next.** `/pm` splits §5.40 into tickets (part M is a suggestion; the real split is `/pm`'s). Dan updates Switchboard before any building starts. **The one thing to plan around:** there is no switch to run the old and new models side by side and the migration runs once, so the change of model has to reach Dan in one release even though it merges in parts.
+>
+> **Left out of the spec, each for a map of its own later** (run `/wayfinder` with the idea in a sentence; what Dan has said so far is in the map's "Out of scope" section): how his PR review system plugs in, once the PR-bot code is on this machine · running across his two machines, after the single-machine model is built and used.
+>
+> **Not proven.** Nothing in the spec was tried with a real Claude. Open beside it: the ticket "Probe: answer a worker session's approval on the phone without listing every worker there" (2240), and the "operator" wording still in code comments and in one message Switchboard sends to a session.
+
 > # ✅ RELEASE 0.8.166 (2026-12-25), cut by the PR this line came with. PM SESSION JOB of 2026-12-24 ENDED: thirteen tickets merged. Nothing is running
 >
 > **Dan (2026-12-24):** *"Yes, both of those, and here are all the tickets that I'd like to have in this"* (2193, 2195, 2197, 2200, 2194, 2192, 2191, 2190, 2187, 2188, 2198, 2181, 2184) and ***"don't cut the release yet. We may add some more tickets."*** Merging on green CI is allowed, a release is not until he says so. During the job he set the button order at the top of the list (Project, PM, Session, Group; in #2193) and chose mockups A and C of #2198, both as options.

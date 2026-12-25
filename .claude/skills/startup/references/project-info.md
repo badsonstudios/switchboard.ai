@@ -17,7 +17,7 @@ isolation, notifications, and per-session diff review are commodity. The open
 ground: persistent attention queue, cross-session review, inter-session
 context transfer (no precedent found), session identity, first-class Windows.
 
-**Source of truth:** `docs/DESIGN.md` (features, **34** sections §5.1–§5.34) +
+**Source of truth:** `docs/DESIGN.md` (features, **40** sections §5.1–§5.40) +
 `docs/PHILOSOPHY.md` (principles + the litmus test every feature must pass).
 Never implement against memory of the design — cite the section.
 
