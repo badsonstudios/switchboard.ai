@@ -26,7 +26,7 @@ actually stand.
 
 | Doc | Contents |
 |---|---|
-| `docs/DESIGN.md` | The design record — **34** feature sections (§5.1–§5.34), roadmap, open questions, competitive research. §8's Phase 2 block carries the 2026-09-25 audit: which features shipped, which were never filed, and why the issue queue could not show the difference |
+| `docs/DESIGN.md` | The design record — **40** feature sections (§5.1–§5.40; §5.40 is the simpler session model, spec'd and not yet built), roadmap, open questions, competitive research. §8's Phase 2 block carries the 2026-09-25 audit: which features shipped, which were never filed, and why the issue queue could not show the difference |
 | `docs/PHILOSOPHY.md` | The constitution — principles + the feature litmus test **every feature must pass** |
 | `docs/extensibility.md` | Internal contributor guide — contribution points, capability manifests, the bootstrap rule (§5.23 seams; NOT a public plugin API) |
 | `docs/reference-implementations.md` | **When a CLI contract is unclear, read this first.** Two sources on this machine: the unpacked Claude Code VS Code extension (a known-correct consumer — the embedded Agent SDK, the stream-json protocol, the full `settings.json` schema) and the PATH `claude` binary itself (§2.1) — **its strings are greppable on any version, but its code only up to 2.1.337 (from 2.1.352 it is Bun bytecode); for code paths read an older version's source, §2.1.2**. Navigation recipes and the rules for using both |

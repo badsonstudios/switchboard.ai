@@ -24,7 +24,7 @@ in one window. Each session runs in its own project folder with its own terminal
 tree, and git/diff view. Sessions are first-class objects that can see each other,
 reference each other's output, and pass information between themselves — via user
 drag-and-drop or agent-initiated calls. Like a telephone switchboard: many live lines,
-and an operator who can connect any of them.
+and a user who can connect any of them.
 
 ## 2. Goals
 
@@ -1903,7 +1903,7 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
   the latest** *(amended 2026-08-11, Dan, after #426)*: two lamps whose beats
   are RUNNING still overlap (jump A, jump B a moment later, both rings up), but
   an unpainted mark is discarded by a newer one. `Ctrl+Space` runs in the main
-  renderer while focus raises a POPOUT, so an operator working across popouts
+  renderer while focus raises a POPOUT, so a user working across popouts
   can leave the main window occluded for jump after jump, and a queue of marks
   drained by one paint is a fireworks show of stale "you arrived here" flashes.
   The beat answers "where did I just land?", and after a popout stint only the
@@ -2759,7 +2759,7 @@ Consequences worth designing for, not discovering:
     it: the new window pulls it once (`sessions:sideCallUsage`), and a push
     that beat the answer wins (the tally only grows).
 
-### 5.12 Events — what needs the operator NOW
+### 5.12 Events — what needs the user NOW
 
 > **Revised 2026-07-22 (owner decision, hands-on E10 use).** Renamed
 > **"Events"** (UI + code). The panel is NOT a log — it answers "what needs
@@ -2784,7 +2784,7 @@ Consequences worth designing for, not discovering:
 > - **Filters** (per the main-window-v1 mockup): All · Needed · By-session.
 > - **Questions queue (placeholder)**: when a session needs clarification
 >   ("answer these 3 questions"), the item should expand into a small list
->   the operator can come back to — spec'd when E14 lands.
+>   the user can come back to — spec'd when E14 lands.
 >
 > **Shipped in P2-E14-02 (2026-09-22).** *Needed* is the attention queue's
 > own predicate (`queueable`), so it hides the reviewed tail and nothing else.
@@ -2797,7 +2797,7 @@ Consequences worth designing for, not discovering:
 > jump: an allow with no `answers` discards a question (#563), so a blind
 > answer is not offered.
 >
-> A full history/audit view (the original "operator's log") may return later
+> A full history/audit view (the original "user's log") may return later
 > as a separate surface; the Events panel itself stays a to-do list.
 
 A dockable panel receiving typed events from every session. Clicking an event
@@ -7279,6 +7279,562 @@ item needs the user and nothing is closed until that is cleared. When the next
 job begins, an item that is still stuck is left as it is. `wrapUpJob`
 runs once when the last item has ended, before the final report is asked for.
 
+### 5.40 The simpler session model: Operator, PM, work
+
+**A spec, not yet built (2026-12-25).** It was decided on the map "Wayfinder: a
+simpler session model (Operator, PM, work)" (issue 2208), one question at a
+time, thirteen in all. Each part below names the ticket that holds the full
+answer, with what was rejected and why. When this is built it replaces the parts
+of §5.38 and §5.39 it contradicts; until then those sections describe the app.
+
+**Why.** The agents now work mostly unattended. What costs the user time is the
+steps: making a PM session, filling in a job form, minding groups and worktree
+boxes. The nouns were less of a problem than the steps, but concepts may be
+removed, not only hidden. The user is one person on two machines, so a removal
+is cheap.
+
+**The shape.** One **Operator** sits above every project. Each project has one
+standing **PM**. Under each PM is the work: **jobs**, their **items**, and the
+**worker sessions** on them. Beside all of that are **plain sessions**, which
+the user starts by hand and nobody manages. The words are in `GLOSSARY.md`.
+
+**The constitution holds.** The Operator and the PM are Claude Code sessions
+with a role, not an agent engine of ours (P7). Nothing here needs an API key.
+Nothing depends on the Operator, so a broken or unused Operator blocks no work
+(fail-open). Approvals and questions are always answered at the real CLI's own
+prompt, by a person.
+
+#### A. Who talks to whom, and who starts what
+
+Tickets: "Does the CTO sit above the PMs, or do PMs talk as peers?" (2212) and
+"Can a hand-made session still start other sessions?" (2220).
+
+- **One level per step.** The Operator talks to PMs. A PM starts and steers its
+  worker sessions. PMs never message each other; a PM that needs something from
+  another project says so to the Operator or to the user.
+- **Only a PM starts worker sessions.** A plain session cannot start another
+  session. Neither can a worker session, and neither can the Operator. Reviews
+  are started by the PM.
+- **The user still starts sessions himself:** a plain session, and a Dispatch
+  from a session's menu.
+- **The setting "Let sessions start other sessions" goes**, and so does the word
+  "orchestrator". A session that tries to start another is told that only the
+  project's PM does that.
+- **Claude's own helpers stay.** Any session can use Claude's in-process helpers
+  (Claude calls them subagents); Switchboard only shows them. The app calls them
+  **helpers**. "Worker" only ever appears as part of "worker session". A
+  session's row carries the count ("3 helpers: 2 working · 1 done") and folds
+  open to one slim line per helper.
+- **A session started for another sits one step in, under it.** A session the
+  user dispatched from a plain session sits under that plain session. A PM's
+  reviewer sits under its item's line. A session dispatched from a worker
+  session sits under that item's line too.
+- **Sessions seeing and messaging each other stay**, and so do the notes they
+  leave each other (called **shared notes** in the manual, so that "board" only
+  means a PM's board). The Operator and the PMs are built on them, and plain
+  sessions lose nothing.
+
+**When the user closes a worker session himself**, the matter is settled:
+
+- its item ends as **Cancelled**, with "you closed its session" beside it;
+- the PM is told that the user closed it, and does not start that work again
+  unless he asks;
+- the branch and the worktree stay, as for any cancelled item;
+- restarting a session, or switching its AI, is not closing;
+- the Operator hears of it only through that PM's report on a job the Operator
+  handed over.
+
+This is the new model's answer to the ticket "Tell an orchestrator when you
+closed its worker session yourself, so it doesn't restart work you stopped"
+(2223), whose fix for today's app stands on its own.
+
+#### B. The Operator
+
+Ticket: "Does the CTO sit above the PMs, or do PMs talk as peers?" (2212).
+
+- **It is thin.** It passes jobs on and reports back. Each PM does its own
+  planning. Every source the research read reports that context is lost at each
+  level up, so the top agent does as little as possible.
+- **It reads everything:** every board, every worker session's output and
+  changes, and the user's plain sessions.
+- **It writes only to PMs.** It never types to a worker session or to a plain
+  session.
+- **It can do two things to a PM:** type a message to it, exactly as the user
+  would, and press that project's **Pause**, **Stop** and **Resume** (so "pause
+  everything, I'm near my limit" works).
+- **These stay the user's:** adding or removing a project, settings and project
+  rules, merging, closing sessions, and answering approvals and questions.
+- **It acts only when asked:** when the user types to it, or when a PM reports
+  back on a job the Operator handed it. It never starts work because it noticed
+  something.
+- **No extra okay.** It hands jobs to PMs without asking again, and its reply
+  must say which PM got what, in the words it sent. That repeat-back and the
+  boards are how the user catches a misread.
+- **The answer goes back to whoever asked.** A PM reports to the Operator only
+  on jobs the Operator handed it. Work the user typed to a PM himself reports to
+  the user alone.
+- **No queue, no board, no code.** A busy PM gets the job anyway and fits it in.
+  A plan that spans projects lives in the Operator's conversation and its notes.
+  It never edits a repository.
+- **It lives in a folder of its own that Switchboard makes.** The folder holds
+  its notes: the cross-project plans it is in the middle of, what the user has
+  told it, and the product list (part H).
+- **Its instructions are the Operator brief**, a built-in text the user can
+  edit, beside the playbook and the worker brief in Settings.
+- **It starts on first use**, so it costs none of the user's plan until then.
+
+**Fail-open.**
+
+- If the user never opens the Operator, everything works: PMs take jobs straight
+  from him.
+- A closed PM is opened when the Operator sends it a job. If it cannot be opened
+  (its folder is gone, say), the Operator is told and tells the user.
+- A closed Operator is opened when a PM reports back to it, so a two-project job
+  does not stall. Work inside one project never waits on this.
+
+**The example it was tested with.** The user tells the Operator "ClaudeMon
+should show the new usage number that Switchboard writes". The Operator types a
+job to the Switchboard PM and tells the user it did. When that PM reports back,
+the Operator types the second job to the ClaudeMon PM. The two PMs never talk
+to each other.
+
+#### C. The PM, the project and its board
+
+Tickets: "Which PM machinery stays on screen?" (2213) and "What are the new
+things called?" (2214).
+
+Almost all of the PM machinery stays. It moves from the job to the project, and
+the steps around it go.
+
+**One standing PM per project.**
+
+- A project gets its PM when the user adds the project. No other session can
+  become one.
+- The PM wakes when the user types to it or the Operator sends it something. It
+  starts on first use.
+- **A job is a message, not a form.** A message that brings new work starts a
+  job. A message that only steers ("do 14 first") is just a message.
+- A one-off instruction ("wait for me on this one") is said in words, and the
+  board shows it on that job.
+- **We build no memory system for the PM.** It remembers through its
+  conversation and Claude's own memory, and the board is the record of the work.
+  When the conversation gets too long the user clears it like any session, and
+  the PM reads the board back and carries on.
+
+**One board per project, and it never ends.**
+
+- Every job adds its items to the board. Each item carries a small label saying
+  which job it came from. List and Columns stay as they are.
+- **Jobs** is the strip at the top. It lists the jobs still running: each in the
+  words it was given, with who asked (the user or the Operator) and how many
+  items are left. Clicking one shows only its items.
+- **Finished jobs** replaces Past jobs. An ended item stays on the board until
+  its whole job has finished and been reported. Then it moves to Finished jobs
+  under the board, grouped by job, newest first. The job files on disk stay as
+  they are.
+- **The board is always there.** Clicking a project shows its board whether or
+  not the PM is running.
+- **A PM reports per job**, when all of that job's items have ended. This is
+  what lets the Operator hear back.
+
+**What goes.**
+
+- The job form, including **Choices for this job only**.
+- **+ PM**, **Make this a PM session…** and **Turn off the PM role**.
+- "One job at a time", and starting a second PM session to run two jobs side by
+  side.
+
+**Where the form's choices live now.**
+
+- **Settings** holds the user's defaults, as today.
+- **The project** holds what it does differently. This is new: today a choice is
+  either app-wide or per job. Example: a work repository that must never merge
+  without him.
+- **One menu item per project, Project settings…**, with two parts:
+  - **Worktrees**: how worktrees are made. It is what the window holds today,
+    and is still saved in the app.
+  - **Project rules**: how its PM works. That is its stage template, its merge
+    and checking choices, its commands and its extra instructions. It is still
+    saved in the file in the repository. The file works as soon as it is saved
+    and is shared only if it is committed, so at work it can stay uncommitted.
+
+**Stage templates stay, with their editor.**
+
+- The user can make his own templates, as today.
+- There is one **default template**, which can be customised. Every new project
+  starts on it, with no question asked when the project is added.
+- A project can pick a different one in its Project settings.
+- Changing a project's template counts for new items. Items already on the board
+  finish on the stages they started with.
+- Why the editor stays: at work the user's items go through about seven stages
+  (ingest the ticket, plan, implement, QA, PR, wait for external code review,
+  finalize), and nearly every work project uses the same list.
+
+**What stays as it is.**
+
+- The playbook and the worker brief, in Settings.
+- Project rules and the start, finish and wrap-up commands. The wrap-up command
+  now runs when one job's items have all ended, just before the PM reports on
+  that job.
+- **Pause**, **Stop** and **Resume**, now per project.
+- "How many at once", per project, 5 unless changed. There is no overall limit
+  across projects. The pause at 90% of the weekly plan stays as the brake on
+  everything.
+
+#### D. The Sessions list
+
+Ticket: "What does the Sessions list look like with CTO, project PM and work?"
+(2210). The prototype is on the throwaway branch `prototype/session-list`.
+
+From top to bottom:
+
+1. **Needs you**: one block for every project. Each line shows the project's
+   colour, the project, and what is waiting. See part E.
+2. **The Operator**: one row. Clicking it opens the Operator's conversation.
+3. **Projects**: one row per project, and **that row is the project's PM**.
+   Clicking it opens the PM's conversation and its board. The row carries a
+   short summary ("1 needs you · 3 working", "calm", "idle").
+   - The row folds. Unfolded, it lists that project's work still running, one
+     line each (item number, title, stage). Each line opens its worker session.
+   - Finished work is not in the list. It lives on the board.
+4. **Plain sessions**, at the bottom.
+
+**What leaves the list:** session groups and project groups, worktree boxes, the
+PRIMARY and FOUND tags, worktree ordering and dragging, and the ahead/behind
+numbers and PR label. An item shows its branch and PR state on its board row,
+and its worktree only in that item's details.
+
+**What stays:** the user can still move a project row up and down. The list is
+otherwise flat; nothing draws a product in it (part H).
+
+**The look.** Build on the look that is on main at the time, not on the
+prototype's boxes and colours. Version 0.8.166 (2026-12-25) shipped a plainer
+look, including three looks for the Sessions list (Boxed, Tree lines, Status
+column).
+
+Rejected: one flat list by state with no tree, and no list at all (an Operator
+home screen with a project rail).
+
+#### E. Answering a worker session, and Awaiting PRs
+
+Tickets: "Where does Dan answer a worker's approval or question?" (2211), "Can a
+worker session's approvals and questions be answered from its PM or the
+Operator?" (2239) and "Where do Dispatch and Remote Control fit?" (2218). The
+prototype is on the throwaway branch `prototype/approvals`.
+
+- **Answered in place in Needs you.** A line opens where it is and shows what is
+  asked: an approval with the tool and the command, or a short diff, and
+  **Allow** and **Deny**; or a question with its choices.
+- **Open session is one click away** on every line. It opens the worker session
+  with the request in its usual bar above the prompt box. That is where to go
+  for the full diff, "Always allow", "Deny with feedback", or a reply in words.
+- **There are four places to answer in Switchboard's window:** the worker
+  session itself, the Needs you block, the strip above the PM's message box
+  (built, merged 2026-12-25), and a strip of the same kind in the Operator's
+  view. The Operator's strip shows the open requests from every project, oldest
+  first.
+- **All four stay in step.** Answered in one, the request disappears from the
+  others.
+- **The answer always goes to the worker's own prompt**, which is the real CLI's
+  question. No AI ever sees or answers a request; the PM and the Operator can
+  only point at one. The strip sits above the message box and is not part of the
+  conversation.
+- **The five-minute auto-decline stays** as it is today.
+- **Awaiting PRs** is a separate block beside Needs you, because a PR has no
+  countdown and is not urgent in the same way. It is also where the user's PR
+  review system will plug in (see "Left out", below).
+
+Rejected: a full-screen queue that walks through one request at a time (it could
+come back as a "Go through them all" button on the Needs you heading), requests
+embedded in the PM's conversation, and for good, an AI passing on the user's
+typed "allow it".
+
+#### F. Dispatch, and handing a conversation to the PM
+
+Ticket: "Where do Dispatch and Remote Control fit?" (2218).
+
+- **Dispatch here means only Switchboard's own menu item.** Anthropic's phone
+  Dispatch is retired.
+- **It stays as it is on plain sessions and worker sessions.** On a plain
+  session it is the only way to get a fresh pair of eyes.
+- **It is not offered on the Operator or a PM.** They write no code, so there is
+  nothing of theirs to review.
+- **A plain session gets one menu item, Hand to the PM…** It puts a briefing
+  (the goal, the decisions, the files touched) into the project PM's message
+  box, unsent. The user reads it, edits it if he likes, and sends it. It
+  replaces what was lost when "Make this a PM session" was removed, and reuses
+  the briefing Dispatch already writes for the Doc Writer role.
+
+#### G. From the phone
+
+Tickets: "Where do Dispatch and Remote Control fit?" (2218) and "Can a worker
+session's approvals and questions be answered from its PM or the Operator?"
+(2239).
+
+- **The Operator is the way in from the phone**, listed there under the plain
+  name "Operator", like any session. Nothing new is built for it.
+- **PMs and worker sessions stay reachable too**, under the one existing
+  setting. They get names that read well in the phone's list, such as
+  "PM: ClaudeMon" and "ClaudeMon · 14 · footer fix".
+- **Why worker sessions stay listed:** on the phone a worker's approval can only
+  be answered in that worker's own session. Claude Code has nothing that shows
+  one session's prompt inside another, separate session. Hidden, the approval
+  would be declined after five minutes with the user unable to answer.
+- **A closed Operator is not reachable from the phone.** It comes back with
+  Switchboard like any open session, and a PM's report opens it.
+- **The manual must say it in so many words:** anyone signed in to the user's
+  Claude account can drive a session that has Remote Control on, and with the
+  Operator reachable that means every project through one session.
+- **Two workarounds are parked**, and this spec does not wait for them: making a
+  worker reachable only while it has something waiting, and a consent step in
+  the Operator's session. They are in the ticket "Probe: answer a worker
+  session's approval on the phone without listing every worker there" (2240),
+  and each needs a live probe first.
+
+#### H. Products
+
+Ticket: "Can Dan see and change which projects make up one product?" (2243).
+
+- **A product is a set of projects the user thinks of as one thing.** Only the
+  Operator knows about products. Switchboard keeps no record of them: no list,
+  no setting, no heading and no tag on a project row.
+- **One file with a fixed name, `products.md`, in the Operator's folder.** Each
+  product's name is a heading, with its projects listed under it.
+- **To see or change it without asking,** the user selects the Operator, opens
+  the Explorer, clicks the file and edits it. Nothing new is built for this.
+  Asking the Operator works too, and is the only way from the phone.
+- **The Operator changes the file only when told to**, and says it did. It never
+  decides by itself that two projects are one product. A hand edit is read fresh
+  the next time a product is named.
+- **Switchboard itself never rewrites the file.** Renaming or removing a project
+  leaves the line as it was.
+- **The user names the product in plain words.** There is no picker. The
+  Operator's reply always names the projects it took that to mean.
+- **If no product has that name, or two fit, the Operator asks** instead of
+  guessing.
+- **If the file lists a project that is gone or renamed, the Operator carries on
+  with the rest**, says which one it could not find, and offers to fix the line.
+- **One project can be in two products.**
+
+The Operator brief has to carry all of this.
+
+#### I. A workspace for each project, and pinning
+
+Ticket: "Does each project remember its own open windows and layout?" (2244).
+
+**Each project has its own workspace.**
+
+- **A session belongs to the project its folder is in.** That is the PM, its
+  worker sessions, and every plain session whose folder is the project's or one
+  of its worktrees. A dispatched session goes with the session that sent it.
+  Files and Changes panels go with the session they were opened from.
+- **Everything outside a project shares the Home workspace:** the Operator and
+  the plain sessions in folders that are no project.
+- **Each workspace remembers** which cards are open, where each sits and how big
+  it is, which cards are stacked as tabs and which tab is in front, which
+  sessions were folded away, and which card the user was last in.
+- **It survives a restart**, and Switchboard reopens on the project the user was
+  last looking at.
+- **A project that was never arranged shows its PM's card alone**, at full size.
+  Showing the card does not start the PM. A session's card joins the workspace
+  only when the user opens it or when it needs him. New worker sessions add no
+  cards by themselves, as today. A workspace the user emptied shows the PM card
+  again.
+- **Hidden is not closed.** Sessions in a workspace that is not on screen keep
+  running. A session's card can already be put away while the session runs (the
+  folded-away rungs of §5.8), so this needs no new way to keep sessions alive.
+
+**What switches the workspace.**
+
+- **Going to a session on purpose always shows its project's workspace:** a
+  project row, a work row, a plain session, a line opened from Needs you, the
+  Events list, the "Go to" command and the keyboard jump to the next waiting
+  session.
+- **Answering in place in Needs you does not switch.**
+- **The screen never switches project by itself.** A session in a project that
+  is not on screen does not bring its card forward and does not swap the
+  workspace, whatever its interrupt setting, including **Always jump to it**. It
+  shows in Needs you and on its project's row. "Comes back by itself" still
+  works inside the project on screen, and for pinned cards. The interrupt
+  settings need rewording for this.
+- **A pop-out window stays put through a switch.** Docked back in, the session
+  follows its project again.
+
+**Pinning.**
+
+- **One pin.** It is today's **Pin session**, with one 📌. A pinned session's
+  card now also stays on screen whichever project is showing. It keeps what it
+  does today: it sorts first among its neighbours and survives bulk-close.
+- **Any session can be pinned:** the Operator, a PM, a worker session or a plain
+  session.
+- **A setting chooses where pinned cards sit:**
+  - **In their own area** (the default). Pinned cards sit together in one strip
+    at a side of the workspace, the **pinned area**. It keeps its place and its
+    size while the rest swaps. With nothing pinned there is no strip.
+  - **Inside each project's workspace.** Each project remembers its own spot
+    for the pinned card, so the card can move when the user switches.
+- **Clicking a pinned session never switches project.**
+- **Unpinning sends the card back to its own project's workspace.** If that
+  project is not on screen, the card leaves the screen.
+
+**The rest.**
+
+- **Grid, Focus and Queue stay one app-wide choice.** The mode acts on the
+  workspace on screen and leaves pinned cards alone. Queue then means "this
+  project's waiting sessions"; waiting sessions elsewhere are in Needs you.
+  Whether Queue stays at all is decided later, after the user has used Needs
+  you for a while.
+- **Ctrl+1 to Ctrl+9 count only what is on screen:** the pinned sessions first,
+  then the showing project's sessions in list order. They never switch project.
+- **One quiet marker in the Sessions list shows what is on screen.** The showing
+  project's row has it, and so do that project's plain sessions further down
+  under Plain sessions. For the Home workspace, the Operator row and the loose
+  plain sessions have it.
+
+#### J. The migration
+
+Ticket: "What does each existing thing become in the migration?" (2221), with
+additions from the tickets on products (2243) and workspaces (2244).
+
+**How it happens.**
+
+- It runs once, by itself, when the new version first opens. It only ever has to
+  run on the user's two machines.
+- It is one more upgrade step in what already exists: the saved state has a
+  version number, an upgrade step for each older version, and a backup copy. An
+  older Switchboard already notices a file from a newer version and does not
+  read it as its own.
+- It saves a clearly named backup first, and shows a one-time summary that
+  counts each kind of change and says where the backup is.
+- It changes only Switchboard's own records. No session is closed, and no
+  folder, branch or worktree is touched.
+- There is no switch to run the old and new models side by side. The way back is
+  the previous version plus the backup.
+- It is deleted from the app afterwards, once both machines have moved.
+
+**What each old thing becomes.**
+
+| Old thing | Becomes |
+|---|---|
+| A project's one PM session | That project's PM. It keeps its conversation, and its job is the first job on the project's board |
+| A project with no PM session | It gets a PM that starts only when the user first types to it |
+| The Operator | Starts the same way, on first use |
+| Two or more PM sessions in one project | The one used most recently becomes the PM. The others become plain sessions with their conversations kept. Any job they were running moves to the project's board with its worker sessions, and the PM gets one message listing what it inherited |
+| A PM session outside any project | Its repository is opened as a project, and the session becomes that project's PM |
+| A worker session of a running job | Stays a worker session, under its item |
+| A session that a plain session started | A plain session, with its conversation kept. The link to its starter is dropped, and anything it still wanted to report waits in the starter's message box for the user |
+| A dispatched session | Unchanged. It stays under the session that sent it |
+| Every other session | A plain session, keeping its name, colour and place in the order |
+| A session group | Gone. Its sessions land under Plain sessions in the order they are in now |
+| A project group | Gone from the list. Its name and its projects are written into `products.md` in the Operator's folder, and the summary counts them |
+| Past jobs | The project's Finished jobs. The job files on disk are not touched |
+| A job that is running | Carries on. It keeps the choices and the stages it started with until it finishes |
+| A project's stage template | The one its latest job used. A project that never had a job gets the default, which is the first template in the list today |
+| Worktree order, hidden worktrees, the PRIMARY and FOUND tags | No longer shown. What is stored about them is left alone, so that going back works |
+| The setting "Let sessions start other sessions" | Ignored |
+| Today's one workspace | Split by project. Each project gets today's arrangement with the other projects' cards taken out |
+| A session that is pinned today | Stays pinned, which now means it is on screen everywhere. The summary says how many |
+
+#### K. Words
+
+Ticket: "What are the new things called?" (2214), with additions from the later
+tickets. `GLOSSARY.md` has the entries and a list of the retired words with what
+replaces each.
+
+- **New or changed:** Operator, PM, job, plain session, helper, Needs you (the
+  mark and the block), Awaiting PRs, Jobs, Finished jobs, default template,
+  project rules, Operator brief, product, workspace, Home workspace, pinned
+  area.
+- **Retired:** PM session, PM role, + PM, Past jobs, Choices for this job only,
+  session group, project group, ordinary session, orchestrator, a bare "worker"
+  for a helper, and "inbox" for the Needs you block.
+- **"Operator" only ever means the agent.** This document's older uses of the
+  word for the user were changed with this section. Still to change in the
+  build: some code comments, and one message Switchboard sends to a session ("a
+  deliberate decision by the human operator"). They become "the user".
+- **"History" keeps its one meaning**, the tab that shows a session's commits.
+  That is why the board's list is Finished jobs.
+
+#### L. The manual
+
+Ticket: "Which manual pages change for the simpler session model?" (2242). The
+manual changes page by page as each part ships, before that part's pull request
+opens. There is no single big rewrite. Screenshots are retaken the same way.
+
+- **New pages:** The Operator (with a short section on products); The Sessions
+  list (the four blocks); What changed (for the one-time migration).
+- **Pages and sections that go:** the page "Sessions that start other sessions";
+  "Groups" and "Automatic groups" in "Organizing your workspace"; "Grouping
+  projects", "Putting worktrees in order inside a project" and "Watching an
+  orchestrator's workers" in "Projects"; "Sessions under other sessions" in
+  "Sessions".
+- **Projects splits in two:** Projects (opening one, its PM, jobs and the board;
+  today's "PM sessions" page moves in here) and Worktrees (making them,
+  finishing them, sharing files, ports).
+
+| Page | What it gains |
+|---|---|
+| Approvals & autonomy | The four places to answer a worker session |
+| Notifications & events | Needs you and Awaiting PRs |
+| Handing work to a fresh session (Dispatch) | Hand to the PM…, and that Dispatch is not offered on the Operator or a PM |
+| Work on a session from your phone | The Operator from the phone, and the names sessions get in the phone's list |
+| Settings | The default template; where pinned cards sit; "Let sessions start other sessions" is gone |
+| PM session settings | No job form; these are now only the user's defaults |
+| Project rules for PM sessions | A project's own merge and checking choices and its template |
+| Day one, Getting started | The new list |
+| Sessions | Plain sessions, helpers, what Pin session does |
+| Organizing your workspace | A workspace per project, the ladder, layout modes, pop-outs, interruptions |
+| Keyboard | What Ctrl+1 to Ctrl+9 count |
+
+#### M. Splitting it into work
+
+A suggested split for `/pm`, which decides the real one. The letters are the
+parts above.
+
+1. **One PM per project** (C): the standing PM, the board per project, the Jobs
+   strip, Finished jobs, a job from a message; the job form, + PM and the role
+   switch go.
+2. **Project settings…** (C): the one window with Worktrees and Project rules,
+   the per-project choices, the default template.
+3. **The Sessions list** (D): the four blocks; groups, worktree boxes and their
+   tags and ordering go; helpers and the one-step-in rule (A).
+4. **Needs you and Awaiting PRs** (E): the block, answering in place, the four
+   places in step.
+5. **Only a PM starts worker sessions** (A): the setting goes, the refusal
+   message, closing a worker session yourself.
+6. **The Operator** (B, H): its folder and brief, reading everything, writing
+   only to PMs, Pause, Stop and Resume, report-back, opening a closed PM or
+   Operator, its strip (E), `products.md`.
+7. **Hand to the PM…**, and Dispatch off the Operator and the PMs (F).
+8. **Names on the phone** (G).
+9. **A workspace per project, and pinning** (I).
+10. **The migration** (J), and the "operator" wording left in code (K).
+
+**One thing to plan around.** There is no switch to run the old and new models
+side by side, and the migration runs once. So the change of model has to reach
+the user in one release, with the migration in it, even though it merges in
+parts. Parts that stand alone in today's app (2, 4, 8 and most of 9) can ship
+earlier.
+
+**Not proven.** Nothing here was tried with a real Claude: an Operator that
+keeps to "acts only when asked", a PM that takes a second job while busy, and a
+PM that reads its board back after its conversation is cleared.
+
+**Will probably go once this is built:** the `/orchestrate` skill. The user: "We
+won't even need it anymore. We have the Operator."
+
+**Left out of this spec**, each for a later map of its own:
+
+- **How the user's PR review system plugs in.** It is a separate project and its
+  code was not on this machine. This spec keeps only the hook: the Awaiting PRs
+  block, and the stage "Wait for external code review" in the user's work stage
+  template. That map also looks again at the name Awaiting PRs, and at whether
+  Dispatch's Code Reviewer role survives.
+- **Running across the user's two machines**, such as one Operator that sees
+  both. It waits until the single-machine model is built and used.
+- Replacing the `claude` CLI with an agent runtime of our own is ruled out by
+  the constitution.
+
 ## 6. Tech Stack — Decision
 
 **Chosen: Electron + TypeScript + xterm.js + node-pty + Monaco + React.**
@@ -7702,6 +8258,15 @@ mode + session archive v1; fleet snapshots + layout DSL.)*
 
 **Phase 3 — the IDE** 🚧 **CURRENT — milestone opened 2026-09-28; scope in
 `docs/plans/06-phase-3-ide.md` (epics E23–E38)**
+
+> **SPEC'D 2026-12-25, NOT YET FILED: the simpler session model (§5.40).** One
+> Operator above every project, one standing PM per project, the work under
+> each PM, and plain sessions on the side. It removes the job form, the PM
+> switch, session groups, project groups and worktree boxes, and adds a
+> workspace for each project. §5.40 part M has a suggested split for `/pm` and
+> the one thing to plan around: the change of model reaches the user in one
+> release, with its migration. No tickets exist for it yet, and nothing is
+> built.
 
 > **SCOPED 2026-09-28 at the Phase 2 cut.** This list is still the authoritative
 > feature source; what the plan file adds is the epic breakdown, the dependency
