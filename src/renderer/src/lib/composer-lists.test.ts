@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
   composerKeyEdit,
   marksAfter,
+  marksAfterUndo,
   marksOf,
   renumberAfterDelete,
   smallestChange,
@@ -473,9 +474,9 @@ describe('erasing the number the app just added (issue 2141)', () => {
     expect(String(two())).toBe('1. q1\n2. x\n3. y|\n4. q2\n5. q3');
     expect(two().after('\n3. ').backspace(3).after('\n2. ').backspace(3).text).toBe('1. q1\nx\ny\n2. q2\n3. q3');
     const first = two().after('\n2. ').backspace(3);
-    // the 3 is still there, so the numbers below it wait
-    expect(first.text).toBe('1. q1\nx\n3. y\n4. q2\n5. q3');
-    expect(first.after('\n3. ').backspace(3).text).toBe('1. q1\nx\ny\n2. q2\n3. q3');
+    // the 3 is the app's too: it goes down with the numbers below it (issue 2234)
+    expect(first.text).toBe('1. q1\nx\n2. y\n3. q2\n4. q3');
+    expect(first.after('\n2. ').backspace(3).text).toBe('1. q1\nx\ny\n2. q2\n3. q3');
   });
 
   it.each([
@@ -515,21 +516,29 @@ describe('erasing the number the app just added (issue 2141)', () => {
     const eight = Array.from('abcdefgh', (word, k) => `${k + 1}. ${word}`).join('\n');
     const b = box().paste(eight).after('g').press(SHIFT_ENTER).type('x').press(SHIFT_ENTER).type('y');
     const seven = eight.slice(0, -'\n8. h'.length);
-    // the 8 waits for the 9 that counted on from it
+    const { text, caret, marks } = b;
+    // half erased, it moves nothing
+    expect(String(b.after('\n10. ').backspace())).toBe(`${seven}\n8. x\n9. y\n10.|h`);
+    expect(String(b.backspace(3))).toBe(`${seven}\n8. x\n9. y\n|h`);
+    expect(b.after('\n8. ').backspace(3).text).toBe(`${seven}\nx\n8. y\nh`);
+    expect(b.after('\n8. ').backspace(3).text).toBe(`${seven}\nx\ny\nh`);
+    // the 8 first: 9 and 10 go down with it, and the 10 loses a digit (issue 2234)
+    Object.assign(b, { text, caret, marks });
     b.after('\n8. ').backspace(3);
-    expect(b.text).toBe(`${seven}\nx\n9. y\n10. h`);
-    expect(String(b.after('\n10. ').backspace())).toBe(`${seven}\nx\n9. y\n10.|h`);
-    expect(String(b.backspace(3))).toBe(`${seven}\nx\n9. y\n|h`);
-    expect(b.after('\n9. ').backspace(3).text).toBe(`${seven}\nx\ny\nh`);
+    expect(b.text).toBe(`${seven}\nx\n8. y\n9. h`);
+    expect(String(b.after('\n9. ').backspace())).toBe(`${seven}\nx\n8. y\n9.|h`);
+    expect(String(b.backspace(2))).toBe(`${seven}\nx\n8. y\n|h`);
+    expect(b.after('\n8. ').backspace(3).text).toBe(`${seven}\nx\ny\nh`);
   });
 
-  it('nor one further down in a list with chosen numbers, whoever added it (issue 2187)', () => {
+  it('one of its own further down does, in a list with chosen numbers too, and the 4 is a 4 again (issue 2234)', () => {
     const b = box().paste('1. a\n2. b\n4. d').after('a').press(SHIFT_ENTER).type('n').after('b').press(SHIFT_ENTER);
     expect(b.type('m').text).toBe('1. a\n2. n\n3. b\n4. m\n5. d');
-    expect(b.after('\n2. ').backspace(3).text).toBe('1. a\nn\n2. b\n4. m\n5. d');
+    expect(b.after('\n2. ').backspace(3).text).toBe('1. a\nn\n2. b\n3. m\n4. d');
+    expect(b.after('\n3. ').backspace(3).text).toBe('1. a\nn\n2. b\nm\n4. d');
   });
 
-  it('nor a nested one, that counted on from a number alone and not from the one it is under (issue 2187)', () => {
+  it('not a nested one, that counted on from a number alone and not from the one it is under (issue 2187)', () => {
     const b = box().paste('1. a\n2. b\n   0.').after('a').press(SHIFT_ENTER).type('n').after('   0.').press(SHIFT_ENTER);
     expect(b.type('m').text).toBe('1. a\n2. n\n3. b\n   0.\n   1. m');
     expect(b.after('\n2. ').backspace(3).text).toBe('1. a\nn\n2. b\n   0.\n   1. m');
@@ -546,20 +555,20 @@ describe('erasing the number the app just added (issue 2141)', () => {
     expect(two().after('2. n').backspace(5).text).toBe('1. a\nm\n2. b\n3. c');
   });
 
-  it('two added, the line of the first deleted: the numbers wait for the second, and go back once (issue 2187)', () => {
+  it('two added, the line of the first deleted: the numbers go back once for each (issue 2187)', () => {
     const b = box().paste('7. a\n8.\n9. x').after('a').press(SHIFT_ENTER).type('p').after('\n9.').press(SHIFT_ENTER).type('q');
     expect(b.text).toBe('7. a\n8. p\n9.\n10. q\n11. x');
-    expect(b.after('p').backspace('\n8. p'.length).text).toBe('7. a\n9.\n10. q\n11. x');
-    expect(b.after('q').backspace().text).toBe('7. a\n9.\n10. \n11. x');
-    expect(b.backspace('\n10. '.length).text).toBe('7. a\n8.\n9. x');
+    expect(b.after('p').backspace('\n8. p'.length).text).toBe('7. a\n8.\n9. q\n10. x');
+    expect(b.after('q').backspace().text).toBe('7. a\n8.\n9. \n10. x');
+    expect(b.backspace('\n9. '.length).text).toBe('7. a\n8.\n9. x');
   });
 
-  it('an item of the user deleted while numbers wait to go back takes nothing off that (issue 2187)', () => {
+  it('an item of the user deleted after numbers went back takes nothing off the rest (issue 2187)', () => {
     const b = box().paste('1. a\n2. b\n3. c\n4. d').after('a').press(SHIFT_ENTER).type('x');
     b.after('b').press(SHIFT_ENTER).type('p').press(SHIFT_ENTER).type('q').after('\n4. ').backspace(3).drop('2. x\n');
-    expect(b.text).toBe('1. a\n2. b\np\n5. q\n6. c\n7. d');
-    expect(b.drop('6. c\n').text).toBe('1. a\n2. b\np\n5. q\n6. d');
-    expect(b.drop('5. q\n').text).toBe('1. a\n2. b\np\n3. d');
+    expect(b.text).toBe('1. a\n2. b\np\n3. q\n4. c\n5. d');
+    expect(b.drop('4. c\n').text).toBe('1. a\n2. b\np\n3. q\n4. d');
+    expect(b.drop('3. q\n').text).toBe('1. a\n2. b\np\n3. d');
   });
 
   it('nor the number above a nested one that is alone on its line (issue 2187)', () => {
@@ -589,6 +598,234 @@ describe('erasing the number the app just added (issue 2141)', () => {
     // a list in order is put in order for its new depth, as before the issue
     const tidy = box().paste('1. a\n   1. x\n   2. y').after('x').press(SHIFT_ENTER);
     expect(less(tidy)).toBe('1. a\n   1. x\n  1. \n   1. y');
+  });
+});
+
+describe('erasing a number the app added closes the gap below it (issue 2234)', () => {
+  /** `1. a` typed, and a number of the app's for each word after it */
+  const typed = (words: string, k: ComposerKey = SHIFT_ENTER): Box => {
+    const [first, ...rest] = words.split(' ');
+    const b = box().type('1. ' + first);
+    for (const word of rest) b.press(k).type(word);
+    return b;
+  };
+  /** Backspace over the number `marker`, from behind it */
+  const erase = (b: Box, marker: string): Box => b.after('\n' + marker + ' ').backspace(marker.trim().length + 1);
+
+  it.each([
+    ['Shift+Enter', SHIFT_ENTER],
+    ['Enter', ENTER],
+  ])('the numbers %s gave below it go down by one', (_name, k) => {
+    expect(String(erase(typed('a b c d', k), '3.'))).toBe('1. a\n2. b\n|c\n3. d');
+    expect(String(erase(typed('a b c d e f', k), '3.'))).toBe('1. a\n2. b\n|c\n3. d\n4. e\n5. f');
+    expect(String(erase(typed('a b c d', k), '2.'))).toBe('1. a\n|b\n2. c\n3. d');
+  });
+
+  it('as soon as the number has gone, and not before', () => {
+    const b = typed('a b c d').after('\n3. ').backspace(2);
+    expect(String(b)).toBe('1. a\n2. b\n3|c\n4. d');
+    expect(String(b.backspace())).toBe('1. a\n2. b\n|c\n3. d');
+  });
+
+  it('one after the other, in any order', () => {
+    expect(erase(erase(typed('a b c d e'), '2.'), '2.').text).toBe('1. a\nb\nc\n2. d\n3. e');
+    expect(erase(erase(typed('a b c d e'), '4.'), '2.').text).toBe('1. a\nb\n2. c\nd\n3. e');
+    expect(erase(erase(typed('a b c d e'), '2.'), '3.').text).toBe('1. a\nb\n2. c\nd\n3. e');
+  });
+
+  it('erased at the end of the list, nothing else changes', () => {
+    expect(erase(typed('a b c'), '3.').text).toBe('1. a\n2. b\nc');
+  });
+
+  it('by Shift+Enter on the number while it is empty, too', () => {
+    const b = typed('a b x d').after('\n3. x').backspace();
+    expect(String(b.press(SHIFT_ENTER))).toBe('1. a\n2. b\n|\n3. d');
+  });
+
+  it('over ten, where a number gets shorter', () => {
+    const b = typed('a b c d e f g h i j k');
+    expect(erase(b, '9.').text.split('\n').slice(7)).toEqual(['8. h', 'i', '9. j', '10. k']);
+  });
+
+  it('a number the user typed stays as it is, and so does what was counted on from it', () => {
+    const b = typed('a b c d').type('\n5. his').press(SHIFT_ENTER).type('more');
+    expect(erase(b, '3.').text).toBe('1. a\n2. b\nc\n3. d\n5. his\n6. more');
+    // right below the erased one
+    const near = typed('a b c').type('\n4. his').press(SHIFT_ENTER).type('more');
+    expect(erase(near, '3.').text).toBe('1. a\n2. b\nc\n4. his\n5. more');
+    // one of the app's that he wrote over
+    const over = typed('a b c d e').after('\n4').backspace().type('7');
+    expect(erase(over, '3.').text).toBe('1. a\n2. b\nc\n7. d\n5. e');
+  });
+
+  it('and it stays so whatever he does to the list next', () => {
+    const b = erase(typed('a b c d').type('\n5. his'), '3.');
+    expect(b.after('his').backspace().text).toBe('1. a\n2. b\nc\n3. d\n5. hi');
+    expect(b.after('3. d').backspace().text).toBe('1. a\n2. b\nc\n3. \n5. hi');
+  });
+
+  it('one below a number he wrote over is still the one below the next', () => {
+    const b = typed('a b c d').after('\n2').backspace().type('7');
+    expect(erase(b, '3.').text).toBe('1. a\n7. b\nc\n3. d');
+  });
+
+  it('a nested number: only the ones beside it, and none of the list around it', () => {
+    const b = box().paste('1. a\n   1. x').press(SHIFT_ENTER).type('y').press(SHIFT_ENTER).type('z').paste('\n2. b');
+    expect(erase(b, '   2.').text).toBe('1. a\n   1. x\n   y\n   2. z\n2. b');
+  });
+
+  it('nested and indented lines below it keep their own', () => {
+    const b = typed('a b c').press(SHIFT_ENTER).press(TAB).type('x').press(SHIFT_ENTER).type('y');
+    b.paste('\n   more words').paste('\n4. d');
+    expect(b.text).toBe('1. a\n2. b\n3. c\n   1. x\n   2. y\n   more words\n4. d');
+    // the 4 is the user's here
+    expect(erase(b, '2.').text).toBe('1. a\nb\n2. c\n   1. x\n   2. y\n   more words\n4. d');
+    // and here the app's
+    const own = box().paste('1. a').press(SHIFT_ENTER).type('b').press(SHIFT_ENTER).type('d').after('b').paste('\n   - x\n   more');
+    expect(erase(own, '2.').text).toBe('1. a\nb\n   - x\n   more\n2. d');
+  });
+
+  it('in a list with numbers the user chose, the same: his stay, the ones that were given close up', () => {
+    const b = typed('yes').type('\n4. no').press(SHIFT_ENTER).type('x').press(SHIFT_ENTER).type('y').type('\n9. his');
+    expect(erase(b, '5.').text).toBe('1. yes\n4. no\nx\n5. y\n9. his');
+  });
+
+  it('there a number of his that had made room for one that goes down has its own back', () => {
+    const b = box().paste('1. a\n2. b\n4. d').after('a').press(SHIFT_ENTER).type('n').press(SHIFT_ENTER).type('m');
+    expect(b.text).toBe('1. a\n2. n\n3. m\n4. b\n5. d');
+    expect(erase(b, '2.').text).toBe('1. a\nn\n2. m\n3. b\n4. d');
+    expect(erase(b, '2.').text).toBe('1. a\nn\nm\n2. b\n4. d');
+  });
+
+  it('but there a whole line taken away changes no number, as before', () => {
+    const b = typed('yes').type('\n4. no').press(SHIFT_ENTER).type('x').press(SHIFT_ENTER).type('y');
+    expect(b.drop('5. x\n').text).toBe('1. yes\n4. no\n6. y');
+    // nor with the number he chose below it
+    const below = typed('a b c d e').type('\n9. h');
+    expect(below.drop('3. c\n').text).toBe('1. a\n2. b\n4. d\n5. e\n9. h');
+  });
+
+  it.each([
+    ['Shift+Enter', SHIFT_ENTER],
+    ['Enter', ENTER],
+  ])('an item %s adds above a plain line in the list makes room below it too: no number is there twice', (_name, k) => {
+    const b = erase(typed('a b c d e'), '3.').after('a').press(k).type('n');
+    expect(b.text).toBe('1. a\n2. n\n3. b\nc\n4. d\n5. e');
+    expect(erase(b, '2.').text).toBe('1. a\nn\n2. b\nc\n3. d\n4. e');
+    // with more written under it, and right above it
+    const more = erase(typed('a b c d'), '3.').after('\nc').type('\nmore').after('b').press(k).type('n');
+    expect(more.text).toBe('1. a\n2. b\n3. n\nc\nmore\n4. d');
+    // and in a list that was pasted
+    const his = box().paste('1. a\n2. b\n3. c').after('a').press(SHIFT_ENTER).type('x');
+    expect(erase(his, '2.').after('a').press(k).type('n').text).toBe('1. a\n2. n\nx\n3. b\n4. c');
+  });
+
+  it('nor is one with an indented plain line in the middle, or put in order by Tab below a plain one', () => {
+    const b = box().paste('1. a\n   1. x\n2. b\n3. c').after('x').press(SHIFT_ENTER).type('n');
+    erase(b, '   2.').after('b').press(SHIFT_ENTER).type('m');
+    expect(erase(b, '3.').text).toBe('1. a\n   1. x\n   n\n2. b\nm\n3. c');
+    expect(b.after('1. a').press(ENTER).type('p').text).toBe('1. a\n2. p\n   1. x\n   n\n3. b\nm\n4. c');
+    const tab = erase(typed('a b c d e f'), '3.').after('e').press(TAB);
+    expect(tab.text).toBe('1. a\n2. b\nc\n3. d\n   1. e\n4. f');
+    expect(erase(tab, '2.').text).toBe('1. a\nb\nc\n2. d\n   1. e\n3. f');
+  });
+
+  it('but not below a plain line of his own: what is there is another list', () => {
+    for (const k of [SHIFT_ENTER, ENTER]) {
+      const b = box().paste('1. a\nThen:\n2. b').after('a').press(k).type('n');
+      expect(b.text).toBe('1. a\n2. n\nThen:\n2. b');
+    }
+  });
+
+  it.each([
+    ['Shift+Enter', SHIFT_ENTER],
+    ['Enter', ENTER],
+  ])('nor in code or in another list that comes under it (%s)', (_name, k) => {
+    const fence = '```\n3. code\n4. more\n```';
+    const code = typed('a b').press(SHIFT_ENTER).backspace(3).type(fence).after('a').press(k).type('n');
+    expect(code.text).toBe('1. a\n2. n\n3. b\n' + fence);
+    const old = typed('a b c d').after('b').paste('\n\nOld list:\n3. x\n4. y').after('a').press(k).type('n');
+    expect(old.text).toBe('1. a\n2. n\n3. b\n\nOld list:\n3. x\n4. y\n4. c\n5. d');
+    const next = typed('a').press(SHIFT_ENTER).press(SHIFT_ENTER).type('Part 2:\n2. x\n3. y').after('a').press(k).type('n');
+    expect(next.text).toBe('1. a\n2. n\nPart 2:\n2. x\n3. y');
+  });
+
+  it('also once the line right above the plain one was deleted', () => {
+    for (const k of [SHIFT_ENTER, ENTER]) {
+      const b = erase(typed('a b c d'), '3.').drop('2. b\n').after('a').press(k).type('n');
+      expect(b.text).toBe('1. a\n2. n\nc\n3. d');
+    }
+  });
+
+  it('a list of its own further down stays as it is, and in order', () => {
+    const b = typed('a b c').paste('\n\n4. h\n5. m\n6. z');
+    expect(erase(b, '2.').text).toBe('1. a\nb\n2. c\n\n4. h\n5. m\n6. z');
+    expect(b.drop('5. m\n').text).toBe('1. a\nb\n2. c\n\n4. h\n5. z');
+  });
+
+  it('numbers put in order by Tab, Shift+Tab or Enter close up too', () => {
+    const there = typed('a b c d').after('c').press(TAB).press(SHIFT_TAB);
+    expect(there.text).toBe('1. a\n2. b\n3. c\n4. d');
+    expect(erase(there, '2.').text).toBe('1. a\nb\n2. c\n3. d');
+    // out of a nested list with Enter on its empty item
+    const out = typed('a b', ENTER).press(ENTER).press(TAB).type('x').press(ENTER).press(ENTER).type('c').press(ENTER).type('d');
+    expect(out.text).toBe('1. a\n2. b\n   1. x\n3. c\n4. d');
+    expect(erase(out, '2.').text).toBe('1. a\nb\n   1. x\n2. c\n3. d');
+    // another first number, and Enter puts the rest in order
+    const five = typed('a b c d').replace('5. a\n2. b\n3. c\n4. d', 'insert', 1).after('d').press(ENTER).type('e');
+    expect(five.text).toBe('5. a\n6. b\n7. c\n8. d\n9. e');
+    expect(erase(five, '7.').text).toBe('5. a\n6. b\nc\n7. d\n8. e');
+  });
+
+  it('one that Shift+Tab took to another depth is not up for what it left', () => {
+    const b = box().paste('1. a\n2. x\n3. y').after('x').press(TAB).after('y').press(TAB).after('x');
+    b.press(SHIFT_ENTER).type('n').after('y').press(SHIFT_TAB);
+    expect(b.text).toBe('1. a\n   1. x\n   2. n\n2. y');
+    expect(erase(b, '   2.').text).toBe('1. a\n   1. x\n   n\n2. y');
+  });
+
+  it('once Ctrl+Z has brought the numbers back, the next Backspace leaves them', () => {
+    const b = typed('a b c dd').after('\n3. ').backspace(2);
+    const { text, marks } = b;
+    // as the box remembers it: what is known once the 3 has gone, and nothing below has moved
+    b.text = '1. a\n2. b\nc\n4. dd';
+    b.marks = marksAfterUndo(marksAfter(marks, text, b.text, 'delete', '1. a\n2. b\n'.length));
+    expect(b.after('dd').backspace().text).toBe('1. a\n2. b\nc\n4. d');
+    // what was up for another one still is
+    expect(erase(b, '2.').text).toBe('1. a\nb\nc\n3. d');
+  });
+
+  it('a nested line taken away first is not mistaken for the number that comes to its place', () => {
+    const list = '2. a\n7. b\n   7. x\n8. c';
+    const b = box().paste(list).after('b').press(SHIFT_ENTER).type('n').after('x').press(SHIFT_ENTER).type('m');
+    expect(b.text).toBe('2. a\n7. b\n8. n\n   7. x\n   8. m\n9. c');
+    expect(b.drop('   8. m\n').drop('8. n\n').text).toBe(list);
+  });
+
+  it('a gap that was there before stays', () => {
+    const b = box().paste('1. a\n2. x\n3. y\n4. c\n9. d').after('a').press(SHIFT_ENTER).type('b');
+    b.drop('3. x\n').drop('4. y\n').after('a').press(SHIFT_ENTER).type('n');
+    expect(b.text).toBe('1. a\n2. n\n3. b\n5. c\n9. d');
+    expect(erase(b, '2.').text).toBe('1. a\nn\n2. b\n5. c\n9. d');
+  });
+
+  it('numbers wait while one that was counted on from a number he typed is above them: no number is there twice', () => {
+    const b = box().paste('1. a\n2. b\n3. c').after('a').press(SHIFT_ENTER).type('n');
+    b.after('\n3').backspace().type('3').after('b').press(SHIFT_ENTER).type('m');
+    expect(b.text).toBe('1. a\n2. n\n3. b\n4. m\n5. c');
+    expect(erase(b, '2.').text).toBe('1. a\nn\n3. b\n4. m\n5. c');
+    expect(erase(b, '4.').text).toBe('1. a\nn\n3. b\nm\n3. c');
+  });
+
+  it('a number he took a digit off is his: what was counted on from it stays, and none goes below 1', () => {
+    const b = typed('a b c d e f g h i j').after('\n1').backspace().after('j').press(SHIFT_ENTER);
+    expect(b.text.split('\n').slice(8)).toEqual(['9. i', '0. j', '1. ']);
+    expect(erase(b, '0.').text.split('\n').slice(8)).toEqual(['9. i', 'j', '1. ']);
+  });
+
+  it('bullets have no number to close up', () => {
+    const b = box().type('- a').press(SHIFT_ENTER).type('b').press(SHIFT_ENTER).type('c');
+    expect(erase(b, '-').text).toBe('- a\nb\n- c');
   });
 });
 
@@ -761,9 +998,8 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
   });
 
   it('a list in order, and the numbers the app added erased by hand, in any order (issue 2187)', () => {
-    // told apart from the code under test: when a line was added (0: the user's) and
-    // under which one, and the numbers by counting
-    type Line = { nested: boolean; word: string; added: number; under?: Line; plain?: true };
+    // told apart from the code under test: whether a line was added, and the numbers by counting
+    type Line = { nested: boolean; word: string; added: boolean; plain?: true };
     const written = (lines: Line[]): string => {
       let top = 0;
       let sub = 0;
@@ -776,12 +1012,11 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
         .join('\n');
     };
     let gaps = 0;
-    let waits = 0;
     for (let n = 0; n < 1500; n++) {
       let words = 0;
       const lines: Line[] = [];
       for (let k = 1 + rnd(5); k > 0; k--) {
-        lines.push({ nested: lines.length > 0 && !rnd(4), word: `w${words++}.`, added: 0 });
+        lines.push({ nested: lines.length > 0 && !rnd(4), word: `w${words++}.`, added: false });
       }
       const b = box().paste(written(lines));
       const why = [b.text];
@@ -789,7 +1024,7 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
         const at = rnd(lines.length);
         const { nested, word } = lines[at];
         if (rnd(5) > 0) {
-          const added = { nested, word: `w${words++}.`, added: words, under: lines[at] };
+          const added = { nested, word: `w${words++}.`, added: true };
           b.after(word).press(rnd(3) ? SHIFT_ENTER : ENTER).type(added.word);
           lines.splice(at + 1, 0, added);
         } else if (lines.length > 1 && (nested || !lines[at + 1]?.nested)) {
@@ -804,31 +1039,149 @@ describe('Shift+Enter and then taking it back gives exactly what was there (issu
         b.backspace(/\d+\. $/.exec(b.text.slice(0, b.caret))![0].length);
         why.push(b.text);
       };
-      const added = shuffled(lines.filter((l) => l.added > 0).map((l) => l.word));
-      added.forEach((word, k) => {
+      for (const word of shuffled(lines.filter((l) => l.added).map((l) => l.word))) {
         const line = lines.find((l) => l.word === word)!;
         const at = lines.indexOf(line);
         const below = lines.slice(at + 1);
         const out = below.findIndex((l) => l.nested !== line.nested && !l.nested);
-        const next = below.slice(0, out < 0 ? undefined : out).find((l) => l.nested === line.nested);
-        const old = b.text.split('\n');
+        if (below.slice(0, out < 0 ? undefined : out).some((l) => l.nested === line.nested && !l.plain)) gaps++;
         erase(line);
         line.plain = true;
-        if (k > 0) return;
-        // one that counted on from it is still there: the numbers wait for that one
-        let first = next;
-        while (first && first.added > line.added) first = first.under;
-        const wait = first === line;
-        if (wait) waits++;
-        else if (next) gaps++;
-        old[at] = (line.nested ? '   ' : '') + line.word;
-        expect(b.text, JSON.stringify(why)).toBe(wait ? old.join('\n') : written(lines));
-      });
-      // and once all of the app's have gone, what is left counts as if they never were
-      expect(b.text, JSON.stringify(why)).toBe(written(lines));
+        // no gap after any of them (issue 2234): it counts as if that number never was
+        const want = written(lines);
+        if (b.text !== want) expect(b.text, JSON.stringify(why)).toBe(want);
+      }
     }
-    expect(gaps).toBeGreaterThan(200);
-    expect(waits).toBeGreaterThan(200);
+    expect(gaps).toBeGreaterThan(1000);
+  });
+
+  it('with lines the user types among them: a number that was given never stays behind, one he typed never changes (issue 2234)', () => {
+    type Seen = { word: string; num: number; next: boolean };
+    /** each numbered line, and whether its number is the one after that of the line above it at its depth */
+    const read = (text: string): Seen[] => {
+      const above = new Map<number, number>();
+      return text.split('\n').flatMap((l) => {
+        const m = /^( *)(\d+)\. (\w+\.)$/.exec(l);
+        if (!m) return [];
+        const depth = m[1].length;
+        for (const d of above.keys()) if (d > depth) above.delete(d);
+        const num = Number(m[2]);
+        const next = above.get(depth) === num - 1;
+        above.set(depth, num);
+        return [{ word: m[3], num, next }];
+      });
+    };
+    let closed = 0;
+    let stayed = 0;
+    for (let n = 0; n < 2000; n++) {
+      let words = 0;
+      let num = 0;
+      const start = Array.from({ length: 1 + rnd(4) }, (_, k) => {
+        if (k > 0 && !rnd(5)) return `   1. u${words++}.`;
+        num += rnd(4) ? 1 : 3;
+        return `${num}. u${words++}.`;
+      });
+      const typed = new Map(start.map((l) => [/\w+\.$/.exec(l)![0], l]));
+      const b = box().paste(start.join('\n'));
+      const why = [b.text];
+      const erase = (word: string): void => {
+        const before = read(b.text);
+        b.after(word).caret -= word.length;
+        b.backspace(/\d+\. $/.exec(b.text.slice(0, b.caret))![0].length);
+        why.push(b.text);
+        const now = new Map(read(b.text).map((s) => [s.word, s]));
+        for (const was of before) {
+          const is = now.get(was.word);
+          if (!is) continue;
+          const mine = typed.get(was.word);
+          const his = Number(/\d+/.exec(mine ?? '0')![0]);
+          // never up, never by more than one, and one of his never below what he typed
+          const right = is.num <= was.num && is.num >= Math.max(was.num - 1, his);
+          const left = is.num === was.num && was.next && !is.next && now.keys().next().value !== was.word;
+          if (left && mine) stayed++;
+          if (is.num < was.num) closed++;
+          if (!right || (left && !mine)) expect.fail(`${was.word} ${JSON.stringify(why)}`);
+        }
+      };
+      const added: string[] = [];
+      for (let step = 3 + rnd(7); step > 0; step--) {
+        const at = pick(read(b.text).map((s) => s.word));
+        const op = rnd(8);
+        if (!at) break;
+        if (op < 5) {
+          const word = `p${words++}.`;
+          b.after(at).press(SHIFT_ENTER).type(word);
+          added.push(word);
+        } else if (op < 6) {
+          const line = b.text.split('\n').find((l) => l.endsWith(at))!;
+          const word = `t${words++}.`;
+          const mine = `${/^ */.exec(line)![0]}${Number(/\d+/.exec(line)![0]) + 1 + (rnd(3) ? 0 : 2)}. ${word}`;
+          b.after(at).type('\n' + mine);
+          typed.set(word, mine);
+        } else if (added.length > 0) erase(added.splice(rnd(added.length), 1)[0]);
+        why.push(b.text);
+      }
+      for (const word of shuffled(added)) erase(word);
+      const left = b.text.split('\n').filter((l) => !/^ *p\d+\.$/.test(l));
+      for (const l of left) if (typed.get(/\w+\.$/.exec(l)![0]) !== l) expect.fail(`${l} ${JSON.stringify(why)}`);
+    }
+    expect(closed).toBeGreaterThan(2000);
+    expect(stayed).toBeGreaterThan(100);
+  });
+
+  it('Enter, Shift+Enter, Tab and erasing in any order: no gap, and no number twice (issue 2234)', () => {
+    type Seen = { num: number; above: number | null };
+    /** each numbered line, and the number above it at its depth, over a line whose number was erased */
+    const read = (text: string): Map<string, Seen> => {
+      const above: { depth: number; num: number }[] = [];
+      const out = new Map<string, Seen>();
+      if (!text.endsWith(other)) expect.fail(JSON.stringify(text));
+      for (const l of text.slice(0, -other.length).split('\n')) {
+        const [, pad, num, word] = /^( *)(?:(\d+)\. )?(\w+\.)$/.exec(l)!;
+        while (above.length > 0 && above[above.length - 1].depth > pad.length) above.pop();
+        if (!num) continue;
+        const last = above[above.length - 1]?.depth === pad.length ? above.pop()!.num : null;
+        above.push({ depth: pad.length, num: Number(num) });
+        out.set(word, { num: Number(num), above: last });
+      }
+      return out;
+    };
+    const follows = (s: Seen | undefined): boolean => !s || s.above === null || s.num === s.above + 1;
+    // right under the list: what the app has no business with
+    const other = '\nOld list:\n2. x\n3. y\n4. z\n```\n2. code\n3. code\n```';
+    let erased = 0;
+    for (let n = 0; n < 2000; n++) {
+      let words = 0;
+      const b = box().paste(Array.from({ length: 1 + rnd(4) }, (_, k) => `${k + 1}. u${words++}.`).join('\n') + other);
+      const why = [b.text];
+      const added: string[] = [];
+      for (let step = 3 + rnd(9); step > 0; step--) {
+        const was = read(b.text);
+        const at = pick([...was.keys()]);
+        const op = rnd(12);
+        if (op < 5) {
+          const word = `p${words++}.`;
+          b.after(at).press(rnd(2) ? ENTER : SHIFT_ENTER).type(word);
+          added.push(word);
+        } else if (op < 8 && added.length > 0) {
+          const [word] = added.splice(rnd(added.length), 1);
+          b.after(word).caret -= word.length;
+          b.backspace(/\d+\. $/.exec(b.text.slice(0, b.caret))![0].length);
+          erased++;
+        } else if (op >= 8) {
+          const tab = op < 10 ? TAB : SHIFT_TAB;
+          b.after(at);
+          if (composerKeyEdit(b.text, b.caret, b.caret, tab, b.marks)) b.press(tab);
+        }
+        why.push(b.text);
+        const now = read(b.text);
+        const wrong = [...now].find(([word, s]) => s.num < 1 || (!follows(s) && follows(was.get(word))));
+        // Tab numbers a list only up to a plain line in it: not what this is about
+        if (wrong && op >= 8) break;
+        if (wrong) expect.fail(`${wrong[0]} ${JSON.stringify(why)}`);
+      }
+    }
+    expect(erased).toBeGreaterThan(1500);
   });
 
   it('added, erased by hand and deleted in any order: once the app\'s have gone no gap is left (issue 2187)', () => {
@@ -1157,12 +1510,12 @@ describe('renumbering after a delete', () => {
     expect(note.text).toBe('1. a\n2. b\n4. d\n\n1. see\n2. this');
   });
 
-  it('a number still waiting to go back is not forgotten when a line is pasted at the top', () => {
+  it('what an added number moved is not forgotten when a line is pasted at the top', () => {
     const b = box().paste('1. q1\n2. q2\n3. q3').after('q1').press(SHIFT_ENTER).type('x').press(SHIFT_ENTER).type('y');
     b.after('\n2. ').backspace(3);
     b.caret = 0;
     b.paste('1. top\n\n');
-    b.after('\n3. ').backspace(3);
+    b.after('\n2. ').backspace(3);
     expect(b.text).toBe('1. top\n\n1. q1\nx\ny\n2. q2\n3. q3');
   });
 

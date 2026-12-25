@@ -958,14 +958,18 @@ name, then the keys below.
   - **Shift+Enter keeps your numbers.** It counts on from the line you are on,
     so if you skip two questions and make a line `4. `, the next one is `5. `.
     Lines above never change. Below, only the numbers that would now be there
-    twice move up. (**Enter** puts the whole list in order from its first
-    number.)
+    twice move up, also those under a plain line in the middle of the list.
+    Code and other lists further down stay as they are.
+    (**Enter** puts the whole list in order from its first number.)
   - For a second line inside one answer, press **Shift+Enter** and take the new
-    number away with **Backspace**. Numbers below that moved up to make room go
-    back to what they were, except any you have changed since. In a list that was
-    in order, the items you added further down later go down with them. If a number
-    you added right behind this one is still there, they all wait until that one is
-    gone too.
+    number away with **Backspace**. The numbers below close the gap: those the app
+    gave go down by one, so `1. 2. 3. 4.` without its 3 is `1. 2. 3.` again, with a
+    plain line in the middle. Numbers of yours that moved up to make room go back
+    towards what you typed. A number that stands as you typed it stays, and so do
+    the ones that count on from it, until **Tab** or **Enter** puts the list in
+    order: then its numbers are the app's. **Ctrl+Z** takes all the new numbers back in one
+    step, and pressing it again brings back what you erased. (Typing the number in
+    again by hand moves nothing below.)
   - A number followed by words is not a list without its `.` or `)`: after
     `3 files are broken`, Shift+Enter is a plain new line. So it is anywhere
     outside a list, and inside a fenced block of code.
@@ -979,7 +983,7 @@ name, then the keys below.
     whether the first number has words behind it yet. A list inside another list
     counts from 1. If you type another first number yourself (say `5.`), the rest
     count on from there the next time you press **Enter** in that list.
-  - **In a list with numbers you chose, a delete changes none of them.** That is a
+  - **In a list with numbers you chose, a delete changes none of yours.** That is a
     list that skips or repeats a number (`1. `, then `4. `), or has numbers with
     no `.` or `)`. Add items there with **Shift+Enter** and delete them again, and
     your numbers are what they were. That stays so when you pick a name from the

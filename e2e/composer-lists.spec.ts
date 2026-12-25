@@ -342,6 +342,60 @@ test.describe('Shift+Enter continues a list (issue 2141)', () => {
     expect(await prompts(w).count()).toBe(0);
   });
 
+  test('erasing a number it added closes the gap below, and Ctrl+Z takes that back in one step (issue 2234)', async () => {
+    test.setTimeout(120_000);
+    const folder = tempProjectFolder();
+    a = await launchApp({ seedFolder: folder, env: DIRECT });
+    const w = a.window;
+    await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
+    const box = composer(w);
+    for (const key of ['Shift+Enter', 'Enter']) {
+      await box.fill('');
+      await box.pressSequentially('1. a');
+      for (const word of ['b', 'c', 'd', 'e']) {
+        await box.press(key);
+        await box.pressSequentially(word);
+      }
+      // a number the user types himself, two further on
+      await box.press(key);
+      for (let k = 0; k < 3; k++) await box.press('Backspace');
+      await box.pressSequentially('8. his');
+      await expect(box).toHaveValue(lines('1. a', '2. b', '3. c', '4. d', '5. e', '8. his'));
+
+      // Backspace over the 3, from in front of its word
+      await box.press('Control+Home');
+      for (let k = 0; k < 2; k++) await box.press('ArrowDown');
+      for (let k = 0; k < 3; k++) await box.press('ArrowRight');
+      for (let k = 0; k < 3; k++) await box.press('Backspace');
+      const closed = lines('1. a', '2. b', 'c', '3. d', '4. e', '8. his');
+      await expect(box).toHaveValue(closed);
+      // the caret is still in front of the word
+      await box.pressSequentially('x');
+      await expect(box).toHaveValue(closed.replace('c', 'xc'));
+      await box.press('Backspace');
+      await expect(box).toHaveValue(closed);
+
+      // one step for all the numbers, then the letter and the 3 key by key
+      await box.press('Control+z');
+      await box.press('Control+z');
+      await expect(box).toHaveValue(closed);
+      await box.press('Control+z');
+      await expect(box).toHaveValue(lines('1. a', '2. b', 'c', '4. d', '5. e', '8. his'));
+      await box.press('Control+y');
+      await expect(box).toHaveValue(closed);
+      for (let k = 0; k < 4; k++) await box.press('Control+z');
+      await expect(box).toHaveValue(lines('1. a', '2. b', '3. c', '4. d', '5. e', '8. his'));
+      for (let k = 0; k < 4; k++) await box.press('Control+y');
+      await expect(box).toHaveValue(closed);
+      // taken back and gone on from there, the numbers are left as he has them
+      await box.press('Control+z');
+      await box.press('Control+End');
+      await box.press('Backspace');
+      await expect(box).toHaveValue(lines('1. a', '2. b', 'c', '4. d', '5. e', '8. hi'));
+    }
+    expect(await prompts(w).count()).toBe(0);
+  });
+
   test('a name picked from the @ list and a look at another tab leave the numbers the user chose', async () => {
     test.setTimeout(120_000);
     const folderA = tempProjectFolder();
