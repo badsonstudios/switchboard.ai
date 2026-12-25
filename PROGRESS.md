@@ -3,6 +3,18 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # 🗂️ E45 FILED (2026-12-25): the simpler session model is epic #2246 with 19 steps. NOTHING IS BUILT. Building waits for Dan's go
+>
+> **Dan (2026-12-25):** *"Yes to all."* to the split and to three planning choices. Still standing from earlier the same day: *"Before we start development, though, I need to update Switchboard."* So: **start no E45 step until Dan has updated to 0.8.166 and says go.**
+>
+> **The three choices.** 1. **Hold releases during the switch:** cut 0.8.167 with the waiting fixes first, then steps 9 to 15 merge on green CI with **no release until all seven are in**. 2. **The Operator may come one release after the switch**; it is built straight after. 3. **#2223 is step 2** as it stands, with the Cancelled ending added in a comment.
+>
+> **Filed.** Parent **#2246**. Group 1, works in today's app: #2247 words · #2223 closing a worker session yourself · #2248 Project settings… · #2249 Needs you block · #2250 Awaiting PRs · #2251 phone names · #2252 a workspace per project · #2253 pin and the pinned area. Group 2, the switch: #2254 one standing PM · #2255 one board per project · #2256 the Sessions list · #2257 groups and worktree boxes go · #2258 only a PM starts worker sessions · #2259 Hand to the PM… · #2260 the migration. Group 3, the Operator: #2261 · #2262 its controls · #2263 its strip · #2264 `[user]` what happens to `/orchestrate`. The plan is `docs/plans/06-phase-3-ide.md` under E45; the spec is `docs/DESIGN.md` §5.40.
+>
+> **Other tickets touched.** **#2235 closed** (the + group button): groups go in step 12, so it is **out of the 0.8.167 list** in the entry below · #2150 closed, taken over by #2264 · #1511 has a note: the Needs you block covers most of it · #2113 reworded from "orchestrators" to "a PM".
+>
+> **To ask Dan when the steps start.** #2250: which pull requests show under Awaiting PRs (proposed: every open one that belongs to an item or a plain session) · #2249: whether a plain session outside every project gets a line in Needs you (assumed yes) · #2258 ends this repository's `/orchestrate` skill as written, once released.
+
 > # 📐 SPEC WRITTEN (2026-12-25): the simpler session model (Operator, PM, work) is `docs/DESIGN.md` §5.40. NOTHING IS BUILT and no tickets are filed. Development waits for Dan
 >
 > **Dan (2026-12-25):** *"Go ahead and write the spec and do everything you need to do here. Before we start development, though, I need to update Switchboard."* So: **do not start building this until Dan has updated Switchboard (0.8.166) and says go.** Its tickets are not filed yet; that is `/pm`'s step and comes before any building.
