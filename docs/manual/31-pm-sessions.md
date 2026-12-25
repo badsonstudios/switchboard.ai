@@ -365,12 +365,14 @@ worktree goes by **who made it**:
   The usual checks apply, and the board says why one was kept. It also stays while the
   session of a second try is open, because that one may be working in it.
 - **The command made it:** Switchboard never removes it. The board goes on saying for which
-  items there is one, also when the job has no such command any more. When you no longer need
-  one, press **⋯** on it in the Sessions list and choose **Remove worktree…**.
+  items there may be one, also when the job has no such command any more. (It can't tell
+  whether the command really made one.) When you no longer need one, press **⋯** on it in the Sessions list and choose **Remove worktree…**.
 
 After you change away from such a command, the PM session is told which open items already
 have work in a worktree of the command's, so that a second try carries on there. Switchboard
-doesn't know which folder that is, and the PM session looks it up.
+doesn't know which folder that is, and the PM session looks it up. If the first try failed in
+a worktree that Switchboard made, the second try goes back to that one, and is told where the
+other work is.
 
 ## Pause, Resume and Stop
 

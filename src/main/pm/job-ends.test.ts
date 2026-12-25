@@ -379,6 +379,62 @@ describe('with a start command (issue 2145)', () => {
       // it is over for this item, so there is nothing to tell the PM session any more
       expect(read(w)).not.toContain('Worker sessions of "a" ran with');
     });
+
+    it('switched there and back: the retry is sent to the folder that start_session takes, not to the command’s', async () => {
+      const w = await begun();
+      w.pm.heard('w1', { report: 'failed' });
+      change(w, OWN);
+      // this one is closed before it reported, so the retry is still to come
+      worker(w, 'w2', 'a', '/repo');
+      w.states.set('w2', 'ended');
+      w.pm.ended('s-w2', true);
+      w.told.length = 0;
+      change(w, { startCommand: '' });
+      for (const text of [w.told[0].text, read(w)]) {
+        expect(text).toContain('Worker sessions of "a" ran with a start command that made its own worktree');
+        expect(text).toContain('A retry of "a" is the exception: as long as /wt/a is there, start_session takes it in that folder only');
+      }
+      expect(why(admit(w, 'a', { folder: '/wt/b' }))).toContain('worked in /wt/a');
+      expect(admit(w, 'a', { folder: '/wt/a' }).ok).toBe(true);
+    });
+
+    it('...but not to the PM session’s own folder, which start_session does not hold a retry to', async () => {
+      const { w } = await running();
+      const own = job(w).folder;
+      expect(w.cards.get('pm')!.folder).toBe(own);
+      worker(w, 'w1', 'a', own, 'work', false);
+      w.pm.heard('w1', { report: 'failed' });
+      change(w, OWN);
+      worker(w, 'w2', 'a', '/repo');
+      w.states.set('w2', 'ended');
+      w.pm.ended('s-w2', true);
+      change(w, { startCommand: '' });
+      expect(read(w)).toContain('Worker sessions of "a" ran with');
+      expect(read(w)).not.toContain('is the exception');
+      expect(admit(w, 'a', { folder: '/wt/b' }).ok).toBe(true);
+    });
+
+    it('...and one whose first try was in no such folder is not', async () => {
+      const { w } = await running({ rules: inMain });
+      w.cards.get('pm')!.folder = '/wt/pm';
+      worker(w, 'w1', 'a', '/repo');
+      w.pm.heard('w1', { report: 'failed' });
+      change(w, { startCommand: '' });
+      expect(read(w)).toContain('Worker sessions of "a" ran with');
+      expect(read(w)).not.toContain('is the exception');
+    });
+
+    it('taken away while a worker session was being started with it: that one still made its own worktree', async () => {
+      const { w } = await running({ rules: inMain });
+      w.cards.get('pm')!.folder = '/wt/pm';
+      const a = admit(w, 'a');
+      if (!a.ok) throw new Error(a.reason);
+      change(w, { startCommand: '' });
+      w.cards.set('w1', { providerId: 'claude-code', name: 'w1', folder: '/repo', startedBy: { cardId: 'pm' } });
+      w.pm.workerBegan('pm', a.value, 'w1', 'w1');
+      expect(ranInOwnTree(job(w), item(w, 'a'))).toBe(true);
+      expect(read(w)).toContain('Worker sessions of "a" ran with');
+    });
   });
 
   it('a finish command that is at work on one item, or stuck there, does not hold the session of another', async () => {

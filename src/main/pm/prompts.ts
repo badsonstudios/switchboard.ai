@@ -34,7 +34,7 @@ import {
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL, type WorkerPurpose } from '../../shared/pm-tools';
 import { commandPreamble, isWorkerOutcome, workerPreamble } from '../../shared/started-sessions';
-import { pausedWords } from './job-record';
+import { pausedWords, retryOf } from './job-record';
 
 export const choice = (c: ModelChoice): string =>
   c.model || c.effort
@@ -113,17 +113,32 @@ const named = (job: Job, which: (i: JobItem) => boolean): string =>
 /**
  * Items that began with a command that made its own worktree, in a job that has
  * no such command any more (issue 2194): a new session with a branch of its own
- * would start from nothing, beside the work that is there.
+ * would start from nothing, beside the work that is there. One whose first try
+ * failed in a folder that is known gets its retry there and nowhere else, as long
+ * as that is a worktree (`retryInPlace`), so for that one the folder is named.
  */
 function ownTreeLines(job: Job): string[] {
   const ids = job.start?.ownBranch ? '' : named(job, (i) => ranInOwnTree(job, i));
   if (ids === '') return [];
+  const back = job.items.flatMap((i) => {
+    const retry = !i.ending && ranInOwnTree(job, i) ? retryOf(i) : undefined;
+    // the PM session's own folder holds no retry
+    return retry?.ok && retry.back && retry.back !== job.folder ? [{ id: i.id, folder: retry.back }] : [];
+  });
   return [
     `Worker sessions of ${ids} ran with a start command that made its own worktree. What they did is in there, and switchboard ` +
       'does not know where that is: look in their report or their output, or at "git worktree list". Whoever you start next for ' +
       'one of these items, a retry or a reviewer, starts in that worktree: pass it as "folder", and no "branch". If there is ' +
-      'none, start as usual. Switchboard did not make these worktrees, so it removes none of them when an item ends. Neither do ' +
-      'you: leave them for the user.',
+      'none, start as usual. ' +
+      back
+        .map(
+          (b) =>
+            `A retry of "${b.id}" is the exception: as long as ${b.folder} is there, start_session takes it in that folder only, ` +
+            'because its first worker session worked there. Pass that folder, and say in "prompt" which worktree the command made. '
+        )
+        .join('') +
+      'Switchboard did not make the worktrees of that command, so it removes none of them when an item ends. Neither do you: ' +
+      'leave them for the user.',
   ];
 }
 

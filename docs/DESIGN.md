@@ -7166,7 +7166,9 @@ be shown to be safe stays, and is listed.
   at work in the first one's worktree, and nobody can see that. So the worktree is
   asked for only once that session is closed, and stays when the user keeps it
   open. The other way round, the board goes on naming the items whose worktree a
-  command made, and the PM session is told to send a retry there.
+  command may have made, and the PM session is told to send a retry there. The
+  exception is an item that failed first in a folder that is known: its retry is
+  taken in that one only, so the PM session is told that folder.
 - A session that was sent nothing, because its start command does not exist, has
   not had a go: it uses up no retry. While the job is held up it is given no work
   either.

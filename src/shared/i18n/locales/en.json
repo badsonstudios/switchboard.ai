@@ -4505,7 +4505,7 @@
         "draft": "({item}) has something in its message box that was not sent, so it is yours to close."
       },
       "worktree": "{item}: the worktree {name} was kept, because {why}.",
-      "own": "The start command made its own worktrees for {items}{more, plural, =0 {} other { and # more}}, so Switchboard removes none of those. When you no longer need one, remove it from the project.",
+      "own": "The start command may have made its own worktrees for {items}{more, plural, =0 {} other { and # more}}, so Switchboard removes none of those. If there is one that you no longer need, remove it from the project.",
       "kept": {
         "dirty": "it had uncommitted changes",
         "unsaved": "you have a file of it open with changes that are not saved",

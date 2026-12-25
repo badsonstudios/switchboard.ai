@@ -216,6 +216,21 @@ describe('Edit the job…', () => {
       expect(value(COMMAND)).toBe('/start {item}');
     });
 
+    it.each([
+      ['another job of the same PM session', 'a', job({ id: 'j2', start: { command: '/second {item}' } })],
+      // no two jobs should have one id, but a store that was copied or edited can
+      ['the job of another PM session, also with the same id', 'b', job({ start: { command: '/second {item}' } })],
+    ])('%s does not get what was typed for this one', async (_what, cardId, other) => {
+      await editing();
+      await act(async () => setPmRecord({ cardId, record: { cardId, past: [], job: other } }));
+      await act(async () => openPmEdit(cardId));
+      await settle();
+      expect(value(COMMAND)).toBe('/second {item}');
+      expect(save().disabled).toBe(false);
+      await click(save());
+      expect(editJob).not.toHaveBeenCalledWith(cardId, other.id, expect.objectContaining({ startCommand: '/typed {item}' }));
+    });
+
     it('a form for something else waits its turn behind it, and brings it back', async () => {
       await editing();
       await act(async () => openNewPmForm());

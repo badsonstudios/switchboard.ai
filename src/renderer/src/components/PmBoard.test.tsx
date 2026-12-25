@@ -590,8 +590,9 @@ describe('under the items (issue 2147)', () => {
     const after = { step: 'over' as const, rule: 'close-keep' as const, left: [] };
     await show(job({ start, items: [ended('A', { after, sessions: [work('o')] }), ended('B', { after, sessions: [work('p')] }), item('C', 'QA')] }));
     expect(all('[data-pm-left] li')).toHaveLength(1);
-    const said = 'The start command made its own worktrees for A, B, so Switchboard removes none of those.';
+    const said = 'The start command may have made its own worktrees for A, B, so Switchboard removes none of those.';
     expect($('[data-pm-left-own]').textContent).toContain(said);
+    expect($('[data-pm-left-own]').textContent).toContain('If there is one that you no longer need, remove it from the project.');
     // issue 2194: by the sessions, not by the command the job has now
     const sessions = [{ cardId: 'w', name: 'w', at: AT, purpose: 'work' as const, ownTree: true as const }];
     const over = { ...after, rule: 'close-remove' as const };
@@ -601,6 +602,12 @@ describe('under the items (issue 2147)', () => {
       await show(job({ ...now, items: mixed }));
       expect($('[data-pm-left-own]').textContent, JSON.stringify(now)).toContain(said);
     }
+    // the setting keeps everything of B, so there is nothing to say about it
+    const kept = ended('B', { after: { ...after, rule: 'keep' as const }, sessions });
+    await show(job({ items: [ended('A', { after: over, sessions }), kept] }));
+    expect($('[data-pm-left-own]').textContent).toContain('own worktrees for A, so');
+    await show(job({ items: [kept] }));
+    expect($('[data-pm-left]')).toBeNull();
     await show(job({ items: Array.from({ length: 12 }, (_, i) => ended(`T-${i}`, { after: over, sessions })) }));
     expect($('[data-pm-left-own]').textContent).toContain('T-8, T-9 and 2 more, so');
     await show(job({ start }));
