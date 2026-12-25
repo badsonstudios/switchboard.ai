@@ -216,6 +216,8 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
       // can ask it before spawn. So "yes" for any id the card holds; a
       // conversation that is not there fails `session/load`, and the engine
       // opens a new one instead (`AcpSession.onError`, 'load').
+      // Not `fromAnyFolder` (issue 2190): ACP says nothing about it, and for
+      // Codex it was read in the adapter and never measured.
       resume: { canResume: ({ nativeSessionId }) => nativeSessionId !== '' },
       // The Session Bus, in ACP's shape: a stdio server in `session/new`'s
       // `mcpServers`, `env` as a list. The host's wiring, the agent's schema —

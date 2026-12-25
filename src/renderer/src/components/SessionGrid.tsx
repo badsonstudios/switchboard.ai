@@ -58,6 +58,7 @@ import { DocumentViewer, documentReopened } from './DocumentViewer';
 import type { DocumentAttribution } from './EditorBreadcrumb';
 import { SessionHistoryDialog, type HistoryPick } from './SessionHistoryDialog';
 import { goneFolderQuestion } from '../lib/history-gone';
+import { useMovedFolder } from './MovedFolder';
 import { ContextHandoffPicker } from './ContextHandoffPicker';
 import { NameSessionDialog } from './NameSessionDialog';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
@@ -483,6 +484,11 @@ export type CardEnded =
        */
       aiMissing?: string;
       /**
+       * The card's folder is not there (issue 2190): main's own answer, never
+       * read out of words. Only then does the card offer to choose a new one.
+       */
+      folderMissing?: { folder: string; drive?: true; noAnswer?: true };
+      /**
        * A DISPATCHED card whose briefing expired before it started (#1378).
        * Main refused rather than start an ordinary session on the default AI;
        * the card says so, names the AI, and offers to dispatch again from the
@@ -575,6 +581,8 @@ export function endedCopy(ended: CardEnded): {
   aiSettings?: string;
   /** a button that re-opens the dispatch box from the source session (#1378) */
   redispatch?: string;
+  /** a button that picks the folder's new place (issue 2190) */
+  chooseFolder?: string;
 } {
   if (ended.kind === 'never-started') {
     // the briefing expired (#1378): say so in plain words, name the AI it was
@@ -597,6 +605,22 @@ export function endedCopy(ended: CardEnded): {
         detailVars: { ai: ended.aiMissing },
         action: 'grid.tryAgain',
         aiSettings: 'grid.openAiSettings',
+      };
+    }
+    // its folder is gone (issue 2190). Try again stays first: a drive that is
+    // only disconnected looks the same
+    if (ended.folderMissing !== undefined) {
+      const { folder, drive, noAnswer } = ended.folderMissing;
+      return {
+        heading: 'grid.sessionNotStarted',
+        detail: noAnswer
+          ? 'grid.notStartedNoAnswer'
+          : drive
+            ? 'grid.notStartedDriveMissing'
+            : 'grid.notStartedFolderMissing',
+        detailVars: { folder },
+        action: 'grid.tryAgain',
+        chooseFolder: 'movedFolder.choose',
       };
     }
     return {
@@ -2170,6 +2194,12 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         props.api.updateParameters({ dispatchExpired: expired });
         return markNeverStarted(why, { briefingExpired: expired });
       }
+      if (named?.reason === 'folder-missing') {
+        const { folder: gone, driveMissing, noAnswer } = named;
+        return markNeverStarted(why, {
+          folderMissing: { folder: gone, ...(driveMissing ? { drive: true } : {}), ...(noAnswer ? { noAnswer } : {}) },
+        });
+      }
       return markNeverStarted(
         why,
         aiMissing !== undefined
@@ -2272,6 +2302,11 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         // Unconditional: a retry that succeeds comes through this branch, and
         // `clearCardNotStarted` is a no-op for a card that was never marked.
         if (cardId) sessionStore.clearCardNotStarted(cardId);
+        // main knew where this card had moved to and the saved layout did not
+        // (issue 2190)
+        if (record.identity.folder && record.identity.folder !== folder) {
+          props.api.updateParameters({ folder: record.identity.folder });
+        }
         // the new-session mode is spent: main holds the card's own mode now
         // (#1804, see `CardParams.startMode`). Only on a start that happened,
         // so Try again after a failed one still starts at the chosen mode.
@@ -2929,6 +2964,66 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     setLive(null);
     spawning.current = false;
   };
+  // "Choose its new folder…" (issue 2190). Main moves the cards; the panels
+  // here still carry the folder they start in, so each is told.
+  const movedFolder = useMovedFolder({
+    cardId,
+    folder,
+    popoutGroupId: () => popoutWindowKey(props.api.location.type === 'popout' ? props.api.group : null) ?? undefined,
+    onMoved: (moved) => {
+      for (const m of moved) {
+        const panel = props.containerApi.getPanel(`session-${m.cardId}`);
+        panel?.api.updateParameters({
+          folder: m.folder,
+          // a card made from a History pick that never started: main has no
+          // record of where the conversation is filed, so the card says it
+          ...(m.cardId === cardId && props.params?.resumeConversationId && !props.params.filedUnder
+            ? { filedUnder: folder }
+            : {}),
+        });
+      }
+    },
+    onStart: restartSelf,
+    button: overlayBtn,
+  });
+  // A card that showed "its folder is gone" and has another one now starts
+  // there, whichever card was asked. `restartSelf` is this render's own.
+  const lastFolder = React.useRef(folder);
+  React.useEffect(() => {
+    if (lastFolder.current === folder) return;
+    lastFolder.current = folder;
+    if (ended?.kind === 'never-started' && ended.folderMissing) restartSelf();
+  }, [folder]);
+  // Its drive did not answer: a disk that was asleep needs some ten seconds
+  // (issue 2190). Main looks on, once for every card on it, and each starts
+  // itself. Not for ever, and never while the user is choosing a folder here.
+  const silent = ended?.kind === 'never-started' && ended.folderMissing?.noAnswer ? ended.folderMissing.folder : undefined;
+  const looks = React.useRef(0);
+  const [looking, setLooking] = React.useState(false);
+  const choosing = React.useRef(false);
+  choosing.current = movedFolder.busy || movedFolder.view !== null;
+  const restartNow = React.useRef(restartSelf);
+  restartNow.current = restartSelf;
+  React.useEffect(() => {
+    if (silent === undefined || looks.current >= 3) return;
+    looks.current += 1;
+    let on = true;
+    setLooking(true);
+    window.switchboard.sessions.driveAnswers(silent).then(
+      (state) => {
+        if (!on) return;
+        setLooking(false);
+        if (choosing.current) return;
+        if (state === 'answers') restartNow.current();
+        else if (state === 'drive-gone') setEnded({ kind: 'never-started', folderMissing: { folder: silent, drive: true } });
+      },
+      () => on && setLooking(false)
+    );
+    return () => {
+      on = false;
+      setLooking(false);
+    };
+  }, [ended]);
   // One overlay, two truths (#355). `endedCopy` picks the words; the buttons are
   // the same two either way — `restartSelf` re-arms the lazy spawn, which is
   // "start it again" for a session that died and "try that again" for one that
@@ -2964,16 +3059,46 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     // 1×1 and clipped, which Playwright still counts as visible — so a spec
     // that means the panel has to say so. Same reason `view-tabs` carries one.
     <div data-testid="card-overlay">
+      {overlayCopy.chooseFolder && movedFolder.view ? (
+        movedFolder.view
+      ) : (
+      <>
       <div style={{ color: 'var(--text)', fontSize: 13, marginBlockEnd: 4 }}>{t(overlayCopy.heading)}</div>
       <div
-        style={{ color: 'var(--muted)', fontSize: 11, marginBlockEnd: 12, maxInlineSize: 260 }}
+        style={{
+          color: 'var(--muted)',
+          fontSize: 11,
+          marginBlockEnd: 12,
+          // three buttons are wider than two, and the sentence holds a path
+          maxInlineSize: overlayCopy.chooseFolder ? 340 : 260,
+          ...(overlayCopy.chooseFolder ? { overflowWrap: 'anywhere', marginInline: 'auto' } : {}),
+        }}
       >
         {t(overlayCopy.detail, overlayCopy.detailVars)}
+        {looking && <div style={{ marginBlockStart: 6 }}>{t('grid.notStartedLooking')}</div>}
       </div>
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
         {overlayCopy.action && (
-          <button onClick={restartSelf} style={overlayBtn(true)}>
+          <button
+            onClick={() => {
+              looks.current = 0;
+              restartSelf();
+            }}
+            disabled={movedFolder.busy}
+            style={overlayBtn(true)}
+          >
             {t(overlayCopy.action)}
+          </button>
+        )}
+        {overlayCopy.chooseFolder && (
+          <button
+            ref={movedFolder.chooseRef}
+            data-testid="card-choose-folder"
+            onClick={movedFolder.choose}
+            disabled={movedFolder.busy}
+            style={overlayBtn(false)}
+          >
+            {t(overlayCopy.chooseFolder)}
           </button>
         )}
         {/* the briefing expired (#1378): the same dialog, from the same session,
@@ -3035,6 +3160,13 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           {t('grid.close')}
         </button>
       </div>
+      {overlayCopy.chooseFolder && movedFolder.notice && (
+        <div role="status" style={{ color: 'var(--status-crashed-ink)', fontSize: 11, marginBlockStart: 8 }}>
+          {movedFolder.notice}
+        </div>
+      )}
+      </>
+      )}
       {switchBackNotice && (
         <div role="status" style={{ color: 'var(--status-crashed-ink)', fontSize: 11, marginBlockStart: 8, maxInlineSize: 260 }}>
           {switchBackNotice}

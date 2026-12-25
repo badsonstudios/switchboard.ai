@@ -90,6 +90,22 @@ const resumedFrom = resumeIdx >= 0 ? process.argv[resumeIdx + 1] : undefined;
 const idsDir = path.join(path.dirname(claudeProjectsRoot()), '.fake-stream-ids');
 const sessionId = resumedFrom || claimFakeSessionId(idsDir);
 
+/**
+ * Where a conversation's lines go: this folder's directory, or, for one that
+ * was resumed from another folder, the file it is already in. The real CLI
+ * appends to the ORIGINAL file (`spike/findings/1638-transcripts-after-removal.md`);
+ * a second file with the same id is a state it never makes (issue 2190).
+ */
+function transcriptDirFor(id: string): string {
+  const root = claudeProjectsRoot();
+  const own = path.join(root, slugForCwd(process.cwd()));
+  if (id !== resumedFrom || fs.existsSync(path.join(own, `${id}.jsonl`))) return own;
+  const filed = fs.existsSync(root)
+    ? fs.readdirSync(root).find((d) => fs.existsSync(path.join(root, d, `${id}.jsonl`)))
+    : undefined;
+  return filed ? path.join(root, filed) : own;
+}
+
 const proto = new FakeStreamProtocol(
   {
     cwd: () => process.cwd(),
@@ -147,8 +163,6 @@ const proto = new FakeStreamProtocol(
     // against this fake.
     appendTranscript: (line) => {
       try {
-        const dir = path.join(claudeProjectsRoot(), slugForCwd(process.cwd()));
-        fs.mkdirSync(dir, { recursive: true });
         // THE LINE'S OWN id, not the spawn's (#752). A `/clear` rotates the
         // conversation mid-session, and keying this on the spawn id would
         // append the fresh conversation into the discarded one's file — the
@@ -162,6 +176,8 @@ const proto = new FakeStreamProtocol(
         // 6,747-transcript corpus), and the app finds a conversation by
         // `<id>.jsonl`. A new conversation therefore belongs in a new file.
         const file = asDisplayString(line.sessionId) || sessionId;
+        const dir = transcriptDirFor(file);
+        fs.mkdirSync(dir, { recursive: true });
         fs.appendFileSync(path.join(dir, `${file}.jsonl`), JSON.stringify(line) + '\n');
       } catch {
         // fail open: a fake that cannot write its transcript is still a usable

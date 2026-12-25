@@ -303,6 +303,43 @@ export function setFolderGone(job: Job, itemId: string, folders: readonly string
   return next;
 }
 
+/**
+ * Folders a job names are somewhere else now (issue 2190). `whole`: the PM
+ * session's own card moved, so every folder in the job follows; else only the
+ * ones of the worker sessions in `moved`. An item that waited for its folder
+ * no longer does. `undefined`: nothing in it changed.
+ */
+export function jobInNewFolder(
+  job: Job,
+  whole: boolean,
+  moved: ReadonlyMap<string, string>,
+  where: (folder: string) => string | undefined,
+  now: string
+): Job | undefined {
+  let next = copy(job);
+  let changed = false;
+  // an item's reason names the folder its session's card was in
+  const old = new Set<string>(moved.values());
+  const follow = <T extends { folder?: string }>(at: T): void => {
+    const to = at.folder === undefined ? undefined : where(at.folder);
+    if (to === undefined) return;
+    old.add(at.folder!);
+    at.folder = to;
+    changed = true;
+  };
+  if (whole) follow(next);
+  for (const item of next.items) {
+    for (const s of item.sessions) if (whole || moved.has(s.cardId)) follow(s);
+    if (whole && item.starting) follow(item.starting);
+    for (const l of item.after?.left ?? []) if (whole && l.what === 'worktree') follow(l);
+  }
+  for (const item of job.items) {
+    const cleared = setFolderGone(next, item.id, [...old], undefined, now);
+    if (cleared) [next, changed] = [cleared, true];
+  }
+  return changed ? next : undefined;
+}
+
 /** `add_items`: all of them or none, so a refused call can simply be sent again. */
 export function addItems(
   job: Job,

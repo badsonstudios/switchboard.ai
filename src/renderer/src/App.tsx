@@ -124,6 +124,7 @@ import { LiveRegion } from './components/LiveRegion';
 import { PopoutSurfaces } from './components/PopoutSurfaces';
 import { AppLinkPromptHost } from './components/AppLinkPrompt';
 import { announce, holdAnnouncements } from './lib/live-region';
+import { onFoldersMoved } from './lib/moved-folder';
 import {
   sayPinToggled,
   sayReordered,
@@ -1752,6 +1753,10 @@ export function App(): React.JSX.Element {
     const onFocus = (): void => void refreshProjects();
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
+  }, [refreshProjects]);
+  // a card was taken to its new folder, and its project with it (issue 2190)
+  useEffect(() => {
+    return onFoldersMoved(() => void refreshProjects());
   }, [refreshProjects]);
   // A session in a project's repo but in no worktree we have read (#1637
   // review): a worktree made while the window kept focus, or one the AI moved

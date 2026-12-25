@@ -105,17 +105,25 @@ deleted, or it lives on a drive or network share that isn't connected right now.
 Cards remember the folder they were opened on, so a card can outlive its folder,
 and a session can't start in a folder that doesn't exist.
 
-The card shows **Session didn't start**, a line about the folder, and two
-buttons: **Try again** and **Close**. That panel is deliberately different from
-the **Session ended** one — this session never ran, so there was no crash, no
-exit code, and nothing was lost. Check the folder:
+The card shows **Session didn't start**, a line that names the folder, and
+three buttons: **Try again**, **Choose its new folder…** and **Close**. (The
+middle one is only there when the folder really is missing.) That panel is
+deliberately different from the **Session ended** one — this session never ran,
+so there was no crash, no exit code, and nothing was lost. Check the folder:
 
-- **Drive or share not connected?** Connect it and click **Try again**. The
-  card, its name and its conversation history are all still there.
-- **Folder renamed or moved?** switchboard can't follow it. Close the card and
-  open a new session on the folder's new location; the conversation history
-  belongs to Claude Code and is keyed to the folder, so a moved folder starts
-  fresh.
+- **Drive or share not connected?** The card says so when the whole drive is
+  missing, and when a drive or network share doesn't answer within a few
+  seconds. A disk that was only asleep needs no click: switchboard goes on
+  looking for a minute, and starts every session on that drive when it answers.
+  Otherwise connect it and click **Try again**. The card, its name and its
+  conversation history are all still there.
+- **Folder renamed or moved?** Click **Choose its new folder…** and pick the
+  folder where it is now. The same card starts there and goes on with its
+  conversation. Its name, colour, group and note stay as they were. See
+  [Moving a session to its new folder](#moving-a-session-to-its-new-folder).
+- **Folder deleted?** Click **Close**. The conversation stays in
+  [History](02-sessions.md#opening-a-conversation-you-had-before), and you can
+  open it again from there in another folder.
 - **Not sure which folder the card was on?** [The log](#where-the-logs-are) has
   it: a start that was refused writes one line naming the card and the exact
   folder it tried.
@@ -429,6 +437,96 @@ the screen is nudged back within reach, and one left where no screen shows it
 is brought back to the main monitor. If it still goes missing, send a report
 with your log: every minimize, restore, hide, show and move of the main window
 is recorded there, with its position and monitor.
+
+### Moving a session to its new folder
+
+You renamed `C:\work\shop` to `C:\work\web-shop`, and the session that worked
+there says **Session didn't start**.
+
+1. Click **Choose its new folder…**. The folder picker opens in the nearest
+   folder that still exists. switchboard never guesses the new place: you pick
+   it.
+2. Answer the questions, if there are any. **Cancel** at any of them leaves
+   everything as it was.
+   - **"3 other sessions used this folder. Move them too?"** You see this when
+     other cards were in the old folder, or in a folder inside it. **Move them
+     too** takes them all along, so you don't have to repeat this on every card.
+     A session in a subfolder goes to the same subfolder in the new place. If
+     that subfolder isn't there, the session stays where it was and the question
+     names it. **Only this one** moves just the card you are on.
+   - **"This looks like another project"** You see this when the folder you
+     picked is a different Git repository than the one the session worked in, or
+     isn't a repository at all (easy to do by picking the folder above it). The
+     question names both folders. If you meant it, click **Use it anyway**. A
+     repository whose remote was renamed is still the same one, and isn't asked
+     about. The exception is a shallow clone (made with `git clone --depth`): it
+     doesn't have its first commits, so after a renamed remote nothing shows
+     that it is the same one. The project stays behind then. To keep it, change
+     the remote back, choose the folder, and rename the remote afterwards.
+   - **"Is this the same project?"** You see this when the folder was a project
+     and nothing shows whether the new one is the same repository, for example
+     because it has no commits yet. **Yes, move the project too** takes the
+     project along. **No, leave the project** moves only the session.
+   - **"The conversation may not come along"** You see this for an AI that may
+     not be able to carry on a conversation in another folder. Claude can. For
+     Codex and other AIs it isn't known yet. You choose whether to start there
+     anyway.
+3. The session starts in the new folder, with its conversation. If Claude
+   doesn't know that folder yet, it asks whether you trust it, as for any new
+   folder.
+
+**Sometimes the card waits first.** It says **"Moved to"** and the folder, with
+two buttons, and says why. This happens when there is something you should read,
+and when nothing shows for certain that this is the folder you had before. Two
+examples: a folder that isn't a repository, and a repository with the same
+history but **another remote**. The second is your own repository if you renamed
+its remote, but a fork, or another project made from the same starter kit, looks
+just like that. The card names both remotes. Check the folder, then click
+**Start the session**.
+
+**Picked the wrong folder?**
+
+- **The card still says "Moved to":** click **Choose another folder…** and pick
+  the right one. Everything that went to the wrong folder goes to the right one:
+  the other sessions, the project and its worktrees. You can also pick the old
+  folder, if it is back: then all of it is as it was before. A session that has
+  started in the wrong folder in the meantime stays there.
+- **Another card says "This session already moved to …":** it went along with
+  the first one. Click **Try again** to start it there.
+- **The session has already started there,** or you closed switchboard in
+  between: close the card. Open History on any card, switch it to **All
+  projects** and pick the conversation. It is marked **folder removed**, so
+  **Choose a folder…** lets you open it in the right one. If a project went along,
+  remove it from the Sessions list and open it again from the right folder. See
+  [Opening a conversation you had before](02-sessions.md#opening-a-conversation-you-had-before).
+
+**If the folder was a project,** the project in the Sessions list moves with it:
+its name, colour, settings, worktrees and their order. A
+[PM session's job](31-pm-sessions.md) that names the old folder follows too. If the
+new folder already belongs to another project, or is another repository, the
+project stays as it was and the card says so.
+
+**If the repository has worktrees,** Git keeps the full path of each one, so
+moving the repository breaks those links. switchboard has Git repair them
+(`git worktree repair`) and tells you on the card. This also works when the
+repository and its worktrees moved together, because the folder above them was
+renamed or the drive has another letter. If Git can't repair them, the card gives
+you the command to run and where to run it.
+
+Other things the card may tell you:
+
+- **"Git could not read"** the new folder, with Git's own reason. If the reason
+  is *dubious ownership*, the folder belongs to another user account, which
+  happens on external drives. Git gives a command that says you trust the
+  folder, and the card shows it. Run it in a terminal, then click **Choose
+  another folder…** and pick the same folder again. Until then a project stays
+  where it was.
+- **"switchboard doesn't use Git on a network share."** The session can still
+  run there. A project can't move there.
+- **"… is a copy"** You picked a copy of a worktree while the original is still
+  there. Git goes on using the original, so nothing is repaired.
+- **"These stay …"** These sessions worked in a part of the old folder that the
+  new one doesn't have. Choose a new folder on each of them.
 
 ## Where the logs are
 

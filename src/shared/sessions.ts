@@ -513,7 +513,7 @@ export interface ConversationHandle {
  * log has why", and every other refusal keeps answering exactly that.
  */
 export interface SessionNotStarted {
-  notStarted: NotStartedAiMissing | NotStartedBriefingExpired;
+  notStarted: NotStartedAiMissing | NotStartedBriefingExpired | NotStartedFolderMissing;
 }
 
 export interface NotStartedAiMissing {
@@ -539,6 +539,20 @@ export interface NotStartedBriefingExpired {
   fromName?: string;
   fromId?: string;
   templateId?: string;
+}
+
+/**
+ * The third (issue 2190): the card's folder is not there. Only then does the
+ * card offer to choose its new folder; a folder that is there and may not be
+ * read keeps the bare `null`.
+ */
+export interface NotStartedFolderMissing {
+  reason: 'folder-missing';
+  folder: string;
+  /** neither is the drive or network share it is on: it may not be connected */
+  driveMissing?: true;
+  /** that drive or share did not answer in time */
+  noAnswer?: true;
 }
 
 const optString = (v: unknown): boolean => v === undefined || typeof v === 'string';
@@ -583,6 +597,10 @@ export function isSessionNotStarted(v: unknown): v is SessionNotStarted {
   if (typeof n !== 'object' || n === null) return false;
   const r = n as Record<string, unknown>;
   if (r.reason === 'ai-missing') return typeof r.aiName === 'string';
+  if (r.reason === 'folder-missing') {
+    const flag = (v: unknown): boolean => v === undefined || v === true;
+    return typeof r.folder === 'string' && flag(r.driveMissing) && flag(r.noAnswer);
+  }
   if (r.reason === 'briefing-expired') {
     return optString(r.aiName) && optString(r.fromName) && optString(r.fromId) && optString(r.templateId);
   }

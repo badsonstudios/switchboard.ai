@@ -921,6 +921,11 @@ Good to know:
 - **"Can't read this repo's worktrees right now"** — git couldn't answer (the
   repo moved, or git isn't installed). The card still lists its sessions; it
   will try again when you switch back to the app.
+- **You renamed or moved the repo's folder** — open one of its sessions and click
+  **Choose its new folder…**. The project follows, with its colour, settings and
+  worktrees, and so do its other sessions if you say yes. If nothing shows that
+  it is the same repository, you are asked first. See
+  [Moving a session to its new folder](11-troubleshooting.md#moving-a-session-to-its-new-folder).
 - **A session isn't under the project** — it is in a different repo, or its
   folder isn't a git repo. Sessions in a project are found by their folder.
 
