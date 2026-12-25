@@ -3288,7 +3288,6 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     worktreeRoot: rawRoot,
     purposes: rawPurposes,
     worktreeOrder: rawOrder,
-    pmCopyInRepo: rawCopyInRepo,
     ...rest
   } = p;
   const made = stringList(rawMade, (s) => s.length > 0 && s.length <= 1024);
@@ -3311,8 +3310,6 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     ...(setupCommand ? { setupCommand } : {}),
     ...(purposes ? { purposes } : {}),
     ...(worktreeOrder ? { worktreeOrder } : {}),
-    // issue 2143: it writes a file into the repository, so only a literal `true` turns it on
-    ...(rawCopyInRepo === true ? { pmCopyInRepo: true as const } : {}),
   };
 }
 

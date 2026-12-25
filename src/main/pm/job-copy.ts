@@ -12,9 +12,6 @@ import { errorText } from '../../shared/error-text';
 import { workerOf, type Job, type JobItem } from '../../shared/pm';
 import type { Logger } from '../log/logger';
 
-/** The folder inside a repository, for a project that opted in. */
-export const REPO_COPY_DIR = '.switchboard';
-
 /** An address inside a table cell and a Markdown link: what would end either is written as its code. */
 const address = (s: string): string =>
   s.replace(/[()|<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -70,10 +67,10 @@ export class JobCopies {
     private readonly log: Logger
   ) {}
 
-  /** Where this job's copy goes. */
+  /** Where this job's copy goes: the app's own folder, never the job's repository. */
   fileFor(job: Job): string {
     const name = `job-${job.startedAt.slice(0, 10)}-${job.id.slice(0, 8)}.md`;
-    return job.copyInRepo ? path.join(job.folder, REPO_COPY_DIR, name) : path.join(this.dir, name);
+    return path.join(this.dir, name);
   }
 
   /** Write it in the background. Never throws, and never holds a tool call up. */
@@ -93,10 +90,7 @@ export class JobCopies {
     for (let text = this.waiting.get(file); text !== undefined; text = this.waiting.get(file)) {
       this.waiting.delete(file);
       try {
-        const dir = path.dirname(file);
-        await fs.promises.mkdir(dir, { recursive: true });
-        // a repository can hold a link where this folder would be: never write through one
-        if ((await fs.promises.lstat(dir)).isSymbolicLink()) throw new Error('the folder is a link to somewhere else');
+        await fs.promises.mkdir(path.dirname(file), { recursive: true });
         await fs.promises.writeFile(`${file}.tmp`, text, 'utf8');
         await fs.promises.rename(`${file}.tmp`, file);
       } catch (err) {

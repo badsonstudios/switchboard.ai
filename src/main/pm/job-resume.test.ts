@@ -124,7 +124,7 @@ class World {
       hooks: { finishItem: (ctx) => this.commands.finishItem?.(ctx), wrapUpJob: (ctx) => this.commands.wrapUpJob?.(ctx) },
       text: () => 'THE PLAYBOOK',
       hasCi: () => Promise.resolve(true),
-      projectOf: () => Promise.resolve({ id: 'p', name: 'Repo', copyInRepo: false }),
+      projectOf: () => Promise.resolve({ id: 'p', name: 'Repo' }),
       rules: () => null,
       isFolder: (f) => this.folders.has(f),
       treeMadeAt: (f) => (this.folders.has(f) ? 0 : undefined),

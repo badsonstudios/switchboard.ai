@@ -657,8 +657,6 @@ export interface Job {
   unread?: UnreadCommands;
   /** no CI was found in the repository when the job started */
   noCi?: true;
-  /** the readable copy is written into the repository (the project's choice when the job started) */
-  copyInRepo?: true;
   state: JobState;
   /** there exactly while `state` is `paused` */
   paused?: JobPause;
@@ -1006,7 +1004,6 @@ export function jobOf(raw: unknown): Job | undefined {
     template,
     ...jobSettingsOf(r),
     ...(r.noCi === true ? { noCi: true as const } : {}),
-    ...(r.copyInRepo === true ? { copyInRepo: true as const } : {}),
     state,
     ...(state === 'paused' ? { paused: pauseOf(r.paused, r.startedAt) } : {}),
     ...(isTime(r.weekOk) ? { weekOk: r.weekOk } : {}),

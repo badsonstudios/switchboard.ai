@@ -149,6 +149,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **The message Claude gets when you press Deny** says the decision was the user's (it said "the
   human operator"). In Switchboard, "operator" is being kept for an agent.
 
+### Internal
+
+- Removed a hidden project setting, which no window ever offered, that saved a
+  copy of each PM job into the repository. Copies already there are left alone.
+
 ## 0.8.166 — 2026-12-25
 
 ### Added

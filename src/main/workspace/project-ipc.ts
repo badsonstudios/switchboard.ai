@@ -215,7 +215,6 @@ export function registerProjectIpc(
         color?: unknown;
         hiddenWorktrees?: unknown;
         worktreeOrder?: unknown;
-        pmCopyInRepo?: unknown;
       }
     ) => {
       if (typeof id !== 'string') return refuse('projects:update', 'id must be a string', null);
@@ -269,13 +268,6 @@ export function registerProjectIpc(
         const order = worktreeOrderOf(o);
         if (order) next.worktreeOrder = order;
         else delete next.worktreeOrder;
-      }
-      if (patch?.pmCopyInRepo !== undefined) {
-        // issue 2143: it writes a file into the repository, so only a real boolean moves it
-        if (typeof patch.pmCopyInRepo !== 'boolean')
-          return refuse('projects:update', 'pmCopyInRepo must be true or false', null, { projectId: id });
-        if (patch.pmCopyInRepo) next.pmCopyInRepo = true;
-        else delete next.pmCopyInRepo;
       }
       store.upsertProject(next);
       return next;

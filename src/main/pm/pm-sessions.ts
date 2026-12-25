@@ -207,7 +207,7 @@ export interface PmSessionsDeps {
   resume?: ResumeSessions;
   text(key: PmTextKey): string;
   hasCi(folder: string): Promise<boolean>;
-  projectOf(folder: string): Promise<{ id: string; name: string; copyInRepo: boolean } | null>;
+  projectOf(folder: string): Promise<{ id: string; name: string } | null>;
   /** the project's own rules as its file has them now; null = none that can be used */
   rules(projectId: string): { rules: ProjectRules; lock?: RulesLock } | null;
   isFolder(folder: string): boolean;
@@ -533,7 +533,6 @@ export class PmSessions {
         ...(finish === '' ? {} : { finish }),
         ...(wrapUp === '' ? {} : { wrapUp }),
         ...(ci ? {} : { noCi: true as const }),
-        ...(project?.copyInRepo ? { copyInRepo: true as const } : {}),
         startedAt: this.stamp(),
       }),
     };

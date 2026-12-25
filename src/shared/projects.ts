@@ -83,8 +83,6 @@ export interface ProjectRecord {
    * sections are named; `shared/worktree-order` derives the rest.
    */
   worktreeOrder?: string[];
-  /** write the readable copy of a PM session's job into the repository (issue 2143) */
-  pmCopyInRepo?: true;
 }
 
 // ── Finishing a worktree (E42 step 3, #1638; mockup screen D) ───────────────
