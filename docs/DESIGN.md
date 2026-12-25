@@ -7199,6 +7199,28 @@ be shown to be safe stays, and is listed.
   a quit, a lost window and a deadline refuse it with nobody answering. Windows
   signing out ends the processes before the app; an exit just after Windows has
   asked is no try either.
+- **The user closing a worker session settles its item** (issue 2223). When it had
+  not reported, and is the last one to work on an open item, the item ends as
+  Cancelled with "you closed its session" beside it, in main, not by the PM
+  session. So `start_session` refuses the item, also with a playbook the user has
+  edited. It is no failed try. The worktree stays, also when the setting removes
+  it: the user closed a session and asked for nothing to be deleted. Closing a
+  reviewer, or a session that has reported, leaves the item alone, and so does
+  closing one whose replacement is on its way or at work, which the PM session is not
+  told about either. A close the PM session asked for is
+  not the user's, and neither is one that comes within ten minutes of such a request
+  the window did not answer in time: when it is not known, nothing is cancelled.
+  "Close finished worker sessions" leaves out a session whose close would cancel an
+  item, because tidying up is not deciding that. When the close finishes the job and
+  the PM session is away, the message that asks for the final report says why.
+- **Whoever started a session is told how it ended** (issue 2223): the user closed
+  it, the user restarted it or switched its AI, it ended by itself, or it is not
+  known (a pop-out window was closed, or the app was quit). The catch-up after
+  being away makes the same difference. What the user closed is kept with the
+  news on the starter's card. A restart is not told as an end: when the session is
+  back and then ends, or sits idle, that is news again. How a session that is still
+  there ended is known
+  only until the app is quit, and after that the message says it is not known.
 - A report clears "the user wrote to it last", because it is the answer. Not
   when the user wrote while a turn was running and the report came in that same
   turn: it may have been made without reading that.

@@ -125,6 +125,117 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 beforeEach(() => void vi.useFakeTimers({ now: T0 }));
 afterEach(() => void vi.useRealTimers());
 
+describe('the user closes the worker session of an open item (issue 2223)', () => {
+  /** `sessions:closeCard`, as far as this module sees it. */
+  const close = (w: World, id: string): void => {
+    w.pm.ended(`s-${id}`, true);
+    w.pm.cardClosing(id, true);
+    w.cards.delete(id);
+  };
+  const YOURS = { kind: 'cancelled', reason: 'you closed its session' };
+
+  it('ends it as Cancelled and not as a failed try; the worktree stays, whatever the setting says', async () => {
+    for (const failed of ['keep', 'close-keep', 'close-remove'] as const) {
+      const { w } = await running({ failed });
+      worker(w, 'w1', 'a');
+      w.states.set('w1', 'working');
+      close(w, 'w1');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(item(w, 'a')).toMatchObject({ ending: YOURS, stage: 'Working' });
+      expect(item(w, 'a').sessions[0].failed).toBeUndefined();
+      expect(w.folders.has('/wt/a')).toBe(true);
+      expect(w.closes).toEqual([]);
+      expect(item(w, 'a').after?.left ?? []).toEqual([]);
+      expect(job(w).state).toBe('running');
+    }
+  });
+
+  it('a reviewer that is left in the same worktree is closed by the setting, and the worktree still stays', async () => {
+    const { w } = await running({ failed: 'close-remove' });
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'done' });
+    worker(w, 'r1', 'a', '/wt/a', 'review');
+    // sent more to do, so it is at work again
+    w.states.set('w1', 'working');
+    close(w, 'w1');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(item(w, 'a').ending).toMatchObject(YOURS);
+    expect(w.closes).toEqual([{ cardId: 'r1' }]);
+    expect(w.folders.has('/wt/a')).toBe(true);
+  });
+
+  it('the PM session reads who did it, and the user their own words', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'idle');
+    close(w, 'w1');
+    expect(read(w)).toContain('ended cancelled (the user closed its worker session); worker session "w1" (closed by the user)');
+    expect(why(end(w, 'a', 'cancelled'))).toContain('has already ended (cancelled)');
+    expect(why(admit(w, 'a'))).toContain('has already ended (cancelled)');
+  });
+
+  it('the last item of the job: it is finished, and the report is asked for; no finish command runs', async () => {
+    const finishItem = vi.fn(() => undefined);
+    const { w } = await running({ items: ['a'], hooks: { finishItem } });
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'working');
+    close(w, 'w1');
+    await settle();
+    expect(job(w).state).toBe('finished');
+    expect(finishItem).not.toHaveBeenCalled();
+    expect(w.told).toHaveLength(1);
+    expect(w.told[0].text).toContain('final report');
+  });
+
+  it('a paused job: the same', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'working');
+    w.pm.control('pm', 'pause');
+    close(w, 'w1');
+    expect(item(w, 'a').ending).toMatchObject(YOURS);
+    expect(job(w).state).toBe('paused');
+  });
+
+  it('leaves the item alone when it was not the one at work on it', async () => {
+    const { w } = await running();
+    // it had reported: the PM session is checking its work
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'done' });
+    close(w, 'w1');
+    expect(item(w, 'a').ending).toBeUndefined();
+    expect(item(w, 'a').sessions[0].closed).toBeUndefined();
+    // a second one has taken over since
+    worker(w, 'w2', 'b', '/wt/b');
+    w.states.set('w2', 'ended');
+    w.pm.ended('s-w2');
+    worker(w, 'w3', 'b', '/wt/b');
+    w.states.set('w3', 'working');
+    close(w, 'w2');
+    expect(item(w, 'b').ending).toBeUndefined();
+  });
+
+  it('a reviewer: the item goes on', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.pm.heard('w1', { report: 'done' });
+    worker(w, 'r1', 'a', '/wt/a', 'review');
+    w.states.set('r1', 'working');
+    close(w, 'r1');
+    expect(item(w, 'a').ending).toBeUndefined();
+    expect(read(w)).toContain('reviewer "r1" (closed by the user)');
+  });
+
+  it('a close the PM session asked for itself ends nothing', async () => {
+    const { w } = await running();
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'ended');
+    w.pm.ended('s-w1');
+    w.pm.cardClosing('w1', false);
+    expect(item(w, 'a').ending).toBeUndefined();
+  });
+});
+
 describe('one retry, then Failed', () => {
   it('failed is refused before a second worker session has tried, and says what to do instead', async () => {
     const { w } = await running();

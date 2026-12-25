@@ -40,6 +40,8 @@ export interface JobEndsDeps {
   policy(job: Job): Pick<JobPolicy, 'whenDone' | 'whenFailed'>;
   /** a prompt for a session, now or when it is ready; false when it is not running */
   tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void): boolean;
+  /** worker sessions the user closed that this PM session has not been told of (issue 2223) */
+  closed?(cardId: string): { names: string[]; said(): void } | undefined;
   stamp(): string;
   log: Logger;
   recoverMs?: number;
@@ -106,6 +108,15 @@ export class JobEnds {
       else this.carryOn(ref);
     } else if (at.item.after?.step === 'close') void this.deps.closer.run(ref);
     return this.report(ref.pmCard, ref.jobId, true);
+  }
+
+  /**
+   * The user closed the item's worker session, and the item ended with it (issue
+   * 2223): no command of the project runs, and what is left of it is closed once
+   * that card is gone. All there is to do here is a job that is finished by it.
+   */
+  endedByClose(ref: ItemRef): void {
+    this.report(ref.pmCard, ref.jobId, false);
   }
 
   /** The PM session changed an item: one that was stuck and no longer needs the user goes on. */
@@ -241,11 +252,13 @@ export class JobEnds {
     if (this.asking.has(jobId)) return;
     this.asking.add(jobId);
     const note = this.deps.book.record(cardId).job?.reportNote;
+    const closed = this.deps.closed?.(cardId);
     const told = this.deps.tell(
       cardId,
-      `[switchboard: ${REPORT_ASK}${note ? ` ${note}` : ''}]`,
+      `[switchboard: ${closed?.names.length ? closedNote(closed.names) : ''}${REPORT_ASK}${note ? ` ${note}` : ''}]`,
       () => {
         this.asking.delete(jobId);
+        closed?.said();
         this.deps.book.change(cardId, jobId, (j) => (j.report === 'owed' ? withNote(withReport(j, 'asked'), '') : undefined));
       },
       () => this.asking.delete(jobId)
@@ -296,6 +309,16 @@ export class JobEnds {
 const CUT_OFF =
   "Switchboard was closed before the project's wrap-up command was over, and does not run it again. Say so in the report, as " +
   'something that waits for the user, with what you can see of it that did and did not get done.';
+
+/** Why the job is over, when the PM session was not there to hear it (issue 2223). */
+function closedNote(names: readonly string[]): string {
+  const one = names.length === 1;
+  return (
+    `The user closed ${one ? 'this worker session' : 'these worker sessions'} before a report was made: ` +
+    `${names.map((n) => `"${n}"`).join(', ')}. An item that was still open ended as cancelled with that. Say so in the report, ` +
+    'and do not start that work again unless the user asks. '
+  );
+}
 
 function wrapUpNote(r: HookResult): string {
   const said = lineOf(r.ok ? (r.note ?? '') : r.needsYou, ITEM_REASON_MAX);

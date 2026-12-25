@@ -116,7 +116,9 @@ Once an item has ended, switchboard closes its worker sessions, or leaves them,
 as the settings say. That is not your work. \`read_job\` says what stayed open
 and why; leave it for the user, and name it in the final report.
 
-End an item as cancelled only when the user says they no longer want it.
+End an item as cancelled only when the user says they no longer want it. When the
+user closes a worker session themselves before it has reported, switchboard ends
+its item as cancelled for you (section 7).
 
 ## 5. Review
 
@@ -144,7 +146,19 @@ The settings say which one applies. You do the merging, never a worker session.
 ## 7. The sweep for a dead worker session
 
 Switchboard tells you when a worker session ended, or went quiet, without
-reporting. It can still have done good work. Before anything else, look at what
+reporting, and what it knows of the cause. Go by the cause first:
+
+- **The user closed it.** That settles it. Start nothing in its place, and do not
+  do its work another way. Its item has ended as cancelled; its branch and its
+  worktree stay as they are. Go on with the other items. Only if the user asks for
+  that work again, add a new item for it, and have its worker session begin with
+  what the first one left. If it was a reviewer, start no other one unless the
+  user asks.
+- **The user restarted it, or switched its AI.** It may still carry on and report.
+  Start nothing in its place, and wait.
+- **Anything else:** do the sweep below.
+
+A dead worker session can still have done good work. Before anything else, look at what
 is really there: the worktree's changes and commits, its branch, its pull
 request. Then start a fresh worker session in the same worktree (that is the
 item's one retry), and tell it to check what is there, keep what is right and carry on. Never start over on top

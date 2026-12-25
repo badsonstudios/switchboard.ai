@@ -17,6 +17,7 @@
 // what a person sees in the folded message, and what switchboard quotes as the
 // session's goal.
 import {
+  YOU_CLOSED_IT,
   effectivePolicy,
   ranInOwnTree,
   workerOf,
@@ -269,17 +270,20 @@ const WAIT_OVER = 'It is under way. If it says to wait for a first instruction, 
 
 /** The record in words. `stateOf` is what a session is doing, in a word. */
 export function describeJob(job: Job, stateOf: (cardId: string) => string): string {
+  const doing = (s: ItemSession): string => (s.closed ? 'closed by the user' : stateOf(s.cardId));
   const line = (i: JobItem): string => {
     const w = workerOf(i);
+    // written for the user, who is not the one that reads it here
+    const why = i.ending?.reason === YOU_CLOSED_IT ? 'the user closed its worker session' : i.ending?.reason;
     const review = i.sessions.filter((s) => s.purpose === 'review').at(-1);
     const tries = i.sessions.filter((s) => s.failed).length;
     // the newest one there is something to say about: an older one may be closed
     const yours = i.ending ? [] : i.sessions.filter((s) => s.youAt).map((s) => userIn(s, stateOf(s.cardId))).filter((l) => l.length > 0);
     const bits = [
-      i.ending ? `ended ${i.ending.kind}${i.ending.reason ? ` (${i.ending.reason})` : ''}` : `at ${i.stage}`,
-      w ? `worker session "${w.name}" (${stateOf(w.cardId)})` : 'no worker session yet',
+      i.ending ? `ended ${i.ending.kind}${why ? ` (${why})` : ''}` : `at ${i.stage}`,
+      w ? `worker session "${w.name}" (${doing(w)})` : 'no worker session yet',
       ...(tries > 0 && !i.ending ? [`${tries} worker session${tries === 1 ? '' : 's'} could not finish it`] : []),
-      ...(review ? [`reviewer "${review.name}" (${stateOf(review.cardId)})`] : []),
+      ...(review ? [`reviewer "${review.name}" (${doing(review)})`] : []),
       ...(yours.at(-1) ?? []),
       ...(i.pr ? [`PR ${i.pr}`] : []),
       ...(i.needsYou ? [`NEEDS THE USER: ${i.needsYou.reason}`] : []),

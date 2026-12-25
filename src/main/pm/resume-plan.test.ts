@@ -67,6 +67,18 @@ describe('one worker session', () => {
   });
 });
 
+describe('what the user did to it (issue 2223)', () => {
+  it('closed by the user is that, also when it had reported before and was sent more to do', () => {
+    const p = plan(job([item({ sessions: [session({ closed: true, tried: true })] })]), { open: false }, { kept: new Set(['w']) });
+    expect(p.items[0].sessions[0]).toMatchObject({ found: 'user-closed', news: true });
+  });
+
+  it('restarted and not running yet is not one that ended', () => {
+    const j = job([item({ sessions: [session({})] })]);
+    expect(plan(j, { restarted: true }, { restore: false }).items[0].sessions[0]).toMatchObject({ found: 'restarted', wake: false });
+  });
+});
+
 describe('the whole job', () => {
   const cut = item({ sessions: [session({ working: true })] });
   it.each([

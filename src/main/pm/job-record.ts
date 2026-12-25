@@ -175,8 +175,8 @@ export function failedTooSoon(
   if (now === 'idle') {
     return (
       `the worker session "${last.name}" on item "${item.id}" is open and has not reported. Send it a message that asks it to ` +
-      'finish, or to report that it cannot. If it does not answer, set needs_you on the item and ask the user to close that ' +
-      'session; you can then start a fresh one'
+      'finish, or to report that it cannot. If it does not answer, set needs_you on the item and ask the user to look at that ' +
+      'session: they can restart it, or close it, which ends the item as cancelled'
     );
   }
   const had = goes(item);
@@ -234,9 +234,10 @@ export function markFailed(job: Job, cardId: string, failed: ItemSession['failed
 /**
  * Yes-or-no facts of a worker session. `tried`: it has reported, so it had its
  * go. `wrapUp`: asked to save its work and stop. `asking`: its question is still
- * the user's. Undefined back when that changes nothing.
+ * the user's. `closed`: the user closed it before it had reported. Undefined
+ * back when that changes nothing.
  */
-export function setFlag(job: Job, cardId: string, flag: 'tried' | 'wrapUp' | 'asking', on: boolean): Job | undefined {
+export function setFlag(job: Job, cardId: string, flag: 'tried' | 'wrapUp' | 'asking' | 'closed', on: boolean): Job | undefined {
   const had = sessionIn(job, cardId);
   if (!had || (had[flag] === true) === on) return undefined;
   const next = copy(job);

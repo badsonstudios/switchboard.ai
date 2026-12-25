@@ -492,7 +492,7 @@
     "goToStarterHint": "Opens the session that started this one and gave it its task.",
     "starterClosed": "The session that started this one has been closed.",
     "closeFinished": "Close finished worker sessions ({count})",
-    "closeFinishedHint": "Closes the sessions this one started that have reported or ended. One still working, or waiting on you, is left open.",
+    "closeFinishedHint": "Closes the sessions this one started that have reported or ended. One still working, or waiting on you, is left open. So is one that stopped before it reported while its item is still open.",
     "closeFinishedConfirm": "Close {count, plural, one {the # session this one started that has reported or ended} other {the # sessions this one started that have reported or ended}}? This removes {count, plural, one {its card} other {their cards}}; the {count, plural, one {conversation stays} other {conversations stay}} in History.{spared, plural, =0 {} one { # pinned session is kept.} other { # pinned sessions are kept.}}",
     "closeFinishedNothing": "Nothing to close: {count, plural, one {the # finished session this one started is pinned} other {all # finished sessions this one started are pinned}}.",
     "settings": {

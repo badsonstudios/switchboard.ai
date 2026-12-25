@@ -33,6 +33,8 @@ export interface SessionFacts {
   idleOwed?: boolean;
   /** the plan's usage limit refused its turn, and it is sent on after the reset */
   limited?: boolean;
+  /** the user restarted it or switched its AI, and it has not been at work since */
+  restarted?: boolean;
 }
 
 /**
@@ -47,7 +49,10 @@ export interface SessionFacts {
  *  * `reported`.
  *  * `died`: its process had ended by itself, without a report.
  *  * `ended`: not running, and not one to open again: the user ended it.
+ *  * `restarted`: not running at the moment, because the user restarted it or
+ *    switched its AI. It may still go on by itself (issue 2223).
  *  * `closed`: its card is gone, and it never reported.
+ *  * `user-closed`: the same, and it is known that the user did it (issue 2223).
  *  * `gone`: its folder is gone.
  *  * `not-back`: it was to be opened again, and could not be.
  *  * `fresh`: it was opened, and its conversation could not be: it knows nothing.
@@ -61,7 +66,9 @@ export type Found =
   | 'reported'
   | 'died'
   | 'ended'
+  | 'restarted'
   | 'closed'
+  | 'user-closed'
   | 'gone'
   | 'not-back'
   | 'fresh';
@@ -110,7 +117,7 @@ export interface ResumeInput {
 
 function find(s: ItemSession, f: SessionFacts, input: ResumeInput): Omit<SessionPlan, 'session'> {
   const is = (found: Found, news = false, wake = false): Omit<SessionPlan, 'session'> => ({ found, news, wake });
-  if (!f.open) return s.tried ? is('reported') : is('closed', input.kept.has(s.cardId));
+  if (!f.open) return s.tried && !s.closed ? is('reported') : is(s.closed ? 'user-closed' : 'closed', input.kept.has(s.cardId));
   if (f.reported) return { ...is('reported', f.owed === true), reported: f.reported };
   if (s.failed === 'died' && !f.running) return is('died', !f.toldEnded);
   if (!f.folderThere) return is('gone', !f.toldEnded);
@@ -123,7 +130,7 @@ function find(s: ItemSession, f: SessionFacts, input: ResumeInput): Omit<Session
     // a quiet one is spoken of when it has been quiet for a while, as always
     return s.working ? is(f.seen ? 'running' : 'go-on') : is('idle');
   }
-  if (!input.restore) return is('ended', !f.toldEnded);
+  if (!input.restore) return is(f.restarted ? 'restarted' : 'ended', !f.toldEnded);
   // the PM session was told that it ended, and a quit says nothing: the user ended it
   if (f.toldEnded) return is('ended');
   if (users) return is('users', false, true);

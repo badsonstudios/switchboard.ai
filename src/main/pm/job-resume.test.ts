@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { jobOf, pmDefaults, type Job, type JobItem, type PmRecord } from '../../shared/pm';
 import type { SessionStatus, SessionSummary } from '../../shared/sessions';
-import { startedStateOf, type KeptNews, type StartCardRequest, type StartedBy, type WakeCardRequest } from '../../shared/started-sessions';
+import { startedStateOf, type KeptNews, type StartCardRequest, type StartedBy, type TearDownWhy, type WakeCardRequest } from '../../shared/started-sessions';
 import type { WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
 import { CardWaker } from '../sessions/card-waker';
@@ -106,8 +106,10 @@ class World {
         wake: (id, only) => this.waker.wake(id, only),
         link: (id) => this.cards.get(id)?.startedBy,
         closedUntold: (id) => this.starts.closedUntold(id),
+        closedForReport: (id) => this.starts.closedForReport(id),
         stoppedUntold: (id) => this.starts.stoppedUntold(id),
         idleOwed: (id) => this.starts.isIdleOwed(id),
+        restarted: (id) => this.starts.wasRestarted(id),
         briefed: (id) => this.waker.briefed(id),
         reports: (id) => this.starts.owedReports(id),
         said: (w, p, what) => this.starts.saidOf(w, p, what),
@@ -220,10 +222,17 @@ class World {
   }
 
   /** Its process ends: by itself, or because the user closed or restarted it. */
-  exit(cardId: string, byUser = false): void {
+  exit(cardId: string, byUser: boolean | TearDownWhy = false): void {
     const id = this.liveOf(cardId)!;
-    this.both.ended(id, byUser);
+    this.both.ended(id, byUser === true ? 'torn-down' : byUser || undefined);
     this.live.delete(id);
+  }
+
+  /** `sessions:closeCard`: the user closes it for good. */
+  closeCard(cardId: string): void {
+    if (this.liveOf(cardId)) this.exit(cardId, 'closed');
+    this.both.cardClosing(cardId);
+    this.cards.delete(cardId);
   }
 
   /** The window is there, and opens what it is asked for. */
@@ -1139,6 +1148,233 @@ describe('a session that is lost', () => {
     await w.relaunch();
     expect(w.started).toEqual([]);
     expect(w.sent).toEqual([]);
+  });
+});
+
+describe('the user closes a worker session of the job (issue 2223)', () => {
+  const REASON = 'you closed its session';
+
+  it('its item ends as Cancelled, the PM session is told once, and nothing is started in its place', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.sent = [];
+    w.closeCard('one');
+    expect(w.item('a').ending).toMatchObject({ kind: 'cancelled', reason: REASON });
+    expect(w.job.state).toBe('running');
+    expect(w.sent.map((s) => s.to)).toEqual(['pm']);
+    const said = w.to('pm')[0];
+    expect(said).toContain('The user closed this worker session. Do not start this work again unless the user asks.');
+    expect(said).toContain('Its item "a" has ended as cancelled');
+    // the core holds it to that, whatever its playbook says
+    const again = await w.start({ item: 'a', folder: '/wt/a' });
+    expect(again.ok).toBe(false);
+    expect(JSON.stringify(again)).toContain('already ended (cancelled)');
+    expect(w.asked).toEqual([]);
+  });
+
+  it.each(['restarted', 'switched-ai', 'torn-down'] as const)('%s is not closing: the item stays, and the session may still report', async (how) => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.sent = [];
+    w.exit('one', how);
+    expect(w.item('a').ending).toBeUndefined();
+    if (how !== 'torn-down') expect(w.to('pm')[0]).toContain('still carry on with its task and report');
+    w.open('one');
+    w.status('one', 'working');
+    w.report('one');
+    expect(w.item('a').ending).toBeUndefined();
+    expect(w.cards.get('one')!.startedBy!.reported).toBe('done');
+  });
+
+  it('a crash is not closing either: the item stays, and it is told that it ended by itself', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.sent = [];
+    w.exit('one');
+    expect(w.item('a').ending).toBeUndefined();
+    expect(w.item('a').sessions[0].failed).toBe('died');
+    expect(w.to('pm')[0]).toContain('it exited or crashed by itself');
+    // the card it leaves is closed before anybody took over: that settles it
+    w.closeCard('one');
+    expect(w.item('a').ending).toMatchObject({ kind: 'cancelled', reason: REASON });
+    expect(w.to('pm')).toHaveLength(2);
+  });
+
+  it('one that crashed, and another is on its way already: the item stays with that one', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.exit('one');
+    void w.start({ item: 'a', folder: '/wt/a' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.item('a').starting).toBeDefined();
+    w.closeCard('one');
+    expect(w.item('a').ending).toBeUndefined();
+  });
+
+  it('closed while the PM session was away: the item has ended, and it hears it when it is opened', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await w.worker('two', 'b');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.closeCard('one');
+    expect(w.item('a').ending).toMatchObject({ kind: 'cancelled', reason: REASON });
+    w.sent = [];
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('Worker sessions the user closed before they had reported: "one" (item [a], which has ended as cancelled)');
+    expect(w.to('pm')[0]).toContain('Do not start that work again unless the user asks');
+    expect(w.to('pm')[0]).not.toContain('REPLACE');
+    // once
+    w.exit('pm', true);
+    w.sent = [];
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(w.to('pm').join()).not.toContain('user closed');
+  });
+
+  it('the last one, while the PM session was away: one message says why the job is over and asks for the report', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    for (const i of ['b', 'c']) expect(w.pm.endItem(w.liveOf('pm')!, { item: i, ending: 'cancelled', reason: 'Not wanted' }).ok).toBe(true);
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.closeCard('one');
+    expect(w.job.state).toBe('finished');
+    w.sent = [];
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('The user closed this worker session before a report was made: "one"');
+    expect(w.to('pm')[0]).toContain('final report');
+    expect(w.cards.get('pm')!.kept ?? []).toEqual([]);
+  });
+
+  it('the last one, with the PM session there: it hears who closed it, and is then asked for the report', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    for (const i of ['b', 'c']) expect(w.pm.endItem(w.liveOf('pm')!, { item: i, ending: 'cancelled', reason: 'Not wanted' }).ok).toBe(true);
+    w.status('pm', 'needs-input');
+    w.sent = [];
+    w.closeCard('one');
+    w.status('pm', 'done');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    // both waited behind the question, and go in as one
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0].match(/user closed this worker session/gi)).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('final report');
+  });
+
+  it('restarted and back, then the app is closed: it is opened again like any other that is quiet', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.exit('one', 'restarted');
+    w.open('one');
+    w.status('pm', 'done');
+    await w.relaunch();
+    expect(w.item('a').ending).toBeUndefined();
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('worker session "one" is open and quiet, and has not reported');
+    expect(w.started).toContain('one');
+  });
+
+  describe.each(['there', 'away'] as const)('one that another has taken over from, with the PM session %s', (where) => {
+    it.each(['at once', 'after a relaunch'] as const)('closed %s: nothing is said, for its item goes on with the other', async (when) => {
+      const w = await running();
+      await w.worker('one', 'a');
+      // its pop-out window was closed, so nobody knows it was the user
+      w.exit('one', 'torn-down');
+      await w.worker('two', 'a');
+      w.status('two', 'done');
+      w.status('pm', 'done');
+      if (when === 'after a relaunch') {
+        await w.relaunch();
+        w.status('pm', 'done');
+      }
+      if (where === 'away') w.exit('pm', true);
+      w.sent = [];
+      w.closeCard('one');
+      if (where === 'away') w.open('pm');
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(w.item('a').ending).toBeUndefined();
+      expect(w.sent.map((s) => s.text).join()).not.toContain('closed');
+    });
+  });
+
+  it('restarted, and back while the message that says so waits behind a question: how it ends then is news', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.exit('one', 'restarted');
+    w.open('pm');
+    w.status('pm', 'needs-input');
+    await vi.advanceTimersByTimeAsync(60_000);
+    w.open('one');
+    w.status('pm', 'idle');
+    expect(w.to('pm').join()).toContain('was restarted by the user');
+    w.status('pm', 'done');
+    w.sent = [];
+    w.exit('one');
+    expect(w.to('pm').join()).toContain('it exited or crashed by itself');
+  });
+
+  it('one left over from an item that ended another way: tidied away, and no turn is spent on it', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    expect(w.pm.endItem(w.liveOf('pm')!, { item: 'a', ending: 'cancelled', reason: 'Not wanted' }).ok).toBe(true);
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.closeCard('one');
+    expect(w.item('a').ending).toMatchObject({ reason: 'Not wanted' });
+    w.sent = [];
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(w.sent).toEqual([]);
+  });
+
+  it('closed after a relaunch: the same, by the record alone', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.status('one', 'done');
+    await w.relaunch();
+    w.closeCard('one');
+    expect(w.item('a').ending).toMatchObject({ kind: 'cancelled', reason: REASON });
+  });
+
+  it('restarted while the PM session was away, and not running yet: nothing is to take its place', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.exit('one', 'restarted');
+    w.sent = [];
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('was restarted by the user, or switched to another AI');
+    expect(w.to('pm')[0]).toContain('Start nothing in its place');
+  });
+
+  it('a reviewer: its item goes on, and no other reviewer is asked for', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.report('one');
+    await w.worker('check', 'a', '/wt/a', 'review');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.closeCard('check');
+    expect(w.item('a').ending).toBeUndefined();
+    w.sent = [];
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(w.to('pm')[0]).toContain('the user closed reviewer "check" before it had reported. Do not start another one');
   });
 });
 

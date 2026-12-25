@@ -21,7 +21,7 @@
 //  * A process that ends right after it was opened again has not had a go at its
 //    item (`early`).
 import { errorText } from '../../shared/error-text';
-import type { ItemStart, Job, JobItem, PmSettings } from '../../shared/pm';
+import { YOU_CLOSED_IT, type ItemStart, type Job, type JobItem, type PmSettings } from '../../shared/pm';
 import type { StartedBy } from '../../shared/started-sessions';
 import type { NoticeText } from '../sessions/started-sessions';
 import type { Logger } from '../log/logger';
@@ -30,7 +30,7 @@ import type { FolderLook } from './folder-look';
 import type { JobEditNews } from './job-edit-news';
 import type { JobBook } from './job-ends';
 import type { PmOpened } from './job-pause';
-import { sessionIn, setFlag, setFolderGone, setStarting, setTurn, setWorking } from './job-record';
+import { itemOfSession, sessionIn, setFlag, setFolderGone, setStarting, setTurn, setWorking } from './job-record';
 import { planResume, type Found, type ResumePlan, type SessionFacts } from './resume-plan';
 import { GO_ON_AFTER_LIMIT, GO_ON_AFTER_RESTART, pausedReportsText, pickUpText, type ItemNow, type SessionNow } from './resume-words';
 
@@ -59,11 +59,15 @@ export interface ResumeSessions {
   wake(cardId: string, onlyResume: boolean): Promise<Woken>;
   link(cardId: string): StartedBy | undefined;
   /** worker sessions that were closed without a report, and the PM session was never told */
-  closedUntold(pmCard: string): { cardId: string; name: string }[];
+  closedUntold(pmCard: string): { cardId: string; name: string; byUser?: true }[];
+  /** ...the ones the user closed, to go into the message that asks for the final report */
+  closedForReport(pmCard: string): { names: string[]; said(): void };
   /** ...and ones whose card is still there, with no process */
   stoppedUntold(pmCard: string): { cardId: string; name: string }[];
   /** it went quiet while its PM session was away, which that one has not been told */
   idleOwed(workerCard: string): boolean;
+  /** the user restarted it or switched its AI, and it has not been at work since */
+  restarted(workerCard: string): boolean;
   /** this PM session's conversation was empty, and it has been given its job again */
   briefed(pmCard: string): void;
   reports(pmCard: string): OwedReports;
@@ -367,6 +371,8 @@ export class JobResume {
       plan.tell ||
       back ||
       strays ||
+      // one the user closed while the others were coming back
+      this.strays(pmCard, this.deps.book.record(pmCard).job ?? job, plan).length > 0 ||
       gone ||
       found.size > 0 ||
       (opened.ok && !opened.resumed) ||
@@ -434,15 +440,21 @@ export class JobResume {
       ...(link?.toldEnded ? { toldEnded: true } : {}),
       ...(link?.toldIdle ? { toldIdle: true } : {}),
       ...(this.deps.sessions.idleOwed(cardId) ? { idleOwed: true } : {}),
+      ...(this.deps.sessions.restarted(cardId) ? { restarted: true } : {}),
       ...(seen && this.refused.has(cardId) && this.forReset.has(cardId) ? { limited: true } : {}),
     };
   }
 
-  /** Sessions it started that no open item has: one from before the job, or one that is no longer an item's last. */
-  private strays(pmCard: string, job: Job, plan: ResumePlan): { cardId: string; name: string }[] {
+  /**
+   * Sessions it started that no open item has: one from before the job, or one
+   * that is no longer an item's last. An item that ended BECAUSE the user closed
+   * its session covers nothing: that is the news (issue 2223).
+   */
+  private strays(pmCard: string, job: Job, plan: ResumePlan): { cardId: string; name: string; byUser?: true }[] {
+    const byClose = new Set(job.items.filter((i) => i.ending?.reason === YOU_CLOSED_IT).map((i) => i.id));
     const covered = new Set([
-      ...plan.items.flatMap((i) => i.sessions.map((s) => s.session.cardId)),
-      ...job.items.filter((i) => i.ending).flatMap((i) => i.sessions.map((s) => s.cardId)),
+      ...plan.items.filter((i) => !byClose.has(i.itemId)).flatMap((i) => i.sessions.map((s) => s.session.cardId)),
+      ...job.items.filter((i) => i.ending && !byClose.has(i.id)).flatMap((i) => i.sessions.map((s) => s.cardId)),
     ]);
     const { sessions } = this.deps;
     return [...sessions.closedUntold(pmCard), ...sessions.stoppedUntold(pmCard)].filter((c) => !covered.has(c.cardId));
@@ -512,7 +524,12 @@ export class JobResume {
         stuck: now.items.flatMap((i) =>
           i.ending && i.after?.step === 'stuck' && i.needsYou ? [{ id: i.id, title: i.title, reason: i.needsYou.reason }] : []
         ),
-        strays: strays.map((s) => s.name || 'a session with no name'),
+        strays: strays.filter((s) => !s.byUser).map((s) => s.name || 'a session with no name'),
+        closed: strays.flatMap((s) => {
+          if (!s.byUser) return [];
+          const item = itemOfSession(now, s.cardId);
+          return [{ name: s.name || 'a session with no name', ...(item?.ending?.reason === YOU_CLOSED_IT ? { item: item.id } : {}) }];
+        }),
         reports: reports.texts,
         moreReports: reports.more,
         // one that is given the job from the start is given it as it is now
@@ -556,7 +573,8 @@ export class JobResume {
   }
 
   private said(pmCard: string, jobId: string, cardId: string, found: Found): void {
-    if (['died', 'ended', 'closed', 'gone', 'not-back'].includes(found)) this.deps.sessions.said(cardId, pmCard, 'ended');
+    // a restarted one is no ending: it may be back by now, and what becomes of it then is news
+    if (['died', 'ended', 'closed', 'user-closed', 'gone', 'not-back'].includes(found)) this.deps.sessions.said(cardId, pmCard, 'ended');
     // one that waits for the limit is quiet too, and needs no notice of its own to say so
     else if (found === 'idle' || found === 'limited') this.deps.sessions.said(cardId, pmCard, 'idle');
     // it has nothing to go on with, and the PM session gives it its task again
