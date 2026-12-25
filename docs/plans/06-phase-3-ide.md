@@ -401,11 +401,68 @@ commands (Dan's work `/start-ticket`).
 5. **#2147** item endings, close/keep settings, finished and past jobs, Pause/Resume/Stop.
 6. **#2148** resume after a relaunch.
 7. **#2149** manual chapter.
-8. **#2150** after v1: review `/orchestrate` with Dan, then move its rules into
-   this repo's project rules (owner action).
+8. ~~**#2150** after v1: review `/orchestrate` with Dan, then move its rules into
+   this repo's project rules (owner action).~~ Taken over by E45 step 19
+   (**#2264**), 2026-12-25.
 
 Related, not absorbed: **#1512** (mission control), **#1518** (Dispatch v2),
 **#2113** (change a running worker's model).
+
+### E45 — The simpler session model: Operator, a PM per project, the work, plain sessions *(approved 2026-12-25; DESIGN §5.40)*
+
+> **Dan, 2026-12-25:** decided one question at a time on the map "Wayfinder: a
+> simpler session model (Operator, PM, work)" (issue 2208, thirteen tickets),
+> then *"Go ahead and write the spec"* and, to the split below, *"Yes to all."*
+> Parent **#2246**; spec `docs/DESIGN.md` §5.40 (parts A to M); terms in
+> `GLOSSARY.md`, which ends with the words being retired.
+
+One **Operator** above every project, one standing **PM** per project, the work
+under each PM, and **plain sessions** on the side. The job form, the PM switch,
+session groups, project groups and worktree boxes go. Each project gets its own
+workspace, and a pinned session stays on screen through every switch.
+
+**Group 1: works in today's app, ships in any release.**
+
+1. **#2247** words in the app: "helpers", and "the user" where the app says operator. S
+2. **#2223** closing a worker session yourself settles it: the PM is told, the item ends Cancelled. S
+3. **#2248** Project settings…: one window, a project's own choices, the default template. M
+4. **#2249** the Needs you block, answered in place. M
+5. **#2250** the Awaiting PRs block (after 4). S
+6. **#2251** names that read well in the phone's list. S
+7. **#2252** a workspace for each project, with the one-time split of today's. M
+8. **#2253** Pin session keeps a card on screen: the pinned area and its setting (after 7). M
+
+**Group 2: the switch. Merges on green CI as usual; NO RELEASE until all seven are in.**
+
+9. **#2254** one standing PM per project; a job is a message; the job form, + PM
+   and the role switch go (after 3). First: a few real Claude turns. M
+10. **#2255** one board per project: Jobs strip, Finished jobs, a report per job (after 9). M
+11. **#2256** the Sessions list: a project's row is its PM, running work under it,
+    plain sessions at the bottom (after 4, 9, 10). M
+12. **#2257** groups, worktree boxes, their tags and ordering leave the list (after 11). M
+13. **#2258** only a PM starts worker sessions; the setting and "orchestrator" go (after 9). S
+14. **#2259** Hand to the PM…, and no Dispatch on a PM (after 9). S
+15. **#2260** the migration: backup, summary, every row of §5.40's table (after 9 to 13; last). M
+
+**Group 3: the Operator. Nothing depends on it; it may come one release after the switch.**
+
+16. **#2261** the Operator: row, folder, brief; reads everything, writes only to PMs;
+    the product file (after 9). First: a few real Claude turns. M
+17. **#2262** its controls: Pause, Stop and Resume per project; PMs report back to it (after 10, 16). M
+18. **#2263** its strip: answer any project's worker session from its view (after 4, 16). S
+19. **#2264** `[user]` after it ships: decide with Dan what happens to `/orchestrate`
+    (takes over **#2150**). S
+
+**How it is released (Dan, 2026-12-25).** The waiting fixes go out in 0.8.167
+before step 9 starts. There is no way to run the old and new models side by
+side and the migration runs once, so steps 9 to 15 reach him in one release.
+Each step updates its own manual pages; there is no manual step.
+
+Related, not absorbed: **#2240** (the phone probe), **#1511** (review queue
+pane; step 4 covers most of it), **#2113** (a PM changes a running worker
+session's model). Dropped for it: **#2235** (the + group button). Left out of
+the spec, each for a map of its own: the PR review system, and running across
+two machines (**#1810**).
 
 ---
 
@@ -420,6 +477,11 @@ Its seam items need nothing from him; its Codex items wait on #1284.
 **E42 (Projects) is the current item** (owner, 2026-11-22, *"let's do this"*).
 It replaces step 2's OQ #9 spike: #1505 is closed, and the worktree flows are
 designed from the `/orchestrate` history instead (#1638).
+
+**E45 (the simpler session model) is approved and filed, and waits for the
+owner's go** (owner, 2026-12-25: *"Before we start development, though, I need
+to update Switchboard."*). Take its steps in the epic's order. Cut 0.8.167
+before step 9, and cut no release between step 9 and step 15.
 
 **E43 (Files & editor) is approved and queued** (owner, 2026-12-21). Its steps
 are ordinary tickets — no `needs-discussion` — so a run may pick them up; take

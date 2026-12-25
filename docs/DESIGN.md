@@ -7789,7 +7789,9 @@ opens. There is no single big rewrite. Screenshots are retaken the same way.
 #### M. Splitting it into work
 
 A suggested split for `/pm`, which decides the real one. The letters are the
-parts above.
+parts above. **Filed 2026-12-25 as epic E45 (issue 2246) in nineteen steps;**
+the real split, with its sizes and order, is in
+`docs/plans/06-phase-3-ide.md` under E45.
 
 1. **One PM per project** (C): the standing PM, the board per project, the Jobs
    strip, Finished jobs, a job from a message; the job form, + PM and the role
@@ -8259,14 +8261,14 @@ mode + session archive v1; fleet snapshots + layout DSL.)*
 **Phase 3 — the IDE** 🚧 **CURRENT — milestone opened 2026-09-28; scope in
 `docs/plans/06-phase-3-ide.md` (epics E23–E38)**
 
-> **SPEC'D 2026-12-25, NOT YET FILED: the simpler session model (§5.40).** One
+> **SPEC'D AND FILED 2026-12-25 AS E45 (epic #2246): the simpler session model (§5.40).** One
 > Operator above every project, one standing PM per project, the work under
 > each PM, and plain sessions on the side. It removes the job form, the PM
 > switch, session groups, project groups and worktree boxes, and adds a
 > workspace for each project. §5.40 part M has a suggested split for `/pm` and
 > the one thing to plan around: the change of model reaches the user in one
-> release, with its migration. No tickets exist for it yet, and nothing is
-> built.
+> release, with its migration. The steps are in `docs/plans/06-phase-3-ide.md`
+> under E45. Nothing is built.
 
 > **SCOPED 2026-09-28 at the Phase 2 cut.** This list is still the authoritative
 > feature source; what the plan file adds is the epic breakdown, the dependency
