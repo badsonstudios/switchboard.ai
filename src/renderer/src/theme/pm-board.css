@@ -230,7 +230,46 @@
   row-gap: 2px;
 }
 :not([data-plain-list]) > .rail-scroll [data-worktree-head] [data-worktree-branch] {
-  min-inline-size: calc-size(max-content, min(size, 84px)) !important;
+  --name-room: 84px;
+  min-inline-size: min-content !important;
+}
+/* The room is for the branch, and not for the folder that may be named after it.
+   So the element is a grid with two unseen copies in it that only have a width:
+   the first is its least one (the branch alone, `--name-room` at most), the
+   second its greatest (all of it, and next to nothing as a least one). What is
+   seen takes the width they come to, and gives none of its own. */
+[data-worktree-branch] {
+  display: grid;
+  grid-template-columns: minmax(auto, 1fr);
+  overflow: hidden;
+}
+[data-worktree-branch] > [data-worktree-name],
+[data-worktree-branch]::before,
+[data-worktree-branch]::after {
+  grid-area: 1 / 1;
+  overflow: hidden;
+}
+[data-worktree-branch] > [data-worktree-name] {
+  inline-size: 0;
+  min-inline-size: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-worktree-branch]::before,
+[data-worktree-branch]::after {
+  block-size: 0;
+  visibility: hidden;
+}
+[data-worktree-branch]::before {
+  content: attr(data-name);
+  inline-size: calc-size(max-content, min(size, var(--name-room, 0px)));
+  white-space: nowrap;
+}
+[data-worktree-branch]::after {
+  content: attr(data-whole);
+  overflow-wrap: anywhere;
+  /* two pieces of text can come out a hair wider than one */
+  padding-inline-end: 0.1px;
 }
 /* its pull request, its tag and its ⊕ and ⋯ go there together */
 [data-worktree-end] {
@@ -241,7 +280,7 @@
   margin-inline-start: auto;
 }
 @container rail-list (max-width: 240px) {
-  [data-worktree-end] {
+  :not([data-plain-list]) > .rail-scroll [data-worktree-end] {
     display: contents;
   }
 }

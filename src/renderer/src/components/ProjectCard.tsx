@@ -1046,10 +1046,11 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           // it is, and the branch moves to a quieter second line where it may
           // shorten; the tooltip carries it whole, and every session's name
           const twoLine = isFolded && s.members.length > 0;
-          const branchWhole =
+          const folder =
             s.info && !s.info.primary && s.info.branch && leaf(s.path) !== s.info.branch
-              ? `${name}${t('projects.folderSuffix', { folder: leaf(s.path) })}`
-              : name;
+              ? t('projects.folderSuffix', { folder: leaf(s.path) })
+              : '';
+          const branchWhole = `${name}${folder}`;
           const headHint = twoLine
             ? [
                 ...(s.members.length > 1 ? s.members.map((m) => m.title) : []),
@@ -1081,20 +1082,21 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           const branch = (
             <span
               data-worktree-branch
+              // for its room (pm-board.css): the branch has a least width, and
+              // the folder after it has none
+              data-name={name}
+              data-whole={branchWhole}
               style={{
                 fontFamily: s.info ? 'var(--font-mono)' : 'var(--font-ui)',
                 flex: 1,
                 minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
                 color: s.info && (!twoLine || plain) ? undefined : 'var(--muted)',
               }}
             >
-              {name}
-              {s.info && !s.info.primary && s.info.branch && leaf(s.path) !== s.info.branch && (
-                <span style={{ color: 'var(--muted)' }}>{t('projects.folderSuffix', { folder: leaf(s.path) })}</span>
-              )}
+              <span data-worktree-name>
+                {name}
+                {folder && <span style={{ color: 'var(--muted)' }}>{folder}</span>}
+              </span>
             </span>
           );
           const notes = badgeOf(boxPlace(s.path), t('worktrees.notes.label', { name }));
@@ -1103,9 +1105,14 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           const needMark = need && <NeedMark kind={need} />;
           // the sections that hang off this one go on below its own rows
           const carries = later(s.path);
-          const end = (
-            <>
-              {s.info?.branch && props.pullRequests && (
+          const numbers = <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />;
+          // One piece: what does not fit beside the name goes to the next line
+          // together, so nothing of it stands there alone. In the boxes the
+          // numbers are not in it: they may be on either line
+          const end = s.info && (
+            <span data-worktree-end>
+              {plain && numbers}
+              {s.info.branch && props.pullRequests && (
                 <WorktreePrLabel
                   branch={s.info.branch}
                   pr={
@@ -1117,57 +1124,53 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
                   {...(props.onOpenPullRequest ? { onOpen: props.onOpenPullRequest } : {})}
                 />
               )}
-              {s.info?.primary && (
+              {s.info.primary && (
                 <span data-worktree-primary title={t('projects.primaryHint')} style={plain ? undefined : tagStyle(false)}>
                   {t('projects.primary')}
                 </span>
               )}
-              {s.info && !s.info.primary && !made.has(pathKey(s.path)) && (
+              {!s.info.primary && !made.has(pathKey(s.path)) && (
                 // made outside Switchboard: the ones the app made are
                 // recorded on the project (#1506) and go without the tag
                 <span data-worktree-found title={t('projects.foundHint')} style={plain ? undefined : tagStyle(true)}>
                   {t('projects.found')}
                 </span>
               )}
-              {s.info && (
-                // one piece: in a narrow list they go to the next line together
-                <span data-worktree-buttons style={plain ? undefined : { display: 'flex', gap: 6, flexShrink: 0, marginInlineStart: 'auto' }}>
-                  <button
-                    className="rail-x"
-                    data-worktree-new-session
-                    title={t('projects.newSessionHere')}
-                    aria-label={t('projects.newSessionHere')}
-                    disabled={!!s.info.prunable || isGoing(s.path)}
-                    onClick={(e) => {
-                      // the header folds on a click; this button only starts a session
-                      e.stopPropagation();
-                      props.onNewSessionIn(s.path);
-                    }}
-                    style={{ fontSize: 10 }}
-                  >
-                    {t('projects.newSessionHereIcon')}
-                  </button>
-                  <button
-                    className="rail-x"
-                    data-worktree-menu
-                    title={t('projects.worktreeMenuButton')}
-                    aria-label={t('projects.worktreeMenuButton')}
-                    aria-haspopup="menu"
-                    onClick={(e) => openMenuAt(e, t('projects.worktreeMenuLabel', { name }), worktreeItems(s))}
-                    style={{ fontSize: 11 }}
-                  >
-                    {t('projects.moreIcon')}
-                  </button>
-                </span>
-              )}
-            </>
+              {/* one piece: in a narrow list they go to the next line together */}
+              <span data-worktree-buttons style={plain ? undefined : { display: 'flex', gap: 6, flexShrink: 0, marginInlineStart: 'auto' }}>
+                <button
+                  className="rail-x"
+                  data-worktree-new-session
+                  title={t('projects.newSessionHere')}
+                  aria-label={t('projects.newSessionHere')}
+                  disabled={!!s.info.prunable || isGoing(s.path)}
+                  onClick={(e) => {
+                    // the header folds on a click; this button only starts a session
+                    e.stopPropagation();
+                    props.onNewSessionIn(s.path);
+                  }}
+                  style={{ fontSize: 10 }}
+                >
+                  {t('projects.newSessionHereIcon')}
+                </button>
+                <button
+                  className="rail-x"
+                  data-worktree-menu
+                  title={t('projects.worktreeMenuButton')}
+                  aria-label={t('projects.worktreeMenuButton')}
+                  aria-haspopup="menu"
+                  onClick={(e) => openMenuAt(e, t('projects.worktreeMenuLabel', { name }), worktreeItems(s))}
+                  style={{ fontSize: 11 }}
+                >
+                  {t('projects.moreIcon')}
+                </button>
+              </span>
+            </span>
           );
           const rest = (
             <>
-              {s.info && <WorktreeNumbers stats={statsFor(s.path)} base={props.stats?.base ?? null} />}
-              {/* one piece in the boxes: what does not fit beside the name goes to
-                  the next line together, so the buttons never stand there alone */}
-              {plain || !s.info ? end : <span data-worktree-end>{end}</span>}
+              {!plain && s.info && numbers}
+              {end}
             </>
           );
           return (

@@ -505,17 +505,17 @@
 [data-plain-list] [data-worktree-numbers]:not(:has([data-worktree-ahead-behind])) ~ [data-worktree-pr]::before {
   content: none;
 }
-[data-plain-list] [data-worktree-head] [data-worktree-line] > :is([data-worktree-numbers], [data-worktree-pr]) {
+[data-plain-list] [data-worktree-head] [data-worktree-end] > :is([data-worktree-numbers], [data-worktree-pr]) {
   flex-shrink: 0 !important;
 }
 /* a pull request opens on a click: it stands clear of the heading's buttons */
-[data-plain-list] [data-worktree-line] > [data-worktree-pr] {
+[data-plain-list] [data-worktree-end] > [data-worktree-pr] {
   margin-inline-end: 44px;
 }
-[data-plain-list] [data-worktree-line] > [data-worktree-pr]:has(~ :is([data-worktree-primary], [data-worktree-found])) {
+[data-plain-list] [data-worktree-end] > [data-worktree-pr]:has(~ :is([data-worktree-primary], [data-worktree-found])) {
   margin-inline-end: 0;
 }
-[data-plain-list] [data-worktree-line] > [data-worktree-pr] ~ :is([data-worktree-primary], [data-worktree-found]) {
+[data-plain-list] [data-worktree-end] > [data-worktree-pr] ~ :is([data-worktree-primary], [data-worktree-found]) {
   min-inline-size: 38px;
   text-align: end;
 }
@@ -921,21 +921,31 @@
     flex-wrap: wrap;
   }
   [data-plain-list] [data-worktree-head] [data-worktree-branch] {
-    min-inline-size: calc-size(max-content, min(size, 70px)) !important;
+    --name-room: 70px;
+    min-inline-size: min-content !important;
   }
   /* as long as it is and no longer: the rule after it has the rest of the line */
   [data-list-look='column'][data-plain-list] [data-worktree-head] [data-worktree-branch] {
     flex: 1000 1 0 !important;
     max-inline-size: max-content;
   }
-  /* The word after a pull request stands beside it, and goes to the next line
-     only with it: alone at the end of line 1 the link would be under the
-     buttons. So the link takes the word's room along, and the word gives it back */
-  [data-plain-list] [data-worktree-line] > [data-worktree-pr]:has(~ :is([data-worktree-primary], [data-worktree-found])) {
-    margin-inline-end: 64px;
+}
+
+/* What does not fit beside a branch goes to line 2 together: the numbers, the
+   pull request and the word */
+@container rail-list (width > 215px) {
+  [data-plain-list] [data-worktree-line] > [data-worktree-end] {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    min-inline-size: 0;
+    margin-inline-start: 0;
   }
-  [data-plain-list] [data-worktree-line] > [data-worktree-pr] ~ :is([data-worktree-primary], [data-worktree-found]) {
-    margin-inline-start: -64px;
+  /* and stand under the name, not under the mark before it */
+  [data-list-look='tree'][data-plain-list] [data-worktree-line] {
+    padding-inline-start: 19px;
+  }
+  [data-list-look='tree'][data-plain-list] [data-worktree-line] > .branch-glyph {
+    margin-inline-start: -18px;
   }
 }
 
@@ -968,10 +978,6 @@
   [data-plain-list] [data-worktree-line] {
     flex-wrap: wrap;
   }
-  /* what comes after it can be on the next line there */
-  [data-plain-list] [data-worktree-line] > [data-worktree-pr][data-worktree-pr] {
-    margin-inline-end: 44px;
-  }
   [data-plain-list] [data-worktree-line] > [data-look-rule] {
     display: none;
   }
@@ -979,14 +985,17 @@
 
 /* the branch has line 1, and what is said about it the next */
 @container rail-list (max-width: 215px) {
-  [data-plain-list='true'][data-plain-list='true'] [data-worktree-line]:has(> [data-worktree-pr]) > [data-worktree-branch] {
+  [data-plain-list] [data-worktree-end] {
+    display: contents;
+  }
+  [data-plain-list='true'][data-plain-list='true'] [data-worktree-line]:has([data-worktree-pr]) > [data-worktree-branch] {
     flex-basis: calc(100% - 20px) !important;
   }
-  [data-list-look='column'][data-plain-list] [data-worktree-line]:has(> [data-worktree-pr]) > [data-worktree-branch] {
+  [data-list-look='column'][data-plain-list] [data-worktree-line]:has([data-worktree-pr]) > [data-worktree-branch] {
     flex-basis: 100% !important;
   }
-  [data-list-look='tree'][data-plain-list] [data-worktree-line] > [data-worktree-numbers],
-  [data-list-look='tree'][data-plain-list] [data-worktree-line]:not(:has(> [data-worktree-numbers])) > [data-worktree-pr] {
+  [data-list-look='tree'][data-plain-list] [data-worktree-end] > [data-worktree-numbers],
+  [data-list-look='tree'][data-plain-list] [data-worktree-end]:not(:has(> [data-worktree-numbers])) > [data-worktree-pr] {
     margin-inline-start: 19px;
   }
   [data-list-look='tree'][data-plain-list] .rail-row > .need-mark {
@@ -1023,10 +1032,10 @@
     white-space: normal !important;
   }
   /* a pull request is on line 2 there, below the buttons */
-  [data-plain-list] [data-worktree-line] > [data-worktree-pr][data-worktree-pr] {
+  [data-plain-list] [data-worktree-end] > [data-worktree-pr][data-worktree-pr] {
     margin-inline-end: 0;
   }
-  [data-plain-list] [data-worktree-line] > [data-worktree-pr] ~ :is([data-worktree-primary], [data-worktree-found]) {
+  [data-plain-list] [data-worktree-end] > [data-worktree-pr] ~ :is([data-worktree-primary], [data-worktree-found]) {
     min-inline-size: 0;
   }
   [data-plain-list] [data-project-header] {

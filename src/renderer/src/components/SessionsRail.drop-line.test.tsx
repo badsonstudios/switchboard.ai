@@ -5,7 +5,9 @@
 // over both halves of every other row. Each time the line is read off the
 // screen, the row is let go, the order it wrote is drawn, and the row has to
 // stand where the line was, among rows of its own level. No line means that
-// letting go changes no order. What an order MAY become is `lib/rail-order`'s,
+// letting go changes no order, and that is held against the screen too: let go
+// beside a row that hangs off the same starter, it has to land there. What an
+// order MAY become is `lib/rail-order`'s,
 // and tested there.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRoot, Root } from 'react-dom/client';
@@ -95,6 +97,11 @@ const LISTS: Record<string, List> = {
     starters: { a: 'boss', b: 'boss', c: 'boss' },
     pinned: ['b'],
   },
+  // nothing comes after boss's tree, so a row let go past it lands at the very end
+  'a tree at the end of the list': {
+    sessions: ['x', 'y', 'boss', 'kid'].map(loose),
+    starters: { kid: 'boss' },
+  },
   'sessions sent to another by hand': {
     sessions: ['x', 'author', 'k1', 'k2', 'y'].map(loose),
     dispatched: { k1: 'author', k2: 'author' },
@@ -169,6 +176,32 @@ const withIt = (id: string): Set<string> => {
 };
 const without = (gone: Set<string>): string[] => rowEls().map(idOf).filter((id) => !gone.has(id));
 
+/** the rows on screen that hang off the same one in the same group or folder, from the top: itself too */
+function siblings(list: List, id: string): string[] {
+  const bucket = (x: string): string => {
+    const s = list.sessions.find((one) => one.id === x)!;
+    return `${s.groupId ?? ''} ${s.folder ?? ''}`;
+  };
+  const ids = rowEls().map(idOf).filter((x) => bucket(x) === bucket(id));
+  const starter = (x: string): string | undefined => ids.slice(0, ids.indexOf(x)).reverse().find((up) => depth(up) < depth(x));
+  return ids.filter((x) => depth(x) === depth(id) && starter(x) === starter(id));
+}
+/** what those become when `id` is let go on that half of one of them: worked out
+ *  from the screen alone. Null where the list has a say of its own: a PM session
+ *  is always first, its workers have an order, and pinned rows are above the rest */
+function wanted(list: List, id: string, on: string, half: 'upper' | 'lower'): string[] | null {
+  const now = siblings(list, id);
+  const own = (x: string): boolean => (list.pinned ?? []).includes(x);
+  const inPm = (x: string): boolean => {
+    for (let at: string | undefined = x; at; at = list.starters?.[at]) if (list.pms?.includes(at)) return true;
+    return false;
+  };
+  if (!now.includes(on) || inPm(id) || inPm(on) || own(id) !== own(on)) return null;
+  const rest = now.filter((x) => x !== id);
+  rest.splice(rest.indexOf(on) + (half === 'lower' ? 1 : 0), 0, id);
+  return rest.join() === now.join() ? null : rest;
+}
+
 /** the place the line on screen shows: how many of the other rows are above it, and beside a row of which level */
 function shown(gone: Set<string>): { above: number; depth: number } | null {
   const [line] = lines();
@@ -230,6 +263,7 @@ describe('the line is where the row lands (issue 2188)', () => {
           for (const half of ['upper', 'lower'] as const) {
             written = new Map();
             const gone = withIt(dragged);
+            const should = dragged === on ? null : wanted(list, dragged, on, half);
             await fire('dragstart', row(dragged));
             await over(on, half);
             const line = shown(gone);
@@ -239,6 +273,7 @@ describe('the line is where the row lands (issue 2188)', () => {
             if (lines().length > 0) wrong.push(`${what}: the line stayed`);
             if (written.size === 0) {
               if (line) wrong.push(`${what}: a line, and nothing moved`);
+              if (should) wrong.push(`${what}: nothing moved, and it should be ${should.join(' ')}`);
               continue;
             }
             if (!line) {
@@ -252,6 +287,8 @@ describe('the line is where the row lands (issue 2188)', () => {
             const landed = { above: now.indexOf(dragged), depth: depth(dragged) };
             if (line.above !== landed.above || line.depth !== landed.depth)
               wrong.push(`${what}: the line had ${line.above} rows above it at level ${line.depth}, it landed under ${landed.above} at level ${landed.depth}`);
+            if (should && siblings(list, dragged).join() !== should.join())
+              wrong.push(`${what}: it is ${siblings(list, dragged).join(' ')}, and should be ${should.join(' ')}`);
             moved++;
             await draw(list, new Map());
           }

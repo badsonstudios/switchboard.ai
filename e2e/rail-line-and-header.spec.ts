@@ -4,7 +4,8 @@
 //     three looks. Which place that is, for every pair of rows, is a unit test
 //     (`SessionsRail.drop-line.test`); this is that it is DRAWN there;
 //  2. the heading of a worktree keeps its branch name beside its numbers and its
-//     pull request, at any depth and width, with wider text too;
+//     pull request, at any depth and width, with wider text too, and gets a
+//     second line for that and for nothing else;
 //  3. the counts line of an open project stays inside its card.
 //
 // The fake AI and no real turns. The links of the nested worktrees are written
@@ -258,7 +259,8 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
           const name = head.querySelector<HTMLElement>('[data-worktree-branch]')!;
           const who = `${name.textContent}, level ${box.dataset.worktreeUnderDepth ?? 0}, ${box.dataset.collapsed ? 'folded' : 'open'}`;
           const range = document.createRange();
-          range.selectNodeContents(name);
+          // the branch, without the folder that may come after it
+          range.selectNodeContents(document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode()!);
           const whole = range.getBoundingClientRect().width;
           const room = name.getBoundingClientRect().width;
           if (room < Math.min(whole, min) - 1) out.push(`${who}: ${room.toFixed(0)} px of ${whole.toFixed(0)}`);
@@ -319,6 +321,123 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
     const line = (branch: string): Promise<number> =>
       heads.filter({ has: w.locator('[data-worktree-branch]', { hasText: branch }) }).locator('[data-worktree-line]').first().evaluate((e) => e.getBoundingClientRect().height);
     for (const branch of ['main', BRANCHES.plain]) expect(await line(branch), branch).toBeLessThan(26);
+  });
+
+  test('a heading gets a second line only for its branch name, and that line is a whole one', async () => {
+    test.setTimeout(240_000);
+    const LONG = 'feature/2106-a-name-with-no-room';
+    // two branches named as their folder is, and a short one in a folder with a longer name
+    const BRANCHES = { '1': 'heads-wt-1', '2': 'heads-wt-2', '17': 'fix/17-log', long: LONG, deep: 'feature/2107-one-level-in' };
+    const { repo, at } = makeRepo('heads', BRANCHES);
+    a = await launchApp({ seedFolder: repo, env: ENV });
+    const w = a.window;
+    await expect(row(w, 'heads')).toBeVisible({ timeout: 25_000 });
+    await openProject(a, repo);
+    const boss = await liveOf(a, 'heads');
+    for (const n of ['2', 'deep']) await start(a, boss.liveId, at(n), `S ${n}`);
+    const heads = w.locator('nav [data-worktree-head]');
+    await expect(heads).toHaveCount(6, { timeout: 40_000 });
+    await a.app.evaluate(
+      ({ ipcMain }, { folders, names }) => {
+        const pr = (number: number, draft: boolean) => ({ number, url: `https://github.com/o/r/pull/${number}`, state: 'OPEN', draft });
+        const stats = folders.map((folder) => ({ path: folder, base: 'main', ahead: 2, behind: 3, added: 0, removed: 0, unpushed: 0 }));
+        ipcMain.removeHandler('projects:worktreeStats');
+        ipcMain.handle('projects:worktreeStats', (_e, projectId: string) => ({ projectId, hasRemote: true, base: 'main', worktrees: stats }));
+        ipcMain.removeHandler('projects:worktreePrs');
+        ipcMain.handle('projects:worktreePrs', (_e, projectId: string) => ({
+          projectId,
+          branches: { [names['1']]: null, [names['2']]: pr(2, true), [names['17']]: pr(17, false), [names.long]: pr(6, true), [names.deep]: pr(7, true) },
+        }));
+      },
+      // nothing to count for the short one: its pull request is all it says
+      { folders: ['1', '2', 'long', 'deep'].map(at), names: BRANCHES }
+    );
+    await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
+    await expect(w.locator('nav [data-worktree-pr]')).toHaveCount(5, { timeout: 15_000 });
+    await expect(w.locator('nav [data-worktree-numbers]')).toHaveCount(4);
+
+    interface Head {
+      branch: string;
+      level: string;
+      height: number;
+      /** the branch is all there to read */
+      whole: boolean;
+      /** what is wrong with its second line */
+      second: string[];
+    }
+    const look = (): Promise<Head[]> =>
+      heads.evaluateAll((els) =>
+        els.map((head) => {
+          const name = head.querySelector<HTMLElement>('[data-worktree-branch]')!;
+          const text = document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode()!;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const n = name.getBoundingClientRect();
+          const parts = [...name.parentElement!.querySelectorAll<HTMLElement>('[data-worktree-numbers], [data-worktree-pr], [data-worktree-primary], [data-worktree-found]')].map((e) => ({ e, r: e.getBoundingClientRect() }));
+          const below = parts.filter(({ r }) => r.top > n.bottom - 3).sort((x, y) => x.r.left - y.r.left);
+          const second: string[] = [];
+          if (below.length > 0) {
+            if (!['none', 'normal'].includes(getComputedStyle(below[0].e, '::before').content)) second.push('it starts with a loose dot');
+            if (head.closest('nav')!.dataset.listLook === 'tree' && Math.abs(below[0].r.left - n.left) > 1) second.push(`it starts ${(below[0].r.left - n.left).toFixed(0)} px from the name`);
+          }
+          return {
+            branch: text.textContent!,
+            level: head.closest<HTMLElement>('[data-project-worktree]')!.dataset.worktreeUnderDepth ?? '0',
+            height: name.parentElement!.getBoundingClientRect().height,
+            whole: n.width > range.getBoundingClientRect().width - 0.5,
+            second,
+          };
+        })
+      );
+    // One line whatever it costs the name, as it was before headings could wrap:
+    // what a heading is held against. The attributes again and again are for
+    // the weight, over the rules of the looks.
+    const line = ':is([data-worktree-line], [data-worktree-detail-line])'.repeat(5);
+    const name = '[data-worktree-branch]'.repeat(5);
+    const oneLine = `${line} { flex-wrap: nowrap !important }
+      ${name} { min-inline-size: 0 !important; max-inline-size: none !important }
+      ${name}::before { inline-size: 0 !important }
+      [data-list-look='column'] ${name} { flex: 0 1 auto !important }
+      ${'[data-worktree-end]'.repeat(5)} { display: contents !important }`;
+    const wrong: string[] = [];
+    let wrapped = 0;
+    for (const which of LOOKS) {
+      await choose(w, which);
+      for (const wide of WIDER) {
+        const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
+        for (const px of [286, 262, 330, 245]) {
+          await widen(w, px);
+          await w.mouse.move(700, 400);
+          // a list of 240 px or less has a layout of its own, with two lines of old
+          const narrow = await w.locator('nav .rail-scroll').evaluate((el) => {
+            const cs = getComputedStyle(el);
+            return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) <= 240;
+          });
+          expect(narrow).toBe(px === 245);
+          const now = await look();
+          const flat = await w.addStyleTag({ content: oneLine });
+          const was = await look();
+          await flat.evaluate((el) => (el as Element).remove());
+          now.forEach((h, i) => {
+            const where = `${which}, ${px} px, text ${wide}% wider: ${h.branch}, level ${h.level}`;
+            const more = h.height > was[i].height + 1;
+            if (more && !narrow) wrapped++;
+            if (more && !narrow && was[i].whole) wrong.push(`${where}: ${h.height} px high, and its name was whole at ${was[i].height}`);
+            for (const s of h.second) wrong.push(`${where}: a second line, and ${s}`);
+          });
+          // the three that were seen: they have room, so this says something of them
+          if (px === 286 && !wide) {
+            const seen = which === 'boxed' ? ['fix/17-log'] : which === 'tree' ? ['heads-wt-2'] : ['heads-wt-1'];
+            for (const b of seen) expect(was.find((h) => h.branch === b)!.whole, `${which}: ${b}`).toBe(true);
+            expect(now.find((h) => h.branch === 'heads-wt-2')!.level).toBe('1');
+          }
+        }
+        await style?.evaluate((el) => (el as Element).remove());
+      }
+    }
+    expect(wrong).toEqual([]);
+    // or this has said nothing of a second line
+    expect(wrapped).toBeGreaterThan(3);
   });
 
   test('the counts of an open project whose sessions have subagents stay inside its card, at any width', async () => {
