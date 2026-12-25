@@ -158,6 +158,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A session that started others is told how one of them ended**: you closed it, you
   restarted it or switched its AI, or it stopped by itself. Before, it got one message
   that named every possible cause. The catch-up it gets after being away says the same.
+- **PM sessions and worker sessions have names you can tell apart on your phone.** With Remote
+  Control on, the Claude app lists a PM session as "PM: ClaudeMon" and a worker session as
+  "ClaudeMon · 14 · footer fix": the project, the item's number and its title. Other sessions
+  keep their own name, and a name you type after `/remote-control` still wins.
 
 ## 0.8.166 — 2026-12-25
 

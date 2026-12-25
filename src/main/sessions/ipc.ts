@@ -259,6 +259,9 @@ export interface SessionIpcDeps {
   /** "Turn Remote Control on for every Claude session" (#1847): the
    *  workspace's switch. Absent (a harness with no workspace): never on. */
   remoteControlAuto?: { on(): boolean; setOn(on: boolean): void };
+  /** what the Claude app lists a PM session or a worker session under (issue
+   *  2251); undefined = the card's own name, as for every other session */
+  phoneName?: (cardId: string) => string | undefined;
   /**
    * Settings ▸ AIs ▸ Claude ▸ Extra command-line options (issue 1651): the
    * workspace's value. Absent (a harness with no workspace): none.
@@ -1599,6 +1602,15 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     send('sessions:remoteControl', change);
   });
   manager.onSessionExit((e) => deps.streamRemoteControl?.forgetSession(e.sessionId));
+  // The name a session is sent under when nobody typed one, made anew each time.
+  const phoneNameOf = (liveId: string): string => {
+    const cardId = cardOfLive.get(liveId);
+    return (
+      remoteControlName(cardId && deps.phoneName?.(cardId)) ??
+      remoteControlName(cardFor(liveId)?.identity.title ?? manager.get(liveId)?.identity.title) ??
+      'switchboard'
+    );
+  };
   // Remote Control by the setting (#1847, `remote-control-auto.ts`): each
   // session, as it starts, through the same store the click uses.
   // `SWITCHBOARD_NO_AUTO_REMOTE_CONTROL` is the e2e fixture's: hundreds of
@@ -1606,8 +1618,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   const remoteControlAuto = new RemoteControlAuto({
     wanted: () => !process.env.SWITCHBOARD_NO_AUTO_REMOTE_CONTROL && deps.remoteControlAuto?.on() === true,
     supports: (liveId) => manager.controlsOf(liveId)?.has.includes('remoteControl') === true,
-    nameOf: (liveId) =>
-      remoteControlName(cardFor(liveId)?.identity.title ?? manager.get(liveId)?.identity.title) ?? 'switchboard',
+    nameOf: phoneNameOf,
     isOn: (liveId) => deps.streamRemoteControl?.viewFor(liveId).state != null,
     turnOn: async (liveId, name) =>
       deps.streamRemoteControl?.set(liveId, true, name, (on, n) => manager.setRemoteControl(liveId, on, n)),
@@ -2215,16 +2226,17 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
    * can call either, because it makes the session drivable from outside this
    * computer.
    *
-   * `name` is what the remote session is listed under; the window passes the
-   * session's own name unless `/remote-control <name>` gave another. Answers
-   * the view it ended at; the push says the same to every window.
+   * `name` is what the remote session is listed under, and only
+   * `/remote-control <name>` gives one; with none it is `phoneNameOf`, the same
+   * as by the setting. Answers the view it ended at; the push says the same to
+   * every window.
    */
   broker.handle(
     'sessions:setRemoteControl',
     async (_e, liveId: unknown, enabled: unknown, name: unknown): Promise<RemoteControlView | null> => {
       const store = deps.streamRemoteControl;
       if (!store || typeof liveId !== 'string' || typeof enabled !== 'boolean') return null;
-      const clean = remoteControlName(name) ?? 'switchboard';
+      const clean = remoteControlName(name) ?? phoneNameOf(liveId);
       return store.set(liveId, enabled, clean, (on, n) => manager.setRemoteControl(liveId, on, n));
     }
   );
@@ -3625,7 +3637,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       }
       // Remote Control by the setting (#1847). After the bind, so the badge's
       // push finds its card; it only writes a request and returns.
-      remoteControlAuto.started(record.id);
+      remoteControlAuto.started(record.id, started?.phoneName);
       noteClashFolder(record.id);
       // A provider with no transcripts is never watched at all — the session is
       // a terminal and nothing more, which is what §5.3 promises degrading

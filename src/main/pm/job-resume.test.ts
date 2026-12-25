@@ -127,6 +127,7 @@ class World {
       text: () => 'THE PLAYBOOK',
       hasCi: () => Promise.resolve(true),
       projectOf: () => Promise.resolve({ id: 'p', name: 'Repo', copyInRepo: false }),
+      projects: () => [],
       rules: () => null,
       isFolder: (f) => this.folders.has(f),
       treeMadeAt: (f) => (this.folders.has(f) ? 0 : undefined),

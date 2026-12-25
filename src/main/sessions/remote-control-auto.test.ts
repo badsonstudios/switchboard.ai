@@ -22,6 +22,19 @@ describe('Remote Control by the setting (issue 1847)', () => {
     expect(turnOn).toHaveBeenCalledExactlyOnceWith('s1', 'name of s1');
   });
 
+  it('issue 2251: a name that came with the start is used, and the retry asks for the name again', async () => {
+    const refused = { state: null } as never;
+    const { auto, turnOn } = make({ turnOn: vi.fn(() => Promise.resolve(refused)) });
+    auto.started('s1', 'ClaudeMon · 14 · footer fix');
+    await Promise.resolve();
+    await Promise.resolve();
+    auto.ingest('s1', { type: 'turn-end', failed: false, label: '' });
+    expect(turnOn.mock.calls).toEqual([
+      ['s1', 'ClaudeMon · 14 · footer fix'],
+      ['s1', 'name of s1'],
+    ]);
+  });
+
   it('does nothing with the setting off', () => {
     const { auto, turnOn } = make({ wanted: () => false });
     auto.started('s1');

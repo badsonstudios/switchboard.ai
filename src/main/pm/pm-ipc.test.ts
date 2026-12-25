@@ -168,6 +168,7 @@ describe('two kinds of held start, asked as one', () => {
       statusChanged: say('pm.status'),
       ended: say('pm.ended'),
       cardOpened: say('pm.opened'),
+      phoneNameOfStart: (held: { startId: string }) => (held.startId === 'mine' ? 'PM: Repo' : undefined),
     };
     return { calls, both: withPmStarts(started as never, pm, { started: say('waker.started') }) };
   }
@@ -183,6 +184,9 @@ describe('two kinds of held start, asked as one', () => {
     expect(both.peek('mine')?.prompt).toBe('y');
     expect(both.peek('theirs')?.prompt).toBe('x');
     expect(both.peek('nobody')).toBeUndefined();
+    // what the phone lists it under goes with the start (issue 2251)
+    expect(both.peek('mine')?.phoneName).toBe('PM: Repo');
+    expect(both.peek('theirs')).not.toHaveProperty('phoneName');
     both.claim('mine');
     both.began('mine', 'c', 's', true);
     expect(calls).toEqual([]);

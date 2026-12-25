@@ -89,6 +89,7 @@ import { badChoices, editedSettings, sameSettings, saidCommands, withSettings } 
 import { JobEditNews } from './job-edit-news';
 import { JobEnds, leftAsItIs, type JobBook } from './job-ends';
 import type { PmHooks } from './job-hooks';
+import { pmPhoneName, projectNameFor, workerPhoneName, type NamedProject } from './phone-name';
 import { JobPauses } from './job-pause';
 import { JobResume, type ResumeSessions } from './job-resume';
 import {
@@ -134,6 +135,8 @@ export interface CardStart {
   standing?: string;
   /** `prompt` is this command and nothing else; it goes in only when the AI has a command of this name */
   command?: string;
+  /** what the Claude app lists it under; absent = its own name (issue 2251) */
+  phoneName?: string;
 }
 
 /** What a worker session is given: its first prompt, and what cannot be in it. */
@@ -211,6 +214,8 @@ export interface PmSessionsDeps {
   text(key: PmTextKey): string;
   hasCi(folder: string): Promise<boolean>;
   projectOf(folder: string): Promise<{ id: string; name: string; copyInRepo: boolean } | null>;
+  /** every project, as it is called now */
+  projects(): readonly NamedProject[];
   /** the project's own rules as its file has them now; null = none that can be used */
   rules(projectId: string): { rules: ProjectRules; lock?: RulesLock } | null;
   isFolder(folder: string): boolean;
@@ -368,6 +373,52 @@ export class PmSessions {
       this.deps.log.warn('pm: reading the role threw', { cardId, error: errorText(err) });
       return false;
     }
+  }
+
+  /**
+   * What the Claude app lists this card's session under (issue 2251), or
+   * undefined for a card that is neither a PM session nor on an item of one: it
+   * goes by its own name.
+   */
+  phoneName(cardId: string): string | undefined {
+    try {
+      if (this.isPm(cardId)) {
+        const r = this.recordOf(cardId);
+        const folder = this.deps.store.card(cardId)?.folder ?? '';
+        return pmPhoneName(this.projectName(folder, r.job ?? r.past.at(-1)));
+      }
+      const job = this.jobOfSession(cardId)?.job;
+      const item = itemOfSession(job, cardId);
+      if (!job || !item) return undefined;
+      return workerPhoneName(this.projectName(job.folder, job), item, sessionIn(job, cardId)?.purpose ?? 'work');
+    } catch (err) {
+      this.deps.log.warn('pm: naming a session for the phone threw', { cardId, error: errorText(err) });
+      return undefined;
+    }
+  }
+
+  /**
+   * The same for a card whose session is only now starting. The name is sent the
+   * moment the session runs; the role, or the tie to its item, is written down
+   * after that (`began`, `workerBegan`), so it is read off the start itself.
+   */
+  phoneNameOfStart(held: Pick<CardStart, 'startId'> & { byCard?: string; pm?: PmStart }): string | undefined {
+    try {
+      const mine = this.pending.get(held.startId);
+      if (mine) return pmPhoneName(this.projectName(mine.folder, mine.job));
+      const on = held.pm?.item;
+      if (!on || held.byCard === undefined) return undefined;
+      const job = jobsOf(this.recordOf(held.byCard)).find((j) => j.id === on.jobId);
+      const item = job && itemIn(job, on.id);
+      return job && item && workerPhoneName(this.projectName(job.folder, job), item, on.purpose);
+    } catch (err) {
+      this.deps.log.warn('pm: naming a new session for the phone threw', { error: errorText(err) });
+      return undefined;
+    }
+  }
+
+  private projectName(folder: string, job: Job | undefined): string {
+    return projectNameFor(this.deps.projects(), job?.folder ?? folder, job?.project);
   }
 
   /** Every PM session's record, for a window that has just opened. */

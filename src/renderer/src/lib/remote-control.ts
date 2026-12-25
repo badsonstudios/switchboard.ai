@@ -100,14 +100,14 @@ export function resetRemoteControlForTests(): void {
 /**
  * Turn Remote Control on or off for a live session. The only caller is a
  * person: the card's ⋯ menu or `/remote-control` typed in its own composer.
- * `name` falls back to "switchboard" in main when it is not usable. Resolves
- * the view main ended at; never rejects.
+ * `name` is one the person typed; without it main names the session (issue
+ * 2251). Resolves the view main ended at; never rejects.
  */
 export async function setRemoteControl(
   liveId: string,
   cardId: string | undefined,
   enabled: boolean,
-  name: string | undefined
+  name?: string
 ): Promise<RemoteControlView | null> {
   const sessions = window.switchboard?.sessions;
   if (!sessions?.setRemoteControl || !liveId) return null;
@@ -133,15 +133,14 @@ export function dismissRemoteControlError(liveId: string, cardId: string | undef
 
 /**
  * What `/remote-control` does, typed in a session's composer: with a name,
- * turn it on under that name; bare, turn it on under the session's own name
- * when it is off, and off when it is on (the menu row's toggle).
+ * turn it on under that name; bare, turn it on under the name main gives the
+ * session when it is off, and off when it is on (the menu row's toggle).
  */
 export function remoteControlCommand(
   liveId: string,
   cardId: string | undefined,
   current: RemoteControlView,
-  typedName: string | undefined,
-  sessionName: string | undefined
+  typedName: string | undefined
 ): void {
   const named = remoteControlName(typedName);
   // while a turn-on is still being answered, typing it again does nothing,
@@ -150,7 +149,7 @@ export function remoteControlCommand(
   if (current.state?.status === 'connecting') return;
   const on = !!current.state;
   if (on && !named) {
-    void setRemoteControl(liveId, cardId, false, undefined);
+    void setRemoteControl(liveId, cardId, false);
     return;
   }
   if (on && current.state?.name === named) return;
@@ -160,10 +159,10 @@ export function remoteControlCommand(
     if (on) {
       // a turn-off that failed leaves it on under the OLD name, and the CLI
       // would keep that name on a turn-on: stop, and leave its notice up
-      const off = await setRemoteControl(liveId, cardId, false, undefined);
+      const off = await setRemoteControl(liveId, cardId, false);
       if (off?.state !== null) return;
     }
-    await setRemoteControl(liveId, cardId, true, named ?? remoteControlName(sessionName) ?? undefined);
+    await setRemoteControl(liveId, cardId, true, named ?? undefined);
   })();
 }
 

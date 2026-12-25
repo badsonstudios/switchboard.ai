@@ -84,8 +84,6 @@ export function useRemoteControlSpoken(cardId: string | undefined, label: string
 export function RemoteControlMenuRows(props: {
   liveId: string;
   cardId: string | undefined;
-  /** the session's switchboard name: what the Claude app will list it as */
-  sessionName: string;
   /** shut the menu */
   onDone: () => void;
   itemStyle: (disabled: boolean) => React.CSSProperties;
@@ -105,7 +103,7 @@ export function RemoteControlMenuRows(props: {
         title={t('remoteControl.menuHint')}
         onClick={() => {
           props.onDone();
-          void setRemoteControl(props.liveId, props.cardId, !on, props.sessionName);
+          void setRemoteControl(props.liveId, props.cardId, !on);
         }}
         style={props.itemStyle(connecting)}
       >

@@ -914,7 +914,8 @@ const api = {
     /**
      * Turn Remote Control on or off for one live session (#1782): the
      * session becomes reachable from the Claude app and claude.ai/code under
-     * `name`. Answers the view it ended at (`null`: not asked).
+     * `name`, or with `''` under the name main gives it. Answers the view it
+     * ended at (`null`: not asked).
      */
     setRemoteControl: (liveId: string, enabled: boolean, name: string): Promise<RemoteControlView | null> =>
       ipcRenderer.invoke('sessions:setRemoteControl', liveId, enabled, name),
