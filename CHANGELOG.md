@@ -178,6 +178,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   AI icons in one straight column, with a flag at the left edge of a session that
   needs you. Both take less room, so more of the list fits. **Boxed** is the look you
   have now: it is still the default, and nothing about it changed. (Issue 2198)
+- **A session can follow its folder when you rename or move it.** Until now the
+  card said "Session didn't start" and you had to close it and begin again. Now
+  it also has **Choose its new folder…**: pick the folder where it is now, and
+  the same card goes on there with its conversation, name, colour, group and
+  note. If other sessions used that folder, you are asked once whether to move
+  them too. A project moves along with its settings and worktrees, and so does a
+  PM session's job. You are asked first when the folder looks like another project,
+  and when nothing shows that it is the right one you can choose again before the
+  session starts. If the folder's drive is missing or doesn't answer, the card says
+  so, and a disk that was only asleep is waited for. (Issue 2190)
 
 ### Changed
 

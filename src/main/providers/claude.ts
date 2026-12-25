@@ -383,6 +383,9 @@ export const claudeAdapter: ProviderAdapter = {
     // the file that gets read back cannot be about two different directories
     // (#432; the coupling #395 found and only documented).
     resume: {
+      // `--resume <id>` looks through every project directory
+      // (`spike/findings/1638-transcripts-after-removal.md`, `2190-moved-folder.md`)
+      fromAnyFolder: true,
       canResume: ({ projectsRoot, folder, nativeSessionId }) =>
         conversationExists(projectsRoot, folder, nativeSessionId),
       // The card's own conversation, filed under a folder the card does not

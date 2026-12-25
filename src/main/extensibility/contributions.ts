@@ -522,6 +522,13 @@ export interface ResumeCapability {
    * not where the card expects it is treated as missing, as before.
    */
   locate?(query: LocateQuery): string | null;
+  /**
+   * This AI can open a conversation in ANOTHER folder than the one it was had
+   * in (issue 2190). Say so only when it has been established. Absent: not
+   * known, and a card whose folder moved says that a new conversation may
+   * start before anything is started there.
+   */
+  fromAnyFolder?: true;
 }
 
 /** What the host asks `ResumeCapability.locate` to find (#1664). */

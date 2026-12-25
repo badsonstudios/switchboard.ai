@@ -182,6 +182,15 @@ import {
   sanitizeWorkPlace,
   workFolderOf,
 } from './work-folder';
+import {
+  type FolderState,
+  folderState,
+  isDirectory,
+  isDirectorySync,
+  nearestFolder,
+  onSystemDisk,
+  stateOnSystemDisk,
+} from './folder-moves';
 import { WorktreeClaims } from './worktree-claims';
 import {
   CLAUDE_PROVIDER_ID,
@@ -190,15 +199,6 @@ import {
   type ClaudeExtraArgsSave,
 } from '../../shared/claude-extra-args';
 import type { WorktreeClaim, WorktreeClaimsChange } from '../../shared/worktree-maker';
-
-/** One stat, false for anything that is not a folder we can see (#1616). */
-function isDirectorySync(p: string): boolean {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 export interface SessionIpcDeps {
   manager: SessionManager;
@@ -534,6 +534,8 @@ export interface SessionIpcDeps {
    * `during`: a turn was already running when it was sent.
    */
   onUserPrompt?: (cardId: string, from: 'user' | { session: string }, during: boolean) => void;
+  /** A card's session began in this folder (issue 2190). Not waited for. */
+  noteRepo?: (cardId: string, folder: string) => void;
 }
 
 /**
@@ -2543,7 +2545,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     }
   });
 
-  broker.handle('sessions:pickFolder', async (_e, popoutGroupId?: unknown) => {
+  broker.handle('sessions:pickFolder', async (_e, popoutGroupId?: unknown, near?: unknown) => {
     // Parent the dialog to the window that ASKED (#531). A renderer-supplied
     // id is untrusted input (§5.29), but it is only ever a LOOKUP KEY into a
     // list main built itself from `did-create-window` — it can name a window
@@ -2556,7 +2558,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // closed between the click and this handler must still get a picker.
     const win = popout ?? deps.getWindow();
     if (!win || win.isDestroyed()) return null;
-    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+    // a folder that is gone (issue 2190): open where it was. Only a place to
+    // start looking, never a guess at the answer
+    const defaultPath = near === undefined ? undefined : await nearestFolder(near);
+    if (win.isDestroyed()) return null;
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], ...(defaultPath ? { defaultPath } : {}) });
     return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0];
   });
 
@@ -2593,9 +2599,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // Spawn (or --resume) the live session for a card. cardId is the durable
   // key; identity (accent/title/badge) and the resumable conversation are
   // reused from the persisted record so they survive restarts.
-  broker.handle('sessions:create',
-    (
-      _e,
+  const createCard = (
+      _e: unknown,
       opts: {
         cardId: string;
         folder: string;
@@ -2662,7 +2667,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
          * below; only read for a card that has none of its own yet.
          */
         claudeExtraArgs?: unknown;
-      }
+      },
+      /** the folder was not there when it was asked for; `else`: where the record has the card instead */
+      gone?: { state: FolderState; else?: string }
     ) => {
       // Validate untrusted renderer input (§5.29). REFUSED, not thrown (#347):
       // both of these used to reject the renderer's promise, and the second one
@@ -2683,17 +2690,24 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       if (opts.cardId === '') {
         return refuse('sessions:create', 'cardId must be non-empty', { folder: opts.folder });
       }
-      let isDir = false;
-      try {
-        isDir = fs.statSync(opts.folder).isDirectory();
-      } catch {
-        isDir = false;
-      }
-      if (!isDir) {
-        return refuse('sessions:create', 'folder is not a directory', {
+      // The card was moved to its new folder and the window's saved layout still
+      // names the old one (issue 2190): the record is right. Only for a folder
+      // that is gone, so nothing else can send a card elsewhere.
+      if (gone?.else !== undefined) opts = { ...opts, folder: gone.else };
+      else if (gone || !isDirectorySync(opts.folder)) {
+        const no = refuse('sessions:create', 'folder is not a directory', {
           cardId: opts.cardId,
           folder: opts.folder,
         });
+        if (!gone) return no;
+        return {
+          notStarted: {
+            reason: 'folder-missing' as const,
+            folder: opts.folder,
+            ...(gone.state === 'drive-gone' ? { driveMissing: true as const } : {}),
+            ...(gone.state === 'no-answer' ? { noAnswer: true as const } : {}),
+          },
+        };
       }
 
       // ── the conversation the user PICKED out of history (P2-E20-01, §5.33) ──
@@ -3860,6 +3874,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
             }
           : {}),
       }));
+      deps.noteRepo?.(opts.cardId, opts.folder);
       // THE CARD HAD A CONVERSATION AND THIS START IS NOT IN IT (#886).
       //
       // The third path that invalidates a conversation, and the one nothing was
@@ -4206,8 +4221,27 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         autonomy,
         taskLabel: shown && visibleTaskLabel(shown, deps.autoLabels()),
       };
-    }
-  );
+    };
+  /**
+   * The folder is looked at first, and never by a question the whole app waits
+   * for: a dead network share holds one for up to 21 seconds (issue 2190). On
+   * the system's own disk one stat is as good, and the start stays one step.
+   */
+  broker.handle('sessions:create', (e, opts: Parameters<typeof createCard>[1]) => {
+    const folder: unknown = opts?.folder;
+    if (typeof folder !== 'string' || typeof opts.cardId !== 'string' || opts.cardId === '') return createCard(e, opts);
+    const own = onSystemDisk(folder) ? stateOnSystemDisk(folder) : undefined;
+    if (own === 'there') return createCard(e, opts);
+    const recorded = deps.persist.list().find((s) => s.id === opts.cardId)?.identity.folder;
+    const other = recorded !== undefined && recorded !== folder ? recorded : undefined;
+    const go = (state: FolderState, there: boolean): ReturnType<typeof createCard> =>
+      state === 'there' ? createCard(e, opts) : createCard(e, opts, { state, ...(there ? { else: other } : {}) });
+    if (own && (other === undefined || onSystemDisk(other))) return go(own, other !== undefined && isDirectorySync(other));
+    return (async () => {
+      const state = own ?? (await folderState(folder));
+      return go(state, state !== 'there' && other !== undefined && (await isDirectory(other)));
+    })();
+  });
 
   broker.handle('sessions:list', () => manager.list());
 

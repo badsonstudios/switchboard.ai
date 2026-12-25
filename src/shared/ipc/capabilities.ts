@@ -703,6 +703,12 @@ export const CHANNEL_CAPABILITIES = {
   // E40 item 11 (#1294): move a card to another AI — it ends the card's session
   // and starts another, so it is the same capability as the pick above
   'sessions:switchAi': 'sessions.spawn',
+  // a card whose folder was renamed or moved (issue 2190). Looking reads other
+  // cards and the picked folder's repository; moving decides where sessions start
+  'sessions:movedFolderLook': 'sessions.spawn',
+  'sessions:movedFolderMove': 'sessions.spawn',
+  // a drive that did not answer: does it by now? Only that, and nothing of the folder
+  'sessions:driveAnswers': 'fs.probe',
   'sessions:isDirectory': 'fs.probe',
   // What the app repaired about a card's conversation history this run (#539) —
   // adopted or ceded. `sessions.read`: it says which card is in which

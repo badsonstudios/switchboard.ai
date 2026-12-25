@@ -4743,6 +4743,38 @@ Designed answer:
   version? logged in?) with guided fixes; then point-at-a-folder → first
   session in under a minute. Preflight re-runs per spawn ("you're logged out"
   surfaces BEFORE a session mysteriously fails).
+- **A card whose folder moved** (issue 2190, owner approved 2026-12-24). A folder
+  that is not there is a named answer of `sessions:create` (`folder-missing`,
+  with `driveMissing` when its whole drive or share is gone), never something the
+  window works out from words. Only that answer adds **Choose its new folder…** to
+  the not-started card, between Try again and Close. The new place is never
+  guessed: the picker opens in the nearest parent that still exists. Two calls:
+  *look* changes nothing and says what has to be asked, *move* checks it all again
+  and does it. Asked on the card, at most once each: another repository, or none
+  where one was; a project nothing can vouch for; the other cards in the old folder
+  or below it; an AI not known to carry on a conversation elsewhere (every AI but
+  Claude, until measured). **The same repository** means the same origin OR a first
+  commit in common, over all branches: a remote can be renamed and a branch can have
+  a history of its own. When both remotes are known and differ, a common first commit
+  is no proof (a fork, two projects from one starter kit): the project goes along,
+  nothing starts, and the card names both remotes, unless git's own worktree links
+  settle it. A card records both at each start. Moved: the cards, the
+  project's record, pinned conversations and the folders in PM job records, whole or
+  not at all. **Nothing is copied or moved on disk:** the transcript stays where it is
+  filed (`filedUnder`), because the CLI gives up on an id filed in two places. The
+  one write outside the app is `git worktree repair`, and only where git's own link
+  proves the new place: never for a copy whose original is there, never onto a
+  worktree git already lists. It is said on the card before the session starts; if it
+  fails, the card gives the command. A project stays when the new folder is another
+  repository, already belongs to another project, or cannot be read by git (said,
+  with git's reason). **A wrong pick can be made good until the card starts:** it
+  waits whenever there is something to read or nothing proves the folder is the same,
+  and *Choose another folder…* takes back every record the first pick moved, and has
+  git's links follow, also when the pick is the original folder. That memory is main's
+  own and ends with the app or the start. A drive that does not answer is looked at for
+  a minute more, one open question per drive and one look for all its cards, and the
+  cards start themselves. Contracts:
+  `spike/findings/2190-moved-folder.md`.
 - **Session archive**: ended sessions keep identity, transcript, diff summary,
   and lineage; browsable + searchable (global search's corpus); one click
   resurrects via `--resume`. Sidebar shows the living; archive remembers all.
@@ -5731,7 +5763,8 @@ its price was a second session nobody asked for. So:
   NAMES the conversation, so a stray click can neither pick a different row nor
   leave the user confirming a question about the wrong one.
 - **A pick from another folder still opens a new card.** A card is bound to its
-  folder.
+  folder. The one way it changes folder is the user saying that the folder itself
+  moved (issue 2190, §5.25).
 - **The `+ session` picker is unchanged** — there is no card yet to open it in.
   *(Removed altogether 2026-10-15, #1282 — see below.)*
 - It is its own channel (`sessions:switchConversation`), not a flag on

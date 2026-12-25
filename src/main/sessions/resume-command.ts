@@ -217,6 +217,15 @@ export function resolveConversation(
   check: ResumeCheck,
   mayLocate: (id: string) => boolean = () => true
 ): string | undefined {
+  return findConversation(card, check, mayLocate)?.id;
+}
+
+/** `resolveConversation`, with the folder the conversation is filed under. */
+export function findConversation(
+  card: ConversationCard,
+  check: ResumeCheck,
+  mayLocate: (id: string) => boolean = () => true
+): { id: string; folder: string } | undefined {
   const canResume = check.canResume;
   if (!canResume) return undefined;
   const root = check.projectsRoot ?? '';
@@ -224,12 +233,12 @@ export function resolveConversation(
   try {
     for (const id of resumeCandidates(card)) {
       for (const folder of folders) {
-        if (canResume({ projectsRoot: root, folder, nativeSessionId: id }) === true) return id;
+        if (canResume({ projectsRoot: root, folder, nativeSessionId: id }) === true) return { id, folder };
       }
       if (check.locate && mayLocate(id)) {
         const where = check.locate({ projectsRoot: root, nativeSessionId: id });
         if (where && !folders.includes(where) && canResume({ projectsRoot: root, folder: where, nativeSessionId: id }) === true) {
-          return id;
+          return { id, folder: where };
         }
       }
     }

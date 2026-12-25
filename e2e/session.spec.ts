@@ -129,10 +129,12 @@ test.describe('a session card', () => {
     // (flagged in #326's hand-off).
     const rejections: string[] = [];
     window.on('pageerror', (e) => rejections.push(e.message));
-    const refused = await sessionsRefusals(window, path.join(folder, 'a-folder-that-was-deleted'));
+    const missing = path.join(folder, 'a-folder-that-was-deleted');
+    const refused = await sessionsRefusals(window, missing);
 
     expect(refused.noArgs).toBeNull();
-    expect(refused.missingFolder).toBeNull();
+    // by name since issue 2190: the card offers to choose the folder's new place
+    expect(refused.missingFolder).toEqual({ notStarted: { reason: 'folder-missing', folder: missing } });
     expect(refused.renameGhost).toBeNull();
     expect(refused.renameBadTitle).toBeNull();
     // four refusals and no new card: nothing was half-started
@@ -143,8 +145,8 @@ test.describe('a session card', () => {
 
   test('says a session did NOT start, rather than that it ended (#355)', async () => {
     // The one refusal an everyday gesture reaches, driven the way a user reaches
-    // it: a card whose folder is not there. `sessions:create` answers `null`
-    // (#347), the spawn effect paints the overlay — and that overlay used to
+    // it: a card whose folder is not there. `sessions:create` answers why
+    // (#347, issue 2190), the spawn effect paints the overlay — and that overlay used to
     // read "Session ended — Exited unexpectedly (code -1)", which is three false
     // claims and an invented exit code about a session that never ran.
     //
@@ -162,8 +164,9 @@ test.describe('a session card', () => {
     // counts as visible, so `visible: true` does not separate them either.
     const overlay = window.getByTestId('card-overlay');
     await expect(overlay.getByText("Session didn't start")).toBeVisible({ timeout: 25_000 });
-    await expect(window.getByRole('button', { name: 'Try again' })).toBeVisible();
-    await expect(overlay.getByText(/renamed, deleted, or be on a drive/)).toBeVisible();
+    // Try again stays first, and the folder's new place can be chosen (issue 2190)
+    await expect(overlay.getByRole('button')).toHaveText(['Try again', 'Choose its new folder…', 'Close']);
+    await expect(overlay.getByText(/Its folder isn't there any more: .*a-folder-that-was-deleted/)).toBeVisible();
     // ...and NOT the copy that belongs to a session which ran and died. Point
     // `endedCopy` back at the old keys and these two go red. Deliberately NOT
     // scoped: the announcement must not say it either.
@@ -196,7 +199,7 @@ test.describe('a session card', () => {
     // anonymous "Session didn't start".
     const announcer = window.getByTestId('card-announcer');
     await expect(announcer).toContainText("Session didn't start");
-    await expect(announcer).toContainText(/renamed, deleted, or be on a drive/);
+    await expect(announcer).toContainText(/Its folder isn't there any more: .*a-folder-that-was-deleted/);
     await expect(announcer).toContainText(path.basename(gone));
 
     // #606: AND IT HAS A HEADER. This arm used to draw the panel above and

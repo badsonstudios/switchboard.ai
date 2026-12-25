@@ -117,9 +117,10 @@ place at a time. Pick a different one, or go to the card that has it.
 To look further afield, click **This folder** at the top of the list and it
 becomes **All projects**: every conversation on your machine, with the folder
 each one belongs to shown beside it. A conversation from a **different folder**
-is the one case that opens a new card — a session belongs to its folder and
-cannot be moved to another one — and the session you clicked from carries on
-untouched.
+is the one case that opens a new card — a session belongs to its folder, and
+only follows it when
+[the folder itself has moved](11-troubleshooting.md#moving-a-session-to-its-new-folder)
+— and the session you clicked from carries on untouched.
 
 **Getting back.** After you open an older conversation in a card, the one you
 were in is still there, at the **top** of that card's list and marked **"you
@@ -889,9 +890,12 @@ A session that never got going gets its **own** panel, not this one: it reads
 **Session didn't start**, and the button says **Try again** rather than
 **Restart** — nothing ran, so there is nothing to restart and no exit code to
 report. The usual cause is that the folder the card was opened on has been
-renamed, deleted, or is on a drive that isn't plugged in. See
-[a card that says "Session didn't start"](11-troubleshooting.md#sessions) for
-what to check.
+renamed, deleted, or is on a drive that isn't plugged in. If you renamed or
+moved it, click **Choose its new folder…** and the same card goes on there with
+its conversation: see
+[Moving a session to its new folder](11-troubleshooting.md#moving-a-session-to-its-new-folder).
+For the other cases, see
+[a card that says "Session didn't start"](11-troubleshooting.md#sessions).
 
 **With a screen reader, these panels are read out when they appear** — you
 don't have to be on the card to find out. Each one gives the session's name

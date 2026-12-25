@@ -811,3 +811,36 @@ describe('changing a job that runs (issue 2194)', () => {
     expect(JSON.stringify(w.records.get('pm'))).not.toMatch(/evil|full-auto/);
   });
 });
+
+describe('a folder that was moved (issue 2190)', () => {
+  it('the job names the new one, the window hears it, and the readable copy goes there', async () => {
+    const w = await running();
+    w.copies.length = 0;
+    w.pushed.length = 0;
+    w.pm.foldersMoved(['pm', 'other'], new Map([['pm', '/repo']]), (f) => (f === '/repo' ? '/new' : undefined));
+    expect(w.records.get('pm')?.job?.folder).toBe('/new');
+    expect(w.copies.map((j) => j.folder)).toEqual(['/new']);
+    expect(w.pushed.map((c) => c.record?.job?.folder)).toEqual(['/new']);
+    // the job goes on: its tools find it as before
+    expect(w.pm.readJob('s-pm', {}).ok).toBe(true);
+  });
+
+  it('and takes back just what it changed, when the user chooses another folder', async () => {
+    const w = await running();
+    const back = w.pm.foldersMoved(['pm'], new Map([['pm', '/repo']]), (f) => (f === '/repo' ? '/new' : undefined));
+    const again = back();
+    expect(w.records.get('pm')?.job?.folder).toBe('/repo');
+    // that pick could not be written, so this one stands
+    again();
+    expect(w.records.get('pm')?.job?.folder).toBe('/new');
+    back();
+    expect(w.records.get('pm')?.job?.folder).toBe('/repo');
+  });
+
+  it('nothing is written for a job that names none of it', async () => {
+    const w = await running();
+    w.copies.length = 0;
+    w.pm.foldersMoved(['pm'], new Map([['c', '/x']]), () => undefined);
+    expect(w.copies).toEqual([]);
+  });
+});
