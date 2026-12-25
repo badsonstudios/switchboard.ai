@@ -81,7 +81,7 @@ import { initPresentation } from './lib/presentation-boot';
 import { boxOnAnyDisplay, type LostDispatch, RescuedPopout } from './lib/layout';
 import { rendererRegistry } from './extensibility/registry-instance';
 import { buildContributedCommands } from './extensibility/commands';
-import { bindingFor, dispatch, dispatchAccelerator, formatBinding, Platform } from './lib/commands';
+import { bindingFor, classifyTarget, dispatch, dispatchAccelerator, formatBinding, Platform } from './lib/commands';
 import { focusedElementIn } from './lib/focus-target';
 import { sessionStore } from './store/session-store';
 import { handoffTargets, openHandoffPicker } from './lib/context-handoff';
@@ -206,7 +206,9 @@ import type {
   PushSendResult,
   PushWriteResult,
 } from '../../shared/push';
-import { revealTargets } from './lib/ladder';
+import type { RevealPlan } from './lib/ladder';
+import { RevealWatch } from './lib/reveal-watch';
+import { pmOfWorker, startedByAnother } from './lib/worker-asks';
 import { useUrgencyBeat } from './lib/use-urgency-beat';
 import { installSeenWatch, noteBroughtForward } from './lib/seen';
 import { installFrontCardReport } from './lib/front-card';
@@ -216,8 +218,8 @@ import { groupChangeLanded, workFolderOf } from './lib/groups';
 import { groupBucket } from './lib/rail-order';
 import { interpretPushAnswer } from './lib/push-answer';
 import {
-  attentionResponse,
   FocusPolicy,
+  quieterPolicy,
   raisesHostWindow,
   withFocusCard,
   withFocusGlobal,
@@ -299,6 +301,18 @@ const LIVE_INSTALL: ReadonlySet<UpdateInstallStatus['phase']> = new Set([
 type BridgeIdentity = 'platform' | 'appVersion' | 'seedPanels' | 'seedSessionFolder';
 type ShellBridge = Pick<SwitchboardApi, BridgeIdentity> &
   Partial<Omit<SwitchboardApi, BridgeIdentity>>;
+
+/**
+ * The setting that governs an attention reveal: the card's that comes forward,
+ * and also the one's that asks when that is another card (a worker of a PM
+ * session, issue 2200). Read from the STORE, not from a rendered value: a
+ * policy set in the same commit must not be one render stale when a session
+ * calls.
+ */
+function revealPolicyFor(cardId: string, askerId?: string): FocusPolicy {
+  const own = sessionStore.focusPolicyFor(cardId);
+  return askerId ? quieterPolicy(own, sessionStore.focusPolicyFor(askerId)) : own;
+}
 
 // Control-room shell (P1-E3-01): titlebar / rail / grid / statusbar.
 // Terminals (E3-02), identity kit (E3-03), and live badges (E3-05) land next.
@@ -2196,50 +2210,40 @@ export function App(): React.JSX.Element {
   // also what decides whether the reveal happens at all: `urgent` and `none`
   // leave the workspace alone entirely.
   //
-  // Both rules are pure and unit-tested (lib/focus-policy's `attentionResponse`
-  // decides, lib/ladder's `revealTargets` walks the feed); this effect is only
-  // the wiring, and the ref is what makes "have I acted on this event id"
-  // survive re-renders without being state nothing renders from.
-  const revealSeen = React.useRef<ReadonlySet<number>>(new Set());
-  const bootFeedSeeded = React.useRef(false);
-  useEffect(() => {
-    // Two things must be TRUE before this may act, and both are about not
-    // reacting to a list nobody sent:
-    //
-    //  • the feed has actually delivered. The store starts with an empty events
-    //    array, so this effect runs once before any IPC lands — spending the
-    //    "seed, don't act" pass on a list that was never a list, and letting the
-    //    first REAL one arrive looking like a burst of new events.
-    //  • the grid exists. Marking ids seen with nobody to reveal them would
-    //    retire the event for good, and that session would never come back for
-    //    it.
-    if (!sessionStore.hasFeed() || !grid.current) return;
-    const plan = revealTargets(events, revealSeen.current, {
+  // The rules are pure and unit-tested (lib/focus-policy's `attentionResponse`
+  // decides, lib/ladder's `revealTargets` walks the feed), and so is when each
+  // event is decided and what the log says of it (lib/reveal-watch). Here is
+  // only the wiring: what the rules ask the window, and what a plan does to it.
+  const carryOutReveal = React.useRef<(plan: RevealPlan) => void>(() => undefined);
+  const [revealWatch] = useState(() => {
+    return new RevealWatch({
       cardIdFor: (liveId) => sessionStore.cardIdForLive(liveId),
       // dockview's answer, not the rung's: §5.8's `smart` turns on the word
       // "visible", and an `expanded` card can still be an unselected tab.
       onScreen: (cardId) => grid.current?.isCardOnScreen(cardId) ?? false,
-      // The first list is SEEDED, never acted on: at boot the feed hands over
-      // whatever was already waiting, and §5.25 says the workspace comes back
-      // as the user left it — a launch that instantly un-collapses every
-      // session that was blocked when you quit yesterday is not that.
-      act: bootFeedSeeded.current,
-      // Read from the STORE, not from the rendered `focusPolicies`: this effect
-      // runs on the events identity change, and a policy set in the same commit
-      // must not be one render stale when a session calls.
+      // the list alone: see `revealTargets` for why not `isInBackground`
+      inBackground: (cardId) => sessionStore.backgroundTasksFor(cardId).length > 0,
+      startedByAnother,
+      pmOf: pmOfWorker,
+      typing: () => {
+        const here = document.hasFocus() ? document : { activeElement: null };
+        return classifyTarget(focusedElementIn(openPopoutWindows(), here)).typing;
+      },
+      policyFor: revealPolicyFor,
       // A worker nobody has opened (issue 1892) is only marked, whatever the
       // policy: the view is the user's to open.
-      respond: (cardId, onScreen) =>
-        attentionResponse(sessionStore.focusPolicyFor(cardId), {
-          visible: onScreen,
-          unopened: sessionStore.isUnopened(cardId),
-        }),
-      // a turn that ended with a job still running is not finished (#1764):
-      // no jump, no raise; the turn after the job is what comes forward
-      inBackground: (cardId) => sessionStore.isInBackground(cardId),
+      unopened: (cardId) => sessionStore.isUnopened(cardId),
+      minimized: (cardId) => sessionStore.getPresentation(cardId).ladder !== 'expanded',
+      carryOut: (plan) => carryOutReveal.current(plan),
+      // forwarded into switchboard.log at info, like the ladder's own lines
+      log: (line) => console.log(line),
     });
-    revealSeen.current = plan.seen;
-    bootFeedSeeded.current = true;
+  });
+  useEffect(() => {
+    // the timer goes with the window
+    return () => revealWatch.dispose();
+  }, [revealWatch]);
+  carryOutReveal.current = (plan) => {
     // Two verbs, because they are two different things to a card that is
     // already on screen: placing it would move a panel for nothing (and would
     // drag a tabbed card out of its stack), while focusing it is the whole of
@@ -2283,7 +2287,7 @@ export function App(): React.JSX.Element {
     // `'focus'` is not a guess: every card in `focusIds` is there because its
     // response WAS `focus` (revealTargets lists only those)
     const raiseFor = plan.focusIds
-      .filter((cardId) => raisesHostWindow(sessionStore.focusPolicyFor(cardId), 'focus'))
+      .filter((cardId) => raisesHostWindow(revealPolicyFor(cardId, plan.askers.get(cardId)), 'focus'))
       .at(-1);
     if (raiseFor) {
       // allSettled: one reveal that fails must not cost the raise (or surface
@@ -2297,7 +2301,9 @@ export function App(): React.JSX.Element {
           outcome = answered(
             await window.switchboard?.attentionRaise?.({
               groupId: host.popoutGroupId,
-              cardId: raiseFor,
+              // the session that CALLED: main raises only for one it heard
+              // call, and has what was in front at that moment under its id
+              cardId: plan.askers.get(raiseFor) ?? raiseFor,
             })
           );
         } catch {
@@ -2313,7 +2319,21 @@ export function App(): React.JSX.Element {
         if (outcome === 'raised') sessionStore.markUrgency(raiseFor);
       });
     }
-  }, [events]);
+  };
+  useEffect(() => {
+    // Two things must be TRUE before this may act, and both are about not
+    // reacting to a list nobody sent:
+    //
+    //  • the feed has actually delivered. The store starts with an empty events
+    //    array, so this effect runs once before any IPC lands — spending the
+    //    "seed, don't act" pass on a list that was never a list, and letting the
+    //    first REAL one arrive looking like a burst of new events.
+    //  • the grid exists. Marking ids seen with nobody to reveal them would
+    //    retire the event for good, and that session would never come back for
+    //    it.
+    if (!sessionStore.hasFeed() || !grid.current) return;
+    revealWatch.update(events);
+  }, [events, revealWatch]);
 
   // ── layout modes react to the workspace (E9-07, §5.8) ────────────────────
   //

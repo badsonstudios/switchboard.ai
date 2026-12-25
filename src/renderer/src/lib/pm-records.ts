@@ -73,6 +73,10 @@ export function pmRecordFor(cardId: string | undefined): PmRecord | undefined {
   return cardId === undefined ? undefined : byCard.get(cardId);
 }
 
+export function allPmRecords(): Iterable<PmRecord> {
+  return byCard.values();
+}
+
 /** This card's record; undefined when it is not a PM session. */
 export function usePmRecord(cardId: string | undefined): PmRecord | undefined {
   return React.useSyncExternalStore(

@@ -123,6 +123,29 @@ export interface RevealEvent {
   /** the LIVE session id; the caller maps it to a card */
   sessionId: string;
   kind: AttentionEvent['kind'];
+  /** on a `done`: the session's AI set itself a wakeup, due at this time (epoch ms) */
+  wakeAt?: number;
+}
+
+/** What was decided for one event, and why: what `lib/reveal-watch` logs. */
+export interface RevealDecision {
+  event: RevealEvent;
+  /** the card the event is about */
+  cardId: string;
+  /** the card that was to come forward: another one when the PM session shows the request */
+  target: string;
+  /** the focus policy's answer for `target`; absent when it was not asked */
+  answer?: AttentionResponse;
+  /** something of this session's runs on in the background */
+  background: boolean;
+  /**
+   *  * `placed`: `target` was put back in the workspace;
+   *  * `focused`: it was on screen, and was taken to;
+   *  * `in-view`: it was on screen, and nothing had to move;
+   *  * `left`: nothing comes forward, for `why`.
+   */
+  outcome: 'placed' | 'focused' | 'in-view' | 'left';
+  why?: 'background' | 'started' | 'policy';
 }
 
 export interface RevealPlan {
@@ -137,6 +160,12 @@ export interface RevealPlan {
   focusIds: string[];
   /** the event ids now accounted for — carry this forward */
   seen: ReadonlySet<number>;
+  /** the events it is too soon to decide (`settled`): NOT in `seen`, ask again */
+  waiting: RevealEvent[];
+  /** a card that comes forward for another one's request -> the card that asks */
+  askers: ReadonlyMap<string, string>;
+  /** one per event decided in this pass, in event order */
+  decisions: RevealDecision[];
 }
 
 /**
@@ -186,20 +215,55 @@ export function revealTargets(
      * stop. lib/focus-policy's `attentionResponse` is the answer; nothing here
      * knows how it was reached.
      */
-    respond: (cardId: string, onScreen: boolean) => AttentionResponse;
+    respond: (cardId: string, onScreen: boolean, askerId?: string) => AttentionResponse;
     /**
-     * Is this card's turn over with a background job still running (#1764)?
-     * Such a `done` is not finished work yet: main holds it back from the
-     * notifier, and it brings nothing forward here either. It is still marked
-     * seen, so it never acts later; the turn the CLI starts when the job ends
-     * files a new row, and THAT is what reveals. Absent = nothing is.
+     * Has this card something running in the background (#1764)? A `done`
+     * with a job still running is not finished work yet: main holds it back
+     * from the notifier, and it brings nothing forward here either. It is
+     * still marked seen, so it never acts later; the turn the CLI starts when
+     * the job ends files a new row, and THAT is what reveals. Absent =
+     * nothing is.
+     *
+     * THE LIST ALONE, NOT "is it done AND has it a list" (issue 2200). The
+     * event says that the turn is over. The window's copy of the session's
+     * status says so too, but LATER: the status push only starts the round
+     * trip that brings it. Asked for both, this said no for that moment, and
+     * every minimized session with a background job came back.
      */
     inBackground?: (cardId: string) => boolean;
+    /** now, epoch ms: what a `wakeAt` is held against */
+    now?: number;
+    /**
+     * Has this event been here long enough to decide it (issue 2200)? What
+     * says that a turn is not really over can arrive after the turn's end, and
+     * a request reaches the window beside its event, not in it. Asked only for
+     * what could still change: a `done` that would act, and a request the PM
+     * session does not show yet. Absent = always.
+     */
+    settled?: (eventId: number) => boolean;
+    /**
+     * Was this session started by another one: a PM session, or any session
+     * with `start_session` (issue 2200)? Its finished turn is its starter's
+     * news, not the user's, so its own `done` moves nothing. Its row and the
+     * PM session's board say it.
+     */
+    startedByAnother?: (cardId: string) => boolean;
+    /**
+     * The PM session whose running job this card works for, and whether that
+     * PM session shows the card's request at this moment (issue 2200): then IT
+     * comes forward, since the request can be answered there (issue 2195).
+     */
+    pmOf?: (cardId: string) => { cardId: string; shows: boolean } | undefined;
+    /** Is the keyboard in a text field? Asked only for a request of a worker of a PM session. */
+    typing?: () => boolean;
   }
 ): RevealPlan {
   const live = new Set<number>();
   const cardIds: string[] = [];
   const focusIds: string[] = [];
+  const waiting: RevealEvent[] = [];
+  const askers = new Map<string, string>();
+  const decisions: RevealDecision[] = [];
   for (const e of events) {
     live.add(e.id);
     if (!opts.act) continue;
@@ -207,25 +271,56 @@ export function revealTargets(
     if (!REVEAL_KINDS.includes(e.kind)) continue;
     const cardId = opts.cardIdFor(e.sessionId);
     if (!cardId) continue;
-    if (e.kind === 'done' && opts.inBackground?.(cardId)) continue;
-    const onScreen = opts.onScreen(cardId);
-    const response = opts.respond(cardId, onScreen);
+    const background =
+      (opts.inBackground?.(cardId) ?? false) || (e.wakeAt !== undefined && e.wakeAt > (opts.now ?? Date.now()));
+    const decide = (d: Omit<RevealDecision, 'event' | 'cardId' | 'background'>): void =>
+      void decisions.push({ event: e, cardId, background, ...d });
+
+    let target = cardId;
+    let pm: { cardId: string; shows: boolean } | undefined;
+    if (e.kind === 'done') {
+      const why = opts.startedByAnother?.(cardId) ? 'started' : background ? 'background' : undefined;
+      if (why) {
+        decide({ target, outcome: 'left', why });
+        continue;
+      }
+    } else {
+      pm = opts.pmOf?.(cardId);
+      // a worker that is on screen shows its own request, and nothing has to
+      // come forward for it
+      if (pm?.shows && !opts.onScreen(cardId)) target = pm.cardId;
+    }
+    if ((e.kind === 'done' || (pm && !pm.shows)) && opts.settled && !opts.settled(e.id)) {
+      waiting.push(e);
+      continue;
+    }
+
+    const onScreen = opts.onScreen(target);
+    const answer = opts.respond(target, onScreen, target === cardId ? undefined : cardId);
     // `mark` and `ignore` change nothing about the workspace — the lamp and the
     // queue are the whole of their answer, and neither is ours to place here.
-    if (!revealsCard(response)) continue;
-    if (takesFocus(response) && !focusIds.includes(cardId)) focusIds.push(cardId);
+    if (!revealsCard(answer)) {
+      decide({ target, answer, outcome: 'left', why: 'policy' });
+      continue;
+    }
+    if (target !== cardId && !askers.has(target)) askers.set(target, cardId);
+    // a request that can be answered in the PM session never takes the keyboard
+    // from a text field, whatever the policy: the field may be the PM session's own
+    const focus = takesFocus(answer) && !(pm?.shows && opts.typing?.());
+    if (focus && !focusIds.includes(target)) focusIds.push(target);
     // A card you can already see has nothing to place, whatever rung it is on.
     // Placing it anyway would be a move for nothing at best — and at worst it
     // would drag a `tabbed` card out of the stack it was deliberately put in,
     // which is a rearrangement of the workspace, not a focus.
-    if (onScreen) continue;
-    if (!cardIds.includes(cardId)) cardIds.push(cardId);
+    if (!onScreen && !cardIds.includes(target)) cardIds.push(target);
+    decide({ target, answer, outcome: !onScreen ? 'placed' : focus ? 'focused' : 'in-view' });
   }
   // prune first, then admit: an id that is no longer in the feed must be
   // forgettable, or a session that blocks again after a quiet spell stays seen
   const next = new Set<number>();
   for (const id of seen) if (live.has(id)) next.add(id);
   for (const id of live) next.add(id);
-  return { cardIds, focusIds, seen: next };
+  for (const e of waiting) next.delete(e.id);
+  return { cardIds, focusIds, seen: next, waiting, askers, decisions };
 }
 

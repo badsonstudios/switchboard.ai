@@ -1849,6 +1849,36 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
   log the refusal at info. The delayed urgency reset (below) applies when focus
   is stolen FOR you. A raise never activates under the no-activate e2e seam
   (#1332) and never targets an unreachable window (#1277).
+
+  > **Minimized means minimized *(amended 2026-12-24, Dan, issue 2200)*.** A worker he
+  > had put away kept coming back as a panel while it only ran something in the
+  > background. This narrows the reveal triggers above (*needs-attention: permission /
+  > input / done*):
+  >
+  > - **A `done` with work of any kind still running reveals nothing**: whatever is in
+  >   the CLI's background list (a command, a Monitor, a subagent), and a
+  >   `ScheduleWakeup` that has not fired, which is in no list and is read from the
+  >   call's own result (the row's `wakeAt`; not displayed, as #1764 decided).
+  >   The rule was there since #1764 and did not work: it asked the window whether the
+  >   session was done AND had a list, and the window hears of "done" one round trip
+  >   after the event. **The list alone is asked now.** And a `done` waits half a
+  >   second before it reveals, because the list can also come after it.
+  > - **A session that another session started is not revealed by its own `done`**, on
+  >   screen or not. It is its starter's news: its row and the Board carry it.
+  > - **A request of a PM session's worker brings the PM session forward**, because it is
+  >   answered there (issue 2195). Only while the PM session SHOWS that request: its job
+  >   and the session run, the user has opened it before, it is on the Session or the
+  >   Board tab, and main holds the request. Otherwise the worker is revealed as before,
+  >   so that no request goes unseen. A worker that is on screen shows its own request,
+  >   and then nothing else moves.
+  > - **The quieter of the two focus policies governs that**, and the keyboard is never
+  >   taken out of a text field for it, under `focus` too: the strip is made not to
+  >   take the focus, and neither may what brings it up.
+  > - **Queue mode follows the same rules** for a worker's `done` and its requests.
+  >
+  > Each reveal, and each decision against one for a card that is put away, is one info
+  > line in the log (`[reveal]`): card, session, event, policy and its answer,
+  > background or not, and why (`lib/reveal-watch.ts`).
 - **Delayed urgency reset** (research v2: i3 `force_display_urgency_hint`): after
   jumping to a session that demanded attention, its urgency lamp stays lit for a
   configurable beat (~0.5–2s) — you can still see WHICH session called you after

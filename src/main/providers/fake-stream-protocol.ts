@@ -1588,6 +1588,71 @@ export class FakeStreamProtocol {
       });
       return;
     }
+    // MORE WORK THAT OUTLIVES THE TURN (issue 2200), beside `!bg`:
+    //
+    // `!bglate <seconds> <what>`: `!bgquiet` in the other order. The turn ends
+    // FIRST and the list says so a moment later. Not measured on the real CLI,
+    // which lists a task when it starts; it is the order a host must survive.
+    // `!monitor <seconds> <what>`: a `Monitor` (measured, 1752's findings): it
+    // stays listed, each of its two ticks starts a turn that ends while it is
+    // still listed, and its end empties the list and starts one more.
+    // `!wakeup <seconds>`: a `ScheduleWakeup` (measured there too): NOTHING is
+    // listed. Only the call's own result says when. It fires BEFORE that time,
+    // as measured, says so in a `command_lifecycle`, and starts a turn.
+    if (text.startsWith('!bglate ') || text.startsWith('!monitor ')) {
+      const late = text.startsWith('!bglate ');
+      const [rawSeconds, ...rest] = text.slice(late ? 8 : 9).trim().split(/\s+/);
+      const ms = Math.min(Math.max(Number(rawSeconds) || 0, 0), 600) * 1000;
+      const description = rest.join(' ') || 'Background command';
+      const task = { task_id: `fakebg${++this.requestSeq}`, task_type: 'local_bash', description, start_time: Date.now() };
+      const list = (tasks: unknown[]): void =>
+        this.emit({ type: 'system', subtype: 'background_tasks_changed', tasks, session_id: this.sessionId });
+      const turn = (said: string): void => {
+        this.emitInit(cwd);
+        this.emitAssistantText(said);
+        this.emitResult();
+      };
+      if (!late) list([task]);
+      this.emitAssistantText(`BACKGROUND-STARTED: ${description}`);
+      this.emitResult();
+      if (late) this.host.later?.(150, () => list([task]));
+      else for (const n of [1, 2]) this.host.later?.((ms * n) / 3, () => turn(`MONITOR-TICK ${n}: ${description}`));
+      this.host.later?.(ms, () => {
+        list([]);
+        if (!late) turn(`BACKGROUND-DONE: ${description}`);
+      });
+      return;
+    }
+    if (text.startsWith('!wakeup ')) {
+      const seconds = Math.min(Math.max(Number(text.slice(8).trim()) || 0, 0), 600);
+      const scheduledFor = Date.now() + seconds * 1000 + 42_000;
+      this.emitToolTurn(
+        [
+          {
+            id: `toolu_fake_wake_${++this.requestSeq}`,
+            name: 'ScheduleWakeup',
+            input: { delaySeconds: seconds, reason: 'fake', prompt: 'go on' },
+            result: `Next wakeup scheduled (in ${seconds}s).`,
+            toolUseResult: { scheduledFor, clampedDelaySeconds: seconds, wasClamped: false },
+          },
+        ],
+        'WAKEUP-SCHEDULED'
+      );
+      this.host.later?.(seconds * 1000, () => {
+        this.emit({
+          type: 'command_lifecycle',
+          command_uuid: `fakewake${++this.requestSeq}`,
+          state: 'started',
+          wakeup_source: 'loop_wakeup',
+          scheduled_for: scheduledFor,
+          session_id: this.sessionId,
+        });
+        this.emitInit(cwd);
+        this.emitAssistantText('WOKEN');
+        this.emitResult();
+      });
+      return;
+    }
     // AN ORCHESTRATOR'S WORKERS (#1776): `!workers <seconds> <folder> [<folder>...]`.
     //
     // One background subagent per folder, in the frames #1776's probe measured

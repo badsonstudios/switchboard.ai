@@ -648,7 +648,24 @@ spot no longer exists, it comes back into the main grid rather than nowhere.
 
 **A session that needs you comes back on its own.** If it asks permission, asks
 a question, or finishes while it's collapsed, tabbed or hidden, its card
-reappears in its old spot without you doing anything.
+reappears in its old spot without you doing anything. A finished session does so
+about half a second after its turn ends.
+
+**What does not bring a session back:**
+
+- **A turn that ends while something still runs in the background**: a command, a
+  watch on a build, a helper Claude started, or a wake-up Claude has set for itself.
+  That work is not finished. The session comes back when it is, or when it asks you
+  something.
+- **A session that another session started.** The worker sessions of a
+  [PM session](31-pm-sessions.md) or of an [orchestrator](28-orchestrating.md) don't
+  come forward when they finish. Their row, and the PM session's board, say so.
+
+**When a worker session of a PM session asks you something, the PM session comes
+forward, not the worker session**, because you can
+[answer it there](31-pm-sessions.md#answering-from-the-pm-session). If the PM session
+is not running, or can't show the question, the worker session comes back itself.
+Neither takes your cursor out of a text box.
 
 *Its old spot* depends on where it was. If it shared a pane with other
 sessions, it comes back as a tab among them, in the same position, and the tab
@@ -827,6 +844,10 @@ cursor. Merely sitting behind another card's tab, nothing moves at all: it's
 already in the workspace, and flipping the tab you're working in would be the
 very interruption this setting exists to avoid. Either way it is highlighted in
 the Sessions list.
+
+When a worker session asks something and its PM session is the one to come forward, the
+quieter of their two settings counts. So a worker session on **Never jump** brings
+nothing forward, and neither does one whose PM session is.
 
 **Never jump** is the setting for a long build you want to hear about but never
 be dragged to — and it stops the card reappearing as well, so the workspace

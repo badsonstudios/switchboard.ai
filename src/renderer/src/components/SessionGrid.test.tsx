@@ -45,6 +45,9 @@ import { DEFAULT_LAYOUT, withMaximized, withMode } from '../lib/layout-mode';
 import type { SweepRequest } from '../lib/layout-sweep';
 import type { Ladder } from '../lib/presentation';
 import type { RailSession } from '../model/types';
+import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
+import type { PmRecord } from '../../../shared/pm';
+import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
 
 /** A dockview api that would throw on any real use — the point being that
  *  nothing in these tests may get far enough to touch it. */
@@ -293,6 +296,39 @@ describe('layoutSweepPort.plan — computed over the store', () => {
     expect(layoutSweepPort.plan(sweep({ trigger: 'switch' }))).toEqual([
       { cardId: 'b', rung: 'collapsed' },
     ]);
+  });
+
+  // issue 2200: the attention reveal's two rules hold in queue mode as well
+  describe('a worker of a PM session', () => {
+    const pmJob = {
+      cardId: 'pm',
+      past: [],
+      job: { id: 'j', state: 'running', items: [{ id: '1', title: 'x', stage: 'Working', sessions: [{ cardId: 'w', name: 'w', purpose: 'work' }] }] },
+    } as unknown as PmRecord;
+    const request = { requestId: 'r', sessionId: 'live-w', cardId: 'w', tool: 'Bash', input: {} } as unknown as PermissionRequestDto;
+    beforeEach(() => {
+      setPmRecord({ cardId: 'pm', record: pmJob });
+      place('pm', 'collapsed');
+      place('w', 'collapsed');
+      sessionStore.setLayout(withMode('queue'));
+    });
+    afterEach(() => {
+      resetPmRecordsForTest();
+      sessionStore.removePendingPermission('r');
+    });
+
+    it('is not expanded by its own finished turn', () => {
+      seed([{ id: 'pm', status: 'working' }, { id: 'w', status: 'done' }]);
+      expect(layoutSweepPort.plan(sweep({ trigger: 'react' }))).toEqual([]);
+    });
+
+    it('asks: the PM session that shows it is expanded, and the worker when none does', () => {
+      seed([{ id: 'pm', status: 'working', liveId: 'live-pm' }, { id: 'w', status: 'needs-permission', liveId: 'live-w' }]);
+      sessionStore.addPendingPermission(request);
+      expect(layoutSweepPort.plan(sweep({ trigger: 'react' }))).toEqual([{ cardId: 'pm', rung: 'expanded' }]);
+      seed([{ id: 'pm', status: 'ended', liveId: 'live-pm' }, { id: 'w', status: 'needs-permission', liveId: 'live-w' }]);
+      expect(layoutSweepPort.plan(sweep({ trigger: 'react' }))).toEqual([{ cardId: 'w', rung: 'expanded' }]);
+    });
   });
 
   // #1427 (Dan's call on it): a dismissed "waiting" is calm on every surface

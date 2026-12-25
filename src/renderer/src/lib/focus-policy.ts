@@ -137,6 +137,15 @@ export function focusOverride(book: FocusBook, cardId: string): FocusPolicy | un
   return isFocusPolicy(v) ? v : undefined;
 }
 
+/**
+ * The quieter of two policies, for a session that is brought forward because
+ * ANOTHER one asks (issue 2200: a PM session, for its worker). Either of them
+ * set to be left alone is enough.
+ */
+export function quieterPolicy(a: FocusPolicy, b: FocusPolicy): FocusPolicy {
+  return FOCUS_POLICY_ORDER.indexOf(a) >= FOCUS_POLICY_ORDER.indexOf(b) ? a : b;
+}
+
 // ── the rule ────────────────────────────────────────────────────────────────
 
 /**

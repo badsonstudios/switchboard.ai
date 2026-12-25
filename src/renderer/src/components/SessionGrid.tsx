@@ -143,6 +143,7 @@ import { isAutonomy, type Autonomy } from '../lib/autonomy';
 import { followsNewSessionMode, getNewSessionMode, newSessionModeOf } from '../lib/new-session-mode';
 import { bulkClose } from '../lib/pinning';
 import { finishedWorkerIds } from '../lib/started-sessions';
+import { pmOfWorker, startedByAnother } from '../lib/worker-asks';
 import {
   mayRetire,
   owesAsAuthor,
@@ -7324,7 +7325,18 @@ export function stepCardLadder(
  * able to bring a hidden session back.
  */
 function layoutCards(): LayoutCard[] {
-  return sessionStore.getRailOrder().flat.map((s) => {
+  const rows = sessionStore.getRailOrder().flat;
+  // the same two rules as the attention reveal (issue 2200): a request that a
+  // PM session shows holds up the PM session and not the worker, and a session
+  // another one started is not held up by its own finished turn
+  const pmFor = new Map<string, string>();
+  for (const s of rows) {
+    if (s.status !== 'needs-permission' && s.status !== 'needs-input') continue;
+    const pm = pmOfWorker(s.id);
+    if (pm?.shows) pmFor.set(s.id, pm.cardId);
+  }
+  const asked = new Set(pmFor.values());
+  return rows.map((s) => {
     const p = sessionStore.getPresentation(s.id);
     return {
       cardId: s.id,
@@ -7332,7 +7344,9 @@ function layoutCards(): LayoutCard[] {
       // the same vocabulary the rail rows and the lamps use,
       // read through `shownStatus` like them: a dismissed "waiting" no longer
       // holds the card on screen (#1427)
-      needsAttention: cardShowsNeedsYou(s.id, s.status),
+      needsAttention:
+        asked.has(s.id) ||
+        (cardShowsNeedsYou(s.id, s.status) && !pmFor.has(s.id) && !(s.status === 'done' && startedByAnother(s.id))),
       poppedOut: p.poppedOut,
     };
   });

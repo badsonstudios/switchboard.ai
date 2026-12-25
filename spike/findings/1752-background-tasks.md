@@ -20,6 +20,14 @@ A session waiting on one reads "waiting for you" (its turn is over and nothing
 is listed), and the issue's fallback for it is the AI's own waiting note.
 Building that is out of scope for 1752.
 
+**What does say it (added 2026-12-24, issue 2200).** The call's own result, in
+`captures/wakeup.json`: `tool_use_result: {scheduledFor, clampedDelaySeconds,
+wasClamped}`, `scheduledFor` in epoch ms. It is NOT when it fires: this one fired
+42 s before it, with `command_lifecycle {state: "started", wakeup_source:
+"loop_wakeup"}`. So "pending" is from the result to that frame, never a comparison
+with the clock alone. The app uses it to leave a minimized session minimized, and
+still displays nothing.
+
 ## The entry, as measured (2.1.337)
 
 ```json

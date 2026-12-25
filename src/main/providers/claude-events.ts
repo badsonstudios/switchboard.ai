@@ -44,6 +44,7 @@ import { clipCodeUnits } from '../../shared/clip-text';
 import { PLAN_LIMIT_WINDOW_MAX, type PlanLimitState } from '../../shared/plan-limit';
 import { workerFrames } from './claude-workers';
 import { toolRuns } from './claude-tool-runs';
+import { wakeups } from './claude-wakeups';
 import { worktreeMakes } from './claude-worktree-made';
 import type { CliCommand, CommandOrigins } from '../../shared/slash-commands';
 import { BACKGROUND_DESCRIPTION_MAX, type BackgroundTask } from '../../shared/background-tasks';
@@ -878,7 +879,7 @@ export const claudeEvents: EventCapability = {
         // `blocks` last: the auto-mode notice (issue 2015) FOLLOWS the turn's
         // end, so the turn ends as it always did and then the notice moves the
         // card to "needs you" (`stream-status.ts`), and the Feed draws it last.
-        const more = [...moves(frame), ...workers(frame), ...makes(frame), ...toolRuns(frame), ...blocks(frame)];
+        const more = [...moves(frame), ...workers(frame), ...makes(frame), ...toolRuns(frame), ...wakeups(frame), ...blocks(frame)];
         return more.length > 0 ? [...events, ...more] : events;
       }
       const type = typeof frame.type === 'string' ? frame.type : '(no type)';
