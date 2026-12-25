@@ -1,0 +1,154 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway. Wayfinder ticket: "What does the Sessions list look like with CTO, project PM and work?" (#2210).
+     One file, no build. Variants switch with the bottom bar, the arrow keys, or ?variant=0|A|B|C. Fake data, nothing persists. -->
+<html lang="en"><head><meta charset="utf-8"><title>PROTOTYPE: Sessions list</title>
+<style>
+:root{--bg:#242933;--panel:#2b313d;--panel2:#333a48;--border:#3b4252;--text:#e5e9f0;--muted:#a5aec0;
+--indigo:#7c8cf8;--teal:#39c5bb;--violet:#a78bfa;--green:#3fb950;--blue:#58a6ff;--coral:#f0776b;--amber:#e3b341;}
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
+.app{display:flex;height:100vh}.side{width:330px;background:var(--panel);border-right:1px solid var(--border);overflow:auto;padding:8px;flex-shrink:0}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.h{font-size:11px;letter-spacing:.08em;color:var(--muted);margin:10px 4px 4px;text-transform:uppercase;display:flex;justify-content:space-between}
+.row{padding:5px 8px;border-radius:5px;cursor:pointer;display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden}
+.row:hover{background:var(--panel2)}.row.sel{background:#3a4357;outline:1px solid var(--indigo)}
+.muted{color:var(--muted)}.sm{font-size:11px}.grow{flex:1;overflow:hidden;text-overflow:ellipsis}
+.dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.tag{font-size:10px;padding:0 5px;border-radius:3px;border:1px solid var(--border);color:var(--muted)}
+.pm{background:var(--violet);color:#20252e;border:0;font-weight:600}.cto{background:var(--teal);color:#20252e;border:0;font-weight:600}
+.need{color:var(--amber)}.work{color:var(--blue)}.ok{color:var(--green)}
+.box{border:1px solid var(--border);border-left:4px solid var(--c,var(--indigo));border-radius:6px;margin:6px 0;padding:4px}
+.wt{border:1px solid var(--border);border-left:3px solid #5b6470;border-radius:5px;margin:4px 2px 4px 8px;padding:3px}
+.inbox{background:#3b3524;border:1px solid #6b5a2a;border-radius:6px;padding:4px;margin-bottom:6px}
+.inbox .row:hover{background:#4a4230}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);background:var(--panel);padding:0 8px}
+.tab{padding:8px 14px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}.tab.on{color:var(--text);border-color:var(--indigo)}
+.pane{flex:1;overflow:auto;padding:14px}
+.msg{max-width:720px;margin:0 0 12px;padding:10px 12px;border-radius:8px;background:var(--panel)}.msg.me{background:#2f3a52;margin-left:auto}
+.input{border-top:1px solid var(--border);padding:10px;background:var(--panel)}.input div{border:1px solid var(--border);border-radius:6px;padding:9px;color:var(--muted)}
+table{border-collapse:collapse;width:100%}td,th{padding:7px 8px;border-bottom:1px solid var(--border);text-align:left}th{color:var(--muted);font-weight:500;font-size:11px}
+tr.it:hover{background:var(--panel2);cursor:pointer}
+.cols{display:flex;gap:10px;align-items:flex-start}.col{flex:1;background:var(--panel);border-radius:6px;padding:6px;min-height:200px}
+.card{background:var(--panel2);border-radius:5px;padding:7px;margin:5px 0;cursor:pointer}.card.n{border-left:3px solid var(--amber)}
+.btn{display:inline-block;padding:3px 10px;border-radius:4px;background:var(--panel2);border:1px solid var(--border);cursor:pointer;font-size:12px}
+.tile{background:var(--panel);border:1px solid var(--border);border-top:3px solid var(--c);border-radius:8px;padding:10px;cursor:pointer}
+.tile:hover{outline:1px solid var(--indigo)}.bar{height:6px;border-radius:3px;background:var(--panel2);overflow:hidden;display:flex;margin:8px 0}
+.rail{width:56px;background:#1f232b;border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:8px}
+.ri{width:38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-weight:700;cursor:pointer;position:relative;color:#20252e}
+.ri.on{outline:2px solid var(--text)}.badge{position:absolute;top:-4px;right:-4px;background:var(--amber);color:#20252e;border-radius:8px;font-size:10px;padding:0 4px}
+.note{background:#2d3a35;border:1px solid #3e5a4c;border-radius:6px;padding:8px 10px;margin-bottom:10px;font-size:12px}
+#sw{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#fff;color:#111;border-radius:22px;padding:6px 8px;display:flex;gap:8px;align-items:center;box-shadow:0 4px 18px #000a;z-index:9;font-weight:600}
+#sw button{border:0;background:#111;color:#fff;border-radius:50%;width:28px;height:28px;cursor:pointer;font-size:14px}
+</style></head><body><div id="root"></div>
+<div id="sw"><button id="prev">&#9664;</button><span id="lbl"></span><button id="next">&#9654;</button></div>
+<script>
+// ---------- fake data ----------
+const P=[
+ {id:'sb',name:'Switchboard.ai',c:'var(--indigo)',items:[
+  {n:2195,t:'Usage strip shows wrong week',st:'Working',need:'Approval: run npm ci',now:'waiting for you',br:'feature/2195-usage-week',pr:'no PR'},
+  {n:2184,t:'Worktree removal keeps links',st:'Working',now:'editing worktree-remove.ts',br:'feature/2184-worktree-removal',pr:'no PR'},
+  {n:2190,t:'Moved folder reopens session',st:'QA',now:'review round 2',br:'feature/2190-moved-folder',pr:'PR open'},
+  {n:2141,t:'Shift+Enter continues a list',st:'PR',need:'PR to look at',now:'CI green',br:'feature/2141-list',pr:'PR open'},
+  {n:2183,t:'Sessions list is a tree',st:'Done',now:'merged',br:'feature/2183-tree',pr:'PR merged'}]},
+ {id:'pm',name:'PropaneMon',c:'var(--coral)',items:[
+  {n:41,t:'Tank level API',st:'Working',need:'Question: which API version?',now:'asked you',br:'feature/41-api',pr:'no PR'},
+  {n:38,t:'Low-tank alert',st:'Working',now:'running tests',br:'feature/38-alert',pr:'no PR'}]},
+ {id:'bh',name:'BrainHarbor',c:'var(--green)',items:[]},
+ {id:'cm',name:'ClaudeMon',c:'var(--teal)',items:[{n:12,t:'Weekly chart',st:'Done',now:'merged',br:'feature/12-chart',pr:'PR merged'}]}];
+const PLAIN=[{t:'quick question',f:'C:/tmp'},{t:'look at the PDF parser',f:'C:/Projects/scratch'}];
+const STAGES=['Queued','Working','QA','PR','Done'];
+const needs=()=>P.flatMap(p=>p.items.filter(i=>i.need).map(i=>({p,i})));
+const working=p=>p.items.filter(i=>i.st!=='Done'&&!i.need).length;
+const nNeed=p=>p.items.filter(i=>i.need).length;
+const summ=p=>p.items.length?[nNeed(p)?`<span class="need">${nNeed(p)} needs you</span>`:'',working(p)?`<span class="work">${working(p)} working</span>`:'',(!nNeed(p)&&!working(p))?'<span class="muted">calm</span>':''].filter(Boolean).join(' · '):'<span class="muted">idle</span>';
+// ---------- state ----------
+let S={sel:{kind:'pm',p:'sb'},tab:'board',view:'list',open:{sb:true},byProject:false};
+const set=o=>{Object.assign(S,o);render()};
+window.pick=(kind,p,n)=>set({sel:{kind,p,n},tab:kind==='pm'?S.tab:'chat'});
+window.tog=id=>{S.open[id]=!S.open[id];render()};
+// ---------- shared main pane ----------
+function mainPane(note){
+ const s=S.sel,p=P.find(x=>x.id===s.p);
+ if(s.kind==='cto') return `<div class="tabs"><div class="tab on">CTO</div></div><div class="pane">${note||''}
+  <div class="msg">Morning. Across 4 projects: <b>3 things need you</b> (2 in Switchboard.ai, 1 in PropaneMon), 4 pieces of work running, 2 merged since yesterday. BrainHarbor's PM is idle.</div>
+  <div class="msg me">Have PropaneMon's PM pick up the next 3 tickets after the API one.</div>
+  <div class="msg">Sent to PropaneMon's PM. It queued #43, #44, #45 behind #41.</div></div><div class="input"><div>Tell the CTO what you want…</div></div>`;
+ if(s.kind==='plain') return `<div class="tabs"><div class="tab on">${PLAIN[s.n].t}</div></div><div class="pane"><div class="msg muted">An ordinary session in ${PLAIN[s.n].f}. Not part of any project's PM.</div></div><div class="input"><div>Message…</div></div>`;
+ if(s.kind==='work'){const i=p.items.find(x=>x.n===s.n);return `<div class="tabs"><div class="tab" onclick="pick('pm','${p.id}')">&#8592; ${p.name} PM</div><div class="tab on">#${i.n} worker session</div></div><div class="pane">
+  ${i.need&&i.need.startsWith('Approval')?`<div class="msg" style="border:1px solid var(--amber)"><b class="need">Permission needed</b><br>Bash: <code>npm ci</code><br><br><span class="btn">Allow</span> <span class="btn">Deny</span></div>`:''}
+  <div class="msg"><b>#${i.n} ${i.t}</b><br><span class="muted sm">branch ${i.br} · ${i.pr} · worktree hidden (Details &#9662;)</span><br><br>Now: ${i.now}</div></div><div class="input"><div>Message this worker session…</div></div>`}
+ const tabs=`<div class="tabs"><div class="tab ${S.tab==='chat'?'on':''}" onclick="set({tab:'chat'})">${p.name} PM</div><div class="tab ${S.tab==='board'?'on':''}" onclick="set({tab:'board'})">Board</div>
+  <div style="flex:1"></div>${S.tab==='board'?`<div class="tab ${S.view==='list'?'on':''}" onclick="set({view:'list'})">List</div><div class="tab ${S.view==='cols'?'on':''}" onclick="set({view:'cols'})">Columns</div>`:''}</div>`;
+ if(S.tab==='chat') return tabs+`<div class="pane">${note||''}<div class="msg me">Do the next 5 tickets. Leave the payment code alone.</div><div class="msg">Took 5 items. 3 are running, 1 is in QA, 1 has a PR waiting for you. #2195 needs an approval.</div></div><div class="input"><div>Tell ${p.name}'s PM what you want…</div></div>`;
+ if(!p.items.length) return tabs+`<div class="pane">${note||''}<div class="muted">No work yet. Tell this project's PM what you want.</div></div>`;
+ const items=[...p.items].sort((a,b)=>(!!b.need-!!a.need)||((a.st==='Done')-(b.st==='Done')));
+ const body=S.view==='list'?`<table><tr><th>Item</th><th>Stage</th><th>Now</th><th>Branch / PR</th></tr>${items.map(i=>`<tr class="it" onclick="pick('work','${p.id}',${i.n})"><td>#${i.n} ${i.t}${i.need?`<br><span class="need sm">&#9873; ${i.need}</span>`:''}</td><td>${i.st}</td><td class="muted">${i.now}</td><td class="muted sm">${i.pr}</td></tr>`).join('')}</table>`
+  :`<div class="cols">${STAGES.map(st=>`<div class="col"><div class="muted sm">${st}</div>${items.filter(i=>i.st===st).map(i=>`<div class="card ${i.need?'n':''}" onclick="pick('work','${p.id}',${i.n})">#${i.n} ${i.t}${i.need?`<div class="need sm">${i.need}</div>`:''}<div class="muted sm">${i.pr}</div></div>`).join('')}</div>`).join('')}</div>`;
+ return tabs+`<div class="pane">${note||''}${body}</div>`;
+}
+const sel=(k,p,n)=>S.sel.kind===k&&S.sel.p===p&&(n===undefined||S.sel.n===n)?'sel':'';
+// ---------- variant 0: today ----------
+function V0(){
+ const proj=p=>`<div class="box" style="--c:${p.c}"><div class="row" onclick="tog('${p.id}')"><b>${S.open[p.id]?'&#9660;':'&#9654;'} ${p.name}</b><span class="muted sm grow">${p.items.length+1} worktrees · ${p.items.length+1} sessions</span>${nNeed(p)?`<span class="need sm">${nNeed(p)} needs you</span>`:''}</div>
+  ${S.open[p.id]?`<div class="wt"><div class="row sm"><b>main</b><span class="tag">PRIMARY</span><span class="muted">&#8593;0 &#8595;0</span></div>
+   <div class="row ${sel('pm',p.id)}" onclick="pick('pm','${p.id}')"><span class="tag pm">PM</span><span class="grow">${p.name} PM · job: next 5 tickets</span></div>
+   ${p.items.map(i=>`<div class="row sm ${sel('work',p.id,i.n)}" style="padding-left:26px" onclick="pick('work','${p.id}',${i.n})"><span class="dot" style="background:${i.need?'var(--amber)':i.st==='Done'?'var(--green)':'var(--blue)'}"></span><span class="grow">#${i.n} ${i.t}</span><span class="muted">${i.st}</span></div>${i.st==='QA'?`<div class="row sm muted" style="padding-left:44px">&#8627; review of #${i.n}</div>`:''}`).join('')}</div>
+   ${p.items.map(i=>`<div class="wt"><div class="row sm"><span>&#9654;</span><b class="grow">${i.br.replace('feature/','')}</b><span class="tag">FOUND</span><span class="muted">${i.pr}</span><span class="muted">&#8853; &#8943;</span></div></div>`).join('')}`:''}</div>`;
+ return `<div class="app"><div class="side"><div class="h"><span>Projects</span><span>+ project &nbsp;+ PM</span></div>
+  <div class="row muted sm">&#9660; <b>Products</b> (project group) · 2 projects</div>${proj(P[0])}${proj(P[1])}<div style="border-bottom:2px solid var(--violet);margin:0 0 8px"></div>${proj(P[2])}${proj(P[3])}
+  <div class="h"><span>Groups</span><span>+ group</span></div><div class="box" style="--c:var(--blue)"><div class="row"><b>&#9660; Misc</b><span class="muted sm">2 sessions</span></div>${PLAIN.map((x,k)=>`<div class="row ${sel('plain',undefined,k)}" onclick="pick('plain',undefined,${k})">${x.t}</div>`).join('')}</div></div>
+  <div class="main">${mainPane('<div class="note"><b>Today.</b> 9 kinds of thing: project group, project, worktree box (PRIMARY/FOUND), PM session, worker session, review session under it, session group, session, plus subagent rows. Each project shows one box per worktree.</div>')}</div></div>`;
+}
+// ---------- variant A: inbox on top, project tree below ----------
+function VA(){
+ const nd=needs();
+ return `<div class="app"><div class="side">
+  <div class="h"><span class="need">&#9873; Needs you (${nd.length})</span></div><div class="inbox">${nd.map(({p,i})=>`<div class="row sm" onclick="pick('work','${p.id}',${i.n})"><span class="dot" style="background:${p.c}"></span><span class="muted">${p.name}</span><span class="grow">#${i.n} ${i.need}</span></div>`).join('')}</div>
+  <div class="row ${sel('cto')}" onclick="pick('cto')"><span class="tag cto">CTO</span><span class="grow">All projects</span><span class="sm muted">4 running</span></div>
+  <div class="h"><span>Projects</span><span>+ project</span></div>
+  ${P.map(p=>`<div class="box" style="--c:${p.c}"><div class="row ${sel('pm',p.id)}" onclick="pick('pm','${p.id}')"><span onclick="event.stopPropagation();tog('${p.id}')">${S.open[p.id]?'&#9660;':'&#9654;'}</span><b class="grow">${p.name}</b><span class="sm">${summ(p)}</span></div>
+   ${S.open[p.id]?p.items.filter(i=>i.st!=='Done').map(i=>`<div class="row sm ${sel('work',p.id,i.n)}" style="padding-left:24px" onclick="pick('work','${p.id}',${i.n})"><span class="dot" style="background:${i.need?'var(--amber)':'var(--blue)'}"></span><span class="grow">#${i.n} ${i.t}</span><span class="muted">${i.st}</span></div>`).join('')||'<div class="row sm muted" style="padding-left:24px">nothing running</div>':''}</div>`).join('')}
+  <div class="h"><span>Plain sessions</span><span>+ session</span></div>${PLAIN.map((x,k)=>`<div class="row ${sel('plain',undefined,k)}" onclick="pick('plain',undefined,${k})">${x.t}<span class="muted sm">${x.f}</span></div>`).join('')}
+  </div><div class="main">${mainPane('<div class="note"><b>A. Inbox on top, project tree below.</b> A project row <i>is</i> its PM: click it for the conversation and Board. Unfolded, it shows only work still running (one line each, no worktree boxes). Done work lives on the Board.</div>')}</div></div>`;
+}
+// ---------- variant B: one list grouped by state, across projects ----------
+function VB(){
+ const all=P.flatMap(p=>p.items.map(i=>({p,i})));
+ const grp=[['Needs you',x=>x.i.need,'need'],['Working',x=>!x.i.need&&(x.i.st==='Working'||x.i.st==='QA'),'work'],['Ready for review',x=>!x.i.need&&x.i.st==='PR','ok'],['Done',x=>x.i.st==='Done','muted']];
+ const line=({p,i})=>`<div class="row sm ${sel('work',p.id,i.n)}" onclick="pick('work','${p.id}',${i.n})"><span class="dot" style="background:${p.c}"></span><span class="grow">#${i.n} ${i.need||i.t}</span><span class="muted">${p.name}</span></div>`;
+ const byState=grp.map(([h,f,c])=>{const xs=all.filter(f);return `<div class="h"><span class="${c}">${h} (${xs.length})</span></div>${xs.map(line).join('')}`}).join('');
+ const byProj=P.map(p=>`<div class="h"><span>${p.name}</span></div>${p.items.map(i=>line({p,i})).join('')||'<div class="row sm muted">no work</div>'}`).join('');
+ return `<div class="app"><div class="side">
+  <div class="row ${sel('cto')}" onclick="pick('cto')"><span class="tag cto">CTO</span><span class="grow">Talk to the CTO</span></div>
+  <div style="display:flex;gap:6px;margin:8px 4px"><span class="btn" style="${!S.byProject?'border-color:var(--indigo)':''}" onclick="set({byProject:false})">By state</span><span class="btn" style="${S.byProject?'border-color:var(--indigo)':''}" onclick="set({byProject:true})">By project</span></div>
+  ${S.byProject?byProj:byState}
+  <div class="h"><span>Project PMs</span></div><div style="display:flex;flex-wrap:wrap;gap:4px;padding:0 4px">${P.map(p=>`<span class="btn" style="border-left:3px solid ${p.c}" onclick="pick('pm','${p.id}')">${p.name}</span>`).join('')}</div>
+  <div class="h"><span>Plain sessions</span></div>${PLAIN.map((x,k)=>`<div class="row sm ${sel('plain',undefined,k)}" onclick="pick('plain',undefined,${k})">${x.t}</div>`).join('')}
+  </div><div class="main">${mainPane('<div class="note"><b>B. One list by state, across every project</b> (Claude Code agent-view style). No tree: each row is a piece of work tagged with its project colour. PMs are reached from the chips below. Toggle "By project" to regroup.</div>')}</div></div>`;
+}
+// ---------- variant C: CTO home screen, project rail, no list ----------
+function VC(){
+ const s=S.sel,home=s.kind==='cto'||s.kind==='plain'&&false;
+ const rail=`<div class="rail"><div class="ri cto ${home?'on':''}" style="background:var(--teal)" onclick="pick('cto')">C</div><div style="width:30px;border-top:1px solid var(--border)"></div>
+  ${P.map(p=>`<div class="ri ${s.p===p.id&&!home?'on':''}" style="background:${p.c}" title="${p.name}" onclick="pick('pm','${p.id}')">${p.name[0]}${nNeed(p)?`<span class="badge">${nNeed(p)}</span>`:''}</div>`).join('')}
+  <div style="flex:1"></div><div class="ri" style="background:var(--panel2);color:var(--text)" title="Plain sessions" onclick="pick('plain',undefined,0)">&#8943;</div></div>`;
+ if(!home) return `<div class="app">${rail}<div class="main">${mainPane('<div class="note"><b>C. Project view.</b> No Sessions list at all: the rail on the left is every project, with a badge for what needs you. A project opens straight onto its PM and Board.</div>')}</div></div>`;
+ const nd=needs();
+ return `<div class="app">${rail}<div class="main"><div class="tabs"><div class="tab on">CTO · home</div></div><div class="pane">
+  <div class="note"><b>C. CTO home screen.</b> You start here: the CTO conversation in the middle, what needs you on the right, one tile per project showing its board at a glance.</div>
+  <div style="display:flex;gap:14px"><div style="flex:1">
+   <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px">${P.map(p=>{const t=p.items.length||1;return `<div class="tile" style="--c:${p.c}" onclick="pick('pm','${p.id}')"><b>${p.name}</b> <span class="tag pm">PM</span><div class="sm">${summ(p)}</div>
+    <div class="bar">${STAGES.map((st,k)=>{const n=p.items.filter(i=>i.st===st).length;return n?`<div style="width:${n/t*100}%;background:${['#5b6470','var(--blue)','var(--violet)','var(--amber)','var(--green)'][k]}"></div>`:''}).join('')}</div>
+    <div class="muted sm">${p.items.length?STAGES.map(st=>`${st} ${p.items.filter(i=>i.st===st).length}`).join(' · '):'no work'}</div></div>`}).join('')}</div>
+   <div class="msg">Morning. <b>3 things need you</b>, 4 pieces of work running, 2 merged since yesterday.</div><div class="msg me">Have PropaneMon pick up the next 3 tickets after the API one.</div><div class="msg">Done. PropaneMon's PM queued #43, #44, #45.</div>
+  </div><div style="width:280px"><div class="h"><span class="need">&#9873; Needs you (${nd.length})</span></div><div class="inbox">${nd.map(({p,i})=>`<div class="row sm" onclick="pick('work','${p.id}',${i.n})" style="white-space:normal"><span class="dot" style="background:${p.c}"></span><span><span class="muted">${p.name} #${i.n}</span><br>${i.need}</span></div>`).join('')}</div></div></div>
+  </div><div class="input"><div>Tell the CTO what you want…</div></div></div></div>`;
+}
+// ---------- switcher ----------
+const V={'0':['Today',V0],A:['Inbox + project tree',VA],B:['One list by state',VB],C:['CTO home + project rail',VC]},K=Object.keys(V);
+let cur=new URLSearchParams(location.search).get('variant');if(!V[cur])cur='0';
+function go(d){cur=K[(K.indexOf(cur)+d+K.length)%K.length];history.replaceState(null,'','?variant='+cur);if(cur==='C')S.sel={kind:'cto'};else if(S.sel.kind==='cto'&&cur==='0')S.sel={kind:'pm',p:'sb'};render()}
+function render(){document.getElementById('root').innerHTML=V[cur][1]();document.getElementById('lbl').textContent=(cur==='0'?'Today':cur)+' ('+V[cur][0]+')  '+(K.indexOf(cur)+1)+'/'+K.length}
+document.getElementById('prev').onclick=()=>go(-1);document.getElementById('next').onclick=()=>go(1);
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea,[contenteditable]'))return;if(e.key==='ArrowLeft')go(-1);if(e.key==='ArrowRight')go(1)});
+if(cur==='C')S.sel={kind:'cto'};render();
+</script></body></html>
