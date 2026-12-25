@@ -3,6 +3,24 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # 🏃 ORCHESTRATION RUN of 2026-12-25: RUNNING. E45 group 1 (steps 1 to 8) and the five fixes for 0.8.167. No release in this run
+>
+> **Dan (2026-12-25), remote, from his phone:** *"I've updated switchboard. How should I start the epic?"* then *"I'm remote right now and need to start it here."* The job he was shown: steps 1 to 8 of epic #2246 (#2247, #2223, #2248, #2249, #2250, #2251, #2252, #2253) plus #2203, #2216, #2234, #2236, #2237; **merge on green CI; do not cut a release; start nothing of group 2 or 3 (#2254 to #2264).**
+>
+> **Merge policy:** everything merges on green CI, user-facing included. Dan's standing word (2026-10-31, 2026-11-30, 2026-12-22: he tests at release), and the job text above.
+>
+> **Single writer:** this session is the only writer of `PROGRESS.md`. Workers are real sessions from `start_session`, each in a worktree Switchboard built for its branch, in ask mode with Dan's allow-all. They follow `worker-contract.md` and `C:\tmp\switchboard-orchestrator\COMMON-E45.md`; each leaves `C:\tmp\switchboard-orchestrator\<issue>.md` and reports once. Review is a `code-reviewer` subagent inside each worker. Workers run only the e2e specs of their area; CI runs the rest.
+>
+> **Running (wave 1, started 2026-12-25):** #2252 a workspace for each project (opus, high; branch `feature/2252-workspace-per-project`) · #2203 + #2216 the two approval-card fixes, one PR (opus, high; `feature/2203-2216-approval-card-hidden-command`) · #2247 words: helpers, the user (sonnet, medium; `feature/2247-helpers-and-the-user`).
+>
+> **Queued, with why each waits.** #2249 Needs you block: after #2203 + #2216 and #2247 merge (same cards, same list) · #2250 Awaiting PRs: after #2249 · #2253 pin and the pinned area: after #2252 · #2237 Ctrl+Shift+N in the wrong project: after #2252 (both decide which project is current) · #2236 take out `pmCopyInRepo`, then #2248 Project settings… (both in the PM settings) · #2223 closing a worker session yourself · #2251 names on the phone · #2234 prompt lists. Three at once at most.
+>
+> **Built on an assumption, to tell Dan at the end.** #2250: Awaiting PRs lists every open pull request that belongs to an item or a plain session · #2249: a plain session outside every project gets a line in Needs you, without a project name.
+>
+> **Usage.** Weekly **32%** at the start (resets Dec 29, 8pm New York; no 5-hour window on this plan). One worker at a time from 85%, stop at 95%. **`usage.sh` reads nothing on CLI 2.1.358** (the limits field is null; filed as #2266), so the run reads the weekly figure from the report's text with a scratch script, `C:\tmp\switchboard-orchestrator\usage-watch.sh`, and a background copy of it wakes the run at 85%.
+>
+> **If this session dies:** the three workers carry on and their handoff files and draft PRs are the state. A new session resumes from this block: read each handoff file, `gh pr list`, merge what is green, then start the queue above in its order.
+
 > # 🗂️ E45 FILED (2026-12-25): the simpler session model is epic #2246 with 19 steps. NOTHING IS BUILT. Building waits for Dan's go
 >
 > **Dan (2026-12-25):** *"Yes to all."* to the split and to three planning choices. Still standing from earlier the same day: *"Before we start development, though, I need to update Switchboard."* So: **start no E45 step until Dan has updated to 0.8.166 and says go.**
