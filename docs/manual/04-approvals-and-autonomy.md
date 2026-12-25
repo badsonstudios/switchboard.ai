@@ -104,6 +104,23 @@ Five buttons:
   diff. Type your objection, press **Enter**, and your words go back to Claude
   along with the refusal.
 
+### The places you can answer in
+
+A request is one question, shown in several places. Answer it in any of them and it is gone
+from the others.
+
+| Where | What you can do there |
+|---|---|
+| **The session itself**, in the bar just above its prompt box | Everything: the full diff, all five buttons, and a reply in words |
+| **[Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place)**, at the top of the Sessions list | **Allow**, **Deny**, and a question's choices, for every project, without leaving where you are |
+| **The PM session**, above its message box and on its board | What its worker sessions ask. See [When a worker session asks](#when-a-worker-session-asks) |
+| **The Events drawer** | **Allow**, **Allow all** and **Deny**. See [Answering a permission without leaving the drawer](09-notifications.md#answering-a-permission-without-leaving-the-drawer) |
+| **The card above the workspace** | One answer for several sessions that ask the same thing. See [When several sessions ask the same thing](#when-several-sessions-ask-the-same-thing) |
+| **A notification** | **Allow** and **Deny**, if you turned them on. See [Answering a permission from the pop-up itself](09-notifications.md#answering-a-permission-from-the-pop-up-itself) |
+
+Wherever you answer, your answer goes straight to the session that asked. No AI sees the
+request or answers it for you, and the five minutes below are the same everywhere.
+
 ### You have five minutes, and the list shows it
 
 A request for permission does not wait for ever. If nobody answers within
@@ -503,7 +520,9 @@ runs on the card next.
 The sessions a [PM session](31-pm-sessions.md) started for its job ask you like any other
 session. You can answer them in the PM session as well: the same question or review bar
 stands above its message box, and on its board, in a violet box that says which item asks.
-It is one request in two places. Answer it in either, and it is gone from both. See
+It is also in [Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place),
+at the top of the Sessions list. It is one request in all of these places: answer it in
+one, and it is gone from the others. See
 [Answering from the PM session](31-pm-sessions.md#answering-from-the-pm-session).
 
 ## Autonomy modes

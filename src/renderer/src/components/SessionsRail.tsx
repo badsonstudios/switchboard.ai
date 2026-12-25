@@ -78,6 +78,7 @@ import {
 } from '../lib/rail-order';
 import { LineageMap, MAX_RAIL_DEPTH, NO_LINEAGE } from '../lib/dispatch-lineage';
 import { mostUrgent, NeedMark, needKind, type NeedKind } from './NeedMark';
+import { NeedsYou } from './NeedsYou';
 import {
   attentionPaint,
   finishedCount,
@@ -2774,6 +2775,9 @@ export function SessionsRail(props: {
           </button>
         </div>
       </div>
+
+      {/* over the part that scrolls: what waits is in view wherever the list stands */}
+      <NeedsYou />
 
       <div
         className="rail-scroll"

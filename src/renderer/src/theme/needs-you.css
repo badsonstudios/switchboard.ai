@@ -1,0 +1,187 @@
+/* The Needs you block at the top of the Sessions list (issue 2249). The same in
+ * all three looks of the list: it stands over the list, not in its tree.
+ *
+ * With nothing waiting the frame is there, empty and without a height. */
+.ny {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-block-size: 0;
+  /* the sessions keep their half of the list, however many wait */
+  max-block-size: 45%;
+  font-size: 11px;
+}
+/* while a line is open it needs the room: the user asked for it */
+.ny:has([data-open]) {
+  max-block-size: 75%;
+}
+.ny:focus {
+  outline: none;
+}
+.ny:has(> *) {
+  border-block-end: 1px solid var(--border);
+  border-inline-start: 3px solid var(--status-needs-input);
+  background: color-mix(in srgb, var(--status-needs-input) 7%, var(--rail-card));
+}
+.ny:focus-visible .ny-head {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.ny-head {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 6px 10px 3px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 9px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--status-needs-input-ink);
+}
+.ny-note {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 3px 10px 5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.ny-list {
+  flex: 0 1 auto;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0 0 4px;
+  overflow-y: auto;
+  list-style: none;
+}
+.ny-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 8px;
+  align-items: center;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.ny-line:hover {
+  background: var(--rail-row-hover);
+}
+.ny-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  text-align: start;
+  cursor: pointer;
+}
+.ny-dot {
+  flex-shrink: 0;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+}
+.ny-project,
+.ny-session,
+.ny-want {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the project's name stays longest, but never pushes the session's out */
+.ny-project {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  font-weight: 700;
+}
+.ny-session {
+  flex: 1 1 0;
+  min-inline-size: 24px;
+  color: var(--muted);
+}
+.ny-session:first-child {
+  color: var(--text);
+  font-weight: 700;
+}
+.ny-want {
+  grid-column: 1 / -1;
+  color: var(--status-needs-input-ink);
+}
+.ny-open,
+.ny-actions button {
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-chip);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ny-open {
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+.ny-body {
+  padding: 2px 10px 8px;
+}
+.ny-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+/* nothing runs off sideways here: there is no room to look for it */
+.ny-title,
+.ny-approval [data-approval-reason],
+.ny-approval [data-approval-plan] {
+  overflow-wrap: anywhere;
+}
+.ny-approval [data-approval-plan] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ny-title {
+  color: var(--status-needs-permission-ink);
+}
+.ny-names {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+.ny-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ny-actions button {
+  padding: 4px 14px;
+  font-size: 12px;
+}
+.ny-actions [data-primary] {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+}
+.ny-actions [aria-disabled] {
+  background: var(--panel);
+  color: var(--muted);
+  cursor: default;
+}
+/* A change is read from top to bottom in here: before, then after. What fits in
+   this room is short enough to be answered here; the rest has "Read all of it". */
+.ny-approval > [data-preview] {
+  margin: 0 !important;
+}
+.ny-approval > pre[data-preview],
+.ny-approval > [data-preview] pre,
+.ny-approval > [data-preview] > div {
+  max-block-size: 180px !important;
+}
+.ny-approval > [data-preview='edit'] > div,
+.ny-approval [data-preview-list] > div {
+  flex-direction: column;
+}
+.ny-approval > [data-preview] > div > pre {
+  flex: none !important;
+}

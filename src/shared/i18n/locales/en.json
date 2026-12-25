@@ -4445,6 +4445,18 @@
     "dismiss": "Dismiss",
     "slashDescription": "Turn Remote Control on or off, so you can work on this session from your phone. Add a name to list it under that name."
   },
+  "needsYouBlock": {
+    "title": "Needs you",
+    "heading": "Needs you · {count}",
+    "who": "{project}, {session}",
+    "line": "{who}: {want}",
+    "approval": "Allow {tool}: {what}",
+    "plan": "Approve its plan",
+    "question": "{question}{more, plural, =0 {} one { (and # more question)} other { (and # more questions)}}",
+    "open": "Open session",
+    "openLabel": "Open session: {who}",
+    "closed": "{session} is no longer open."
+  },
   "workerAsks": {
     "tag": "Worker session",
     "label": "From a worker session: {who}",

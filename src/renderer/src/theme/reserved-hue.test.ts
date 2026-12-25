@@ -250,6 +250,8 @@ describe('who paints with the "needs you" colours', () => {
     // an item of a PM session's job that needs the user (issue 2144): its row
     // and card on the board, and its count in the PM session's row
     'theme/pm-board.css',
+    // the Needs you block at the top of the Sessions list (issue 2249)
+    'theme/needs-you.css',
     'theme/tokens.css',
     'theme/tokens.ts',
   ]);

@@ -291,7 +291,8 @@ worker session, not for the others and not for the PM session. For how to answer
 - **With the keyboard:** press `Shift+Tab` in the message box until the violet box has a
   frame. `Enter` does nothing there. `Tab` then takes you through its buttons. (In a numbered
   or dashed list `Shift+Tab` moves the line instead, so leave the list first.)
-- **You answered somewhere else**, such as in the worker session: it goes from here at
+- **You answered somewhere else**, such as in the worker session or in
+  [Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place): it goes from here at
   once, without a word. If you press a button at that very moment, your press does nothing,
   and the box says for a few seconds that the request was already answered. The next
   request, if there is one, is not touched by it.

@@ -46,6 +46,34 @@ export function lineIsCut(card: HTMLElement): boolean {
   return line !== null && line.scrollWidth > line.clientWidth + 1;
 }
 
+/** what of a request has to be seen: its tool, what it names, why it is asked, and its text */
+const PARTS =
+  '[data-approval-name], [data-approval-argument], [data-approval-reason], [data-approval-plan], [data-preview]';
+/** something in it runs off sideways, where nobody looks for the rest */
+const runsOff = (el: Element): boolean => el.clientWidth > 1 && el.scrollWidth > el.clientWidth + 1;
+
+/**
+ * Is ALL of the request on screen (issue 2249)? The stricter question of a place
+ * that has little room and scrolls: nothing cut, nothing to be scrolled to in a
+ * box of its own, down or sideways, a plan included, nothing folded away in one,
+ * and no part of it outside of `port`, the part that scrolls around the card.
+ */
+export function allInSight(card: HTMLElement, port: Element | null): boolean {
+  // folded away by the plan itself, whatever its size
+  if (card.querySelector('[data-approval-plan] details:not([open])')) return false;
+  if (card.clientHeight === 0) return true; // not drawn
+  if (!canBeRead(card) || goesBeyond(card)) return false;
+  const plan = card.querySelector('[data-approval-plan]');
+  if (plan && over(plan)) return false;
+  const parts = [...card.querySelectorAll(PARTS)];
+  if (parts.some((el) => runsOff(el) || [...el.querySelectorAll('*')].some(runsOff))) return false;
+  if (!port) return true;
+  const view = port.getBoundingClientRect();
+  return parts
+    .map((el) => el.getBoundingClientRect())
+    .every((box) => box.top >= view.top - 1 && box.bottom <= view.bottom + 1);
+}
+
 export interface ApprovalRoom {
   /** too little of it can be seen: it has to say so, and nothing here may allow it */
   small: boolean;
