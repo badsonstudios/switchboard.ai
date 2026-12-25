@@ -6967,11 +6967,22 @@ the rows, so the strip's lists of the same rows stay boxed.
   neutral band. Working is the ring on the AI's icon and nothing else: the six
   "working" looks and the nine group styles are not used there.
 - **No state by colour alone.** In Status column "working" is not written, so it is in
-  the row's tooltip and in its name for a screen reader; every other state keeps its
-  word on the row.
+  the row's hover popup and in its name for a screen reader; every other state keeps
+  its word on the row. What a started session reported is on its row in every look.
+- **A stage is not a state.** Under a PM session the word on a row is the stage of its
+  item. In a look where a busy session says nothing, a bare "Working" reads as the
+  session's own state, so Status column writes "stage: working".
+- **One popup on hover.** The last prompt (issue 631) and what a tooltip said about a
+  running session come up together in one box in these two looks. A session that is
+  not running has no such box and keeps its tooltip.
+- **Nothing that can be clicked lies under a button.** The buttons are drawn over the
+  row, so they end where a clickable word begins (CSS anchor positioning), a pull
+  request's link keeps clear of them, and a button takes no click while it cannot be
+  seen. After "waiting for you" is clicked away they stay hidden until the pointer
+  leaves, so a second click cannot land on the one that closes the session.
 - **What the row gives up.** The dash that holds a line for a task label (§5.11) is
   not there, so a row grows once, when its first label arrives. A row's buttons lie
-  over the end of its first line on hover or focus, and take their own room where
+  over the end of its name on hover or focus, and take their own room where
   there is no hover.
 - **A folded worktree keeps its branch on line 1**, with whose it is on line 2. In
   Boxed it is the other way round (issue 1893).

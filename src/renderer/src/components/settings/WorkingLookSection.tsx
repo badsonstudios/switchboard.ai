@@ -10,6 +10,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { WORKING_LOOKS, type WorkingLook } from '../../lib/working-look';
 import { tint } from '../../lib/tint';
+import { useStoredListLook } from '../../lib/list-look';
 import { SettingItem } from './controls';
 
 export interface WorkingLookSectionProps {
@@ -94,6 +95,8 @@ function Sample(props: { look: WorkingLook }): React.JSX.Element {
 export function WorkingLookSection(props: WorkingLookSectionProps): React.JSX.Element {
   const { t } = useTranslation();
   const fieldId = React.useId();
+  // the other two looks of the list say "working" one way only (issue 2198)
+  const list = useStoredListLook();
 
   const option = (look: WorkingLook, index: number): React.JSX.Element => {
     const chosen = props.look === look;
@@ -136,7 +139,7 @@ export function WorkingLookSection(props: WorkingLookSectionProps): React.JSX.El
   };
 
   return (
-    <SettingItem item="working-look" label={t('workingLook.title')} blurb={t('workingLook.blurb')}>
+    <SettingItem item="working-look" label={t('workingLook.title')} blurb={list === 'boxed' ? t('workingLook.blurb') : t('workingLook.blurbOff', { look: t(`listLook.${list}`) })}>
       <div
         data-settings-block="working-look"
         role="radiogroup"

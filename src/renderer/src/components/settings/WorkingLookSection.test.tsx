@@ -8,6 +8,8 @@ import { initI18nForTests } from '../../i18n/test-i18n';
 import { WorkingLookSection } from './WorkingLookSection';
 import { StatusMark } from '../StatusMark';
 import { WORKING_LOOKS, type WorkingLook } from '../../lib/working-look';
+import { LIST_LOOK_KEY, resetListLookForTests, setListLook } from '../../lib/list-look';
+import { uiDelete } from '../../lib/ui-state';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -37,6 +39,8 @@ beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   document.body.innerHTML = '';
   picked = [];
+  uiDelete([LIST_LOOK_KEY]);
+  resetListLookForTests();
 });
 
 afterEach(async () => {
@@ -70,6 +74,18 @@ describe('the setting (issue 718)', () => {
     await mount('fill');
     await act(async () => radios()[1].click());
     expect(picked).toEqual(['marquee']);
+  });
+
+  it('says that it does nothing for the list, while the list has a look with its own mark for busy (issue 2198)', async () => {
+    await mount();
+    expect(host.textContent).not.toContain('does nothing');
+    for (const [look, name] of [['tree', 'Tree lines'], ['column', 'Status column']] as const) {
+      await act(async () => setListLook(look));
+      expect(host.textContent, look).toContain(`This does nothing in the Sessions list now. Its look is ${name}`);
+      expect(host.textContent, look).toContain('on the strip across the top');
+    }
+    await act(async () => setListLook('boxed'));
+    expect(host.textContent).not.toContain('does nothing');
   });
 
   it('is one named group, and each choice has a description', async () => {

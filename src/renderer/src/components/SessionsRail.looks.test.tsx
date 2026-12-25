@@ -171,4 +171,37 @@ describe('the list in its three looks (issue 2198)', () => {
     expect(card().querySelector<HTMLElement>('[data-need-mark]')!.dataset.needMark).toBe('crashed');
     expect(card().textContent).toContain('Research');
   });
+
+  it.each(['tree', 'column'] as const)('%s: a session folded over the ones it started wears the mark of the one that needs you', async (look) => {
+    resetListLookForTests(look);
+    await mount();
+    const boss = (): HTMLElement => host.querySelector<HTMLElement>('[data-last-prompt-for="boss"]')!;
+    expect(boss().querySelector('[data-need-mark]')).toBeNull();
+    await act(async () => boss().querySelector<HTMLElement>('[data-row-fold]')!.click());
+    expect(boss().querySelector<HTMLElement>('[data-need-mark]')!.dataset.needMark).toBe('question');
+  });
+
+  it.each(['tree', 'column'] as const)('%s: a session in flight is marked, and so is the group it would land in', async (look) => {
+    resetListLookForTests(look);
+    await mount();
+    const row = host.querySelector<HTMLElement>('[data-last-prompt-for="loose"]')!;
+    const group = host.querySelector<HTMLElement>('[data-group-card="g"]')!;
+    const drag = async (type: string, on: HTMLElement): Promise<void> => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true });
+      await act(async () => {
+        on.dispatchEvent(Object.assign(e, { dataTransfer: { setData: noop, getData: () => '', types: ['application/x-switchboard-card'], effectAllowed: '' } }));
+        // the row marks itself a moment late, so that the picture that travels is the plain one
+        await new Promise((r) => setTimeout(r, 30));
+      });
+    };
+    expect(row.dataset.dragging).toBeUndefined();
+    await drag('dragstart', row);
+    expect(row.dataset.dragging).toBe('true');
+    expect(group.dataset.dropTarget).toBeUndefined();
+    await drag('dragover', group);
+    expect(group.dataset.dropTarget).toBe('true');
+    await drag('dragend', row);
+    expect(row.dataset.dragging).toBeUndefined();
+    expect(group.dataset.dropTarget).toBeUndefined();
+  });
 });

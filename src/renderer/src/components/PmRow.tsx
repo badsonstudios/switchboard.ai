@@ -169,7 +169,11 @@ export function namesItem(title: string, id: string): boolean {
  * when its session's own state is the news: no item, or it has stopped, crashed
  * or is waiting on the user itself, which the row already says in its own word.
  */
-export function useItemWord(pmCard: string | undefined, cardId: string, status: string | undefined): { tone: Tone; word: string } | undefined {
+export function useItemWord(
+  pmCard: string | undefined,
+  cardId: string,
+  status: string | undefined
+): { tone: Tone; word: string; /** the word is the stage's own name */ stage: boolean } | undefined {
   const { t } = useTranslation();
   const item = useItemOfWorker(pmCard, cardId);
   const job = usePmRecord(pmCard)?.job;
@@ -178,5 +182,6 @@ export function useItemWord(pmCard: string | undefined, cardId: string, status: 
   // its own state, not a sibling's: the other session on this item says its own
   const row = boardRow(job, item, () => undefined);
   const word = chipWord(t, row);
-  return { tone: row.tone, word: row.item.ending || row.needsYou ? word.toLowerCase() : stageWord(word) };
+  const stage = !row.item.ending && !row.needsYou;
+  return { tone: row.tone, word: stage ? stageWord(word) : word.toLowerCase(), stage };
 }

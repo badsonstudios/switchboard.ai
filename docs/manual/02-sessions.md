@@ -673,14 +673,24 @@ How to read the two looks with no boxes:
   of an approval fades in and out, because an approval runs out. A folded worktree,
   group or PM session has the mark of the most urgent session in it.
 - **It is working.** The ring round the AI's icon turns. In Status column the word
-  "working" is left out; hover the row to see it, and a screen reader says it.
+  "working" is left out; rest the pointer on the row and it is said above the last
+  prompt, and a screen reader says it.
+- **A worker session of a PM.** Its word is the stage its item is at, which is not
+  what the session is doing: an item can be at the stage "Working" while its session
+  waits for you. So Status column writes **stage: working**. In both looks, rest the
+  pointer on the row to see what the session itself is doing.
+- **What a session reported.** A session that was started by another one says
+  **reported done**, **reported failed** or **reported blocked** on its row, and the
+  one that started it counts them.
 - **It is the one you have open.** A grey band from edge to edge and a bold name. In
   Status column the band has an arrow that points at the workspace.
 - **It is folded away** (still running, not in the workspace). A small icon of an
   arrow going into a box, instead of the dashed edge.
-- **The row's buttons** (**⋯**, **✕**, and the phone for Remote Control) come up over the end of its first
-  line when you point at the row, or when you get to them with the keyboard. So do
-  the **⊕** and **⋯** of a worktree and the buttons of a group.
+- **The row's buttons** (**⋯** and **✕**) come up over the end of the name when you
+  point at the row, or when you get to them with the keyboard. They never cover
+  something you can click: the words **waiting for you** and a pull request's link
+  stay free. The **⊕** and **⋯** of a worktree and the buttons of a group come up
+  the same way. The phone, when Remote Control is on, is always there.
 - **Dragging.** The session you picked up turns pale, and a line with a ring at its
   end shows where it will land.
 - **Not on the row:** the lines a worktree added and removed are in its tooltip.

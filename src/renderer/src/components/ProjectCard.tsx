@@ -278,6 +278,8 @@ const tagStyle = (dashed: boolean): React.CSSProperties => ({
 
 /** A line in a worktree's box that says how it is doing. */
 const worktreeLine: React.CSSProperties = { paddingBlock: '2px 3px', paddingInline: '9px 7px', fontSize: 11 };
+/** ...in the looks with no boxes, where list-look.css sets it under the branch. */
+const plainWorktreeLine: React.CSSProperties = { fontSize: 10.5 };
 
 export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -1312,12 +1314,12 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               </div>
               <div id={rowsId} hidden={isFolded} data-worktree-rows>
                 {isGoing(s.path) ? (
-                  <div data-worktree-removing style={worktreeLine}>
+                  <div data-worktree-removing data-worktree-says style={plain ? plainWorktreeLine : worktreeLine}>
                     {t('projects.removing')}
                   </div>
                 ) : s.info?.halfRemoved ? (
                   // what it is, and the one thing that works on it (issue 2184)
-                  <div data-worktree-half style={worktreeLine}>
+                  <div data-worktree-half data-worktree-says style={plain ? plainWorktreeLine : worktreeLine}>
                     {t('projects.halfRemoved')}
                   </div>
                 ) : null}
@@ -1446,6 +1448,7 @@ function EmptyLine(props: {
   return (
     <div
       data-worktree-empty={line.kind}
+      data-worktree-says
       style={plain ? { fontSize: 10.5, color: 'var(--muted)', fontStyle: 'italic' } : {
         paddingBlock: '2px 3px',
         paddingInline: '9px 7px',

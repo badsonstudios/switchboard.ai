@@ -46,6 +46,8 @@ export const LAST_PROMPT_DELAY_MS = 450;
 export const LAST_PROMPT_WATCH_MS = 200;
 /** the attribute a surface carries to take part */
 export const LAST_PROMPT_ATTR = 'data-last-prompt-for';
+/** what else that surface has to say on hover, one thing a line (issue 2198): said here, and in no tooltip beside it */
+export const LAST_PROMPT_HINT_ATTR = 'data-last-prompt-hint';
 
 const POPUP_WIDTH = 340;
 const GAP = 6;
@@ -53,6 +55,9 @@ const EDGE = 8;
 
 interface Shown {
   cardId: string;
+  hint: string | null;
+  /** false: main could not say, and the hint is all there is */
+  known: boolean;
   /** where the hovered element is, to hang the popup off it */
   box: { left: number; top: number; bottom: number };
   text: string | null;
@@ -62,6 +67,7 @@ interface Shown {
 }
 
 type Answer = Pick<Shown, 'text' | 'cut' | 'attachmentOnly' | 'from'>;
+const NO_ANSWER: Answer = { text: null, cut: false, attachmentOnly: false, from: null };
 
 function readAnswer(raw: unknown): Answer | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -146,16 +152,16 @@ export function LastPromptHover(props: {
       const transcripts = window.switchboard?.transcripts as
         | Partial<typeof window.switchboard.transcripts>
         | undefined;
-      if (typeof transcripts?.lastPrompt !== 'function') return;
       void Promise.resolve()
-        .then(() => transcripts.lastPrompt!(liveId))
+        .then(() => transcripts?.lastPrompt?.(liveId))
         .catch(() => undefined)
         .then((raw) => {
           if (mine !== turn || !el.isConnected) return;
           const answer = readAnswer(answered(raw));
-          if (!answer) return;
+          const hint = el.getAttribute(LAST_PROMPT_HINT_ATTR);
+          if (!answer && !hint) return;
           const box = boxOf(el);
-          setShown({ cardId, box, ...answer });
+          setShown({ cardId, box, hint, known: !!answer, ...(answer ?? NO_ANSWER) });
           // from here on it is on screen: keep it honest
           watch = setInterval(() => {
             const now = el.isConnected ? boxOf(el) : null;
@@ -276,6 +282,15 @@ export function LastPromptHover(props: {
         lineHeight: 1.4,
       }}
     >
+      {shown.hint && (
+        <div
+          data-last-prompt-says
+          style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere', fontWeight: 600, marginBlockEnd: shown.known ? 5 : 0 }}
+        >
+          {shown.hint}
+        </div>
+      )}
+      {shown.known && <>
       <div
         data-last-prompt-heading
         style={{
@@ -307,6 +322,7 @@ export function LastPromptHover(props: {
       >
         {shown.text && shown.cut ? t('lastPrompt.cut', { text: body }) : body}
       </div>
+      </>}
     </div>,
     host.body
   );

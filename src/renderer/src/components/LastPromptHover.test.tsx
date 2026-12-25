@@ -13,6 +13,7 @@ import { sessionStore } from '../store/session-store';
 import {
   LAST_PROMPT_ATTR,
   LAST_PROMPT_DELAY_MS,
+  LAST_PROMPT_HINT_ATTR,
   LAST_PROMPT_WATCH_MS,
   LastPromptHover,
 } from './LastPromptHover';
@@ -101,6 +102,35 @@ describe('hovering a session (issue 631)', () => {
     expect(popup()!.querySelector('[data-last-prompt-text]')!.textContent).toBe('now add the tests');
     // a hint for a pointer: it claims no role it has not wired
     expect(popup()!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('says what else the row has to say, above the prompt and in the same popup (issue 2198)', async () => {
+    const el = surface('c1');
+    fire('pointerover', el);
+    await rest();
+    expect(popup()!.querySelector('[data-last-prompt-says]')).toBeNull();
+    fire('pointerover', document.body);
+    el.setAttribute(LAST_PROMPT_HINT_ATTR, 'working');
+    fire('pointerover', el);
+    await rest();
+    const says = popup()!.querySelector('[data-last-prompt-says]')!;
+    expect(says.textContent).toBe('working');
+    const text = popup()!.querySelector('[data-last-prompt-text]')!;
+    expect(text.textContent).toBe('now add the tests');
+    expect(says.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('says it alone when the prompt is not known, and makes no claim about the prompt', async () => {
+    answer = undefined;
+    const el = surface('c1');
+    fire('pointerover', el);
+    await rest();
+    expect(popup()).toBeNull();
+    fire('pointerover', document.body);
+    el.setAttribute(LAST_PROMPT_HINT_ATTR, 'working');
+    fire('pointerover', el);
+    await rest();
+    expect(popup()!.textContent).toBe('working');
   });
 
   it('is LAZY: a pointer that only passes over asks for nothing', async () => {

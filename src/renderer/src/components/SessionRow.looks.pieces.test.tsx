@@ -1,0 +1,279 @@
+// @vitest-environment jsdom
+// Issue 2198: the pieces of a row that come from somewhere else (a PM session's
+// job, a session's workers, who started it and what it reported, Remote
+// Control), in the two looks of the list with no boxes. Each is held to where
+// the look puts it, and to its words: a piece that goes missing in one look
+// only is what these are for.
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
+import React, { act } from 'react';
+import { createRoot, Root } from 'react-dom/client';
+import { initI18nForTests } from '../i18n/test-i18n';
+import { SessionRow } from './SessionRow';
+import { WorkerRow } from './WorkerRow';
+import { ListLookContext, LIST_LOOKS, type ListLook } from '../lib/list-look';
+import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
+import { resetStartedForTest, setStartedBy } from '../lib/started-sessions';
+import { resetWorkersForTest, setWorkers } from '../lib/session-workers';
+import { applyRemoteControl, resetRemoteControlForTests } from '../lib/remote-control';
+import { sessionStore } from '../store/session-store';
+import type { RailSession } from '../model/types';
+import type { JobItem } from '../../../shared/pm';
+import type { SessionWorker } from '../../../shared/session-workers';
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+
+const AT = '2026-12-24T10:00:00.000Z';
+const noop = (): void => {};
+type RowProps = React.ComponentProps<typeof SessionRow>;
+let root: Root | null = null;
+
+async function mount(look: ListLook, what: React.JSX.Element, narrow = false): Promise<HTMLElement> {
+  if (root) await act(async () => root!.unmount());
+  document.body.innerHTML = '';
+  const host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  await act(async () => root!.render(<ListLookContext.Provider value={{ look, narrow }}>{what}</ListLookContext.Provider>));
+  return host;
+}
+const session = (status: string, over: Partial<RailSession> = {}): RailSession =>
+  ({ id: 'c1', title: 'gift-cards', status, liveId: 'live-1', ...over }) as RailSession;
+async function row(look: ListLook, over: Partial<RowProps>, narrow = false): Promise<HTMLElement> {
+  const host = await mount(
+    look,
+    <SessionRow
+      session={session('idle')} needsYou={false} selected={false} pinned={false} waiting={0} depth={undefined}
+      editing={false} draft="" onDraftChange={noop} onFocus={noop} onClose={noop} onRename={noop} onStartRename={noop} onEndRename={noop}
+      {...over}
+    />,
+    narrow
+  );
+  return host.querySelector<HTMLElement>('.rail-row')!;
+}
+const q = (from: ParentNode, sel: string): HTMLElement | null => from.querySelector<HTMLElement>(sel);
+const text = (from: ParentNode, sel: string): string | undefined => q(from, sel)?.textContent;
+
+const item = (stage: string, over: Partial<JobItem> = {}): JobItem => ({
+  id: 'T-212',
+  title: 'Gift cards',
+  stage,
+  history: [{ stage, at: AT }],
+  sessions: [{ cardId: 'c1', name: 'gift-cards', at: AT, purpose: 'work' }],
+  ...over,
+});
+const job = (items: JobItem[]): void =>
+  setPmRecord({
+    cardId: 'pm',
+    record: {
+      cardId: 'pm',
+      past: [],
+      job: {
+        id: 'j', text: 'The job', folder: '/p', atOnce: 5, overrides: {}, state: 'running', startedAt: AT, items,
+        template: { id: 'code', name: 'Code', stages: ['Queued', 'Working', 'QA', 'PR', 'Done'] },
+      },
+    },
+  });
+
+beforeAll(async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  await initI18nForTests();
+});
+beforeEach(() => {
+  resetPmRecordsForTest();
+  resetStartedForTest();
+  resetWorkersForTest();
+  resetRemoteControlForTests();
+  sessionStore.setSessions([]);
+});
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = null;
+});
+
+const PLAIN = ['tree', 'column'] as const;
+
+describe.each(PLAIN)('a PM session in the %s look', (look) => {
+  const pm = (status: string, narrow = false): Promise<HTMLElement> =>
+    row(look, { isPm: true, session: session(status, { id: 'pm', title: 'shop' }) }, narrow);
+
+  it('says its own state in front of the counts, and not beside its name', async () => {
+    job([item('QA')]);
+    const r = await pm('done');
+    expect(text(r, '.pm-counts [data-rail-state="pm"]')).toBe('waiting for you');
+    expect(text(r, '.pm-counts')).toMatch(/^waiting for you · 1 QA/);
+    expect(q(r, '[data-row-line] [data-rail-state]')).toBeNull();
+  });
+
+  it('says it before there is a job too', async () => {
+    expect(text(await pm('suspended'), '.pm-counts')).toContain('suspended');
+  });
+
+  it('has its PM tag beside the name, and in front of the counts when the list is narrow', async () => {
+    job([item('QA')]);
+    const wide = await pm('done');
+    expect(q(wide, '[data-row-line] [data-pm-tag]')).not.toBeNull();
+    expect(q(wide, '.pm-counts [data-pm-tag]')).toBeNull();
+    const narrow = await pm('done', true);
+    expect(q(narrow, '[data-row-line] [data-pm-tag]')).toBeNull();
+    expect(q(narrow, '.pm-counts [data-pm-tag]')).not.toBeNull();
+  });
+});
+
+describe('the stage of the item a worker session is on', () => {
+  const worker = (look: ListLook, status: string): Promise<HTMLElement> => row(look, { underPm: 'pm', session: session(status) });
+
+  it('in Status column says that it is a stage, whatever the session is doing', async () => {
+    job([item('Working')]);
+    for (const status of ['working', 'idle', 'done', 'background']) {
+      const r = await worker('column', status);
+      expect(text(r, '[data-rail-state="c1"]'), status).toBe('stage: working');
+      expect(q(r, '[data-rail-state="c1"]')!.dataset.quiet, status).toBeUndefined();
+    }
+  });
+
+  it('an ending and a call for the user are not stages', async () => {
+    job([item('QA', { ending: { kind: 'failed', at: AT } })]);
+    expect(text(await worker('column', 'idle'), '[data-rail-state="c1"]')).toBe('failed');
+  });
+
+  it('is the bare word in the other looks, as it was', async () => {
+    job([item('QA')]);
+    for (const look of ['boxed', 'tree'] as const) expect(text(await worker(look, 'idle'), '[data-rail-state="c1"]')).toBe('QA');
+  });
+
+  it('leaves the session’s own state to the hint, in both looks with no boxes', async () => {
+    job([item('Working')]);
+    for (const look of PLAIN) {
+      expect((await worker(look, 'done')).dataset.lastPromptHint, look).toBe('waiting for you');
+      expect((await worker(look, 'working')).dataset.lastPromptHint, look).toBe('working');
+    }
+    expect((await worker('boxed', 'done')).dataset.lastPromptHint).toBeUndefined();
+  });
+});
+
+describe('one hint on hover', () => {
+  it.each(PLAIN)('%s: a running session’s is in the last prompt’s popup, and it has no tooltip beside it', async (look) => {
+    const r = await row(look, { folded: true, session: session('working') });
+    expect(r.hasAttribute('title')).toBe(false);
+    expect(r.dataset.lastPromptHint).toContain('Folded away');
+    expect(r.dataset.lastPromptHint!.split('\n').includes('working')).toBe(look === 'column');
+    // and the state is still there for a screen reader
+    expect(q(r, '.rail-row-open')!.getAttribute('aria-label')).toMatch(/working/i);
+  });
+
+  it.each(PLAIN)('%s: a session that is not running has no popup, so it keeps the tooltip', async (look) => {
+    const r = await row(look, { folded: true, session: session('ended', { liveId: undefined }) });
+    expect(r.title).toContain('Folded away');
+    expect(r.hasAttribute('data-last-prompt-hint')).toBe(false);
+  });
+
+  it('Boxed has its tooltip, as before', async () => {
+    const r = await row('boxed', { folded: true, session: session('working') });
+    expect(r.title).toContain('Folded away');
+    expect(r.hasAttribute('data-last-prompt-hint')).toBe(false);
+  });
+});
+
+describe('a worker that is a subagent', () => {
+  const at = (state: SessionWorker['state']): React.JSX.Element => (
+    <WorkerRow
+      now={Date.parse(AT) + 12 * 60_000}
+      row={{ cardId: 'c1', sessionTitle: 'shop', folder: '/p', worker: { id: 'w', description: 'Look', state, startedAt: Date.parse(AT) } } as unknown as React.ComponentProps<typeof WorkerRow>['row']}
+    />
+  );
+
+  it('says "working" in Boxed and in Tree lines', async () => {
+    for (const look of ['boxed', 'tree'] as const) {
+      expect(text(await mount(look, at('working')), '[data-worker-status]'), look).toMatch(/^working/);
+    }
+  });
+
+  it('in Status column has a turning ring, the word in its tooltip and in its name, and every other state in words', async () => {
+    const busy = await mount('column', at('working'));
+    expect(text(busy, '[data-worker-status]')).not.toContain('working');
+    expect(q(busy, '.worker-ring')).not.toBeNull();
+    expect(q(busy, '.worker-row')!.title).toContain('working');
+    expect(q(busy, '.worker-row')!.getAttribute('aria-label')).toContain('working');
+    expect(text(await mount('column', at('failed')), '[data-worker-status]')).toMatch(/^failed/);
+  });
+
+  it.each(LIST_LOOKS)('%s: is counted on the row of its session where it has no row of its own', async (look) => {
+    act(() => setWorkers('c1', [{ id: 'w', description: 'Look', state: 'working', startedAt: 1 }]));
+    expect(text(await row(look, {}), '[data-rail-workers="c1"]')).toContain('1 working');
+    // a project's card lists them
+    const listed = q(await row(look, { workersListed: true }), '[data-rail-workers="c1"]');
+    expect(listed !== null).toBe(look === 'boxed');
+  });
+});
+
+describe('a session another one started', () => {
+  const startedBy = (reported?: 'done' | 'failed' | 'blocked'): void =>
+    act(() => setStartedBy({ cardId: 'c1', startedBy: { cardId: 'boss', name: 'Boss', at: AT, ...(reported ? { reported } : {}) } }));
+
+  it.each(LIST_LOOKS)('%s: says who, where it is not listed under that one', async (look) => {
+    startedBy();
+    expect(text(await row(look, {}), '[data-started-by="boss"]')).toBe('started by Boss');
+  });
+
+  it.each(PLAIN)('%s: under its starter it says what it reported, and nothing before that', async (look) => {
+    startedBy();
+    expect(q(await row(look, { treeDepth: 1 }), '[data-started-by]')).toBeNull();
+    for (const outcome of ['done', 'failed', 'blocked'] as const) {
+      startedBy(outcome);
+      expect(text(await row(look, { treeDepth: 1 }), '[data-started-by="boss"]')).toBe(`reported ${outcome}`);
+    }
+  });
+
+  it.each(PLAIN)('%s: its starter counts what was reported, with the rows open and folded', async (look) => {
+    const fold = (folded: boolean): Partial<RowProps> => ({
+      session: session('done', { id: 'boss', title: 'Boss' }),
+      fold: { of: 'session', folded, controls: 'x', onToggle: noop },
+    });
+    act(() => sessionStore.setSessions([session('done', { id: 'boss' }), session('done')]));
+    startedBy();
+    expect(q(await row(look, fold(false)), '[data-rail-started]')).toBeNull();
+    expect(q(await row(look, fold(true)), '[data-rail-started]')).not.toBeNull();
+    for (const outcome of ['done', 'failed', 'blocked'] as const) {
+      startedBy(outcome);
+      for (const folded of [false, true]) {
+        expect(text(await row(look, fold(folded)), `[data-started-count="${outcome}"]`), outcome).toBe(`1 ${outcome}`);
+      }
+    }
+  });
+});
+
+describe.each(PLAIN)('what is always in sight in the %s look', (look) => {
+  it('the phone, while Remote Control is on: on the name’s line and not among the buttons', async () => {
+    expect(q(await row(look, {}), '[data-testid="remote-control-badge"]')).toBeNull();
+    act(() => applyRemoteControl('c1', { state: { status: 'on' } } as Parameters<typeof applyRemoteControl>[1]));
+    const phones = [...(await row(look, {})).querySelectorAll('[data-testid="remote-control-badge"]')];
+    expect(phones).toHaveLength(1);
+    expect(phones[0].closest('[data-row-line]')).not.toBeNull();
+    expect(phones[0].closest('[data-row-actions]')).toBeNull();
+  });
+
+  it('the AI’s icon in its ring, in front of the name', async () => {
+    const r = await row(look, { session: session('working', { providerId: 'claude' }) });
+    const badges = [...r.querySelectorAll('.ai-badge')];
+    expect(badges).toHaveLength(1);
+    expect(badges[0].compareDocumentPosition(q(r, '[data-rail-title]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(q(r, '.ai-badge .status-ring')).not.toBeNull();
+  });
+});
+
+describe('clicking "waiting for you" away', () => {
+  it.each(PLAIN)('%s: the buttons end where the word begins, and stay away until the pointer has left', async (look) => {
+    const r = await row(look, { session: session('done') });
+    expect(q(r, '[data-word-edge]')!.nextElementSibling!.matches('[data-row-tail]')).toBe(true);
+    await act(async () => q(r, '[data-dismiss-waiting]')!.click());
+    expect(r.dataset.actionsHeld).toBe('true');
+    await act(async () => void r.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body })));
+    expect(r.dataset.actionsHeld).toBeUndefined();
+  });
+
+  it('is only for a row whose word can be clicked', async () => {
+    for (const status of ['idle', 'working', 'needs-input']) expect(q(await row('tree', { session: session(status) }), '[data-word-edge]'), status).toBeNull();
+    expect(q(await row('boxed', { session: session('done') }), '[data-word-edge]')).toBeNull();
+  });
+});

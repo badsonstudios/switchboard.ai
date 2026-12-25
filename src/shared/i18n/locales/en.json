@@ -824,6 +824,7 @@
     },
     "rollupJoin": " · ",
     "stateClock": "{state} · {left}",
+    "stage": "stage: {stage}",
     "closeSession": "Close session",
     "closeSessionIcon": "✕",
     "footerSessions": "{count, plural, =0 {no sessions} one {# session} other {# sessions}}",
@@ -3372,6 +3373,7 @@
   "workingLook": {
     "title": "How a working session looks",
     "blurb": "What marks a session as busy, in the Sessions list and on the strip. Each one is drawn in the session's own colour. A session that needs you always looks the same, whichever you pick.",
+    "blurbOff": "This does nothing in the Sessions list now. Its look is {look}, where a busy session is a turning icon. What you pick here marks a busy session on the strip across the top, and in the list when Sessions list look is Boxed.",
     "numbered": "{number}. {name}",
     "glow": "Breathing glow",
     "glowNote": "An outline that slowly glows and fades.",
@@ -3640,6 +3642,7 @@
   "groupStyle": {
     "title": "Group style",
     "blurb": "How groups look in the Sessions list. The list changes the moment you pick. The strip across the top and the session windows keep their own look.",
+    "blurbOff": "This does nothing in the Sessions list now. Its look is {look}, which draws every group the same way. What you pick here shows when Sessions list look is Boxed.",
     "numbered": "{number} · {name}",
     "classic": "Classic",
     "classicNote": "The look from before: every group in the same thin grey frame, with a faint tint of its colour on the header.",

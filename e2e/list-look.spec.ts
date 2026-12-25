@@ -18,6 +18,7 @@ import {
   launchApp,
   LaunchedApp,
   openSettingsTab,
+  pollAsync,
   tempProjectFolder,
   uiValue,
 } from './fixtures/app';
@@ -104,6 +105,82 @@ const over = (w: Page): Promise<string[]> =>
     }
     return out;
   });
+
+/** 10% wider, which is more than Linux's fonts add; buttons do not inherit it */
+const WIDER = 'nav, nav * { letter-spacing: 0.055em !important }';
+
+interface Answer {
+  ok: boolean;
+  reason?: string;
+}
+interface Seams {
+  __switchboardStartSession: (caller: string, input: Record<string, unknown>) => Promise<Answer>;
+  __switchboardPm: { addItems: (caller: string, input: Record<string, unknown>) => Answer };
+}
+/** the production path of a session starting another, without an AI */
+async function start(a: LaunchedApp, from: string, args: Record<string, unknown>): Promise<void> {
+  const r = await a.app.evaluate((_e, [id, input]) => (globalThis as unknown as Seams).__switchboardStartSession(id, input), [from, args] as const);
+  expect(r.ok, r.reason).toBe(true);
+}
+const liveOf = (a: LaunchedApp, title: string): Promise<{ cardId: string; liveId: string }> =>
+  pollAsync(async () => {
+    const cards = (await a.window.evaluate(() => window.switchboard.sessions.cards())) as Array<{ cardId: string; title: string; liveId?: string }>;
+    const c = cards.find((x) => x.title === title);
+    return c?.liveId ? { cardId: c.cardId, liveId: c.liveId } : null;
+  }, `no live session for "${title}"`);
+
+/** is it drawn, all of it, with nothing over it and no part of it cut off? */
+const seen = (l: Locator): Promise<boolean> =>
+  l.evaluate((el) => {
+    el.scrollIntoView({ block: 'nearest' });
+    const r = el.getBoundingClientRect();
+    const at = (x: number): boolean => {
+      const hit = el.ownerDocument.elementFromPoint(x, r.top + r.height / 2);
+      return !!hit && (el.contains(hit) || hit.contains(el));
+    };
+    const clear = [el, ...ancestors(el)].every((e) => getComputedStyle(e).opacity !== '0');
+    return r.width > 4 && r.height > 4 && clear && at(r.left + 2) && at(r.right - 2);
+    function ancestors(e: Element): Element[] {
+      return e.parentElement ? [e.parentElement, ...ancestors(e.parentElement)] : [];
+    }
+  });
+const whole = (l: Locator): Promise<boolean> => l.evaluate((el) => el.scrollWidth <= el.clientWidth);
+/** where its words begin, whatever padding is in front of them */
+const textStart = (l: Locator): Promise<number> =>
+  l.evaluate((el) => {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().left;
+  });
+
+/** with the pointer on it: what in it can be clicked, and has any part under its buttons */
+async function underButtons(w: Page, scope: Locator, strip: string): Promise<string[]> {
+  await w.mouse.move(700, 400);
+  await scope.scrollIntoViewIfNeeded();
+  await scope.hover({ position: { x: 60, y: 8 } });
+  await expect(scope.locator(strip)).toHaveCSS('opacity', '1');
+  await expect(scope.locator(strip)).toHaveCSS('pointer-events', 'auto');
+  return scope.evaluate((el, buttons) => {
+    const out: string[] = [];
+    const own = el.querySelector(buttons)!;
+    for (const b of own.querySelectorAll('button')) {
+      const r = b.getBoundingClientRect();
+      const hit = el.ownerDocument.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      if (!b.contains(hit)) out.push(`the button "${b.getAttribute('aria-label')}" itself is covered`);
+    }
+    const parts = '[data-dismiss-waiting], [data-started-by], [data-worktree-notes], button[data-worktree-pr]';
+    for (const part of el.querySelectorAll<HTMLElement>(parts)) {
+      const r = part.getBoundingClientRect();
+      if (r.width === 0) continue;
+      for (const fx of [0.02, 0.25, 0.5, 0.75, 0.98])
+        for (const fy of [0.15, 0.5, 0.85]) {
+          const hit = el.ownerDocument.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy);
+          if (!part.contains(hit)) out.push(`"${part.textContent}" at ${fx}, ${fy}`);
+        }
+    }
+    return out;
+  }, strip);
+}
 
 test.describe('the look of the Sessions list (issue 2198)', () => {
   let a: LaunchedApp;
@@ -274,6 +351,315 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await expect(w.locator('nav [data-group-drop-line]')).toHaveCount(0);
     });
 
+    test(`${look}: "waiting for you" can be clicked to its last letter, with the buttons up and Remote Control on`, async () => {
+      test.setTimeout(240_000);
+      const folder = tempProjectFolder();
+      a = await launchApp({ seedFolder: folder, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream' } });
+      const w = a.window;
+      const title = path.basename(folder);
+      await expect(row(w, title)).toBeVisible({ timeout: 25_000 });
+      const asked: string[] = [];
+      w.on('dialog', (d) => {
+        asked.push(d.message());
+        void d.dismiss();
+      });
+      const other = await addSession(a); // in front, so the row under test is not the open one
+      await choose(w, look);
+      const { cardId, liveId } = await liveOf(a, title);
+      const send = (text: string): Promise<unknown> =>
+        w.evaluate(([id, t]) => window.switchboard.sessions.submitPrompt(id, t, undefined, true), [liveId, text] as const);
+      await send('hello');
+      const r = row(w, title);
+      const word = r.locator('[data-dismiss-waiting="row"]');
+      await expect(word).toHaveText('waiting for you', { timeout: 30_000 });
+      await w.evaluate(([id, name]) => window.switchboard.sessions.setRemoteControl(id, true, name), [liveId, title] as const);
+      // the phone is a promise: there without a pointer on the row
+      const phone = r.getByTestId('remote-control-badge');
+      await expect(phone).toHaveAttribute('data-remote-state', 'on', { timeout: 15_000 });
+      await w.mouse.move(700, 400);
+      await expect(r.locator('[data-row-actions]')).toHaveCSS('opacity', '0');
+      expect(await seen(phone)).toBe(true);
+
+      for (const wide of [false, true]) {
+        const style = wide ? await w.addStyleTag({ content: WIDER }) : null;
+        for (const px of [286, 240, 200]) {
+          await widen(w, px);
+          expect(await underButtons(w, r, '[data-row-actions]'), `${px} px${wide ? ', wider text' : ''}`).toEqual([]);
+        }
+        await style?.evaluate((el) => (el as Element).remove());
+      }
+
+      // the last letters, twice: the word goes, and no button has come to where it was
+      await widen(w, 286);
+      await r.hover({ position: { x: 60, y: 8 } });
+      await expect(r.locator('[data-row-actions]')).toHaveCSS('opacity', '1');
+      const at = (await word.boundingBox())!;
+      const [x, y] = [at.x + at.width - 3, at.y + at.height / 2];
+      await w.mouse.move(x, y, { steps: 4 });
+      await w.waitForTimeout(300); // the buttons take a moment to be there for a click
+      await w.mouse.click(x, y);
+      await expect(r).not.toHaveAttribute('data-wait-state', /./);
+      await expect(r.locator('[data-rail-state]')).toHaveText('calm');
+      await expect(w.locator('.dv-active-tab')).toContainText(other);
+      await w.waitForTimeout(300);
+      await w.mouse.click(x, y);
+      await expect(row(w, title)).toBeVisible();
+      expect(asked).toEqual([]);
+      expect((await liveOf(a, title)).cardId).toBe(cardId);
+
+      // ── working: one hint on hover, with the state and the last prompt in it ──
+      await row(w, other).locator('[data-rail-title]').click();
+      await send('!hang');
+      await expect(r).toHaveAttribute('data-session-status', 'working', { timeout: 15_000 });
+      await w.mouse.move(700, 400);
+      await r.locator('[data-rail-title]').hover();
+      const hint = w.getByTestId('last-prompt-hover');
+      await expect(hint).toContainText('!hang', { timeout: 5_000 });
+      if (look === 'column') await expect(hint.locator('[data-last-prompt-says]')).toHaveText('working');
+      expect(await r.getAttribute('title')).toBeNull();
+      await expect(r.locator('.rail-row-open')).toHaveAttribute('aria-label', /working/);
+    });
+
+    test(`${look}: a tap at the end of a row does not hit a button nobody can see`, async () => {
+      test.setTimeout(120_000);
+      const folder = tempProjectFolder();
+      a = await launchApp({ seedFolder: folder });
+      const w = a.window;
+      const title = path.basename(folder);
+      await expect(row(w, title)).toBeVisible({ timeout: 25_000 });
+      await addSession(a);
+      await choose(w, look);
+      const asked: string[] = [];
+      w.on('dialog', (d) => {
+        asked.push(d.message());
+        void d.dismiss();
+      });
+      await w.mouse.move(700, 400);
+      const r = row(w, title);
+      const close = (await r.getByTitle('Close session').boundingBox())!;
+      const point = { x: close.x + close.width / 2, y: close.y + close.height / 2 };
+      const cdp = await w.context().newCDPSession(w);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // it opened the session, as a tap anywhere else on the row does
+      await expect(r).toHaveAttribute('data-selected', 'true');
+      expect(asked).toEqual([]);
+      await expect(r).toBeVisible();
+    });
+
+    test(`${look}: what a started session reported is on its row and on its starter's`, async () => {
+      test.setTimeout(150_000);
+      const { repo, tree } = makeRepo();
+      a = await launchApp({ seedFolder: repo, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' } });
+      const w = a.window;
+      await expect(row(w, 'looks')).toBeVisible({ timeout: 25_000 });
+      await choose(w, look);
+      const boss = await liveOf(a, 'looks');
+      const outcomes = ['done', 'failed', 'blocked'] as const;
+      for (const outcome of outcomes) {
+        await start(a, boss.liveId, { folder: tree, prompt: 'go', name: `it ${outcome}` });
+        await expect(row(w, `it ${outcome}`)).toBeVisible({ timeout: 25_000 });
+      }
+      await expect(w.locator('nav [data-started-reported]:not([data-started-reported=""])')).toHaveCount(0);
+      for (const outcome of outcomes) {
+        const { liveId } = await liveOf(a, `it ${outcome}`);
+        await a.app.evaluate(
+          (_e, [id, o]) => (globalThis as unknown as { __switchboardWorkerReport: (c: string, o: string, s: string) => unknown }).__switchboardWorkerReport(id, o, 'x'),
+          [liveId, outcome] as const
+        );
+      }
+      for (const outcome of outcomes) {
+        const said = row(w, `it ${outcome}`).locator(`[data-started-state="${outcome}"]`);
+        await expect(said).toHaveText(`reported ${outcome}`, { timeout: 15_000 });
+        expect(await seen(said), outcome).toBe(true);
+        const count = row(w, 'looks').locator(`[data-started-count="${outcome}"]`);
+        await expect(count).toHaveText(`1 ${outcome}`);
+        expect(await seen(count), outcome).toBe(true);
+      }
+      // and the word goes to the starter, as the whole line does in Boxed
+      await row(w, 'it done').locator('[data-rail-title]').click();
+      await expect(row(w, 'it done')).toHaveAttribute('data-selected', 'true');
+      await row(w, 'it done').locator('[data-started-state="done"]').click();
+      await expect(row(w, 'looks')).toHaveAttribute('data-selected', 'true');
+    });
+
+    test(`${look}: a PM session's workers: the notes button, the item, the stage and the name, down to 200 px`, async () => {
+      test.setTimeout(180_000);
+      const { repo } = makeRepo();
+      a = await launchApp({
+        seedFolder: repo,
+        env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' },
+      });
+      const w = a.window;
+      await expect(row(w, 'looks')).toBeVisible({ timeout: 25_000 });
+      await openProject(a, repo);
+      await w.evaluate(async () => {
+        const [p] = await window.switchboard.projects.list();
+        await window.switchboard.projects.configure(p.id, { copyFiles: ['.claude/.env'] });
+      });
+      await choose(w, look);
+      const boss = await liveOf(a, 'looks');
+      await w.evaluate((id) => window.switchboard.pm.startJob(id, { text: 'Two tickets', templateId: 'code', atOnce: 3 }), boss.cardId);
+      const items = [{ id: '#2198', title: 'One' }, { id: '#2199', title: 'Two' }];
+      const added = await a.app.evaluate(
+        (_e, [id, list]) => (globalThis as unknown as Seams).__switchboardPm.addItems(id, { items: list }),
+        [boss.liveId, items] as const
+      );
+      expect(added.ok, added.reason).toBe(true);
+      await start(a, boss.liveId, { branch: 'feature/one', prompt: 'go', name: 'Ticket one', item: '#2198' });
+      const one = row(w, 'Ticket one');
+      await expect(one.locator('[data-worktree-notes]')).toBeVisible({ timeout: 30_000 });
+      const folder = await w.evaluate(async () => (await window.switchboard.projects.jobs())[0].path);
+      await start(a, boss.liveId, { folder, prompt: 'go', name: 'Working one', item: '#2199' });
+      const busy = row(w, 'Working one');
+      await expect(busy).toHaveAttribute('data-session-status', 'waiting', { timeout: 30_000 });
+      const worker = await liveOf(a, 'Working one');
+      await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!hang', undefined, true), worker.liveId);
+      await expect(busy).toHaveAttribute('data-session-status', 'working', { timeout: 30_000 });
+      await expect(one).toHaveAttribute('data-session-status', 'waiting', { timeout: 30_000 });
+
+      // both items stand at the same stage, and only one of the sessions works
+      const word = (r: Locator): Locator => r.locator('[data-rail-state]');
+      if (look === 'column') {
+        const stage = await word(one).textContent();
+        expect(stage).toMatch(/^stage: /);
+        await expect(word(busy)).toHaveText(stage!);
+        await w.mouse.move(700, 400);
+        await one.locator('[data-rail-title]').hover();
+        await expect(w.locator('[data-last-prompt-says]')).toHaveText(/waiting for you/, { timeout: 5_000 });
+        await w.mouse.move(700, 400);
+        await busy.locator('[data-rail-title]').hover();
+        await expect(w.locator('[data-last-prompt-says]')).toHaveText(/working/, { timeout: 5_000 });
+      }
+
+      for (const wide of [false, true]) {
+        const style = wide ? await w.addStyleTag({ content: WIDER }) : null;
+        for (const px of [286, 240, 200]) {
+          const at = `${px} px${wide ? ', wider text' : ''}`;
+          await widen(w, px);
+          expect(await over(w), at).toEqual([]);
+          expect(await underButtons(w, one, '[data-row-actions]'), at).toEqual([]);
+          for (const r of [one, busy]) {
+            expect(await whole(r.locator('[data-rail-title]')), `${at}: the whole name`).toBe(true);
+            // the number shares its line: with the name, or under it with the word
+            const id = (await r.locator('[data-pm-item]').boundingBox())!;
+            const beside = [];
+            for (const part of ['[data-rail-title]', '[data-rail-state]']) {
+              const b = (await r.locator(part).boundingBox())!;
+              if (id.y + id.height / 2 > b.y && id.y + id.height / 2 < b.y + b.height) beside.push(part);
+            }
+            expect(beside, `${at}: what the number stands beside`).not.toEqual([]);
+          }
+          const badge = (await one.locator('[data-worktree-notes]').boundingBox())!;
+          for (const part of ['[data-rail-title]', '[data-rail-state]', '.ai-badge']) {
+            const b = (await one.locator(part).first().boundingBox())!;
+            expect(badge.y, `${at}: notes under ${part}`).toBeGreaterThanOrEqual(b.y + b.height - 1);
+          }
+        }
+        await style?.evaluate((el) => (el as Element).remove());
+      }
+    });
+
+    test(`${look}: the notes of a worktree are clear of the heading's buttons, open and folded, down to 200 px`, async () => {
+      test.setTimeout(150_000);
+      const { repo } = makeRepo();
+      a = await launchApp({ seedFolder: repo, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' } });
+      const w = a.window;
+      await expect(row(w, 'looks')).toBeVisible({ timeout: 25_000 });
+      await openProject(a, repo);
+      await w.evaluate(async () => {
+        const [p] = await window.switchboard.projects.list();
+        await window.switchboard.projects.configure(p.id, { copyFiles: ['.claude/.env'] });
+      });
+      await choose(w, look);
+      const boss = await liveOf(a, 'looks');
+      await start(a, boss.liveId, { branch: 'feature/one', prompt: 'go', name: 'Ticket one' });
+      const box = w.locator('nav [data-project-worktree]').filter({ has: w.locator('[data-worktree-notes]') });
+      await expect(box).toHaveCount(1, { timeout: 30_000 });
+      const folder = (await box.getAttribute('data-project-worktree'))!;
+      await a.app.evaluate(
+        ({ ipcMain }, at) => {
+          const numbers = { path: at, base: 'main', ahead: 128, behind: 36, added: 13400, removed: 3380, unpushed: null };
+          const pr = { number: 7, url: 'https://github.com/o/r/pull/7', state: 'OPEN', draft: true };
+          ipcMain.removeHandler('projects:worktreeStats');
+          ipcMain.handle('projects:worktreeStats', (_e, projectId: string) => ({ projectId, hasRemote: true, base: 'main', worktrees: [numbers] }));
+          ipcMain.removeHandler('projects:worktreePrs');
+          ipcMain.handle('projects:worktreePrs', (_e, projectId: string) => ({ projectId, branches: { 'feature/one': pr } }));
+        },
+        folder
+      );
+      await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
+      await expect(box.locator('button[data-worktree-pr]')).toBeVisible({ timeout: 15_000 });
+      const head = box.locator('[data-worktree-head]');
+      for (const wide of [false, true]) {
+        const style = wide ? await w.addStyleTag({ content: WIDER }) : null;
+        for (const px of [286, 240, 200]) {
+          await widen(w, px);
+          for (const turn of [0, 1]) {
+            const open = await box.locator('[data-worktree-toggle]').getAttribute('aria-expanded');
+            const at = `${px} px${wide ? ', wider text' : ''}, open: ${open}, ${turn}`;
+            expect(await underButtons(w, head, '[data-worktree-buttons]'), at).toEqual([]);
+            expect(await over(w), at).toEqual([]);
+            expect(await seen(box.locator('[data-worktree-notes]')), at).toBe(true);
+            await box.locator('[data-worktree-toggle]').click();
+          }
+        }
+        await style?.evaluate((el) => (el as Element).remove());
+      }
+    });
+
+    test(`${look}: a pull request's link is clear of the heading's buttons, and a removal says how it stands`, async () => {
+      test.setTimeout(180_000);
+      const { repo, tree } = makeRepo();
+      const half = path.join(path.dirname(repo), 'looks-wt-half');
+      git(repo, 'worktree', 'add', '-q', '-b', 'feat/half', half);
+      fs.unlinkSync(path.join(half, '.git'));
+      a = await launchApp({ seedFolder: repo });
+      const w = a.window;
+      await expect(row(w, 'looks')).toBeVisible({ timeout: 25_000 });
+      const draft = { number: 7, url: 'https://github.com/o/r/pull/7', state: 'OPEN', draft: true };
+      await a.app.evaluate(
+        ({ ipcMain }, [at, pr]) => {
+          const numbers = { path: at, base: 'main', ahead: 12, behind: 3, added: 5, removed: 1, unpushed: 1 };
+          ipcMain.removeHandler('projects:worktreeStats');
+          ipcMain.handle('projects:worktreeStats', (_e, projectId: string) => ({ projectId, hasRemote: true, base: 'main', worktrees: [numbers] }));
+          ipcMain.removeHandler('projects:worktreePrs');
+          ipcMain.handle('projects:worktreePrs', (_e, projectId: string) => ({ projectId, branches: { 'feat/one-with-a-name-longer-than-the-list-is-wide': pr } }));
+        },
+        [tree, draft] as const
+      );
+      await openProject(a, repo);
+      await choose(w, look);
+      await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
+      const box = w.locator('nav [data-project-worktree]').filter({ has: w.locator('button[data-worktree-pr]') });
+      await expect(box).toHaveCount(1, { timeout: 15_000 });
+      const says = w.locator('nav [data-worktree-half]');
+      await expect(says).toBeVisible({ timeout: 15_000 });
+
+      const name = w.locator('nav [data-project-worktree]').filter({ has: w.locator('[data-worktree-half]') }).locator('[data-worktree-branch]');
+      for (const found of [true, false]) {
+        if (!found) {
+          // a worktree the app made has nothing after the link
+          await box.locator('[data-worktree-found]').evaluate((el) => {
+            (el as HTMLElement).style.display = 'none';
+            el.removeAttribute('data-worktree-found');
+          });
+        }
+        for (const wide of [false, true]) {
+          const style = wide ? await w.addStyleTag({ content: WIDER }) : null;
+          for (const px of [286, 240, 200]) {
+            const at = `${px} px${wide ? ', wider text' : ''}${found ? ', found' : ''}`;
+            await widen(w, px);
+            expect(await underButtons(w, box.locator('[data-worktree-head]'), '[data-worktree-buttons]'), at).toEqual([]);
+            expect(await over(w), at).toEqual([]);
+            // under its branch, not at the edge of the card
+            expect(Math.abs((await textStart(says)) - (await textStart(name))), at).toBeLessThan(look === 'tree' ? 22 : 3);
+          }
+          await style?.evaluate((el) => (el as Element).remove());
+        }
+      }
+    });
+
     test(`${look}: a busy row has its ring and no box, whichever "working" look is set; one that needs you has a mark`, async () => {
       test.setTimeout(180_000);
       const folder = tempProjectFolder();
@@ -316,7 +702,6 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       const word = r.locator('[data-rail-state]');
       await expect(word).toHaveText('working');
       expect((await word.boundingBox())!.width > 5).toBe(look === 'tree');
-      if (look === 'column') await expect(r).toHaveAttribute('title', /working/);
       await expect(r.locator('.rail-row-open')).toHaveAttribute('aria-label', /working/);
 
       // asked something: a mark, a bold name, and the ask on a line of its own

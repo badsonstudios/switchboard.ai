@@ -378,8 +378,16 @@ export function SessionRow(props: {
   // a shape of its own, in the looks that have no box to say it with.
   const need = plain ? mostUrgent([needKind(paint), props.hides?.need]) : undefined;
   // Status column does not write "working": the icon turns. The word is still
-  // there for a screen reader, and in the row's tooltip.
-  const quietWord = look === 'column' && s.status === 'working' && (itemWord?.word ?? word) === word;
+  // there for a screen reader, and in what the row says on hover.
+  const quietWord = look === 'column' && s.status === 'working' && !itemWord;
+  // ...and under a PM session the word is its item's stage, which can be called
+  // anything, "Working" too. In the look that leaves "working" out, it says that
+  // it is a stage.
+  const railWord = !itemWord
+    ? stateWord
+    : look === 'column' && itemWord.stage
+      ? t('rail.stage', { stage: itemWord.word })
+      : itemWord.word;
   const level = Math.min(depth ?? props.treeDepth ?? 0, MAX_RAIL_DEPTH);
   // the tree says who started it, when that session is the one above it
   const underStarter = plain && props.treeDepth !== undefined && props.treeDepth > 0;
@@ -416,9 +424,10 @@ export function SessionRow(props: {
             }),
       }}
     >
-      {itemWord ? itemWord.word : stateWord}
+      {railWord}
     </span>
   );
+  const item = props.underPm !== undefined && <WorkerItem pmCard={props.underPm} cardId={s.id} title={s.title} id={summaryId} />;
   const pmTag = props.isPm ? <PmTag id={`${summaryId}-tag`} /> : null;
   // beside the name; in a list too narrow for that, in front of the counts
   const pmTagBelow = plain && narrow;
@@ -560,8 +569,18 @@ export function SessionRow(props: {
   const hintLines = [
     ...(pulse.active ? [approvalHint(t, pulse)] : []),
     ...(props.folded && !pulse.active ? [t('strip.pillFoldedHint')] : []),
-    ...(quietWord ? [word] : []),
+    // the session's own state, where the row has no word for it
+    ...(plain && (quietWord || itemWord) ? [word] : []),
   ];
+  const hint = hintLines.length > 0 ? hintLines.join('\n') : undefined;
+  // One hint at a time: with no boxes the last prompt's popup says these lines
+  // too. It has nothing to show for a session that is not running.
+  const hintInPopup = plain && s.liveId !== undefined;
+  // A click on "waiting for you" takes the word away, and the row's buttons
+  // would come to where it was, under a pointer that may click again. They stay
+  // away until the pointer has left the row.
+  const [held, setHeld] = React.useState(false);
+  const wordIsButton = plain && dismissable && !props.isPm;
 
   return (
     <div
@@ -595,6 +614,8 @@ export function SessionRow(props: {
       // the looks with no boxes (list-look.css)
       data-dragging={dragging ? 'true' : undefined}
       data-need={need}
+      data-actions-held={held ? 'true' : undefined}
+      onPointerLeave={held ? () => setHeld(false) : undefined}
       // #559: the row a drop would land against, and which side of it. Read
       // by the e2e — an insertion line is a 2px bar and nothing else on the
       // page can be asked whether it is in the right place.
@@ -627,7 +648,8 @@ export function SessionRow(props: {
       data-last-prompt-for={s.id}
       data-folded={props.folded ? 'true' : undefined}
       // the pill's own hint: a dashed edge is not self-explanatory
-      title={hintLines.length > 0 ? hintLines.join('\n') : undefined}
+      data-last-prompt-hint={hintInPopup ? hint : undefined}
+      title={hintInPopup ? undefined : hint}
       style={plain ? { ['--work-accent' as string]: accent, ['--lvl' as string]: level } : {
         // the session's own colour, for whichever "working" look is in force
         // (#718, tokens.css "a working session"). A row only says what its
@@ -770,6 +792,7 @@ export function SessionRow(props: {
               // (#1413): it is not a second way to open the session
               if (dismissable && isDismissClick(e.target)) {
                 dismissWaiting(s.id);
+                if (wordIsButton) setHeld(true);
                 return;
               }
               // a click on "started by ..." goes to the session that started
@@ -818,7 +841,7 @@ export function SessionRow(props: {
                 screen reader. */}
             <div data-row-line style={{ display: 'flex', alignItems: 'baseline', gap: 6, inlineSize: '100%' }}>
               {look === 'column' && !pmTagBelow && pmTag}
-              {props.underPm !== undefined && <WorkerItem pmCard={props.underPm} cardId={s.id} title={s.title} id={summaryId} />}
+              {!plain && item}
               {props.ordinal !== undefined && (
                 // Decoration, like every other mark on the row: the chord is a
                 // fact about the keyboard, not part of the session's name.
@@ -841,6 +864,12 @@ export function SessionRow(props: {
                   {props.ordinal}
                 </span>
               )}
+              {plain ? (
+                <span data-row-name>
+                  {item}
+                  <span data-rail-title={s.id}>{s.title}</span>
+                </span>
+              ) : (
               <span
                 // A NAMED hook, because the structural one broke here (#877).
                 // Four e2e specs read the rail's order through
@@ -851,7 +880,7 @@ export function SessionRow(props: {
                 // rather than on anything to do with ordering, which is a
                 // twenty-minute detour for whoever next touches this markup.
                 data-rail-title={s.id}
-                style={plain ? undefined : {
+                style={{
                   flex: 1,
                   minInlineSize: 0,
                   fontSize: 11.5,
@@ -864,15 +893,22 @@ export function SessionRow(props: {
               >
                 {s.title}
               </span>
+              )}
+              {/* where the buttons end when the next word is one itself (list-look.css) */}
+              {wordIsButton && <i aria-hidden data-word-edge />}
               {look !== 'column' && !pmTagBelow && pmTag}
-              {plain && (
-                <>
+              {plain ? (
+                <span data-row-tail>
                   {marks}
+                  {/* always in sight: it says that others can drive this session (#1782) */}
+                  {remoteBadge}
                   {props.folded && <AwayGlyph />}
                   {waitingCount}
-                </>
+                  {!props.isPm && stateEl}
+                </span>
+              ) : (
+                stateEl
               )}
-              {!(plain && props.isPm) && stateEl}
             </div>
             {/* LINES 2…N — the task label, in its own space.
 
@@ -926,10 +962,15 @@ export function SessionRow(props: {
                 below, the looks with no boxes leave the counting to those */}
             {!(plain && props.workersListed) && <WorkerRollup cardId={s.id} />}
             {/* the real sessions this one started (#1800), and who started it */}
-            {!props.isPm && !(plain && props.fold && !props.fold.folded) && (
-              <StartedRollup cardId={s.id} idle={s.status === 'done' || s.status === 'idle'} />
+            {!props.isPm && (
+              <StartedRollup
+                cardId={s.id}
+                idle={s.status === 'done' || s.status === 'idle'}
+                // their rows are listed under this one, and say everything but how many
+                onlyReported={plain && props.fold !== undefined && !props.fold.folded}
+              />
             )}
-            {props.underPm === undefined && !underStarter && <StartedChip cardId={s.id} />}
+            {props.underPm === undefined && <StartedChip cardId={s.id} onlyReport={underStarter} />}
           </button>
           {!plain && marks}
           <div
@@ -944,7 +985,6 @@ export function SessionRow(props: {
               alignSelf: 'stretch',
             }}
           >
-            {plain && remoteBadge}
             {worktreeMenuButton}
             {closeButton}
             {!plain && (
