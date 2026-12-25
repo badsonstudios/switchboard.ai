@@ -18,7 +18,7 @@ import { sessionStore } from '../store/session-store';
 import { registerBuiltinContributions } from '../bootstrap';
 import { rendererRegistry } from '../extensibility/registry-instance';
 import type { IDockviewPanelProps } from 'dockview-react';
-import { SessionGrid, type CardParams } from './SessionGrid';
+import { forgetClosedCard, SessionGrid, type CardParams } from './SessionGrid';
 import { uiSet } from '../lib/ui-state';
 
 declare global {
@@ -186,6 +186,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root!.unmount());
+  // the card is closed, as the dock does it: a card that is only taken off the
+  // screen keeps its "session ended" for when its project comes back (issue 2252)
+  forgetClosedCard('c1');
   host.remove();
   root = null;
 });

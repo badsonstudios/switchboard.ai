@@ -810,6 +810,7 @@
     }
   },
   "rail": {
+    "showing": "On screen now",
     "tree": {
       "fold": "Sessions under {name}",
       "under": "Under {name}",
@@ -958,7 +959,8 @@
     "collapse": "Collapse this session",
     "collapseIcon": "▁",
     "focusMenu": "When it needs you",
-    "focusDefault": "Follow the default ({policy})"
+    "focusDefault": "Follow the default ({policy})",
+    "focusScope": "Only while its project is on screen. Switchboard never switches project by itself."
   },
   "layout": {
     "grid": "Grid",
@@ -1266,6 +1268,12 @@
     "title": "Allow {tool}?",
     "planTitle": "Approve this plan?",
     "leftOut": "Not shown in full here: {fields}.",
+    "beyond": "Not all of it fits here.",
+    "small": "Too little room to show it here.",
+    "readAll": "Read all of it",
+    "readerLabel": "The whole request",
+    "below": "More below: scroll to the end",
+    "close": "Close",
     "leftOutAway": "Not shown in full here: {fields}. Open the session to read all of it before you answer.",
     "allow": "Allow",
     "allowFile": "Approve all in this file",

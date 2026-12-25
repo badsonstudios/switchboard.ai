@@ -49,7 +49,7 @@ export interface RemoteControlAutoDeps {
   wanted: () => boolean;
   /** does this live session's AI have Remote Control at all? */
   supports: (sessionId: string) => boolean;
-  /** what to list the session under: its name in the Sessions list */
+  /** what to list the session under: its own name, or a PM's and its worker sessions' (issue 2251) */
   nameOf: (sessionId: string) => string;
   /** is it already on, or being turned on? (the click may have got there first) */
   isOn: (sessionId: string) => boolean;
@@ -67,9 +67,12 @@ export class RemoteControlAuto {
 
   constructor(private readonly deps: RemoteControlAutoDeps) {}
 
-  /** A live session has just started (new, resumed or restarted): its attempt. */
-  started(sessionId: string): void {
-    this.attempt(sessionId, true);
+  /**
+   * A live session has just started (new, resumed or restarted): its attempt.
+   * `name`: what to list it under when `nameOf` cannot know yet (issue 2251).
+   */
+  started(sessionId: string, name?: string): void {
+    this.attempt(sessionId, true, name);
   }
 
   /** Fed every engine event: the end of a turn is when a failed attempt is retried, once. */
@@ -92,12 +95,12 @@ export class RemoteControlAuto {
     for (const id of liveSessionIds) this.attempt(id, true);
   }
 
-  private attempt(sessionId: string, mayRetry: boolean): void {
+  private attempt(sessionId: string, mayRetry: boolean, as?: string): void {
     try {
       this.retry.delete(sessionId);
       if (this.deps.wanted() !== true) return;
       if (!this.deps.supports(sessionId) || this.deps.isOn(sessionId)) return;
-      const name = this.deps.nameOf(sessionId);
+      const name = as ?? this.deps.nameOf(sessionId);
       // no name in the log: it is a file people attach to bug reports
       this.deps.log?.info('asking for remote control, by the setting', { sessionId, retry: String(!mayRetry) });
       void Promise.resolve(this.deps.turnOn(sessionId, name))

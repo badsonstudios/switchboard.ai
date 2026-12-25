@@ -3896,6 +3896,15 @@ reads) get simpler cards — command + cwd + allow/deny — same banner, same ke
 > permission is answered in-app without touching a TUI — exit criterion 3 is
 > genuinely met.
 >
+> **Never an Allow beside a text nobody can read (2026-12-25, issues 2203 and
+> 2216).** Every approval card says when it does not show the whole request
+> (`lib/preview-cut`: a field is named unless it is known to be shown), and
+> **Read all of it** opens a window with every field uncut. On a session's own
+> bar a command or a diff squeezed below a few lines holds its Allow buttons back,
+> unless all of it is on screen (`lib/approval-room`, the rule of the PM session's strip), and that window has
+> Allow and Deny, so there is always a way to answer. For a diff that is the
+> owner's decision of the same day: #1751 had left its Allow working.
+>
 > **Four things in the paragraphs above do not exist**, and none of them is
 > tracked by an issue as of this audit:
 >
@@ -7712,6 +7721,29 @@ Ticket: "Does each project remember its own open windows and layout?" (2244).
   project's row has it, and so do that project's plain sessions further down
   under Plain sessions. For the Home workspace, the Operator row and the loose
   plain sessions have it.
+
+**As built (step 7, issue 2252).** Pinning and the PM's card as the starting view
+are later steps. What this left open was settled so:
+
+- There is one dock, and what is in it is swapped; pop-out windows are not
+  touched. `components/grid-workspaces.ts` has the swap,
+  `lib/workspace-arrangement.ts` what a workspace remembers.
+- The workspace file got one more field, `workspaces`, and no new version number:
+  an older build ignores it and opens on the arrangement that was on screen. The
+  copy from before the split is `workspace.before-projects.json`, written once.
+- **Next and previous session** stay in the project on screen, as the number keys do.
+- Clicking a popped-out session's row brings its window forward and shows its
+  project in the main window too. Docked back while another project shows, the
+  session goes to its own workspace and the screen does not change.
+- A session that comes to belong to another project by itself does not leave the
+  screen there and then, only at the next switch.
+- **After a restart every project's sessions start**, not only those on screen:
+  the ones in view in their own workspace, a few at a time, behind the ones on
+  screen (`lib/off-screen-starts.ts`). Only the card stays out of view. One
+  behind another tab, or folded away, starts when it is opened, as before;
+  every one that is on its way in (it asked for the user, or came over from
+  another workspace) starts too.
+- With no projects there is one workspace, and no marker.
 
 #### J. The migration
 

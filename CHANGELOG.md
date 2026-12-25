@@ -140,8 +140,29 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.167 — unreleased
 
+### Added
+
+- **Read all of it.** When an approval doesn't show the whole request, press **Read all
+  of it** to open every line of the command and every setting in a window, with nothing
+  cut. From a session's own card you can answer right there. (Issues 2203 and 2216)
+- **A workspace for each project.** Each project now remembers its own cards: which
+  are open, where they sit and how big they are, the tabs, and the card you were last
+  in. Click a session of another project and the main window shows that project as you
+  left it. Sessions that are in no project share the Home workspace. It is all there
+  after a restart. Sessions you can't see keep running, and start again after a
+  restart too. Pop-out windows stay where they are. A small mark in the Sessions list shows which project is on screen.
+  The first time you start this version, your workspace is split by project: each
+  project gets the arrangement you had, without the other projects' cards. The file
+  from before is kept as `workspace.before-projects.json`.
+
 ### Changed
 
+- **The screen never switches project by itself.** A session that needs you in a
+  project that is not on screen is marked in the Sessions list and in Events, and
+  that is all, also when it is set to **Always jump to it**.
+- **`Ctrl+1` to `Ctrl+9`, and next and previous session, stay in the project on
+  screen.** They count only its sessions, in the order of the list. `Ctrl+Space`
+  still goes to whatever needs you, in any project.
 - **Claude's own helpers are called helpers.** The count on a session's row and on a project's
   header reads "3 helpers: 2 working · 1 done", and a helper's row says **helper of** the session
   that started it. "Worker" now always means a worker session. One setting of a PM session's job
@@ -161,6 +182,30 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A session that started others is told how one of them ended**: you closed it, you
   restarted it or switched its AI, or it stopped by itself. Before, it got one message
   that named every possible cause. The catch-up it gets after being away says the same.
+- **Erasing a number in a prompt list closes the gap below it.** Take away a number the app
+  added, for a second line in one answer, and the numbers it gave below go down by one:
+  `1. a`, `2. b`, `c`, `3. d`. That works in a list with numbers you chose too, and a number
+  you typed stays as it is. One Ctrl+Z takes the new numbers back. (Issue 2234)
+- **PM sessions and worker sessions have names you can tell apart on your phone.** With Remote
+  Control on, the Claude app lists a PM session as "PM: ClaudeMon" and a worker session as
+  "ClaudeMon · 14 · footer fix": the project, the item's number and its title. Other sessions
+  keep their own name, and a name you type after `/remote-control` still wins.
+
+### Internal
+
+- Removed a hidden project setting, which no window ever offered, that saved a
+  copy of each PM job into the repository. Copies already there are left alone.
+
+### Fixed
+
+- **The card that asks for several sessions at once says when a command is cut.** It
+  showed the first part of a long command and a small "…", so you could allow the rest in
+  every session without having seen it. It now names what is missing, settings too, and
+  writes a long path or web address out in full. (Issue 2203)
+- **You can no longer allow something that is squeezed out of sight.** With two sessions
+  stacked in a low window, **Allow** could stand beside a command, or a change to a file,
+  with no line of it showing. The card now says there is too little room, dims the buttons that allow it, and
+  offers **Read all of it**, where you can answer. **Deny** always works. (Issue 2216)
 
 ## 0.8.166 — 2026-12-25
 

@@ -19,8 +19,8 @@ export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 
 type Started = StartedCards & Pick<StartedSessions, 'onBuildClaim'> & { cardClosing(cardId: string): void };
 
 export function withPmStarts(
-  started: Omit<StartedCards, 'opened'> & Pick<StartedSessions, 'onBuildClaim' | 'cardClosing' | 'askedToClose' | 'opened'>,
-  pm: Pick<PmSessions, 'peek' | 'claim' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened'>,
+  started: Omit<StartedCards, 'opened' | 'peek'> & Pick<StartedSessions, 'onBuildClaim' | 'cardClosing' | 'askedToClose' | 'opened' | 'peek'>,
+  pm: Pick<PmSessions, 'peek' | 'claim' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart'>,
   waker?: Pick<CardWaker, 'started'>
 ): Started {
   return {
@@ -29,7 +29,11 @@ export function withPmStarts(
       started.opened(cardId, liveId);
       pm.cardOpened(cardId);
     },
-    peek: (startId, folder, cardId) => started.peek(startId, folder, cardId) ?? pm.peek(startId, folder, cardId),
+    peek: (startId, folder, cardId) => {
+      const held = started.peek(startId, folder, cardId) ?? pm.peek(startId, folder, cardId);
+      const phoneName = held && pm.phoneNameOfStart(held);
+      return held && phoneName ? { ...held, phoneName } : held;
+    },
     claim: (startId) => {
       if (!pm.claim(startId)) started.claim(startId);
     },

@@ -284,6 +284,9 @@ const api = {
   workspace: {
     getLayout: (): Promise<unknown> => ipcRenderer.invoke('workspace:getLayout'),
     setLayout: (layout: unknown): void => ipcRenderer.send('workspace:setLayout', layout),
+    /** A workspace for each project (issue 2252): the arrangements not on screen. */
+    getWorkspaces: (): Promise<unknown> => ipcRenderer.invoke('workspace:getWorkspaces'),
+    setWorkspaces: (workspaces: unknown): void => ipcRenderer.send('workspace:setWorkspaces', workspaces),
     getUi: (): Promise<unknown> => ipcRenderer.invoke('workspace:getUi'),
     setUi: (ui: unknown): void => ipcRenderer.send('workspace:setUi', ui),
     /**
@@ -914,7 +917,8 @@ const api = {
     /**
      * Turn Remote Control on or off for one live session (#1782): the
      * session becomes reachable from the Claude app and claude.ai/code under
-     * `name`. Answers the view it ended at (`null`: not asked).
+     * `name`, or with `''` under the name main gives it. Answers the view it
+     * ended at (`null`: not asked).
      */
     setRemoteControl: (liveId: string, enabled: boolean, name: string): Promise<RemoteControlView | null> =>
       ipcRenderer.invoke('sessions:setRemoteControl', liveId, enabled, name),
@@ -1347,16 +1351,12 @@ const api = {
       ipcRenderer.invoke('projects:open', opts),
     update: (
       id: string,
-      /**
-       * `worktreeOrder` (issue 1869): the worktree sections' order; [] = git's.
-       * `pmCopyInRepo` (issue 2143): write the readable copy of a PM session's job into the repository.
-       */
+      /** `worktreeOrder` (issue 1869): the worktree sections' order; [] = git's. */
       patch: {
         name?: string;
         color?: string;
         hiddenWorktrees?: string[];
         worktreeOrder?: string[];
-        pmCopyInRepo?: boolean;
       }
     ): Promise<ProjectRecord | null> => ipcRenderer.invoke('projects:update', id, patch),
     /** take it off the sessions list; its sessions keep running */

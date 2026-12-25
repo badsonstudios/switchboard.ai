@@ -3,7 +3,7 @@
 // `start-plan.test.ts` pins the decisions; this pins that `registerSessionIpc`
 // obeys them. Both are needed: a pure function nobody calls correctly is still
 // a Claude-shaped session start.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { formatSiblingPrompt } from '../../shared/sibling-message';
 import { ClaudeFedCommands, ClaudeFedModel, ClaudeFedPermissions } from './fixtures/claude-fed-stores';
 import fs from 'fs';
@@ -257,6 +257,11 @@ function harness(
     onUserPrompt?: SessionIpcDeps['onUserPrompt'];
     /** issue 1847: "Remote Control for every session", the workspace's switch */
     remoteControlAuto?: SessionIpcDeps['remoteControlAuto'];
+    /** issue 2251: the name of a PM session or a worker session on the phone */
+    phoneName?: SessionIpcDeps['phoneName'];
+    streamRemoteControl?: unknown;
+    /** the session's AI has the Remote Control control */
+    remoteControls?: boolean;
     /** issue 1651: Settings ▸ AIs ▸ Claude ▸ Extra command-line options */
     claudeExtraArgs?: SessionIpcDeps['claudeExtraArgs'];
     /** the AI a new card starts on; absent = `generic` (issue 1651 needs Claude's) */
@@ -496,7 +501,7 @@ function harness(
       pausePromptSuggestions: (paused: boolean) => controlCalls.push(['pausePromptSuggestions', paused]),
       // Which controls a session's AI declared (#1287): Claude's full set.
       controlsOf: (id: string) =>
-        id ? { ai: 'Claude Code', has: ['approvals', 'interrupt', 'models', 'effort', 'contextUsage', 'modes', 'slashCommands', 'mcp'] } : null,
+        id ? { ai: 'Claude Code', has: ['approvals', 'interrupt', 'models', 'effort', 'contextUsage', 'modes', 'slashCommands', 'mcp', ...(opts.remoteControls ? ['remoteControl'] : [])] } : null,
       // The two control-channel verbs (#721). The manager's own behaviour is
       // covered in `control-seam.test.ts` against a real one; these record the
       // call so the HANDLERS' argument checks can be pinned.
@@ -871,6 +876,8 @@ function harness(
     continueAtReset: opts.continueAtReset,
     onUserPrompt: opts.onUserPrompt,
     remoteControlAuto: opts.remoteControlAuto,
+    phoneName: opts.phoneName,
+    streamRemoteControl: opts.streamRemoteControl as never,
     claudeExtraArgs: opts.claudeExtraArgs,
   } as unknown as SessionIpcDeps;
 
@@ -2946,6 +2953,53 @@ describe('registerSessionIpc — slash commands (P2-E18-09)', () => {
       const h = harness(undefined, dir, {});
       expect(await h.call('settings:getRemoteControlAuto')).toBe(false);
       expect(await h.call('settings:setRemoteControlAuto', true)).toBe(false);
+    });
+
+    it('issue 2251: the name sent is the one typed, else the PM side’s, else the card’s own', async () => {
+      const set = vi.fn(() => Promise.resolve({ state: null }));
+      const names = new Map<string, string>();
+      const h = harness(undefined, dir, {
+        phoneName: (cardId) => names.get(cardId),
+        streamRemoteControl: { set, onChange: () => () => {}, forgetSession: () => {}, viewFor: () => ({ state: null }), all: () => new Map() },
+      });
+      const rec = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'My session' }) as { id: string };
+      const sent = async (name: unknown, on = true): Promise<unknown> => {
+        await h.call('sessions:setRemoteControl', rec.id, on, name);
+        return (set.mock.calls.at(-1) as unknown[]).slice(0, 3);
+      };
+      expect(await sent('')).toEqual([rec.id, true, 'My session']);
+      names.set('card-1', 'ClaudeMon · 14 · footer fix');
+      expect(await sent('')).toEqual([rec.id, true, 'ClaudeMon · 14 · footer fix']);
+      // renamed meanwhile: the next one sent has it
+      names.set('card-1', 'ClaudeMon · 14 · header fix');
+      expect(await sent(undefined)).toEqual([rec.id, true, 'ClaudeMon · 14 · header fix']);
+      expect(await sent('Phone work')).toEqual([rec.id, true, 'Phone work']);
+    });
+
+    it('issue 2251: by the setting, a session that is only now being tied to its item goes by the name its start came with', () => {
+      vi.stubEnv('SWITCHBOARD_NO_AUTO_REMOTE_CONTROL', '');
+      onTestFinished(() => void vi.unstubAllEnvs());
+      const set = vi.fn(() => Promise.resolve({ state: null }));
+      const nothing = (): undefined => undefined;
+      const h = harness(undefined, dir, {
+        remoteControls: true,
+        spawnIds: ['live-w', 'live-p'],
+        remoteControlAuto: { on: () => true, setOn: () => {} },
+        streamRemoteControl: { set, onChange: () => () => {}, forgetSession: () => {}, viewFor: () => ({ state: null }), all: () => new Map() },
+        startedSessions: {
+          peek: (id: unknown) => (id === 'st' ? { startId: 'st', prompt: 'Do it', phoneName: 'ClaudeMon · 14 · footer fix' } : undefined),
+          claim: nothing,
+          began: nothing,
+          statusChanged: nothing,
+          ended: nothing,
+        },
+      });
+      const worker = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'T-14', startId: 'st' }) as { id: string };
+      const plain = h.call('sessions:create', { cardId: 'card-2', folder: dir, title: 't' }) as { id: string };
+      expect((set.mock.calls as unknown[][]).map((c) => c.slice(0, 3))).toEqual([
+        [worker.id, true, 'ClaudeMon · 14 · footer fix'],
+        [plain.id, true, 't'],
+      ]);
     });
 
     it('issue 1651: the extra Claude options are saved only when every line passes main’s own check', async () => {

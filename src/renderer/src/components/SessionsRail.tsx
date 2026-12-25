@@ -2972,6 +2972,7 @@ export function SessionsRail(props: {
                   collapsed={folded}
                   onToggle={() => toggleCollapsed(foldKey)}
                   projects={memberOps.length}
+                  projectIds={memberOps.map((op) => op.id)}
                   sessions={members.length}
                   need={members.filter((m) => props.needing.has(m.id)).length}
                   approval={approvalOf(waitingOnApproval(members, props.needing))}

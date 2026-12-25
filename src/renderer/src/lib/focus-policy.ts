@@ -185,12 +185,21 @@ export type AttentionResponse = 'focus' | 'reveal' | 'mark' | 'ignore';
  * has never opened. It has no view, and none is put up for it by any policy:
  * `mark`, so its row, the Events list and the notices carry it and the
  * workspace is left alone. Opening it is the user's click.
+ *
+ * `elsewhere` (issue 2252): its project is not the one on screen. The screen
+ * never switches project by itself, so no policy may focus it, `focus`
+ * included. `reveal` still stands, and for such a card it means "in its own
+ * workspace, off screen": the grid puts it there for the next time.
  */
 export function attentionResponse(
   policy: FocusPolicy,
-  opts: { visible: boolean; unopened?: boolean }
+  opts: { visible: boolean; unopened?: boolean; elsewhere?: boolean }
 ): AttentionResponse {
   if (opts.unopened) return 'mark';
+  if (opts.elsewhere) {
+    const here = attentionResponse(policy, { visible: false });
+    return here === 'focus' ? 'reveal' : here;
+  }
   switch (policy) {
     case 'focus':
       return 'focus';

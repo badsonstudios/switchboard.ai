@@ -62,10 +62,13 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { argumentDetail, BatchMemberView, PermissionBatch } from '../lib/permission-batches';
+import { argumentDetail, BatchMemberView, headingKey, PermissionBatch } from '../lib/permission-batches';
+import { useApprovalRoom } from '../lib/approval-room';
+import { previewLeavesOut } from '../lib/preview-cut';
 import { ApprovalPreview } from './ApprovalPreview';
+import { ApprovalReader, ReadAllButton, type Reading } from './ApprovalReader';
 
-export function BatchApprovalBar(props: {
+interface BatchApprovalBarProps {
   /** the group on screen, from the store's derive; null renders nothing */
   batch: PermissionBatch | null;
   /** its members with §5.11 identity resolved, in arrival order */
@@ -80,17 +83,71 @@ export function BatchApprovalBar(props: {
   /** answer these requests — the same `sessions:decidePermission` the card's
    *  own bar calls, one call per request */
   onDecide: (requestIds: readonly string[], decision: 'allow' | 'deny') => void;
-}): React.JSX.Element | null {
+}
+
+/**
+ * The card, and the window with all of its request (issue 2203).
+ *
+ * The window is by the QUESTION and beside the card, not in it: the card starts
+ * over when one more session asks the same, and that must not take the text away
+ * from someone who is reading it. It has no answers of its own, because the card
+ * is what lists the sessions an answer is for.
+ */
+export function BatchApprovalBar(props: BatchApprovalBarProps): React.JSX.Element | null {
   const { t } = useTranslation();
-  const batch = props.batch;
+  const [reading, setReading] = React.useState<Reading | null>(null);
+  const stopReading = React.useCallback(() => setReading(null), []);
+  const { batch } = props;
+  // It ends with the question: two sessions can ask the very same thing again
+  // later, and then no window may come up by itself.
+  if (reading !== null && reading.id !== batch?.key) setReading(null);
   if (!batch) return null;
-  const all = props.members.map((m) => m.requestId);
   const title = t('batchApproval.title', { count: batch.sessionCount, tool: batch.tool });
+  return (
+    <>
+      <Card {...props} batch={batch} title={title} onRead={(doc) => setReading({ id: batch.key, doc })} />
+      {reading?.id === batch.key && (
+        <ApprovalReader
+          doc={reading.doc}
+          id={batch.key}
+          title={title}
+          input={batch.input}
+          reason={batch.reason}
+          onClose={stopReading}
+        />
+      )}
+    </>
+  );
+}
+
+function Card(
+  props: BatchApprovalBarProps & { batch: PermissionBatch; title: string; onRead: (doc: Document) => void }
+): React.JSX.Element {
+  const { t } = useTranslation();
+  const { batch, title } = props;
+  const all = props.members.map((m) => m.requestId);
   // `argumentDetail`, not the bare summary the per-card bar uses: this card
   // must be answerable without the session's conversation next to it
   const summary = argumentDetail(batch.input);
+  // The conversation is not next to it either, so what is not drawn below has to
+  // be named here, by the rule of the other approval bars (issue 2203).
+  const withDiff = props.colorScheme !== undefined;
+  const leftOut = React.useMemo(
+    () => previewLeavesOut(batch.tool, batch.input, withDiff),
+    [batch.tool, batch.input, withDiff]
+  );
+  const named = headingKey(batch.input);
+  const card = React.useRef<HTMLDivElement | null>(null);
+  const { beyond } = useApprovalRoom(card, true);
+  const notAll =
+    leftOut.length > 0
+      ? t('approval.leftOut', { fields: leftOut.join(', ') })
+      : beyond
+        ? t('approval.beyond')
+        : null;
   return (
     <div
+      ref={card}
       // REMOUNT whenever the question or the membership changes.
       //
       // Without a key, React reconciles a different group's buttons into the
@@ -135,15 +192,18 @@ export function BatchApprovalBar(props: {
             same hue, where the bare hue measures 2.19:1 on daylight (#246) */}
         <span style={{ fontWeight: 700, color: 'var(--status-needs-permission-ink)' }}>{title}</span>
         <span
+          data-approval-argument={(named !== null && named !== 'command') || undefined}
           style={{
             fontFamily: 'var(--font-mono)',
             fontSize: 10,
             color: 'var(--muted)',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
             minInlineSize: 0,
             flex: 1,
+            // A path or an address stands here and nowhere else, so it is
+            // written out. A command, or a list of settings, is in the box below.
+            ...(named !== null && named !== 'command'
+              ? { overflowWrap: 'anywhere', maxBlockSize: 48, overflow: 'auto' }
+              : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
           }}
         >
           {summary}
@@ -155,8 +215,16 @@ export function BatchApprovalBar(props: {
           is already tinted, and a token validated against a flat background is
           not validated against a tinted one (#125). */}
       {batch.reason && (
-        <div style={{ color: 'var(--text)', marginBlockEnd: 5, lineHeight: 1.4, maxBlockSize: 48, overflow: 'auto' }}>
+        <div data-approval-reason style={{ color: 'var(--text)', marginBlockEnd: 5, lineHeight: 1.4, maxBlockSize: 48, overflow: 'auto' }}>
           {batch.reason}
+        </div>
+      )}
+      {notAll !== null && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 8, alignItems: 'baseline', marginBlockEnd: 5 }}>
+          <span data-approval-left-out style={{ color: 'var(--text)', fontWeight: 600, overflowWrap: 'anywhere', minInlineSize: 0 }}>
+            {notAll}
+          </span>
+          <ReadAllButton onRead={props.onRead} />
         </div>
       )}
       {/* What the call would DO, shared with the per-card bar (#953). It used

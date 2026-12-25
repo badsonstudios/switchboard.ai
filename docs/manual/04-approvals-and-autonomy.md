@@ -68,8 +68,21 @@ command, and an editor would tell you less than the plain text does.
 
 **Not shown in full here:** at the top of the bar names the parts you can't see in it (hover
 over it if it is cut off): the end of a long command, or a setting that changes what Allow means, such as `run_in_background` or
-`replace_all` (every match in the file is changed). The whole request is in the
-conversation above.
+`replace_all` (every match in the file is changed). If nothing was cut but the command is
+longer than its box, it says **Not all of it fits here.** instead.
+
+**Read all of it**, beside those words, opens the whole request in a window of its own:
+every line of the command and every setting, with nothing cut. While there is more below,
+the window says so. **Allow** and **Deny** are there too, so you can answer as soon as
+you've read it. **Close** or **Esc** answers nothing, and the request keeps waiting. The same link is there
+when a path or web address at the top of the bar is too long for its line.
+
+**You can't allow what you can't see.** In a low pane, for example with two sessions
+stacked one above the other, there may be no room left for the command, or for the diff of
+a change to a file. The bar then says
+**Too little room to show it here.** and the buttons that allow it are dimmed. Press
+**Read all of it** and answer there, make the window or the pane taller, or just press **Deny**, which
+always works.
 
 Five buttons:
 
@@ -297,7 +310,9 @@ so there is room for the answer you're on, and the "Still to answer" note next
 to the buttons stays on one line (point at it to read all of it). A permission
 bar in a short pane works the same way: the preview of what Claude wants to do
 shrinks first, and if even that is not enough the bar scrolls with **Allow**
-and **Deny** fixed along its bottom.
+and **Deny** fixed along its bottom. When too little of it is left to read,
+**Allow** is dimmed and **Read all of it** shows you the rest
+(see [Answering a request](#answering-a-request)).
 
 In a pane too short even for that, the panel (or bar) keeps a minimum size that
 still shows its buttons and one answer, and the whole session area scrolls
@@ -436,7 +451,12 @@ same moment — all of them wanting to run `npm test`, all of them stopped.
 When **two or more sessions are waiting on exactly the same request**,
 switchboard puts it on one card just above the workspace instead of making you
 visit each session in turn. The card says how many sessions are asking, what
-they want to run, and lists them by name:
+they want to run, and lists them by name. If the command is too long to show, or the
+request has a setting the card has no place for, the card says **Not shown in full here:**
+and names it. Press **Read all of it** to read the whole request before you answer; you
+answer on the card itself.
+
+The buttons:
 
 - **Allow in all N sessions** / **Deny in all N sessions** — one click, every
   session on the card answered.

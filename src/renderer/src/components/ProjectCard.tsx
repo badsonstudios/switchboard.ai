@@ -65,6 +65,7 @@
 // There a folded section keeps its branch on line 1 and says whose it is on
 // line 2, so a branch is always in the same place.
 import React from 'react';
+import { ShowingMark } from './ShowingMark';
 import { Trans, useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
 import type { ProjectWorktreeRows, UnderPm } from '../lib/groups';
@@ -936,9 +937,15 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         >
           {t('projects.moreIcon')}
         </button>
+        {/* under the colour dot, where nothing else is: in the line of counts it
+            would cost that line a second one in a narrow list (issue 2252) */}
+        <span style={{ gridColumn: 2, gridRow: 2, display: 'grid', justifyItems: 'center' }}>
+          <ShowingMark projects={[project.id]} />
+        </span>
         <span
           style={{
             gridColumn: '3 / -1',
+            gridRow: 2,
             fontSize: 10.5,
             color: 'var(--muted)',
             display: 'flex',

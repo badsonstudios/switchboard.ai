@@ -33,6 +33,7 @@ import { ASK_USER_QUESTION_TOOL, parseAskUserQuestion } from '../../../shared/as
 import type { DecideHeld } from '../../../shared/ipc/permissions';
 import { isIpcRefusal } from '../../../shared/ipc/refusal';
 import { allowHeldFile, answerHeld, type HeldAnswer } from '../lib/answer-held';
+import { canBeRead } from '../lib/approval-room';
 import { announce } from '../lib/live-region';
 import { LOOK_MS, MovedUnder } from '../lib/moved-under';
 import { usePmRecord } from '../lib/pm-records';
@@ -66,10 +67,6 @@ const wantOf = (t: TFunction, a: WorkerAsk): string =>
 export const askedBy = (t: TFunction, a: WorkerAsk): string =>
   t('workerAsks.who', { title: titleOf(t, a), want: wantOf(t, a) });
 
-/** the least of a request's text that can be called readable: a few lines */
-const READABLE_PX = 75;
-const READABLE_DIFF_PX = 96;
-
 /** Can the request in here be read, with its buttons beside it? */
 function readable(body: HTMLElement): boolean {
   if (body.clientHeight === 0) return true; // not drawn
@@ -78,12 +75,7 @@ function readable(body: HTMLElement): boolean {
   // A question scrolls by itself down to a floor of its own (#1751). Below that
   // it goes too, but never from under someone who is answering it.
   if (!bar) return !over(body) || body.contains(body.ownerDocument.activeElement);
-  const diff = bar.querySelector('[data-approval-diff-slot]');
-  const text = bar.querySelector('[data-approval-plan], [data-preview]');
-  const enough =
-    (!diff || diff.clientHeight >= READABLE_DIFF_PX) &&
-    (diff !== null || !text || text.clientHeight >= Math.min(text.scrollHeight, READABLE_PX));
-  return enough && !over(bar) && !over(body);
+  return canBeRead(bar) && !over(body);
 }
 
 /**

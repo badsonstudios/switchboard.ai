@@ -429,6 +429,13 @@ export interface WorkspaceState {
   window: PersistedWindow | null;
   /** opaque grid-layout JSON owned by the renderer (Dockview serialization) */
   layout: unknown;
+  /**
+   * A workspace for each project (issue 2252): which one is on screen, and the
+   * arrangement of every other one. Opaque and renderer-owned, like `layout`,
+   * which holds the arrangement that IS on screen. Null until the renderer has
+   * split today's one workspace by project, which it does once.
+   */
+  workspaces: unknown;
   /** opaque renderer-owned UI state (focus, per-card view tabs, prefs —
    *  §5.25). Lives here, not localStorage: the packaged renderer's loopback
    *  origin changes port per launch, so localStorage resets every run. */
@@ -868,6 +875,7 @@ const EMPTY: WorkspaceState = {
   groups: [],
   window: null,
   layout: null,
+  workspaces: null,
   ui: null,
   // Every boolean pref spelled out, not left absent: `sanitizeNotifications`
   // fills each one in on load, so an EMPTY that omitted them would fail the
@@ -930,6 +938,15 @@ export function displayFingerprint(workAreas: Rectangle[]): string {
 /** Where the last good copy of a workspace file is kept (#1410). */
 export function backupPathOf(file: string): string {
   return `${file}.bak`;
+}
+
+/**
+ * The workspace file as it was before each project got a workspace of its own
+ * (issue 2252): `workspace.before-projects.json`. Written once and never again,
+ * unlike the `.bak` beside it, which every save replaces.
+ */
+export function beforeProjectsPathOf(file: string): string {
+  return `${file.replace(/\.json$/, '')}.before-projects.json`;
 }
 
 /** A fresh empty state — never the shared `EMPTY`, whose arrays are mutable. */
@@ -1123,7 +1140,29 @@ export class WorkspaceStore {
     // A restored workspace is written back at once, so the main file is
     // whole again before anything else can go wrong (#1410).
     if (restored) this.saveSoon();
+    this.keepBeforeProjects();
     return this.snapshot();
+  }
+
+  /**
+   * Keep a copy of the file from before the one workspace is split by project
+   * (issue 2252). Here and not when the split is saved: the renderer writes
+   * other things first, and the copy has to be of what the user had.
+   */
+  private keepBeforeProjects(): void {
+    const { workspaces, layout } = this.state;
+    if (this.readOnly || this.backupBody === null || workspaces !== null || layout === null) return;
+    const file = beforeProjectsPathOf(this.file);
+    try {
+      if (fs.existsSync(file)) return;
+      writeFileDurable(file, `${file}.tmp`, this.backupBody);
+    } catch (err) {
+      // fail-open: the split loses nothing by itself, it only moves cards
+      this.warn('could not keep a copy of the workspace from before it was split by project', {
+        file,
+        error: errorText(err),
+      });
+    }
   }
 
   /**
@@ -1409,6 +1448,7 @@ export class WorkspaceStore {
       groups,
       window: window.value,
       layout: raw.layout ?? null,
+      workspaces: raw.workspaces ?? null,
       ui: raw.ui ?? null,
       notifications: notifications.value,
       rules,
@@ -2089,6 +2129,15 @@ export class WorkspaceStore {
 
   getLayout(): unknown {
     return this.state.layout;
+  }
+
+  setWorkspaces(workspaces: unknown): void {
+    this.state.workspaces = workspaces ?? null;
+    this.saveSoon();
+  }
+
+  getWorkspaces(): unknown {
+    return this.state.workspaces;
   }
 
   setUi(ui: unknown): void {
@@ -3288,7 +3337,6 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     worktreeRoot: rawRoot,
     purposes: rawPurposes,
     worktreeOrder: rawOrder,
-    pmCopyInRepo: rawCopyInRepo,
     ...rest
   } = p;
   const made = stringList(rawMade, (s) => s.length > 0 && s.length <= 1024);
@@ -3311,8 +3359,6 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     ...(setupCommand ? { setupCommand } : {}),
     ...(purposes ? { purposes } : {}),
     ...(worktreeOrder ? { worktreeOrder } : {}),
-    // issue 2143: it writes a file into the repository, so only a literal `true` turns it on
-    ...(rawCopyInRepo === true ? { pmCopyInRepo: true as const } : {}),
   };
 }
 

@@ -44,7 +44,8 @@ beforeEach(() => {
   setRemoteControl.mockReset();
   dismissRemoteControlError.mockReset();
   setRemoteControl.mockImplementation(async (_live: string, enabled: boolean, name: string) =>
-    enabled ? { state: { status: 'on', name, link: LINK } } : { state: null }
+    // sent with no name, the session gets one from main
+    enabled ? { state: { status: 'on', name: name || 'Fix the build', link: LINK } } : { state: null }
   );
   dismissRemoteControlError.mockResolvedValue(true);
   (window as unknown as { switchboard: unknown }).switchboard = {
@@ -121,16 +122,16 @@ describe('the badge', () => {
 describe('the card menu rows', () => {
   const onDone = vi.fn();
   const rows = (): React.JSX.Element => (
-    <RemoteControlMenuRows liveId={LIVE} cardId={CARD} sessionName="Fix the build" onDone={onDone} itemStyle={() => ({})} />
+    <RemoteControlMenuRows liveId={LIVE} cardId={CARD} onDone={onDone} itemStyle={() => ({})} />
   );
 
-  it('turns it on under the session name, and then offers the link', async () => {
+  it('turns it on, leaving the name to main, and then offers the link', async () => {
     await render(rows());
     const toggle = q<HTMLButtonElement>('[data-testid="card-remote-control"]')!;
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(q('[data-testid="card-remote-control-copy"]')).toBeNull();
     await act(async () => toggle.click());
-    expect(setRemoteControl).toHaveBeenCalledWith(LIVE, true, 'Fix the build');
+    expect(setRemoteControl).toHaveBeenCalledWith(LIVE, true, '');
     expect(onDone).toHaveBeenCalled();
     expect(q('[data-testid="card-remote-control"]')!.getAttribute('aria-pressed')).toBe('true');
     expect(q('[data-testid="card-remote-control-copy"]')).not.toBeNull();
@@ -140,7 +141,7 @@ describe('the card menu rows', () => {
     await act(async () => applyRemoteControl(CARD, { state: { status: 'on', name: 'W' } }));
     await render(rows());
     await act(async () => q<HTMLButtonElement>('[data-testid="card-remote-control"]')!.click());
-    expect(setRemoteControl).toHaveBeenCalledWith(LIVE, false, 'Fix the build');
+    expect(setRemoteControl).toHaveBeenCalledWith(LIVE, false, '');
   });
 
   it('can still be turned off while reconnecting', async () => {
@@ -149,7 +150,7 @@ describe('the card menu rows', () => {
     const toggle = q<HTMLButtonElement>('[data-testid="card-remote-control"]')!;
     expect(toggle.disabled).toBe(false);
     await act(async () => toggle.click());
-    expect(setRemoteControl).toHaveBeenCalledWith(LIVE, false, 'Fix the build');
+    expect(setRemoteControl).toHaveBeenCalledWith(LIVE, false, '');
   });
 
   it('is not clickable while connecting', async () => {
@@ -190,26 +191,26 @@ describe('/remote-control', () => {
   const ON: RemoteControlView = { state: { status: 'on', name: 'Fix the build' } };
   const settle = (): Promise<void> => act(async () => {});
 
-  it('bare, off: on under the session name', async () => {
-    remoteControlCommand(LIVE, CARD, OFF, undefined, 'Fix the build');
+  it('bare, off: on, and the name is left to main', async () => {
+    remoteControlCommand(LIVE, CARD, OFF, undefined);
     await settle();
-    expect(setRemoteControl.mock.calls).toEqual([[LIVE, true, 'Fix the build']]);
+    expect(setRemoteControl.mock.calls).toEqual([[LIVE, true, '']]);
   });
 
   it('bare, on: off', async () => {
-    remoteControlCommand(LIVE, CARD, ON, undefined, 'Fix the build');
+    remoteControlCommand(LIVE, CARD, ON, undefined);
     await settle();
     expect(setRemoteControl.mock.calls).toEqual([[LIVE, false, '']]);
   });
 
   it('named, off: on under that name', async () => {
-    remoteControlCommand(LIVE, CARD, OFF, 'Phone work', 'Fix the build');
+    remoteControlCommand(LIVE, CARD, OFF, 'Phone work');
     await settle();
     expect(setRemoteControl.mock.calls).toEqual([[LIVE, true, 'Phone work']]);
   });
 
   it('named, on under another name: off, then on under the new one', async () => {
-    remoteControlCommand(LIVE, CARD, ON, 'Phone work', 'Fix the build');
+    remoteControlCommand(LIVE, CARD, ON, 'Phone work');
     await settle();
     expect(setRemoteControl.mock.calls).toEqual([
       [LIVE, false, ''],
@@ -223,21 +224,21 @@ describe('/remote-control', () => {
         ? { state: { status: 'on', name } }
         : { state: { status: 'on', name: 'Fix the build' }, error: { during: 'turn-off', reason: 'no answer' } }
     );
-    remoteControlCommand(LIVE, CARD, ON, 'Phone work', 'Fix the build');
+    remoteControlCommand(LIVE, CARD, ON, 'Phone work');
     await settle();
     expect(setRemoteControl.mock.calls).toEqual([[LIVE, false, '']]);
   });
 
   it('while still connecting: nothing, like the menu row', async () => {
     const connecting: RemoteControlView = { state: { status: 'connecting', name: 'Fix the build' } };
-    remoteControlCommand(LIVE, CARD, connecting, undefined, 'Fix the build');
-    remoteControlCommand(LIVE, CARD, connecting, 'Phone work', 'Fix the build');
+    remoteControlCommand(LIVE, CARD, connecting, undefined);
+    remoteControlCommand(LIVE, CARD, connecting, 'Phone work');
     await settle();
     expect(setRemoteControl).not.toHaveBeenCalled();
   });
 
   it('named, on under the same name: nothing to do', async () => {
-    remoteControlCommand(LIVE, CARD, ON, 'Fix the build', 'Fix the build');
+    remoteControlCommand(LIVE, CARD, ON, 'Fix the build');
     await settle();
     expect(setRemoteControl).not.toHaveBeenCalled();
   });

@@ -78,6 +78,8 @@ export function CardPolicyRows(props: { cardId: string }): React.JSX.Element {
         </label>
         <select
           id={needsId}
+          // a hint and not a line of its own: this menu may not grow (see above)
+          title={t('ladder.focusScope')}
           data-testid="card-focus-policy"
           value={focusOverride(focusPolicies, cardId) ?? DEFAULT}
           onChange={(e) => {

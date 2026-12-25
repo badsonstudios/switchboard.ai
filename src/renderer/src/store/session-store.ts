@@ -28,6 +28,7 @@ import {
 } from '../../../shared/task-label-size';
 import { NO_STARTERS, railOrder, RailOrderResult } from '../lib/groups';
 import { NO_PARENTS } from '../lib/session-tree';
+import { HOME, sameWorkspaces, workspacesOf, type WorkspaceId } from '../lib/workspaces';
 import {
   LineageMap,
   NO_LINEAGE,
@@ -127,6 +128,10 @@ export interface SessionState {
   readonly projects: readonly RailProject[];
   /** project groups (#1801): which projects sit under one heading */
   readonly projectGroups: readonly ProjectGroupRecord[];
+  /** has the list of projects been read at all? An empty one says nothing until it has */
+  readonly projectsRead: boolean;
+  /** whose workspace is on screen (issue 2252): a project's id, or HOME */
+  readonly showing: WorkspaceId;
   readonly events: readonly EventDto[];
   /** where the attention walk has been, BY EVENT ID (see lib/queue) */
   readonly visited: ReadonlySet<number>;
@@ -291,6 +296,8 @@ const EMPTY: SessionState = {
   groups: [],
   projects: [],
   projectGroups: [],
+  projectsRead: false,
+  showing: HOME,
   events: [],
   visited: new Set(),
   presentation: new Map(),
@@ -680,6 +687,14 @@ export class SessionStore {
         this.state.reviews
       );
     }
+    // whose workspace each session is in (issue 2252): the same three facts
+    // the Sessions list places a row by
+    // (nobody is in one before the projects have been read: until then every
+    // session would look like it is outside all of them)
+    if (this.state.projectsRead && ('sessions' in patch || 'projects' in patch || 'lineage' in patch)) {
+      const next = workspacesOf(this.state.sessions, this.state.projects, this.state.lineage);
+      if (!sameWorkspaces(this.derivedWorkspaces, next)) this.derivedWorkspaces = next;
+    }
     // The queue is derived from the SILENCED-FILTERED feed (P2-E9-10), so it
     // has to be recomputed when the focus book changes as well as when events
     // do: setting a session to `none` must take it off the to-do list the same
@@ -923,7 +938,28 @@ export class SessionStore {
   }
   /** Projects and their worktrees (E42, #1637). */
   setProjects(projects: RailProject[]): void {
-    this.set({ projects });
+    this.set({ projects, projectsRead: true });
+  }
+
+  // ── a workspace for each project (issue 2252) ─────────────────────────────
+  private derivedWorkspaces: ReadonlyMap<string, WorkspaceId> = new Map();
+
+  /** Which workspace every session is in, by card id. */
+  getWorkspaces(): ReadonlyMap<string, WorkspaceId> {
+    return this.derivedWorkspaces;
+  }
+  /** Undefined for a card no list has named yet: one that was made a moment ago. */
+  workspaceOf(cardId: string): WorkspaceId | undefined {
+    return this.derivedWorkspaces.get(cardId);
+  }
+  /** Is this session's project one that is NOT on screen? No, while that is not known. */
+  isElsewhere(cardId: string): boolean {
+    const ws = this.derivedWorkspaces.get(cardId);
+    return ws !== undefined && ws !== this.state.showing;
+  }
+  /** The one writer is `components/grid-workspaces`, which swaps the cards with it. */
+  setShowing(showing: WorkspaceId): void {
+    if (showing !== this.state.showing) this.set({ showing });
   }
   /** Project groups (#1801). */
   setProjectGroups(projectGroups: ProjectGroupRecord[]): void {

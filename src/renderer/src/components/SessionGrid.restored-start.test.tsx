@@ -16,7 +16,7 @@ import { sessionStore } from '../store/session-store';
 import { registerBuiltinContributions } from '../bootstrap';
 import { rendererRegistry } from '../extensibility/registry-instance';
 import type { IDockviewPanelProps } from 'dockview-react';
-import { SessionGrid, type CardParams } from './SessionGrid';
+import { SessionGrid, startOffScreen, type CardParams } from './SessionGrid';
 import { restoredStarts, START_BATCH } from '../lib/start-queue';
 import { wakeCard } from '../lib/wake-cards';
 
@@ -202,6 +202,31 @@ describe('main opens a card’s session again', () => {
     await flush();
   };
   const ends = (sessionId: string): Promise<void> => act(async () => exited.forEach((cb) => cb({ sessionId, code: 3 })));
+
+  it('a card built again with its workspace still says it ended: coming to look is not a Restart (issue 2252)', async () => {
+    const id = `card-${++seq}`;
+    await mountCard(id, true);
+    await ends(`live-${id}`);
+    expect(overlay()).toBeDefined();
+    created = [];
+    // its project leaves the screen and comes back: a new component
+    await act(async () => root!.unmount());
+    root = createRoot(host);
+    await mountCard(id, true);
+    expect(overlay()).toBeDefined();
+    expect(created).toEqual([]);
+    // ...nor is its turn to start coming round while its project is off screen
+    await startOffScreen(id, 'acme', { folder: 'C:/acme' });
+    expect(created).toEqual([]);
+    // Restart is still what starts it, and that is the end of it
+    await act(async () => overlay()!.click());
+    await flush();
+    expect(created).toEqual([id]);
+    await act(async () => root!.unmount());
+    root = createRoot(host);
+    await mountCard(id, true);
+    expect(overlay()).toBeUndefined();
+  });
 
   it('its card takes the new session over, and nothing is ended or started a third time', async () => {
     const id = `card-${++seq}`;
