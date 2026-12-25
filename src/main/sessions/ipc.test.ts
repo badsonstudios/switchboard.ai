@@ -4725,6 +4725,36 @@ describe('a teardown step that throws releases the rest anyway (#219)', () => {
     expect(h.removedCards).toEqual([CARD]);
   });
 
+  // Issue 2223: the starter is told which of these it was, and only the card's
+  // own close cancels an item
+  it('says why it ended a session: closed, restarted, or something it cannot name', () => {
+    const ended: unknown[][] = [];
+    const open = (): ReturnType<typeof harness> => {
+      const h = harness({ transcripts: { projectsRoot: () => '/root' } }, dir, {
+        prior: card(),
+        startedSessions: {
+          peek: () => undefined,
+          claim: () => undefined,
+          began: () => undefined,
+          statusChanged: () => undefined,
+          ended: (...a: unknown[]) => void ended.push(a),
+        },
+      });
+      start(h);
+      return h;
+    };
+    const first = (act: (h: ReturnType<typeof harness>) => void): unknown[] => {
+      ended.length = 0;
+      act(open());
+      return ended[0];
+    };
+    expect(first((h) => h.call('sessions:closeCard', CARD))).toEqual(['live-1', 'closed']);
+    expect(first((h) => h.call('sessions:dropLive', CARD, true))).toEqual(['live-1', 'restarted']);
+    expect(first((h) => h.call('sessions:dropLive', CARD))).toEqual(['live-1', 'torn-down']);
+    // it crosses from the window, and only the one value means anything
+    expect(first((h) => h.call('sessions:dropLive', CARD, 'closed'))).toEqual(['live-1', 'torn-down']);
+  });
+
   // No step depends on any other, so failing several is not a harder case than
   // failing one — it is the proof that the isolation is per STEP and not a
   // single catch that resumes at a fixed point.
@@ -8231,6 +8261,23 @@ describe('sessions:switchAi — one card, one conversation per AI (#1294)', () =
   const switchTo = (h: ReturnType<typeof harness>, providerId: unknown, extra: Record<string, unknown> = {}) =>
     h.call('sessions:switchAi', { cardId: 'card-1', providerId, ...extra });
   const card = (h: ReturnType<typeof harness>) => h.cards.find((c) => c.id === 'card-1');
+
+  // Issue 2223: a worker session that is switched carries on, and is not one the user closed
+  it('says that the session ended because its AI was switched', () => {
+    const ended: unknown[][] = [];
+    const h = make({
+      startedSessions: {
+        peek: () => undefined,
+        claim: () => undefined,
+        began: () => undefined,
+        statusChanged: () => undefined,
+        ended: (...a: unknown[]) => void ended.push(a),
+      },
+    });
+    start(h);
+    expect(switchTo(h, 'other')).toEqual({ ok: true, changed: true });
+    expect(ended[0]).toEqual(['live-1', 'switched-ai']);
+  });
 
   it('Claude → Codex → Claude: the way back resumes the ORIGINAL Claude conversation', () => {
     const h = make();

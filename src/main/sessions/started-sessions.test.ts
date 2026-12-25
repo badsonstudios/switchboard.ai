@@ -838,6 +838,21 @@ describe('what switchboard tells the starter itself', () => {
     expect(w.submitted[0].text).toContain('ENDED without reporting');
   });
 
+  // Issue 2223: what the starter does next depends on which of these it was
+  it.each([
+    [undefined, 'it exited or crashed by itself', /user (closed|restarted)/],
+    ['restarted', 'STOPPED by the user, who restarted it', /crashed|closed/],
+    ['switched-ai', 'STOPPED by the user, who switched it to another AI', /crashed|closed/],
+    ['torn-down', 'it exited, crashed, or the user closed or restarted it', /by itself/],
+  ] as const)('says how it ended: %s', async (how, words, never) => {
+    const w = await withWorker();
+    w.starts.ended('sb-w1', how);
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0].text).toContain(words);
+    expect(w.submitted[0].text).not.toMatch(never);
+    if (how === 'restarted' || how === 'switched-ai') expect(w.submitted[0].text).toContain('may still carry on with its task and report');
+  });
+
   it('a worker that reported and then ends: nothing', async () => {
     const w = await withWorker();
     w.starts.report('sb-w1', 'done', 'ok');
@@ -1229,7 +1244,7 @@ describe('an idle notice the starter was not running for (issue 1872)', () => {
     e.sessions.delete('sb-w1');
     starterBack(e, 'sb-orch-2');
     await vi.waitFor(() => expect(e.submitted).toHaveLength(1));
-    expect(e.submitted[0].text).toContain('Not running, and never reported: "T-1".');
+    expect(e.submitted[0].text).toContain('Exited or crashed by itself, and never reported: "T-1".');
     expect(e.submitted[0].text).not.toContain('Idle, and has not reported');
   });
 
@@ -1807,7 +1822,7 @@ describe('a resumed starter is caught up, once (issue 1821)', () => {
       starterGone(w);
       starterBack(w, 'sb-orch-2');
       await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
-      expect(w.submitted[0].text).toContain('Not running, and never reported: "T-1".');
+      expect(w.submitted[0].text).toContain('Exited or crashed by itself, and never reported: "T-1".');
       expect(w.links.get('card-w1')?.toldEnded).toBe(true);
     });
 
@@ -2251,7 +2266,7 @@ describe('news that outlives a closed worker card (issue 1865)', () => {
   const closeCard = (w: World, cardId: string): void => {
     for (const [liveId, c] of [...w.cards]) {
       if (c !== cardId) continue;
-      w.starts.ended(liveId);
+      w.starts.ended(liveId, 'closed');
       w.cards.delete(liveId);
       w.sessions.delete(liveId);
     }
@@ -2295,11 +2310,14 @@ describe('news that outlives a closed worker card (issue 1865)', () => {
     // closing it ends it; the starter is not running, so nobody is told
     closeCard(w, 'card-w1');
     expect(w.submitted).toHaveLength(0);
-    expect(w.kept.get('card-orch')).toEqual([{ cardId: 'card-w1', name: 'T-1' }]);
+    expect(w.kept.get('card-orch')).toEqual([{ cardId: 'card-w1', name: 'T-1', byUser: true }]);
 
     starterBack(w, 'sb-orch-2');
     await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
-    expect(w.submitted[0].text).toContain('Not running, and never reported: "T-1" (closed). It was stopped');
+    expect(w.submitted[0].text).toContain(
+      'The user closed this worker session before a report was made: "T-1". Do not start that work again unless the user asks.'
+    );
+    expect(w.submitted[0].text).not.toContain('crashed');
     expect(w.submitted[0].text).not.toContain('reported while you were not running');
     expect(w.kept.has('card-orch')).toBe(false);
 
@@ -2346,16 +2364,16 @@ describe('news that outlives a closed worker card (issue 1865)', () => {
     await quiet();
     expect(w.submitted).toHaveLength(1);
 
-    // the "ended" notice that closing it produced
+    // the notice that closing it produced
     const e = await withOne();
     starterHeld(e);
     closeCard(e, 'card-w1');
     expect(e.submitted).toHaveLength(0);
-    expect(e.kept.get('card-orch')).toEqual([{ cardId: 'card-w1', name: 'T-1' }]);
+    expect(e.kept.get('card-orch')).toEqual([{ cardId: 'card-w1', name: 'T-1', byUser: true }]);
     e.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'idle'));
     e.starts.statusChanged('sb-orch', 'idle');
     expect(e.submitted).toHaveLength(1);
-    expect(e.submitted[0].text).toContain('ENDED without reporting');
+    expect(e.submitted[0].text).toContain('The user closed this worker session');
     expect(e.kept.has('card-orch')).toBe(false);
     starterGone(e);
     starterBack(e, 'sb-orch-2');
@@ -2369,11 +2387,121 @@ describe('news that outlives a closed worker card (issue 1865)', () => {
     w.starts.report('sb-w1', 'done', 'ok');
     closeCard(w, 'card-w1');
     expect(w.kept.has('card-orch')).toBe(false);
-    // closed unreported while the starter was running: told live that it ended
+    // closed unreported while the starter was running: told live who closed it
     const e = await withOne();
     closeCard(e, 'card-w1');
     expect(e.submitted).toHaveLength(1);
+    expect(e.submitted[0].text).toBe(
+      '[switchboard: T-1 [id sb-w1], which you started, is CLOSED, and had not reported. The user closed this worker session. ' +
+        'Do not start this work again unless the user asks.]'
+    );
     expect(e.kept.has('card-orch')).toBe(false);
+  });
+
+  it('a worker the user restarted and then closed: both are said. One that had crashed is only tidied away', async () => {
+    const w = await withOne();
+    w.starts.ended('sb-w1', 'restarted');
+    expect(w.submitted).toHaveLength(1);
+    closeCard(w, 'card-w1');
+    expect(w.submitted).toHaveLength(2);
+    expect(w.submitted[1].text).toContain('The user closed this worker session');
+
+    const c = await withOne();
+    c.starts.ended('sb-w1');
+    expect(c.submitted).toHaveLength(1);
+    closeCard(c, 'card-w1');
+    expect(c.submitted).toHaveLength(1);
+    expect(c.kept.has('card-orch')).toBe(false);
+  });
+
+  /** the card's session begins again */
+  const comeBack = (w: World, liveId: string): void => {
+    w.cards.delete('sb-w1');
+    w.sessions.delete('sb-w1');
+    w.sessions.set(liveId, session(liveId, 'T-1', 'idle', '/wt/orch-1'));
+    w.cards.set(liveId, 'card-w1');
+    w.starts.statusChanged(liveId, 'idle');
+    w.starts.opened('card-w1', liveId);
+  };
+
+  it.each(['restarted', 'switched-ai'] as const)('%s, back, and then it ends by itself: that is news, and nothing is waited for', async (why) => {
+    const w = await withOne();
+    w.starts.ended('sb-w1', why);
+    expect(w.links.get('card-w1')?.toldEnded).toBeUndefined();
+    comeBack(w, 'sb-w1b');
+    w.starts.ended('sb-w1b');
+    expect(w.submitted).toHaveLength(2);
+    expect(w.submitted[1].text).toContain('it exited or crashed by itself');
+    expect(w.links.get('card-w1')?.toldEnded).toBe(true);
+  });
+
+  it('restarted, back and quiet: its starter hears that it sits idle, though it had heard that of the last one', async () => {
+    const w = await withOne({ idleNoticeMs: 20 });
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'idle', '/wt/orch-1'));
+    w.starts.statusChanged('sb-w1', 'idle');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    w.starts.ended('sb-w1', 'restarted');
+    comeBack(w, 'sb-w1b');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(3));
+    expect(w.submitted[2].text).toContain('It is still open and idle, not ended');
+  });
+
+  it('told only that it is gone, with the possible causes, and closed after that: the starter hears that it was the user', async () => {
+    const w = await withOne();
+    w.starts.ended('sb-w1', 'torn-down');
+    expect(w.submitted[0].text).toContain('it exited, crashed, or the user closed or restarted it');
+    w.cards.delete('sb-w1');
+    w.sessions.delete('sb-w1');
+    closeCard(w, 'card-w1');
+    expect(w.submitted).toHaveLength(2);
+    expect(w.submitted[1].text).toContain('The user closed this worker session');
+  });
+
+  it('left over from an item that has ended: nothing is said, and nothing is kept', async () => {
+    const w = await withOne();
+    w.starts.cardClosing('card-w1', undefined, true);
+    expect(w.submitted).toHaveLength(0);
+    expect(w.kept.has('card-orch')).toBe(false);
+  });
+
+  it('a catch-up says of each worker how it ended, as far as that is known', async () => {
+    const w = world({ ...quick });
+    for (const n of ['closed', 'crashed', 'restarted', 'unknown']) {
+      w.links.set(`card-${n}`, { cardId: 'card-orch', name: 'Orchestrator', at: 'x' });
+      w.titles.set(`card-${n}`, n);
+      w.cards.set(`sb-${n}`, `card-${n}`);
+      w.sessions.set(`sb-${n}`, session(`sb-${n}`, n));
+    }
+    starterGone(w);
+    closeCard(w, 'card-closed');
+    w.starts.ended('sb-crashed');
+    w.starts.ended('sb-restarted', 'restarted');
+    w.starts.ended('sb-unknown', 'torn-down');
+    for (const n of ['crashed', 'restarted', 'unknown']) {
+      w.cards.delete(`sb-${n}`);
+      w.sessions.delete(`sb-${n}`);
+    }
+    starterBack(w, 'sb-orch-2');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    const text = w.submitted[0].text;
+    expect(text).toContain('The user closed this worker session before a report was made: "closed".');
+    expect(text).toContain('The user restarted this one, or switched its AI, and it is not running yet: "restarted". It may still carry on');
+    expect(text).toContain('never reported: "crashed". No report is coming');
+    expect(text).toContain('Not running, and never reported: "unknown". It was stopped (the app was quit, or the user closed');
+    await quiet();
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it('a close the starter asked for, that the window made too late to answer, is still not the user’s', async () => {
+    const w = await withOne({ closeWaitMs: 5, pushClose: () => true });
+    w.starts.ended('sb-w1');
+    w.sessions.set('sb-w1', { ...session('sb-w1', 'T-1', 'idle', '/wt/orch-1'), exited: true });
+    w.submitted.length = 0;
+    expect(w.starts.askedToClose('card-w1')).toBe(false);
+    expect((await w.starts.close('sb-orch', 'card-w1')).ok).toBe(false);
+    expect(w.starts.askedToClose('card-w1')).toBe(true);
+    closeCard(w, 'card-w1');
+    expect(w.submitted).toHaveLength(0);
   });
 
   it('a worker the starter closed itself is not news that it stopped; a report it never got still is', async () => {
@@ -2467,6 +2595,8 @@ describe('news that outlives a closed worker card (issue 1865)', () => {
     w.links.set('card-w1', { ...w.links.get('card-w1')!, toldIdle: true });
     starterGone(w);
     closeCard(w, 'card-w1');
-    expect(w.kept.get('card-orch')).toEqual([{ cardId: 'card-w1', name: 'T-1' }]);
+    expect(w.kept.get('card-orch')).toEqual([{ cardId: 'card-w1', name: 'T-1', byUser: true }]);
+    // read back from disk as it was written
+    expect(keptNewsOf(w.kept.get('card-orch'))).toEqual(w.kept.get('card-orch'));
   });
 });

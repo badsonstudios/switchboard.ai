@@ -280,6 +280,53 @@ test.describe('how a job’s items end (issue 2147)', () => {
     expect(fs.existsSync(path.join(repo, 'README.md'))).toBe(true);
   });
 
+  // issue 2223: whose doing it was that the session went decides what becomes of the item
+  test('the user closes a worker session: its item ends as Cancelled and its worktree stays; one they restart goes on', async () => {
+    test.setTimeout(120_000);
+    const { repo, at } = repository(['shut', 'again']);
+    a = await launchApp({ seedFolder: repo, env: ENV });
+    const w = a.window;
+    await expect(w.getByText('end-repo').first()).toBeVisible({ timeout: 25_000 });
+    const pm = await cardOf('end-repo');
+    expect(await job(w, pm, 'Two tickets')).toMatchObject({ ok: true });
+    await must('addItems', pm.liveId, { items: [{ id: 'shut', title: 'Shut' }, { id: 'again', title: 'Again' }] });
+    for (const id of ['shut', 'again']) {
+      await must('start', pm.liveId, { folder: at(id), prompt: 'Do it', name: `W-${id}`, item: id });
+      await workerOf(`W-${id}`);
+    }
+    fs.writeFileSync(path.join(at('shut'), 'half.txt'), 'half done\n');
+    const again = await cardOf('W-again');
+    await openBoard(w);
+    const row = (id: string): ReturnType<Page['locator']> => w.locator(`[data-pm-row="${id}"]`);
+
+    // ── restarted: the item goes on ──────────────────────────────────────────
+    await w.evaluate((id) => window.switchboard.sessions.dropLive(id, true), again.cardId);
+    await expect(row('again')).toBeVisible();
+
+    // ── closed by the user, from its row ─────────────────────────────────────
+    w.once('dialog', (d) => void d.accept());
+    await w.locator('.rail-row').filter({ hasText: 'W-shut' }).getByTitle('Close session').click();
+    await expect(row('shut')).toContainText('you closed its session', { timeout: 20_000 });
+    await expect(row('shut')).toContainText('Cancelled');
+    await expect(row('again')).not.toContainText('Cancelled');
+    // the job goes on: a finished one has nothing to pause
+    await expect(w.locator('[data-pm-control="pause"]')).toBeVisible();
+    // nothing on disk goes with it, whatever was half done there
+    expect(fs.readFileSync(path.join(at('shut'), 'half.txt'), 'utf8')).toBe('half done\n');
+    expect(git(repo, 'branch', '--list', 'feat/shut')).toContain('feat/shut');
+
+    // ── and the app holds the PM session to it ───────────────────────────────
+    const more = await call('start', pm.liveId, { folder: at('shut'), prompt: 'Do it', name: 'W-shut-2', item: 'shut' });
+    expect(more.ok).toBe(false);
+    expect(more.reason).toContain('cancelled');
+
+    // the fake AI repeats what it is told, so the PM session's own feed shows both messages
+    await w.locator('nav [data-pm="true"] [data-rail-title]').click();
+    await w.locator('[data-vtab="feed"]').click();
+    await expect(w.getByText('The user closed this worker session.').first()).toBeVisible({ timeout: 25_000 });
+    await expect(w.getByText('who restarted it').first()).toBeVisible({ timeout: 25_000 });
+  });
+
   test('Pause holds across a relaunch and Resume lets the job go on; Stop asks the worker sessions to wrap up', async () => {
     test.setTimeout(180_000);
     const { repo, at } = repository(['one', 'two']);

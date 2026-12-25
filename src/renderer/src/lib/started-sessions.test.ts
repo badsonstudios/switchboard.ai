@@ -2,6 +2,7 @@
 // that the starter's count stops counting a card once it is closed.
 import { describe, expect, it } from 'vitest';
 import { finishedWorkersOf, startedCountsFor } from './started-sessions';
+import type { Job, JobItem } from '../../../shared/pm';
 import type { StartedBy } from '../../../shared/started-sessions';
 
 const by = (reported?: StartedBy['reported']): StartedBy => ({
@@ -56,6 +57,18 @@ describe('finishedWorkersOf', () => {
     expect(finishedWorkersOf('orch', deep, open)).toEqual(['w']);
     expect(finishedWorkersOf('orch', deep, [open[1]])).toEqual([]);
     expect(startedCountsFor('orch', deep, open)).toMatchObject({ total: 1 });
+  });
+
+  it('leaves one that ended without a report while its item is open: closing it would cancel the item (issue 2223)', () => {
+    const on = (cardId: string, over: Partial<JobItem> = {}): JobItem =>
+      ({ id: cardId, title: cardId, stage: 'Build', sessions: [{ cardId, purpose: 'work' }], ...over }) as JobItem;
+    const take = (...items: JobItem[]): string[] => finishedWorkersOf('orch', links, sessions, { items } as unknown as Job);
+    expect(take(on('suspended'), on('reported'))).toEqual(['reported', 'blocked-report']);
+    // its item has ended, or another session has it by now
+    expect(take(on('suspended', { ending: { kind: 'failed', reason: 'x', at: 'x' } }))).toContain('suspended');
+    expect(
+      take(on('suspended', { sessions: [{ cardId: 'suspended', purpose: 'work' }, { cardId: 'next', purpose: 'work' }] } as Partial<JobItem>))
+    ).toContain('suspended');
   });
 
   it('is empty for a session that started none', () => {

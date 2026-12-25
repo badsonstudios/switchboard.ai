@@ -632,7 +632,9 @@ const api = {
     renameCard: (cardId: string, title: string): Promise<void> =>
       ipcRenderer.invoke('sessions:renameCard', cardId, title),
     closeCard: (cardId: string): Promise<void> => ipcRenderer.invoke('sessions:closeCard', cardId),
-    dropLive: (cardId: string): Promise<void> => ipcRenderer.invoke('sessions:dropLive', cardId),
+    /** End the card's live session and keep the card. `restarted`: because the user is restarting it. */
+    dropLive: (cardId: string, restarted?: boolean): Promise<void> =>
+      ipcRenderer.invoke('sessions:dropLive', cardId, restarted),
     /**
      * Open a past conversation IN this card (#1090). Refused, with the reason,
      * while the card is busy, when another card holds the conversation, or when

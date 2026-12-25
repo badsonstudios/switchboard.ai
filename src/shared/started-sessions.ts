@@ -72,6 +72,17 @@ export interface StartedBy {
 }
 
 /**
+ * Why the APP ended a session's process (issue 2223). A process that ended by
+ * itself has none of these.
+ *
+ *  * `closed`: its card is closing for good.
+ *  * `restarted`, `switched-ai`: the user did that, and it goes on afterwards.
+ *  * `torn-down`: something else (its window was closed, another conversation was
+ *    opened in it). Nobody is told a cause that is not known for certain.
+ */
+export type TearDownWhy = 'closed' | 'restarted' | 'switched-ai' | 'torn-down';
+
+/**
  * The most news one starter keeps about workers whose cards were closed
  * (issue 1865). The oldest goes first.
  */
@@ -92,6 +103,8 @@ export interface KeptNews {
   reported?: WorkerOutcome;
   /** the report its starter was never given. Absent: it stopped without reporting. */
   untold?: string;
+  /** the user closed it before it had reported (issue 2223): its work is not to be started again unasked */
+  byUser?: true;
 }
 
 /** A value read back from disk as a list of kept news, capped; ragged entries are dropped. */
@@ -109,6 +122,7 @@ export function keptNewsOf(raw: unknown): KeptNews[] {
       name: e.name.slice(0, START_NAME_MAX * 2),
       ...(isWorkerOutcome(e.reported) ? { reported: e.reported } : {}),
       ...(untold !== undefined ? { untold } : {}),
+      ...(e.byUser === true ? { byUser: true as const } : {}),
     });
   }
   return out.slice(-MAX_KEPT_NEWS);

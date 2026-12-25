@@ -53,6 +53,8 @@ export interface PickUp {
   edited?: string;
   /** other sessions it started, on no item that is open: not running, and never reported */
   strays: readonly string[];
+  /** worker sessions the user closed before they had reported (issue 2223); `item`: the one that was cancelled with it */
+  closed?: readonly { name: string; item?: string }[];
   /** its own conversation is gone too: it is given the job from the start */
   briefing?: { settings: PmSettings; playbook: string };
 }
@@ -80,6 +82,10 @@ function sessionWords(s: SessionNow): string {
       return `${who} is not running and never reported: the user ended it, or it could not go on. Replace it if the item still needs one`;
     case 'closed':
       return `${who} was closed without a report. Replace it if the item still needs one`;
+    case 'restarted':
+      return `${who} was restarted by the user, or switched to another AI, and is not running yet. It may still carry on and report. Start nothing in its place`;
+    case 'user-closed':
+      return `the user closed ${who} before it had reported. Do not start another one in its place unless the user asks`;
     case 'gone':
       return `${who} cannot go on, because its folder is gone. The item is marked as needing the user. Start nothing for it, and go on with the others`;
     case 'not-back':
@@ -158,6 +164,11 @@ export function pickUpText(p: PickUp): string {
     p.strays.length === 0
       ? ''
       : `\n\nOther sessions you started that are not running and never reported: ${p.strays.map((n) => `"${n}"`).join(', ')}. No report is coming from them.`;
+  const closed = !p.closed?.length
+    ? ''
+    : '\n\nWorker sessions the user closed before they had reported: ' +
+      `${p.closed.map((c) => `"${c.name}"${c.item === undefined ? '' : ` (item [${c.item}], which has ended as cancelled)`}`).join(', ')}. ` +
+      'Do not start that work again unless the user asks, and leave its branch and its worktree as they are.';
   const stuck =
     p.stuck.length === 0
       ? ''
@@ -166,7 +177,7 @@ export function pickUpText(p: PickUp): string {
         '\nTell the user. Do not run that command, and start nothing for them. Once the user says one is put right, clear needs_you on ' +
         'it with update_item.';
   const edited = p.edited === undefined ? '' : `\n\nAlso: ${p.edited}`;
-  parts.push(`[switchboard: ${p.head}${lost}${reports}\n\n${items}${stuck}${strays}${edited}\n\n` +
+  parts.push(`[switchboard: ${p.head}${lost}${reports}\n\n${items}${stuck}${strays}${closed}${edited}\n\n` +
     // the one thing that was lost with the conversation is the user's to say again
     `What to do now, ${p.briefing && noItems ? 'asking the user nothing else' : 'without asking the user'}:\n${WHAT_TO_DO}]`, ...p.reports);
   return parts.join('\n\n');

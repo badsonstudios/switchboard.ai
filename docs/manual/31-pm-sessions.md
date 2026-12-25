@@ -416,18 +416,42 @@ much is used, nothing is paused.
 
 ## When an item ends
 
-An item ends in one of three ways, and it is the PM session that ends it.
+An item ends in one of three ways. The PM session ends it, or you do, by closing its
+worker session.
 
 - **Done**: its work is good, and it was merged or left the way you chose. With **Open
   the PR and wait for me**, that is after you merged it and said so.
 - **Failed**: a worker session could not do it, or its work was still not right after
   the last round of fixes. Then a second, fresh one took over in the same folder, and
   could not do it either. The board says why in one line.
-- **Cancelled**: you told the PM session to drop it.
+- **Cancelled**: you told the PM session to drop it, or **you closed its worker session
+  yourself** before it had reported.
 
 **After a Done item**, its worker sessions are closed and its worktree, the folder
 they worked in, is removed. **After a Failed or Cancelled one**, everything stays, so
 that you can look. You can change both, in the settings or for one job.
+
+### If you close a worker session yourself
+
+Closing the worker session of an item that is being worked on ends that item. The board
+says **Cancelled: you closed its session**. The PM session is told that it was you: it
+starts no other session for the item, and goes on with the rest of the job. The branch
+and the worktree stay, whatever you chose in the settings. The one exception is your own
+tick: when Switchboard offers **Also remove the worktree** as you close the session, and
+you tick it, the worktree goes.
+
+- **To try again**, tell the PM session. It adds a new item for it and can carry on from
+  what the closed session left.
+- **Restarting a session, or switching its AI, is not closing it.** The item stays as it
+  is, and the session can still finish and report.
+- **Closing a pop-out window** does not end the item either. But the PM session only hears
+  that the session is no longer running, not why, and it may start another one for the
+  item. If you want the work to stop, close the session itself.
+- **Close finished worker sessions** never cancels an item. It leaves out a session that
+  stopped without a report while its item is still open.
+- **After it has reported**, closing it changes nothing about the item.
+- **Closing a review** leaves its item open. The PM session starts no other review for it
+  unless you ask.
 
 ### Your work is not thrown away
 

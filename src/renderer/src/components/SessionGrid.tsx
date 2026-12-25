@@ -2958,7 +2958,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     // queued holds. `forgetCardLiveIds` is idempotent, so the guard bought
     // nothing, and `cardId ?? ''` was a sweep for a card that cannot exist.
     if (cardId) {
-      void window.switchboard.sessions.dropLive(cardId);
+      void window.switchboard.sessions.dropLive(cardId, true);
       sessionStore.forgetCardLiveIds(cardId);
     }
     setEnded(null);
