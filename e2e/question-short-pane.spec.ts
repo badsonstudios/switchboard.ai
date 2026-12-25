@@ -341,8 +341,18 @@ test.describe('a question in a short docked pane (#1751)', () => {
     expect(await answerable(allow, pane)).toBeNull();
     expect(await answerable(deny, pane)).toBeNull();
 
-    // and the answer works from there, field still open
-    await allow.click();
+    // THE OWNER'S RULE SINCE ISSUE 2216 (2026-12-25): nobody approves what he
+    // cannot read. This test used to press Allow here, beside a diff squeezed to
+    // nothing. Now Allow is held back, and the way to answer from this pane,
+    // field still open, is the window with all of the change.
+    await expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await allow.click({ force: true });
+    await expect(bar).toBeVisible();
+    await bar.locator('[data-approval-read-all]').click();
+    const reader = w.getByTestId('approval-reader');
+    await expect(reader.locator('[data-approval-reader-field="new_string"] pre')).toHaveText('new-one');
+    await expect(reader.getByRole('button', { name: 'Deny', exact: true })).toBeInViewport();
+    await reader.getByRole('button', { name: 'Allow', exact: true }).click();
     await expect(bar).toHaveCount(0, { timeout: 15_000 });
     await expect(lowerComposer(w)).toHaveAttribute('data-composer-folded', 'false');
   });

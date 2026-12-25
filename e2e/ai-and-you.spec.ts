@@ -238,7 +238,18 @@ for (const height of [700, 560]) {
       await save(w);
       await expect(dot(w)).toHaveCount(0);
       expect(onDisk(file)).toContain('MINE two');
-      await w.getByRole('button', { name: 'Allow', exact: true }).first().click();
+      const allow = w.getByRole('button', { name: 'Allow', exact: true }).first();
+      if (height === 560) {
+        // beside the document the card has no room for a line of the change, so
+        // Allow waits until it has been read (issue 2216), as a person would
+        await expect(allow).toBeDisabled();
+        await w.locator('[data-approval-bar] [data-approval-read-all]').click();
+        const reader = w.getByTestId('approval-reader');
+        await expect(reader).toContainText('the AI wrote this');
+        await expect(busy(pane)).toHaveCount(0); // reading it locks nothing either
+        await reader.getByRole('button', { name: 'Allow', exact: true }).click();
+        await expect(reader).toHaveCount(0);
+      } else await allow.click();
       await expect(busy(pane)).toBeVisible({ timeout: 15_000 });
       finish();
       await expect(busy(pane)).toHaveCount(0, { timeout: 15_000 });

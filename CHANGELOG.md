@@ -140,6 +140,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.167 — unreleased
 
+### Added
+
+- **Read all of it.** When an approval doesn't show the whole request, press **Read all
+  of it** to open every line of the command and every setting in a window, with nothing
+  cut. From a session's own card you can answer right there. (Issues 2203 and 2216)
+
 ### Changed
 
 - **Claude's own helpers are called helpers.** The count on a session's row and on a project's
@@ -170,6 +176,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 - Removed a hidden project setting, which no window ever offered, that saved a
   copy of each PM job into the repository. Copies already there are left alone.
+
+### Fixed
+
+- **The card that asks for several sessions at once says when a command is cut.** It
+  showed the first part of a long command and a small "…", so you could allow the rest in
+  every session without having seen it. It now names what is missing, settings too, and
+  writes a long path or web address out in full. (Issue 2203)
+- **You can no longer allow something that is squeezed out of sight.** With two sessions
+  stacked in a low window, **Allow** could stand beside a command, or a change to a file,
+  with no line of it showing. The card now says there is too little room, dims the buttons that allow it, and
+  offers **Read all of it**, where you can answer. **Deny** always works. (Issue 2216)
 
 ## 0.8.166 — 2026-12-25
 

@@ -12,7 +12,9 @@ import { EXIT_PLAN_MODE_TOOL } from '../../../shared/plan-mode';
 import { targetPath } from '../../../shared/tool-paths';
 import { argumentSummary, headingKey } from '../lib/permission-batches';
 import { previewLeavesOut } from '../lib/preview-cut';
+import { useApprovalRoom } from '../lib/approval-room';
 import { ApprovalPreview } from './ApprovalPreview';
+import { ApprovalReader, ReadAllButton, type Reading } from './ApprovalReader';
 import { DenyFeedbackField } from './DenyFeedback';
 
 /**
@@ -72,6 +74,10 @@ export function ApprovalBar({
    * conversation above it: what the call would touch is then written out in
    * full instead of cut to one line. Not a command, which the preview below
    * has in full (`previewLeavesOut` counts on both).
+   *
+   * Whoever draws it there also sees to it that it can be read beside its
+   * buttons, and has a way to the session: `WorkerAsks` does both. On the card
+   * itself this bar does (issue 2216).
    */
   away?: boolean;
 }): React.JSX.Element {
@@ -99,20 +105,43 @@ export function ApprovalBar({
   // `aria-expanded` needs an `aria-controls` to be worth anything, and several
   // cards render this bar at once, so the id cannot be a literal.
   const feedbackId = React.useId();
-  const btn = (primary: boolean): React.CSSProperties => ({
-    background: primary ? 'var(--btn-primary-bg)' : 'var(--panel)',
-    color: primary ? 'var(--btn-primary-text)' : 'var(--text)',
+  // NEVER AN ALLOW BESIDE A TEXT NOBODY CAN SEE (issue 2216), be it a command or
+  // a change to a file. In a low pane the text gives its room to the buttons,
+  // down to nothing. Then the bar says so, what allows takes no press, and "Read
+  // all of it" is the way to an Allow that has the whole text over it. The
+  // buttons keep their places, so nothing slides under a pointer; and Deny works
+  // whatever can be read.
+  const bar = React.useRef<HTMLDivElement | null>(null);
+  const room = useApprovalRoom(bar, !away);
+  const { small } = room;
+  /** run it, if the text could be read when this was drawn and can be at this very moment */
+  const allows = (then: () => void) => (): void => {
+    if (room.look() && !small) then();
+  };
+  const [reading, setReading] = React.useState<Reading | null>(null);
+  const stopReading = React.useCallback(() => setReading(null), []);
+  const whyId = React.useId();
+  const allowProps = small ? { 'aria-disabled': true, 'aria-describedby': whyId } : {};
+  const btn = (primary: boolean, off = false): React.CSSProperties => ({
+    background: primary && !off ? 'var(--btn-primary-bg)' : 'var(--panel)',
+    color: off ? 'var(--muted)' : primary ? 'var(--btn-primary-text)' : 'var(--text)',
     border: '1px solid var(--border)',
     borderRadius: 'var(--radius-chip)',
     padding: '4px 14px',
-    cursor: 'pointer',
+    cursor: off ? 'default' : 'pointer',
     fontFamily: 'var(--font-ui)',
     fontSize: 12,
   });
   const unread =
     leftOut.length > 0 ? t(away ? 'approval.leftOutAway' : 'approval.leftOut', { fields: leftOut.join(', ') }) : null;
+  /** on the card: why what is below is not all of it */
+  const notAll = away ? null : small ? t('approval.small') : (unread ?? (room.beyond ? t('approval.beyond') : null));
+  const readAll = <ReadAllButton onRead={(doc) => setReading({ id: approval.requestId, doc })} />;
+  const inHeading = headingKey(approval.input);
+  const title = isPlan ? t('approval.planTitle') : t('approval.title', { tool: approval.tool });
   return (
     <div
+      ref={bar}
       /* NAMED so a test can say "in the BAR" (#972). The permission's file path is
          also rendered by the Events panel (`events-v2.ts` → `argumentDetail`), so an
          unscoped text assertion can match there while the bar is still showing the
@@ -183,20 +212,22 @@ export function ApprovalBar({
           {/* "ExitPlanMode" is Claude Code's internal name for a question that
               means "approve this plan?" (#1071) — and a title is not the place
               to teach someone the CLI's vocabulary. */}
-          {isPlan ? t('approval.planTitle') : t('approval.title', { tool: approval.tool })}
+          {title}
         </span>
         {queued > 0 && (
           <span style={{ fontSize: 10, color: 'var(--muted)' }}>{t('approval.more', { n: queued })}</span>
         )}
         <span
-          title={away ? undefined : (unread ?? undefined)}
+          title={notAll ?? undefined}
+          // a path or an address is in this line and nowhere else; a command is below too
+          data-approval-line={(!away && !isPlan && inHeading !== null && inHeading !== 'command') || undefined}
           style={{
             fontFamily: 'var(--font-mono)',
             fontSize: 10,
             color: 'var(--muted)',
             minInlineSize: 0,
             flex: 1,
-            ...(away && headingKey(approval.input) !== 'command'
+            ...(away && inHeading !== 'command'
               ? { overflowWrap: 'anywhere' }
               : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
           }}
@@ -204,9 +235,9 @@ export function ApprovalBar({
           {/* On the session's own card this stands IN this line (issue 2195). A
               line of its own took 20 px from the command, which a card in a
               short window does not have: 30 px of it became 10. */}
-          {!away && unread !== null && (
-            <span data-approval-left-out style={{ color: 'var(--text)', fontWeight: 600, marginInlineEnd: 8 }}>
-              {unread}
+          {notAll !== null && (
+            <span id={whyId} data-approval-left-out data-approval-small={small || undefined} style={{ color: 'var(--text)', fontWeight: 600, marginInlineEnd: 8 }}>
+              {notAll}
             </span>
           )}
           {/* shared with the grouped prompt (P2-E9-11): the two are placements
@@ -217,6 +248,10 @@ export function ApprovalBar({
               the summary of it was the escaped one-liner this item removes */}
           {isPlan ? '' : argumentSummary(approval.input)}
         </span>
+        {/* Outside the line that is cut, so that it is there in the narrowest card.
+            Beside a path that is cut off it stands alone: the "…" says why, and
+            words would take more of the path. */}
+        {!small && !away && (notAll !== null || room.lineCut) && readAll}
       </div>
       {/* The CLI's OWN prose for why it is asking (P2-E18-07, stream transport
           only — a hook payload carries nothing like it). Renderable text we did
@@ -227,6 +262,7 @@ export function ApprovalBar({
           is not validated against a tinted one. */}
       {approval.reason && (
         <div
+          data-approval-reason
           style={{
             color: 'var(--text)',
             lineHeight: 1.4,
@@ -308,7 +344,7 @@ export function ApprovalBar({
           background: APPROVAL_TINT,
         }}
       >
-        <button data-approval-allow="" onClick={() => onDecide('allow')} style={btn(true)}>
+        <button data-approval-allow="" {...allowProps} onClick={allows(() => onDecide('allow'))} style={btn(true, small)}>
           {t('approval.allow')}
         </button>
         {/* §5.16's MIDDLE RUNG (#974), in §5.16's own order: between "this one"
@@ -321,8 +357,9 @@ export function ApprovalBar({
             data-approval-allow=""
             data-approval-allow-file=""
             title={t('approval.allowFileHint', { path: filePath })}
-            onClick={() => onAllowFile(filePath)}
-            style={btn(false)}
+            {...allowProps}
+            onClick={allows(() => onAllowFile(filePath))}
+            style={btn(false, small)}
           >
             {t('approval.allowFile')}
           </button>
@@ -342,7 +379,12 @@ export function ApprovalBar({
             After Allow the session is an ask session, and the button is on
             its very next bar for anyone who wants it. */}
         {approval.tool !== ASK_USER_QUESTION_TOOL && !isPlan && (
-          <button data-approval-allow="" onClick={() => onDecide('allow', true)} style={btn(false)}>
+          <button
+            data-approval-allow=""
+            {...allowProps}
+            onClick={allows(() => onDecide('allow', true))}
+            style={btn(false, small)}
+          >
             {t('approval.allowAll')}
           </button>
         )}
@@ -364,7 +406,26 @@ export function ApprovalBar({
         >
           {t('approval.denyFeedback')}
         </button>
+        {/* With too little room it is HERE. In a card that is narrow too the buttons
+            take two lines, and pinned, they cover the heading. Last, so that no
+            button moves for it. */}
+        {small && readAll}
       </div>
+      {/* by the request, like the objection field: the next one is not what was being read */}
+      {reading?.id === approval.requestId && (
+        <ApprovalReader
+          doc={reading.doc}
+          id={approval.requestId}
+          title={title}
+          input={approval.input}
+          reason={approval.reason}
+          onClose={stopReading}
+          onAnswer={(decision) => {
+            stopReading();
+            onDecide(decision);
+          }}
+        />
+      )}
     </div>
   );
 }

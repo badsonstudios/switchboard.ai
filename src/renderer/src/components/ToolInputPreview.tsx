@@ -298,6 +298,8 @@ const block = (maxBlockSize: number): React.CSSProperties => ({
   maxBlockSize,
   overflow: 'auto',
   whiteSpace: 'pre-wrap',
+  // a long word does not run off sideways, where nobody looks for the rest of it
+  overflowWrap: 'anywhere',
 });
 
 const pane = (background: string): React.CSSProperties => ({
