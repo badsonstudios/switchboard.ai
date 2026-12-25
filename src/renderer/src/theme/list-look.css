@@ -1,0 +1,959 @@
+/* The two looks of the Sessions list that have no boxes (issue 2198): Tree
+ * lines and Status column. `lib/list-look.ts` is the setting; the owner picked
+ * both off mockups. Its own file, loaded right after tokens.css (`main.tsx`):
+ * NOTHING HERE TOUCHES THE BOXED LOOK. Every rule hangs off
+ * `[data-plain-list]`, which the list wears only while one of these two is on.
+ *
+ * WHAT STAYS A BOX: the project's own card. Inside it, and in the groups below,
+ * nothing has a border, an outline, a stripe or a tint, except one band behind
+ * the session that is open. What the boxes used to say is said by:
+ *
+ *   nesting        steps to the right, joined by lines (`--line`, decoration)
+ *   busy           the ring on the AI's icon turns, and nothing else moves
+ *   needs you      a solid mark with a shape for each reason (NeedMark.tsx), a
+ *                  bold name, and the ask in words and in colour under it
+ *   open           a neutral band and a bold name; Status column adds a notch
+ *   a drop         a line with a ring at the level it lands on
+ *
+ * HOW THE TREE IS DRAWN. Every row is as wide as the list, so the band behind
+ * the open one runs from edge to edge, and is moved in by its own padding:
+ *
+ *   --sec    how deep the worktree it is in hangs under another (ProjectCard)
+ *   --base   1 inside a worktree or a group in Tree lines, whose heading is a
+ *            level of the tree there; 0 in Status column, where it is not
+ *   --lvl    how deep the session is under the one that started it
+ *   --col    the three together, worked out again on every row
+ *
+ * A row's line comes from the row it is under: `::before` is the turn into the
+ * row, `::after` the line going on down to the next one, which the last has not.
+ *
+ * TWO THINGS DRAW ON THE SAME ELEMENTS in the boxed look and are switched off
+ * at the end of this file: the "working" looks and the approval ring. */
+[data-plain-list] {
+  --line: color-mix(in srgb, var(--muted) 50%, var(--rail-card));
+  --look-sel: color-mix(in srgb, var(--text) 15%, var(--rail-card));
+  --look-hover: var(--rail-row-hover);
+  /* where the tree starts, a step of it, and the middle of a row's first line */
+  --x0: 5px;
+  --step: 13px;
+  --mid: 11px;
+  --rail-surface: var(--rail-canvas);
+}
+[data-plain-list='true'][data-list-look='column'] {
+  --x0: 42px;
+  --step: 12px;
+  /* the column itself: the icons, and the arrows of the headings over them */
+  --ico: 21px;
+}
+
+/* ── the project's card: today's, but for its counts and its buttons ──────── */
+/* the quiet grey of a button is under 4.5:1 on the card; these are not */
+[data-plain-list] .rail-x:not(:hover) {
+  color: var(--muted);
+}
+[data-plain-list] [data-project-body] {
+  padding: 4px 0 6px;
+}
+[data-plain-list] [data-project-body] > * + * {
+  margin-block-start: 0;
+}
+
+/* ── one row of the tree ─────────────────────────────────────────────────── */
+[data-plain-list] :is([data-worktree-rows], [data-rail-body]) {
+  --lvl: 0;
+  --base: 1;
+  padding: 0;
+}
+[data-plain-list] [data-rail-loose],
+[data-list-look='column'][data-plain-list] :is([data-worktree-rows], [data-rail-body]) {
+  --base: 0;
+}
+[data-plain-list] [data-project-worktree] {
+  --sec: var(--tree-depth, 0);
+}
+[data-plain-list] [data-rail-children] {
+  margin: 0 !important;
+  border: 0 !important;
+}
+[data-plain-list] :is(.rail-row, [data-tree-block], .worker-row, [data-worktree-empty]) {
+  --col: calc(var(--sec, 0) + var(--base, 0) + var(--lvl, 0));
+  position: relative;
+}
+[data-plain-list] .rail-row {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: nowrap !important;
+  border-radius: 0;
+  padding-block: 3px;
+  /* past the cell its arrow stands in, whether it has one or not */
+  padding-inline: calc(var(--x0) + (var(--col) + 1) * var(--step)) 7px;
+}
+[data-plain-list] .rail-row:has(> [data-row-notes]) {
+  flex-wrap: wrap !important;
+}
+[data-plain-list] .rail-row > .rail-row-open {
+  flex: 1 1 0 !important;
+  gap: 0 !important;
+}
+/* the AI's icon, level with the name */
+[data-plain-list] .rail-row > span:has(> .ai-badge) {
+  margin-inline-end: 6px;
+}
+[data-plain-list] :is(.rail-row, .worker-row):hover {
+  background: var(--look-hover);
+}
+[data-plain-list] .rail-row[data-selected='true'] {
+  background: var(--look-sel);
+}
+/* the beat after a jump: the band, stronger */
+[data-plain-list] .rail-row[data-flash='true'] {
+  background: color-mix(in srgb, var(--text) 28%, var(--rail-card));
+}
+[data-plain-list] :is(.rail-row, [data-project-worktree])[data-dragging='true'] > * {
+  opacity: 0.4;
+}
+
+/* line 1: the name, its marks, and the state in a word at the end */
+[data-plain-list] [data-row-line] {
+  align-items: center !important;
+  min-block-size: 16px;
+  line-height: 16px;
+}
+[data-plain-list] [data-rail-title] {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+[data-plain-list] .rail-row:is([data-selected='true'], [data-needs-you='true'], [data-finished='true']) [data-rail-title] {
+  font-weight: 700;
+}
+[data-plain-list] [data-rail-state] {
+  flex-shrink: 0;
+  color: var(--word);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* not written, but there for a screen reader and for whoever looks it up */
+[data-plain-list] [data-rail-state][data-quiet='true'] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* a row that needs you: the ask has a line of its own */
+[data-plain-list] .rail-row[data-needs-you='true']:not([data-pm]) [data-row-line] {
+  flex-wrap: wrap;
+  row-gap: 0 !important;
+}
+[data-plain-list] .rail-row[data-needs-you='true']:not([data-pm]) [data-row-line] > [data-rail-title] {
+  /* the marks beside it fit on its line; the ask never does */
+  flex-basis: 40px !important;
+}
+[data-plain-list] .rail-row[data-needs-you='true']:not([data-pm]) [data-rail-state] {
+  flex: 1 0 100% !important;
+  /* a second line before it loses its end: how long is left is the end */
+  white-space: normal !important;
+  max-inline-size: 100% !important;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+}
+/* on the band the muted ink and the status inks are short of 4.5:1 */
+[data-plain-list] .rail-row:is([data-selected='true'], [data-flash='true']) [data-rail-state] {
+  color: color-mix(in srgb, var(--word) 65%, var(--text));
+}
+[data-plain-list] .rail-row[data-flash='true'] :is([data-rail-state], .pm-counts, .pm-counts *) {
+  color: var(--text) !important;
+}
+[data-plain-list] .rail-row:is([data-selected='true'], [data-flash='true']) :is([data-rail-label], .pm-item-id, .pm-counts, .started-chip, .worker-rollup, .worktree-notes-badge) {
+  color: var(--text) !important;
+}
+[data-plain-list] .rail-row:is([data-selected='true'], [data-flash='true']) .rail-x {
+  color: var(--text);
+}
+[data-plain-list] .rail-row:is([data-selected='true'], [data-flash='true']) .away-glyph {
+  stroke: var(--text);
+}
+[data-plain-list] .rail-row[data-selected='true'] .pm-counts > [data-tone],
+[data-plain-list] .rail-row[data-selected='true'] :is(.started-count, .worker-count) {
+  color: color-mix(in srgb, var(--tone-ink, var(--text)) 55%, var(--text)) !important;
+}
+/* line 2: what it is on */
+[data-plain-list] [data-rail-label] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  max-inline-size: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  line-height: 14px;
+}
+[data-plain-list] [data-tree-needs] {
+  line-height: 14px;
+}
+.away-glyph,
+.branch-glyph {
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+}
+
+/* a PM session */
+[data-plain-list] .rail-row[data-pm] [data-rail-title] {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+[data-plain-list] .rail-row[data-pm] {
+  padding-block-end: 7px;
+}
+[data-plain-list] .pm-counts > .pm-tag {
+  margin-inline-end: 6px;
+}
+[data-plain-list] [data-pm-summary] {
+  line-height: 14px;
+}
+
+/* the row's buttons: over the end of line 1 while the pointer or the keyboard
+   is on the row, so nothing moves under either. A row that needs you says so
+   on line 2 and at its edge, and neither is ever covered */
+[data-plain-list] :is([data-row-actions], [data-worktree-buttons], [data-rail-group-buttons]) {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 2px;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 6px 5px;
+  opacity: 0;
+  background: var(--look-hover);
+  box-shadow: -6px 0 5px var(--look-hover);
+}
+[data-plain-list] [data-need='approval'] > [data-row-actions],
+[data-plain-list] [data-need='question'] > [data-row-actions],
+[data-plain-list] [data-need='crashed'] > [data-row-actions],
+[data-plain-list] [data-need='other'] > [data-row-actions] {
+  inset-inline-end: 30px;
+}
+[data-list-look='column'][data-plain-list] [data-need] > [data-row-actions] {
+  inset-inline-end: 0;
+}
+[data-plain-list] .rail-row[data-selected='true'] > [data-row-actions] {
+  background: var(--look-sel);
+  box-shadow: -6px 0 5px var(--look-sel);
+}
+[data-plain-list] :is(.rail-row, [data-worktree-head], .rail-head):hover > [data-row-actions],
+[data-plain-list] :is(.rail-row, [data-worktree-head], .rail-head):has(:focus-visible) > [data-row-actions],
+[data-plain-list] :is([data-worktree-head], .rail-head):is(:hover, :has(:focus-visible)) :is([data-worktree-buttons], [data-rail-group-buttons]) {
+  opacity: 1;
+}
+/* no pointer to hover with: they are simply there, and take their own room */
+@media (hover: none) {
+  [data-plain-list] :is([data-row-actions], [data-worktree-buttons], [data-rail-group-buttons]) {
+    position: static;
+    opacity: 1;
+    background: none !important;
+    box-shadow: none !important;
+  }
+}
+
+/* the notes button: words with a line under them */
+[data-plain-list] .worktree-notes-badge {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: 10px;
+  line-height: 14px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+[data-plain-list] [data-row-notes] {
+  display: flex;
+  flex-basis: 100%;
+  padding-inline-start: 22px;
+}
+[data-list-look='column'][data-plain-list] [data-row-notes] {
+  padding-inline-start: 0;
+}
+
+/* ── the lines ───────────────────────────────────────────────────────────── */
+/* what a line is drawn to: a row, or a row with the ones under it */
+[data-plain-list] :is([data-worktree-rows], [data-rail-body]:not([data-rail-loose]), [data-rail-children], [data-pinned-block]) > :is(.rail-row, [data-tree-block], .worker-row, [data-worktree-empty]) {
+  --turn: calc(var(--x0) + (var(--col) - 1) * var(--step) + var(--step) / 2 - 1px);
+}
+[data-plain-list] :is([data-worktree-rows], [data-rail-body]:not([data-rail-loose]), [data-rail-children], [data-pinned-block]) > :is(.rail-row, [data-tree-block], .worker-row, [data-worktree-empty])::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-start: var(--turn);
+  inline-size: calc(var(--step) * 1.5 - 1px);
+  block-size: var(--mid);
+  box-sizing: border-box;
+  border-inline-start: 1px solid var(--line);
+  border-block-end: 1px solid var(--line);
+  pointer-events: none;
+}
+/* a row with an arrow: the line stops short of it */
+[data-plain-list='true'][data-plain-list='true'] [data-tree-block][data-tree-block]::before {
+  inline-size: calc(var(--step) / 2);
+}
+[data-plain-list='true'][data-plain-list='true'] [data-worktree-empty][data-worktree-empty]::before {
+  inline-size: calc(var(--step) - 2px);
+}
+[data-plain-list] :is([data-worktree-rows], [data-rail-body]:not([data-rail-loose]), [data-rail-children], [data-pinned-block]) > :is(.rail-row, [data-tree-block], .worker-row, [data-worktree-empty])::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline: var(--turn) auto;
+  inline-size: 0;
+  border-inline-start: 1px solid var(--line);
+  pointer-events: none;
+}
+/* the last one: the line ends at its turn. In a pinned block only when nothing
+   comes after the block, and never where another worktree hangs off this one */
+[data-plain-list] :is([data-worktree-rows], [data-rail-body], [data-rail-children], [data-pinned-block]:last-child) > :is(.rail-row, [data-tree-block], .worker-row, [data-worktree-empty]):last-child::after {
+  display: none;
+}
+[data-plain-list] [data-worktree-carries] > [data-worktree-rows] > :is(.rail-row, [data-tree-block], .worker-row, [data-worktree-empty]):last-child::after {
+  display: block;
+}
+/* a list with no heading over it: its first level hangs off nothing */
+[data-plain-list] [data-rail-loose] > [data-pinned-block] > *::before,
+[data-plain-list] [data-rail-loose] > [data-pinned-block] > *::after {
+  display: none;
+}
+/* the arrow, in the cell its own rows' line comes down from */
+[data-plain-list] .rail-x.pm-fold,
+[data-plain-list] .rail-x[data-worktree-toggle] {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(var(--mid) - 8px);
+  inset-inline-start: calc(var(--x0) + var(--col) * var(--step) - 2px);
+  inline-size: 16px !important;
+  block-size: 16px;
+  margin: 0;
+  font-size: 8px !important;
+}
+[data-plain-list] .rail-row > .pm-fold[aria-expanded='true'] ~ .rail-row-open::before,
+[data-plain-list] [data-worktree-head]::before {
+  content: '';
+  position: absolute;
+  inset-block: calc(var(--mid) + 6px) 0;
+  inset-inline-start: calc(var(--x0) + var(--col) * var(--step) + var(--step) / 2 - 1px);
+  border-inline-start: 1px solid var(--line);
+  pointer-events: none;
+}
+
+/* ── a worktree ──────────────────────────────────────────────────────────── */
+[data-plain-list] :is([data-project-worktree], [data-worktree-job]) {
+  --rail-surface: var(--rail-card);
+  margin-inline-start: 0 !important;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-plain-list] [data-worktree-head] {
+  --col: var(--sec, 0);
+  position: relative !important;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-block: 3px;
+  padding-inline: calc(var(--x0) + (var(--col) + 1) * var(--step)) 7px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* the air between two worktrees is inside the heading: the lines run through it */
+[data-plain-list] [data-project-body] > [data-project-worktree] ~ [data-project-worktree] > [data-worktree-head] {
+  --mid: 16px;
+  padding-block-start: 8px;
+}
+[data-plain-list] [data-worktree-head]:hover {
+  background: var(--look-hover);
+}
+[data-plain-list] [data-project-worktree][data-collapsed='true']:not([data-worktree-carries]) > [data-worktree-head]::before {
+  display: none;
+}
+[data-plain-list] [data-worktree-line] {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+  padding: 0;
+  min-block-size: 16px;
+  font-size: 11px;
+  line-height: 16px;
+}
+[data-plain-list] [data-worktree-head] [data-worktree-branch] {
+  font-size: 11px;
+  font-weight: 600;
+}
+[data-plain-list] :is([data-worktree-primary], [data-worktree-found]) {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: lowercase;
+}
+[data-plain-list] [data-worktree-numbers] ~ [data-worktree-pr]::before {
+  content: '\00b7\00a0' / '';
+}
+[data-plain-list] [data-worktree-numbers]:not(:has([data-worktree-ahead-behind])) ~ [data-worktree-pr]::before {
+  content: none;
+}
+[data-plain-list] [data-worktree-head] [data-worktree-line] > :is([data-worktree-numbers], [data-worktree-pr]) {
+  flex-shrink: 0 !important;
+}
+/* the tooltip has them */
+[data-plain-list] [data-worktree-lines] {
+  display: none;
+}
+[data-plain-list] [data-worktree-buttons] {
+  inset-block-start: calc(var(--mid) - 9px);
+}
+[data-plain-list] .branch-glyph {
+  margin-inline-start: 1px;
+}
+[data-plain-list] [data-worktree-folded-line],
+[data-plain-list] [data-worktree-notes-line] {
+  flex: 1 1 calc(100% - 30px);
+  min-inline-size: 0;
+  padding: 0;
+  font-size: 10.5px;
+  line-height: 14px;
+}
+/* under the name, past the branch glyph */
+[data-list-look='tree'][data-plain-list] :is([data-worktree-folded-line], [data-worktree-notes-line]) {
+  padding-inline-start: 19px;
+}
+[data-plain-list] [data-worktree-folded-line] > [data-worktree-title] {
+  flex-wrap: wrap;
+  row-gap: 0 !important;
+}
+[data-plain-list] [data-worktree-title] > :is([data-worktree-session-name], [data-worktree-count]) {
+  flex: 0 1 auto !important;
+  font-weight: 400 !important;
+  color: var(--muted) !important;
+}
+[data-plain-list] [data-worktree-title][data-needs-you='true'] > [data-worktree-session-name] {
+  font-weight: 700 !important;
+  color: var(--text) !important;
+}
+[data-plain-list] [data-worktree-title] > :is([data-worktree-state], [data-worktree-need], [data-folded-rollup]) {
+  font-size: 10px !important;
+}
+/* a folded worktree says "1 working"; what turns is a session's own icon */
+[data-plain-list] :is([data-folded-rollup='worktree'], [data-rail-group-line]) > span:has(> .status-ring) {
+  display: none !important;
+}
+[data-plain-list] [data-worktree-job] {
+  padding-block: 5px;
+  padding-inline: calc(var(--x0) + var(--step)) 7px;
+}
+[data-plain-list] [data-worktree-empty] {
+  padding-block: 4px;
+  padding-inline: calc(var(--x0) + (var(--col) + 0.6) * var(--step)) 7px;
+  line-height: 14px;
+}
+
+/* a worktree whose sessions were started from another hangs off that one: a
+   step in, on the line its starter's own sessions are on */
+[data-plain-list] [data-project-worktree][data-worktree-under]::before,
+[data-plain-list] [data-project-worktree][data-worktree-under]:not([data-worktree-under-end])::after,
+[data-plain-list] [data-worktree-guide] {
+  z-index: 1;
+  box-sizing: border-box;
+  inset-inline-start: calc(var(--x0) + (var(--sec) - 1) * var(--step) + var(--step) / 2 - 1px);
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0;
+}
+[data-plain-list] [data-project-worktree][data-worktree-under]::before {
+  inset-block-start: 0;
+  inline-size: calc(var(--step) / 2 + 1px);
+  block-size: 16px;
+  border-block-end: 1px solid var(--line);
+}
+[data-plain-list] [data-project-worktree][data-worktree-under]:not([data-worktree-under-end])::after {
+  inset-block: 0;
+}
+[data-plain-list] [data-worktree-guide] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--x0) + (var(--at) - 1) * var(--step) + var(--step) / 2 - 1px);
+  pointer-events: none;
+}
+
+/* ── a worker: a subagent, lighter than a session ────────────────────────── */
+[data-plain-list] .worker-row {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 6px;
+  inline-size: 100%;
+  margin: 0;
+  padding-block: 3px;
+  padding-inline: calc(var(--x0) + (var(--col) + 1) * var(--step)) 7px;
+  border: 0;
+  border-radius: 0;
+}
+[data-plain-list] .worker-name {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 16px;
+}
+[data-plain-list] .worker-state {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+[data-plain-list] .worker-glyph {
+  display: grid;
+  place-items: center;
+  line-height: 16px;
+  animation: none !important;
+}
+.worker-ring {
+  box-sizing: border-box;
+  inline-size: 10px;
+  block-size: 10px;
+  border: 1.6px solid color-mix(in srgb, var(--status-working-ink) 25%, transparent);
+  border-block-start-color: var(--status-working-ink);
+  border-radius: 50%;
+  animation: sb-spin 1.1s linear infinite;
+}
+[data-plain-list] .worker-what {
+  font-family: var(--font-ui);
+}
+/* whose it is: the row's tooltip and its name, and the line to it */
+[data-plain-list] .worker-by {
+  display: none;
+}
+/* nothing to say about it: one line */
+[data-plain-list] .worker-activity:has(> .worker-what:empty) {
+  display: none;
+}
+
+/* ── a group ─────────────────────────────────────────────────────────────── */
+[data-plain-list] [data-group-card] {
+  margin-block: 3px 9px;
+}
+[data-plain-list] [data-group-card] > .rail-head {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  padding-block: 3px;
+  padding-inline: 5px 7px;
+  line-height: 16px;
+}
+[data-list-look='column'][data-plain-list] [data-group-card] > .rail-head {
+  padding-inline-start: 24px;
+}
+[data-plain-list] .rail-head [data-rail-group-chevron] {
+  inline-size: 10px !important;
+  margin-inline: 1px 0 !important;
+  text-align: center;
+}
+[data-plain-list] .rail-head :is(.rail-dot, [data-rail-group-folder]) {
+  margin-inline-end: 0 !important;
+}
+[data-plain-list] .rail-head > .rail-head-toggle {
+  flex: 0 1 auto;
+  /* its arrow, its dot and a bit of the rule stay on its line, however long it is */
+  max-inline-size: calc(100% - 48px);
+  min-inline-size: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-plain-list] .rail-head > input {
+  flex: 1 1 0;
+}
+[data-plain-list] [data-look-rule] {
+  flex: 1 1 8px;
+  min-inline-size: 8px;
+  block-size: 1px;
+  background: var(--line);
+}
+[data-plain-list] [data-rail-group-line] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  /* beside the rule, or at the end of a line of its own */
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+[data-plain-list] [data-rail-group-line] .rail-group-ink {
+  color: inherit;
+}
+[data-plain-list] [data-rail-group-auto] {
+  text-transform: lowercase;
+}
+[data-plain-list] .rail-head:hover {
+  background: var(--look-hover);
+}
+/* where a dragged session goes in, and the beat after a jump into a closed one */
+[data-plain-list] [data-group-card]:is([data-drop-target='true'], [data-flash='true']) > .rail-head {
+  background: var(--look-sel);
+}
+[data-plain-list] [data-group-card][data-drop-target='true'] > .rail-head {
+  box-shadow: inset 0 -2px 0 var(--status-working-ink);
+}
+[data-plain-list] [data-group-card] > [data-rail-body] > div:only-child:not(.rail-row, [data-tree-block], [data-pinned-block]) {
+  padding-inline-start: 24px !important;
+}
+
+/* ── where a drag lands ──────────────────────────────────────────────────── */
+[data-plain-list] :is([data-drop-line], [data-worktree-drop-line]) {
+  position: absolute;
+  z-index: 4;
+  inset-inline: calc(var(--x0) + var(--col, 0) * var(--step)) 6px;
+  block-size: 2px;
+  background: var(--status-working-ink);
+  pointer-events: none;
+}
+[data-plain-list] :is([data-drop-line='before'], [data-worktree-drop-line='before']) {
+  inset-block-start: -1px;
+}
+[data-plain-list] :is([data-drop-line='after'], [data-worktree-drop-line='after']) {
+  inset-block-end: -1px;
+}
+/* only a worktree at the top level moves, so its line is always out there */
+[data-plain-list] [data-worktree-drop-line] {
+  inset-inline-start: 5px;
+}
+[data-plain-list] :is([data-drop-line], [data-worktree-drop-line])::before {
+  content: '';
+  position: absolute;
+  inset-block-start: -3px;
+  inset-inline-start: -4px;
+  box-sizing: border-box;
+  inline-size: 8px;
+  block-size: 8px;
+  border: 2px solid var(--status-working-ink);
+  border-radius: 50%;
+  background: var(--rail-card);
+}
+
+/* ── the mark on a row that needs you ────────────────────────────────────── */
+.need-mark {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
+}
+.need-shape {
+  fill: var(--mark-ink);
+}
+.need-sign {
+  fill: none;
+  stroke: var(--rail-card);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* on a light card the ink alone is a dull brown: the bright hue, edged in the
+   ink, with a dark sign on it */
+:root[data-color-scheme='light'] .need-shape {
+  fill: var(--mark);
+  stroke: var(--mark-ink);
+  stroke-width: 1.3;
+}
+:root[data-color-scheme='light'] .need-sign {
+  stroke: var(--text);
+}
+[data-list-look='tree'][data-plain-list] .rail-row > .need-mark,
+[data-list-look='tree'][data-plain-list] [data-worktree-head] > .need-mark {
+  align-self: center;
+  margin-inline-start: 7px;
+}
+[data-list-look='tree'][data-plain-list] [data-worktree-head] > .need-mark {
+  position: absolute;
+  inset-block-end: 6px;
+  inset-inline-end: 7px;
+}
+[data-list-look='tree'][data-plain-list] .rail-head:has(> .need-mark) {
+  padding-inline-end: 32px;
+}
+[data-list-look='tree'][data-plain-list] .rail-head > .need-mark {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 7px;
+  margin-block: auto;
+}
+[data-list-look='tree'][data-plain-list] .rail-head:has(> .need-mark) > [data-rail-group-buttons] {
+  inset-inline-end: 30px;
+}
+/* the approval's clock runs out, so its mark is the one that moves */
+[data-plain-list] [data-needs-approval='true'] > [data-need-mark='approval'] {
+  animation: list-look-pulse 1.8s ease-in-out infinite;
+}
+[data-plain-list] [data-needs-approval='true'][data-approval-urgent='true'] > [data-need-mark='approval'] {
+  animation-duration: 1s;
+}
+@keyframes list-look-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+
+/* ── Status column ───────────────────────────────────────────────────────── */
+[data-list-look='column'][data-plain-list] .rail-row {
+  padding-inline-start: calc(var(--x0) + (var(--col) + var(--arrow, 0)) * var(--step) + var(--arrow, 0) * 3px);
+}
+/* room for an arrow where some row has one, so that names of one level line up */
+[data-list-look='column'][data-plain-list] :is([data-worktree-rows], [data-rail-body]):has([data-row-fold]) {
+  --arrow: 1;
+}
+[data-list-look='column'][data-plain-list] .rail-row > span:has(> .ai-badge),
+[data-list-look='column'][data-plain-list] .worker-glyph {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: var(--ico);
+  margin: 0;
+}
+[data-list-look='column'][data-plain-list] .worker-glyph {
+  inline-size: 16px;
+}
+[data-list-look='column'][data-plain-list] .rail-row[data-need] > span:has(> .ai-badge) {
+  inset-inline-start: 23px;
+}
+[data-list-look='column'][data-plain-list] .need-mark {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 2px;
+  inset-inline-start: 0;
+}
+/* the flag points the way the words run */
+[data-list-look='column'][data-plain-list]:dir(rtl) .need-mark {
+  transform: scaleX(-1);
+}
+[data-list-look='column'][data-plain-list] [data-worktree-head] > .need-mark {
+  inset-block-start: calc(var(--mid) - 9px);
+}
+/* the first level hangs off nothing: a worktree is a heading here */
+[data-list-look='column'][data-plain-list] :is([data-worktree-rows], [data-rail-body], [data-worktree-rows] > [data-pinned-block], [data-rail-body] > [data-pinned-block]) > ::before,
+[data-list-look='column'][data-plain-list] :is([data-worktree-rows], [data-rail-body], [data-worktree-rows] > [data-pinned-block], [data-rail-body] > [data-pinned-block]) > ::after,
+[data-list-look='column'][data-plain-list] [data-worktree-head]::before,
+[data-list-look='column'][data-plain-list] [data-project-worktree][data-worktree-under]::after,
+[data-list-look='column'][data-plain-list] [data-worktree-guide] {
+  display: none !important;
+}
+/* a worktree under another: the turn stops short of its name */
+[data-list-look='column'][data-plain-list] [data-project-worktree][data-worktree-under]::before {
+  inline-size: calc(var(--step) / 2 - 2px);
+}
+[data-list-look='column'][data-plain-list] [data-worktree-head] {
+  padding-inline-start: calc(var(--x0) + var(--col) * var(--step));
+}
+[data-list-look='column'][data-plain-list] .rail-x[data-worktree-toggle] {
+  inset-inline-start: var(--ico);
+}
+[data-list-look='column'][data-plain-list] [data-worktree-head] [data-worktree-branch] {
+  flex: 0 1 auto !important;
+  color: var(--muted) !important;
+}
+[data-list-look='column'][data-plain-list] [data-worktree-empty] {
+  padding-inline-start: calc(var(--x0) + var(--col) * var(--step));
+}
+[data-list-look='column'][data-plain-list] .worker-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-inline-start: calc(var(--x0) + (var(--col) + var(--arrow, 0)) * var(--step) + var(--arrow, 0) * 3px);
+}
+[data-list-look='column'][data-plain-list] .worker-activity {
+  grid-column: 1 / 3;
+}
+[data-list-look='column'][data-plain-list] [data-worktree-job] {
+  padding-inline-start: var(--x0);
+}
+[data-list-look='column'][data-plain-list] :is([data-drop-line], [data-worktree-drop-line]) {
+  inset-inline-end: 0;
+}
+/* the open session points at the workspace */
+[data-row-notch] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: 0;
+  block-size: 0;
+  margin-block: auto;
+  border-block: 7px solid transparent;
+  border-inline-end: 7px solid var(--text);
+}
+[data-list-look='column'][data-plain-list] .rail-row[data-selected='true'] {
+  padding-inline-end: 12px;
+}
+[data-list-look='column'][data-plain-list] .rail-row[data-selected='true'] > [data-row-actions] {
+  inset-inline-end: 8px;
+}
+
+/* ── the list made narrow ────────────────────────────────────────────────── */
+@container rail-list (max-width: 240px) {
+  [data-plain-list] :is([data-row-line], [data-worktree-line]) {
+    row-gap: 0 !important;
+    line-height: 15px;
+  }
+  /* pm-board.css gives a worker session's buttons a line of their own there;
+     here they lie over line 1 at every width */
+  [data-plain-list] .rail-row[data-under-pm] > [data-row-actions] {
+    flex: 0 0 auto !important;
+    margin-block: 0 !important;
+    pointer-events: auto;
+  }
+  [data-plain-list] .rail-row[data-under-pm] [data-row-line] > [data-rail-state] {
+    max-inline-size: 100%;
+  }
+  [data-plain-list] .rail-row[data-under-pm]:not([data-needs-you='true']) [data-row-line] > [data-rail-state] {
+    flex: 0 0 auto !important;
+  }
+  [data-plain-list] [data-row-line] > [data-rail-title],
+  [data-plain-list] [data-worktree-head] [data-worktree-branch],
+  [data-list-look='column'][data-plain-list] [data-worktree-head] [data-worktree-branch] {
+    flex: 1 1 70px !important;
+  }
+  [data-plain-list] [data-worktree-line] {
+    flex-wrap: wrap;
+  }
+  [data-plain-list] [data-worktree-line] > [data-look-rule] {
+    display: none;
+  }
+}
+
+/* the branch has line 1, and what is said about it the next */
+@container rail-list (max-width: 215px) {
+  [data-plain-list='true'][data-plain-list='true'] [data-worktree-line]:has(> [data-worktree-pr]) > [data-worktree-branch] {
+    flex-basis: calc(100% - 20px) !important;
+  }
+  [data-list-look='column'][data-plain-list] [data-worktree-line]:has(> [data-worktree-pr]) > [data-worktree-branch] {
+    flex-basis: 100% !important;
+  }
+  [data-list-look='tree'][data-plain-list] [data-worktree-line] > [data-worktree-numbers],
+  [data-list-look='tree'][data-plain-list] [data-worktree-line]:not(:has(> [data-worktree-numbers])) > [data-worktree-pr] {
+    margin-inline-start: 19px;
+  }
+  [data-list-look='tree'][data-plain-list] .rail-row > .need-mark {
+    margin-inline-start: 3px;
+  }
+  [data-plain-list] .rail-row[data-needs-you='true']:not([data-pm]) [data-rail-state] {
+    font-size: 10.5px !important;
+  }
+  /* "folded away" beside the ask, so it is never alone on a line of its own */
+  [data-plain-list] .rail-row[data-needs-you='true']:not([data-pm]) [data-row-line]:has(> .away-glyph) > [data-rail-state] {
+    flex: 1 1 calc(100% - 22px) !important;
+    order: 1;
+  }
+  [data-plain-list] .rail-row[data-needs-you='true']:not([data-pm]) [data-row-line] > .away-glyph {
+    order: 2;
+    align-self: flex-start;
+    margin-block-start: 3px;
+  }
+  [data-plain-list] [data-project-header] {
+    padding-inline-end: 6px !important;
+  }
+  /* a group's counts, under its name */
+  [data-plain-list] .rail-head > [data-rail-group-line] {
+    flex: 1 1 100%;
+    padding-inline-start: 31px;
+  }
+}
+
+/* ── what the boxed look draws on these same elements ────────────────────── */
+/* A "working" look (tokens.css) paints a busy row with a fill, a ring or a bar
+ * of light, `!important` against the row's inline styles. Here a busy row has
+ * its ring on the icon and nothing round it, whichever of the six is set, so
+ * each thing they paint is put back. The strip keeps its own. */
+[data-plain-list='true'][data-plain-list='true'] :is(.rail-row, .rail-head)[data-session-status='working']:not([data-needs-you='true']) {
+  overflow: visible;
+  outline: none;
+  border-color: transparent !important;
+  box-shadow: none;
+}
+[data-plain-list='true'][data-plain-list='true'] :is(.rail-row, .rail-head)[data-session-status='working']:not([data-needs-you='true'], [data-selected='true'], [data-flash='true'], :hover) {
+  background: none !important;
+}
+[data-plain-list='true'][data-plain-list='true'] :is(.rail-row, .rail-head)[data-session-status='working']:not([data-needs-you='true'], [data-selected='true'], [data-flash='true']):hover {
+  background: var(--look-hover) !important;
+}
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true'])[data-selected='true'] {
+  background: var(--look-sel) !important;
+}
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true'])[data-flash='true'] {
+  background: color-mix(in srgb, var(--text) 28%, var(--rail-card)) !important;
+}
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true']):not([data-selected='true'], [data-pm], [data-finished='true']) [data-rail-title] {
+  font-weight: 500 !important;
+}
+[data-plain-list='true'][data-plain-list='true'] :is(.rail-row, .rail-head)[data-session-status='working']:not([data-needs-you='true']) .ai-badge .status-ring {
+  display: block !important;
+  inline-size: 16px !important;
+  block-size: 16px !important;
+  border-width: 1.6px !important;
+}
+[data-plain-list='true'][data-plain-list='true'] :is(.rail-row, .rail-head)[data-session-status='working'] .status-bars {
+  display: none !important;
+}
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true']):not([data-selected='true'], [data-flash='true']) [data-rail-state] {
+  color: var(--word) !important;
+}
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working'] [data-rail-state][data-tone='done'] {
+  --tone-ink: var(--status-done-ink);
+}
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working'] [data-rail-state][data-tone='failed'] {
+  --tone-ink: var(--status-crashed-ink);
+}
+/* Their layer over the row, and the approval's ring, are a row's `::after`,
+ * which is the tree's line here: everything they set on it is set back. */
+[data-plain-list='true'][data-plain-list='true'] :is(.rail-row, .rail-head, [data-worktree-head]):is([data-session-status], [data-needs-approval], [data-worktree-head])::after {
+  block-size: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+  transform: none;
+  -webkit-mask: none;
+  mask: none;
+  animation: none;
+}
+[data-plain-list='true'][data-plain-list='true'] :is(.rail-row, .rail-head)[data-session-status]:not(:is([data-worktree-rows], [data-rail-body]:not([data-rail-loose]), [data-rail-children], [data-pinned-block]) > .rail-row)::after,
+[data-plain-list='true'][data-plain-list='true'] :is([data-worktree-head], .rail-head)::after {
+  content: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-plain-list] [data-needs-approval='true'] > [data-need-mark='approval'] {
+    animation: none;
+  }
+  /* it cannot quicken in the last minute, so it grows an edge */
+  [data-plain-list] [data-needs-approval='true'][data-approval-urgent='true'] > [data-need-mark='approval'] .need-shape {
+    stroke: var(--text);
+    stroke-width: 1.6;
+  }
+  .worker-ring {
+    animation: none;
+  }
+}

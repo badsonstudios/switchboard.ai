@@ -85,11 +85,30 @@ export function StageBar(props: { parts: readonly CountPart[]; total: number }):
  * an earlier job's) gets a word of its own, or nothing on screen would say
  * where the "needs you" in the project's header is.
  */
-export function PmSummary(props: { cardId: string; id?: string; hiddenNeeding?: readonly string[] }): React.JSX.Element | null {
+export function PmSummary(props: {
+  cardId: string;
+  id?: string;
+  hiddenNeeding?: readonly string[];
+  /** the PM's own state word, first on this line in the looks with no boxes (issue 2198) */
+  before?: React.ReactNode;
+  /** that word is there for a screen reader only: nothing joins it to the rest */
+  beforeQuiet?: boolean;
+  /** ...and its PM tag, where the list is too narrow for it beside the name */
+  tag?: React.ReactNode;
+}): React.JSX.Element | null {
   const { t } = useTranslation();
   const record = usePmRecord(props.cardId);
   const waiting = useWaiting();
-  if (!record) return null;
+  if (!record) {
+    return props.before ? (
+      <span className="pm-summary">
+        <span className="pm-counts">
+          {props.tag}
+          {props.before}
+        </span>
+      </span>
+    ) : null;
+  }
   const state = pmState(record);
   const job = record.job;
   const counts = job && jobCounts(job, waiting);
@@ -100,6 +119,10 @@ export function PmSummary(props: { cardId: string; id?: string; hiddenNeeding?: 
   return (
     <span id={props.id} className="pm-summary" data-pm-summary={props.cardId} data-pm-state={state} title={job?.text}>
       <span className="pm-counts">
+        {props.tag}
+        {/* the row's name says this already: not twice to a screen reader */}
+        {props.before && <span aria-hidden>{props.before}</span>}
+        {props.before && !props.beforeQuiet && <span className="pm-dot">{t('pmBoard.row.join')}</span>}
         {lead && <b>{lead}</b>}
         {plain !== undefined || !counts
           ? plain

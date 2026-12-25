@@ -165,6 +165,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   at a time; the box names who waits, and a press on a name brings that one forward.
   What you are typing stays as it is. The PM
   session's AI does not see what was asked or what you answered. (Issue 2195)
+- **Two new looks for the Sessions list, with no boxes and no tints.** Pick one in
+  **Settings ▸ Appearance ▸ Sessions list look**; the list changes at once.
+  **Tree lines** joins each session to what it is under with thin lines, and puts a
+  mark at the right edge of a session that needs you. **Status column** puts all the
+  AI icons in one straight column, with a flag at the left edge of a session that
+  needs you. Both take less room, so more of the list fits. **Boxed** is the look you
+  have now: it is still the default, and nothing about it changed. (Issue 2198)
 
 ### Changed
 
@@ -183,6 +190,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Fixed
 
+- **Search in Settings finds three more things people type:** `vscode` puts Editor
+  first, and `turn off notifications` and `disable sounds` find the notification
+  settings.
 - **The + PM button at the top opens in the project you went to last.** It ignored a
   click on a project, and a job you had typed earlier took its old project along. Now it
   takes the project you clicked in the Sessions list (the project, one of its worktrees,

@@ -575,7 +575,8 @@ the same two lines; they just have no buttons.
 heading is tinted in the most urgent state's colour, so a closed group still
 tells you something inside it is waiting.
 
-**How groups look is up to you.** Open **Settings ▸ Appearance ▸ Group style**.
+**How groups look is up to you**, in the **Boxed** [look of the list](#three-looks-for-the-list).
+Open **Settings ▸ Appearance ▸ Group style**.
 The list changes the moment you pick, in every theme:
 
 - **4 · Folder tab** (the default). Each group looks like a folder: the name
@@ -639,6 +640,53 @@ counts sit side by side, **need you** first, and neither takes the place of
 the other. If you dismiss its entry in **Events** instead, the
 highlight and the count both drop, but the word on the row stays colored: it
 is still waiting.
+
+### Three looks for the list
+
+The boxes, tints and moving edges in the Sessions list are one way to draw it.
+**Settings ▸ Appearance ▸ Sessions list look** has three. The list changes the moment
+you pick, and everything in it works the same in all three: clicking, renaming,
+dragging, folding, the menus, the keys and the counts.
+
+**Boxed** is what you get unless you change it. Each worktree, each group and each
+busy session has a box or a tint of its own.
+
+![The Sessions list in the Boxed look](img/list-look-boxed.png)
+
+**Tree lines** has no boxes. Thin lines join each session to what it is under, as in
+a file list. A row is one or two lines high, so more of the list fits.
+
+![The same list in the Tree lines look](img/list-look-tree.png)
+
+**Status column** has no boxes either. All the AI icons stand in one straight column,
+however deep a session is, so you can run your eye down it. The tree is drawn in the
+names.
+
+![The same list in the Status column look](img/list-look-column.png)
+
+How to read the two looks with no boxes:
+
+- **It needs you.** The name is in bold, what it asks is in words and in colour on a
+  line of its own, and there is a solid mark: at the right edge in Tree lines, a flag
+  at the left edge in Status column. **!** is an approval, **?** a question, **×** a
+  crash, and a tick is something finished that has a button waiting for you. The mark
+  of an approval fades in and out, because an approval runs out. A folded worktree,
+  group or PM session has the mark of the most urgent session in it.
+- **It is working.** The ring round the AI's icon turns. In Status column the word
+  "working" is left out; hover the row to see it, and a screen reader says it.
+- **It is the one you have open.** A grey band from edge to edge and a bold name. In
+  Status column the band has an arrow that points at the workspace.
+- **It is folded away** (still running, not in the workspace). A small icon of an
+  arrow going into a box, instead of the dashed edge.
+- **The row's buttons** (**⋯**, **✕**, and the phone for Remote Control) come up over the end of its first
+  line when you point at the row, or when you get to them with the keyboard. So do
+  the **⊕** and **⋯** of a worktree and the buttons of a group.
+- **Dragging.** The session you picked up turns pale, and a line with a ring at its
+  end shows where it will land.
+- **Not on the row:** the lines a worktree added and removed are in its tooltip.
+
+With the [sessions across the top](07-workspace.md) there is one look, whatever you
+pick here.
 
 ## Leaving and coming back
 
