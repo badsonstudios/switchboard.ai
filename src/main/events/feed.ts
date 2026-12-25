@@ -71,6 +71,12 @@ export interface FeedEvent {
   dispatch?: DispatchResultDto;
   /** set on, and only on, `kind === 'looping'` (#1668) */
   looping?: LoopingDto;
+  /**
+   * On a `done` only: the session's AI set itself a wakeup that is due at this
+   * time (epoch ms), so the work goes on by itself (issue 2200). The window
+   * does not bring the session forward for such a row; nothing displays it.
+   */
+  wakeAt?: number;
 }
 
 const ATTENTION: ReadonlySet<string> = new Set<FeedKind>([
@@ -90,7 +96,24 @@ export class EventFeed {
    *  see `releaseHeld` */
   private readonly parked = new Map<string, StatusChange>();
 
+  private wakeupProbe: ((sessionId: string) => number | undefined) | null = null;
+
   constructor(private readonly maxEvents = 500) {}
+
+  /** Teach the feed when a session's pending wakeup is due (issue 2200): see `FeedEvent.wakeAt`. */
+  setWakeupProbe(fn: (sessionId: string) => number | undefined): void {
+    this.wakeupProbe = fn;
+  }
+
+  /** Fails open: a probe that throws files the row as it always was. */
+  private wakeAtFor(body: Pick<FeedEvent, 'kind' | 'sessionId'>): number | undefined {
+    if (body.kind !== 'done') return undefined;
+    try {
+      return this.wakeupProbe?.(body.sessionId);
+    } catch {
+      return undefined;
+    }
+  }
 
   /**
    * Teach the feed whether main is still holding a request for a session
@@ -324,7 +347,8 @@ export class EventFeed {
   }
 
   private add(body: Omit<FeedEvent, 'id'>): FeedEvent {
-    const e: FeedEvent = { id: this.nextId++, ...body };
+    const wakeAt = this.wakeAtFor(body);
+    const e: FeedEvent = { id: this.nextId++, ...body, ...(wakeAt === undefined ? {} : { wakeAt }) };
     this.events.push(e);
     if (this.events.length > this.maxEvents) {
       this.events.splice(0, this.events.length - this.maxEvents);

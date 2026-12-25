@@ -12,8 +12,10 @@ import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
 import { ASK_USER_QUESTION_TOOL } from '../../../shared/ask-user-question';
 import { jobRunning, type ItemSession, type JobItem, type PmRecord } from '../../../shared/pm';
 import { sessionStore } from '../store/session-store';
-import { pmRecordFor, usePmRecord } from './pm-records';
+import { DEFAULT_PANEL_ID } from '../extensibility/contributions';
+import { allPmRecords, pmRecordFor, usePmRecord } from './pm-records';
 import { sessionExited } from './session-link';
+import { startedByFor } from './started-sessions';
 
 export interface WorkerAsk {
   request: PermissionRequestDto;
@@ -75,6 +77,47 @@ export function useWorkerAsks(pmCardId: string, itemId?: string): WorkerAsk[] {
 /** Is a worker session of this PM session asking something at this moment? */
 export function hasWorkerAsks(pmCardId: string | undefined): boolean {
   return workerAsks(pmRecordFor(pmCardId), sessionStore.getState().pendingPermissions).length > 0;
+}
+
+/** The tabs of a PM session that draw its worker sessions' requests. */
+const SHOWING_VIEWS: ReadonlySet<string> = new Set([DEFAULT_PANEL_ID, 'pm-board']);
+
+/**
+ * The PM session whose running job this card works for, and whether that PM
+ * session SHOWS a request of this card now (issue 2200): it runs, the user has
+ * opened it before, the tab it is on is one that draws them, and the request
+ * is one main holds. A question without a held request (steps an AI's own
+ * safety check refused, say) can only be answered in the worker itself.
+ */
+export function pmOfWorker(workerCard: string): { cardId: string; shows: boolean } | undefined {
+  const { sessions, pendingPermissions } = sessionStore.getState();
+  let found: { cardId: string; shows: boolean } | undefined;
+  for (const record of allPmRecords()) {
+    if (record.cardId === workerCard || !jobRunning(record)) continue;
+    if (!record.job?.items.some((i) => i.sessions.some((s) => s.cardId === workerCard))) continue;
+    const pm = sessions.find((s) => s.id === record.cardId);
+    const shows =
+      pm !== undefined &&
+      !sessionExited(pm) &&
+      !sessionStore.isUnopened(pm.id) &&
+      SHOWING_VIEWS.has(sessionStore.getPresentation(pm.id).view) &&
+      workerAsks(record, pendingPermissions).some((a) => a.request.cardId === workerCard);
+    if (shows) return { cardId: record.cardId, shows };
+    found ??= { cardId: record.cardId, shows };
+  }
+  return found;
+}
+
+/**
+ * Was this card's session started by another one? By its link, or by a PM
+ * session's job record, which keeps the session when the link is gone.
+ */
+export function startedByAnother(cardId: string): boolean {
+  if (startedByFor(cardId)) return true;
+  for (const record of allPmRecords()) {
+    if (record.cardId !== cardId && record.job?.items.some((i) => i.sessions.some((s) => s.cardId === cardId))) return true;
+  }
+  return false;
 }
 
 /**

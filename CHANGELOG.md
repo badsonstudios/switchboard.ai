@@ -231,6 +231,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Search in Settings finds three more things people type:** `vscode` puts Editor
   first, and `turn off notifications` and `disable sounds` find the notification
   settings.
+- **A session you put away stays away while it works in the background.** It popped back
+  open as soon as a turn ended, also when a command, a watch on a build or a helper was
+  still running. Now it comes back when it is really finished, or when it asks you
+  something. A wake-up that Claude has set for itself counts as well. (Issue 2200)
+- **Worker sessions no longer pop up when they finish a turn.** Their row and the PM
+  session's board say it. When one asks you something, the PM session comes forward,
+  since you can answer it there. If you would not see the question there (the PM session
+  is behind another tab, say, or not running), the worker session comes back as before.
+  One you have never opened is then only marked in the list. (Issue 2200)
 - **The + PM button at the top opens in the project you went to last.** It ignored a
   click on a project, and a job you had typed earlier took its old project along. Now it
   takes the project you clicked in the Sessions list (the project, one of its worktrees,

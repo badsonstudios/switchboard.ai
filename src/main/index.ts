@@ -71,6 +71,7 @@ import { StreamFastMode } from './sessions/stream-fast-mode';
 import { StreamPlanLimit } from './sessions/stream-plan-limit';
 import { ContinueAtReset } from './sessions/continue-at-reset';
 import { StreamBackground } from './sessions/stream-background';
+import { StreamWakeups } from './sessions/stream-wakeups';
 import { StreamWorkers } from './sessions/stream-workers';
 import { StreamFileEdits } from './sessions/stream-file-edits';
 import type { PlaceCandidate } from '../shared/session-workers';
@@ -2054,6 +2055,10 @@ app
     // something still running as "background" rather than "waiting for you".
     const streamBackground = new StreamBackground(createLogger(sink, 'sessions'));
     manager.onEngineEvent((sessionId, ev) => streamBackground.ingest(sessionId, ev));
+    // ...and the wakeup its AI set itself, which that list never has (issue 2200)
+    const streamWakeups = new StreamWakeups();
+    manager.onEngineEvent((sessionId, ev) => streamWakeups.ingest(sessionId, ev));
+    manager.onSessionExit((e) => streamWakeups.forgetSession(e.sessionId));
     // The WORKERS each session started (#1776): its subagents, and the worktree
     // each works in, so a project card can show an orchestrator's run. The
     // worktrees are git's own list for the session's folder, read when a
@@ -2729,6 +2734,7 @@ app
     snapshotPopoutBoxes(); // before the renderer can rewrite the layout (#86)
     createWindow(); // sets currentWindow; IPC/notifier read it via closure
     const feed = new EventFeed();
+    feed.setWakeupProbe((sessionId) => streamWakeups.dueAt(sessionId));
     // …and the Events list does not drop a demand main is still holding (#1258):
     // the same question, asked a second time on purpose. See `EventFeed.ingest`.
     feed.setHeldRequestProbe((sessionId) => streamPermissions.holdsRequestFor(sessionId));

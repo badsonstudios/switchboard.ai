@@ -61,6 +61,7 @@ export function streamStatusEvent(e: EngineEvent): SessionEvent | null {
     case 'permission-withdrawn':
     case 'prompt-over': // whose turn it was (issue 2145); that it ended is `turn-end`
     case 'worker': // `StreamWorkers`' (#1776): who is working where, never the session's status
+    case 'wakeup': // `StreamWakeups`' (issue 2200): when it is due, never a Feed line
     case 'tool-run': // `StreamFileEdits`' (issue 2108): which file is being written
     case 'worktree-made': // who made which worktree (issue 1884), never the session's status
     case 'commands':

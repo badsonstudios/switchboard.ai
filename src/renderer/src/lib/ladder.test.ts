@@ -118,6 +118,22 @@ describe('revealTargets (§5.8 reveal triggers)', () => {
     expect(revealTargets([ev(4, 'a', 'done')], first.seen, withBg).cardIds).toEqual(['a']);
   });
 
+  it('an event that is not settled is kept for later and not marked seen (issue 2200)', () => {
+    const settled = new Set<number>();
+    const o = { ...opts(), settled: (id: number) => settled.has(id) };
+    const events = [ev(1, 'a', 'done'), ev(2, 'b', 'needs-permission')];
+    const first = revealTargets(events, new Set(), o);
+    // a request is never made to wait
+    expect(first.cardIds).toEqual(['b']);
+    expect(first.waiting.map((e) => e.id)).toEqual([1]);
+    expect([...first.seen]).toEqual([2]);
+    settled.add(1);
+    const second = revealTargets(events, first.seen, o);
+    expect(second.cardIds).toEqual(['a']);
+    expect(second.waiting).toEqual([]);
+    expect([...second.seen].sort()).toEqual([1, 2]);
+  });
+
   it('leaves a card that is already on screen alone', () => {
     // re-placing a panel you can already see would move it for no reason — and
     // would drag a tabbed card out of the stack it was put in

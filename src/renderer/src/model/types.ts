@@ -113,4 +113,6 @@ export interface EventDto {
   dispatch?: DispatchResultDto;
   /** set on, and only on, `kind === 'looping'`: the same failure again and again (#1668) */
   looping?: LoopingDto;
+  /** on a `done` only: a wakeup the session's AI set itself is due then, epoch ms (issue 2200) */
+  wakeAt?: number;
 }
