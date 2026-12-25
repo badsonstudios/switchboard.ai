@@ -3896,6 +3896,15 @@ reads) get simpler cards — command + cwd + allow/deny — same banner, same ke
 > permission is answered in-app without touching a TUI — exit criterion 3 is
 > genuinely met.
 >
+> **Never an Allow beside a text nobody can read (2026-12-25, issues 2203 and
+> 2216).** Every approval card says when it does not show the whole request
+> (`lib/preview-cut`: a field is named unless it is known to be shown), and
+> **Read all of it** opens a window with every field uncut. On a session's own
+> bar a command squeezed below a few lines holds its Allow buttons back
+> (`lib/approval-room`, the rule of the PM session's strip), and that window has
+> Allow and Deny, so there is always a way to answer. A squeezed **diff** is said
+> to be squeezed and keeps its Allow: #1751's own rule, open for the owner.
+>
 > **Four things in the paragraphs above do not exist**, and none of them is
 > tracked by an issue as of this audit:
 >

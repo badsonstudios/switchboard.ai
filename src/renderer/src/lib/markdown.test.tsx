@@ -2345,6 +2345,9 @@ describe('content cannot NAME one of the app’s own controls (#654)', () => {
       // #1071: the same boundary around the PLAN's Markdown body, so a plan
       // that fails to render falls back to the plain panes rather than a gap.
       'components/ApprovalPreview.tsx: id="approval-plan"',
+      // Issues 2203 and 2216: the same boundary prop around the window with all
+      // of a request. A throw in it must not take the card that opened it along.
+      'components/ApprovalReader.tsx: id="approval-reader"',
       // #1022: the boundary around what is drawn into popped-out windows. It
       // sits at the renderer root, so a throw there would blank every session.
       'components/PopoutSurfaces.tsx: id="popout-surfaces"',
