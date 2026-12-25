@@ -162,6 +162,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   restarted it or switched its AI, or it stopped by itself. Before, it got one message
   that named every possible cause. The catch-up it gets after being away says the same.
 
+### Internal
+
+- Removed a hidden project setting, which no window ever offered, that saved a
+  copy of each PM job into the repository. Copies already there are left alone.
+
 ## 0.8.166 — 2026-12-25
 
 ### Added

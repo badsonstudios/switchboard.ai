@@ -53,7 +53,7 @@ function world(over: Partial<PmSessionsDeps> = {}) {
     },
     text: (key) => (key === 'playbook' ? 'THE PLAYBOOK' : 'THE BRIEF'),
     hasCi: () => Promise.resolve(w.ci),
-    projectOf: () => Promise.resolve({ id: 'p', name: 'Repo', copyInRepo: false }),
+    projectOf: () => Promise.resolve({ id: 'p', name: 'Repo' }),
     rules: () => w.rules && { rules: w.rules, ...(w.lock ? { lock: w.lock } : {}) },
     isFolder: (f) => f === '/repo',
     treeMadeAt: (f) => (f === '/repo' ? 0 : undefined),

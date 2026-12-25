@@ -316,7 +316,6 @@ describe('a job off disk', () => {
       project: { id: 'p', name: 'Repo' },
       overrides: { mergePolicy: 'open-pr', qa: { mode: 'self', maxRounds: 2 } },
       noCi: true,
-      copyInRepo: true,
     });
     now.items[0].sessions = [{ cardId: 'w', name: 'w', at: AT, purpose: 'work', youAt: AT, folder: '/wt/w', built: true, wrapUp: true, asking: true, failed: 'died' }];
     const saved = [{ cardId: 'pm', job: now, past: [past] }];

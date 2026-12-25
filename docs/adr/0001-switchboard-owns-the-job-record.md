@@ -1,6 +1,6 @@
 # Switchboard owns the job record; the PM session updates it through a tool
 
-A **PM session** does not keep its progress in a file in the repo (the `PROGRESS.md` approach the `/orchestrate` skill uses). Switchboard stores the **job record** itself, and the PM changes it only by calling a tool ("item 3 is now in QA, PR #123"). The app draws the **board** from that record and writes a readable Markdown copy, outside the repo by default and in it only when a project opts in.
+A **PM session** does not keep its progress in a file in the repo (the `PROGRESS.md` approach the `/orchestrate` skill uses). Switchboard stores the **job record** itself, and the PM changes it only by calling a tool ("item 3 is now in QA, PR #123"). The app draws the **board** from that record and writes a readable Markdown copy, always outside the repo.
 
 We chose this because the board has to be exact and live, and an AI editing a free-form file gets the format wrong in ways the app would then have to guess around. It also keeps a progress file out of repos that don't want one, such as work repos shared with other people.
 
