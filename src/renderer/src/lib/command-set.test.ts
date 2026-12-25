@@ -424,6 +424,28 @@ describe('seed command set (E9-01)', () => {
     expect(saveFile).toHaveBeenCalledWith('doc-3');
   });
 
+  it("the number keys and next/previous count the showing project's sessions only (issue 2252)", () => {
+    const d = deps();
+    const all = buildCommands(d);
+    const s = (id: string) => ({ id, title: id }) as never;
+    const ctx = {
+      sessions: [s('x'), s('a'), s('y'), s('b')],
+      showing: [s('a'), s('b')],
+      activeCardId: 'b',
+      activeGroupId: null,
+      attentionCount: 0,
+    };
+    byId(all, 'session.jump.2').run(ctx);
+    expect(d.focusCard).toHaveBeenLastCalledWith('b');
+    // there is no third one here, though the list has four
+    expect(byId(all, 'session.jump.3').enabled?.(ctx)).toBe(false);
+    byId(all, 'session.next').run(ctx);
+    expect(d.focusCard).toHaveBeenLastCalledWith('a');
+    // a card of another project in front (a pop-out): in at the end it came from
+    byId(all, 'session.prev').run({ ...ctx, activeCardId: 'x' });
+    expect(d.focusCard).toHaveBeenLastCalledWith('b');
+  });
+
   it('find.open also takes a focused DIFF PANEL (#1054)', () => {
     // The same bug one panel kind over: a `gitdiff-` panel is neither a card
     // nor a document, both resolvers answered null, and Ctrl+F over a diff in

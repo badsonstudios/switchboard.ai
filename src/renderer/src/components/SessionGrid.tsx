@@ -157,6 +157,7 @@ import { CardSound, nextCardSound } from '../../../shared/sounds';
 // #440: a refused call RESOLVES a truthy object — read a bridge answer through
 // `answered()` (or `took()`), never as a bare truthiness test.
 import { answered, isIpcRefusal } from '../../../shared/ipc/refusal';
+import type { SessionExitWire } from '../../../shared/sessions';
 import {
   cycleMode,
   isEnforced,
@@ -229,6 +230,33 @@ import type {
 } from '../../../shared/sessions';
 import { srOnly } from './sr-only';
 import { popoutWindowKey } from '../lib/popout-window-key';
+import {
+  bringPanel,
+  forgetInWorkspaces,
+  goToWorkspaceOf,
+  addElsewhere,
+  goToWorkspace,
+  goToWorkspaceOfFolder,
+  moveElsewhere,
+  movedElsewhere,
+  noteInFront,
+  repaintElsewhere,
+  isDocked,
+  isSwapping,
+  joinElsewhere,
+  noteNewCard,
+  openWorkspaces,
+  savedWorkspaces,
+  sendToOwnWorkspace,
+  settleNew,
+  settleProjects,
+  startOffScreenSessions,
+  startWorkspaces,
+  stopWorkspaces,
+  updateStarts,
+} from './grid-workspaces';
+import { loadWorkspaces } from '../lib/workspace-arrangement';
+import { workspaceOfFolder, type WorkspaceId } from '../lib/workspaces';
 import { flashLanding } from '../lib/landing-flash';
 import {
   dropRetired,
@@ -1437,13 +1465,92 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
   );
 }
 
+/**
+ * The cards whose session ended or never started, by card id. The card draws it
+ * from its own state; this is for the card that is taken down with its
+ * workspace and built again when that comes back (issue 2252). Hiding a card and
+ * bringing it back starts its session, as it always has.
+ */
+const endedCards = new Map<string, CardEnded>();
+
+const endedBy = (e: SessionExitWire): CardEnded => ({
+  kind: 'exited',
+  code: e.code,
+  crashed: e.crashed,
+  // issue 1651: a session started with the person's own options says so
+  ...(e.extraArgs?.length ? { extraArgs: e.extraArgs } : {}),
+  ...(e.refusedExtraArg ? { refusedExtraArg: e.refusedExtraArg } : {}),
+  ...(e.refusedExtraArgDropped ? { refusedExtraArgDropped: true } : {}),
+});
+
+type StartRequest = Parameters<typeof window.switchboard.sessions.create>[0];
+
+/**
+ * What a card's start asks main for, from what the card was made with. One
+ * answer for a card that starts itself and for one that is started while its
+ * project is not on screen (issue 2252).
+ */
+function startOf(params: CardParams, title: string): StartRequest {
+  return {
+    cardId: params.cardId,
+    folder: params.folder,
+    title,
+    // A NEW card starts at the mode Settings ▸ Sessions chose when it was made
+    // (#1804), stamped into its params; every other card at ask. Main keeps a
+    // card's own autonomy across resumes and a dispatched session's template
+    // autonomy (`prior ?? template ?? this`), so this is only ever the
+    // brand-new card's answer. The `autonomy` key the removed title-bar chip
+    // wrote to the ui blob (#1434) is deliberately not read.
+    autonomy: newSessionModeOf(params.startMode),
+    groupId: params.groupId,
+    // The conversation this card was opened ON, when it came from the
+    // history picker (P2-E20-01). Absent for every ordinary card, which is
+    // the byte-identical pre-E20 start.
+    resumeConversationId: params.resumeConversationId,
+    // where that conversation is filed, when its own folder is gone (#1643)
+    ...(params.filedUnder ? { filedUnder: params.filedUnder } : {}),
+    // ⚠️ A PRE-EXISTING BUG, FIXED HERE (found while building #948).
+    //
+    // `forkFrom` has been written into this card's params since #801 — the ⋯
+    // menu's Fork entry sets it — and this call never forwarded it. So every
+    // "fork this conversation" since that item landed has started an ORDINARY
+    // session in the same folder: the card appeared, it worked, and it carried
+    // none of the history the gesture exists for. Main's whole fork path
+    // (`planSessionStart`'s `requestedFork`, `plan.forkUnavailable`, the
+    // source-transcript replay) was unreachable from the UI.
+    //
+    // It is fixed here rather than filed because #948 needs the identical
+    // forwarding one field along for its `full` context policy, and shipping
+    // the new one beside a broken copy of the same line would be one rule with
+    // two answers.
+    forkFrom: params.forkFrom,
+    // §5.15's dispatch (P2-E13-03). Opaque, single-use, and fail-open when it
+    // no longer resolves — see `CardParams.dispatchId`.
+    dispatchId: params.dispatchId,
+    // #1400: what it was dispatched as, for main's refusal after a relaunch
+    ...(params.dispatchedAs ? { dispatchedAs: params.dispatchedAs } : {}),
+    ...(params.startId ? { startId: params.startId } : {}),
+    ...(params.claudeExtraArgs ? { claudeExtraArgs: params.claudeExtraArgs } : {}),
+  };
+}
+
 function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Element {
   const { t } = useTranslation();
   const [visible, setVisible] = React.useState<boolean>(props.api.isVisible);
   const [live, setLive] = React.useState<Live | null>(null);
   // Why this card has no session: it ended, or it never started (#355). Named
   // `ended` and not `exited` because the second case did not exit.
-  const [ended, setEnded] = React.useState<CardEnded | null>(null);
+  // (a card that comes back with its workspace says what it said: it ended, and
+  // coming to look at it is not a Restart, issue 2252)
+  const [ended, setEnded] = React.useState<CardEnded | null>(
+    () => endedCards.get(props.params?.cardId ?? '') ?? null
+  );
+  React.useEffect(() => {
+    const id = props.params?.cardId;
+    if (!id) return;
+    if (ended) endedCards.set(id, ended);
+    else endedCards.delete(id);
+  }, [ended, props.params?.cardId]);
   const [usage, setUsage] = React.useState<{
     usage: Usage;
     model?: string;
@@ -2140,13 +2247,6 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     const wanted = visible || !!props.params?.startId;
     if (!wanted || live || ended || suspended || spawning.current || !cardId || !folder) return;
     spawning.current = true;
-    // A NEW card starts at the mode Settings ▸ Sessions chose when it was made
-    // (#1804), stamped into its params; every other card at ask. Main keeps a
-    // card's own autonomy across resumes and a dispatched session's template
-    // autonomy (`prior ?? template ?? this`), so this is only ever the
-    // brand-new card's answer. The `autonomy` key the removed title-bar chip
-    // wrote to the ui blob (#1434) is deliberately not read.
-    const autonomy = newSessionModeOf(props.params?.startMode);
     // A start that did not happen, from either of the two ways to learn that
     // (#347). `sessions:create` used to REJECT for everything — bad input, a
     // folder that is gone, a spawn that failed — and this effect's `.catch` was
@@ -2251,41 +2351,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     // card its turn (issue 2040). Nothing in it changed: the queue decides
     // WHEN this `sessions:create` goes out, never what it asks for.
     const begin = (): Promise<void> => window.switchboard.sessions
-      .create({
-        cardId,
-        folder,
-        title: props.api.title ?? folder,
-        autonomy,
-        groupId: props.params?.groupId,
-        // The conversation this card was opened ON, when it came from the
-        // history picker (P2-E20-01). Absent for every ordinary card, which is
-        // the byte-identical pre-E20 start.
-        resumeConversationId: props.params?.resumeConversationId,
-        // where that conversation is filed, when its own folder is gone (#1643)
-        ...(props.params?.filedUnder ? { filedUnder: props.params.filedUnder } : {}),
-        // ⚠️ A PRE-EXISTING BUG, FIXED HERE (found while building #948).
-        //
-        // `forkFrom` has been written into this card's params since #801 — the ⋯
-        // menu's Fork entry sets it — and this call never forwarded it. So every
-        // "fork this conversation" since that item landed has started an ORDINARY
-        // session in the same folder: the card appeared, it worked, and it carried
-        // none of the history the gesture exists for. Main's whole fork path
-        // (`planSessionStart`'s `requestedFork`, `plan.forkUnavailable`, the
-        // source-transcript replay) was unreachable from the UI.
-        //
-        // It is fixed here rather than filed because #948 needs the identical
-        // forwarding one field along for its `full` context policy, and shipping
-        // the new one beside a broken copy of the same line would be one rule with
-        // two answers.
-        forkFrom: props.params?.forkFrom,
-        // §5.15's dispatch (P2-E13-03). Opaque, single-use, and fail-open when it
-        // no longer resolves — see `CardParams.dispatchId`.
-        dispatchId: props.params?.dispatchId,
-        // #1400: what it was dispatched as, for main's refusal after a relaunch
-        ...(props.params?.dispatchedAs ? { dispatchedAs: props.params.dispatchedAs } : {}),
-        ...(props.params?.startId ? { startId: props.params.startId } : {}),
-        ...(props.params?.claudeExtraArgs ? { claudeExtraArgs: props.params.claudeExtraArgs } : {}),
-      })
+      .create(startOf({ ...props.params, cardId, folder }, props.api.title ?? folder))
       .then((answer) => {
         // main has answered: the start is spent (or was never held). Dropped
         // from the saved layout so a relaunch starts this card when it is
@@ -2425,15 +2491,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       if (e.sessionId !== live.id) return;
       // ended on purpose, by a pick from this card's history (#1090)
       if (e.sessionId === switchingFrom.current) return;
-      setEnded({
-        kind: 'exited',
-        code: e.code,
-        crashed: e.crashed,
-        // issue 1651: a session started with the person's own options says so
-        ...(e.extraArgs?.length ? { extraArgs: e.extraArgs } : {}),
-        ...(e.refusedExtraArg ? { refusedExtraArg: e.refusedExtraArg } : {}),
-        ...(e.refusedExtraArgDropped ? { refusedExtraArgDropped: true } : {}),
-      });
+      setEnded(endedBy(e));
       // The THIRD way a session's held requests stop being answerable, and the
       // one that reaches neither `forgetCardLiveIds` nor main's teardown (#239):
       // a session that dies on its own keeps its binding and its record until
@@ -5387,6 +5445,8 @@ export async function addSessionCardTo(
      * and the done-when asks for one that is "visibly not the author".
      */
     title?: string;
+    /** its workspace is on screen already, whatever the folder says (issue 2252) */
+    stay?: boolean;
     /** this new card's own Claude options (issue 1651); see `CardParams.claudeExtraArgs` */
     claudeExtraArgs?: string[];
     /** the start main is holding for a new PM session (issue 2143); see `CardParams.startId` */
@@ -5402,6 +5462,10 @@ export async function addSessionCardTo(
   // function, and the cards that must not follow it are the ones made with
   // one of the options `followsNewSessionMode` names.
   const startMode = followsNewSessionMode(opts) ? getNewSessionMode() : undefined;
+  // It opens in its project's workspace, so that one is shown first (issue
+  // 2252). Not for one that lands in a popped-out window, which is part of no
+  // workspace, and not for a dispatched one, which goes with its sender.
+  if (!into && !dispatchId && !opts.stay) goToWorkspaceOfFolder(api, folder);
   // A persistent-group member clusters with its siblings (E12-02): reuse the
   // dockview group already holding another member, when one is in the grid.
   let sibling: DockviewApi['groups'][number] | undefined;
@@ -5440,6 +5504,7 @@ export async function addSessionCardTo(
   // the corpse `newSessionIn` already refuses to pass.
   const liveInto = into && api.groups.includes(into) ? into : null;
   const refGroup = liveInto ?? sibling ?? sessionCardHome(api);
+  noteNewCard(cardId);
   api.addPanel({
     id: `session-${cardId}`,
     component: 'sessionCard',
@@ -5510,21 +5575,44 @@ export async function startCardUnopened(
   // BEFORE the create: main lists the card as soon as it has a record, and a
   // row that arrives meanwhile must already read as hidden and unopened
   sessionStore.setPresentation(cardId, { ladder: 'hidden', slot: null, unopened: true });
+  // a started session's mode is decided in main (its starter's); the card's
+  // own answer is the one every card that does not follow the setting gives
+  await startWithoutCard({ cardId, folder, title, autonomy: newSessionModeOf(undefined), startId });
+  return cardId;
+}
+
+/**
+ * Start a session the USER asked for, in a project that is not on screen any
+ * more (issue 2252): its worktree took a while to build, and they went elsewhere.
+ * It runs from now on, and its card is there when they go to that project.
+ */
+export async function startCardElsewhere(
+  api: DockviewApi | null,
+  ws: WorkspaceId,
+  folder: string,
+  title: string
+): Promise<string | null> {
+  if (!api) return null;
+  const cardId = crypto.randomUUID();
+  sessionStore.setPresentation(cardId, { ladder: 'hidden', slot: null });
+  await startWithoutCard({ cardId, folder, title, autonomy: newSessionModeOf(getNewSessionMode()) });
+  // closed by its row while it started: there is no card to put anywhere
+  if (!sessionStore.getState().presentation.has(cardId)) return null;
+  // the card only now: shown before its session is there, it would start one too
+  if (!addElsewhere(ws, cardId, folder, title)) await revealCardPanel(api, cardId, false);
+  return cardId;
+}
+
+/** A session's start, made here because no card is up to make it. */
+async function startWithoutCard(request: StartRequest): Promise<void> {
+  const { cardId, folder, title, groupId } = request;
   try {
-    const answer = await window.switchboard.sessions.create({
-      cardId,
-      folder,
-      title,
-      // a started session's mode is decided in main (its starter's); the card's
-      // own answer is the one every card that does not follow the setting gives
-      autonomy: newSessionModeOf(undefined),
-      startId,
-    });
+    const answer = await window.switchboard.sessions.create(request);
     const record = answered(answer);
     if (record && !isSessionNotStarted(record)) {
       sessionStore.clearCardNotStarted(cardId);
       sessionStore.mapLiveToCard(record.id, cardId);
-      return cardId;
+      return;
     }
     console.warn(`[sessions] a started session did not start for ${cardId} — see the app log`);
   } catch (err) {
@@ -5533,8 +5621,29 @@ export async function startCardUnopened(
   // Not started. Main has told the starter (its start was never claimed, or
   // failed); the row is what tells the user, as it does for any card that never
   // started (#687), and a click on it builds the card to try again.
-  sessionStore.markCardNotStarted({ id: cardId, title, folder });
-  return cardId;
+  sessionStore.markCardNotStarted({ id: cardId, title, folder, ...(groupId ? { groupId } : {}) });
+}
+
+/**
+ * Start a session that came back with the app, in a project that is not on
+ * screen (issue 2252): what its card would have done, had it been in view.
+ */
+export async function startOffScreen(
+  cardId: string,
+  title: string | undefined,
+  made: Record<string, unknown>
+): Promise<void> {
+  const params = { ...made, cardId } as CardParams;
+  // one that main opened again for its job and that has ended since says so
+  // when it is looked at: starting it is Restart's to do, here as on screen
+  if (!params.folder || endedCards.has(cardId)) return;
+  // its briefing is gone: no start, and a row that says it never did (#1378)
+  if (params.dispatchExpired) {
+    const { folder, groupId } = params;
+    sessionStore.markCardNotStarted({ id: cardId, title: title ?? folder, folder, ...(groupId ? { groupId } : {}) });
+    return;
+  }
+  await startWithoutCard(startOf(params, title ?? params.folder));
 }
 
 /**
@@ -5677,10 +5786,14 @@ function openDocumentPanel(
   side = false
 ): void {
   if (!api || !filePath) return;
+  // a file goes with the session it was opened from (issue 2252)
+  if (attributionCardId) goToWorkspaceOf(api, attributionCardId);
   noteOpenedFile(filePath);
   const plan = planDocumentOpen(filePath, attributionCardId);
   if (plan.action === 'focus') {
-    const panel = api.getPanel(plan.id);
+    // ...open in another project's workspace, when it is not here: it comes over,
+    // unsaved text and all
+    const panel = api.getPanel(plan.id) ?? bringPanel(api, plan.id, () => documentHomeGroup(api));
     if (panel) {
       // one panel per file (#530), so "to the side" MOVES it: unless it is a
       // window of its own, or alone in its group and so beside the rest already
@@ -5829,9 +5942,10 @@ function openGitDiffPanel(
   colorScheme: 'light' | 'dark'
 ): void {
   if (!api || !target.folder) return;
+  if (target.attributionCardId) goToWorkspaceOf(api, target.attributionCardId);
   const plan = planDiffOpen(target);
   if (plan.action === 'focus') {
-    const panel = api.getPanel(plan.id);
+    const panel = api.getPanel(plan.id) ?? bringPanel(api, plan.id, () => documentHomeGroup(api));
     if (panel) {
       panel.focus();
       // ...AND RAISE THE WINDOW IT LIVES IN, if that is not this one. `focus()`
@@ -5959,8 +6073,9 @@ function openAllChangesPanel(
   title: string
 ): void {
   if (!api || !cardId || !folder) return;
+  goToWorkspaceOf(api, cardId);
   const id = allChangesPanelId(cardId);
-  const existing = api.getPanel(id);
+  const existing = api.getPanel(id) ?? bringPanel(api, id, () => documentHomeGroup(api));
   if (existing) {
     existing.focus();
     // ...AND RAISE ITS WINDOW, the case `openGitDiffPanel` records: a popped-out
@@ -6508,6 +6623,8 @@ export function settleDockedBackCards(api: DockviewApi): void {
 function placeCardComingHome(api: DockviewApi, cardId: string, home: SlotRef | null): void {
   const panel = api.getPanel(`session-${cardId}`);
   if (!panel) return; // hidden, closed, or it went down with its window
+  // its project is not on screen: it goes to that one's workspace (issue 2252)
+  if (sendToOwnWorkspace(api, cardId, home)) return;
   const landing = panel.group;
   // It is in ANOTHER window — dragged on somewhere while we waited a
   // microtask, or restored into a popout. Not ours to move.
@@ -6552,6 +6669,9 @@ function placeCardComingHome(api: DockviewApi, cardId: string, home: SlotRef | n
  * semantics below are subtle enough without a second copy.
  */
 export function popOutCardPanel(api: DockviewApi | null, cardId: string): void {
+  // asked of a session whose project is not on screen (its row's menu): there
+  // is a card to move only in its own workspace
+  if (!api?.getPanel(`session-${cardId}`)) goToWorkspaceOf(api, cardId);
   const panel = api?.getPanel(`session-${cardId}`);
   if (!api || !panel) return;
   const loc = panel.api.location;
@@ -6585,7 +6705,8 @@ export function popOutCardPanel(api: DockviewApi | null, cardId: string): void {
         return l.type === 'popout' && l.getWindow() === w;
       });
     if (company) {
-      const dest = dockBackTarget(api, sessionStore.getPresentation(cardId).home);
+      const { home } = sessionStore.getPresentation(cardId);
+      const dest = dockBackTarget(api, home);
       // `setMoving`, which replaced E8-04's separate `markDockingBack` flag.
       // Both kept the session alive across the location change — the handler
       // bails before the suspend either way. (It was also said to stop E12-04
@@ -6608,6 +6729,7 @@ export function popOutCardPanel(api: DockviewApi | null, cardId: string): void {
       } finally {
         sessionStore.setMoving(cardId, false);
       }
+      sendToOwnWorkspace(api, cardId, home);
       return;
     }
     // ── THE LAST CARD OUT STILL LEAVES BY CLOSING THE WINDOW ────────────────
@@ -6812,6 +6934,11 @@ function rescueStrandedCard(api: DockviewApi, cardId: string): void {
   // adds the panel INACTIVE, which for the card's own fresh group means a
   // rescued card that is present, correct, and drawn by nobody. The window that
   // just died is overwhelmingly the one the user was looking at.
+  // nobody went to it: with another project on screen it waits in its own
+  if (joinElsewhere(api, cardId)) {
+    void window.switchboard.sessions.dropLive(cardId);
+    return;
+  }
   void revealCardPanel(api, cardId, true).catch((err) => {
     console.error('[popout] the rescued card could not be rebuilt', err);
   });
@@ -6974,7 +7101,7 @@ export function captureSlots(api: DockviewApi): void {
   // Never during teardown: quit removes panels one at a time, so the survivors'
   // index inside a shrinking group keeps changing and we would persist that
   // churn as the LAST write before exit. Same guard as its two neighbours.
-  if (sessionStore.isTearingDown()) return;
+  if (sessionStore.isTearingDown() || isSwapping()) return;
   for (const panel of api.panels) {
     const m = /^session-(.+)$/.exec(panel.id);
     if (!m) continue;
@@ -7047,7 +7174,10 @@ export function forgetClosedCard(cardId: string): void {
   // this is the removal that really is the card going away
   console.log(`[dock] session-${cardId} closed — its record is forgotten`);
   sessionStore.forgetCardLiveIds(cardId);
+  endedCards.delete(cardId);
   sessionStore.forgetPresentation(cardId);
+  // ...and its place in a workspace that is not on screen (issue 2252)
+  forgetInWorkspaces(cardId);
   // ...including a maximize held for it: a stale one would leave the chip
   // saying "maximized" about nothing, and the next toggle restoring a snapshot
   // taken around a card that is gone (E9-07)
@@ -7263,6 +7393,8 @@ export function jumpCardLadder(
   why = 'command'
 ): Promise<void> {
   if (!api || !cardId) return Promise.resolve();
+  // asked to be seen, so its project is what has to be on screen (issue 2252)
+  if (hasPanel(rung)) goToWorkspaceOf(api, cardId);
   return moveCardToRung(api, cardId, rung, true, why);
 }
 
@@ -7304,7 +7436,9 @@ export function stepCardLadder(
 ): Promise<void> {
   if (!api || !cardId) return Promise.resolve();
   const cur = sessionStore.getPresentation(cardId).ladder;
-  return moveCardToRung(api, cardId, dir === 'down' ? stepDown(cur) : stepUp(cur), true, 'command');
+  const next = dir === 'down' ? stepDown(cur) : stepUp(cur);
+  if (hasPanel(next)) goToWorkspaceOf(api, cardId);
+  return moveCardToRung(api, cardId, next, true, 'command');
 }
 
 // ── §5.8's layout modes (P2-E9-07) ──────────────────────────────────────────
@@ -7325,7 +7459,9 @@ export function stepCardLadder(
  * able to bring a hidden session back.
  */
 function layoutCards(api: DockviewApi | null): LayoutCard[] {
-  const rows = sessionStore.getRailOrder().flat;
+  // the workspace on screen, and no other: a mode never touches a session of a
+  // project that is not showing (issue 2252)
+  const rows = sessionStore.getRailOrder().flat.filter((s) => !sessionStore.isElsewhere(s.id) || isDocked(api, s.id));
   // the same two rules as the attention reveal (issue 2200): a request holds up
   // the PM session and not the worker when the user can see it there, and a
   // session another one started is not held up by its own finished turn
@@ -7411,6 +7547,8 @@ export const layoutSweepPort: SweepPort<LayoutSweep> = {
   // in, so grabbing focus would be the layout telling the user where to look.
   // Single-card commands focus, because there the move IS the gesture.
   applyMove: (move, req) => {
+    // the user went to another project while this sweep ran
+    if (moveElsewhere(req.api, move.cardId, move.rung)) return Promise.resolve();
     const layout = sessionStore.getLayout();
     // a maximize only ever moves cards on the switch that takes it (#813), so
     // only a switch names it — a fold by a maximize must not read as the mode's
@@ -7516,6 +7654,7 @@ export const NO_MAXIMIZE_TARGETS =
  */
 export function toggleMaximizeCard(api: DockviewApi | null, cardId: string): void {
   if (!api || !cardId) return;
+  goToWorkspaceOf(api, cardId);
   const cur = sessionStore.getLayout();
   // ONE read of the rungs for both questions below — asking twice could see two
   // different workspaces if anything landed between them.
@@ -7562,6 +7701,11 @@ export async function revealCardPanel(
   focus = true
 ): Promise<void> {
   if (!api || laddering.has(cardId)) return;
+  // THE SCREEN NEVER SWITCHES PROJECT BY ITSELF (issue 2252): somebody going to
+  // a session is shown its project's workspace, and a session that only asks
+  // for somebody comes back in its own, off screen
+  if (focus) goToWorkspaceOf(api, cardId);
+  else if (joinElsewhere(api, cardId)) return;
   const existing = api.getPanel(`session-${cardId}`);
   if (existing && sessionStore.getPresentation(cardId).ladder !== 'tabbed') {
     // A MOUNTED PANEL IS IN THE WORKSPACE, so heal the rung on the way past.
@@ -7808,6 +7952,8 @@ function groupInView(group: DockviewGroupPanel): boolean {
 export function cardWouldShow(api: DockviewApi | null, cardId: string, focus: boolean): boolean {
   if (!api) return false;
   if (cardOnScreen(api, cardId)) return true;
+  // it would come back in a workspace that is not on screen
+  if (sessionStore.isElsewhere(cardId) && !api.getPanel(`session-${cardId}`)) return false;
   const inFrontOf = (g: DockviewGroupPanel): boolean => groupInView(g) && (focus || !g.activePanel);
   const panel = api.getPanel(`session-${cardId}`);
   if (panel) {
@@ -7831,6 +7977,8 @@ export function cardWouldShow(api: DockviewApi | null, cardId: string, focus: bo
 /** Create a card's panel at its remembered slot (or monitor). */
 async function revealNow(api: DockviewApi, cardId: string, focus = true): Promise<void> {
   const cards = answered(await window.switchboard.sessions.cards()) ?? []; // #650
+  // the user went to another project meanwhile: it is there when they are back
+  if (joinElsewhere(api, cardId)) return;
   const known = cards.find((c) => c.cardId === cardId);
   // ...AND THE CARD MAIN HAS NO RECORD OF (#687), which this rebuild has to be
   // able to place or the issue's own fix becomes a trap. Reaching it is not
@@ -7995,8 +8143,13 @@ export interface GridController {
    * With a `startId`, ANOTHER SESSION asked for it (#1800) and no card is added
    * to the workspace at all (issue 1892): the session starts with a row in the
    * Sessions list and no view, until the row is clicked (`startCardUnopened`).
+   *
+   * `projectId`: whose worktree it is, when the caller knows. The folder alone
+   * does not say so while git has not listed it.
    */
-  addNamedSessionCard: (folder: string, title: string, startId?: string) => Promise<void>;
+  addNamedSessionCard: (folder: string, title: string, startId?: string, projectId?: string) => Promise<void>;
+  /** Show a project's workspace: a worktree and its session are asked for there (issue 2252). */
+  goToProject: (projectId: string) => void;
   /**
    * The card of a new PM session (issue 2143), opened in front of the user:
    * `startId` is the job main is holding for it. Its card id, or null when
@@ -8224,6 +8377,8 @@ export interface GridController {
    * (#941), and two of the four rungs are round trips.
    */
   setLadder: (cardId: string, rung: Ladder) => Promise<void>;
+  /** Have a card open the next time its project is shown. False when that is the one on screen (issue 2252). */
+  openElsewhere: (cardId: string) => boolean;
   /** Step the card one rung down (collapse) or up (expand) — the two bindings.
    *  Resolves when the transition is OVER, which is the moment #581's
    *  announcement may read the rung it actually reached (see `stepCardLadder`). */
@@ -8293,10 +8448,15 @@ export function SessionGrid(props: {
 
   // Add a NEW card in the main window's grid — the drag-drop / rail path,
   // where the folder is already known. `newSession` is the ⊕ gesture.
-  const startTitledCard = useCallback(async (folder: string, title: string, startId?: string): Promise<void> => {
+  const startTitledCard = useCallback(async (folder: string, title: string, startId?: string, projectId?: string): Promise<void> => {
+    const { projects } = sessionStore.getState();
+    const ws = projects.find((p) => p.id === projectId)?.id ?? workspaceOfFolder(folder, projects);
     // a session another session started gets a row and no view (issue 1892)
     if (startId) await startCardUnopened(apiRef.current, folder, title, startId);
-    else await addSessionCardTo(apiRef.current, folder, { title });
+    // asked for a while ago, and the user is in another project now: the
+    // screen does not switch by itself (issue 2252)
+    else if (ws !== sessionStore.getState().showing) await startCardElsewhere(apiRef.current, ws, folder, title);
+    else await addSessionCardTo(apiRef.current, folder, { title, stay: true });
   }, []);
 
   const addSessionCard = useCallback(
@@ -8588,6 +8748,44 @@ export function SessionGrid(props: {
     []
   );
 
+  // Projects come and go, and a new session is named by the lists a moment after
+  // it is made (issue 2252). A microtask later, so that the workspace is never
+  // swapped from inside the store telling everybody something else changed.
+  React.useEffect(() => {
+    let seen = sessionStore.getState();
+    return sessionStore.subscribe(() => {
+      const now = sessionStore.getState();
+      if (now.projects === seen.projects && now.sessions === seen.sessions && now.projectsRead === seen.projectsRead)
+        return;
+      seen = now;
+      queueMicrotask(() => {
+        if (!gridReady) return; // `onReady` sorts them itself once it is done
+        settleProjects(apiRef.current);
+        settleNew(apiRef.current);
+        updateStarts();
+      });
+    });
+  }, []);
+  // What a card on screen hears for itself, heard for the ones that are not.
+  React.useEffect(() => {
+    const offMoved = subscribeFileChanges((c) => {
+      if (c.type === 'moved') movedElsewhere(c.from, c.to);
+    });
+    const offExited = window.switchboard?.sessions?.onExited?.((e) => {
+      const cardId = sessionStore.cardIdForLive(e.sessionId);
+      if (!cardId || !sessionStore.isElsewhere(cardId) || apiRef.current?.getPanel(`session-${cardId}`)) return;
+      // open in its own workspace. One that is folded away resumes on a click, there as here
+      if (hasPanel(sessionStore.getPresentation(cardId).ladder)) endedCards.set(cardId, endedBy(e));
+    });
+    const offWoken = onCardWoken((cardId) => void endedCards.delete(cardId));
+    return () => {
+      offMoved();
+      offExited?.();
+      offWoken();
+      stopWorkspaces();
+    };
+  }, []);
+
   /**
    * Bring a card in front of the user — the body of `focusSession`, by CARD id.
    *
@@ -8595,8 +8793,11 @@ export function SessionGrid(props: {
    * popout keyboard bridge must not then pull the main window in front of it.
    */
   const focusCardPanel = useCallback(
-    (cardId: string, opts?: FocusCardOpts): boolean =>
-      focusCardIn(apiRef.current, cardId, opts, (id) => revealCard(id)),
+    (cardId: string, opts?: FocusCardOpts): boolean => {
+      // every way of going to a session on purpose comes through here
+      goToWorkspaceOf(apiRef.current, cardId);
+      return focusCardIn(apiRef.current, cardId, opts, (id) => revealCard(id));
+    },
     [revealCard]
   );
 
@@ -8813,6 +9014,7 @@ export function SessionGrid(props: {
     props.controller.current = {
       addSessionCard,
       addNamedSessionCard: startTitledCard,
+      goToProject: (projectId) => goToWorkspace(apiRef.current, projectId),
       addPmSessionCard: (folder, title, startId) => addSessionCardTo(apiRef.current, folder, { title, startId }),
       newSessionInFolder,
       newSession,
@@ -8888,6 +9090,7 @@ export function SessionGrid(props: {
       isCardOnScreen: (cardId) => cardOnScreen(apiRef.current, cardId),
       wouldCardShow: (cardId, focus) => cardWouldShow(apiRef.current, cardId, focus),
       setLadder,
+      openElsewhere: (cardId) => joinElsewhere(apiRef.current, cardId),
       stepLadder,
       setLayoutMode: (mode) => setLayoutMode(apiRef.current, mode),
       cycleLayoutMode: () => cycleLayoutMode(apiRef.current),
@@ -9113,11 +9316,18 @@ export function SessionGrid(props: {
         const api = apiRef.current;
         if (!api) return;
         const stash = uiGet<RescuedPopout[]>('rescuedPopouts', []);
+        // docked back into a project that is not on screen: its place on the
+        // display is kept for the next time (issue 2252)
+        const later: RescuedPopout[] = [];
         const popoutUrl = new URL('popout.html', window.location.href).toString();
         for (const r of stash) {
           for (const pid of r.panelIds) {
             const panel = api.getPanel(pid);
-            if (!panel) continue; // card closed since the rescue — leave it be
+            if (!panel) {
+              // (else the card was closed since the rescue — leave it be)
+              if (sessionStore.isElsewhere(pid.replace(/^session-/, ''))) later.push({ ...r, panelIds: [pid] });
+              continue;
+            }
             const loc = panel.group.api.location;
             if (loc.type === 'popout') {
               // the rescue reopened it near the main window (E8-02): move that
@@ -9145,13 +9355,14 @@ export function SessionGrid(props: {
             }
           }
         }
-        uiSet('rescuedPopouts', []);
+        uiSet('rescuedPopouts', later);
       },
       openDiff: (liveId, folder, title) => {
         const api = apiRef.current;
         if (!api) return;
         const cardId = sessionStore.cardIdForLive(liveId);
-        const existing = api.getPanel(`diff-${cardId}`);
+        goToWorkspaceOf(api, cardId);
+        const existing = api.getPanel(`diff-${cardId}`) ?? bringPanel(api, `diff-${cardId}`, () => sessionCardHome(api));
         if (existing) return existing.focus();
         // A Changes tab is opened from the rail, which lives in the MAIN window
         // — so it must open there, not inside whatever popout dockview last
@@ -9216,6 +9427,7 @@ export function SessionGrid(props: {
     const api = apiRef.current;
     if (!api) return;
     api.updateOptions({ theme: dockviewTheme(props.colorScheme) });
+    repaintElsewhere(props.colorScheme);
     // An OPEN Changes tab took its scheme as a panel PARAM when it opened, so
     // without this it keeps whatever skin it was born with through every later
     // switch. Only the LIVE case needs covering: a restore drops every diff
@@ -9264,13 +9476,29 @@ export function SessionGrid(props: {
         props.onArrangeableChanged?.(arrangeablePanels(api));
       };
       const saveLayout = () => {
+        // half taken down is nobody's arrangement
+        if (isSwapping()) return;
         try {
           window.switchboard.workspace.setLayout(api.toJSON());
+          // with it, always: it says whose workspace that layout is
+          const workspaces = savedWorkspaces();
+          if (workspaces) window.switchboard.workspace.setWorkspaces?.(workspaces);
         } catch {
           // a nudge arriving mid-teardown finds a disposed dockview; the
           // geometry is nice-to-have, never a reason to throw in an IPC callback
         }
       };
+      startWorkspaces({
+        swapped: (_api, trigger) => {
+          report();
+          saveLayout();
+          // held back while the panels were coming and going: this is where it ended
+          noteActive(api.activePanel?.id);
+          if (gridReady) applyLayout(api, trigger);
+        },
+        changed: saveLayout,
+        start: startOffScreen,
+      });
       // THE WORKSPACE-EDGE DROP (#731): wide along the sides, where it gives a
       // dragged session a full-height column; kept narrow along the top and
       // bottom, where a card's row of tabs lives. `lib/root-edge-drop.ts` has
@@ -9333,13 +9561,18 @@ export function SessionGrid(props: {
       });
       window.addEventListener('dragend', () => setDraggedCard(null));
       // remember which card has focus (E12-08); restored below after fromJSON
-      api.onDidActivePanelChange((e) => {
-        const m = e.panel ? /^session-(.+)$/.exec(e.panel.id) : null;
+      const noteActive = (panelId: string | undefined): void => {
+        const m = panelId ? /^session-(.+)$/.exec(panelId) : null;
         if (m && !sessionStore.isRestoringLayout() && !sessionStore.isTearingDown())
           uiSet('focusedCardId', m[1]);
         // the rail's selected tint follows the grid even mid-restore: it is a
         // read-only reflection, not persisted state
         props.onActiveCardChanged?.(m ? m[1] : null);
+      };
+      api.onDidActivePanelChange((e) => {
+        if (isSwapping()) return;
+        noteInFront(e.panel);
+        noteActive(e.panel?.id);
       });
       // E8 diagnostics: surface popout success/failure
       api.onDidOpenPopoutWindowFail?.(() => console.error('[popout] onDidOpenPopoutWindowFail'));
@@ -9400,6 +9633,8 @@ export function SessionGrid(props: {
       // disposal ever firing removes).
       api.onDidRemovePanel((panel) => {
         if (sessionStore.isTearingDown()) return;
+        // put away with its workspace, and closed by nobody (issue 2252)
+        if (isSwapping()) return;
         // A closed viewer leaves the registry (P2-E16-03) — otherwise it keeps
         // an entry for a panel dockview no longer has, and asking for that file
         // again would `focus` a ghost instead of opening it.
@@ -9425,6 +9660,7 @@ export function SessionGrid(props: {
         }
         const m = /^session-(.+)$/.exec(panel.id);
         if (!m) return;
+        endedCards.delete(m[1]);
         // hiding removes the panel too, and means the opposite: keep the record
         // AND the running session (P2-E15-08)
         if (sessionStore.isHiding(m[1])) return;
@@ -9457,6 +9693,7 @@ export function SessionGrid(props: {
         // and the thing forgotten is a pointer to a workspace that is not on
         // screen (#657).
         const layoutRefused = isIpcRefusal(layoutAnswer);
+        const savedSplit = answered(await window.switchboard.workspace.getWorkspaces?.());
         if (layoutRefused) console.warn('[layout] the saved layout was refused; forgetting slots');
         if (saved) {
           try {
@@ -9525,6 +9762,10 @@ export function SessionGrid(props: {
             // in the tick their panels mount (issue 2040). BEFORE `fromJSON`:
             // a card asks for its start from its first effect.
             restoredStarts.hold(restoredSessionCardIds(sane));
+            // what the other projects had open (issue 2252), by the same verdict.
+            // BEFORE `fromJSON`: a layout that will not load costs this project's
+            // arrangement, and must not cost the others theirs
+            openWorkspaces(loadWorkspaces(savedSplit, (id) => !willBePruned(id)));
             sessionStore.setRestoringLayout(true);
             try {
               api.fromJSON(sane as Parameters<DockviewApi['fromJSON']>[0]);
@@ -9643,6 +9884,9 @@ export function SessionGrid(props: {
           // instead of being read later and half-trusted. Nothing visible is
           // lost — with no layout there are no slots to go back to.
           sessionStore.forgetSlots();
+          // the other projects' arrangements did (issue 2252): not loading them
+          // would have the next save write over them
+          openWorkspaces(loadWorkspaces(savedSplit, (id) => !isDerivedPanelId(id)));
         }
         for (let i = api.panels.length; i < props.seedPanels; i++) {
           counter.current += 1;
@@ -9676,8 +9920,10 @@ export function SessionGrid(props: {
         // everything the user collapsed before quitting is the opposite of
         // §5.25.
         gridReady = true;
+        settleProjects(api);
         applyLayout(api, 'react');
         startWaking();
+        startOffScreenSessions();
       }
     },
     [] // onReady fires exactly once; props.seedPanels is read at that moment

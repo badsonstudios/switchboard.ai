@@ -184,6 +184,51 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     await expect(w.getByText('Finished after the restart').first()).toBeVisible({ timeout: 25_000 });
   });
 
+  test('closed with another project on screen: the job is picked up all the same, and its project is not shown (issue 2252)', async () => {
+    test.setTimeout(180_000);
+    const { repo, at } = repository(['1', '2']);
+    await jobOfThree(repo, at);
+    const home = a!.home;
+    const w1 = a!.window;
+    const pick = (dir: string): Promise<void> =>
+      a!.app.evaluate(({ dialog }, d) => {
+        dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+      }, dir);
+    await pick(repo);
+    await w1.locator('[data-rail-open-project]').click();
+    const dlg = w1.getByTestId('open-project-dialog');
+    await dlg.locator('[data-open-project-browse]').click();
+    await expect(dlg.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
+    await dlg.locator('[data-open-project-ok]').click();
+    const card = (w: Page) => w.locator('[data-project-card]').filter({ hasText: 'job-repo' });
+    await expect(card(w1)).toBeVisible({ timeout: 15_000 });
+    await hang('W-1');
+    await hang('job-repo');
+    // the user goes to a session that is in no project, and that is what they close the app on
+    const loose = path.join(fs.realpathSync.native(tempProjectFolder()), 'loose');
+    fs.mkdirSync(loose);
+    await pick(loose);
+    await w1.getByRole('button', { name: '+ session' }).click();
+    const mark = (w: Page) => w.locator('nav .rail-row').filter({ hasText: 'loose' }).locator('[data-showing-mark]');
+    await expect(mark(w1)).toHaveCount(1, { timeout: 25_000 });
+    await saved('"turn":true', 'the turn of the PM session');
+    await saved('"working":true', 'the turn of W-1');
+    await saved('"kept":{"', 'the workspace of the project');
+    await a!.close();
+
+    const w = await relaunch(home);
+    const pm = await cardOf('job-repo');
+    await cardOf('W-1');
+    // with the project never on screen
+    await expect(mark(w)).toHaveCount(1);
+    await expect(card(w).locator('[data-showing-mark]')).toHaveCount(0);
+    await expect(w.locator('.dv-tab').filter({ hasText: 'job-repo' })).toHaveCount(0);
+    // ...and there it is, told, in the session that was opened by itself
+    await openChat(w);
+    await expect(w.getByText('Pick the job up where it stands').first()).toBeVisible({ timeout: 40_000 });
+    expect(await cardOf('job-repo')).toEqual(pm);
+  });
+
   test('a paused job stays paused: nothing is opened, and nobody is told anything until Resume', async () => {
     test.setTimeout(180_000);
     const { repo, at } = repository(['1', '2']);

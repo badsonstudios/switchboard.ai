@@ -183,9 +183,12 @@ const CATEGORY_VIEW = 'commands.category.view';
 const CATEGORY_ATTENTION = 'commands.category.attention';
 const CATEGORY_HELP = 'commands.category.help';
 
-/** index of the focused card in rail order, or -1 */
+/** the sessions the counting keys count: the showing project's (issue 2252) */
+const counted = (ctx: CommandContext): CommandContext['sessions'] => ctx.showing ?? ctx.sessions;
+
+/** index of the focused card among them, or -1 */
 function activeIndex(ctx: CommandContext): number {
-  return ctx.activeCardId ? ctx.sessions.findIndex((s) => s.id === ctx.activeCardId) : -1;
+  return ctx.activeCardId ? counted(ctx).findIndex((s) => s.id === ctx.activeCardId) : -1;
 }
 
 export function buildCommands(deps: CommandDeps): Command[] {
@@ -205,21 +208,22 @@ export function buildCommands(deps: CommandDeps): Command[] {
     categoryKey: CATEGORY_SESSION,
     binding: `Mod+${i + 1}`,
     scope: 'app' as const,
-    enabled: (ctx: CommandContext) => ctx.sessions.length > i,
+    enabled: (ctx: CommandContext) => counted(ctx).length > i,
     disabledReasonKey: 'commands.disabled.noSuchSession',
     run: (ctx: CommandContext) => {
-      const s = ctx.sessions[i];
+      const s = counted(ctx)[i];
       if (s) deps.focusCard(s.id);
     },
   }));
 
   const step = (delta: number) => (ctx: CommandContext) => {
-    if (ctx.sessions.length === 0) return;
+    const sessions = counted(ctx);
+    if (sessions.length === 0) return;
     const i = activeIndex(ctx);
     // no focused card: enter the list at either end rather than doing nothing
-    const next = i < 0 ? (delta > 0 ? 0 : ctx.sessions.length - 1) : i + delta;
-    const wrapped = (next + ctx.sessions.length) % ctx.sessions.length;
-    deps.focusCard(ctx.sessions[wrapped].id);
+    const next = i < 0 ? (delta > 0 ? 0 : sessions.length - 1) : i + delta;
+    const wrapped = (next + sessions.length) % sessions.length;
+    deps.focusCard(sessions[wrapped].id);
   };
 
   return [
@@ -480,7 +484,7 @@ export function buildCommands(deps: CommandDeps): Command[] {
       categoryKey: CATEGORY_SESSION,
       binding: 'Mod+PageDown',
       scope: 'app',
-      enabled: (ctx) => ctx.sessions.length > 0,
+      enabled: (ctx) => counted(ctx).length > 0,
       disabledReasonKey: 'commands.disabled.noSessions',
       run: step(1),
     },
@@ -490,7 +494,7 @@ export function buildCommands(deps: CommandDeps): Command[] {
       categoryKey: CATEGORY_SESSION,
       binding: 'Mod+PageUp',
       scope: 'app',
-      enabled: (ctx) => ctx.sessions.length > 0,
+      enabled: (ctx) => counted(ctx).length > 0,
       disabledReasonKey: 'commands.disabled.noSessions',
       run: step(-1),
     },

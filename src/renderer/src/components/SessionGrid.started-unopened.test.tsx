@@ -8,7 +8,8 @@
 // is added, and a fake `sessions.create`.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { DockviewApi } from 'dockview-react';
-import { startCardUnopened } from './SessionGrid';
+import { startCardElsewhere, startCardUnopened, startOffScreen } from './SessionGrid';
+import { savedWorkspaces, openWorkspaces, startWorkspaces } from './grid-workspaces';
 import { sessionStore } from '../store/session-store';
 import { resetNewSessionModeForTests } from '../lib/new-session-mode';
 
@@ -43,6 +44,58 @@ beforeEach(() => {
 
 afterEach(() => {
   resetNewSessionModeForTests();
+});
+
+describe('a session of a project that is not on screen, after a restart (issue 2252)', () => {
+  const made = { folder: 'C:/acme', groupId: 'g1', resumeConversationId: 'c-1', title: 'old name' };
+
+  it('starts with what its card would have asked for, and is tied to the card', async () => {
+    await startOffScreen('off-1', 'acme', made);
+    const asked = { cardId: 'off-1', folder: 'C:/acme', title: 'acme', autonomy: 'ask', groupId: 'g1', resumeConversationId: 'c-1' };
+    expect(create.mock.calls).toEqual([[asked]]);
+    const live = (await create.mock.results[0].value) as { id: string };
+    expect(sessionStore.cardIdForLive(live.id)).toBe('off-1');
+  });
+
+  it('one that did not start has a row that says so', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    create.mockResolvedValueOnce(null);
+    await startOffScreen('off-2', 'acme', made);
+    expect(sessionStore.getRailOrder().flat.find((s) => s.id === 'off-2')).toMatchObject({ status: 'not-started', title: 'acme' });
+    sessionStore.clearCardNotStarted('off-2');
+  });
+
+  it('one whose briefing is gone is not started as an ordinary session', async () => {
+    await startOffScreen('off-3', 'review', { ...made, dispatchExpired: {} });
+    expect(create).not.toHaveBeenCalled();
+    expect(sessionStore.getRailOrder().flat.find((s) => s.id === 'off-3')?.status).toBe('not-started');
+    sessionStore.clearCardNotStarted('off-3');
+  });
+});
+
+describe('a session asked for in a project the user has left since (issue 2252)', () => {
+  beforeEach(() => {
+    startWorkspaces({ swapped: () => undefined, changed: () => undefined, start: () => Promise.resolve() });
+    openWorkspaces({ showing: 'here', kept: {} });
+  });
+
+  it('starts once, at the mode new sessions start in, and its card waits in that project', async () => {
+    const cardId = await startCardElsewhere(api, 'there', 'C:/acme-wt', 'T-12');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0]).toEqual({ cardId, folder: 'C:/acme-wt', title: 'T-12', autonomy: 'plan' });
+    expect(savedWorkspaces()).toMatchObject({ showing: 'here', kept: { there: { joining: [`session-${cardId}`] } } });
+    expect(sessionStore.getPresentation(cardId!).ladder).toBe('expanded');
+    expect(sessionStore.isUnopened(cardId!)).toBe(false);
+  });
+
+  it('one whose row was closed while it started leaves no card behind', async () => {
+    create.mockImplementationOnce((opts: { cardId: string }) => {
+      sessionStore.forgetPresentation(opts.cardId);
+      return Promise.resolve({ id: 'live-2', identity: {}, status: 'starting' });
+    });
+    expect(await startCardElsewhere(api, 'there', 'C:/acme-wt', 'T-12')).toBeNull();
+    expect(savedWorkspaces()?.kept).toEqual({});
+  });
 });
 
 describe('a started session gets a row and no view (issue 1892)', () => {

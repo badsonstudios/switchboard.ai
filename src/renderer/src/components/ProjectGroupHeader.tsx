@@ -10,6 +10,7 @@
 // and is used a second time by the Settings preview so the picker shows the
 // real thing rather than a drawing of it.
 import * as React from 'react';
+import { ShowingMark } from './ShowingMark';
 import { useTranslation } from 'react-i18next';
 import { PROJECT_GROUP_NAME_MAX } from '../../../shared/project-groups';
 import { approvalAttrs, approvalHint, NO_APPROVAL, type ApprovalWatch } from '../lib/approval-watch';
@@ -40,6 +41,8 @@ export interface ProjectGroupHeaderProps {
   onToggle: () => void;
   /** member projects */
   projects: number;
+  /** ...by id, for the marker that says one of them is on screen (issue 2252); a folded group hides their own */
+  projectIds?: readonly string[];
   /** sessions in all of them */
   sessions: number;
   /** of those, how many need the user */
@@ -165,6 +168,7 @@ export function ProjectGroupHeader(props: ProjectGroupHeaderProps): React.JSX.El
         whiteSpace: 'nowrap',
       }}
     >
+      {collapsed && props.projectIds && <ShowingMark projects={props.projectIds} />}
       <span>
         {collapsed
           ? t('projectGroups.countsFolded', { projects: props.projects, sessions: props.sessions })

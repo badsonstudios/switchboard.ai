@@ -14,6 +14,7 @@
 // This is what the collapsed row used to be for; in this placement the pill is
 // the only place a folded-away session is listed at all.
 import React from 'react';
+import { ShowingMark } from './ShowingMark';
 import { useTranslation } from 'react-i18next';
 import { RailSession } from '../model/types';
 import { attentionPaint, presentStatus, waitPaint } from '../lib/rail-view';
@@ -256,6 +257,7 @@ export function StripPill(props: {
           {s.taskLabel ?? '—'}
         </span>
       </span>
+      <ShowingMark cards={[s.id]} />
       {props.pinned && (
         <span
           aria-hidden

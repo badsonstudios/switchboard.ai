@@ -51,6 +51,7 @@ import {
   afterSwitchAnswer,
   dispatchFactsFor,
   type CardParams,
+  forgetClosedCard,
 } from './SessionGrid';
 
 declare global {
@@ -194,6 +195,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root!.unmount());
+  // the card is closed, as the dock does it: a card that is only taken off the
+  // screen keeps its "session ended" for when its project comes back (issue 2252)
+  forgetClosedCard('c1');
   host.remove();
   root = null;
   warn.mockRestore();

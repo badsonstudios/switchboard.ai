@@ -29,7 +29,7 @@ import { bulkRemoveWords, removeEach, removeWorktreeSteps, type RemoveStepsOutco
 import { CleanupWorktreesDialog, type CleanupRemoval } from './components/CleanupWorktreesDialog';
 import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
-import { applyJob, setJobs } from './lib/worktree-jobs';
+import { applyJob, getJobs, setJobs } from './lib/worktree-jobs';
 import { initWorkers, setWorkers } from './lib/session-workers';
 import { initWorktreeClaims, setWorktreeClaims } from './lib/worktree-claims';
 import { initStarted, setFinishedCloser, setStartedBy, startedCloseBlock } from './lib/started-sessions';
@@ -2233,6 +2233,7 @@ export function App(): React.JSX.Element {
       // A worker nobody has opened (issue 1892) is only marked, whatever the
       // policy: the view is the user's to open.
       unopened: (cardId) => sessionStore.isUnopened(cardId),
+      elsewhere: (cardId) => sessionStore.isElsewhere(cardId),
       minimized: (cardId) => sessionStore.getPresentation(cardId).ladder !== 'expanded',
       carryOut: (plan) => carryOutReveal.current(plan),
       // forwarded into switchboard.log at info, like the ladder's own lines
@@ -2829,8 +2830,11 @@ export function App(): React.JSX.Element {
     // it: two chords, back to back, on two different sessions. From a popout
     // the answer is that popout's session or nothing.
     const activeCardId = popoutCardId ? null : (grid.current?.activeCardId() ?? null);
+    const all = sessionStore.getRailOrder().flat;
     return {
-      sessions: sessionStore.getRailOrder().flat,
+      sessions: all,
+      // the keys that count sessions count the showing project's (issue 2252)
+      showing: all.filter((s) => !sessionStore.isElsewhere(s.id)),
       activeCardId,
       popoutCardId,
       page: sourceWindow?.document,
@@ -3259,8 +3263,12 @@ export function App(): React.JSX.Element {
     if (target) setNewWorktreeFor(target.id);
     else setOpeningProject(true);
   };
+  const goToProject = (id: string): void => grid.current?.goToProject(id);
   const createWorktree = (req: Parameters<NonNullable<typeof bridge.projects>['createWorktree']>[0]): void => {
     setNewWorktreeFor(null);
+    // the session is asked for NOW, so this is when its project is shown: what
+    // main says when the worktree is ready must not move the screen (issue 2252)
+    goToProject(req.projectId);
     void bridge.projects
       ?.createWorktree?.(req)
       .then((job) => {
@@ -3285,7 +3293,7 @@ export function App(): React.JSX.Element {
         await refreshProjects();
         // `startId`: another session asked for this worktree (#1800), and its
         // session takes the task main is holding
-        await grid.current?.addNamedSessionCard(j.path, j.title, j.startId);
+        await grid.current?.addNamedSessionCard(j.path, j.title, j.startId, j.projectId);
       })
       .catch(() => undefined)
       .finally(() => claiming.current.delete(jobId));
@@ -3645,7 +3653,12 @@ export function App(): React.JSX.Element {
             }),
         }
       : {}),
-    startJob,
+    // Start it anyway, pressed on its project: going there on purpose (issue 2252)
+    startJob: (jobId: string) => {
+      const j = getJobs().find((x) => x.id === jobId);
+      if (j) goToProject(j.projectId);
+      startJob(jobId);
+    },
     dismissJob: (jobId: string, notes?: string[]) => void bridge.projects?.dismissJob?.(jobId, notes),
     discardJob: (jobId: string) =>
       void bridge.projects?.discardJob?.(jobId).then(() => refreshProjects()),
@@ -4239,7 +4252,12 @@ export function App(): React.JSX.Element {
           // on the slot's group (see `jumpCardLadder`), which is why the layout
           // sweep awaits each move too. Focus ends on the last one opened.
           void (async () => {
-            for (const id of cardIds) await grid.current?.setLadder(id, 'expanded');
+            for (const id of cardIds) {
+              // several projects' sessions: one switch, to the last one's, and
+              // the others are open when the user goes there (issue 2252)
+              if (id !== cardIds[cardIds.length - 1] && grid.current?.openElsewhere(id)) continue;
+              await grid.current?.setLadder(id, 'expanded');
+            }
           })();
         }}
         onPlace={(placement) => placeSessions(placement)}

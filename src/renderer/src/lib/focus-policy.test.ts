@@ -86,6 +86,18 @@ describe('focus-stealing policy — the rule (E9-10, §5.8)', () => {
     }
   });
 
+  it('never takes the focus for a session whose project is not on screen (issue 2252)', () => {
+    for (const visible of [true, false]) {
+      const responses = FOCUS_POLICY_ORDER.map((p) => attentionResponse(p, { visible, elsewhere: true }));
+      expect(responses.some(takesFocus)).toBe(false);
+    }
+    expect(attentionResponse('focus', { visible: false, elsewhere: true })).toBe('reveal');
+    // the quiet ones are as quiet there as anywhere
+    expect(attentionResponse('urgent', { visible: false, elsewhere: true })).toBe('mark');
+    expect(attentionResponse('none', { visible: false, elsewhere: true })).toBe('ignore');
+    expect(attentionResponse('focus', { visible: false, elsewhere: true, unopened: true })).toBe('mark');
+  });
+
   it('is a ladder: every mode is quieter than the one above it', () => {
     // the property that makes the four modes navigable — a user who dislikes
     // what one does knows which way to move. Guarded rather than argued,

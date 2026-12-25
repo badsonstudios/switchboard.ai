@@ -22,6 +22,7 @@ function world() {
     background: new Set<string>(),
     started: new Set<string>(),
     unopened: new Set<string>(),
+    elsewhere: new Set<string>(),
     minimized: new Set<string>(['a', 'b', 'worker', 'worker2', 'pm']),
     pm: undefined as { cardId: string; shows: boolean } | undefined,
     typing: false,
@@ -45,6 +46,7 @@ function world() {
       return asker ? quieterPolicy(own, w.policies[asker] ?? w.policy) : own;
     },
     unopened: (c) => w.unopened.has(c),
+    elsewhere: (c) => w.elsewhere.has(c),
     minimized: (c) => w.minimized.has(c),
     // what the grid does with a plan
     carryOut: (p) => {
@@ -165,6 +167,7 @@ describe('a finished turn', () => {
       wouldSee: () => true,
       policyFor: () => 'smart',
       unopened: () => false,
+      elsewhere: () => false,
       minimized: () => true,
       carryOut: () => new Promise((_, no) => (fail = no)),
       log: (l) => lines.push(l),
@@ -257,6 +260,17 @@ describe('a question or an approval', () => {
     expect(w.lines).toEqual([
       '[reveal] session-worker (live-worker) needs-permission policy=smart/reveal background=no: left minimized, the PM session session-pm shows it and was brought back',
     ]);
+  });
+
+  it('a session in a project that is not on screen never takes the focus, always-jump set or not (issue 2252)', () => {
+    const { w, watch, placed, focused } = world();
+    w.policy = 'focus';
+    w.elsewhere.add('a');
+    watch.update([ev('live-a', 'needs-permission')]);
+    expect(focused()).toEqual([]);
+    expect(placed()).toEqual(['a']); // into its own workspace, which is the grid's part
+    watch.update([ev('live-b', 'needs-permission')]);
+    expect(focused()).toEqual(['b']);
   });
 
   it('waits a moment for the request to reach the PM session, then goes there', () => {
@@ -422,6 +436,7 @@ describe('the watch', () => {
       wouldSee: () => true,
       policyFor: () => 'smart',
       unopened: () => false,
+      elsewhere: () => false,
       minimized: () => true,
       carryOut: (p) => void w.plans.push(p),
       log: (l) => w.lines.push(l),

@@ -891,12 +891,14 @@ export const CHANNEL_CAPABILITIES = {
   'transcripts:search': 'transcripts.read',
   'workspace:getLayout': 'workspace.read',
   'workspace:getUi': 'workspace.read',
+  'workspace:getWorkspaces': 'workspace.read',
   'workspace:isReadOnly': 'workspace.read',
   // whether the workspace file can still be written (#207). A READ of the
   // store's own health — it starts nothing and changes nothing.
   'workspace:saveState': 'workspace.read',
   'workspace:setLayout': 'workspace.write',
   'workspace:setUi': 'workspace.write',
+  'workspace:setWorkspaces': 'workspace.write',
 
   // --- outbound: main pushes to a window --------------------------------
   // Tagged and routed through the broker too. A no-op today, but without it a

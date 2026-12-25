@@ -145,9 +145,24 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Read all of it.** When an approval doesn't show the whole request, press **Read all
   of it** to open every line of the command and every setting in a window, with nothing
   cut. From a session's own card you can answer right there. (Issues 2203 and 2216)
+- **A workspace for each project.** Each project now remembers its own cards: which
+  are open, where they sit and how big they are, the tabs, and the card you were last
+  in. Click a session of another project and the main window shows that project as you
+  left it. Sessions that are in no project share the Home workspace. It is all there
+  after a restart. Sessions you can't see keep running, and start again after a
+  restart too. Pop-out windows stay where they are. A small mark in the Sessions list shows which project is on screen.
+  The first time you start this version, your workspace is split by project: each
+  project gets the arrangement you had, without the other projects' cards. The file
+  from before is kept as `workspace.before-projects.json`.
 
 ### Changed
 
+- **The screen never switches project by itself.** A session that needs you in a
+  project that is not on screen is marked in the Sessions list and in Events, and
+  that is all, also when it is set to **Always jump to it**.
+- **`Ctrl+1` to `Ctrl+9`, and next and previous session, stay in the project on
+  screen.** They count only its sessions, in the order of the list. `Ctrl+Space`
+  still goes to whatever needs you, in any project.
 - **Claude's own helpers are called helpers.** The count on a session's row and on a project's
   header reads "3 helpers: 2 working · 1 done", and a helper's row says **helper of** the session
   that started it. "Worker" now always means a worker session. One setting of a PM session's job

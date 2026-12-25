@@ -1309,6 +1309,12 @@ app
       }
       workspace.setLayout(layout);
     });
+    // a workspace for each project (issue 2252): what the ones not on screen hold
+    broker.handle('workspace:getWorkspaces', () => workspace.getWorkspaces());
+    broker.on('workspace:setWorkspaces', (_e, workspaces: unknown) => {
+      // it says which workspace the layout is of, so the two are dropped together
+      if (!quitConfirmed) workspace.setWorkspaces(workspaces);
+    });
     // The file on disk came from a NEWER switchboard.ai, so the store loaded it
     // read-only and will refuse every write this run (#110). That refusal was
     // log-only, which is the silent half of a data-loss story — the renderer

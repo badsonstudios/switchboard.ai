@@ -182,6 +182,17 @@ describe('the restored-start queue (issue 2040)', () => {
     expect(again.calls()).toBe(1);
   });
 
+  it('says which cards the restore brought back that have not started, nor got in line', () => {
+    const q = createStartQueue({ batch: 1 });
+    q.hold(['a', 'b']);
+    q.request('a', pendingStart().run);
+    expect([q.isHeld('a'), q.isHeld('b')]).toEqual([false, true]);
+    const cancel = q.request('b', pendingStart().run);
+    expect(q.isHeld('b')).toBe(false);
+    cancel();
+    expect(q.isHeld('b')).toBe(true);
+  });
+
   it('reads the restored session cards off a saved layout, popouts included', () => {
     const layout = {
       grid: {},

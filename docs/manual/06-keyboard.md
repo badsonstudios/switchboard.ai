@@ -74,6 +74,10 @@ whichever row is marked **next** is exactly where `Ctrl+Space` will take you.
 Clicking a row there counts as visiting it, so the shortcut won't send you
 straight back to it.
 
+It counts every project. When the next session that needs you is in another
+project, that [project's workspace](07-workspace.md#a-workspace-for-each-project)
+comes on screen with it.
+
 When you land, the session is outlined in the Sessions list for about a second
 and a half — counted from when the outline appears on screen, so a busy machine
 delays it rather than eating it — and you can still see *which* one called you
@@ -84,15 +88,21 @@ after the screen has changed. Then the outline goes away by itself. See
 
 | Shortcut | What it does |
 |---|---|
-| `Ctrl+1` … `Ctrl+9` | Jump to the 1st … 9th session |
-| `Ctrl+PageDown` | Next session |
-| `Ctrl+PageUp` | Previous session |
+| `Ctrl+1` … `Ctrl+9` | Jump to the 1st … 9th session of the project on screen |
+| `Ctrl+PageDown` | Next session of the project on screen |
+| `Ctrl+PageUp` | Previous session of the project on screen |
 
 The numbers follow the **Sessions list, top to bottom** (left to right if your
 sessions are listed across the top) — groups
 first with their sessions under them, then auto-grouped sessions, then
-everything else. Whatever is third in that list is `Ctrl+3`. If you have four
-sessions open, `Ctrl+7` does nothing at all.
+everything else. **Only the sessions of the
+[project on screen](07-workspace.md#a-workspace-for-each-project) count**, so these
+shortcuts never take you to another project. Whatever is third of those is
+`Ctrl+3`. If the project has four sessions, `Ctrl+7` does nothing at all. With the
+Home workspace on screen, they count the sessions that are in no project.
+
+To go to a session of another project, use `Ctrl+Space`, the command palette
+(`Ctrl+Shift+P`, then part of its name) or its row in the Sessions list.
 
 Collapsing a group hides its rows but doesn't renumber anything: sessions inside
 a collapsed group still count, and jumping to one brings it up as usual.
@@ -540,7 +550,8 @@ mouse, from anywhere.
   `Ctrl+Shift+P` and `Ctrl+Space`.
 - **`Ctrl+1` went to the wrong session** — the numbers follow the Sessions list
   from the top, including sessions nested inside groups (even collapsed ones),
-  not the order the tabs happen to sit in.
+  not the order the tabs happen to sit in. They count only the sessions of the
+  project on screen.
 - **The Sessions list vanished** — you probably pressed `Ctrl+B`. Press it
   again, or click **◧ left** in the title bar.
 - **You can't remember a shortcut** — you don't have to. Open the command
