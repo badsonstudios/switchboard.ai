@@ -93,6 +93,8 @@ export default function ApprovalDiffView(props: ApprovalDiffViewProps): React.JS
   const pref = React.useSyncExternalStore(subscribeDiffLayout, getDiffLayout);
   const [tooNarrow, setTooNarrow] = React.useState(false);
   const layout = effectiveDiffLayout(pref, tooNarrow);
+  const layoutNow = React.useRef(layout);
+  layoutNow.current = layout;
 
   const { original, modified } = React.useMemo(() => joinHunks(props.diff), [props.diff]);
   const language = React.useMemo(() => languageForPath(props.diff.path), [props.diff.path]);
@@ -135,10 +137,30 @@ export default function ApprovalDiffView(props: ApprovalDiffViewProps): React.JS
     // Does it go on below what can be seen? On the element, for whoever draws a
     // sign for it: the editor's scrolling is not the page's (issue 2195).
     const right = editor.getModifiedEditor();
+    const left = editor.getOriginalEditor();
     const mark = (): void => {
       const below = right.getScrollHeight() - right.getScrollTop() - right.getLayoutInfo().height;
       host.toggleAttribute('data-more-below', below > 4);
+      // And is ALL of it on screen, to the end of its longest line? Only once the
+      // two sides were compared: until then the lines that go are not in it yet.
+      // `lib/approval-room` lets a diff that says so be allowed in a low pane.
+      const { height } = right.getLayoutInfo();
+      const wide = (side: monaco.editor.ICodeEditor): boolean =>
+        side.getScrollWidth() > side.getLayoutInfo().contentWidth;
+      const all =
+        // none found is a change of spaces only, which it does not draw
+        (editor.getLineChanges()?.length ?? 0) > 0 &&
+        height >= right.getOption(monaco.editor.EditorOption.lineHeight) &&
+        right.getScrollHeight() <= height + 4 &&
+        !wide(right) &&
+        // drawn inline, the left side is in the right one
+        !(layoutNow.current === 'side-by-side' && wide(left));
+      host.toggleAttribute('data-all-shown', all);
     };
+    // also when a new pair clears the last result, and then the mark goes
+    editor.onDidUpdateDiff(mark);
+    left.onDidContentSizeChange(mark);
+    left.onDidLayoutChange(mark);
     // Each of these can be the one that says how tall it is. The text arrives
     // after the editor, and setting it is no scroll: a long file had no mark
     // until someone touched it.

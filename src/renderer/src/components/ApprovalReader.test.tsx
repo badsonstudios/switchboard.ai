@@ -103,7 +103,7 @@ describe("a session's own card", () => {
     expect(onDecide).toHaveBeenCalledExactlyOnceWith('deny');
   });
 
-  it('a squeezed diff is said to be squeezed, and all of it is a press away; Allow stays (#1751)', async () => {
+  it('a squeezed diff is held back like a squeezed command, and allowed from the window with all of it', async () => {
     diff = 20;
     const input = { file_path: '/a.ts', old_string: 'was', new_string: 'is' };
     await act(async () =>
@@ -114,7 +114,31 @@ describe("a session's own card", () => {
     expect(one('[data-approval-left-out]').textContent).toBe('Too little room to show it here.');
     await click(button('Read all of it'));
     expect(one('[data-approval-reader-field="new_string"] pre').textContent).toBe('is');
-    await click(one('[data-approval-reader-close]'));
+    const reader = one('[data-testid="approval-reader"]');
+    for (const b of all('[data-approval-allow]')) {
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      await click(b);
+    }
+    await wait(REARM_MS);
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(onAllowFile).not.toHaveBeenCalled();
+    await click(button('Allow', reader));
+    expect(onDecide).toHaveBeenCalledExactlyOnceWith('allow');
+  });
+
+  it('a short diff needs only the room it takes', async () => {
+    diff = 60;
+    const input = { file_path: '/a.ts', old_string: 'was', new_string: 'is' };
+    await act(async () =>
+      root.render(
+        <ApprovalBar approval={{ requestId: 'r1', tool: 'Edit', input }} queued={0} onDecide={onDecide} colorScheme="light" />
+      )
+    );
+    expect(button('Allow').getAttribute('aria-disabled')).toBe('true');
+    // what `ApprovalDiffView` puts on its editor
+    one('[data-approval-diff-slot]').append(Object.assign(document.createElement('i'), { id: 'mark' }));
+    document.getElementById('mark')!.toggleAttribute('data-all-shown', true);
+    await wait(LOOK_MS);
     await click(button('Allow'));
     expect(onDecide).toHaveBeenCalledExactlyOnceWith('allow');
   });

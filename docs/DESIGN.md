@@ -3900,10 +3900,10 @@ reads) get simpler cards — command + cwd + allow/deny — same banner, same ke
 > 2216).** Every approval card says when it does not show the whole request
 > (`lib/preview-cut`: a field is named unless it is known to be shown), and
 > **Read all of it** opens a window with every field uncut. On a session's own
-> bar a command squeezed below a few lines holds its Allow buttons back
-> (`lib/approval-room`, the rule of the PM session's strip), and that window has
-> Allow and Deny, so there is always a way to answer. A squeezed **diff** is said
-> to be squeezed and keeps its Allow: #1751's own rule, open for the owner.
+> bar a command or a diff squeezed below a few lines holds its Allow buttons back,
+> unless all of it is on screen (`lib/approval-room`, the rule of the PM session's strip), and that window has
+> Allow and Deny, so there is always a way to answer. For a diff that is the
+> owner's decision of the same day: #1751 had left its Allow working.
 >
 > **Four things in the paragraphs above do not exist**, and none of them is
 > tracked by an issue as of this audit:

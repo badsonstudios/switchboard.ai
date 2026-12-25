@@ -171,9 +171,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   showed the first part of a long command and a small "…", so you could allow the rest in
   every session without having seen it. It now names what is missing, settings too, and
   writes a long path or web address out in full. (Issue 2203)
-- **You can no longer allow a command that is squeezed out of sight.** With two sessions
-  stacked in a low window, **Allow** could stand beside a command with no line of it
-  showing. The card now says there is too little room, dims the buttons that allow it, and
+- **You can no longer allow something that is squeezed out of sight.** With two sessions
+  stacked in a low window, **Allow** could stand beside a command, or a change to a file,
+  with no line of it showing. The card now says there is too little room, dims the buttons that allow it, and
   offers **Read all of it**, where you can answer. **Deny** always works. (Issue 2216)
 
 ## 0.8.166 — 2026-12-25

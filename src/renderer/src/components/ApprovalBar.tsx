@@ -105,22 +105,23 @@ export function ApprovalBar({
   // `aria-expanded` needs an `aria-controls` to be worth anything, and several
   // cards render this bar at once, so the id cannot be a literal.
   const feedbackId = React.useId();
-  // NEVER AN ALLOW BESIDE A TEXT NOBODY CAN SEE (issue 2216). In a low pane the
-  // text gives its room to the buttons, down to nothing. Then the bar says so,
-  // what allows takes no press, and "Read all of it" is the way to an Allow that
-  // has the whole text over it. The buttons keep their places, so nothing slides
-  // under a pointer; and Deny works whatever can be read.
+  // NEVER AN ALLOW BESIDE A TEXT NOBODY CAN SEE (issue 2216), be it a command or
+  // a change to a file. In a low pane the text gives its room to the buttons,
+  // down to nothing. Then the bar says so, what allows takes no press, and "Read
+  // all of it" is the way to an Allow that has the whole text over it. The
+  // buttons keep their places, so nothing slides under a pointer; and Deny works
+  // whatever can be read.
   const bar = React.useRef<HTMLDivElement | null>(null);
   const room = useApprovalRoom(bar, !away);
-  const { small, held } = room;
+  const { small } = room;
   /** run it, if the text could be read when this was drawn and can be at this very moment */
   const allows = (then: () => void) => (): void => {
-    if (room.look() && !held) then();
+    if (room.look() && !small) then();
   };
   const [reading, setReading] = React.useState<Reading | null>(null);
   const stopReading = React.useCallback(() => setReading(null), []);
   const whyId = React.useId();
-  const allowProps = held ? { 'aria-disabled': true, 'aria-describedby': whyId } : {};
+  const allowProps = small ? { 'aria-disabled': true, 'aria-describedby': whyId } : {};
   const btn = (primary: boolean, off = false): React.CSSProperties => ({
     background: primary && !off ? 'var(--btn-primary-bg)' : 'var(--panel)',
     color: off ? 'var(--muted)' : primary ? 'var(--btn-primary-text)' : 'var(--text)',
@@ -343,7 +344,7 @@ export function ApprovalBar({
           background: APPROVAL_TINT,
         }}
       >
-        <button data-approval-allow="" {...allowProps} onClick={allows(() => onDecide('allow'))} style={btn(true, held)}>
+        <button data-approval-allow="" {...allowProps} onClick={allows(() => onDecide('allow'))} style={btn(true, small)}>
           {t('approval.allow')}
         </button>
         {/* §5.16's MIDDLE RUNG (#974), in §5.16's own order: between "this one"
@@ -358,7 +359,7 @@ export function ApprovalBar({
             title={t('approval.allowFileHint', { path: filePath })}
             {...allowProps}
             onClick={allows(() => onAllowFile(filePath))}
-            style={btn(false, held)}
+            style={btn(false, small)}
           >
             {t('approval.allowFile')}
           </button>
@@ -382,7 +383,7 @@ export function ApprovalBar({
             data-approval-allow=""
             {...allowProps}
             onClick={allows(() => onDecide('allow', true))}
-            style={btn(false, held)}
+            style={btn(false, small)}
           >
             {t('approval.allowAll')}
           </button>

@@ -19,7 +19,8 @@ export function canBeRead(bar: HTMLElement): boolean {
   const diff = bar.querySelector('[data-approval-diff-slot]');
   const text = bar.querySelector('[data-approval-plan], [data-preview]');
   const enough =
-    (!diff || diff.clientHeight >= READABLE_DIFF_PX) &&
+    // a short change needs only the room it takes, as a short command does
+    (!diff || diff.clientHeight >= READABLE_DIFF_PX || diff.querySelector('[data-all-shown]') !== null) &&
     (diff !== null || !text || text.clientHeight >= Math.min(text.scrollHeight, READABLE_PX));
   // a bar that scrolls has some of it under its pinned buttons
   return enough && !over(bar);
@@ -46,19 +47,13 @@ export function lineIsCut(card: HTMLElement): boolean {
 }
 
 export interface ApprovalRoom {
-  /** too little of it can be seen, which has to be said */
+  /** too little of it can be seen: it has to say so, and nothing here may allow it */
   small: boolean;
-  /**
-   * …and nothing here may allow it: a command, a plan, the settings of a tool.
-   * Not a change to a file. That a squeezed diff can still be allowed from the
-   * bar is what #1751 asked for, and `question-short-pane.spec.ts` holds it.
-   */
-  held: boolean;
   /** it goes on beyond what is shown */
   beyond: boolean;
   /** the end of the path or the address in the heading is cut off */
   lineCut: boolean;
-  /** look now, and say whether it may be allowed: for the moment of a press */
+  /** look now, and say whether it can be read: for the moment of a press */
   look: () => boolean;
 }
 
@@ -69,18 +64,15 @@ export interface ApprovalRoom {
  */
 export function useApprovalRoom(card: React.RefObject<HTMLElement | null>, on: boolean): ApprovalRoom {
   const [small, setSmall] = React.useState(false);
-  const [held, setHeld] = React.useState(false);
   const [beyond, setBeyond] = React.useState(false);
   const [lineCut, setLineCut] = React.useState(false);
   const look = (): boolean => {
     if (!on || !card.current) return true;
     const read = canBeRead(card.current);
-    const may = read || card.current.querySelector('[data-approval-diff-slot]') !== null;
     setSmall(!read);
-    setHeld(!may);
     setBeyond(goesBeyond(card.current));
     setLineCut(lineIsCut(card.current));
-    return may;
+    return read;
   };
   // before the first paint: there is no frame with an Allow beside nothing
   React.useLayoutEffect(() => void look());
@@ -89,5 +81,5 @@ export function useApprovalRoom(card: React.RefObject<HTMLElement | null>, on: b
     const timer = setInterval(look, LOOK_MS);
     return () => clearInterval(timer);
   }, [on]);
-  return { small, held, beyond, lineCut, look };
+  return { small, beyond, lineCut, look };
 }

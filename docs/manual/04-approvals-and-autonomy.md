@@ -77,12 +77,12 @@ the window says so. **Allow** and **Deny** are there too, so you can answer as s
 you've read it. **Close** or **Esc** answers nothing, and the request keeps waiting. The same link is there
 when a path or web address at the top of the bar is too long for its line.
 
-**You can't allow a command you can't see.** In a low pane, for example with two sessions
-stacked one above the other, there may be no room left for the command. The bar then says
+**You can't allow what you can't see.** In a low pane, for example with two sessions
+stacked one above the other, there may be no room left for the command, or for the diff of
+a change to a file. The bar then says
 **Too little room to show it here.** and the buttons that allow it are dimmed. Press
-**Read all of it** and answer there, make the pane taller, or just press **Deny**, which
-always works. (A change to a file says the same when its diff is squeezed, but its
-**Allow** is not dimmed.)
+**Read all of it** and answer there, make the window or the pane taller, or just press **Deny**, which
+always works.
 
 Five buttons:
 
@@ -310,7 +310,7 @@ so there is room for the answer you're on, and the "Still to answer" note next
 to the buttons stays on one line (point at it to read all of it). A permission
 bar in a short pane works the same way: the preview of what Claude wants to do
 shrinks first, and if even that is not enough the bar scrolls with **Allow**
-and **Deny** fixed along its bottom. When too little of a command is left to read,
+and **Deny** fixed along its bottom. When too little of it is left to read,
 **Allow** is dimmed and **Read all of it** shows you the rest
 (see [Answering a request](#answering-a-request)).
 
